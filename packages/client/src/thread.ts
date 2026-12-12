@@ -114,6 +114,7 @@ export const detail = z
       id: z.string(),
       threadId: z.string().nullish(),
       latestRunId: z.string(),
+      continuation: z.object({ id: z.string(), status: z.string(), stopping: z.boolean() }).nullish(),
       prompt: z.string(),
       status: z.string(),
       stopping: z.boolean(),
@@ -140,6 +141,14 @@ export const detail = z
     }),
   })
   .refine(withinPage)
+  .transform((page) => {
+    const { continuation, ...thread } = page.thread
+    if (continuation?.id === thread.latestRunId) {
+      thread.status = continuation.status
+      thread.stopping = continuation.stopping
+    }
+    return { ...page, thread }
+  })
 export type Detail = z.infer<typeof detail>
 export function mergeHistory(previous: Detail | undefined, next: Detail): Detail {
   if (!next.historyPage.append) return next

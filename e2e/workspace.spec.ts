@@ -67,6 +67,8 @@ async function mockWorkspace(page: Page, signedIn = true) {
   const actions: string[] = []
   const suggestionMethods: string[] = []
   let auto = false
+  const continuationId = crypto.randomUUID()
+  let continuation: { id: string; status: string; stopping: boolean } | null = null
   const context = page.context()
   const sockets = new Set<import('@playwright/test').WebSocketRoute>()
   const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
@@ -118,9 +120,18 @@ async function mockWorkspace(page: Page, signedIn = true) {
       })
     }
     if (action === 'agents.sendIssueThreadReply') {
+      expect(args[0].runId).toBe(id)
       await reply
+      continuation = { id: continuationId, status: 'running', stopping: false }
       return route.fulfill({
-        json: { version: 1, ok: true, result: { sent: true, runId: directoryId, continued: true } },
+        json: { version: 1, ok: true, result: { sent: true, runId: continuationId, continued: true } },
+      })
+    }
+    if (action === 'agents.stopRun') {
+      expect(args).toEqual([continuationId])
+      continuation = { id: continuationId, status: 'cancelled', stopping: false }
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { stoppedRunIds: [continuationId] } },
       })
     }
     if (action === 'agents.getIssueThread') expect(args.slice(0, 2)).toEqual([null, id])
@@ -162,7 +173,8 @@ async function mockWorkspace(page: Page, signedIn = true) {
         thread: {
           id: directoryId,
           threadId: id,
-          latestRunId: directoryId,
+          latestRunId: continuation?.id ?? directoryId,
+          continuation,
           detail: { name: '校对文档' },
           ownedByCurrentUser: true,
           status: 'succeeded',
@@ -617,6 +629,8 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await expect(editor).not.toBeEditable()
   finishReply()
   await expect(editor).toHaveValue('')
+  await button(page, '停止').click()
+  await expect.poll(() => actions).toContain('agents.stopRun')
   await expect(editor).toBeEditable()
   expect(actions).toContain('preferences.reportTimeZone')
   expect(actions).not.toContain('agents.syncThreadPullMerges')
