@@ -1,13 +1,90 @@
 {
+  "DropdownMenu": {
+    "file": "dropdown-menu.tsx",
+    "primitive": "@ui-sdk/react/menu",
+    "primitiveExport": "Menu",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/dropdown-menu.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Use trigger, popup and action items with shared row sizing. Keep SDK portal and collision handling, omit docs preview-frame and nested menus.",
+    "test": "e2e/workspace.spec.ts"
+  },
   "Button": {
     "file": "button.tsx",
     "primitive": "@ui-sdk/react/button",
     "primitiveExport": "Button",
     "version": "0.1.0-beta.19",
     "license": "Apache-2.0",
-    "presentation": "https://github.com/shadcnio/ui/blob/f4d135abd4fea3f5e8fc5a24533633a0518dc4bd/apps/v4/styles/base-nova/ui/button.tsx",
-    "presentationLicense": "MIT",
-    "adaptation": "Default Nova presentation only. UI SDK provides interaction. Limit props, increase focus contrast and touch target. No Base UI, CVA or class overrides.",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/button.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Keep default, outline, ghost and icon sizing. Map variants through data attributes and shared CSS. Omit loading, spinner and click motion.",
     "test": "e2e/catalog.spec.ts"
+  },
+  "Modal": {
+    "file": "dialog.tsx",
+    "primitive": "@ui-sdk/react/dialog",
+    "primitiveExport": "Dialog",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/dialog.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Adapt overlay, close and content for centered and side placement. Use semantic backdrop and default SDK portal.",
+    "test": "e2e/workspace.spec.ts"
+  },
+  "Picker": {
+    "file": "select.tsx",
+    "primitive": "@ui-sdk/react/select",
+    "primitiveExport": "Select",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/select.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Compose trigger, list and item with aligned popup and compact trigger. Use the default SDK portal and caller-supplied icons.",
+    "test": "e2e/workspace.spec.ts"
+  },
+  "Input": {
+    "file": "input.tsx",
+    "primitive": "@ui-sdk/react/input",
+    "primitiveExport": "Input",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/input.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Keep controlled value coercion and focus/invalid states. Restrict public props and increase height.",
+    "test": "e2e/workspace.spec.ts"
+  },
+  "ImagePicker": {
+    "file": "file-input.tsx",
+    "primitive": "@ui-sdk/react/file-input",
+    "primitiveExport": "FileInput",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/file-upload.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Single controlled image and labelled trigger. Forward accepted files and rejections without a dropzone.",
+    "test": "e2e/workspace.spec.ts"
+  },
+  "SplitView": {
+    "file": "resizable.tsx",
+    "primitive": "@ui-sdk/react/resizable",
+    "primitiveExport": "Resizable",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/resizable.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Use horizontal groups with a scoped pixel width for navigation and a percentage split for resources. Use the SDK controller for double-click reset and keyboard steps.",
+    "test": "e2e/workspace.spec.ts"
+  },
+  "MessageInput": {
+    "file": "trigger-menu.tsx",
+    "primitive": "@ui-sdk/react/trigger-menu",
+    "primitiveExport": "TriggerMenu",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/textarea.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Use textarea presentation inside TriggerMenuInput. The outer composer renders the focus ring. Command behavior comes from UI SDK trigger-menu.",
+    "test": "e2e/workspace.spec.ts"
   }
 }

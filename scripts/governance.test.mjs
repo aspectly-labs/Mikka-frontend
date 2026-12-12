@@ -53,12 +53,23 @@ test('R03 rejects oversized production assets even when split across chunks', ()
   const dist = join(cwd, 'apps/catalog/dist')
   const check = () => execFileSync(process.execPath, [resolve('scripts/budget.mjs')], { cwd, stdio: 'pipe' })
   try {
-    mkdirSync(dist, { recursive: true })
-    writeFileSync(join(dist, 'index.css'), 'body {}')
-    writeFileSync(join(dist, 'index.js'), 'export {}')
+    for (const output of [dist, join(cwd, 'apps/web/dist')]) {
+      mkdirSync(output, { recursive: true })
+      writeFileSync(join(output, 'index.css'), 'body {}')
+      writeFileSync(join(output, 'index.js'), 'export {}')
+    }
     expect(check).not.toThrow()
-    const data = Array.from({ length: 16000 }, (_, i) => 'export const value' + i + '=' + i).join('\n')
+    writeFileSync(
+      join(cwd, 'apps/web/dist/extra.css'),
+      Array.from({ length: 2400 }, (_, i) => '.style' + i + '{}').join('\n'),
+    )
+    expect(check).not.toThrow()
+    writeFileSync(join(cwd, 'apps/web/dist/second.css'), readFileSync(join(cwd, 'apps/web/dist/extra.css')))
+    expect(check).toThrow(/css budget exceeded/)
+    rmSync(join(cwd, 'apps/web/dist/extra.css'))
+    const data = Array.from({ length: 10000 }, (_, i) => 'export const value' + i + '=' + i).join('\n')
     writeFileSync(join(dist, 'one.js'), data)
+    expect(check).not.toThrow()
     writeFileSync(join(dist, 'two.js'), data)
     expect(check).toThrow(/js budget exceeded/)
   } finally {
