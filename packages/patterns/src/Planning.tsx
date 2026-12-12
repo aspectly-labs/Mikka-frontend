@@ -332,21 +332,44 @@ function Tasks({ scope, workspace }: { scope: string; workspace: string }) {
 export function useScheduleActions(scope: string, workspace: string) {
   const client = useQueryClient()
   const unresolved = useRef(new Map<string, string>())
+  const storageKey = (id: string) => scope + ':manual-run:' + id
+  function clear(id: string, requestId: string) {
+    if (unresolved.current.get(id) !== requestId) return
+    unresolved.current.delete(id)
+    try {
+      sessionStorage.removeItem(storageKey(id))
+    } catch {
+      /* Storage can be disabled by the browser. */
+    }
+  }
   const change = useMutation({
-    mutationFn: ({ item, requestId }: { item: Schedule; requestId?: string }) =>
+    mutationFn: ({ item, requestId }: { item: Schedule; requestId?: string; retry?: boolean }) =>
       api.changeSchedule(workspace, item, requestId),
     onSuccess: (_, { item, requestId }) => {
-      if (requestId) unresolved.current.delete(item.id)
+      if (requestId) clear(item.id, requestId)
     },
-    onError: (error, { item, requestId }) => {
+    onError: (error, { item, requestId, retry }) => {
       // A rejected retry cannot rule out success of an earlier attempt.
-      if (!requestId || (error instanceof ApiError && error.code === 'scheduleVersionConflict')) return
-      unresolved.current.set(item.id, requestId)
+      if (requestId && !retry && error instanceof ApiError && error.code === 'scheduleVersionConflict')
+        clear(item.id, requestId)
     },
     onSettled: () => client.invalidateQueries({ queryKey: [scope, 'schedules'] }),
   })
   function run(item: Schedule) {
-    change.mutate({ item, requestId: unresolved.current.get(item.id) ?? crypto.randomUUID() })
+    let prior = unresolved.current.get(item.id)
+    try {
+      prior ??= sessionStorage.getItem(storageKey(item.id)) ?? undefined
+    } catch {
+      /* Use the in-memory record. */
+    }
+    const requestId = prior ?? crypto.randomUUID()
+    unresolved.current.set(item.id, requestId)
+    try {
+      sessionStorage.setItem(storageKey(item.id), requestId)
+    } catch {
+      /* Keep the ID in memory when storage is unavailable. */
+    }
+    change.mutate({ item, requestId, retry: !!prior })
   }
   return { ...change, run }
 }

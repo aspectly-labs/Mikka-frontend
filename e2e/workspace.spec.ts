@@ -499,6 +499,7 @@ test('a manual automation run retains its request across tabs and actions on oth
   await expect(page.getByRole('alert')).toBeVisible()
   await run.last().click()
   await expect(page.getByText('已提交运行请求')).toBeVisible()
+  await page.reload()
   await run.first().click()
   await expect.poll(() => requests.length).toBe(3)
   expect(requests[0]).toBeTruthy()
