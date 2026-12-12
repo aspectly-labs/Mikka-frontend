@@ -129,9 +129,15 @@ export function ConversationPanes({
       focus: place,
     })
   }
-  function hide(remaining = side) {
+  function hide(reset = false) {
     if (!narrow) tabButtons.get(main.active)?.focus()
-    setLayout({ ...layout, side: remaining, visible: false, focus: 'main' })
+    setLayout({
+      main,
+      side: reset ? { tabs: ['tools'], active: 'tools' } : side,
+      order: reset ? undefined : layout.order,
+      visible: false,
+      focus: 'main',
+    })
   }
   function toggle() {
     if (visible) return hide()
@@ -176,7 +182,7 @@ export function ConversationPanes({
           tabs={merged ? mergedTabs(layout) : group.tabs}
           active={merged ? selected : group.active}
           anchor={place === 'main' ? 'chat' : undefined}
-          onEmpty={place === 'side' ? () => hide({ tabs: ['tools'], active: 'tools' }) : undefined}
+          onEmpty={place === 'side' ? () => hide(true) : undefined}
           replace={replace}
           select={(id) => activate(place, id)}
           title={name}
@@ -194,7 +200,7 @@ export function ConversationPanes({
   }
   function resource(id: string, place: 'main' | 'side') {
     const choose = openView(selection, (view) => {
-      if (view === 'new') void open(view)
+      if (view === 'new' || (id === 'pulls' && view !== owner)) void open(view)
       else activate(place, view)
     })
     if (id === 'tools' || id === 'main-tools')
@@ -217,9 +223,7 @@ export function ConversationPanes({
         </div>
       )
     if (id.startsWith('thread:')) return conversation(id)
-    // Merge controls belong to the owning thread's workspace.
-    const pulls = id === 'pulls'
-    return <Directory key={id} scope={scope} pulls={pulls} open={pulls ? open : choose} />
+    return <Directory key={id} scope={scope} pulls={id === 'pulls'} open={choose} />
   }
   return (
     <SplitView

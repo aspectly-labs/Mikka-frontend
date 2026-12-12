@@ -956,6 +956,36 @@ test('merged tabs keep cross-pane keyboard and drag order without changing deskt
   await expect(button(page, '聊天')).toBeFocused()
 })
 
+test('a closed side thread reopens at the end of its new group', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 767, height: 820 })
+  await page.goto('/')
+  const main = page.getByRole('navigation', { name: '对话标签' })
+  const thread = { name: '校对文档', exact: true }
+  async function openThread() {
+    await page.getByRole('searchbox', { name: '查找工作线程' }).fill('文档')
+    await page.getByRole('complementary', { name: '上下文' }).getByText('校对文档').click()
+    await expect(page.getByText('检查文档内容')).toBeVisible()
+  }
+  await button(page, '线程上下文').click()
+  await openThread()
+  await main.getByRole('button', thread).press('Shift+Home')
+  await button(page, '工具').press('Delete')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const side = page.getByRole('navigation', { name: '侧栏标签' })
+  await side.getByRole('button', thread).press('Delete')
+  await button(page, '对话标签添加工具').click()
+  await openThread()
+  await button(page, '线程上下文').click()
+  await page.setViewportSize({ width: 767, height: 820 })
+  await expect(side).toHaveCount(0)
+  await expect(main.getByRole('button', { name: /^(聊天|主区工具|校对文档)$/ })).toHaveText([
+    '聊天',
+    '主区工具',
+    '校对文档',
+  ])
+})
+
 test('a long Bot conversation keeps its reading position when opening tools in either pane', async ({
   page,
 }) => {
@@ -1027,10 +1057,14 @@ test('the PR directory opens the thread workspace from a merged Bot pane', async
   await page.goto('/')
   await button(page, '线程上下文').click()
   await button(page, '开放的 PR').click()
-  await page.getByRole('button', { name: /校对文档/ }).click()
+  await button(page, '校对文档 空闲').click()
   await expect(page.getByText('检查文档内容')).toBeVisible()
   await button(page, '线程上下文').click()
   await expect(button(page, '检查通过后合并')).toBeVisible()
+  await button(page, '打开PR').click()
+  await button(page, '校对文档 空闲').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await expect(button(page, '聊天')).toHaveAttribute('aria-current', 'page')
 })
 
 test('the Bot overview keeps the directory cursor across a chat-only page', async ({ page }) => {
