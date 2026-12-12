@@ -38,11 +38,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Review dependency changes
-        if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: high
       - name: Validate workflow files
         working-directory: ${{ runner.temp }}
         run: |
@@ -50,6 +45,21 @@ jobs:
           echo '233b280d05e100837f4af1433c7b40a5dcb306e3aa68fb4f17f8a7f45a7df7b4  actionlint.tar.gz' | sha256sum -c -
           tar -xzf actionlint.tar.gz actionlint
           ./actionlint "$GITHUB_WORKSPACE"/.github/workflows/*.yml
+      - name: Review dependency changes
+        id: review
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+      - name: Diagnose dependency graph access
+        if: failure() && steps.review.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh api rate_limit --jq '.resources.core | {remaining, reset}'
+          gh api "repos/$GITHUB_REPOSITORY/dependency-graph/compare/$BASE...$HEAD_SHA" --jq 'length'
 
   codeql:
     runs-on: ubuntu-24.04
