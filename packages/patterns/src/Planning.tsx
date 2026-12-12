@@ -1,6 +1,14 @@
 import { useRef, useState } from 'react'
 import { useMutation, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Account, type Bot, type Environment, type Schedule, type TaskCursor } from '@mikka/client'
+import {
+  api,
+  ApiError,
+  type Account,
+  type Bot,
+  type Environment,
+  type Schedule,
+  type TaskCursor,
+} from '@mikka/client'
 import { Button, Modal, Input, Picker } from '@mikka/ui'
 import { Plus, ChevronDown, Play, Pause } from 'lucide-react'
 import { Notice } from './controls'
@@ -319,23 +327,26 @@ function Tasks({ scope, workspace }: { scope: string; workspace: string }) {
   )
 }
 
-// The workspace outlives its tabs. Preserve each unresolved command's exact
-// request across tab changes, list refreshes and commands on other rows.
+// The server checks the current version before looking up a run by schedule
+// and request ID. Keep only the ID when the outcome is uncertain.
 export function useScheduleActions(scope: string, workspace: string) {
   const client = useQueryClient()
-  const runs = useRef(new Map<string, { item: Schedule; requestId: string }>())
+  const unresolved = useRef(new Map<string, string>())
   const change = useMutation({
     mutationFn: ({ item, requestId }: { item: Schedule; requestId?: string }) =>
       api.changeSchedule(workspace, item, requestId),
     onSuccess: (_, { item, requestId }) => {
-      if (requestId) runs.current.delete(item.id)
+      if (requestId) unresolved.current.delete(item.id)
+    },
+    onError: (error, { item, requestId }) => {
+      // A rejected retry cannot rule out success of an earlier attempt.
+      if (!requestId || (error instanceof ApiError && error.code === 'scheduleVersionConflict')) return
+      unresolved.current.set(item.id, requestId)
     },
     onSettled: () => client.invalidateQueries({ queryKey: [scope, 'schedules'] }),
   })
   function run(item: Schedule) {
-    const command = runs.current.get(item.id) ?? { item, requestId: crypto.randomUUID() }
-    runs.current.set(item.id, command)
-    change.mutate(command)
+    change.mutate({ item, requestId: unresolved.current.get(item.id) ?? crypto.randomUUID() })
   }
   return { ...change, run }
 }

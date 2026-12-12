@@ -298,18 +298,100 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   expect(submissions).toHaveLength(1)
 })
 
+test('task details open by keyboard independently of the status picker', async ({ page }) => {
+  await mockWorkspace(page)
+  const task = {
+    id,
+    title: '检查导航',
+    status: 'todo',
+    issuedIdentifier: 'DEV-12',
+    stateId: directoryId,
+    revision: 1,
+    canSteer: true,
+  }
+  const detailIds: string[] = []
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    const results: Record<string, unknown> = {
+      'issues.listWorkspaceTaskPage': { workspaceId: workspace.id, reset: false, next: null, items: [task] },
+      'issue-states.getIssueStates': {
+        states: [{ id: directoryId, name: '待办', category: 'todo', isDefault: true }],
+      },
+      'issues.getIssue': {
+        issue: {
+          ...task,
+          metadata: { assignee: bot, delegate: null },
+          content: {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: '确认快捷键' }] }],
+          },
+        },
+      },
+    }
+    if (!(action in results)) return route.fallback()
+    if (action === 'issues.getIssue') detailIds.push(args[0])
+    return route.fulfill({ json: { version: 1, ok: true, result: results[action] } })
+  })
+  await page.goto('/?view=tasks')
+  const title = page.getByRole('button', { name: /DEV-12\s*检查导航/ })
+  await title.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('确认快捷键')
+  await expect(dialog).toContainText('Coordinator')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await page.getByLabel('任务状态 检查导航').click()
+  await expect(page.getByRole('option', { name: '待办' })).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  expect(detailIds).toEqual([id])
+})
+
+const manualSchedule = {
+  id,
+  version: 1,
+  owner_id: user,
+  status: 'active',
+  next_at: null,
+  definition: { title: '周报', timezone: 'UTC', timing: { kind: 'manual' } },
+}
+
+test('a rejected manual run can submit the refreshed schedule version', async ({ page }) => {
+  await mockWorkspace(page)
+  let schedule = manualSchedule
+  const attempts: { requestId: string; version: number }[] = []
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'automations.listAutomations')
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { schedules: [schedule], nextCursor: null } },
+      })
+    if (action !== 'automations.runAutomationNow') return route.fallback()
+    attempts.push(args[0])
+    schedule = {
+      ...manualSchedule,
+      version: 2,
+      definition: { ...manualSchedule.definition, title: '新版周报' },
+    }
+    const result = args[0].version === schedule.version ? { schedule } : { error: 'scheduleVersionConflict' }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/?view=automations')
+  const run = button(page, '立即运行')
+  await run.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('新版周报')).toBeVisible()
+  await run.click()
+  await expect.poll(() => attempts.map((a) => a.version)).toEqual([1, 2])
+  expect(attempts[1].requestId).not.toBe(attempts[0].requestId)
+  await expect(page.getByText('已提交运行请求')).toBeVisible()
+})
+
 test('a manual automation run retains its request across tabs and actions on other rows', async ({
   page,
 }) => {
   await mockWorkspace(page)
-  const first = {
-    id,
-    version: 1,
-    owner_id: user,
-    status: 'active',
-    next_at: null,
-    definition: { title: '周报', timezone: 'UTC', timing: { kind: 'manual' } },
-  }
+  const first = { ...manualSchedule }
   const second = { ...first, id: directoryId, definition: { ...first.definition, title: '月报' } }
   const requests: string[] = []
   let release!: () => void
@@ -326,15 +408,18 @@ test('a manual automation run retains its request across tabs and actions on oth
     requests.push(args[0].requestId)
     if (requests.length === 1) {
       await pending
+      first.version = 2
       return route.fulfill({ status: 503 })
     }
     const schedule = args[0].scheduleId === id ? first : second
+    expect(args[0].version).toBe(schedule.version)
     return route.fulfill({
       json: { version: 1, ok: true, result: { schedule, replayed: schedule === first } },
     })
   })
   await page.goto('/?view=automations')
   const run = button(page, '立即运行')
+  await expect(page.getByText('已启用 · 手动运行')).toHaveCount(2)
   await run.first().click()
   await expect.poll(() => requests.length).toBe(1)
   const nav = page.getByRole('navigation')
