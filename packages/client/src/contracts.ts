@@ -1,22 +1,24 @@
-import { z } from 'zod'
+import * as z from 'zod/mini'
 
 // Public projections at Mikka 3ba09f6. Strip unconsumed fields at the network boundary.
 const workspace = z.object({ id: z.uuid(), name: z.string(), kind: z.enum(['personal', 'team']) })
 export const switcher = z
   .object({
-    currentAccountId: z.string().min(1),
+    currentAccountId: z.string().check(z.minLength(1)),
     workspace,
-    accounts: z.array(z.object({ id: z.string(), email: z.string(), choices: z.array(workspace) })).min(1),
+    accounts: z
+      .array(z.object({ id: z.string(), email: z.string(), choices: z.array(workspace) }))
+      .check(z.minLength(1)),
   })
-  .refine((value) => value.accounts[0]?.id === value.currentAccountId)
+  .check(z.refine((value) => value.accounts[0]?.id === value.currentAccountId))
 export type Account = z.infer<typeof switcher>
 
 export const bot = z.object({
   id: z.uuid(),
   name: z.string(),
-  coordinator: z.boolean().optional(),
-  environmentId: z.uuid().nullish(),
-  visibility: z.enum(['shared', 'private']).optional(),
+  coordinator: z.optional(z.boolean()),
+  environmentId: z.nullish(z.uuid()),
+  visibility: z.optional(z.enum(['shared', 'private'])),
 })
 export type Bot = z.infer<typeof bot>
 export const environments = z.object({
@@ -42,30 +44,30 @@ export type ThreadStart = {
 }
 
 export const message = z.object({
-  id: z.string().optional(),
-  submissionId: z.string().optional(),
+  id: z.optional(z.string()),
+  submissionId: z.optional(z.string()),
   position: z.number(),
   from: z.enum(['person', 'coordinator', 'event']),
   text: z.string(),
   tools: z.array(z.string()),
   createdAt: z.string(),
-  pending: z.boolean().optional(),
-  images: z.number().int().min(0).max(2).optional(),
+  pending: z.optional(z.boolean()),
+  images: z.optional(z.int().check(z.gte(0), z.lte(2))),
 })
 export type Message = z.infer<typeof message>
 const artifact = z.object({ id: z.string(), title: z.string(), kind: z.string(), latestVersion: z.number() })
 export const chat = z.object({
-  metadataRefresh: z.boolean().optional(),
-  after: z.number().optional(),
-  baseCursor: z.number().optional(),
-  continuation: z.object({ after: z.number(), prefix: z.string(), cursor: z.number() }).optional(),
+  metadataRefresh: z.optional(z.boolean()),
+  after: z.optional(z.number()),
+  baseCursor: z.optional(z.number()),
+  continuation: z.optional(z.object({ after: z.number(), prefix: z.string(), cursor: z.number() })),
   botId: z.uuid(),
   enabled: z.boolean(),
   working: z.boolean(),
-  error: z.string().nullable(),
+  error: z.nullable(z.string()),
   items: z.array(message),
   artifacts: z.record(z.string(), artifact),
-  historyBefore: z.number().nullish(),
+  historyBefore: z.nullish(z.number()),
 })
 export type Chat = z.infer<typeof chat>
 export const commands = z.object({
@@ -81,10 +83,10 @@ export type Command = z.infer<typeof commands>['commands'][number]
 const option = z.object({
   id: z.string(),
   name: z.string(),
-  entryId: z.string().optional(),
-  available: z.boolean().optional(),
-  unavailable: z.object({ reason: z.string() }).optional(),
-  route: z.object({ label: z.string().optional() }).optional(),
+  entryId: z.optional(z.string()),
+  available: z.optional(z.boolean()),
+  unavailable: z.optional(z.object({ reason: z.string() })),
+  route: z.optional(z.object({ label: z.optional(z.string()) })),
 })
 export const modelMenu = z.object({
   current: option,
@@ -100,7 +102,7 @@ export const modelOrder = z.object({
       id: z.string(),
       model: z.string(),
       harness: z.string(),
-      block: z.object({ reason: z.string() }).nullable(),
+      block: z.nullable(z.object({ reason: z.string() })),
     }),
   ),
   candidates: z.array(
@@ -108,9 +110,9 @@ export const modelOrder = z.object({
       model: z.string(),
       name: z.string(),
       harness: z.string(),
-      capabilities: z
-        .object({ efforts: z.array(z.string()), defaultEffort: z.string().optional() })
-        .optional(),
+      capabilities: z.optional(
+        z.object({ efforts: z.array(z.string()), defaultEffort: z.optional(z.string()) }),
+      ),
     }),
   ),
   cloudModels: z.record(z.string(), z.string()),

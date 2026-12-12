@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod/mini'
 import { ApiError } from './error'
 import * as work from './thread'
 import * as plan from './planning'
@@ -50,7 +50,7 @@ export function describeError(error: unknown) {
     if (error.code === 'scheduleVersionConflict') return '自动化已变更，请核对后重试'
     if (error.status === 400) return '操作未被接受，请检查输入后重试'
   }
-  if (error instanceof z.ZodError) return '服务版本不匹配，请刷新页面'
+  if (error instanceof z.core.$ZodError) return '服务版本不匹配，请刷新页面'
   return '连接失败，请重试'
 }
 async function request(path: string, body?: unknown, signal?: AbortSignal, noContent = false) {
@@ -74,7 +74,7 @@ async function request(path: string, body?: unknown, signal?: AbortSignal, noCon
     value?.$mikka === 'undefined' ? undefined : value,
   ) as unknown
 }
-async function rpc<T>(schema: z.ZodType<T>, action: string, args: unknown[], signal?: AbortSignal) {
+async function rpc<T>(schema: z.ZodMiniType<T>, action: string, args: unknown[], signal?: AbortSignal) {
   const { result } = envelope.parse(await request('rpc', { version: 1, action, args }, signal))
   const failure = z.object({ error: z.string() }).safeParse(result)
   if (failure.success) {
@@ -151,7 +151,7 @@ export const api = {
   deviceAgents: (signal: AbortSignal) =>
     rpc(
       z.array(
-        z.object({ id: z.uuid(), name: z.string(), deviceId: z.uuid().nullable(), harness: z.string() }),
+        z.object({ id: z.uuid(), name: z.string(), deviceId: z.nullable(z.uuid()), harness: z.string() }),
       ),
       'agents.listAgents',
       [],
@@ -167,7 +167,7 @@ export const api = {
   states: (workspace: string, signal: AbortSignal) =>
     rpc(plan.states, 'issue-states.getIssueStates', [workspace], signal),
   createTask: (workspaceId: string, requestId: string, title: string, botId?: string) =>
-    rpc(plan.receipt.extend({ dispatch: z.null() }), 'issues.createTaskOnly', [
+    rpc(z.extend(plan.receipt, { dispatch: z.null() }), 'issues.createTaskOnly', [
       {
         version: 1,
         intent: 'create_only',
@@ -236,7 +236,7 @@ export const api = {
   async resolveThreadId(directoryId: string) {
     // Rows awaiting backfill may only use the directory key for this read.
     const { thread } = await rpc(
-      z.object({ thread: z.object({ threadId: z.uuid().nullish() }) }),
+      z.object({ thread: z.object({ threadId: z.nullish(z.uuid()) }) }),
       'agents.getIssueThread',
       [null, directoryId],
     )
@@ -279,7 +279,7 @@ export const api = {
         sent: z.literal(true),
         runId: z.uuid(),
         continued: z.boolean(),
-        blocked: z.unknown().optional(),
+        blocked: z.optional(z.unknown()),
       }),
       'agents.replyToThread',
       [
@@ -311,7 +311,7 @@ export const api = {
     ])
   },
   syncMerges: (threadId: string) =>
-    rpc(work.outcome.array().nullable(), 'agents.syncThreadPullMerges', [null, threadId]),
+    rpc(z.nullable(z.array(work.outcome)), 'agents.syncThreadPullMerges', [null, threadId]),
   image: (message: string, index: number) =>
     '/mikka/api/mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }),
   async account(signal?: AbortSignal) {
@@ -353,7 +353,7 @@ export const api = {
       [accountId ? { workspaceId: id, accountId } : id],
     ),
   bots: (workspaceId: string, signal?: AbortSignal) =>
-    rpc(bot.array(), 'bots.listBotsForWorkspace', [workspaceId], signal),
+    rpc(z.array(bot), 'bots.listBotsForWorkspace', [workspaceId], signal),
   environments: (workspaceId: string, signal?: AbortSignal) =>
     rpc(environments, 'bots.listBotEnvironments', [workspaceId], signal),
   createBot: (workspaceId: string, name: string, environmentId?: string) =>
@@ -369,7 +369,7 @@ export const api = {
         ? [id, { $mikka: 'undefined' }, { ...previous.continuation, artifactIds }]
         : [id]
     const result = await rpc(
-      z.object({ chat: chat.refine((view) => view.botId === id) }),
+      z.object({ chat: chat.check(z.refine((view) => view.botId === id)) }),
       'coordinator.syncCoordinatorChat',
       args,
       signal,
@@ -378,7 +378,7 @@ export const api = {
   },
   older: (id: string, before: number, signal?: AbortSignal) =>
     rpc(
-      z.object({ items: message.array(), historyBefore: z.number().nullish() }),
+      z.object({ items: z.array(message), historyBefore: z.nullish(z.number()) }),
       'coordinator.coordinatorHistory',
       [id, before - 1, 100],
       signal,
