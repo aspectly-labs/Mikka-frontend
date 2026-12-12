@@ -155,9 +155,6 @@
 .workspace-tab .btn:first-child {
   @apply flex-1 bg-transparent px-2 justify-start cursor-default;
 }
-.workspace-tab .btn:has(svg:only-child):first-child {
-  @apply justify-center;
-}
 .workspace-tab .btn[data-variant='icon'] {
   @apply size-5 mr-0.5 hover:bg-foreground/10;
 }
