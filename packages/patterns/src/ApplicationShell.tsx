@@ -72,8 +72,8 @@ export function ApplicationShell() {
   if (!account) return failure ?? <Auth done={signedIn} />
   const scope = 'mikka:' + account.currentAccountId + ':' + account.workspace.id
   return (
-    <WorkspaceDrafts key={scope}>
-      {(drafts, setDrafts) =>
+    <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
+      {(drafts, setDrafts, scheduleActions) =>
         failure ?? (
           <Workspace
             scope={scope}
@@ -82,24 +82,31 @@ export function ApplicationShell() {
             signedIn={signedIn}
             drafts={drafts}
             setDrafts={setDrafts}
+            scheduleActions={scheduleActions}
           />
         )
       }
-    </WorkspaceDrafts>
+    </WorkspaceState>
   )
 }
 
 type Drafts = Record<string, Draft>
 type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 
-// Keep drafts through a failed refetch while unmounting all workspace content and subscriptions.
-function WorkspaceDrafts({
+type ScheduleActions = ReturnType<typeof useScheduleActions>
+// Retain drafts and pending actions through a failed refetch while unmounting workspace content.
+function WorkspaceState({
+  scope,
+  workspace,
   children,
 }: {
-  children: (drafts: Drafts, setDrafts: SetDrafts) => React.ReactNode
+  scope: string
+  workspace: string
+  children: (drafts: Drafts, setDrafts: SetDrafts, scheduleActions: ScheduleActions) => React.ReactNode
 }) {
   const [drafts, setDrafts] = useState<Drafts>({})
-  return children(drafts, setDrafts)
+  const scheduleActions = useScheduleActions(scope, workspace)
+  return children(drafts, setDrafts, scheduleActions)
 }
 function Workspace({
   scope,
@@ -108,9 +115,11 @@ function Workspace({
   signedIn,
   drafts,
   setDrafts,
+  scheduleActions,
 }: {
   drafts: Drafts
   setDrafts: SetDrafts
+  scheduleActions: ScheduleActions
   scope: string
   account: Account
   appearance: React.ReactNode
@@ -118,7 +127,6 @@ function Workspace({
 }) {
   const client = useQueryClient()
   const workspace = account.workspace.id
-  const scheduleActions = useScheduleActions(scope, workspace)
   const bots = useQuery({
     queryKey: [scope, 'bots'],
     queryFn: ({ signal }) => api.bots(workspace, signal),
