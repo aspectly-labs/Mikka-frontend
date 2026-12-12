@@ -106,7 +106,8 @@ export function NewThread({
   const machine = machines.find((item) => item.id === machineId)
   const key = [scope, 'dispatch']
   const busy = useIsMutating({ mutationKey: key }) > 0
-  const locked = busy || !!draft.receiptBotId || !!draft.pendingStart
+  const pendingDispatch = withTask && !!draft.submissionId
+  const locked = busy || pendingDispatch || !!draft.pendingStart
   const launch = useMutation({
     mutationKey: key,
     mutationFn: ({ input }: { input: ThreadStart; replay: boolean }) => api.startThread(input),
@@ -313,7 +314,7 @@ export function NewThread({
                 label="执行 Agent"
                 value={dispatch.agent}
                 items={agents}
-                disabled={busy || !!draft.receiptBotId}
+                disabled={locked}
                 change={(id) =>
                   change({ dispatch: { ...dispatch, agent: id === 'codex' ? 'codex' : 'claude_code' } })
                 }
@@ -348,11 +349,11 @@ export function NewThread({
           <Button onClick={() => open('thread:' + draft.createdThreadId)}>查看已创建的线程</Button>
         )}
         <Notice error={submit.error} />
-        {draft.receiptBotId && !busy && (
+        {pendingDispatch && !busy && (
           <div role="status" className="flex flex-wrap items-center gap-2 py-5">
             派发结果待确认
-            <Button variant="outline" onClick={start}>
-              查询回执
+            <Button variant="outline" onClick={start} disabled={!draft.receiptBotId && !bot}>
+              {draft.receiptBotId ? '查询回执' : '重试派发'}
             </Button>
             <Button onClick={() => change({})}>作为新任务编辑</Button>
           </div>
