@@ -458,6 +458,7 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   const submissions: string[] = []
   await page.route('**/mikka/api/agents**', (route) => {
     submissions.push(route.request().headers()['x-mikka-submission-id'])
+    if (submissions.length === 1) return route.abort()
     return route.fulfill({ status: 202, json: { sessionId: id, deliveryId: directoryId } })
   })
   let reads = 0
@@ -486,6 +487,10 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   const input = page.getByLabel('消息', { exact: true })
   await input.fill('核对构建结果')
   await button(page, '发送').click()
+  await expect(button(page, '重试派发')).toBeVisible()
+  await expect(page.getByLabel('创建方式')).toBeDisabled()
+  await expect(input).not.toBeEditable()
+  await button(page, '重试派发').click()
   await expect(button(page, '查询回执')).toBeVisible()
   await expect(page.getByText(/已提交/)).toHaveCount(0)
   await page
@@ -501,7 +506,8 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await button(page, '查询回执').click()
   await expect(page.getByText(/已提交TEST-42/)).toBeVisible()
   await expect(input).toHaveValue('')
-  expect(submissions).toHaveLength(1)
+  expect(submissions[0]).toBeTruthy()
+  expect(submissions).toEqual([submissions[0], submissions[0]])
 })
 
 test('task details open by keyboard independently of the status picker', async ({ page }) => {
