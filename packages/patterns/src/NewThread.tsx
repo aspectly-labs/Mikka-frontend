@@ -116,8 +116,8 @@ export function NewThread({
     !machine || (!withTask && (!order.isSuccess || (machineId === 'cloud' && cloudUnavailable)))
   const key = [scope, 'dispatch']
   const busy = useIsMutating({ mutationKey: key }) > 0
-  const pendingDispatch = withTask && !!draft.submissionId
-  const locked = busy || pendingDispatch || !!draft.pendingStart
+  const pendingDispatch = draft.pendingDispatch
+  const locked = busy || !!pendingDispatch || !!draft.pendingStart
   const launch = useMutation({
     mutationKey: key,
     mutationFn: ({ input }: { input: ThreadStart; replay: boolean }) => api.startThread(input),
@@ -143,13 +143,16 @@ export function NewThread({
   const submit = useMutation({
     mutationKey: key,
     mutationFn: async (input: Submission) => {
-      if (!draft.receiptBotId) {
+      if (!draft.awaitingReceipt) {
         await send(input, AbortSignal.timeout(45000))
-        update({ receiptBotId: input.botId }, input.id)
+        update({ awaitingReceipt: true }, input.id)
       }
       const receipt = await api.receipt(input.workspace, input.botId, input.id)
       if (!receipt) return null
-      update({ text: '', submissionId: undefined, receiptBotId: undefined }, input.id)
+      update(
+        { text: '', submissionId: undefined, pendingDispatch: undefined, awaitingReceipt: undefined },
+        input.id,
+      )
       await Promise.all(
         ['directory', 'tasks', 'chat'].map((k) => client.invalidateQueries({ queryKey: [scope, k] })),
       )
@@ -159,7 +162,13 @@ export function NewThread({
   function change(patch: Partial<Draft>) {
     submit.reset()
     launch.reset()
-    update({ ...patch, submissionId: undefined, receiptBotId: undefined, createdThreadId: undefined })
+    update({
+      ...patch,
+      submissionId: undefined,
+      pendingDispatch: undefined,
+      awaitingReceipt: undefined,
+      createdThreadId: undefined,
+    })
   }
   function start() {
     if (client.isMutating({ mutationKey: key })) return
@@ -181,18 +190,21 @@ export function NewThread({
       )
       return
     }
-    const botId = draft.receiptBotId ?? bot?.id
-    if (!botId) return
-    const id = draft.submissionId ?? crypto.randomUUID()
-    update({ submissionId: id })
-    submit.mutate({
-      id,
+    if (pendingDispatch) {
+      submit.mutate(pendingDispatch)
+      return
+    }
+    if (!bot) return
+    const input = {
+      id: crypto.randomUUID(),
       text: draft.text.trim(),
       dispatch,
-      botId,
+      botId: bot.id,
       owner: account.currentAccountId,
       workspace: account.workspace.id,
-    })
+    }
+    update({ submissionId: input.id, pendingDispatch: input })
+    submit.mutate(input)
   }
   return (
     <div className="h-full overflow-y-auto">
@@ -342,7 +354,7 @@ export function NewThread({
             )
           }
         />
-        {withTask && !bot && !draft.receiptBotId && <p role="status">等待可用的 Bot</p>}
+        {withTask && !bot && !pendingDispatch && <p role="status">等待可用的 Bot</p>}
         {!withTask && <Notice error={devices.error} retry={devices.refetch} />}
         {!withTask && <Notice error={order.error} retry={order.refetch} />}
         {local && <Notice error={deviceAgents.error} retry={deviceAgents.refetch} />}
@@ -360,8 +372,8 @@ export function NewThread({
         {pendingDispatch && !busy && (
           <div role="status" className="flex flex-wrap items-center gap-2 py-5">
             派发结果待确认
-            <Button variant="outline" onClick={start} disabled={!draft.receiptBotId && !bot}>
-              {draft.receiptBotId ? '查询回执' : '重试派发'}
+            <Button variant="outline" onClick={start}>
+              {draft.awaitingReceipt ? '查询回执' : '重试派发'}
             </Button>
             <Button onClick={() => change({})}>作为新任务编辑</Button>
           </div>
