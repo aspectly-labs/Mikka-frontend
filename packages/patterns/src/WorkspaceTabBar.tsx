@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, DropdownMenu } from '@mikka/ui'
-import { Bot, ChevronDown, MessageSquare, Settings, X, Plus, Search } from 'lucide-react'
+import { Bot, ChevronDown, MessagesSquare, Settings, X, Plus, Search } from 'lucide-react'
 import { Icon, useMedia } from './controls'
 import { pages } from './NavigationSidebar'
 
 function symbol(view: string) {
   if (view === 'tools' || view === 'main-tools') return Search
   if (view === 'settings') return Settings
-  if (view.startsWith('thread:')) return MessageSquare
+  if (view === 'chat' || view.startsWith('thread:')) return MessagesSquare
   return pages.find(([key]) => key === view.split(':')[0])?.[2] ?? Bot
 }
 
@@ -118,7 +118,7 @@ export function WorkspaceTabBar({
           const name = title(id)
           const current = active === id
           const size = current ? selected : other
-          const Symbol = id === 'chat' ? MessageSquare : symbol(id)
+          const Symbol = symbol(id)
           const closable = id !== anchor && (tabs.length > 1 || !!onEmpty)
           const actions = closable ? [{ id: 'close', label: '关闭标签页', action: () => close(index) }] : []
           if (tabs.some((tab) => tab !== id && tab !== anchor))
