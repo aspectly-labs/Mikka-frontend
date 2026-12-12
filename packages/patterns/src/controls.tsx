@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
 import { api, describeError, type Cursor, type Environment, type ThreadRow } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
@@ -54,6 +54,18 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
   )
 }
 export type OpenView = (target: string | ThreadRow) => Promise<void>
+
+// Sidebar and conversation panes share the same latest selection across historical lookups.
+export function openView(selection: RefObject<number>, show: (view: string) => void): OpenView {
+  return async (target) => {
+    const request = ++selection.current
+    const view =
+      typeof target === 'string'
+        ? target
+        : 'thread:' + (target.threadId ?? (await api.resolveThreadId(target.directoryId)))
+    if (request === selection.current) show(view)
+  }
+}
 
 export function useDirectory(scope: string, filters?: Parameters<typeof api.directory>[2]) {
   return useInfiniteQuery({

@@ -127,7 +127,7 @@
   }
 }
 .workspace-tabs .btn {
-  @apply min-h-0 h-8 rounded-md text-xs px-0 gap-1.5;
+  @apply min-h-0 h-7 rounded-md text-xs px-0 gap-1.5;
 }
 .workspace-tabs > .btn {
   @apply w-7;
@@ -138,10 +138,10 @@
 .workspace-tabs > div {
   flex: 1 1 0;
   min-width: 0;
-  max-width: 200px;
+  max-width: 224px;
 }
 .workspace-tabs > div:has(.workspace-tab[aria-current]) {
-  min-width: min(150px, 100% - 92px);
+  min-width: min(150px, 100% - 100px);
 }
 .workspace-tabs svg.lucide {
   @apply size-4;

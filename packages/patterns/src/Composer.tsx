@@ -105,7 +105,7 @@ export function Composer({
     <div
       data-welcome={welcome || undefined}
       data-launch={!!tools || undefined}
-      className="mx-auto w-full max-w-3xl px-4 pb-4 pt-2 data-welcome:my-auto data-launch:px-0"
+      className="mx-auto w-full max-w-4xl px-4 pb-4 pt-2 data-welcome:my-auto data-launch:px-0"
     >
       {welcome && (
         <div className="mb-6 flex items-center justify-center gap-2">

@@ -147,7 +147,7 @@ export function BotChat({
             pin(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
           }}
         >
-          <div className="mx-auto w-full max-w-3xl px-5 sm:px-7 py-6 space-y-6">
+          <div className="mx-auto w-full max-w-4xl px-5 sm:px-7 py-6 space-y-6">
             {!!before && (!older.data || older.hasNextPage) && (
               <Button
                 disabled={older.isFetching}
@@ -195,7 +195,7 @@ export function BotChat({
           </Icon>
         </div>
       )}
-      <div className="mx-auto w-full max-w-3xl px-5">
+      <div className="mx-auto w-full max-w-4xl px-5">
         {chat.error && !working && (
           <div role="alert" className="text-destructive">
             回复中断

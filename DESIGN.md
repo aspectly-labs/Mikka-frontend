@@ -41,6 +41,12 @@ Use one three-pane shell where screen width and content justify it: global navig
 - Use native UI SDK behaviors and approved libraries for focus/selection/drag/resize rather than implementing unsafe low-level interactions. Do not install Dockview or an entire competing layout framework by default. State contract: stable tab IDs, resource identity, active tab, ordered tab list, close fallback, width, collapse and scope. Closing a panel must not cancel a task/terminal session unless explicitly requested; release hidden renderer resources safely. Do not share sensitive tab state across users or workspaces.
 - Keep animation subtle; honor reduced motion and make resizing/overflow smooth. Test keyboard-only interactions, accessibility, narrow width, resize, focus restoration and multiple open tabs.
 
+### Bot and Thread work surfaces
+
+Use the [Capy Thread](https://docs.capy.ai/threads) and [Captain](https://docs.capy.ai/captains) flows within this shell. The workspace strip opens a new Thread draft. Inside a conversation each group opens its own resource picker through the same tab pattern. Keep the original chat mounted and keep drafts keyed by conversation. Store panel identities and selection per browser tab, account, workspace and conversation. Recheck access on every resource read.
+
+Navigation starts at 240px with a 224–330px range. The conversation starts at 62% when split. Reserve 208px per group for the shared touch controls. At 767px and below, combine the groups in one strip and show one active surface. Keep the navigation drawer separate.
+
 ## 5. Agent Chat
 
 One ThreadScreen, header, message list/renderer, Composer, ModelPicker, slash command registry, mention/resource selector and attachment handling. The Composer must support keyboard selection, IME composition (including Chinese), multiline entry, send/stop state, dynamic slash commands and @ references. Source of executable commands and capability/authorization is the backend; presentation shortcuts may be local. Avoid duplicating action handlers across toolbar, palette and slash entry.

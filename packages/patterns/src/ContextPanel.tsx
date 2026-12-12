@@ -1,8 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Pull, type Detail, type Environment, type Chat } from '@mikka/client'
-import { Button } from '@mikka/ui'
+import { useState } from 'react'
+import { Button, Input } from '@mikka/ui'
 import { GitPullRequest, RefreshCw, ExternalLink, ChevronRight, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
+import { pages } from './NavigationSidebar'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
 
@@ -46,20 +48,51 @@ function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView;
   )
 }
 
+function Results({ scope, search, open }: { scope: string; search: string; open: OpenView }) {
+  const list = useDirectory(scope, { search, state: 'all', pullState: 'all' })
+  const rows = list.error ? [] : (list.data?.pages.flatMap((page) => page.items) ?? [])
+  return (
+    <section>
+      <Notice error={list.error} retry={list.refetch} />
+      {list.isPending && <p role="status">加载中…</p>}
+      {list.isSuccess && !rows.length && !list.hasNextPage && (
+        <p className="text-muted-foreground">未找到线程</p>
+      )}
+      {rows.map((row) => (
+        <ThreadLink key={row.directoryId} item={row} open={open}>
+          <MessagesSquare />
+          <span className="truncate">{row.title || '工作线程'}</span>
+        </ThreadLink>
+      ))}
+      {list.hasNextPage && (
+        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
+          加载更多
+        </Button>
+      )}
+    </section>
+  )
+}
+
 export function ContextPanel({
   scope,
   threadId,
   bot,
   environments,
   open,
+  tabs,
+  summary,
 }: {
   scope: string
   threadId?: string
   bot?: Bot
   environments: Environment[]
   open: OpenView
+  tabs: { id: string; label: string }[]
+  summary: boolean
 }) {
   const client = useQueryClient()
+  const [term, setTerm] = useState('')
+  const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
   const env = environments.find((e) => e.id === bot?.environmentId)
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
   const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
@@ -67,7 +100,7 @@ export function ContextPanel({
   const list = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => api.pulls(threadId!, signal),
-    enabled: !!threadId && !!history.data?.thread.ownedByCurrentUser && !history.error,
+    enabled: summary && !!threadId && !!history.data?.thread.ownedByCurrentUser && !history.error,
   })
   const change = useMutation({
     mutationFn: async (pull: Pull | null) => {
@@ -90,81 +123,119 @@ export function ContextPanel({
   })
   return (
     <aside aria-label="上下文" className="workspace-nav h-full overflow-y-auto p-3 space-y-4">
-      {bot && (
-        <>
-          <WorkspaceLinks scope={scope} open={open} pulls={false} />
-          <WorkspaceLinks scope={scope} open={open} pulls />
-          {env && (
-            <section className="space-y-2">
-              <h3 className="text-muted-foreground">工作环境</h3>
-              <p>{env.name}</p>
-              {env.repositoryKeys.map((repo) => (
-                <p key={repo} className="break-all">
-                  {repo}
-                </p>
-              ))}
-            </section>
-          )}
-          {!chat.error && chat.data && !!Object.keys(chat.data.artifacts).length && (
-            <section className="space-y-2">
-              <h3 className="text-muted-foreground">产物</h3>
-              {Object.values(chat.data.artifacts).map((a) => (
-                <p key={a.id}>
-                  {a.title} · v{a.latestVersion}
-                </p>
-              ))}
-            </section>
-          )}
-        </>
+      <Input
+        type="search"
+        aria-label="查找工作线程"
+        placeholder="查找工作线程"
+        maxLength={120}
+        value={term}
+        onChange={(event) => setTerm(event.currentTarget.value)}
+      />
+      {matches.length > 0 && (
+        <section>
+          <h3 className="rounded-md bg-muted px-2 py-1 text-xs font-medium">已打开</h3>
+          {matches.map((tab) => (
+            <Button key={tab.id} variant="row" onClick={() => open(tab.id)}>
+              <span className="truncate">{tab.label}</span>
+            </Button>
+          ))}
+        </section>
       )}
-      {threadId && !history.error && history.data && (
+      {term.trim() ? (
+        <Results scope={scope} search={term.trim()} open={open} />
+      ) : (
         <>
-          <h2 className="font-semibold wrap-anywhere">{history.data.thread.detail.name || '工作线程'}</h2>
-          {history.data.thread.ownedByCurrentUser && (
-            <section>
-              <div className="flex items-center gap-2 pb-3">
-                <GitPullRequest />
-                <h3 className="font-medium">拉取请求</h3>
-              </div>
-              <Notice error={list.error} retry={list.refetch} />
-              {list.isPending && <p role="status">加载中…</p>}
-              {!list.error && list.data === null && <p>暂时无法读取拉取请求</p>}
-              {!list.error && list.data?.length === 0 && (
-                <p className="text-muted-foreground">暂无拉取请求</p>
-              )}
-              {!list.error &&
-                list.data?.map((p, i) => (
-                  <article key={p.url + i} className="py-4 space-y-2 border-t">
-                    <p className="text-xs text-muted-foreground break-all">
-                      {p.repo} #{p.number} · {pullState[p.state]}
-                    </p>
-                    {p.url.startsWith('https://github.com/') && (
-                      <a
-                        className="flex items-center gap-2 font-medium hover:underline wrap-anywhere"
-                        href={p.url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {p.title || p.url}
-                        <ExternalLink />
-                      </a>
-                    )}
-                    {(p.autoMerge || (p.state === 'open' && /^[a-f0-9]{40}$/.test(p.headSha ?? ''))) && (
-                      <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate(p)}>
-                        {p.autoMerge ? '取消自动合并' : '检查通过后合并'}
-                      </Button>
-                    )}
-                  </article>
-                ))}
-              {!list.error && list.data?.some((p) => p.autoMerge) && (
-                <Button disabled={change.isPending} onClick={() => change.mutate(null)}>
-                  <RefreshCw />
-                  同步并尝试合并
+          <div className="flex items-center flex-wrap">
+            {pages
+              .filter(([id]) => ['threads', 'pulls', 'environments'].includes(id))
+              .map(([id, label, Symbol]) => (
+                <Button key={id} aria-label={'打开' + label} onClick={() => open(id)}>
+                  <Symbol />
+                  {label}
                 </Button>
+              ))}
+          </div>
+          {summary && bot && (
+            <>
+              <WorkspaceLinks scope={scope} open={open} pulls={false} />
+              <WorkspaceLinks scope={scope} open={open} pulls />
+              {env && (
+                <section className="space-y-2">
+                  <h3 className="text-muted-foreground">工作环境</h3>
+                  <p>{env.name}</p>
+                  {env.repositoryKeys.map((repo) => (
+                    <p key={repo} className="break-all">
+                      {repo}
+                    </p>
+                  ))}
+                </section>
               )}
-              <Notice error={change.error} />
-              {change.isSuccess && <p role="status">{change.data}</p>}
-            </section>
+              {!chat.error && chat.data && !!Object.keys(chat.data.artifacts).length && (
+                <section className="space-y-2">
+                  <h3 className="text-muted-foreground">产物</h3>
+                  {Object.values(chat.data.artifacts).map((a) => (
+                    <p key={a.id}>
+                      {a.title} · v{a.latestVersion}
+                    </p>
+                  ))}
+                </section>
+              )}
+            </>
+          )}
+          {summary && threadId && !history.error && history.data && (
+            <>
+              <h2 className="font-semibold wrap-anywhere">{history.data.thread.detail.name || '工作线程'}</h2>
+              {history.data.thread.ownedByCurrentUser && (
+                <section>
+                  <div className="flex items-center gap-2 pb-3">
+                    <GitPullRequest />
+                    <h3 className="font-medium">拉取请求</h3>
+                  </div>
+                  <Notice error={list.error} retry={list.refetch} />
+                  {list.isPending && <p role="status">加载中…</p>}
+                  {!list.error && list.data === null && <p>暂时无法读取拉取请求</p>}
+                  {!list.error && list.data?.length === 0 && (
+                    <p className="text-muted-foreground">暂无拉取请求</p>
+                  )}
+                  {!list.error &&
+                    list.data?.map((p, i) => (
+                      <article key={p.url + i} className="py-4 space-y-2 border-t">
+                        <p className="text-xs text-muted-foreground break-all">
+                          {p.repo} #{p.number} · {pullState[p.state]}
+                        </p>
+                        {p.url.startsWith('https://github.com/') && (
+                          <a
+                            className="flex items-center gap-2 font-medium hover:underline wrap-anywhere"
+                            href={p.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {p.title || p.url}
+                            <ExternalLink />
+                          </a>
+                        )}
+                        {(p.autoMerge || (p.state === 'open' && /^[a-f0-9]{40}$/.test(p.headSha ?? ''))) && (
+                          <Button
+                            variant="outline"
+                            disabled={change.isPending}
+                            onClick={() => change.mutate(p)}
+                          >
+                            {p.autoMerge ? '取消自动合并' : '检查通过后合并'}
+                          </Button>
+                        )}
+                      </article>
+                    ))}
+                  {!list.error && list.data?.some((p) => p.autoMerge) && (
+                    <Button disabled={change.isPending} onClick={() => change.mutate(null)}>
+                      <RefreshCw />
+                      同步并尝试合并
+                    </Button>
+                  )}
+                  <Notice error={change.error} />
+                  {change.isSuccess && <p role="status">{change.data}</p>}
+                </section>
+              )}
+            </>
           )}
         </>
       )}

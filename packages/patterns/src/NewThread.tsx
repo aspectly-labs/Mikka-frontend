@@ -205,7 +205,7 @@ export function NewThread({
   }
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center px-4 py-8 sm:px-7">
+      <div className="mx-auto flex min-h-full max-w-178 flex-col justify-center px-4 py-8 sm:px-7">
         <h1 className="mb-4 text-xl font-semibold">新建线程</h1>
         <div className="flex flex-wrap items-center text-muted-foreground">
           <Picker

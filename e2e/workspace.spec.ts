@@ -847,6 +847,98 @@ test('overflow holds only hidden tabs and keeps the selected tab visible after r
   await accessible(page)
 })
 
+test('Bot and adjacent thread keep independent drafts across resource tabs and responsive changes', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const editor = page.getByRole('textbox', { name: '消息', exact: true })
+  await editor.fill('主对话草稿')
+  const side = page.getByRole('navigation', { name: '侧栏标签' })
+  const main = page.getByRole('navigation', { name: '对话标签' })
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const width = () => side.evaluate((el) => el.parentElement!.getBoundingClientRect().width)
+  await expect
+    .poll(() => nav.evaluate((el) => el.parentElement!.getBoundingClientRect().width))
+    .toBeCloseTo(240, 0)
+  await expect.poll(width).toBeCloseTo(455, -1)
+  const handle = page.getByRole('separator', { name: '调整详情宽度' })
+  await handle.press('ArrowLeft')
+  await expect.poll(width).toBeCloseTo(480, -1)
+  await page.getByRole('searchbox', { name: '查找工作线程' }).fill('文档')
+  await page.getByRole('complementary', { name: '上下文' }).getByText('校对文档').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await expect(side.getByText('校对文档')).toBeVisible()
+  expect(new URL(page.url()).searchParams.has('view')).toBe(false)
+  await editor.last().fill('旁边的草稿')
+  await side.getByText('工具').click()
+  await button(page, '打开PR').click()
+  await expect(page.getByRole('heading', { name: 'PR' })).toBeVisible()
+  await side.getByRole('button', { name: 'PR', exact: true }).press('Delete')
+  await expect(editor.last()).toHaveValue('旁边的草稿')
+  await expect(editor.first()).toHaveValue('主对话草稿')
+  await page.setViewportSize({ width: 767, height: 820 })
+  await expect(side).toHaveCount(0)
+  await expect(main.getByText('校对文档')).toBeVisible()
+  await expect(editor).toHaveValue('旁边的草稿')
+  await main.getByText('聊天').click()
+  await expect(editor).toHaveValue('主对话草稿')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(editor.last()).toHaveValue('旁边的草稿')
+  await button(page, '线程上下文').click()
+  await expect(editor).toHaveValue('主对话草稿')
+  await button(page, '线程上下文').click()
+  await expect.poll(width).toBeCloseTo(480, -1)
+  await page.reload()
+  await expect(side.getByText('校对文档')).toBeVisible()
+  await expect.poll(width).toBeCloseTo(480, -1)
+  await accessible(page)
+})
+
+test('a long Bot conversation keeps its reading position when opening tools in either pane', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const items = Array.from({ length: 80 }, (_, position) => ({
+    position,
+    from: 'person',
+    text: '记录 ' + position,
+    tools: [],
+    createdAt: '2026-12-01T12:00:00Z',
+  }))
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'coordinator.syncCoordinatorChat') return route.fallback()
+    const chat = { botId: bot.id, items, working: false, enabled: true, error: null, artifacts: {} }
+    return route.fulfill({ json: { version: 1, ok: true, result: { chat } } })
+  })
+  await page.goto('/')
+  const navHandle = page.getByRole('separator', { name: '调整导航宽度' })
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const navWidth = () => nav.evaluate((el) => el.parentElement!.getBoundingClientRect().width)
+  await navHandle.press('ArrowRight')
+  await expect.poll(navWidth).toBeCloseTo(248, 0)
+  await navHandle.press('Shift+ArrowRight')
+  await expect.poll(navWidth).toBeCloseTo(280, 0)
+  await navHandle.dblclick()
+  await expect.poll(navWidth).toBeCloseTo(240, 0)
+  const message = page.getByText('记录 25', { exact: true })
+  await message.scrollIntoViewIfNeeded()
+  await expect(button(page, '回到底部')).toBeVisible()
+  const top = () => message.evaluate((el) => el.getBoundingClientRect().top)
+  const before = await top()
+  await button(page, '线程上下文').click()
+  await button(page, '打开环境').click()
+  await expect(page.getByRole('heading', { name: '工作区环境' })).toBeVisible()
+  await button(page, '线程上下文').click()
+  await button(page, '对话标签添加工具').click()
+  await expect(page.getByRole('searchbox', { name: '查找工作线程' })).toBeVisible()
+  await button(page, '主区工具').press('Delete')
+  await expect.poll(top).toBeCloseTo(before, 0)
+  await expect(button(page, '聊天')).toBeFocused()
+})
+
 test('the Bot overview keeps the directory cursor across a chat-only page', async ({ page }) => {
   await mockWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -872,39 +964,59 @@ test('the Bot overview keeps the directory cursor across a chat-only page', asyn
   await expect(page.getByText('检查文档内容')).toBeVisible()
 })
 
-test('a delayed historical lookup respects the latest sidebar selection', async ({ page }) => {
-  await mockWorkspace(page)
-  const historicalId = crypto.randomUUID()
-  let release!: () => void
-  const waiting = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route('**/mikka/api/rpc', async (route) => {
-    const { action, args } = route.request().postDataJSON()
-    if (action === 'task-runs.listConversations') {
-      const row = { kind: 'run', id: directoryId, title: '历史工作', state: 'idle', unread: false }
-      const items = [row, { ...row, id: id, threadId: id, title: '最新工作' }]
-      return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
-    }
-    if (action === 'agents.getIssueThread' && args[1] === directoryId) {
-      await waiting
-      return route.fulfill({ json: { version: 1, ok: true, result: { thread: { threadId: historicalId } } } })
-    }
-    return route.fallback()
-  })
-  await page.goto('/')
-  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
-  const historical = nav.getByRole('button', { name: /历史工作/ })
-  const latest = nav.getByRole('button', { name: /最新工作/ })
-  await historical.click()
-  await expect(historical).toBeDisabled()
-  await latest.click()
-  await expect(latest).toHaveAttribute('aria-current', 'page')
-  release()
-  await expect(historical).toBeEnabled()
-  await expect(latest).toHaveAttribute('aria-current', 'page')
-  expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
-})
+for (const destination of ['sidebar', 'adjacent pane']) {
+  test(
+    'a delayed historical lookup respects the latest selection in the ' + destination,
+    async ({ page }) => {
+      await mockWorkspace(page)
+      const historicalId = crypto.randomUUID()
+      let release!: () => void
+      const waiting = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await page.route('**/mikka/api/rpc', async (route) => {
+        const { action, args } = route.request().postDataJSON()
+        if (action === 'task-runs.listConversations') {
+          const row = { kind: 'run', id: directoryId, title: '历史工作', state: 'idle', unread: false }
+          const items = [row, { ...row, id: id, threadId: id, title: '最新工作' }]
+          return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
+        }
+        if (action === 'agents.getIssueThread' && args[1] === directoryId) {
+          await waiting
+          return route.fulfill({
+            json: { version: 1, ok: true, result: { thread: { threadId: historicalId } } },
+          })
+        }
+        return route.fallback()
+      })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto('/')
+      const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+      const historical = nav.getByRole('button', { name: /历史工作/ })
+      const latest = nav.getByRole('button', { name: /最新工作/ })
+      await historical.click()
+      await expect(historical).toBeDisabled()
+      if (destination === 'adjacent pane') {
+        await page.getByRole('searchbox', { name: '查找工作线程' }).fill('最新')
+        await page.getByRole('complementary', { name: '上下文' }).getByText('最新工作').click()
+        const side = page.getByRole('navigation', { name: '侧栏标签' })
+        await expect(side.getByText('校对文档')).toBeVisible()
+        release()
+        await expect(historical).toBeEnabled()
+        await expect(side.getByText('校对文档')).toBeVisible()
+        await expect(page.getByText('检查文档内容')).toBeVisible()
+        expect(new URL(page.url()).searchParams.has('view')).toBe(false)
+        return
+      }
+      await latest.click()
+      await expect(latest).toHaveAttribute('aria-current', 'page')
+      release()
+      await expect(historical).toBeEnabled()
+      await expect(latest).toHaveAttribute('aria-current', 'page')
+      expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+    },
+  )
+}
 
 test('directory entries need a persistent thread identity before navigation', async ({ page }) => {
   await mockWorkspace(page)

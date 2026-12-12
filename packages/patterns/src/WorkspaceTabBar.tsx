@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, DropdownMenu } from '@mikka/ui'
-import { Bot, ChevronDown, MessageSquare, Settings, X, Plus } from 'lucide-react'
+import { Bot, ChevronDown, MessageSquare, Settings, X, Plus, Search } from 'lucide-react'
 import { Icon, useMedia } from './controls'
 import { pages } from './NavigationSidebar'
 
 function symbol(view: string) {
+  if (view === 'tools' || view === 'main-tools') return Search
   if (view === 'settings') return Settings
   if (view.startsWith('thread:')) return MessageSquare
   return pages.find(([key]) => key === view.split(':')[0])?.[2] ?? Bot
@@ -14,17 +15,17 @@ function symbol(view: string) {
 function layout(tabs: string[], active: string, width: number, touch: boolean) {
   const available = width - (touch ? 44 : 28)
   // Touch tabs reserve a permanent close target. Compact desktop tabs prioritize the title.
-  const slot = (touch || width < 480 ? 144 : 72) + 2
-  const capacity = (space: number) => Math.max(1, 1 + Math.floor((space - 152) / slot))
-  const count = tabs.length <= capacity(available) ? tabs.length : capacity(available - 46)
+  const slot = (touch || width < 480 ? 144 : 72) + 6
+  const capacity = (space: number) => Math.max(1, 1 + Math.floor((space - 156) / slot))
+  const count = tabs.length <= capacity(available) ? tabs.length : capacity(available - 50)
   const visible = tabs.slice(0, count)
   if (!visible.includes(active)) visible[count - 1] = active
   const hidden = tabs.filter((id) => !visible.includes(id))
-  const budget = available - (hidden.length ? 46 : 0) - 2 * count
-  const even = Math.min(200, budget / count)
+  const budget = available - (hidden.length ? 50 : 0) - 6 * count
+  const even = Math.min(224, budget / count)
   const selected = count === 1 ? even : Math.max(150, even)
   const other = count === 1 ? 0 : (budget - selected) / (count - 1)
-  return { visible, hidden, selected, other: Math.min(200, other) }
+  return { visible, hidden, selected, other: Math.min(224, other) }
 }
 
 export function WorkspaceTabBar({
@@ -35,6 +36,9 @@ export function WorkspaceTabBar({
   recent,
   title,
   add,
+  pane,
+  anchor,
+  onEmpty,
 }: {
   tabs: string[]
   active: string
@@ -43,6 +47,9 @@ export function WorkspaceTabBar({
   recent?: string
   title: (id: string) => string
   add: () => void
+  pane?: string
+  anchor?: string
+  onEmpty?: () => void
 }) {
   const strip = useRef<HTMLElement>(null)
   const refs = useRef(new Map<string, HTMLButtonElement>())
@@ -61,12 +68,14 @@ export function WorkspaceTabBar({
     requestAnimationFrame(() => refs.current.get(id)?.focus())
   }
   function keep(remaining: string[], fallback: string) {
+    if (anchor && !remaining.includes(anchor)) remaining.unshift(anchor)
     const next = remaining.includes(active) ? active : fallback
     replace(remaining, next)
     focus(next)
   }
   function close(index: number) {
-    if (tabs.length < 2) return
+    if (tabs[index] === anchor) return
+    if (tabs.length < 2) return onEmpty?.()
     keep(tabs.toSpliced(index, 1), tabs[index + 1] ?? tabs[index - 1])
   }
   function move(index: number, next: number) {
@@ -93,8 +102,8 @@ export function WorkspaceTabBar({
   return (
     <nav
       ref={strip}
-      aria-label="工作区标签"
-      className="workspace-tabs flex flex-1 min-w-0 items-center gap-0.5"
+      aria-label={pane ?? '工作区标签'}
+      className="workspace-tabs flex flex-1 min-w-0 items-center gap-1.5"
     >
       {width > 0 &&
         visible.map((id) => {
@@ -102,17 +111,14 @@ export function WorkspaceTabBar({
           const name = title(id)
           const current = active === id
           const size = current ? selected : other
-          const Symbol = symbol(id)
-          const actions =
-            tabs.length === 1
-              ? []
-              : [
-                  { id: 'close', label: '关闭标签页', action: () => close(index) },
-                  { id: 'others', label: '关闭其他标签页', action: () => keep([id], id) },
-                ]
-          if (index > 0)
+          const Symbol = id === 'chat' ? MessageSquare : symbol(id)
+          const closable = id !== anchor && (tabs.length > 1 || !!onEmpty)
+          const actions = closable ? [{ id: 'close', label: '关闭标签页', action: () => close(index) }] : []
+          if (tabs.some((tab) => tab !== id && tab !== anchor))
+            actions.push({ id: 'others', label: '关闭其他标签页', action: () => keep([id], id) })
+          if (tabs.slice(0, index).some((tab) => tab !== anchor))
             actions.push({ id: 'left', label: '关闭左侧标签页', action: () => keep(tabs.slice(index), id) })
-          if (index < tabs.length - 1)
+          if (tabs.slice(index + 1).some((tab) => tab !== anchor))
             actions.push({
               id: 'right',
               label: '关闭右侧标签页',
@@ -167,7 +173,7 @@ export function WorkspaceTabBar({
                   {size >= (touch ? 180 : 130) && <Symbol />}
                   <span className="truncate">{name}</span>
                 </Button>
-                {tabs.length > 1 && size >= 96 && (
+                {closable && size >= 96 && (
                   <Icon label={'关闭 ' + name} action={() => close(index)}>
                     <X />
                   </Icon>
@@ -176,12 +182,12 @@ export function WorkspaceTabBar({
             </DropdownMenu>
           )
         })}
-      <Icon label="新建标签页" action={add}>
+      <Icon label={pane ? pane + '添加工具' : '新建标签页'} action={add}>
         <Plus />
       </Icon>
       {hidden.length > 0 && (
         <DropdownMenu
-          label="更多标签页"
+          label={pane ? '更多' + pane : '更多标签页'}
           items={hidden.map((id) => ({
             id,
             label: title(id),

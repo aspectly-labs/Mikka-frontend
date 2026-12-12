@@ -111,7 +111,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
           pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
         }}
       >
-        <div className="mx-auto max-w-3xl space-y-6 p-6">
+        <div className="mx-auto max-w-4xl space-y-6 p-6">
           {before && (
             <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
               加载更早的消息

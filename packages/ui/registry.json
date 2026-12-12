@@ -73,7 +73,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/resizable.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Use horizontal layout and keyboard handle. Limit API to one optional side panel.",
+    "adaptation": "Use horizontal groups with a scoped pixel width for navigation and a percentage split for resources. Use the SDK controller for double-click reset and keyboard steps.",
     "test": "e2e/workspace.spec.ts"
   },
   "MessageInput": {
