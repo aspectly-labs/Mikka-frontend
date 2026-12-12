@@ -484,6 +484,13 @@ test('a manual automation run retains its request across tabs and actions on oth
   await nav.getByText('收件箱').click()
   await nav.getByText('自动化').click()
   await expect(run.first()).toBeDisabled()
+  const switcher = '**/mikka/api/workspace/switcher'
+  await page.route(switcher, (route) => route.fulfill({ status: 503 }))
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(button(page, '重试')).toBeVisible()
+  await page.unroute(switcher)
+  await button(page, '重试').click()
+  await expect(run.first()).toBeDisabled()
   release()
   await expect(page.getByRole('alert')).toBeVisible()
   await run.last().click()
