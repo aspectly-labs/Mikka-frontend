@@ -66,11 +66,12 @@ export function WorkspaceTabBar({
     return () => observer.disconnect()
   }, [])
   const { visible, hidden, selected, other } = layout(tabs, active, width, touch)
-  function focus(id: string, restore = false) {
+  function focus(id: string, previous?: HTMLButtonElement) {
     requestAnimationFrame(() => {
       const button = refs.get(id)
-      if (!restore) (button ?? refs.get(active))?.focus()
-      else if (document.activeElement === document.body) button?.focus()
+      if (!previous) (button ?? refs.get(active))?.focus()
+      // Ref callbacks also detach on ordinary renders. Only restore a replaced tab.
+      else if (button !== previous && document.activeElement === document.body) button?.focus()
     })
   }
   function open(id: string) {
@@ -167,7 +168,8 @@ export function WorkspaceTabBar({
                   ref={(node) => {
                     if (node) refs.set(id, node)
                     else {
-                      if (shared && refs.get(id) === document.activeElement) focus(id, true)
+                      const previous = refs.get(id)
+                      if (shared && previous === document.activeElement) focus(id, previous)
                       refs.delete(id)
                     }
                   }}
