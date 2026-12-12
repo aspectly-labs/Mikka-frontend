@@ -26,6 +26,18 @@ Vite forwards `/mikka/api/` and gateway socket upgrades under `/mikka/v1/live/` 
 
 For a shared PR preview, use a stable protected preview URL and a separate backend and database. Set the backend's `BETTER_AUTH_URL` to that preview URL. Preview access controls who can open the deployment. Mikka checks account and workspace access on each request.
 
+### Open a development workspace without typing a password
+
+Run `pnpm dev:web:agent` from the frontend root after starting the isolated backend in step 1. It starts Vite, leases a test account pair and opens a dedicated Chromium window signed in through Better Auth. Keep the window open while editing. Close it or press Ctrl+C to release the pair. Use `pnpm dev:web:agent --check` for a headless check of account identity, reload, sign-out and cleanup.
+
+Configure the runner once in the isolated Linux environment.
+
+1. Install Chromium with `pnpm exec playwright install --with-deps chromium`. The interactive command requires a display and port 5180 available.
+2. Use the backend [test account runner](https://github.com/aspectly-labs/Mikka/blob/main/docs/test-accounts.md) environment in the parent shell. Export `MIKKA_LOCAL_TEST_ACCOUNTS=1`, an absolute `MIKKA_TEST_ENVIRONMENT_FILE`, the matching `MIKKA_TEST_DEPLOYMENT_SHA` and the runner's isolated `E2E_DATABASE_URL`, `MIKKA_DATABASE_URL` and `DATABASE_URL`. Keep database credentials in the runner's secret store.
+3. Export `BETTER_AUTH_URL=http://127.0.0.1:5180` and `MIKKA_API_ORIGIN=http://localhost:3110` in that shell. Set `MIKKA_BACKEND_DIR` to the installed backend checkout if it differs from `../Mikka`. Vite loads its local env files after the runner validates the environment.
+
+The local backend grants credits and the app records the time zone on first use. Each launch therefore quarantines one pair after closing. With provisioning enabled, the runner adds one pair when all previous pairs are quarantined, up to 32 pairs. At the limit, start a fresh isolated test environment. Use the regular `pnpm dev:web` flow above for a persistent personal development workspace.
+
 ### Test with isolated accounts
 
 Use a fresh browser context for authentication cases. For real integration, the backend runner owns [test account leases](https://github.com/aspectly-labs/Mikka/blob/main/docs/test-accounts.md) and the isolated database. Assign a separate pair to each parallel worker that writes data. Keep the browser context within the lease, register its sessions with the runner and close it before release. Report writes as dirty and verify cleanup. The browser adapter for settings blocks WebSockets, so use the live gateway integration runner for multi-window tests.
