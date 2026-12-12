@@ -9,7 +9,8 @@ export type Draft = Extras & {
   text: string
   submissionId?: string
   dispatch?: Submission['dispatch']
-  receiptBotId?: string
+  pendingDispatch?: Submission
+  awaitingReceipt?: boolean
   withTask?: boolean
   machineId?: string
   agentId?: string

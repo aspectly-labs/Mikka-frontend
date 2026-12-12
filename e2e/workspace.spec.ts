@@ -476,9 +476,11 @@ test('independent creation retries the same device request and never dispatches 
 })
 
 test('an accepted dispatch keeps its draft until the original receipt is confirmed', async ({ page }) => {
-  await mockWorkspace(page)
+  const { sockets } = await mockWorkspace(page)
   const submissions: string[] = []
+  const requests: unknown[] = []
   await page.route('**/mikka/api/agents**', (route) => {
+    requests.push({ url: route.request().url(), body: route.request().postDataJSON() })
     submissions.push(route.request().headers()['x-mikka-submission-id'])
     if (submissions.length === 1) return route.abort()
     return route.fulfill({ status: 202, json: { sessionId: id, deliveryId: directoryId } })
@@ -486,6 +488,10 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   let reads = 0
   await page.route('**/mikka/api/rpc', (route) => {
     const { action, args } = route.request().postDataJSON()
+    if (action === 'bots.listBotsForWorkspace' && submissions.length) {
+      const result = [{ ...bot, id: directoryId, name: '新协调员' }]
+      return route.fulfill({ json: { version: 1, ok: true, result } })
+    }
     if (action !== 'issues.getDispatchedTaskReceipt') return route.fallback()
     expect(args).toEqual([{ workspaceId: workspace.id, botId: bot.id, requestId: submissions[0] }])
     reads++
@@ -512,7 +518,12 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await expect(button(page, '重试派发')).toBeVisible()
   await expect(page.getByLabel('创建方式')).toBeDisabled()
   await expect(input).not.toBeEditable()
+  await expect.poll(() => sockets.size).toBeGreaterThan(0)
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'bot_list', id: directoryId, rev: 1 }))
+  await expect(page.getByText('新协调员').first()).toBeVisible()
   await button(page, '重试派发').click()
+  await expect.poll(() => requests.length).toBe(2)
+  expect(requests[1]).toEqual(requests[0])
   await expect(button(page, '查询回执')).toBeVisible()
   await expect(page.getByText(/已提交/)).toHaveCount(0)
   await page
