@@ -33,6 +33,41 @@ const patternOwners = new Set([
   'commandRegistry',
 ])
 
+// Resolve local JSX bindings without loading the dependency tree. A same-named
+// function parameter must not count as rendering the imported SDK primitive.
+function rendersPrimitive(ast, name, record) {
+  const options = { noLib: true, noResolve: true, types: [], jsx: ts.JsxEmit.Preserve }
+  const host = ts.createCompilerHost(options)
+  host.getSourceFile = (file) => (file === ast.fileName ? ast : undefined)
+  const checker = ts.createProgram([ast.fileName], options, host).getTypeChecker()
+  const control = ast.statements.find(
+    (statement) =>
+      ts.isFunctionDeclaration(statement) &&
+      statement.name?.text === name &&
+      statement.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword),
+  )
+  function usesImport(node) {
+    if (ts.isFunctionLike(node)) return false
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const binding = checker.getSymbolAtLocation(node.tagName)?.declarations?.[0]
+      if (binding && ts.isImportSpecifier(binding)) {
+        const clause = binding.parent.parent
+        return (
+          !binding.isTypeOnly &&
+          !clause.isTypeOnly &&
+          (binding.propertyName ?? binding.name).text === record.primitiveExport &&
+          clause.parent.moduleSpecifier.text === record.primitive
+        )
+      }
+    }
+    return ts.forEachChild(node, usesImport)
+  }
+  return control?.body?.statements.some(
+    (statement) =>
+      ts.isReturnStatement(statement) && statement.expression && usesImport(statement.expression),
+  )
+}
+
 // Check module specifiers before resolution. A relative path to a workspace
 // package can resolve to the same physical file as its public export.
 export function inspect(file, source, registry) {
@@ -41,8 +76,10 @@ export function inspect(file, source, registry) {
   const inUI = file.startsWith(shared)
   const layer = file.split('/').slice(0, 2).join('/')
   const inClient = layer === 'packages/client'
-  const record = Object.values(registry).find((item) => shared + item.file === file)
+  const entry = Object.entries(registry).find(([, item]) => shared + item.file === file)
+  const record = entry?.[1]
   const components = new Set(Object.keys(registry))
+  const uiImports = new Set()
   const factories = new Set(['createElement', 'jsx', 'jsxs'])
   function reject(node, rule, detail) {
     const { line } = ast.getLineAndCharacterOfPosition(node.getStart())
@@ -79,7 +116,7 @@ export function inspect(file, source, registry) {
         const bindings = node.importClause?.namedBindings
         if (bindings && ts.isNamespaceImport(bindings)) reject(node, 'U03', 'Use named imports')
         if (bindings && ts.isNamedImports(bindings)) {
-          for (const item of bindings.elements) components.add(item.name.text)
+          for (const item of bindings.elements) uiImports.add(item.name.text)
         }
       }
       return
@@ -133,8 +170,14 @@ export function inspect(file, source, registry) {
     }
   }
   function visit(node) {
-    if (ts.isImportDeclaration(node) || (ts.isExportDeclaration(node) && node.moduleSpecifier))
-      checkImport(node, node.moduleSpecifier)
+    if (ts.isExportDeclaration(node) && node.moduleSpecifier) checkImport(node, node.moduleSpecifier)
+    if (ts.isExportSpecifier(node) && uiImports.has((node.propertyName ?? node.name).text))
+      reject(node, 'U03', 'Import shared components directly')
+    if (
+      (ts.isExportAssignment(node) && uiImports.has(node.expression.getText())) ||
+      (ts.isVariableDeclaration(node) && uiImports.has(node.initializer?.getText()))
+    )
+      reject(node, 'U03', 'Use the named UI import directly')
     if (ts.isImportEqualsDeclaration(node)) reject(node, 'A01', 'Use ESM')
     if (ts.isCallExpression(node)) {
       const callee = node.expression.getText()
@@ -199,7 +242,12 @@ export function inspect(file, source, registry) {
     }
     for (const name of components) if (!exports.has(name)) reject(ast, 'U01', 'Missing export ' + name)
   }
+  for (const statement of ast.statements) {
+    if (ts.isImportDeclaration(statement)) checkImport(statement, statement.moduleSpecifier)
+  }
   ts.forEachChild(ast, visit)
+  if (entry && !rendersPrimitive(ast, entry[0], record))
+    reject(ast, 'U01', 'Render the registered UI SDK import')
   return issues
 }
 

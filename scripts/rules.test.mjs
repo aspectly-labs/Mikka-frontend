@@ -32,6 +32,9 @@ test.each([
   ['U01', 'export * from "@ui-sdk/react/input"'],
   ['U01', 'import("@ui-sdk/react/dialog")'],
   ['U03', 'export { Button } from "@mikka/ui"'],
+  ['U03', 'import { Button } from "@mikka/ui"; export { Button as SharedButton }'],
+  ['U03', 'import { Button as Local } from "@mikka/ui"; export default Local'],
+  ['U03', 'import { Button as Local } from "@mikka/ui"; export const Save = Local'],
   ['U03', 'import * as Widgets from "@mikka/ui"'],
   ['U01', '<button>Save</button>'],
   ['U01', '<input type="file"/>'],
@@ -68,6 +71,21 @@ test('no custom controls even inside shared', () => {
   expect(inspect('packages/ui/src/extra.tsx', 'export const Extra = () => null', registry)[0]).toContain(
     'U01',
   )
+})
+test.each([
+  '// @ui-sdk/react/button\nexport function Button(){return <span/>}',
+  'import type { Button as B } from "@ui-sdk/react/button"; export function Button(){return <B/>}',
+  'import { Button as B } from "@ui-sdk/react/button"; export function Button(){return <span/>}',
+  'import { Button as B } from "@ui-sdk/react/button"; function Example(){return <B/>} export function Button(){return <span/>}',
+  'import { Button as B } from "@ui-sdk/react/button"; export function Button(B){return <B/>}',
+])('U01 requires rendering the registered runtime binding in the control: %s', (source) => {
+  expect(inspect('packages/ui/src/button.tsx', source, registry).some((issue) => issue.includes('U01'))).toBe(
+    true,
+  )
+})
+test('U01 supports a renamed runtime import', () => {
+  const code = 'import { Button as B } from "@ui-sdk/react/button"; export function Button(){return <B/>}'
+  expect(inspect('packages/ui/src/button.tsx', code, registry)).toEqual([])
 })
 test.each(['@radix-ui/react-dialog', '@base-ui/react', '@ark-ui/react', 'react-aria-components'])(
   'rejects transitive %s',

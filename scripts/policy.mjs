@@ -38,7 +38,7 @@ for (const license of Object.keys(licenses)) {
 }
 assert(read('packages/ui/notices/LICENSE.shadcn.md').includes('Copyright (c) 2023 shadcn'))
 for (const [name, item] of Object.entries(registry)) {
-  const source = read('packages/ui/src/' + item.file)
+  assert(existsSync('packages/ui/src/' + item.file), name + ' missing source')
   const dependency = item.primitive.split('/').slice(0, 2).join('/')
   assert.equal(ui.dependencies[dependency], item.version, name + ' primitive version drift')
   assert(
@@ -51,7 +51,7 @@ for (const [name, item] of Object.entries(registry)) {
       new URL(item.presentation).protocol === 'https:',
     name + ' provenance',
   )
-  assert(existsSync(item.test) && source.includes(item.primitive), name + ' missing test or primitive')
+  assert(existsSync(item.test), name + ' missing test')
 }
 if (errors.length) throw new Error(errors.join('\n'))
 console.log(
