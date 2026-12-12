@@ -154,7 +154,7 @@ export function BotChat({
               </Button>
             )}
             <Notice error={older.error} />
-            {[...previous, ...chat.items].map((item) => (
+            {[...previous, ...(visible?.items ?? chat.items)].map((item) => (
               <MessageRenderer
                 name={bot.name}
                 key={item.id ?? item.submissionId ?? item.position}

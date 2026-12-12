@@ -152,10 +152,8 @@ function Workspace({
   })
   const list = bots.error ? [] : (bots.data ?? [])
   const envs = environments.error ? [] : (environments.data?.environments ?? [])
-  const bot =
-    active === 'home'
-      ? (list.find((b) => b.coordinator) ?? list[0])
-      : list.find((b) => 'bot:' + b.id === active)
+  const homeBot = list.find((b) => b.coordinator) ?? list[0]
+  const bot = active === 'home' ? homeBot : list.find((b) => 'bot:' + b.id === active)
   const id = active.startsWith('thread:') ? active.slice(7) : undefined
   const chatKey = bot ? 'bot:' + bot.id : active
   const seed = active === 'home' ? guestDraft : { text: '' }
@@ -176,7 +174,7 @@ function Workspace({
   function title(view: string) {
     if (view === 'settings') return '设置'
     if (view === 'suggestions') return '今日建议'
-    if (view === 'home') return '开始聊天'
+    if (view === 'home') return homeBot?.name ?? '开始聊天'
     if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? 'Bot 聊天'
     const data = client.getQueryData<Detail>([scope, 'thread', view.slice(7)])
     return data?.thread.detail.name || '工作线程'

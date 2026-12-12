@@ -172,7 +172,7 @@ export function Composer({
         )}
       </div>
       {welcome && (
-        <div className="mt-4 flex justify-center gap-2 flex-wrap text-muted-foreground">
+        <div className="mt-4 grid grid-cols-2 gap-2 text-muted-foreground sm:flex sm:flex-wrap sm:justify-center">
           {suggestions.map(([label, Symbol, value]) => (
             <Button variant="outline" key={label} onClick={() => insert(value)}>
               <Symbol />

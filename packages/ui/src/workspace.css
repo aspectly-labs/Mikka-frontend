@@ -66,7 +66,7 @@
   .btn[data-variant='row'] {
     @apply w-full justify-start px-2.5 gap-3;
   }
-  .btn[aria-current='page'],
+  .btn[data-variant='row'][aria-current='page'],
   .btn[aria-pressed='true'] {
     @apply bg-foreground/8 text-sidebar-accent-foreground;
   }
