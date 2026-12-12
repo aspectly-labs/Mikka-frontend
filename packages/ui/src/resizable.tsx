@@ -11,7 +11,7 @@ export function SplitView({ children, detail }: { children: ReactNode; detail?: 
         />
       )}
       {detail && (
-        <ResizablePanel defaultSize="344px" minSize="280px" maxSize="460px">
+        <ResizablePanel defaultSize="288px" minSize="280px" maxSize="460px">
           {detail}
         </ResizablePanel>
       )}

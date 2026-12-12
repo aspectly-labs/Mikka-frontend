@@ -106,10 +106,10 @@
 }
 
 .composer-examples .btn {
-  @apply gap-1.5 px-2 text-xs font-normal;
+  @apply gap-1.5 rounded-full px-2 text-xs sm:px-3 sm:text-sm;
 }
 .composer-examples svg.lucide {
-  @apply size-4;
+  @apply size-4 text-muted-foreground;
 }
 .workspace-nav .btn[aria-current] {
   @apply bg-foreground/8 text-foreground;
@@ -127,7 +127,7 @@
   }
 }
 .workspace-tabs .btn {
-  @apply min-h-0 h-6.5 rounded-md text-xs px-0 gap-1.5;
+  @apply min-h-0 h-8 rounded-md text-xs px-0 gap-1.5;
 }
 .workspace-tabs > .btn {
   @apply w-7;
@@ -150,7 +150,10 @@
   @apply flex items-center rounded-md text-muted-foreground hover:bg-foreground/5;
 }
 .workspace-tab[aria-current='page'] {
-  @apply bg-background text-foreground shadow-sm dark:bg-sidebar-accent dark:ring-1 dark:ring-inset dark:ring-border;
+  @apply bg-background text-foreground shadow-sm ring-1 ring-inset ring-foreground/10 dark:bg-sidebar-accent;
+}
+.workspace-tab[aria-current='page'] .btn:first-child {
+  @apply font-semibold;
 }
 .workspace-tab .btn:first-child {
   @apply flex-1 bg-transparent px-2 justify-start cursor-default;
@@ -169,6 +172,9 @@
 @media (pointer: coarse) {
   .workspace-tabs .btn {
     @apply min-h-11 min-w-11;
+  }
+  .workspace-tab .btn:first-child {
+    @apply pl-2.5 pr-0;
   }
 }
 

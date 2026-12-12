@@ -183,12 +183,13 @@ export function Composer({
       </div>
       {examples && !working && (
         <div
-          className="composer-examples mt-3 flex flex-wrap justify-center gap-1 text-muted-foreground aria-hidden:invisible"
+          className="composer-examples mt-4 flex flex-wrap justify-center gap-2 aria-hidden:invisible"
           aria-hidden={!!text || !!image || disabled}
         >
           {examples.map(([label, Symbol, prompt]) => (
             <Button
               key={label}
+              variant="outline"
               title={prompt}
               aria-label={label}
               disabled={disabled || !!text || !!image}
