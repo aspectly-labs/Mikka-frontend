@@ -122,8 +122,17 @@ export function ConversationPanes({
       focus: place,
     })
   }
-  function hide() {
-    setLayout({ ...layout, visible: false, focus: 'main' })
+  function hide(remaining = side) {
+    if (!narrow) tabButtons.get(main.active)?.focus()
+    setLayout({ ...layout, side: remaining, visible: false, focus: 'main' })
+  }
+  function toggle() {
+    if (visible) return hide()
+    activate('side', side.active)
+    if (!narrow)
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) tabButtons.get(side.active)?.focus()
+      })
   }
   function strip(place: 'main' | 'side') {
     const group = layout[place]
@@ -154,17 +163,7 @@ export function ConversationPanes({
           tabs={merged ? [...main.tabs, ...side.tabs] : group.tabs}
           active={merged ? selected : group.active}
           anchor={place === 'main' ? 'chat' : undefined}
-          onEmpty={
-            place === 'side'
-              ? () =>
-                  setLayout({
-                    ...layout,
-                    side: { tabs: ['tools'], active: 'tools' },
-                    visible: false,
-                    focus: 'main',
-                  })
-              : undefined
-          }
+          onEmpty={place === 'side' ? () => hide({ tabs: ['tools'], active: 'tools' }) : undefined}
           replace={replace}
           select={(id) => activate(place, id)}
           title={name}
@@ -173,11 +172,7 @@ export function ConversationPanes({
           }
         />
         {(narrow || !visible || place === 'side') && (
-          <Icon
-            label="线程上下文"
-            pressed={visible}
-            action={visible ? hide : () => activate('side', side.active)}
-          >
+          <Icon label="线程上下文" pressed={visible} action={toggle}>
             <PanelRight />
           </Icon>
         )}

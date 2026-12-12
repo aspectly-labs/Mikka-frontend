@@ -908,6 +908,19 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
   await accessible(page)
 })
 
+test('closing the side pane returns keyboard focus to the active main tab', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await button(page, '工具').press('Delete')
+  await expect(button(page, '聊天')).toBeFocused()
+  await button(page, '线程上下文').press('Enter')
+  await expect(button(page, '工具')).toBeFocused()
+  await button(page, '对话标签添加工具').click()
+  await button(page, '线程上下文').press('Enter')
+  await expect(button(page, '主区工具')).toBeFocused()
+})
+
 test('a long Bot conversation keeps its reading position when opening tools in either pane', async ({
   page,
 }) => {
