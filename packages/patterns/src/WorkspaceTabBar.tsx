@@ -68,8 +68,14 @@ export function WorkspaceTabBar({
   const { visible, hidden, selected, other } = layout(tabs, active, width, touch)
   function focus(id: string, restore = false) {
     requestAnimationFrame(() => {
-      if (!restore || document.activeElement === document.body) refs.get(id)?.focus()
+      const button = refs.get(id)
+      if (!restore) (button ?? refs.get(active))?.focus()
+      else if (document.activeElement === document.body) button?.focus()
     })
+  }
+  function open(id: string) {
+    select(id)
+    focus(id)
   }
   function keep(remaining: string[], fallback: string) {
     if (anchor && !remaining.includes(anchor)) remaining.unshift(anchor)
@@ -86,7 +92,7 @@ export function WorkspaceTabBar({
     if (next === index || next < 0 || next >= tabs.length) return
     const id = tabs[index]
     replace(tabs.toSpliced(index, 1).toSpliced(next, 0, id), active)
-    requestAnimationFrame(() => (refs.get(id) ?? refs.get(active))?.focus())
+    focus(id)
   }
   function navigate(event: KeyboardEvent, index: number) {
     const { key } = event
@@ -94,14 +100,11 @@ export function WorkspaceTabBar({
       close(index)
       return
     }
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[key]
+    if (typeof next !== 'number') return
     event.preventDefault()
-    const next =
-      key === 'Home' ? 0 : key === 'End' ? tabs.length - 1 : index + (key === 'ArrowRight' ? 1 : -1)
     if (event.shiftKey) return move(index, next)
-    const target = tabs[(next + tabs.length) % tabs.length]
-    select(target)
-    focus(target)
+    open(tabs[(next + tabs.length) % tabs.length])
   }
   return (
     <nav
@@ -132,10 +135,7 @@ export function WorkspaceTabBar({
             actions.push({
               id: 'reopen',
               label: '重新打开关闭的标签页',
-              action: () => {
-                select(recent)
-                focus(recent)
-              },
+              action: () => open(recent),
             })
           return (
             <DropdownMenu key={id} label={name} context disabled={!actions.length} items={actions}>
@@ -198,10 +198,7 @@ export function WorkspaceTabBar({
           items={hidden.map((id) => ({
             id,
             label: title(id),
-            action: () => {
-              select(id)
-              focus(id)
-            },
+            action: () => open(id),
           }))}
         >
           <ChevronDown />
