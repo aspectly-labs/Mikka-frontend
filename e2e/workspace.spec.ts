@@ -119,16 +119,17 @@ async function mockWorkspace(page: Page, signedIn = true) {
         json: { version: 1, ok: true, result: { ok: true, data: { workspaceId: team.id } } },
       })
     }
-    if (action === 'agents.sendIssueThreadReply') {
-      expect(args[0].runId).toBe(id)
+    if (action === 'agents.replyToThread') {
+      expect(args[0].threadId).toBe(id)
+      expect(args[0]).not.toHaveProperty('runId')
       await reply
       continuation = { id: continuationId, status: 'running', stopping: false }
       return route.fulfill({
         json: { version: 1, ok: true, result: { sent: true, runId: continuationId, continued: true } },
       })
     }
-    if (action === 'agents.stopRun') {
-      expect(args).toEqual([continuationId])
+    if (action === 'agents.stopThread') {
+      expect(args).toEqual([{ threadId: id, expectedLatestRunId: continuationId }])
       continuation = { id: continuationId, status: 'cancelled', stopping: false }
       return route.fulfill({
         json: { version: 1, ok: true, result: { stoppedRunIds: [continuationId] } },
@@ -143,6 +144,33 @@ async function mockWorkspace(page: Page, signedIn = true) {
       for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread', id, rev: auto ? 1 : 2 }))
     }
     const responses: Record<string, unknown> = {
+      'agents.listDevices': [
+        {
+          id: directoryId,
+          name: '开发机',
+          enabled: true,
+          harnesses: [{ harness: 'codex', installed: true }],
+        },
+        { id, name: '离线设备', enabled: true, harnesses: [] },
+      ],
+      'model-order.getModelOrder': {
+        preferredHarness: 'codex',
+        defaultEffort: 'medium',
+        cloudReady: true,
+        readyDeviceIds: [directoryId],
+        entries: [{ id: 'cloud', model: 'cloud-model', harness: 'claude_code', block: null }],
+        cloudModels: { cloud: 'ready' },
+        candidates: [
+          { model: 'cloud-model', name: '云端模型', harness: 'claude_code' },
+          {
+            model: 'local-model',
+            name: '本地模型',
+            harness: 'codex',
+            capabilities: { efforts: ['medium', 'high'] },
+          },
+        ],
+      },
+      'agents.listAgents': [{ id: bot.id, name: '设备 Codex', deviceId: directoryId, harness: 'codex' }],
       'preferences.reportTimeZone': zone,
       'preferences.getTimeZoneSetting': zone,
       'preferences.setTimeZone': { ...zone, source: 'manual', timeZone: args[0] },
@@ -239,7 +267,10 @@ test('sign-in restores the requested thread and workspace changes survive reload
   await expect(page.getByText('检查文档内容')).toHaveCount(0)
   await page.reload()
   await expect(button(page, '切换工作区')).toContainText('研发工作区')
-  await page.getByRole('navigation').getByText('收件箱').click()
+  await page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱', exact: true })
+    .click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   session.expire()
   await button(page, '刷新建议').click()
@@ -305,7 +336,10 @@ test('retrying a background account check restores drafts only for the same work
   await button(page, '切换工作区').click()
   await page.getByRole('menuitem', { name: /研发工作区/ }).click()
   await expect(button(page, '切换工作区')).toContainText('研发工作区')
-  await page.getByRole('navigation').getByText('新建线程').click()
+  await page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '新建线程', exact: true })
+    .click()
   await expect(input).toHaveValue('')
 })
 
@@ -324,6 +358,69 @@ test('editing before a selected Bot mention moves its reference with the text', 
   expect((await sent).postDataJSON().clientContext.mentions).toEqual([
     { kind: 'bot', id: bot.id, label: bot.name, start: 2, end: 14 },
   ])
+})
+
+test('independent creation retries the same device request and never dispatches a task', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const attempts: unknown[] = []
+  let dispatches = 0
+  await page.route('**/mikka/api/agents**', (route) => {
+    dispatches++
+    return route.abort()
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'agents.startThread') return route.fallback()
+    attempts.push(args)
+    if (attempts.length === 1) {
+      expect(args[0].machine).toEqual({ kind: 'cloud' })
+      return route.fulfill({
+        status: 400,
+        json: { version: 1, ok: false, error: { code: 'executionAccountUnavailable' } },
+      })
+    }
+    if (attempts.length === 2) return route.abort()
+    if (attempts.length === 3) return route.fulfill({ status: 429 })
+    return route.fulfill({ json: { version: 1, ok: true, result: { threadId: id, duplicate: true } } })
+  })
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('  校对文档  ')
+  await button(page, '发送').click()
+  await expect(page.getByText('执行账号不可用')).toBeVisible()
+  await page.getByLabel('执行机器').click()
+  await expect(page.getByRole('option', { name: '离线设备' })).toHaveCount(0)
+  await page.getByRole('option', { name: '开发机' }).click()
+  await page.getByLabel('设备 Agent').click()
+  await page.getByRole('option', { name: '设备 Codex' }).click()
+  await page.getByLabel('选择模型').click()
+  await expect(page.getByRole('option', { name: '云端模型' })).toHaveCount(0)
+  await page.getByRole('option', { name: '本地模型' }).click()
+  await page.getByLabel('推理强度').click()
+  await page.getByRole('option', { name: 'high' }).click()
+  await button(page, '发送').click()
+  await expect(button(page, '重试创建')).toBeVisible()
+  await expect(input).not.toBeEditable()
+  await button(page, '重试创建').click()
+  await expect(page.getByText('请求过于频繁，请稍后重试')).toBeVisible()
+  await expect(input).not.toBeEditable()
+  await button(page, '重试创建').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  expect(attempts).toHaveLength(4)
+  expect(attempts[1]).toEqual([
+    {
+      message: '校对文档',
+      expectedOwnerId: user,
+      expectedWorkspaceId: workspace.id,
+      requestId: expect.any(String),
+      machine: { kind: 'device', deviceId: directoryId, agentId: bot.id },
+      model: { id: 'local-model', effort: 'high' },
+    },
+  ])
+  expect(attempts[2]).toEqual(attempts[1])
+  expect(attempts[3]).toEqual(attempts[1])
+  expect(dispatches).toBe(0)
+  expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
 })
 
 test('an accepted dispatch keeps its draft until the original receipt is confirmed', async ({ page }) => {
@@ -354,12 +451,17 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await page.goto('/')
   const tabs = page.getByRole('navigation', { name: '工作区标签' })
   await tabs.getByRole('button', { name: '新建标签页' }).click()
+  await page.getByLabel('创建方式').click()
+  await page.getByRole('option', { name: '同时创建任务' }).click()
   const input = page.getByLabel('消息', { exact: true })
   await input.fill('核对构建结果')
   await button(page, '发送').click()
   await expect(button(page, '查询回执')).toBeVisible()
   await expect(page.getByText(/已提交/)).toHaveCount(0)
-  await page.getByRole('navigation', { name: '工作区', exact: true }).getByText('收件箱').click()
+  await page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱', exact: true })
+    .click()
   await tabs.getByRole('button', { name: '核对构建结果', exact: true }).click({ button: 'middle' })
   await tabs.getByRole('button', { name: '收件箱', exact: true }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: '重新打开关闭的标签页' }).click()
@@ -497,8 +599,8 @@ test('a manual automation run retains its request across tabs and actions on oth
   await run.first().click()
   await expect.poll(() => requests.length).toBe(1)
   const nav = page.getByRole('navigation', { name: '工作区', exact: true })
-  await nav.getByText('收件箱').click()
-  await nav.getByText('自动化').click()
+  await nav.getByRole('button', { name: '收件箱', exact: true }).click()
+  await nav.getByRole('button', { name: '自动化', exact: true }).click()
   await expect(run.first()).toBeDisabled()
   const switcher = '**/mikka/api/workspace/switcher'
   await page.route(switcher, (route) => route.fulfill({ status: 503 }))
@@ -594,6 +696,35 @@ test('overflow holds only hidden tabs and keeps the selected tab visible after r
   await accessible(page)
 })
 
+test('directory entries need a persistent thread identity before navigation', async ({ page }) => {
+  await mockWorkspace(page)
+  let lookups = 0
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'task-runs.listConversations') {
+      const row = { kind: 'run', id: directoryId, title: '历史工作', state: 'idle', unread: false }
+      return route.fulfill({ json: { version: 1, ok: true, result: { items: [row], cursor: null } } })
+    }
+    if (action === 'agents.getIssueThread' && args[1] === directoryId) {
+      expect(args).toEqual([null, directoryId])
+      lookups++
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { thread: { threadId: lookups === 1 ? null : id } } },
+      })
+    }
+    return route.fallback()
+  })
+  await page.goto('/?view=threads')
+  const entry = page.getByRole('main').getByRole('button', { name: /历史工作/ })
+  await entry.click()
+  await expect(page.getByText('未找到线程编号，请联系管理员检查数据迁移')).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).toBe('threads')
+  await entry.click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+  expect(lookups).toBe(2)
+})
+
 test('shared workspace opens a standalone thread, reads pulls and changes settings', async ({ page }) => {
   const { actions, suggestionMethods, sockets, finishReply } = await mockWorkspace(page)
   await page.goto('/')
@@ -621,21 +752,21 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   const editor = page.getByLabel('消息', { exact: true })
   await editor.fill('确认草稿')
   await button(page, '发送').click()
-  await expect.poll(() => actions).toContain('agents.sendIssueThreadReply')
+  await expect.poll(() => actions).toContain('agents.replyToThread')
   const navigation = page.getByRole('navigation', { name: '工作区', exact: true })
-  await navigation.getByText('收件箱').click()
+  await navigation.getByRole('button', { name: '收件箱', exact: true }).click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   await navigation.getByText('校对文档').click()
   await expect(editor).not.toBeEditable()
   finishReply()
   await expect(editor).toHaveValue('')
   await button(page, '停止').click()
-  await expect.poll(() => actions).toContain('agents.stopRun')
+  await expect.poll(() => actions).toContain('agents.stopThread')
   await expect(editor).toBeEditable()
   expect(actions).toContain('preferences.reportTimeZone')
   expect(actions).not.toContain('agents.syncThreadPullMerges')
   await accessible(page)
-  await navigation.getByText('收件箱').click()
+  await navigation.getByRole('button', { name: '收件箱', exact: true }).click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   expect(suggestionMethods).toEqual(['GET', 'GET'])
   await button(page, '刷新建议').click()

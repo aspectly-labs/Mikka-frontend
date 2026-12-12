@@ -1,7 +1,7 @@
 import { useState, useRef, useMemo, type ReactNode } from 'react'
 import { ImagePicker, MessageInput, Button } from '@mikka/ui'
 import { ArrowUp, AtSign, ImagePlus, Square, X, Slash } from 'lucide-react'
-import type { Bot, Submission, Command } from '@mikka/client'
+import type { Bot, Submission, Command, ThreadStart } from '@mikka/client'
 import { Icon, Logo } from './controls'
 
 type Extras = Pick<Submission, 'image' | 'mentions'>
@@ -10,6 +10,13 @@ export type Draft = Extras & {
   submissionId?: string
   dispatch?: Submission['dispatch']
   receiptBotId?: string
+  withTask?: boolean
+  deviceId?: string
+  agentId?: string
+  model?: ThreadStart['model']
+  repositoryKey?: string
+  pendingStart?: ThreadStart
+  createdThreadId?: string
 }
 export function Composer({
   draft,
@@ -95,7 +102,7 @@ export function Composer({
     <div
       data-welcome={welcome || undefined}
       data-launch={!!tools || undefined}
-      className="mx-auto w-full max-w-3xl px-4 sm:px-7 pb-5 pt-2 data-welcome:my-auto data-launch:px-0"
+      className="mx-auto w-full max-w-3xl px-4 pb-4 pt-2 data-welcome:my-auto data-launch:px-0"
     >
       {welcome && (
         <div className="mb-8 flex flex-col items-center gap-5">
@@ -103,7 +110,7 @@ export function Composer({
           <h1 className="text-center text-2xl font-semibold tracking-tight sm:text-3xl">{name}</h1>
         </div>
       )}
-      <div className="rounded-2xl border border-input bg-card p-3 shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
+      <div className="rounded-xl border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
         {image && !working && (
           <div className="flex gap-2">
             <img className="size-16 rounded-md object-cover" src={image.data} alt="待发送的图片" />
@@ -131,7 +138,7 @@ export function Composer({
             })
           }
           controls={(open) => (
-            <div className="flex items-center gap-1 pt-1">
+            <div className="flex flex-wrap items-center gap-1 pt-1">
               {tools}
               {allowImages && (
                 <ImagePicker

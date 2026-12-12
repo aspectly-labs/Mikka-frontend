@@ -3,7 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { api, type Cursor, type Environment } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Folder, Plus, GitPullRequest } from 'lucide-react'
-import { Notice } from './controls'
+import { Notice, ThreadLink } from './controls'
 import { Phase, phases } from './NavigationSidebar'
 import { pullState } from './ContextPanel'
 
@@ -28,9 +28,7 @@ export function Directory({
     queryFn: ({ signal, pageParam }) => api.directory(pageParam, signal, filters),
     getNextPageParam: (page) => page.cursor ?? undefined,
   })
-  const rows = list.error
-    ? []
-    : (list.data?.pages.flatMap((p) => p.items.filter((t) => t.kind === 'run')) ?? [])
+  const rows = list.error ? [] : (list.data?.pages.flatMap((p) => p.items) ?? [])
   return (
     <div className="overflow-y-auto h-full">
       <div className="mx-auto max-w-3xl p-6 space-y-5">
@@ -66,14 +64,14 @@ export function Directory({
           <p className="text-muted-foreground">{pulls ? '暂无关联 PR' : '暂无线程'}</p>
         )}
         {rows.map((t) => (
-          <div key={t.id} className="border-b pb-2">
-            <Button variant="row" onClick={() => open('thread:' + (t.threadId ?? t.id))}>
+          <div key={t.directoryId} className="border-b pb-2">
+            <ThreadLink item={t} open={open}>
               <Phase state={t.state} />
               <span className="flex-1 truncate">{t.title}</span>
               <span className="text-xs text-muted-foreground">
                 {phases[t.state as keyof typeof phases] ?? t.state}
               </span>
-            </Button>
+            </ThreadLink>
             {t.pulls
               ?.filter((p) => !pulls || filter === 'linked' || p.state === filter)
               .map((p) => (

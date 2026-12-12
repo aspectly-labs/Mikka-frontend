@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { api, describeError, type Environment } from '@mikka/client'
+import { api, describeError, type Environment, type ThreadRow } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { ChevronDown, Laptop, Moon, Sun, RefreshCw, ArrowRight } from 'lucide-react'
 
@@ -51,6 +51,40 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
         </Button>
       )}
     </div>
+  )
+}
+export function ThreadLink({
+  item,
+  open,
+  active,
+  title,
+  children,
+}: {
+  item: ThreadRow
+  open: (view: string) => void
+  active?: string
+  title?: string
+  children: ReactNode
+}) {
+  const lookup = useMutation({ mutationFn: api.resolveThreadId })
+  function navigate(threadId: string) {
+    open('thread:' + threadId)
+  }
+  return (
+    <>
+      <Button
+        variant="row"
+        title={title}
+        aria-current={item.threadId && active === 'thread:' + item.threadId ? 'page' : undefined}
+        disabled={lookup.isPending}
+        onClick={() =>
+          item.threadId ? navigate(item.threadId) : lookup.mutate(item.directoryId, { onSuccess: navigate })
+        }
+      >
+        {children}
+      </Button>
+      <Notice error={lookup.error} />
+    </>
   )
 }
 export function useMedia(query: string) {

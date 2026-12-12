@@ -4,6 +4,27 @@ import { Button, Picker } from '@mikka/ui'
 import { api, type Bot } from '@mikka/client'
 import { Notice } from './controls'
 export function ModelPicker({
+  value,
+  label,
+  items,
+  disabled,
+  change,
+}: {
+  value: string
+  label: string
+  items: { id: string; label: string; disabled?: boolean }[]
+  disabled: boolean
+  change: (id: string) => void
+}) {
+  return (
+    <Picker label="选择模型" value={value} items={items} disabled={disabled} change={change}>
+      <span className="truncate">{label}</span>
+      <ChevronDown />
+    </Picker>
+  )
+}
+
+export function BotModelPicker({
   bot,
   workspace,
   scope,
@@ -44,16 +65,13 @@ export function ModelPicker({
   )
   return (
     <div className="min-w-0 max-w-full">
-      <Picker
-        label="选择模型"
+      <ModelPicker
+        label={data.current.name}
         value={data.current.entryId ?? data.current.id}
         items={items}
         disabled={disabled || !items.length || pick.isPending}
         change={pick.mutate}
-      >
-        <span className="truncate">{data.current.name}</span>
-        <ChevronDown />
-      </Picker>
+      />
       <Notice error={pick.error} />
     </div>
   )

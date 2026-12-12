@@ -3,16 +3,20 @@ import { Menu, MenuTrigger, MenuContextTrigger, MenuContent, MenuItem } from '@u
 
 export function DropdownMenu({
   label,
+  title,
   children,
   items,
   side = 'bottom',
   disabled,
+  variant = 'row',
   context,
 }: {
   label: string
+  title?: string
   children: ReactNode
   side?: 'top' | 'bottom'
   disabled?: boolean
+  variant?: 'row' | 'icon'
   context?: boolean
   items: { id: string; label: ReactNode; action: () => void }[]
 }) {
@@ -32,7 +36,14 @@ export function DropdownMenu({
           {children}
         </MenuContextTrigger>
       ) : (
-        <MenuTrigger aria-label={label} disabled={disabled} className="btn" data-variant="row">
+        <MenuTrigger
+          aria-label={label}
+          title={title}
+          aria-description={title}
+          disabled={disabled}
+          className="btn"
+          data-variant={variant}
+        >
           {children}
         </MenuTrigger>
       )}

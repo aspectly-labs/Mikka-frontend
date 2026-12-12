@@ -14,7 +14,7 @@ import {
 import { Button } from '@mikka/ui'
 import { ArrowDown, LoaderCircle } from 'lucide-react'
 import { Composer, type Draft } from './Composer'
-import { ModelPicker } from './ModelPicker'
+import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
 import { Icon, Notice } from './controls'
 export function BotChat({
@@ -227,7 +227,7 @@ export function BotChat({
           setFailed(undefined)
           update({ ...patch, submissionId: undefined })
         }}
-        model={<ModelPicker bot={bot} workspace={account.workspace.id} scope={scope} disabled={working} />}
+        model={<BotModelPicker bot={bot} workspace={account.workspace.id} scope={scope} disabled={working} />}
         submit={(extras) =>
           submit(
             failed ?? {

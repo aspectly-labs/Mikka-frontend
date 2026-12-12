@@ -1,36 +1,81 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Pull, type Detail, type Environment, type Chat } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { GitPullRequest, RefreshCw, ExternalLink } from 'lucide-react'
-import { Notice } from './controls'
+import { GitPullRequest, RefreshCw, ExternalLink, ArrowUpRight } from 'lucide-react'
+import { Notice, ThreadLink } from './controls'
+import { pages } from './NavigationSidebar'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
 
-export function ContextPanel({
+function WorkspaceLinks({
   scope,
-  id,
-  bot,
-  environments,
+  open,
+  pulls,
 }: {
   scope: string
-  id?: string
+  open: (view: string) => void
+  pulls: boolean
+}) {
+  const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
+  const list = useQuery({
+    queryKey: [scope, 'directory', 'overview', filters],
+    queryFn: ({ signal }) => api.directory(null, signal, filters),
+  })
+  const rows = list.data?.items
+    .filter((item) => (pulls ? item.pulls?.some((p) => p.state === 'open') : item.state === 'waiting'))
+    .slice(0, 4)
+  return (
+    <section>
+      <div className="rounded-md bg-muted">
+        <Button variant="row" onClick={() => open(pulls ? 'pulls' : 'threads')}>
+          <span className="flex-1 text-xs font-medium">{pulls ? '开放的 PR' : '等待回应'}</span>
+          <ArrowUpRight />
+        </Button>
+      </div>
+      <Notice error={list.error} retry={list.refetch} />
+      {list.isPending && <p role="status">加载中…</p>}
+      {list.isSuccess && !rows?.length && (
+        <p className="p-3 text-xs text-muted-foreground">{pulls ? '暂无开放的 PR' : '暂无线程等待回应'}</p>
+      )}
+      {list.isSuccess &&
+        rows?.map((item) => (
+          <ThreadLink key={item.directoryId} item={item} open={open}>
+            <span className="truncate">
+              {pulls ? item.pulls?.find((p) => p.state === 'open')?.title || item.title : item.title}
+            </span>
+          </ThreadLink>
+        ))}
+    </section>
+  )
+}
+
+export function ContextPanel({
+  scope,
+  threadId,
+  bot,
+  environments,
+  open,
+}: {
+  scope: string
+  threadId?: string
   bot?: Bot
   environments: Environment[]
+  open: (view: string) => void
 }) {
   const client = useQueryClient()
   const env = environments.find((e) => e.id === bot?.environmentId)
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
-  const history = useQuery<Detail>({ queryKey: [scope, 'thread', id], enabled: false })
-  const key = [scope, 'pulls', id]
+  const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
+  const key = [scope, 'pulls', threadId]
   const list = useQuery({
     queryKey: key,
-    queryFn: ({ signal }) => api.pulls(id!, signal),
-    enabled: !!id && !!history.data?.thread.ownedByCurrentUser && !history.error,
+    queryFn: ({ signal }) => api.pulls(threadId!, signal),
+    enabled: !!threadId && !!history.data?.thread.ownedByCurrentUser && !history.error,
   })
   const change = useMutation({
     mutationFn: async (pull: Pull | null) => {
       if (pull) {
-        const result = await api.setMerge(id!, pull)
+        const result = await api.setMerge(threadId!, pull)
         if (!result?.state || (pull.autoMerge && result.state !== 'cancelled')) return '请核对最新状态'
         if (result.state === 'cancelled') return '已取消自动合并'
         if (result.outcome?.outcome === 'failed') return '合并失败'
@@ -38,7 +83,7 @@ export function ContextPanel({
         if (result.outcome?.outcome === 'merged') return '已合并'
         return '已设置自动合并'
       }
-      const result = await api.syncMerges(id!)
+      const result = await api.syncMerges(threadId!)
       if (!result) return '未能同步'
       if (result.some((row) => row.outcome === 'refused')) return '部分合并请求被拒绝'
       if (result.some((row) => row.outcome === 'failed')) return '部分合并失败'
@@ -47,10 +92,11 @@ export function ContextPanel({
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   })
   return (
-    <aside aria-label="上下文" className="h-full overflow-y-auto p-5 space-y-6">
+    <aside aria-label="上下文" className="workspace-nav h-full overflow-y-auto p-3 space-y-4">
       {bot && (
         <>
-          <h2 className="font-semibold">{bot.name}</h2>
+          <WorkspaceLinks scope={scope} open={open} pulls={false} />
+          <WorkspaceLinks scope={scope} open={open} pulls />
           {env && (
             <section className="space-y-2">
               <h3 className="text-muted-foreground">工作环境</h3>
@@ -62,7 +108,7 @@ export function ContextPanel({
               ))}
             </section>
           )}
-          {!chat.error && chat.data && (
+          {!chat.error && chat.data && !!Object.keys(chat.data.artifacts).length && (
             <section className="space-y-2">
               <h3 className="text-muted-foreground">产物</h3>
               {Object.values(chat.data.artifacts).map((a) => (
@@ -70,12 +116,20 @@ export function ContextPanel({
                   {a.title} · v{a.latestVersion}
                 </p>
               ))}
-              {!Object.keys(chat.data.artifacts).length && <p>暂无产物</p>}
             </section>
           )}
+          <section>
+            <h3 className="px-3 py-2 rounded-md bg-muted text-xs font-medium">工作区</h3>
+            {pages.slice(2).map(([view, title, Symbol]) => (
+              <Button key={view} variant="row" onClick={() => open(view)}>
+                <Symbol />
+                {title}
+              </Button>
+            ))}
+          </section>
         </>
       )}
-      {id && !history.error && history.data && (
+      {threadId && !history.error && history.data && (
         <>
           <h2 className="font-semibold wrap-anywhere">{history.data.thread.detail.name || '工作线程'}</h2>
           {history.data.thread.ownedByCurrentUser && (
@@ -92,7 +146,7 @@ export function ContextPanel({
               )}
               {!list.error &&
                 list.data?.map((p, i) => (
-                  <article key={p.runId + p.url + i} className="py-4 space-y-2 border-t">
+                  <article key={p.url + i} className="py-4 space-y-2 border-t">
                     <p className="text-xs text-muted-foreground break-all">
                       {p.repo} #{p.number} · {pullState[p.state]}
                     </p>
