@@ -379,8 +379,26 @@ for (const location of ['cloud', 'local']) {
     }
     await expect(input).toHaveValue('检查机器选择')
     await expect(button(page, '发送')).toBeEnabled()
+    await page.getByLabel('创建方式').click()
+    await page.getByRole('option', { name: '同时创建任务' }).click()
+    await expect(button(page, '发送')).toBeEnabled()
+    await machine.click()
+    if (location === 'cloud') await expect(cloud).toBeDisabled()
+    else await expect(cloud).toBeEnabled()
   })
 }
+
+test('a workspace without a ready machine can draft but cannot send', async ({ page }) => {
+  await mockWorkspace(page, true, { location: 'cloud', cloudReady: false })
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'agents.listDevices') return route.fallback()
+    return route.fulfill({ json: { version: 1, ok: true, result: [] } })
+  })
+  await page.goto('/?view=new')
+  await expect(page.getByLabel('执行机器')).toHaveText('暂无可用机器')
+  await page.getByLabel('消息', { exact: true }).fill('稍后发送')
+  await expect(button(page, '发送')).toBeDisabled()
+})
 
 test('the first standalone create can be rate limited without losing the request', async ({ page }) => {
   await mockWorkspace(page)

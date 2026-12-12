@@ -62,7 +62,6 @@ export function NewThread({
   const order = useQuery({
     queryKey: [scope, 'modelOrder'],
     queryFn: ({ signal }) => api.modelOrder(account.workspace.id, signal),
-    enabled: !withTask,
   })
   const devices = useQuery({
     queryKey: [scope, 'devices'],
@@ -92,28 +91,26 @@ export function NewThread({
     .map((a) => a.harness)
   // Local workspaces skip the cloud readiness probe. Explicit Cloud still goes to startThread.
   const cloudUnavailable = order.data?.location === 'cloud' && !order.data.cloudReady
-  const defaultMachine = order.data?.location === 'cloud' ? 'cloud' : ''
+  const defaultMachine = order.data?.cloudReady ? 'cloud' : ''
   const machineId = withTask ? (dispatch.cloud ? 'cloud' : 'auto') : (draft.machineId ?? defaultMachine)
   const models = order.data && machineId ? threadModels(order.data, local ? harnesses : undefined) : []
   const model = models.find((m) => m.id === draft.model?.id)
+  const cloud = {
+    id: 'cloud',
+    label: cloudUnavailable ? 'Mikka Cloud 不可用' : 'Mikka Cloud',
+    disabled: !order.isSuccess || cloudUnavailable,
+  }
   const machines = withTask
-    ? [
-        { id: 'auto', label: '按工作区设置' },
-        { id: 'cloud', label: 'Mikka Cloud' },
-      ]
+    ? [{ id: 'auto', label: '按工作区设置' }, cloud]
     : [
-        {
-          id: 'cloud',
-          label: cloudUnavailable ? 'Mikka Cloud 不可用' : 'Mikka Cloud',
-          disabled: cloudUnavailable,
-        },
+        cloud,
         ...(devices.data ?? [])
           .filter((device) => device.enabled && order.data?.readyDeviceIds.includes(device.id))
           .map((device) => ({ id: device.id, label: device.name })),
       ]
   const machine = machines.find((item) => item.id === machineId)
   const machineUnavailable =
-    !machine || (!withTask && (!order.isSuccess || (machineId === 'cloud' && cloudUnavailable)))
+    !machine || (machineId !== 'auto' && !order.isSuccess) || (machineId === 'cloud' && cloudUnavailable)
   const key = [scope, 'dispatch']
   const busy = useIsMutating({ mutationKey: key }) > 0
   const pendingDispatch = draft.pendingDispatch
@@ -247,7 +244,14 @@ export function NewThread({
             }
           >
             {machineId === 'cloud' ? <Cloud /> : <Monitor />}
-            <span className="truncate">{machine?.label ?? (machineId ? '设备不可用' : '选择机器')}</span>
+            <span className="truncate">
+              {machine?.label ??
+                (machineId
+                  ? '设备不可用'
+                  : cloudUnavailable && machines.length === 1 && devices.isSuccess
+                    ? '暂无可用机器'
+                    : '选择机器')}
+            </span>
             <ChevronDown />
           </Picker>
           {local && (
@@ -356,7 +360,7 @@ export function NewThread({
         />
         {withTask && !bot && !pendingDispatch && <p role="status">等待可用的 Bot</p>}
         {!withTask && <Notice error={devices.error} retry={devices.refetch} />}
-        {!withTask && <Notice error={order.error} retry={order.refetch} />}
+        <Notice error={order.error} retry={order.refetch} />
         {local && <Notice error={deviceAgents.error} retry={deviceAgents.refetch} />}
         <Notice error={launch.error} />
         {draft.pendingStart && !busy && (
