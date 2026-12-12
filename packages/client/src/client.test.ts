@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { reconcile, type Chat } from './index'
+import { describeError, reconcile, type Chat } from './index'
 import { appendText, pendingTurn } from './stream'
 import { switcher } from './contracts'
 
@@ -75,6 +75,15 @@ it('requires the logged-in identity to own the first workspace entry', () => {
       accounts: [{ id: 'b', email: 'test@example.test', choices: [workspace] }],
     }).success,
   ).toBe(false)
+})
+it('describes a schema mismatch as a service version mismatch', () => {
+  let error: unknown
+  try {
+    switcher.parse({})
+  } catch (caught) {
+    error = caught
+  }
+  expect(describeError(error)).toBe('服务版本不匹配，请刷新页面')
 })
 it('keeps reasoning private and replaces text deltas with final content', () => {
   const parts = new Map<string, string>()

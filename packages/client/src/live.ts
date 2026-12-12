@@ -1,14 +1,14 @@
-import { z } from 'zod'
+import * as z from 'zod/mini'
 
 const ticket = z.object({
-  url: z.string().nullable(),
-  protocol: z.string().nullable(),
-  expiresAt: z.number().nullable(),
+  url: z.nullable(z.string()),
+  protocol: z.nullable(z.string()),
+  expiresAt: z.nullable(z.number()),
 })
 const invalidation = z.strictObject({
   kind: z.string(),
   id: z.guid(),
-  rev: z.number().int().positive().optional(),
+  rev: z.optional(z.int().check(z.positive())),
 })
 export type EventKey = z.infer<typeof invalidation>
 export type Connection = 'connecting' | 'offline' | 'connected' | 'unavailable'

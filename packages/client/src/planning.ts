@@ -1,29 +1,30 @@
-import { z } from 'zod'
+import * as z from 'zod/mini'
 
 const status = z.enum(['backlog', 'todo', 'doing', 'review', 'done', 'canceled', 'duplicate'])
 const cursor = z.object({ id: z.uuid(), updatedAt: z.iso.datetime({ offset: true }) })
 export type TaskCursor = z.infer<typeof cursor> | null
 
 // Project the editor document into plain text for the read-only task panel.
-const documentText: z.ZodType<string> = z.lazy(() =>
-  z
-    .object({
+const documentText: z.ZodMiniType<string> = z.lazy(() =>
+  z.pipe(
+    z.object({
       type: z.string(),
-      text: z.string().optional(),
-      content: z.array(documentText).optional(),
-    })
-    .transform((node) => {
+      text: z.optional(z.string()),
+      content: z.optional(z.array(documentText)),
+    }),
+    z.transform((node) => {
       if (node.type === 'hardBreak') return '\n'
       return node.text ?? node.content?.join(node.type === 'doc' ? '\n' : '') ?? ''
     }),
+  ),
 )
-const owner = z.object({ name: z.string() }).nullable()
+const owner = z.nullable(z.object({ name: z.string() }))
 export const taskDetail = (id: string) =>
   z.object({
     issue: z.object({
       id: z.literal(id),
       title: z.string(),
-      issuedIdentifier: z.string().nullable(),
+      issuedIdentifier: z.nullable(z.string()),
       status,
       content: documentText,
       metadata: z.object({ assignee: owner, delegate: owner }),
@@ -34,15 +35,15 @@ export const tasks = (workspace: string) =>
   z.object({
     workspaceId: z.literal(workspace),
     reset: z.boolean(),
-    next: cursor.nullable(),
+    next: z.nullable(cursor),
     items: z.array(
       z.object({
         id: z.uuid(),
         title: z.string(),
         status,
-        stateId: z.uuid().nullable(),
-        issuedIdentifier: z.string().nullable(),
-        revision: z.number().int().positive(),
+        stateId: z.nullable(z.uuid()),
+        issuedIdentifier: z.nullable(z.string()),
+        revision: z.int().check(z.positive()),
         canSteer: z.boolean(),
       }),
     ),
@@ -51,28 +52,38 @@ export const states = z.object({
   states: z.array(
     z.object({
       id: z.uuid(),
-      name: z.string().nullable(),
+      name: z.nullable(z.string()),
       category: status,
       isDefault: z.boolean(),
     }),
   ),
 })
-export const receipt = z.object({ version: z.literal(1), taskId: z.uuid(), identifier: z.string().min(1) })
-export const dispatchReceipt = receipt
-  .extend({ dispatch: z.object({ sourceEventId: z.uuid(), botId: z.uuid() }) })
-  .nullable()
+export const receipt = z.object({
+  version: z.literal(1),
+  taskId: z.uuid(),
+  identifier: z.string().check(z.minLength(1)),
+})
+export const dispatchReceipt = z.nullable(
+  z.extend(receipt, { dispatch: z.object({ sourceEventId: z.uuid(), botId: z.uuid() }) }),
+)
 const timestamp = z.iso.datetime({ offset: true })
 export const schedule = z.object({
   id: z.uuid(),
-  version: z.number().int().positive(),
+  version: z.int().check(z.positive()),
   owner_id: z.string(),
   definition: z.object({ title: z.string(), timezone: z.string(), timing: z.object({ kind: z.string() }) }),
   status: z.enum(['active', 'paused', 'cancelled', 'completed']),
-  next_at: z
-    .union([timestamp, z.object({ $mikka: z.literal('date'), value: timestamp }).transform((d) => d.value)])
-    .nullable(),
+  next_at: z.nullable(
+    z.union([
+      timestamp,
+      z.pipe(
+        z.object({ $mikka: z.literal('date'), value: timestamp }),
+        z.transform((d) => d.value),
+      ),
+    ]),
+  ),
 })
-export const schedules = z.object({ schedules: z.array(schedule), nextCursor: z.string().nullable() })
+export const schedules = z.object({ schedules: z.array(schedule), nextCursor: z.nullable(z.string()) })
 export type Schedule = z.infer<typeof schedule>
 export type NewSchedule = {
   title: string

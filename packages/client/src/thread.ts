@@ -1,51 +1,52 @@
-import { z } from 'zod'
+import * as z from 'zod/mini'
 import type { Message } from './contracts'
 import { ApiError } from './error'
 
 // Keep the transport cursor intact even on pages containing only Bot chats.
-export const directory = z
-  .object({
+export const directory = z.pipe(
+  z.object({
     items: z.array(
       z.object({
         kind: z.enum(['run', 'chat']),
         id: z.string(),
-        threadId: z.uuid().nullish(),
+        threadId: z.nullish(z.uuid()),
         title: z.string(),
-        botId: z.string().nullish(),
+        botId: z.nullish(z.string()),
         state: z.string(),
         unread: z.boolean(),
-        issueId: z.uuid().nullish(),
-        identifier: z.string().nullish(),
-        pulls: z
-          .array(
+        issueId: z.nullish(z.uuid()),
+        identifier: z.nullish(z.string()),
+        pulls: z.optional(
+          z.array(
             z.object({
-              url: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/),
-              title: z.string().optional(),
+              url: z.string().check(z.regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/)),
+              title: z.optional(z.string()),
               state: z.enum(['open', 'draft', 'merged', 'closed']),
             }),
-          )
-          .optional(),
+          ),
+        ),
       }),
     ),
-    cursor: z
-      .object({
+    cursor: z.nullable(
+      z.object({
         id: z.string(),
-        kind: z.enum(['chat', 'run']).optional(),
+        kind: z.optional(z.enum(['chat', 'run'])),
         at: z.string(),
         pinned: z.boolean(),
-      })
-      .nullable(),
-  })
-  .transform(({ items, cursor }) => ({
+      }),
+    ),
+  }),
+  z.transform(({ items, cursor }) => ({
     cursor,
     items: items.flatMap(({ kind, id, ...item }) => (kind === 'run' ? [{ ...item, directoryId: id }] : [])),
-  }))
+  })),
+)
 export type ThreadRow = z.infer<typeof directory>['items'][number]
 export type Cursor = z.infer<typeof directory>['cursor']
 export const zone = z.object({
-  timeZone: z.string().nullable(),
+  timeZone: z.nullable(z.string()),
   source: z.enum(['auto', 'manual']),
-  detected: z.string().nullable(),
+  detected: z.nullable(z.string()),
 })
 export const suggestions = z.object({
   groups: z.array(
@@ -55,8 +56,8 @@ export const suggestions = z.object({
         z.object({
           id: z.string(),
           title: z.string(),
-          actionTitle: z.string().nullish(),
-          url: z.string().nullish(),
+          actionTitle: z.nullish(z.string()),
+          url: z.nullish(z.string()),
         }),
       ),
     }),
@@ -67,17 +68,20 @@ const position = z.object({
   lane: z.union([z.literal(0), z.literal(1)]),
   id: z.uuid(),
   runId: z.uuid(),
-  seq: z.number().int(),
+  seq: z.int(),
 })
 export type Position = z.infer<typeof position>
-const date = z.object({ $mikka: z.literal('date'), value: z.string() }).transform((d) => d.value)
+const date = z.pipe(
+  z.object({ $mikka: z.literal('date'), value: z.string() }),
+  z.transform((d) => d.value),
+)
 const entry = z.object({
   id: z.string(),
   at: date,
   mine: z.boolean(),
   text: z.string(),
   author: z.string(),
-  systemEvent: z.unknown().optional(),
+  systemEvent: z.optional(z.unknown()),
 })
 const rows = {
   chunks: z.array(
@@ -85,71 +89,73 @@ const rows = {
       at: date,
       chunk: z.object({
         type: z.string(),
-        delta: z.string().optional(),
-        toolName: z.string().optional(),
-        text: z.string().optional(),
+        delta: z.optional(z.string()),
+        toolName: z.optional(z.string()),
+        text: z.optional(z.string()),
       }),
     }),
   ),
   messages: z.array(entry),
 }
-const cursor = { chain: z.string(), before: position.nullable() }
+const cursor = { chain: z.string(), before: z.nullable(position) }
 const withinPage = (page: { chunks: unknown[]; messages: unknown[] }) =>
   page.chunks.length + page.messages.length <= 500
-export const older = z.object({ ...cursor, ...rows }).refine(withinPage)
-export const detail = z
-  .object({
-    ...rows,
-    chunksAppend: z.boolean(),
-    chunkCursor: z
-      .object({
-        chain: z.string(),
-        runId: z.string().nullable(),
-        seq: z.number().int(),
-        runs: z.number().int(),
-        count: z.number().int(),
-      })
-      .nullable(),
-    messageUpdates: z.array(entry).optional(),
-    thread: z.object({
-      id: z.string(),
-      threadId: z.uuid().nullish(),
-      latestRunId: z.string(),
-      continuation: z.object({ id: z.string(), status: z.string(), stopping: z.boolean() }).nullish(),
-      prompt: z.string(),
-      status: z.string(),
-      stopping: z.boolean(),
-      ownedByCurrentUser: z.boolean(),
-      replyAvailable: z.boolean(),
-      detail: z.object({
-        name: z.string().nullish(),
-        agentName: z.string().nullish(),
-        botId: z.string().nullish(),
+export const older = z.object({ ...cursor, ...rows }).check(z.refine(withinPage))
+export const detail = z.pipe(
+  z
+    .object({
+      ...rows,
+      chunksAppend: z.boolean(),
+      chunkCursor: z.nullable(
+        z.object({
+          chain: z.string(),
+          runId: z.nullable(z.string()),
+          seq: z.int(),
+          runs: z.int(),
+          count: z.int(),
+        }),
+      ),
+      messageUpdates: z.optional(z.array(entry)),
+      thread: z.object({
+        id: z.string(),
+        threadId: z.nullish(z.uuid()),
+        latestRunId: z.string(),
+        continuation: z.nullish(z.object({ id: z.string(), status: z.string(), stopping: z.boolean() })),
+        prompt: z.string(),
+        status: z.string(),
+        stopping: z.boolean(),
+        ownedByCurrentUser: z.boolean(),
+        replyAvailable: z.boolean(),
+        detail: z.object({
+          name: z.nullish(z.string()),
+          agentName: z.nullish(z.string()),
+          botId: z.nullish(z.string()),
+        }),
       }),
-    }),
-    promptOmitted: z.boolean().optional(),
-    live: z
-      .object({
-        runs: z.array(z.object({ id: z.string(), workspaceId: z.string().nullable() })),
-        revisions: z.record(z.string(), z.number()).optional(),
-      })
-      .optional(),
-    historyPage: z.object({
-      ...cursor,
-      count: z.number().int().nonnegative(),
-      latest: position.nullable(),
-      append: z.boolean(),
-    }),
-  })
-  .refine(withinPage)
-  .transform((page) => {
+      promptOmitted: z.optional(z.boolean()),
+      live: z.optional(
+        z.object({
+          runs: z.array(z.object({ id: z.string(), workspaceId: z.nullable(z.string()) })),
+          revisions: z.optional(z.record(z.string(), z.number())),
+        }),
+      ),
+      historyPage: z.object({
+        ...cursor,
+        count: z.int().check(z.nonnegative()),
+        latest: z.nullable(position),
+        append: z.boolean(),
+      }),
+    })
+    .check(z.refine(withinPage)),
+  z.transform((page) => {
     const { continuation, ...thread } = page.thread
     if (continuation?.id === thread.latestRunId) {
       thread.status = continuation.status
       thread.stopping = continuation.stopping
     }
     return { ...page, thread }
-  })
+  }),
+)
 export type Detail = z.infer<typeof detail>
 export function mergeHistory(previous: Detail | undefined, next: Detail): Detail {
   if (!next.historyPage.append) return next
@@ -188,30 +194,30 @@ export function prepend(current: Detail, page: z.infer<typeof older>, before: Po
     messages: [...page.messages, ...current.messages],
   }
 }
-const target = { repo: z.string(), number: z.number().int() }
-export const pulls = z
-  .array(
+const target = { repo: z.string(), number: z.int() }
+export const pulls = z.nullable(
+  z.array(
     z.object({
       ...target,
       runId: z.string(),
       url: z.string(),
-      title: z.string().nullable(),
+      title: z.nullable(z.string()),
       state: z.enum(['open', 'draft', 'closed', 'merged']),
-      headSha: z.string().nullable(),
+      headSha: z.nullable(z.string()),
       autoMerge: z.boolean(),
-      mergeIntentState: z.enum(['armed', 'cancelled', 'failed', 'merged']).nullable(),
+      mergeIntentState: z.nullable(z.enum(['armed', 'cancelled', 'failed', 'merged'])),
     }),
-  )
-  .nullable()
+  ),
+)
 export type Pull = NonNullable<z.infer<typeof pulls>>[number]
 export const outcome = z.object({
   ...target,
   outcome: z.enum(['failed', 'merged', 'armed', 'refused']),
-  code: z.string().nullable(),
+  code: z.nullable(z.string()),
 })
-export const intent = z
-  .object({ state: z.enum(['armed', 'cancelled']).nullable(), outcome: outcome.nullable() })
-  .nullable()
+export const intent = z.nullable(
+  z.object({ state: z.nullable(z.enum(['armed', 'cancelled'])), outcome: z.nullable(outcome) }),
+)
 
 export function threadMessages(view: Detail) {
   type Item = Pick<Message, 'from' | 'text' | 'tools'>
