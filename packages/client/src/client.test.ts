@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { reconcile, type Chat } from './index'
-import { appendText } from './stream'
+import { appendText, pendingTurn } from './stream'
 import { switcher } from './contracts'
 
 const previous: Chat = {
@@ -18,6 +18,15 @@ const previous: Chat = {
     createdAt: '',
   })),
 }
+it('keeps streamed text visible through a user echo and drops it after the matching reply', () => {
+  const person = { ...previous.items[0], submissionId: 'turn' }
+  const assistant = { ...previous.items[1], from: 'coordinator' as const, text: 'Hello!' }
+  expect(pendingTurn([], 'turn', 'Hel')).toEqual({ showPerson: true, reply: 'Hel' })
+  expect(pendingTurn([person], 'turn', 'Hel')).toEqual({ showPerson: false, reply: 'Hel' })
+  expect(pendingTurn([person], 'turn', 'Hello')).toEqual({ showPerson: false, reply: 'Hello' })
+  expect(pendingTurn([person, assistant], 'turn', 'Hello')).toEqual({ showPerson: false, reply: '' })
+  expect(pendingTurn([person, previous.items[1], assistant], 'turn', 'Hello').reply).toBe('Hello')
+})
 describe('durable history', () => {
   const tail = { ...previous, after: 1, baseCursor: 2, items: [{ ...previous.items[1], text: 'updated' }] }
   it('replaces the overlapping suffix without duplicating the last item', () => {

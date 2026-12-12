@@ -140,8 +140,6 @@ function Workspace({
   const refresh = async () => {
     close()
     await client.cancelQueries()
-    client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'account' })
-    client.getMutationCache().clear()
     await navigate({ to: '/', search: { view: 'home' }, replace: true })
     await client.invalidateQueries({ queryKey: ['account'] })
   }
@@ -162,13 +160,17 @@ function Workspace({
   const chatKey = bot ? 'bot:' + bot.id : active
   const seed = active === 'home' ? guestDraft : { text: '' }
   const draft = drafts[chatKey] ?? seed
-  function update(patch: Partial<Draft>) {
+  function update(patch: Partial<Draft>, completedId?: string) {
     if (!account) {
       saveGuest({ ...draft, ...patch })
       return
     }
     if (active === 'home') saveGuest({ text: '' })
-    setDrafts((prev) => ({ ...prev, [chatKey]: { ...(prev[chatKey] ?? seed), ...patch } }))
+    setDrafts((prev) => {
+      const current = prev[chatKey] ?? seed
+      if (completedId && current.submissionId !== completedId) return prev
+      return { ...prev, [chatKey]: { ...current, ...patch } }
+    })
   }
   const detail = useQuery<Detail>({ queryKey: [scope, 'thread', id], enabled: false })
   function title(view: string) {

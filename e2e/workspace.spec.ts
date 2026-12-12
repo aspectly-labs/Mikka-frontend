@@ -44,7 +44,12 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   let auto = false
   const context = page.context()
   const sockets = new Set<import('@playwright/test').WebSocketRoute>()
-  await context.routeWebSocket('ws://127.0.0.1:4182/live**', (socket) => {
+  const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
+  let finishReply!: () => void
+  const reply = new Promise<void>((resolve) => {
+    finishReply = resolve
+  })
+  await context.routeWebSocket(gateway + '**', (socket) => {
     sockets.add(socket)
     socket.onClose(() => sockets.delete(socket))
   })
@@ -61,7 +66,7 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
       })
     if (path.endsWith('/ticket'))
       return route.fulfill({
-        json: { url: 'ws://127.0.0.1:4182/live', protocol: 'test', expiresAt: Date.now() + 60000 },
+        json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
     if (path.endsWith('/suggestions')) {
       suggestionMethods.push(request.method())
@@ -71,6 +76,12 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
     }
     const { action, args } = request.postDataJSON()
     actions.push(action)
+    if (action === 'agents.sendIssueThreadReply') {
+      await reply
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { ok: true, data: { sent: true, runId: directoryId } } },
+      })
+    }
     if (action === 'agents.getIssueThread') expect(args.slice(0, 2)).toEqual([null, id])
     if (action === 'agents.setThreadPullMergeWhenReady') {
       expect(args.slice(0, 2)).toEqual([null, id])
@@ -163,15 +174,27 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await expect(second.getByText('请核对最新状态')).toBeVisible()
   await expect(button(page, '检查通过后合并')).toBeVisible()
   await second.close()
+  const editor = page.getByLabel('消息', { exact: true })
+  await editor.fill('确认草稿')
+  await button(page, '发送').click()
+  await expect.poll(() => actions).toContain('agents.sendIssueThreadReply')
+  const navigation = page.getByRole('navigation', { name: '工作区', exact: true })
+  await navigation.getByText('今日建议').click()
+  await expect(page.getByText('今天暂无建议')).toBeVisible()
+  await navigation.getByText('校对文档').click()
+  await expect(editor).not.toBeEditable()
+  finishReply()
+  await expect(editor).toHaveValue('')
+  await expect(editor).toBeEditable()
   expect(actions).toContain('preferences.reportTimeZone')
   expect(actions).not.toContain('agents.syncThreadPullMerges')
   await accessible(page)
-  await button(page, '今日建议').click()
+  await navigation.getByText('今日建议').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
-  expect(suggestionMethods).toEqual(['GET'])
+  expect(suggestionMethods).toEqual(['GET', 'GET'])
   await button(page, '刷新建议').click()
-  await expect.poll(() => suggestionMethods).toEqual(['GET', 'POST', 'GET'])
-  await page.getByRole('navigation', { name: '工作区', exact: true }).getByText('设置').click()
+  await expect.poll(() => suggestionMethods).toEqual(['GET', 'GET', 'POST', 'GET'])
+  await navigation.getByText('设置').click()
   await page.getByLabel('时区', { exact: true }).click()
   await page.getByRole('option', { name: 'UTC', exact: true }).click()
   await expect.poll(() => actions).toContain('preferences.setTimeZone')

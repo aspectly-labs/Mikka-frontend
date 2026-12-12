@@ -5,6 +5,7 @@ import {
   ApiError,
   send,
   follow,
+  pendingTurn,
   type Account,
   type Bot,
   type Chat,
@@ -29,7 +30,7 @@ export function BotChat({
   bot: Bot
   bots: Bot[]
   draft: Draft
-  update: (patch: Partial<Draft>) => void
+  update: (patch: Partial<Draft>, completedId?: string) => void
 }) {
   const client = useQueryClient()
   const queryKey = [scope, 'chat', bot.id]
@@ -78,7 +79,7 @@ export function BotChat({
         session.signal.throwIfAborted()
         accepted = true
         setAdmitting(false)
-        update({ text: '', image: undefined, mentions: undefined, submissionId: undefined })
+        update({ text: '', image: undefined, mentions: undefined, submissionId: undefined }, input.id)
         await follow(delivery, session.signal, setReply)
       } catch (error) {
         if (!accepted && !session.signal.aborted) setFailed(input)
@@ -125,7 +126,7 @@ export function BotChat({
         正在加载聊天…
       </p>
     )
-  const echoed = pending && chat.items.some((item) => item.submissionId === pending.id)
+  const visible = pending && pendingTurn(chat.items, pending.id, reply)
   const working = turn.isPending || chat.working || retry.isPending
   const empty = !chat.items.length && !working && !chat.error
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
@@ -160,14 +161,17 @@ export function BotChat({
                 item={item}
               />
             ))}
-            {pending && !echoed && (
+            {pending && visible?.showPerson && (
               <MessageRenderer
                 name={bot.name}
                 item={{ from: 'person', text: pending.text, tools: [], images: pending.image ? 1 : 0 }}
               />
             )}
-            {reply && !echoed && (
-              <MessageRenderer name={bot.name} item={{ from: 'coordinator', text: reply, tools: [] }} />
+            {visible?.reply && (
+              <MessageRenderer
+                name={bot.name}
+                item={{ from: 'coordinator', text: visible.reply, tools: [] }}
+              />
             )}
             {working && (
               <div role="status" className="flex items-center gap-2 text-muted-foreground">

@@ -6,6 +6,7 @@ const target = process.env.MIKKA_API_ORIGIN
 const preview = process.env.MIKKA_PREVIEW_ORIGIN
 export default defineConfig({
   plugins: [react(), tailwind()],
+  publicDir: '../../packages/ui/notices',
   build: {
     license: { fileName: 'licenses.md' },
     rolldownOptions: {

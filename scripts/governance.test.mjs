@@ -61,12 +61,15 @@ test('R03 rejects oversized production assets even when split across chunks', ()
     expect(check).not.toThrow()
     writeFileSync(
       join(cwd, 'apps/web/dist/extra.css'),
-      Array.from({ length: 6000 }, (_, i) => '.style' + i + '{}').join('\n'),
+      Array.from({ length: 2400 }, (_, i) => '.style' + i + '{}').join('\n'),
     )
+    expect(check).not.toThrow()
+    writeFileSync(join(cwd, 'apps/web/dist/second.css'), readFileSync(join(cwd, 'apps/web/dist/extra.css')))
     expect(check).toThrow(/css budget exceeded/)
     rmSync(join(cwd, 'apps/web/dist/extra.css'))
-    const data = Array.from({ length: 16000 }, (_, i) => 'export const value' + i + '=' + i).join('\n')
+    const data = Array.from({ length: 10000 }, (_, i) => 'export const value' + i + '=' + i).join('\n')
     writeFileSync(join(dist, 'one.js'), data)
+    expect(check).not.toThrow()
     writeFileSync(join(dist, 'two.js'), data)
     expect(check).toThrow(/js budget exceeded/)
   } finally {
