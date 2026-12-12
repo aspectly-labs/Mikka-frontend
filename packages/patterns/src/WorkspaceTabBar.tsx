@@ -164,7 +164,7 @@ export function WorkspaceTabBar({
                   title={size < 130 ? name : undefined}
                   onClick={() => select(id)}
                 >
-                  {size >= 130 && <Symbol />}
+                  {size >= (touch ? 180 : 130) && <Symbol />}
                   <span className="truncate">{name}</span>
                 </Button>
                 {tabs.length > 1 && size >= 96 && (

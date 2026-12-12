@@ -740,7 +740,12 @@ test.describe('touch tab strip', () => {
       await button(page, '新建标签页').tap()
       await input.fill(name)
     }
-    await expect(strip.getByRole('button', { name: '检查接口', exact: true })).toHaveText('检查接口')
+    const title = strip.getByText('检查接口', { exact: true })
+    await expect(title).toBeVisible()
+    await expect(strip.getByText('Coordinator', { exact: true })).toBeVisible()
+    for (const label of [title, strip.getByText('Coordinator', { exact: true })]) {
+      expect(await label.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0)
+    }
     await button(page, '更多标签页').tap()
     await page.getByRole('menuitem', { name: '审阅变更' }).tap()
     await expect(input).toHaveValue('审阅变更')
