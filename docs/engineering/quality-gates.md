@@ -55,9 +55,9 @@ Run [the full suite](../../CONTRIBUTING.md) with `pnpm run ci`. The commands bel
 | U05 | Pending independently reviewed baselines in #8 | Add pinned browser screenshot comparisons after approval |
 | S01 | `pnpm boundaries` checks selected HTML sinks, unsafe URL literals and environment access. CI runs CodeQL | Review bundle, Markdown, uploads, authorization and cross-workspace isolation in #9 |
 | S02 | `pnpm boundaries`, `pnpm audit --audit-level=high` and PR dependency review reject unapproved licenses, floating versions and high advisories | Review source terms and GitHub security settings in #9 |
-| R01 | Pending a shared runtime in #12 | Exercise replay, stop, reconnect, persistence, scope change and cleanup |
+| R01 | Client tests cover append, reset, stale cursors and reconciliation. Playwright simulates two windows receiving thread events | Verify replay, stop, reconnect, persistence, scope change and cleanup with a real backend in #7 and #12 |
 | R02 | Frozen install and `pnpm run ci` include strict types, lint, tests, production build and startup | Verify each new application independently |
-| R03 | `pnpm build` sums gzip bytes over all catalog JS and CSS chunks. A split oversized fixture must fail | Proposed limits of 80,000 JS and 3,500 CSS bytes allow headroom over measured 71,023 and 2,742. Review product and long-thread budgets in #11 |
+| R03 | `pnpm build` sums gzip bytes over all JS and CSS chunks per app, including lazy Eve and Markdown modules. Split oversized fixtures must fail | Catalog limits are 80,000 JS and 3,500 CSS bytes. Proposed web limits of 410,000 JS and 8,000 CSS bytes cover measured 386,626 and 7,024. Review load and long-thread budgets in #11 |
 | G01 | `pnpm test` checks workflow triggers, pinned actions and blocking job aggregation. CI runs actionlint | CODEOWNERS and required checks need administrator enforcement and independent review in #10 |
 
 ## Required tests and evidence

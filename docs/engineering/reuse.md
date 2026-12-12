@@ -1,16 +1,16 @@
 # Component reuse register
 
-The shared layer owns controls in `packages/ui`. Consumers declare `@mikka/ui` with `workspace:*` and import its public exports. The application entry imports `@mikka/ui/theme.css` once. The package exports TypeScript source for Vite to compile, following [Turborepo's internal package model](https://turborepo.com/docs/crafting-your-repository/creating-an-internal-package).
+The shared layer owns controls in `packages/ui`. Consumers declare `@mikka/ui` with `workspace:*` and import its public exports. The catalog imports `@mikka/ui/theme.css` once. The web app imports `@mikka/ui/workspace.css`, which includes the theme. The package exports TypeScript source for Vite to compile, following [Turborepo's internal package model](https://turborepo.com/docs/crafting-your-repository/creating-an-internal-package).
 
-## Catalog scope
+## Shared sources
 
-[Button](../../packages/ui/registry.json) is an isolated interoperability example for review. Its consumer is the [catalog](../../apps/catalog/src/main.tsx). The default text button uses UI SDK's React Button and core 0.1.0-beta.19, both Apache-2.0. React 19 and its type packages satisfy the peer dependencies. The shared adapter forwards children, type, disabled, onClick, aria-pressed and aria-label. It defaults to a non-submitting button. The [browser tests](../../e2e/catalog.spec.ts) cover Tab, Space, disabled state, ARIA and theme switching.
+The [registry](../../packages/ui/registry.json) maps each adapter to its authenticated [shadcn.io UI SDK source](https://www.shadcn.io/ui/ui-sdk), runtime binding, changes and tests. The [component terms](https://www.shadcn.io/terms) permit commercial use, modification and distribution of modifications. The adapters use React and core UI SDK 0.1.0-beta.19 (Apache-2.0). The [neutral theme](https://github.com/shadcnio/ui/blob/f4d135abd4fea3f5e8fc5a24533633a0518dc4bd/apps/v4/public/r/colors/neutral.json) retains its [MIT notice](../../packages/ui/notices/LICENSE.shadcn.md).
 
-The MIT [Nova source](https://github.com/shadcnio/ui/blob/f4d135abd4fea3f5e8fc5a24533633a0518dc4bd/apps/v4/styles/base-nova/ui/button.tsx) supplies presentation only. The adapter extracts the default size and color classes, uses a full-strength focus ring, adjusts hover opacity and sets a coarse-pointer minimum height. The upstream Base UI primitive and variant engine are excluded. [Neutral tokens](https://github.com/shadcnio/ui/blob/f4d135abd4fea3f5e8fc5a24533633a0518dc4bd/apps/v4/public/r/colors/neutral.json) supply light and dark values. See [MIT notice](../../packages/ui/notices/LICENSE.shadcn.md). Button uses primary, primary-foreground, ring and radius. Product admission awaits source and design review in #4 and #5.
+To inspect upstream, inject `SHADCNIO_TOKEN` into the registry command environment in `packages/ui`. The CLI reads [the registry configuration](../../packages/ui/components.json). Builds use the reviewed local adapters. We use static variants, the SDK portal and Lucide icons, omitting the docs preview frame, variant engine and loading spinner. ImagePicker uses File Upload's single-file input. MessageInput uses Textarea presentation with the SDK TriggerMenu for commands and mentions.
 
-## Admission queue
+TanStack Router owns navigation and Query caches scoped reads. Zod validates the browser projections, Eve handles Bot delivery, and react-markdown renders text with HTML disabled. Inter uses OFL-1.1. The additional package-specific license entries cover isbot (Unlicense) and json-schema (BSD-3-Clause option).
 
-The [shadcn.io UI SDK directory](https://www.shadcn.io/ui/ui-sdk) is the preferred registry. The [Button endpoint](https://www.shadcn.io/r/ui-sdk/button.json) requires account access (HTTP 401). Every registry entry below still needs free-tier and public redistribution verification, a source diff, transitive license checks and interaction tests before admission. Registry credentials belong only in the developer's secure installation environment.
+## Review queue
 
 | Shared control | Installed UI SDK export to compare | Required evidence |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ The [shadcn.io UI SDK directory](https://www.shadcn.io/ui/ui-sdk) is the preferr
 | Composer mentions and commands | trigger-menu, token-input | IME, caret positioning, slash and mention selection |
 | Panel separator | resizable | Keyboard sizing, limits and per-scope restoration |
 
-Reserve `packages/patterns/src/<Name>.tsx` for each shared product pattern. Applications supply typed state and actions. The shared `commandRegistry.ts` owns commands. These are planned owners, pending #8, #12 and #13.
+Reserve `packages/patterns/src/<Name>.tsx` for each shared product pattern. Applications supply typed state and actions. The shared `commandRegistry.ts` owns commands. Track interaction and visual review in #8, #12 and #13.
 
 | Pattern | Reference or candidate | Review gap |
 | --- | --- | --- |

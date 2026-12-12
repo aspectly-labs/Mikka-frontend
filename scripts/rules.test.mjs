@@ -1,9 +1,18 @@
 import { test, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { inspect, checkPackages, checkTheme } from './rules.mjs'
+import { inspect, checkPackages, checkTheme, checkWorkspaceStyles } from './rules.mjs'
 import registry from '../packages/ui/registry.json' with { type: 'json' }
 
 const app = 'apps/catalog/src/example.tsx'
+test.each([
+  '@apply bg-blue-500',
+  '@apply rounded-[8px]',
+  'border-radius:1px',
+  'background:red',
+  '--primary:blue',
+])('U02 rejects workspace CSS overrides %s', (rule) => {
+  expect(checkWorkspaceStyles('.example{' + rule + ';}')).not.toEqual([])
+})
 test('checks both color schemes and Tailwind mapping', () => {
   const theme = readFileSync('packages/ui/src/theme.css', 'utf8')
   expect(checkTheme(theme)).toEqual([])

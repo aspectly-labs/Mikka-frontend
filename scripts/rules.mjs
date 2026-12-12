@@ -108,7 +108,7 @@ export function inspect(file, source, registry) {
       if (record?.primitive !== name) reject(node, 'U01', 'Import approved controls through @mikka/ui')
       return
     }
-    if (name === '@mikka/ui' || name === '@mikka/ui/theme.css') {
+    if (name === '@mikka/ui' || name === '@mikka/ui/theme.css' || name === '@mikka/ui/workspace.css') {
       if (ts.isExportDeclaration(node) || !ts.isImportDeclaration(node))
         reject(node, 'U03', 'Import shared components directly')
       if (inUI || inClient || layer === 'packages/contracts') reject(node, 'A01', 'Invalid UI dependency')
@@ -132,6 +132,29 @@ export function inspect(file, source, registry) {
         reject(node, 'A01', 'Client and contracts must be UI independent')
       return
     }
+    if (inClient && ['zod', 'eve/client'].includes(name)) return
+    if (file.endsWith('.test.ts') && name === 'vitest') return
+    if (
+      layer === 'packages/patterns' &&
+      [
+        'lucide-react',
+        'react-markdown',
+        '@mikka/client',
+        '@tanstack/react-query',
+        '@tanstack/react-router',
+      ].includes(name)
+    )
+      return
+    if (
+      layer === 'apps/web' &&
+      [
+        '@mikka/patterns',
+        '@tanstack/react-query',
+        '@tanstack/react-router',
+        '@fontsource-variable/inter/wght.css',
+      ].includes(name)
+    )
+      return
     if (name === '@mikka/client' && layer.startsWith('apps/')) return
     reject(node, 'A01', 'Unregistered browser dependency ' + name)
   }
@@ -249,6 +272,28 @@ export function inspect(file, source, registry) {
   if (entry && !rendersPrimitive(ast, entry[0], record))
     reject(ast, 'U01', 'Render the registered UI SDK import')
   return issues
+}
+
+export function checkWorkspaceStyles(source) {
+  const errors = []
+  const css = postcss.parse(source)
+  css.walkDecls((decl) => {
+    if (
+      decl.prop.startsWith('--') ||
+      colorLiteral.test(decl.value) ||
+      /(?:color|background|shadow|radius|fill|stroke)$/.test(decl.prop)
+    )
+      errors.push('U02 apply semantic utilities for ' + decl.prop)
+  })
+  css.walkAtRules((rule) => {
+    if (rule.name === 'import' && rule.params !== "'./theme.css'") errors.push('U02 unapproved style import')
+    if (
+      rule.name === 'apply' &&
+      (palette.test(rule.params) || colorLiteral.test(rule.params) || /[[\]]/.test(rule.params))
+    )
+      errors.push('U02 use semantic tokens in shared styles')
+  })
+  return errors
 }
 
 export function checkTheme(source) {

@@ -12,6 +12,8 @@ Use `pnpm dev` to work on the Vite catalog. Run `pnpm verify` for the offline su
 
 ## Change a component
 
+Run `pnpm --filter @mikka/web dev` with `MIKKA_API_ORIGIN` pointing at the isolated Mikka backend serving `/mikka/api/`. Open port 5180. The production build expects the same API prefix on its own origin. Browser fixtures run only in Playwright.
+
 1. Check the [reuse register](docs/engineering/reuse.md). Compose registered controls through named imports from `@mikka/ui`. Keep business data and handlers in the consumer.
 2. For an addition, review the pinned source, license, redistribution terms, dependencies, required variants and interaction contract. Run `pnpm licenses list --json` and review the lockfile diff. Record the evidence in the registry. Give policy changes separate justification and independent review.
 3. Add catalog states, keyboard and axe coverage and a negative test for the relevant failure. Preserve accepted visual baselines until a reviewer approves a change.

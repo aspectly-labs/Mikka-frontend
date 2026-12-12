@@ -10,6 +10,7 @@ function Catalog() {
       <h1 className="text-lg font-semibold">共享组件</h1>
       <section className="flex flex-wrap items-center gap-4" aria-label="按钮">
         <Button
+          variant="primary"
           aria-pressed={dark}
           onClick={() => {
             document.documentElement.classList.toggle('dark', !dark)
@@ -18,7 +19,9 @@ function Catalog() {
         >
           深色模式
         </Button>
-        <Button disabled>不可用</Button>
+        <Button variant="primary" disabled>
+          不可用
+        </Button>
       </section>
     </main>
   )

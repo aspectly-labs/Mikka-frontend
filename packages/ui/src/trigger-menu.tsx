@@ -1,0 +1,112 @@
+import { useMemo, useRef, useState } from 'react'
+import {
+  createTriggerMenuController,
+  TriggerMenu,
+  TriggerMenuContent,
+  TriggerMenuInput,
+  TriggerMenuItem,
+  TriggerMenuList,
+  TriggerMenuStatus,
+  type TriggerMenuDataItem,
+} from '@ui-sdk/react/trigger-menu'
+type Choice = { value: string; label: string; description?: string }
+export function MessageInput({
+  text,
+  change,
+  readOnly,
+  placeholder,
+  commands,
+  mentions,
+  mention,
+  send,
+  controls,
+  inputRef,
+}: {
+  inputRef: React.Ref<HTMLTextAreaElement>
+  text: string
+  change: (text: string) => void
+  readOnly?: boolean
+  placeholder: string
+  commands?: Choice[]
+  mentions?: Choice[]
+  mention: (start: number, id: string, label: string) => void
+  send: () => void
+  controls: (open: (trigger: string) => void) => React.ReactNode
+}) {
+  const menu = useRef(false)
+  const [controller] = useState(createTriggerMenuController)
+  const triggers = useMemo(
+    () => [
+      ...(commands?.length ? [{ char: '/', boundary: 'start' as const, items: commands }] : []),
+      ...(mentions?.length ? [{ char: '@', items: mentions }] : []),
+    ],
+    [commands, mentions],
+  )
+  return (
+    <>
+      <TriggerMenu
+        controller={controller}
+        triggers={triggers}
+        onOpenChange={(open) => {
+          menu.current = open
+        }}
+        onSelect={(value, details) => {
+          const { start } = details.match
+          const label = details.item.label ?? String(value)
+          details.insert(details.trigger + label + ' ')
+          if (details.trigger === '@') mention(start, String(value), label)
+        }}
+      >
+        <TriggerMenuInput
+          ref={inputRef}
+          value={text}
+          aria-label="消息"
+          rows={2}
+          maxLength={10000}
+          readOnly={readOnly}
+          placeholder={placeholder}
+          className="editor resize-none max-h-52 leading-6 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 disabled:bg-input/50 dark:disabled:bg-input/80 bg-transparent px-2.5 py-2 text-base transition-colors aria-invalid:ring-3 md:text-sm field-sizing-content flex min-h-16 w-full outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          onChange={(event) => change(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (canSend(event.nativeEvent, menu.current) && !event.defaultPrevented) {
+              event.preventDefault()
+              send()
+            }
+          }}
+        />
+        <div className="sr-only">
+          <TriggerMenuStatus />
+        </div>
+        <TriggerMenuContent side="top" align="start" className="popup">
+          <TriggerMenuList>
+            {(state) =>
+              (state.items as (TriggerMenuDataItem & { description?: string })[]).map((item) => (
+                <TriggerMenuItem key={item.value} value={item.value} label={item.label} className="choice">
+                  <span>{state.trigger}</span>
+                  {item.label}
+                  {item.description && (
+                    <span className="truncate text-xs text-muted-foreground">{item.description}</span>
+                  )}
+                </TriggerMenuItem>
+              ))
+            }
+          </TriggerMenuList>
+        </TriggerMenuContent>
+      </TriggerMenu>
+      {controls((trigger) => void controller.open({ trigger }))}
+    </>
+  )
+}
+function canSend(
+  event: Pick<KeyboardEvent, 'key' | 'isComposing' | 'keyCode' | 'shiftKey' | 'repeat'>,
+  menu: boolean,
+) {
+  return (
+    event.key === 'Enter' &&
+    !event.isComposing &&
+    event.keyCode !== 229 &&
+    !event.shiftKey &&
+    !event.repeat &&
+    !menu
+  )
+}
