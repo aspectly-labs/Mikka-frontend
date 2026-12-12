@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { api, watchWorkspace, type Account, type Connection, type Detail } from '@mikka/client'
 import { Modal, Button, Input, SplitView } from '@mikka/ui'
 import { PanelLeft, PanelRight, RefreshCw } from 'lucide-react'
-import { Auth, CreateResource, Icon, Notice, useAppearance, useMedia } from './controls'
+import { Auth, CreateResource, Icon, Notice, useAppearance, useMedia, type OpenView } from './controls'
 import { Settings, Suggestions, useReportZone } from './Settings'
 import { NavigationSidebar, pages } from './NavigationSidebar'
 import { Directory, EnvironmentList } from './Directory'
@@ -226,7 +226,21 @@ function Workspace({
     )
   }, [workspace, scope, client])
   const close = () => setModal(undefined)
-  function select(view: string) {
+  const selection = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      // Back/forward navigation and workspace switches also supersede a pending lookup.
+      selection.current++
+    },
+    [active],
+  )
+  const select: OpenView = async (target) => {
+    const request = ++selection.current
+    const view =
+      typeof target === 'string'
+        ? target
+        : 'thread:' + (target.threadId ?? (await api.resolveThreadId(target.directoryId)))
+    if (request !== selection.current) return
     close()
     void navigate({ to: '/', search: { view } })
   }
