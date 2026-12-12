@@ -49,7 +49,7 @@ export function WorkspaceTabBar({
   add: () => void
   pane?: string
   anchor?: string
-  onEmpty?: () => void
+  onEmpty?: (id: string) => void
 }) {
   const strip = useRef<HTMLElement>(null)
   const refs = useRef(new Map<string, HTMLButtonElement>())
@@ -75,7 +75,7 @@ export function WorkspaceTabBar({
   }
   function close(index: number) {
     if (tabs[index] === anchor) return
-    if (tabs.length < 2) return onEmpty?.()
+    if (tabs.length < 2) return onEmpty?.(tabs[index])
     keep(tabs.toSpliced(index, 1), tabs[index + 1] ?? tabs[index - 1])
   }
   function move(index: number, next: number) {
@@ -137,6 +137,7 @@ export function WorkspaceTabBar({
             <DropdownMenu key={id} label={name} context disabled={!actions.length} items={actions}>
               <div
                 className="workspace-tab"
+                data-tab={pane ? id : undefined}
                 aria-current={current ? 'page' : undefined}
                 draggable={tabs.length > 1}
                 onDragStart={(event) => {
