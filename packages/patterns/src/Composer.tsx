@@ -43,9 +43,22 @@ export function Composer({
   tools?: ReactNode
 }) {
   const { image, text, mentions = [] } = draft
-  const change = (text: string) => update({ text })
   const [imageError, setImageError] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
+
+  function moveMentions(next: string) {
+    const delta = next.length - text.length
+    const caret = input.current?.selectionStart ?? next.length
+    let end = text.length
+    while (end > 0 && end + delta > caret && text[end - 1] === next[end + delta - 1]) end--
+    let start = 0
+    while (start < end && start < end + delta && text[start] === next[start]) start++
+    return mentions.flatMap((item) => {
+      if (item.end <= start) return [item]
+      if (item.start < end) return []
+      return [{ ...item, start: item.start + delta, end: item.end + delta }]
+    })
+  }
 
   const [reading, setReading] = useState(false)
   const actions = useMemo(
@@ -103,7 +116,7 @@ export function Composer({
         <MessageInput
           inputRef={input}
           text={text}
-          change={change}
+          change={(next) => update({ text: next, mentions: moveMentions(next) })}
           readOnly={disabled || working}
           placeholder={placeholder ?? (name ? '给 ' + name + ' 发消息' : '输入消息…')}
           commands={actions}
@@ -112,7 +125,7 @@ export function Composer({
           mention={(start, id, label) =>
             update({
               mentions: [
-                ...mentions.filter((m) => m.start !== start),
+                ...moveMentions(input.current?.value ?? text).filter((m) => m.start !== start),
                 { kind: 'bot', id, label, start, end: start + label.length + 1 },
               ],
             })
