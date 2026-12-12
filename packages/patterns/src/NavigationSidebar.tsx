@@ -250,7 +250,7 @@ export function NavigationSidebar({
             ))}
         </div>
       </div>
-      <div className="flex items-center justify-between border-t pt-1">
+      <div className="flex flex-wrap items-center justify-between border-t pt-1">
         <DropdownMenu
           label="账号菜单"
           variant="icon"

@@ -18,22 +18,24 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
   return (
     <div className="overflow-y-auto h-full">
       <div className="mx-auto max-w-3xl p-6 space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between">
           <h1 className="text-xl font-semibold">{pulls ? 'PR' : '线程'}</h1>
           <Button variant="outline" onClick={() => open('new')}>
             <Plus />
             新建线程
           </Button>
         </div>
-        <div className="flex gap-2">
-          <Input
-            aria-label="查找线程"
-            placeholder="查找线程"
-            type="search"
-            maxLength={120}
-            value={search}
-            onChange={(e) => setSearch(e.currentTarget.value)}
-          />
+        <div className="flex flex-wrap gap-2">
+          <div className="flex-1 basis-32">
+            <Input
+              aria-label="查找线程"
+              placeholder="查找线程"
+              type="search"
+              maxLength={120}
+              value={search}
+              onChange={(e) => setSearch(e.currentTarget.value)}
+            />
+          </div>
           <Picker
             label="筛选状态"
             value={filter}
@@ -94,7 +96,7 @@ export function EnvironmentList({
 }) {
   return (
     <section className="space-y-4 py-5">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center">
         <h2 className="font-medium">工作区环境</h2>
         <Button variant="outline" onClick={create}>
           <Plus />

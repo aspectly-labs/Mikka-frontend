@@ -3,8 +3,8 @@ import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { api, watchWorkspace, type Account, type Connection, type Detail } from '@mikka/client'
 import { Modal, Button, Input, SplitView } from '@mikka/ui'
-import { PanelLeft, PanelRight, RefreshCw } from 'lucide-react'
-import { Auth, CreateResource, Icon, Notice, useAppearance, useMedia, type OpenView } from './controls'
+import { PanelLeft, RefreshCw } from 'lucide-react'
+import { Auth, CreateResource, Icon, Notice, useAppearance, useMedia, openView } from './controls'
 import { Settings, Suggestions, useReportZone } from './Settings'
 import { NavigationSidebar, pages } from './NavigationSidebar'
 import { Directory, EnvironmentList } from './Directory'
@@ -12,7 +12,7 @@ import { NewThread } from './NewThread'
 import { Planning, useScheduleActions } from './Planning'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { ThreadScreen } from './ThreadScreen'
-import { ContextPanel } from './ContextPanel'
+import { ConversationPanes } from './ConversationPanes'
 import type { Draft } from './Composer'
 
 const valid = (view: unknown): view is string =>
@@ -177,12 +177,25 @@ function Workspace({
   })
   const { active } = tabState
   const navigate = useNavigate()
-  const [modal, setModal] = useState<'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'panel'>()
-  const [sidebar, setSidebar] = useState(true)
-  const [right, setRight] = useState(() => matchMedia('(min-width: 1360px)').matches)
+  const [modal, setModal] = useState<'account' | 'workspace' | 'bot' | 'environment' | 'nav'>()
+  const [sidebar, setSidebar] = useState(() => {
+    try {
+      return localStorage.getItem(scope + ':sidebar') !== 'closed'
+    } catch {
+      return true
+    }
+  })
+  function toggleSidebar() {
+    if (narrow) return setModal('nav')
+    setSidebar(!sidebar)
+    try {
+      localStorage.setItem(scope + ':sidebar', sidebar ? 'closed' : 'open')
+    } catch {
+      /* The current window still works without storage. */
+    }
+  }
   const [connection, connect] = useState<Connection>('connecting')
-  const wide = useMedia('(min-width: 1080px)')
-  const narrow = useMedia('(max-width: 759px)')
+  const narrow = useMedia('(max-width: 767px)')
   useReportZone(scope)
   useEffect(() => {
     return watchWorkspace(
@@ -234,16 +247,10 @@ function Workspace({
     },
     [active],
   )
-  const select: OpenView = async (target) => {
-    const request = ++selection.current
-    const view =
-      typeof target === 'string'
-        ? target
-        : 'thread:' + (target.threadId ?? (await api.resolveThreadId(target.directoryId)))
-    if (request !== selection.current) return
+  const select = openView(selection, (view) => {
     close()
     void navigate({ to: '/', search: { view } })
-  }
+  })
   const refresh = async () => {
     close()
     await client.cancelQueries()
@@ -266,14 +273,30 @@ function Workspace({
   const chatKey = bot ? 'bot:' + bot.id : active
   const seed = { text: '' }
   const draft = drafts[chatKey] ?? seed
-  function update(patch: Partial<Draft>, completedId?: string) {
-    setDrafts((prev) => {
-      const current = prev[chatKey] ?? seed
-      if (completedId && current.submissionId !== completedId) return prev
-      return { ...prev, [chatKey]: { ...current, ...patch } }
-    })
+  function edit(key: string) {
+    return (patch: Partial<Draft>, completedId?: string) => {
+      setDrafts((prev) => {
+        const current = prev[key] ?? seed
+        if (completedId && current.submissionId !== completedId) return prev
+        return { ...prev, [key]: { ...current, ...patch } }
+      })
+    }
   }
-  const detail = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
+  function conversation(key: string) {
+    return (
+      <ThreadScreen
+        key={key}
+        scope={scope}
+        account={account}
+        bot={key === chatKey ? bot : undefined}
+        bots={list}
+        threadId={key.startsWith('thread:') ? key.slice(7) : undefined}
+        draft={drafts[key] ?? seed}
+        update={edit(key)}
+      />
+    )
+  }
+  useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
   if (modal === 'account')
     return (
       <Auth
@@ -312,17 +335,6 @@ function Workspace({
       busy={session.isPending}
     />
   )
-  const panel =
-    (bot || threadId) && !detail.error ? (
-      <ContextPanel
-        key={chatKey}
-        scope={scope}
-        bot={bot}
-        threadId={threadId}
-        environments={envs}
-        open={select}
-      />
-    ) : undefined
   const screen =
     active === 'settings' ? (
       <Settings
@@ -341,7 +353,7 @@ function Workspace({
         bot={homeBot}
         environments={envs}
         draft={draft}
-        update={update}
+        update={edit(chatKey)}
         create={() => setModal('environment')}
         open={select}
       />
@@ -368,73 +380,67 @@ function Workspace({
       <p role="status" className="m-auto">
         正在加载 Bot…
       </p>
-    ) : (
-      <ThreadScreen
+    ) : bot || threadId ? (
+      <ConversationPanes
         key={chatKey}
+        owner={chatKey}
         scope={scope}
-        account={account}
         bot={bot}
-        bots={list}
         threadId={threadId}
-        draft={draft}
-        update={update}
+        environments={envs}
+        narrow={narrow}
+        selection={selection}
+        open={select}
+        conversation={conversation}
+        title={title}
+        create={() => setModal('environment')}
       />
+    ) : (
+      conversation(chatKey)
     )
   return (
     <div className="flex h-dvh overflow-hidden bg-sidebar text-sidebar-foreground">
-      {!narrow && sidebar && (
-        <aside className="w-68 pointer-coarse:w-72 p-2 shrink-0 border-r border-sidebar-border">{nav}</aside>
-      )}
-      <main className="min-w-0 flex flex-col flex-1 bg-background text-foreground">
-        <header className="flex h-11 shrink-0 items-center bg-sidebar sm:px-2 sm:gap-1 border-b">
-          <Icon label="工作区导航" action={() => (narrow ? setModal('nav') : setSidebar(!sidebar))}>
-            <PanelLeft />
-          </Icon>
-          <WorkspaceTabBar
-            active={active}
-            tabs={tabState.tabs}
-            replace={tabState.replace}
-            recent={tabState.recent}
-            select={select}
-            title={title}
-            add={() => select('new:' + crypto.randomUUID())}
-          />
-          {panel && (
-            <Icon
-              label="线程上下文"
-              pressed={wide ? right : modal === 'panel'}
-              action={() => (wide ? setRight(!right) : setModal('panel'))}
-            >
-              <PanelRight />
+      <SplitView
+        primary="workspace"
+        storageKey={scope + ':navigation'}
+        navigation={!narrow && sidebar ? <aside className="h-full p-2">{nav}</aside> : undefined}
+      >
+        <main className="min-w-0 flex flex-col h-full bg-background text-foreground">
+          <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center bg-sidebar sm:px-2 sm:gap-1 border-b">
+            <Icon label="工作区导航" action={toggleSidebar}>
+              <PanelLeft />
             </Icon>
+            <WorkspaceTabBar
+              active={active}
+              tabs={tabState.tabs}
+              replace={tabState.replace}
+              recent={tabState.recent}
+              select={select}
+              title={title}
+              add={() => select('new:' + crypto.randomUUID())}
+            />
+          </header>
+          {connection !== 'connected' && connection !== 'connecting' && (
+            <div
+              role="status"
+              className="flex justify-center items-center gap-2 text-xs text-muted-foreground"
+            >
+              {connection === 'offline' ? '连接中断，正在重连' : '实时更新暂不可用'}
+              <Button onClick={() => void client.invalidateQueries({ queryKey: [scope] })}>
+                <RefreshCw />
+                刷新
+              </Button>
+            </div>
           )}
-        </header>
-        {connection !== 'connected' && connection !== 'connecting' && (
-          <div role="status" className="flex justify-center items-center gap-2 text-xs text-muted-foreground">
-            {connection === 'offline' ? '连接中断，正在重连' : '实时更新暂不可用'}
-            <Button onClick={() => void client.invalidateQueries({ queryKey: [scope] })}>
-              <RefreshCw />
-              刷新
-            </Button>
-          </div>
-        )}
-        {modal !== 'workspace' && <Notice error={session.error} />}
-        <Notice error={bots.error} retry={bots.refetch} />
-        <Notice error={environments.error} retry={environments.refetch} />
-        <div className="flex-1 min-h-0">
-          <SplitView detail={wide && right ? panel : undefined}>
-            <div className="flex flex-col h-full min-w-0">{screen}</div>
-          </SplitView>
-        </div>
-      </main>
+          {modal !== 'workspace' && <Notice error={session.error} />}
+          <Notice error={bots.error} retry={bots.refetch} />
+          <Notice error={environments.error} retry={environments.refetch} />
+          <div className="flex-1 min-h-0">{screen}</div>
+        </main>
+      </SplitView>
       {modal === 'nav' && (
         <Modal title="工作区导航" side="left" close={close}>
           {nav}
-        </Modal>
-      )}
-      {modal === 'panel' && panel && (
-        <Modal title="线程上下文" side="right" close={close}>
-          {panel}
         </Modal>
       )}
       {modal === 'workspace' && (
