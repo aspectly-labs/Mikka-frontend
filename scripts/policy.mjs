@@ -36,7 +36,7 @@ const reviewed = new Set(['MIT', 'Apache-2.0', 'BSD-3-Clause', 'BlueOak-1.0.0', 
 for (const license of Object.keys(licenses)) {
   if (!reviewed.has(license)) errors.push('S02 review license ' + license)
 }
-assert(read('packages/ui/LICENSE.shadcn.md').includes('Copyright (c) 2023 shadcn'))
+assert(read('packages/ui/notices/LICENSE.shadcn.md').includes('Copyright (c) 2023 shadcn'))
 for (const [name, item] of Object.entries(registry)) {
   const source = read('packages/ui/src/' + item.file)
   const dependency = item.primitive.split('/').slice(0, 2).join('/')

@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
+test('the production catalog serves component and dependency notices', async ({ request }) => {
+  const licenses = await (await request.get('/licenses.md')).text()
+  expect(licenses).toContain('@ui-sdk/react')
+  expect(licenses).toContain('Apache License')
+  expect(await (await request.get('/LICENSE.shadcn.md')).text()).toContain('Copyright (c) 2023 shadcn')
+  expect(await (await request.get('/LICENSE.tailwindcss.txt')).text()).toContain('Tailwind Labs')
+})
+
 for (const width of [390, 1280]) {
   test('shared button, focus and theme at ' + width + 'px', async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
