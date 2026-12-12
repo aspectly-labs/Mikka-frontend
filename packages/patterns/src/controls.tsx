@@ -65,10 +65,20 @@ export function useMedia(query: string) {
 }
 export function useAppearance() {
   const dark = useMedia('(prefers-color-scheme:dark)')
-  const [theme, setTheme] = useState(() => localStorage.getItem('mikka:appearance') ?? 'system')
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('mikka:appearance') ?? 'system'
+    } catch {
+      return 'system'
+    }
+  })
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && dark))
-    localStorage.setItem('mikka:appearance', theme)
+    try {
+      localStorage.setItem('mikka:appearance', theme)
+    } catch {
+      // The current page can still apply the selected theme.
+    }
   }, [dark, theme])
   return (
     <div className="flex flex-wrap items-center gap-1">

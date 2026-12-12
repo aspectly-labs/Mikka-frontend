@@ -16,6 +16,27 @@ async function accessible(page: Page) {
     page.viewportSize()!.width,
   )
 }
+test('blocked browser storage allows sign-in and in-memory appearance changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('Storage blocked', 'SecurityError')
+      },
+    })
+  })
+  await mockWorkspace(page, false)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await page.getByLabel('邮箱').fill('test@example.test')
+  await button(page, '继续').click()
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  await button(page, '登录').click()
+  await expect(button(page, '切换工作区')).toBeVisible()
+  await page.goto('/?view=settings')
+  await button(page, '深色').click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+})
+
 test('mobile sign-in precedes the workspace and preserves email through registration and retry', async ({
   page,
 }) => {
