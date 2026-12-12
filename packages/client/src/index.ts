@@ -170,10 +170,12 @@ export const api = {
   olderThread: (id: string, before: work.Position, signal?: AbortSignal) =>
     rpc(work.older, 'agents.getOlderIssueThread', [null, id, before], signal),
   async reply(id: string, account: import('./contracts').Account, text: string, requestId: string) {
-    const { data } = await rpc(
+    const data = await rpc(
       z.object({
-        ok: z.literal(true),
-        data: z.object({ sent: z.literal(true), runId: z.string(), blocked: z.unknown().optional() }),
+        sent: z.literal(true),
+        runId: z.uuid(),
+        continued: z.boolean(),
+        blocked: z.unknown().optional(),
       }),
       'agents.sendIssueThreadReply',
       [
