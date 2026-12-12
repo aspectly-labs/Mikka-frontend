@@ -91,6 +91,7 @@ export const modelMenu = z.object({
   groups: z.array(z.object({ options: z.array(option) })),
 })
 export const modelOrder = z.object({
+  location: z.enum(['cloud', 'local']),
   preferredHarness: z.string(),
   defaultEffort: z.string(),
   cloudReady: z.boolean(),

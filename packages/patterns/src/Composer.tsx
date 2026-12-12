@@ -11,7 +11,7 @@ export type Draft = Extras & {
   dispatch?: Submission['dispatch']
   receiptBotId?: string
   withTask?: boolean
-  deviceId?: string
+  machineId?: string
   agentId?: string
   model?: ThreadStart['model']
   repositoryKey?: string
@@ -28,6 +28,7 @@ export function Composer({
   model,
   stop,
   disabled,
+  sendDisabled,
   working,
   name,
   allowImages,
@@ -43,6 +44,7 @@ export function Composer({
   model?: ReactNode
   stop?: () => void
   disabled?: boolean
+  sendDisabled?: boolean
   working?: boolean
   name?: string
   allowImages?: boolean
@@ -87,7 +89,7 @@ export function Composer({
     reader.onerror = () => setImageError('无法读取图片')
     reader.readAsDataURL(blob)
   }
-  const ready = !disabled && !working && !reading && !!text.trim() && text.length <= 10000
+  const ready = !disabled && !sendDisabled && !working && !reading && !!text.trim() && text.length <= 10000
   function send() {
     if (!ready) return
     const offset = text.length - text.trimStart().length
