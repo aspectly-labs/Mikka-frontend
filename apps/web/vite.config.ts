@@ -25,23 +25,8 @@ export default defineConfig({
     allowedHosts: preview ? [new URL(preview).hostname] : [],
     proxy: target
       ? {
-          '/mikka/api/': {
-            target,
-            changeOrigin: true,
-            configure(proxy) {
-              proxy.on('proxyReq', (out, req) => {
-                // Preserve the backend's same-origin check through the local Vite proxy.
-                const origin = req.headers.origin
-                if (
-                  origin &&
-                  (origin === 'http://' + req.headers.host || origin === preview) &&
-                  req.headers['sec-fetch-site'] === 'same-origin'
-                ) {
-                  out.setHeader('origin', new URL(target).origin)
-                }
-              })
-            },
-          },
+          '/mikka/api/': { target, changeOrigin: false, ws: false },
+          '^/mikka/v1/(?:live|devices)/[^/]+/socket(?:\\?|$)': { target, changeOrigin: false, ws: true },
         }
       : undefined,
   },
