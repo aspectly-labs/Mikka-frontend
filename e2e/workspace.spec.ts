@@ -297,6 +297,23 @@ test('retrying a background account check restores drafts only for the same work
   await expect(input).toHaveValue('')
 })
 
+test('editing before a selected Bot mention moves its reference with the text', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/agents**', (route) => route.fulfill({ status: 503 }))
+  await page.goto('/')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('@Co')
+  await page.getByRole('option', { name: /Coordinator/ }).click({ timeout: 4000 })
+  await expect(input).toHaveValue('@Coordinator ')
+  await input.press('Home')
+  await page.keyboard.insertText('请 ')
+  const sent = page.waitForRequest('**/mikka/api/agents**')
+  await button(page, '发送').click()
+  expect((await sent).postDataJSON().clientContext.mentions).toEqual([
+    { kind: 'bot', id: bot.id, label: bot.name, start: 2, end: 14 },
+  ])
+})
+
 test('an accepted dispatch keeps its draft until the original receipt is confirmed', async ({ page }) => {
   await mockWorkspace(page)
   const submissions: string[] = []
