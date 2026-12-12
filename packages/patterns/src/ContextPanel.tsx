@@ -2,18 +2,16 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Pull, type Detail, type Environment, type Chat } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { GitPullRequest, RefreshCw, ExternalLink, ArrowUpRight } from 'lucide-react'
-import { Notice, ThreadLink, type OpenView } from './controls'
+import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 import { pages } from './NavigationSidebar'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
 
 function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView; pulls: boolean }) {
   const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
-  const list = useQuery({
-    queryKey: [scope, 'directory', 'overview', filters],
-    queryFn: ({ signal }) => api.directory(null, signal, filters),
-  })
-  const rows = list.data?.items
+  const list = useDirectory(scope, filters)
+  const rows = (list.data?.pages ?? [])
+    .flatMap((page) => page.items)
     .filter((item) => (pulls ? item.pulls?.some((p) => p.state === 'open') : item.state === 'waiting'))
     .slice(0, 4)
   return (
@@ -26,17 +24,22 @@ function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView;
       </div>
       <Notice error={list.error} retry={list.refetch} />
       {list.isPending && <p role="status">加载中…</p>}
-      {list.isSuccess && !rows?.length && (
+      {list.isSuccess && !rows.length && !list.hasNextPage && (
         <p className="p-3 text-xs text-muted-foreground">{pulls ? '暂无开放的 PR' : '暂无线程等待回应'}</p>
       )}
       {list.isSuccess &&
-        rows?.map((item) => (
+        rows.map((item) => (
           <ThreadLink key={item.directoryId} item={item} open={open}>
             <span className="truncate">
               {pulls ? item.pulls?.find((p) => p.state === 'open')?.title || item.title : item.title}
             </span>
           </ThreadLink>
         ))}
+      {list.hasNextPage && rows.length < 4 && (
+        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
+          加载更多
+        </Button>
+      )}
     </section>
   )
 }

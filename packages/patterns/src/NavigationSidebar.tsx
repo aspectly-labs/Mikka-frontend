@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { useInfiniteQuery } from '@tanstack/react-query'
-import { api, type Bot, type Account, type Cursor, type ThreadRow } from '@mikka/client'
+import type { Bot, Account, ThreadRow } from '@mikka/client'
 import { Button, Input, DropdownMenu } from '@mikka/ui'
 import {
   Bot as BotIcon,
@@ -23,7 +22,7 @@ import {
   Plus,
   MessagesSquare,
 } from 'lucide-react'
-import { Icon, Notice, ThreadLink, type OpenView } from './controls'
+import { Icon, Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 
 export const pages = [
   ['new', '新建线程', SquarePen],
@@ -76,12 +75,7 @@ export function NavigationSidebar({
   const [term, setTerm] = useState('')
   const [searching, setSearching] = useState(false)
   const filters = term.trim() ? { search: term.trim(), state: 'all', pullState: 'all' } : undefined
-  const directory = useInfiniteQuery({
-    queryKey: [scope, 'directory', filters],
-    initialPageParam: null as Cursor,
-    queryFn: ({ pageParam, signal }) => api.directory(pageParam, signal, filters),
-    getNextPageParam: (p) => p.cursor ?? undefined,
-  })
+  const directory = useDirectory(scope, filters)
   const threads = directory.error ? [] : (directory.data?.pages.flatMap((page) => page.items) ?? [])
   const current = (key: string) => (active === key ? ('page' as const) : undefined)
   function row(item: ThreadRow) {

@@ -732,6 +732,31 @@ test('overflow holds only hidden tabs and keeps the selected tab visible after r
   await accessible(page)
 })
 
+test('the Bot overview keeps the directory cursor across a chat-only page', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const cursor = { id: bot.id, kind: 'chat', at: '2026-12-01T12:00:00Z', pinned: false }
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'task-runs.listConversations' || args[0].state !== 'waiting') return route.fallback()
+    const row = { kind: 'chat', id: bot.id, title: bot.name, state: 'idle', unread: false }
+    if (!args[0].cursor) {
+      return route.fulfill({ json: { version: 1, ok: true, result: { items: [row], cursor } } })
+    }
+    expect(args[0].cursor).toEqual(cursor)
+    const items = [
+      { ...row, kind: 'run', id: directoryId, threadId: id, title: '等待确认的工作', state: 'waiting' },
+    ]
+    return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
+  })
+  await page.goto('/')
+  await expect(button(page, '加载更多')).toBeVisible()
+  await expect(page.getByText('暂无线程等待回应')).toHaveCount(0)
+  await button(page, '加载更多').click()
+  await button(page, '等待确认的工作').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+})
+
 test('a delayed historical lookup respects the latest sidebar selection', async ({ page }) => {
   await mockWorkspace(page)
   const historicalId = crypto.randomUUID()

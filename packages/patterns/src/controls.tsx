@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { api, describeError, type Environment, type ThreadRow } from '@mikka/client'
+import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { api, describeError, type Cursor, type Environment, type ThreadRow } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { ChevronDown, Laptop, Moon, Sun, RefreshCw, ArrowRight } from 'lucide-react'
 
@@ -54,6 +54,15 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
   )
 }
 export type OpenView = (target: string | ThreadRow) => Promise<void>
+
+export function useDirectory(scope: string, filters?: Parameters<typeof api.directory>[2]) {
+  return useInfiniteQuery({
+    queryKey: [scope, 'directory', filters],
+    initialPageParam: null as Cursor,
+    queryFn: ({ signal, pageParam }) => api.directory(pageParam, signal, filters),
+    getNextPageParam: (page) => page.cursor ?? undefined,
+  })
+}
 
 export function ThreadLink({
   item,

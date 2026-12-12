@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { useInfiniteQuery } from '@tanstack/react-query'
-import { api, type Cursor, type Environment } from '@mikka/client'
+import type { Environment } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Folder, Plus, GitPullRequest } from 'lucide-react'
-import { Notice, ThreadLink, type OpenView } from './controls'
+import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 import { Phase, phases } from './NavigationSidebar'
 import { pullState } from './ContextPanel'
 
@@ -14,12 +13,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
     ? { linked: '所有 PR', ...pullState }
     : { all: '所有状态', ...phases }
   const filters = { search: search.trim(), state: pulls ? 'all' : filter, pullState: pulls ? filter : 'all' }
-  const list = useInfiniteQuery({
-    queryKey: [scope, 'directory', filters],
-    initialPageParam: null as Cursor,
-    queryFn: ({ signal, pageParam }) => api.directory(pageParam, signal, filters),
-    getNextPageParam: (page) => page.cursor ?? undefined,
-  })
+  const list = useDirectory(scope, filters)
   const rows = list.error ? [] : (list.data?.pages.flatMap((p) => p.items) ?? [])
   return (
     <div className="overflow-y-auto h-full">
@@ -52,7 +46,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
         </div>
         <Notice error={list.error} retry={list.refetch} />
         {list.isPending && <p role="status">加载中…</p>}
-        {list.isSuccess && !rows.length && (
+        {list.isSuccess && !rows.length && !list.hasNextPage && (
           <p className="text-muted-foreground">{pulls ? '暂无关联 PR' : '暂无线程'}</p>
         )}
         {rows.map((t) => (
