@@ -360,6 +360,32 @@ test('editing before a selected Bot mention moves its reference with the text', 
   ])
 })
 
+test('the first standalone create can be rate limited without losing the request', async ({ page }) => {
+  await mockWorkspace(page)
+  const attempts: unknown[] = []
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'agents.startThread') return route.fallback()
+    attempts.push(args)
+    if (attempts.length === 1) return route.fulfill({ status: 429 })
+    return route.fulfill({ json: { version: 1, ok: true, result: { threadId: id, duplicate: false } } })
+  })
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('校对文档')
+  await button(page, '发送').click()
+  await expect(page.getByText('请求过于频繁，请稍后重试')).toBeVisible()
+  await expect(input).not.toBeEditable()
+  await expect(input).toHaveValue('校对文档')
+  await button(page, '重试创建').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  expect(attempts).toHaveLength(2)
+  expect(attempts[0]).toEqual([
+    expect.objectContaining({ requestId: expect.any(String), message: '校对文档' }),
+  ])
+  expect(attempts[1]).toEqual(attempts[0])
+})
+
 test('independent creation retries the same device request and never dispatches a task', async ({ page }) => {
   const { actions } = await mockWorkspace(page)
   const attempts: unknown[] = []
@@ -401,6 +427,10 @@ test('independent creation retries the same device request and never dispatches 
   await button(page, '发送').click()
   await expect(button(page, '重试创建')).toBeVisible()
   await expect(input).not.toBeEditable()
+  await button(page, '查看线程').click()
+  await expect(page).toHaveURL(/view=threads$/)
+  expect(attempts).toHaveLength(2)
+  await page.goBack()
   await button(page, '重试创建').click()
   await expect(page.getByText('请求过于频繁，请稍后重试')).toBeVisible()
   await expect(input).not.toBeEditable()
@@ -694,6 +724,40 @@ test('overflow holds only hidden tabs and keeps the selected tab visible after r
   await page.setViewportSize({ width: 1440, height: 820 })
   await expect(overflow).toHaveCount(0)
   await accessible(page)
+})
+
+test('a delayed historical lookup respects the latest sidebar selection', async ({ page }) => {
+  await mockWorkspace(page)
+  const historicalId = crypto.randomUUID()
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'task-runs.listConversations') {
+      const row = { kind: 'run', id: directoryId, title: '历史工作', state: 'idle', unread: false }
+      const items = [row, { ...row, id: id, threadId: id, title: '最新工作' }]
+      return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
+    }
+    if (action === 'agents.getIssueThread' && args[1] === directoryId) {
+      await waiting
+      return route.fulfill({ json: { version: 1, ok: true, result: { thread: { threadId: historicalId } } } })
+    }
+    return route.fallback()
+  })
+  await page.goto('/')
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const historical = nav.getByRole('button', { name: /历史工作/ })
+  const latest = nav.getByRole('button', { name: /最新工作/ })
+  await historical.click()
+  await expect(historical).toBeDisabled()
+  await latest.click()
+  await expect(latest).toHaveAttribute('aria-current', 'page')
+  release()
+  await expect(historical).toBeEnabled()
+  await expect(latest).toHaveAttribute('aria-current', 'page')
+  expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
 })
 
 test('directory entries need a persistent thread identity before navigation', async ({ page }) => {

@@ -53,6 +53,8 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
     </div>
   )
 }
+export type OpenView = (target: string | ThreadRow) => Promise<void>
+
 export function ThreadLink({
   item,
   open,
@@ -61,15 +63,12 @@ export function ThreadLink({
   children,
 }: {
   item: ThreadRow
-  open: (view: string) => void
+  open: OpenView
   active?: string
   title?: string
   children: ReactNode
 }) {
-  const lookup = useMutation({ mutationFn: api.resolveThreadId })
-  function navigate(threadId: string) {
-    open('thread:' + threadId)
-  }
+  const lookup = useMutation({ mutationFn: (row: ThreadRow) => open(row) })
   return (
     <>
       <Button
@@ -77,9 +76,7 @@ export function ThreadLink({
         title={title}
         aria-current={item.threadId && active === 'thread:' + item.threadId ? 'page' : undefined}
         disabled={lookup.isPending}
-        onClick={() =>
-          item.threadId ? navigate(item.threadId) : lookup.mutate(item.directoryId, { onSuccess: navigate })
-        }
+        onClick={() => (item.threadId ? void open(item) : lookup.mutate(item))}
       >
         {children}
       </Button>

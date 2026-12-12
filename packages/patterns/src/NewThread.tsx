@@ -120,7 +120,12 @@ export function NewThread({
     onError: (error, { input, replay }) => {
       // A rejection of a replay cannot rule out a previously accepted request.
       if (replay) return
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408)
+      if (
+        error instanceof ApiError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        ![408, 429].includes(error.status)
+      )
         update({ submissionId: undefined, pendingStart: undefined }, input.requestId)
     },
   })

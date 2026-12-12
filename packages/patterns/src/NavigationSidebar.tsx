@@ -23,7 +23,7 @@ import {
   Plus,
   MessagesSquare,
 } from 'lucide-react'
-import { Icon, Notice, ThreadLink } from './controls'
+import { Icon, Notice, ThreadLink, type OpenView } from './controls'
 
 export const pages = [
   ['new', '新建线程', SquarePen],
@@ -65,7 +65,7 @@ export function NavigationSidebar({
   account: Account
   bots: Bot[]
   active: string
-  open: (view: string) => void
+  open: OpenView
   create: () => void
   switchTo: (workspace: string, account: string) => void
   createWorkspace: () => void

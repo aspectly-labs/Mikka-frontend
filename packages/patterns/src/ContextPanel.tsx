@@ -2,20 +2,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Pull, type Detail, type Environment, type Chat } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { GitPullRequest, RefreshCw, ExternalLink, ArrowUpRight } from 'lucide-react'
-import { Notice, ThreadLink } from './controls'
+import { Notice, ThreadLink, type OpenView } from './controls'
 import { pages } from './NavigationSidebar'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
 
-function WorkspaceLinks({
-  scope,
-  open,
-  pulls,
-}: {
-  scope: string
-  open: (view: string) => void
-  pulls: boolean
-}) {
+function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView; pulls: boolean }) {
   const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
   const list = useQuery({
     queryKey: [scope, 'directory', 'overview', filters],
@@ -60,7 +52,7 @@ export function ContextPanel({
   threadId?: string
   bot?: Bot
   environments: Environment[]
-  open: (view: string) => void
+  open: OpenView
 }) {
   const client = useQueryClient()
   const env = environments.find((e) => e.id === bot?.environmentId)

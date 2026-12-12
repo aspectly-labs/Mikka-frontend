@@ -3,19 +3,11 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { api, type Cursor, type Environment } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Folder, Plus, GitPullRequest } from 'lucide-react'
-import { Notice, ThreadLink } from './controls'
+import { Notice, ThreadLink, type OpenView } from './controls'
 import { Phase, phases } from './NavigationSidebar'
 import { pullState } from './ContextPanel'
 
-export function Directory({
-  scope,
-  pulls,
-  open,
-}: {
-  scope: string
-  pulls: boolean
-  open: (view: string) => void
-}) {
+export function Directory({ scope, pulls, open }: { scope: string; pulls: boolean; open: OpenView }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(pulls ? 'linked' : 'all')
   const options: Record<string, string> = pulls
