@@ -46,12 +46,11 @@ export function ApplicationShell() {
   const appearance = useAppearance()
   const client = useQueryClient()
   const navigate = useNavigate()
-  if (session.error)
-    return (
-      <main className="p-6">
-        <Notice error={session.error} retry={session.refetch} />
-      </main>
-    )
+  const failure = session.error && (
+    <main className="p-6">
+      <Notice error={session.error} retry={session.refetch} />
+    </main>
+  )
   if (session.isPending)
     return (
       <main className="p-6" role="status">
@@ -70,16 +69,48 @@ export function ApplicationShell() {
     client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['account'] })
   }
-  if (!account) return <Auth done={signedIn} />
+  if (!account) return failure ?? <Auth done={signedIn} />
   const scope = 'mikka:' + account.currentAccountId + ':' + account.workspace.id
-  return <Workspace key={scope} scope={scope} account={account} appearance={appearance} signedIn={signedIn} />
+  return (
+    <WorkspaceDrafts key={scope}>
+      {(drafts, setDrafts) =>
+        failure ?? (
+          <Workspace
+            scope={scope}
+            account={account}
+            appearance={appearance}
+            signedIn={signedIn}
+            drafts={drafts}
+            setDrafts={setDrafts}
+          />
+        )
+      }
+    </WorkspaceDrafts>
+  )
+}
+
+type Drafts = Record<string, Draft>
+type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
+
+// Keep drafts through a failed refetch while unmounting all workspace content and subscriptions.
+function WorkspaceDrafts({
+  children,
+}: {
+  children: (drafts: Drafts, setDrafts: SetDrafts) => React.ReactNode
+}) {
+  const [drafts, setDrafts] = useState<Drafts>({})
+  return children(drafts, setDrafts)
 }
 function Workspace({
   scope,
   account,
   appearance,
   signedIn,
+  drafts,
+  setDrafts,
 }: {
+  drafts: Drafts
+  setDrafts: SetDrafts
   scope: string
   account: Account
   appearance: React.ReactNode
@@ -106,7 +137,6 @@ function Workspace({
   const [sidebar, setSidebar] = useState(true)
   const [right, setRight] = useState(false)
   const [connection, connect] = useState<Connection>('connecting')
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const wide = useMedia('(min-width: 1080px)')
   const narrow = useMedia('(max-width: 759px)')
   useReportZone(scope)

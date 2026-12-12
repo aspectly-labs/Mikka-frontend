@@ -277,6 +277,26 @@ test('a failed account refresh after adding an identity cannot reopen the previo
   await expect(page.getByText('检查文档内容')).toHaveCount(0)
 })
 
+test('retrying a background account check restores drafts only for the same workspace', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('保留这个草稿')
+  const switcher = '**/mikka/api/workspace/switcher'
+  await page.route(switcher, (route) => route.fulfill({ status: 503 }))
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(button(page, '重试')).toBeVisible()
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await page.unroute(switcher)
+  await button(page, '重试').click()
+  await expect(input).toHaveValue('保留这个草稿')
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(button(page, '切换工作区')).toContainText('研发工作区')
+  await page.getByRole('navigation').getByText('新建线程').click()
+  await expect(input).toHaveValue('')
+})
+
 test('an accepted dispatch keeps its draft until the original receipt is confirmed', async ({ page }) => {
   await mockWorkspace(page)
   const submissions: string[] = []
