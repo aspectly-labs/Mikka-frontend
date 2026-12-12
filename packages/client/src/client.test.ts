@@ -21,11 +21,30 @@ const previous: Chat = {
 it('keeps streamed text visible through a user echo and drops it after the matching reply', () => {
   const person = { ...previous.items[0], submissionId: 'turn' }
   const assistant = { ...previous.items[1], from: 'coordinator' as const, text: 'Hello!' }
-  expect(pendingTurn([], 'turn', 'Hel')).toEqual({ showPerson: true, reply: 'Hel' })
-  expect(pendingTurn([person], 'turn', 'Hel')).toEqual({ showPerson: false, reply: 'Hel' })
-  expect(pendingTurn([person], 'turn', 'Hello')).toEqual({ showPerson: false, reply: 'Hello' })
-  expect(pendingTurn([person, assistant], 'turn', 'Hello')).toEqual({ showPerson: false, reply: '' })
+  expect(pendingTurn([], 'turn', 'Hel')).toEqual({ items: [], showPerson: true, reply: 'Hel' })
+  expect(pendingTurn([person], 'turn', 'Hel')).toEqual({ items: [person], showPerson: false, reply: 'Hel' })
+  expect(pendingTurn([person, assistant], 'turn', 'Hello')).toEqual({
+    items: [person, assistant],
+    showPerson: false,
+    reply: '',
+  })
   expect(pendingTurn([person, previous.items[1], assistant], 'turn', 'Hello').reply).toBe('Hello')
+})
+it('shows a longer live prefix in the persisted row without altering the server snapshot', () => {
+  const person = { ...previous.items[0], submissionId: 'turn' }
+  const partial = { ...previous.items[1], from: 'coordinator' as const, text: 'Hel', tools: ['read'] }
+  const snapshot = [person, partial]
+  expect(pendingTurn(snapshot, 'turn', 'Hello')).toEqual({
+    items: [person, { ...partial, text: 'Hello' }],
+    showPerson: false,
+    reply: '',
+  })
+  expect(partial.text).toBe('Hel')
+  expect(pendingTurn(snapshot, 'turn', 'Other')).toEqual({
+    items: snapshot,
+    showPerson: false,
+    reply: 'Other',
+  })
 })
 describe('durable history', () => {
   const tail = { ...previous, after: 1, baseCursor: 2, items: [{ ...previous.items[1], text: 'updated' }] }

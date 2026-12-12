@@ -91,7 +91,11 @@ export function Settings({
                     <ChevronDown />
                   </Picker>
                 )}
-                {zone.isPending && <p role="status">加载中…</p>}
+                {zone.isPending && (
+                  <div role="status" className="h-9 w-40 rounded-lg bg-muted motion-safe:animate-pulse">
+                    <span className="sr-only">正在加载时区</span>
+                  </div>
+                )}
                 <Notice error={zone.error} retry={zone.refetch} />
                 <Notice error={save.error} />
               </div>

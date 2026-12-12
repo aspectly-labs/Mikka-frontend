@@ -4,13 +4,18 @@ import type { Message } from './contracts'
 
 export function pendingTurn(items: Message[], submissionId: string, reply: string) {
   const echo = items.findIndex((item) => item.from === 'person' && item.submissionId === submissionId)
-  if (echo < 0) return { showPerson: true, reply }
+  if (echo < 0) return { items, showPerson: true, reply }
   // Only the person message carries submissionId. Compare within this turn.
-  for (const item of items.slice(echo + 1)) {
+  for (let index = echo + 1; index < items.length; index++) {
+    const item = items[index]
     if (item.from === 'person') break
-    if (item.from === 'coordinator' && item.text.startsWith(reply)) return { showPerson: false, reply: '' }
+    if (item.from !== 'coordinator' || !item.text) continue
+    if (item.text.startsWith(reply)) return { items, showPerson: false, reply: '' }
+    if (reply.startsWith(item.text)) {
+      return { items: items.with(index, { ...item, text: reply }), showPerson: false, reply: '' }
+    }
   }
-  return { showPerson: false, reply }
+  return { items, showPerson: false, reply }
 }
 
 export type Submission = {

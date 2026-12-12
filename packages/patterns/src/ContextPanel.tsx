@@ -4,6 +4,8 @@ import { Button } from '@mikka/ui'
 import { GitPullRequest, RefreshCw, ExternalLink } from 'lucide-react'
 import { Notice } from './controls'
 
+const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
+
 export function ContextPanel({
   scope,
   id,
@@ -92,7 +94,7 @@ export function ContextPanel({
                 list.data?.map((p, i) => (
                   <article key={p.runId + p.url + i} className="py-4 space-y-2 border-t">
                     <p className="text-xs text-muted-foreground break-all">
-                      {p.repo} #{p.number} · {p.state}
+                      {p.repo} #{p.number} · {pullState[p.state]}
                     </p>
                     {p.url.startsWith('https://github.com/') && (
                       <a
