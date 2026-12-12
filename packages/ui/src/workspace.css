@@ -35,15 +35,6 @@
   .brand[data-large='true'] {
     @apply size-12;
   }
-  .workspace-tab {
-    @apply flex min-w-36 max-w-52 items-center rounded-t-lg text-muted-foreground;
-  }
-  .workspace-tab[aria-current='page'] {
-    @apply bg-background text-foreground shadow-xs;
-  }
-  .workspace-tab .btn:first-child {
-    @apply flex-1 shrink justify-start;
-  }
   .btn {
     @apply inline-flex shrink-0 items-center justify-center gap-2 min-w-0 max-w-full min-h-9 px-3 rounded-lg font-medium cursor-pointer hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground;
   }
@@ -114,6 +105,55 @@
     input {
       font-size: 1rem;
     }
+  }
+}
+
+.workspace-tabs .btn {
+  @apply min-h-0 h-6.5 rounded-md text-xs px-0 gap-1.5;
+}
+.workspace-tabs > .btn {
+  @apply w-7;
+}
+.workspace-tabs > .btn[data-variant='row'] {
+  @apply w-11 justify-center;
+}
+.workspace-tabs > div {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 200px;
+}
+.workspace-tabs > div:has(.workspace-tab[aria-current]) {
+  min-width: min(150px, 100% - 92px);
+}
+.workspace-tabs svg.lucide {
+  @apply size-4;
+}
+.workspace-tab {
+  @apply flex items-center rounded-md text-muted-foreground hover:bg-foreground/5;
+}
+.workspace-tab[aria-current='page'] {
+  @apply bg-background text-foreground shadow-sm dark:bg-sidebar-accent dark:ring-1 dark:ring-inset dark:ring-border;
+}
+.workspace-tab .btn:first-child {
+  @apply flex-1 bg-transparent px-2 justify-start cursor-default;
+}
+.workspace-tab .btn:has(svg:only-child):first-child {
+  @apply justify-center;
+}
+.workspace-tab .btn[data-variant='icon'] {
+  @apply size-5 mr-0.5 hover:bg-foreground/10;
+}
+.workspace-tab .btn[data-variant='icon'] svg {
+  @apply size-3.5;
+}
+@media (pointer: fine) {
+  .workspace-tab:not(:hover) .btn[data-variant='icon']:not(:focus-visible) {
+    @apply w-0 opacity-0 pointer-events-none m-0 border-0;
+  }
+}
+@media (pointer: coarse) {
+  .workspace-tabs .btn {
+    @apply min-h-11 min-w-11;
   }
 }
 

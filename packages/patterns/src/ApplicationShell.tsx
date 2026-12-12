@@ -18,12 +18,12 @@ import type { Draft } from './Composer'
 const valid = (view: unknown): view is string =>
   typeof view === 'string' &&
   (pages.some(([key]) => key === view) ||
-    /^(home|settings|(thread|bot):[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(view))
+    /^(home|settings|(thread|bot|new):[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(view))
 function restore(scope: string) {
   try {
     const saved = JSON.parse(localStorage.getItem(scope) ?? 'null')
     if (Array.isArray(saved?.tabs) && saved.tabs.every(valid) && valid(saved.active))
-      return { active: saved.active, tabs: saved.tabs as string[] }
+      return { active: saved.active, tabs: [...new Set<string>(saved.tabs)] }
   } catch {
     /* Storage can be disabled by the browser. */
   }
@@ -73,7 +73,7 @@ export function ApplicationShell() {
   const scope = 'mikka:' + account.currentAccountId + ':' + account.workspace.id
   return (
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
-      {(drafts, setDrafts, scheduleActions) =>
+      {(drafts, setDrafts, scheduleActions, tabState) =>
         failure ?? (
           <Workspace
             scope={scope}
@@ -83,6 +83,7 @@ export function ApplicationShell() {
             drafts={drafts}
             setDrafts={setDrafts}
             scheduleActions={scheduleActions}
+            tabState={tabState}
           />
         )
       }
@@ -94,6 +95,37 @@ type Drafts = Record<string, Draft>
 type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 
 type ScheduleActions = ReturnType<typeof useScheduleActions>
+function useWorkspaceTabs(scope: string) {
+  const [initial] = useState(() => restore(scope))
+  const search = useSearch({ strict: false }) as { view?: string }
+  const navigate = useNavigate()
+  const active = valid(search.view) ? search.view : initial.active
+  const [order, setOrder] = useState(initial.tabs)
+  const [closed, setClosed] = useState<string[]>([])
+  const tabs = order.includes(active) ? order : [...order, active]
+  const recent = closed.find((id) => !tabs.includes(id))
+  useEffect(() => {
+    if (!order.includes(active)) {
+      setOrder([...order, active])
+      return
+    }
+    try {
+      localStorage.setItem(scope, JSON.stringify({ active, tabs: order }))
+    } catch {
+      /* Keep tabs in memory. */
+    }
+  }, [active, order, scope])
+  async function replace(remaining: string[], next: string) {
+    if (active !== next) await navigate({ to: '/', search: { view: next }, replace: true })
+    const removed = tabs.filter((id) => !remaining.includes(id))
+    if (removed.length) {
+      setClosed((previous) => [...new Set([...removed, ...previous])])
+    }
+    setOrder(remaining)
+  }
+  return { tabs, active, recent, replace }
+}
+type TabState = ReturnType<typeof useWorkspaceTabs>
 // Retain drafts and pending actions through a failed refetch while unmounting workspace content.
 function WorkspaceState({
   scope,
@@ -102,11 +134,17 @@ function WorkspaceState({
 }: {
   scope: string
   workspace: string
-  children: (drafts: Drafts, setDrafts: SetDrafts, scheduleActions: ScheduleActions) => React.ReactNode
+  children: (
+    drafts: Drafts,
+    setDrafts: SetDrafts,
+    scheduleActions: ScheduleActions,
+    tabState: TabState,
+  ) => React.ReactNode
 }) {
   const [drafts, setDrafts] = useState<Drafts>({})
   const scheduleActions = useScheduleActions(scope, workspace)
-  return children(drafts, setDrafts, scheduleActions)
+  const tabState = useWorkspaceTabs(scope)
+  return children(drafts, setDrafts, scheduleActions, tabState)
 }
 function Workspace({
   scope,
@@ -116,10 +154,12 @@ function Workspace({
   drafts,
   setDrafts,
   scheduleActions,
+  tabState,
 }: {
   drafts: Drafts
   setDrafts: SetDrafts
   scheduleActions: ScheduleActions
+  tabState: TabState
   scope: string
   account: Account
   appearance: React.ReactNode
@@ -135,12 +175,8 @@ function Workspace({
     queryKey: [scope, 'environments'],
     queryFn: ({ signal }) => api.environments(workspace, signal),
   })
-  const [initial] = useState(() => restore(scope))
-  const [tabs, setTabs] = useState(initial.tabs)
-  const search = useSearch({ strict: false }) as { view?: string }
+  const { active } = tabState
   const navigate = useNavigate()
-  const active = valid(search.view) ? search.view : initial.active
-  const openTabs = tabs.includes(active) ? tabs : [...tabs, active]
   const [modal, setModal] = useState<'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'panel'>()
   const [sidebar, setSidebar] = useState(true)
   const [right, setRight] = useState(false)
@@ -148,14 +184,6 @@ function Workspace({
   const wide = useMedia('(min-width: 1080px)')
   const narrow = useMedia('(max-width: 759px)')
   useReportZone(scope)
-  useEffect(() => {
-    const next = tabs.includes(active) ? tabs : [...tabs, active]
-    try {
-      localStorage.setItem(scope, JSON.stringify({ active, tabs: next }))
-    } catch {
-      /* Keep tabs in memory. */
-    }
-  }, [active, tabs, scope])
   useEffect(() => {
     return watchWorkspace(
       workspace,
@@ -195,7 +223,6 @@ function Workspace({
   const close = () => setModal(undefined)
   function select(view: string) {
     close()
-    setTabs((current) => (current.includes(view) ? current : [...current, view]))
     void navigate({ to: '/', search: { view } })
   }
   const refresh = async () => {
@@ -239,6 +266,7 @@ function Workspace({
       />
     )
   function title(view: string) {
+    if (view.startsWith('new:')) return drafts[view]?.text.trim().slice(0, 60) || '新建线程'
     if (view === 'settings') return '设置'
     const page = pages.find(([key]) => key === view)
     if (page) return page[1]
@@ -252,7 +280,7 @@ function Workspace({
       account={account}
       scope={scope}
       bots={list}
-      active={active}
+      active={active.startsWith('new:') ? 'new' : active}
       open={select}
       create={() => setModal('bot')}
       switchTo={(id, accountId) => session.mutate({ id, accountId })}
@@ -279,8 +307,9 @@ function Workspace({
         create={() => setModal('environment')}
         signOut={() => session.mutate(undefined)}
       />
-    ) : active === 'new' ? (
+    ) : active === 'new' || active.startsWith('new:') ? (
       <NewThread
+        key={active}
         account={account}
         scope={scope}
         bot={homeBot}
@@ -331,22 +360,19 @@ function Workspace({
         <aside className="w-64 p-3 shrink-0 border-r border-sidebar-border">{nav}</aside>
       )}
       <main className="min-w-0 flex flex-col flex-1 bg-background text-foreground">
-        <header className="flex h-13 shrink-0 items-center bg-sidebar px-2 gap-2 border-b">
+        <header className="flex h-12 shrink-0 items-center bg-sidebar px-2 gap-2 border-b">
           <Icon label="工作区导航" action={() => (narrow ? setModal('nav') : setSidebar(!sidebar))}>
             <PanelLeft />
           </Icon>
-          {!narrow ? (
-            <WorkspaceTabBar
-              tabs={openTabs}
-              active={active}
-              select={select}
-              replace={setTabs}
-              title={title}
-              add={() => setModal('nav')}
-            />
-          ) : (
-            <span className="flex-1 truncate font-medium">{title(active)}</span>
-          )}
+          <WorkspaceTabBar
+            active={active}
+            tabs={tabState.tabs}
+            replace={tabState.replace}
+            recent={tabState.recent}
+            select={select}
+            title={title}
+            add={() => select('new:' + crypto.randomUUID())}
+          />
           {panel && (
             <Icon
               label="线程上下文"

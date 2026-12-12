@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Menu, MenuTrigger, MenuContent, MenuItem } from '@ui-sdk/react/menu'
+import { Menu, MenuTrigger, MenuContextTrigger, MenuContent, MenuItem } from '@ui-sdk/react/menu'
 
 export function DropdownMenu({
   label,
@@ -7,18 +7,35 @@ export function DropdownMenu({
   items,
   side = 'bottom',
   disabled,
+  context,
 }: {
   label: string
   children: ReactNode
   side?: 'top' | 'bottom'
   disabled?: boolean
+  context?: boolean
   items: { id: string; label: ReactNode; action: () => void }[]
 }) {
   return (
     <Menu onAction={(id) => items.find((item) => item.id === id)?.action()}>
-      <MenuTrigger aria-label={label} disabled={disabled} className="btn" data-variant="row">
-        {children}
-      </MenuTrigger>
+      {context ? (
+        <MenuContextTrigger
+          disabled={disabled}
+          aria-label={label}
+          onKeyDown={(event) => {
+            // Some platforms don't emit the contextmenu event for Shift+F10.
+            if (disabled || event.defaultPrevented || !event.shiftKey || event.key !== 'F10') return
+            event.preventDefault()
+            event.target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+          }}
+        >
+          {children}
+        </MenuContextTrigger>
+      ) : (
+        <MenuTrigger aria-label={label} disabled={disabled} className="btn" data-variant="row">
+          {children}
+        </MenuTrigger>
+      )}
       <MenuContent
         align="start"
         side={side}

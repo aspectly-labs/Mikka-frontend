@@ -85,30 +85,7 @@ export function NewThread({
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center px-4 py-8 sm:px-7">
         <h1 className="mb-4 text-2xl font-semibold tracking-tight">新建线程</h1>
-        <Composer
-          draft={draft}
-          update={change}
-          welcome={false}
-          submit={start}
-          placeholder="描述要完成的开发工作，例如修复登录跳转并补上测试…"
-          disabled={busy || !!draft.receiptBotId || !bot || (!!dispatch.environmentId && !env)}
-          tools={
-            <Picker
-              label="执行 Agent"
-              value={dispatch.agent}
-              items={agents}
-              disabled={busy || !!draft.receiptBotId}
-              change={(id) =>
-                change({ dispatch: { ...dispatch, agent: id === 'codex' ? 'codex' : 'claude_code' } })
-              }
-            >
-              <Terminal />
-              {agents.find((a) => a.id === dispatch.agent)?.label}
-              <ChevronDown />
-            </Picker>
-          }
-        />
-        <div className="-mt-4 flex flex-wrap items-center text-muted-foreground">
+        <div className="flex flex-wrap items-center text-muted-foreground">
           <Picker
             label="环境"
             value={dispatch.environmentId ?? 'default'}
@@ -146,6 +123,29 @@ export function NewThread({
           </Picker>
         </div>
         {env && <p className="px-3 text-muted-foreground wrap-anywhere">{env.repositoryKeys.join(' · ')}</p>}
+        <Composer
+          draft={draft}
+          update={change}
+          welcome={false}
+          submit={start}
+          placeholder="描述要完成的开发工作，例如修复登录跳转并补上测试…"
+          disabled={busy || !!draft.receiptBotId || !bot || (!!dispatch.environmentId && !env)}
+          tools={
+            <Picker
+              label="执行 Agent"
+              value={dispatch.agent}
+              items={agents}
+              disabled={busy || !!draft.receiptBotId}
+              change={(id) =>
+                change({ dispatch: { ...dispatch, agent: id === 'codex' ? 'codex' : 'claude_code' } })
+              }
+            >
+              <Terminal />
+              {agents.find((a) => a.id === dispatch.agent)?.label}
+              <ChevronDown />
+            </Picker>
+          }
+        />
         <p className="px-3 text-xs text-muted-foreground">发送时同步创建任务</p>
         {!bot && !draft.receiptBotId && <p role="status">等待可用的 Bot</p>}
         <Notice error={submit.error} />

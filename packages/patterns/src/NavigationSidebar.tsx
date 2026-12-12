@@ -128,6 +128,14 @@ export function NavigationSidebar({
       }
     }),
   )
+  function pageLink([id, title, Symbol]: (typeof pages)[number]) {
+    return (
+      <Button key={id} variant="row" aria-current={current(id)} onClick={() => open(id)}>
+        <Symbol />
+        {title}
+      </Button>
+    )
+  }
   return (
     <nav aria-label="工作区" className="flex flex-col gap-2 min-h-0 h-full">
       <DropdownMenu
@@ -166,17 +174,9 @@ export function NavigationSidebar({
         <span className="truncate font-semibold">{account.workspace.name}</span>
         <ChevronDown />
       </DropdownMenu>
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        {pages.map(([id, title, Symbol]) => (
-          <div key={id}>
-            {id === 'automations' && <h2 className="px-3 mt-6 mb-2 text-xs text-muted-foreground">工作区</h2>}
-            <Button variant="row" aria-current={current(id)} onClick={() => open(id)}>
-              <Symbol />
-              {title}
-            </Button>
-          </div>
-        ))}
-        <div className="mt-4">
+      <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
+        {pages.slice(0, 2).map(pageLink)}
+        <div className="mt-3 flex-1">
           <Input
             type="search"
             aria-label="搜索线程"
@@ -219,7 +219,7 @@ export function NavigationSidebar({
                   )}
                 </div>
               ))}
-              <h2 className="px-3 mt-6 mb-2 text-xs text-muted-foreground">工作线程</h2>
+              <h2 className="px-3 mt-4 mb-2 text-xs text-muted-foreground">工作线程</h2>
               <Notice error={directory.error} retry={directory.refetch} />
               {!directory.error &&
                 threads
@@ -237,6 +237,7 @@ export function NavigationSidebar({
             </>
           )}
         </div>
+        <div className="pt-2 mt-4 border-t">{pages.slice(2).map(pageLink)}</div>
       </div>
       <div className="border-t pt-2">
         <DropdownMenu
