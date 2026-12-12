@@ -281,7 +281,11 @@ export function checkWorkspaceStyles(source) {
     if (
       decl.prop.startsWith('--') ||
       colorLiteral.test(decl.value) ||
-      /(?:color|background|shadow|radius|fill|stroke)$/.test(decl.prop)
+      /(?:color|background|shadow|radius|fill|stroke)$/i.test(decl.prop) ||
+      /^(?:border(?:-(?:top|right|bottom|left|(?:block|inline)(?:-start|-end)?))?|background-image|text-decoration|column-rule)$/i.test(
+        decl.prop,
+      ) ||
+      (decl.prop.toLowerCase() === 'outline' && decl.value !== 'none')
     )
       errors.push('U02 apply semantic utilities for ' + decl.prop)
   })

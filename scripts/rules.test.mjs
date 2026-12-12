@@ -9,6 +9,10 @@ test.each([
   '@apply rounded-[8px]',
   'border-radius:1px',
   'background:red',
+  'border:1px solid red',
+  'border-inline-start:solid purple',
+  'outline:thin dashed red',
+  'text-decoration:underline blue',
   '--primary:blue',
 ])('U02 rejects workspace CSS overrides %s', (rule) => {
   expect(checkWorkspaceStyles('.example{' + rule + ';}')).not.toEqual([])

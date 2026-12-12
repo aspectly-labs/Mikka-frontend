@@ -5,7 +5,7 @@ export { prepend, type Detail, type Position, type Cursor, type Pull } from './t
 import type { Chat } from './contracts'
 import { bot, chat, commands, envelope, environments, message, modelMenu, switcher } from './contracts'
 export type * from './contracts'
-export { send, follow, type Submission } from './stream'
+export { send, follow, pendingTurn, type Submission } from './stream'
 
 export { ApiError }
 export { watchWorkspace, type Connection } from './live'

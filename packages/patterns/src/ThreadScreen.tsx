@@ -1,5 +1,5 @@
-import { useState, useRef, useLayoutEffect, useMemo } from 'react'
-import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
+import { useRef, useLayoutEffect, useMemo } from 'react'
+import { useQuery, useQueryClient, useMutation, useIsMutating } from '@tanstack/react-query'
 import { Button } from '@mikka/ui'
 import { api, prepend, type Account, type Bot, type Detail, type Message, type Position } from '@mikka/client'
 import { Composer, type Draft } from './Composer'
@@ -12,7 +12,7 @@ type Props = {
   scope: string
   bots: Bot[]
   draft: Draft
-  update: (patch: Partial<Draft>) => void
+  update: (patch: Partial<Draft>, completedId?: string) => void
 }
 export function ThreadScreen({
   account,
@@ -88,13 +88,16 @@ function WorkThread({ id, scope, account, draft, update }: Omit<Props, 'bots'> &
       await client.invalidateQueries({ queryKey: key })
     },
   })
+  const mutationKey = [scope, 'reply', id]
+  const sending = useIsMutating({ mutationKey }) > 0
   const reply = useMutation({
-    mutationFn: (requestId: string) => api.reply(id, account, draft.text.trim(), requestId),
-    onSuccess: async () => {
-      setRetryId(undefined)
-      update({ text: '', submissionId: undefined })
+    mutationKey,
+    mutationFn: ({ requestId, text }: { requestId: string; text: string }) =>
+      api.reply(id, account, text, requestId),
+    onSuccess: async (_, { requestId }) => {
+      update({ text: '', submissionId: undefined }, requestId)
       pin.current = true
-      await history.refetch()
+      await client.invalidateQueries({ queryKey: key })
     },
   })
   const stop = useMutation({
@@ -103,7 +106,6 @@ function WorkThread({ id, scope, account, draft, update }: Omit<Props, 'bots'> &
       await history.refetch()
     },
   })
-  const [retryId, setRetryId] = useState<string>()
   if (history.error) return <Notice error={history.error} retry={history.refetch} />
   if (!view)
     return (
@@ -153,18 +155,17 @@ function WorkThread({ id, scope, account, draft, update }: Omit<Props, 'bots'> &
         <Composer
           draft={draft}
           update={(patch) => {
-            setRetryId(undefined)
             update({ ...patch, submissionId: undefined })
           }}
           welcome={false}
           working={working}
-          disabled={reply.isPending || stop.isPending || thread.stopping}
+          disabled={sending || stop.isPending || thread.stopping}
           stop={() => stop.mutate(thread.latestRunId)}
           submit={() => {
-            const requestId = draft.submissionId ?? retryId ?? crypto.randomUUID()
-            setRetryId(requestId)
+            if (client.isMutating({ mutationKey })) return
+            const requestId = draft.submissionId ?? crypto.randomUUID()
             update({ submissionId: requestId })
-            reply.mutate(requestId)
+            reply.mutate({ requestId, text: draft.text.trim() })
           }}
         />
       ) : (

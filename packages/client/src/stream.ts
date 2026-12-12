@@ -1,5 +1,17 @@
 import type { ClientSession, SessionStreamEvent } from 'eve/client'
 import { ApiError } from './error'
+import type { Message } from './contracts'
+
+export function pendingTurn(items: Message[], submissionId: string, reply: string) {
+  const echo = items.findIndex((item) => item.from === 'person' && item.submissionId === submissionId)
+  if (echo < 0) return { showPerson: true, reply }
+  // Only the person message carries submissionId. Compare within this turn.
+  for (const item of items.slice(echo + 1)) {
+    if (item.from === 'person') break
+    if (item.from === 'coordinator' && item.text.startsWith(reply)) return { showPerson: false, reply: '' }
+  }
+  return { showPerson: false, reply }
+}
 
 export type Submission = {
   id: string
