@@ -85,6 +85,7 @@ export function ConversationPanes({
 }) {
   const key = scope + ':panes:' + owner
   const [layout, setLayout] = useState(() => restore(key, owner))
+  const [tabButtons] = useState(() => new Map<string, HTMLButtonElement>())
   const { main, side, visible, focus } = layout
   useLayoutEffect(
     () => () => {
@@ -148,6 +149,7 @@ export function ConversationPanes({
     return (
       <div className="flex items-center min-h-11 shrink-0 px-2 border-b">
         <WorkspaceTabBar
+          shared={tabButtons}
           pane={place === 'main' ? '对话标签' : '侧栏标签'}
           tabs={merged ? [...main.tabs, ...side.tabs] : group.tabs}
           active={merged ? selected : group.active}
