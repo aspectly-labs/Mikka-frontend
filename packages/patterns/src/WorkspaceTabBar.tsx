@@ -29,6 +29,7 @@ function layout(tabs: string[], active: string, width: number, touch: boolean) {
 }
 
 export function WorkspaceTabBar({
+  shared,
   tabs,
   active,
   select,
@@ -40,6 +41,7 @@ export function WorkspaceTabBar({
   anchor,
   onEmpty,
 }: {
+  shared?: Map<string, HTMLButtonElement>
   tabs: string[]
   active: string
   select: (id: string) => void
@@ -52,7 +54,7 @@ export function WorkspaceTabBar({
   onEmpty?: () => void
 }) {
   const strip = useRef<HTMLElement>(null)
-  const refs = useRef(new Map<string, HTMLButtonElement>())
+  const [refs] = useState(() => shared ?? new Map<string, HTMLButtonElement>())
   const dragging = useRef<string | null>(null)
   const [width, setWidth] = useState(0)
   const touch = useMedia('(pointer: coarse)')
@@ -64,8 +66,10 @@ export function WorkspaceTabBar({
     return () => observer.disconnect()
   }, [])
   const { visible, hidden, selected, other } = layout(tabs, active, width, touch)
-  function focus(id: string) {
-    requestAnimationFrame(() => refs.current.get(id)?.focus())
+  function focus(id: string, restore = false) {
+    requestAnimationFrame(() => {
+      if (!restore || document.activeElement === document.body) refs.get(id)?.focus()
+    })
   }
   function keep(remaining: string[], fallback: string) {
     if (anchor && !remaining.includes(anchor)) remaining.unshift(anchor)
@@ -82,7 +86,7 @@ export function WorkspaceTabBar({
     if (next === index || next < 0 || next >= tabs.length) return
     const id = tabs[index]
     replace(tabs.toSpliced(index, 1).toSpliced(next, 0, id), active)
-    requestAnimationFrame(() => (refs.current.get(id) ?? refs.current.get(active))?.focus())
+    requestAnimationFrame(() => (refs.get(id) ?? refs.get(active))?.focus())
   }
   function navigate(event: KeyboardEvent, index: number) {
     const { key } = event
@@ -161,8 +165,11 @@ export function WorkspaceTabBar({
               >
                 <Button
                   ref={(node) => {
-                    if (node) refs.current.set(id, node)
-                    else refs.current.delete(id)
+                    if (node) refs.set(id, node)
+                    else {
+                      if (shared && refs.get(id) === document.activeElement) focus(id, true)
+                      refs.delete(id)
+                    }
                   }}
                   onKeyDown={(event) => navigate(event, index)}
                   aria-label={name}
