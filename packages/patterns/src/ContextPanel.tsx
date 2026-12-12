@@ -4,7 +4,7 @@ import { Button } from '@mikka/ui'
 import { GitPullRequest, RefreshCw, ExternalLink } from 'lucide-react'
 import { Notice } from './controls'
 
-const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
+export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
 
 export function ContextPanel({
   scope,

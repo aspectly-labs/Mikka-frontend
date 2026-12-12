@@ -2,12 +2,14 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api, describeError, type Environment } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
-import { ChevronDown, Laptop, Moon, Sun, Origami, RefreshCw } from 'lucide-react'
+import { ChevronDown, Laptop, Moon, Sun, RefreshCw, ArrowRight } from 'lucide-react'
 
 export function Logo({ large = false }: { large?: boolean }) {
   return (
     <span data-large={large} className="brand">
-      <Origami aria-hidden />
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" width="100%">
+        <path d="M3 6H9V12L3 18V6ZM9 12L15 6H21V18L15 12L9 18V12Z" />
+      </svg>
     </span>
   )
 }
@@ -86,14 +88,16 @@ export function useAppearance() {
   )
 }
 
-export function Auth({ close, done }: { close: () => void; done: () => void }) {
+export function Auth({ done, back }: { done: (user: string) => Promise<void>; back?: () => void }) {
   const [signup, setSignup] = useState(false)
+  const [email, setEmail] = useState('')
+  const [passwordStep, setPasswordStep] = useState(false)
   const mutation = useMutation({
     gcTime: 0,
     mutationFn: (form: HTMLFormElement) => {
       const data = new FormData(form)
       return api.authenticate(
-        String(data.get('email')),
+        email.trim(),
         String(data.get('password')),
         signup ? String(data.get('name')).trim() : undefined,
       )
@@ -101,54 +105,99 @@ export function Auth({ close, done }: { close: () => void; done: () => void }) {
     onSuccess: done,
   })
   return (
-    <Modal title={signup ? '创建 Mikka 账号' : '登录 Mikka'} close={close}>
-      <form
-        className="grid gap-4"
-        onSubmit={(event) => {
-          event.preventDefault()
-          mutation.mutate(event.currentTarget)
-        }}
-      >
-        {signup && (
-          <label>
-            姓名
-            <Input name="name" autoComplete="name" required maxLength={80} />
-          </label>
+    <main className="flex min-h-dvh flex-col">
+      <header className="flex items-center justify-between px-5 py-5 sm:px-8 sm:py-6 lg:px-10">
+        <div className="inline-flex items-center gap-2 text-lg font-semibold">
+          <Logo />
+          Mikka
+        </div>
+        {back && (
+          <Button disabled={mutation.isPending} onClick={back}>
+            返回当前账号
+          </Button>
         )}
-        <label>
-          邮箱
-          <Input type="email" name="email" autoComplete="email" required />
-        </label>
-        <label>
-          密码
-          <Input
-            name="password"
-            type="password"
-            minLength={8}
-            maxLength={128}
-            required
-            autoComplete={signup ? 'new-password' : 'current-password'}
-          />
-        </label>
-        {mutation.isError && (
-          <p role="alert" className="text-destructive">
-            {signup ? '请检查邮箱和密码，或直接登录' : '登录失败，请检查邮箱和密码'}
-          </p>
-        )}
-        <Button type="submit" variant="primary" disabled={mutation.isPending}>
-          {signup ? '创建账号' : '登录'}
-        </Button>
-        <Button
-          disabled={mutation.isPending}
-          onClick={() => {
-            mutation.reset()
-            setSignup(!signup)
-          }}
-        >
-          {signup ? '已有账号，去登录' : '注册账号'}
-        </Button>
-      </form>
-    </Modal>
+      </header>
+      <section className="flex flex-1 items-center justify-center px-5 pt-6 pb-24">
+        <div className="w-full max-w-84 space-y-6">
+          <h1 className="text-center text-xl font-medium">
+            {signup ? '创建 Mikka 账号' : passwordStep ? '输入密码' : back ? '添加账号' : '登录 Mikka'}
+          </h1>
+          <form
+            className="grid grid-cols-1 gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (mutation.isPending) return
+              if (!passwordStep && !signup) setPasswordStep(true)
+              else mutation.mutate(event.currentTarget)
+            }}
+          >
+            {signup && (
+              <label className="grid gap-2">
+                姓名
+                <Input name="name" autoComplete="name" required maxLength={80} />
+              </label>
+            )}
+            {passwordStep ? (
+              <Button
+                disabled={mutation.isPending}
+                onClick={() => {
+                  mutation.reset()
+                  setPasswordStep(false)
+                }}
+              >
+                <span className="truncate">{email}</span>更改
+              </Button>
+            ) : (
+              <label className="grid gap-2">
+                邮箱
+                <Input
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.currentTarget.value)}
+                  required
+                />
+              </label>
+            )}
+            {(signup || passwordStep) && (
+              <label className="grid gap-2">
+                密码
+                <Input
+                  name="password"
+                  type="password"
+                  minLength={8}
+                  maxLength={128}
+                  required
+                  autoComplete={signup ? 'new-password' : 'current-password'}
+                  autoFocus={passwordStep}
+                />
+              </label>
+            )}
+            {mutation.isError && (
+              <p role="alert" className="text-destructive">
+                {signup ? '请检查邮箱和密码，或直接登录' : '登录失败，请检查邮箱和密码'}
+              </p>
+            )}
+            <Button type="submit" variant="primary" disabled={mutation.isPending}>
+              {signup ? '创建账号' : passwordStep ? '登录' : '继续'}
+              <ArrowRight />
+            </Button>
+            <Button
+              disabled={mutation.isPending}
+              onClick={() => {
+                mutation.reset()
+                setPasswordStep(false)
+                setSignup(!signup)
+              }}
+            >
+              {signup ? '已有账号，去登录' : '注册账号'}
+            </Button>
+          </form>
+        </div>
+      </section>
+    </main>
   )
 }
 

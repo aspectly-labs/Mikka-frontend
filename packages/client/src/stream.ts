@@ -24,6 +24,7 @@ export type Submission = {
   owner: string
   workspace: string
   text: string
+  dispatch?: { agent: 'codex' | 'claude_code'; environmentId?: string; cloud: boolean }
   mentions?: { kind: 'bot'; id: string; label: string; start: number; end: number }[]
   image?: { data: string; mediaType: string }
 }
@@ -44,6 +45,16 @@ export async function send(input: Submission, signal: AbortSignal): Promise<Crea
         expectedOwnerId: input.owner,
         expectedWorkspaceId: input.workspace,
         botId: input.botId,
+        ...(input.dispatch && {
+          taskCommand: {
+            version: 1,
+            intent: 'create_and_dispatch',
+            description: input.text,
+            agent: input.dispatch.agent,
+            ...(input.dispatch.environmentId && { run: { environmentId: input.dispatch.environmentId } }),
+          },
+          ...(input.dispatch.cloud && { taskDestination: { kind: 'cloud' } }),
+        }),
         ...(input.mentions?.length ? { mentions: input.mentions } : {}),
       },
       headers: { 'x-mikka-submission-id': input.id },

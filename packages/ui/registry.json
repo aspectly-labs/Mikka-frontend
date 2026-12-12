@@ -1,4 +1,15 @@
 {
+  "DropdownMenu": {
+    "file": "dropdown-menu.tsx",
+    "primitive": "@ui-sdk/react/menu",
+    "primitiveExport": "Menu",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/dropdown-menu.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Use trigger, popup and action items with shared row sizing. Keep SDK portal and collision handling, omit docs preview-frame and nested menus.",
+    "test": "e2e/workspace.spec.ts"
+  },
   "Button": {
     "file": "button.tsx",
     "primitive": "@ui-sdk/react/button",

@@ -1,28 +1,16 @@
 import { useState, useRef, useMemo, type ReactNode } from 'react'
 import { ImagePicker, MessageInput, Button } from '@mikka/ui'
-import {
-  ArrowUp,
-  AtSign,
-  CodeXml,
-  FileSearch,
-  ImagePlus,
-  ListChecks,
-  Square,
-  X,
-  PenLine,
-  Slash,
-} from 'lucide-react'
+import { ArrowUp, AtSign, ImagePlus, Square, X, Slash } from 'lucide-react'
 import type { Bot, Submission, Command } from '@mikka/client'
 import { Icon, Logo } from './controls'
-const suggestions = [
-  ['制定计划', ListChecks, '请把以下目标拆成可执行的步骤，列出依赖和验收标准：'],
-  ['分析代码', CodeXml, '请分析下面的代码，找出潜在问题并给出修改建议：'],
-  ['调研资料', FileSearch, '请帮我调研以下主题，比较主要方案并列出来源：'],
-  ['起草文档', PenLine, '请根据以下要点起草一份简明的技术文档：'],
-] as const
 
 type Extras = Pick<Submission, 'image' | 'mentions'>
-export type Draft = Extras & { text: string; submissionId?: string }
+export type Draft = Extras & {
+  text: string
+  submissionId?: string
+  dispatch?: Submission['dispatch']
+  receiptBotId?: string
+}
 export function Composer({
   draft,
   update,
@@ -36,6 +24,8 @@ export function Composer({
   working,
   name,
   allowImages,
+  placeholder,
+  tools,
 }: {
   draft: Draft
   update: (patch: Partial<Draft>) => void
@@ -49,6 +39,8 @@ export function Composer({
   working?: boolean
   name?: string
   allowImages?: boolean
+  placeholder?: string
+  tools?: ReactNode
 }) {
   const { image, text, mentions = [] } = draft
   const change = (text: string) => update({ text })
@@ -61,11 +53,6 @@ export function Composer({
     [commands],
   )
   const choices = useMemo(() => bots?.map((bot) => ({ value: bot.id, label: bot.name })), [bots])
-  function insert(value: string) {
-    change(value)
-    input.current?.focus()
-    requestAnimationFrame(() => input.current?.setSelectionRange(value.length, value.length))
-  }
   function attach(blob: File) {
     setImageError('')
     update({ image: undefined })
@@ -94,14 +81,13 @@ export function Composer({
   return (
     <div
       data-welcome={welcome || undefined}
-      className="mx-auto w-full max-w-3xl px-4 sm:px-7 pb-5 pt-2 data-welcome:my-auto"
+      data-launch={!!tools || undefined}
+      className="mx-auto w-full max-w-3xl px-4 sm:px-7 pb-5 pt-2 data-welcome:my-auto data-launch:px-0"
     >
       {welcome && (
         <div className="mb-8 flex flex-col items-center gap-5">
           <Logo large />
-          <h1 className="text-center text-2xl font-semibold tracking-tight sm:text-3xl">
-            {name ? '交给 ' + name + ' 什么任务？' : '今天想完成什么？'}
-          </h1>
+          <h1 className="text-center text-2xl font-semibold tracking-tight sm:text-3xl">{name}</h1>
         </div>
       )}
       <div className="rounded-2xl border border-input bg-card p-3 shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
@@ -119,7 +105,7 @@ export function Composer({
           text={text}
           change={change}
           readOnly={disabled || working}
-          placeholder={name ? '给 ' + name + ' 发消息' : '输入消息…'}
+          placeholder={placeholder ?? (name ? '给 ' + name + ' 发消息' : '输入消息…')}
           commands={actions}
           mentions={choices}
           send={send}
@@ -133,6 +119,7 @@ export function Composer({
           }
           controls={(open) => (
             <div className="flex items-center gap-1 pt-1">
+              {tools}
               {allowImages && (
                 <ImagePicker
                   select={attach}
@@ -171,16 +158,6 @@ export function Composer({
           </p>
         )}
       </div>
-      {welcome && (
-        <div className="mt-4 grid grid-cols-2 gap-2 text-muted-foreground sm:flex sm:flex-wrap sm:justify-center">
-          {suggestions.map(([label, Symbol, value]) => (
-            <Button variant="outline" key={label} onClick={() => insert(value)}>
-              <Symbol />
-              {label}
-            </Button>
-          ))}
-        </div>
-      )}
     </div>
   )
 }
