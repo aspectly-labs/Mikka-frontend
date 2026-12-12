@@ -13,7 +13,8 @@ function symbol(view: string) {
 // Each slot includes the gap before the next tab or the add button.
 function layout(tabs: string[], active: string, width: number, touch: boolean) {
   const available = width - (touch ? 44 : 28)
-  const slot = (touch ? 44 : 40) + 2
+  // On narrow strips, keep readable names in the menu instead of single-letter tabs.
+  const slot = (width < 480 ? 128 : touch ? 44 : 40) + 2
   const capacity = (space: number) => Math.max(1, 1 + Math.floor((space - 152) / slot))
   const count = tabs.length <= capacity(available) ? tabs.length : capacity(available - 46)
   const visible = tabs.slice(0, count)
@@ -163,8 +164,8 @@ export function WorkspaceTabBar({
                   title={size < 130 ? name : undefined}
                   onClick={() => select(id)}
                 >
-                  <Symbol />
-                  {size >= 58 && <span className="truncate">{name}</span>}
+                  {(!current || size >= 130) && <Symbol />}
+                  {(current || size >= 96) && <span className="truncate">{name}</span>}
                 </Button>
                 {tabs.length > 1 && size >= (touch ? 130 : 96) && (
                   <Icon label={'关闭 ' + name} action={() => close(index)}>

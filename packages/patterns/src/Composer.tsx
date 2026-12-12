@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, type ReactNode } from 'react'
 import { ImagePicker, MessageInput, Button } from '@mikka/ui'
-import { ArrowUp, AtSign, ImagePlus, Square, X, Slash } from 'lucide-react'
+import { ArrowUp, AtSign, ImagePlus, Square, X, Slash, type LucideIcon } from 'lucide-react'
 import type { Bot, Submission, Command, ThreadStart } from '@mikka/client'
 import { Icon, Logo } from './controls'
 
@@ -31,7 +31,7 @@ export function Composer({
   disabled,
   sendDisabled,
   working,
-  name,
+  examples,
   allowImages,
   placeholder,
   tools,
@@ -47,7 +47,7 @@ export function Composer({
   disabled?: boolean
   sendDisabled?: boolean
   working?: boolean
-  name?: string
+  examples?: readonly (readonly [string, LucideIcon, string])[]
   allowImages?: boolean
   placeholder?: string
   tools?: ReactNode
@@ -108,12 +108,12 @@ export function Composer({
       className="mx-auto w-full max-w-3xl px-4 pb-4 pt-2 data-welcome:my-auto data-launch:px-0"
     >
       {welcome && (
-        <div className="mb-8 flex flex-col items-center gap-5">
-          <Logo large />
-          <h1 className="text-center text-2xl font-semibold tracking-tight sm:text-3xl">{name}</h1>
+        <div className="mb-6 flex items-center justify-center gap-2">
+          <Logo />
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">今天要处理什么？</h1>
         </div>
       )}
-      <div className="rounded-xl border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
+      <div className="rounded-2xl border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
         {image && !working && (
           <div className="flex gap-2">
             <img className="size-16 rounded-md object-cover" src={image.data} alt="待发送的图片" />
@@ -128,7 +128,7 @@ export function Composer({
           text={text}
           change={(next) => update({ text: next, mentions: moveMentions(next) })}
           readOnly={disabled || working}
-          placeholder={placeholder ?? (name ? '给 ' + name + ' 发消息' : '输入消息…')}
+          placeholder={placeholder ?? '输入消息…'}
           commands={actions}
           mentions={choices}
           send={send}
@@ -181,6 +181,28 @@ export function Composer({
           </p>
         )}
       </div>
+      {examples && !working && (
+        <div
+          className="composer-examples mt-3 flex flex-wrap justify-center gap-1 text-muted-foreground aria-hidden:invisible"
+          aria-hidden={!!text || !!image || disabled}
+        >
+          {examples.map(([label, Symbol, prompt]) => (
+            <Button
+              key={label}
+              title={prompt}
+              aria-label={label}
+              disabled={disabled || !!text || !!image}
+              onClick={() => {
+                update({ text: prompt })
+                input.current?.focus()
+              }}
+            >
+              <Symbol />
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

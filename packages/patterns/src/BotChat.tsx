@@ -12,11 +12,17 @@ import {
   type Submission,
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { ArrowDown, LoaderCircle } from 'lucide-react'
+import { ArrowDown, LoaderCircle, ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
 import { Composer, type Draft } from './Composer'
 import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
 import { Icon, Notice } from './controls'
+
+const examples = [
+  ['梳理待办', ListTodo, '帮我梳理工作区里未完成的任务，按优先级列出下一步。'],
+  ['跟进线程', MessagesSquare, '汇总最近的工作线程，指出哪些需要我回应。'],
+  ['汇总 PR', GitPullRequest, '汇总当前开放的 PR，列出待处理的评审意见和失败的检查。'],
+] as const
 export function BotChat({
   account,
   scope,
@@ -212,7 +218,8 @@ export function BotChat({
       </div>
       <Composer
         allowImages
-        name={bot.name}
+        placeholder={empty ? '描述任务，或用 @ 提及 Bot' : '给 ' + bot.name + ' 发消息'}
+        examples={empty ? examples : undefined}
         welcome={empty}
         bots={bots}
         commands={commands.data?.commands}

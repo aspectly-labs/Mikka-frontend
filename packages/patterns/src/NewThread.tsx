@@ -309,6 +309,7 @@ export function NewThread({
           welcome={false}
           submit={start}
           placeholder="描述要完成的工作…"
+          examples={submit.isSuccess ? undefined : examples}
           disabled={locked}
           sendDisabled={
             (withTask && !bot) ||
@@ -390,16 +391,6 @@ export function NewThread({
             </Button>
             <Button onClick={() => open('threads')}>查看线程</Button>
           </div>
-        )}
-        {!draft.text && !submit.isSuccess && (
-          <section className="flex flex-wrap items-center text-muted-foreground">
-            {examples.map(([title, Icon, text]) => (
-              <Button title={text} aria-label={title} key={title} onClick={() => change({ text })}>
-                <Icon />
-                {title}
-              </Button>
-            ))}
-          </section>
         )}
       </div>
     </div>

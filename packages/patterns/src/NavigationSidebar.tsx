@@ -194,8 +194,8 @@ export function NavigationSidebar({
             threads.map(row)
           ) : (
             <>
-              <div className="flex justify-between items-center pl-2 mt-3 text-xs font-medium">
-                <h2>Bots</h2>
+              <div className="flex justify-between items-center pl-2 mt-3 text-xs font-medium text-muted-foreground">
+                <h2>Bot</h2>
                 <Icon label="新建 Bot" action={create}>
                   <Plus />
                 </Icon>
@@ -219,7 +219,7 @@ export function NavigationSidebar({
                   )}
                 </div>
               ))}
-              <div className="flex justify-between items-center pl-2 mt-4 text-xs font-medium">
+              <div className="flex justify-between items-center pl-2 mt-4 text-xs font-medium text-muted-foreground">
                 <h2>工作线程</h2>
                 <Icon label="新建线程" action={() => open('new')}>
                   <Plus />

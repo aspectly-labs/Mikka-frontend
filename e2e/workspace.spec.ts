@@ -708,6 +708,26 @@ test('a manual automation run retains its request across tabs and actions on oth
   expect(requests[2]).toBe(requests[0])
 })
 
+test('compact tabs keep prompt drafts accessible under their full names', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const input = page.getByLabel('消息', { exact: true })
+  await button(page, '跟进线程').click()
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue(/汇总最近的工作线程/)
+  await expect(button(page, '梳理待办')).toHaveCount(0)
+  const add = button(page, '新建标签页')
+  await add.click()
+  await input.fill('第一份草稿')
+  await add.click()
+  await button(page, '更多标签页').click()
+  await expect(page.getByRole('menuitem', { name: '第一份草稿' })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Coordinator' }).click()
+  await expect(input).toHaveValue(/汇总最近的工作线程/)
+  await accessible(page)
+})
+
 test('workspace tabs keep separate drafts and restore order, focus and adjacent selection', async ({
   page,
 }) => {
