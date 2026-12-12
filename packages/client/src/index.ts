@@ -3,9 +3,27 @@ import { ApiError } from './error'
 import * as work from './thread'
 import * as plan from './planning'
 export type { Schedule, NewSchedule, TaskCursor } from './planning'
-export { prepend, type Detail, type Position, type Cursor, type Pull } from './thread'
-import type { Chat } from './contracts'
-import { bot, chat, commands, envelope, environments, message, modelMenu, switcher } from './contracts'
+export {
+  prepend,
+  threadMessages,
+  type Detail,
+  type Position,
+  type Cursor,
+  type Pull,
+  type ThreadRow,
+} from './thread'
+import type { Chat, ThreadStart } from './contracts'
+import {
+  bot,
+  chat,
+  commands,
+  envelope,
+  environments,
+  message,
+  modelMenu,
+  modelOrder,
+  switcher,
+} from './contracts'
 export type * from './contracts'
 export { send, follow, pendingTurn, type Submission } from './stream'
 
@@ -13,6 +31,16 @@ export { ApiError }
 export { watchWorkspace, type Connection } from './live'
 export function describeError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.code === 'threadReplaced') return '线程有新的执行，请确认后再停止'
+    if (error.code === 'missingThreadId') return '未找到线程编号，请联系管理员检查数据迁移'
+    if (error.code === 'threadMismatch') return '线程编号不匹配，请从线程列表重新打开'
+    if (error.code === 'agentNoDevice') return '设备不可用，请重新选择'
+    if (error.code === 'agentHarnessMissing') return '设备缺少所选 Agent'
+    if (error.code === 'threadModelUnavailable') return '所选模型不可用'
+    if (error.code === 'executionAccountUnavailable') return '执行账号不可用'
+    if (error.code === 'projectEnvironmentUnavailable') return '环境不可用，请重新选择'
+    if (error.code === 'projectRepositoryDenied') return '没有此仓库的访问权限'
+    if (error.code === 'submissionConflict') return '提交内容已变更，请核对线程列表'
     if (error.status === 401) return '登录已过期，请重新登录'
     if (error.status === 403) return '没有此工作区的访问权限'
     if (error.status === 429) return '请求过于频繁，请稍后重试'
@@ -34,7 +62,10 @@ async function request(path: string, body?: unknown, signal?: AbortSignal, noCon
     body: JSON.stringify(body),
     signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(30000)]),
   })
-  if (!response.ok) throw new ApiError(response.status)
+  if (!response.ok) {
+    const failure = path === 'rpc' ? await response.json().catch(() => null) : null
+    throw new ApiError(response.status, typeof failure?.error?.code === 'string' ? failure.error.code : '')
+  }
   if (noContent) {
     if (response.status !== 204) throw new ApiError(502)
     return
@@ -73,7 +104,61 @@ export function reconcile(previous: Chat | undefined, next: Chat) {
   }
 }
 
+// A start request can identify a model, but cannot select a particular credential.
+export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?: string[]) {
+  const choices = new Map<string, { id: string; label: string; efforts: string[]; defaultEffort?: string }>()
+  for (const candidate of order.candidates) {
+    const { model, harness, capabilities } = candidate
+    if (choices.has(model) && harness !== order.preferredHarness) continue
+    if (deviceHarnesses && !deviceHarnesses.includes(harness)) continue
+    const entries = order.entries.filter((entry) => entry.model === model && entry.harness === harness)
+    if (entries.length && entries.every((entry) => entry.block)) continue
+    if (
+      !deviceHarnesses &&
+      (!order.cloudReady || !entries.some((entry) => !entry.block && order.cloudModels[entry.id] === 'ready'))
+    )
+      continue
+    const efforts = capabilities?.efforts ?? []
+    choices.set(model, {
+      id: model,
+      label: candidate.name,
+      efforts,
+      defaultEffort: efforts.includes(order.defaultEffort)
+        ? order.defaultEffort
+        : capabilities?.defaultEffort,
+    })
+  }
+  return Array.from(choices.values())
+}
+
 export const api = {
+  modelOrder: (workspace: string, signal: AbortSignal) =>
+    rpc(modelOrder, 'model-order.getModelOrder', [workspace], signal),
+  devices: (signal: AbortSignal) =>
+    rpc(
+      z.array(
+        z.object({
+          id: z.uuid(),
+          name: z.string(),
+          enabled: z.boolean(),
+          harnesses: z.array(z.object({ harness: z.string(), installed: z.boolean() })),
+        }),
+      ),
+      'agents.listDevices',
+      [],
+      signal,
+    ),
+  deviceAgents: (signal: AbortSignal) =>
+    rpc(
+      z.array(
+        z.object({ id: z.uuid(), name: z.string(), deviceId: z.uuid().nullable(), harness: z.string() }),
+      ),
+      'agents.listAgents',
+      [],
+      signal,
+    ),
+  startThread: (input: ThreadStart) =>
+    rpc(z.object({ threadId: z.uuid(), duplicate: z.boolean() }), 'agents.startThread', [input]),
   receipt: (workspaceId: string, botId: string, requestId: string) =>
     rpc(plan.dispatchReceipt, 'issues.getDispatchedTaskReceipt', [{ workspaceId, botId, requestId }]),
   tasks: (workspaceId: string, after: plan.TaskCursor, signal: AbortSignal) =>
@@ -148,28 +233,47 @@ export const api = {
     filters?: { search: string; state: string; pullState: string },
   ) =>
     rpc(work.directory, 'task-runs.listConversations', [{ ...filters, ...(cursor && { cursor }) }], signal),
-  findThreads: (workspace: string, query: string, signal?: AbortSignal) =>
-    rpc(work.references, 'task-runs.findThreadReferences', [workspace, query, 'thread'], signal),
-  async thread(id: string, previous?: work.Detail, signal?: AbortSignal) {
+  async resolveThreadId(directoryId: string) {
+    // Rows awaiting backfill may only use the directory key for this read.
+    const { thread } = await rpc(
+      z.object({ thread: z.object({ threadId: z.uuid().nullish() }) }),
+      'agents.getIssueThread',
+      [null, directoryId],
+    )
+    if (!thread.threadId) throw new ApiError(409, 'missingThreadId')
+    return thread.threadId
+  },
+  async thread(threadId: string, previous?: work.Detail, signal?: AbortSignal) {
     const page = previous?.historyPage
     const after = page?.latest ? { chain: page.chain, count: page.count, position: page.latest } : undefined
-    const next = await rpc(
-      work.detail,
-      'agents.getIssueThread',
-      [null, id, { kind: 'history', after }],
-      signal,
-    )
+    const read = async (cursor?: typeof after) => {
+      const page = await rpc(
+        work.detail,
+        'agents.getIssueThread',
+        [null, threadId, { kind: 'history', after: cursor }],
+        signal,
+      )
+      if (!page.thread.threadId) throw new ApiError(409, 'missingThreadId')
+      if (page.thread.threadId !== threadId) throw new ApiError(409, 'threadMismatch')
+      return page
+    }
+    const next = await read(after)
     try {
       return work.mergeHistory(previous, next)
     } catch (error) {
       if (!after || !(error instanceof ApiError) || error.status !== 409) throw error
-      const reset = await rpc(work.detail, 'agents.getIssueThread', [null, id, { kind: 'history' }], signal)
+      const reset = await read()
       return work.mergeHistory(undefined, reset)
     }
   },
-  olderThread: (id: string, before: work.Position, signal?: AbortSignal) =>
-    rpc(work.older, 'agents.getOlderIssueThread', [null, id, before], signal),
-  async reply(id: string, account: import('./contracts').Account, text: string, requestId: string) {
+  olderThread: (threadId: string, before: work.Position, signal?: AbortSignal) =>
+    rpc(work.older, 'agents.getOlderIssueThread', [null, threadId, before], signal),
+  async replyToThread(
+    threadId: string,
+    account: import('./contracts').Account,
+    text: string,
+    requestId: string,
+  ) {
     const data = await rpc(
       z.object({
         sent: z.literal(true),
@@ -177,11 +281,10 @@ export const api = {
         continued: z.boolean(),
         blocked: z.unknown().optional(),
       }),
-      'agents.sendIssueThreadReply',
+      'agents.replyToThread',
       [
         {
-          issueId: null,
-          runId: id,
+          threadId,
           expectedOwnerId: account.currentAccountId,
           expectedWorkspaceId: account.workspace.id,
           text,
@@ -192,19 +295,23 @@ export const api = {
     if (data.blocked) throw new ApiError(400)
     return data
   },
-  stopThread: (latest: string) =>
-    rpc(z.object({ stoppedRunIds: z.array(z.string()) }), 'agents.stopRun', [latest]),
-  pulls: (id: string, signal?: AbortSignal) => rpc(work.pulls, 'agents.listThreadPulls', [null, id], signal),
-  async setMerge(id: string, pull: work.Pull) {
+  stopThread: (threadId: string, current: work.Detail) =>
+    rpc(z.object({ stoppedRunIds: z.array(z.string()) }), 'agents.stopThread', [
+      { threadId, expectedLatestRunId: current.thread.latestRunId },
+    ]),
+  pulls: (threadId: string, signal?: AbortSignal) =>
+    rpc(work.pulls, 'agents.listThreadPulls', [null, threadId], signal),
+  async setMerge(threadId: string, pull: work.Pull) {
     const { repo, number, headSha, autoMerge } = pull
     if (!autoMerge && !/^[a-f0-9]{40}$/.test(headSha ?? '')) throw new ApiError(400)
     return rpc(work.intent, 'agents.setThreadPullMergeWhenReady', [
       null,
-      id,
+      threadId,
       autoMerge ? { repo, number, enabled: false } : { repo, number, enabled: true, headSha },
     ])
   },
-  syncMerges: (id: string) => rpc(work.outcome.array().nullable(), 'agents.syncThreadPullMerges', [null, id]),
+  syncMerges: (threadId: string) =>
+    rpc(work.outcome.array().nullable(), 'agents.syncThreadPullMerges', [null, threadId]),
   image: (message: string, index: number) =>
     '/mikka/api/mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }),
   async account(signal?: AbortSignal) {

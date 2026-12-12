@@ -179,7 +179,7 @@ function Workspace({
   const navigate = useNavigate()
   const [modal, setModal] = useState<'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'panel'>()
   const [sidebar, setSidebar] = useState(true)
-  const [right, setRight] = useState(false)
+  const [right, setRight] = useState(() => matchMedia('(min-width: 1360px)').matches)
   const [connection, connect] = useState<Connection>('connecting')
   const wide = useMedia('(min-width: 1080px)')
   const narrow = useMedia('(max-width: 759px)')
@@ -193,12 +193,17 @@ function Workspace({
             const [owner, key, id] = query.queryKey
             if (owner !== scope) return false
             if (!events.length) return true
+            if (key === 'devices') return events.some((e) => e.kind === 'device_list')
             if (key === 'tasks' && id && events.some((e) => e.id === id && e.kind.startsWith('issue')))
               return true
             if (key === 'tasks' || key === 'states')
               return events.some((e) => e.kind === 'issue_list' || e.kind === 'workspace_settings')
             if (key === 'schedules') return events.some((e) => e.kind === 'schedule_list')
-            if (key === 'directory' || key === 'search')
+            if (key === 'modelOrder')
+              return events.some((e) =>
+                ['device_list', 'workspace_settings', 'owner_settings'].includes(e.kind),
+              )
+            if (key === 'directory')
               return events.some((e) => ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind))
             if (key === 'bots' || key === 'environments')
               return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
@@ -243,7 +248,7 @@ function Workspace({
   const envs = environments.error ? [] : (environments.data?.environments ?? [])
   const homeBot = list.find((b) => b.coordinator) ?? list[0]
   const bot = active === 'home' ? homeBot : list.find((b) => 'bot:' + b.id === active)
-  const id = active.startsWith('thread:') ? active.slice(7) : undefined
+  const threadId = active.startsWith('thread:') ? active.slice(7) : undefined
   const chatKey = bot ? 'bot:' + bot.id : active
   const seed = { text: '' }
   const draft = drafts[chatKey] ?? seed
@@ -254,7 +259,7 @@ function Workspace({
       return { ...prev, [chatKey]: { ...current, ...patch } }
     })
   }
-  const detail = useQuery<Detail>({ queryKey: [scope, 'thread', id], enabled: false })
+  const detail = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
   if (modal === 'account')
     return (
       <Auth
@@ -294,8 +299,15 @@ function Workspace({
     />
   )
   const panel =
-    (bot || id) && !detail.error ? (
-      <ContextPanel key={chatKey} scope={scope} bot={bot} id={id} environments={envs} />
+    (bot || threadId) && !detail.error ? (
+      <ContextPanel
+        key={chatKey}
+        scope={scope}
+        bot={bot}
+        threadId={threadId}
+        environments={envs}
+        open={select}
+      />
     ) : undefined
   const screen =
     active === 'settings' ? (
@@ -338,7 +350,7 @@ function Workspace({
       </div>
     ) : active === 'suggestions' ? (
       <Suggestions scope={scope} />
-    ) : bots.isPending && !id ? (
+    ) : bots.isPending && !threadId ? (
       <p role="status" className="m-auto">
         正在加载 Bot…
       </p>
@@ -349,7 +361,7 @@ function Workspace({
         account={account}
         bot={bot}
         bots={list}
-        id={id}
+        threadId={threadId}
         draft={draft}
         update={update}
       />
@@ -357,10 +369,10 @@ function Workspace({
   return (
     <div className="flex h-dvh overflow-hidden bg-sidebar text-sidebar-foreground">
       {!narrow && sidebar && (
-        <aside className="w-64 p-3 shrink-0 border-r border-sidebar-border">{nav}</aside>
+        <aside className="w-68 pointer-coarse:w-72 p-2 shrink-0 border-r border-sidebar-border">{nav}</aside>
       )}
       <main className="min-w-0 flex flex-col flex-1 bg-background text-foreground">
-        <header className="flex h-12 shrink-0 items-center bg-sidebar px-2 gap-2 border-b">
+        <header className="flex h-11 shrink-0 items-center bg-sidebar px-2 gap-1 border-b">
           <Icon label="工作区导航" action={() => (narrow ? setModal('nav') : setSidebar(!sidebar))}>
             <PanelLeft />
           </Icon>

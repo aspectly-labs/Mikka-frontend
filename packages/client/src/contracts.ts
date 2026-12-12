@@ -30,6 +30,17 @@ export const environments = z.object({
 })
 export type Environment = z.infer<typeof environments>['environments'][number]
 
+export type ThreadStart = {
+  expectedOwnerId: string
+  expectedWorkspaceId: string
+  requestId: string
+  message: string
+  environmentId?: string | null
+  machine?: { kind: 'cloud' } | { kind: 'device'; deviceId: string; agentId?: string }
+  model?: { id: string; effort?: string }
+  repositoryKey?: string
+}
+
 export const message = z.object({
   id: z.string().optional(),
   submissionId: z.string().optional(),
@@ -78,6 +89,31 @@ const option = z.object({
 export const modelMenu = z.object({
   current: option,
   groups: z.array(z.object({ options: z.array(option) })),
+})
+export const modelOrder = z.object({
+  preferredHarness: z.string(),
+  defaultEffort: z.string(),
+  cloudReady: z.boolean(),
+  entries: z.array(
+    z.object({
+      id: z.string(),
+      model: z.string(),
+      harness: z.string(),
+      block: z.object({ reason: z.string() }).nullable(),
+    }),
+  ),
+  candidates: z.array(
+    z.object({
+      model: z.string(),
+      name: z.string(),
+      harness: z.string(),
+      capabilities: z
+        .object({ efforts: z.array(z.string()), defaultEffort: z.string().optional() })
+        .optional(),
+    }),
+  ),
+  cloudModels: z.record(z.string(), z.string()),
+  readyDeviceIds: z.array(z.string()),
 })
 export type Models = z.infer<typeof modelMenu>
 export const envelope = z.object({ version: z.literal(1), ok: z.literal(true), result: z.unknown() })

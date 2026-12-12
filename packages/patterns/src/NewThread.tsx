@@ -1,8 +1,18 @@
-import { useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query'
-import { api, send, type Account, type Bot, type Environment, type Submission } from '@mikka/client'
+import { useMutation, useQuery, useQueryClient, useIsMutating } from '@tanstack/react-query'
+import {
+  api,
+  ApiError,
+  send,
+  threadModels,
+  type Account,
+  type Bot,
+  type Environment,
+  type Submission,
+  type ThreadStart,
+} from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import {
-  ArrowUpRight,
+  Cloud,
   ChevronDown,
   CodeXml,
   Folder,
@@ -13,6 +23,7 @@ import {
 } from 'lucide-react'
 import { Composer, type Draft } from './Composer'
 import { Notice } from './controls'
+import { ModelPicker } from './ModelPicker'
 
 const examples = [
   ['分析代码', CodeXml, '分析当前仓库的目录结构和主要模块，梳理一次请求的完整调用链。'],
@@ -45,8 +56,74 @@ export function NewThread({
   const client = useQueryClient()
   const dispatch = draft.dispatch ?? { agent: 'codex', cloud: false }
   const env = environments.find((e) => e.id === dispatch.environmentId)
+  const withTask = !!draft.withTask
+  const local = !withTask && !!draft.deviceId
+  const order = useQuery({
+    queryKey: [scope, 'modelOrder'],
+    queryFn: ({ signal }) => api.modelOrder(account.workspace.id, signal),
+    enabled: !withTask,
+  })
+  const devices = useQuery({
+    queryKey: [scope, 'devices'],
+    queryFn: ({ signal }) => api.devices(signal),
+    enabled: !withTask,
+  })
+  const device = devices.data?.find((d) => d.id === draft.deviceId)
+  const installed = device?.harnesses.filter((h) => h.installed).map((h) => h.harness) ?? []
+  const deviceAgents = useQuery({
+    queryKey: [scope, 'devices', 'agents'],
+    queryFn: ({ signal }) => api.deviceAgents(signal),
+    enabled: local,
+  })
+  const availableAgents = (deviceAgents.data ?? []).filter(
+    (a) =>
+      a.deviceId === draft.deviceId &&
+      ['codex', 'claude_code'].includes(a.harness) &&
+      installed.includes(a.harness),
+  )
+  const agentOptions = [
+    { id: 'default', label: '设备默认 Agent' },
+    ...availableAgents.map(({ id, name }) => ({ id, label: name })),
+  ]
+  const agent = agentOptions.find((a) => a.id === (draft.agentId ?? 'default'))
+  const harnesses = availableAgents
+    .filter((a) => !draft.agentId || a.id === draft.agentId)
+    .map((a) => a.harness)
+  const models = order.data ? threadModels(order.data, local ? harnesses : undefined) : []
+  const model = models.find((m) => m.id === draft.model?.id)
+  const machines = withTask
+    ? [
+        { id: 'auto', label: '按工作区设置' },
+        { id: 'cloud', label: 'Mikka Cloud' },
+      ]
+    : [
+        { id: 'cloud', label: 'Mikka Cloud' },
+        ...(devices.data ?? [])
+          .filter((device) => device.enabled && order.data?.readyDeviceIds.includes(device.id))
+          .map((device) => ({ id: device.id, label: device.name })),
+      ]
+  const machineId = withTask ? (dispatch.cloud ? 'cloud' : 'auto') : (draft.deviceId ?? 'cloud')
+  const machine = machines.find((item) => item.id === machineId)
   const key = [scope, 'dispatch']
   const busy = useIsMutating({ mutationKey: key }) > 0
+  const locked = busy || !!draft.receiptBotId || !!draft.pendingStart
+  const launch = useMutation({
+    mutationKey: key,
+    mutationFn: ({ input }: { input: ThreadStart; replay: boolean }) => api.startThread(input),
+    onSuccess: ({ threadId }, { input }) => {
+      update(
+        { text: '', submissionId: undefined, pendingStart: undefined, createdThreadId: threadId },
+        input.requestId,
+      )
+      void client.invalidateQueries({ queryKey: [scope, 'directory'] })
+    },
+    onError: (error, { input, replay }) => {
+      // A rejection of a replay cannot rule out a previously accepted request.
+      if (replay) return
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408)
+        update({ submissionId: undefined, pendingStart: undefined }, input.requestId)
+    },
+  })
   const submit = useMutation({
     mutationKey: key,
     mutationFn: async (input: Submission) => {
@@ -65,11 +142,33 @@ export function NewThread({
   })
   function change(patch: Partial<Draft>) {
     submit.reset()
-    update({ ...patch, submissionId: undefined, receiptBotId: undefined })
+    launch.reset()
+    update({ ...patch, submissionId: undefined, receiptBotId: undefined, createdThreadId: undefined })
   }
   function start() {
+    if (client.isMutating({ mutationKey: key })) return
+    if (!withTask) {
+      const input: ThreadStart = draft.pendingStart ?? {
+        requestId: crypto.randomUUID(),
+        expectedOwnerId: account.currentAccountId,
+        expectedWorkspaceId: account.workspace.id,
+        message: draft.text.trim(),
+        environmentId: dispatch.environmentId,
+        machine: draft.deviceId
+          ? { kind: 'device', deviceId: draft.deviceId, agentId: draft.agentId }
+          : { kind: 'cloud' },
+        repositoryKey: draft.repositoryKey,
+        model: draft.model,
+      }
+      update({ submissionId: input.requestId, pendingStart: input })
+      launch.mutate(
+        { input, replay: !!draft.pendingStart },
+        { onSuccess: ({ threadId }) => open('thread:' + threadId) },
+      )
+      return
+    }
     const botId = draft.receiptBotId ?? bot?.id
-    if (!botId || busy) return
+    if (!botId) return
     const id = draft.submissionId ?? crypto.randomUUID()
     update({ submissionId: id })
     submit.mutate({
@@ -84,12 +183,12 @@ export function NewThread({
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center px-4 py-8 sm:px-7">
-        <h1 className="mb-4 text-2xl font-semibold tracking-tight">新建线程</h1>
+        <h1 className="mb-4 text-xl font-semibold">新建线程</h1>
         <div className="flex flex-wrap items-center text-muted-foreground">
           <Picker
             label="环境"
             value={dispatch.environmentId ?? 'default'}
-            disabled={busy || !!draft.receiptBotId}
+            disabled={locked}
             items={[
               { id: 'default', label: '默认环境' },
               ...environments.map((e) => ({ id: e.id, label: e.name })),
@@ -98,7 +197,10 @@ export function NewThread({
             change={(id) =>
               id === 'create'
                 ? create()
-                : change({ dispatch: { ...dispatch, environmentId: id === 'default' ? undefined : id } })
+                : change({
+                    repositoryKey: undefined,
+                    dispatch: { ...dispatch, environmentId: id === 'default' ? undefined : id },
+                  })
             }
           >
             <Folder />
@@ -109,45 +211,137 @@ export function NewThread({
           </Picker>
           <Picker
             label="执行机器"
-            value={dispatch.cloud ? 'cloud' : 'auto'}
-            disabled={busy || !!draft.receiptBotId}
-            items={[
-              { id: 'auto', label: '按工作区设置' },
-              { id: 'cloud', label: 'Mikka Cloud' },
-            ]}
-            change={(id) => change({ dispatch: { ...dispatch, cloud: id === 'cloud' } })}
+            value={machineId}
+            disabled={locked}
+            items={machines}
+            change={(id) =>
+              withTask
+                ? change({ dispatch: { ...dispatch, cloud: id === 'cloud' } })
+                : change({ model: undefined, agentId: undefined, deviceId: id === 'cloud' ? undefined : id })
+            }
           >
-            <Monitor />
-            {dispatch.cloud ? 'Mikka Cloud' : '按工作区设置'}
+            {machineId === 'cloud' ? <Cloud /> : <Monitor />}
+            <span className="truncate">{machine?.label ?? '设备不可用'}</span>
             <ChevronDown />
           </Picker>
+          {local && (
+            <Picker
+              label="设备 Agent"
+              value={draft.agentId ?? 'default'}
+              disabled={locked}
+              items={agentOptions}
+              change={(id) => change({ model: undefined, agentId: id === 'default' ? undefined : id })}
+            >
+              <Terminal />
+              <span className="truncate">{agent?.label ?? 'Agent 不可用'}</span>
+              <ChevronDown />
+            </Picker>
+          )}
+          {!withTask && !!env?.repositoryKeys.length && (
+            <Picker
+              label="仓库"
+              value={draft.repositoryKey ?? 'default'}
+              disabled={locked}
+              items={[
+                { id: 'default', label: '默认仓库' },
+                ...env.repositoryKeys.map((id) => ({ id, label: id })),
+              ]}
+              change={(id) => change({ repositoryKey: id === 'default' ? undefined : id })}
+            >
+              <span className="truncate">{draft.repositoryKey ?? '默认仓库'}</span>
+              <ChevronDown />
+            </Picker>
+          )}
+          {!withTask && model && model.efforts.length > 0 && (
+            <Picker
+              label="推理强度"
+              value={draft.model?.effort ?? 'default'}
+              disabled={locked}
+              items={[
+                { id: 'default', label: '默认强度' },
+                ...model.efforts.map((id) => ({ id, label: id })),
+              ]}
+              change={(effort) =>
+                change({ model: { id: model.id, effort: effort === 'default' ? undefined : effort } })
+              }
+            >
+              <span className="truncate">{draft.model?.effort ?? model.defaultEffort ?? '默认强度'}</span>
+              <ChevronDown />
+            </Picker>
+          )}
         </div>
-        {env && <p className="px-3 text-muted-foreground wrap-anywhere">{env.repositoryKeys.join(' · ')}</p>}
+        {withTask && env && (
+          <p className="px-3 text-muted-foreground wrap-anywhere">{env.repositoryKeys.join(' · ')}</p>
+        )}
         <Composer
           draft={draft}
           update={change}
           welcome={false}
           submit={start}
-          placeholder="描述要完成的开发工作，例如修复登录跳转并补上测试…"
-          disabled={busy || !!draft.receiptBotId || !bot || (!!dispatch.environmentId && !env)}
+          placeholder="描述要完成的工作…"
+          disabled={
+            locked ||
+            (withTask && !bot) ||
+            !machine ||
+            (local && !agent) ||
+            (!withTask && !!draft.model && !model) ||
+            (!!dispatch.environmentId && !env)
+          }
           tools={
             <Picker
-              label="执行 Agent"
-              value={dispatch.agent}
-              items={agents}
-              disabled={busy || !!draft.receiptBotId}
-              change={(id) =>
-                change({ dispatch: { ...dispatch, agent: id === 'codex' ? 'codex' : 'claude_code' } })
-              }
+              label="创建方式"
+              value={withTask ? 'task' : 'thread'}
+              disabled={locked}
+              items={[
+                { id: 'thread', label: '独立线程' },
+                { id: 'task', label: '同时创建任务' },
+              ]}
+              change={(id) => change({ withTask: id === 'task' })}
             >
-              <Terminal />
-              {agents.find((a) => a.id === dispatch.agent)?.label}
+              {withTask ? '同时创建任务' : '独立线程'}
               <ChevronDown />
             </Picker>
           }
+          model={
+            withTask ? (
+              <Picker
+                label="执行 Agent"
+                value={dispatch.agent}
+                items={agents}
+                disabled={busy || !!draft.receiptBotId}
+                change={(id) =>
+                  change({ dispatch: { ...dispatch, agent: id === 'codex' ? 'codex' : 'claude_code' } })
+                }
+              >
+                <Terminal />
+                {agents.find((a) => a.id === dispatch.agent)?.label}
+                <ChevronDown />
+              </Picker>
+            ) : (
+              <ModelPicker
+                value={draft.model?.id ?? 'default'}
+                label={draft.model ? (model?.label ?? '模型不可用') : '默认模型'}
+                items={[{ id: 'default', label: '默认模型' }, ...models]}
+                disabled={locked || (!models.length && !draft.model)}
+                change={(id) => change({ model: id === 'default' ? undefined : { id } })}
+              />
+            )
+          }
         />
-        <p className="px-3 text-xs text-muted-foreground">发送时同步创建任务</p>
-        {!bot && !draft.receiptBotId && <p role="status">等待可用的 Bot</p>}
+        {withTask && !bot && !draft.receiptBotId && <p role="status">等待可用的 Bot</p>}
+        {!withTask && <Notice error={devices.error} retry={devices.refetch} />}
+        {!withTask && <Notice error={order.error} retry={order.refetch} />}
+        {local && <Notice error={deviceAgents.error} retry={deviceAgents.refetch} />}
+        <Notice error={launch.error} />
+        {draft.pendingStart && !busy && (
+          <div role="status" className="flex flex-wrap items-center gap-2 py-5">
+            线程创建结果待确认<Button onClick={start}>重试创建</Button>
+            <Button onClick={() => open('threads')}>查看线程</Button>
+          </div>
+        )}
+        {draft.createdThreadId && (
+          <Button onClick={() => open('thread:' + draft.createdThreadId)}>查看已创建的线程</Button>
+        )}
         <Notice error={submit.error} />
         {draft.receiptBotId && !busy && (
           <div role="status" className="flex flex-wrap items-center gap-2 py-5">
@@ -168,14 +362,11 @@ export function NewThread({
           </div>
         )}
         {!draft.text && !submit.isSuccess && (
-          <section className="mt-8 px-1">
-            <h2 className="mb-2 px-2 text-xs text-muted-foreground">从示例开始</h2>
+          <section className="flex flex-wrap items-center text-muted-foreground">
             {examples.map(([title, Icon, text]) => (
-              <Button variant="row" aria-label={title} key={title} onClick={() => change({ text })}>
+              <Button title={text} aria-label={title} key={title} onClick={() => change({ text })}>
                 <Icon />
                 {title}
-                <span className="flex-1 truncate text-muted-foreground">{text}</span>
-                <ArrowUpRight />
               </Button>
             ))}
           </section>

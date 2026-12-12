@@ -1,7 +1,15 @@
 import { useRef, useLayoutEffect, useMemo } from 'react'
 import { useQuery, useQueryClient, useMutation, useIsMutating } from '@tanstack/react-query'
 import { Button } from '@mikka/ui'
-import { api, prepend, type Account, type Bot, type Detail, type Message, type Position } from '@mikka/client'
+import {
+  api,
+  prepend,
+  type Account,
+  type Bot,
+  type Detail,
+  threadMessages,
+  type Position,
+} from '@mikka/client'
 import { Composer, type Draft } from './Composer'
 import { MessageRenderer } from './MessageRenderer'
 import { BotChat } from './BotChat'
@@ -19,51 +27,26 @@ export function ThreadScreen({
   scope,
   bot,
   bots,
-  id,
+  threadId,
   draft,
   update,
-}: Props & { bot?: Bot; id?: string }) {
+}: Props & { bot?: Bot; threadId?: string }) {
   if (bot)
     return <BotChat account={account} scope={scope} bot={bot} bots={bots} draft={draft} update={update} />
-  if (id) return <WorkThread id={id} account={account} scope={scope} draft={draft} update={update} />
+  if (threadId)
+    return <WorkThread threadId={threadId} account={account} scope={scope} draft={draft} update={update} />
   return <p className="m-auto text-muted-foreground">请选择 Bot 或工作线程</p>
 }
 
-function transcript(view: Detail) {
-  type Item = Pick<Message, 'from' | 'text' | 'tools'>
-  const rows: Item[] = []
-  if (view.thread.prompt) rows.push({ from: 'person', text: view.thread.prompt, tools: [] })
-  const events = [...view.messages, ...view.chunks].sort((a, b) => a.at.localeCompare(b.at))
-  for (const event of events) {
-    if ('mine' in event) {
-      rows.push({
-        from: event.mine ? 'person' : 'event',
-        text: event.mine ? event.text : event.author + ' · ' + event.text,
-        tools: [],
-      })
-      continue
-    }
-    const { type, delta, toolName, text } = event.chunk
-    if (type === 'tool-input-start' && toolName)
-      rows.push({ from: 'coordinator', text: '', tools: [toolName] })
-    const content = type === 'text-delta' ? delta : type === 'text' ? text : undefined
-    if (content) {
-      const last = rows.at(-1)
-      if (last?.from === 'coordinator') last.text += content
-      else rows.push({ from: 'coordinator', text: content, tools: [] })
-    }
-  }
-  return rows
-}
-function WorkThread({ id, scope, account, draft, update }: Omit<Props, 'bots'> & { id: string }) {
+function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
   const client = useQueryClient()
-  const key = [scope, 'thread', id]
+  const key = [scope, 'thread', threadId]
   const history = useQuery({
     queryKey: key,
-    queryFn: ({ signal }) => api.thread(id, client.getQueryData<Detail>(key), signal),
+    queryFn: ({ signal }) => api.thread(threadId, client.getQueryData<Detail>(key), signal),
   })
   const view = history.data
-  const rows = useMemo(() => (view ? transcript(view) : []), [view])
+  const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
   const pin = useRef(true)
   const log = useRef<HTMLDivElement>(null)
   const anchor = useRef<number | null>(null)
@@ -75,7 +58,7 @@ function WorkThread({ id, scope, account, draft, update }: Omit<Props, 'bots'> &
     } else if (pin.current) log.current.scrollTop = log.current.scrollHeight
   }, [rows])
   const older = useMutation({
-    mutationFn: (before: Position) => api.olderThread(id, before),
+    mutationFn: (before: Position) => api.olderThread(threadId, before),
     onSuccess: async (page, before) => {
       await client.cancelQueries({ queryKey: key })
       const current = client.getQueryData<Detail>(key)
@@ -88,12 +71,12 @@ function WorkThread({ id, scope, account, draft, update }: Omit<Props, 'bots'> &
       await client.invalidateQueries({ queryKey: key })
     },
   })
-  const mutationKey = [scope, 'reply', id]
+  const mutationKey = [scope, 'reply', threadId]
   const sending = useIsMutating({ mutationKey }) > 0
   const reply = useMutation({
     mutationKey,
     mutationFn: ({ requestId, text }: { requestId: string; text: string }) =>
-      api.reply(id, account, text, requestId),
+      api.replyToThread(threadId, account, text, requestId),
     onSuccess: async (_, { requestId }) => {
       update({ text: '', submissionId: undefined }, requestId)
       pin.current = true
@@ -101,9 +84,9 @@ function WorkThread({ id, scope, account, draft, update }: Omit<Props, 'bots'> &
     },
   })
   const stop = useMutation({
-    mutationFn: api.stopThread,
-    onSuccess: async () => {
-      await history.refetch()
+    mutationFn: (current: Detail) => api.stopThread(threadId, current),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: key })
     },
   })
   if (history.error) return <Notice error={history.error} retry={history.refetch} />
@@ -117,7 +100,7 @@ function WorkThread({ id, scope, account, draft, update }: Omit<Props, 'bots'> &
     thread,
     historyPage: { before },
   } = view
-  const working = ['running', 'queued', 'starting'].includes(thread.status)
+  const working = ['running', 'queued', 'starting', 'preparing', 'finishing'].includes(thread.status)
   return (
     <div className="flex flex-1 flex-col min-h-0">
       <div
@@ -160,7 +143,7 @@ function WorkThread({ id, scope, account, draft, update }: Omit<Props, 'bots'> &
           welcome={false}
           working={working}
           disabled={sending || stop.isPending || thread.stopping}
-          stop={() => stop.mutate(thread.latestRunId)}
+          stop={() => stop.mutate(view)}
           submit={() => {
             if (client.isMutating({ mutationKey })) return
             const requestId = draft.submissionId ?? crypto.randomUUID()

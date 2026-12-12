@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
-import { api, type Bot, type Account, type Cursor } from '@mikka/client'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { api, type Bot, type Account, type Cursor, type ThreadRow } from '@mikka/client'
 import { Button, Input, DropdownMenu } from '@mikka/ui'
 import {
   Bot as BotIcon,
@@ -16,14 +16,14 @@ import {
   CirclePause,
   LoaderCircle,
   ChevronDown,
-  ChevronsUpDown,
+  Search,
   UserPlus,
   Check,
   LogOut,
   Plus,
   MessagesSquare,
 } from 'lucide-react'
-import { Icon, Notice } from './controls'
+import { Icon, Notice, ThreadLink } from './controls'
 
 export const pages = [
   ['new', '新建线程', SquarePen],
@@ -74,37 +74,30 @@ export function NavigationSidebar({
   busy: boolean
 }) {
   const [term, setTerm] = useState('')
+  const [searching, setSearching] = useState(false)
+  const filters = term.trim() ? { search: term.trim(), state: 'all', pullState: 'all' } : undefined
   const directory = useInfiniteQuery({
-    queryKey: [scope, 'directory'],
+    queryKey: [scope, 'directory', filters],
     initialPageParam: null as Cursor,
-    queryFn: ({ pageParam, signal }) => api.directory(pageParam, signal),
+    queryFn: ({ pageParam, signal }) => api.directory(pageParam, signal, filters),
     getNextPageParam: (p) => p.cursor ?? undefined,
   })
-  const search = useQuery({
-    queryKey: [scope, 'search', term],
-    enabled: !!term.trim(),
-    queryFn: ({ signal }) => api.findThreads(account.workspace.id, term.trim(), signal),
-  })
-  const threads =
-    directory.data?.pages.flatMap((page) =>
-      page.items
-        .filter((item) => item.kind === 'run')
-        .map((item) => ({ ...item, id: item.threadId ?? item.id })),
-    ) ?? []
+  const threads = directory.error ? [] : (directory.data?.pages.flatMap((page) => page.items) ?? [])
   const current = (key: string) => (active === key ? ('page' as const) : undefined)
-  function row(id: string, title: string, state = 'idle') {
-    const view = 'thread:' + id
+  function row(item: ThreadRow) {
+    const { title, state, unread } = item
     return (
-      <Button
-        key={view}
-        variant="row"
-        onClick={() => open(view)}
-        aria-current={current(view)}
+      <ThreadLink
+        key={item.directoryId}
+        item={item}
+        open={open}
+        active={active}
         title={title + ' · ' + (phases[state as keyof typeof phases] ?? state)}
       >
         <Phase state={state} />
-        <span className="truncate">{title || '工作线程'}</span>
-      </Button>
+        <span className="flex-1 truncate">{title || '工作线程'}</span>
+        {unread && <span aria-label="未读" className="size-2 rounded-full bg-primary" />}
+      </ThreadLink>
     )
   }
   const email = account.accounts[0].email
@@ -128,76 +121,87 @@ export function NavigationSidebar({
       }
     }),
   )
-  function pageLink([id, title, Symbol]: (typeof pages)[number]) {
-    return (
-      <Button key={id} variant="row" aria-current={current(id)} onClick={() => open(id)}>
-        <Symbol />
-        {title}
-      </Button>
-    )
-  }
   return (
-    <nav aria-label="工作区" className="flex flex-col gap-2 min-h-0 h-full">
-      <DropdownMenu
-        label="切换工作区"
-        disabled={busy}
-        items={[
-          ...workspaces,
-          {
-            id: 'create',
-            label: (
-              <>
-                <Plus />
-                创建工作区
-              </>
-            ),
-            action: createWorkspace,
-          },
-          {
-            id: 'add',
-            label: (
-              <>
-                <UserPlus />
-                添加账号
-              </>
-            ),
-            action: addAccount,
-          },
-        ]}
-      >
-        <span
-          aria-hidden="true"
-          className="grid place-items-center size-6 shrink-0 rounded-md bg-primary text-primary-foreground text-xs"
+    <nav aria-label="工作区" className="workspace-nav flex flex-col min-h-0 h-full">
+      <div className="flex items-center">
+        <div className="min-w-0 flex-1">
+          <DropdownMenu
+            label="切换工作区"
+            title={account.workspace.name}
+            disabled={busy}
+            items={[
+              ...workspaces,
+              {
+                id: 'create',
+                label: (
+                  <>
+                    <Plus />
+                    创建工作区
+                  </>
+                ),
+                action: createWorkspace,
+              },
+              {
+                id: 'add',
+                label: (
+                  <>
+                    <UserPlus />
+                    添加账号
+                  </>
+                ),
+                action: addAccount,
+              },
+            ]}
+          >
+            <span
+              aria-hidden="true"
+              className="grid place-items-center size-6 shrink-0 rounded-md bg-primary text-primary-foreground text-xs"
+            >
+              {Array.from(account.workspace.name)[0]?.toUpperCase()}
+            </span>
+            <span className="truncate font-semibold">{account.workspace.name}</span>
+            <ChevronDown />
+          </DropdownMenu>
+        </div>
+        <Icon
+          label="搜索线程"
+          pressed={searching}
+          action={() => {
+            setSearching(!searching)
+            setTerm('')
+          }}
         >
-          {Array.from(account.workspace.name)[0]?.toUpperCase()}
-        </span>
-        <span className="truncate font-semibold">{account.workspace.name}</span>
-        <ChevronDown />
-      </DropdownMenu>
+          <Search />
+        </Icon>
+        <Button
+          variant="icon"
+          title="收件箱"
+          aria-label="收件箱"
+          aria-current={current('suggestions')}
+          onClick={() => open('suggestions')}
+        >
+          <Inbox />
+        </Button>
+      </div>
       <div className="flex flex-col flex-1 min-h-0 overflow-y-auto">
-        {pages.slice(0, 2).map(pageLink)}
-        <div className="mt-3 flex-1">
-          <Input
-            type="search"
-            aria-label="搜索线程"
-            placeholder="搜索线程"
-            value={term}
-            maxLength={120}
-            onChange={(e) => setTerm(e.currentTarget.value)}
-          />
-          {term.trim() ? (
-            <>
-              <Notice error={search.error} />
-              {search.isFetching && <p role="status">搜索中…</p>}
-              {search.data
-                ?.filter((t) => t.kind === 'thread' && t.conversationKind !== 'chat')
-                .map((t) => row(t.id, t.title))}
-              {search.data?.length === 0 && <p className="p-3 text-muted-foreground">未找到线程</p>}
-            </>
+        <div>
+          {searching && (
+            <Input
+              autoFocus
+              type="search"
+              aria-label="搜索线程"
+              placeholder="搜索线程"
+              value={term}
+              maxLength={120}
+              onChange={(e) => setTerm(e.currentTarget.value)}
+            />
+          )}
+          {filters ? (
+            threads.map(row)
           ) : (
             <>
-              <div className="flex justify-between items-center pl-3 mt-3 text-xs text-muted-foreground">
-                <h2>Bot 聊天</h2>
+              <div className="flex justify-between items-center pl-2 mt-3 text-xs font-medium">
+                <h2>Bots</h2>
                 <Icon label="新建 Bot" action={create}>
                   <Plus />
                 </Icon>
@@ -209,39 +213,51 @@ export function NavigationSidebar({
                     aria-current={current(bot.coordinator ? 'home' : 'bot:' + bot.id)}
                     onClick={() => open(bot.coordinator ? 'home' : 'bot:' + bot.id)}
                   >
-                    <BotIcon />
-                    <span className="truncate">{bot.name}</span>
+                    <span className="grid place-items-center size-7 shrink-0 rounded-lg bg-background border">
+                      <BotIcon />
+                    </span>
+                    <span className="truncate font-medium">{bot.name}</span>
                   </Button>
                   {!directory.error && (
                     <div className="ml-4 pl-1 border-l">
-                      {threads.filter((t) => t.botId === bot.id).map((t) => row(t.id, t.title, t.state))}
+                      {threads.filter((t) => t.botId === bot.id).map(row)}
                     </div>
                   )}
                 </div>
               ))}
-              <h2 className="px-3 mt-4 mb-2 text-xs text-muted-foreground">工作线程</h2>
-              <Notice error={directory.error} retry={directory.refetch} />
-              {!directory.error &&
-                threads
-                  .filter((t) => !bots.some((bot) => bot.id === t.botId))
-                  .map((t) => row(t.id, t.title, t.state))}
-              {directory.isPending && <p role="status">正在加载…</p>}
-              {directory.hasNextPage && (
-                <Button disabled={directory.isFetching} onClick={() => void directory.fetchNextPage()}>
-                  加载更多
-                </Button>
-              )}
-              {directory.isSuccess && !threads.length && !directory.hasNextPage && (
-                <p className="px-3 text-muted-foreground">暂无线程</p>
-              )}
+              <div className="flex justify-between items-center pl-2 mt-4 text-xs font-medium">
+                <h2>工作线程</h2>
+                <Icon label="新建线程" action={() => open('new')}>
+                  <Plus />
+                </Icon>
+              </div>
+              {threads.filter((t) => !bots.some((bot) => bot.id === t.botId)).map(row)}
             </>
           )}
+          <Notice error={directory.error} retry={directory.refetch} />
+          {directory.isPending && <p role="status">正在加载…</p>}
+          {directory.hasNextPage && (
+            <Button disabled={directory.isFetching} onClick={() => void directory.fetchNextPage()}>
+              加载更多
+            </Button>
+          )}
+          {directory.isSuccess &&
+            !threads.length &&
+            !directory.hasNextPage &&
+            (filters ? (
+              <p className="p-3 text-muted-foreground">未找到线程</p>
+            ) : (
+              <Button variant="row" onClick={() => open('new')}>
+                <SquarePen />
+                开始新线程
+              </Button>
+            ))}
         </div>
-        <div className="pt-2 mt-4 border-t">{pages.slice(2).map(pageLink)}</div>
       </div>
-      <div className="border-t pt-2">
+      <div className="flex items-center justify-between border-t pt-1">
         <DropdownMenu
           label="账号菜单"
+          variant="icon"
           side="top"
           disabled={busy}
           items={[
@@ -273,9 +289,19 @@ export function NavigationSidebar({
           >
             {email[0]?.toUpperCase()}
           </span>
-          <span className="flex-1 truncate">{email}</span>
-          <ChevronsUpDown />
         </DropdownMenu>
+        {pages.slice(2).map(([id, title, Symbol]) => (
+          <Button
+            key={id}
+            variant="icon"
+            title={title}
+            aria-label={title}
+            aria-current={current(id)}
+            onClick={() => open(id)}
+          >
+            <Symbol />
+          </Button>
+        ))}
       </div>
     </nav>
   )

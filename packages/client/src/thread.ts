@@ -1,46 +1,47 @@
 import { z } from 'zod'
+import type { Message } from './contracts'
 import { ApiError } from './error'
 
-// Browser projections from Mikka 102cfbd, unfrozen. Keep the directory cursor
-// intact even when a filtered page contains no visible work threads.
-export const directory = z.object({
-  items: z.array(
-    z.object({
-      kind: z.enum(['run', 'chat']),
-      id: z.string(),
-      threadId: z.string().nullish(),
-      title: z.string(),
-      botId: z.string().nullish(),
-      state: z.string(),
-      unread: z.boolean(),
-      issueId: z.uuid().nullish(),
-      identifier: z.string().nullish(),
-      pulls: z
-        .array(
-          z.object({
-            url: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/),
-            title: z.string().optional(),
-            state: z.enum(['open', 'draft', 'merged', 'closed']),
-          }),
-        )
-        .optional(),
-    }),
-  ),
-  cursor: z
-    .object({ id: z.string(), kind: z.enum(['chat', 'run']).optional(), at: z.string(), pinned: z.boolean() })
-    .nullable(),
-})
+// Keep the transport cursor intact even on pages containing only Bot chats.
+export const directory = z
+  .object({
+    items: z.array(
+      z.object({
+        kind: z.enum(['run', 'chat']),
+        id: z.string(),
+        threadId: z.uuid().nullish(),
+        title: z.string(),
+        botId: z.string().nullish(),
+        state: z.string(),
+        unread: z.boolean(),
+        issueId: z.uuid().nullish(),
+        identifier: z.string().nullish(),
+        pulls: z
+          .array(
+            z.object({
+              url: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/),
+              title: z.string().optional(),
+              state: z.enum(['open', 'draft', 'merged', 'closed']),
+            }),
+          )
+          .optional(),
+      }),
+    ),
+    cursor: z
+      .object({
+        id: z.string(),
+        kind: z.enum(['chat', 'run']).optional(),
+        at: z.string(),
+        pinned: z.boolean(),
+      })
+      .nullable(),
+  })
+  .transform(({ items, cursor }) => ({
+    cursor,
+    items: items.flatMap(({ kind, id, ...item }) => (kind === 'run' ? [{ ...item, directoryId: id }] : [])),
+  }))
+export type ThreadRow = z.infer<typeof directory>['items'][number]
 export type Cursor = z.infer<typeof directory>['cursor']
-export const references = z
-  .array(
-    z.object({
-      kind: z.enum(['device', 'subagent', 'thread', 'task', 'bot', 'pr', 'plugin']),
-      id: z.string(),
-      title: z.string(),
-      conversationKind: z.literal('chat').optional(),
-    }),
-  )
-  .max(56)
 export const zone = z.object({
   timeZone: z.string().nullable(),
   source: z.enum(['auto', 'manual']),
@@ -112,7 +113,7 @@ export const detail = z
     messageUpdates: z.array(entry).optional(),
     thread: z.object({
       id: z.string(),
-      threadId: z.string().nullish(),
+      threadId: z.uuid().nullish(),
       latestRunId: z.string(),
       continuation: z.object({ id: z.string(), status: z.string(), stopping: z.boolean() }).nullish(),
       prompt: z.string(),
@@ -211,3 +212,30 @@ export const outcome = z.object({
 export const intent = z
   .object({ state: z.enum(['armed', 'cancelled']).nullable(), outcome: outcome.nullable() })
   .nullable()
+
+export function threadMessages(view: Detail) {
+  type Item = Pick<Message, 'from' | 'text' | 'tools'>
+  const rows: Item[] = []
+  if (view.thread.prompt) rows.push({ from: 'person', text: view.thread.prompt, tools: [] })
+  const events = [...view.messages, ...view.chunks].sort((a, b) => a.at.localeCompare(b.at))
+  for (const event of events) {
+    if ('mine' in event) {
+      rows.push({
+        from: event.mine ? 'person' : 'event',
+        text: event.mine ? event.text : event.author + ' · ' + event.text,
+        tools: [],
+      })
+      continue
+    }
+    const { type, delta, toolName, text } = event.chunk
+    if (type === 'tool-input-start' && toolName)
+      rows.push({ from: 'coordinator', text: '', tools: [toolName] })
+    const content = type === 'text-delta' ? delta : type === 'text' ? text : undefined
+    if (content) {
+      const last = rows.at(-1)
+      if (last?.from === 'coordinator') last.text += content
+      else rows.push({ from: 'coordinator', text: content, tools: [] })
+    }
+  }
+  return rows
+}

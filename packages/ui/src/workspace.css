@@ -72,7 +72,7 @@
   }
   .modal[data-side] {
     @apply inset-y-0;
-    width: min(21rem, 92vw);
+    width: min(21rem, 100vw);
   }
   .modal[data-side='left'] {
     left: 0;
@@ -108,6 +108,21 @@
   }
 }
 
+.workspace-nav .btn[aria-current] {
+  @apply bg-foreground/8 text-foreground;
+}
+.workspace-nav svg.lucide {
+  @apply size-4;
+}
+@media (pointer: fine) {
+  .workspace-nav .btn {
+    @apply min-h-8 gap-2 rounded-md;
+    font-size: 0.8125rem;
+  }
+  .workspace-nav .btn[data-variant='icon'] {
+    @apply size-8;
+  }
+}
 .workspace-tabs .btn {
   @apply min-h-0 h-6.5 rounded-md text-xs px-0 gap-1.5;
 }
