@@ -62,6 +62,10 @@ test('mobile sign-in precedes the workspace and preserves email through registra
   await accessible(page)
 })
 async function mockWorkspace(page: Page, signedIn = true, order = { location: 'cloud', cloudReady: true }) {
+  const thread = {
+    ownedByCurrentUser: true,
+    pulls: [] as { title: string; state: string; url: string }[],
+  }
   const team = { ...workspace, id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
   let current = workspace
   const actions: string[] = []
@@ -191,6 +195,7 @@ async function mockWorkspace(page: Page, signedIn = true, order = { location: 'c
           {
             kind: 'run',
             title: '校对文档',
+            pulls: thread.pulls,
             threadId: id,
             id: directoryId,
             botId: null,
@@ -207,7 +212,7 @@ async function mockWorkspace(page: Page, signedIn = true, order = { location: 'c
           latestRunId: continuation?.id ?? directoryId,
           continuation,
           detail: { name: '校对文档' },
-          ownedByCurrentUser: true,
+          ownedByCurrentUser: thread.ownedByCurrentUser,
           status: 'succeeded',
           stopping: false,
           replyAvailable: true,
@@ -237,6 +242,7 @@ async function mockWorkspace(page: Page, signedIn = true, order = { location: 'c
     return route.fulfill({ json: { version: 1, ok: true, result: responses[action] } })
   })
   return {
+    thread,
     actions,
     suggestionMethods,
     sockets,
@@ -921,6 +927,35 @@ test('closing the side pane returns keyboard focus to the active main tab', asyn
   await expect(button(page, '主区工具')).toBeFocused()
 })
 
+test('merged tabs keep cross-pane keyboard and drag order without changing desktop ownership', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 767, height: 820 })
+  await page.goto('/')
+  await button(page, '线程上下文').click()
+  const main = page.getByRole('navigation', { name: '对话标签' })
+  const side = page.getByRole('navigation', { name: '侧栏标签' })
+  const labels = main.getByRole('button', { name: /^(聊天|工具|主区工具)$/ })
+  await button(page, '工具').press('Shift+ArrowLeft')
+  await expect(labels).toHaveText(['工具', '聊天'])
+  await page.reload()
+  await expect(labels).toHaveText(['工具', '聊天'])
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(side.getByText('工具')).toBeVisible()
+  await expect(main.getByText('聊天')).toBeVisible()
+  await button(page, '对话标签添加工具').click()
+  await button(page, '主区工具').press('Shift+ArrowLeft')
+  await page.setViewportSize({ width: 767, height: 820 })
+  await expect(button(page, '主区工具')).toHaveAttribute('aria-current', 'page')
+  await expect(labels).toHaveText(['工具', '主区工具', '聊天'])
+  await button(page, '主区工具').press('Delete')
+  await button(page, '聊天').dragTo(button(page, '工具'))
+  await expect(labels).toHaveText(['聊天', '工具'])
+  await button(page, '工具').press('Delete')
+  await expect(button(page, '聊天')).toBeFocused()
+})
+
 test('a long Bot conversation keeps its reading position when opening tools in either pane', async ({
   page,
 }) => {
@@ -962,6 +997,40 @@ test('a long Bot conversation keeps its reading position when opening tools in e
   await button(page, '主区工具').press('Delete')
   await expect.poll(top).toBeCloseTo(before, 0)
   await expect(button(page, '聊天')).toBeFocused()
+})
+
+for (const owned of [true, false]) {
+  test('Bot PR links open the owning thread with merge permissions: ' + owned, async ({ page }) => {
+    const { actions, thread } = await mockWorkspace(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    thread.ownedByCurrentUser = owned
+    thread.pulls.push({ title: '修订', state: 'open', url: 'https://github.com/example/docs/pull/42' })
+    await page.goto('/')
+    await button(page, '修订').click()
+    await expect(page.getByText('检查文档内容')).toBeVisible()
+    expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+    if (owned) {
+      await button(page, '检查通过后合并').click()
+      await expect(button(page, '取消自动合并')).toBeVisible()
+    } else {
+      await expect(page.getByText('此线程当前只读')).toBeVisible()
+      await expect(button(page, '检查通过后合并')).toHaveCount(0)
+      expect(actions).not.toContain('agents.listThreadPulls')
+    }
+  })
+}
+
+test('the PR directory opens the thread workspace from a merged Bot pane', async ({ page }) => {
+  const { thread } = await mockWorkspace(page)
+  thread.pulls.push({ title: '修订', state: 'open', url: 'https://github.com/example/docs/pull/42' })
+  await page.setViewportSize({ width: 767, height: 820 })
+  await page.goto('/')
+  await button(page, '线程上下文').click()
+  await button(page, '开放的 PR').click()
+  await page.getByRole('button', { name: /校对文档/ }).click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await button(page, '线程上下文').click()
+  await expect(button(page, '检查通过后合并')).toBeVisible()
 })
 
 test('the Bot overview keeps the directory cursor across a chat-only page', async ({ page }) => {

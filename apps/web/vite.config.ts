@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
     publicDir: '../../packages/ui/notices',
     build: {
       license: { fileName: 'licenses.md' },
+      // Browsers without native preload hints can still load chunks via module imports.
+      modulePreload: { polyfill: false },
       rolldownOptions: {
         output: {
           codeSplitting: {

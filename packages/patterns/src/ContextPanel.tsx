@@ -8,7 +8,8 @@ import { pages } from './NavigationSidebar'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
 
-function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView; pulls: boolean }) {
+function WorkspaceLinks({ scope, open, openPull }: { scope: string; open: OpenView; openPull?: OpenView }) {
+  const pulls = !!openPull
   const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
   const list = useDirectory(scope, filters)
   const rows = (list.data?.pages ?? [])
@@ -33,7 +34,7 @@ function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView;
       )}
       {list.isSuccess &&
         rows.map((item) => (
-          <ThreadLink key={item.directoryId} item={item} open={open}>
+          <ThreadLink key={item.directoryId} item={item} open={openPull ?? open}>
             <span className="truncate">
               {pulls ? item.pulls?.find((p) => p.state === 'open')?.title || item.title : item.title}
             </span>
@@ -79,6 +80,7 @@ export function ContextPanel({
   bot,
   environments,
   open,
+  openPull,
   tabs,
   summary,
 }: {
@@ -87,6 +89,7 @@ export function ContextPanel({
   bot?: Bot
   environments: Environment[]
   open: OpenView
+  openPull: OpenView
   tabs: { id: string; label: string }[]
   summary: boolean
 }) {
@@ -157,8 +160,8 @@ export function ContextPanel({
           </div>
           {summary && bot && (
             <>
-              <WorkspaceLinks scope={scope} open={open} pulls={false} />
-              <WorkspaceLinks scope={scope} open={open} pulls />
+              <WorkspaceLinks scope={scope} open={open} />
+              <WorkspaceLinks scope={scope} open={open} openPull={openPull} />
               {env && (
                 <section className="space-y-2">
                   <h3 className="text-muted-foreground">工作环境</h3>

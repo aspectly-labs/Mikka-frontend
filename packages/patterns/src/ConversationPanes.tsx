@@ -9,7 +9,14 @@ import { Icon, openView, type OpenView } from './controls'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
 type Group = { tabs: string[]; active: string }
-type Layout = { main: Group; side: Group; visible: boolean; focus: 'main' | 'side' }
+type Layout = { main: Group; side: Group; visible: boolean; focus: 'main' | 'side'; order?: string[] }
+
+// The merged strip can interleave groups without moving the conversation or either tool picker.
+function mergedTabs({ main, side, order }: Layout) {
+  const tabs = [...main.tabs, ...side.tabs]
+  if (!Array.isArray(order)) return tabs
+  return [...new Set([...order.filter((id) => tabs.includes(id)), ...tabs])]
+}
 
 function restore(key: string, owner: string): Layout {
   function valid(group: Group, anchor: string) {
@@ -139,7 +146,12 @@ export function ConversationPanes({
     const merged = narrow && visible
     function replace(tabs: string[], active: string) {
       if (!merged) {
-        setLayout({ ...layout, [place]: { tabs, active }, focus: place })
+        // When sorting a desktop group, update just its slots in the merged strip.
+        let index = 0
+        const order = mergedTabs(layout)
+          .filter((id) => !group.tabs.includes(id) || tabs.includes(id))
+          .map((id) => (group.tabs.includes(id) ? tabs[index++] : id))
+        setLayout({ ...layout, [place]: { tabs, active }, order, focus: place })
         return
       }
       function remaining(old: Group) {
@@ -149,6 +161,7 @@ export function ConversationPanes({
       }
       const next = remaining(side)
       setLayout({
+        order: tabs,
         main: remaining(main),
         side: next.tabs.length ? next : { tabs: ['tools'], active: 'tools' },
         visible: !!next.tabs.length,
@@ -160,7 +173,7 @@ export function ConversationPanes({
         <WorkspaceTabBar
           shared={tabButtons}
           pane={place === 'main' ? '对话标签' : '侧栏标签'}
-          tabs={merged ? [...main.tabs, ...side.tabs] : group.tabs}
+          tabs={merged ? mergedTabs(layout) : group.tabs}
           active={merged ? selected : group.active}
           anchor={place === 'main' ? 'chat' : undefined}
           onEmpty={place === 'side' ? () => hide({ tabs: ['tools'], active: 'tools' }) : undefined}
@@ -192,6 +205,7 @@ export function ConversationPanes({
           threadId={threadId}
           environments={environments}
           open={choose}
+          openPull={open}
           tabs={layout[place].tabs.filter((tab) => tab !== id).map((tab) => ({ id: tab, label: name(tab) }))}
           summary={place === 'side' || !visible || side.active !== 'tools' || narrow}
         />
@@ -203,7 +217,9 @@ export function ConversationPanes({
         </div>
       )
     if (id.startsWith('thread:')) return conversation(id)
-    return <Directory key={id} scope={scope} pulls={id === 'pulls'} open={choose} />
+    // Merge controls belong to the owning thread's workspace.
+    const pulls = id === 'pulls'
+    return <Directory key={id} scope={scope} pulls={pulls} open={pulls ? open : choose} />
   }
   return (
     <SplitView
