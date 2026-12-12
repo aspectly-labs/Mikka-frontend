@@ -32,9 +32,6 @@
   .brand {
     @apply inline-flex size-7 shrink-0 items-center justify-center text-foreground;
   }
-  .brand[data-large='true'] {
-    @apply size-12;
-  }
   .btn {
     @apply inline-flex shrink-0 items-center justify-center gap-2 min-w-0 max-w-full min-h-9 px-3 rounded-lg font-medium cursor-pointer hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground;
   }
@@ -108,6 +105,12 @@
   }
 }
 
+.composer-examples .btn {
+  @apply gap-1.5 px-2 text-xs font-normal;
+}
+.composer-examples svg.lucide {
+  @apply size-4;
+}
 .workspace-nav .btn[aria-current] {
   @apply bg-foreground/8 text-foreground;
 }

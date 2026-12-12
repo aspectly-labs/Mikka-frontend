@@ -1,9 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Pull, type Detail, type Environment, type Chat } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { GitPullRequest, RefreshCw, ExternalLink, ArrowUpRight } from 'lucide-react'
+import { GitPullRequest, RefreshCw, ExternalLink, ChevronRight, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
-import { pages } from './NavigationSidebar'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
 
@@ -16,16 +15,19 @@ function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView;
     .slice(0, 4)
   return (
     <section>
-      <div className="rounded-md bg-muted">
-        <Button variant="row" onClick={() => open(pulls ? 'pulls' : 'threads')}>
-          <span className="flex-1 text-xs font-medium">{pulls ? '开放的 PR' : '等待回应'}</span>
-          <ArrowUpRight />
-        </Button>
-      </div>
+      <Button variant="row" onClick={() => open(pulls ? 'pulls' : 'threads')}>
+        {pulls ? <GitPullRequest /> : <MessagesSquare />}
+        <span className="flex-1 font-medium">{pulls ? '开放的 PR' : '等待回应'}</span>
+        <span className="text-muted-foreground">
+          <ChevronRight />
+        </span>
+      </Button>
       <Notice error={list.error} retry={list.refetch} />
       {list.isPending && <p role="status">加载中…</p>}
       {list.isSuccess && !rows.length && !list.hasNextPage && (
-        <p className="p-3 text-xs text-muted-foreground">{pulls ? '暂无开放的 PR' : '暂无线程等待回应'}</p>
+        <p className="pl-9 pt-1 pb-2 text-xs text-muted-foreground">
+          {pulls ? '暂无开放的 PR' : '暂无线程等待回应'}
+        </p>
       )}
       {list.isSuccess &&
         rows.map((item) => (
@@ -113,15 +115,6 @@ export function ContextPanel({
               ))}
             </section>
           )}
-          <section>
-            <h3 className="px-3 py-2 rounded-md bg-muted text-xs font-medium">工作区</h3>
-            {pages.slice(2).map(([view, title, Symbol]) => (
-              <Button key={view} variant="row" onClick={() => open(view)}>
-                <Symbol />
-                {title}
-              </Button>
-            ))}
-          </section>
         </>
       )}
       {threadId && !history.error && history.data && (

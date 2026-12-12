@@ -4,9 +4,9 @@ import { api, describeError, type Cursor, type Environment, type ThreadRow } fro
 import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { ChevronDown, Laptop, Moon, Sun, RefreshCw, ArrowRight } from 'lucide-react'
 
-export function Logo({ large = false }: { large?: boolean }) {
+export function Logo() {
   return (
-    <span data-large={large} className="brand">
+    <span className="brand">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" width="100%">
         <path d="M3 6H9V12L3 18V6ZM9 12L15 6H21V18L15 12L9 18V12Z" />
       </svg>
