@@ -1,0 +1,27 @@
+{
+  "name": "@mikka/ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./theme.css": "./src/theme.css"
+  },
+  "scripts": {
+    "check": "tsc"
+  },
+  "dependencies": {
+    "@ui-sdk/core": "0.1.0-beta.19",
+    "@ui-sdk/react": "0.1.0-beta.19",
+    "tailwindcss": "4.2.2"
+  },
+  "peerDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  }
+}
