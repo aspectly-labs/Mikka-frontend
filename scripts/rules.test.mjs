@@ -15,6 +15,7 @@ test('checks both color schemes and Tailwind mapping', () => {
 test.each([
   ['A01', 'import "../../../packages/ui/src/button"'],
   ['A01', 'import("@mikka/ui/src/button")'],
+  ['A01', 'type Private = typeof import("../../../packages/ui/src/button")'],
   ['A01', 'export {Button} from "@mikka/ui/private"'],
   ['A01', 'import(path)'],
   ['A01', 'import "./features/thread/private"'],

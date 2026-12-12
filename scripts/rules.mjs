@@ -179,6 +179,7 @@ export function inspect(file, source, registry) {
     )
       reject(node, 'U03', 'Use the named UI import directly')
     if (ts.isImportEqualsDeclaration(node)) reject(node, 'A01', 'Use ESM')
+    if (ts.isImportTypeNode(node)) checkImport(node, node.argument.literal)
     if (ts.isCallExpression(node)) {
       const callee = node.expression.getText()
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword || callee === 'require')
