@@ -182,7 +182,10 @@ async function mockWorkspace(page: Page, signedIn = true, order = { location: 'c
       'coordinator.getBotCommands': {
         commands: [{ name: 'help', description: '帮助', _meta: { source: 'test' } }],
       },
-      'execution-settings.getBotModelMenu': { current: { id: 'fixture', name: '测试模型' }, groups: [] },
+      'execution-settings.getBotModelMenu': {
+        current: { id: 'fixture', name: 'DeepSeek V4.1 Flash' },
+        groups: [],
+      },
       'task-runs.listConversations': {
         items: [
           {
@@ -752,6 +755,19 @@ test.describe('touch tab strip', () => {
     await page.setViewportSize({ width: 320, height: 720 })
     await button(page, '关闭 审阅变更').tap()
     await expect(input).toHaveValue('更新文档')
+    await button(page, '更多标签页').tap()
+    await page.getByRole('menuitem', { name: 'Coordinator' }).tap()
+    for (const label of [
+      strip.getByText('Coordinator'),
+      page.getByText('DeepSeek V4.1 Flash', { exact: true }),
+    ]) {
+      await expect(label).toBeVisible()
+      await expect
+        .poll(() => label.evaluate((node) => node.scrollWidth - node.clientWidth), {
+          message: label.toString(),
+        })
+        .toBe(0)
+    }
     await accessible(page)
   })
 })

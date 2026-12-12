@@ -162,16 +162,18 @@ export function Composer({
                   <Slash />
                 </Icon>
               )}
-              <div className="flex flex-1 min-w-0 justify-end">{model}</div>
-              {working && stop ? (
-                <Button variant="send" aria-label="停止" disabled={disabled} onClick={stop}>
-                  <Square />
-                </Button>
-              ) : (
-                <Button aria-label="发送" variant="send" disabled={!ready} onClick={send}>
-                  <ArrowUp />
-                </Button>
-              )}
+              <div className="flex flex-1 min-w-0 items-center gap-1 basis-56">
+                <div className="flex flex-1 min-w-0 justify-end">{model}</div>
+                {working && stop ? (
+                  <Button variant="send" aria-label="停止" disabled={disabled} onClick={stop}>
+                    <Square />
+                  </Button>
+                ) : (
+                  <Button aria-label="发送" variant="send" disabled={!ready} onClick={send}>
+                    <ArrowUp />
+                  </Button>
+                )}
+              </div>
             </div>
           )}
         />

@@ -386,7 +386,7 @@ function Workspace({
         <aside className="w-68 pointer-coarse:w-72 p-2 shrink-0 border-r border-sidebar-border">{nav}</aside>
       )}
       <main className="min-w-0 flex flex-col flex-1 bg-background text-foreground">
-        <header className="flex h-11 shrink-0 items-center bg-sidebar px-2 gap-1 border-b">
+        <header className="flex h-11 shrink-0 items-center bg-sidebar sm:px-2 sm:gap-1 border-b">
           <Icon label="工作区导航" action={() => (narrow ? setModal('nav') : setSidebar(!sidebar))}>
             <PanelLeft />
           </Icon>
