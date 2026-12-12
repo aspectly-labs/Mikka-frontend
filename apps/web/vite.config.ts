@@ -22,8 +22,8 @@ export default defineConfig(({ mode }) => {
         output: {
           codeSplitting: {
             groups: [
-              { name: 'react-runtime', test: /node_modules\/(react|react-dom|scheduler)\// },
-              { name: 'tanstack', test: /node_modules\/@tanstack\// },
+              // Keep the UI bindings with React and allow the sheet implementation to load on demand.
+              { name: 'ui-runtime', test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\// },
             ],
           },
         },
