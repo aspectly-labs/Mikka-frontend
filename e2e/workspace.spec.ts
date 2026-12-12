@@ -728,6 +728,29 @@ test('compact tabs keep prompt drafts accessible under their full names', async 
   await accessible(page)
 })
 
+test.describe('touch tab strip', () => {
+  test.use({ hasTouch: true, viewport: { width: 612, height: 844 } })
+
+  test('visible drafts retain text and hidden drafts can be opened by name', async ({ page }) => {
+    await mockWorkspace(page)
+    await page.goto('/')
+    const strip = page.getByRole('navigation', { name: '工作区标签' })
+    const input = page.getByLabel('消息', { exact: true })
+    for (const name of ['检查接口', '修复构建', '审阅变更', '更新文档']) {
+      await button(page, '新建标签页').tap()
+      await input.fill(name)
+    }
+    await expect(strip.getByRole('button', { name: '检查接口', exact: true })).toHaveText('检查接口')
+    await button(page, '更多标签页').tap()
+    await page.getByRole('menuitem', { name: '审阅变更' }).tap()
+    await expect(input).toHaveValue('审阅变更')
+    await page.setViewportSize({ width: 320, height: 720 })
+    await button(page, '关闭 审阅变更').tap()
+    await expect(input).toHaveValue('更新文档')
+    await accessible(page)
+  })
+})
+
 test('workspace tabs keep separate drafts and restore order, focus and adjacent selection', async ({
   page,
 }) => {
