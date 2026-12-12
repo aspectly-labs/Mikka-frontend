@@ -19,6 +19,7 @@ export function describeError(error: unknown) {
     if (error.status === 422) return 'Bot 未能完成回复，请检查模型配置'
     if (error.status === 409) return '消息与上次提交冲突，请检查内容'
     if (error.status === 426) return '请刷新页面以更新客户端'
+    if (error.code === 'scheduleVersionConflict') return '自动化已变更，请核对后重试'
     if (error.status === 400) return '操作未被接受，请检查输入后重试'
   }
   if (error instanceof z.ZodError) return '服务版本不匹配，请刷新页面'
