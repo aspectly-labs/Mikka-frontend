@@ -120,7 +120,7 @@ async function mockWorkspace(page: Page, signedIn = true) {
     if (action === 'agents.sendIssueThreadReply') {
       await reply
       return route.fulfill({
-        json: { version: 1, ok: true, result: { ok: true, data: { sent: true, runId: directoryId } } },
+        json: { version: 1, ok: true, result: { sent: true, runId: directoryId, continued: true } },
       })
     }
     if (action === 'agents.getIssueThread') expect(args.slice(0, 2)).toEqual([null, id])
