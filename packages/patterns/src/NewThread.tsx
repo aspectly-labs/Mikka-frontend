@@ -57,7 +57,8 @@ export function NewThread({
   const dispatch = draft.dispatch ?? { agent: 'codex', cloud: false }
   const env = environments.find((e) => e.id === dispatch.environmentId)
   const withTask = !!draft.withTask
-  const local = !withTask && !!draft.deviceId
+  const deviceId = !withTask && draft.machineId !== 'cloud' ? draft.machineId : undefined
+  const local = !!deviceId
   const order = useQuery({
     queryKey: [scope, 'modelOrder'],
     queryFn: ({ signal }) => api.modelOrder(account.workspace.id, signal),
@@ -68,7 +69,7 @@ export function NewThread({
     queryFn: ({ signal }) => api.devices(signal),
     enabled: !withTask,
   })
-  const device = devices.data?.find((d) => d.id === draft.deviceId)
+  const device = devices.data?.find((d) => d.id === deviceId)
   const installed = device?.harnesses.filter((h) => h.installed).map((h) => h.harness) ?? []
   const deviceAgents = useQuery({
     queryKey: [scope, 'devices', 'agents'],
@@ -77,7 +78,7 @@ export function NewThread({
   })
   const availableAgents = (deviceAgents.data ?? []).filter(
     (a) =>
-      a.deviceId === draft.deviceId &&
+      a.deviceId === deviceId &&
       ['codex', 'claude_code'].includes(a.harness) &&
       installed.includes(a.harness),
   )
@@ -89,7 +90,11 @@ export function NewThread({
   const harnesses = availableAgents
     .filter((a) => !draft.agentId || a.id === draft.agentId)
     .map((a) => a.harness)
-  const models = order.data ? threadModels(order.data, local ? harnesses : undefined) : []
+  // Local workspaces skip the cloud readiness probe. Explicit Cloud still goes to startThread.
+  const cloudUnavailable = order.data?.location === 'cloud' && !order.data.cloudReady
+  const defaultMachine = order.data?.location === 'cloud' ? 'cloud' : ''
+  const machineId = withTask ? (dispatch.cloud ? 'cloud' : 'auto') : (draft.machineId ?? defaultMachine)
+  const models = order.data && machineId ? threadModels(order.data, local ? harnesses : undefined) : []
   const model = models.find((m) => m.id === draft.model?.id)
   const machines = withTask
     ? [
@@ -97,13 +102,18 @@ export function NewThread({
         { id: 'cloud', label: 'Mikka Cloud' },
       ]
     : [
-        { id: 'cloud', label: 'Mikka Cloud' },
+        {
+          id: 'cloud',
+          label: cloudUnavailable ? 'Mikka Cloud 不可用' : 'Mikka Cloud',
+          disabled: cloudUnavailable,
+        },
         ...(devices.data ?? [])
           .filter((device) => device.enabled && order.data?.readyDeviceIds.includes(device.id))
           .map((device) => ({ id: device.id, label: device.name })),
       ]
-  const machineId = withTask ? (dispatch.cloud ? 'cloud' : 'auto') : (draft.deviceId ?? 'cloud')
   const machine = machines.find((item) => item.id === machineId)
+  const machineUnavailable =
+    !machine || (!withTask && (!order.isSuccess || (machineId === 'cloud' && cloudUnavailable)))
   const key = [scope, 'dispatch']
   const busy = useIsMutating({ mutationKey: key }) > 0
   const pendingDispatch = withTask && !!draft.submissionId
@@ -160,9 +170,7 @@ export function NewThread({
         expectedWorkspaceId: account.workspace.id,
         message: draft.text.trim(),
         environmentId: dispatch.environmentId,
-        machine: draft.deviceId
-          ? { kind: 'device', deviceId: draft.deviceId, agentId: draft.agentId }
-          : { kind: 'cloud' },
+        machine: deviceId ? { kind: 'device', deviceId, agentId: draft.agentId } : { kind: 'cloud' },
         repositoryKey: draft.repositoryKey,
         model: draft.model,
       }
@@ -223,11 +231,11 @@ export function NewThread({
             change={(id) =>
               withTask
                 ? change({ dispatch: { ...dispatch, cloud: id === 'cloud' } })
-                : change({ model: undefined, agentId: undefined, deviceId: id === 'cloud' ? undefined : id })
+                : change({ model: undefined, agentId: undefined, machineId: id })
             }
           >
             {machineId === 'cloud' ? <Cloud /> : <Monitor />}
-            <span className="truncate">{machine?.label ?? '设备不可用'}</span>
+            <span className="truncate">{machine?.label ?? (machineId ? '设备不可用' : '选择机器')}</span>
             <ChevronDown />
           </Picker>
           {local && (
@@ -285,10 +293,10 @@ export function NewThread({
           welcome={false}
           submit={start}
           placeholder="描述要完成的工作…"
-          disabled={
-            locked ||
+          disabled={locked}
+          sendDisabled={
             (withTask && !bot) ||
-            !machine ||
+            machineUnavailable ||
             (local && !agent) ||
             (!withTask && !!draft.model && !model) ||
             (!!dispatch.environmentId && !env)

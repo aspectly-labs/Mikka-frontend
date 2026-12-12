@@ -61,7 +61,7 @@ test('mobile sign-in precedes the workspace and preserves email through registra
   await expect(page.getByLabel('邮箱')).toHaveValue('test@example.test')
   await accessible(page)
 })
-async function mockWorkspace(page: Page, signedIn = true) {
+async function mockWorkspace(page: Page, signedIn = true, order = { location: 'cloud', cloudReady: true }) {
   const team = { ...workspace, id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
   let current = workspace
   const actions: string[] = []
@@ -156,7 +156,7 @@ async function mockWorkspace(page: Page, signedIn = true) {
       'model-order.getModelOrder': {
         preferredHarness: 'codex',
         defaultEffort: 'medium',
-        cloudReady: true,
+        ...order,
         readyDeviceIds: [directoryId],
         entries: [{ id: 'cloud', model: 'cloud-model', harness: 'claude_code', block: null }],
         cloudModels: { cloud: 'ready' },
@@ -359,6 +359,28 @@ test('editing before a selected Bot mention moves its reference with the text', 
     { kind: 'bot', id: bot.id, label: bot.name, start: 2, end: 14 },
   ])
 })
+
+for (const location of ['cloud', 'local']) {
+  test('cloud readiness respects the workspace location ' + location, async ({ page }) => {
+    await mockWorkspace(page, true, { location, cloudReady: false })
+    await page.goto('/?view=new')
+    const input = page.getByLabel('消息', { exact: true })
+    await input.fill('检查机器选择')
+    await expect(button(page, '发送')).toBeDisabled()
+    const machine = page.getByLabel('执行机器')
+    await machine.click()
+    const cloud = page.getByRole('option', { name: /Mikka Cloud/ })
+    if (location === 'cloud') {
+      await expect(cloud).toBeDisabled()
+      await page.getByRole('option', { name: '开发机' }).click()
+    } else {
+      await expect(cloud).toBeEnabled()
+      await cloud.click()
+    }
+    await expect(input).toHaveValue('检查机器选择')
+    await expect(button(page, '发送')).toBeEnabled()
+  })
+}
 
 test('the first standalone create can be rate limited without losing the request', async ({ page }) => {
   await mockWorkspace(page)
