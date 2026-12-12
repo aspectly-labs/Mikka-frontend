@@ -1,6 +1,6 @@
 # Mikka 工作区交接 · Bot、线程和资源分栏
 
-请从 [工作区 PR #15](https://github.com/aspectly-labs/Mikka-frontend/pull/15) 的最新提交接手。先在 1440px 下复现「Bot 旁打开线程 → 切到 PR → 关闭 PR → 返回原草稿」，再检查 767px 合并标签。产品目标是按 Capy 的实际操作与画面对齐工作区。已交付的是这条流程，完整视觉对齐仍需继续。
+请从 `devin/1797061649-workspace-pane-actions` 接手。先在 1440px 下复现「Bot 旁打开线程 → 切到 PR → 关闭 PR → 返回原草稿」，再检查 767px 合并标签。产品目标是按 Capy 的实际操作与画面对齐工作区，完整视觉对齐仍需继续。
 
 ## 接手分支
 
@@ -8,15 +8,16 @@
 | --- | --- |
 | [基础 PR #14](https://github.com/aspectly-labs/Mikka-frontend/pull/14) | `devin/1797041886-shared-ci` → `main`，共享组件准入、独立构建和 CI |
 | [工作区 PR #15](https://github.com/aspectly-labs/Mikka-frontend/pull/15) | `devin/1797048022-workspace-chat` → #14，包含基础层及应用 |
-| [分栏实现 45ae80d](https://github.com/aspectly-labs/Mikka-frontend/commit/45ae80d4dd3fe78aa913ba698ff8f6209fe5dd2f) | 本交接文档对应的代码版本。用它定位分栏增量，继续开发时保留后续提交 |
+| [焦点 PR #17](https://github.com/aspectly-labs/Mikka-frontend/pull/17) | `fix/responsive-thread-focus` → #15，跨断点恢复焦点 |
+| [分栏交互 ab0d42e](https://github.com/aspectly-labs/Mikka-frontend/commit/ab0d42e4213820bba9d2c5ebaeb4e73c9c8b13a1) | 基于 #17 的 `fb50c17`，包含关闭焦点、跨组排序和 PR 入口修复 |
 | [接口联验 #7](https://github.com/aspectly-labs/Mikka-frontend/issues/7) | 后端版本、线程身份、执行和设备联验记录 |
 
 在干净的前端仓库中执行以下命令。接手前核对远端分支和 PR 最新提交，避免与其他 Agent 同时写入同一分支。合并需另行授权。
 
 ```sh
 git fetch origin
-git switch devin/1797048022-workspace-chat
-git pull --ff-only origin devin/1797048022-workspace-chat
+git switch devin/1797061649-workspace-pane-actions
+git pull --ff-only origin devin/1797061649-workspace-pane-actions
 git status -sb
 git rev-parse HEAD
 ```
@@ -73,19 +74,12 @@ MIKKA_API_ORIGIN=http://localhost:3110 pnpm dev:web
 4. 缩到 767px，主侧区合为一组标签，导航改用抽屉。在 390px 和 320px 下通过完整标题菜单切换，检查触控关闭和焦点。放回宽屏，刷新后检查侧区选中项和分栏比例。
 5. 延迟旧目录详情，先点击旧行再打开旁边的新线程。放行旧响应，确认地址、侧区标签和正文仍匹配最后一次选择。
 
-## 接手第一项 · 合并标签时保留键盘焦点
+## 分栏回归验收
 
-独立测试在 `45ae80d` 复现了下面的问题。现有自动化检查了合并后的可见内容，缺少跨断点的焦点断言。
-
-1. 在 1440px 打开 Bot 和右侧「校对文档」线程，分别写入草稿。缩到 768px，用键盘把焦点移到当前选中的侧区线程标签。
-2. 缩到 767px。实际结果是线程和草稿正确，焦点落到 document.body。预期焦点转移到合并栏内对应的线程标签，方向键能继续切换。
-3. 在 `e2e/workspace.spec.ts` 的 `Bot and adjacent thread` 用例加入焦点断言，先确认失败。沿 ConversationPanes 和 WorkspaceTabBar 复用现有焦点恢复逻辑，检查反向放宽、标签溢出和输入框正在编辑的情况，避免无条件抢焦点。
-
-### 一起复查的三条路径
-
-- **关闭侧区后的焦点。** 桌面上对最后一个侧区标签按 Delete，或用键盘收起侧区。原按钮随侧区卸载，检查焦点能否回到主区当前标签或可见的「线程上下文」按钮。
-- **合并标签的跨组排序。** 窄屏下将侧区标签拖到主区标签之前，或用 Shift 加方向键移动。当前保存逻辑按原组过滤，跨组顺序丢失。接手时先确定恢复双栏时的归属规则，再验证鼠标与键盘结果一致。
-- **从 Bot 打开 PR。** 在 Bot 的「开放的 PR」中打开自己拥有的线程，目前侧区只展示聊天，工具页仍显示 Bot 概览。可先从工作区侧栏打开该线程访问合并操作。补齐直达入口时复用现有权限与合并逻辑，并验证只读用户的可见范围。
+1. **跨断点焦点。** 用键盘聚焦侧区当前线程标签，在 768px 和 767px 之间来回调整。焦点应跟随同一线程，方向键可继续切换标签。
+2. **关闭和重开。** 在桌面按 Delete 关闭最后一个侧区标签，或用「线程上下文」收起侧区。焦点回到主区当前标签。再次用键盘展开侧区时，焦点进入侧区当前标签。
+3. **跨组排序。** 在 767px 用 Shift 加方向键或拖动交错排列两组标签。刷新后顺序保留，放宽时各标签回到所属分栏。收起侧区会保留顺序。关闭最后一个侧区标签后，从主区重开同一线程，检查它排在主区末尾。
+4. **PR 入口。** 在 Bot 的「开放的 PR」或 PR 目录点线程行，进入所属线程工作页。窄屏点「线程上下文」查看工具。自有线程可对符合条件的 PR 设置自动合并，只读线程隐藏管理操作。在线程自己的 PR 目录点回当前线程，应选中「聊天」。普通搜索结果仍在原分栏打开。
 
 ## 证据和下一步
 
@@ -93,7 +87,7 @@ MIKKA_API_ORIGIN=http://localhost:3110 pnpm dev:web
 
 视觉复审发现 Bot 输入框居中，线程输入框靠底。工具页相对 Capy 分组较少、留白较多。手机两层加号形状相同，用户难以判断哪个新建线程、哪个打开工具。官方全窗图中的手机是桌面内的设备预览，移动端布局仍需独立验证。
 
-分栏代码通过独立复审后，GitHub 检测到 Web JS 超出预算 927 B。相同产物在 Homebrew Node 和官方 Node 的 gzip 测量有差异。已将 UI SDK React 绑定与 React 合并打包，保留 Sheet、Eve 和 Markdown 按需加载。官方 Node 24.21.0 的 `pnpm run ci` 通过 79 条单元与工程检查、30 条浏览器用例，包含迟到请求、长聊天位置、分栏比例和草稿隔离。Web gzip JS 409946 / 410000 B，CSS 7874 / 8000 B。JS 只剩 54 B，接手后优先处理体积。已有构建可用 `npx --yes --package=node@24.21.0 node scripts/budget.mjs` 对照官方版本。最新检查和实图见 [PR #15](https://github.com/aspectly-labs/Mikka-frontend/pull/15)。
+在隔离开发环境用官方 Node 24.21.0 对 `ab0d42e` 执行 `pnpm run ci`，79 条单元与工程检查、36 条浏览器用例通过。PR 权限和合并请求使用测试数据。Web gzip JS 409890 / 410000 B，CSS 7874 / 8000 B。Homebrew Node 的 gzip 测量有差异，可用 `npx --yes --package=node@24.21.0 node scripts/budget.mjs` 复测产物。构建使用浏览器原生模块预加载提示，缺少原生支持的浏览器会在导入时加载模块。Sheet、Eve 和 Markdown 仍按需加载。该分支单独推送，远端工作流由 PR、合并队列或 main 推送触发。
 
 1. **先对照实图。** 用同一状态检查桌面和手机、浅色和深色、空态和长线程。重点核对工具选择页的分组、搜索、标签密度、左侧线程树和输入区。把差异、原因及独立截图评审写进 PR。区分浏览器模拟触屏与真机键盘验证。
 2. **再补资源能力。** 已接入线程、PR 和环境。浏览器、桌面、终端、文件、变更、子 Agent 仍需逐项确认后端合同和权限。先验证真实读取、拒绝和恢复路径，再通过共享工具页开放入口。
