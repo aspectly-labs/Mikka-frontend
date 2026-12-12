@@ -7,6 +7,22 @@ import { expect, test } from 'vitest'
 
 const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
 
+test('G01 binds main to the current GitHub Actions check and independent review', () => {
+  const ruleset = JSON.parse(readFileSync('.github/rulesets/main.json', 'utf8'))
+  expect(ruleset.conditions.ref_name).toEqual({ include: ['refs/heads/main'], exclude: [] })
+  expect(ruleset.bypass_actors).toEqual([])
+  const rules = new Map(ruleset.rules.map((rule) => [rule.type, rule.parameters]))
+  expect(rules.get('required_status_checks').required_status_checks).toContainEqual({
+    context: workflow.jobs.required.name,
+    integration_id: 15368,
+  })
+  expect(rules.get('pull_request')).toMatchObject({
+    require_code_owner_review: true,
+    dismiss_stale_reviews_on_push: true,
+    require_last_push_approval: true,
+  })
+})
+
 test('G01 runs the complete suite on pull requests, queued merges and main', () => {
   expect(workflow.on).toEqual({ pull_request: null, merge_group: null, push: { branches: ['main'] } })
   expect(workflow.jobs.verify.steps.map((step) => step.run)).toEqual(
