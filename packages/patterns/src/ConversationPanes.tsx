@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { Bot, Environment } from '@mikka/client'
 import { SplitView } from '@mikka/ui'
@@ -9,7 +9,7 @@ import { Icon, openView, type OpenView } from './controls'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
 type Group = { tabs: string[]; active: string }
-type Layout = { main: Group; side: Group; visible: boolean; focus: 'main' | 'side' }
+type Layout = { main: Group; side: Group; visible: boolean; focus: 'main' | 'side'; order: string[] }
 
 function restore(key: string, owner: string): Layout {
   function valid(group: Group, anchor: string) {
@@ -37,8 +37,13 @@ function restore(key: string, owner: string): Layout {
       typeof saved.visible === 'boolean' &&
       ['main', 'side'].includes(saved.focus) &&
       !saved.main.tabs.some((id: string) => saved.side.tabs.includes(id))
-    )
-      return saved
+    ) {
+      const tabs = [...saved.main.tabs, ...saved.side.tabs]
+      const order = [...new Set([...(Array.isArray(saved.order) ? saved.order : []), ...tabs])].filter((id) =>
+        tabs.includes(id),
+      )
+      return { ...saved, order }
+    }
   } catch {
     // Use the initial layout if storage is unavailable or stale.
   }
@@ -47,7 +52,31 @@ function restore(key: string, owner: string): Layout {
     side: { tabs: ['tools'], active: 'tools' },
     visible: matchMedia('(min-width: 1360px)').matches,
     focus: 'main',
+    order: ['chat', 'tools'],
   }
+}
+
+function weave(order: string[], owned: string[], next: string[]) {
+  const at = order.findIndex((id) => owned.includes(id))
+  return [...order.slice(0, at), ...next, ...order.slice(at).filter((id) => !owned.includes(id))]
+}
+
+function focusedControl() {
+  const active = document.activeElement
+  return (
+    active?.closest('[data-tab]')?.getAttribute('data-tab') ??
+    (active?.closest('[data-context-toggle]') ? 'toggle' : null)
+  )
+}
+
+function control(id: string) {
+  return document.querySelector<HTMLElement>(
+    id === 'toggle' ? '[data-context-toggle] button' : `[data-tab="${id}"] button`,
+  )
+}
+
+function focusControl(id: string, fallback: string) {
+  requestAnimationFrame(() => (control(id) ?? control(fallback))?.focus())
 }
 
 function usePeerTitle(scope: string, id: string) {
@@ -85,7 +114,7 @@ export function ConversationPanes({
 }) {
   const key = scope + ':panes:' + owner
   const [layout, setLayout] = useState(() => restore(key, owner))
-  const { main, side, visible, focus } = layout
+  const { main, side, visible, focus, order } = layout
   useLayoutEffect(
     () => () => {
       selection.current++
@@ -101,6 +130,27 @@ export function ConversationPanes({
   }, [key, layout])
   const selectedSide = narrow && visible && focus === 'side'
   const selected = selectedSide ? side.active : main.active
+  const resizeControl = useRef<string | null>(null)
+  const restoreControl = useRef<string | null>(null)
+  // Capture before resize handlers let the media query update unmount the side strip.
+  useLayoutEffect(() => {
+    const capture = () => {
+      resizeControl.current = focusedControl()
+    }
+    addEventListener('resize', capture, true)
+    return () => removeEventListener('resize', capture, true)
+  }, [])
+  useLayoutEffect(() => {
+    const id = resizeControl.current
+    resizeControl.current = null
+    if (id) focusControl(id, main.active)
+    // The capture is only meaningful across the narrow breakpoint, not after unrelated tab activation.
+  }, [narrow])
+  useLayoutEffect(() => {
+    const id = restoreControl.current
+    restoreControl.current = null
+    if (id) focusControl(id, main.active)
+  }, [visible, main.active])
   // Subscribe to the title loaded by ThreadScreen, including newly resolved historical rows.
   usePeerTitle(scope, main.active)
   usePeerTitle(scope, side.active)
@@ -113,27 +163,38 @@ export function ConversationPanes({
   function activate(group: 'main' | 'side', id: string) {
     const target = id === owner ? 'chat' : id
     const place = main.tabs.includes(target) ? 'main' : side.tabs.includes(target) ? 'side' : group
-    const tabs = [...new Set([...layout[place].tabs, target])]
+    const owned = layout[place].tabs
     setLayout({
       ...layout,
-      [place]: { tabs, active: target },
+      order: order.includes(target) ? order : [...order, target],
+      [place]: { tabs: owned.includes(target) ? owned : [...owned, target], active: target },
       visible: visible || place === 'side',
       focus: place,
     })
   }
   function hide() {
+    restoreControl.current = 'toggle'
     setLayout({ ...layout, visible: false, focus: 'main' })
+  }
+  function ordered(group: Group) {
+    return order.filter((tab) => group.tabs.includes(tab))
   }
   function strip(place: 'main' | 'side') {
     const group = layout[place]
     const merged = narrow && visible
     function replace(tabs: string[], active: string) {
       if (!merged) {
-        setLayout({ ...layout, [place]: { tabs, active }, focus: place })
+        setLayout({
+          ...layout,
+          order: weave(order, group.tabs, tabs),
+          [place]: { tabs, active },
+          focus: place,
+        })
         return
       }
+      const removed = [...main.tabs, ...side.tabs].filter((tab) => !tabs.includes(tab))
       function remaining(old: Group) {
-        const kept = tabs.filter((tab) => old.tabs.includes(tab))
+        const kept = old.tabs.filter((tab) => !removed.includes(tab))
         const fallback = kept.includes(old.active) ? old.active : kept[0]
         return { tabs: kept, active: kept.includes(active) ? active : fallback }
       }
@@ -143,24 +204,28 @@ export function ConversationPanes({
         side: next.tabs.length ? next : { tabs: ['tools'], active: 'tools' },
         visible: !!next.tabs.length,
         focus: next.tabs.includes(active) ? 'side' : 'main',
+        order: tabs,
       })
     }
     return (
       <div className="flex items-center min-h-11 shrink-0 px-2 border-b">
         <WorkspaceTabBar
           pane={place === 'main' ? '对话标签' : '侧栏标签'}
-          tabs={merged ? [...main.tabs, ...side.tabs] : group.tabs}
+          tabs={merged ? order : ordered(group)}
           active={merged ? selected : group.active}
           anchor={place === 'main' ? 'chat' : undefined}
           onEmpty={
             place === 'side'
-              ? () =>
+              ? (id) => {
+                  restoreControl.current = id
                   setLayout({
                     ...layout,
                     side: { tabs: ['tools'], active: 'tools' },
                     visible: false,
                     focus: 'main',
+                    order: order.filter((tab) => tab !== id),
                   })
+                }
               : undefined
           }
           replace={replace}
@@ -171,13 +236,15 @@ export function ConversationPanes({
           }
         />
         {(narrow || !visible || place === 'side') && (
-          <Icon
-            label="线程上下文"
-            pressed={visible}
-            action={visible ? hide : () => activate('side', side.active)}
-          >
-            <PanelRight />
-          </Icon>
+          <span className="contents" data-context-toggle>
+            <Icon
+              label="线程上下文"
+              pressed={visible}
+              action={visible ? hide : () => activate('side', side.active)}
+            >
+              <PanelRight />
+            </Icon>
+          </span>
         )}
       </div>
     )
@@ -195,7 +262,9 @@ export function ConversationPanes({
           threadId={threadId}
           environments={environments}
           open={choose}
-          tabs={layout[place].tabs.filter((tab) => tab !== id).map((tab) => ({ id: tab, label: name(tab) }))}
+          tabs={ordered(layout[place])
+            .filter((tab) => tab !== id)
+            .map((tab) => ({ id: tab, label: name(tab) }))}
           summary={place === 'side' || !visible || side.active !== 'tools' || narrow}
         />
       )
