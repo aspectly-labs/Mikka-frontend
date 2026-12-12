@@ -1,6 +1,6 @@
 # Frontend engineering foundation and quality gates
 
-Status: required target gates; not yet implemented. Do not mark a gate passing until its executable check and failure evidence exist.
+The target gates below apply throughout delivery. See [automation coverage](#automation-coverage) for current evidence and gaps.
 
 ## Development phases
 
@@ -37,6 +37,28 @@ Use existing tools rather than a bespoke governance platform. Examples: TypeScri
 | G01 | Gate integrity | Agent weakens rules, deletes failing tests, adds broad ignores, modifies expected snapshots or baselines without authorized review |
 
 No grandfathered baseline for this greenfield codebase. Add failure fixtures proving critical lint, dependency, contract and security rules reject violations; do not confuse written guidelines with an automated gate. Semantic design quality and architectural necessity still require review. Protect architecture/lockfiles, gate definitions, workflows, baseline images and approval paths. Never bypass a required check.
+
+## Automation coverage
+
+Run [the full suite](../../CONTRIBUTING.md) with `pnpm run ci`. The commands below are focused diagnostics. Vitest exercises [policy fixtures](../../scripts/rules.test.mjs) and [workflow and size invariants](../../scripts/governance.test.mjs). Each row describes the current scope. Keep [Epic #2](https://github.com/aspectly-labs/Mikka-frontend/issues/2) open through full acceptance.
+
+| ID | Command and failure case | Remaining evidence |
+| --- | --- | --- |
+| A01 | `pnpm boundaries` checks cycles, unresolved imports, reverse edges, private paths and workspace exports | Review new package APIs and feature ownership |
+| A02 | Same command rejects direct browser transports, server imports and service API paths | Typed client integration in #7 |
+| A03 | Same command checks retired domain type declarations and execution identity names | Review semantics and external project references |
+| A04 | Pending a published browser schema and event revision in #7 | Test incompatible revisions against real reads and reconnects |
+| U01 | `pnpm boundaries` checks registry entries, SDK paths, license metadata and forbidden transitive dependencies | Verify registry sources and rights in #4 |
+| U02 | Same command checks theme mapping, literal colors, style overrides and spreads | Review density, motion, focus contrast and specialized exceptions in #5 |
+| U03 | Same command checks raw controls, re-exports and reserved patterns | Review equivalent renamed implementations and shared adoption in #12 and #13 |
+| U04 | `pnpm test:browser` after build checks keyboard, focus, ARIA, overflow and axe at 390 and 1280 px | IME, resizing, touch and manual assistive technology review in #8 |
+| U05 | Pending independently reviewed baselines in #8 | Add pinned browser screenshot comparisons after approval |
+| S01 | `pnpm boundaries` checks selected HTML sinks, unsafe URL literals and environment access. CI runs CodeQL | Review bundle, Markdown, uploads, authorization and cross-workspace isolation in #9 |
+| S02 | `pnpm boundaries`, `pnpm audit --audit-level=high` and PR dependency review reject unapproved licenses, floating versions and high advisories | Review source terms and GitHub security settings in #9 |
+| R01 | Pending a shared runtime in #12 | Exercise replay, stop, reconnect, persistence, scope change and cleanup |
+| R02 | Frozen install and `pnpm run ci` include strict types, lint, tests, production build and startup | Verify each new application independently |
+| R03 | `pnpm build` sums gzip bytes over all catalog JS and CSS chunks. A split oversized fixture must fail | Proposed limits of 80,000 JS and 3,500 CSS bytes allow headroom over measured 71,023 and 2,742. Review product and long-thread budgets in #11 |
+| G01 | `pnpm test` checks workflow triggers, pinned actions and blocking job aggregation. CI runs actionlint | CODEOWNERS and required checks need administrator enforcement and independent review in #10 |
 
 ## Required tests and evidence
 
