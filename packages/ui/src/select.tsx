@@ -24,7 +24,7 @@ export function Picker({
       }}
     >
       <SelectTrigger
-        className="btn data-placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring gap-1.5 rounded-lg bg-transparent py-2 pe-2 ps-2.5 text-sm transition-colors select-none focus-visible:ring-3 flex w-fit items-center justify-between whitespace-nowrap outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        className="btn data-placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring gap-1.5 rounded-lg bg-transparent py-2 pe-2 ps-2.5 text-sm select-none focus-visible:ring-3 flex w-fit items-center justify-between whitespace-nowrap outline-none disabled:cursor-not-allowed disabled:opacity-50"
         data-size="default"
         aria-label={label}
       >

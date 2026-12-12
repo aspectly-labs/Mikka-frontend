@@ -1,20 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { api, watchWorkspace, type Account, type Connection, type Detail } from '@mikka/client'
-import { Modal, Button, SplitView } from '@mikka/ui'
+import { Modal, Button, Input, SplitView } from '@mikka/ui'
 import { PanelLeft, PanelRight, RefreshCw } from 'lucide-react'
 import { Auth, CreateResource, Icon, Notice, useAppearance, useMedia } from './controls'
 import { Settings, Suggestions, useReportZone } from './Settings'
-import { NavigationSidebar } from './NavigationSidebar'
+import { NavigationSidebar, pages } from './NavigationSidebar'
+import { Directory, EnvironmentList } from './Directory'
+import { NewThread } from './NewThread'
+import { Planning, useScheduleActions } from './Planning'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { ThreadScreen } from './ThreadScreen'
 import { ContextPanel } from './ContextPanel'
-import { Composer, type Draft } from './Composer'
+import type { Draft } from './Composer'
 
 const valid = (view: unknown): view is string =>
   typeof view === 'string' &&
-  /^(home|settings|suggestions|(thread|bot):[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(view)
+  (pages.some(([key]) => key === view) ||
+    /^(home|settings|(thread|bot):[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(view))
 function restore(scope: string) {
   try {
     const saved = JSON.parse(localStorage.getItem(scope) ?? 'null')
@@ -27,8 +31,21 @@ function restore(scope: string) {
 }
 
 export function ApplicationShell() {
-  const session = useQuery({ queryKey: ['account'], queryFn: ({ signal }) => api.account(signal) })
-  const [guestDraft, setGuestDraft] = useState<Draft>({ text: '' })
+  const expectedUser = useRef<string | null>(null)
+  const session = useQuery({
+    queryKey: ['account'],
+    queryFn: async ({ signal }) => {
+      const current = await api.account(signal)
+      signal.throwIfAborted()
+      if (expectedUser.current && current && current.currentAccountId !== expectedUser.current)
+        throw new Error('The active account did not match the login response')
+      expectedUser.current = null
+      return current
+    },
+  })
+  const appearance = useAppearance()
+  const client = useQueryClient()
+  const navigate = useNavigate()
   if (session.error)
     return (
       <main className="p-6">
@@ -42,55 +59,57 @@ export function ApplicationShell() {
       </main>
     )
   const account = session.data
-  const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : 'mikka:guest'
-  return (
-    <Workspace
-      key={scope}
-      scope={scope}
-      account={account}
-      guestDraft={guestDraft}
-      saveGuest={setGuestDraft}
-    />
-  )
+  async function signedIn(user: string) {
+    await client.cancelQueries()
+    expectedUser.current = user
+    if (account && account.currentAccountId !== user) {
+      await navigate({ to: '/', search: { view: undefined }, replace: true })
+    }
+    // Authentication may already have changed the browser's identity. Drop the
+    // previous scope before reading it back, including when the read fails.
+    client.setQueryData(['account'], null)
+    await client.resetQueries({ queryKey: ['account'] })
+  }
+  if (!account) return <Auth done={signedIn} />
+  const scope = 'mikka:' + account.currentAccountId + ':' + account.workspace.id
+  return <Workspace key={scope} scope={scope} account={account} appearance={appearance} signedIn={signedIn} />
 }
 function Workspace({
   scope,
   account,
-  guestDraft,
-  saveGuest,
+  appearance,
+  signedIn,
 }: {
   scope: string
-  account: Account | null
-  guestDraft: Draft
-  saveGuest: (draft: Draft) => void
+  account: Account
+  appearance: React.ReactNode
+  signedIn: (user: string) => Promise<void>
 }) {
   const client = useQueryClient()
-  const workspace = account?.workspace.id
+  const workspace = account.workspace.id
+  const scheduleActions = useScheduleActions(scope, workspace)
   const bots = useQuery({
     queryKey: [scope, 'bots'],
-    enabled: !!workspace,
-    queryFn: ({ signal }) => api.bots(workspace!, signal),
+    queryFn: ({ signal }) => api.bots(workspace, signal),
   })
   const environments = useQuery({
     queryKey: [scope, 'environments'],
-    enabled: !!workspace,
-    queryFn: ({ signal }) => api.environments(workspace!, signal),
+    queryFn: ({ signal }) => api.environments(workspace, signal),
   })
   const [initial] = useState(() => restore(scope))
   const [tabs, setTabs] = useState(initial.tabs)
   const search = useSearch({ strict: false }) as { view?: string }
   const navigate = useNavigate()
-  const active = valid(search.view) && (account || search.view === 'settings') ? search.view : initial.active
+  const active = valid(search.view) ? search.view : initial.active
   const openTabs = tabs.includes(active) ? tabs : [...tabs, active]
-  const [modal, setModal] = useState<'login' | 'bot' | 'environment' | 'nav' | 'panel'>()
+  const [modal, setModal] = useState<'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'panel'>()
   const [sidebar, setSidebar] = useState(true)
   const [right, setRight] = useState(false)
   const [connection, connect] = useState<Connection>('connecting')
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
-  const appearance = useAppearance()
   const wide = useMedia('(min-width: 1080px)')
   const narrow = useMedia('(max-width: 759px)')
-  useReportZone(scope, !!account)
+  useReportZone(scope)
   useEffect(() => {
     const next = tabs.includes(active) ? tabs : [...tabs, active]
     try {
@@ -100,7 +119,6 @@ function Workspace({
     }
   }, [active, tabs, scope])
   useEffect(() => {
-    if (!workspace) return
     return watchWorkspace(
       workspace,
       (events) => {
@@ -109,6 +127,11 @@ function Workspace({
             const [owner, key, id] = query.queryKey
             if (owner !== scope) return false
             if (!events.length) return true
+            if (key === 'tasks' && id && events.some((e) => e.id === id && e.kind.startsWith('issue')))
+              return true
+            if (key === 'tasks' || key === 'states')
+              return events.some((e) => e.kind === 'issue_list' || e.kind === 'workspace_settings')
+            if (key === 'schedules') return events.some((e) => e.kind === 'schedule_list')
             if (key === 'directory' || key === 'search')
               return events.some((e) => ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind))
             if (key === 'bots' || key === 'environments')
@@ -140,15 +163,16 @@ function Workspace({
   const refresh = async () => {
     close()
     await client.cancelQueries()
-    await navigate({ to: '/', search: { view: 'home' }, replace: true })
-    await client.invalidateQueries({ queryKey: ['account'] })
+    await navigate({ to: '/', search: { view: undefined }, replace: true })
+    await client.resetQueries({ queryKey: ['account'] })
   }
   const session = useMutation({
-    mutationFn: async (id?: string) => {
-      if (id) await api.switchWorkspace(id)
+    mutationFn: async (target?: { id: string; accountId: string } | { name: string }) => {
+      if (target && 'name' in target) await api.createWorkspace(target.name)
+      else if (target) await api.switchWorkspace(target.id, target.accountId)
       else await api.signOut()
     },
-    onSuccess: refresh,
+    onSuccess: () => refresh(),
   })
   const list = bots.error ? [] : (bots.data ?? [])
   const envs = environments.error ? [] : (environments.data?.environments ?? [])
@@ -156,14 +180,9 @@ function Workspace({
   const bot = active === 'home' ? homeBot : list.find((b) => 'bot:' + b.id === active)
   const id = active.startsWith('thread:') ? active.slice(7) : undefined
   const chatKey = bot ? 'bot:' + bot.id : active
-  const seed = active === 'home' ? guestDraft : { text: '' }
+  const seed = { text: '' }
   const draft = drafts[chatKey] ?? seed
   function update(patch: Partial<Draft>, completedId?: string) {
-    if (!account) {
-      saveGuest({ ...draft, ...patch })
-      return
-    }
-    if (active === 'home') saveGuest({ text: '' })
     setDrafts((prev) => {
       const current = prev[chatKey] ?? seed
       if (completedId && current.submissionId !== completedId) return prev
@@ -171,10 +190,21 @@ function Workspace({
     })
   }
   const detail = useQuery<Detail>({ queryKey: [scope, 'thread', id], enabled: false })
+  if (modal === 'account')
+    return (
+      <Auth
+        back={close}
+        done={async (user) => {
+          await signedIn(user)
+          close()
+        }}
+      />
+    )
   function title(view: string) {
     if (view === 'settings') return '设置'
-    if (view === 'suggestions') return '今日建议'
-    if (view === 'home') return homeBot?.name ?? '开始聊天'
+    const page = pages.find(([key]) => key === view)
+    if (page) return page[1]
+    if (view === 'home') return homeBot?.name ?? 'Bot 聊天'
     if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? 'Bot 聊天'
     const data = client.getQueryData<Detail>([scope, 'thread', view.slice(7)])
     return data?.thread.detail.name || '工作线程'
@@ -186,13 +216,19 @@ function Workspace({
       bots={list}
       active={active}
       open={select}
-      login={() => setModal('login')}
       create={() => setModal('bot')}
-      switchTo={(id) => session.mutate(id)}
+      switchTo={(id, accountId) => session.mutate({ id, accountId })}
+      createWorkspace={() => {
+        session.reset()
+        setModal('workspace')
+      }}
+      addAccount={() => setModal('account')}
+      signOut={() => session.mutate(undefined)}
+      busy={session.isPending}
     />
   )
   const panel =
-    account && (bot || id) && !detail.error ? (
+    (bot || id) && !detail.error ? (
       <ContextPanel key={chatKey} scope={scope} bot={bot} id={id} environments={envs} />
     ) : undefined
   const screen =
@@ -205,9 +241,33 @@ function Workspace({
         create={() => setModal('environment')}
         signOut={() => session.mutate(undefined)}
       />
-    ) : !account ? (
-      <div className="flex h-full overflow-auto">
-        <Composer draft={draft} update={update} welcome submit={() => setModal('login')} />
+    ) : active === 'new' ? (
+      <NewThread
+        account={account}
+        scope={scope}
+        bot={homeBot}
+        environments={envs}
+        draft={draft}
+        update={update}
+        create={() => setModal('environment')}
+        open={select}
+      />
+    ) : active === 'tasks' || active === 'automations' ? (
+      <Planning
+        key={active}
+        account={account}
+        bots={list}
+        environments={envs}
+        scope={scope}
+        automation={active === 'automations' ? scheduleActions : undefined}
+      />
+    ) : active === 'threads' || active === 'pulls' ? (
+      <Directory key={active} scope={scope} pulls={active === 'pulls'} open={select} />
+    ) : active === 'environments' ? (
+      <div className="overflow-y-auto h-full">
+        <div className="mx-auto max-w-3xl px-6">
+          <EnvironmentList environments={envs} create={() => setModal('environment')} />
+        </div>
       </div>
     ) : active === 'suggestions' ? (
       <Suggestions scope={scope} />
@@ -237,7 +297,7 @@ function Workspace({
           <Icon label="工作区导航" action={() => (narrow ? setModal('nav') : setSidebar(!sidebar))}>
             <PanelLeft />
           </Icon>
-          {account && !narrow ? (
+          {!narrow ? (
             <WorkspaceTabBar
               tabs={openTabs}
               active={active}
@@ -247,12 +307,7 @@ function Workspace({
               add={() => setModal('nav')}
             />
           ) : (
-            <span className="flex-1 truncate font-medium">{account ? title(active) : 'Mikka'}</span>
-          )}
-          {!account && (
-            <Button variant="primary" onClick={() => setModal('login')}>
-              登录
-            </Button>
+            <span className="flex-1 truncate font-medium">{title(active)}</span>
           )}
           {panel && (
             <Icon
@@ -264,7 +319,7 @@ function Workspace({
             </Icon>
           )}
         </header>
-        {account && connection !== 'connected' && connection !== 'connecting' && (
+        {connection !== 'connected' && connection !== 'connecting' && (
           <div role="status" className="flex justify-center items-center gap-2 text-xs text-muted-foreground">
             {connection === 'offline' ? '连接中断，正在重连' : '实时更新暂不可用'}
             <Button onClick={() => void client.invalidateQueries({ queryKey: [scope] })}>
@@ -273,7 +328,7 @@ function Workspace({
             </Button>
           </div>
         )}
-        <Notice error={session.error} />
+        {modal !== 'workspace' && <Notice error={session.error} />}
         <Notice error={bots.error} retry={bots.refetch} />
         <Notice error={environments.error} retry={environments.refetch} />
         <div className="flex-1 min-h-0">
@@ -292,8 +347,28 @@ function Workspace({
           {panel}
         </Modal>
       )}
-      {modal === 'login' && <Auth close={close} done={() => void refresh()} />}
-      {(modal === 'environment' || modal === 'bot') && workspace && (
+      {modal === 'workspace' && (
+        <Modal title="创建工作区" close={close}>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const name = String(new FormData(event.currentTarget).get('name')).trim()
+              if (name && !session.isPending) session.mutate({ name })
+            }}
+          >
+            <label className="grid gap-2">
+              工作区名称
+              <Input name="name" required maxLength={120} disabled={session.isPending} />
+            </label>
+            <Notice error={session.error} />
+            <Button variant="primary" type="submit" disabled={session.isPending}>
+              创建
+            </Button>
+          </form>
+        </Modal>
+      )}
+      {(modal === 'environment' || modal === 'bot') && (
         <CreateResource
           kind={modal}
           workspace={workspace}

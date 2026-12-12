@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { ApiError } from './error'
 import * as work from './thread'
+import * as plan from './planning'
+export type { Schedule, NewSchedule, TaskCursor } from './planning'
 export { prepend, type Detail, type Position, type Cursor, type Pull } from './thread'
 import type { Chat } from './contracts'
 import { bot, chat, commands, envelope, environments, message, modelMenu, switcher } from './contracts'
@@ -71,6 +73,63 @@ export function reconcile(previous: Chat | undefined, next: Chat) {
 }
 
 export const api = {
+  receipt: (workspaceId: string, botId: string, requestId: string) =>
+    rpc(plan.dispatchReceipt, 'issues.getDispatchedTaskReceipt', [{ workspaceId, botId, requestId }]),
+  tasks: (workspaceId: string, after: plan.TaskCursor, signal: AbortSignal) =>
+    rpc(plan.tasks(workspaceId), 'issues.listWorkspaceTaskPage', [{ workspaceId, after }], signal),
+  taskDetail: (id: string, signal: AbortSignal) => rpc(plan.taskDetail(id), 'issues.getIssue', [id], signal),
+  states: (workspace: string, signal: AbortSignal) =>
+    rpc(plan.states, 'issue-states.getIssueStates', [workspace], signal),
+  createTask: (workspaceId: string, requestId: string, title: string, botId?: string) =>
+    rpc(plan.receipt.extend({ dispatch: z.null() }), 'issues.createTaskOnly', [
+      {
+        version: 1,
+        intent: 'create_only',
+        workspaceId,
+        requestId,
+        title,
+        content: { type: 'doc', content: [{ type: 'paragraph' }] },
+        status: 'todo',
+        priority: 'normal',
+        ...(botId && { assignee: { kind: 'bot', id: botId } }),
+      },
+    ]),
+  moveTask: (id: string, revision: number, stateId: string, status: string) =>
+    rpc(z.object({ issue: z.object({ id: z.literal(id), status: z.literal(status) }) }), 'issues.moveIssue', [
+      { id, revision, stateId, status },
+    ]),
+  schedules: (workspace: string, cursor: string | null, signal: AbortSignal) =>
+    rpc(plan.schedules, 'automations.listAutomations', [cursor ? { cursor } : {}, workspace], signal),
+  createSchedule: (workspace: string, requestId: string, input: plan.NewSchedule) =>
+    rpc(z.object({ schedule: plan.schedule, replayed: z.boolean() }), 'automations.createAutomation', [
+      {
+        requestId,
+        definition: {
+          title: input.title,
+          timezone: input.timezone,
+          timing: input.time
+            ? { kind: 'daily', time: input.time, fold: 'earlier', gap: 'skip' }
+            : { kind: 'manual' },
+          task: { kind: 'dispatch_task', agent: input.agent, botId: input.botId, prompt: input.prompt },
+          ...(input.environmentId && { environmentId: input.environmentId }),
+          eachRun: 'new_task',
+          misfire: 'skip',
+          maxLatenessMinutes: 60,
+        },
+      },
+      workspace,
+    ]),
+  changeSchedule: (workspace: string, item: plan.Schedule, requestId?: string) => {
+    const action = requestId
+      ? 'runAutomationNow'
+      : item.status === 'active'
+        ? 'pauseAutomation'
+        : 'resumeAutomation'
+    return rpc(z.object({ schedule: plan.schedule }), 'automations.' + action, [
+      { scheduleId: item.id, version: item.version, requestId },
+      workspace,
+    ])
+  },
   timeZone: (signal?: AbortSignal) => rpc(work.zone, 'preferences.getTimeZoneSetting', [], signal),
   reportZone: (zone: string, signal?: AbortSignal) =>
     rpc(work.zone, 'preferences.reportTimeZone', [zone], signal),
@@ -82,8 +141,12 @@ export const api = {
     await request('suggestions?' + new URLSearchParams({ tz, locale }), {}, undefined, true)
     return api.suggestions()
   },
-  directory: (cursor: work.Cursor, signal?: AbortSignal) =>
-    rpc(work.directory, 'task-runs.listConversations', [cursor ? { cursor } : {}], signal),
+  directory: (
+    cursor: work.Cursor,
+    signal?: AbortSignal,
+    filters?: { search: string; state: string; pullState: string },
+  ) =>
+    rpc(work.directory, 'task-runs.listConversations', [{ ...filters, ...(cursor && { cursor }) }], signal),
   findThreads: (workspace: string, query: string, signal?: AbortSignal) =>
     rpc(work.references, 'task-runs.findThreadReferences', [workspace, query, 'thread'], signal),
   async thread(id: string, previous?: work.Detail, signal?: AbortSignal) {
@@ -156,17 +219,28 @@ export const api = {
       email,
       password,
       name,
+    }).catch((error: unknown) => {
+      // An invalid password when adding another account does not expire the current one.
+      if (error instanceof ApiError && error.status === 401) throw new ApiError(400)
+      throw error
     })
-    if (!z.object({ user: z.object({ id: z.string() }) }).safeParse(result).success) throw new ApiError(400)
+    const value = z.object({ user: z.object({ id: z.string() }) }).parse(result)
+    return value.user.id
   },
   async signOut() {
     await request('auth/sign-out', {})
   },
-  switchWorkspace: (id: string) =>
+  createWorkspace: (name: string) =>
+    rpc(
+      z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.uuid() }) }),
+      'workspace.createWorkspace',
+      [name],
+    ),
+  switchWorkspace: (id: string, accountId?: string) =>
     rpc(
       z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.literal(id) }) }),
       'workspace.switchWorkspace',
-      [id],
+      [accountId ? { workspaceId: id, accountId } : id],
     ),
   bots: (workspaceId: string, signal?: AbortSignal) =>
     rpc(bot.array(), 'bots.listBotsForWorkspace', [workspaceId], signal),

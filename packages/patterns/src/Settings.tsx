@@ -2,14 +2,14 @@ import { useEffect, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Account, type Environment } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
-import { ChevronDown, Plus, Globe, LogOut } from 'lucide-react'
+import { ChevronDown, Globe, LogOut } from 'lucide-react'
+import { EnvironmentList } from './Directory'
 import { Notice } from './controls'
 
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
-export function useReportZone(scope: string, authenticated: boolean) {
+export function useReportZone(scope: string) {
   const client = useQueryClient()
   useEffect(() => {
-    if (!authenticated) return
     let last = ''
     const controller = new AbortController()
     const report = async () => {
@@ -33,7 +33,7 @@ export function useReportZone(scope: string, authenticated: boolean) {
       window.removeEventListener('online', report)
       document.removeEventListener('visibilitychange', report)
     }
-  }, [client, scope, authenticated])
+  }, [client, scope])
 }
 export function Settings({
   account,
@@ -43,7 +43,7 @@ export function Settings({
   create,
   signOut,
 }: {
-  account: Account | null
+  account: Account
   scope: string
   appearance: ReactNode
   environments: Environment[]
@@ -52,7 +52,7 @@ export function Settings({
 }) {
   const key = [scope, 'zone']
   const client = useQueryClient()
-  const zone = useQuery({ queryKey: key, queryFn: ({ signal }) => api.timeZone(signal), enabled: !!account })
+  const zone = useQuery({ queryKey: key, queryFn: ({ signal }) => api.timeZone(signal) })
   const save = useMutation({
     mutationFn: api.setZone,
     onSuccess: async (data) => {
@@ -74,55 +74,31 @@ export function Settings({
             <h2 className="font-medium">外观</h2>
             {appearance}
           </div>
-          {account && (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3 py-5">
-                <h2 className="font-medium">时区</h2>
-                {zone.data && (
-                  <Picker
-                    label="时区"
-                    value={value}
-                    items={items}
-                    disabled={save.isPending}
-                    change={save.mutate}
-                  >
-                    <Globe />
-                    <span className="truncate">{value === 'auto' ? items[0].label : value}</span>
-                    <ChevronDown />
-                  </Picker>
-                )}
-                {zone.isPending && (
-                  <div role="status" className="h-9 w-40 rounded-lg bg-muted motion-safe:animate-pulse">
-                    <span className="sr-only">正在加载时区</span>
-                  </div>
-                )}
-                <Notice error={zone.error} retry={zone.refetch} />
-                <Notice error={save.error} />
+          <div className="flex flex-wrap items-center justify-between gap-3 py-5">
+            <h2 className="font-medium">时区</h2>
+            {zone.data && (
+              <Picker label="时区" value={value} items={items} disabled={save.isPending} change={save.mutate}>
+                <Globe />
+                <span className="truncate">{value === 'auto' ? items[0].label : value}</span>
+                <ChevronDown />
+              </Picker>
+            )}
+            {zone.isPending && (
+              <div role="status" className="h-9 w-40 rounded-lg bg-muted motion-safe:animate-pulse">
+                <span className="sr-only">正在加载时区</span>
               </div>
-              <div className="space-y-4 py-5">
-                <div className="flex justify-between items-center">
-                  <h2 className="font-medium">工作区环境</h2>
-                  <Button variant="outline" onClick={create}>
-                    <Plus />
-                    新建环境
-                  </Button>
-                </div>
-                {environments.map((e) => (
-                  <div key={e.id} className="wrap-anywhere">
-                    <p>{e.name}</p>
-                    <p className="text-xs text-muted-foreground">{e.repositoryKeys.join(' · ')}</p>
-                  </div>
-                ))}
-              </div>
-              <div className="py-5 flex justify-between gap-2 items-center flex-wrap">
-                <p className="truncate">{account.accounts[0].email}</p>
-                <Button onClick={signOut}>
-                  <LogOut />
-                  退出登录
-                </Button>
-              </div>
-            </>
-          )}
+            )}
+            <Notice error={zone.error} retry={zone.refetch} />
+            <Notice error={save.error} />
+          </div>
+          <EnvironmentList environments={environments} create={create} />
+          <div className="py-5 flex justify-between gap-2 items-center flex-wrap">
+            <p className="truncate">{account.accounts[0].email}</p>
+            <Button onClick={signOut}>
+              <LogOut />
+              退出登录
+            </Button>
+          </div>
         </section>
       </div>
     </div>

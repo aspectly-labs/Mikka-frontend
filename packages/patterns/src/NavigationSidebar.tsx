@@ -1,18 +1,52 @@
 import { useState } from 'react'
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
 import { api, type Bot, type Account, type Cursor } from '@mikka/client'
-import { Button, Input, Picker } from '@mikka/ui'
+import { Button, Input, DropdownMenu } from '@mikka/ui'
 import {
   Bot as BotIcon,
   Settings,
-  Sparkles,
-  MessageSquare,
+  Inbox,
+  GitPullRequest,
+  ListTodo,
+  SquarePen,
+  Clock3,
+  Folder,
+  Circle,
+  CircleAlert,
+  CirclePause,
+  LoaderCircle,
   ChevronDown,
+  ChevronsUpDown,
+  UserPlus,
+  Check,
+  LogOut,
   Plus,
-  LogIn,
   MessagesSquare,
 } from 'lucide-react'
-import { Logo, Icon, Notice } from './controls'
+import { Icon, Notice } from './controls'
+
+export const pages = [
+  ['new', '新建线程', SquarePen],
+  ['suggestions', '收件箱', Inbox],
+  ['tasks', '任务', ListTodo],
+  ['pulls', 'PR', GitPullRequest],
+  ['threads', '线程', MessagesSquare],
+  ['automations', '自动化', Clock3],
+  ['environments', '环境', Folder],
+] as const
+
+export const phases = { working: '执行中', waiting: '等待回应', idle: '空闲', failed: '失败' }
+export function Phase({ state }: { state: string }) {
+  const Icon =
+    state === 'working'
+      ? LoaderCircle
+      : state === 'waiting'
+        ? CirclePause
+        : state === 'failed'
+          ? CircleAlert
+          : Circle
+  return <Icon aria-hidden="true" />
+}
 
 export function NavigationSidebar({
   scope,
@@ -21,67 +55,128 @@ export function NavigationSidebar({
   active,
   open,
   create,
-  login,
   switchTo,
+  createWorkspace,
+  addAccount,
+  signOut,
+  busy,
 }: {
   scope: string
-  account: Account | null
+  account: Account
   bots: Bot[]
   active: string
   open: (view: string) => void
   create: () => void
-  login: () => void
-  switchTo: (workspace: string) => void
+  switchTo: (workspace: string, account: string) => void
+  createWorkspace: () => void
+  addAccount: () => void
+  signOut: () => void
+  busy: boolean
 }) {
   const [term, setTerm] = useState('')
   const directory = useInfiniteQuery({
     queryKey: [scope, 'directory'],
-    enabled: !!account,
     initialPageParam: null as Cursor,
     queryFn: ({ pageParam, signal }) => api.directory(pageParam, signal),
     getNextPageParam: (p) => p.cursor ?? undefined,
   })
   const search = useQuery({
     queryKey: [scope, 'search', term],
-    enabled: !!account && !!term.trim(),
-    queryFn: ({ signal }) => api.findThreads(account!.workspace.id, term.trim(), signal),
+    enabled: !!term.trim(),
+    queryFn: ({ signal }) => api.findThreads(account.workspace.id, term.trim(), signal),
   })
   const threads =
     directory.data?.pages.flatMap((page) =>
       page.items
         .filter((item) => item.kind === 'run')
-        .map((item) => ({ id: item.threadId ?? item.id, title: item.title, botId: item.botId })),
+        .map((item) => ({ ...item, id: item.threadId ?? item.id })),
     ) ?? []
   const current = (key: string) => (active === key ? ('page' as const) : undefined)
-  function row(id: string, title: string) {
+  function row(id: string, title: string, state = 'idle') {
     const view = 'thread:' + id
     return (
-      <Button key={view} variant="row" onClick={() => open(view)} aria-current={current(view)} title={title}>
-        <MessageSquare />
+      <Button
+        key={view}
+        variant="row"
+        onClick={() => open(view)}
+        aria-current={current(view)}
+        title={title + ' · ' + (phases[state as keyof typeof phases] ?? state)}
+      >
+        <Phase state={state} />
         <span className="truncate">{title || '工作线程'}</span>
       </Button>
     )
   }
+  const email = account.accounts[0].email
+  const workspaces = account.accounts.flatMap((owner) =>
+    owner.choices.map((w) => {
+      const selected = owner.id === account.currentAccountId && w.id === account.workspace.id
+      return {
+        id: JSON.stringify([owner.id, w.id]),
+        label: (
+          <>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{w.name}</span>
+              <span className="block truncate text-xs text-muted-foreground">{owner.email}</span>
+            </span>
+            {selected && <Check aria-label="当前工作区" />}
+          </>
+        ),
+        action: () => {
+          if (!selected) switchTo(w.id, owner.id)
+        },
+      }
+    }),
+  )
   return (
     <nav aria-label="工作区" className="flex flex-col gap-2 min-h-0 h-full">
-      <div className="flex items-center gap-1 px-2 py-2">
-        <Logo />
-        {account ? (
-          <Picker
-            label="切换工作区"
-            value={account.workspace.id}
-            change={switchTo}
-            items={account.accounts[0].choices.map((w) => ({ id: w.id, label: w.name }))}
-          >
-            <span className="truncate">{account.workspace.name}</span>
-            <ChevronDown />
-          </Picker>
-        ) : (
-          <span className="ml-1.5 font-semibold text-base">Mikka</span>
-        )}
-      </div>
-      {account ? (
-        <>
+      <DropdownMenu
+        label="切换工作区"
+        disabled={busy}
+        items={[
+          ...workspaces,
+          {
+            id: 'create',
+            label: (
+              <>
+                <Plus />
+                创建工作区
+              </>
+            ),
+            action: createWorkspace,
+          },
+          {
+            id: 'add',
+            label: (
+              <>
+                <UserPlus />
+                添加账号
+              </>
+            ),
+            action: addAccount,
+          },
+        ]}
+      >
+        <span
+          aria-hidden="true"
+          className="grid place-items-center size-6 shrink-0 rounded-md bg-primary text-primary-foreground text-xs"
+        >
+          {Array.from(account.workspace.name)[0]?.toUpperCase()}
+        </span>
+        <span className="truncate font-semibold">{account.workspace.name}</span>
+        <ChevronDown />
+      </DropdownMenu>
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        {pages.map(([id, title, Symbol]) => (
+          <div key={id}>
+            {id === 'automations' && <h2 className="px-3 mt-6 mb-2 text-xs text-muted-foreground">工作区</h2>}
+            <Button variant="row" aria-current={current(id)} onClick={() => open(id)}>
+              <Symbol />
+              {title}
+            </Button>
+          </div>
+        ))}
+        <div className="mt-4">
           <Input
             type="search"
             aria-label="搜索线程"
@@ -90,84 +185,96 @@ export function NavigationSidebar({
             maxLength={120}
             onChange={(e) => setTerm(e.currentTarget.value)}
           />
-          <Button variant="row" aria-current={current('suggestions')} onClick={() => open('suggestions')}>
-            <Sparkles />
-            今日建议
-          </Button>
-          <div className="flex-1 min-h-0 overflow-y-auto">
-            {term.trim() ? (
-              <>
-                <Notice error={search.error} />
-                {search.isFetching && <p role="status">搜索中…</p>}
-                {search.data
-                  ?.filter((t) => t.kind === 'thread' && t.conversationKind !== 'chat')
-                  .map((t) => row(t.id, t.title))}
-                {search.data?.length === 0 && <p className="p-3 text-muted-foreground">未找到线程</p>}
-              </>
-            ) : (
-              <>
-                <div className="flex justify-between items-center pl-3 mt-3 text-xs text-muted-foreground">
-                  <h2>Bot 聊天</h2>
-                  <Icon label="新建 Bot" action={create}>
-                    <Plus />
-                  </Icon>
-                </div>
-                {bots.map((bot) => (
-                  <div key={bot.id}>
-                    <Button
-                      variant="row"
-                      aria-current={current('bot:' + bot.id)}
-                      onClick={() => open('bot:' + bot.id)}
-                    >
-                      <BotIcon />
-                      <span className="truncate">{bot.name}</span>
-                    </Button>
-                    {!directory.error && (
-                      <div className="ml-4 pl-1 border-l">
-                        {threads.filter((t) => t.botId === bot.id).map((t) => row(t.id, t.title))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-                <h2 className="px-3 mt-6 mb-2 text-xs text-muted-foreground">工作线程</h2>
-                <Notice error={directory.error} retry={directory.refetch} />
-                {!directory.error &&
-                  threads
-                    .filter((t) => !bots.some((bot) => bot.id === t.botId))
-                    .map((t) => row(t.id, t.title))}
-                {directory.isPending && <p role="status">正在加载…</p>}
-                {directory.hasNextPage && (
-                  <Button disabled={directory.isFetching} onClick={() => void directory.fetchNextPage()}>
-                    加载更多
+          {term.trim() ? (
+            <>
+              <Notice error={search.error} />
+              {search.isFetching && <p role="status">搜索中…</p>}
+              {search.data
+                ?.filter((t) => t.kind === 'thread' && t.conversationKind !== 'chat')
+                .map((t) => row(t.id, t.title))}
+              {search.data?.length === 0 && <p className="p-3 text-muted-foreground">未找到线程</p>}
+            </>
+          ) : (
+            <>
+              <div className="flex justify-between items-center pl-3 mt-3 text-xs text-muted-foreground">
+                <h2>Bot 聊天</h2>
+                <Icon label="新建 Bot" action={create}>
+                  <Plus />
+                </Icon>
+              </div>
+              {bots.map((bot) => (
+                <div key={bot.id}>
+                  <Button
+                    variant="row"
+                    aria-current={current(bot.coordinator ? 'home' : 'bot:' + bot.id)}
+                    onClick={() => open(bot.coordinator ? 'home' : 'bot:' + bot.id)}
+                  >
+                    <BotIcon />
+                    <span className="truncate">{bot.name}</span>
                   </Button>
-                )}
-                {directory.isSuccess && !threads.length && !directory.hasNextPage && (
-                  <p className="px-3 text-muted-foreground">暂无线程</p>
-                )}
-              </>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <Button variant="row" aria-current={current('home')} onClick={() => open('home')}>
-            <MessagesSquare />
-            开始聊天
-          </Button>
-          <div className="flex-1" />
-        </>
-      )}
+                  {!directory.error && (
+                    <div className="ml-4 pl-1 border-l">
+                      {threads.filter((t) => t.botId === bot.id).map((t) => row(t.id, t.title, t.state))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              <h2 className="px-3 mt-6 mb-2 text-xs text-muted-foreground">工作线程</h2>
+              <Notice error={directory.error} retry={directory.refetch} />
+              {!directory.error &&
+                threads
+                  .filter((t) => !bots.some((bot) => bot.id === t.botId))
+                  .map((t) => row(t.id, t.title, t.state))}
+              {directory.isPending && <p role="status">正在加载…</p>}
+              {directory.hasNextPage && (
+                <Button disabled={directory.isFetching} onClick={() => void directory.fetchNextPage()}>
+                  加载更多
+                </Button>
+              )}
+              {directory.isSuccess && !threads.length && !directory.hasNextPage && (
+                <p className="px-3 text-muted-foreground">暂无线程</p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
       <div className="border-t pt-2">
-        <Button variant="row" aria-current={current('settings')} onClick={() => open('settings')}>
-          <Settings />
-          设置
-        </Button>
-        {!account && (
-          <Button variant="row" onClick={login}>
-            <LogIn />
-            登录
-          </Button>
-        )}
+        <DropdownMenu
+          label="账号菜单"
+          side="top"
+          disabled={busy}
+          items={[
+            {
+              id: 'settings',
+              label: (
+                <>
+                  <Settings />
+                  设置
+                </>
+              ),
+              action: () => open('settings'),
+            },
+            {
+              id: 'logout',
+              label: (
+                <>
+                  <LogOut />
+                  退出登录
+                </>
+              ),
+              action: signOut,
+            },
+          ]}
+        >
+          <span
+            aria-hidden="true"
+            className="grid size-6 shrink-0 place-items-center rounded-full bg-foreground/10 text-xs font-medium"
+          >
+            {email[0]?.toUpperCase()}
+          </span>
+          <span className="flex-1 truncate">{email}</span>
+          <ChevronsUpDown />
+        </DropdownMenu>
       </div>
     </nav>
   )

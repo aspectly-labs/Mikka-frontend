@@ -13,6 +13,17 @@ export const directory = z.object({
       botId: z.string().nullish(),
       state: z.string(),
       unread: z.boolean(),
+      issueId: z.uuid().nullish(),
+      identifier: z.string().nullish(),
+      pulls: z
+        .array(
+          z.object({
+            url: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/),
+            title: z.string().optional(),
+            state: z.enum(['open', 'draft', 'merged', 'closed']),
+          }),
+        )
+        .optional(),
     }),
   ),
   cursor: z

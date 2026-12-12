@@ -11,34 +11,38 @@ const zone = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 async function accessible(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
-  expect(violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([])
+  expect(violations.map((v) => [v.id, v.nodes.map((n) => [n.html, n.failureSummary])])).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()!.width,
   )
 }
-test('mobile guest drafts survive sign-in dismissal and composition', async ({ page }) => {
+test('mobile sign-in precedes the workspace and preserves email through registration and retry', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.route('**/mikka/api/workspace/switcher', (route) => route.fulfill({ status: 401 }))
   await page.goto('/')
-  await button(page, '分析代码').click()
-  const input = page.getByLabel('消息', { exact: true })
-  await expect(input).toHaveValue(/分析/)
-  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await input.press('Shift+Enter')
-  await input.press('Enter')
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(page.getByLabel('邮箱')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(input).toHaveValue(/分析/)
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await expect(button(page, '工作区导航')).toHaveCount(0)
+  await expect(page.getByLabel('消息', { exact: true })).toHaveCount(0)
   await accessible(page)
-  await button(page, '工作区导航').click()
-  await button(page, '设置').click()
-  await button(page, '深色').click()
-  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.getByLabel('邮箱').fill('test@example.test')
+  await button(page, '注册账号').click()
+  await expect(page.getByLabel('姓名')).toBeVisible()
+  await button(page, '已有账号，去登录').click()
+  await expect(page.getByLabel('邮箱')).toHaveValue('test@example.test')
+  await button(page, '继续').click()
+  await page.route('**/mikka/api/auth/sign-in/email', (route) => route.fulfill({ status: 401 }))
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  await button(page, '登录').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.getByRole('button', { name: /更改/ }).click()
+  await expect(page.getByLabel('邮箱')).toHaveValue('test@example.test')
   await accessible(page)
 })
-test('shared workspace opens a standalone thread, reads pulls and changes settings', async ({ page }) => {
+async function mockWorkspace(page: Page, signedIn = true) {
+  const team = { ...workspace, id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
+  let current = workspace
   const actions: string[] = []
   const suggestionMethods: string[] = []
   let auto = false
@@ -56,12 +60,21 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await context.route('**/mikka/api/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
+    if (path.endsWith('/auth/sign-in/email')) {
+      signedIn = true
+      return route.fulfill({ json: { user: { id: user } } })
+    }
+    if (!signedIn) return route.fulfill({ status: 401 })
+    if (path.endsWith('/auth/sign-out')) {
+      signedIn = false
+      return route.fulfill({ json: { success: true } })
+    }
     if (path.endsWith('/switcher'))
       return route.fulfill({
         json: {
           currentAccountId: user,
-          workspace,
-          accounts: [{ id: user, email: 'test@example.test', choices: [workspace] }],
+          workspace: current,
+          accounts: [{ id: user, email: 'test@example.test', choices: [workspace, team] }],
         },
       })
     if (path.endsWith('/ticket'))
@@ -76,6 +89,13 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
     }
     const { action, args } = request.postDataJSON()
     actions.push(action)
+    if (action === 'workspace.switchWorkspace') {
+      expect(args).toEqual([{ workspaceId: team.id, accountId: user }])
+      current = team
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { ok: true, data: { workspaceId: team.id } } },
+      })
+    }
     if (action === 'agents.sendIssueThreadReply') {
       await reply
       return route.fulfill({
@@ -152,6 +172,188 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
     }
     return route.fulfill({ json: { version: 1, ok: true, result: responses[action] } })
   })
+  return {
+    actions,
+    suggestionMethods,
+    sockets,
+    finishReply,
+    expire: () => {
+      signedIn = false
+    },
+  }
+}
+
+test('sign-in restores the requested thread and workspace changes survive reload until logout', async ({
+  page,
+}) => {
+  const session = await mockWorkspace(page, false)
+  await page.goto('/?view=thread%3A' + id)
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  async function signIn() {
+    await page.getByLabel('邮箱').fill('test@example.test')
+    await button(page, '继续').click()
+    await expect(page.getByLabel('密码')).toBeFocused()
+    await page.getByLabel('密码').fill(crypto.randomUUID())
+    await button(page, '登录').click()
+  }
+  await signIn()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await page.goto('/')
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(button(page, '切换工作区')).toContainText('研发工作区')
+  await expect(page.getByText('检查文档内容')).toHaveCount(0)
+  await page.reload()
+  await expect(button(page, '切换工作区')).toContainText('研发工作区')
+  await page.getByRole('navigation').getByText('收件箱').click()
+  await expect(page.getByText('今天暂无建议')).toBeVisible()
+  session.expire()
+  await button(page, '刷新建议').click()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await signIn()
+  await expect(page.getByText('今天暂无建议')).toBeVisible()
+  await button(page, '账号菜单').click()
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+})
+
+test('a failed account refresh after adding an identity cannot reopen the previous workspace', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.goto('/?view=thread%3A' + id)
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: '添加账号' }).click()
+  await page.getByLabel('邮箱').fill('other@example.test')
+  await button(page, '继续').click()
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  const other = crypto.randomUUID()
+  await page.route('**/auth/sign-in/email', (route) => route.fulfill({ json: { user: { id: other } } }))
+  let available = false
+  const team = { ...workspace, id: crypto.randomUUID(), name: '新账号工作区' }
+  await page.route('**/workspace/switcher', (route) =>
+    available
+      ? route.fulfill({
+          json: {
+            currentAccountId: other,
+            workspace: team,
+            accounts: [{ id: other, email: 'other@example.test', choices: [team] }],
+          },
+        })
+      : route.fulfill({ status: 503 }),
+  )
+  await button(page, '登录').click()
+  await expect(button(page, '重试')).toBeVisible()
+  await expect(button(page, '返回当前账号')).toHaveCount(0)
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  available = true
+  await button(page, '重试').click()
+  await expect(button(page, '切换工作区')).toContainText(team.name)
+  await expect(page.getByText('检查文档内容')).toHaveCount(0)
+})
+
+test('an accepted dispatch keeps its draft until the original receipt is confirmed', async ({ page }) => {
+  await mockWorkspace(page)
+  const submissions: string[] = []
+  await page.route('**/mikka/api/agents**', (route) => {
+    submissions.push(route.request().headers()['x-mikka-submission-id'])
+    return route.fulfill({ status: 202, json: { sessionId: id, deliveryId: directoryId } })
+  })
+  let reads = 0
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'issues.getDispatchedTaskReceipt') return route.fallback()
+    expect(args).toEqual([{ workspaceId: workspace.id, botId: bot.id, requestId: submissions[0] }])
+    reads++
+    if (reads === 2) return route.fulfill({ status: 503 })
+    const result =
+      reads === 1
+        ? null
+        : {
+            version: 1,
+            identifier: 'TEST-42',
+            taskId: id,
+            dispatch: { sourceEventId: directoryId, botId: bot.id },
+          }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('核对构建结果')
+  await button(page, '发送').click()
+  await expect(button(page, '查询回执')).toBeVisible()
+  await expect(page.getByText(/已提交/)).toHaveCount(0)
+  await page.getByRole('navigation').getByText('收件箱').click()
+  await page.getByRole('navigation').getByText('新建线程').click()
+  await button(page, '查询回执').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(input).toHaveValue('核对构建结果')
+  await button(page, '查询回执').click()
+  await expect(page.getByText(/已提交TEST-42/)).toBeVisible()
+  await expect(input).toHaveValue('')
+  expect(submissions).toHaveLength(1)
+})
+
+test('a manual automation run retains its request across tabs and actions on other rows', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const first = {
+    id,
+    version: 1,
+    owner_id: user,
+    status: 'active',
+    next_at: null,
+    definition: { title: '周报', timezone: 'UTC', timing: { kind: 'manual' } },
+  }
+  const second = { ...first, id: directoryId, definition: { ...first.definition, title: '月报' } }
+  const requests: string[] = []
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'automations.listAutomations')
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { schedules: [first, second], nextCursor: null } },
+      })
+    if (action !== 'automations.runAutomationNow') return route.fallback()
+    requests.push(args[0].requestId)
+    if (requests.length === 1) {
+      await pending
+      return route.fulfill({ status: 503 })
+    }
+    const schedule = args[0].scheduleId === id ? first : second
+    return route.fulfill({
+      json: { version: 1, ok: true, result: { schedule, replayed: schedule === first } },
+    })
+  })
+  await page.goto('/?view=automations')
+  const run = button(page, '立即运行')
+  await run.first().click()
+  await expect.poll(() => requests.length).toBe(1)
+  const nav = page.getByRole('navigation')
+  await nav.getByText('收件箱').click()
+  await nav.getByText('自动化').click()
+  await expect(run.first()).toBeDisabled()
+  release()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await run.last().click()
+  await expect(page.getByText('已提交运行请求')).toBeVisible()
+  await run.first().click()
+  await expect.poll(() => requests.length).toBe(3)
+  expect(requests[0]).toBeTruthy()
+  expect(requests[1]).not.toBe(requests[0])
+  expect(requests[2]).toBe(requests[0])
+})
+
+test('shared workspace opens a standalone thread, reads pulls and changes settings', async ({ page }) => {
+  const { actions, suggestionMethods, sockets, finishReply } = await mockWorkspace(page)
   await page.goto('/')
   await expect(button(page, '添加图片')).toBeVisible()
   await button(page, '命令').click()
@@ -162,7 +364,7 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await button(page, '线程上下文').click()
   await expect(page.getByRole('link', { name: '修订' })).toBeVisible()
   expect(actions).not.toContain('agents.setThreadPullMergeWhenReady')
-  const second = await context.newPage()
+  const second = await page.context().newPage()
   await second.goto(page.url())
   await button(second, '线程上下文').click()
   await expect(button(second, '检查通过后合并')).toBeVisible()
@@ -179,7 +381,7 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await button(page, '发送').click()
   await expect.poll(() => actions).toContain('agents.sendIssueThreadReply')
   const navigation = page.getByRole('navigation', { name: '工作区', exact: true })
-  await navigation.getByText('今日建议').click()
+  await navigation.getByText('收件箱').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   await navigation.getByText('校对文档').click()
   await expect(editor).not.toBeEditable()
@@ -189,13 +391,38 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   expect(actions).toContain('preferences.reportTimeZone')
   expect(actions).not.toContain('agents.syncThreadPullMerges')
   await accessible(page)
-  await navigation.getByText('今日建议').click()
+  await navigation.getByText('收件箱').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   expect(suggestionMethods).toEqual(['GET', 'GET'])
   await button(page, '刷新建议').click()
   await expect.poll(() => suggestionMethods).toEqual(['GET', 'GET', 'POST', 'GET'])
-  await navigation.getByText('设置').click()
+  await button(page, '切换工作区').click()
+  await expect(page.getByRole('menuitem', { name: /测试工作区/ })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '退出登录' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await button(page, '账号菜单').click()
+  await expect(page.getByRole('menuitem', { name: '退出登录' })).toBeVisible()
+  await page.getByRole('menuitem', { name: '设置' }).click()
   await page.getByLabel('时区', { exact: true }).click()
   await page.getByRole('option', { name: 'UTC', exact: true }).click()
   await expect.poll(() => actions).toContain('preferences.setTimeZone')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, '深色').click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await accessible(page)
+  await button(page, '工作区导航').click()
+  await button(page, '新建线程').click()
+  await button(page, '分析代码').click()
+  const input = page.getByLabel('消息', { exact: true })
+  await expect(input).toHaveValue(/分析/)
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await input.press('Shift+Enter')
+  await button(page, '工作区导航').click()
+  await expect(button(page, '切换工作区')).toBeVisible()
+  await expect(button(page, '账号菜单')).toBeVisible()
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: '添加账号' }).click()
+  await button(page, '返回当前账号').click()
+  await expect(input).toHaveValue(/分析/)
+  await accessible(page)
 })
