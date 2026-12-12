@@ -2,14 +2,14 @@ import { globSync, readFileSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { strict as assert } from 'node:assert'
 import { parse } from 'yaml'
-import { inspect, checkPackages, checkTheme } from './rules.mjs'
+import { inspect, checkPackages, checkTheme, checkWorkspaceStyles } from './rules.mjs'
 
 const read = (file) => readFileSync(file, 'utf8')
 const registry = JSON.parse(read('packages/ui/registry.json'))
 const ui = JSON.parse(read('packages/ui/package.json'))
 assert.deepEqual(
   ui.exports,
-  { '.': './src/index.ts', './theme.css': './src/theme.css' },
+  { '.': './src/index.ts', './theme.css': './src/theme.css', './workspace.css': './src/workspace.css' },
   'U01 review public UI exports',
 )
 assert(Object.keys(registry).length, 'U01 empty component registry')
@@ -22,6 +22,10 @@ assert(sources.length, 'No workspace sources checked')
 for (const file of sources) {
   const name = file.parentPath + '/' + file.name
   if (name === 'packages/ui/src/theme.css') continue
+  if (name === 'packages/ui/src/workspace.css') {
+    errors.push(...checkWorkspaceStyles(read(name)))
+    continue
+  }
   if (!/\.[cm]?[jt]sx?$/.test(name)) {
     errors.push('U02 unexpected source or stylesheet ' + name)
     continue
@@ -34,7 +38,13 @@ const licenses = JSON.parse(
 )
 const reviewed = new Set(['MIT', 'Apache-2.0', 'BSD-3-Clause', 'BlueOak-1.0.0', 'ISC', 'MPL-2.0'])
 for (const license of Object.keys(licenses)) {
-  if (!reviewed.has(license)) errors.push('S02 review license ' + license)
+  const reviewedPackages = {
+    'OFL-1.1': '@fontsource-variable/inter',
+    Unlicense: 'isbot',
+    '(AFL-2.1 OR BSD-3-Clause)': 'json-schema',
+  }
+  if (!reviewed.has(license) && licenses[license].some((p) => reviewedPackages[license] !== p.name))
+    errors.push('S02 review license ' + license)
 }
 assert(read('packages/ui/notices/LICENSE.shadcn.md').includes('Copyright (c) 2023 shadcn'))
 for (const [name, item] of Object.entries(registry)) {
@@ -46,7 +56,9 @@ for (const [name, item] of Object.entries(registry)) {
     name + ' license drift',
   )
   assert(
-    reviewed.has(item.presentationLicense) &&
+    (reviewed.has(item.presentationLicense) ||
+      (item.presentationLicense === 'https://www.shadcn.io/terms' &&
+        /^https:\/\/www\.shadcn\.io\/r\/ui-sdk\/[a-z-]+\.json$/.test(item.presentation))) &&
       item.adaptation &&
       new URL(item.presentation).protocol === 'https:',
     name + ' provenance',

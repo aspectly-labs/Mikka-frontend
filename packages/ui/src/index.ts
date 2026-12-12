@@ -1,1 +1,7 @@
 export { Button } from './button'
+export { Modal } from './dialog'
+export { Picker } from './select'
+export { Input } from './input'
+export { ImagePicker } from './file-input'
+export { SplitView } from './resizable'
+export { MessageInput } from './trigger-menu'

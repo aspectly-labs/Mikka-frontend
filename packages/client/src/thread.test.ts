@@ -1,0 +1,81 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { api } from './index'
+import { detail, mergeHistory, prepend, type Position } from './thread'
+
+const id = crypto.randomUUID()
+const position: Position = { id, runId: id, seq: -1, lane: 0, at: '2026-12-01T08:00:00.123456Z' }
+const chunk = { at: '2026-12-01T08:00:00.123Z', chunk: { type: 'text-delta', delta: 'ok' } }
+const view = detail.parse({
+  thread: {
+    id,
+    threadId: id,
+    latestRunId: id,
+    status: 'running',
+    prompt: 'question',
+    stopping: false,
+    ownedByCurrentUser: true,
+    replyAvailable: true,
+    detail: {},
+  },
+  historyPage: { chain: id, count: 501, before: position, latest: { ...position, seq: 500 }, append: false },
+  chunks: [],
+  messages: [],
+  chunksAppend: false,
+  chunkCursor: null,
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+it('preserves the older cursor and prompt for an append, discards stale history on reset', () => {
+  const delta = {
+    ...view,
+    thread: { ...view.thread, prompt: '' },
+    promptOmitted: true,
+    chunks: [chunk],
+    historyPage: { ...view.historyPage, count: 502, before: null, append: true },
+  }
+  const next = mergeHistory(view, delta)
+  expect(next.historyPage.before).toEqual(position)
+  expect(next.thread.prompt).toBe('question')
+  expect(next.chunks).toEqual([chunk])
+  expect(mergeHistory(next, view)).toEqual(view)
+  expect(() => mergeHistory(next, delta)).toThrow()
+  expect(() =>
+    mergeHistory(view, { ...delta, historyPage: { ...delta.historyPage, chain: 'different' } }),
+  ).toThrow()
+})
+it('prepends a fork once, only at the original cursor in the same chain', () => {
+  const page = { chain: id, chunks: [chunk], messages: [], before: null }
+  expect(prepend(view, page, { ...position, seq: 0 })).toBe(view)
+  expect(prepend(view, { ...page, chain: 'another' }, position)).toBe(view)
+  const next = prepend(view, page, position)
+  expect(next.chunks).toEqual([chunk])
+  expect(prepend(next, page, position)).toBe(next)
+})
+it('round trips the independent directory cursor through a filtered empty page', async () => {
+  const cursor = { id, kind: 'run', at: position.at, pinned: false }
+  const send = vi.fn(async () => Response.json({ version: 1, ok: true, result: { items: [], cursor } }))
+  vi.stubGlobal('fetch', send)
+  await api.directory((await api.directory(null)).cursor)
+  expect(send).toHaveBeenLastCalledWith(
+    '/mikka/api/rpc',
+    expect.objectContaining({
+      body: JSON.stringify({
+        version: 1,
+        action: 'task-runs.listConversations',
+        args: [{ cursor: { id, kind: 'run', at: position.at, pinned: false } }],
+      }),
+    }),
+  )
+})
+it('does not read suggestions after an unexpected refresh status', async () => {
+  const send = vi.fn(async () => Response.json({ groups: [] }))
+  vi.stubGlobal('fetch', send)
+  await expect(api.refreshSuggestions('Asia/Shanghai', 'zh-CN')).rejects.toMatchObject({ status: 502 })
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(send).toHaveBeenCalledWith(
+    '/mikka/api/suggestions?tz=Asia%2FShanghai&locale=zh-CN',
+    expect.objectContaining({ method: 'POST' }),
+  )
+})

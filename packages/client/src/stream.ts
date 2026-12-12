@@ -1,0 +1,73 @@
+import type { ClientSession, SessionStreamEvent } from 'eve/client'
+import { ApiError } from './error'
+
+export type Submission = {
+  id: string
+  botId: string
+  owner: string
+  workspace: string
+  text: string
+  mentions?: { kind: 'bot'; id: string; label: string; start: number; end: number }[]
+  image?: { data: string; mediaType: string }
+}
+type Created = Awaited<ReturnType<ClientSession['send']>>
+
+export async function send(input: Submission, signal: AbortSignal): Promise<Created> {
+  const { Client, ClientError } = await import('eve/client')
+  const client = new Client({ baseUrl: '/mikka/api/agents?botId=' + encodeURIComponent(input.botId) })
+  try {
+    const { delivery } = await client.sessions.create({
+      message: input.image
+        ? [
+            { type: 'text', text: input.text },
+            { type: 'file', ...input.image },
+          ]
+        : input.text,
+      clientContext: {
+        expectedOwnerId: input.owner,
+        expectedWorkspaceId: input.workspace,
+        botId: input.botId,
+        ...(input.mentions?.length ? { mentions: input.mentions } : {}),
+      },
+      headers: { 'x-mikka-submission-id': input.id },
+      signal,
+    })
+    return delivery
+  } catch (error) {
+    if (ClientError.is(error)) throw new ApiError(error.code === 'submissionConflict' ? 409 : error.status)
+    throw error
+  }
+}
+
+// Eve owns event ordering and resumption. Keep only the active delivery's visible text.
+export async function follow(delivery: Created, signal: AbortSignal, render: (text: string) => void) {
+  const parts = new Map<string, string>()
+  for await (const event of delivery.stream({ signal })) {
+    signal.throwIfAborted()
+    if (
+      event.type === 'delivery.settled' &&
+      event.data.deliveryId === delivery.deliveryId &&
+      ['failed', 'refused'].includes(event.data.outcome)
+    )
+      throw new ApiError(422)
+    if (appendText(parts, event)) render([...parts.values()].join('\n\n'))
+  }
+}
+export function appendText(parts: Map<string, string>, event: SessionStreamEvent) {
+  if (
+    event.type === 'content.completed' &&
+    event.data.kind === 'text' &&
+    typeof event.data.value === 'string'
+  ) {
+    parts.set(event.data.partId, event.data.value)
+    return true
+  }
+  if (event.type === 'content.delta') {
+    const { kind, partId, delta } = event.data
+    if (kind === 'text' || parts.has(partId)) {
+      parts.set(partId, (parts.get(partId) ?? '') + delta)
+      return true
+    }
+  }
+  return false
+}
