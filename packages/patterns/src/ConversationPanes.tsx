@@ -57,8 +57,19 @@ function restore(key: string, owner: string): Layout {
 }
 
 function weave(order: string[], owned: string[], next: string[]) {
-  const at = order.findIndex((id) => owned.includes(id))
-  return [...order.slice(0, at), ...next, ...order.slice(at).filter((id) => !owned.includes(id))]
+  const queue = [...next]
+  const woven = order.flatMap((id) => {
+    if (!owned.includes(id)) return [id]
+    const replacement = queue.shift()
+    return replacement ? [replacement] : []
+  })
+  return [...woven, ...queue]
+}
+
+function insert(order: string[], target: string, owned: string[]) {
+  const at = order.findLastIndex((id) => owned.includes(id))
+  if (at < 0) return [...order, target]
+  return [...order.slice(0, at + 1), target, ...order.slice(at + 1)]
 }
 
 function focusedControl() {
@@ -166,7 +177,7 @@ export function ConversationPanes({
     const owned = layout[place].tabs
     setLayout({
       ...layout,
-      order: order.includes(target) ? order : [...order, target],
+      order: order.includes(target) ? order : insert(order, target, owned),
       [place]: { tabs: owned.includes(target) ? owned : [...owned, target], active: target },
       visible: visible || place === 'side',
       focus: place,

@@ -893,7 +893,7 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
       .evaluateAll((nodes) =>
         nodes
           .map((node) => node.getAttribute('aria-label'))
-          .filter((name): name is string => ['聊天', '工具', '校对文档'].includes(name ?? '')),
+          .filter((name): name is string => ['聊天', '工具', '校对文档', '主区工具'].includes(name ?? '')),
       )
   const mergedThread = main.getByRole('button', { name: '校对文档', exact: true })
   await mergedThread.press('Shift+ArrowLeft')
@@ -929,6 +929,17 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
   await expect(addMain).toBeFocused()
   const mainTools = main.getByRole('button', { name: '主区工具', exact: true })
   await expect(mainTools).toHaveAttribute('aria-current', 'page')
+  await page.setViewportSize({ width: 767, height: 820 })
+  expect(await mergedOrder()).toEqual(['聊天', '主区工具', '校对文档', '工具'])
+  await mergedThread.press('Shift+ArrowLeft')
+  expect(await mergedOrder()).toEqual(['聊天', '校对文档', '主区工具', '工具'])
+  await page.setViewportSize({ width: 1440, height: 901 })
+  await mainTools.click()
+  await mainTools.press('Shift+ArrowLeft')
+  await page.setViewportSize({ width: 767, height: 820 })
+  expect(await mergedOrder()).toEqual(['主区工具', '校对文档', '聊天', '工具'])
+  await page.setViewportSize({ width: 1440, height: 901 })
+  await expect(sideThread).toBeVisible()
   await mainTools.press('Delete')
   await expect(main.getByRole('button', { name: '聊天', exact: true })).toBeFocused()
   await side.getByRole('button', { name: '校对文档', exact: true }).press('Delete')
