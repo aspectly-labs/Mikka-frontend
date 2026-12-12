@@ -72,7 +72,7 @@ export function WorkspaceTabBar({
     if (next === index || next < 0 || next >= tabs.length) return
     const id = tabs[index]
     replace(tabs.toSpliced(index, 1).toSpliced(next, 0, id), active)
-    focus(id)
+    requestAnimationFrame(() => (refs.current.get(id) ?? refs.current.get(active))?.focus())
   }
   function navigate(event: KeyboardEvent, index: number) {
     const { key } = event
