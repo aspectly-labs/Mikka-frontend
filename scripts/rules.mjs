@@ -132,7 +132,7 @@ export function inspect(file, source, registry) {
         reject(node, 'A01', 'Client and contracts must be UI independent')
       return
     }
-    if (inClient && ['zod', 'eve/client'].includes(name)) return
+    if (inClient && ['zod', 'zod/mini', 'eve/client'].includes(name)) return
     if (file.endsWith('.test.ts') && name === 'vitest') return
     if (
       layer === 'packages/patterns' &&
