@@ -8,7 +8,19 @@ import { pages } from './NavigationSidebar'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
 
-function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView; pulls: boolean }) {
+function WorkspaceLinks({
+  scope,
+  open,
+  route,
+  pulls,
+}: {
+  scope: string
+  open: OpenView
+  route?: OpenView
+  pulls: boolean
+}) {
+  // The heading browses the directory beside the conversation; only PR rows need the full thread view.
+  const rowOpen = pulls && route ? route : open
   const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
   const list = useDirectory(scope, filters)
   const rows = (list.data?.pages ?? [])
@@ -33,7 +45,7 @@ function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView;
       )}
       {list.isSuccess &&
         rows.map((item) => (
-          <ThreadLink key={item.directoryId} item={item} open={open}>
+          <ThreadLink key={item.directoryId} item={item} open={rowOpen}>
             <span className="truncate">
               {pulls ? item.pulls?.find((p) => p.state === 'open')?.title || item.title : item.title}
             </span>
@@ -161,7 +173,7 @@ export function ContextPanel({
           {summary && bot && (
             <>
               <WorkspaceLinks scope={scope} open={open} pulls={false} />
-              <WorkspaceLinks scope={scope} open={route} pulls />
+              <WorkspaceLinks scope={scope} open={open} route={route} pulls />
               {env && (
                 <section className="space-y-2">
                   <h3 className="text-muted-foreground">工作环境</h3>
