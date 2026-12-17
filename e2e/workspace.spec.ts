@@ -1031,7 +1031,9 @@ test('a PR row in the Bot overview opens the full thread view with merge control
   const context = page.getByRole('complementary', { name: '上下文' })
   await context.getByRole('button', { name: '修订草稿' }).click()
   await expect(
-    page.getByRole('navigation', { name: '工作区标签' }).getByRole('button', { name: '校对文档', exact: true }),
+    page
+      .getByRole('navigation', { name: '工作区标签' })
+      .getByRole('button', { name: '校对文档', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(button(page, '检查通过后合并')).toBeVisible()
 })
