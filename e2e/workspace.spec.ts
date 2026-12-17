@@ -1029,12 +1029,20 @@ test('a PR row in the Bot overview opens the full thread view with merge control
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   const context = page.getByRole('complementary', { name: '上下文' })
+  const workspaceTabs = page.getByRole('navigation', { name: '工作区标签' })
+  const coordinator = workspaceTabs.getByRole('button', { name: 'Coordinator', exact: true })
+  await context.getByRole('button', { name: '开放的 PR', exact: true }).click()
+  await expect(coordinator).toHaveAttribute('aria-current', 'page')
+  const side = page.getByRole('navigation', { name: '侧栏标签' })
+  await expect(side.getByRole('button', { name: 'PR', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'PR', exact: true })).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).not.toBe('pulls')
+  await side.getByRole('button', { name: '工具', exact: true }).click()
   await context.getByRole('button', { name: '修订草稿' }).click()
-  await expect(
-    page
-      .getByRole('navigation', { name: '工作区标签' })
-      .getByRole('button', { name: '校对文档', exact: true }),
-  ).toHaveAttribute('aria-current', 'page')
+  await expect(workspaceTabs.getByRole('button', { name: '校对文档', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   await expect(button(page, '检查通过后合并')).toBeVisible()
 })
 
