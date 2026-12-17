@@ -1009,6 +1009,33 @@ test('focus stays on the close control across the merged breakpoint', async ({ p
   await expect(mainTools).toHaveCount(0)
 })
 
+test('a PR row in the Bot overview opens the full thread view with merge controls', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'task-runs.listConversations' || args[0]?.pullState !== 'open') return route.fallback()
+    const row = {
+      kind: 'run',
+      title: '校对文档',
+      threadId: id,
+      id: directoryId,
+      botId: null,
+      state: 'idle',
+      unread: false,
+      pulls: [{ url: 'https://github.com/example/docs/pull/42', title: '修订草稿', state: 'open' }],
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result: { items: [row], cursor: null } } })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const context = page.getByRole('complementary', { name: '上下文' })
+  await context.getByRole('button', { name: '修订草稿' }).click()
+  await expect(
+    page.getByRole('navigation', { name: '工作区标签' }).getByRole('button', { name: '校对文档', exact: true }),
+  ).toHaveAttribute('aria-current', 'page')
+  await expect(button(page, '检查通过后合并')).toBeVisible()
+})
+
 test('a long Bot conversation keeps its reading position when opening tools in either pane', async ({
   page,
 }) => {

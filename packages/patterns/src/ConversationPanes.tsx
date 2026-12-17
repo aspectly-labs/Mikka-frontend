@@ -290,6 +290,7 @@ export function ConversationPanes({
           threadId={threadId}
           environments={environments}
           open={choose}
+          route={open}
           tabs={ordered(layout[place])
             .filter((tab) => tab !== id)
             .map((tab) => ({ id: tab, label: name(tab) }))}

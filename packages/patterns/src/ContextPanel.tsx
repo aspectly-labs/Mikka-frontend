@@ -79,6 +79,7 @@ export function ContextPanel({
   bot,
   environments,
   open,
+  route,
   tabs,
   summary,
 }: {
@@ -87,6 +88,8 @@ export function ContextPanel({
   bot?: Bot
   environments: Environment[]
   open: OpenView
+  // PR rows need the owning thread's full view, where its merge controls live.
+  route: OpenView
   tabs: { id: string; label: string }[]
   summary: boolean
 }) {
@@ -158,7 +161,7 @@ export function ContextPanel({
           {summary && bot && (
             <>
               <WorkspaceLinks scope={scope} open={open} pulls={false} />
-              <WorkspaceLinks scope={scope} open={open} pulls />
+              <WorkspaceLinks scope={scope} open={route} pulls />
               {env && (
                 <section className="space-y-2">
                   <h3 className="text-muted-foreground">工作环境</h3>
