@@ -989,6 +989,26 @@ test('a merged side tab closes to the first survivor in the latest order', async
   await expect(side.getByRole('button', { name: 'PR', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
+test('focus stays on the close control across the merged breakpoint', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const main = page.getByRole('navigation', { name: '对话标签' })
+  await main.getByRole('button', { name: '对话标签添加工具', exact: true }).click()
+  const mainTools = main.getByRole('button', { name: '主区工具', exact: true })
+  await expect(mainTools).toHaveAttribute('aria-current', 'page')
+  await page.setViewportSize({ width: 767, height: 820 })
+  const close = main.getByRole('button', { name: '关闭 主区工具', exact: true })
+  await close.focus()
+  await expect(close).toBeFocused()
+  await page.setViewportSize({ width: 768, height: 820 })
+  await expect(page.getByRole('navigation', { name: '侧栏标签' })).toBeVisible()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(mainTools).toHaveCount(0)
+})
+
 test('a long Bot conversation keeps its reading position when opening tools in either pane', async ({
   page,
 }) => {
