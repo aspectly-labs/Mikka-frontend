@@ -195,17 +195,19 @@ export function ConversationPanes({
     const merged = narrow && visible
     function replace(tabs: string[], active: string) {
       if (!merged) {
+        const reordered = tabs.length === group.tabs.length
         setLayout({
           ...layout,
-          order: weave(order, group.tabs, tabs),
+          order: reordered
+            ? weave(order, group.tabs, tabs)
+            : order.filter((tab) => !group.tabs.includes(tab) || tabs.includes(tab)),
           [place]: { tabs, active },
           focus: place,
         })
         return
       }
-      const removed = [...main.tabs, ...side.tabs].filter((tab) => !tabs.includes(tab))
       function remaining(old: Group) {
-        const kept = old.tabs.filter((tab) => !removed.includes(tab))
+        const kept = tabs.filter((tab) => old.tabs.includes(tab))
         const fallback = kept.includes(old.active) ? old.active : kept[0]
         return { tabs: kept, active: kept.includes(active) ? active : fallback }
       }

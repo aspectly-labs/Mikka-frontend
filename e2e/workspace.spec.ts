@@ -942,6 +942,10 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
   await expect(sideThread).toBeVisible()
   await mainTools.press('Delete')
   await expect(main.getByRole('button', { name: '聊天', exact: true })).toBeFocused()
+  await page.setViewportSize({ width: 767, height: 820 })
+  await expect.poll(mergedOrder).toEqual(['校对文档', '聊天', '工具'])
+  await page.setViewportSize({ width: 1440, height: 901 })
+  await expect(sideThread).toBeVisible()
   await side.getByRole('button', { name: '校对文档', exact: true }).press('Delete')
   const tools = side.getByRole('button', { name: '工具', exact: true })
   await expect(tools).toBeFocused()
@@ -951,6 +955,38 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
   await button(page, '线程上下文').press('Enter')
   await expect(button(page, '线程上下文')).toBeFocused()
   await accessible(page)
+})
+
+test('a merged side tab closes to the first survivor in the latest order', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await page.getByRole('searchbox', { name: '查找工作线程' }).fill('文档')
+  await page.getByRole('complementary', { name: '上下文' }).getByText('校对文档').click()
+  const side = page.getByRole('navigation', { name: '侧栏标签' })
+  await side.getByText('工具').click()
+  await button(page, '打开PR').click()
+  await expect(page.getByRole('heading', { name: 'PR' })).toBeVisible()
+  await page.setViewportSize({ width: 767, height: 820 })
+  const merged = page.getByRole('navigation', { name: '对话标签' })
+  const order = () =>
+    merged
+      .getByRole('button')
+      .evaluateAll((nodes) =>
+        nodes
+          .map((node) => node.getAttribute('aria-label'))
+          .filter((name): name is string => ['聊天', '工具', '校对文档', 'PR'].includes(name ?? '')),
+      )
+  const pulls = merged.getByRole('button', { name: 'PR', exact: true })
+  await pulls.press('Shift+ArrowLeft')
+  await pulls.press('Shift+ArrowLeft')
+  await expect.poll(order).toEqual(['聊天', 'PR', '工具', '校对文档'])
+  await merged.getByRole('button', { name: '校对文档', exact: true }).click()
+  await merged.getByRole('button', { name: '聊天', exact: true }).click()
+  await merged.getByRole('button', { name: '校对文档', exact: true }).hover()
+  await merged.getByRole('button', { name: '关闭 校对文档', exact: true }).click()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(side.getByRole('button', { name: 'PR', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
 test('a long Bot conversation keeps its reading position when opening tools in either pane', async ({
