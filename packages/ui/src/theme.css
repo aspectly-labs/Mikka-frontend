@@ -1,6 +1,6 @@
 /* shadcn/ui neutral, see ../notices/LICENSE.shadcn.md and the component registry. */
 @import 'tailwindcss';
-@source "./";
+@source "./button.tsx";
 :root {
   color-scheme: light;
   --background: oklch(1 0 0);
@@ -93,5 +93,16 @@
 @layer base {
   body {
     @apply bg-background text-foreground;
+  }
+}
+@layer components {
+  .btn {
+    @apply min-h-8 justify-center gap-1.5 px-2.5 text-sm whitespace-nowrap;
+  }
+  .btn[data-slot='button'] {
+    @apply shrink-0 rounded-lg border border-transparent;
+  }
+  .btn[data-variant='primary'] {
+    @apply bg-primary text-primary-foreground hover:bg-primary/90;
   }
 }

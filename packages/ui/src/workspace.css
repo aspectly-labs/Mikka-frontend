@@ -1,0 +1,216 @@
+@import './theme.css';
+@source './';
+@source '../../patterns/src';
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground text-sm antialiased;
+    font-family: 'Inter Variable', 'PingFang SC', system-ui, sans-serif;
+  }
+  :focus-visible {
+    @apply outline-2 outline-ring outline-offset-2;
+  }
+  svg.lucide {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex-shrink: 0;
+    stroke-width: 1.8;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+@layer components {
+  .brand {
+    @apply inline-flex size-7 shrink-0 items-center justify-center text-foreground;
+  }
+  .btn {
+    @apply inline-flex shrink-0 items-center justify-center gap-2 min-w-0 max-w-full min-h-9 px-3 rounded-lg font-medium cursor-pointer hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground;
+  }
+  .btn:is(:disabled, [aria-disabled='true']) {
+    @apply cursor-default opacity-50;
+  }
+  .btn[data-variant='icon'] {
+    @apply size-9 p-0 text-muted-foreground hover:text-foreground;
+  }
+  .btn[data-variant='primary'],
+  .btn[data-variant='send'] {
+    @apply bg-primary text-primary-foreground hover:bg-primary/80;
+  }
+  .btn[data-variant='send'] {
+    @apply rounded-full size-9 p-0;
+  }
+  .btn[data-variant='row'] {
+    @apply w-full justify-start px-2.5 gap-3 text-left font-normal;
+  }
+  .btn[data-variant='row'][aria-current='page'],
+  .btn[aria-pressed='true'] {
+    @apply bg-foreground/8 text-sidebar-accent-foreground;
+  }
+  .btn[data-variant='outline'] {
+    @apply border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground;
+  }
+
+  .modal {
+    @apply flex flex-col shadow-lg;
+  }
+  .modal:not([data-side]) {
+    @apply left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl border;
+    width: min(26rem, 94vw);
+    max-height: 90dvh;
+  }
+  .modal[data-side] {
+    @apply inset-y-0;
+    width: min(21rem, 100vw);
+  }
+  .modal[data-side='left'] {
+    left: 0;
+  }
+  .modal[data-side='right'] {
+    right: 0;
+  }
+  .popup {
+    @apply bg-popover text-popover-foreground rounded-xl shadow-lg border p-1 overflow-auto z-50;
+    min-width: min(14rem, 85vw);
+    max-width: min(28rem, 90vw);
+    max-height: min(19rem, 45dvh);
+  }
+  .choice {
+    @apply flex gap-3 items-center rounded-md cursor-pointer px-3 py-2.5 break-all;
+  }
+  .choice:is([data-highlighted], [data-active], [aria-selected='true'], :hover) {
+    @apply bg-accent;
+  }
+  .choice[aria-disabled='true'] {
+    @apply opacity-50;
+  }
+  @media (pointer: coarse) {
+    .btn,
+    .choice {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    textarea,
+    input {
+      font-size: 1rem;
+    }
+  }
+}
+
+.composer-examples .btn {
+  @apply gap-1.5 rounded-full px-2 text-xs sm:px-3 sm:text-sm;
+}
+.composer-examples svg.lucide {
+  @apply size-4 text-muted-foreground;
+}
+.workspace-nav .btn[aria-current] {
+  @apply bg-foreground/8 text-foreground;
+}
+.workspace-nav svg.lucide {
+  @apply size-4;
+}
+@media (pointer: fine) {
+  .workspace-nav .btn {
+    @apply min-h-8 gap-2 rounded-md;
+    font-size: 0.8125rem;
+  }
+  .workspace-nav .btn[data-variant='icon'] {
+    @apply size-8;
+  }
+}
+.workspace-tabs .btn {
+  @apply min-h-0 h-7 rounded-md text-xs px-0 gap-1.5;
+}
+.workspace-tabs > .btn {
+  @apply w-7;
+}
+.workspace-tabs > .btn[data-variant='row'] {
+  @apply w-11 justify-center;
+}
+.workspace-tabs > div {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 224px;
+}
+.workspace-tabs > div:has(.workspace-tab[aria-current]) {
+  min-width: min(150px, 100% - 100px);
+}
+.workspace-tabs svg.lucide {
+  @apply size-4;
+}
+.workspace-tab {
+  @apply flex items-center rounded-md text-muted-foreground hover:bg-foreground/5;
+}
+.workspace-tab[aria-current='page'] {
+  @apply bg-background text-foreground shadow-sm ring-1 ring-inset ring-foreground/10 dark:bg-sidebar-accent;
+}
+.workspace-tab[aria-current='page'] .btn:first-child {
+  @apply font-semibold;
+}
+.workspace-tab .btn:first-child {
+  @apply flex-1 bg-transparent px-2 justify-start cursor-default;
+}
+.workspace-tab .btn[data-variant='icon'] {
+  @apply size-5 mr-0.5 hover:bg-foreground/10;
+}
+.workspace-tab .btn[data-variant='icon'] svg {
+  @apply size-3.5;
+}
+@media (pointer: fine) {
+  .workspace-tab:not(:hover) .btn[data-variant='icon']:not(:focus-visible) {
+    @apply w-0 opacity-0 pointer-events-none m-0 border-0;
+  }
+}
+@media (pointer: coarse) {
+  .workspace-tabs .btn {
+    @apply min-h-11 min-w-11;
+  }
+  .workspace-tab .btn:first-child {
+    @apply pl-2.5 pr-0;
+  }
+}
+
+.message {
+  @apply leading-7 text-base wrap-anywhere;
+}
+.message :is(ul, ol) {
+  @apply list-outside pl-6;
+}
+.message ul {
+  @apply list-disc;
+}
+.message ol {
+  @apply list-decimal;
+}
+.message a {
+  @apply underline text-primary;
+}
+.message :is(h1, h2, h3, h4) {
+  @apply font-semibold text-lg;
+}
+.message > * + * {
+  @apply mt-3;
+}
+.message pre {
+  @apply rounded-xl bg-muted overflow-auto p-4;
+}
+.message code {
+  @apply bg-muted rounded-sm px-1 text-sm;
+}
+.message blockquote {
+  @apply pl-3 border-l-2 text-muted-foreground;
+}
+.editor {
+  field-sizing: content;
+}
+.editor:focus {
+  outline: none;
+}

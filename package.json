@@ -8,6 +8,8 @@
   },
   "scripts": {
     "dev": "turbo dev",
+    "dev:web": "pnpm --filter @mikka/web dev --host 127.0.0.1 --mode workspace",
+    "dev:web:agent": "node scripts/dev-agent.mjs",
     "lint": "oxlint --deny-warnings apps packages scripts e2e .dependency-cruiser.cjs && prettier --check apps packages scripts e2e *.json *.ts .github/workflows .github/dependabot.yml .dependency-cruiser.cjs pnpm-workspace.yaml",
     "boundaries": "depcruise --config .dependency-cruiser.cjs apps packages && node scripts/policy.mjs",
     "check": "turbo check && tsc --noEmit",
