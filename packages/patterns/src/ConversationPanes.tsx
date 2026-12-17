@@ -72,22 +72,33 @@ function insert(order: string[], target: string, owned: string[]) {
   return [...order.slice(0, at + 1), target, ...order.slice(at + 1)]
 }
 
-function focusedControl() {
+type FocusTarget = { id: string; close: boolean }
+
+function focusedControl(): FocusTarget | null {
   const active = document.activeElement
-  return (
-    active?.closest('[data-tab]')?.getAttribute('data-tab') ??
-    (active?.closest('[data-context-toggle]') ? 'toggle' : null)
-  )
+  if (!(active instanceof HTMLElement)) return null
+  const tab = active.closest('[data-tab]')
+  if (tab) {
+    // The select button is first; a second button is the close control.
+    const buttons = tab.querySelectorAll('button')
+    return {
+      id: tab.getAttribute('data-tab') ?? '',
+      close: buttons.length > 1 && active === buttons[buttons.length - 1],
+    }
+  }
+  return active.closest('[data-context-toggle]') ? { id: 'toggle', close: false } : null
 }
 
-function control(id: string) {
-  return document.querySelector<HTMLElement>(
-    id === 'toggle' ? '[data-context-toggle] button' : `[data-tab="${id}"] button`,
-  )
+function control(target: FocusTarget) {
+  if (target.id === 'toggle') return document.querySelector<HTMLElement>('[data-context-toggle] button')
+  const buttons = document.querySelector(`[data-tab="${target.id}"]`)?.querySelectorAll<HTMLElement>('button')
+  if (!buttons?.length) return null
+  if (target.close && buttons.length > 1) return buttons[buttons.length - 1]
+  return buttons[0]
 }
 
-function focusControl(id: string, fallback: string) {
-  requestAnimationFrame(() => (control(id) ?? control(fallback))?.focus())
+function focusControl(target: FocusTarget, fallback: string) {
+  requestAnimationFrame(() => (control(target) ?? control({ id: fallback, close: false }))?.focus())
 }
 
 function usePeerTitle(scope: string, id: string) {
@@ -141,26 +152,30 @@ export function ConversationPanes({
   }, [key, layout])
   const selectedSide = narrow && visible && focus === 'side'
   const selected = selectedSide ? side.active : main.active
-  const resizeControl = useRef<string | null>(null)
-  const restoreControl = useRef<string | null>(null)
+  const resizeControl = useRef<{ target: FocusTarget; element: Element | null } | null>(null)
+  const restoreControl = useRef<FocusTarget | null>(null)
   // Capture before resize handlers let the media query update unmount the side strip.
   useLayoutEffect(() => {
     const capture = () => {
-      resizeControl.current = focusedControl()
+      const target = focusedControl()
+      resizeControl.current = target ? { target, element: document.activeElement } : null
     }
     addEventListener('resize', capture, true)
     return () => removeEventListener('resize', capture, true)
   }, [])
   useLayoutEffect(() => {
-    const id = resizeControl.current
+    const captured = resizeControl.current
     resizeControl.current = null
-    if (id) focusControl(id, main.active)
+    if (!captured) return
+    // A control that survives the breakpoint in place keeps focus by itself.
+    if (document.activeElement === captured.element) return
+    focusControl(captured.target, main.active)
     // The capture is only meaningful across the narrow breakpoint, not after unrelated tab activation.
   }, [narrow])
   useLayoutEffect(() => {
-    const id = restoreControl.current
+    const target = restoreControl.current
     restoreControl.current = null
-    if (id) focusControl(id, main.active)
+    if (target) focusControl(target, main.active)
   }, [visible, main.active])
   // Subscribe to the title loaded by ThreadScreen, including newly resolved historical rows.
   usePeerTitle(scope, main.active)
@@ -184,7 +199,7 @@ export function ConversationPanes({
     })
   }
   function hide() {
-    restoreControl.current = 'toggle'
+    restoreControl.current = { id: 'toggle', close: false }
     setLayout({ ...layout, visible: false, focus: 'main' })
   }
   function ordered(group: Group) {
@@ -230,7 +245,7 @@ export function ConversationPanes({
           onEmpty={
             place === 'side'
               ? (id) => {
-                  restoreControl.current = id
+                  restoreControl.current = { id, close: false }
                   setLayout({
                     ...layout,
                     side: { tabs: ['tools'], active: 'tools' },
