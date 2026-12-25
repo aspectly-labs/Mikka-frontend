@@ -1,11 +1,28 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { api, watchWorkspace, type Account, type Connection, type Detail } from '@mikka/client'
+import {
+  api,
+  isUpgradeRequired,
+  watchWorkspace,
+  type Account,
+  type Connection,
+  type Detail,
+  type ThreadRow,
+} from '@mikka/client'
 import { Modal, Button, Input, SplitView } from '@mikka/ui'
 import { PanelLeft, RefreshCw } from 'lucide-react'
-import { Auth, CreateResource, Icon, Notice, useAppearance, useMedia, openView } from './controls'
-import { Settings, Suggestions, useReportZone } from './Settings'
+import {
+  Auth,
+  CreateResource,
+  Icon,
+  Notice,
+  useAppearance,
+  useDisplayPreferences,
+  useMedia,
+  useReportZone,
+  openView,
+} from './controls'
 import { NavigationSidebar, pages } from './NavigationSidebar'
 import { Directory, EnvironmentList } from './Directory'
 import { NewThread } from './NewThread'
@@ -14,6 +31,9 @@ import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { ThreadScreen } from './ThreadScreen'
 import { ConversationPanes } from './ConversationPanes'
 import type { Draft } from './Composer'
+
+const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
+const Suggestions = lazy(() => import('./Settings').then((m) => ({ default: m.Suggestions })))
 
 const valid = (view: unknown): view is string =>
   typeof view === 'string' &&
@@ -32,6 +52,7 @@ function restore(scope: string) {
 
 export function ApplicationShell() {
   const expectedUser = useRef<string | null>(null)
+  const [upgradeError, setUpgradeError] = useState<unknown>(null)
   const session = useQuery({
     queryKey: ['account'],
     queryFn: async ({ signal }) => {
@@ -44,8 +65,39 @@ export function ApplicationShell() {
     },
   })
   const appearance = useAppearance()
+  useDisplayPreferences()
   const client = useQueryClient()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    const check = (error: unknown) => {
+      if (!isUpgradeRequired(error)) return
+      void client.cancelQueries()
+      setUpgradeError(error)
+    }
+    const unsubQuery = client.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'error') check(event.action.error)
+    })
+    const unsubMutation = client.getMutationCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'error') check(event.action.error)
+    })
+    return () => {
+      unsubQuery()
+      unsubMutation()
+    }
+  }, [client])
+
+  if (upgradeError || isUpgradeRequired(session.error)) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center p-6">
+        <div className="flex max-w-84 flex-col gap-4 rounded-xl border bg-card p-6">
+          <h1 className="text-lg font-semibold">需要更新客户端</h1>
+          <Notice error={upgradeError ?? session.error} />
+        </div>
+      </main>
+    )
+  }
+
   const failure = session.error && (
     <main className="p-6">
       <Notice error={session.error} retry={session.refetch} />
@@ -178,6 +230,8 @@ function Workspace({
   const { active } = tabState
   const navigate = useNavigate()
   const [modal, setModal] = useState<'account' | 'workspace' | 'bot' | 'environment' | 'nav'>()
+  const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
+  const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
   const [sidebar, setSidebar] = useState(() => {
     try {
       return localStorage.getItem(scope + ':sidebar') !== 'closed'
@@ -258,8 +312,8 @@ function Workspace({
     await client.resetQueries({ queryKey: ['account'] })
   }
   const session = useMutation({
-    mutationFn: async (target?: { id: string; accountId: string } | { name: string }) => {
-      if (target && 'name' in target) await api.createWorkspace(target.name)
+    mutationFn: async (target?: { id: string; accountId: string } | { name: string; key: string }) => {
+      if (target && 'name' in target) await api.createWorkspace(target.name, target.key)
       else if (target) await api.switchWorkspace(target.id, target.accountId)
       else await api.signOut()
     },
@@ -281,6 +335,17 @@ function Workspace({
         return { ...prev, [key]: { ...current, ...patch } }
       })
     }
+  }
+  const openSide = openView(selection, (view) => {
+    close()
+    setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
+  })
+  function createThread(environmentId?: string) {
+    const view = 'new:' + crypto.randomUUID()
+    if (environmentId) {
+      edit(view)({ dispatch: { agent: 'codex', cloud: false, environmentId } })
+    }
+    void select(view)
   }
   function conversation(key: string) {
     return (
@@ -317,6 +382,7 @@ function Workspace({
     const data = client.getQueryData<Detail>([scope, 'thread', view.slice(7)])
     return data?.thread.detail.name || '工作线程'
   }
+  const inConversation = !!(bot || threadId)
   const nav = (
     <NavigationSidebar
       account={account}
@@ -324,10 +390,13 @@ function Workspace({
       bots={list}
       active={active.startsWith('new:') ? 'new' : active}
       open={select}
+      openInSide={inConversation ? (item: ThreadRow) => void openSide(item) : undefined}
       create={() => setModal('bot')}
+      createThread={createThread}
       switchTo={(id, accountId) => session.mutate({ id, accountId })}
       createWorkspace={() => {
         session.reset()
+        setWorkspaceIntentKey(crypto.randomUUID())
         setModal('workspace')
       }}
       addAccount={() => setModal('account')}
@@ -335,16 +404,32 @@ function Workspace({
       busy={session.isPending}
     />
   )
+  const fallback = (
+    <p role="status" className="p-6 text-muted-foreground">
+      正在加载…
+    </p>
+  )
   const screen =
     active === 'settings' ? (
-      <Settings
-        account={account}
-        scope={scope}
-        appearance={appearance}
-        environments={envs}
-        create={() => setModal('environment')}
-        signOut={() => session.mutate(undefined)}
-      />
+      <Suspense fallback={fallback}>
+        <Settings
+          account={account}
+          scope={scope}
+          appearance={appearance}
+          bots={list}
+          environments={envs}
+          create={() => setModal('environment')}
+          createBot={() => setModal('bot')}
+          switchTo={(id, accountId) => session.mutate({ id, accountId })}
+          createWorkspace={() => {
+            session.reset()
+            setWorkspaceIntentKey(crypto.randomUUID())
+            setModal('workspace')
+          }}
+          addAccount={() => setModal('account')}
+          signOut={() => session.mutate(undefined)}
+        />
+      </Suspense>
     ) : active === 'new' || active.startsWith('new:') ? (
       <NewThread
         key={active}
@@ -358,16 +443,20 @@ function Workspace({
         open={select}
       />
     ) : active === 'tasks' || active === 'automations' ? (
-      <Planning
-        key={active}
-        account={account}
-        bots={list}
-        environments={envs}
-        scope={scope}
-        automation={active === 'automations' ? scheduleActions : undefined}
-      />
+      <Suspense fallback={fallback}>
+        <Planning
+          key={active}
+          account={account}
+          bots={list}
+          environments={envs}
+          scope={scope}
+          automation={active === 'automations' ? scheduleActions : undefined}
+        />
+      </Suspense>
     ) : active === 'threads' || active === 'pulls' ? (
-      <Directory key={active} scope={scope} pulls={active === 'pulls'} open={select} />
+      <Suspense fallback={fallback}>
+        <Directory key={active} scope={scope} pulls={active === 'pulls'} open={select} />
+      </Suspense>
     ) : active === 'environments' ? (
       <div className="overflow-y-auto h-full">
         <div className="mx-auto max-w-3xl px-6">
@@ -375,7 +464,9 @@ function Workspace({
         </div>
       </div>
     ) : active === 'suggestions' ? (
-      <Suggestions scope={scope} />
+      <Suspense fallback={fallback}>
+        <Suggestions scope={scope} />
+      </Suspense>
     ) : bots.isPending && !threadId ? (
       <p role="status" className="m-auto">
         正在加载 Bot…
@@ -390,6 +481,7 @@ function Workspace({
         environments={envs}
         narrow={narrow}
         selection={selection}
+        sideRequest={sideRequest}
         open={select}
         conversation={conversation}
         title={title}
@@ -450,12 +542,21 @@ function Workspace({
             onSubmit={(event) => {
               event.preventDefault()
               const name = String(new FormData(event.currentTarget).get('name')).trim()
-              if (name && !session.isPending) session.mutate({ name })
+              if (name && !session.isPending) session.mutate({ name, key: workspaceIntentKey })
             }}
           >
             <label className="grid gap-2">
               工作区名称
-              <Input name="name" required maxLength={120} disabled={session.isPending} />
+              <Input
+                name="name"
+                required
+                maxLength={120}
+                disabled={session.isPending}
+                onChange={() => {
+                  setWorkspaceIntentKey(crypto.randomUUID())
+                  session.reset()
+                }}
+              />
             </label>
             <Notice error={session.error} />
             <Button variant="primary" type="submit" disabled={session.isPending}>

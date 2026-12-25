@@ -28,9 +28,10 @@ Reserve `packages/patterns/src/<Name>.tsx` for each shared product pattern. Appl
 
 | Pattern | Reference or candidate | Review gap |
 | --- | --- | --- |
-| ApplicationShell, NavigationSidebar, ContextPanel | LobeHub panel behavior and Capy agent flows | Responsive layout and focus ownership |
-| WorkspaceTabBar | LobeHub TabBar | Overflow, close, reorder, focus and persistence |
-| ThreadScreen, Composer, ModelPicker | Capy flows, UI SDK and shared controls | Durable identity, event replay and scoped drafts |
+| ApplicationShell, NavigationSidebar, ContextPanel | Capy workspace/right rail and LobeHub resize mechanics | Responsive layout, L2/L3 menus and focus ownership |
+| WorkspaceTabBar | Flat single-level Capy tabs with LobeHub overflow/reorder mechanics | Overflow, close, reorder, focus and persistence |
+| Settings | Capy 4-group L2 navigation + live search + real L3 panels | Backend write endpoints for read-only capability sections |
+| ThreadScreen, FactoryFlow, Composer, ModelPicker | Capy & Warp Factory flows, UI SDK and shared controls | Durable identity, event replay and scoped drafts |
 | MessageRenderer | react-markdown candidate | Sanitization, links, resource isolation and streaming |
 | Diff and Terminal | Monaco diff editor and xterm.js candidates | Lazy loading, license, untrusted output and disposal |
 

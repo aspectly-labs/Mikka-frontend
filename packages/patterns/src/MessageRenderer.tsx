@@ -14,7 +14,7 @@ export function MessageRenderer({
   const [failed, setFailed] = useState(false)
   if (item.from === 'person')
     return (
-      <div className="ml-auto max-w-5/6 w-fit rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap wrap-anywhere text-base">
+      <div className="message-user ml-auto max-w-5/6 w-fit rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap wrap-anywhere text-base">
         {!!item.images &&
           (item.id
             ? Array.from({ length: item.images }, (_, i) => (

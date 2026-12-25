@@ -52,15 +52,23 @@
     @apply w-full justify-start px-2.5 gap-3 text-left font-normal;
   }
   .btn[data-variant='row'][aria-current='page'],
-  .btn[aria-pressed='true'] {
+  .btn[aria-pressed='true'],
+  .btn[aria-selected='true'] {
     @apply bg-foreground/8 text-sidebar-accent-foreground;
   }
   .btn[data-variant='outline'] {
     @apply border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground;
   }
 
-  .modal {
+  .modal,
+  dialog:modal {
     @apply flex flex-col shadow-lg;
+    overscroll-behavior: contain;
+  }
+  .modal-backdrop,
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
   }
   .modal:not([data-side]) {
     @apply left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl border;
@@ -85,6 +93,9 @@
   }
   .choice {
     @apply flex gap-3 items-center rounded-md cursor-pointer px-3 py-2.5 break-all;
+  }
+  .choice[data-destructive] {
+    @apply text-destructive;
   }
   .choice:is([data-highlighted], [data-active], [aria-selected='true'], :hover) {
     @apply bg-accent;
@@ -124,6 +135,9 @@
   }
   .workspace-nav .btn[data-variant='icon'] {
     @apply size-8;
+  }
+  .nav-row:not(:hover):not(:focus-within) .nav-row-more:not(:has([aria-expanded='true'])) {
+    @apply opacity-0;
   }
 }
 .workspace-tabs .btn {
@@ -178,8 +192,21 @@
   }
 }
 
+.message,
+.message-user {
+  font-family: var(--mikka-chat-font);
+}
 .message {
   @apply leading-7 text-base wrap-anywhere;
+}
+.diff-grid {
+  @apply grid grid-cols-1 gap-2;
+}
+.diff-grid[data-diff-view='split'] {
+  @apply sm:grid-cols-2;
+}
+.settings-shell[data-narrow] {
+  @apply flex-col;
 }
 .message :is(ul, ol) {
   @apply list-outside pl-6;

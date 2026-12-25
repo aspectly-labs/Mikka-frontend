@@ -177,7 +177,7 @@ export function Planning({
   const [create, setCreate] = useState(false)
   return (
     <div className="overflow-y-auto h-full">
-      <div className="mx-auto max-w-3xl p-6 space-y-5">
+      <div className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
         <div className="flex items-center justify-between">
           <h1 className="text-xl font-semibold">{automation ? '自动化' : '任务'}</h1>
           <Button variant="outline" onClick={() => setCreate(true)}>
@@ -216,7 +216,7 @@ function TaskDetail({ scope, id, close }: { scope: string; id: string; close: ()
       <Notice error={detail.error} retry={detail.refetch} />
       {detail.isPending && <p role="status">加载中…</p>}
       {detail.isSuccess && task && (
-        <div className="space-y-4 wrap-anywhere">
+        <div className="flex flex-col gap-4 wrap-anywhere">
           <p className="text-muted-foreground">
             {task.issuedIdentifier} {categories[task.status]}
           </p>

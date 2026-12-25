@@ -1,8 +1,107 @@
 import { useEffect, useState, type ReactNode, type RefObject } from 'react'
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
-import { api, describeError, type Cursor, type Environment, type ThreadRow } from '@mikka/client'
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  api,
+  ApiError,
+  describeError,
+  isUpgradeRequired,
+  type Cursor,
+  type Environment,
+  type ThreadRow,
+} from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
-import { ChevronDown, Laptop, Moon, Sun, RefreshCw, ArrowRight } from 'lucide-react'
+import { ChevronDown, Laptop, Moon, Sun, RefreshCw, ArrowRight, Check, Copy } from 'lucide-react'
+
+export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+export function useReportZone(scope: string) {
+  const client = useQueryClient()
+  useEffect(() => {
+    let last = ''
+    const controller = new AbortController()
+    const report = async () => {
+      const current = localZone()
+      if (current === last || document.hidden) return
+      last = current
+      try {
+        await api.reportZone(current, controller.signal)
+        if (!controller.signal.aborted) await client.invalidateQueries({ queryKey: [scope, 'zone'] })
+      } catch {
+        last = ''
+      }
+    }
+    void report()
+    window.addEventListener('focus', report)
+    window.addEventListener('online', report)
+    document.addEventListener('visibilitychange', report)
+    return () => {
+      controller.abort()
+      window.removeEventListener('focus', report)
+      window.removeEventListener('online', report)
+      document.removeEventListener('visibilitychange', report)
+    }
+  }, [client, scope])
+}
+
+export type ChatFont = 'sans' | 'mono' | 'serif'
+export type DiffView = 'unified' | 'split'
+
+function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const value = localStorage.getItem(key)
+    if (value && (allowed as readonly string[]).includes(value)) return value as T
+  } catch {
+    /* Storage can be disabled by the browser. */
+  }
+  return fallback
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* Keep preference in memory when storage is blocked. */
+  }
+}
+
+export function useDisplayPreferences() {
+  const [chatFont, setChatFontState] = useState<ChatFont>(() =>
+    readStored('mikka:chat-font', ['sans', 'mono', 'serif'] as const, 'sans'),
+  )
+  const [diffView, setDiffViewState] = useState<DiffView>(() =>
+    readStored('mikka:diff-view', ['unified', 'split'] as const, 'unified'),
+  )
+
+  useEffect(() => {
+    document.documentElement.dataset.chatFont = chatFont
+    document.documentElement.dataset.diffView = diffView
+  }, [chatFont, diffView])
+
+  useEffect(() => {
+    const sync = () => {
+      setChatFontState(readStored('mikka:chat-font', ['sans', 'mono', 'serif'] as const, 'sans'))
+      setDiffViewState(readStored('mikka:diff-view', ['unified', 'split'] as const, 'unified'))
+    }
+    window.addEventListener('mikka:prefs', sync)
+    return () => window.removeEventListener('mikka:prefs', sync)
+  }, [])
+
+  function setChatFont(next: ChatFont) {
+    document.documentElement.dataset.chatFont = next
+    writeStored('mikka:chat-font', next)
+    setChatFontState(next)
+    window.dispatchEvent(new Event('mikka:prefs'))
+  }
+
+  function setDiffView(next: DiffView) {
+    document.documentElement.dataset.diffView = next
+    writeStored('mikka:diff-view', next)
+    setDiffViewState(next)
+    window.dispatchEvent(new Event('mikka:prefs'))
+  }
+
+  return { chatFont, setChatFont, diffView, setDiffView }
+}
 
 export function Logo() {
   return (
@@ -40,16 +139,47 @@ export function Icon({
   )
 }
 export function Notice({ error, retry }: { error: unknown; retry?: () => void }) {
+  const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
   if (!error) return null
+  const upgrade = isUpgradeRequired(error)
+  const requestId = error instanceof ApiError ? error.requestId : ''
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
-      {describeError(error)}
-      {retry && (
-        <Button onClick={retry}>
+      <span>{describeError(error)}</span>
+      {upgrade ? (
+        <Button variant="primary" onClick={() => window.location.reload()}>
           <RefreshCw />
-          重试
+          刷新页面
+        </Button>
+      ) : (
+        retry && (
+          <Button onClick={retry}>
+            <RefreshCw />
+            重试
+          </Button>
+        )
+      )}
+      {requestId && (
+        <Button
+          variant="outline"
+          aria-label={copied ? '已复制请求编号' : '复制请求编号'}
+          onClick={() => {
+            setCopyFailed(false)
+            navigator.clipboard.writeText(requestId).then(
+              () => {
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1500)
+              },
+              () => setCopyFailed(true),
+            )
+          }}
+        >
+          {copied ? <Check /> : <Copy />}
+          <span className="text-xs">{copied ? '已复制' : 'ID: ' + requestId}</span>
         </Button>
       )}
+      {copyFailed && <span className="text-xs">复制失败</span>}
     </div>
   )
 }
@@ -154,6 +284,7 @@ export function Auth({ done, back }: { done: (user: string) => Promise<void>; ba
   const [signup, setSignup] = useState(false)
   const [email, setEmail] = useState('')
   const [passwordStep, setPasswordStep] = useState(false)
+  const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
   const mutation = useMutation({
     gcTime: 0,
     mutationFn: (form: HTMLFormElement) => {
@@ -162,6 +293,7 @@ export function Auth({ done, back }: { done: (user: string) => Promise<void>; ba
         email.trim(),
         String(data.get('password')),
         signup ? String(data.get('name')).trim() : undefined,
+        intentKey,
       )
     },
     onSuccess: done,
@@ -180,7 +312,7 @@ export function Auth({ done, back }: { done: (user: string) => Promise<void>; ba
         )}
       </header>
       <section className="flex flex-1 items-center justify-center px-5 pt-6 pb-24">
-        <div className="w-full max-w-84 space-y-6">
+        <div className="flex w-full max-w-84 flex-col gap-6">
           <h1 className="text-center text-xl font-medium">
             {signup ? '创建 Mikka 账号' : passwordStep ? '输入密码' : back ? '添加账号' : '登录 Mikka'}
           </h1>
@@ -196,7 +328,13 @@ export function Auth({ done, back }: { done: (user: string) => Promise<void>; ba
             {signup && (
               <label className="grid gap-2">
                 姓名
-                <Input name="name" autoComplete="name" required maxLength={80} />
+                <Input
+                  name="name"
+                  autoComplete="name"
+                  required
+                  maxLength={80}
+                  onChange={() => setIntentKey(crypto.randomUUID())}
+                />
               </label>
             )}
             {passwordStep ? (
@@ -204,6 +342,7 @@ export function Auth({ done, back }: { done: (user: string) => Promise<void>; ba
                 disabled={mutation.isPending}
                 onClick={() => {
                   mutation.reset()
+                  setIntentKey(crypto.randomUUID())
                   setPasswordStep(false)
                 }}
               >
@@ -218,7 +357,10 @@ export function Auth({ done, back }: { done: (user: string) => Promise<void>; ba
                   autoComplete="email"
                   placeholder="you@example.com"
                   value={email}
-                  onChange={(e) => setEmail(e.currentTarget.value)}
+                  onChange={(e) => {
+                    setEmail(e.currentTarget.value)
+                    setIntentKey(crypto.randomUUID())
+                  }}
                   required
                 />
               </label>
@@ -234,6 +376,7 @@ export function Auth({ done, back }: { done: (user: string) => Promise<void>; ba
                   required
                   autoComplete={signup ? 'new-password' : 'current-password'}
                   autoFocus={passwordStep}
+                  onChange={() => setIntentKey(crypto.randomUUID())}
                 />
               </label>
             )}
@@ -250,6 +393,7 @@ export function Auth({ done, back }: { done: (user: string) => Promise<void>; ba
               disabled={mutation.isPending}
               onClick={() => {
                 mutation.reset()
+                setIntentKey(crypto.randomUUID())
                 setPasswordStep(false)
                 setSignup(!signup)
               }}
@@ -279,9 +423,12 @@ export function CreateResource({
   const isBot = kind === 'bot'
   const title = isBot ? '新建 Bot' : '新建工作区环境'
   const [environment, setEnvironment] = useState(environments[0]?.id)
+  const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
   const create = useMutation({
     mutationFn: async (name: string) =>
-      isBot ? api.createBot(workspace, name, environment) : api.createEnvironment(workspace, name),
+      isBot
+        ? api.createBot(workspace, name, environment, intentKey)
+        : api.createEnvironment(workspace, name, intentKey),
     onSuccess: (value) => done(isBot ? value.id : undefined),
   })
   return (
@@ -294,9 +441,18 @@ export function CreateResource({
           if (name) create.mutate(name)
         }}
       >
-        <label>
+        <label className="grid gap-2">
           名称
-          <Input name="name" required pattern=".*\S.*" maxLength={isBot ? 40 : 120} />
+          <Input
+            name="name"
+            required
+            pattern=".*\S.*"
+            maxLength={isBot ? 40 : 120}
+            onChange={() => {
+              setIntentKey(crypto.randomUUID())
+              create.reset()
+            }}
+          />
         </label>
         {isBot && (
           <div className="flex items-center justify-between">
@@ -306,7 +462,10 @@ export function CreateResource({
                 label="选择环境"
                 value={environment ?? ''}
                 items={environments.map((e) => ({ id: e.id, label: e.name }))}
-                change={setEnvironment}
+                change={(next) => {
+                  setEnvironment(next)
+                  setIntentKey(crypto.randomUUID())
+                }}
               >
                 {environments.find((e) => e.id === environment)?.name}
                 <ChevronDown />

@@ -117,6 +117,7 @@ export function ConversationPanes({
   environments,
   narrow,
   selection,
+  sideRequest,
   conversation,
   open,
   title,
@@ -129,6 +130,7 @@ export function ConversationPanes({
   environments: Environment[]
   narrow: boolean
   selection: RefObject<number>
+  sideRequest?: { seq: number; target: string }
   conversation: (key: string) => ReactNode
   open: OpenView
   title: (view: string) => string
@@ -137,6 +139,23 @@ export function ConversationPanes({
   const key = scope + ':panes:' + owner
   const [layout, setLayout] = useState(() => restore(key, owner))
   const { main, side, visible, focus, order } = layout
+  const handledSide = useRef(0)
+  useEffect(() => {
+    if (!sideRequest || sideRequest.seq === handledSide.current) return
+    handledSide.current = sideRequest.seq
+    const target = sideRequest.target === owner ? 'chat' : sideRequest.target
+    setLayout((prev) => {
+      const place: 'main' | 'side' = prev.main.tabs.includes(target) ? 'main' : 'side'
+      const owned = prev[place].tabs
+      return {
+        ...prev,
+        order: prev.order.includes(target) ? prev.order : insert(prev.order, target, owned),
+        [place]: { tabs: owned.includes(target) ? owned : [...owned, target], active: target },
+        visible: prev.visible || place === 'side',
+        focus: place,
+      }
+    })
+  }, [sideRequest, owner])
   useLayoutEffect(
     () => () => {
       selection.current++

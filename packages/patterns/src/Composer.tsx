@@ -12,6 +12,7 @@ export type Draft = Extras & {
   pendingDispatch?: Submission
   awaitingReceipt?: boolean
   withTask?: boolean
+  outcome?: 'answer' | 'delivery'
   machineId?: string
   agentId?: string
   model?: ThreadStart['model']

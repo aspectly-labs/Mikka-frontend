@@ -1,9 +1,17 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Pull, type Detail, type Environment, type Chat } from '@mikka/client'
 import { useState } from 'react'
-import { Button, Input } from '@mikka/ui'
+import { Button, Input, Tabs } from '@mikka/ui'
 import { GitPullRequest, RefreshCw, ExternalLink, ChevronRight, MessagesSquare } from 'lucide-react'
-import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
+import {
+  Notice,
+  ThreadLink,
+  useDirectory,
+  useDisplayPreferences,
+  type DiffView,
+  type OpenView,
+} from './controls'
+import { projectWarpFactory } from './FactoryFlow'
 import { pages } from './NavigationSidebar'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
@@ -107,6 +115,7 @@ export function ContextPanel({
 }) {
   const client = useQueryClient()
   const [term, setTerm] = useState('')
+  const { diffView, setDiffView } = useDisplayPreferences()
   const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
   const env = environments.find((e) => e.id === bot?.environmentId)
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
@@ -136,8 +145,9 @@ export function ContextPanel({
     },
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   })
+  const flow = history.data ? projectWarpFactory(history.data, list.error ? null : list.data) : null
   return (
-    <aside aria-label="上下文" className="workspace-nav h-full overflow-y-auto p-3 space-y-4">
+    <aside aria-label="上下文" className="workspace-nav flex h-full flex-col gap-4 overflow-y-auto p-3">
       <Input
         type="search"
         aria-label="查找工作线程"
@@ -175,7 +185,7 @@ export function ContextPanel({
               <WorkspaceLinks scope={scope} open={open} pulls={false} />
               <WorkspaceLinks scope={scope} open={open} route={route} pulls />
               {env && (
-                <section className="space-y-2">
+                <section className="flex flex-col gap-2">
                   <h3 className="text-muted-foreground">工作环境</h3>
                   <p>{env.name}</p>
                   {env.repositoryKeys.map((repo) => (
@@ -186,7 +196,7 @@ export function ContextPanel({
                 </section>
               )}
               {!chat.error && chat.data && !!Object.keys(chat.data.artifacts).length && (
-                <section className="space-y-2">
+                <section className="flex flex-col gap-2">
                   <h3 className="text-muted-foreground">产物</h3>
                   {Object.values(chat.data.artifacts).map((a) => (
                     <p key={a.id}>
@@ -200,9 +210,43 @@ export function ContextPanel({
           {summary && threadId && !history.error && history.data && (
             <>
               <h2 className="font-semibold wrap-anywhere">{history.data.thread.detail.name || '工作线程'}</h2>
+              {flow && (
+                <section
+                  aria-label="Warp Factory 验收概览"
+                  className="flex flex-col gap-2 rounded-xl border bg-card p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-xs">验收概览</span>
+                    <span className="rounded-md bg-muted px-2 py-1 text-xs text-foreground">
+                      {flow.outcome === 'answer' ? '快速问答' : '代码与交付'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{flow.summary}</p>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-xs text-muted-foreground">差异布局</span>
+                    <Tabs
+                      label="验收差异布局"
+                      value={diffView}
+                      change={(next) => setDiffView(next as DiffView)}
+                      items={[
+                        { id: 'unified', label: '统一' },
+                        { id: 'split', label: '分栏' },
+                      ]}
+                    />
+                  </div>
+                  <div data-diff-view={diffView} className="diff-grid text-xs">
+                    <div className="rounded-md bg-muted p-2 text-foreground">
+                      工具调用：{flow.toolCount} 次
+                    </div>
+                    <div className="rounded-md bg-muted p-2 text-foreground">
+                      关联 PR：{list.data ? list.data.length : 0} 项
+                    </div>
+                  </div>
+                </section>
+              )}
               {history.data.thread.ownedByCurrentUser && (
-                <section>
-                  <div className="flex items-center gap-2 pb-3">
+                <section className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2 pb-1">
                     <GitPullRequest />
                     <h3 className="font-medium">拉取请求</h3>
                   </div>
@@ -214,7 +258,7 @@ export function ContextPanel({
                   )}
                   {!list.error &&
                     list.data?.map((p, i) => (
-                      <article key={p.url + i} className="py-4 space-y-2 border-t">
+                      <article key={p.url + i} className="flex flex-col gap-2 border-t py-3">
                         <p className="text-xs text-muted-foreground break-all">
                           {p.repo} #{p.number} · {pullState[p.state]}
                         </p>
