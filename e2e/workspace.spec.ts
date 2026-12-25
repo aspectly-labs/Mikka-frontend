@@ -249,6 +249,7 @@ async function mockWorkspace(
         ],
         cursor: null,
       },
+      'agents.findThreadIssue': null,
       'agents.getIssueThread': {
         thread: {
           id: directoryId,
@@ -1695,13 +1696,15 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
   await expect(page.getByText('Alt + T')).toHaveCount(0)
   await accessible(page)
 
-  // Cmd/Ctrl + K opens and focuses sidebar thread search from Home view even when sidebar is already open
+  // Cmd/Ctrl + K opens and focuses the canonical Command Palette from Home view
   await page.goto('/?view=home')
-  await expect(page.getByRole('searchbox', { name: '搜索线程' })).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: '搜索命令与页面' })).toHaveCount(0)
   await page.keyboard.press('Control+KeyK')
-  const threadSearch = page.getByRole('searchbox', { name: '搜索线程' })
-  await expect(threadSearch).toBeVisible()
-  await expect(threadSearch).toBeFocused()
+  const paletteSearch = page.getByRole('combobox', { name: '搜索命令与页面' })
+  await expect(paletteSearch).toBeVisible()
+  await expect(paletteSearch).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(paletteSearch).toHaveCount(0)
 })
 
 test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, profile filtering, archiving, and confirmed deletion', async ({

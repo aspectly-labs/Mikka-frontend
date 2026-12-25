@@ -1,6 +1,7 @@
-import { useRef, useLayoutEffect, useMemo } from 'react'
+import { useRef, useLayoutEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient, useMutation, useIsMutating } from '@tanstack/react-query'
 import { Button } from '@mikka/ui'
+import { ArrowDown } from 'lucide-react'
 import {
   api,
   prepend,
@@ -40,6 +41,7 @@ export function ThreadScreen({
   if (threadId)
     return (
       <WorkThread
+        key={threadId}
         threadId={threadId}
         account={account}
         scope={scope}
@@ -73,9 +75,61 @@ function WorkThread({
     queryFn: ({ signal }) => api.pulls(threadId, signal),
     enabled: !!view?.thread.ownedByCurrentUser && !history.error,
   })
+  const needsIssueLookup =
+    !!view &&
+    !view.thread.factoryTaskId &&
+    view.thread.issueId === undefined &&
+    view.thread.ownedByCurrentUser &&
+    !history.error
+  const threadIssue = useQuery({
+    queryKey: [scope, 'threadIssue', threadId],
+    queryFn: ({ signal }) => api.threadIssue(threadId, signal),
+    enabled: needsIssueLookup,
+    retry: false,
+  })
+  const issueId = view?.thread.issueId ?? threadIssue.data ?? undefined
+  const presentation = useQuery({
+    queryKey: [scope, 'taskPresentation', issueId],
+    queryFn: ({ signal }) => api.taskPresentationForIssue(account.workspace.id, issueId!, signal),
+    enabled: !!issueId && !view?.thread.factoryTaskId && !!view?.thread.ownedByCurrentUser && !history.error,
+    retry: false,
+  })
+  const factoryTaskId = view?.thread.factoryTaskId ?? presentation.data?.factoryTaskId ?? undefined
+  const flowKey = [scope, 'factoryFlow', factoryTaskId]
+  const factoryFlow = useQuery({
+    queryKey: flowKey,
+    queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
+    enabled: !!factoryTaskId && !!view?.thread.ownedByCurrentUser && !history.error,
+    retry: false,
+  })
+  async function invalidateFactory() {
+    const tasks: Promise<unknown>[] = [
+      client.invalidateQueries({ queryKey: key }),
+      client.invalidateQueries({ queryKey: [scope, 'pulls', threadId] }),
+    ]
+    if (view?.thread.issueId === undefined) {
+      tasks.push(client.invalidateQueries({ queryKey: [scope, 'threadIssue', threadId] }))
+    }
+    if (factoryTaskId) {
+      tasks.push(
+        client.invalidateQueries({ queryKey: flowKey }),
+        client.invalidateQueries({ queryKey: [scope, 'factoryActivity', factoryTaskId] }),
+        client.invalidateQueries({ queryKey: [scope, 'factoryApproval', factoryTaskId] }),
+        client.invalidateQueries({ queryKey: [scope, 'factoryQuestions', factoryTaskId] }),
+        client.invalidateQueries({ queryKey: [scope, 'factoryQuestion'] }),
+      )
+    }
+    if (issueId) {
+      tasks.push(client.invalidateQueries({ queryKey: [scope, 'taskPresentation', issueId] }))
+    }
+    await Promise.all(tasks)
+  }
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
   const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
   const pin = useRef(true)
+  const [pinned, setPinned] = useState(true)
+  const jumping = useRef(false)
+  const lastScrollTop = useRef(0)
   const log = useRef<HTMLDivElement>(null)
   const anchor = useRef<number | null>(null)
   useLayoutEffect(() => {
@@ -108,7 +162,8 @@ function WorkThread({
     onSuccess: async (_, { requestId }) => {
       update({ text: '', submissionId: undefined }, requestId)
       pin.current = true
-      await client.invalidateQueries({ queryKey: key })
+      setPinned(true)
+      await invalidateFactory()
     },
   })
   const stop = useMutation({
@@ -116,7 +171,7 @@ function WorkThread({
       api.stopThread(threadId, current, intents.keyFor('stop:' + current.thread.latestRunId)),
     onSuccess: (_, current) => intents.clear('stop:' + current.thread.latestRunId),
     onSettled: async () => {
-      await client.invalidateQueries({ queryKey: key })
+      await invalidateFactory()
     },
   })
   if (history.error) return <Notice error={history.error} retry={history.refetch} />
@@ -140,55 +195,101 @@ function WorkThread({
         : 'ready'
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
-      <FactoryFlowBar view={view} pulls={pulls.error ? null : pulls.data} pullsState={pullsState} />
-      <div
-        ref={log}
-        className="flex-1 overflow-auto"
-        onScroll={(e) => {
-          const el = e.currentTarget
-          pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-        }}
-      >
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6">
-          {before && (
-            <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
-              加载更早的消息
-            </Button>
-          )}
-          <Notice error={older.error} />
-          {rows.map((item, i) => {
-            const rowKey = item.from + ':' + i
-            if (item.from === 'coordinator') {
-              const { prose, diffs } = splitTextAndDiffs(item.text)
-              if (diffs.length > 0) {
-                return (
-                  <div key={rowKey} className="flex flex-col gap-3">
-                    <MessageRenderer name={agentName} item={{ ...item, text: prose }} />
-                    <DiffViewSection files={diffs} diffView={resolvedDiffView} />
-                  </div>
-                )
-              }
+      <FactoryFlowBar
+        view={view}
+        pulls={pulls.error ? null : pulls.data}
+        pullsState={pullsState}
+        serverFlow={factoryFlow.error ? null : factoryFlow.data}
+        presentation={presentation.error ? null : presentation.data}
+        scope={scope}
+        onMutated={invalidateFactory}
+      />
+      <div className="relative flex flex-1 flex-col min-h-0">
+        <div
+          ref={log}
+          tabIndex={0}
+          role="region"
+          aria-label="线程消息"
+          className="capy-scroll flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+            if (el.scrollTop < lastScrollTop.current) jumping.current = false
+            lastScrollTop.current = el.scrollTop
+            if (atBottom) jumping.current = false
+            if (!jumping.current) {
+              pin.current = atBottom
+              setPinned(atBottom)
             }
-            return <MessageRenderer key={rowKey} name={agentName} item={item} />
-          })}
-          {standaloneDiffs.length > 0 && (
-            <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />
-          )}
-          {!rows.length && !standaloneDiffs.length && !working && thread.status !== 'failed' && (
-            <p className="text-muted-foreground">暂无消息</p>
-          )}
-          {working && (
-            <p role="status" className="text-muted-foreground">
-              {thread.stopping ? '正在停止…' : '处理中…'}
-            </p>
-          )}
-          {thread.status === 'failed' && (
-            <p role="alert" className="text-destructive">
-              执行失败
-            </p>
-          )}
-          <Notice error={reply.error ?? stop.error} />
+          }}
+        >
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6">
+            {before && (
+              <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
+                加载更早的消息
+              </Button>
+            )}
+            <Notice error={older.error} />
+            {rows.map((item, i) => {
+              const rowKey = item.from + ':' + i
+              if (item.from === 'coordinator') {
+                const { prose, diffs } = splitTextAndDiffs(item.text)
+                if (diffs.length > 0) {
+                  return (
+                    <div key={rowKey} className="flex flex-col gap-3">
+                      <MessageRenderer name={agentName} item={{ ...item, text: prose }} />
+                      <DiffViewSection files={diffs} diffView={resolvedDiffView} />
+                    </div>
+                  )
+                }
+              }
+              return <MessageRenderer key={rowKey} name={agentName} item={item} />
+            })}
+            {standaloneDiffs.length > 0 && (
+              <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />
+            )}
+            {!rows.length && !standaloneDiffs.length && !working && thread.status !== 'failed' && (
+              <p className="text-muted-foreground">暂无消息</p>
+            )}
+            {working && (
+              <p role="status" className="text-muted-foreground">
+                {thread.stopping ? '正在停止…' : '处理中…'}
+              </p>
+            )}
+            {thread.status === 'failed' && (
+              <p role="alert" className="text-destructive">
+                执行失败
+              </p>
+            )}
+            <Notice error={reply.error ?? stop.error} />
+          </div>
         </div>
+        {!pinned && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
+            <div className="pointer-events-auto rounded-lg bg-background shadow-sm">
+              <Button
+                variant="outline"
+                aria-label="回到底部"
+                onClick={() => {
+                  jumping.current = true
+                  pin.current = true
+                  setPinned(true)
+                  const el = log.current
+                  if (el) {
+                    if (typeof el.scrollTo === 'function') {
+                      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+                    } else {
+                      el.scrollTop = el.scrollHeight
+                    }
+                  }
+                }}
+              >
+                <ArrowDown aria-hidden="true" />
+                回到底部
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
       {thread.ownedByCurrentUser && (thread.replyAvailable || working) ? (
         <Composer

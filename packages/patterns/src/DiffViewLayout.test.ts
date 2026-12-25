@@ -1,20 +1,24 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Detail } from '@mikka/client'
+import { Disclosure, SegmentedControl } from '@mikka/ui'
 import {
   DiffViewPresentation,
   extractStandaloneDiffChunks,
   extractThreadDiffs,
+  formatUptime,
   observeDiffView,
   parseUnifiedDiff,
   readDocumentDiffView,
   splitTextAndDiffs,
+  threadFileStatusLabel,
+  threadMachineStateLabel,
   toSplitDiffRows,
 } from './ContextPanel'
 
 const SAMPLE_DIFF = [
   'diff --git a/packages/client/src/timeout.ts b/packages/client/src/timeout.ts',
   '--- a/packages/client/src/timeout.ts',
-  '+++ b/packages/client/src/timeout.ts',
+  '+++ a/packages/client/src/timeout.ts',
   '@@ -10,4 +10,5 @@ export function createTimeout() {',
   ' const retries = 3',
   '-const timeout = 5000',
@@ -57,6 +61,16 @@ function walkTree(node: unknown, visit: (el: ElementNode) => void) {
     return
   }
   const el = node as ElementNode
+  if (el.type === Disclosure) {
+    visit(el)
+    if (el.props?.trigger !== undefined) walkTree(el.props.trigger, visit)
+    if (el.props?.children !== undefined) walkTree(el.props.children, visit)
+    return
+  }
+  if (el.type === SegmentedControl) {
+    visit(el)
+    return
+  }
   if (typeof el.type === 'function') {
     walkTree((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}), visit)
     return
@@ -72,6 +86,15 @@ function collectText(node: unknown): string {
   if (!node || typeof node !== 'object') return ''
   if (Array.isArray(node)) return node.map(collectText).join('')
   const el = node as ElementNode
+  if (el.type === Disclosure) {
+    return collectText(el.props?.trigger) + collectText(el.props?.children)
+  }
+  if (el.type === SegmentedControl) {
+    const options = Array.isArray(el.props?.options)
+      ? (el.props.options as { label?: string }[]).map((o) => o.label ?? '').join(' ')
+      : ''
+    return options
+  }
   if (typeof el.type === 'function') {
     return collectText((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
   }
@@ -140,18 +163,60 @@ describe('unified and split diff parsing', () => {
   })
 })
 
-describe('DiffViewPresentation layout rendering', () => {
-  it('renders single-column unified hunks when layout is unified', () => {
+describe('DiffViewPresentation layout rendering, inline toggle, and semantic tokens', () => {
+  it('renders single-column unified hunks with Disclosure, SegmentedControl, and semantic diff tokens', () => {
     const files = parseUnifiedDiff(SAMPLE_DIFF)
-    const tree = DiffViewPresentation({ files, layout: 'unified' })
+    const onLayoutChange = vi.fn()
+    const tree = DiffViewPresentation({ files, layout: 'unified', onLayoutChange })
     const elements: ElementNode[] = []
     walkTree(tree, (el) => elements.push(el))
 
     const viewer = elements.find((el) => el.props?.['data-slot'] === 'diff-viewer')
     expect(viewer?.props?.['data-diff-layout']).toBe('unified')
+    expect(String(viewer?.props?.className ?? '')).toContain('@container')
     expect(elements.some((el) => el.props?.['data-diff-hunk'] === 'unified')).toBe(true)
     expect(elements.some((el) => el.props?.['data-diff-hunk'] === 'split')).toBe(false)
     expect(elements.some((el) => el.props?.['data-diff-side'] !== undefined)).toBe(false)
+
+    // Inline Unified <-> Split SegmentedControl toggle
+    const control = elements.find((el) => el.type === SegmentedControl)
+    expect(control?.props?.value).toBe('unified')
+    expect(control?.props?.options).toEqual([
+      { value: 'unified', label: '统一视图' },
+      { value: 'split', label: '分栏对比' },
+    ])
+    const onValueChange = control?.props?.onValueChange as ((next: string) => void) | undefined
+    onValueChange?.('split')
+    expect(onLayoutChange).toHaveBeenCalledWith('split')
+
+    // Per-file collapsible Disclosure defaults open
+    const disclosure = elements.find((el) => el.type === Disclosure)
+    expect(disclosure?.props?.defaultOpen).toBe(true)
+
+    // Semantic diff line tokens, top-aligned gutters, horizontal scroll region, and zero break-all shredding
+    const addLines = elements.filter((el) => el.props?.['data-diff-line'] === 'add')
+    const removeLines = elements.filter((el) => el.props?.['data-diff-line'] === 'remove')
+    const codeNodes = elements.filter((el) => el.type === 'code')
+    expect(addLines.length).toBeGreaterThan(0)
+    expect(removeLines.length).toBeGreaterThan(0)
+    expect(
+      addLines.every(
+        (line) =>
+          String(line.props?.className ?? '').includes('bg-diff-add-bg') &&
+          String(line.props?.className ?? '').includes('text-diff-add-fg') &&
+          String(line.props?.className ?? '').includes('items-start'),
+      ),
+    ).toBe(true)
+    expect(
+      removeLines.every(
+        (line) =>
+          String(line.props?.className ?? '').includes('bg-diff-remove-bg') &&
+          String(line.props?.className ?? '').includes('text-diff-remove-fg') &&
+          String(line.props?.className ?? '').includes('items-start'),
+      ),
+    ).toBe(true)
+    expect(codeNodes.every((node) => !String(node.props?.className ?? '').includes('break-all'))).toBe(true)
+    expect(elements.some((el) => el.props?.role === 'region' && el.props?.tabIndex === 0)).toBe(true)
 
     const text = collectText(tree)
     expect(text).toContain('统一视图')
@@ -161,32 +226,73 @@ describe('DiffViewPresentation layout rendering', () => {
     expect(text).toContain('+ const timeout = 30000')
   })
 
-  it('renders two-column side-by-side split hunks when layout is split', () => {
+  it('renders two-column side-by-side split hunks with semantic tokens and switches back to unified', () => {
     const files = parseUnifiedDiff(SAMPLE_DIFF)
-    const tree = DiffViewPresentation({ files, layout: 'split' })
+    const onLayoutChange = vi.fn()
+    const tree = DiffViewPresentation({ files, layout: 'split', onLayoutChange })
     const elements: ElementNode[] = []
     walkTree(tree, (el) => elements.push(el))
 
     const viewer = elements.find((el) => el.props?.['data-slot'] === 'diff-viewer')
     expect(viewer?.props?.['data-diff-layout']).toBe('split')
+    expect(String(viewer?.props?.className ?? '')).toContain('@container')
     expect(elements.some((el) => el.props?.['data-diff-hunk'] === 'split')).toBe(true)
     expect(elements.some((el) => el.props?.['data-diff-hunk'] === 'unified')).toBe(false)
 
+    const control = elements.find((el) => el.type === SegmentedControl)
+    expect(control?.props?.value).toBe('split')
+    const onValueChange = control?.props?.onValueChange as ((next: string) => void) | undefined
+    onValueChange?.('unified')
+    expect(onLayoutChange).toHaveBeenCalledWith('unified')
+
     const splitRows = elements.filter((el) => el.props?.['data-diff-split-row'] === 'true')
     expect(splitRows).toHaveLength(4)
-    expect(splitRows.every((row) => String(row.props?.className ?? '').includes('sm:grid-cols-2'))).toBe(true)
+    expect(splitRows.every((row) => String(row.props?.className ?? '').includes('@md:grid-cols-2'))).toBe(
+      true,
+    )
 
     const beforeCells = elements.filter((el) => el.props?.['data-diff-side'] === 'before')
     const afterCells = elements.filter((el) => el.props?.['data-diff-side'] === 'after')
     expect(beforeCells).toHaveLength(4)
     expect(afterCells).toHaveLength(4)
+    expect(beforeCells[1].props?.['data-diff-line']).toBe('remove')
+    expect(String(beforeCells[1].props?.className ?? '')).toContain('bg-diff-remove-bg')
+    expect(String(beforeCells[1].props?.className ?? '')).toContain('text-diff-remove-fg')
+    expect(String(beforeCells[1].props?.className ?? '')).toContain('items-start')
     expect(beforeCells[2].props?.['data-diff-line']).toBe('empty')
     expect(afterCells[2].props?.['data-diff-line']).toBe('add')
+    expect(String(afterCells[2].props?.className ?? '')).toContain('bg-diff-add-bg')
+    expect(String(afterCells[2].props?.className ?? '')).toContain('text-diff-add-fg')
+    expect(String(afterCells[2].props?.className ?? '')).toContain('items-start')
+    const splitCodeNodes = elements.filter((el) => el.type === 'code')
+    expect(splitCodeNodes.every((node) => !String(node.props?.className ?? '').includes('break-all'))).toBe(
+      true,
+    )
 
     const text = collectText(tree)
     expect(text).toContain('分栏对比')
     expect(text).toContain('变更前')
     expect(text).toContain('变更后')
+  })
+})
+
+describe('ContextPanel inspector formatting helpers', () => {
+  it('formats uptime durations, thread file statuses, and machine states in Chinese', () => {
+    expect(formatUptime(0)).toBe('0 秒')
+    expect(formatUptime(45)).toBe('45 秒')
+    expect(formatUptime(180)).toBe('3 分钟')
+    expect(formatUptime(3660)).toBe('1 小时 1 分钟')
+
+    expect(threadFileStatusLabel('added')).toBe('新增')
+    expect(threadFileStatusLabel('modified')).toBe('修改')
+    expect(threadFileStatusLabel('deleted')).toBe('删除')
+    expect(threadFileStatusLabel('renamed')).toBe('重命名')
+    expect(threadFileStatusLabel('untracked')).toBe('未跟踪')
+
+    expect(threadMachineStateLabel('running')).toBe('运行中')
+    expect(threadMachineStateLabel('paused')).toBe('已暂停')
+    expect(threadMachineStateLabel('ended')).toBe('已结束')
+    expect(threadMachineStateLabel('error')).toBe('异常')
   })
 })
 

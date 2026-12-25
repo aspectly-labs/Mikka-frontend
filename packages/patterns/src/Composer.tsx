@@ -4,6 +4,26 @@ import { ArrowUp, AtSign, ImagePlus, Square, X, Slash, type LucideIcon } from 'l
 import type { Bot, Submission, Command, ThreadStart } from '@mikka/client'
 import { Icon, Logo } from './controls'
 
+export const COMPOSER_WARN_LENGTH = 8000
+export const COMPOSER_MAX_LENGTH = 10000
+
+export type ComposerCharCount = {
+  count: number
+  limit: number
+  label: string
+  overLimit: boolean
+}
+
+export function getComposerCharCount(length: number): ComposerCharCount | null {
+  if (length <= COMPOSER_WARN_LENGTH) return null
+  return {
+    count: length,
+    limit: COMPOSER_MAX_LENGTH,
+    label: `${length} / ${COMPOSER_MAX_LENGTH}`,
+    overLimit: length > COMPOSER_MAX_LENGTH,
+  }
+}
+
 type Extras = Pick<Submission, 'image' | 'mentions'>
 export type Draft = Extras & {
   text: string
@@ -90,7 +110,9 @@ export function Composer({
     reader.onerror = () => setImageError('无法读取图片')
     reader.readAsDataURL(blob)
   }
-  const ready = !disabled && !sendDisabled && !working && !reading && !!text.trim() && text.length <= 10000
+  const ready =
+    !disabled && !sendDisabled && !working && !reading && !!text.trim() && text.length <= COMPOSER_MAX_LENGTH
+  const charCount = getComposerCharCount(text.length)
   function send() {
     if (!ready) return
     const offset = text.length - text.trimStart().length
@@ -103,6 +125,7 @@ export function Composer({
   }
   return (
     <div
+      data-slot="composer"
       data-welcome={welcome || undefined}
       data-launch={!!tools || undefined}
       className="mx-auto w-full max-w-4xl px-4 pb-4 pt-2 data-welcome:my-auto data-launch:px-0"
@@ -115,11 +138,19 @@ export function Composer({
       )}
       <div className="rounded-2xl border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
         {image && !working && (
-          <div className="flex gap-2">
-            <img className="size-16 rounded-md object-cover" src={image.data} alt="待发送的图片" />
-            <Icon label="移除图片" action={() => update({ image: undefined })}>
-              <X />
-            </Icon>
+          <div
+            data-slot="composer-attachments"
+            className="flex flex-wrap items-center gap-2 px-1.5 pb-2 pt-0.5"
+          >
+            <div
+              data-slot="composer-attachment"
+              className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/50 p-1"
+            >
+              <img className="size-12 shrink-0 rounded-md object-cover" src={image.data} alt="待发送的图片" />
+              <Icon label="移除图片" action={() => update({ image: undefined })}>
+                <X aria-hidden="true" />
+              </Icon>
+            </div>
           </div>
         )}
 
@@ -149,28 +180,28 @@ export function Composer({
                   disabled={disabled || working || reading}
                   reject={() => setImageError('请选择 1 MB 以内的 PNG、JPEG 或 WebP 图片')}
                 >
-                  <ImagePlus />
+                  <ImagePlus aria-hidden="true" />
                 </ImagePicker>
               )}
               {!!choices?.length && (
                 <Icon label="提及 Bot" action={() => open('@')} disabled={disabled || working}>
-                  <AtSign />
+                  <AtSign aria-hidden="true" />
                 </Icon>
               )}
               {!!actions?.length && (
                 <Icon label="命令" action={() => open('/')} disabled={disabled || working || !!text}>
-                  <Slash />
+                  <Slash aria-hidden="true" />
                 </Icon>
               )}
               <div className="flex flex-1 min-w-0 items-center gap-1 basis-56">
                 <div className="flex flex-1 min-w-0 justify-end">{model}</div>
                 {working && stop ? (
                   <Button variant="send" aria-label="停止" disabled={disabled} onClick={stop}>
-                    <Square />
+                    <Square aria-hidden="true" />
                   </Button>
                 ) : (
                   <Button aria-label="发送" variant="send" disabled={!ready} onClick={send}>
-                    <ArrowUp />
+                    <ArrowUp aria-hidden="true" />
                   </Button>
                 )}
               </div>
@@ -178,11 +209,53 @@ export function Composer({
           )}
         />
         {imageError && (
-          <p role="alert" className="text-destructive">
+          <p role="alert" className="px-2 pt-1 text-xs text-destructive">
             {imageError}
           </p>
         )}
       </div>
+      {(!working || charCount) &&
+        (charCount ? (
+          <div data-slot="composer-meta" className="mt-1.5 flex items-center justify-between gap-2 px-2">
+            {!working && (
+              <span
+                data-slot="composer-shortcut-hint"
+                className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
+              >
+                Enter 发送 · Shift+Enter 换行
+              </span>
+            )}
+            {charCount.overLimit ? (
+              <span
+                role="alert"
+                data-slot="composer-char-count"
+                data-over="true"
+                className="ml-auto text-xs font-medium text-destructive tabular-nums"
+              >
+                {charCount.label}
+              </span>
+            ) : (
+              <span
+                data-slot="composer-char-count"
+                className="ml-auto text-xs text-muted-foreground tabular-nums"
+              >
+                {charCount.label}
+              </span>
+            )}
+          </div>
+        ) : (
+          <div
+            data-slot="composer-meta"
+            className="mt-1.5 hidden sm:flex pointer-coarse:hidden items-center justify-between gap-2 px-2"
+          >
+            <span
+              data-slot="composer-shortcut-hint"
+              className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
+            >
+              Enter 发送 · Shift+Enter 换行
+            </span>
+          </div>
+        ))}
       {examples && !working && (
         <div
           className="composer-examples mt-4 flex flex-wrap justify-center gap-2 aria-hidden:invisible"
@@ -200,7 +273,7 @@ export function Composer({
                 input.current?.focus()
               }}
             >
-              <Symbol />
+              <Symbol aria-hidden="true" />
               {label}
             </Button>
           ))}

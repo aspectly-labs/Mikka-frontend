@@ -11,7 +11,7 @@ import {
   type ThreadRow,
 } from '@mikka/client'
 import { Modal, Button, Input, SplitView } from '@mikka/ui'
-import { PanelLeft, RefreshCw } from 'lucide-react'
+import { PanelLeft, RefreshCw, Search } from 'lucide-react'
 import {
   Auth,
   CreateResource,
@@ -33,6 +33,8 @@ import { useScheduleActions } from './schedule'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { ThreadScreen } from './ThreadScreen'
 import { ConversationPanes } from './ConversationPanes'
+import { CommandPalette } from './CommandPalette'
+import type { CommandSettingsSectionId } from './commandRegistry'
 import type { Draft } from './Composer'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
@@ -238,7 +240,8 @@ function Workspace({
   })
   const { active } = tabState
   const navigate = useNavigate()
-  const [modal, setModal] = useState<'account' | 'workspace' | 'bot' | 'environment' | 'nav'>()
+  const [modal, setModal] = useState<'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'palette'>()
+  const [settingsNavSeq, setSettingsNavSeq] = useState(0)
   const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
   const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
   const [sidebar, setSidebar] = useState(() => {
@@ -293,6 +296,54 @@ function Workspace({
               return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
             if (key === 'chat')
               return events.some((e) => e.kind === 'bot_chat' || e.kind === 'coordinator_session')
+            if (
+              key === 'factoryFlow' ||
+              key === 'factoryActivity' ||
+              key === 'factoryApproval' ||
+              key === 'factoryQuestions'
+            )
+              return events.some(
+                (e) =>
+                  (e.kind === 'factory_task' && (!id || !e.id || e.id === id)) ||
+                  ['factory_issue', 'thread', 'run', 'issue', 'issue_list'].includes(e.kind),
+              )
+            if (key === 'factoryQuestion')
+              return events.some((e) =>
+                ['factory_task', 'factory_issue', 'thread', 'run', 'issue', 'issue_list'].includes(e.kind),
+              )
+            if (key === 'taskPresentation')
+              return events.some(
+                (e) =>
+                  ((e.kind === 'factory_issue' || e.kind === 'issue') && (!id || !e.id || e.id === id)) ||
+                  ['factory_task', 'thread', 'run', 'issue_list'].includes(e.kind),
+              )
+            if (key === 'threadIssue')
+              return events.some(
+                (e) =>
+                  (e.kind === 'thread' && (!id || !e.id || e.id === id)) ||
+                  ['issue', 'issue_list', 'factory_issue'].includes(e.kind),
+              )
+            if (key === 'threadFiles' || key === 'threadMachine') {
+              const matchingDetail =
+                client.getQueryData<Detail>([scope, 'thread', id]) ??
+                client
+                  .getQueriesData<Detail>({ queryKey: [scope, 'thread'] })
+                  .map(([, data]) => data)
+                  .find(
+                    (data) =>
+                      data?.thread.latestRunId === id ||
+                      data?.live?.runs.some((r) => r.workspaceId === workspace && r.id === id),
+                  )
+              return events.some(
+                (e) =>
+                  ['thread', 'run'].includes(e.kind) &&
+                  (e.id === id ||
+                    matchingDetail?.thread.id === e.id ||
+                    matchingDetail?.thread.threadId === e.id ||
+                    matchingDetail?.thread.latestRunId === e.id ||
+                    matchingDetail?.live?.runs.some((r) => r.workspaceId === workspace && r.id === e.id)),
+              )
+            }
             if (key !== 'thread' && key !== 'pulls') return false
             const detail = client.getQueryData<Detail>([scope, 'thread', id])
             return events.some(
@@ -300,8 +351,9 @@ function Workspace({
                 ['thread', 'run'].includes(e.kind) &&
                 (e.id === id ||
                   detail?.thread.threadId === e.id ||
+                  detail?.thread.latestRunId === e.id ||
                   detail?.live?.runs.some((r) => r.workspaceId === workspace && r.id === e.id)) &&
-                (key === 'pulls' || !e.rev || (detail?.live?.revisions?.[e.kind + ':' + e.id] ?? 0) < e.rev),
+                (key !== 'thread' || !e.rev || (detail?.live?.revisions?.[e.kind + ':' + e.id] ?? 0) < e.rev),
             )
           },
         })
@@ -374,62 +426,39 @@ function Workspace({
     }
     void select(view)
   }
-  const [searchFocusSeq, setSearchFocusSeq] = useState(0)
+  function toggleTheme() {
+    const next =
+      preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark'
+    preferences.setTheme(next)
+  }
+  function openSettingsSection(section: CommandSettingsSectionId) {
+    close()
+    setSettingsNavSeq((n) => n + 1)
+    void navigate({ to: '/', search: { view: 'settings', section } })
+  }
   const shortcutHandlers = useRef({
     toggleSidebar,
     openSettings: () => void select('settings'),
     createThread: () => createThread(),
-    toggleTheme: () => {
-      const next =
-        preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)
-          ? 'light'
-          : 'dark'
-      preferences.setTheme(next)
-    },
-    openSearch: () => {
-      const target = document.querySelector<HTMLInputElement>(
-        '[aria-label="搜索设置"], [aria-label="查找线程"], input[aria-label="搜索线程"]',
-      )
-      if (target) {
-        target.focus()
-        return
-      }
-      if (narrow) setModal('nav')
-      else setSidebar(true)
-      setSearchFocusSeq((n) => n + 1)
-    },
+    toggleTheme,
+    openPalette: () => setModal((prev) => (prev === 'palette' ? undefined : 'palette')),
     modalOpen: Boolean(modal),
+    paletteOpen: modal === 'palette',
     shortcuts: preferences.shortcuts,
   })
   shortcutHandlers.current = {
     toggleSidebar,
     openSettings: () => void select('settings'),
     createThread: () => createThread(),
-    toggleTheme: () => {
-      const next =
-        preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)
-          ? 'light'
-          : 'dark'
-      preferences.setTheme(next)
-    },
-    openSearch: () => {
-      const target = document.querySelector<HTMLInputElement>(
-        '[aria-label="搜索设置"], [aria-label="查找线程"], input[aria-label="搜索线程"]',
-      )
-      if (target) {
-        target.focus()
-        return
-      }
-      if (narrow) setModal('nav')
-      else setSidebar(true)
-      setSearchFocusSeq((n) => n + 1)
-    },
+    toggleTheme,
+    openPalette: () => setModal((prev) => (prev === 'palette' ? undefined : 'palette')),
     modalOpen: Boolean(modal),
+    paletteOpen: modal === 'palette',
     shortcuts: preferences.shortcuts,
   }
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       if (document.documentElement.dataset.recordingShortcut === 'true') return
       const target = event.target as HTMLElement | null
       const inEditable = Boolean(
@@ -438,7 +467,12 @@ function Workspace({
       const current = shortcutHandlers.current
       for (const item of SHORTCUT_ACTIONS) {
         if (inEditable && !item.editable) continue
-        if (current.modalOpen && item.action !== 'sidebar.toggle') continue
+        if (
+          current.modalOpen &&
+          item.action !== 'sidebar.toggle' &&
+          !(current.paletteOpen && item.action === 'search.open')
+        )
+          continue
         const binding = current.shortcuts[item.action]
         if (!matchesShortcut(event, binding)) continue
         event.preventDefault()
@@ -446,7 +480,7 @@ function Workspace({
         else if (item.action === 'settings.open') current.openSettings()
         else if (item.action === 'task.create') current.createThread()
         else if (item.action === 'theme.toggle') current.toggleTheme()
-        else if (item.action === 'search.open') current.openSearch()
+        else if (item.action === 'search.open') current.openPalette()
         return
       }
     }
@@ -508,7 +542,6 @@ function Workspace({
       addAccount={() => setModal('account')}
       signOut={() => session.mutate(undefined)}
       busy={session.isPending}
-      searchFocusSeq={searchFocusSeq}
     />
   )
   const fallback = (
@@ -520,6 +553,7 @@ function Workspace({
     active === 'settings' ? (
       <Suspense fallback={fallback}>
         <Settings
+          key={(tabState.settingsSection ?? 'default') + ':' + settingsNavSeq}
           account={account}
           scope={scope}
           preferences={preferences}
@@ -619,6 +653,19 @@ function Workspace({
               title={title}
               add={() => select('new:' + crypto.randomUUID())}
             />
+            <div className="hidden shrink-0 pointer-coarse:hidden md:flex">
+              <Button
+                variant="ghost"
+                aria-label="命令面板"
+                title="命令面板 (⌘K)"
+                onClick={() => setModal('palette')}
+              >
+                <Search aria-hidden="true" />
+                <kbd className="rounded border bg-background px-1.5 py-0.5 text-xs font-sans text-foreground">
+                  ⌘K
+                </kbd>
+              </Button>
+            </div>
           </header>
           {connection !== 'connected' && connection !== 'connecting' && (
             <div
@@ -638,6 +685,23 @@ function Workspace({
           <div className="flex-1 min-h-0">{screen}</div>
         </main>
       </SplitView>
+      {modal === 'palette' && (
+        <CommandPalette
+          scope={scope}
+          bots={list}
+          tabs={tabState.tabs.map((id) => ({ id, label: title(id) }))}
+          shortcuts={preferences.shortcuts}
+          dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
+          close={close}
+          createThread={() => createThread()}
+          toggleSidebar={toggleSidebar}
+          toggleTheme={toggleTheme}
+          openSettings={() => void select('settings')}
+          openView={(view) => void select(view)}
+          openSettingsSection={openSettingsSection}
+          openThread={(row) => void select(row)}
+        />
+      )}
       {modal === 'nav' && (
         <Modal title="工作区导航" side="left" close={close}>
           {nav}

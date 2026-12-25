@@ -120,6 +120,8 @@ export const detail = z.pipe(
       thread: z.object({
         id: z.string(),
         threadId: z.nullish(z.uuid()),
+        issueId: z.nullish(z.uuid()),
+        factoryTaskId: z.nullish(z.uuid()),
         latestRunId: z.string(),
         continuation: z.nullish(z.object({ id: z.string(), status: z.string(), stopping: z.boolean() })),
         prompt: z.string(),
@@ -235,8 +237,11 @@ export function threadMessages(view: Detail) {
       continue
     }
     const { type, delta, toolName, text } = event.chunk
-    if (type === 'tool-input-start' && toolName)
-      rows.push({ from: 'coordinator', text: '', tools: [toolName] })
+    if (type === 'tool-input-start' && toolName) {
+      const last = rows.at(-1)
+      if (last?.from === 'coordinator' && !last.text) last.tools.push(toolName)
+      else rows.push({ from: 'coordinator', text: '', tools: [toolName] })
+    }
     const content = type === 'text-delta' ? delta : type === 'text' ? text : undefined
     if (content) {
       const last = rows.at(-1)

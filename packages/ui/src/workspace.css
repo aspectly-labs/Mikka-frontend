@@ -52,6 +52,7 @@
     @apply w-full justify-start px-2.5 gap-3 text-left font-normal;
   }
   .btn[data-variant='row'][aria-current='page'],
+  .btn[data-variant='row'][aria-selected='true'],
   .btn[aria-pressed='true'] {
     @apply bg-foreground/8 text-sidebar-accent-foreground;
   }
@@ -240,4 +241,188 @@
 }
 .editor:focus {
   outline: none;
+}
+
+.capy-scroll {
+  overflow-y: auto;
+  container-type: scroll-state;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+@supports not (scrollbar-color: auto) {
+  .capy-scroll {
+    scrollbar-width: auto;
+  }
+  .capy-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .capy-scroll::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-scrollbar-thumb;
+  }
+  .capy-scroll::-webkit-scrollbar-track {
+    @apply bg-scrollbar-track;
+  }
+}
+.capy-scroll::before,
+.capy-scroll::after {
+  content: '';
+  display: block;
+  flex-shrink: 0;
+  position: sticky;
+  block-size: 0.75rem;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.capy-scroll::before {
+  inset-block-start: 0;
+  margin-block-end: -0.75rem;
+  background-image: radial-gradient(farthest-side at 50% 0, var(--scroll-shadow), transparent);
+}
+.capy-scroll::after {
+  inset-block-end: 0;
+  margin-block-start: -0.75rem;
+  background-image: radial-gradient(farthest-side at 50% 100%, var(--scroll-shadow), transparent);
+}
+@container scroll-state(scrollable: block-start) {
+  .capy-scroll::before {
+    opacity: 1;
+  }
+}
+@container scroll-state(scrollable: block-end) {
+  .capy-scroll::after {
+    opacity: 1;
+  }
+}
+@supports not (container-type: scroll-state) {
+  .capy-scroll::before,
+  .capy-scroll::after {
+    animation: capy-scroll-shadow linear both;
+    animation-timeline: scroll();
+  }
+  .capy-scroll::before {
+    animation-range: 0 2rem;
+  }
+  .capy-scroll::after {
+    animation-direction: reverse;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+@keyframes capy-scroll-shadow {
+  to {
+    opacity: 1;
+  }
+}
+
+.copyable {
+  position: relative;
+}
+.copyable:not(.code-block) {
+  @apply flex items-start gap-2;
+}
+.copyable:not(.code-block) > .copy {
+  flex: none;
+  order: 1;
+}
+.copyable .copy {
+  @apply inline-flex items-center gap-1.5;
+}
+@media (hover: hover) {
+  .copyable:not(.code-block) {
+    display: block;
+  }
+  .copyable:not(.code-block) > .copy {
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline-end: 0.5rem;
+  }
+  .copyable :is(.copy-button, .copy [data-slot='button']) {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .copyable:is(:hover, :focus-within, [data-copied], [data-failed])
+    :is(.copy-button, .copy [data-slot='button']),
+  .copyable :is(.copy-button, .copy [data-slot='button']):is(:focus-visible, [data-copied], [data-failed]) {
+    opacity: 1;
+  }
+}
+
+.code-block {
+  @apply overflow-hidden rounded-xl border bg-muted;
+}
+.code-block-header {
+  @apply flex items-center justify-between gap-2 border-b bg-card px-3 py-1 text-xs text-muted-foreground;
+}
+@media (pointer: fine) {
+  .code-block-header .btn[data-variant='icon'] {
+    @apply min-h-0 size-7 rounded-md;
+  }
+  .code-block-header .btn[data-variant='icon'] svg {
+    @apply size-3.5;
+  }
+}
+.code-block pre {
+  @apply m-0 overflow-x-auto rounded-none bg-transparent p-3 text-xs leading-6;
+}
+.code-block pre code {
+  @apply bg-transparent p-0 text-xs;
+}
+.trace-panel {
+  @apply rounded-lg border bg-card px-2.5 py-1.5 text-xs text-muted-foreground;
+}
+.factory-handoff,
+[data-slot='factory-handoff'] {
+  @apply flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 text-sm text-card-foreground;
+}
+.diff-add {
+  @apply bg-diff-add-bg text-diff-add-fg;
+}
+.diff-remove {
+  @apply bg-diff-remove-bg text-diff-remove-fg;
+}
+
+[data-slot='tabs-indicator'],
+[data-slot='segmented-control-indicator'] {
+  position: absolute;
+  transition: 180ms ease;
+  transition-property: top, left, width, height;
+}
+[data-slot='tabs-indicator'] {
+  bottom: 0;
+  left: var(--active-tab-left);
+  width: var(--active-tab-width);
+  height: 2px;
+}
+[data-slot='tabs-indicator']:not([data-visible]),
+[data-slot='segmented-control-indicator']:not([data-visible]) {
+  opacity: 0;
+}
+[data-slot='tabs-indicator'][data-activation-direction='none'],
+[data-slot='segmented-control-indicator'][data-activation-direction='none'] {
+  transition: none;
+}
+[data-slot='collapsible-panel'] {
+  height: var(--collapsible-panel-height, auto);
+  overflow: hidden;
+  transition: height 180ms ease-out;
+}
+[data-slot='collapsible-panel']:is([data-starting-style], [data-ending-style]) {
+  height: 0;
+}
+[data-slot='segmented-control'] {
+  position: relative;
+  isolation: isolate;
+}
+[data-slot='segmented-control-indicator'] {
+  z-index: -1;
+  top: var(--segmented-control-indicator-top);
+  left: var(--segmented-control-indicator-left);
+  width: var(--segmented-control-indicator-width);
+  height: var(--segmented-control-indicator-height);
+}
+[data-slot='segmented-control']:has([data-slot='segmented-control-indicator']:not([data-visible]))
+  [data-slot='segmented-control-item'][data-checked] {
+  @apply bg-background;
 }

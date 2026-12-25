@@ -16,6 +16,7 @@ import { ArrowDown, LoaderCircle, ListTodo, MessagesSquare, GitPullRequest } fro
 import { Composer, type Draft } from './Composer'
 import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
+import { BotFactoryStrip } from './FactoryFlow'
 import { Icon, Notice, useIntentKey } from './controls'
 
 const examples = [
@@ -141,10 +142,14 @@ export function BotChat({
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
   return (
     <div className="flex flex-col min-h-0 flex-1 overflow-auto">
+      {!empty && <BotFactoryStrip working={working} failed={Boolean(chat.error)} />}
       {!empty && (
         <div
           ref={log}
-          className="flex-1 overflow-auto"
+          tabIndex={0}
+          role="region"
+          aria-label="聊天消息"
+          className="capy-scroll flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           onScroll={(event) => {
             const el = event.currentTarget
             pin(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
