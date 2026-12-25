@@ -2,7 +2,42 @@ import * as z from 'zod/mini'
 import { ApiError, isUpgradeRequired } from './error'
 import * as work from './thread'
 import * as plan from './planning'
+import * as cfg from './settings'
 export type { Schedule, NewSchedule, TaskCursor } from './planning'
+export { isTrustedSubscriptionUrl } from './settings'
+export type {
+  AgentProfile,
+  ArchivedBot,
+  BillingView,
+  BotDetail,
+  BotEffort,
+  BotUpdate,
+  CreditBilling,
+  ExecutionAccountKind,
+  GitHubConnection,
+  InstalledSkill,
+  InvitationResult,
+  LinearStatus,
+  McpConnectionSearchItem,
+  McpServer,
+  MemberRole,
+  PersonalSettings,
+  PersonalSettingsPatch,
+  SettingValue,
+  SkillSearchResult,
+  SlackActionInput,
+  SlackConnection,
+  SubscriptionActionInput,
+  SubscriptionAttempt,
+  SubscriptionConnection,
+  SubscriptionFlow,
+  SubscriptionProvider,
+  SubscriptionsView,
+  WorkspaceDetail,
+  WorkspaceMcpList,
+  WorkspaceMcpServer,
+  WorkspaceUsage,
+} from './settings'
 export {
   prepend,
   threadMessages,
@@ -29,52 +64,82 @@ export { send, follow, pendingTurn, type Submission } from './stream'
 
 export { ApiError, isUpgradeRequired }
 export { watchWorkspace, type Connection } from './live'
+
+const ERROR_MESSAGES: Record<string, string> = {
+  threadReplaced: '线程有新的执行，请确认后再停止',
+  missingThreadId: '未找到线程编号，请联系管理员检查数据迁移',
+  threadMismatch: '线程编号不匹配，请从线程列表重新打开',
+  agentNoDevice: '设备不可用，请重新选择',
+  agentHarnessMissing: '设备缺少所选 Agent',
+  threadModelUnavailable: '所选模型不可用',
+  executionAccountUnavailable: '执行账号不可用',
+  projectEnvironmentUnavailable: '环境不可用，请重新选择',
+  projectRepositoryDenied: '没有此仓库的访问权限',
+  submissionConflict: '提交内容已变更，请核对线程列表',
+  scheduleVersionConflict: '自动化已变更，请核对后重试',
+  keyboardShortcutConflict: '快捷键与现有绑定冲突，请更换组合键',
+  botAliasTaken: '该 Bot 别名已被占用',
+  botDuplicateName: 'Bot 名称已存在',
+  botNotFound: '未找到该 Bot',
+  botEnvironmentUnavailable: '所选环境不可用',
+  botShareUnavailable: '个人工作区不支持共享 Bot',
+  botTargetUnavailable: '所选配置档或执行目标不可用',
+  workspacePersonal: '个人工作区不支持邀请成员，请切换到团队工作区',
+  workspaceLastAdmin: '工作区至少需要保留一位管理员',
+  workspaceMemberNotFound: '未找到该成员',
+  githubDisconnectTargetChanged: 'GitHub 账号状态已变更，请刷新后重试',
+  subscription_unavailable: '订阅连接服务暂不可用，请稍后重试',
+  backend_unavailable: '当前环境未启用订阅连接',
+  slackUnavailable: 'Slack 集成服务暂不可用，请稍后重试',
+  slackProviderUnavailable: 'Slack 服务暂时无法完成操作，请稍后重试',
+  skills_search_unavailable: '技能目录暂不可用，请稍后重试',
+  skills_search_identity_unavailable: '技能目录未配置访问凭证',
+}
+
 export function describeError(error: unknown) {
   if (isUpgradeRequired(error)) return '请刷新页面以更新客户端'
   if (error instanceof ApiError) {
-    if (error.code === 'threadReplaced') return '线程有新的执行，请确认后再停止'
-    if (error.code === 'missingThreadId') return '未找到线程编号，请联系管理员检查数据迁移'
-    if (error.code === 'threadMismatch') return '线程编号不匹配，请从线程列表重新打开'
-    if (error.code === 'agentNoDevice') return '设备不可用，请重新选择'
-    if (error.code === 'agentHarnessMissing') return '设备缺少所选 Agent'
-    if (error.code === 'threadModelUnavailable') return '所选模型不可用'
-    if (error.code === 'executionAccountUnavailable') return '执行账号不可用'
-    if (error.code === 'projectEnvironmentUnavailable') return '环境不可用，请重新选择'
-    if (error.code === 'projectRepositoryDenied') return '没有此仓库的访问权限'
-    if (error.code === 'submissionConflict') return '提交内容已变更，请核对线程列表'
+    if (error.code && Object.hasOwn(ERROR_MESSAGES, error.code)) return ERROR_MESSAGES[error.code]
+    if (error.code === 'workspaceOperationFailed' && error.serverMessage) return error.serverMessage
     if (error.status === 401) return '登录已过期，请重新登录'
     if (error.status === 403) return '没有此工作区的访问权限'
     if (error.status === 429) return '请求过于频繁，请稍后重试'
-    if (error.status === 422) return 'Bot 未能完成回复，请检查模型配置'
-    if (error.status === 409) return '消息与上次提交冲突，请检查内容'
-    if (error.code === 'scheduleVersionConflict') return '自动化已变更，请核对后重试'
+    if (error.status === 422) return '请求内容无法处理，请检查配置'
+    if (error.status === 409) return '操作与当前状态冲突，请核对后重试'
     if (error.status === 400) return '操作未被接受，请检查输入后重试'
   }
   if (error instanceof z.core.$ZodError) return '服务版本不匹配，请刷新页面'
   return '连接失败，请重试'
 }
+
+type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+
 async function requestWithMeta(
   path: string,
   body?: unknown,
   signal?: AbortSignal,
   noContent = false,
   idempotencyKey?: string,
+  method?: HttpMethod,
 ) {
+  const httpMethod: HttpMethod = method ?? (body === undefined ? 'GET' : 'POST')
+  const mutating = httpMethod !== 'GET'
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     'X-Mikka-Rpc': '1',
     'X-Mikka-Api-Version': '1',
   }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
+  else if (mutating && path !== 'rpc') headers['Idempotency-Key'] = crypto.randomUUID()
   const response = await fetch('/mikka/api/' + path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method: httpMethod,
     credentials: 'same-origin',
     cache: 'no-store',
     headers,
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(30000)]),
   })
-  const requestId = response.headers?.get('x-request-id') ?? ''
+  const headerRequestId = response.headers?.get('x-request-id') ?? ''
   if (!response.ok) {
     const failure = await response.json().catch(() => null)
     const code =
@@ -85,16 +150,22 @@ async function requestWithMeta(
           : typeof failure?.error === 'string'
             ? failure.error
             : ''
-    throw new ApiError(response.status, code, requestId)
+    const bodyRequestId =
+      typeof failure?.error?.requestId === 'string'
+        ? failure.error.requestId
+        : typeof failure?.requestId === 'string'
+          ? failure.requestId
+          : ''
+    throw new ApiError(response.status, code, headerRequestId || bodyRequestId)
   }
   if (noContent) {
-    if (response.status !== 204) throw new ApiError(502, '', requestId)
-    return { data: undefined as unknown, requestId }
+    if (response.status !== 204) throw new ApiError(502, '', headerRequestId)
+    return { data: undefined as unknown, requestId: headerRequestId }
   }
   const data = JSON.parse(await response.text(), (_, value) =>
     value?.$mikka === 'undefined' ? undefined : value,
   ) as unknown
-  return { data, requestId }
+  return { data, requestId: headerRequestId }
 }
 async function request(
   path: string,
@@ -102,8 +173,32 @@ async function request(
   signal?: AbortSignal,
   noContent = false,
   idempotencyKey?: string,
+  method?: HttpMethod,
 ) {
-  return (await requestWithMeta(path, body, signal, noContent, idempotencyKey)).data
+  return (await requestWithMeta(path, body, signal, noContent, idempotencyKey, method)).data
+}
+async function rest<T>(
+  schema: z.ZodMiniType<T>,
+  path: string,
+  options?: { method?: HttpMethod; body?: unknown; signal?: AbortSignal; idempotencyKey?: string },
+) {
+  const { data, requestId } = await requestWithMeta(
+    path,
+    options?.body,
+    options?.signal,
+    false,
+    options?.idempotencyKey,
+    options?.method,
+  )
+  const failed = z
+    .object({
+      ok: z.literal(false),
+      code: z.optional(z.string()),
+      error: z.optional(z.string()),
+    })
+    .safeParse(data)
+  if (failed.success) throw new ApiError(400, failed.data.code ?? failed.data.error ?? '', requestId)
+  return schema.parse(data)
 }
 async function rpc<T>(
   schema: z.ZodMiniType<T>,
@@ -122,18 +217,21 @@ async function rpc<T>(
   const { result } = envelope.parse(data)
   const failure = z
     .object({
+      code: z.optional(z.string()),
       error: z.union([z.string(), z.object({ code: z.string(), requestId: z.optional(z.string()) })]),
     })
     .safeParse(result)
   if (failure.success) {
     const err = failure.data.error
-    const code = typeof err === 'string' ? err : err.code
+    const code = failure.data.code || (typeof err === 'string' ? err : err.code)
+    const serverMessage = failure.data.code && typeof err === 'string' && err !== code ? err : ''
     const rid = (typeof err === 'string' ? '' : (err.requestId ?? '')) || requestId
-    if (code === 'authRequired') throw new ApiError(401, code, rid)
-    if (['botNotFound', 'workspaceAccessDenied'].includes(code)) throw new ApiError(403, code, rid)
+    if (code === 'authRequired') throw new ApiError(401, code, rid, serverMessage)
+    if (['botNotFound', 'workspaceAccessDenied'].includes(code))
+      throw new ApiError(403, code, rid, serverMessage)
     if (code === 'update_required' || code === 'hosted_api_upgrade_required')
-      throw new ApiError(426, code, rid)
-    throw new ApiError(400, code, rid)
+      throw new ApiError(426, code, rid, serverMessage)
+    throw new ApiError(400, code, rid, serverMessage)
   }
   return schema.parse(result)
 }
@@ -522,4 +620,181 @@ export const api = {
     rpc(modelMenu, 'execution-settings.getBotModelMenu', [id, workspaceId], signal),
   chooseModel: (id: string, option: string, idempotencyKey?: string) =>
     mutateRpc(modelMenu, 'execution-settings.chooseBotModel', [id, option], idempotencyKey),
+
+  // Wave 2 — Personal Settings, Bot CRUD, Connections, Billing/Usage, Members, Skills & MCP
+  personalSettings: (workspaceId: string, signal?: AbortSignal) =>
+    rest(cfg.personalSettings, 'settings/personal?workspaceId=' + encodeURIComponent(workspaceId), {
+      signal,
+    }),
+  patchPersonalSettings: (workspaceId: string, values: cfg.PersonalSettingsPatch, idempotencyKey?: string) =>
+    rest(cfg.personalSettings, 'settings/personal?workspaceId=' + encodeURIComponent(workspaceId), {
+      method: 'PATCH',
+      body: { values },
+      idempotencyKey,
+    }),
+  resetPersonalSettings: (workspaceId: string, group: string, idempotencyKey?: string) =>
+    rest(cfg.personalSettings, 'settings/personal/reset?workspaceId=' + encodeURIComponent(workspaceId), {
+      method: 'POST',
+      body: { group },
+      idempotencyKey,
+    }),
+  botDetail: (botId: string, workspaceId: string, signal?: AbortSignal) =>
+    rest(
+      cfg.botDetail,
+      'bots/' + encodeURIComponent(botId) + '?workspaceId=' + encodeURIComponent(workspaceId),
+      { signal },
+    ),
+  updateBot: (botId: string, workspaceId: string, patch: cfg.BotUpdate, idempotencyKey?: string) =>
+    rest(
+      cfg.botDetail,
+      'bots/' + encodeURIComponent(botId) + '?workspaceId=' + encodeURIComponent(workspaceId),
+      { method: 'PATCH', body: patch, idempotencyKey },
+    ),
+  archiveBot: (workspaceId: string, botId: string, archived: boolean, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ id: z.uuid(), archived: z.boolean() }),
+      'bots.archiveBot',
+      [botId, archived, workspaceId],
+      idempotencyKey,
+    ),
+  deleteBot: (workspaceId: string, botId: string, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ id: z.uuid(), deleted: z.literal(true) }),
+      'bots.deleteBot',
+      [botId, workspaceId],
+      idempotencyKey,
+    ),
+  archivedBots: (workspaceId: string, signal?: AbortSignal) =>
+    rpc(cfg.archivedBots, 'bots.listArchivedOwnBots', [workspaceId], signal),
+  agentProfiles: (workspaceId: string, signal?: AbortSignal) =>
+    rest(cfg.agentProfiles, 'factory/agent-profiles?workspaceId=' + encodeURIComponent(workspaceId), {
+      signal,
+    }),
+  botInstructions: (botId: string, workspaceId: string, signal?: AbortSignal) =>
+    rest(
+      cfg.botInstructions,
+      'bots/' + encodeURIComponent(botId) + '/instructions?workspaceId=' + encodeURIComponent(workspaceId),
+      { signal },
+    ),
+  updateBotInstructions: (
+    botId: string,
+    workspaceId: string,
+    instructions: string,
+    idempotencyKey?: string,
+  ) =>
+    rest(
+      cfg.botInstructions,
+      'bots/' + encodeURIComponent(botId) + '/instructions?workspaceId=' + encodeURIComponent(workspaceId),
+      { method: 'PATCH', body: { instructions, workspaceId }, idempotencyKey },
+    ),
+  subscriptions: (workspace: string, signal?: AbortSignal) =>
+    rest(cfg.subscriptions, 'subscriptions?workspace=' + encodeURIComponent(workspace), { signal }),
+  subscriptionAction: (input: cfg.SubscriptionActionInput, idempotencyKey?: string) =>
+    rest(cfg.subscriptionActionResult, 'subscriptions', { method: 'POST', body: input, idempotencyKey }),
+  githubConnection: (signal?: AbortSignal) => rest(cfg.githubConnection, 'integrations/github', { signal }),
+  githubConnectUrl: (returnTo: string) =>
+    '/mikka/api/integrations/github/connect?returnTo=' + encodeURIComponent(returnTo),
+  disconnectGithub: (viewerId: string, githubAccountId: string, idempotencyKey?: string) =>
+    rest(z.object({ viewerId: z.string(), githubAccountId: z.string() }), 'integrations/github/connection', {
+      method: 'DELETE',
+      body: { viewerId, githubAccountId },
+      idempotencyKey,
+    }),
+  slackConnection: (workspaceId: string, signal?: AbortSignal) =>
+    rest(cfg.slackConnection, 'integrations/slack?workspaceId=' + encodeURIComponent(workspaceId), {
+      signal,
+    }),
+  slackAction: (input: cfg.SlackActionInput, idempotencyKey?: string) =>
+    rest(cfg.slackActionResult, 'integrations/slack', { method: 'POST', body: input, idempotencyKey }),
+  slackConnectUrl: (intent: string) =>
+    '/mikka/api/integrations/slack/connect?intent=' + encodeURIComponent(intent) + '&settings=integrations',
+  linearStatus: (signal?: AbortSignal) => rest(cfg.linearStatus, 'integrations/linear/status', { signal }),
+  connectLinear: (idempotencyKey?: string) =>
+    mutateRpc(cfg.urlResult, 'linear-sync.startLinearOAuth', [], idempotencyKey),
+  disconnectLinear: (idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ success: z.literal(true) }),
+      'linear-sync.disconnectLinearAccount',
+      [],
+      idempotencyKey,
+    ),
+  billing: (workspaceId: string, signal?: AbortSignal) =>
+    rpc(cfg.billingView, 'billing.getBilling', [workspaceId], signal),
+  creditBilling: (workspaceId: string, signal?: AbortSignal) =>
+    rpc(cfg.creditBilling, 'billing.getCreditBilling', [workspaceId], signal),
+  usage: (workspaceId: string, month: string, signal?: AbortSignal) =>
+    rpc(cfg.workspaceUsage, 'usage.getUsage', [month, workspaceId], signal),
+  openBillingPortal: (workspaceId: string, returnUrl: string, idempotencyKey?: string) =>
+    mutateRpc(cfg.urlResult, 'billing.openBillingPortal', [returnUrl, workspaceId], idempotencyKey),
+  workspaceDetail: (workspace: string, signal?: AbortSignal) =>
+    rest(cfg.workspaceDetail, 'workspace?workspace=' + encodeURIComponent(workspace), { signal }),
+  inviteMembers: (workspaceId: string, emails: string[], role: cfg.MemberRole, idempotencyKey?: string) =>
+    mutateRpc(
+      cfg.invitationResult,
+      'workspace.createWorkspaceInvitation',
+      [{ workspaceId, emails, role }],
+      idempotencyKey,
+    ),
+  updateMember: (
+    workspaceId: string,
+    userId: string,
+    role: cfg.MemberRole,
+    status: 'active' | 'suspended',
+    idempotencyKey?: string,
+  ) =>
+    mutateRpc(
+      cfg.okTrue,
+      'workspace.updateWorkspaceMember',
+      [{ workspaceId, userId, role, status }],
+      idempotencyKey,
+    ),
+  revokeInvitation: (workspaceId: string, invitationId: string, idempotencyKey?: string) =>
+    mutateRpc(cfg.okTrue, 'workspace.revokeWorkspaceInvitation', [workspaceId, invitationId], idempotencyKey),
+  skills: (signal?: AbortSignal) => rest(cfg.skillsList, 'skills', { signal }),
+  searchSkills: (q: string, page = 0, signal?: AbortSignal) =>
+    rest(cfg.skillsSearch, 'skills/search?' + new URLSearchParams({ q, page: String(page) }), { signal }),
+  installSkill: (
+    input: { source: string; slug: string } | { name: string; slug: string; instructions: string },
+    idempotencyKey?: string,
+  ) => rest(cfg.skillWrap, 'skills', { method: 'POST', body: input, idempotencyKey }),
+  toggleSkill: (id: string, enabled: boolean, idempotencyKey?: string) =>
+    rest(cfg.skillWrap, 'skills', { method: 'PATCH', body: { id, enabled }, idempotencyKey }),
+  deleteSkill: (id: string, idempotencyKey?: string) =>
+    rest(cfg.deletedTrue, 'skills', { method: 'DELETE', body: { id }, idempotencyKey }),
+  mcpServers: (signal?: AbortSignal) => rest(cfg.mcpList, 'integrations/mcp', { signal }),
+  mcpConnections: (signal?: AbortSignal) =>
+    rest(cfg.mcpConnectionSearch, 'integrations/mcp/search', { signal }),
+  createMcpServer: (
+    input: { name: string; url: string; transport: 'http' | 'sse'; enabled: boolean },
+    idempotencyKey?: string,
+  ) => rest(cfg.mcpWrap, 'integrations/mcp', { method: 'POST', body: input, idempotencyKey }),
+  toggleMcpServer: (id: string, enabled: boolean, idempotencyKey?: string) =>
+    rest(cfg.mcpWrap, 'integrations/mcp', { method: 'PATCH', body: { id, enabled }, idempotencyKey }),
+  deleteMcpServer: (id: string, idempotencyKey?: string) =>
+    rest(cfg.deletedTrue, 'integrations/mcp', { method: 'DELETE', body: { id }, idempotencyKey }),
+  workspaceMcpServers: (workspaceId: string, signal?: AbortSignal) =>
+    rest(cfg.workspaceMcpList, 'workspaces/' + encodeURIComponent(workspaceId) + '/mcp-servers', { signal }),
+  toggleWorkspaceMcpServer: (
+    workspaceId: string,
+    serverId: string,
+    enabled: boolean,
+    expectedRevision?: number,
+    idempotencyKey?: string,
+  ) =>
+    rest(
+      cfg.workspaceMcpServer,
+      'workspaces/' + encodeURIComponent(workspaceId) + '/mcp-servers/' + encodeURIComponent(serverId),
+      { method: 'PATCH', body: { enabled, expectedRevision }, idempotencyKey },
+    ),
+  setMcpEnvironments: (
+    serverId: string,
+    workspaceId: string,
+    environmentIds: string[],
+    idempotencyKey?: string,
+  ) =>
+    rest(cfg.mcpEnvironments, 'integrations/mcp/' + encodeURIComponent(serverId) + '/environments', {
+      method: 'PATCH',
+      body: { workspaceId, environmentIds },
+      idempotencyKey,
+    }),
 }

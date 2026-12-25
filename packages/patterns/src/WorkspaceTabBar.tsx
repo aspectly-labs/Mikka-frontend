@@ -13,13 +13,14 @@ function symbol(view: string) {
 
 // Each slot includes the gap before the next tab or the add button.
 function layout(tabs: string[], active: string, width: number, touch: boolean) {
+  if (!tabs.length) return { visible: [] as string[], hidden: [] as string[], selected: 0, other: 0 }
   const available = width - (touch ? 44 : 28)
   // Touch tabs reserve a permanent close target. Compact desktop tabs prioritize the title.
   const slot = (touch || width < 480 ? 144 : 72) + 6
   const capacity = (space: number) => Math.max(1, 1 + Math.floor((space - 156) / slot))
   const count = tabs.length <= capacity(available) ? tabs.length : capacity(available - 50)
   const visible = tabs.slice(0, count)
-  if (!visible.includes(active)) visible[count - 1] = active
+  if (active && tabs.includes(active) && !visible.includes(active)) visible[count - 1] = active
   const hidden = tabs.filter((id) => !visible.includes(id))
   const budget = available - (hidden.length ? 50 : 0) - 6 * count
   const even = Math.min(224, budget / count)
@@ -57,10 +58,12 @@ export function WorkspaceTabBar({
   const [width, setWidth] = useState(0)
   const touch = useMedia('(pointer: coarse)')
   useLayoutEffect(() => {
-    const element = strip.current!
+    const element = strip.current
+    if (!element) return
+    setWidth(element.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => setWidth(element.clientWidth))
     observer.observe(element)
-    setWidth(element.clientWidth)
     return () => observer.disconnect()
   }, [])
   const { visible, hidden, selected, other } = layout(tabs, active, width, touch)
@@ -86,7 +89,8 @@ export function WorkspaceTabBar({
   }
   function navigate(event: KeyboardEvent, index: number) {
     const { key } = event
-    if (key === 'Delete') {
+    if (key === 'Delete' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault()
       close(index)
       return
     }
@@ -102,6 +106,7 @@ export function WorkspaceTabBar({
   return (
     <nav
       ref={strip}
+      data-slot="workspace-tab-bar"
       aria-label={pane ?? '工作区标签'}
       className="workspace-tabs flex flex-1 min-w-0 items-center gap-1.5"
     >
@@ -136,6 +141,8 @@ export function WorkspaceTabBar({
           return (
             <DropdownMenu key={id} label={name} context disabled={!actions.length} items={actions}>
               <div
+                data-slot="workspace-tab"
+                data-active={current || undefined}
                 className="workspace-tab"
                 data-tab={pane ? id : undefined}
                 aria-current={current ? 'page' : undefined}
@@ -143,6 +150,7 @@ export function WorkspaceTabBar({
                 onDragStart={(event) => {
                   dragging.current = id
                   event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', id)
                 }}
                 onDragOver={(event) => {
                   if (dragging.current) event.preventDefault()
@@ -157,7 +165,10 @@ export function WorkspaceTabBar({
                   dragging.current = null
                 }}
                 onAuxClick={(event) => {
-                  if (event.button === 1) close(index)
+                  if (event.button === 1) {
+                    event.preventDefault()
+                    close(index)
+                  }
                 }}
               >
                 <Button
@@ -171,12 +182,12 @@ export function WorkspaceTabBar({
                   title={size < 130 ? name : undefined}
                   onClick={() => select(id)}
                 >
-                  {size >= (touch ? 180 : 130) && <Symbol />}
+                  {size >= (touch ? 180 : 130) && <Symbol aria-hidden="true" />}
                   <span className="truncate">{name}</span>
                 </Button>
                 {closable && size >= 96 && (
                   <Icon label={'关闭 ' + name} action={() => close(index)}>
-                    <X />
+                    <X aria-hidden="true" />
                   </Icon>
                 )}
               </div>
@@ -184,7 +195,7 @@ export function WorkspaceTabBar({
           )
         })}
       <Icon label={pane ? pane + '添加工具' : '新建标签页'} action={add}>
-        <Plus />
+        <Plus aria-hidden="true" />
       </Icon>
       {hidden.length > 0 && (
         <DropdownMenu
@@ -198,7 +209,7 @@ export function WorkspaceTabBar({
             },
           }))}
         >
-          <ChevronDown />
+          <ChevronDown aria-hidden="true" />
           {hidden.length}
         </DropdownMenu>
       )}

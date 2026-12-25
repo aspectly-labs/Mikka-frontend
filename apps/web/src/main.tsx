@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { createRouter, createRootRoute, RouterProvider } from '@tanstack/react-router'
+import { createRouter, createRootRoute, createRoute, RouterProvider } from '@tanstack/react-router'
 import { createSessionClient } from './session'
 import { ApplicationShell } from '@mikka/patterns'
 import '@fontsource-variable/inter/wght.css'
@@ -9,10 +9,16 @@ import '@mikka/ui/workspace.css'
 
 const client = createSessionClient()
 const root = createRootRoute({
-  validateSearch: (params) => ({ view: typeof params.view === 'string' ? params.view : undefined }),
+  validateSearch: (params): { view?: string; section?: string } => ({
+    ...(typeof params.view === 'string' ? { view: params.view } : {}),
+    ...(typeof params.section === 'string' ? { section: params.section } : {}),
+  }),
   component: ApplicationShell,
 })
-const router = createRouter({ routeTree: root })
+const indexRoute = createRoute({ getParentRoute: () => root, path: '/' })
+const settingsRoute = createRoute({ getParentRoute: () => root, path: '/settings' })
+const routeTree = root.addChildren([indexRoute, settingsRoute])
+const router = createRouter({ routeTree })
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router

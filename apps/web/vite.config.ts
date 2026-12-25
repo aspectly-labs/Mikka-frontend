@@ -23,7 +23,17 @@ export default defineConfig(({ mode }) => {
           codeSplitting: {
             groups: [
               // Keep the UI bindings with React and allow the sheet implementation to load on demand.
-              { name: 'ui-runtime', test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\// },
+              {
+                name: 'ui-runtime',
+                test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\//,
+                priority: 20,
+              },
+              // Keep shared patterns/client/TanStack runtime together while leaving lazy Settings schemas outside eager boot.
+              {
+                name: 'app-shared',
+                test: /(?:node_modules\/(?:@tanstack|lucide-react|zod)\/|packages\/client\/src\/(?!settings\.ts$)|packages\/patterns\/src\/controls\.tsx$)/,
+                priority: 10,
+              },
             ],
           },
         },

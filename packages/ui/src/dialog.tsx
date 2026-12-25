@@ -18,8 +18,12 @@ export function Modal({
         if (!open) close()
       }}
     >
-      <DialogBackdrop className="modal-backdrop bg-foreground/10 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-40" />
+      <DialogBackdrop
+        data-slot="dialog-backdrop"
+        className="modal-backdrop bg-foreground/10 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-40"
+      />
       <DialogContent
+        data-slot="dialog-content"
         className="modal bg-popover text-popover-foreground ring-foreground/10 gap-4 p-4 text-sm ring-1 fixed z-50 overflow-y-auto outline-none"
         data-side={side}
       >

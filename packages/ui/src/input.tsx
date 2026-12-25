@@ -8,6 +8,7 @@ export function Input({
   ...props
 }: Pick<
   ComponentProps<typeof Field>,
+  | 'id'
   | 'type'
   | 'name'
   | 'pattern'
@@ -20,6 +21,7 @@ export function Input({
   | 'onChange'
   | 'placeholder'
   | 'aria-label'
+  | 'aria-describedby'
   | 'disabled'
 >) {
   const [dirty, setDirty] = useState(false)
@@ -27,6 +29,7 @@ export function Input({
   return (
     <Field
       {...props}
+      data-slot="input"
       type={type}
       value={value === undefined ? undefined : String(value)}
       aria-invalid={invalid ? 'true' : 'false'}

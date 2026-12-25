@@ -246,4 +246,156 @@ describe('Stripe client contract', () => {
       api.setConversationOrganization(crypto.randomUUID(), 'pinned', true, 'idem-pin-4'),
     ).resolves.toEqual({ archived: false, pinned: true })
   })
+
+  it('sends PATCH/POST/DELETE with X-Mikka-Api-Version and retry-stable Idempotency-Key for Wave 2 REST mutations', async () => {
+    const ws = crypto.randomUUID()
+    const botId = crypto.randomUUID()
+    const skillId = crypto.randomUUID()
+    const calls: { url: string; method: string; headers: Record<string, string>; body?: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({
+          url,
+          method: init?.method ?? 'GET',
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        if (url.includes('settings/personal')) {
+          return Response.json({
+            workspaceId: ws,
+            values: { diffView: { value: 'split', source: 'personal' } },
+          })
+        }
+        if (url.includes('/bots/')) {
+          return Response.json({ id: botId, name: 'Ops Bot', defaultAgent: 'codex', visibility: 'shared' })
+        }
+        return Response.json({ deleted: true })
+      }),
+    )
+
+    await api.patchPersonalSettings(ws, { diffView: 'split' }, 'idem-pref-1')
+    await api.patchPersonalSettings(ws, { diffView: 'split' }, 'idem-pref-1')
+    await api.updateBot(botId, ws, { name: 'Ops Bot', defaultAgent: 'codex', effort: 'max' }, 'idem-bot-1')
+    await api.deleteSkill(skillId, 'idem-del-1')
+
+    expect(calls[0]).toMatchObject({ method: 'PATCH' })
+    expect(calls[0].headers['X-Mikka-Api-Version']).toBe('1')
+    expect(calls[0].headers['Idempotency-Key']).toBe('idem-pref-1')
+    expect(calls[1].headers['Idempotency-Key']).toBe('idem-pref-1')
+    expect(calls[2]).toMatchObject({ method: 'PATCH' })
+    expect(calls[2].url).toContain('workspaceId=' + ws)
+    expect(calls[2].headers['Idempotency-Key']).toBe('idem-bot-1')
+    expect(calls[3]).toMatchObject({ method: 'DELETE' })
+    expect(calls[3].headers['Idempotency-Key']).toBe('idem-del-1')
+  })
+
+  it('parses flat workspace MCP updates, effort max, trusted OAuth URLs, and workspaceOperationFailed messages', async () => {
+    const ws = crypto.randomUUID()
+    const srvId = crypto.randomUUID()
+    const botId = crypto.randomUUID()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/mcp-servers/')) {
+          return Response.json({
+            id: srvId,
+            workspaceId: ws,
+            serverKey: 'sentry',
+            name: 'Sentry',
+            url: 'https://mcp.sentry.io/sse',
+            transport: 'sse',
+            environmentId: null,
+            connectionMode: 'shared',
+            authKind: 'oauth',
+            enabled: false,
+            revision: 2,
+            connected: true,
+            toolCount: 4,
+          })
+        }
+        if (url.includes('/bots/')) {
+          return Response.json({ id: botId, name: 'Max Bot', effort: 'max' })
+        }
+        return Response.json({
+          version: 1,
+          ok: true,
+          result: { ok: false, code: 'workspaceOperationFailed', error: '至少保留一位管理员' },
+        })
+      }),
+    )
+
+    const updatedMcp = await api.toggleWorkspaceMcpServer(ws, srvId, false, 1, 'idem-mcp-1')
+    expect(updatedMcp).toMatchObject({ id: srvId, enabled: false, revision: 2 })
+    const detail = await api.botDetail(botId, ws)
+    expect(detail.effort).toBe('max')
+
+    let wsErr: unknown
+    try {
+      await api.updateMember(ws, 'u1', 'member', 'active', 'idem-mem-1')
+    } catch (e) {
+      wsErr = e
+    }
+    expect(describeError(wsErr)).toBe('至少保留一位管理员')
+
+    const { isTrustedSubscriptionUrl } = await import('./index')
+    const st = 'a'.repeat(43)
+    expect(isTrustedSubscriptionUrl('https://auth.openai.com/codex/device', 'codex', 'device', st)).toBe(true)
+    expect(isTrustedSubscriptionUrl('https://evil.example/codex/device', 'codex', 'device', st)).toBe(false)
+    expect(
+      isTrustedSubscriptionUrl(
+        'https://claude.ai/oauth/authorize?state=' +
+          st +
+          '&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&code_challenge_method=S256',
+        'claude',
+        'callback_handoff',
+        st,
+      ),
+    ).toBe(true)
+    expect(
+      isTrustedSubscriptionUrl(
+        'https://evil.example/oauth/authorize?state=' + st,
+        'claude',
+        'callback_handoff',
+        st,
+      ),
+    ).toBe(false)
+  })
+
+  it('rejects malformed Wave 2 payloads strictly via Zod v4 and maps Wave 2 error codes cleanly', async () => {
+    const ws = crypto.randomUUID()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ workspaceId: 'not-a-uuid', values: {} })),
+    )
+    await expect(api.personalSettings(ws)).rejects.toThrow()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: 'keyboardShortcutConflict', requestId: 'req_key_409' }), {
+            status: 409,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      ),
+    )
+    let caught: unknown
+    try {
+      await api.patchPersonalSettings(ws, { 'keyboardShortcuts.theme.toggle': 'Mod+KeyK' })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(ApiError)
+    expect(caught).toMatchObject({
+      status: 409,
+      code: 'keyboardShortcutConflict',
+      requestId: 'req_key_409',
+    })
+    expect(describeError(caught)).toContain('快捷键')
+
+    expect(describeError(new ApiError(400, 'workspaceLastAdmin'))).toContain('管理员')
+    expect(describeError(new ApiError(400, 'botAliasTaken'))).toContain('别名')
+    expect(describeError(new ApiError(400, 'botShareUnavailable'))).toContain('个人工作区')
+  })
 })
