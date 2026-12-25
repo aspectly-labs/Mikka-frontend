@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Account, type MemberRole } from '@mikka/client'
+import { api, type Account, type MemberRole, type WorkspaceDetail } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
-import { Check, ChevronDown, Copy, Plus, UserPlus } from 'lucide-react'
+import { Check, ChevronDown, Plus, UserPlus } from 'lucide-react'
 import { Notice } from '../controls'
-import { Block, CardList, Row, useAction } from './shared'
+import { Block, CardList, CopyButton, Row, useAction } from './shared'
 
 const ROLES: { id: MemberRole; label: string }[] = [
   { id: 'member', label: '成员' },
@@ -72,6 +72,159 @@ export function WorkspaceGeneralPanel({
   )
 }
 
+function renderInviteMemberForm(
+  email: string,
+  inviteRole: MemberRole,
+  inviteLink: string,
+  inviteFeedback: string,
+  invite: { isPending: boolean; mutate: (addr: string) => void },
+  setEmail: (value: string) => void,
+  setInviteRole: (role: MemberRole) => void,
+  rotateIntent: () => void,
+) {
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-xl border bg-card p-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const addr = email.trim()
+        if (addr && !invite.isPending) invite.mutate(addr)
+      }}
+    >
+      <h2 className="text-sm font-medium">邀请成员</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <Input
+            type="email"
+            name="inviteEmail"
+            aria-label="成员邮箱"
+            placeholder="teammate@example.com"
+            required
+            maxLength={254}
+            value={email}
+            onChange={(e) => {
+              setEmail(e.currentTarget.value)
+              rotateIntent()
+            }}
+          />
+        </div>
+        <Picker
+          label="邀请角色"
+          value={inviteRole}
+          items={ROLES}
+          change={(v) => {
+            setInviteRole(v as MemberRole)
+            rotateIntent()
+          }}
+        >
+          <span>{inviteRole === 'admin' ? '管理员' : '成员'}</span>
+          <ChevronDown />
+        </Picker>
+        <Button type="submit" variant="primary" disabled={invite.isPending}>
+          <UserPlus />
+          发送邀请
+        </Button>
+      </div>
+      {inviteFeedback && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {inviteFeedback}
+        </p>
+      )}
+      {inviteLink && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2 text-xs"
+        >
+          <span className="truncate">{inviteLink}</span>
+          <CopyButton text={inviteLink} label="复制链接" />
+        </div>
+      )}
+    </form>
+  )
+}
+
+function renderMemberRow(
+  m: WorkspaceDetail['members'][number],
+  currentUserId: string,
+  canManage: boolean,
+  updateMember: {
+    isPending: boolean
+    mutate: (arg: { userId: string; role: MemberRole; status: 'active' | 'suspended' }) => void
+  },
+) {
+  const self = m.userId === currentUserId
+  return (
+    <Row
+      key={m.userId}
+      title={(m.name || m.email) + (self ? ' · 当前账号' : '')}
+      meta={m.email + ' · ' + (m.status === 'suspended' ? '已移除' : '活跃')}
+    >
+      {canManage ? (
+        <>
+          <Picker
+            label={'更改 ' + (m.name || m.email) + ' 角色'}
+            value={m.role}
+            items={ROLES}
+            disabled={updateMember.isPending || m.status === 'suspended'}
+            change={(next) =>
+              updateMember.mutate({ userId: m.userId, role: next as MemberRole, status: m.status })
+            }
+          >
+            <span>{m.role === 'admin' ? '管理员' : '成员'}</span>
+            <ChevronDown />
+          </Picker>
+          {!self && (
+            <Button
+              variant="outline"
+              disabled={updateMember.isPending}
+              onClick={() =>
+                updateMember.mutate({
+                  userId: m.userId,
+                  role: m.role,
+                  status: m.status === 'suspended' ? 'active' : 'suspended',
+                })
+              }
+            >
+              {m.status === 'suspended' ? '恢复' : '移除'}
+            </Button>
+          )}
+        </>
+      ) : (
+        <span className="rounded-md bg-muted px-2 py-1 text-xs">
+          {m.role === 'admin' ? '管理员' : '成员'}
+        </span>
+      )}
+    </Row>
+  )
+}
+
+function renderPendingInvitations(
+  invitations: WorkspaceDetail['invitations'],
+  isAdmin: boolean,
+  revoke: { isPending: boolean; mutate: (id: string) => void },
+) {
+  if (!invitations.length) return null
+  return (
+    <Block title={'待处理邀请 · ' + invitations.length}>
+      <CardList>
+        {invitations.map((inv) => (
+          <Row
+            key={inv.id}
+            title={inv.email}
+            meta={(inv.role === 'admin' ? '管理员' : '成员') + ' · 有效期至 ' + inv.expiresAt.slice(0, 10)}
+          >
+            {isAdmin && (
+              <Button disabled={revoke.isPending} onClick={() => revoke.mutate(inv.id)}>
+                撤销邀请
+              </Button>
+            )}
+          </Row>
+        ))}
+      </CardList>
+    </Block>
+  )
+}
+
 export function MembersPanel({
   scope,
   account,
@@ -88,8 +241,6 @@ export function MembersPanel({
   const [inviteRole, setInviteRole] = useState<MemberRole>('member')
   const [inviteLink, setInviteLink] = useState('')
   const [inviteFeedback, setInviteFeedback] = useState('')
-  const [copied, setCopied] = useState(false)
-  const [copyFailed, setCopyFailed] = useState(false)
   const [inviteIntent, setInviteIntent] = useState(() => crypto.randomUUID())
 
   const detail = useQuery({
@@ -146,161 +297,28 @@ export function MembersPanel({
           </Row>
         </CardList>
       ) : (
-        isAdmin && (
-          <form
-            className="flex flex-col gap-3 rounded-xl border bg-card p-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              const addr = email.trim()
-              if (addr && !invite.isPending) invite.mutate(addr)
-            }}
-          >
-            <h2 className="text-sm font-medium">邀请成员</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <Input
-                  type="email"
-                  name="inviteEmail"
-                  aria-label="成员邮箱"
-                  placeholder="teammate@example.com"
-                  required
-                  maxLength={254}
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.currentTarget.value)
-                    setInviteIntent(crypto.randomUUID())
-                  }}
-                />
-              </div>
-              <Picker
-                label="邀请角色"
-                value={inviteRole}
-                items={ROLES}
-                change={(v) => {
-                  setInviteRole(v as MemberRole)
-                  setInviteIntent(crypto.randomUUID())
-                }}
-              >
-                <span>{inviteRole === 'admin' ? '管理员' : '成员'}</span>
-                <ChevronDown />
-              </Picker>
-              <Button type="submit" variant="primary" disabled={invite.isPending}>
-                <UserPlus />
-                发送邀请
-              </Button>
-            </div>
-            {inviteFeedback && (
-              <p role="status" className="text-xs text-muted-foreground">
-                {inviteFeedback}
-              </p>
-            )}
-            {inviteLink && (
-              <div
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2 text-xs"
-              >
-                <span className="truncate">{inviteLink}</span>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setCopyFailed(false)
-                    navigator.clipboard.writeText(inviteLink).then(
-                      () => {
-                        setCopied(true)
-                        setTimeout(() => setCopied(false), 1500)
-                      },
-                      () => setCopyFailed(true),
-                    )
-                  }}
-                >
-                  {copied ? <Check /> : <Copy />}
-                  {copied ? '已复制' : '复制链接'}
-                </Button>
-                {copyFailed && <span className="text-destructive">复制失败</span>}
-              </div>
-            )}
-          </form>
+        isAdmin &&
+        renderInviteMemberForm(
+          email,
+          inviteRole,
+          inviteLink,
+          inviteFeedback,
+          invite,
+          setEmail,
+          setInviteRole,
+          () => setInviteIntent(crypto.randomUUID()),
         )
       )}
 
       {data && (
         <Block title={'工作区成员 · ' + data.members.length}>
           <CardList>
-            {data.members.map((m) => {
-              const self = m.userId === data.currentUserId
-              return (
-                <Row
-                  key={m.userId}
-                  title={(m.name || m.email) + (self ? ' · 当前账号' : '')}
-                  meta={m.email + ' · ' + (m.status === 'suspended' ? '已移除' : '活跃')}
-                >
-                  {isTeam && isAdmin ? (
-                    <>
-                      <Picker
-                        label={'更改 ' + (m.name || m.email) + ' 角色'}
-                        value={m.role}
-                        items={ROLES}
-                        disabled={updateMember.isPending || m.status === 'suspended'}
-                        change={(next) =>
-                          updateMember.mutate({
-                            userId: m.userId,
-                            role: next as MemberRole,
-                            status: m.status,
-                          })
-                        }
-                      >
-                        <span>{m.role === 'admin' ? '管理员' : '成员'}</span>
-                        <ChevronDown />
-                      </Picker>
-                      {!self && (
-                        <Button
-                          variant="outline"
-                          disabled={updateMember.isPending}
-                          onClick={() =>
-                            updateMember.mutate({
-                              userId: m.userId,
-                              role: m.role,
-                              status: m.status === 'suspended' ? 'active' : 'suspended',
-                            })
-                          }
-                        >
-                          {m.status === 'suspended' ? '恢复' : '移除'}
-                        </Button>
-                      )}
-                    </>
-                  ) : (
-                    <span className="rounded-md bg-muted px-2 py-1 text-xs">
-                      {m.role === 'admin' ? '管理员' : '成员'}
-                    </span>
-                  )}
-                </Row>
-              )
-            })}
+            {data.members.map((m) => renderMemberRow(m, data.currentUserId, isTeam && isAdmin, updateMember))}
           </CardList>
         </Block>
       )}
 
-      {data && data.invitations.length > 0 && (
-        <Block title={'待处理邀请 · ' + data.invitations.length}>
-          <CardList>
-            {data.invitations.map((inv) => (
-              <Row
-                key={inv.id}
-                title={inv.email}
-                meta={
-                  (inv.role === 'admin' ? '管理员' : '成员') + ' · 有效期至 ' + inv.expiresAt.slice(0, 10)
-                }
-              >
-                {isAdmin && (
-                  <Button disabled={revoke.isPending} onClick={() => revoke.mutate(inv.id)}>
-                    撤销邀请
-                  </Button>
-                )}
-              </Row>
-            ))}
-          </CardList>
-        </Block>
-      )}
+      {data && renderPendingInvitations(data.invitations, isAdmin, revoke)}
     </section>
   )
 }

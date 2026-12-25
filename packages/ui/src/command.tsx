@@ -33,6 +33,42 @@ function isBlockedCommandEnter(
   )
 }
 
+type CommandSection = {
+  id: string
+  label: string
+  items: { id: string; label: string; content: ReactNode }[]
+}
+
+function renderCommandSections(sections: CommandSection[], activeId: string | null) {
+  return (
+    <CommandList data-slot="command-list" className="workspace-nav flex min-w-0 flex-col gap-3 outline-none">
+      {sections.map((section) => (
+        <CommandGroup key={section.id} data-slot="command-group" className="flex min-w-0 flex-col gap-0.5">
+          <CommandGroupLabel
+            data-slot="command-group-label"
+            className="px-2 py-1 text-xs font-medium text-muted-foreground"
+          >
+            {section.label}
+          </CommandGroupLabel>
+          {section.items.map((item) => (
+            <CommandItem
+              key={item.id}
+              value={item.id}
+              label={item.label}
+              data-slot="command-item"
+              data-command-id={item.id}
+              data-active={activeId === item.id ? 'true' : undefined}
+              className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-foreground cursor-pointer outline-none hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground pointer-coarse:min-h-11"
+            >
+              {item.content}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      ))}
+    </CommandList>
+  )
+}
+
 export function CommandMenu({
   label,
   placeholder,
@@ -46,11 +82,7 @@ export function CommandMenu({
   placeholder?: string
   query: string
   onQueryChange: (next: string) => void
-  sections: {
-    id: string
-    label: string
-    items: { id: string; label: string; content: ReactNode }[]
-  }[]
+  sections: CommandSection[]
   empty: ReactNode
   onSelect: (id: string) => void
 }) {
@@ -122,38 +154,7 @@ export function CommandMenu({
         aria-label={label}
         className="capy-scroll max-h-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
-        <CommandList
-          data-slot="command-list"
-          className="workspace-nav flex min-w-0 flex-col gap-3 outline-none"
-        >
-          {sections.map((section) => (
-            <CommandGroup
-              key={section.id}
-              data-slot="command-group"
-              className="flex min-w-0 flex-col gap-0.5"
-            >
-              <CommandGroupLabel
-                data-slot="command-group-label"
-                className="px-2 py-1 text-xs font-medium text-muted-foreground"
-              >
-                {section.label}
-              </CommandGroupLabel>
-              {section.items.map((item) => (
-                <CommandItem
-                  key={item.id}
-                  value={item.id}
-                  label={item.label}
-                  data-slot="command-item"
-                  data-command-id={item.id}
-                  data-active={activeId === item.id ? 'true' : undefined}
-                  className="flex min-h-9 min-w-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-foreground cursor-pointer outline-none hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground pointer-coarse:min-h-11"
-                >
-                  {item.content}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ))}
-        </CommandList>
+        {renderCommandSections(sections, activeId)}
       </div>
     </Command>
   )

@@ -10,50 +10,34 @@ import {
   type Submission,
   type ThreadStart,
 } from '@mikka/client'
-import { Button, Picker } from '@mikka/ui'
-import {
-  Cloud,
-  ChevronDown,
-  CodeXml,
-  Folder,
-  GitPullRequest,
-  Monitor,
-  Terminal,
-  FlaskConical,
-} from 'lucide-react'
+import { Picker } from '@mikka/ui'
+import { ChevronDown, CodeXml, GitPullRequest, Terminal, FlaskConical } from 'lucide-react'
 import { Composer, type Draft } from './Composer'
-import { Notice } from './controls'
 import { ModelPicker } from './ModelPicker'
+import {
+  renderNewThreadPickers,
+  renderNewThreadStatus,
+  type NewThreadActionsTuple,
+  type NewThreadOptionsTuple,
+} from './NewThreadPickers'
 
 const examples = [
   ['分析代码', CodeXml, '分析当前仓库的目录结构和主要模块，梳理一次请求的完整调用链。'],
   ['审查改动', GitPullRequest, '审查当前分支相对默认分支的改动，按影响列出可能的回归和对应代码位置。'],
   ['补充测试', FlaskConical, '为最近一次提交中变更的逻辑补充边界测试，运行相关测试并报告结果。'],
 ] as const
+
 export const agents = [
   { id: 'codex', label: 'Codex' },
   { id: 'claude_code', label: 'Claude Code' },
 ]
-export function NewThread({
-  account,
-  scope,
-  bot,
-  draft,
-  update,
-  environments,
-  create,
-  open,
-}: {
-  account: Account
-  scope: string
-  bot?: Bot
-  draft: Draft
-  update: (patch: Partial<Draft>, completedId?: string) => void
-  environments: Environment[]
-  create: () => void
-  open: (view: string) => void
-}) {
-  const client = useQueryClient()
+
+function useNewThreadOptions(
+  scope: string,
+  account: Account,
+  draft: Draft,
+  environments: Environment[],
+): NewThreadOptionsTuple {
   const dispatch = draft.dispatch ?? { agent: 'codex', cloud: false }
   const env = environments.find((e) => e.id === dispatch.environmentId)
   const withTask = !!draft.withTask
@@ -105,12 +89,44 @@ export function NewThread({
     : [
         cloud,
         ...(devices.data ?? [])
-          .filter((device) => device.enabled && order.data?.readyDeviceIds.includes(device.id))
-          .map((device) => ({ id: device.id, label: device.name })),
+          .filter((item) => item.enabled && order.data?.readyDeviceIds.includes(item.id))
+          .map((item) => ({ id: item.id, label: item.name })),
       ]
   const machine = machines.find((item) => item.id === machineId)
   const machineUnavailable =
     !machine || (machineId !== 'auto' && !order.isSuccess) || (machineId === 'cloud' && cloudUnavailable)
+  return [
+    dispatch,
+    env,
+    withTask,
+    deviceId,
+    local,
+    order,
+    devices,
+    deviceAgents,
+    agentOptions,
+    agent,
+    cloudUnavailable,
+    machineId,
+    models,
+    model,
+    machines,
+    machine,
+    machineUnavailable,
+  ] as const
+}
+
+function useNewThreadActions(
+  scope: string,
+  account: Account,
+  bot: Bot | undefined,
+  draft: Draft,
+  opts: NewThreadOptionsTuple,
+  update: (patch: Partial<Draft>, completedId?: string) => void,
+  open: (view: string) => void,
+): NewThreadActionsTuple {
+  const [dispatch, , withTask, deviceId] = opts
+  const client = useQueryClient()
   const key = [scope, 'dispatch']
   const busy = useIsMutating({ mutationKey: key }) > 0
   const pendingDispatch = draft.pendingDispatch
@@ -187,10 +203,7 @@ export function NewThread({
       )
       return
     }
-    if (pendingDispatch) {
-      submit.mutate(pendingDispatch)
-      return
-    }
+    if (pendingDispatch) return submit.mutate(pendingDispatch)
     if (!bot) return
     const input = {
       id: crypto.randomUUID(),
@@ -203,106 +216,72 @@ export function NewThread({
     update({ submissionId: input.id, pendingDispatch: input })
     submit.mutate(input)
   }
+  return [busy, pendingDispatch, locked, launch, submit, change, start] as const
+}
+
+function renderModelControl(
+  opts: NewThreadOptionsTuple,
+  draft: Draft,
+  locked: boolean,
+  change: (patch: Partial<Draft>) => void,
+) {
+  const [dispatch, , withTask, , , , , , , , , , models, model] = opts
+  if (withTask) {
+    return (
+      <Picker
+        label="执行 Agent"
+        value={dispatch.agent}
+        items={agents}
+        disabled={locked}
+        change={(id) =>
+          change({ dispatch: { ...dispatch, agent: id === 'codex' ? 'codex' : 'claude_code' } })
+        }
+      >
+        <Terminal />
+        {agents.find((a) => a.id === dispatch.agent)?.label}
+        <ChevronDown />
+      </Picker>
+    )
+  }
+  return (
+    <ModelPicker
+      value={draft.model?.id ?? 'default'}
+      label={draft.model ? (model?.label ?? '模型不可用') : '默认模型'}
+      items={[{ id: 'default', label: '默认模型' }, ...models]}
+      disabled={locked || (!models.length && !draft.model)}
+      change={(id) => change({ model: id === 'default' ? undefined : { id } })}
+    />
+  )
+}
+
+export function NewThread({
+  account,
+  scope,
+  bot,
+  draft,
+  update,
+  environments,
+  create,
+  open,
+}: {
+  account: Account
+  scope: string
+  bot?: Bot
+  draft: Draft
+  update: (patch: Partial<Draft>, completedId?: string) => void
+  environments: Environment[]
+  create: () => void
+  open: (view: string) => void
+}) {
+  const opts = useNewThreadOptions(scope, account, draft, environments)
+  const actions = useNewThreadActions(scope, account, bot, draft, opts, update, open)
+  const [dispatch, env, withTask, , local, , , , , agent, , , , model, , , machineUnavailable] = opts
+  const [, , locked, , submit, change, start] = actions
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-178 flex-col justify-center gap-3 px-4 py-8 sm:px-7">
         <h1 className="text-xl font-semibold">新建线程</h1>
-        <div className="flex flex-wrap items-center text-muted-foreground">
-          <Picker
-            label="环境"
-            value={dispatch.environmentId ?? 'default'}
-            disabled={locked}
-            items={[
-              { id: 'default', label: '默认环境' },
-              ...environments.map((e) => ({ id: e.id, label: e.name })),
-              { id: 'create', label: '新建环境' },
-            ]}
-            change={(id) =>
-              id === 'create'
-                ? create()
-                : change({
-                    repositoryKey: undefined,
-                    dispatch: { ...dispatch, environmentId: id === 'default' ? undefined : id },
-                  })
-            }
-          >
-            <Folder />
-            <span className="truncate">
-              {env?.name ?? (dispatch.environmentId ? '环境不可用' : '默认环境')}
-            </span>
-            <ChevronDown />
-          </Picker>
-          <Picker
-            label="执行机器"
-            value={machineId}
-            disabled={locked}
-            items={machines}
-            change={(id) =>
-              withTask
-                ? change({ dispatch: { ...dispatch, cloud: id === 'cloud' } })
-                : change({ model: undefined, agentId: undefined, machineId: id })
-            }
-          >
-            {machineId === 'cloud' ? <Cloud /> : <Monitor />}
-            <span className="truncate">
-              {machine?.label ??
-                (machineId
-                  ? '设备不可用'
-                  : cloudUnavailable && machines.length === 1 && devices.isSuccess
-                    ? '暂无可用机器'
-                    : '选择机器')}
-            </span>
-            <ChevronDown />
-          </Picker>
-          {local && (
-            <Picker
-              label="设备 Agent"
-              value={draft.agentId ?? 'default'}
-              disabled={locked}
-              items={agentOptions}
-              change={(id) => change({ model: undefined, agentId: id === 'default' ? undefined : id })}
-            >
-              <Terminal />
-              <span className="truncate">{agent?.label ?? 'Agent 不可用'}</span>
-              <ChevronDown />
-            </Picker>
-          )}
-          {!withTask && !!env?.repositoryKeys.length && (
-            <Picker
-              label="仓库"
-              value={draft.repositoryKey ?? 'default'}
-              disabled={locked}
-              items={[
-                { id: 'default', label: '默认仓库' },
-                ...env.repositoryKeys.map((id) => ({ id, label: id })),
-              ]}
-              change={(id) => change({ repositoryKey: id === 'default' ? undefined : id })}
-            >
-              <span className="truncate">{draft.repositoryKey ?? '默认仓库'}</span>
-              <ChevronDown />
-            </Picker>
-          )}
-          {!withTask && model && model.efforts.length > 0 && (
-            <Picker
-              label="推理强度"
-              value={draft.model?.effort ?? 'default'}
-              disabled={locked}
-              items={[
-                { id: 'default', label: '默认强度' },
-                ...model.efforts.map((id) => ({ id, label: id })),
-              ]}
-              change={(effort) =>
-                change({ model: { id: model.id, effort: effort === 'default' ? undefined : effort } })
-              }
-            >
-              <span className="truncate">{draft.model?.effort ?? model.defaultEffort ?? '默认强度'}</span>
-              <ChevronDown />
-            </Picker>
-          )}
-        </div>
-        {withTask && env && (
-          <p className="px-3 text-muted-foreground wrap-anywhere">{env.repositoryKeys.join(' · ')}</p>
-        )}
+        {renderNewThreadPickers(opts, draft, environments, locked, create, change)}
         <Composer
           draft={draft}
           update={change}
@@ -333,65 +312,9 @@ export function NewThread({
               <ChevronDown />
             </Picker>
           }
-          model={
-            withTask ? (
-              <Picker
-                label="执行 Agent"
-                value={dispatch.agent}
-                items={agents}
-                disabled={locked}
-                change={(id) =>
-                  change({ dispatch: { ...dispatch, agent: id === 'codex' ? 'codex' : 'claude_code' } })
-                }
-              >
-                <Terminal />
-                {agents.find((a) => a.id === dispatch.agent)?.label}
-                <ChevronDown />
-              </Picker>
-            ) : (
-              <ModelPicker
-                value={draft.model?.id ?? 'default'}
-                label={draft.model ? (model?.label ?? '模型不可用') : '默认模型'}
-                items={[{ id: 'default', label: '默认模型' }, ...models]}
-                disabled={locked || (!models.length && !draft.model)}
-                change={(id) => change({ model: id === 'default' ? undefined : { id } })}
-              />
-            )
-          }
+          model={renderModelControl(opts, draft, locked, change)}
         />
-        {withTask && !bot && !pendingDispatch && <p role="status">等待可用的 Bot</p>}
-        {!withTask && <Notice error={devices.error} retry={devices.refetch} />}
-        <Notice error={order.error} retry={order.refetch} />
-        {local && <Notice error={deviceAgents.error} retry={deviceAgents.refetch} />}
-        <Notice error={launch.error} />
-        {draft.pendingStart && !busy && (
-          <div role="status" className="flex flex-wrap items-center gap-2 py-5">
-            线程创建结果待确认<Button onClick={start}>重试创建</Button>
-            <Button onClick={() => open('threads')}>查看线程</Button>
-          </div>
-        )}
-        {draft.createdThreadId && (
-          <Button onClick={() => open('thread:' + draft.createdThreadId)}>查看已创建的线程</Button>
-        )}
-        <Notice error={submit.error} />
-        {pendingDispatch && !busy && (
-          <div role="status" className="flex flex-wrap items-center gap-2 py-5">
-            派发结果待确认
-            <Button variant="outline" onClick={start}>
-              {draft.awaitingReceipt ? '查询回执' : '重试派发'}
-            </Button>
-            <Button onClick={() => change({})}>作为新任务编辑</Button>
-          </div>
-        )}
-        {submit.data && (
-          <div role="status" className="flex items-center gap-2 py-5">
-            已提交{submit.data.identifier}
-            <Button variant="outline" onClick={() => open('home')}>
-              查看 Bot 回复
-            </Button>
-            <Button onClick={() => open('threads')}>查看线程</Button>
-          </div>
-        )}
+        {renderNewThreadStatus(opts, actions, draft, Boolean(bot), open)}
       </div>
     </div>
   )

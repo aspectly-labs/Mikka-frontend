@@ -20,7 +20,7 @@ import type { useScheduleActions } from './schedule'
 export type Drafts = Record<string, Draft>
 export type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 export type ScheduleActions = ReturnType<typeof useScheduleActions>
-export type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'palette'
+type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'palette'
 
 export const SEED_DRAFT: Draft = { text: '' }
 

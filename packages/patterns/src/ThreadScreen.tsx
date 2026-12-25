@@ -15,6 +15,7 @@ import { Composer, type Draft } from './Composer'
 import { MessageRenderer } from './MessageRenderer'
 import { BotChat } from './BotChat'
 import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
+import type { ParsedDiffFile } from './DiffViewer'
 import { FactoryFlowBar } from './FactoryFlow'
 import { Notice, useIntentKey, type DiffView } from './controls'
 
@@ -26,6 +27,7 @@ type Props = {
   update: (patch: Partial<Draft>, completedId?: string) => void
   diffView?: DiffView
 }
+
 export function ThreadScreen({
   account,
   scope,
@@ -53,17 +55,8 @@ export function ThreadScreen({
   return <p className="m-auto text-muted-foreground">请选择 Bot 或工作线程</p>
 }
 
-function WorkThread({
-  threadId,
-  scope,
-  account,
-  draft,
-  update,
-  diffView,
-}: Omit<Props, 'bots'> & { threadId: string }) {
+function useWorkThreadData(threadId: string, scope: string, workspaceId: string) {
   const client = useQueryClient()
-  const intents = useIntentKey()
-  const resolvedDiffView = useDiffView(diffView)
   const key = [scope, 'thread', threadId]
   const history = useQuery({
     queryKey: key,
@@ -90,7 +83,7 @@ function WorkThread({
   const issueId = view?.thread.issueId ?? threadIssue.data ?? undefined
   const presentation = useQuery({
     queryKey: [scope, 'taskPresentation', issueId],
-    queryFn: ({ signal }) => api.taskPresentationForIssue(account.workspace.id, issueId!, signal),
+    queryFn: ({ signal }) => api.taskPresentationForIssue(workspaceId, issueId!, signal),
     enabled: !!issueId && !view?.thread.factoryTaskId && !!view?.thread.ownedByCurrentUser && !history.error,
     retry: false,
   })
@@ -107,9 +100,8 @@ function WorkThread({
       client.invalidateQueries({ queryKey: key }),
       client.invalidateQueries({ queryKey: [scope, 'pulls', threadId] }),
     ]
-    if (view?.thread.issueId === undefined) {
+    if (view?.thread.issueId === undefined)
       tasks.push(client.invalidateQueries({ queryKey: [scope, 'threadIssue', threadId] }))
-    }
     if (factoryTaskId) {
       tasks.push(
         client.invalidateQueries({ queryKey: flowKey }),
@@ -119,13 +111,13 @@ function WorkThread({
         client.invalidateQueries({ queryKey: [scope, 'factoryQuestion'] }),
       )
     }
-    if (issueId) {
-      tasks.push(client.invalidateQueries({ queryKey: [scope, 'taskPresentation', issueId] }))
-    }
+    if (issueId) tasks.push(client.invalidateQueries({ queryKey: [scope, 'taskPresentation', issueId] }))
     await Promise.all(tasks)
   }
-  const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
-  const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
+  return [key, history, view, pulls, presentation, factoryFlow, invalidateFactory] as const
+}
+
+function useThreadScroll(rows: ReturnType<typeof threadMessages>) {
   const pin = useRef(true)
   const [pinned, setPinned] = useState(true)
   const jumping = useRef(false)
@@ -139,6 +131,43 @@ function WorkThread({
       anchor.current = null
     } else if (pin.current) log.current.scrollTop = log.current.scrollHeight
   }, [rows])
+  const onScroll = (el: HTMLDivElement) => {
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+    if (el.scrollTop < lastScrollTop.current) jumping.current = false
+    lastScrollTop.current = el.scrollTop
+    if (atBottom) jumping.current = false
+    if (!jumping.current) {
+      pin.current = atBottom
+      setPinned(atBottom)
+    }
+  }
+  const jumpToBottom = () => {
+    jumping.current = true
+    pin.current = true
+    setPinned(true)
+    const el = log.current
+    if (el) {
+      if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+      else el.scrollTop = el.scrollHeight
+    }
+  }
+  return [log, anchor, pin, pinned, setPinned, onScroll, jumpToBottom] as const
+}
+
+type ThreadScrollTuple = ReturnType<typeof useThreadScroll>
+
+function useWorkThreadMutations(
+  threadId: string,
+  scope: string,
+  account: Account,
+  key: string[],
+  scroll: ThreadScrollTuple,
+  update: Props['update'],
+  invalidateFactory: () => Promise<void>,
+) {
+  const [log, anchor, pin, , setPinned] = scroll
+  const client = useQueryClient()
+  const intents = useIntentKey()
   const older = useMutation({
     mutationFn: (before: Position) => api.olderThread(threadId, before),
     onSuccess: async (page, before) => {
@@ -174,6 +203,117 @@ function WorkThread({
       await invalidateFactory()
     },
   })
+  const submitReply = (draft: Draft) => {
+    if (client.isMutating({ mutationKey })) return
+    const requestId = draft.submissionId ?? crypto.randomUUID()
+    update({ submissionId: requestId })
+    reply.mutate({ requestId, text: draft.text.trim() })
+  }
+  return [older, sending, reply, stop, submitReply] as const
+}
+
+type ThreadMutationsTuple = ReturnType<typeof useWorkThreadMutations>
+
+function renderThreadMessageList(
+  scroll: ThreadScrollTuple,
+  mutations: ThreadMutationsTuple,
+  view: Detail,
+  rows: ReturnType<typeof threadMessages>,
+  standaloneDiffs: ParsedDiffFile[],
+  resolvedDiffView: DiffView,
+  working: boolean,
+) {
+  const [log, , , pinned, , onScroll, jumpToBottom] = scroll
+  const [older, , reply, stop] = mutations
+  const {
+    thread,
+    historyPage: { before },
+  } = view
+  const agentName = thread.detail.agentName ?? 'Mikka'
+  return (
+    <div className="relative flex flex-1 flex-col min-h-0">
+      <div
+        ref={log}
+        tabIndex={0}
+        role="region"
+        aria-label="线程消息"
+        className="capy-scroll flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        onScroll={(e) => onScroll(e.currentTarget)}
+      >
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6">
+          {before && (
+            <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
+              加载更早的消息
+            </Button>
+          )}
+          <Notice error={older.error} />
+          {rows.map((item, i) => {
+            const rowKey = item.from + ':' + i
+            if (item.from === 'coordinator') {
+              const { prose, diffs } = splitTextAndDiffs(item.text)
+              if (diffs.length > 0) {
+                return (
+                  <div key={rowKey} className="flex flex-col gap-3">
+                    <MessageRenderer name={agentName} item={{ ...item, text: prose }} />
+                    <DiffViewSection files={diffs} diffView={resolvedDiffView} />
+                  </div>
+                )
+              }
+            }
+            return <MessageRenderer key={rowKey} name={agentName} item={item} />
+          })}
+          {standaloneDiffs.length > 0 && (
+            <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />
+          )}
+          {!rows.length && !standaloneDiffs.length && !working && thread.status !== 'failed' && (
+            <p className="text-muted-foreground">暂无消息</p>
+          )}
+          {working && (
+            <p role="status" className="text-muted-foreground">
+              {thread.stopping ? '正在停止…' : '处理中…'}
+            </p>
+          )}
+          {thread.status === 'failed' && (
+            <p role="alert" className="text-destructive">
+              执行失败
+            </p>
+          )}
+          <Notice error={reply.error ?? stop.error} />
+        </div>
+      </div>
+      {!pinned && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
+          <div className="pointer-events-auto rounded-lg bg-background shadow-sm">
+            <Button variant="outline" aria-label="回到底部" onClick={jumpToBottom}>
+              <ArrowDown aria-hidden="true" />
+              回到底部
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function WorkThread({
+  threadId,
+  scope,
+  account,
+  draft,
+  update,
+  diffView,
+}: Omit<Props, 'bots'> & { threadId: string }) {
+  const resolvedDiffView = useDiffView(diffView)
+  const [key, history, view, pulls, presentation, factoryFlow, invalidateFactory] = useWorkThreadData(
+    threadId,
+    scope,
+    account.workspace.id,
+  )
+  const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
+  const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
+  const scroll = useThreadScroll(rows)
+  const mutations = useWorkThreadMutations(threadId, scope, account, key, scroll, update, invalidateFactory)
+  const [, sending, , stop, submitReply] = mutations
   if (history.error) return <Notice error={history.error} retry={history.refetch} />
   if (!view)
     return (
@@ -181,11 +321,7 @@ function WorkThread({
         正在加载线程…
       </p>
     )
-  const {
-    thread,
-    historyPage: { before },
-  } = view
-  const agentName = thread.detail.agentName ?? 'Mikka'
+  const { thread } = view
   const working = ['running', 'queued', 'starting', 'preparing', 'finishing'].includes(thread.status)
   const pullsState =
     !thread.ownedByCurrentUser || pulls.error || pulls.data === null
@@ -204,109 +340,16 @@ function WorkThread({
         scope={scope}
         onMutated={invalidateFactory}
       />
-      <div className="relative flex flex-1 flex-col min-h-0">
-        <div
-          ref={log}
-          tabIndex={0}
-          role="region"
-          aria-label="线程消息"
-          className="capy-scroll flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          onScroll={(e) => {
-            const el = e.currentTarget
-            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-            if (el.scrollTop < lastScrollTop.current) jumping.current = false
-            lastScrollTop.current = el.scrollTop
-            if (atBottom) jumping.current = false
-            if (!jumping.current) {
-              pin.current = atBottom
-              setPinned(atBottom)
-            }
-          }}
-        >
-          <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6">
-            {before && (
-              <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
-                加载更早的消息
-              </Button>
-            )}
-            <Notice error={older.error} />
-            {rows.map((item, i) => {
-              const rowKey = item.from + ':' + i
-              if (item.from === 'coordinator') {
-                const { prose, diffs } = splitTextAndDiffs(item.text)
-                if (diffs.length > 0) {
-                  return (
-                    <div key={rowKey} className="flex flex-col gap-3">
-                      <MessageRenderer name={agentName} item={{ ...item, text: prose }} />
-                      <DiffViewSection files={diffs} diffView={resolvedDiffView} />
-                    </div>
-                  )
-                }
-              }
-              return <MessageRenderer key={rowKey} name={agentName} item={item} />
-            })}
-            {standaloneDiffs.length > 0 && (
-              <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />
-            )}
-            {!rows.length && !standaloneDiffs.length && !working && thread.status !== 'failed' && (
-              <p className="text-muted-foreground">暂无消息</p>
-            )}
-            {working && (
-              <p role="status" className="text-muted-foreground">
-                {thread.stopping ? '正在停止…' : '处理中…'}
-              </p>
-            )}
-            {thread.status === 'failed' && (
-              <p role="alert" className="text-destructive">
-                执行失败
-              </p>
-            )}
-            <Notice error={reply.error ?? stop.error} />
-          </div>
-        </div>
-        {!pinned && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
-            <div className="pointer-events-auto rounded-lg bg-background shadow-sm">
-              <Button
-                variant="outline"
-                aria-label="回到底部"
-                onClick={() => {
-                  jumping.current = true
-                  pin.current = true
-                  setPinned(true)
-                  const el = log.current
-                  if (el) {
-                    if (typeof el.scrollTo === 'function') {
-                      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-                    } else {
-                      el.scrollTop = el.scrollHeight
-                    }
-                  }
-                }}
-              >
-                <ArrowDown aria-hidden="true" />
-                回到底部
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
+      {renderThreadMessageList(scroll, mutations, view, rows, standaloneDiffs, resolvedDiffView, working)}
       {thread.ownedByCurrentUser && (thread.replyAvailable || working) ? (
         <Composer
           draft={draft}
-          update={(patch) => {
-            update({ ...patch, submissionId: undefined })
-          }}
+          update={(patch) => update({ ...patch, submissionId: undefined })}
           welcome={false}
           working={working}
           disabled={sending || stop.isPending || thread.stopping}
           stop={() => stop.mutate(view)}
-          submit={() => {
-            if (client.isMutating({ mutationKey })) return
-            const requestId = draft.submissionId ?? crypto.randomUUID()
-            update({ submissionId: requestId })
-            reply.mutate({ requestId, text: draft.text.trim() })
-          }}
+          submit={() => submitReply(draft)}
         />
       ) : (
         <p className="border-t p-4 text-center text-xs text-muted-foreground">此线程当前只读</p>

@@ -1,0 +1,307 @@
+import * as z from 'zod/mini'
+import { ApiError } from './error'
+import * as work from './thread'
+import type { Account, Chat, ThreadStart } from './contracts'
+import { bot, chat, commands, environments, message, modelMenu, modelOrder, switcher } from './contracts'
+import { mutateRpc, request, rpc } from './transport'
+
+export function reconcile(previous: Chat | undefined, next: Chat) {
+  if (next.after === undefined) return next
+  if (
+    !previous?.continuation ||
+    previous.botId !== next.botId ||
+    previous.continuation.after !== next.after ||
+    previous.continuation.cursor !== next.baseCursor
+  )
+    throw new ApiError(409)
+  const through = next.after
+  const prefix = previous.items.filter((item) => !item.pending && item.position <= through)
+  return {
+    ...next,
+    historyBefore: previous.historyBefore,
+    items: [...prefix, ...next.items],
+    artifacts: next.metadataRefresh ? next.artifacts : { ...previous.artifacts, ...next.artifacts },
+  }
+}
+
+// A start request can identify a model, but cannot select a particular credential.
+export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?: string[]) {
+  const choices = new Map<string, { id: string; label: string; efforts: string[]; defaultEffort?: string }>()
+  for (const candidate of order.candidates) {
+    const { model, harness, capabilities } = candidate
+    if (choices.has(model) && harness !== order.preferredHarness) continue
+    if (deviceHarnesses && !deviceHarnesses.includes(harness)) continue
+    const entries = order.entries.filter((entry) => entry.model === model && entry.harness === harness)
+    if (entries.length && entries.every((entry) => entry.block)) continue
+    if (
+      !deviceHarnesses &&
+      (!order.cloudReady || !entries.some((entry) => !entry.block && order.cloudModels[entry.id] === 'ready'))
+    )
+      continue
+    const efforts = capabilities?.efforts ?? []
+    choices.set(model, {
+      id: model,
+      label: candidate.name,
+      efforts,
+      defaultEffort: efforts.includes(order.defaultEffort)
+        ? order.defaultEffort
+        : capabilities?.defaultEffort,
+    })
+  }
+  return Array.from(choices.values())
+}
+
+export const coreApi = {
+  modelOrder: (workspace: string, signal: AbortSignal) =>
+    rpc(modelOrder, 'model-order.getModelOrder', [workspace], signal),
+  devices: (signal: AbortSignal) =>
+    rpc(
+      z.array(
+        z.object({
+          id: z.uuid(),
+          name: z.string(),
+          enabled: z.boolean(),
+          harnesses: z.array(z.object({ harness: z.string(), installed: z.boolean() })),
+        }),
+      ),
+      'agents.listDevices',
+      [],
+      signal,
+    ),
+  deviceAgents: (signal: AbortSignal) =>
+    rpc(
+      z.array(
+        z.object({ id: z.uuid(), name: z.string(), deviceId: z.nullable(z.uuid()), harness: z.string() }),
+      ),
+      'agents.listAgents',
+      [],
+      signal,
+    ),
+  startThread: (input: ThreadStart) =>
+    mutateRpc(
+      z.object({ threadId: z.uuid(), duplicate: z.boolean() }),
+      'agents.startThread',
+      [input],
+      input.requestId,
+    ),
+  timeZone: (signal?: AbortSignal) => rpc(work.zone, 'preferences.getTimeZoneSetting', [], signal),
+  reportZone: (zone: string, signal?: AbortSignal) =>
+    mutateRpc(work.zone, 'preferences.reportTimeZone', [zone], undefined, signal),
+  setZone: (zone: string, idempotencyKey?: string) =>
+    mutateRpc(work.zone, 'preferences.setTimeZone', [zone], idempotencyKey),
+  async suggestions(signal?: AbortSignal) {
+    return work.suggestions.parse(await request('suggestions', undefined, signal))
+  },
+  async refreshSuggestions(tz: string, locale: string, idempotencyKey?: string) {
+    await request(
+      'suggestions?' + new URLSearchParams({ tz, locale }),
+      {},
+      undefined,
+      true,
+      idempotencyKey || crypto.randomUUID(),
+    )
+    return coreApi.suggestions()
+  },
+  directory: (
+    cursor: work.Cursor,
+    signal?: AbortSignal,
+    filters?: { search: string; state: string; pullState: string },
+  ) =>
+    rpc(work.directory, 'task-runs.listConversations', [{ ...filters, ...(cursor && { cursor }) }], signal),
+  setConversationOrganization: (
+    directoryId: string,
+    field: 'archived' | 'pinned',
+    value: boolean,
+    idempotencyKey?: string,
+  ) =>
+    mutateRpc(
+      z.nullable(z.object({ archived: z.boolean(), pinned: z.boolean() })),
+      'task-runs.setConversationOrganization',
+      [
+        { kind: 'run', id: directoryId },
+        { field, value },
+      ],
+      idempotencyKey,
+    ),
+  async resolveThreadId(directoryId: string) {
+    // Rows awaiting backfill may only use the directory key for this read.
+    const { thread } = await rpc(
+      z.object({ thread: z.object({ threadId: z.nullish(z.uuid()) }) }),
+      'agents.getIssueThread',
+      [null, directoryId],
+    )
+    if (!thread.threadId) throw new ApiError(409, 'missingThreadId')
+    return thread.threadId
+  },
+  async thread(threadId: string, previous?: work.Detail, signal?: AbortSignal) {
+    const page = previous?.historyPage
+    const after = page?.latest ? { chain: page.chain, count: page.count, position: page.latest } : undefined
+    const read = async (cursor?: typeof after) => {
+      const page = await rpc(
+        work.detail,
+        'agents.getIssueThread',
+        [null, threadId, { kind: 'history', after: cursor }],
+        signal,
+      )
+      if (!page.thread.threadId) throw new ApiError(409, 'missingThreadId')
+      if (page.thread.threadId !== threadId) throw new ApiError(409, 'threadMismatch')
+      return page
+    }
+    const next = await read(after)
+    try {
+      return work.mergeHistory(previous, next)
+    } catch (error) {
+      if (!after || !(error instanceof ApiError) || error.status !== 409) throw error
+      const reset = await read()
+      return work.mergeHistory(undefined, reset)
+    }
+  },
+  olderThread: (threadId: string, before: work.Position, signal?: AbortSignal) =>
+    rpc(work.older, 'agents.getOlderIssueThread', [null, threadId, before], signal),
+  async replyToThread(threadId: string, account: Account, text: string, requestId: string) {
+    const data = await mutateRpc(
+      z.object({
+        sent: z.literal(true),
+        runId: z.uuid(),
+        continued: z.boolean(),
+        blocked: z.optional(z.unknown()),
+      }),
+      'agents.replyToThread',
+      [
+        {
+          threadId,
+          expectedOwnerId: account.currentAccountId,
+          expectedWorkspaceId: account.workspace.id,
+          text,
+          requestId,
+        },
+      ],
+      requestId,
+    )
+    if (data.blocked) throw new ApiError(400)
+    return data
+  },
+  stopThread: (threadId: string, current: work.Detail, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ stoppedRunIds: z.array(z.string()) }),
+      'agents.stopThread',
+      [{ threadId, expectedLatestRunId: current.thread.latestRunId }],
+      idempotencyKey,
+    ),
+  pulls: (threadId: string, signal?: AbortSignal) =>
+    rpc(work.pulls, 'agents.listThreadPulls', [null, threadId], signal),
+  async setMerge(threadId: string, pull: work.Pull, idempotencyKey?: string) {
+    const { repo, number, headSha, autoMerge } = pull
+    if (!autoMerge && !/^[a-f0-9]{40}$/.test(headSha ?? '')) throw new ApiError(400)
+    return mutateRpc(
+      work.intent,
+      'agents.setThreadPullMergeWhenReady',
+      [
+        null,
+        threadId,
+        autoMerge ? { repo, number, enabled: false } : { repo, number, enabled: true, headSha },
+      ],
+      idempotencyKey,
+    )
+  },
+  syncMerges: (threadId: string, idempotencyKey?: string) =>
+    mutateRpc(
+      z.nullable(z.array(work.outcome)),
+      'agents.syncThreadPullMerges',
+      [null, threadId],
+      idempotencyKey,
+    ),
+  image: (message: string, index: number) =>
+    '/mikka/api/mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }),
+  async account(signal?: AbortSignal) {
+    try {
+      return switcher.parse(await request('workspace/switcher', undefined, signal))
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return null
+      throw error
+    }
+  },
+  async authenticate(email: string, password: string, name?: string, idempotencyKey?: string) {
+    const signup = name !== undefined
+    if (signup && !name.trim()) throw new ApiError(400)
+    const result = await request(
+      signup ? 'auth/sign-up/email' : 'auth/sign-in/email',
+      { email, password, name },
+      undefined,
+      false,
+      idempotencyKey || crypto.randomUUID(),
+    ).catch((error: unknown) => {
+      // An invalid password when adding another account does not expire the current one.
+      if (error instanceof ApiError && error.status === 401)
+        throw new ApiError(400, error.code, error.requestId)
+      throw error
+    })
+    const value = z.object({ user: z.object({ id: z.string() }) }).parse(result)
+    return value.user.id
+  },
+  async signOut(idempotencyKey?: string) {
+    await request('auth/sign-out', {}, undefined, false, idempotencyKey || crypto.randomUUID())
+  },
+  createWorkspace: (name: string, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.uuid() }) }),
+      'workspace.createWorkspace',
+      [name],
+      idempotencyKey,
+    ),
+  switchWorkspace: (id: string, accountId?: string, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.literal(id) }) }),
+      'workspace.switchWorkspace',
+      [accountId ? { workspaceId: id, accountId } : id],
+      idempotencyKey,
+    ),
+  bots: (workspaceId: string, signal?: AbortSignal) =>
+    rpc(z.array(bot), 'bots.listBotsForWorkspace', [workspaceId], signal),
+  environments: (workspaceId: string, signal?: AbortSignal) =>
+    rpc(environments, 'bots.listBotEnvironments', [workspaceId], signal),
+  createBot: (workspaceId: string, name: string, environmentId?: string, idempotencyKey?: string) =>
+    mutateRpc(
+      bot,
+      'bots.createBot',
+      [{ name, environmentId, shape: 'droid', visibility: 'private' }, workspaceId],
+      idempotencyKey,
+    ),
+  createEnvironment: (workspaceId: string, name: string, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ id: z.uuid() }),
+      'project-resources.saveEnvironment',
+      [{ workspaceId, name, scope: 'workspace', configuration: { repositoryKeys: [] } }],
+      idempotencyKey,
+    ),
+  async history(id: string, signal?: AbortSignal, previous?: Chat) {
+    const artifactIds = Object.keys(previous?.artifacts ?? {})
+    const args =
+      previous?.continuation && artifactIds.length <= 400
+        ? [id, { $mikka: 'undefined' }, { ...previous.continuation, artifactIds }]
+        : [id]
+    const result = await rpc(
+      z.object({ chat: chat.check(z.refine((view) => view.botId === id)) }),
+      'coordinator.syncCoordinatorChat',
+      args,
+      signal,
+    )
+    return reconcile(previous, result.chat)
+  },
+  older: (id: string, before: number, signal?: AbortSignal) =>
+    rpc(
+      z.object({ items: z.array(message), historyBefore: z.nullish(z.number()) }),
+      'coordinator.coordinatorHistory',
+      [id, before - 1, 100],
+      signal,
+    ),
+  stop: (id: string, idempotencyKey?: string) =>
+    mutateRpc(z.object({ stopped: z.boolean() }), 'coordinator.stopCoordinatorTurn', [id], idempotencyKey),
+  retry: (id: string, idempotencyKey?: string) =>
+    mutateRpc(z.object({ queued: z.boolean() }), 'coordinator.retryCoordinatorTurn', [id], idempotencyKey),
+  commands: (id: string, signal?: AbortSignal) => rpc(commands, 'coordinator.getBotCommands', [id], signal),
+  models: (id: string, workspaceId: string, signal?: AbortSignal) =>
+    rpc(modelMenu, 'execution-settings.getBotModelMenu', [id, workspaceId], signal),
+  chooseModel: (id: string, option: string, idempotencyKey?: string) =>
+    mutateRpc(modelMenu, 'execution-settings.chooseBotModel', [id, option], idempotencyKey),
+}
