@@ -1,0 +1,1964 @@
+import { expect, test, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { createWave2FixtureState } from './fixtures'
+
+test.use({ baseURL: 'http://127.0.0.1:4182' })
+const user = '00000000-0000-4000-8000-000000000001'
+const workspace = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
+const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+const id = '00000000-0000-4000-8000-000000000004'
+const directoryId = '00000000-0000-4000-8000-000000000005'
+const zone = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+async function accessible(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+  expect(violations.map((v) => [v.id, v.nodes.map((n) => [n.html, n.failureSummary])])).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  )
+}
+test('blocked browser storage allows sign-in and in-memory appearance changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('Storage blocked', 'SecurityError')
+      },
+    })
+  })
+  await mockWorkspace(page, false)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await page.getByLabel('邮箱').fill('test@example.test')
+  await button(page, '继续').click()
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  await button(page, '登录').click()
+  await expect(button(page, '切换工作区')).toBeVisible()
+  await page.goto('/?view=settings')
+  await button(page, '深色').click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+})
+
+test('mobile sign-in precedes the workspace and preserves email through registration and retry', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/mikka/api/workspace/switcher', (route) => route.fulfill({ status: 401 }))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await expect(button(page, '工作区导航')).toHaveCount(0)
+  await expect(page.getByLabel('消息', { exact: true })).toHaveCount(0)
+  await accessible(page)
+  await page.getByLabel('邮箱').fill('test@example.test')
+  await button(page, '注册账号').click()
+  await expect(page.getByLabel('姓名')).toBeVisible()
+  await button(page, '已有账号，去登录').click()
+  await expect(page.getByLabel('邮箱')).toHaveValue('test@example.test')
+  await button(page, '继续').click()
+  await page.route('**/mikka/api/auth/sign-in/email', (route) => route.fulfill({ status: 401 }))
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  await button(page, '登录').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.getByRole('button', { name: /更改/ }).click()
+  await expect(page.getByLabel('邮箱')).toHaveValue('test@example.test')
+  await accessible(page)
+})
+async function mockWorkspace(
+  page: Page,
+  signedIn = true,
+  order = { location: 'cloud', cloudReady: true },
+  options?: {
+    startInTeam?: boolean
+    withExtraBot?: boolean
+    linearEnabled?: boolean
+  },
+) {
+  const team = { ...workspace, id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
+  let current = options?.startInTeam ? team : workspace
+  const wave2 = createWave2FixtureState({
+    userId: user,
+    personalWorkspace: workspace,
+    teamWorkspace: team,
+    coordinatorBot: bot,
+    extraBot: options?.withExtraBot
+      ? {
+          id: '00000000-0000-4000-8000-000000000077',
+          name: '发布检查 Bot',
+          environmentId: '00000000-0000-4000-8000-000000000090',
+          visibility: 'shared',
+        }
+      : undefined,
+    environment: options?.withExtraBot
+      ? {
+          id: '00000000-0000-4000-8000-000000000090',
+          name: '生产构建环境',
+          repositoryKeys: ['aspectly-labs/Mikka-frontend'],
+        }
+      : undefined,
+    getCurrentWorkspace: () => current,
+    linearEnabled: options?.linearEnabled,
+  })
+  const actions: string[] = []
+  const suggestionMethods: string[] = []
+  let auto = false
+  const continuationId = crypto.randomUUID()
+  let continuation: { id: string; status: string; stopping: boolean } | null = null
+  const context = page.context()
+  const sockets = new Set<import('@playwright/test').WebSocketRoute>()
+  const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
+  let finishReply!: () => void
+  const reply = new Promise<void>((resolve) => {
+    finishReply = resolve
+  })
+  await context.routeWebSocket(gateway + '**', (socket) => {
+    sockets.add(socket)
+    socket.onClose(() => sockets.delete(socket))
+  })
+  await context.route('**/mikka/api/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/auth/sign-in/email')) {
+      signedIn = true
+      return route.fulfill({ json: { user: { id: user } } })
+    }
+    if (!signedIn) return route.fulfill({ status: 401 })
+    if (path.endsWith('/auth/sign-out')) {
+      signedIn = false
+      return route.fulfill({ json: { success: true } })
+    }
+    if (path.endsWith('/switcher'))
+      return route.fulfill({
+        json: {
+          currentAccountId: user,
+          workspace: current,
+          accounts: [{ id: user, email: 'test@example.test', choices: [workspace, team] }],
+        },
+      })
+    if (path.endsWith('/ticket'))
+      return route.fulfill({
+        json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
+      })
+    if (path.endsWith('/suggestions')) {
+      suggestionMethods.push(request.method())
+      return request.method() === 'GET'
+        ? route.fulfill({ json: { groups: [] } })
+        : route.fulfill({ status: 204 })
+    }
+    if (await wave2.handleRest(route, path)) return
+    const { action, args } = request.postDataJSON()
+    actions.push(action)
+    if (action === 'workspace.switchWorkspace') {
+      const targetId = typeof args[0] === 'string' ? args[0] : args[0]?.workspaceId
+      if (targetId === team.id) {
+        current = team
+        return route.fulfill({
+          json: { version: 1, ok: true, result: { ok: true, data: { workspaceId: team.id } } },
+        })
+      }
+      if (targetId === workspace.id) {
+        current = workspace
+        return route.fulfill({
+          json: { version: 1, ok: true, result: { ok: true, data: { workspaceId: workspace.id } } },
+        })
+      }
+    }
+    const rpcHandled = wave2.handleRpc(request, action, args)
+    if (rpcHandled) {
+      return route.fulfill({
+        headers: { 'X-Request-Id': 'req_rpc_fix' },
+        json: { version: 1, ok: true, result: rpcHandled.result },
+      })
+    }
+    if (action === 'agents.replyToThread') {
+      expect(args[0].threadId).toBe(id)
+      expect(args[0]).not.toHaveProperty('runId')
+      await reply
+      continuation = { id: continuationId, status: 'running', stopping: false }
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { sent: true, runId: continuationId, continued: true } },
+      })
+    }
+    if (action === 'agents.stopThread') {
+      expect(args).toEqual([{ threadId: id, expectedLatestRunId: continuationId }])
+      continuation = { id: continuationId, status: 'cancelled', stopping: false }
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { stoppedRunIds: [continuationId] } },
+      })
+    }
+    if (action === 'agents.getIssueThread') expect(args.slice(0, 2)).toEqual([null, id])
+    if (action === 'agents.setThreadPullMergeWhenReady') {
+      expect(args.slice(0, 2)).toEqual([null, id])
+      if (auto) expect(args[2]).toEqual({ repo: 'example/docs', number: 42, enabled: false })
+      else expect(args[2].headSha).toBe('a'.repeat(40))
+      auto = args[2].enabled
+      for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread', id, rev: auto ? 1 : 2 }))
+    }
+    const responses: Record<string, unknown> = {
+      'agents.listDevices': [
+        {
+          id: directoryId,
+          name: '开发机',
+          enabled: true,
+          harnesses: [{ harness: 'codex', installed: true }],
+        },
+        { id, name: '离线设备', enabled: true, harnesses: [] },
+      ],
+      'model-order.getModelOrder': {
+        preferredHarness: 'codex',
+        defaultEffort: 'medium',
+        ...order,
+        readyDeviceIds: [directoryId],
+        entries: [{ id: 'cloud', model: 'cloud-model', harness: 'claude_code', block: null }],
+        cloudModels: { cloud: 'ready' },
+        candidates: [
+          { model: 'cloud-model', name: '云端模型', harness: 'claude_code' },
+          {
+            model: 'local-model',
+            name: '本地模型',
+            harness: 'codex',
+            capabilities: { efforts: ['medium', 'high'] },
+          },
+        ],
+      },
+      'agents.listAgents': [{ id: bot.id, name: '设备 Codex', deviceId: directoryId, harness: 'codex' }],
+      'preferences.reportTimeZone': zone,
+      'preferences.getTimeZoneSetting': zone,
+      'preferences.setTimeZone': { ...zone, source: 'manual', timeZone: args[0] },
+      'bots.listBotsForWorkspace': [bot],
+      'bots.listBotEnvironments': { environments: [] },
+      'coordinator.syncCoordinatorChat': {
+        chat: { botId: bot.id, items: [], working: false, enabled: true, error: null, artifacts: {} },
+      },
+      'coordinator.getBotCommands': {
+        commands: [{ name: 'help', description: '帮助', _meta: { source: 'test' } }],
+      },
+      'execution-settings.getBotModelMenu': {
+        current: { id: 'fixture', name: 'DeepSeek V4.1 Flash' },
+        groups: [],
+      },
+      'task-runs.listConversations': {
+        items: [
+          {
+            kind: 'run',
+            title: '校对文档',
+            threadId: id,
+            id: directoryId,
+            botId: null,
+            state: 'idle',
+            unread: false,
+          },
+        ],
+        cursor: null,
+      },
+      'agents.getIssueThread': {
+        thread: {
+          id: directoryId,
+          threadId: id,
+          latestRunId: continuation?.id ?? directoryId,
+          continuation,
+          detail: { name: '校对文档' },
+          ownedByCurrentUser: true,
+          status: 'succeeded',
+          stopping: false,
+          replyAvailable: true,
+          prompt: '检查文档内容',
+        },
+        chunks: [],
+        chunksAppend: false,
+        chunkCursor: null,
+        messages: [],
+        historyPage: { count: 0, latest: null, before: null, append: false, chain: id },
+      },
+      'agents.listThreadPulls': [
+        {
+          runId: directoryId,
+          repo: 'example/docs',
+          number: 42,
+          title: '修订',
+          url: 'https://github.com/example/docs/pull/42',
+          state: 'open',
+          headSha: 'a'.repeat(40),
+          autoMerge: auto,
+          mergeIntentState: auto ? 'armed' : null,
+        },
+      ],
+      'agents.setThreadPullMergeWhenReady': auto ? { state: 'armed', outcome: null } : null,
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result: responses[action] } })
+  })
+  return {
+    actions,
+    suggestionMethods,
+    sockets,
+    finishReply,
+    wave2,
+    expire: () => {
+      signedIn = false
+    },
+  }
+}
+
+test('sign-in restores the requested thread and workspace changes survive reload until logout', async ({
+  page,
+}) => {
+  const session = await mockWorkspace(page, false)
+  await page.goto('/?view=thread%3A' + id)
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  async function signIn() {
+    await page.getByLabel('邮箱').fill('test@example.test')
+    await button(page, '继续').click()
+    await expect(page.getByLabel('密码')).toBeFocused()
+    await page.getByLabel('密码').fill(crypto.randomUUID())
+    await button(page, '登录').click()
+  }
+  await signIn()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await page.goto('/')
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(button(page, '切换工作区')).toContainText('研发工作区')
+  await expect(page.getByText('检查文档内容')).toHaveCount(0)
+  await page.reload()
+  await expect(button(page, '切换工作区')).toContainText('研发工作区')
+  await page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱', exact: true })
+    .click()
+  await expect(page.getByText('今天暂无建议')).toBeVisible()
+  session.expire()
+  await button(page, '刷新建议').click()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await signIn()
+  await expect(page.getByText('今天暂无建议')).toBeVisible()
+  await button(page, '账号菜单').click()
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+})
+
+test('a failed account refresh after adding an identity cannot reopen the previous workspace', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.goto('/?view=thread%3A' + id)
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: '添加账号' }).click()
+  await page.getByLabel('邮箱').fill('other@example.test')
+  await button(page, '继续').click()
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  const other = crypto.randomUUID()
+  await page.route('**/auth/sign-in/email', (route) => route.fulfill({ json: { user: { id: other } } }))
+  let available = false
+  const team = { ...workspace, id: crypto.randomUUID(), name: '新账号工作区' }
+  await page.route('**/workspace/switcher', (route) =>
+    available
+      ? route.fulfill({
+          json: {
+            currentAccountId: other,
+            workspace: team,
+            accounts: [{ id: other, email: 'other@example.test', choices: [team] }],
+          },
+        })
+      : route.fulfill({ status: 503 }),
+  )
+  await button(page, '登录').click()
+  await expect(button(page, '重试')).toBeVisible()
+  await expect(button(page, '返回当前账号')).toHaveCount(0)
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  available = true
+  await button(page, '重试').click()
+  await expect(button(page, '切换工作区')).toContainText(team.name)
+  await expect(page.getByText('检查文档内容')).toHaveCount(0)
+})
+
+test('retrying a background account check restores drafts only for the same workspace', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('保留这个草稿')
+  const switcher = '**/mikka/api/workspace/switcher'
+  await page.route(switcher, (route) => route.fulfill({ status: 503 }))
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(button(page, '重试')).toBeVisible()
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await page.unroute(switcher)
+  await button(page, '重试').click()
+  await expect(input).toHaveValue('保留这个草稿')
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(button(page, '切换工作区')).toContainText('研发工作区')
+  await page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '新建线程', exact: true })
+    .click()
+  await expect(input).toHaveValue('')
+})
+
+test('editing before a selected Bot mention moves its reference with the text', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/agents**', (route) => route.fulfill({ status: 503 }))
+  await page.goto('/')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('@Co')
+  await page.getByRole('option', { name: /Coordinator/ }).click({ timeout: 4000 })
+  await expect(input).toHaveValue('@Coordinator ')
+  await input.press('Home')
+  await page.keyboard.insertText('请 ')
+  const sent = page.waitForRequest('**/mikka/api/agents**')
+  await button(page, '发送').click()
+  expect((await sent).postDataJSON().clientContext.mentions).toEqual([
+    { kind: 'bot', id: bot.id, label: bot.name, start: 2, end: 14 },
+  ])
+})
+
+for (const location of ['cloud', 'local']) {
+  test('cloud readiness respects the workspace location ' + location, async ({ page }) => {
+    await mockWorkspace(page, true, { location, cloudReady: false })
+    await page.goto('/?view=new')
+    const input = page.getByLabel('消息', { exact: true })
+    await input.fill('检查机器选择')
+    await expect(button(page, '发送')).toBeDisabled()
+    const machine = page.getByLabel('执行机器')
+    await machine.click()
+    const cloud = page.getByRole('option', { name: /Mikka Cloud/ })
+    if (location === 'cloud') {
+      await expect(cloud).toBeDisabled()
+      await page.getByRole('option', { name: '开发机' }).click()
+    } else {
+      await expect(cloud).toBeEnabled()
+      await cloud.click()
+    }
+    await expect(input).toHaveValue('检查机器选择')
+    await expect(button(page, '发送')).toBeEnabled()
+    await page.getByLabel('创建方式').click()
+    await page.getByRole('option', { name: '同时创建任务' }).click()
+    await expect(button(page, '发送')).toBeEnabled()
+    await machine.click()
+    if (location === 'cloud') await expect(cloud).toBeDisabled()
+    else await expect(cloud).toBeEnabled()
+  })
+}
+
+test('a workspace without a ready machine can draft but cannot send', async ({ page }) => {
+  await mockWorkspace(page, true, { location: 'cloud', cloudReady: false })
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'agents.listDevices') return route.fallback()
+    return route.fulfill({ json: { version: 1, ok: true, result: [] } })
+  })
+  await page.goto('/?view=new')
+  await expect(page.getByLabel('执行机器')).toHaveText('暂无可用机器')
+  await page.getByLabel('消息', { exact: true }).fill('稍后发送')
+  await expect(button(page, '发送')).toBeDisabled()
+})
+
+test('the first standalone create can be rate limited without losing the request', async ({ page }) => {
+  await mockWorkspace(page)
+  const attempts: unknown[] = []
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'agents.startThread') return route.fallback()
+    attempts.push(args)
+    if (attempts.length === 1) return route.fulfill({ status: 429 })
+    return route.fulfill({ json: { version: 1, ok: true, result: { threadId: id, duplicate: false } } })
+  })
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('校对文档')
+  await button(page, '发送').click()
+  await expect(page.getByText('请求过于频繁，请稍后重试')).toBeVisible()
+  await expect(input).not.toBeEditable()
+  await expect(input).toHaveValue('校对文档')
+  await button(page, '重试创建').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  expect(attempts).toHaveLength(2)
+  expect(attempts[0]).toEqual([
+    expect.objectContaining({ requestId: expect.any(String), message: '校对文档' }),
+  ])
+  expect(attempts[1]).toEqual(attempts[0])
+})
+
+test('independent creation retries the same device request and never dispatches a task', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const attempts: unknown[] = []
+  let dispatches = 0
+  await page.route('**/mikka/api/agents**', (route) => {
+    dispatches++
+    return route.abort()
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'agents.startThread') return route.fallback()
+    attempts.push(args)
+    if (attempts.length === 1) {
+      expect(args[0].machine).toEqual({ kind: 'cloud' })
+      return route.fulfill({
+        status: 400,
+        json: { version: 1, ok: false, error: { code: 'executionAccountUnavailable' } },
+      })
+    }
+    if (attempts.length === 2) return route.abort()
+    if (attempts.length === 3) return route.fulfill({ status: 429 })
+    return route.fulfill({ json: { version: 1, ok: true, result: { threadId: id, duplicate: true } } })
+  })
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('  校对文档  ')
+  await button(page, '发送').click()
+  await expect(page.getByText('执行账号不可用')).toBeVisible()
+  await page.getByLabel('执行机器').click()
+  await expect(page.getByRole('option', { name: '离线设备' })).toHaveCount(0)
+  await page.getByRole('option', { name: '开发机' }).click()
+  await page.getByLabel('设备 Agent').click()
+  await page.getByRole('option', { name: '设备 Codex' }).click()
+  await page.getByLabel('选择模型').click()
+  await expect(page.getByRole('option', { name: '云端模型' })).toHaveCount(0)
+  await page.getByRole('option', { name: '本地模型' }).click()
+  await page.getByLabel('推理强度').click()
+  await page.getByRole('option', { name: 'high' }).click()
+  await button(page, '发送').click()
+  await expect(button(page, '重试创建')).toBeVisible()
+  await expect(input).not.toBeEditable()
+  await button(page, '查看线程').click()
+  await expect(page).toHaveURL(/view=threads$/)
+  expect(attempts).toHaveLength(2)
+  await page.goBack()
+  await button(page, '重试创建').click()
+  await expect(page.getByText('请求过于频繁，请稍后重试')).toBeVisible()
+  await expect(input).not.toBeEditable()
+  await button(page, '重试创建').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  expect(attempts).toHaveLength(4)
+  expect(attempts[1]).toEqual([
+    {
+      message: '校对文档',
+      expectedOwnerId: user,
+      expectedWorkspaceId: workspace.id,
+      requestId: expect.any(String),
+      machine: { kind: 'device', deviceId: directoryId, agentId: bot.id },
+      model: { id: 'local-model', effort: 'high' },
+    },
+  ])
+  expect(attempts[2]).toEqual(attempts[1])
+  expect(attempts[3]).toEqual(attempts[1])
+  expect(dispatches).toBe(0)
+  expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
+})
+
+test('an accepted dispatch keeps its draft until the original receipt is confirmed', async ({ page }) => {
+  const { sockets } = await mockWorkspace(page)
+  const submissions: string[] = []
+  const requests: unknown[] = []
+  await page.route('**/mikka/api/agents**', (route) => {
+    requests.push({ url: route.request().url(), body: route.request().postDataJSON() })
+    submissions.push(route.request().headers()['x-mikka-submission-id'])
+    if (submissions.length === 1) return route.abort()
+    return route.fulfill({ status: 202, json: { sessionId: id, deliveryId: directoryId } })
+  })
+  let reads = 0
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'bots.listBotsForWorkspace' && submissions.length) {
+      const result = [{ ...bot, id: directoryId, name: '新协调员' }]
+      return route.fulfill({ json: { version: 1, ok: true, result } })
+    }
+    if (action !== 'issues.getDispatchedTaskReceipt') return route.fallback()
+    expect(args).toEqual([{ workspaceId: workspace.id, botId: bot.id, requestId: submissions[0] }])
+    reads++
+    if (reads === 2) return route.fulfill({ status: 503 })
+    const result =
+      reads === 1
+        ? null
+        : {
+            version: 1,
+            identifier: 'TEST-42',
+            taskId: id,
+            dispatch: { sourceEventId: directoryId, botId: bot.id },
+          }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/')
+  const tabs = page.getByRole('navigation', { name: '工作区标签' })
+  await tabs.getByRole('button', { name: '新建标签页' }).click()
+  await page.getByLabel('创建方式').click()
+  await page.getByRole('option', { name: '同时创建任务' }).click()
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('核对构建结果')
+  await button(page, '发送').click()
+  await expect(button(page, '重试派发')).toBeVisible()
+  await expect(page.getByLabel('创建方式')).toBeDisabled()
+  await expect(input).not.toBeEditable()
+  await expect.poll(() => sockets.size).toBeGreaterThan(0)
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'bot_list', id: directoryId, rev: 1 }))
+  await expect(page.getByText('新协调员').first()).toBeVisible()
+  await button(page, '重试派发').click()
+  await expect.poll(() => requests.length).toBe(2)
+  expect(requests[1]).toEqual(requests[0])
+  await expect(button(page, '查询回执')).toBeVisible()
+  await expect(page.getByText(/已提交/)).toHaveCount(0)
+  await page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱', exact: true })
+    .click()
+  await tabs.getByRole('button', { name: '核对构建结果', exact: true }).click({ button: 'middle' })
+  await tabs.getByRole('button', { name: '收件箱', exact: true }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '重新打开关闭的标签页' }).click()
+  await button(page, '查询回执').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(input).toHaveValue('核对构建结果')
+  await button(page, '查询回执').click()
+  await expect(page.getByText(/已提交TEST-42/)).toBeVisible()
+  await expect(input).toHaveValue('')
+  expect(submissions[0]).toBeTruthy()
+  expect(submissions).toEqual([submissions[0], submissions[0]])
+})
+
+test('task details open by keyboard independently of the status picker', async ({ page }) => {
+  await mockWorkspace(page)
+  const task = {
+    id,
+    title: '检查导航',
+    status: 'todo',
+    issuedIdentifier: 'DEV-12',
+    stateId: directoryId,
+    revision: 1,
+    canSteer: true,
+  }
+  const detailIds: string[] = []
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    const results: Record<string, unknown> = {
+      'issues.listWorkspaceTaskPage': { workspaceId: workspace.id, reset: false, next: null, items: [task] },
+      'issue-states.getIssueStates': {
+        states: [{ id: directoryId, name: '待办', category: 'todo', isDefault: true }],
+      },
+      'issues.getIssue': {
+        issue: {
+          ...task,
+          metadata: { assignee: bot, delegate: null },
+          content: {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: '确认快捷键' }] }],
+          },
+        },
+      },
+    }
+    if (!(action in results)) return route.fallback()
+    if (action === 'issues.getIssue') detailIds.push(args[0])
+    return route.fulfill({ json: { version: 1, ok: true, result: results[action] } })
+  })
+  await page.goto('/?view=tasks')
+  const title = page.getByRole('button', { name: /DEV-12\s*检查导航/ })
+  await title.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('确认快捷键')
+  await expect(dialog).toContainText('Coordinator')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await page.getByLabel('任务状态 检查导航').click()
+  await expect(page.getByRole('option', { name: '待办' })).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  expect(detailIds).toEqual([id])
+})
+
+const manualSchedule = {
+  id,
+  version: 1,
+  owner_id: user,
+  status: 'active',
+  next_at: null,
+  definition: { title: '周报', timezone: 'UTC', timing: { kind: 'manual' } },
+}
+
+test('a rejected manual run can submit the refreshed schedule version', async ({ page }) => {
+  await mockWorkspace(page)
+  let schedule = manualSchedule
+  const attempts: { requestId: string; version: number }[] = []
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'automations.listAutomations')
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { schedules: [schedule], nextCursor: null } },
+      })
+    if (action !== 'automations.runAutomationNow') return route.fallback()
+    attempts.push(args[0])
+    schedule = {
+      ...manualSchedule,
+      version: 2,
+      definition: { ...manualSchedule.definition, title: '新版周报' },
+    }
+    const result = args[0].version === schedule.version ? { schedule } : { error: 'scheduleVersionConflict' }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/?view=automations')
+  const run = button(page, '立即运行')
+  await run.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('新版周报')).toBeVisible()
+  await run.click()
+  await expect.poll(() => attempts.map((a) => a.version)).toEqual([1, 2])
+  expect(attempts[1].requestId).not.toBe(attempts[0].requestId)
+  await expect(page.getByText('已提交运行请求')).toBeVisible()
+})
+
+test('a manual automation run retains its request across tabs and actions on other rows', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const first = { ...manualSchedule }
+  const second = { ...first, id: directoryId, definition: { ...first.definition, title: '月报' } }
+  const requests: string[] = []
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'automations.listAutomations')
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { schedules: [first, second], nextCursor: null } },
+      })
+    if (action !== 'automations.runAutomationNow') return route.fallback()
+    requests.push(args[0].requestId)
+    if (requests.length === 1) {
+      await pending
+      first.version = 2
+      return route.fulfill({ status: 503 })
+    }
+    const schedule = args[0].scheduleId === id ? first : second
+    expect(args[0].version).toBe(schedule.version)
+    return route.fulfill({
+      json: { version: 1, ok: true, result: { schedule, replayed: schedule === first } },
+    })
+  })
+  await page.goto('/?view=automations')
+  const run = button(page, '立即运行')
+  await expect(page.getByText('已启用 · 手动运行')).toHaveCount(2)
+  await run.first().click()
+  await expect.poll(() => requests.length).toBe(1)
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  await nav.getByRole('button', { name: '收件箱', exact: true }).click()
+  await nav.getByRole('button', { name: '自动化', exact: true }).click()
+  await expect(run.first()).toBeDisabled()
+  const switcher = '**/mikka/api/workspace/switcher'
+  await page.route(switcher, (route) => route.fulfill({ status: 503 }))
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(button(page, '重试')).toBeVisible()
+  await page.unroute(switcher)
+  await button(page, '重试').click()
+  await expect(run.first()).toBeDisabled()
+  release()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await run.last().click()
+  await expect(page.getByText('已提交运行请求')).toBeVisible()
+  await page.reload()
+  await run.first().click()
+  await expect.poll(() => requests.length).toBe(3)
+  expect(requests[0]).toBeTruthy()
+  expect(requests[1]).not.toBe(requests[0])
+  expect(requests[2]).toBe(requests[0])
+})
+
+test('compact tabs keep prompt drafts accessible under their full names', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  const input = page.getByLabel('消息', { exact: true })
+  await button(page, '跟进线程').click()
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue(/汇总最近的工作线程/)
+  await expect(button(page, '梳理待办')).toHaveCount(0)
+  const add = button(page, '新建标签页')
+  await add.click()
+  await input.fill('第一份草稿')
+  await add.click()
+  await button(page, '更多标签页').click()
+  await expect(page.getByRole('menuitem', { name: '第一份草稿' })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Coordinator' }).click()
+  await expect(input).toHaveValue(/汇总最近的工作线程/)
+  await accessible(page)
+})
+
+test.describe('touch tab strip', () => {
+  test.use({ hasTouch: true, viewport: { width: 612, height: 844 } })
+
+  test('visible drafts retain text and hidden drafts can be opened by name', async ({ page }) => {
+    await mockWorkspace(page)
+    await page.goto('/')
+    const strip = page.getByRole('navigation', { name: '工作区标签' })
+    const input = page.getByLabel('消息', { exact: true })
+    for (const name of ['检查接口', '修复构建', '审阅变更', '更新文档']) {
+      await button(page, '新建标签页').tap()
+      await input.fill(name)
+    }
+    const title = strip.getByText('检查接口', { exact: true })
+    await expect(title).toBeVisible()
+    await expect(strip.getByText('Coordinator', { exact: true })).toBeVisible()
+    for (const label of [title, strip.getByText('Coordinator', { exact: true })]) {
+      expect(await label.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0)
+    }
+    await button(page, '更多标签页').tap()
+    await page.getByRole('menuitem', { name: '审阅变更' }).tap()
+    await expect(input).toHaveValue('审阅变更')
+    await page.setViewportSize({ width: 320, height: 720 })
+    await button(page, '关闭 审阅变更').tap()
+    await expect(input).toHaveValue('更新文档')
+    await button(page, '更多标签页').tap()
+    await page.getByRole('menuitem', { name: 'Coordinator' }).tap()
+    for (const label of [
+      strip.getByText('Coordinator'),
+      page.getByText('DeepSeek V4.1 Flash', { exact: true }),
+    ]) {
+      await expect(label).toBeVisible()
+      await expect
+        .poll(() => label.evaluate((node) => node.scrollWidth - node.clientWidth), {
+          message: label.toString(),
+        })
+        .toBe(0)
+    }
+    await accessible(page)
+  })
+})
+
+test('workspace tabs keep separate drafts and restore order, focus and adjacent selection', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.goto('/?view=settings')
+  const strip = page.getByRole('navigation', { name: '工作区标签' })
+  const tab = (name: string) => strip.getByRole('button', { name, exact: true })
+  const editor = page.getByLabel('消息', { exact: true })
+  await tab('Coordinator').click()
+  await tab('Coordinator').hover()
+  await expect(tab('Coordinator')).not.toHaveAttribute('title')
+  await expect(tab('关闭 Coordinator')).toBeVisible()
+  await tab('新建标签页').click()
+  await editor.fill('第一份草稿')
+  await tab('新建标签页').click()
+  await expect(editor).toHaveValue('')
+  await editor.fill('第二份草稿')
+  await tab('第一份草稿').click()
+  await expect(editor).toHaveValue('第一份草稿')
+  await tab('第一份草稿').press('Shift+ArrowLeft')
+  await tab('第一份草稿').press('ArrowRight')
+  await expect(tab('设置')).toBeFocused()
+  await tab('设置').press('Delete')
+  await expect(tab('第二份草稿')).toBeFocused()
+  await expect(editor).toHaveValue('第二份草稿')
+  await tab('第一份草稿').click({ button: 'middle' })
+  await expect(tab('第一份草稿')).toHaveCount(0)
+  await tab('Coordinator').dragTo(tab('第二份草稿'))
+  await expect(tab('第二份草稿')).toHaveAttribute('aria-current', 'page')
+  await tab('Coordinator').click()
+  await page.reload()
+  await expect(strip.getByRole('button').first()).toHaveAccessibleName('新建线程')
+  await expect(tab('Coordinator')).toHaveAttribute('aria-current', 'page')
+  await tab('Coordinator').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '关闭其他标签页' }).click()
+  await expect(strip.getByRole('button')).toHaveCount(2)
+  await expect(tab('Coordinator')).toBeFocused()
+  await tab('Coordinator').press('Shift+F10')
+  await page.getByRole('menuitem', { name: '重新打开关闭的标签页' }).click()
+  await expect(tab('新建线程')).toHaveAttribute('aria-current', 'page')
+  await accessible(page)
+})
+
+test('overflow holds only hidden tabs and keeps the selected tab visible after resizing', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 800, height: 820 })
+  await page.goto('/')
+  const strip = page.getByRole('navigation', { name: '工作区标签' })
+  const add = strip.getByRole('button', { name: '新建标签页' })
+  const overflow = strip.getByRole('button', { name: '更多标签页' })
+  await expect(overflow).toHaveCount(0)
+  for (let i = 0; i < 12; i++) {
+    await add.click()
+    await page.getByLabel('消息', { exact: true }).fill('草稿 ' + i)
+  }
+  await expect(strip.getByRole('button', { name: '草稿 11', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await overflow.click()
+  await expect(page.getByRole('menuitem', { name: '草稿 11', exact: true })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: '草稿 10', exact: true }).click()
+  await expect(page.getByLabel('消息', { exact: true })).toHaveValue('草稿 10')
+  await expect(strip.getByRole('button', { name: '草稿 10', exact: true })).toBeFocused()
+  await strip.getByRole('button', { name: 'Coordinator', exact: true }).press('Shift+End')
+  await expect(strip.getByRole('button', { name: 'Coordinator', exact: true })).toHaveCount(0)
+  await expect(strip.getByRole('button', { name: '草稿 10', exact: true })).toBeFocused()
+  expect(await strip.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0)
+  await page.setViewportSize({ width: 1440, height: 820 })
+  await expect(overflow).toHaveCount(0)
+  await accessible(page)
+})
+
+test('Bot and adjacent thread keep independent drafts across resource tabs and responsive changes', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const editor = page.getByRole('textbox', { name: '消息', exact: true })
+  await editor.fill('主对话草稿')
+  const side = page.getByRole('navigation', { name: '侧栏标签' })
+  const main = page.getByRole('navigation', { name: '线程标签' })
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const width = () => side.evaluate((el) => el.parentElement!.getBoundingClientRect().width)
+  await expect
+    .poll(() => nav.evaluate((el) => el.parentElement!.getBoundingClientRect().width))
+    .toBeCloseTo(240, 0)
+  await expect.poll(width).toBeCloseTo(455, -1)
+  const handle = page.getByRole('separator', { name: '调整详情宽度' })
+  await handle.press('ArrowLeft')
+  await expect.poll(width).toBeCloseTo(480, -1)
+  await page.getByRole('searchbox', { name: '查找工作线程' }).fill('文档')
+  await page.getByRole('complementary', { name: '上下文' }).getByText('校对文档').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await expect(side.getByText('校对文档')).toBeVisible()
+  expect(new URL(page.url()).searchParams.has('view')).toBe(false)
+  await editor.last().fill('旁边的草稿')
+  await side.getByText('工具').click()
+  await button(page, '打开PR').click()
+  await expect(page.getByRole('heading', { name: 'PR' })).toBeVisible()
+  await side.getByRole('button', { name: 'PR', exact: true }).press('Delete')
+  await expect(editor.last()).toHaveValue('旁边的草稿')
+  await expect(editor.first()).toHaveValue('主对话草稿')
+  await page.setViewportSize({ width: 768, height: 820 })
+  const sideThread = side.getByRole('button', { name: '校对文档', exact: true })
+  await sideThread.press('Enter')
+  await expect(sideThread).toBeFocused()
+  await page.setViewportSize({ width: 767, height: 820 })
+  await expect(side).toHaveCount(0)
+  await expect(main.getByRole('button', { name: '校对文档', exact: true })).toBeFocused()
+  await expect(main.getByText('校对文档')).toBeVisible()
+  await expect(editor).toHaveValue('旁边的草稿')
+  const mergedOrder = () =>
+    main
+      .getByRole('button')
+      .evaluateAll((nodes) =>
+        nodes
+          .map((node) => node.getAttribute('aria-label'))
+          .filter((name): name is string => ['聊天', '工具', '校对文档', '主区工具'].includes(name ?? '')),
+      )
+  const mergedThread = main.getByRole('button', { name: '校对文档', exact: true })
+  await mergedThread.press('Shift+ArrowLeft')
+  await mergedThread.press('Shift+ArrowLeft')
+  await expect.poll(mergedOrder).toEqual(['校对文档', '聊天', '工具'])
+  await main.getByRole('button', { name: '聊天', exact: true }).dragTo(mergedThread)
+  await expect.poll(mergedOrder).toEqual(['聊天', '校对文档', '工具'])
+  await mergedThread.click()
+  await expect(mergedThread).toBeFocused()
+  await page.setViewportSize({ width: 768, height: 820 })
+  await expect(sideThread).toBeFocused()
+  await page.setViewportSize({ width: 767, height: 820 })
+  await expect(mergedThread).toBeFocused()
+  await main.getByText('聊天').click()
+  await expect(editor).toHaveValue('主对话草稿')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(editor.last()).toHaveValue('旁边的草稿')
+  await expect(side.getByRole('button', { name: '校对文档', exact: true })).toBeVisible()
+  await expect(main.getByRole('button', { name: '校对文档', exact: true })).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  await expect(editor).toHaveValue('主对话草稿')
+  await button(page, '线程上下文').click()
+  await expect.poll(width).toBeCloseTo(480, -1)
+  await page.reload()
+  await expect(side.getByText('校对文档')).toBeVisible()
+  await expect.poll(width).toBeCloseTo(480, -1)
+  const reloadedThread = side.getByRole('button', { name: '校对文档', exact: true })
+  await reloadedThread.click()
+  await expect(reloadedThread).toBeFocused()
+  await page.setViewportSize({ width: 1440, height: 901 })
+  const addMain = main.getByRole('button', { name: '线程标签添加工具', exact: true })
+  await addMain.click()
+  await expect(addMain).toBeFocused()
+  const mainTools = main.getByRole('button', { name: '主区工具', exact: true })
+  await expect(mainTools).toHaveAttribute('aria-current', 'page')
+  await page.setViewportSize({ width: 767, height: 820 })
+  await expect.poll(mergedOrder).toEqual(['聊天', '主区工具', '校对文档', '工具'])
+  await mergedThread.press('Shift+ArrowLeft')
+  await expect.poll(mergedOrder).toEqual(['聊天', '校对文档', '主区工具', '工具'])
+  await page.setViewportSize({ width: 1440, height: 901 })
+  await mainTools.click()
+  await mainTools.press('Shift+ArrowLeft')
+  await page.setViewportSize({ width: 767, height: 820 })
+  await expect.poll(mergedOrder).toEqual(['主区工具', '校对文档', '聊天', '工具'])
+  await page.setViewportSize({ width: 1440, height: 901 })
+  await expect(sideThread).toBeVisible()
+  await mainTools.press('Delete')
+  await expect(main.getByRole('button', { name: '聊天', exact: true })).toBeFocused()
+  await page.setViewportSize({ width: 767, height: 820 })
+  await expect.poll(mergedOrder).toEqual(['校对文档', '聊天', '工具'])
+  await page.setViewportSize({ width: 1440, height: 901 })
+  await expect(sideThread).toBeVisible()
+  await side.getByRole('button', { name: '校对文档', exact: true }).press('Delete')
+  const tools = side.getByRole('button', { name: '工具', exact: true })
+  await expect(tools).toBeFocused()
+  await tools.press('Delete')
+  await expect(main.getByRole('button', { name: '聊天', exact: true })).toBeFocused()
+  await button(page, '线程上下文').press('Enter')
+  await button(page, '线程上下文').press('Enter')
+  await expect(button(page, '线程上下文')).toBeFocused()
+  await accessible(page)
+})
+
+test('a merged side tab closes to the first survivor in the latest order', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await page.getByRole('searchbox', { name: '查找工作线程' }).fill('文档')
+  await page.getByRole('complementary', { name: '上下文' }).getByText('校对文档').click()
+  const side = page.getByRole('navigation', { name: '侧栏标签' })
+  await side.getByText('工具').click()
+  await button(page, '打开PR').click()
+  await expect(page.getByRole('heading', { name: 'PR' })).toBeVisible()
+  await page.setViewportSize({ width: 767, height: 820 })
+  const merged = page.getByRole('navigation', { name: '线程标签' })
+  const order = () =>
+    merged
+      .getByRole('button')
+      .evaluateAll((nodes) =>
+        nodes
+          .map((node) => node.getAttribute('aria-label'))
+          .filter((name): name is string => ['聊天', '工具', '校对文档', 'PR'].includes(name ?? '')),
+      )
+  const pulls = merged.getByRole('button', { name: 'PR', exact: true })
+  await pulls.press('Shift+ArrowLeft')
+  await pulls.press('Shift+ArrowLeft')
+  await expect.poll(order).toEqual(['聊天', 'PR', '工具', '校对文档'])
+  await merged.getByRole('button', { name: '校对文档', exact: true }).click()
+  await merged.getByRole('button', { name: '聊天', exact: true }).click()
+  await merged.getByRole('button', { name: '校对文档', exact: true }).hover()
+  await merged.getByRole('button', { name: '关闭 校对文档', exact: true }).click()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(side.getByRole('button', { name: 'PR', exact: true })).toHaveAttribute('aria-current', 'page')
+})
+
+test('focus stays on the close control across the merged breakpoint', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const main = page.getByRole('navigation', { name: '线程标签' })
+  await main.getByRole('button', { name: '线程标签添加工具', exact: true }).click()
+  const mainTools = main.getByRole('button', { name: '主区工具', exact: true })
+  await expect(mainTools).toHaveAttribute('aria-current', 'page')
+  await page.setViewportSize({ width: 767, height: 820 })
+  const close = main.getByRole('button', { name: '关闭 主区工具', exact: true })
+  await close.focus()
+  await expect(close).toBeFocused()
+  await page.setViewportSize({ width: 768, height: 820 })
+  await expect(page.getByRole('navigation', { name: '侧栏标签' })).toBeVisible()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(mainTools).toHaveCount(0)
+})
+
+test('a PR row in the Bot overview opens the full thread view with merge controls', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'task-runs.listConversations' || args[0]?.pullState !== 'open') return route.fallback()
+    const row = {
+      kind: 'run',
+      title: '校对文档',
+      threadId: id,
+      id: directoryId,
+      botId: null,
+      state: 'idle',
+      unread: false,
+      pulls: [{ url: 'https://github.com/example/docs/pull/42', title: '修订草稿', state: 'open' }],
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result: { items: [row], cursor: null } } })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const context = page.getByRole('complementary', { name: '上下文' })
+  const workspaceTabs = page.getByRole('navigation', { name: '工作区标签' })
+  const coordinator = workspaceTabs.getByRole('button', { name: 'Coordinator', exact: true })
+  await context.getByRole('button', { name: '开放的 PR', exact: true }).click()
+  await expect(coordinator).toHaveAttribute('aria-current', 'page')
+  const side = page.getByRole('navigation', { name: '侧栏标签' })
+  await expect(side.getByRole('button', { name: 'PR', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'PR', exact: true })).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).not.toBe('pulls')
+  await side.getByRole('button', { name: '工具', exact: true }).click()
+  await context.getByRole('button', { name: '修订草稿' }).click()
+  await expect(workspaceTabs.getByRole('button', { name: '校对文档', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(button(page, '检查通过后合并')).toBeVisible()
+})
+
+test('a long Bot conversation keeps its reading position when opening tools in either pane', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const items = Array.from({ length: 80 }, (_, position) => ({
+    position,
+    from: 'person',
+    text: '记录 ' + position,
+    tools: [],
+    createdAt: '2026-12-01T12:00:00Z',
+  }))
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'coordinator.syncCoordinatorChat') return route.fallback()
+    const chat = { botId: bot.id, items, working: false, enabled: true, error: null, artifacts: {} }
+    return route.fulfill({ json: { version: 1, ok: true, result: { chat } } })
+  })
+  await page.goto('/')
+  const navHandle = page.getByRole('separator', { name: '调整导航宽度' })
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const navWidth = () => nav.evaluate((el) => el.parentElement!.getBoundingClientRect().width)
+  await navHandle.press('ArrowRight')
+  await expect.poll(navWidth).toBeCloseTo(248, 0)
+  await navHandle.press('Shift+ArrowRight')
+  await expect.poll(navWidth).toBeCloseTo(280, 0)
+  await navHandle.dblclick()
+  await expect.poll(navWidth).toBeCloseTo(240, 0)
+  const message = page.getByText('记录 25', { exact: true })
+  await message.scrollIntoViewIfNeeded()
+  await expect(button(page, '回到底部')).toBeVisible()
+  const top = () => message.evaluate((el) => el.getBoundingClientRect().top)
+  const before = await top()
+  await button(page, '线程上下文').click()
+  await button(page, '打开环境').click()
+  await expect(page.getByRole('heading', { name: '工作区环境' })).toBeVisible()
+  await button(page, '线程上下文').click()
+  await button(page, '线程标签添加工具').click()
+  await expect(page.getByRole('searchbox', { name: '查找工作线程' })).toBeVisible()
+  await button(page, '主区工具').press('Delete')
+  await expect.poll(top).toBeCloseTo(before, 0)
+  await expect(button(page, '聊天')).toBeFocused()
+})
+
+test('the Bot overview keeps the directory cursor across a chat-only page', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const cursor = { id: bot.id, kind: 'chat', at: '2026-12-01T12:00:00Z', pinned: false }
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'task-runs.listConversations' || args[0].state !== 'waiting') return route.fallback()
+    const row = { kind: 'chat', id: bot.id, title: bot.name, state: 'idle', unread: false }
+    if (!args[0].cursor) {
+      return route.fulfill({ json: { version: 1, ok: true, result: { items: [row], cursor } } })
+    }
+    expect(args[0].cursor).toEqual(cursor)
+    const items = [
+      { ...row, kind: 'run', id: directoryId, threadId: id, title: '等待确认的工作', state: 'waiting' },
+    ]
+    return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
+  })
+  await page.goto('/')
+  await expect(button(page, '加载更多')).toBeVisible()
+  await expect(page.getByText('暂无线程等待回应')).toHaveCount(0)
+  await button(page, '加载更多').click()
+  await button(page, '等待确认的工作').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+})
+
+for (const destination of ['sidebar', 'adjacent pane']) {
+  test(
+    'a delayed historical lookup respects the latest selection in the ' + destination,
+    async ({ page }) => {
+      await mockWorkspace(page)
+      const historicalId = crypto.randomUUID()
+      let release!: () => void
+      const waiting = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await page.route('**/mikka/api/rpc', async (route) => {
+        const { action, args } = route.request().postDataJSON()
+        if (action === 'task-runs.listConversations') {
+          const row = { kind: 'run', id: directoryId, title: '历史工作', state: 'idle', unread: false }
+          const items = [row, { ...row, id: id, threadId: id, title: '最新工作' }]
+          return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
+        }
+        if (action === 'agents.getIssueThread' && args[1] === directoryId) {
+          await waiting
+          return route.fulfill({
+            json: { version: 1, ok: true, result: { thread: { threadId: historicalId } } },
+          })
+        }
+        return route.fallback()
+      })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto('/')
+      const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+      const historical = nav.getByRole('button', { name: /历史工作/ })
+      const latest = nav.getByRole('button', { name: /最新工作/ })
+      await historical.click()
+      await expect(historical).toBeDisabled()
+      if (destination === 'adjacent pane') {
+        await page.getByRole('searchbox', { name: '查找工作线程' }).fill('最新')
+        await page.getByRole('complementary', { name: '上下文' }).getByText('最新工作').click()
+        const side = page.getByRole('navigation', { name: '侧栏标签' })
+        await expect(side.getByText('校对文档')).toBeVisible()
+        release()
+        await expect(historical).toBeEnabled()
+        await expect(side.getByText('校对文档')).toBeVisible()
+        await expect(page.getByText('检查文档内容')).toBeVisible()
+        expect(new URL(page.url()).searchParams.has('view')).toBe(false)
+        return
+      }
+      await latest.click()
+      await expect(latest).toHaveAttribute('aria-current', 'page')
+      release()
+      await expect(historical).toBeEnabled()
+      await expect(latest).toHaveAttribute('aria-current', 'page')
+      expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+    },
+  )
+}
+
+test('directory entries need a persistent thread identity before navigation', async ({ page }) => {
+  await mockWorkspace(page)
+  let lookups = 0
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'task-runs.listConversations') {
+      const row = { kind: 'run', id: directoryId, title: '历史工作', state: 'idle', unread: false }
+      return route.fulfill({ json: { version: 1, ok: true, result: { items: [row], cursor: null } } })
+    }
+    if (action === 'agents.getIssueThread' && args[1] === directoryId) {
+      expect(args).toEqual([null, directoryId])
+      lookups++
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { thread: { threadId: lookups === 1 ? null : id } } },
+      })
+    }
+    return route.fallback()
+  })
+  await page.goto('/?view=threads')
+  const entry = page.getByRole('main').getByRole('button', { name: /历史工作/ })
+  await entry.click()
+  await expect(page.getByText('未找到线程编号，请联系管理员检查数据迁移')).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).toBe('threads')
+  await entry.click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+  expect(lookups).toBe(2)
+})
+
+test('shared workspace opens a standalone thread, reads pulls and changes settings', async ({ page }) => {
+  const { actions, suggestionMethods, sockets, finishReply } = await mockWorkspace(page)
+  await page.goto('/')
+  await expect(button(page, '添加图片')).toBeVisible()
+  await button(page, '命令').click()
+  await expect(page.getByText('帮助')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await button(page, '校对文档').click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await button(page, '线程上下文').click()
+  await expect(page.getByRole('link', { name: '修订' })).toBeVisible()
+  expect(actions).not.toContain('agents.setThreadPullMergeWhenReady')
+  const second = await page.context().newPage()
+  await second.goto(page.url())
+  await button(second, '线程上下文').click()
+  await expect(button(second, '检查通过后合并')).toBeVisible()
+  await expect.poll(() => sockets.size).toBe(2)
+  await button(page, '检查通过后合并').click()
+  await expect(button(page, '取消自动合并')).toBeVisible()
+  await expect(button(second, '取消自动合并')).toBeVisible()
+  await button(second, '取消自动合并').click()
+  await expect(second.getByText('请核对最新状态')).toBeVisible()
+  await expect(button(page, '检查通过后合并')).toBeVisible()
+  await second.close()
+  const editor = page.getByLabel('消息', { exact: true })
+  await editor.fill('确认草稿')
+  await button(page, '发送').click()
+  await expect.poll(() => actions).toContain('agents.replyToThread')
+  const navigation = page.getByRole('navigation', { name: '工作区', exact: true })
+  await navigation.getByRole('button', { name: '收件箱', exact: true }).click()
+  await expect(page.getByText('今天暂无建议')).toBeVisible()
+  await navigation.getByText('校对文档').click()
+  await expect(editor).not.toBeEditable()
+  finishReply()
+  await expect(editor).toHaveValue('')
+  await button(page, '停止').click()
+  await expect.poll(() => actions).toContain('agents.stopThread')
+  await expect(editor).toBeEditable()
+  expect(actions).toContain('preferences.reportTimeZone')
+  expect(actions).not.toContain('agents.syncThreadPullMerges')
+  await accessible(page)
+  await navigation.getByRole('button', { name: '收件箱', exact: true }).click()
+  await expect(page.getByText('今天暂无建议')).toBeVisible()
+  expect(suggestionMethods).toEqual(['GET', 'GET'])
+  await button(page, '刷新建议').click()
+  await expect.poll(() => suggestionMethods).toEqual(['GET', 'GET', 'POST', 'GET'])
+  await button(page, '切换工作区').click()
+  await expect(page.getByRole('menuitem', { name: /测试工作区/ })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '退出登录' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await button(page, '账号菜单').click()
+  await expect(page.getByRole('menuitem', { name: '退出登录' })).toBeVisible()
+  await page.getByRole('menuitem', { name: '设置' }).click()
+  await page.getByLabel('时区', { exact: true }).click()
+  await page.getByRole('option', { name: 'UTC', exact: true }).click()
+  await expect.poll(() => actions).toContain('preferences.setTimeZone')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, '深色').click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await accessible(page)
+  await button(page, '工作区导航').click()
+  await button(page, '新建线程').click()
+  await button(page, '分析代码').click()
+  const input = page.getByLabel('消息', { exact: true })
+  await expect(input).toHaveValue(/分析/)
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await input.press('Shift+Enter')
+  await button(page, '工作区导航').click()
+  await expect(button(page, '切换工作区')).toBeVisible()
+  await expect(button(page, '账号菜单')).toBeVisible()
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: '添加账号' }).click()
+  await button(page, '返回当前账号').click()
+  await expect(input).toHaveValue(/分析/)
+  await accessible(page)
+})
+
+test('L2/L3 menus support MenuRadioGroup header filter, keyboard traversal, one-level Escape, uniform slots, retry-stable Idempotency-Key, and 390px mobile viewport bounds', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const orgCalls: { args: unknown[]; idempotencyKey?: string; apiVersion?: string }[] = []
+  const filterStates: string[] = []
+  let failPinOnce = true
+  await page.route('**/mikka/api/rpc', (route) => {
+    const req = route.request()
+    const { action, args } = req.postDataJSON()
+    if (action === 'task-runs.setConversationOrganization') {
+      orgCalls.push({
+        args,
+        idempotencyKey: req.headers()['idempotency-key'],
+        apiVersion: req.headers()['x-mikka-api-version'],
+      })
+      if (failPinOnce) {
+        failPinOnce = false
+        return route.fulfill({
+          status: 503,
+          headers: { 'X-Request-Id': 'req_pin_retry_1' },
+          json: { error: { code: 'temporary_unavailable' } },
+        })
+      }
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { archived: false, pinned: true } },
+      })
+    }
+    if (action === 'task-runs.listConversations' && args[0]?.state) {
+      filterStates.push(args[0].state)
+    }
+    return route.fallback()
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+
+  // Idle sidebar thread row collapses .nav-row-more to 0px so titles use full width
+  const threadRow = nav.locator('.nav-row').last()
+  const idleMoreWidth = await threadRow
+    .locator('.nav-row-more')
+    .evaluate((el) => el.getBoundingClientRect().width)
+  expect(idleMoreWidth).toBe(0)
+
+  // Dedicated header state filter uses MenuGroup + MenuRadioGroup (role=menuitemradio)
+  await nav.getByRole('button', { name: '按状态筛选', exact: true }).click()
+  await expect(page.getByText('线程状态')).toBeVisible()
+  const waitingRadio = page.getByRole('menuitemradio', { name: '等待回应' })
+  await expect(waitingRadio).toBeVisible()
+  await waitingRadio.click()
+  await expect(page.getByText('状态筛选：等待回应')).toBeVisible()
+  await expect.poll(() => filterStates).toContain('waiting')
+  await button(page, '清除').click()
+  await expect(page.getByText('状态筛选：等待回应')).toHaveCount(0)
+
+  // Hover row reveals thread ⋯ trigger -> L2 menu has uniform leading icon slot alignment (no context leak, no dead Move-to-Bot)
+  await threadRow.hover()
+  const moreThread = threadRow.getByRole('button', { name: '更多线程操作' })
+  await moreThread.click()
+  await expect(page.getByRole('menuitem', { name: '打开方式' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '复制链接' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '置顶线程' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '按状态筛选' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: '移动到 Bot' })).toHaveCount(0)
+  await expect(page.locator('hr[aria-hidden="true"]')).toHaveCount(1)
+
+  // Verify every L2 menu item label aligns on one exact X column
+  const labelXs = await page.locator('[data-slot="menu-content"] [role="menuitem"]').evaluateAll((els) =>
+    els.map((el) => {
+      const spans = el.querySelectorAll('span')
+      return Math.round((spans[1] ?? spans[0] ?? el).getBoundingClientRect().left)
+    }),
+  )
+  expect(new Set(labelXs).size).toBe(1)
+
+  // Keyboard ArrowRight opens L3 submenu "打开方式", Escape closes only L3 leaving L2 open
+  const openMode = page.getByRole('menuitem', { name: '打开方式' })
+  await openMode.focus()
+  await page.keyboard.press('ArrowRight')
+  const openSide = page.getByRole('menuitem', { name: '侧边分栏打开' })
+  await expect(openSide).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(openSide).toHaveCount(0)
+  await expect(openMode).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await openSide.click()
+  await expect(page.getByRole('navigation', { name: '侧栏标签' }).getByText('校对文档')).toBeVisible()
+
+  // Retry of a failed pin mutation reuses the EXACT same Idempotency-Key
+  await threadRow.hover()
+  await moreThread.click()
+  await page.getByRole('menuitem', { name: '置顶线程' }).click()
+  await expect.poll(() => orgCalls.length).toBe(1)
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_pin_retry_1')
+  await threadRow.hover()
+  await moreThread.click()
+  await page.getByRole('menuitem', { name: '置顶线程' }).click()
+  await expect.poll(() => orgCalls.length).toBe(2)
+  expect(orgCalls[0].args).toEqual([
+    { kind: 'run', id: directoryId },
+    { field: 'pinned', value: true },
+  ])
+  expect(orgCalls[0].apiVersion).toBe('1')
+  expect(orgCalls[0].idempotencyKey).toBeTruthy()
+  expect(orgCalls[1].idempotencyKey).toBe(orgCalls[0].idempotencyKey)
+  await accessible(page)
+
+  // Mandatory 390x844 mobile viewport bounding-box assertion for L2 -> L3 submenu (zero off-screen clipping)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, '工作区导航').click()
+  const mobileNav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const mobileRow = mobileNav.locator('.nav-row').last()
+  await mobileRow.hover()
+  await mobileRow.getByRole('button', { name: '更多线程操作' }).click()
+  const mobileOpenMode = page.getByRole('menuitem', { name: '打开方式' })
+  await expect(mobileOpenMode).toBeVisible()
+  await mobileOpenMode.click()
+  const mobileSub = page.getByRole('menu', { name: '打开方式' })
+  await expect(mobileSub).toBeVisible()
+  const box = await mobileSub.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box!.width).toBeGreaterThan(0)
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await accessible(page)
+})
+
+test('Capy grouped L2/L3 Settings has strictly wired sections, clean search & mobile empty state, and real Appearance chatFont persistence', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+  await expect(groups.getByRole('heading', { name: '个人' })).toBeVisible()
+  await expect(groups.getByRole('heading', { name: 'Agent' })).toBeVisible()
+  await expect(groups.getByRole('heading', { name: '工作区' })).toBeVisible()
+  // Unwired stub pages stay hidden (no dead-end stubs)
+  await expect(groups.getByRole('button', { name: '通知', exact: true })).toHaveCount(0)
+
+  // Live instant search has zero stray top <hr> divider when matching a single group
+  const search = page.getByRole('searchbox', { name: '搜索设置' })
+  await search.fill('设备')
+  await expect(groups.getByRole('button', { name: '设备', exact: true })).toBeVisible()
+  await expect(groups.locator('hr')).toHaveCount(0)
+
+  // Search by English keyword finds 外观 without displaying English subtitles
+  await search.fill('font')
+  await expect(groups.getByRole('button', { name: '外观', exact: true })).toBeVisible()
+  await groups.getByRole('button', { name: '外观', exact: true }).click()
+  await expect(page.getByText('Appearance', { exact: true })).toHaveCount(0)
+
+  // Switch chat font to readable + diffView to split -> verify real CSS custom property, Diff layout, and server persistence
+  await button(page, '易读字体').click()
+  await expect(button(page, '易读字体')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  const previewFont = await page
+    .locator('.message')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily)
+  expect(previewFont.toLowerCase()).toContain('verdana')
+  await button(page, '分栏对比').click()
+  await expect(page.locator('html')).toHaveAttribute('data-diff-view', 'split')
+  await expect(page.locator('[data-diff-preview="split"]')).toBeVisible()
+
+  // Real Models & Subscriptions (formatted harness labels, zero raw snake_case), Devices, Workspace
+  await search.fill('')
+  await groups.getByRole('button', { name: '模型与订阅', exact: true }).click()
+  await expect(page.getByText('Mikka Cloud · 云端就绪')).toBeVisible()
+  await expect(page.getByText('cloud-model', { exact: true })).toBeVisible()
+  await expect(page.getByText('Claude Code').first()).toBeVisible()
+  await expect(page.getByText('claude_code')).toHaveCount(0)
+
+  await groups.getByRole('button', { name: '设备', exact: true }).click()
+  await expect(page.getByText('开发机')).toBeVisible()
+  await expect(page.getByText(/设备 Codex/)).toBeVisible()
+  await expect(page.getByText(/执行器/)).toHaveCount(0)
+
+  await groups.getByRole('button', { name: '工作区常规', exact: true }).click()
+  await expect(page.getByRole('button', { name: /研发工作区/ })).toBeVisible()
+  await accessible(page)
+
+  // Navigate to thread and verify chat font persists onto actual thread DOM
+  await page.goto('/?view=thread%3A' + id)
+  const bubbleFont = await page
+    .locator('.message-user')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily)
+  expect(bubbleFont.toLowerCase()).toContain('verdana')
+
+  // Responsive mobile Settings shows explicit empty search state + clear button with zero horizontal overflow
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?view=settings')
+  await expect(page.getByLabel('设置分区')).toBeVisible()
+  await page.getByRole('searchbox', { name: '搜索设置' }).fill('nonexistent-xyz')
+  await expect(page.getByText('未找到匹配设置').first()).toBeVisible()
+  await expect(page.getByLabel('设置分区')).toHaveCount(0)
+  await button(page, '清除搜索').click()
+  await expect(page.getByLabel('设置分区')).toBeVisible()
+  await accessible(page)
+})
+
+test('Warp Factory bar shows only evidenced stages (never fabricating review) for PR handoff vs Q&A', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + id)
+  const bar = page.locator('[data-slot="factory-flow-bar"]')
+  await expect(bar).toHaveAttribute('data-outcome', 'delivery')
+  await expect(bar).toHaveAttribute('data-stage', 'handoff')
+  await expect(bar).toContainText('交给你')
+  await expect(bar.getByRole('link', { name: '查看 PR 并合并' })).toHaveAttribute('data-variant', 'primary')
+  await expect(bar).not.toContainText('方案')
+  await expect(bar).not.toContainText('审阅')
+
+  // Q&A thread (no tools, no PRs) skips spec/implement/review directly from 分诊 -> 完成
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'agents.listThreadPulls') return route.fallback()
+    return route.fulfill({ json: { version: 1, ok: true, result: [] } })
+  })
+  await page.reload()
+  await expect(bar).toHaveAttribute('data-outcome', 'answer')
+  await expect(bar).toHaveAttribute('data-stage', 'completed')
+  await expect(bar).toContainText('快速问答')
+  await expect(bar).toContainText('分诊')
+  await expect(bar).toContainText('完成')
+  await expect(bar).not.toContainText('实现')
+  await expect(bar).not.toContainText('审阅')
+  await accessible(page)
+})
+
+test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal enforces scroll containment and :user-invalid validation', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+
+  // Modal scroll containment + :user-invalid aria-invalid (false on untouched focus+blur, true after edit/submit)
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: '创建工作区' }).click()
+  const modalStyles = await page.locator('.modal').evaluate((el) => getComputedStyle(el).overscrollBehavior)
+  const backdropStyles = await page.locator('.modal-backdrop').evaluate((el) => ({
+    overflow: getComputedStyle(el).overflow,
+    overscroll: getComputedStyle(el).overscrollBehavior,
+  }))
+  expect(modalStyles).toBe('contain')
+  expect(backdropStyles).toEqual({ overflow: 'hidden', overscroll: 'contain' })
+  const wsInput = page.getByLabel('工作区名称')
+  await expect(wsInput).toHaveAttribute('aria-invalid', 'false')
+  await wsInput.focus()
+  await wsInput.blur()
+  await expect(wsInput).toHaveAttribute('aria-invalid', 'false')
+  await button(page, '创建').click()
+  await expect(wsInput).toHaveAttribute('aria-invalid', 'true')
+  await wsInput.fill('新工作区')
+  await expect(wsInput).toHaveAttribute('aria-invalid', 'false')
+  await page.keyboard.press('Escape')
+
+  // X-Request-Id surface on Notice
+  await page.route('**/mikka/api/suggestions', (route) =>
+    route.fulfill({
+      status: 500,
+      headers: { 'X-Request-Id': 'req_e2e_500' },
+      json: { error: { code: 'internal' } },
+    }),
+  )
+  await page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱', exact: true })
+    .click()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_e2e_500')
+  await expect(button(page, '重试')).toBeVisible()
+
+  // Fail closed on HTTP 426 with refresh CTA and Request ID
+  await page.route('**/mikka/api/workspace/switcher', (route) =>
+    route.fulfill({
+      status: 426,
+      headers: { 'X-Request-Id': 'req_upgrade_426' },
+      json: { error: { code: 'hosted_api_upgrade_required' } },
+    }),
+  )
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '需要更新客户端' })).toBeVisible()
+  await expect(page.getByText('请刷新页面以更新客户端')).toBeVisible()
+  await expect(button(page, '刷新页面')).toBeVisible()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_upgrade_426')
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await accessible(page)
+})
+
+test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollback, and live Keyboard Shortcuts (incl. Cmd+K everywhere)', async ({
+  page,
+}) => {
+  const { wave2 } = await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  await groups.getByRole('button', { name: '外观', exact: true }).click()
+  await button(page, '深色').click()
+  await button(page, '无衬线').click()
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'sans')
+  const sansFont = await page
+    .locator('.message')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily)
+  expect(sansFont.toLowerCase()).toContain('helvetica')
+
+  await button(page, '易读字体').click()
+  await button(page, '分栏对比').click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  await expect(page.locator('html')).toHaveAttribute('data-diff-view', 'split')
+  await expect
+    .poll(
+      () =>
+        wave2.mutations.filter((m) => m.path.endsWith('/settings/personal') && m.method === 'PATCH').length,
+    )
+    .toBe(4)
+  expect(wave2.mutations.every((m) => m.apiVersion === '1' && Boolean(m.idempotencyKey))).toBe(true)
+
+  // Failed preference PATCH honestly rolls back DOM and does not persist unconfirmed state
+  let failNextPatch = true
+  await page.route('**/mikka/api/settings/personal**', (route) => {
+    if (route.request().method() === 'PATCH' && failNextPatch) {
+      failNextPatch = false
+      return route.fulfill({
+        status: 500,
+        headers: { 'X-Request-Id': 'req_pref_500' },
+        json: { error: 'internal' },
+      })
+    }
+    return route.fallback()
+  })
+  await button(page, '浅色').click()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_pref_500')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+
+  // Reload clears local storage to prove server-side persistence hydrates DOM
+  await page.evaluate(() => localStorage.clear())
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  await expect(page.locator('html')).toHaveAttribute('data-diff-view', 'split')
+
+  // Live Keyboard Shortcut recording, runtime execution, conflict 409 handling, and reset
+  await groups.getByRole('button', { name: '快捷键', exact: true }).click()
+  await page.getByRole('button', { name: '修改切换浅色与深色模式' }).click()
+  await page.keyboard.press('Alt+KeyT')
+  await expect(page.getByText('Alt + T')).toBeVisible()
+
+  // Live runtime shortcut Alt+T toggles dark -> light immediately
+  await page.keyboard.press('Alt+KeyT')
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+
+  // Binding a conflicting key surfaces 409 conflict + Request ID
+  await page.getByRole('button', { name: '修改切换浅色与深色模式' }).click()
+  await page.keyboard.press('Control+KeyK')
+  await expect(page.getByText('快捷键与现有绑定冲突，请更换组合键')).toBeVisible()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_fix_')
+
+  // Reset restores default key D
+  await button(page, '恢复默认快捷键').click()
+  await expect(page.getByText('Alt + T')).toHaveCount(0)
+  await accessible(page)
+
+  // Cmd/Ctrl + K opens and focuses sidebar thread search from Home view even when sidebar is already open
+  await page.goto('/?view=home')
+  await expect(page.getByRole('searchbox', { name: '搜索线程' })).toHaveCount(0)
+  await page.keyboard.press('Control+KeyK')
+  const threadSearch = page.getByRole('searchbox', { name: '搜索线程' })
+  await expect(threadSearch).toBeVisible()
+  await expect(threadSearch).toBeFocused()
+})
+
+test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, profile filtering, archiving, and confirmed deletion', async ({
+  page,
+}) => {
+  const { wave2 } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  await groups.getByRole('button', { name: 'Bot 管理', exact: true }).click()
+  const main = page.locator('#workspace')
+  await expect(main.getByText('发布检查 Bot')).toBeVisible()
+  await page.getByRole('button', { name: '配置 发布检查 Bot' }).click()
+  await expect(page.getByRole('heading', { name: '配置 Bot · 发布检查 Bot' })).toBeVisible()
+
+  // Bound environment is honestly read-only; personal workspace hides 团队共享; disabled profile excluded
+  await expect(main.getByText('生产构建环境 · 已锁定')).toBeVisible()
+  await expect(page.getByLabel('可见范围')).toHaveCount(0)
+  await page.getByLabel('默认配置档').click()
+  await expect(page.getByRole('option', { name: '代码审查专家', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: '已停用配置档' })).toHaveCount(0)
+  await page.getByRole('option', { name: '代码审查专家', exact: true }).click()
+
+  const nameInput = page.getByLabel('Bot 名称')
+  await nameInput.fill('发布守卫 Bot')
+  await page.getByLabel('调用别名').fill('release-guard')
+  await page.getByLabel('推理强度').click()
+  await page.getByRole('option', { name: '最高', exact: true }).click()
+  await button(page, '保存配置').click()
+  await expect(main.getByText('发布守卫 Bot')).toBeVisible()
+  expect(wave2.mutations.some((m) => m.method === 'PATCH' && m.path.includes('/bots/'))).toBe(true)
+
+  // Archive and restore
+  await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
+  await button(page, '归档 Bot').click()
+  await expect(page.getByRole('heading', { name: /已归档 Bot/ })).toBeVisible()
+  await button(page, '取消归档').click()
+  await expect(main.getByText('发布守卫 Bot')).toBeVisible()
+
+  // Delete with confirmation Modal
+  await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
+  await button(page, '删除 Bot').click()
+  await expect(page.getByRole('heading', { name: '删除 发布守卫 Bot' })).toBeVisible()
+  await button(page, '确认删除').click()
+  await expect(main.getByText('发布守卫 Bot')).toHaveCount(0)
+  await accessible(page)
+})
+
+test('Wave 2: Model Subscriptions OAuth (Codex device + Claude callback), GitHub/Slack handoff URLs, /settings return route, and Pricing-at-Cost Billing', async ({
+  page,
+}) => {
+  await mockWorkspace(page, true, undefined, { withExtraBot: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/settings?section=integrations&app=github')
+
+  // /settings?section=integrations lands directly on 外部集成 (OAuth callback return route)
+  await expect(page.getByRole('heading', { name: '外部集成', exact: true })).toBeVisible()
+  await expect(page.getByText('aspectly-dev · 2 个仓库')).toBeVisible()
+  await expect(page.getByText('Aspectly Labs · 监听 2 个频道')).toBeVisible()
+  await expect(page.getByText('当前环境未启用 Linear 同步')).toBeVisible()
+  await expect(button(page, '连接 Linear')).toBeDisabled()
+
+  // GitHub disconnect shows allowlisted returnTo=/settings?section=integrations&app=github link
+  await button(page, '断开 GitHub').click()
+  const ghConnect = page.getByRole('link', { name: '连接 GitHub' })
+  await expect(ghConnect).toHaveAttribute(
+    'href',
+    '/mikka/api/integrations/github/connect?returnTo=' +
+      encodeURIComponent('/settings?section=integrations&app=github'),
+  )
+
+  // Slack uninstall requires confirmation Modal; reconnect returns connect link without leaking raw 43-char token in DOM
+  await button(page, '卸载工作区 Slack').click()
+  await expect(page.getByRole('heading', { name: '卸载工作区 Slack' })).toBeVisible()
+  await button(page, '确认卸载').click()
+  await button(page, '连接 Slack').click()
+  const slackLink = page.getByRole('link', { name: '继续完成 Slack 授权' })
+  await expect(slackLink).toHaveAttribute(
+    'href',
+    '/mikka/api/integrations/slack/connect?intent=' + 'S'.repeat(43) + '&settings=integrations',
+  )
+  await expect(page.getByText('S'.repeat(43))).toHaveCount(0)
+
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  // Model Subscriptions: Codex device code + poll, Claude Max callback_handoff + callback, confirmation Modal on disconnect
+  await groups.getByRole('button', { name: '模型与订阅', exact: true }).click()
+  await expect(page.getByText('Claude Max · alex@aspectly.dev')).toBeVisible()
+  await button(page, '暂停').click()
+  await expect(page.getByText('已暂停')).toBeVisible()
+  await button(page, '恢复').click()
+  await expect(page.getByText('已连接').first()).toBeVisible()
+
+  // Codex device flow (verify retry-stable Idempotency-Key on failed connect retry)
+  const connectKeys: string[] = []
+  let failFirstConnect = true
+  await page.route('**/mikka/api/subscriptions**', (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as { action?: string; provider?: string }
+      if (body.action === 'connect' && body.provider === 'codex') {
+        connectKeys.push(req.headers()['idempotency-key'] ?? '')
+        if (failFirstConnect) {
+          failFirstConnect = false
+          return route.fulfill({ status: 503, json: { error: 'subscription_unavailable' } })
+        }
+      }
+    }
+    return route.fallback()
+  })
+  await button(page, '连接 Codex').click()
+  await expect(page.getByText('订阅连接服务暂不可用，请稍后重试')).toBeVisible()
+  await button(page, '连接 Codex').click()
+  await expect(page.getByText('ABCD-1234')).toBeVisible()
+  expect(connectKeys).toHaveLength(2)
+  expect(connectKeys[0]).toBeTruthy()
+  expect(connectKeys[1]).toBe(connectKeys[0])
+  await expect(page.getByRole('link', { name: '前往授权' })).toHaveAttribute(
+    'href',
+    'https://auth.openai.com/codex/device',
+  )
+  await button(page, '检查授权状态').click()
+  await expect(page.getByText('Codex · codex@aspectly.dev')).toBeVisible()
+
+  // Claude Max callback handoff flow
+  await button(page, '连接 Claude Max').click()
+  await expect(page.getByRole('link', { name: '前往授权' })).toHaveAttribute(
+    'href',
+    /https:\/\/claude\.ai\/oauth\/authorize/,
+  )
+  await page.getByLabel('授权回调码或链接').fill('code-demo-12345')
+  await button(page, '完成连接').click()
+  await expect(page.getByText('Claude Max · claude2@aspectly.dev')).toBeVisible()
+
+  // Billing & Usage (pricing at cost, real 6-value executionAccount labels, zero referrals)
+  await groups.getByRole('button', { name: '账单与用量', exact: true }).click()
+  await expect(page.getByText('按成本透明计费')).toBeVisible()
+  await expect(page.getByText('$31.00')).toBeVisible()
+  await expect(page.getByText('Pro · 生效中')).toBeVisible()
+  await expect(page.getByText('18', { exact: true })).toBeVisible()
+  await expect(page.getByText('模型 · 模型订阅')).toBeVisible()
+  await expect(page.getByText('运行时 · E2B 云端沙箱')).toBeVisible()
+  await expect(page.getByText(/claude_subscription|api_key|native_login/)).toHaveCount(0)
+  await expect(page.getByText(/邀请返利|推荐计划|referral/i)).toHaveCount(0)
+  await button(page, '管理账单与发票').click()
+  await expect(page.getByRole('link', { name: '打开账单门户' })).toBeVisible()
+  await accessible(page)
+})
+
+test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMember feedback, role changes, and last-admin protection', async ({
+  page,
+}) => {
+  await mockWorkspace(page, true, undefined, { startInTeam: false })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  // Personal workspace shows honest guidance instead of broken invite form
+  await groups.getByRole('button', { name: '成员与角色', exact: true }).click()
+  await expect(button(page, '创建团队工作区')).toBeVisible()
+
+  // Switch to team workspace and reopen Settings -> 成员与角色
+  await groups.getByRole('button', { name: '工作区常规', exact: true }).click()
+  await page.getByRole('button', { name: /研发工作区/ }).click()
+  await expect(page.getByRole('button', { name: '切换工作区' })).toContainText('研发工作区')
+  await page.goto('/?view=settings')
+  await groups.getByRole('button', { name: '成员与角色', exact: true }).click()
+
+  // Inviting existing member surfaces explicit alreadyMember feedback
+  await page.getByLabel('成员邮箱').fill('lin@example.test')
+  await button(page, '发送邀请').click()
+  await expect(page.getByText('lin@example.test 已是工作区成员')).toBeVisible()
+
+  // Invite a new teammate & revoke pending invitation
+  await page.getByLabel('成员邮箱').fill('newdev@example.test')
+  await button(page, '发送邀请').click()
+  await expect(page.getByText('newdev@example.test')).toBeVisible()
+  await expect(button(page, '复制链接')).toBeVisible()
+  await page.getByRole('button', { name: '撤销邀请' }).first().click()
+  await expect(page.getByText('pending@example.test')).toHaveCount(0)
+
+  // Last-admin protection surfaces localized workspaceOperationFailed message
+  await page.getByLabel('更改 Alex 角色').click()
+  await page.getByRole('option', { name: '成员', exact: true }).click()
+  await expect(page.getByText('工作区至少需要保留一位管理员')).toBeVisible()
+
+  // Promote Lin to admin & remove/restore Lin
+  await page.getByLabel('更改 Lin 角色').click()
+  await page.getByRole('option', { name: '管理员', exact: true }).click()
+  await button(page, '移除').click()
+  await expect(button(page, '恢复')).toBeVisible()
+  await button(page, '恢复').click()
+  await expect(button(page, '移除')).toBeVisible()
+  await accessible(page)
+})
+
+test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env binding preservation, confirmed MCP delete, and 390px mobile responsiveness', async ({
+  page,
+}) => {
+  const { wave2 } = await mockWorkspace(page, true, undefined, { startInTeam: true, withExtraBot: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  await groups.getByRole('button', { name: '技能与 MCP', exact: true }).click()
+  await expect(page.getByText('Security Audit', { exact: true }).first()).toBeVisible()
+
+  // Toggle skill & install from catalog
+  await page.getByRole('button', { name: '已启用' }).first().click()
+  await expect(page.getByRole('button', { name: '已停用' }).first()).toBeVisible()
+  await page.getByLabel('搜索技能目录').fill('React')
+  await expect(page.getByText('React Perf Review')).toBeVisible()
+  await button(page, '安装').click()
+  await expect(page.getByText('已安装技能 · 2')).toBeVisible()
+
+  // Flat workspace MCP toggle succeeds cleanly without ZodError
+  await expect(page.getByText('Sentry Issues · 工作区')).toBeVisible()
+  const wsMcpRow = page
+    .locator('div', { hasText: 'Sentry Issues · 工作区' })
+    .filter({ has: page.getByRole('button', { name: '已启用' }) })
+    .last()
+  await wsMcpRow.getByRole('button', { name: '已启用' }).click()
+  await expect(page.getByText('服务版本不匹配')).toHaveCount(0)
+
+  // Add personal MCP via Modal + confirmed deletion
+  await button(page, '添加 MCP').click()
+  await page.getByLabel('名称').fill('Linear MCP')
+  await page.getByLabel('服务地址').fill('https://mcp.linear.app/sse')
+  await button(page, '添加').click()
+  await expect(page.getByText('Linear MCP', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '删除' }).last().click()
+  await expect(page.getByRole('heading', { name: '删除 Linear MCP' })).toBeVisible()
+  await button(page, '确认删除').click()
+  await expect(page.getByText('Linear MCP', { exact: true })).toHaveCount(0)
+
+  // Hydrated per-Bot MCP binding sends ONLY current-workspace env IDs (never foreignWsEnvId) and preserves both otherEnvId and foreignWsEnvId
+  await page.getByRole('button', { name: /Context7 Docs · 未分配/ }).click()
+  await expect(page.getByRole('button', { name: /Context7 Docs · 已分配/ })).toBeVisible()
+  expect(wave2.getLastMcpPatchEnvIds()).toEqual(
+    expect.arrayContaining([wave2.otherEnvId, '00000000-0000-4000-8000-000000000090']),
+  )
+  expect(wave2.getLastMcpPatchEnvIds()).not.toContain(wave2.foreignWsEnvId)
+  expect(wave2.getMcpEnvBindings(wave2.mcpId)).toEqual(
+    expect.arrayContaining([wave2.foreignWsEnvId, wave2.otherEnvId, '00000000-0000-4000-8000-000000000090']),
+  )
+
+  await page.getByLabel('Bot 专属指令').fill('先运行单测并输出变更风险')
+  await button(page, '保存指令').click()
+  await accessible(page)
+
+  // Responsive 390x844 mobile viewport check across all new Wave 2 panels (zero horizontal overflow & zero a11y violations)
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const label of ['外部集成', '账单与用量', 'Bot 管理', '技能与 MCP', '成员与角色']) {
+    await page.getByLabel('设置分区').click()
+    await page.getByRole('option', { name: label, exact: true }).click()
+    await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible()
+    await accessible(page)
+  }
+})

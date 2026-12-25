@@ -1,7 +1,7 @@
 # ADR 0001: Greenfield frontend and single UI primitive system
 
 - Date: 2026-12-10
-- Status: accepted product direction; integration PoC pending
+- Status: Superseded in part by [ADR 0002](0002-capy-figma-warp-factory-and-stripe-standards.md) (UX reference hierarchy changed from LobeHub-first to Capy-first + Warp Factory + Stripe frontend standards; Vite, UI SDK single primitive system, shadcn semantic CSS tokens, and backend Bot/Thread/Environment domain remain in force)
 - Scope: Mikka-frontend only
 
 ## Decisions confirmed by the product owner
@@ -10,7 +10,7 @@
 2. Build with **Vite**.
 3. Use **UI SDK** as the single default generic interaction primitive system.
 4. Use **shadcn.io** as an approved component source, selecting UI SDK-native components. Retain the shadcn semantic CSS-variable convention. shadcn.io is a third-party registry; official shadcn/ui and its CLI are distinct projects. Use their UI SDK variants for standard controls when available and verified.
-5. Prefer **LobeHub's experience** over T3 Code for tabs, sidebars and workspace interactions. Capy remains a reference for agent product flows and design research. This does not select LobeHub's primitive, style, or state libraries.
+5. *(Superseded by [ADR 0002](0002-capy-figma-warp-factory-and-stripe-standards.md))* Prefer **LobeHub's experience** over T3 Code for tabs, sidebars and workspace interactions. Capy remains a reference for agent product flows and design research. This does not select LobeHub's primitive, style, or state libraries.
 6. Keep the existing backend independent. Follow its canonical Bot/Thread/Environment domain; no legacy Project or user-facing Run. Keep Eve for Bot, CC/Codex for coding work, with a shared product contract. Bot retains direct coding capability on explicit request; optional Bot VM is a future feature.
 
 ## Working technical baseline

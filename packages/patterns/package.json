@@ -1,0 +1,29 @@
+{
+  "name": "@mikka/patterns",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc"
+  },
+  "dependencies": {
+    "@mikka/ui": "workspace:*",
+    "@mikka/client": "workspace:*",
+    "lucide-react": "1.60.0",
+    "react-markdown": "10.1.0",
+    "@tanstack/react-query": "5.90.21",
+    "@tanstack/react-router": "1.159.5"
+  },
+  "peerDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  }
+}

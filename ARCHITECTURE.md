@@ -1,7 +1,7 @@
 # Frontend architecture baseline
 
-Status: adopted direction, 2026-12-10; implementation and acceptance pending.
-Read [ADR 0001](docs/adr/0001-greenfield-ui-stack.md), [DESIGN.md](DESIGN.md) and [engineering gates](docs/engineering/quality-gates.md). These documents describe a target baseline, not evidence that code is already implemented.
+Status: active baseline (updated 2026-12-25 under [ADR 0002](docs/adr/0002-capy-figma-warp-factory-and-stripe-standards.md); `Mikka-frontend` is the sole active frontend).
+Read [ADR 0001](docs/adr/0001-greenfield-ui-stack.md), [ADR 0002](docs/adr/0002-capy-figma-warp-factory-and-stripe-standards.md), [DESIGN.md](DESIGN.md) and [engineering gates](docs/engineering/quality-gates.md).
 
 ## 1. Scope and boundaries
 
@@ -71,11 +71,11 @@ Never duplicate an authoritative message or execution store in the chat renderer
 
 ## 6. Shell and product patterns
 
-One ApplicationShell, NavigationSidebar, ContextPanel, ThreadScreen, Composer, MessageRenderer, ModelPicker, command registry and theme contract. Share these across Bot and work Threads. LobeHub is the primary interaction/layout reference; Capy informs product-specific Agent flows. See DESIGN.md for tab behavior. Right-panel capabilities are based on actual available resources, permissions and capabilities (not hardcoded by harness). Tab lifecycle, layout, selection and visibility belong to the shell's UI state, not execution state.
+One ApplicationShell, NavigationSidebar, ContextPanel, ThreadScreen, Composer, MessageRenderer, ModelPicker, command registry and theme contract. Share these across Bot and work Threads. **Capy (and our Figma blueprint)** is the primary interaction and workspace layout reference; **Warp Factory** unifies every Thread (including simple Q&A) into visited-only stage progression. See [ADR 0002](docs/adr/0002-capy-figma-warp-factory-and-stripe-standards.md) and DESIGN.md for tab, nested menu, and L2/L3 Settings behavior. Right-panel capabilities are based on actual available resources, permissions and capabilities (not hardcoded by harness). Tab lifecycle, layout, selection and visibility belong to the shell's UI state, not execution state.
 
 ## 7. Contract-first and quality strategy
 
-- Define versioned API/event/SDK sources and error/authorization contracts; generate/import types where supported. No frontend dependency on obsolete Project/Run Chain paths.
+- Define versioned API/event/SDK sources and error/authorization contracts (`X-Mikka-Api-Version: 1`, `Idempotency-Key` on mutating RPC/POST requests reused across retries and rotated on input edits, `X-Request-Id` propagation on `ApiError`, fail-closed HTTP `426` upgrade handling). No frontend dependency on obsolete Project/Run Chain paths.
 - Map each feature to backend capability, canonical contract, screens/states and acceptance tests before development. Unavailable backend features must be marked unavailable, never deceptively implemented.
 - First working vertical slice: create/open a Thread, submit message, stream actual events from a deterministic test harness, tool/approval rendering, stop/reconnect and persist/reload from the isolated real backend. Include Bot home/work Thread and a capability-driven right panel. No paid-model calls in routine tests.
 - Define performance budgets, security boundaries, accessible keyboard behavior, test fixtures, observability and release/rollback procedure before feature scale-out. See [quality gates](docs/engineering/quality-gates.md).
