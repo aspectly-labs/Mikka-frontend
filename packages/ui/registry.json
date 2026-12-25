@@ -1,0 +1,13 @@
+{
+  "Button": {
+    "file": "button.tsx",
+    "primitive": "@ui-sdk/react/button",
+    "primitiveExport": "Button",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://github.com/shadcnio/ui/blob/f4d135abd4fea3f5e8fc5a24533633a0518dc4bd/apps/v4/styles/base-nova/ui/button.tsx",
+    "presentationLicense": "MIT",
+    "adaptation": "Default Nova presentation only. UI SDK provides interaction. Limit props, increase focus contrast and touch target. No Base UI, CVA or class overrides.",
+    "test": "e2e/catalog.spec.ts"
+  }
+}

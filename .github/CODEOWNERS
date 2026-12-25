@@ -1,0 +1,8 @@
+# Keep ownership of governance, shared source, CI and future baselines explicit.
+* @alexj11324
+/.github/ @alexj11324
+/scripts/ @alexj11324
+/packages/ui/ @alexj11324
+/e2e/ @alexj11324
+/pnpm-lock.yaml @alexj11324
+/docs/ @alexj11324

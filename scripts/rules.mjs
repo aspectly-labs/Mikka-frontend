@@ -1,0 +1,321 @@
+import ts from 'typescript'
+import postcss from 'postcss'
+import { dirname, join } from 'node:path'
+
+const nativeControls = new Set([
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'option',
+  'dialog',
+  'details',
+  'summary',
+  'fieldset',
+  'datalist',
+])
+const interactiveRoles =
+  /^(button|switch|checkbox|radio|textbox|menuitem|option|listbox|combobox|tab|slider|dialog|spinbutton|searchbox|treeitem)$/
+const colorLiteral = /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color)\s*\(/i
+const palette =
+  /\b(?:bg|text|border|fill|stroke|ring|outline|shadow|from|via|to|divide|decoration|accent)-(?:black|white|[a-z]+-\d{2,3}|\[)/
+const browserTransport = new Set(['fetch', 'WebSocket', 'XMLHttpRequest', 'EventSource', 'sendBeacon'])
+const shared = 'packages/ui/src/'
+const patternOwners = new Set([
+  'ApplicationShell',
+  'NavigationSidebar',
+  'ContextPanel',
+  'WorkspaceTabBar',
+  'ThreadScreen',
+  'Composer',
+  'ModelPicker',
+  'MessageRenderer',
+  'commandRegistry',
+])
+
+// Resolve local JSX bindings without loading the dependency tree. A same-named
+// function parameter must not count as rendering the imported SDK primitive.
+function rendersPrimitive(ast, name, record) {
+  const options = { noLib: true, noResolve: true, types: [], jsx: ts.JsxEmit.Preserve }
+  const host = ts.createCompilerHost(options)
+  host.getSourceFile = (file) => (file === ast.fileName ? ast : undefined)
+  const checker = ts.createProgram([ast.fileName], options, host).getTypeChecker()
+  const control = ast.statements.find(
+    (statement) =>
+      ts.isFunctionDeclaration(statement) &&
+      statement.name?.text === name &&
+      statement.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword),
+  )
+  function usesImport(node) {
+    if (ts.isFunctionLike(node)) return false
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const binding = checker.getSymbolAtLocation(node.tagName)?.declarations?.[0]
+      if (binding && ts.isImportSpecifier(binding)) {
+        const clause = binding.parent.parent
+        return (
+          !binding.isTypeOnly &&
+          !clause.isTypeOnly &&
+          (binding.propertyName ?? binding.name).text === record.primitiveExport &&
+          clause.parent.moduleSpecifier.text === record.primitive
+        )
+      }
+    }
+    return ts.forEachChild(node, usesImport)
+  }
+  return control?.body?.statements.some(
+    (statement) =>
+      ts.isReturnStatement(statement) && statement.expression && usesImport(statement.expression),
+  )
+}
+
+// Check module specifiers before resolution. A relative path to a workspace
+// package can resolve to the same physical file as its public export.
+export function inspect(file, source, registry) {
+  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const issues = []
+  const inUI = file.startsWith(shared)
+  const layer = file.split('/').slice(0, 2).join('/')
+  const inClient = layer === 'packages/client'
+  const entry = Object.entries(registry).find(([, item]) => shared + item.file === file)
+  const record = entry?.[1]
+  const components = new Set(Object.keys(registry))
+  const uiImports = new Set()
+  const factories = new Set(['createElement', 'jsx', 'jsxs'])
+  function reject(node, rule, detail) {
+    const { line } = ast.getLineAndCharacterOfPosition(node.getStart())
+    issues.push(file + ':' + (line + 1) + ' ' + rule + ' ' + detail)
+  }
+  function checkImport(node, specifier) {
+    if (!specifier || !ts.isStringLiteralLike(specifier)) {
+      reject(node, 'A01', 'Use a literal import')
+      return
+    }
+    const name = specifier.text
+    if (name.startsWith('.')) {
+      const target = join(dirname(file), name)
+      if (!target.startsWith(layer + '/src/') || name.includes('node_modules'))
+        reject(node, 'A01', 'Use workspace exports')
+      const feature = target.match(/\/src\/features\/([^/]+)\/(.+)$/)
+      if (
+        feature &&
+        !file.startsWith(layer + '/src/features/' + feature[1] + '/') &&
+        !/^index(?:\.tsx?)?$/.test(feature[2])
+      )
+        reject(node, 'A01', 'Use feature entry points')
+      return
+    }
+    if (name.startsWith('@ui-sdk/')) {
+      if (record?.primitive !== name) reject(node, 'U01', 'Import approved controls through @mikka/ui')
+      return
+    }
+    if (name === '@mikka/ui' || name === '@mikka/ui/theme.css') {
+      if (ts.isExportDeclaration(node) || !ts.isImportDeclaration(node))
+        reject(node, 'U03', 'Import shared components directly')
+      if (inUI || inClient || layer === 'packages/contracts') reject(node, 'A01', 'Invalid UI dependency')
+      if (ts.isImportDeclaration(node)) {
+        const bindings = node.importClause?.namedBindings
+        if (bindings && ts.isNamespaceImport(bindings)) reject(node, 'U03', 'Use named imports')
+        if (bindings && ts.isNamedImports(bindings)) {
+          for (const item of bindings.elements) uiImports.add(item.name.text)
+        }
+      }
+      return
+    }
+    if (name === 'react' || name === 'react-dom/client') {
+      const bindings = node.importClause?.namedBindings
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const item of bindings.elements) {
+          if (item.propertyName?.text === 'createElement') factories.add(item.name.text)
+        }
+      }
+      if (inClient || layer === 'packages/contracts')
+        reject(node, 'A01', 'Client and contracts must be UI independent')
+      return
+    }
+    if (name === '@mikka/client' && layer.startsWith('apps/')) return
+    reject(node, 'A01', 'Unregistered browser dependency ' + name)
+  }
+  function checkTag(node) {
+    const name = node.tagName.getText()
+    const native = /^[a-z]/.test(name)
+    const control = !native && !inUI
+    if (nativeControls.has(name)) reject(node, 'U01', 'Compose a shared control')
+    for (const attr of node.attributes.properties) {
+      if (ts.isJsxSpreadAttribute(attr)) {
+        if (native || control) reject(attr, 'U02', 'Pass explicit props')
+        continue
+      }
+      const key = attr.name.getText()
+      const value = attr.initializer
+      if (key === 'dangerouslySetInnerHTML') reject(attr, 'S01', 'Unsafe HTML')
+      if (
+        native &&
+        (/^on(?:Click|PointerDown|MouseDown|KeyDown|KeyUp|TouchStart)$/.test(key) ||
+          key === 'contentEditable' ||
+          (key === 'role' && (!value || !ts.isStringLiteral(value) || interactiveRoles.test(value.text))))
+      ) {
+        reject(attr, 'U01', 'Use shared behavior for interactive elements')
+      }
+      if (key === 'style' || (control && ['className', 'render', 'as', 'asChild'].includes(key)))
+        reject(attr, 'U02', 'Use a shared variant')
+      if (key === 'className' && value) {
+        if (
+          !ts.isStringLiteral(value) ||
+          palette.test(value.text) ||
+          colorLiteral.test(value.text) ||
+          (!inUI && /[[\]]/.test(value.text))
+        )
+          reject(attr, 'U02', 'Use static layout utilities and semantic tokens')
+      }
+    }
+  }
+  function visit(node) {
+    if (ts.isExportDeclaration(node) && node.moduleSpecifier) checkImport(node, node.moduleSpecifier)
+    if (ts.isExportSpecifier(node) && uiImports.has((node.propertyName ?? node.name).text))
+      reject(node, 'U03', 'Import shared components directly')
+    if (
+      (ts.isExportAssignment(node) && uiImports.has(node.expression.getText())) ||
+      (ts.isVariableDeclaration(node) && uiImports.has(node.initializer?.getText()))
+    )
+      reject(node, 'U03', 'Use the named UI import directly')
+    if (ts.isImportEqualsDeclaration(node)) reject(node, 'A01', 'Use ESM')
+    if (ts.isImportTypeNode(node)) checkImport(node, node.argument.literal)
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression.getText()
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword || callee === 'require')
+        checkImport(node, node.arguments[0])
+      if (factories.has(callee.split('.').at(-1))) reject(node, 'U01', 'Use shared JSX')
+    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) checkTag(node)
+    if (ts.isIdentifier(node)) {
+      if (!inClient && browserTransport.has(node.text)) reject(node, 'A02', 'Use @mikka/client')
+      if (['rootRunId', 'RunChain'].includes(node.text)) reject(node, 'A03', 'Use Thread and Environment')
+      if (['innerHTML', 'outerHTML', 'insertAdjacentHTML'].includes(node.text))
+        reject(node, 'S01', 'Unsafe HTML')
+    }
+    if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) {
+      if (/\/api\/v1(?:[/?]|$)/.test(node.text) || (!inClient && /\/api(?:[/?]|$)/.test(node.text)))
+        reject(node, 'A02', 'Use the browser client contract')
+      if (/^\s*javascript:/i.test(node.text)) reject(node, 'S01', 'Unsafe URL')
+    }
+    if (
+      (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isClassDeclaration(node)) &&
+      ['Project', 'Run'].includes(node.name?.text)
+    )
+      reject(node, 'A03', 'Use the published Mikka domain')
+    if (
+      (ts.isVariableDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
+      node.name &&
+      ts.isIdentifier(node.name)
+    ) {
+      const name = node.name.text
+      if (components.has(name) && !inUI) reject(node, 'U03', 'Duplicate shared component')
+      if (
+        patternOwners.has(name) &&
+        file !== 'packages/patterns/src/' + name + (name === 'commandRegistry' ? '.ts' : '.tsx')
+      )
+        reject(node, 'U03', 'Use the shared patterns package')
+    }
+    ts.forEachChild(node, visit)
+  }
+  if (inUI && !record && file !== shared + 'index.ts') reject(ast, 'U01', 'Register the shared source')
+  if (/\b(?:process|import\.meta)\.env\b/.test(source))
+    reject(ast, 'S01', 'Private configuration in browser source')
+  if (file === shared + 'index.ts') {
+    const exports = new Set()
+    for (const statement of ast.statements) {
+      if (
+        !ts.isExportDeclaration(statement) ||
+        !statement.exportClause ||
+        !ts.isNamedExports(statement.exportClause) ||
+        !statement.moduleSpecifier
+      ) {
+        reject(statement, 'U01', 'The shared entry only exports registered components')
+        continue
+      }
+      for (const item of statement.exportClause.elements) {
+        const name = item.name.text
+        const expected = registry[name]?.file?.replace(/\.tsx?$/, '')
+        if (!expected || item.propertyName || statement.moduleSpecifier.text !== './' + expected)
+          reject(item, 'U01', 'Unregistered UI export ' + name)
+        exports.add(name)
+      }
+    }
+    for (const name of components) if (!exports.has(name)) reject(ast, 'U01', 'Missing export ' + name)
+  }
+  for (const statement of ast.statements) {
+    if (ts.isImportDeclaration(statement)) checkImport(statement, statement.moduleSpecifier)
+  }
+  ts.forEachChild(ast, visit)
+  if (entry && !rendersPrimitive(ast, entry[0], record))
+    reject(ast, 'U01', 'Render the registered UI SDK import')
+  return issues
+}
+
+export function checkTheme(source) {
+  const css = postcss.parse(source)
+  const modes = { ':root': new Set(), '.dark': new Set() }
+  const mapped = new Set()
+  css.walkDecls((decl) => {
+    const parent = decl.parent
+    if (parent.type === 'rule' && Object.hasOwn(modes, parent.selector)) modes[parent.selector].add(decl.prop)
+    if (
+      parent.type === 'atrule' &&
+      parent.name === 'theme' &&
+      decl.value === 'var(' + decl.prop.replace('--color-', '--') + ')'
+    )
+      mapped.add(decl.prop)
+  })
+  const required = [
+    'background',
+    'foreground',
+    'card',
+    'card-foreground',
+    'popover',
+    'popover-foreground',
+    'primary',
+    'primary-foreground',
+    'secondary',
+    'secondary-foreground',
+    'muted',
+    'muted-foreground',
+    'accent',
+    'accent-foreground',
+    'destructive',
+    'border',
+    'input',
+    'ring',
+    'sidebar',
+    'sidebar-foreground',
+    'sidebar-primary',
+    'sidebar-primary-foreground',
+    'sidebar-accent',
+    'sidebar-accent-foreground',
+    'sidebar-border',
+    'sidebar-ring',
+  ]
+  return required
+    .filter(
+      (key) => !mapped.has('--color-' + key) || Object.values(modes).some((mode) => !mode.has('--' + key)),
+    )
+    .map((key) => 'U02 missing semantic token ' + key)
+}
+
+export function checkPackages(lock) {
+  const banned =
+    /^(?:@radix-ui\/|radix-ui@|@base-ui(?:-components)?\/|@ark-ui\/|@react-aria\/|react-aria(?:-components)?@|@assistant-ui\/)/
+  const errors = []
+  for (const name of Object.keys(lock.packages))
+    if (banned.test(name)) errors.push('U01 forbidden dependency ' + name)
+  for (const [workspace, manifest] of Object.entries(lock.importers)) {
+    for (const group of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+      for (const [name, dep] of Object.entries(manifest[group] ?? {})) {
+        if (name.startsWith('@ui-sdk/') && workspace !== 'packages/ui')
+          errors.push('U01 ' + workspace + ' depends on ' + name)
+        if (dep.specifier !== 'workspace:*' && !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(dep.specifier))
+          errors.push('S02 pin ' + name)
+      }
+    }
+  }
+  return errors
+}

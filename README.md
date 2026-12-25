@@ -2,7 +2,7 @@
 
 Public greenfield frontend for Mikka. This repository is the new frontend development line; it is not a migration of the former frontends.
 
-**Status:** Architecture and engineering foundation (Phase 0). Application code and automated gates have not yet been implemented.
+Phase 0 includes a Vite component catalog and automated checks. Start with [local verification](CONTRIBUTING.md), [component reuse](docs/engineering/reuse.md) and the [remaining acceptance work](docs/engineering/quality-gates.md#automation-coverage).
 
 ## Start here
 

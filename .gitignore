@@ -1,0 +1,8 @@
+node_modules/
+.turbo/
+dist/
+.env*
+test-results/
+playwright-report/
+*.log
+.DS_Store
