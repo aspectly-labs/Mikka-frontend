@@ -13,8 +13,9 @@ import {
 import { Composer, type Draft } from './Composer'
 import { MessageRenderer } from './MessageRenderer'
 import { BotChat } from './BotChat'
+import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
 import { FactoryFlowBar } from './FactoryFlow'
-import { Notice, useIntentKey } from './controls'
+import { Notice, useIntentKey, type DiffView } from './controls'
 
 type Props = {
   account: Account
@@ -22,6 +23,7 @@ type Props = {
   bots: Bot[]
   draft: Draft
   update: (patch: Partial<Draft>, completedId?: string) => void
+  diffView?: DiffView
 }
 export function ThreadScreen({
   account,
@@ -31,17 +33,35 @@ export function ThreadScreen({
   threadId,
   draft,
   update,
+  diffView,
 }: Props & { bot?: Bot; threadId?: string }) {
   if (bot)
     return <BotChat account={account} scope={scope} bot={bot} bots={bots} draft={draft} update={update} />
   if (threadId)
-    return <WorkThread threadId={threadId} account={account} scope={scope} draft={draft} update={update} />
+    return (
+      <WorkThread
+        threadId={threadId}
+        account={account}
+        scope={scope}
+        draft={draft}
+        update={update}
+        diffView={diffView}
+      />
+    )
   return <p className="m-auto text-muted-foreground">请选择 Bot 或工作线程</p>
 }
 
-function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
+function WorkThread({
+  threadId,
+  scope,
+  account,
+  draft,
+  update,
+  diffView,
+}: Omit<Props, 'bots'> & { threadId: string }) {
   const client = useQueryClient()
   const intents = useIntentKey()
+  const resolvedDiffView = useDiffView(diffView)
   const key = [scope, 'thread', threadId]
   const history = useQuery({
     queryKey: key,
@@ -54,6 +74,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     enabled: !!view?.thread.ownedByCurrentUser && !history.error,
   })
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
+  const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
   const pin = useRef(true)
   const log = useRef<HTMLDivElement>(null)
   const anchor = useRef<number | null>(null)
@@ -109,6 +130,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     thread,
     historyPage: { before },
   } = view
+  const agentName = thread.detail.agentName ?? 'Mikka'
   const working = ['running', 'queued', 'starting', 'preparing', 'finishing'].includes(thread.status)
   const pullsState =
     !thread.ownedByCurrentUser || pulls.error || pulls.data === null
@@ -117,7 +139,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
         ? 'loading'
         : 'ready'
   return (
-    <div className="flex flex-1 flex-col min-h-0">
+    <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <FactoryFlowBar view={view} pulls={pulls.error ? null : pulls.data} pullsState={pullsState} />
       <div
         ref={log}
@@ -127,16 +149,34 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
           pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
         }}
       >
-        <div className="mx-auto flex max-w-4xl flex-col gap-6 p-6">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6">
           {before && (
             <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
               加载更早的消息
             </Button>
           )}
           <Notice error={older.error} />
-          {rows.map((item, i) => (
-            <MessageRenderer key={i} name={thread.detail.agentName ?? 'Mikka'} item={item} />
-          ))}
+          {rows.map((item, i) => {
+            const rowKey = item.from + ':' + i
+            if (item.from === 'coordinator') {
+              const { prose, diffs } = splitTextAndDiffs(item.text)
+              if (diffs.length > 0) {
+                return (
+                  <div key={rowKey} className="flex flex-col gap-3">
+                    <MessageRenderer name={agentName} item={{ ...item, text: prose }} />
+                    <DiffViewSection files={diffs} diffView={resolvedDiffView} />
+                  </div>
+                )
+              }
+            }
+            return <MessageRenderer key={rowKey} name={agentName} item={item} />
+          })}
+          {standaloneDiffs.length > 0 && (
+            <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />
+          )}
+          {!rows.length && !standaloneDiffs.length && !working && thread.status !== 'failed' && (
+            <p className="text-muted-foreground">暂无消息</p>
+          )}
           {working && (
             <p role="status" className="text-muted-foreground">
               {thread.stopping ? '正在停止…' : '处理中…'}
@@ -168,7 +208,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
           }}
         />
       ) : (
-        <p className="p-4 text-center text-muted-foreground">此线程当前只读</p>
+        <p className="border-t p-4 text-center text-xs text-muted-foreground">此线程当前只读</p>
       )}
     </div>
   )

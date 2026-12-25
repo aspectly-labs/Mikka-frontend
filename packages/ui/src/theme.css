@@ -32,11 +32,14 @@
   --sidebar-ring: oklch(0.708 0 0);
   --mikka-chat-font: 'Inter Variable', 'PingFang SC', system-ui, sans-serif;
 }
-:root[data-chat-font='mono'] {
-  --mikka-chat-font: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+:root[data-chat-font='sans'] {
+  --mikka-chat-font: 'Helvetica Neue', ui-sans-serif, sans-serif;
 }
-:root[data-chat-font='serif'] {
-  --mikka-chat-font: Georgia, 'Songti SC', serif;
+:root[data-chat-font='system'] {
+  --mikka-chat-font: system-ui, -apple-system, sans-serif;
+}
+:root[data-chat-font='readable'] {
+  --mikka-chat-font: Verdana, 'PingFang SC', sans-serif;
 }
 .dark {
   color-scheme: dark;

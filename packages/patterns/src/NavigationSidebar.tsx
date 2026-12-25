@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from 'react'
+import { useEffect, useState, type ComponentProps } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Account, type ThreadRow } from '@mikka/client'
 import { Button, Input, DropdownMenu } from '@mikka/ui'
@@ -71,6 +71,7 @@ export function NavigationSidebar({
   addAccount,
   signOut,
   busy,
+  searchFocusSeq,
 }: {
   scope: string
   account: Account
@@ -85,6 +86,7 @@ export function NavigationSidebar({
   addAccount: () => void
   signOut: () => void
   busy: boolean
+  searchFocusSeq?: number
 }) {
   const client = useQueryClient()
   const intents = useIntentKey()
@@ -92,6 +94,14 @@ export function NavigationSidebar({
   const [searching, setSearching] = useState(false)
   const [stateFilter, setStateFilter] = useState<StateFilter>('all')
   const [copyStatus, setCopyStatus] = useState('')
+  useEffect(() => {
+    if (!searchFocusSeq) return
+    setSearching(true)
+    const timer = setTimeout(() => {
+      document.querySelector<HTMLInputElement>('input[aria-label="搜索线程"]')?.focus()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [searchFocusSeq])
   const filters =
     term.trim() || stateFilter !== 'all'
       ? { search: term.trim(), state: stateFilter, pullState: 'all' }

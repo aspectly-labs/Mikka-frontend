@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { createWave2FixtureState } from './fixtures'
 
 test.use({ baseURL: 'http://127.0.0.1:4182' })
 const user = '00000000-0000-4000-8000-000000000001'
 const workspace = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
-const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true }
+const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
 const id = '00000000-0000-4000-8000-000000000004'
 const directoryId = '00000000-0000-4000-8000-000000000005'
 const zone = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
@@ -61,9 +62,41 @@ test('mobile sign-in precedes the workspace and preserves email through registra
   await expect(page.getByLabel('邮箱')).toHaveValue('test@example.test')
   await accessible(page)
 })
-async function mockWorkspace(page: Page, signedIn = true, order = { location: 'cloud', cloudReady: true }) {
+async function mockWorkspace(
+  page: Page,
+  signedIn = true,
+  order = { location: 'cloud', cloudReady: true },
+  options?: {
+    startInTeam?: boolean
+    withExtraBot?: boolean
+    linearEnabled?: boolean
+  },
+) {
   const team = { ...workspace, id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
-  let current = workspace
+  let current = options?.startInTeam ? team : workspace
+  const wave2 = createWave2FixtureState({
+    userId: user,
+    personalWorkspace: workspace,
+    teamWorkspace: team,
+    coordinatorBot: bot,
+    extraBot: options?.withExtraBot
+      ? {
+          id: '00000000-0000-4000-8000-000000000077',
+          name: '发布检查 Bot',
+          environmentId: '00000000-0000-4000-8000-000000000090',
+          visibility: 'shared',
+        }
+      : undefined,
+    environment: options?.withExtraBot
+      ? {
+          id: '00000000-0000-4000-8000-000000000090',
+          name: '生产构建环境',
+          repositoryKeys: ['aspectly-labs/Mikka-frontend'],
+        }
+      : undefined,
+    getCurrentWorkspace: () => current,
+    linearEnabled: options?.linearEnabled,
+  })
   const actions: string[] = []
   const suggestionMethods: string[] = []
   let auto = false
@@ -110,13 +143,29 @@ async function mockWorkspace(page: Page, signedIn = true, order = { location: 'c
         ? route.fulfill({ json: { groups: [] } })
         : route.fulfill({ status: 204 })
     }
+    if (await wave2.handleRest(route, path)) return
     const { action, args } = request.postDataJSON()
     actions.push(action)
     if (action === 'workspace.switchWorkspace') {
-      expect(args).toEqual([{ workspaceId: team.id, accountId: user }])
-      current = team
+      const targetId = typeof args[0] === 'string' ? args[0] : args[0]?.workspaceId
+      if (targetId === team.id) {
+        current = team
+        return route.fulfill({
+          json: { version: 1, ok: true, result: { ok: true, data: { workspaceId: team.id } } },
+        })
+      }
+      if (targetId === workspace.id) {
+        current = workspace
+        return route.fulfill({
+          json: { version: 1, ok: true, result: { ok: true, data: { workspaceId: workspace.id } } },
+        })
+      }
+    }
+    const rpcHandled = wave2.handleRpc(request, action, args)
+    if (rpcHandled) {
       return route.fulfill({
-        json: { version: 1, ok: true, result: { ok: true, data: { workspaceId: team.id } } },
+        headers: { 'X-Request-Id': 'req_rpc_fix' },
+        json: { version: 1, ok: true, result: rpcHandled.result },
       })
     }
     if (action === 'agents.replyToThread') {
@@ -241,6 +290,7 @@ async function mockWorkspace(page: Page, signedIn = true, order = { location: 'c
     suggestionMethods,
     sockets,
     finishReply,
+    wave2,
     expire: () => {
       signedIn = false
     },
@@ -1429,16 +1479,18 @@ test('Capy grouped L2/L3 Settings has strictly wired sections, clean search & mo
   await groups.getByRole('button', { name: '外观', exact: true }).click()
   await expect(page.getByText('Appearance', { exact: true })).toHaveCount(0)
 
-  // Switch chat font to mono -> verify real CSS custom property + computed fontFamily (no Potemkin diffView)
-  await expect(page.getByText('差异视图')).toHaveCount(0)
-  await button(page, '等宽字体').click()
-  await expect(button(page, '等宽字体')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'mono')
+  // Switch chat font to readable + diffView to split -> verify real CSS custom property, Diff layout, and server persistence
+  await button(page, '易读字体').click()
+  await expect(button(page, '易读字体')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
   const previewFont = await page
     .locator('.message')
     .first()
     .evaluate((el) => getComputedStyle(el).fontFamily)
-  expect(previewFont.toLowerCase()).toContain('mono')
+  expect(previewFont.toLowerCase()).toContain('verdana')
+  await button(page, '分栏对比').click()
+  await expect(page.locator('html')).toHaveAttribute('data-diff-view', 'split')
+  await expect(page.locator('[data-diff-preview="split"]')).toBeVisible()
 
   // Real Models & Subscriptions (formatted harness labels, zero raw snake_case), Devices, Workspace
   await search.fill('')
@@ -1463,7 +1515,7 @@ test('Capy grouped L2/L3 Settings has strictly wired sections, clean search & mo
     .locator('.message-user')
     .first()
     .evaluate((el) => getComputedStyle(el).fontFamily)
-  expect(bubbleFont.toLowerCase()).toContain('mono')
+  expect(bubbleFont.toLowerCase()).toContain('verdana')
 
   // Responsive mobile Settings shows explicit empty search state + clear button with zero horizontal overflow
   await page.setViewportSize({ width: 390, height: 844 })
@@ -1565,4 +1617,348 @@ test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal
   await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_upgrade_426')
   await expect(page.getByRole('navigation')).toHaveCount(0)
   await accessible(page)
+})
+
+test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollback, and live Keyboard Shortcuts (incl. Cmd+K everywhere)', async ({
+  page,
+}) => {
+  const { wave2 } = await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  await groups.getByRole('button', { name: '外观', exact: true }).click()
+  await button(page, '深色').click()
+  await button(page, '无衬线').click()
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'sans')
+  const sansFont = await page
+    .locator('.message')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily)
+  expect(sansFont.toLowerCase()).toContain('helvetica')
+
+  await button(page, '易读字体').click()
+  await button(page, '分栏对比').click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  await expect(page.locator('html')).toHaveAttribute('data-diff-view', 'split')
+  await expect
+    .poll(
+      () =>
+        wave2.mutations.filter((m) => m.path.endsWith('/settings/personal') && m.method === 'PATCH').length,
+    )
+    .toBe(4)
+  expect(wave2.mutations.every((m) => m.apiVersion === '1' && Boolean(m.idempotencyKey))).toBe(true)
+
+  // Failed preference PATCH honestly rolls back DOM and does not persist unconfirmed state
+  let failNextPatch = true
+  await page.route('**/mikka/api/settings/personal**', (route) => {
+    if (route.request().method() === 'PATCH' && failNextPatch) {
+      failNextPatch = false
+      return route.fulfill({
+        status: 500,
+        headers: { 'X-Request-Id': 'req_pref_500' },
+        json: { error: 'internal' },
+      })
+    }
+    return route.fallback()
+  })
+  await button(page, '浅色').click()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_pref_500')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+
+  // Reload clears local storage to prove server-side persistence hydrates DOM
+  await page.evaluate(() => localStorage.clear())
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  await expect(page.locator('html')).toHaveAttribute('data-diff-view', 'split')
+
+  // Live Keyboard Shortcut recording, runtime execution, conflict 409 handling, and reset
+  await groups.getByRole('button', { name: '快捷键', exact: true }).click()
+  await page.getByRole('button', { name: '修改切换浅色与深色模式' }).click()
+  await page.keyboard.press('Alt+KeyT')
+  await expect(page.getByText('Alt + T')).toBeVisible()
+
+  // Live runtime shortcut Alt+T toggles dark -> light immediately
+  await page.keyboard.press('Alt+KeyT')
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+
+  // Binding a conflicting key surfaces 409 conflict + Request ID
+  await page.getByRole('button', { name: '修改切换浅色与深色模式' }).click()
+  await page.keyboard.press('Control+KeyK')
+  await expect(page.getByText('快捷键与现有绑定冲突，请更换组合键')).toBeVisible()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_fix_')
+
+  // Reset restores default key D
+  await button(page, '恢复默认快捷键').click()
+  await expect(page.getByText('Alt + T')).toHaveCount(0)
+  await accessible(page)
+
+  // Cmd/Ctrl + K opens and focuses sidebar thread search from Home view even when sidebar is already open
+  await page.goto('/?view=home')
+  await expect(page.getByRole('searchbox', { name: '搜索线程' })).toHaveCount(0)
+  await page.keyboard.press('Control+KeyK')
+  const threadSearch = page.getByRole('searchbox', { name: '搜索线程' })
+  await expect(threadSearch).toBeVisible()
+  await expect(threadSearch).toBeFocused()
+})
+
+test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, profile filtering, archiving, and confirmed deletion', async ({
+  page,
+}) => {
+  const { wave2 } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  await groups.getByRole('button', { name: 'Bot 管理', exact: true }).click()
+  const main = page.locator('#workspace')
+  await expect(main.getByText('发布检查 Bot')).toBeVisible()
+  await page.getByRole('button', { name: '配置 发布检查 Bot' }).click()
+  await expect(page.getByRole('heading', { name: '配置 Bot · 发布检查 Bot' })).toBeVisible()
+
+  // Bound environment is honestly read-only; personal workspace hides 团队共享; disabled profile excluded
+  await expect(main.getByText('生产构建环境 · 已锁定')).toBeVisible()
+  await expect(page.getByLabel('可见范围')).toHaveCount(0)
+  await page.getByLabel('默认配置档').click()
+  await expect(page.getByRole('option', { name: '代码审查专家', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: '已停用配置档' })).toHaveCount(0)
+  await page.getByRole('option', { name: '代码审查专家', exact: true }).click()
+
+  const nameInput = page.getByLabel('Bot 名称')
+  await nameInput.fill('发布守卫 Bot')
+  await page.getByLabel('调用别名').fill('release-guard')
+  await page.getByLabel('推理强度').click()
+  await page.getByRole('option', { name: '最高', exact: true }).click()
+  await button(page, '保存配置').click()
+  await expect(main.getByText('发布守卫 Bot')).toBeVisible()
+  expect(wave2.mutations.some((m) => m.method === 'PATCH' && m.path.includes('/bots/'))).toBe(true)
+
+  // Archive and restore
+  await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
+  await button(page, '归档 Bot').click()
+  await expect(page.getByRole('heading', { name: /已归档 Bot/ })).toBeVisible()
+  await button(page, '取消归档').click()
+  await expect(main.getByText('发布守卫 Bot')).toBeVisible()
+
+  // Delete with confirmation Modal
+  await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
+  await button(page, '删除 Bot').click()
+  await expect(page.getByRole('heading', { name: '删除 发布守卫 Bot' })).toBeVisible()
+  await button(page, '确认删除').click()
+  await expect(main.getByText('发布守卫 Bot')).toHaveCount(0)
+  await accessible(page)
+})
+
+test('Wave 2: Model Subscriptions OAuth (Codex device + Claude callback), GitHub/Slack handoff URLs, /settings return route, and Pricing-at-Cost Billing', async ({
+  page,
+}) => {
+  await mockWorkspace(page, true, undefined, { withExtraBot: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/settings?section=integrations&app=github')
+
+  // /settings?section=integrations lands directly on 外部集成 (OAuth callback return route)
+  await expect(page.getByRole('heading', { name: '外部集成', exact: true })).toBeVisible()
+  await expect(page.getByText('aspectly-dev · 2 个仓库')).toBeVisible()
+  await expect(page.getByText('Aspectly Labs · 监听 2 个频道')).toBeVisible()
+  await expect(page.getByText('当前环境未启用 Linear 同步')).toBeVisible()
+  await expect(button(page, '连接 Linear')).toBeDisabled()
+
+  // GitHub disconnect shows allowlisted returnTo=/settings?section=integrations&app=github link
+  await button(page, '断开 GitHub').click()
+  const ghConnect = page.getByRole('link', { name: '连接 GitHub' })
+  await expect(ghConnect).toHaveAttribute(
+    'href',
+    '/mikka/api/integrations/github/connect?returnTo=' +
+      encodeURIComponent('/settings?section=integrations&app=github'),
+  )
+
+  // Slack uninstall requires confirmation Modal; reconnect returns connect link without leaking raw 43-char token in DOM
+  await button(page, '卸载工作区 Slack').click()
+  await expect(page.getByRole('heading', { name: '卸载工作区 Slack' })).toBeVisible()
+  await button(page, '确认卸载').click()
+  await button(page, '连接 Slack').click()
+  const slackLink = page.getByRole('link', { name: '继续完成 Slack 授权' })
+  await expect(slackLink).toHaveAttribute(
+    'href',
+    '/mikka/api/integrations/slack/connect?intent=' + 'S'.repeat(43) + '&settings=integrations',
+  )
+  await expect(page.getByText('S'.repeat(43))).toHaveCount(0)
+
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  // Model Subscriptions: Codex device code + poll, Claude Max callback_handoff + callback, confirmation Modal on disconnect
+  await groups.getByRole('button', { name: '模型与订阅', exact: true }).click()
+  await expect(page.getByText('Claude Max · alex@aspectly.dev')).toBeVisible()
+  await button(page, '暂停').click()
+  await expect(page.getByText('已暂停')).toBeVisible()
+  await button(page, '恢复').click()
+  await expect(page.getByText('已连接').first()).toBeVisible()
+
+  // Codex device flow (verify retry-stable Idempotency-Key on failed connect retry)
+  const connectKeys: string[] = []
+  let failFirstConnect = true
+  await page.route('**/mikka/api/subscriptions**', (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as { action?: string; provider?: string }
+      if (body.action === 'connect' && body.provider === 'codex') {
+        connectKeys.push(req.headers()['idempotency-key'] ?? '')
+        if (failFirstConnect) {
+          failFirstConnect = false
+          return route.fulfill({ status: 503, json: { error: 'subscription_unavailable' } })
+        }
+      }
+    }
+    return route.fallback()
+  })
+  await button(page, '连接 Codex').click()
+  await expect(page.getByText('订阅连接服务暂不可用，请稍后重试')).toBeVisible()
+  await button(page, '连接 Codex').click()
+  await expect(page.getByText('ABCD-1234')).toBeVisible()
+  expect(connectKeys).toHaveLength(2)
+  expect(connectKeys[0]).toBeTruthy()
+  expect(connectKeys[1]).toBe(connectKeys[0])
+  await expect(page.getByRole('link', { name: '前往授权' })).toHaveAttribute(
+    'href',
+    'https://auth.openai.com/codex/device',
+  )
+  await button(page, '检查授权状态').click()
+  await expect(page.getByText('Codex · codex@aspectly.dev')).toBeVisible()
+
+  // Claude Max callback handoff flow
+  await button(page, '连接 Claude Max').click()
+  await expect(page.getByRole('link', { name: '前往授权' })).toHaveAttribute(
+    'href',
+    /https:\/\/claude\.ai\/oauth\/authorize/,
+  )
+  await page.getByLabel('授权回调码或链接').fill('code-demo-12345')
+  await button(page, '完成连接').click()
+  await expect(page.getByText('Claude Max · claude2@aspectly.dev')).toBeVisible()
+
+  // Billing & Usage (pricing at cost, real 6-value executionAccount labels, zero referrals)
+  await groups.getByRole('button', { name: '账单与用量', exact: true }).click()
+  await expect(page.getByText('按成本透明计费')).toBeVisible()
+  await expect(page.getByText('$31.00')).toBeVisible()
+  await expect(page.getByText('Pro · 生效中')).toBeVisible()
+  await expect(page.getByText('18', { exact: true })).toBeVisible()
+  await expect(page.getByText('模型 · 模型订阅')).toBeVisible()
+  await expect(page.getByText('运行时 · E2B 云端沙箱')).toBeVisible()
+  await expect(page.getByText(/claude_subscription|api_key|native_login/)).toHaveCount(0)
+  await expect(page.getByText(/邀请返利|推荐计划|referral/i)).toHaveCount(0)
+  await button(page, '管理账单与发票').click()
+  await expect(page.getByRole('link', { name: '打开账单门户' })).toBeVisible()
+  await accessible(page)
+})
+
+test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMember feedback, role changes, and last-admin protection', async ({
+  page,
+}) => {
+  await mockWorkspace(page, true, undefined, { startInTeam: false })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  // Personal workspace shows honest guidance instead of broken invite form
+  await groups.getByRole('button', { name: '成员与角色', exact: true }).click()
+  await expect(button(page, '创建团队工作区')).toBeVisible()
+
+  // Switch to team workspace and reopen Settings -> 成员与角色
+  await groups.getByRole('button', { name: '工作区常规', exact: true }).click()
+  await page.getByRole('button', { name: /研发工作区/ }).click()
+  await expect(page.getByRole('button', { name: '切换工作区' })).toContainText('研发工作区')
+  await page.goto('/?view=settings')
+  await groups.getByRole('button', { name: '成员与角色', exact: true }).click()
+
+  // Inviting existing member surfaces explicit alreadyMember feedback
+  await page.getByLabel('成员邮箱').fill('lin@example.test')
+  await button(page, '发送邀请').click()
+  await expect(page.getByText('lin@example.test 已是工作区成员')).toBeVisible()
+
+  // Invite a new teammate & revoke pending invitation
+  await page.getByLabel('成员邮箱').fill('newdev@example.test')
+  await button(page, '发送邀请').click()
+  await expect(page.getByText('newdev@example.test')).toBeVisible()
+  await expect(button(page, '复制链接')).toBeVisible()
+  await page.getByRole('button', { name: '撤销邀请' }).first().click()
+  await expect(page.getByText('pending@example.test')).toHaveCount(0)
+
+  // Last-admin protection surfaces localized workspaceOperationFailed message
+  await page.getByLabel('更改 Alex 角色').click()
+  await page.getByRole('option', { name: '成员', exact: true }).click()
+  await expect(page.getByText('工作区至少需要保留一位管理员')).toBeVisible()
+
+  // Promote Lin to admin & remove/restore Lin
+  await page.getByLabel('更改 Lin 角色').click()
+  await page.getByRole('option', { name: '管理员', exact: true }).click()
+  await button(page, '移除').click()
+  await expect(button(page, '恢复')).toBeVisible()
+  await button(page, '恢复').click()
+  await expect(button(page, '移除')).toBeVisible()
+  await accessible(page)
+})
+
+test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env binding preservation, confirmed MCP delete, and 390px mobile responsiveness', async ({
+  page,
+}) => {
+  const { wave2 } = await mockWorkspace(page, true, undefined, { startInTeam: true, withExtraBot: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+
+  await groups.getByRole('button', { name: '技能与 MCP', exact: true }).click()
+  await expect(page.getByText('Security Audit', { exact: true }).first()).toBeVisible()
+
+  // Toggle skill & install from catalog
+  await page.getByRole('button', { name: '已启用' }).first().click()
+  await expect(page.getByRole('button', { name: '已停用' }).first()).toBeVisible()
+  await page.getByLabel('搜索技能目录').fill('React')
+  await expect(page.getByText('React Perf Review')).toBeVisible()
+  await button(page, '安装').click()
+  await expect(page.getByText('已安装技能 · 2')).toBeVisible()
+
+  // Flat workspace MCP toggle succeeds cleanly without ZodError
+  await expect(page.getByText('Sentry Issues · 工作区')).toBeVisible()
+  const wsMcpRow = page
+    .locator('div', { hasText: 'Sentry Issues · 工作区' })
+    .filter({ has: page.getByRole('button', { name: '已启用' }) })
+    .last()
+  await wsMcpRow.getByRole('button', { name: '已启用' }).click()
+  await expect(page.getByText('服务版本不匹配')).toHaveCount(0)
+
+  // Add personal MCP via Modal + confirmed deletion
+  await button(page, '添加 MCP').click()
+  await page.getByLabel('名称').fill('Linear MCP')
+  await page.getByLabel('服务地址').fill('https://mcp.linear.app/sse')
+  await button(page, '添加').click()
+  await expect(page.getByText('Linear MCP', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '删除' }).last().click()
+  await expect(page.getByRole('heading', { name: '删除 Linear MCP' })).toBeVisible()
+  await button(page, '确认删除').click()
+  await expect(page.getByText('Linear MCP', { exact: true })).toHaveCount(0)
+
+  // Hydrated per-Bot MCP binding sends ONLY current-workspace env IDs (never foreignWsEnvId) and preserves both otherEnvId and foreignWsEnvId
+  await page.getByRole('button', { name: /Context7 Docs · 未分配/ }).click()
+  await expect(page.getByRole('button', { name: /Context7 Docs · 已分配/ })).toBeVisible()
+  expect(wave2.getLastMcpPatchEnvIds()).toEqual(
+    expect.arrayContaining([wave2.otherEnvId, '00000000-0000-4000-8000-000000000090']),
+  )
+  expect(wave2.getLastMcpPatchEnvIds()).not.toContain(wave2.foreignWsEnvId)
+  expect(wave2.getMcpEnvBindings(wave2.mcpId)).toEqual(
+    expect.arrayContaining([wave2.foreignWsEnvId, wave2.otherEnvId, '00000000-0000-4000-8000-000000000090']),
+  )
+
+  await page.getByLabel('Bot 专属指令').fill('先运行单测并输出变更风险')
+  await button(page, '保存指令').click()
+  await accessible(page)
+
+  // Responsive 390x844 mobile viewport check across all new Wave 2 panels (zero horizontal overflow & zero a11y violations)
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const label of ['外部集成', '账单与用量', 'Bot 管理', '技能与 MCP', '成员与角色']) {
+    await page.getByLabel('设置分区').click()
+    await page.getByRole('option', { name: label, exact: true }).click()
+    await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible()
+    await accessible(page)
+  }
 })

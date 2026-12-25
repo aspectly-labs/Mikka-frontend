@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import {
   api,
   isUpgradeRequired,
@@ -16,13 +16,15 @@ import {
   Auth,
   CreateResource,
   Icon,
+  matchesShortcut,
   Notice,
-  useAppearance,
-  useDisplayPreferences,
+  SHORTCUT_ACTIONS,
   useIntentKey,
   useMedia,
+  usePersonalPreferences,
   useReportZone,
   openView,
+  type PersonalPreferencesController,
 } from './controls'
 import { NavigationSidebar, pages } from './NavigationSidebar'
 import { EnvironmentList } from './EnvironmentList'
@@ -67,8 +69,9 @@ export function ApplicationShell() {
       return current
     },
   })
-  const appearance = useAppearance()
-  useDisplayPreferences()
+  const account = session.data
+  const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : undefined
+  const preferences = usePersonalPreferences(scope, account?.workspace.id)
   const client = useQueryClient()
   const navigate = useNavigate()
 
@@ -112,7 +115,6 @@ export function ApplicationShell() {
         正在打开 Mikka…
       </main>
     )
-  const account = session.data
   async function signedIn(user: string) {
     await client.cancelQueries()
     expectedUser.current = user
@@ -124,8 +126,7 @@ export function ApplicationShell() {
     client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['account'] })
   }
-  if (!account) return failure ?? <Auth done={signedIn} />
-  const scope = 'mikka:' + account.currentAccountId + ':' + account.workspace.id
+  if (!account || !scope) return failure ?? <Auth done={signedIn} />
   return (
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>
@@ -133,7 +134,7 @@ export function ApplicationShell() {
           <Workspace
             scope={scope}
             account={account}
-            appearance={appearance}
+            preferences={preferences}
             signedIn={signedIn}
             drafts={drafts}
             setDrafts={setDrafts}
@@ -152,9 +153,14 @@ type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 type ScheduleActions = ReturnType<typeof useScheduleActions>
 function useWorkspaceTabs(scope: string) {
   const [initial] = useState(() => restore(scope))
-  const search = useSearch({ strict: false }) as { view?: string }
+  const pathname = useLocation({ select: (l) => l.pathname })
+  const search = useSearch({ strict: false }) as { view?: string; section?: string }
   const navigate = useNavigate()
-  const active = valid(search.view) ? search.view : initial.active
+  const active = pathname.endsWith('/settings')
+    ? 'settings'
+    : valid(search.view)
+      ? search.view
+      : initial.active
   const [order, setOrder] = useState(initial.tabs)
   const [closed, setClosed] = useState<string[]>([])
   const tabs = order.includes(active) ? order : [...order, active]
@@ -178,7 +184,7 @@ function useWorkspaceTabs(scope: string) {
     }
     setOrder(remaining)
   }
-  return { tabs, active, recent, replace }
+  return { tabs, active, recent, replace, settingsSection: search.section }
 }
 type TabState = ReturnType<typeof useWorkspaceTabs>
 // Retain drafts and pending actions through a failed refetch while unmounting workspace content.
@@ -204,7 +210,7 @@ function WorkspaceState({
 function Workspace({
   scope,
   account,
-  appearance,
+  preferences,
   signedIn,
   drafts,
   setDrafts,
@@ -217,7 +223,7 @@ function Workspace({
   tabState: TabState
   scope: string
   account: Account
-  appearance: React.ReactNode
+  preferences: PersonalPreferencesController
   signedIn: (user: string) => Promise<void>
 }) {
   const client = useQueryClient()
@@ -269,13 +275,21 @@ function Workspace({
             if (key === 'tasks' || key === 'states')
               return events.some((e) => e.kind === 'issue_list' || e.kind === 'workspace_settings')
             if (key === 'schedules') return events.some((e) => e.kind === 'schedule_list')
-            if (key === 'modelOrder')
+            if (
+              key === 'modelOrder' ||
+              key === 'personalSettings' ||
+              key === 'subscriptions' ||
+              key === 'workspaceDetail' ||
+              key === 'skills' ||
+              key === 'mcp' ||
+              key === 'billing'
+            )
               return events.some((e) =>
                 ['device_list', 'workspace_settings', 'owner_settings'].includes(e.kind),
               )
             if (key === 'directory')
               return events.some((e) => ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind))
-            if (key === 'bots' || key === 'environments')
+            if (key === 'bots' || key === 'environments' || key === 'archivedBots' || key === 'botDetail')
               return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
             if (key === 'chat')
               return events.some((e) => e.kind === 'bot_chat' || e.kind === 'coordinator_session')
@@ -360,6 +374,85 @@ function Workspace({
     }
     void select(view)
   }
+  const [searchFocusSeq, setSearchFocusSeq] = useState(0)
+  const shortcutHandlers = useRef({
+    toggleSidebar,
+    openSettings: () => void select('settings'),
+    createThread: () => createThread(),
+    toggleTheme: () => {
+      const next =
+        preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)
+          ? 'light'
+          : 'dark'
+      preferences.setTheme(next)
+    },
+    openSearch: () => {
+      const target = document.querySelector<HTMLInputElement>(
+        '[aria-label="搜索设置"], [aria-label="查找线程"], input[aria-label="搜索线程"]',
+      )
+      if (target) {
+        target.focus()
+        return
+      }
+      if (narrow) setModal('nav')
+      else setSidebar(true)
+      setSearchFocusSeq((n) => n + 1)
+    },
+    modalOpen: Boolean(modal),
+    shortcuts: preferences.shortcuts,
+  })
+  shortcutHandlers.current = {
+    toggleSidebar,
+    openSettings: () => void select('settings'),
+    createThread: () => createThread(),
+    toggleTheme: () => {
+      const next =
+        preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)
+          ? 'light'
+          : 'dark'
+      preferences.setTheme(next)
+    },
+    openSearch: () => {
+      const target = document.querySelector<HTMLInputElement>(
+        '[aria-label="搜索设置"], [aria-label="查找线程"], input[aria-label="搜索线程"]',
+      )
+      if (target) {
+        target.focus()
+        return
+      }
+      if (narrow) setModal('nav')
+      else setSidebar(true)
+      setSearchFocusSeq((n) => n + 1)
+    },
+    modalOpen: Boolean(modal),
+    shortcuts: preferences.shortcuts,
+  }
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return
+      if (document.documentElement.dataset.recordingShortcut === 'true') return
+      const target = event.target as HTMLElement | null
+      const inEditable = Boolean(
+        target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'),
+      )
+      const current = shortcutHandlers.current
+      for (const item of SHORTCUT_ACTIONS) {
+        if (inEditable && !item.editable) continue
+        if (current.modalOpen && item.action !== 'sidebar.toggle') continue
+        const binding = current.shortcuts[item.action]
+        if (!matchesShortcut(event, binding)) continue
+        event.preventDefault()
+        if (item.action === 'sidebar.toggle') current.toggleSidebar()
+        else if (item.action === 'settings.open') current.openSettings()
+        else if (item.action === 'task.create') current.createThread()
+        else if (item.action === 'theme.toggle') current.toggleTheme()
+        else if (item.action === 'search.open') current.openSearch()
+        return
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   function conversation(key: string) {
     return (
       <ThreadScreen
@@ -415,6 +508,7 @@ function Workspace({
       addAccount={() => setModal('account')}
       signOut={() => session.mutate(undefined)}
       busy={session.isPending}
+      searchFocusSeq={searchFocusSeq}
     />
   )
   const fallback = (
@@ -428,7 +522,8 @@ function Workspace({
         <Settings
           account={account}
           scope={scope}
-          appearance={appearance}
+          preferences={preferences}
+          initialSection={tabState.settingsSection}
           bots={list}
           environments={envs}
           create={() => setModal('environment')}

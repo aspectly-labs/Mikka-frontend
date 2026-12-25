@@ -3,6 +3,7 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code = '',
     public readonly requestId = '',
+    public readonly serverMessage = '',
   ) {
     super(code || 'requestFailed')
   }

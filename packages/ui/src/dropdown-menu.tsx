@@ -71,6 +71,7 @@ function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlo
       return (
         <MenuSeparator
           key={item.id}
+          data-slot="dropdown-menu-separator"
           render={<hr aria-hidden="true" />}
           className="my-2 border-t border-border"
         />
@@ -78,9 +79,12 @@ function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlo
     }
     if (item.kind === 'group') {
       return (
-        <MenuGroup key={item.id}>
+        <MenuGroup key={item.id} data-slot="dropdown-menu-group">
           {item.label && (
-            <MenuGroupLabel className="px-3 py-1 text-xs font-medium text-muted-foreground">
+            <MenuGroupLabel
+              data-slot="dropdown-menu-label"
+              className="px-3 py-1 text-xs font-medium text-muted-foreground"
+            >
               {item.label}
             </MenuGroupLabel>
           )}
@@ -92,6 +96,7 @@ function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlo
       return (
         <MenuRadioGroup
           key={item.id}
+          data-slot="dropdown-menu-radio-group"
           value={item.value}
           onValueChange={(next) => {
             if (next) item.onValueChange(next)
@@ -100,6 +105,7 @@ function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlo
           {item.items.map((choice) => (
             <MenuRadioItem
               key={choice.id}
+              data-slot="dropdown-menu-radio-item"
               value={choice.id}
               disabled={choice.disabled}
               closeOnSelect
@@ -118,6 +124,7 @@ function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlo
       return (
         <MenuSub key={item.id}>
           <MenuSubTrigger
+            data-slot="dropdown-menu-sub-trigger"
             disabled={item.disabled}
             className="choice text-sm focus:bg-accent focus:text-accent-foreground"
           >
@@ -132,6 +139,7 @@ function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlo
             </span>
           </MenuSubTrigger>
           <MenuSubContent
+            data-slot="dropdown-menu-sub-content"
             side={narrow ? 'bottom' : 'right'}
             align="start"
             sideOffset={narrow ? 2 : 4}
@@ -147,6 +155,7 @@ function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlo
       return (
         <MenuCheckboxItem
           key={item.id}
+          data-slot="dropdown-menu-checkbox-item"
           value={item.id}
           checked={item.checked}
           disabled={item.disabled}
@@ -164,6 +173,7 @@ function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlo
     return (
       <MenuItem
         key={item.id}
+        data-slot="dropdown-menu-item"
         value={item.id}
         disabled={item.disabled}
         destructive={item.destructive}
@@ -214,6 +224,7 @@ export function DropdownMenu({
     <Menu>
       {context ? (
         <MenuContextTrigger
+          data-slot="dropdown-menu-trigger"
           disabled={disabled}
           aria-label={label}
           onKeyDown={(event) => {
@@ -227,6 +238,7 @@ export function DropdownMenu({
         </MenuContextTrigger>
       ) : (
         <MenuTrigger
+          data-slot="dropdown-menu-trigger"
           aria-label={label}
           title={title}
           aria-description={title}
@@ -238,6 +250,7 @@ export function DropdownMenu({
         </MenuTrigger>
       )}
       <MenuContent
+        data-slot="dropdown-menu-content"
         align={align}
         side={side}
         sideOffset={4}
