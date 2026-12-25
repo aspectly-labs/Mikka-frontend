@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "limits": {
+    "maxFileLines": 450,
+    "maxFunctionLines": 120,
+    "maxFunctionNesting": 5
+  },
+  "fileLines": {
+    "packages/client/src/factory.ts": 830,
+    "packages/client/src/index.ts": 939,
+    "packages/patterns/src/ApplicationShell.tsx": 695,
+    "packages/patterns/src/ContextPanel.tsx": 1382,
+    "packages/patterns/src/FactoryFlow.tsx": 992,
+    "packages/patterns/src/NavigationSidebar.tsx": 492,
+    "packages/patterns/src/commandRegistry.ts": 483,
+    "packages/patterns/src/controls.tsx": 755,
+    "packages/patterns/src/settings/AgentPanels.tsx": 861,
+    "packages/patterns/src/settings/ConnectionsPanels.tsx": 922
+  },
+  "functionLines": {
+    "packages/client/src/live.ts#watchWorkspace": 127,
+    "packages/patterns/src/ApplicationShell.tsx#Workspace": 483,
+    "packages/patterns/src/BotChat.tsx#BotChat": 235,
+    "packages/patterns/src/CommandPalette.tsx#CommandPalette": 139,
+    "packages/patterns/src/Composer.tsx#Composer": 243,
+    "packages/patterns/src/ConversationPanes.tsx#ConversationPanes": 250,
+    "packages/patterns/src/FactoryFlow.tsx#QuestionHandoff": 146,
+    "packages/patterns/src/FactoryFlow.tsx#projectWarpFactory": 124,
+    "packages/patterns/src/NavigationSidebar.tsx#NavigationSidebar": 433,
+    "packages/patterns/src/NewThread.tsx#NewThread": 362,
+    "packages/patterns/src/Settings.tsx#Settings": 236,
+    "packages/patterns/src/ThreadScreen.tsx#WorkThread": 261,
+    "packages/patterns/src/WorkspaceTabBar.tsx#WorkspaceTabBar": 198,
+    "packages/patterns/src/commandRegistry.ts#commandRegistry": 126,
+    "packages/patterns/src/controls.tsx#Auth": 126,
+    "packages/patterns/src/controls.tsx#usePersonalPreferences": 187,
+    "packages/patterns/src/settings/AgentPanels.tsx#BotEditor": 239,
+    "packages/patterns/src/settings/AgentPanels.tsx#SkillsMcpPanel": 447,
+    "packages/patterns/src/settings/ConnectionsPanels.tsx#BillingUsagePanel": 164,
+    "packages/patterns/src/settings/ConnectionsPanels.tsx#IntegrationsPanel": 218,
+    "packages/patterns/src/settings/ConnectionsPanels.tsx#ModelsPanel": 415,
+    "packages/patterns/src/settings/WorkspacePanels.tsx#MembersPanel": 232,
+    "packages/ui/src/command.tsx#CommandMenu": 125,
+    "packages/ui/src/dropdown-menu.tsx#renderEntries": 125,
+    "packages/ui/src/dropdown-menu.tsx#renderEntries.<map>": 123
+  },
+  "functionNesting": {},
+  "silentCatches": {
+    "packages/client/src/index.ts": 1,
+    "packages/client/src/live.ts": 1,
+    "packages/client/src/settings.ts": 1,
+    "packages/patterns/src/ApplicationShell.tsx": 3,
+    "packages/patterns/src/ConversationPanes.tsx": 2,
+    "packages/patterns/src/controls.tsx": 2,
+    "packages/ui/src/resizable.tsx": 2
+  }
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   api,
@@ -75,10 +75,7 @@ export type FactoryHandoffAction =
       reviewVerdict?: ReviewVerdict | null
     }
 
-export type BotFactoryInput = {
-  working: boolean
-  failed?: boolean
-}
+export type BotFactoryInput = { working: boolean; failed?: boolean }
 
 const labels: Record<FactoryStage, string> = {
   triage: '分诊',
@@ -89,26 +86,19 @@ const labels: Record<FactoryStage, string> = {
   completed: '完成',
   cancelled: '已取消',
 }
-
 const completionLabels: Record<FactoryCompletion, string> = {
   answered: '快速问答',
   merged: '已合并',
   accepted: '已验收',
 }
-
 const reviewVerdictLabels: Record<ReviewVerdict, string> = {
   passed: '自动审阅已通过',
   changes_requested: '自动审阅建议修改',
   needs_judgment: '自动审阅需要你判断',
 }
 
-export function factoryStageLabel(stage: FactoryStage): string {
-  return labels[stage]
-}
-
-export function factoryCompletionLabel(completion: FactoryCompletion): string {
-  return completionLabels[completion]
-}
+export const factoryStageLabel = (stage: FactoryStage): string => labels[stage]
+export const factoryCompletionLabel = (completion: FactoryCompletion): string => completionLabels[completion]
 
 const canonicalIndex = (stage: FactoryStage) =>
   CANONICAL_FACTORY_STAGES.indexOf(stage as (typeof CANONICAL_FACTORY_STAGES)[number])
@@ -315,8 +305,7 @@ export function resolveFactoryHandoff(
   if (!serverFlow || serverFlow.stage === 'completed' || serverFlow.stage === 'cancelled') return null
   const kind = serverFlow.needsYou?.kind
   if (!kind) return null
-
-  if (kind === 'spec_review') {
+  if (kind === 'spec_review')
     return {
       kind: 'spec_review',
       taskId: serverFlow.id,
@@ -326,9 +315,7 @@ export function resolveFactoryHandoff(
       summary: serverFlow.spec?.summary?.trim() || undefined,
       specUrl: isSafeLink(serverFlow.spec?.url) ? serverFlow.spec.url : undefined,
     }
-  }
-
-  if (kind === 'question') {
+  if (kind === 'question')
     return {
       kind: 'question',
       taskId: serverFlow.id,
@@ -336,13 +323,9 @@ export function resolveFactoryHandoff(
       inlineQuestion: serverFlow.question?.question,
       inlineOptions: serverFlow.question?.options,
     }
-  }
-
   if (kind === 'pr_review') {
     const approvalBinding = serverFlow.approval?.binding
-    if (!flow.pullUrl && serverFlow.pullRequest?.state === 'closed' && !approvalBinding) {
-      return null
-    }
+    if (!flow.pullUrl && serverFlow.pullRequest?.state === 'closed' && !approvalBinding) return null
     return {
       kind: 'pr_review',
       taskId: serverFlow.id,
@@ -353,45 +336,40 @@ export function resolveFactoryHandoff(
       reviewVerdict: serverFlow.review?.verdict ?? null,
     }
   }
-
   return null
 }
 
 export function projectBotFactory({ working, failed = false }: BotFactoryInput): FactoryProjection {
-  if (failed && !working) {
+  const base = { toolCount: 0, source: 'fallback' as const }
+  if (failed && !working)
     return {
+      ...base,
       outcome: 'unknown',
       stage: 'triage',
       stages: ['triage'],
       skippedStages: [],
       needsYou: '执行失败',
       needsYouKind: 'failed',
-      toolCount: 0,
       working: false,
-      source: 'fallback',
     }
-  }
-  if (working) {
+  if (working)
     return {
+      ...base,
       outcome: 'answer',
       stage: 'triage',
       stages: ['triage'],
       skippedStages: [],
-      toolCount: 0,
       working: true,
-      source: 'fallback',
     }
-  }
   const stages: FactoryStage[] = ['triage', 'completed']
   return {
+    ...base,
     outcome: 'answer',
     stage: 'completed',
     stages,
     skippedStages: computeSkippedStages(stages),
     completion: 'answered',
-    toolCount: 0,
     working: false,
-    source: 'fallback',
   }
 }
 
@@ -418,52 +396,55 @@ function StagePill({
   state: FactoryStageState
   failed: boolean
 }) {
-  if (current && state === 'attention' && failed) {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-1 font-medium text-destructive">
-        <StageIcon state={state} />
-        {labels[stage]}
-      </span>
-    )
-  }
-  if (current && state === 'attention') {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-status-attention bg-background px-2 py-1 font-medium text-status-attention">
-        <StageIcon state={state} />
-        {labels[stage]}
-      </span>
-    )
-  }
-  if (current && state === 'active') {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-status-working bg-background px-2 py-1 font-medium text-status-working">
-        <StageIcon state={state} />
-        {labels[stage]}
-      </span>
-    )
-  }
-  if (current && stage === 'completed') {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-status-success bg-background px-2 py-1 font-medium text-status-success">
-        <StageIcon state={state} />
-        {labels[stage]}
-      </span>
-    )
-  }
-  if (current) {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-muted px-2 py-1 font-medium text-foreground">
-        <StageIcon state={state} />
-        {labels[stage]}
-      </span>
-    )
-  }
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1 text-muted-foreground">
+  const body = (
+    <>
       <StageIcon state={state} />
       {labels[stage]}
+    </>
+  )
+  if (current && state === 'attention' && failed)
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-1 font-medium text-destructive">
+        {body}
+      </span>
+    )
+  if (current && state === 'attention')
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-status-attention bg-background px-2 py-1 font-medium text-status-attention">
+        {body}
+      </span>
+    )
+  if (current && state === 'active')
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-status-working bg-background px-2 py-1 font-medium text-status-working">
+        {body}
+      </span>
+    )
+  if (current && stage === 'completed')
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-status-success bg-background px-2 py-1 font-medium text-status-success">
+        {body}
+      </span>
+    )
+  if (current)
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-muted px-2 py-1 font-medium text-foreground">
+        {body}
+      </span>
+    )
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1 text-muted-foreground">
+      {body}
     </span>
   )
+}
+
+export function scrollActiveStageIntoView(
+  element: { scrollIntoView?: (options?: ScrollIntoViewOptions) => void } | null,
+) {
+  if (typeof element?.scrollIntoView === 'function') {
+    element.scrollIntoView({ inline: 'end', block: 'nearest' })
+  }
 }
 
 function StageList({
@@ -475,38 +456,61 @@ function StageList({
   working: boolean
   failed: boolean
 }) {
+  const listRef = useRef<HTMLOListElement | null>(null)
+  const activeStepRef = useRef<HTMLLIElement | null>(null)
+  const [scrolledLeft, setScrolledLeft] = useState(false)
+  const stageCount = flow.stages.length
+
+  useEffect(() => {
+    if (!flow.stage || stageCount === 0) return
+    scrollActiveStageIntoView(activeStepRef.current)
+    if (listRef.current) setScrolledLeft(listRef.current.scrollLeft > 2)
+  }, [flow.stage, stageCount])
+
   return (
-    <ol
-      tabIndex={0}
-      aria-label="已执行阶段"
-      className="flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {flow.stages.map((stage, index) => {
-        const current = stage === flow.stage
-        const state = resolveStageState(stage, flow, working)
-        const skippedBetween = index > 0 && hasSkippedStagesBetween(flow.stages[index - 1], stage)
-        return (
-          <li
-            key={stage}
-            data-stage-id={stage}
-            data-stage-state={state}
-            aria-current={current ? 'step' : undefined}
-            className="inline-flex shrink-0 items-center gap-1"
-          >
-            {index > 0 && (
-              <span
-                aria-hidden="true"
-                data-stage-connector={skippedBetween ? 'skipped' : 'direct'}
-                className="shrink-0 text-muted-foreground"
-              >
-                {skippedBetween ? '⋯→' : '→'}
-              </span>
-            )}
-            <StagePill stage={stage} current={current} state={state} failed={failed} />
-          </li>
-        )
-      })}
-    </ol>
+    <div className="relative min-w-0 max-w-full">
+      <ol
+        ref={listRef}
+        tabIndex={0}
+        aria-label="已执行阶段"
+        onScroll={(event) => setScrolledLeft(event.currentTarget.scrollLeft > 2)}
+        className="flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {flow.stages.map((stage, index) => {
+          const current = stage === flow.stage
+          const state = resolveStageState(stage, flow, working)
+          const skippedBetween = index > 0 && hasSkippedStagesBetween(flow.stages[index - 1], stage)
+          return (
+            <li
+              key={stage}
+              ref={current ? activeStepRef : undefined}
+              data-stage-id={stage}
+              data-stage-state={state}
+              aria-current={current ? 'step' : undefined}
+              className="inline-flex shrink-0 items-center gap-1"
+            >
+              {index > 0 && (
+                <span
+                  aria-hidden="true"
+                  data-stage-connector={skippedBetween ? 'skipped' : 'direct'}
+                  className="shrink-0 text-muted-foreground"
+                >
+                  {skippedBetween ? '⋯→' : '→'}
+                </span>
+              )}
+              <StagePill stage={stage} current={current} state={state} failed={failed} />
+            </li>
+          )
+        })}
+      </ol>
+      {scrolledLeft && (
+        <span
+          aria-hidden="true"
+          data-slot="stage-scroll-fade-left"
+          className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-linear-to-r from-sidebar to-transparent"
+        />
+      )}
+    </div>
   )
 }
 
@@ -533,11 +537,8 @@ function SpecReviewHandoff({
       await onMutated?.()
     },
   })
-  const summaryText = handoff.title
-    ? handoff.summary
-      ? handoff.title + ' · ' + handoff.summary
-      : handoff.title
-    : (handoff.summary ?? '实现方案已生成，批准后将开始执行')
+  const summaryText =
+    [handoff.title, handoff.summary].filter(Boolean).join(' · ') || '实现方案已生成，批准后将开始执行'
 
   return (
     <div data-slot="factory-handoff" data-handoff-kind="spec_review" className="factory-handoff">
@@ -840,7 +841,7 @@ function FactoryHandoff({
   handoff: FactoryHandoffAction
   onMutated?: () => Promise<void> | void
 }) {
-  if (handoff.kind === 'spec_review') {
+  if (handoff.kind === 'spec_review')
     return (
       <SpecReviewHandoff
         key={handoff.taskId + ':' + handoff.revision}
@@ -848,8 +849,7 @@ function FactoryHandoff({
         onMutated={onMutated}
       />
     )
-  }
-  if (handoff.kind === 'question') {
+  if (handoff.kind === 'question')
     return (
       <QuestionHandoff
         key={handoff.taskId + ':' + (handoff.questionId ?? '')}
@@ -858,7 +858,6 @@ function FactoryHandoff({
         onMutated={onMutated}
       />
     )
-  }
   return (
     <ApprovalHandoff
       key={handoff.taskId + ':' + handoff.revision}

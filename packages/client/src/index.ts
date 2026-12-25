@@ -1,10 +1,13 @@
 import * as z from 'zod/mini'
 import { ApiError, isUpgradeRequired } from './error'
 import * as work from './thread'
-import * as plan from './planning'
 import * as cfg from './settings'
 import * as fac from './factory'
-export type { Schedule, NewSchedule, TaskCursor } from './planning'
+import { createWorkspaceApi, WORKSPACE_ERROR_MESSAGES } from './workspace-api'
+export { plainTextToTaskDocument } from './plan'
+export { isSafeGitHubFileUrl } from './workspace'
+export type * from './plan'
+export type * from './workspace'
 export type {
   FactoryAcceptanceMedia,
   FactoryActivityAgent,
@@ -187,6 +190,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   githubMergeHeadMoved: 'PR 已有新提交，请刷新后再确认',
   githubMergeClosed: 'PR 已关闭，无法合并',
   githubUnavailable: 'GitHub 服务暂不可用，请稍后重试',
+  ...WORKSPACE_ERROR_MESSAGES,
 }
 
 export function describeError(error: unknown) {
@@ -326,6 +330,7 @@ async function rpc<T>(
   args: unknown[],
   signal?: AbortSignal,
   idempotencyKey?: string,
+  timeoutMs?: number,
 ) {
   const { data, requestId } = await requestWithMeta(
     'rpc',
@@ -333,6 +338,8 @@ async function rpc<T>(
     signal,
     false,
     idempotencyKey,
+    undefined,
+    timeoutMs,
   )
   const { result } = envelope.parse(data)
   const failure = z
@@ -361,8 +368,9 @@ function mutateRpc<T>(
   args: unknown[],
   idempotencyKey?: string,
   signal?: AbortSignal,
+  timeoutMs?: number,
 ) {
-  return rpc(schema, action, args, signal, idempotencyKey || crypto.randomUUID())
+  return rpc(schema, action, args, signal, idempotencyKey || crypto.randomUUID(), timeoutMs)
 }
 export function reconcile(previous: Chat | undefined, next: Chat) {
   if (next.after === undefined) return next
@@ -443,78 +451,6 @@ export const api = {
       [input],
       input.requestId,
     ),
-  receipt: (workspaceId: string, botId: string, requestId: string) =>
-    rpc(plan.dispatchReceipt, 'issues.getDispatchedTaskReceipt', [{ workspaceId, botId, requestId }]),
-  tasks: (workspaceId: string, after: plan.TaskCursor, signal: AbortSignal) =>
-    rpc(plan.tasks(workspaceId), 'issues.listWorkspaceTaskPage', [{ workspaceId, after }], signal),
-  taskDetail: (id: string, signal: AbortSignal) => rpc(plan.taskDetail(id), 'issues.getIssue', [id], signal),
-  states: (workspace: string, signal: AbortSignal) =>
-    rpc(plan.states, 'issue-states.getIssueStates', [workspace], signal),
-  createTask: (workspaceId: string, requestId: string, title: string, botId?: string) =>
-    mutateRpc(
-      z.extend(plan.receipt, { dispatch: z.null() }),
-      'issues.createTaskOnly',
-      [
-        {
-          version: 1,
-          intent: 'create_only',
-          workspaceId,
-          requestId,
-          title,
-          content: { type: 'doc', content: [{ type: 'paragraph' }] },
-          status: 'todo',
-          priority: 'normal',
-          ...(botId && { assignee: { kind: 'bot', id: botId } }),
-        },
-      ],
-      requestId,
-    ),
-  moveTask: (id: string, revision: number, stateId: string, status: string, idempotencyKey?: string) =>
-    mutateRpc(
-      z.object({ issue: z.object({ id: z.literal(id), status: z.literal(status) }) }),
-      'issues.moveIssue',
-      [{ id, revision, stateId, status }],
-      idempotencyKey,
-    ),
-  schedules: (workspace: string, cursor: string | null, signal: AbortSignal) =>
-    rpc(plan.schedules, 'automations.listAutomations', [cursor ? { cursor } : {}, workspace], signal),
-  createSchedule: (workspace: string, requestId: string, input: plan.NewSchedule) =>
-    mutateRpc(
-      z.object({ schedule: plan.schedule, replayed: z.boolean() }),
-      'automations.createAutomation',
-      [
-        {
-          requestId,
-          definition: {
-            title: input.title,
-            timezone: input.timezone,
-            timing: input.time
-              ? { kind: 'daily', time: input.time, fold: 'earlier', gap: 'skip' }
-              : { kind: 'manual' },
-            task: { kind: 'dispatch_task', agent: input.agent, botId: input.botId, prompt: input.prompt },
-            ...(input.environmentId && { environmentId: input.environmentId }),
-            eachRun: 'new_task',
-            misfire: 'skip',
-            maxLatenessMinutes: 60,
-          },
-        },
-        workspace,
-      ],
-      requestId,
-    ),
-  changeSchedule: (workspace: string, item: plan.Schedule, requestId?: string, idempotencyKey?: string) => {
-    const action = requestId
-      ? 'runAutomationNow'
-      : item.status === 'active'
-        ? 'pauseAutomation'
-        : 'resumeAutomation'
-    return mutateRpc(
-      z.object({ schedule: plan.schedule }),
-      'automations.' + action,
-      [{ scheduleId: item.id, version: item.version, requestId }, workspace],
-      idempotencyKey ?? requestId,
-    )
-  },
   timeZone: (signal?: AbortSignal) => rpc(work.zone, 'preferences.getTimeZoneSetting', [], signal),
   reportZone: (zone: string, signal?: AbortSignal) =>
     mutateRpc(work.zone, 'preferences.reportTimeZone', [zone], undefined, signal),
@@ -998,4 +934,6 @@ export const api = {
       idempotencyKey,
       timeoutMs: 300_000,
     }),
+
+  ...createWorkspaceApi({ rpc, mutateRpc, rest }),
 }

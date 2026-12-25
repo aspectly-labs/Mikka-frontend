@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Detail } from '@mikka/client'
+import { isSafeGitHubFileUrl, type ChangedFile, type Detail, type ThreadGitStatus } from '@mikka/client'
 import { Disclosure, SegmentedControl } from '@mikka/ui'
 import {
+  changedFilesToDiffFiles,
+  changedFileToDiffFile,
   DiffViewPresentation,
   extractStandaloneDiffChunks,
   extractThreadDiffs,
@@ -9,7 +11,9 @@ import {
   observeDiffView,
   parseUnifiedDiff,
   readDocumentDiffView,
+  resolveSandboxLifecycleAction,
   splitTextAndDiffs,
+  summarizeThreadGitStatus,
   threadFileStatusLabel,
   threadMachineStateLabel,
   toSplitDiffRows,
@@ -78,6 +82,10 @@ function walkTree(node: unknown, visit: (el: ElementNode) => void) {
   if (typeof el.type === 'string') {
     visit(el)
     if (el.props?.children !== undefined) walkTree(el.props.children, visit)
+    return
+  }
+  if (typeof el.type === 'symbol' && el.props?.children !== undefined) {
+    walkTree(el.props.children, visit)
   }
 }
 
@@ -348,5 +356,342 @@ describe('MutationObserver data-diff-view reactivity', () => {
 
     stop()
     expect(disconnected).toBe(true)
+  })
+})
+
+const SAMPLE_CHECKPOINT_FILES: ChangedFile[] = [
+  {
+    path: 'packages/patterns/src/ContextPanel.tsx',
+    previousPath: null,
+    status: 'modified',
+    binary: false,
+    additions: 2,
+    deletions: 1,
+    url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/88/files#diff-0123456789abcdef',
+    blocks: [
+      { kind: 'unchanged', count: 12 },
+      { kind: 'line', line: { kind: 'context', old: 13, new: 13, text: 'const limit = 10' } },
+      { kind: 'line', line: { kind: 'removed', old: 14, new: null, text: 'const mode = "legacy"' } },
+      { kind: 'line', line: { kind: 'added', old: null, new: 14, text: 'const mode = "checkpoint"' } },
+      { kind: 'unchanged', count: 24 },
+      { kind: 'line', line: { kind: 'context', old: 39, new: 39, text: 'return { limit, mode }' } },
+      { kind: 'line', line: { kind: 'added', old: null, new: 40, text: '// synced' } },
+      { kind: 'unchanged', count: 5 },
+    ],
+  },
+  {
+    path: 'packages/patterns/src/CheckpointHelper.ts',
+    previousPath: 'packages/patterns/src/LegacyHelper.ts',
+    status: 'renamed',
+    binary: false,
+    additions: 0,
+    deletions: 0,
+    url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/88/files#diff-fedcba9876543210',
+    blocks: [],
+  },
+  {
+    path: 'assets/logo-dark.png',
+    previousPath: null,
+    status: 'added',
+    binary: true,
+    additions: 0,
+    deletions: 0,
+    blocks: [],
+  },
+  {
+    path: 'packages/patterns/src/OldMock.ts',
+    previousPath: null,
+    status: 'deleted',
+    binary: false,
+    additions: 0,
+    deletions: 1,
+    blocks: [
+      { kind: 'line', line: { kind: 'removed', old: 1, new: null, text: 'export const mock = true' } },
+    ],
+  },
+]
+
+describe('real Git checkpoint diff conversion and safe GitHub URL guards', () => {
+  it('validates safe https://github.com file URLs at @mikka/client boundary and rejects spoofing, credentials, or unsafe schemes', () => {
+    expect(
+      isSafeGitHubFileUrl(
+        'https://github.com/aspectly-labs/Mikka-frontend/pull/42/files#diff-0123456789abcdef',
+      ),
+    ).toBe(true)
+    expect(isSafeGitHubFileUrl('  https://github.com/aspectly-labs/Mikka/blob/main/README.md  ')).toBe(true)
+
+    const unsafeScheme = 'java' + 'script:alert(1)'
+    expect(isSafeGitHubFileUrl(unsafeScheme)).toBe(false)
+    expect(isSafeGitHubFileUrl('http://github.com/aspectly-labs/Mikka/pull/1/files')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://github.com.evil.com/aspectly-labs/Mikka/pull/1/files')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://evil.com/https://github.com/aspectly-labs/Mikka')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://user:pass@github.com/aspectly-labs/Mikka')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://github.com:8443/aspectly-labs/Mikka')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://github.com/aspectly-labs\\evil/Mikka')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://github.com/aspectly-labs/Mikka with space')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://github.com/')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://github.com/only-owner')).toBe(false)
+    expect(isSafeGitHubFileUrl('')).toBe(false)
+    expect(isSafeGitHubFileUrl(null)).toBe(false)
+    expect(isSafeGitHubFileUrl(undefined)).toBe(false)
+  })
+
+  it('converts boundary-parsed ChangedFile blocks into hunks with unchanged fold dividers and metadata', () => {
+    const converted = changedFilesToDiffFiles(SAMPLE_CHECKPOINT_FILES)
+    expect(converted).toHaveLength(4)
+
+    const modified = converted[0]
+    expect(modified.status).toBe('modified')
+    expect(modified.binary).toBe(false)
+    expect(modified.additions).toBe(2)
+    expect(modified.deletions).toBe(1)
+    expect(modified.url).toBe(
+      'https://github.com/aspectly-labs/Mikka-frontend/pull/88/files#diff-0123456789abcdef',
+    )
+    expect(modified.hunks).toEqual([
+      {
+        header: '',
+        unchangedBefore: 12,
+        lines: [
+          { kind: 'context', text: 'const limit = 10', oldLine: 13, newLine: 13 },
+          { kind: 'remove', text: 'const mode = "legacy"', oldLine: 14 },
+          { kind: 'add', text: 'const mode = "checkpoint"', newLine: 14 },
+        ],
+      },
+      {
+        header: '',
+        unchangedBefore: 24,
+        unchangedAfter: 5,
+        lines: [
+          { kind: 'context', text: 'return { limit, mode }', oldLine: 39, newLine: 39 },
+          { kind: 'add', text: '// synced', newLine: 40 },
+        ],
+      },
+    ])
+
+    const renamed = converted[1]
+    expect(renamed.status).toBe('renamed')
+    expect(renamed.previousPath).toBe('packages/patterns/src/LegacyHelper.ts')
+    expect(renamed.hunks).toEqual([])
+
+    const binary = converted[2]
+    expect(binary.status).toBe('added')
+    expect(binary.binary).toBe(true)
+    expect(binary.hunks).toEqual([])
+
+    const deleted = converted[3]
+    expect(deleted.status).toBe('deleted')
+    expect(deleted.url).toBeUndefined()
+    expect(deleted.hunks[0].lines).toEqual([{ kind: 'remove', text: 'export const mock = true', oldLine: 1 }])
+  })
+
+  it('merges consecutive unchanged blocks and handles unchanged-only checkpoint files', () => {
+    const file = changedFileToDiffFile({
+      path: 'src/empty-gap.ts',
+      previousPath: null,
+      status: 'modified',
+      binary: false,
+      additions: 0,
+      deletions: 0,
+      blocks: [
+        { kind: 'unchanged', count: 4 },
+        { kind: 'unchanged', count: 6 },
+      ],
+    })
+    expect(file.hunks).toEqual([{ header: '', lines: [], unchangedBefore: 10 }])
+  })
+
+  it('renders checkpoint files with status/binary badges, unchanged fold rows, compact non-duplicated GitHub links, and rename notes in unified and split layouts', () => {
+    const files = changedFilesToDiffFiles(SAMPLE_CHECKPOINT_FILES)
+
+    for (const layout of ['unified', 'split'] as const) {
+      const tree = DiffViewPresentation({ files, layout, source: 'checkpoint' })
+      const elements: ElementNode[] = []
+      walkTree(tree, (el) => elements.push(el))
+
+      const viewer = elements.find((el) => el.props?.['data-slot'] === 'diff-viewer')
+      expect(viewer?.props?.['data-diff-source']).toBe('checkpoint')
+      expect(viewer?.props?.['data-diff-layout']).toBe(layout)
+
+      const dividers = elements.filter((el) => el.props?.['data-slot'] === 'diff-unchanged-divider')
+      expect(dividers.map((d) => d.props?.['data-unchanged-count'])).toEqual([12, 24, 5])
+
+      const binaryBadges = elements.filter((el) => el.props?.['data-slot'] === 'diff-file-binary')
+      expect(binaryBadges).toHaveLength(1)
+      expect(elements.some((el) => el.props?.['data-slot'] === 'diff-binary-notice')).toBe(true)
+      expect(elements.some((el) => el.props?.['data-slot'] === 'diff-rename-notice')).toBe(true)
+
+      const statusBadges = elements.filter((el) => el.props?.['data-slot'] === 'diff-file-status')
+      expect(statusBadges).toHaveLength(4)
+
+      const links = elements.filter((el) => el.props?.['data-slot'] === 'diff-file-github-link')
+      expect(links).toHaveLength(2)
+      expect(links.every((link) => link.type === 'a' && link.props?.rel === 'noopener noreferrer')).toBe(true)
+
+      // Non-renamed file metadata strip shows only the GitHub link without repeating file.path verbatim
+      const metaBars = elements.filter((el) => el.props?.['data-slot'] === 'diff-file-meta')
+      expect(metaBars).toHaveLength(2)
+      expect(collectText(metaBars[0])).not.toContain('packages/patterns/src/ContextPanel.tsx')
+      expect(collectText(metaBars[0])).toContain('在 GitHub 查看')
+      expect(collectText(metaBars[1])).toContain('重命名自 packages/patterns/src/LegacyHelper.ts')
+
+      // Ensure zero <a> elements are nested inside Disclosure triggers (WCAG nested-interactive guard)
+      const disclosures = elements.filter((el) => el.type === Disclosure)
+      for (const disclosure of disclosures) {
+        const triggerNodes: ElementNode[] = []
+        walkTree(disclosure.props?.trigger, (node) => triggerNodes.push(node))
+        expect(triggerNodes.some((node) => node.type === 'a')).toBe(false)
+      }
+
+      const text = collectText(tree)
+      expect(text).toContain('12 行未修改')
+      expect(text).toContain('24 行未修改')
+      expect(text).toContain('5 行未修改')
+      expect(text).toContain('修改')
+      expect(text).toContain('重命名')
+      expect(text).toContain('新增')
+      expect(text).toContain('删除')
+      expect(text).toContain('二进制文件')
+      expect(text).toContain('二进制文件暂不支持行级对比')
+      expect(text).toContain('重命名自 packages/patterns/src/LegacyHelper.ts')
+      expect(text).toContain('文件已重命名，内容无变更')
+      expect(text).toContain('在 GitHub 查看')
+    }
+  })
+})
+
+describe('sandbox lifecycle and thread Git status helpers', () => {
+  it('resolves pause/resume lifecycle actions strictly for cloud running/paused states only', () => {
+    expect(resolveSandboxLifecycleAction('running')).toBe('pause')
+    expect(resolveSandboxLifecycleAction('paused')).toBe('resume')
+    expect(resolveSandboxLifecycleAction('online')).toBeNull()
+    expect(resolveSandboxLifecycleAction('offline')).toBeNull()
+    expect(resolveSandboxLifecycleAction('starting')).toBeNull()
+    expect(resolveSandboxLifecycleAction('restore')).toBeNull()
+    expect(resolveSandboxLifecycleAction('ended')).toBeNull()
+    expect(resolveSandboxLifecycleAction('error')).toBeNull()
+  })
+
+  it('summarizes online clean, online dirty, detached, offline frozen, and null Git status faithfully', () => {
+    const sha = 'a'.repeat(40)
+    expect(summarizeThreadGitStatus(null)).toBeNull()
+
+    const cleanStatus: ThreadGitStatus = {
+      ok: true,
+      kind: 'git_status',
+      observedAt: '2026-12-25T16:00:00Z',
+      availability: 'online',
+      commitSha: sha,
+      branch: {
+        headSha: sha,
+        baseSha: null,
+        branch: 'feat/wave4',
+        detached: false,
+        upstream: { remote: 'origin', branch: 'feat/wave4', ahead: 0, behind: 0 },
+      },
+      entries: [],
+      truncated: false,
+    }
+    expect(summarizeThreadGitStatus(cleanStatus)).toEqual({
+      availability: 'online',
+      branchLabel: 'feat/wave4',
+      detached: false,
+      shortSha: 'aaaaaaa',
+      clean: true,
+      dirtyCount: 0,
+      stagedCount: 0,
+      untrackedCount: 0,
+      conflictedCount: 0,
+      truncated: false,
+      ahead: 0,
+      behind: 0,
+      upstreamLabel: 'origin/feat/wave4',
+      offlineReasonLabel: null,
+    })
+
+    const dirtyStatus: ThreadGitStatus = {
+      ok: true,
+      kind: 'git_status',
+      observedAt: '2026-12-25T16:05:00Z',
+      availability: 'online',
+      commitSha: sha,
+      branch: {
+        headSha: sha,
+        baseSha: sha,
+        branch: null,
+        detached: true,
+        upstream: { remote: 'origin', branch: 'main', ahead: 3, behind: 1 },
+      },
+      entries: [
+        {
+          path: 'src/a.ts',
+          previousPath: null,
+          index: 'modified',
+          worktree: null,
+          conflicted: false,
+          untracked: false,
+        },
+        {
+          path: 'src/b.ts',
+          previousPath: null,
+          index: null,
+          worktree: 'untracked',
+          conflicted: false,
+          untracked: true,
+        },
+        {
+          path: 'src/c.ts',
+          previousPath: null,
+          index: 'conflicted',
+          worktree: 'conflicted',
+          conflicted: true,
+          untracked: false,
+        },
+      ],
+      truncated: true,
+    }
+    expect(summarizeThreadGitStatus(dirtyStatus)).toMatchObject({
+      branchLabel: '游离 HEAD',
+      detached: true,
+      clean: false,
+      dirtyCount: 3,
+      stagedCount: 2,
+      untrackedCount: 1,
+      conflictedCount: 1,
+      truncated: true,
+      ahead: 3,
+      behind: 1,
+      upstreamLabel: 'origin/main',
+    })
+
+    const offlineStatus: ThreadGitStatus = {
+      ok: true,
+      kind: 'git_status',
+      observedAt: '2026-12-25T16:10:00Z',
+      availability: 'offline',
+      frozen: true,
+      reason: 'machine_unavailable',
+      source: 'checkpoint',
+      branch: 'feat/wave4',
+      commitSha: sha,
+      baseSha: null,
+      pullRequest: null,
+    }
+    expect(summarizeThreadGitStatus(offlineStatus)).toEqual({
+      availability: 'offline',
+      branchLabel: 'feat/wave4',
+      detached: false,
+      shortSha: 'aaaaaaa',
+      clean: null,
+      dirtyCount: 0,
+      stagedCount: 0,
+      untrackedCount: 0,
+      conflictedCount: 0,
+      truncated: false,
+      ahead: null,
+      behind: null,
+      upstreamLabel: null,
+      offlineReasonLabel: '沙箱未运行，显示已保留快照信息',
+    })
   })
 })

@@ -250,6 +250,12 @@ async function mockWorkspace(
         cursor: null,
       },
       'agents.findThreadIssue': null,
+      'agents.getThreadChanges': { state: 'none' },
+      'agents.getThreadGitStatus': null,
+      'agents.getThreadMachineDetail': null,
+      'agents.pollIssueThreads': { threads: [] },
+      'task-domain.getTaskPresentations': { version: 1, workspaceId: current.id, items: {} },
+      'environments.getSnapshot': { enabled: false, snapshot: null },
       'agents.getIssueThread': {
         thread: {
           id: directoryId,
@@ -1238,7 +1244,7 @@ test('directory entries need a persistent thread identity before navigation', as
     return route.fallback()
   })
   await page.goto('/?view=threads')
-  const entry = page.getByRole('main').getByRole('button', { name: /历史工作/ })
+  const entry = page.getByRole('main').getByRole('button', { name: /^历史工作/ })
   await entry.click()
   await expect(page.getByText('未找到线程编号，请联系管理员检查数据迁移')).toBeVisible()
   expect(new URL(page.url()).searchParams.get('view')).toBe('threads')

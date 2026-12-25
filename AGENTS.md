@@ -29,6 +29,15 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md), [DESIGN.md](DESIGN.md), [ADR 0001](docs
 - Maintain public boundaries: no secret values, private hosted source, internal deployment credentials, real user data or unlicensed competitor screenshots.
 - Do not modify gates, allowlists, expected snapshots or tests merely to make a change pass. Changes to governance require separate justified review.
 
+## Anti-bloat & boundary discipline
+
+- **Parse, Don't Validate:** Parse external HTTP, RPC, WebSocket, and URL/storage payloads once at the `packages/client` boundary with Zod v4 into narrow discriminated unions (e.g. `ThreadChangesResult`, `ThreadGitStatus`). Components in `packages/patterns` and `packages/ui` consume those narrowed types directly without repeating redundant null/shape re-checks or defensive coercion wrappers.
+- **Hard Boundaries (Keep) vs Speculative Defense (Ban):**
+  - **Keep:** Auth/session expiry and scope isolation, Zod v4 boundary validation, Stripe API contract handling (`X-Mikka-Api-Version`, retry-stable `Idempotency-Key`, `X-Request-Id`, fail-closed HTTP `426`), explicit safe-URL/XSS guards, and real external I/O failure surfaces (`<Notice error retry />`).
+  - **Ban:** Swallowing HTTP `5xx`/`401`/`403` or unexpected RPC failures as empty states (`null`/`[]`/`false`), empty `catch {}` or `.catch(() => null)` without a documented `// boundary-fallback: <reason>` (only explicit `packages/client` HTTP `404` mapping rethrowing all other errors may return `null`), speculative fallbacks for impossible internal states, and ungrounded compatibility shims. Every `fallback`, `retry`, or `compat` branch must name a real backend/browser contract and have a test exercising that trigger.
+- **Mechanical AST Gate (`pnpm anti-bloat`):** Enforced in `pnpm verify` / CI via `scripts/anti-bloat.mjs` + shrink-only `scripts/anti-bloat-baseline.json`: production files `<= 450` lines, functions `<= 120` lines, control-flow nesting `<= 5`, and zero undocumented silent catches. Existing hotspots are shrink-only; never raise baseline caps to bypass refactoring.
+- **Subtraction-First Blind Review Gate:** Independent reviewers must challenge every new defensive `if`, `catch`, `fallback`, `retry`, or `compat` branch with two questions: *"Can this actually trigger in production given upstream Zod/TS types?"* and *"What real backend/browser contract breaks if deleted?"* Flag untestable speculative defense or monolith growth as blocking.
+
 ## Acceptance
 
 Follow [quality-gates.md](docs/engineering/quality-gates.md): isolated local/cloud environment (Medium default), local verification before review/CI; isolated PG17 if needed, no Neon previews, no paid-model calls for normal tests, no developer Mac build/browser/DB acceptance. CI comes last. No direct push to main, force push, workflow bypass or overwrite of others' changes. Documentation may use a normal docs-only PR without claiming application tests were run; respect required repository checks. Record results, blockers and limitations. Do not report implementation or merge completion without evidence.

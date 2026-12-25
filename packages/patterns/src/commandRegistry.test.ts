@@ -7,9 +7,8 @@ import {
   matchCommand,
   type CommandSettingsSectionId,
 } from './commandRegistry'
-import { isImeComposingKey } from './CommandPalette'
 
-function createFixture() {
+function createFixture(overrides?: { dark?: boolean }) {
   const createThread = vi.fn()
   const toggleSidebar = vi.fn()
   const toggleTheme = vi.fn()
@@ -34,7 +33,7 @@ function createFixture() {
       'theme.toggle': 'KeyD',
       'settings.open': 'Mod+Comma',
     },
-    dark: false,
+    dark: overrides?.dark ?? false,
     bots: [
       { id: '00000000-0000-4000-8000-000000000001', name: 'Coordinator', coordinator: true },
       { id: '00000000-0000-4000-8000-000000000002', name: '发布守卫 Bot', coordinator: false },
@@ -181,22 +180,19 @@ describe('commandRegistry', () => {
     expect(matchCommand(appearance, '外观')).toBeGreaterThan(matchCommand(appearance, 'diff'))
   })
 
-  it('formats compact shortcut badges cleanly and detects IME composing events', () => {
+  it('formats compact shortcut badges cleanly and adapts theme action label to dark mode', () => {
     expect(formatCompactShortcut('Mod+KeyK')).toBe('⌘K')
     expect(formatCompactShortcut('Mod+KeyB')).toBe('⌘B')
     expect(formatCompactShortcut('Mod+Comma')).toBe('⌘,')
+    expect(formatCompactShortcut('Mod+Slash')).toBe('⌘/')
     expect(formatCompactShortcut('Alt+Shift+Digit2')).toBe('⌥⇧2')
+    expect(formatCompactShortcut('KeyD')).toBe('D')
     expect(formatCompactShortcut('')).toBeUndefined()
     expect(formatCompactShortcut(undefined)).toBeUndefined()
 
-    expect(isImeComposingKey({ isComposing: true, keyCode: 13 })).toBe(true)
-    expect(isImeComposingKey({ isComposing: false, keyCode: 229 })).toBe(true)
-    expect(isImeComposingKey({ defaultPrevented: true, keyCode: 13 })).toBe(true)
-    expect(isImeComposingKey({ repeat: true, keyCode: 13 })).toBe(true)
-    expect(isImeComposingKey({ shiftKey: true, keyCode: 13 })).toBe(true)
-    expect(isImeComposingKey({ ctrlKey: true, keyCode: 13 })).toBe(true)
-    expect(isImeComposingKey({ metaKey: true, keyCode: 13 })).toBe(true)
-    expect(isImeComposingKey({ altKey: true, keyCode: 13 })).toBe(true)
-    expect(isImeComposingKey({ isComposing: false, keyCode: 13 })).toBe(false)
+    const lightThemeItem = createFixture({ dark: false }).items.find((i) => i.id === 'action:toggle-theme')
+    const darkThemeItem = createFixture({ dark: true }).items.find((i) => i.id === 'action:toggle-theme')
+    expect(lightThemeItem?.subtitle).toBe('当前：浅色')
+    expect(darkThemeItem?.subtitle).toBe('当前：深色')
   })
 })

@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest'
+import type { Detail, Environment } from '@mikka/client'
+import {
+  canSaveInstructions,
+  countInstructionChars,
+  DEFAULT_INSTRUCTIONS_MAX_CHARS,
+  filterEnvironments,
+  formatRepositoryLabel,
+  formatSnapshotTimestamp,
+  isInstructionsDirty,
+  SNAPSHOT_TEMPLATE_OPTIONS,
+  snapshotStateLabel,
+} from './EnvironmentList'
+import { shouldInvalidateWorkspaceQuery, type WorkspaceLiveEvent } from './liveInvalidation'
+
+const ENV_PROD: Environment = {
+  id: '00000000-0000-4000-8000-000000000090',
+  name: '生产构建环境',
+  repositoryKeys: ['v2/github.com/aspectly-labs/Mikka', 'v2/github.com/aspectly-labs/Mikka-frontend'],
+}
+
+const ENV_STAGING: Environment = {
+  id: '00000000-0000-4000-8000-000000000091',
+  name: '预发验证环境',
+  repositoryKeys: ['aspectly-labs/mikka-cloud'],
+}
+
+const ENV_EMPTY: Environment = {
+  id: '00000000-0000-4000-8000-000000000092',
+  name: '临时沙箱',
+  repositoryKeys: [],
+}
+
+function makeThreadDetail(workspaceId: string, threadId: string, latestRunId: string): Detail {
+  return {
+    thread: {
+      id: threadId,
+      threadId,
+      latestRunId,
+      prompt: '检查环境构建',
+      status: 'running',
+      stopping: false,
+      ownedByCurrentUser: true,
+      replyAvailable: true,
+      detail: { name: '环境测试线程' },
+    },
+    chunks: [],
+    chunksAppend: false,
+    chunkCursor: null,
+    messages: [],
+    historyPage: { chain: threadId, before: null, count: 0, latest: null, append: false },
+    live: {
+      runs: [{ id: latestRunId, workspaceId }],
+      revisions: {},
+    },
+  }
+}
+
+describe('formatRepositoryLabel', () => {
+  it('strips v2/<host>/ prefix from normalized repository keys', () => {
+    expect(formatRepositoryLabel('v2/github.com/aspectly-labs/Mikka-frontend')).toBe(
+      'aspectly-labs/Mikka-frontend',
+    )
+    expect(formatRepositoryLabel('v2/gitlab.example.com/org/team/service')).toBe('org/team/service')
+  })
+
+  it('preserves plain owner/repo keys and trims surrounding whitespace', () => {
+    expect(formatRepositoryLabel('  aspectly-labs/mikka-cloud  ')).toBe('aspectly-labs/mikka-cloud')
+    expect(formatRepositoryLabel('v2/invalid')).toBe('v2/invalid')
+  })
+})
+
+describe('filterEnvironments', () => {
+  const all = [ENV_PROD, ENV_STAGING, ENV_EMPTY]
+
+  it('returns all environments when query is empty or whitespace', () => {
+    expect(filterEnvironments(all, '')).toEqual(all)
+    expect(filterEnvironments(all, '   ')).toEqual(all)
+  })
+
+  it('matches environment names case-insensitively', () => {
+    expect(filterEnvironments(all, '预发')).toEqual([ENV_STAGING])
+    expect(filterEnvironments(all, '临时')).toEqual([ENV_EMPTY])
+  })
+
+  it('matches both raw and formatted repository keys case-insensitively', () => {
+    expect(filterEnvironments(all, 'MIKKA-FRONTEND')).toEqual([ENV_PROD])
+    expect(filterEnvironments(all, 'v2/github.com/aspectly-labs/mikka')).toEqual([ENV_PROD])
+    expect(filterEnvironments(all, 'mikka-cloud')).toEqual([ENV_STAGING])
+  })
+
+  it('returns an empty array when no environment matches', () => {
+    expect(filterEnvironments(all, 'non-existent-repo')).toEqual([])
+  })
+})
+
+describe('environment instructions helpers', () => {
+  it('counts Unicode code points accurately for ASCII, CJK, and emoji', () => {
+    expect(countInstructionChars('')).toBe(0)
+    expect(countInstructionChars('pnpm test')).toBe(9)
+    expect(countInstructionChars('必须先运行测试')).toBe(7)
+    expect(countInstructionChars('🚀✅')).toBe(2)
+  })
+
+  it('tracks dirty state accurately against server value', () => {
+    expect(isInstructionsDirty(null, 'initial')).toBe(false)
+    expect(isInstructionsDirty('initial', 'initial')).toBe(false)
+    expect(isInstructionsDirty('updated', 'initial')).toBe(true)
+    expect(isInstructionsDirty('', 'initial')).toBe(true)
+  })
+
+  it('enforces editability, archived guard, dirty state, character cap, and pending lock', () => {
+    const valid = {
+      canEdit: true,
+      archived: false,
+      isDirty: true,
+      charCount: 120,
+      maxChars: DEFAULT_INSTRUCTIONS_MAX_CHARS,
+      isPending: false,
+    }
+    expect(canSaveInstructions(valid)).toBe(true)
+    expect(canSaveInstructions({ ...valid, charCount: DEFAULT_INSTRUCTIONS_MAX_CHARS })).toBe(true)
+    expect(canSaveInstructions({ ...valid, charCount: DEFAULT_INSTRUCTIONS_MAX_CHARS + 1 })).toBe(false)
+    expect(canSaveInstructions({ ...valid, isDirty: false })).toBe(false)
+    expect(canSaveInstructions({ ...valid, canEdit: false })).toBe(false)
+    expect(canSaveInstructions({ ...valid, archived: true })).toBe(false)
+    expect(canSaveInstructions({ ...valid, isPending: true })).toBe(false)
+  })
+})
+
+describe('snapshot display helpers', () => {
+  it('exposes both Claude and Codex snapshot template options', () => {
+    expect(SNAPSHOT_TEMPLATE_OPTIONS).toEqual([
+      { value: 'claude', label: 'Claude' },
+      { value: 'codex', label: 'Codex' },
+    ])
+  })
+
+  it('maps every snapshot state and disabled flag to honest Chinese labels', () => {
+    expect(snapshotStateLabel('ready', false)).toBe('未启用')
+    expect(snapshotStateLabel(null, false)).toBe('未启用')
+    expect(snapshotStateLabel(null, true)).toBe('未生成')
+    expect(snapshotStateLabel(undefined, true)).toBe('未生成')
+    expect(snapshotStateLabel('ready', true)).toBe('就绪')
+    expect(snapshotStateLabel('building', true)).toBe('构建中')
+    expect(snapshotStateLabel('outdated', true)).toBe('已过期')
+    expect(snapshotStateLabel('failed', true)).toBe('构建失败')
+  })
+
+  it('formats boundary-validated ISO timestamps into compact zh-CN format', () => {
+    expect(formatSnapshotTimestamp('2026-12-25T16:48:00Z')).toMatch(/\d{2}\/\d{2}/)
+  })
+})
+
+describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
+  const scope = 'mikka:user-1:ws-1'
+  const workspace = 'ws-1'
+  const threadId = '00000000-0000-4000-8000-000000000101'
+  const runId = '00000000-0000-4000-8000-000000000202'
+  const otherThreadId = '00000000-0000-4000-8000-000000000303'
+  const issueId = '00000000-0000-4000-8000-000000000404'
+  const otherIssueId = '00000000-0000-4000-8000-000000000405'
+  const scheduleId = '00000000-0000-4000-8000-000000000505'
+  const detail = makeThreadDetail(workspace, threadId, runId)
+
+  const check = (queryKey: readonly unknown[], events: WorkspaceLiveEvent[]) =>
+    shouldInvalidateWorkspaceQuery({
+      queryKey,
+      scope,
+      workspace,
+      events,
+      getThreadDetail: (id) => (id === threadId ? detail : undefined),
+      findThreadDetailByRun: (id) => (id === runId ? detail : undefined),
+    })
+
+  it('rejects queries belonging to a different workspace scope', () => {
+    expect(check(['mikka:user-1:ws-other', 'environmentSnapshot', ENV_PROD.id, 'claude'], [])).toBe(false)
+  })
+
+  it('invalidates environmentSnapshot (both Claude and Codex) and environmentInstructions on matching live events', () => {
+    for (const templateKind of ['claude', 'codex'] as const) {
+      expect(
+        check(
+          [scope, 'environmentSnapshot', ENV_PROD.id, templateKind],
+          [{ kind: 'workspace_settings', id: workspace }],
+        ),
+      ).toBe(true)
+      expect(
+        check(
+          [scope, 'environmentSnapshot', ENV_PROD.id, templateKind],
+          [{ kind: 'computer_state', id: runId }],
+        ),
+      ).toBe(true)
+      expect(
+        check([scope, 'environmentSnapshot', ENV_PROD.id, templateKind], [{ kind: 'bot_chat', id: runId }]),
+      ).toBe(false)
+    }
+
+    expect(
+      check([scope, 'environmentInstructions', ENV_PROD.id], [{ kind: 'workspace_settings', id: workspace }]),
+    ).toBe(true)
+    expect(
+      check([scope, 'environmentInstructions', ENV_PROD.id], [{ kind: 'computer_state', id: runId }]),
+    ).toBe(false)
+  })
+
+  it('invalidates threadChanges, threadGitStatus, and threadMachineDetail for matching thread/run/PR events', () => {
+    for (const key of ['threadChanges', 'threadGitStatus'] as const) {
+      expect(check([scope, key, threadId], [{ kind: 'thread', id: threadId }])).toBe(true)
+      expect(check([scope, key, threadId], [{ kind: 'run', id: runId }])).toBe(true)
+      expect(check([scope, key, threadId], [{ kind: 'pull_request_status', id: issueId }])).toBe(true)
+      expect(check([scope, key, threadId], [{ kind: 'thread', id: otherThreadId }])).toBe(false)
+      expect(check([scope, key, threadId], [{ kind: 'schedule_list', id: workspace }])).toBe(false)
+    }
+    expect(check([scope, 'threadMachineDetail', runId], [{ kind: 'run', id: runId }])).toBe(true)
+    expect(check([scope, 'threadMachineDetail', runId], [{ kind: 'thread', id: threadId }])).toBe(true)
+    expect(check([scope, 'threadMachineDetail', runId], [{ kind: 'pull_request_status', id: issueId }])).toBe(
+      false,
+    )
+  })
+
+  it('uses real Mikka LIVE_KINDS (not nonexistent issue kind) for tasks, taskPresentation, threadIssue, and issueThreads', () => {
+    expect(check([scope, 'tasks', issueId], [{ kind: 'issue_document', id: issueId }])).toBe(true)
+    expect(check([scope, 'tasks', issueId], [{ kind: 'issue_members', id: issueId }])).toBe(true)
+    expect(check([scope, 'tasks', issueId], [{ kind: 'issue_relations', id: issueId }])).toBe(true)
+    expect(check([scope, 'tasks', issueId], [{ kind: 'issue', id: issueId }])).toBe(false)
+    expect(check([scope, 'taskPresentation', issueId], [{ kind: 'issue_document', id: issueId }])).toBe(true)
+    expect(check([scope, 'taskPresentation', issueId], [{ kind: 'issue', id: issueId }])).toBe(false)
+    expect(check([scope, 'threadIssue', threadId], [{ kind: 'issue_threads', id: issueId }])).toBe(true)
+    expect(check([scope, 'threadIssue', threadId], [{ kind: 'issue', id: issueId }])).toBe(false)
+    expect(check([scope, 'issueThreads', issueId], [{ kind: 'issue_threads', id: issueId }])).toBe(true)
+    expect(check([scope, 'issueThreads', issueId], [{ kind: 'issue_threads', id: otherIssueId }])).toBe(false)
+    expect(check([scope, 'issueThreads', issueId], [{ kind: 'run', id: runId }])).toBe(true)
+    expect(check([scope, 'issueThreads', issueId], [{ kind: 'bot_chat', id: runId }])).toBe(false)
+  })
+
+  it('invalidates automationDetail and automationHistory on matching schedule/run events', () => {
+    expect(check([scope, 'automationDetail', scheduleId], [{ kind: 'schedule_list', id: workspace }])).toBe(
+      true,
+    )
+    expect(check([scope, 'automationDetail', scheduleId], [{ kind: 'task_run_list', id: workspace }])).toBe(
+      false,
+    )
+    expect(check([scope, 'automationHistory', scheduleId], [{ kind: 'schedule_list', id: workspace }])).toBe(
+      true,
+    )
+    expect(check([scope, 'automationHistory', scheduleId], [{ kind: 'task_run_list', id: workspace }])).toBe(
+      true,
+    )
+    expect(check([scope, 'automationHistory', scheduleId], [{ kind: 'device_list', id: workspace }])).toBe(
+      false,
+    )
+  })
+})

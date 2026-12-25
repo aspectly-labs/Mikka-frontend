@@ -65,6 +65,21 @@ function resolveInitialSection(raw?: string): SectionId {
   return match ? match[0] : 'preferences'
 }
 
+type SettingsProps = {
+  account: Account
+  scope: string
+  preferences: PersonalPreferencesController
+  initialSection?: string
+  bots: Bot[]
+  environments: Environment[]
+  create: () => void
+  createBot: () => void
+  switchTo: (workspace: string, account: string) => void
+  createWorkspace: () => void
+  addAccount: () => void
+  signOut: () => void
+}
+
 export function Settings({
   account,
   scope,
@@ -78,20 +93,7 @@ export function Settings({
   createWorkspace,
   addAccount,
   signOut,
-}: {
-  account: Account
-  scope: string
-  preferences: PersonalPreferencesController
-  initialSection?: string
-  bots: Bot[]
-  environments: Environment[]
-  create: () => void
-  createBot: () => void
-  switchTo: (workspace: string, account: string) => void
-  createWorkspace: () => void
-  addAccount: () => void
-  signOut: () => void
-}) {
+}: SettingsProps) {
   const narrow = useMedia('(max-width: 767px)')
   const [section, setSection] = useState<SectionId>(() => resolveInitialSection(initialSection))
   const [search, setSearch] = useState('')
@@ -243,7 +245,12 @@ export function Settings({
             )}
             {activeSection === 'billing' && <BillingUsagePanel scope={scope} workspaceId={workspaceId} />}
             {activeSection === 'environments' && (
-              <EnvironmentList environments={environments} create={create} />
+              <EnvironmentList
+                environments={environments}
+                create={create}
+                scope={scope}
+                workspaceId={workspaceId}
+              />
             )}
             {activeSection === 'computers' && <ComputersPanel scope={scope} />}
 

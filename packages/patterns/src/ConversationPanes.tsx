@@ -120,21 +120,9 @@ function usePeerTitle(scope: string, id: string) {
   })
 }
 
-export function ConversationPanes({
-  scope,
-  owner,
-  bot,
-  threadId,
-  environments,
-  narrow,
-  selection,
-  sideRequest,
-  conversation,
-  open,
-  title,
-  create,
-}: {
+type ConversationPanesProps = {
   scope: string
+  workspaceId: string
   owner: string
   bot?: Bot
   threadId?: string
@@ -146,7 +134,25 @@ export function ConversationPanes({
   open: OpenView
   title: (view: string) => string
   create: () => void
-}) {
+  onStartThread?: (environmentId: string) => void
+}
+
+export function ConversationPanes({
+  scope,
+  workspaceId,
+  owner,
+  bot,
+  threadId,
+  environments,
+  narrow,
+  selection,
+  sideRequest,
+  conversation,
+  open,
+  title,
+  create,
+  onStartThread,
+}: ConversationPanesProps) {
   const key = scope + ':panes:' + owner
   const [layout, setLayout] = useState(() => restore(key, owner))
   const { main, side, visible, focus, order } = layout
@@ -329,8 +335,14 @@ export function ConversationPanes({
       )
     if (id === 'environments')
       return (
-        <div className="h-full overflow-y-auto px-4">
-          <EnvironmentList environments={environments} create={create} />
+        <div className="capy-scroll h-full px-4">
+          <EnvironmentList
+            environments={environments}
+            create={create}
+            scope={scope}
+            workspaceId={workspaceId}
+            onStartThread={onStartThread}
+          />
         </div>
       )
     if (id.startsWith('thread:')) return conversation(id)

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError, describeError, isUpgradeRequired } from './index'
+import {
+  api,
+  ApiError,
+  describeError,
+  isSafeGitHubFileUrl,
+  isUpgradeRequired,
+  plainTextToTaskDocument,
+} from './index'
 import { detail, threadMessages } from './thread'
 
 const IDS = {
@@ -16,6 +23,9 @@ const IDS = {
   publication: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   artifact: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
   capture: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+  environment: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+  schedule: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+  state: '12121212-1212-4121-8121-121212121212',
 }
 
 const SHA = 'a'.repeat(40)
@@ -1023,5 +1033,1155 @@ describe('Thread Files & Thread Machine', () => {
     expect(describeError(new ApiError(409, 'factoryStopped'))).toContain('已停止')
     expect(describeError(new ApiError(409, 'factoryReplayMismatch'))).toContain('不一致')
     expect(describeError(new ApiError(409, 'factoryRecoveryBudgetExceeded'))).toContain('上限')
+  })
+})
+
+describe('Wave 4 — Git Checkpoint Diffs & Sandbox Controls', () => {
+  it('parses ready/none/tooLarge threadChanges and rejects malformed diff payloads', async () => {
+    const calls: { url: string; headers: Record<string, string>; body?: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({
+          url,
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        if (calls.length === 1) {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              state: 'ready',
+              changes: {
+                additions: 3,
+                deletions: 1,
+                files: [
+                  {
+                    path: 'packages/client/src/workspace.ts',
+                    previousPath: null,
+                    status: 'added',
+                    binary: false,
+                    additions: 2,
+                    deletions: 0,
+                    url: 'https://github.com/aspectly-labs/Mikka/pull/4527/files#diff-' + DIGEST,
+                    blocks: [
+                      {
+                        kind: 'line',
+                        line: { kind: 'added', old: null, new: 1, text: 'export const x = 1' },
+                      },
+                      {
+                        kind: 'line',
+                        line: { kind: 'added', old: null, new: 2, text: 'export const y = 2' },
+                      },
+                    ],
+                  },
+                  {
+                    path: 'packages/client/src/plan.ts',
+                    previousPath: 'packages/client/src/old-plan.ts',
+                    status: 'renamed',
+                    binary: false,
+                    additions: 1,
+                    deletions: 1,
+                    blocks: [
+                      { kind: 'unchanged', count: 14 },
+                      { kind: 'line', line: { kind: 'context', old: 15, new: 15, text: 'const ok = true' } },
+                      { kind: 'line', line: { kind: 'removed', old: 16, new: null, text: 'old()' } },
+                      { kind: 'line', line: { kind: 'added', old: null, new: 16, text: 'next()' } },
+                    ],
+                  },
+                  {
+                    path: 'assets/logo.png',
+                    previousPath: null,
+                    status: 'modified',
+                    binary: true,
+                    additions: 0,
+                    deletions: 0,
+                    blocks: [],
+                  },
+                ],
+              },
+            },
+          })
+        }
+        if (calls.length === 2) return Response.json({ version: 1, ok: true, result: { state: 'none' } })
+        if (calls.length === 3) return Response.json({ version: 1, ok: true, result: { state: 'tooLarge' } })
+        if (calls.length === 4) {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: { state: 'ready', changes: { files: [], additions: 0, deletions: 0 } },
+          })
+        }
+        return Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            state: 'ready',
+            changes: {
+              additions: 0,
+              deletions: 0,
+              files: [
+                {
+                  path: 'a.ts',
+                  previousPath: null,
+                  status: 'renamed',
+                  binary: false,
+                  additions: 0,
+                  deletions: 0,
+                  blocks: [],
+                },
+              ],
+            },
+          },
+        })
+      }),
+    )
+
+    const ready = await api.threadChanges(IDS.run)
+    expect(ready.state).toBe('ready')
+    if (ready.state === 'ready') {
+      expect(ready.changes.files).toHaveLength(3)
+      expect(ready.changes.files[1]).toMatchObject({
+        status: 'renamed',
+        previousPath: 'packages/client/src/old-plan.ts',
+      })
+      expect(ready.changes.files[2]?.binary).toBe(true)
+    }
+    expect(calls[0].headers['X-Mikka-Api-Version']).toBe('1')
+    expect(JSON.parse(calls[0].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'agents.getThreadChanges',
+      args: [null, IDS.run],
+    })
+
+    expect(await api.threadChanges(IDS.run)).toEqual({ state: 'none' })
+    expect(await api.threadChanges(IDS.run)).toEqual({ state: 'tooLarge' })
+    await expect(api.threadChanges(IDS.run)).rejects.toThrow()
+    await expect(api.threadChanges(IDS.run)).rejects.toThrow()
+  })
+
+  it('calls pauseOrResumeThreadMachine (120s timeout) and setThreadMachineKeepAwake with Idempotency-Key', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout')
+    const calls: { headers: Record<string, string>; body?: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        calls.push({
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        if (calls.length === 1) {
+          return Response.json({ version: 1, ok: true, result: { runId: IDS.run, state: 'paused' } })
+        }
+        if (calls.length === 2) {
+          return Response.json({ version: 1, ok: true, result: null })
+        }
+        if (calls.length === 3) {
+          return Response.json({ version: 1, ok: true, result: true })
+        }
+        if (calls.length === 4) {
+          return Response.json({ version: 1, ok: true, result: null })
+        }
+        return Response.json({ version: 1, ok: true, result: 'invalid' })
+      }),
+    )
+
+    expect(await api.threadMachineLifecycle(IDS.run, 'pause', 'idem-life-1')).toEqual({
+      runId: IDS.run,
+      state: 'paused',
+    })
+    expect(timeoutSpy).toHaveBeenCalledWith(120_000)
+    expect(calls[0].headers['X-Mikka-Api-Version']).toBe('1')
+    expect(calls[0].headers['Idempotency-Key']).toBe('idem-life-1')
+    expect(JSON.parse(calls[0].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'agents.pauseOrResumeThreadMachine',
+      args: [null, IDS.run, 'pause'],
+    })
+
+    expect(await api.threadMachineLifecycle(IDS.run, 'resume', 'idem-life-2')).toBeNull()
+
+    expect(await api.threadMachineKeepAwake(IDS.run, true, 'idem-awake-1')).toBe(true)
+    expect(calls[2].headers['Idempotency-Key']).toBe('idem-awake-1')
+    expect(JSON.parse(calls[2].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'agents.setThreadMachineKeepAwake',
+      args: [null, IDS.run, true],
+    })
+
+    expect(await api.threadMachineKeepAwake(IDS.run, false, 'idem-awake-2')).toBeNull()
+    await expect(api.threadMachineKeepAwake(IDS.run, true, 'idem-awake-3')).rejects.toThrow()
+  })
+
+  it('parses online, offline (frozen), and null threadGitStatus and rejects invalid SHAs', async () => {
+    let step = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        step++
+        if (step === 1) {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              ok: true,
+              kind: 'git_status',
+              observedAt: ISO,
+              availability: 'online',
+              commitSha: SHA,
+              workingTreeVersion: DIGEST,
+              branch: {
+                headSha: SHA,
+                baseSha: SHA,
+                branch: 'feat/wave4',
+                detached: false,
+                upstream: { remote: 'origin', branch: 'feat/wave4', ahead: 2, behind: 0 },
+              },
+              entries: [
+                {
+                  path: 'packages/client/src/index.ts',
+                  previousPath: null,
+                  index: 'modified',
+                  worktree: null,
+                  conflicted: false,
+                  untracked: false,
+                  binary: false,
+                  lfs: false,
+                },
+              ],
+              truncated: false,
+            },
+          })
+        }
+        if (step === 2) {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              ok: true,
+              kind: 'git_status',
+              observedAt: ISO,
+              availability: 'offline',
+              frozen: true,
+              reason: 'machine_unavailable',
+              source: 'pull_request',
+              branch: 'feat/wave4',
+              commitSha: SHA,
+              baseSha: SHA,
+              pullRequest: {
+                number: 4527,
+                url: 'https://github.com/aspectly-labs/Mikka/pull/4527',
+                headSha: SHA,
+                state: 'open',
+              },
+              commits: [],
+            },
+          })
+        }
+        if (step === 3) return Response.json({ version: 1, ok: true, result: null })
+        return Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            ok: true,
+            kind: 'git_status',
+            observedAt: ISO,
+            availability: 'online',
+            commitSha: 'not-a-sha',
+            branch: { headSha: 'not-a-sha', baseSha: null, branch: 'main', detached: false, upstream: null },
+            entries: [],
+            truncated: false,
+          },
+        })
+      }),
+    )
+
+    const online = await api.threadGitStatus(IDS.run)
+    expect(online?.availability).toBe('online')
+    if (online?.availability === 'online') {
+      expect(online.branch.branch).toBe('feat/wave4')
+      expect(online.branch.upstream).toEqual({ remote: 'origin', branch: 'feat/wave4', ahead: 2, behind: 0 })
+      expect(online.entries).toHaveLength(1)
+    }
+
+    const offline = await api.threadGitStatus(IDS.run)
+    expect(offline?.availability).toBe('offline')
+    if (offline?.availability === 'offline') {
+      expect(offline.frozen).toBe(true)
+      expect(offline.pullRequest?.number).toBe(4527)
+    }
+
+    expect(await api.threadGitStatus(IDS.run)).toBeNull()
+    await expect(api.threadGitStatus(IDS.run)).rejects.toThrow()
+  })
+})
+
+describe('Wave 4 — Tasks L2/L3 & Automations L2/L3 RPCs', () => {
+  it('converts plain text to ProseMirror doc on saveTask, validates priority changes, and reads issueThreads', async () => {
+    expect(plainTextToTaskDocument('Line 1\n\nLine 2')).toEqual({
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Line 1' }] },
+        { type: 'paragraph' },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Line 2' }] },
+      ],
+    })
+
+    const calls: { headers: Record<string, string>; body?: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        calls.push({
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        const payload = JSON.parse(String(init?.body ?? '{}')) as { action: string }
+        if (payload.action === 'issues.listWorkspaceTaskPage') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              workspaceId: IDS.workspace,
+              reset: false,
+              next: null,
+              items: [
+                {
+                  id: IDS.issue,
+                  title: 'Checkpoint diff',
+                  status: 'doing',
+                  stateId: IDS.state,
+                  issuedIdentifier: 'MIK-42',
+                  priority: 'high',
+                  revision: 2,
+                  canSteer: true,
+                },
+              ],
+            },
+          })
+        }
+        if (payload.action === 'issues.getIssue') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              issue: {
+                id: IDS.issue,
+                title: 'Checkpoint diff',
+                issuedIdentifier: 'MIK-42',
+                status: 'doing',
+                stateId: IDS.state,
+                priority: 'high',
+                revision: 2,
+                canSteer: true,
+                content: plainTextToTaskDocument('Wire real git diff'),
+                metadata: { assignee: { name: 'Alex' }, delegate: null },
+              },
+            },
+          })
+        }
+        if (payload.action === 'issues.saveIssue') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              issue: {
+                id: IDS.issue,
+                title: 'Checkpoint diff v2',
+                issuedIdentifier: 'MIK-42',
+                status: 'review',
+                stateId: IDS.state,
+                priority: 'urgent',
+                revision: 3,
+                content: plainTextToTaskDocument('Updated body'),
+                metadata: { assignee: { name: 'Alex' }, delegate: null },
+              },
+            },
+          })
+        }
+        if (payload.action === 'issues.changeIssuePriority') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: { issue: { id: IDS.issue, priority: 'low', revision: 4 } },
+          })
+        }
+        return Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            threads: [
+              {
+                id: IDS.run,
+                threadId: IDS.run,
+                latestRunId: IDS.run,
+                status: 'running',
+                outcome: null,
+                stopping: false,
+                createdAt: { $mikka: 'date', value: ISO },
+                finishedAt: null,
+                ownedByCurrentUser: true,
+                ownerName: 'Alex',
+                detail: { name: 'Diff worker', agentName: 'Codex', harness: 'codex', summary: 'Working' },
+                question: null,
+                continuation: null,
+              },
+              {
+                id: IDS.attempt,
+                latestRunId: IDS.attempt,
+                status: 'succeeded',
+                stopping: false,
+                createdAt: ISO,
+                finishedAt: ISO,
+                ownedByCurrentUser: false,
+                ownerName: 'Teammate',
+                detail: null,
+                question: null,
+                continuation: null,
+              },
+            ],
+            live: { workspaceId: IDS.workspace },
+            work: null,
+          },
+        })
+      }),
+    )
+
+    const page = await api.tasks(IDS.workspace, null)
+    expect(page.items[0]?.priority).toBe('high')
+
+    const detailView = await api.taskDetail(IDS.issue)
+    expect(detailView.issue).toMatchObject({
+      priority: 'high',
+      revision: 2,
+      stateId: IDS.state,
+      canSteer: true,
+      content: 'Wire real git diff',
+    })
+
+    const saved = await api.saveTask(
+      {
+        id: IDS.issue,
+        revision: 2,
+        workspaceId: IDS.workspace,
+        title: 'Checkpoint diff v2',
+        content: 'Updated body',
+        status: 'review',
+        stateId: IDS.state,
+        priority: 'urgent',
+      },
+      'idem-save-1',
+    )
+    expect(saved.issue).toMatchObject({
+      id: IDS.issue,
+      title: 'Checkpoint diff v2',
+      priority: 'urgent',
+      revision: 3,
+      content: 'Updated body',
+    })
+    expect(calls[2].headers['Idempotency-Key']).toBe('idem-save-1')
+    expect(JSON.parse(calls[2].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'issues.saveIssue',
+      args: [
+        {
+          id: IDS.issue,
+          revision: 2,
+          workspaceId: IDS.workspace,
+          title: 'Checkpoint diff v2',
+          content: plainTextToTaskDocument('Updated body'),
+          status: 'review',
+          stateId: IDS.state,
+          priority: 'urgent',
+        },
+      ],
+    })
+
+    const prio = await api.changeTaskPriority(IDS.issue, 'low', 3, 'idem-prio-1')
+    expect(prio.issue).toEqual({ id: IDS.issue, priority: 'low', revision: 4 })
+    expect(calls[3].headers['Idempotency-Key']).toBe('idem-prio-1')
+
+    const threads = await api.issueThreads(IDS.issue)
+    expect(threads.threads).toHaveLength(2)
+    expect(threads.threads[0]?.createdAt).toBe(ISO)
+    expect(threads.threads[1]?.detail).toBeNull()
+  })
+
+  it('calls automations detail, history, update, delete, and pin RPCs with strict Zod parsing', async () => {
+    const calls: { headers: Record<string, string>; body?: string }[] = []
+    const baseSchedule = {
+      id: IDS.schedule,
+      version: 2,
+      owner_id: 'user-1',
+      owner_name: 'Alex',
+      status: 'active',
+      pinned: true,
+      next_at: { $mikka: 'date', value: ISO },
+      definition: {
+        title: 'Daily triage',
+        timezone: 'UTC',
+        timing: { kind: 'daily', time: '09:00', fold: 'earlier', gap: 'skip' },
+        task: { kind: 'dispatch_task', botId: IDS.bot, prompt: 'Check open PRs', agent: 'codex' },
+        eachRun: 'new_task',
+        misfire: 'skip',
+        maxLatenessMinutes: 60,
+      },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        calls.push({
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        const { action } = JSON.parse(String(init?.body ?? '{}')) as { action: string }
+        if (action === 'automations.getAutomation') {
+          return Response.json({ version: 1, ok: true, result: { automation: baseSchedule } })
+        }
+        if (action === 'automations.automationHistory') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              occurrences: [
+                {
+                  id: IDS.event,
+                  due_at: { $mikka: 'date', value: ISO },
+                  started_at: ISO,
+                  finished_at: ISO,
+                  status: 'succeeded',
+                  attempts: 1,
+                  error: null,
+                  result: { id: IDS.issue, title: 'Daily triage', identifier: 'MIK-99' },
+                },
+              ],
+            },
+          })
+        }
+        if (action === 'automations.updateAutomation') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: { schedule: { ...baseSchedule, version: 3 } },
+          })
+        }
+        if (action === 'automations.deleteAutomation') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: { schedule: { ...baseSchedule, version: 4, deleted: true, status: 'cancelled' } },
+          })
+        }
+        return Response.json({ version: 1, ok: true, result: { pinned: false } })
+      }),
+    )
+
+    const detailRes = await api.automationDetail(IDS.schedule, IDS.workspace)
+    expect(detailRes.automation?.pinned).toBe(true)
+    expect(detailRes.automation?.next_at).toBe(ISO)
+    expect(detailRes.automation?.definition.task?.prompt).toBe('Check open PRs')
+    expect(JSON.parse(calls[0].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'automations.getAutomation',
+      args: [IDS.schedule, IDS.workspace],
+    })
+
+    const histRes = await api.automationHistory(IDS.schedule, IDS.workspace)
+    expect(histRes.occurrences).toHaveLength(1)
+    expect(histRes.occurrences[0]?.due_at).toBe(ISO)
+    expect(histRes.occurrences[0]?.status).toBe('succeeded')
+
+    const updated = await api.updateAutomation(
+      IDS.workspace,
+      {
+        scheduleId: IDS.schedule,
+        version: 2,
+        definition: {
+          title: 'Daily triage v2',
+          timezone: 'UTC',
+          timing: { kind: 'daily', time: '09:30', fold: 'earlier', gap: 'skip' },
+          task: { kind: 'dispatch_task', botId: IDS.bot, prompt: 'Check open PRs + CI', agent: 'codex' },
+          eachRun: 'new_task',
+          misfire: 'skip',
+          maxLatenessMinutes: 60,
+        },
+      },
+      'idem-auto-upd-1',
+    )
+    expect(updated.schedule.version).toBe(3)
+    expect(calls[2].headers['Idempotency-Key']).toBe('idem-auto-upd-1')
+
+    const deleted = await api.deleteAutomation(IDS.workspace, IDS.schedule, 3, 'idem-auto-del-1')
+    expect(deleted.schedule.deleted).toBe(true)
+    expect(calls[3].headers['Idempotency-Key']).toBe('idem-auto-del-1')
+    expect(JSON.parse(calls[3].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'automations.deleteAutomation',
+      args: [{ scheduleId: IDS.schedule, version: 3 }, IDS.workspace],
+    })
+
+    const pinned = await api.pinAutomation(IDS.workspace, IDS.schedule, false, 'idem-auto-pin-1')
+    expect(pinned).toEqual({ pinned: false })
+    expect(calls[4].headers['Idempotency-Key']).toBe('idem-auto-pin-1')
+  })
+})
+
+describe('Wave 4 — Environments L2/L3 Snapshots & Instructions', () => {
+  it('calls environments.getSnapshot & buildSnapshot (180s timeout) with strict templateKind and invariant checks', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout')
+    const calls: { headers: Record<string, string>; body?: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        calls.push({
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        if (calls.length === 1) {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              enabled: true,
+              snapshot: {
+                id: IDS.artifact,
+                revision: 3,
+                templateKind: 'claude',
+                state: 'ready',
+                logTail: 'built ok',
+                expiresAt: ISO,
+              },
+            },
+          })
+        }
+        if (calls.length === 2) {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: { id: IDS.capture, revision: 3 },
+          })
+        }
+        // Invalid invariant: enabled: false with non-null snapshot
+        return Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            enabled: false,
+            snapshot: {
+              id: IDS.artifact,
+              revision: 3,
+              templateKind: 'claude',
+              state: 'ready',
+              logTail: '',
+              expiresAt: ISO,
+            },
+          },
+        })
+      }),
+    )
+
+    const snap = await api.environmentSnapshot(IDS.workspace, IDS.environment)
+    expect(snap).toMatchObject({ enabled: true, snapshot: { id: IDS.artifact, state: 'ready', revision: 3 } })
+    expect(JSON.parse(calls[0].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'environments.getSnapshot',
+      args: [{ workspaceId: IDS.workspace, environmentId: IDS.environment, templateKind: 'claude' }],
+    })
+
+    const built = await api.buildEnvironmentSnapshot(IDS.workspace, IDS.environment, 'idem-snap-1', 'codex')
+    expect(built).toEqual({ id: IDS.capture, revision: 3 })
+    expect(timeoutSpy).toHaveBeenCalledWith(180_000)
+    expect(calls[1].headers['X-Mikka-Api-Version']).toBe('1')
+    expect(calls[1].headers['Idempotency-Key']).toBe('idem-snap-1')
+    expect(JSON.parse(calls[1].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'environments.buildSnapshot',
+      args: [{ workspaceId: IDS.workspace, environmentId: IDS.environment, templateKind: 'codex' }],
+    })
+
+    await expect(api.environmentSnapshot(IDS.workspace, IDS.environment)).rejects.toThrow()
+  })
+
+  it('reads and saves environment instructions via GET/PATCH with Stripe headers and tenant verification', async () => {
+    const calls: { url: string; method: string; headers: Record<string, string>; body?: string }[] = []
+    const baseView = {
+      workspaceId: IDS.workspace,
+      environmentId: IDS.environment,
+      name: 'Cloud Default',
+      instructions: 'Run pnpm verify before finishing',
+      charCount: 32,
+      maxChars: 2000,
+      revision: 4,
+      archived: false,
+      canEdit: true,
+      source: 'environment',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({
+          url,
+          method: init?.method ?? 'GET',
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        if (calls.length === 1) return Response.json(baseView)
+        if (calls.length === 2) {
+          return Response.json({
+            ...baseView,
+            instructions: 'Use Node 24',
+            charCount: 11,
+            revision: 5,
+          })
+        }
+        if (calls.length === 3) {
+          return Response.json({ ...baseView, workspaceId: IDS.bot })
+        }
+        return new Response(JSON.stringify({ error: 'projectResourceConflict' }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'req_env_409' },
+        })
+      }),
+    )
+
+    const loaded = await api.environmentInstructions(IDS.workspace, IDS.environment)
+    expect(loaded).toEqual(baseView)
+    expect(calls[0]).toMatchObject({
+      url: '/mikka/api/workspaces/' + IDS.workspace + '/environments/' + IDS.environment + '/instructions',
+      method: 'GET',
+    })
+    expect(calls[0].headers['X-Mikka-Api-Version']).toBe('1')
+
+    const saved = await api.saveEnvironmentInstructions(
+      IDS.workspace,
+      IDS.environment,
+      'Use Node 24',
+      'idem-inst-1',
+      4,
+    )
+    expect(saved.revision).toBe(5)
+    expect(saved.instructions).toBe('Use Node 24')
+    expect(calls[1]).toMatchObject({
+      url: '/mikka/api/workspaces/' + IDS.workspace + '/environments/' + IDS.environment + '/instructions',
+      method: 'PATCH',
+    })
+    expect(calls[1].headers['X-Mikka-Api-Version']).toBe('1')
+    expect(calls[1].headers['Idempotency-Key']).toBe('idem-inst-1')
+    expect(JSON.parse(calls[1].body ?? '{}')).toEqual({ instructions: 'Use Node 24', revision: 4 })
+
+    // Tenant mismatch must fail closed
+    await expect(api.environmentInstructions(IDS.workspace, IDS.environment)).rejects.toThrow()
+
+    // 409 conflict with X-Request-Id
+    let caught: unknown
+    try {
+      await api.saveEnvironmentInstructions(IDS.workspace, IDS.environment, 'Retry', 'idem-inst-2', 4)
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(ApiError)
+    expect(caught).toMatchObject({ status: 409, code: 'projectResourceConflict', requestId: 'req_env_409' })
+    expect(describeError(caught)).toContain('刷新')
+  })
+
+  it('fails closed on HTTP 426 across all Wave 4 RPC and REST endpoints with X-Request-Id', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { code: 'hosted_api_upgrade_required' } }), {
+            status: 426,
+            headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'req_426_w4' },
+          }),
+      ),
+    )
+
+    for (const call of [
+      () => api.threadChanges(IDS.run),
+      () => api.threadMachineDetail(IDS.run),
+      () => api.threadMachineLifecycle(IDS.run, 'pause', 'idem-426-1'),
+      () => api.threadMachineKeepAwake(IDS.run, true, 'idem-426-2'),
+      () => api.threadGitStatus(IDS.run),
+      () => api.changeTaskPriority(IDS.issue, 'high', 1, 'idem-426-3'),
+      () => api.issueThreads(IDS.issue),
+      () => api.automationDetail(IDS.schedule, IDS.workspace),
+      () => api.automationHistory(IDS.schedule, IDS.workspace),
+      () => api.pinAutomation(IDS.workspace, IDS.schedule, true, 'idem-426-4'),
+      () => api.environmentSnapshot(IDS.workspace, IDS.environment),
+      () => api.buildEnvironmentSnapshot(IDS.workspace, IDS.environment, 'idem-426-5'),
+      () => api.environmentInstructions(IDS.workspace, IDS.environment),
+      () => api.saveEnvironmentInstructions(IDS.workspace, IDS.environment, 'hi', 'idem-426-6'),
+    ]) {
+      let caught: unknown
+      try {
+        await call()
+      } catch (error) {
+        caught = error
+      }
+      expect(isUpgradeRequired(caught)).toBe(true)
+      expect(caught).toMatchObject({
+        status: 426,
+        code: 'hosted_api_upgrade_required',
+        requestId: 'req_426_w4',
+      })
+      expect(describeError(caught)).toBe('请刷新页面以更新客户端')
+    }
+
+    expect(describeError(new ApiError(400, 'issueStale'))).toContain('刷新')
+    expect(describeError(new ApiError(400, 'personalInstructionsTooLong'))).toContain('2000')
+    expect(describeError(new ApiError(409, 'projectArchived'))).toContain('归档')
+    expect(describeError(new ApiError(401, 'SESSION_NOT_FRESH'))).toContain('重新验证')
+  })
+})
+
+describe('Wave 4 Round 2 — Boundary Parsing, Persisted Keep-Awake & Full Schedule Preservation', () => {
+  it('sanitizes ChangedFile.url once at the Zod boundary and exports isSafeGitHubFileUrl', async () => {
+    const unsafeScheme = 'java' + 'script:alert(1)'
+    expect(isSafeGitHubFileUrl('https://github.com/aspectly-labs/Mikka/pull/4527/files#diff-' + DIGEST)).toBe(
+      true,
+    )
+    expect(isSafeGitHubFileUrl('  https://github.com/aspectly-labs/Mikka/blob/main/README.md  ')).toBe(true)
+    expect(isSafeGitHubFileUrl(unsafeScheme)).toBe(false)
+    expect(isSafeGitHubFileUrl('http://github.com/aspectly-labs/Mikka/pull/1/files')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://github.com.evil.com/aspectly-labs/Mikka')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://user:pass@github.com/aspectly-labs/Mikka')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://github.com:8443/aspectly-labs/Mikka')).toBe(false)
+    expect(isSafeGitHubFileUrl('https://github.com/only-owner')).toBe(false)
+    expect(isSafeGitHubFileUrl(null)).toBe(false)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            state: 'ready',
+            changes: {
+              additions: 1,
+              deletions: 0,
+              files: [
+                {
+                  path: 'safe.ts',
+                  previousPath: null,
+                  status: 'modified',
+                  binary: false,
+                  additions: 1,
+                  deletions: 0,
+                  blocks: [],
+                  url: '  https://github.com/aspectly-labs/Mikka/pull/4527/files#diff-' + DIGEST + '  ',
+                },
+                {
+                  path: 'unsafe.ts',
+                  previousPath: null,
+                  status: 'modified',
+                  binary: false,
+                  additions: 0,
+                  deletions: 0,
+                  blocks: [],
+                  url: unsafeScheme,
+                },
+              ],
+            },
+          },
+        }),
+      ),
+    )
+
+    const result = await api.threadChanges(IDS.run)
+    expect(result.state).toBe('ready')
+    if (result.state === 'ready') {
+      expect(result.changes.files[0]?.url).toBe(
+        'https://github.com/aspectly-labs/Mikka/pull/4527/files#diff-' + DIGEST,
+      )
+      expect(result.changes.files[1]?.url).toBeUndefined()
+    }
+  })
+
+  it('fetches persisted keepAwake via agents.getThreadMachineDetail and rejects invalid timestamps', async () => {
+    const calls: { body?: string; headers: Record<string, string> }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        calls.push({
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: typeof init?.body === 'string' ? init.body : undefined,
+        })
+        if (calls.length === 1) {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              state: 'running',
+              spec: {
+                sandboxId: 'sbx-live-1',
+                snapshotId: 'snap-base',
+                filesystemSnapshotId: 'fs-1',
+                deviceId: null,
+                repoId: IDS.artifact,
+                targetId: null,
+              },
+              metrics: {
+                epoch: 2,
+                lastActiveAt: ISO,
+                createdAt: ISO,
+                endedAt: null,
+                workerLeaseUntil: ISO,
+              },
+              keepAwake: true,
+              repo: {
+                name: 'aspectly-labs/Mikka',
+                baseBranch: 'main',
+                remoteUrl: 'https://github.com/aspectly-labs/Mikka.git',
+              },
+              worktreePath: '/workspace/Mikka',
+            },
+          })
+        }
+        if (calls.length === 2) return Response.json({ version: 1, ok: true, result: null })
+        return Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            state: 'running',
+            spec: {
+              sandboxId: null,
+              snapshotId: 'snap-base',
+              filesystemSnapshotId: null,
+              deviceId: null,
+              repoId: null,
+              targetId: null,
+            },
+            metrics: {
+              epoch: 1,
+              lastActiveAt: 'not-a-timestamp',
+              createdAt: ISO,
+              endedAt: null,
+              workerLeaseUntil: null,
+            },
+            keepAwake: false,
+            repo: null,
+            worktreePath: null,
+          },
+        })
+      }),
+    )
+
+    const live = await api.threadMachineDetail(IDS.run)
+    expect(live).toMatchObject({ state: 'running', keepAwake: true, worktreePath: '/workspace/Mikka' })
+    expect(calls[0].headers['X-Mikka-Api-Version']).toBe('1')
+    expect(JSON.parse(calls[0].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'agents.getThreadMachineDetail',
+      args: [null, IDS.run],
+    })
+
+    expect(await api.threadMachineDetail(IDS.run)).toBeNull()
+    await expect(api.threadMachineDetail(IDS.run)).rejects.toThrow()
+  })
+
+  it('preserves full backend automation definition fields through schedule parse and updateAutomation', async () => {
+    const richDefinition = {
+      title: 'PR Review Bot',
+      timezone: 'Asia/Shanghai',
+      description: 'Reviews PRs on push',
+      timing: { kind: 'manual' as const },
+      task: {
+        kind: 'dispatch_task' as const,
+        botId: IDS.bot,
+        prompt: 'Review PR carefully',
+        agent: 'codex' as const,
+        title: 'PR review',
+        destination: { kind: 'workspace', workspaceId: IDS.workspace },
+        profileId: IDS.artifact,
+        outcome: 'pull_request',
+        futureTaskField: 'kept',
+      },
+      environmentId: IDS.environment,
+      singleThreadId: IDS.run,
+      model: { id: 'gpt-5', effort: 'high' },
+      machineSize: 'standard-2',
+      runs: { pin: true as const },
+      eachRun: 'existing_thread' as const,
+      misfire: 'skip' as const,
+      maxLatenessMinutes: 60,
+      maxConcurrent: 2,
+      maxRunsPerDay: 20,
+      events: [{ source: 'github', event: 'pull_request_opened', repositories: ['v2/github.com/a/b'] }],
+      webhook: { batchMinutes: 5 },
+      notify: { slack: { channel: 'C123456', locale: 'zh-CN' as const, quiet: true } },
+      futureDefField: { nested: true },
+    }
+    const calls: { body?: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        calls.push({ body: typeof init?.body === 'string' ? init.body : undefined })
+        const { action } = JSON.parse(String(init?.body ?? '{}')) as { action: string }
+        if (action === 'automations.getAutomation') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              automation: {
+                id: IDS.schedule,
+                version: 5,
+                owner_id: 'user-1',
+                status: 'active',
+                next_at: null,
+                definition: richDefinition,
+              },
+            },
+          })
+        }
+        return Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            schedule: {
+              id: IDS.schedule,
+              version: 6,
+              owner_id: 'user-1',
+              status: 'active',
+              next_at: null,
+              definition: { ...richDefinition, title: 'PR Review Bot v2' },
+            },
+          },
+        })
+      }),
+    )
+
+    const loaded = await api.automationDetail(IDS.schedule, IDS.workspace)
+    expect(loaded.automation?.definition).toEqual(richDefinition)
+
+    const patchedDef = {
+      ...loaded.automation!.definition,
+      title: 'PR Review Bot v2',
+      task: {
+        ...loaded.automation!.definition.task!,
+        kind: 'dispatch_task' as const,
+        botId: IDS.bot,
+        prompt: 'Review PR + tests',
+      },
+      misfire: loaded.automation!.definition.misfire ?? 'skip',
+      maxLatenessMinutes: loaded.automation!.definition.maxLatenessMinutes ?? 60,
+    }
+    await api.updateAutomation(
+      IDS.workspace,
+      { scheduleId: IDS.schedule, version: 5, definition: patchedDef },
+      'idem-preserve-1',
+    )
+    const sent = JSON.parse(calls[1].body ?? '{}') as {
+      args: [{ definition: Record<string, unknown> }, string]
+    }
+    expect(sent.args[0].definition).toMatchObject({
+      title: 'PR Review Bot v2',
+      singleThreadId: IDS.run,
+      eachRun: 'existing_thread',
+      model: { id: 'gpt-5', effort: 'high' },
+      machineSize: 'standard-2',
+      runs: { pin: true },
+      maxConcurrent: 2,
+      maxRunsPerDay: 20,
+      events: richDefinition.events,
+      webhook: { batchMinutes: 5 },
+      notify: richDefinition.notify,
+      futureDefField: { nested: true },
+    })
+    expect(sent.args[0].definition.task).toMatchObject({
+      prompt: 'Review PR + tests',
+      destination: richDefinition.task.destination,
+      profileId: IDS.artifact,
+      outcome: 'pull_request',
+      futureTaskField: 'kept',
+    })
+  })
+
+  it('allows title-only saveTask without content, requires revision on taskDetail, and validates snapshot expiresAt ISO', async () => {
+    const calls: { body?: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        calls.push({ body: typeof init?.body === 'string' ? init.body : undefined })
+        const { action } = JSON.parse(String(init?.body ?? '{}')) as { action: string }
+        if (action === 'issues.saveIssue') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              issue: {
+                id: IDS.issue,
+                title: 'Renamed title',
+                status: 'doing',
+                priority: 'high',
+                revision: 3,
+              },
+            },
+          })
+        }
+        if (action === 'issues.getIssue') {
+          return Response.json({
+            version: 1,
+            ok: true,
+            result: {
+              issue: {
+                id: IDS.issue,
+                title: 'Missing rev',
+                issuedIdentifier: 'MIK-1',
+                status: 'todo',
+                content: { type: 'doc', content: [{ type: 'paragraph' }] },
+                metadata: { assignee: null, delegate: null },
+              },
+            },
+          })
+        }
+        return Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            enabled: true,
+            snapshot: {
+              id: IDS.artifact,
+              revision: 1,
+              templateKind: 'claude',
+              state: 'ready',
+              logTail: '',
+              expiresAt: 'not-an-iso-date',
+            },
+          },
+        })
+      }),
+    )
+
+    const saved = await api.saveTask(
+      {
+        id: IDS.issue,
+        revision: 2,
+        workspaceId: IDS.workspace,
+        title: 'Renamed title',
+        status: 'doing',
+        priority: 'high',
+      },
+      'idem-title-only-1',
+    )
+    expect(saved.issue).toMatchObject({ id: IDS.issue, title: 'Renamed title', revision: 3 })
+    expect(JSON.parse(calls[0].body ?? '{}')).toEqual({
+      version: 1,
+      action: 'issues.saveIssue',
+      args: [
+        {
+          id: IDS.issue,
+          revision: 2,
+          workspaceId: IDS.workspace,
+          title: 'Renamed title',
+          content: { type: 'doc', content: [{ type: 'paragraph' }] },
+          status: 'doing',
+          priority: 'high',
+        },
+      ],
+    })
+
+    await expect(api.taskDetail(IDS.issue)).rejects.toThrow()
+    await expect(api.environmentSnapshot(IDS.workspace, IDS.environment)).rejects.toThrow()
   })
 })

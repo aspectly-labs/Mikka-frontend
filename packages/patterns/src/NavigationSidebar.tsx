@@ -320,10 +320,8 @@ export function NavigationSidebar({
             >
               {Array.from(account.workspace.name)[0]?.toUpperCase()}
             </span>
-            <span className="line-clamp-2 whitespace-normal wrap-anywhere font-semibold">
-              {account.workspace.name}
-            </span>
-            <ChevronDown />
+            <span className="min-w-0 truncate font-semibold">{account.workspace.name}</span>
+            <ChevronDown aria-hidden="true" />
           </DropdownMenu>
         </div>
         <Icon
