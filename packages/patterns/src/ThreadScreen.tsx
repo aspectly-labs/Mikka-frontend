@@ -14,7 +14,7 @@ import { Composer, type Draft } from './Composer'
 import { MessageRenderer } from './MessageRenderer'
 import { BotChat } from './BotChat'
 import { FactoryFlowBar } from './FactoryFlow'
-import { Notice } from './controls'
+import { Notice, useIntentKey } from './controls'
 
 type Props = {
   account: Account
@@ -41,6 +41,7 @@ export function ThreadScreen({
 
 function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
   const client = useQueryClient()
+  const intents = useIntentKey()
   const key = [scope, 'thread', threadId]
   const history = useQuery({
     queryKey: key,
@@ -90,7 +91,9 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     },
   })
   const stop = useMutation({
-    mutationFn: (current: Detail) => api.stopThread(threadId, current),
+    mutationFn: (current: Detail) =>
+      api.stopThread(threadId, current, intents.keyFor('stop:' + current.thread.latestRunId)),
+    onSuccess: (_, current) => intents.clear('stop:' + current.thread.latestRunId),
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: key })
     },
@@ -107,9 +110,15 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     historyPage: { before },
   } = view
   const working = ['running', 'queued', 'starting', 'preparing', 'finishing'].includes(thread.status)
+  const pullsState =
+    !thread.ownedByCurrentUser || pulls.error || pulls.data === null
+      ? 'unavailable'
+      : pulls.isPending
+        ? 'loading'
+        : 'ready'
   return (
     <div className="flex flex-1 flex-col min-h-0">
-      <FactoryFlowBar view={view} pulls={pulls.error ? null : pulls.data} />
+      <FactoryFlowBar view={view} pulls={pulls.error ? null : pulls.data} pullsState={pullsState} />
       <div
         ref={log}
         className="flex-1 overflow-auto"

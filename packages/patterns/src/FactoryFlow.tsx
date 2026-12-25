@@ -3,7 +3,8 @@ import { ExternalLink, Check, CircleAlert, LoaderCircle } from 'lucide-react'
 
 export type FactoryStage = 'triage' | 'spec' | 'implement' | 'review' | 'handoff' | 'completed' | 'cancelled'
 
-export type FactoryOutcome = 'answer' | 'delivery'
+export type FactoryOutcome = 'answer' | 'delivery' | 'pending' | 'unknown'
+export type PullsReadState = 'loading' | 'unavailable' | 'ready'
 
 export type FactoryProjection = {
   outcome: FactoryOutcome
@@ -12,7 +13,6 @@ export type FactoryProjection = {
   needsYou?: string
   pullUrl?: string
   toolCount: number
-  summary: string
 }
 
 const labels: Record<FactoryStage, string> = {
@@ -28,7 +28,11 @@ const labels: Record<FactoryStage, string> = {
 const activeStatuses = new Set(['running', 'queued', 'starting', 'preparing', 'finishing'])
 const pullPattern = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/
 
-export function projectWarpFactory(view: Detail, pulls?: Pull[] | null): FactoryProjection {
+export function projectWarpFactory(
+  view: Detail,
+  pulls?: Pull[] | null,
+  pullsState: PullsReadState = pulls === undefined ? 'loading' : pulls === null ? 'unavailable' : 'ready',
+): FactoryProjection {
   const status = view.thread.status
   const working = activeStatuses.has(status)
   const toolCount = view.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
@@ -38,43 +42,58 @@ export function projectWarpFactory(view: Detail, pulls?: Pull[] | null): Factory
     outcome: FactoryOutcome,
     stage: FactoryStage,
     stages: FactoryStage[],
-    summary: string,
     extra?: Pick<FactoryProjection, 'needsYou' | 'pullUrl'>,
-  ): FactoryProjection => ({ outcome, stage, stages, toolCount, summary, ...extra })
+  ): FactoryProjection => ({ outcome, stage, stages, toolCount, ...extra })
 
-  if (toolCount === 0 && list.length === 0) {
-    if (status === 'cancelled')
-      return make('answer', 'cancelled', ['triage', 'cancelled'], '快速问答 · 已取消')
+  // Delivery with PR evidence: never fabricate 'review' without backend review verdict evidence.
+  if (list.length > 0) {
+    if (list.every((p) => p.state === 'merged')) {
+      return make('delivery', 'completed', ['triage', 'implement', 'handoff', 'completed'])
+    }
+    if (openPull) {
+      return make('delivery', 'handoff', ['triage', 'implement', 'handoff'], {
+        needsYou: 'PR 待审',
+        pullUrl: pullPattern.test(openPull.url) ? openPull.url : undefined,
+      })
+    }
+    // Closed without merging is not completed per Warp Factory rule 5.
+    return make('delivery', 'handoff', ['triage', 'implement', 'handoff'], { needsYou: 'PR 已关闭' })
+  }
+
+  if (toolCount > 0) {
+    if (status === 'cancelled') return make('delivery', 'cancelled', ['triage', 'implement', 'cancelled'])
     if (status === 'failed')
-      return make('answer', 'triage', ['triage'], '快速问答 · 需要处理', { needsYou: '执行失败' })
-    if (working) return make('answer', 'triage', ['triage'], '快速问答 · 直接回复')
-    return make('answer', 'completed', ['triage', 'completed'], '直接答复完成')
+      return make('delivery', 'implement', ['triage', 'implement'], { needsYou: '执行失败' })
+    if (working) return make('delivery', 'implement', ['triage', 'implement'])
+    return make('delivery', 'completed', ['triage', 'implement', 'completed'])
   }
 
-  if (list.length > 0 && list.every((p) => p.state === 'merged')) {
-    return make(
-      'delivery',
-      'completed',
-      ['triage', 'implement', 'review', 'handoff', 'completed'],
-      'PR 已合并',
-    )
+  // Zero-tool failed run is a failure, not a completed Q&A answer.
+  if (status === 'failed') return make('unknown', 'triage', ['triage'], { needsYou: '执行失败' })
+  if (status === 'cancelled') return make('unknown', 'cancelled', ['triage', 'cancelled'])
+
+  // Avoid flashing or falsely claiming 快速问答 while pulls are loading or inaccessible (non-owned thread).
+  if (pullsState === 'loading') return make('pending', 'triage', ['triage'])
+  if (pullsState === 'unavailable') {
+    return working
+      ? make('unknown', 'triage', ['triage'])
+      : make('unknown', 'completed', ['triage', 'completed'])
   }
-  if (openPull) {
-    return make('delivery', 'handoff', ['triage', 'implement', 'review', 'handoff'], '等待审阅 PR 并合并', {
-      needsYou: 'PR 待审',
-      pullUrl: pullPattern.test(openPull.url) ? openPull.url : undefined,
-    })
-  }
-  if (status === 'cancelled')
-    return make('delivery', 'cancelled', ['triage', 'implement', 'cancelled'], '已取消')
-  if (status === 'failed')
-    return make('delivery', 'implement', ['triage', 'implement'], '实现失败', { needsYou: '执行失败' })
-  if (working) return make('delivery', 'implement', ['triage', 'implement'], '正在实现与验证')
-  return make('delivery', 'completed', ['triage', 'implement', 'completed'], '已完成实现与检查')
+
+  if (working) return make('answer', 'triage', ['triage'])
+  return make('answer', 'completed', ['triage', 'completed'])
 }
 
-export function FactoryFlowBar({ view, pulls }: { view: Detail; pulls?: Pull[] | null }) {
-  const flow = projectWarpFactory(view, pulls)
+export function FactoryFlowBar({
+  view,
+  pulls,
+  pullsState,
+}: {
+  view: Detail
+  pulls?: Pull[] | null
+  pullsState: PullsReadState
+}) {
+  const flow = projectWarpFactory(view, pulls, pullsState)
   const working = activeStatuses.has(view.thread.status)
   return (
     <section
@@ -85,9 +104,11 @@ export function FactoryFlowBar({ view, pulls }: { view: Detail; pulls?: Pull[] |
       className="flex flex-wrap items-center justify-between gap-2 border-b bg-sidebar px-4 py-2 text-xs"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-md border bg-background px-2 py-1 font-medium text-foreground">
-          {flow.outcome === 'answer' ? '快速问答' : '代码与交付'}
-        </span>
+        {flow.outcome === 'answer' && (
+          <span className="rounded-md border bg-background px-2 py-1 font-medium text-foreground">
+            快速问答
+          </span>
+        )}
         <ol className="flex flex-wrap items-center gap-1" aria-label="已执行阶段">
           {flow.stages.map((stage, index) => {
             const current = stage === flow.stage
@@ -115,26 +136,25 @@ export function FactoryFlowBar({ view, pulls }: { view: Detail; pulls?: Pull[] |
             )
           })}
         </ol>
-        {flow.needsYou && (
+      </div>
+      {flow.pullUrl ? (
+        <a
+          href={flow.pullUrl}
+          target="_blank"
+          rel="noreferrer"
+          data-variant="primary"
+          className="btn text-xs"
+        >
+          查看 PR 并合并
+          <ExternalLink aria-hidden="true" />
+        </a>
+      ) : (
+        flow.needsYou && (
           <span role="status" className="rounded-md bg-muted px-2 py-1 font-medium text-foreground">
             需要你 · {flow.needsYou}
           </span>
-        )}
-      </div>
-      <div className="flex items-center gap-2">
-        <span className="text-muted-foreground">{flow.summary}</span>
-        {flow.pullUrl && (
-          <a
-            href={flow.pullUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="btn bg-primary text-primary-foreground text-xs"
-          >
-            查看 PR 并合并
-            <ExternalLink aria-hidden="true" />
-          </a>
-        )}
-      </div>
+        )
+      )}
     </section>
   )
 }

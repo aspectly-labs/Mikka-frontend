@@ -1,18 +1,11 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  api,
-  ApiError,
-  type Account,
-  type Bot,
-  type Environment,
-  type Schedule,
-  type TaskCursor,
-} from '@mikka/client'
+import { api, type Account, type Bot, type Environment, type TaskCursor } from '@mikka/client'
 import { Button, Modal, Input, Picker } from '@mikka/ui'
 import { Plus, ChevronDown, Play, Pause } from 'lucide-react'
-import { Notice } from './controls'
+import { Notice, useIntentKey } from './controls'
 import { agents } from './NewThread'
+import type { useScheduleActions } from './schedule'
 
 type PlanningProps = { scope: string; account: Account; bots: Bot[]; environments: Environment[] }
 const categories = {
@@ -244,6 +237,7 @@ function Tasks({ scope, workspace }: { scope: string; workspace: string }) {
     queryKey: [scope, 'states'],
     queryFn: ({ signal }) => api.states(workspace, signal),
   })
+  const intents = useIntentKey()
   const move = useMutation({
     mutationFn: ({
       id,
@@ -255,7 +249,15 @@ function Tasks({ scope, workspace }: { scope: string; workspace: string }) {
       revision: number
       stateId: string
       status: string
-    }) => api.moveTask(id, revision, stateId, status),
+    }) =>
+      api.moveTask(
+        id,
+        revision,
+        stateId,
+        status,
+        intents.keyFor('move:' + id + ':' + revision + ':' + stateId),
+      ),
+    onSuccess: (_, { id, revision, stateId }) => intents.clear('move:' + id + ':' + revision + ':' + stateId),
     onSettled: () => client.invalidateQueries({ queryKey }),
   })
   if (list.error || states.error)
@@ -325,53 +327,6 @@ function Tasks({ scope, workspace }: { scope: string; workspace: string }) {
       )}
     </>
   )
-}
-
-// The server checks the current version before looking up a run by schedule
-// and request ID. Keep only the ID when the outcome is uncertain.
-export function useScheduleActions(scope: string, workspace: string) {
-  const client = useQueryClient()
-  const unresolved = useRef(new Map<string, string>())
-  const storageKey = (id: string) => scope + ':manual-run:' + id
-  function clear(id: string, requestId: string) {
-    if (unresolved.current.get(id) !== requestId) return
-    unresolved.current.delete(id)
-    try {
-      sessionStorage.removeItem(storageKey(id))
-    } catch {
-      /* Storage can be disabled by the browser. */
-    }
-  }
-  const change = useMutation({
-    mutationFn: ({ item, requestId }: { item: Schedule; requestId?: string; retry?: boolean }) =>
-      api.changeSchedule(workspace, item, requestId),
-    onSuccess: (_, { item, requestId }) => {
-      if (requestId) clear(item.id, requestId)
-    },
-    onError: (error, { item, requestId, retry }) => {
-      // A rejected retry cannot rule out success of an earlier attempt.
-      if (requestId && !retry && error instanceof ApiError && error.code === 'scheduleVersionConflict')
-        clear(item.id, requestId)
-    },
-    onSettled: () => client.invalidateQueries({ queryKey: [scope, 'schedules'] }),
-  })
-  function run(item: Schedule) {
-    let prior = unresolved.current.get(item.id)
-    try {
-      prior ??= sessionStorage.getItem(storageKey(item.id)) ?? undefined
-    } catch {
-      /* Use the in-memory record. */
-    }
-    const requestId = prior ?? crypto.randomUUID()
-    unresolved.current.set(item.id, requestId)
-    try {
-      sessionStorage.setItem(storageKey(item.id), requestId)
-    } catch {
-      /* Keep the ID in memory when storage is unavailable. */
-    }
-    change.mutate({ item, requestId, retry: !!prior })
-  }
-  return { ...change, run }
 }
 
 function Schedules({

@@ -120,14 +120,20 @@ async function rpc<T>(
     idempotencyKey,
   )
   const { result } = envelope.parse(data)
-  const failure = z.object({ error: z.string() }).safeParse(result)
+  const failure = z
+    .object({
+      error: z.union([z.string(), z.object({ code: z.string(), requestId: z.optional(z.string()) })]),
+    })
+    .safeParse(result)
   if (failure.success) {
-    const code = failure.data.error
-    if (code === 'authRequired') throw new ApiError(401, code, requestId)
-    if (['botNotFound', 'workspaceAccessDenied'].includes(code)) throw new ApiError(403, code, requestId)
+    const err = failure.data.error
+    const code = typeof err === 'string' ? err : err.code
+    const rid = (typeof err === 'string' ? '' : (err.requestId ?? '')) || requestId
+    if (code === 'authRequired') throw new ApiError(401, code, rid)
+    if (['botNotFound', 'workspaceAccessDenied'].includes(code)) throw new ApiError(403, code, rid)
     if (code === 'update_required' || code === 'hosted_api_upgrade_required')
-      throw new ApiError(426, code, requestId)
-    throw new ApiError(400, code, requestId)
+      throw new ApiError(426, code, rid)
+    throw new ApiError(400, code, rid)
   }
   return schema.parse(result)
 }
@@ -278,7 +284,7 @@ export const api = {
       ],
       requestId,
     ),
-  changeSchedule: (workspace: string, item: plan.Schedule, requestId?: string) => {
+  changeSchedule: (workspace: string, item: plan.Schedule, requestId?: string, idempotencyKey?: string) => {
     const action = requestId
       ? 'runAutomationNow'
       : item.status === 'active'
@@ -288,7 +294,7 @@ export const api = {
       z.object({ schedule: plan.schedule }),
       'automations.' + action,
       [{ scheduleId: item.id, version: item.version, requestId }, workspace],
-      requestId,
+      idempotencyKey ?? requestId,
     )
   },
   timeZone: (signal?: AbortSignal) => rpc(work.zone, 'preferences.getTimeZoneSetting', [], signal),
@@ -322,7 +328,7 @@ export const api = {
     idempotencyKey?: string,
   ) =>
     mutateRpc(
-      z.unknown(),
+      z.nullable(z.object({ archived: z.boolean(), pinned: z.boolean() })),
       'task-runs.setConversationOrganization',
       [
         { kind: 'run', id: directoryId },

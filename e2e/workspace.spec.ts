@@ -856,7 +856,7 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
   const editor = page.getByRole('textbox', { name: '消息', exact: true })
   await editor.fill('主对话草稿')
   const side = page.getByRole('navigation', { name: '侧栏标签' })
-  const main = page.getByRole('navigation', { name: '对话标签' })
+  const main = page.getByRole('navigation', { name: '线程标签' })
   const nav = page.getByRole('navigation', { name: '工作区', exact: true })
   const width = () => side.evaluate((el) => el.parentElement!.getBoundingClientRect().width)
   await expect
@@ -924,7 +924,7 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
   await reloadedThread.click()
   await expect(reloadedThread).toBeFocused()
   await page.setViewportSize({ width: 1440, height: 901 })
-  const addMain = main.getByRole('button', { name: '对话标签添加工具', exact: true })
+  const addMain = main.getByRole('button', { name: '线程标签添加工具', exact: true })
   await addMain.click()
   await expect(addMain).toBeFocused()
   const mainTools = main.getByRole('button', { name: '主区工具', exact: true })
@@ -968,7 +968,7 @@ test('a merged side tab closes to the first survivor in the latest order', async
   await button(page, '打开PR').click()
   await expect(page.getByRole('heading', { name: 'PR' })).toBeVisible()
   await page.setViewportSize({ width: 767, height: 820 })
-  const merged = page.getByRole('navigation', { name: '对话标签' })
+  const merged = page.getByRole('navigation', { name: '线程标签' })
   const order = () =>
     merged
       .getByRole('button')
@@ -993,8 +993,8 @@ test('focus stays on the close control across the merged breakpoint', async ({ p
   await mockWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
-  const main = page.getByRole('navigation', { name: '对话标签' })
-  await main.getByRole('button', { name: '对话标签添加工具', exact: true }).click()
+  const main = page.getByRole('navigation', { name: '线程标签' })
+  await main.getByRole('button', { name: '线程标签添加工具', exact: true }).click()
   const mainTools = main.getByRole('button', { name: '主区工具', exact: true })
   await expect(mainTools).toHaveAttribute('aria-current', 'page')
   await page.setViewportSize({ width: 767, height: 820 })
@@ -1082,7 +1082,7 @@ test('a long Bot conversation keeps its reading position when opening tools in e
   await button(page, '打开环境').click()
   await expect(page.getByRole('heading', { name: '工作区环境' })).toBeVisible()
   await button(page, '线程上下文').click()
-  await button(page, '对话标签添加工具').click()
+  await button(page, '线程标签添加工具').click()
   await expect(page.getByRole('searchbox', { name: '查找工作线程' })).toBeVisible()
   await button(page, '主区工具').press('Delete')
   await expect.poll(top).toBeCloseTo(before, 0)
@@ -1274,12 +1274,13 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await accessible(page)
 })
 
-test('L2/L3 nested thread menus support keyboard traversal, one-level Escape, side pane open, pin RPC, and state filter', async ({
+test('L2/L3 menus support MenuRadioGroup header filter, keyboard traversal, one-level Escape, uniform slots, retry-stable Idempotency-Key, and 390px mobile viewport bounds', async ({
   page,
 }) => {
   await mockWorkspace(page)
   const orgCalls: { args: unknown[]; idempotencyKey?: string; apiVersion?: string }[] = []
   const filterStates: string[] = []
+  let failPinOnce = true
   await page.route('**/mikka/api/rpc', (route) => {
     const req = route.request()
     const { action, args } = req.postDataJSON()
@@ -1289,7 +1290,17 @@ test('L2/L3 nested thread menus support keyboard traversal, one-level Escape, si
         idempotencyKey: req.headers()['idempotency-key'],
         apiVersion: req.headers()['x-mikka-api-version'],
       })
-      return route.fulfill({ json: { version: 1, ok: true, result: { ok: true } } })
+      if (failPinOnce) {
+        failPinOnce = false
+        return route.fulfill({
+          status: 503,
+          headers: { 'X-Request-Id': 'req_pin_retry_1' },
+          json: { error: { code: 'temporary_unavailable' } },
+        })
+      }
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { archived: false, pinned: true } },
+      })
     }
     if (action === 'task-runs.listConversations' && args[0]?.state) {
       filterStates.push(args[0].state)
@@ -1299,61 +1310,101 @@ test('L2/L3 nested thread menus support keyboard traversal, one-level Escape, si
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   const nav = page.getByRole('navigation', { name: '工作区', exact: true })
-  const moreThread = nav.getByRole('button', { name: '更多线程操作' }).first()
-  await moreThread.click()
-  await expect(page.getByRole('menuitem', { name: '打开方式' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: '置顶线程' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: '按状态筛选' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: '移动到 Bot' })).toBeVisible()
-  await expect(page.locator('hr[aria-hidden="true"]')).toHaveCount(2)
 
-  // Keyboard ArrowRight opens L3 submenu, Escape closes only L3 leaving L2 open
-  const filterTrigger = page.getByRole('menuitem', { name: '按状态筛选' })
-  await filterTrigger.focus()
-  await page.keyboard.press('ArrowRight')
-  const waitingItem = page.getByRole('menuitemcheckbox', { name: '等待回应' })
-  await expect(waitingItem).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(waitingItem).toHaveCount(0)
-  await expect(filterTrigger).toBeVisible()
-  await page.keyboard.press('ArrowRight')
-  await waitingItem.click()
+  // Idle sidebar thread row collapses .nav-row-more to 0px so titles use full width
+  const threadRow = nav.locator('.nav-row').last()
+  const idleMoreWidth = await threadRow
+    .locator('.nav-row-more')
+    .evaluate((el) => el.getBoundingClientRect().width)
+  expect(idleMoreWidth).toBe(0)
+
+  // Dedicated header state filter uses MenuGroup + MenuRadioGroup (role=menuitemradio)
+  await nav.getByRole('button', { name: '按状态筛选', exact: true }).click()
+  await expect(page.getByText('线程状态')).toBeVisible()
+  const waitingRadio = page.getByRole('menuitemradio', { name: '等待回应' })
+  await expect(waitingRadio).toBeVisible()
+  await waitingRadio.click()
   await expect(page.getByText('状态筛选：等待回应')).toBeVisible()
   await expect.poll(() => filterStates).toContain('waiting')
   await button(page, '清除').click()
   await expect(page.getByText('状态筛选：等待回应')).toHaveCount(0)
 
-  // Open L3 submenu "打开方式" -> "在侧边分栏打开"
+  // Hover row reveals thread ⋯ trigger -> L2 menu has uniform leading icon slot alignment (no context leak, no dead Move-to-Bot)
+  await threadRow.hover()
+  const moreThread = threadRow.getByRole('button', { name: '更多线程操作' })
   await moreThread.click()
+  await expect(page.getByRole('menuitem', { name: '打开方式' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '复制链接' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '置顶线程' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '按状态筛选' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: '移动到 Bot' })).toHaveCount(0)
+  await expect(page.locator('hr[aria-hidden="true"]')).toHaveCount(1)
+
+  // Verify every L2 menu item label aligns on one exact X column
+  const labelXs = await page.locator('[data-slot="menu-content"] [role="menuitem"]').evaluateAll((els) =>
+    els.map((el) => {
+      const spans = el.querySelectorAll('span')
+      return Math.round((spans[1] ?? spans[0] ?? el).getBoundingClientRect().left)
+    }),
+  )
+  expect(new Set(labelXs).size).toBe(1)
+
+  // Keyboard ArrowRight opens L3 submenu "打开方式", Escape closes only L3 leaving L2 open
   const openMode = page.getByRole('menuitem', { name: '打开方式' })
   await openMode.focus()
   await page.keyboard.press('ArrowRight')
-  await page.getByRole('menuitem', { name: '在侧边分栏打开' }).click()
+  const openSide = page.getByRole('menuitem', { name: '侧边分栏打开' })
+  await expect(openSide).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(openSide).toHaveCount(0)
+  await expect(openMode).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await openSide.click()
   await expect(page.getByRole('navigation', { name: '侧栏标签' }).getByText('校对文档')).toBeVisible()
 
-  // Open L3 submenu "移动到 Bot" -> honest capability-gated disabled target
+  // Retry of a failed pin mutation reuses the EXACT same Idempotency-Key
+  await threadRow.hover()
   await moreThread.click()
-  const moveTrigger = page.getByRole('menuitem', { name: '移动到 Bot' })
-  await moveTrigger.focus()
-  await page.keyboard.press('ArrowRight')
-  const moveTarget = page.getByRole('menuitem', { name: /待后端接入|暂无同环境 Bot/ })
-  await expect(moveTarget).toBeVisible()
-  await expect(moveTarget).toBeDisabled()
-  await page.keyboard.press('Escape')
-
-  // Pin thread sends canonical RPC with Idempotency-Key + X-Mikka-Api-Version
   await page.getByRole('menuitem', { name: '置顶线程' }).click()
   await expect.poll(() => orgCalls.length).toBe(1)
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_pin_retry_1')
+  await threadRow.hover()
+  await moreThread.click()
+  await page.getByRole('menuitem', { name: '置顶线程' }).click()
+  await expect.poll(() => orgCalls.length).toBe(2)
   expect(orgCalls[0].args).toEqual([
     { kind: 'run', id: directoryId },
     { field: 'pinned', value: true },
   ])
-  expect(orgCalls[0].idempotencyKey).toBeTruthy()
   expect(orgCalls[0].apiVersion).toBe('1')
+  expect(orgCalls[0].idempotencyKey).toBeTruthy()
+  expect(orgCalls[1].idempotencyKey).toBe(orgCalls[0].idempotencyKey)
+  await accessible(page)
+
+  // Mandatory 390x844 mobile viewport bounding-box assertion for L2 -> L3 submenu (zero off-screen clipping)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, '工作区导航').click()
+  const mobileNav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const mobileRow = mobileNav.locator('.nav-row').last()
+  await mobileRow.hover()
+  await mobileRow.getByRole('button', { name: '更多线程操作' }).click()
+  const mobileOpenMode = page.getByRole('menuitem', { name: '打开方式' })
+  await expect(mobileOpenMode).toBeVisible()
+  await mobileOpenMode.click()
+  const mobileSub = page.getByRole('menu', { name: '打开方式' })
+  await expect(mobileSub).toBeVisible()
+  const box = await mobileSub.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box!.width).toBeGreaterThan(0)
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
   await accessible(page)
 })
 
-test('Capy grouped L2/L3 Settings searches live, wires real Appearance font & diffView onto threads, and loads real Models/Devices/Workspace', async ({
+test('Capy grouped L2/L3 Settings has strictly wired sections, clean search & mobile empty state, and real Appearance chatFont persistence', async ({
   page,
 }) => {
   await mockWorkspace(page)
@@ -1363,61 +1414,70 @@ test('Capy grouped L2/L3 Settings searches live, wires real Appearance font & di
   await expect(groups.getByRole('heading', { name: '个人' })).toBeVisible()
   await expect(groups.getByRole('heading', { name: 'Agent' })).toBeVisible()
   await expect(groups.getByRole('heading', { name: '工作区' })).toBeVisible()
+  // Unwired stub pages stay hidden (no dead-end stubs)
+  await expect(groups.getByRole('button', { name: '通知', exact: true })).toHaveCount(0)
 
-  // Live instant search across labels & keywords
+  // Live instant search has zero stray top <hr> divider when matching a single group
   const search = page.getByRole('searchbox', { name: '搜索设置' })
+  await search.fill('设备')
+  await expect(groups.getByRole('button', { name: '设备', exact: true })).toBeVisible()
+  await expect(groups.locator('hr')).toHaveCount(0)
+
+  // Search by English keyword finds 外观 without displaying English subtitles
   await search.fill('font')
   await expect(groups.getByRole('button', { name: '外观', exact: true })).toBeVisible()
-  await expect(groups.getByRole('button', { name: '设备', exact: true })).toHaveCount(0)
   await groups.getByRole('button', { name: '外观', exact: true }).click()
+  await expect(page.getByText('Appearance', { exact: true })).toHaveCount(0)
 
-  // Switch chat font to mono and diff view to split -> verify live DOM + computed fontFamily
-  await page.getByRole('tab', { name: '等宽字体' }).click()
+  // Switch chat font to mono -> verify real CSS custom property + computed fontFamily (no Potemkin diffView)
+  await expect(page.getByText('差异视图')).toHaveCount(0)
+  await button(page, '等宽字体').click()
+  await expect(button(page, '等宽字体')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'mono')
   const previewFont = await page
     .locator('.message')
     .first()
     .evaluate((el) => getComputedStyle(el).fontFamily)
   expect(previewFont.toLowerCase()).toContain('mono')
-  await page.getByRole('tab', { name: '分栏对比' }).click()
-  await expect(page.locator('html')).toHaveAttribute('data-diff-view', 'split')
-  await expect(page.locator('.diff-grid')).toHaveAttribute('data-diff-view', 'split')
 
-  // Real Models & Subscriptions, Devices, Workspace, and honest read-only sections
+  // Real Models & Subscriptions (formatted harness labels, zero raw snake_case), Devices, Workspace
   await search.fill('')
   await groups.getByRole('button', { name: '模型与订阅', exact: true }).click()
   await expect(page.getByText('Mikka Cloud · 云端就绪')).toBeVisible()
   await expect(page.getByText('cloud-model', { exact: true })).toBeVisible()
-  await expect(page.getByText('本地模型')).toBeVisible()
+  await expect(page.getByText('Claude Code').first()).toBeVisible()
+  await expect(page.getByText('claude_code')).toHaveCount(0)
 
   await groups.getByRole('button', { name: '设备', exact: true }).click()
   await expect(page.getByText('开发机')).toBeVisible()
   await expect(page.getByText(/设备 Codex/)).toBeVisible()
+  await expect(page.getByText(/执行器/)).toHaveCount(0)
 
   await groups.getByRole('button', { name: '工作区常规', exact: true }).click()
   await expect(page.getByRole('button', { name: /研发工作区/ })).toBeVisible()
-
-  await groups.getByRole('button', { name: '通知', exact: true }).click()
-  await expect(page.getByText(/不提供虚假开关/)).toBeVisible()
   await accessible(page)
 
-  // Navigate to thread and verify chat font & diff view persist onto actual thread DOM
+  // Navigate to thread and verify chat font persists onto actual thread DOM
   await page.goto('/?view=thread%3A' + id)
   const bubbleFont = await page
     .locator('.message-user')
     .first()
     .evaluate((el) => getComputedStyle(el).fontFamily)
   expect(bubbleFont.toLowerCase()).toContain('mono')
-  await expect(page.locator('.diff-grid')).toHaveAttribute('data-diff-view', 'split')
 
-  // Responsive mobile Settings has zero horizontal overflow and passes axe
+  // Responsive mobile Settings shows explicit empty search state + clear button with zero horizontal overflow
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?view=settings')
+  await expect(page.getByLabel('设置分区')).toBeVisible()
+  await page.getByRole('searchbox', { name: '搜索设置' }).fill('nonexistent-xyz')
+  await expect(page.getByText('未找到匹配设置').first()).toBeVisible()
+  await expect(page.getByLabel('设置分区')).toHaveCount(0)
+  await button(page, '清除搜索').click()
   await expect(page.getByLabel('设置分区')).toBeVisible()
   await accessible(page)
 })
 
-test('Warp Factory bar shows visited-only Q&A vs PR handoff stages and NewThread mode switch', async ({
+test('Warp Factory bar shows only evidenced stages (never fabricating review) for PR handoff vs Q&A', async ({
   page,
 }) => {
   await mockWorkspace(page)
@@ -1427,9 +1487,9 @@ test('Warp Factory bar shows visited-only Q&A vs PR handoff stages and NewThread
   await expect(bar).toHaveAttribute('data-outcome', 'delivery')
   await expect(bar).toHaveAttribute('data-stage', 'handoff')
   await expect(bar).toContainText('交给你')
-  await expect(bar).toContainText('PR 待审')
-  await expect(bar.getByRole('link', { name: '查看 PR 并合并' })).toBeVisible()
+  await expect(bar.getByRole('link', { name: '查看 PR 并合并' })).toHaveAttribute('data-variant', 'primary')
   await expect(bar).not.toContainText('方案')
+  await expect(bar).not.toContainText('审阅')
 
   // Q&A thread (no tools, no PRs) skips spec/implement/review directly from 分诊 -> 完成
   await page.route('**/mikka/api/rpc', (route) => {
@@ -1444,22 +1504,17 @@ test('Warp Factory bar shows visited-only Q&A vs PR handoff stages and NewThread
   await expect(bar).toContainText('完成')
   await expect(bar).not.toContainText('实现')
   await expect(bar).not.toContainText('审阅')
-
-  // NewThread Warp Factory mode switcher
-  await page.goto('/?view=new')
-  await page.getByRole('tab', { name: '快速问答' }).click()
-  await expect(page.getByText(/分诊 → 完成（跳过方案与实现）/)).toBeVisible()
   await accessible(page)
 })
 
-test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal enforces scroll containment and after-interaction validation', async ({
+test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal enforces scroll containment and :user-invalid validation', async ({
   page,
 }) => {
   await mockWorkspace(page)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
 
-  // Modal scroll containment + after-interaction aria-invalid
+  // Modal scroll containment + :user-invalid aria-invalid (false on untouched focus+blur, true after edit/submit)
   await button(page, '切换工作区').click()
   await page.getByRole('menuitem', { name: '创建工作区' }).click()
   const modalStyles = await page.locator('.modal').evaluate((el) => getComputedStyle(el).overscrollBehavior)
@@ -1470,12 +1525,14 @@ test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal
   expect(modalStyles).toBe('contain')
   expect(backdropStyles).toEqual({ overflow: 'hidden', overscroll: 'contain' })
   const wsInput = page.getByLabel('工作区名称')
-  await expect(wsInput).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(wsInput).toHaveAttribute('aria-invalid', 'false')
   await wsInput.focus()
   await wsInput.blur()
+  await expect(wsInput).toHaveAttribute('aria-invalid', 'false')
+  await button(page, '创建').click()
   await expect(wsInput).toHaveAttribute('aria-invalid', 'true')
   await wsInput.fill('新工作区')
-  await expect(wsInput).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(wsInput).toHaveAttribute('aria-invalid', 'false')
   await page.keyboard.press('Escape')
 
   // X-Request-Id surface on Notice

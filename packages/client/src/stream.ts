@@ -66,8 +66,23 @@ export async function send(input: Submission, signal: AbortSignal): Promise<Crea
     })
     return delivery
   } catch (error) {
-    if (ClientError.is(error))
-      throw new ApiError(error.code === 'submissionConflict' ? 409 : error.status, error.code ?? '')
+    if (ClientError.is(error)) {
+      const requestId =
+        'requestId' in error && typeof error.requestId === 'string'
+          ? error.requestId
+          : 'response' in error &&
+              error.response &&
+              typeof error.response === 'object' &&
+              'headers' in error.response &&
+              error.response.headers instanceof Headers
+            ? (error.response.headers.get('x-request-id') ?? '')
+            : ''
+      throw new ApiError(
+        error.code === 'submissionConflict' ? 409 : error.status,
+        error.code ?? '',
+        requestId,
+      )
+    }
     throw error
   }
 }
