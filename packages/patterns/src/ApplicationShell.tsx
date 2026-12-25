@@ -1,62 +1,31 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
-import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
-import {
-  api,
-  isUpgradeRequired,
-  watchWorkspace,
-  type Account,
-  type Connection,
-  type Detail,
-  type ThreadRow,
-} from '@mikka/client'
-import { Modal, Button, Input, SplitView } from '@mikka/ui'
-import { PanelLeft, RefreshCw, Search } from 'lucide-react'
-import {
-  Auth,
-  CreateResource,
-  Icon,
-  matchesShortcut,
-  Notice,
-  SHORTCUT_ACTIONS,
-  useIntentKey,
-  useMedia,
-  usePersonalPreferences,
-  useReportZone,
-  openView,
-  type PersonalPreferencesController,
-} from './controls'
-import { NavigationSidebar, pages } from './NavigationSidebar'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { api, isUpgradeRequired, type Account, type ThreadRow } from '@mikka/client'
+import { SplitView } from '@mikka/ui'
+import { Auth, Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
+import { ConversationPanes } from './ConversationPanes'
 import { EnvironmentList } from './EnvironmentList'
+import { NavigationSidebar } from './NavigationSidebar'
 import { NewThread } from './NewThread'
 import { useScheduleActions } from './schedule'
-import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { ThreadScreen } from './ThreadScreen'
-import { ConversationPanes } from './ConversationPanes'
-import { CommandPalette } from './CommandPalette'
-import { shouldInvalidateWorkspaceQuery } from './liveInvalidation'
-import type { CommandSettingsSectionId } from './commandRegistry'
-import type { Draft } from './Composer'
+import {
+  SEED_DRAFT,
+  useWorkspaceController,
+  useWorkspaceTabs,
+  type Drafts,
+  type ScheduleActions,
+  type SetDrafts,
+  type TabState,
+  type WorkspaceController,
+} from './useWorkspaceController'
+import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
 const Suggestions = lazy(() => import('./Settings').then((m) => ({ default: m.Suggestions })))
 const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
 const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Planning })))
-
-const valid = (view: unknown): view is string =>
-  typeof view === 'string' &&
-  (pages.some(([key]) => key === view) ||
-    /^(home|settings|(thread|bot|new):[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(view))
-function restore(scope: string) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(scope) ?? 'null')
-    if (Array.isArray(saved?.tabs) && saved.tabs.every(valid) && valid(saved.active))
-      return { active: saved.active, tabs: [...new Set<string>(saved.tabs)] }
-  } catch {
-    /* Storage can be disabled by the browser. */
-  }
-  return { active: 'home', tabs: ['home'] }
-}
 
 export function ApplicationShell() {
   const expectedUser = useRef<string | null>(null)
@@ -150,46 +119,6 @@ export function ApplicationShell() {
   )
 }
 
-type Drafts = Record<string, Draft>
-type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
-
-type ScheduleActions = ReturnType<typeof useScheduleActions>
-function useWorkspaceTabs(scope: string) {
-  const [initial] = useState(() => restore(scope))
-  const pathname = useLocation({ select: (l) => l.pathname })
-  const search = useSearch({ strict: false }) as { view?: string; section?: string }
-  const navigate = useNavigate()
-  const active = pathname.endsWith('/settings')
-    ? 'settings'
-    : valid(search.view)
-      ? search.view
-      : initial.active
-  const [order, setOrder] = useState(initial.tabs)
-  const [closed, setClosed] = useState<string[]>([])
-  const tabs = order.includes(active) ? order : [...order, active]
-  const recent = closed.find((id) => !tabs.includes(id))
-  useEffect(() => {
-    if (!order.includes(active)) {
-      setOrder([...order, active])
-      return
-    }
-    try {
-      localStorage.setItem(scope, JSON.stringify({ active, tabs: order }))
-    } catch {
-      /* Keep tabs in memory. */
-    }
-  }, [active, order, scope])
-  async function replace(remaining: string[], next: string) {
-    if (active !== next) await navigate({ to: '/', search: { view: next }, replace: true })
-    const removed = tabs.filter((id) => !remaining.includes(id))
-    if (removed.length) {
-      setClosed((previous) => [...new Set([...removed, ...previous])])
-    }
-    setOrder(remaining)
-  }
-  return { tabs, active, recent, replace, settingsSection: search.section }
-}
-type TabState = ReturnType<typeof useWorkspaceTabs>
 // Retain drafts and pending actions through a failed refetch while unmounting workspace content.
 function WorkspaceState({
   scope,
@@ -210,6 +139,162 @@ function WorkspaceState({
   const tabState = useWorkspaceTabs(scope)
   return children(drafts, setDrafts, scheduleActions, tabState)
 }
+
+const LOADING_FALLBACK = (
+  <p role="status" className="p-6 text-muted-foreground">
+    正在加载…
+  </p>
+)
+
+function WorkspaceConversation({
+  scope,
+  account,
+  drafts,
+  ctrl,
+}: {
+  scope: string
+  account: Account
+  drafts: Drafts
+  ctrl: WorkspaceController
+}) {
+  function conversation(key: string) {
+    return (
+      <ThreadScreen
+        key={key}
+        scope={scope}
+        account={account}
+        bot={key === ctrl.chatKey ? ctrl.bot : undefined}
+        bots={ctrl.list}
+        threadId={key.startsWith('thread:') ? key.slice(7) : undefined}
+        draft={drafts[key] ?? SEED_DRAFT}
+        update={ctrl.edit(key)}
+      />
+    )
+  }
+  if (ctrl.bots.isPending && !ctrl.threadId)
+    return (
+      <p role="status" className="m-auto">
+        正在加载 Bot…
+      </p>
+    )
+  if (ctrl.bot || ctrl.threadId)
+    return (
+      <ConversationPanes
+        key={ctrl.chatKey}
+        owner={ctrl.chatKey}
+        scope={scope}
+        workspaceId={ctrl.workspace}
+        bot={ctrl.bot}
+        threadId={ctrl.threadId}
+        environments={ctrl.envs}
+        narrow={ctrl.narrow}
+        selection={ctrl.selection}
+        sideRequest={ctrl.sideRequest}
+        open={ctrl.select}
+        conversation={conversation}
+        title={ctrl.title}
+        create={() => ctrl.setModal('environment')}
+        onStartThread={(environmentId) => ctrl.createThread(environmentId)}
+      />
+    )
+  return conversation(ctrl.chatKey)
+}
+
+function WorkspaceScreen({
+  scope,
+  account,
+  preferences,
+  drafts,
+  scheduleActions,
+  tabState,
+  ctrl,
+}: {
+  scope: string
+  account: Account
+  preferences: PersonalPreferencesController
+  drafts: Drafts
+  scheduleActions: ScheduleActions
+  tabState: TabState
+  ctrl: WorkspaceController
+}) {
+  const { active } = ctrl
+  if (active === 'settings')
+    return (
+      <Suspense fallback={LOADING_FALLBACK}>
+        <Settings
+          key={(tabState.settingsSection ?? 'default') + ':' + ctrl.settingsNavSeq}
+          account={account}
+          scope={scope}
+          preferences={preferences}
+          initialSection={tabState.settingsSection}
+          bots={ctrl.list}
+          environments={ctrl.envs}
+          create={() => ctrl.setModal('environment')}
+          createBot={() => ctrl.setModal('bot')}
+          switchTo={(id, accountId) => ctrl.session.mutate({ id, accountId })}
+          createWorkspace={ctrl.openCreateWorkspace}
+          addAccount={() => ctrl.setModal('account')}
+          signOut={() => ctrl.session.mutate(undefined)}
+        />
+      </Suspense>
+    )
+  if (active === 'new' || active.startsWith('new:'))
+    return (
+      <NewThread
+        key={active}
+        account={account}
+        scope={scope}
+        bot={ctrl.homeBot}
+        environments={ctrl.envs}
+        draft={ctrl.draft}
+        update={ctrl.edit(ctrl.chatKey)}
+        create={() => ctrl.setModal('environment')}
+        open={ctrl.select}
+      />
+    )
+  if (active === 'tasks' || active === 'automations')
+    return (
+      <Suspense fallback={LOADING_FALLBACK}>
+        <Planning
+          key={active}
+          account={account}
+          bots={ctrl.list}
+          environments={ctrl.envs}
+          scope={scope}
+          automation={active === 'automations' ? scheduleActions : undefined}
+          open={ctrl.select}
+        />
+      </Suspense>
+    )
+  if (active === 'threads' || active === 'pulls')
+    return (
+      <Suspense fallback={LOADING_FALLBACK}>
+        <Directory key={active} scope={scope} pulls={active === 'pulls'} open={ctrl.select} />
+      </Suspense>
+    )
+  if (active === 'environments')
+    return (
+      <div className="capy-scroll h-full">
+        <div className="mx-auto max-w-3xl px-6">
+          <EnvironmentList
+            environments={ctrl.envs}
+            create={() => ctrl.setModal('environment')}
+            scope={scope}
+            workspaceId={account.workspace.id}
+            onStartThread={(environmentId) => ctrl.createThread(environmentId)}
+          />
+        </div>
+      </div>
+    )
+  if (active === 'suggestions')
+    return (
+      <Suspense fallback={LOADING_FALLBACK}>
+        <Suggestions scope={scope} />
+      </Suspense>
+    )
+  return <WorkspaceConversation scope={scope} account={account} drafts={drafts} ctrl={ctrl} />
+}
+
 function Workspace({
   scope,
   account,
@@ -229,467 +314,58 @@ function Workspace({
   preferences: PersonalPreferencesController
   signedIn: (user: string) => Promise<void>
 }) {
-  const client = useQueryClient()
-  const workspace = account.workspace.id
-  const bots = useQuery({
-    queryKey: [scope, 'bots'],
-    queryFn: ({ signal }) => api.bots(workspace, signal),
-  })
-  const environments = useQuery({
-    queryKey: [scope, 'environments'],
-    queryFn: ({ signal }) => api.environments(workspace, signal),
-  })
-  const { active } = tabState
-  const navigate = useNavigate()
-  const [modal, setModal] = useState<'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'palette'>()
-  const [settingsNavSeq, setSettingsNavSeq] = useState(0)
-  const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
-  const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
-  const [sidebar, setSidebar] = useState(() => {
-    try {
-      return localStorage.getItem(scope + ':sidebar') !== 'closed'
-    } catch {
-      return true
-    }
-  })
-  function toggleSidebar() {
-    if (narrow) return setModal('nav')
-    setSidebar(!sidebar)
-    try {
-      localStorage.setItem(scope + ':sidebar', sidebar ? 'closed' : 'open')
-    } catch {
-      /* The current window still works without storage. */
-    }
-  }
-  const [connection, connect] = useState<Connection>('connecting')
-  const narrow = useMedia('(max-width: 767px)')
-  useReportZone(scope)
-  useEffect(() => {
-    return watchWorkspace(
-      workspace,
-      (events) => {
-        void client.invalidateQueries({
-          predicate: (query) =>
-            shouldInvalidateWorkspaceQuery({
-              queryKey: query.queryKey,
-              scope,
-              workspace,
-              events,
-              getThreadDetail: (id) => client.getQueryData<Detail>([scope, 'thread', id]),
-              findThreadDetailByRun: (id) =>
-                client
-                  .getQueriesData<Detail>({ queryKey: [scope, 'thread'] })
-                  .map(([, data]) => data)
-                  .find(
-                    (data) =>
-                      data?.thread.latestRunId === id ||
-                      data?.live?.runs.some((r) => r.workspaceId === workspace && r.id === id),
-                  ),
-            }),
-        })
-      },
-      connect,
-    )
-  }, [workspace, scope, client])
-  const close = () => setModal(undefined)
-  const selection = useRef(0)
-  useLayoutEffect(
-    () => () => {
-      // Back/forward navigation and workspace switches also supersede a pending lookup.
-      selection.current++
-    },
-    [active],
-  )
-  const select = openView(selection, (view) => {
-    close()
-    void navigate({ to: '/', search: { view } })
-  })
-  const refresh = async () => {
-    close()
-    await client.cancelQueries()
-    await navigate({ to: '/', search: { view: undefined }, replace: true })
-    await client.resetQueries({ queryKey: ['account'] })
-  }
-  const intents = useIntentKey()
-  const session = useMutation({
-    mutationFn: async (target?: { id: string; accountId: string } | { name: string; key: string }) => {
-      if (target && 'name' in target) await api.createWorkspace(target.name, target.key)
-      else if (target)
-        await api.switchWorkspace(
-          target.id,
-          target.accountId,
-          intents.keyFor('switch:' + target.accountId + ':' + target.id),
-        )
-      else await api.signOut(intents.keyFor('signOut'))
-    },
-    onSuccess: (_, target) => {
-      if (target && 'id' in target) intents.clear('switch:' + target.accountId + ':' + target.id)
-      else if (!target) intents.clear('signOut')
-      return refresh()
-    },
-  })
-  const list = bots.error ? [] : (bots.data ?? [])
-  const envs = environments.error ? [] : (environments.data?.environments ?? [])
-  const homeBot = list.find((b) => b.coordinator) ?? list[0]
-  const bot = active === 'home' ? homeBot : list.find((b) => 'bot:' + b.id === active)
-  const threadId = active.startsWith('thread:') ? active.slice(7) : undefined
-  const chatKey = bot ? 'bot:' + bot.id : active
-  const seed = { text: '' }
-  const draft = drafts[chatKey] ?? seed
-  function edit(key: string) {
-    return (patch: Partial<Draft>, completedId?: string) => {
-      setDrafts((prev) => {
-        const current = prev[key] ?? seed
-        if (completedId && current.submissionId !== completedId) return prev
-        return { ...prev, [key]: { ...current, ...patch } }
-      })
-    }
-  }
-  const openSide = openView(selection, (view) => {
-    close()
-    setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
-  })
-  function createThread(environmentId?: string) {
-    const view = 'new:' + crypto.randomUUID()
-    if (environmentId) {
-      edit(view)({ dispatch: { agent: 'codex', cloud: false, environmentId } })
-    }
-    void select(view)
-  }
-  function toggleTheme() {
-    const next =
-      preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark'
-    preferences.setTheme(next)
-  }
-  function openSettingsSection(section: CommandSettingsSectionId) {
-    close()
-    setSettingsNavSeq((n) => n + 1)
-    void navigate({ to: '/', search: { view: 'settings', section } })
-  }
-  const shortcutHandlers = useRef({
-    toggleSidebar,
-    openSettings: () => void select('settings'),
-    createThread: () => createThread(),
-    toggleTheme,
-    openPalette: () => setModal((prev) => (prev === 'palette' ? undefined : 'palette')),
-    modalOpen: Boolean(modal),
-    paletteOpen: modal === 'palette',
-    shortcuts: preferences.shortcuts,
-  })
-  shortcutHandlers.current = {
-    toggleSidebar,
-    openSettings: () => void select('settings'),
-    createThread: () => createThread(),
-    toggleTheme,
-    openPalette: () => setModal((prev) => (prev === 'palette' ? undefined : 'palette')),
-    modalOpen: Boolean(modal),
-    paletteOpen: modal === 'palette',
-    shortcuts: preferences.shortcuts,
-  }
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
-      if (document.documentElement.dataset.recordingShortcut === 'true') return
-      const target = event.target as HTMLElement | null
-      const inEditable = Boolean(
-        target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'),
-      )
-      const current = shortcutHandlers.current
-      for (const item of SHORTCUT_ACTIONS) {
-        if (inEditable && !item.editable) continue
-        if (
-          current.modalOpen &&
-          item.action !== 'sidebar.toggle' &&
-          !(current.paletteOpen && item.action === 'search.open')
-        )
-          continue
-        const binding = current.shortcuts[item.action]
-        if (!matchesShortcut(event, binding)) continue
-        event.preventDefault()
-        if (item.action === 'sidebar.toggle') current.toggleSidebar()
-        else if (item.action === 'settings.open') current.openSettings()
-        else if (item.action === 'task.create') current.createThread()
-        else if (item.action === 'theme.toggle') current.toggleTheme()
-        else if (item.action === 'search.open') current.openPalette()
-        return
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
-  function conversation(key: string) {
-    return (
-      <ThreadScreen
-        key={key}
-        scope={scope}
-        account={account}
-        bot={key === chatKey ? bot : undefined}
-        bots={list}
-        threadId={key.startsWith('thread:') ? key.slice(7) : undefined}
-        draft={drafts[key] ?? seed}
-        update={edit(key)}
-      />
-    )
-  }
-  useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
-  if (modal === 'account')
+  const ctrl = useWorkspaceController({ scope, account, preferences, drafts, setDrafts, tabState })
+  if (ctrl.modal === 'account')
     return (
       <Auth
-        back={close}
+        back={ctrl.close}
         done={async (user) => {
           await signedIn(user)
-          close()
+          ctrl.close()
         }}
       />
     )
-  function title(view: string) {
-    if (view.startsWith('new:')) return drafts[view]?.text.trim().slice(0, 60) || '新建线程'
-    if (view === 'settings') return '设置'
-    const page = pages.find(([key]) => key === view)
-    if (page) return page[1]
-    if (view === 'home') return homeBot?.name ?? 'Bot 聊天'
-    if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? 'Bot 聊天'
-    const data = client.getQueryData<Detail>([scope, 'thread', view.slice(7)])
-    return data?.thread.detail.name || '工作线程'
-  }
-  const inConversation = !!(bot || threadId)
+  const inConversation = !!(ctrl.bot || ctrl.threadId)
   const nav = (
     <NavigationSidebar
       account={account}
       scope={scope}
-      bots={list}
-      active={active.startsWith('new:') ? 'new' : active}
-      open={select}
-      openInSide={inConversation ? (item: ThreadRow) => void openSide(item) : undefined}
-      create={() => setModal('bot')}
-      createThread={createThread}
-      switchTo={(id, accountId) => session.mutate({ id, accountId })}
-      createWorkspace={() => {
-        session.reset()
-        setWorkspaceIntentKey(crypto.randomUUID())
-        setModal('workspace')
-      }}
-      addAccount={() => setModal('account')}
-      signOut={() => session.mutate(undefined)}
-      busy={session.isPending}
+      bots={ctrl.list}
+      active={ctrl.active.startsWith('new:') ? 'new' : ctrl.active}
+      open={ctrl.select}
+      openInSide={inConversation ? (item: ThreadRow) => void ctrl.openSide(item) : undefined}
+      create={() => ctrl.setModal('bot')}
+      createThread={ctrl.createThread}
+      switchTo={(id, accountId) => ctrl.session.mutate({ id, accountId })}
+      createWorkspace={ctrl.openCreateWorkspace}
+      addAccount={() => ctrl.setModal('account')}
+      signOut={() => ctrl.session.mutate(undefined)}
+      busy={ctrl.session.isPending}
     />
   )
-  const fallback = (
-    <p role="status" className="p-6 text-muted-foreground">
-      正在加载…
-    </p>
-  )
-  const screen =
-    active === 'settings' ? (
-      <Suspense fallback={fallback}>
-        <Settings
-          key={(tabState.settingsSection ?? 'default') + ':' + settingsNavSeq}
-          account={account}
-          scope={scope}
-          preferences={preferences}
-          initialSection={tabState.settingsSection}
-          bots={list}
-          environments={envs}
-          create={() => setModal('environment')}
-          createBot={() => setModal('bot')}
-          switchTo={(id, accountId) => session.mutate({ id, accountId })}
-          createWorkspace={() => {
-            session.reset()
-            setWorkspaceIntentKey(crypto.randomUUID())
-            setModal('workspace')
-          }}
-          addAccount={() => setModal('account')}
-          signOut={() => session.mutate(undefined)}
-        />
-      </Suspense>
-    ) : active === 'new' || active.startsWith('new:') ? (
-      <NewThread
-        key={active}
-        account={account}
-        scope={scope}
-        bot={homeBot}
-        environments={envs}
-        draft={draft}
-        update={edit(chatKey)}
-        create={() => setModal('environment')}
-        open={select}
-      />
-    ) : active === 'tasks' || active === 'automations' ? (
-      <Suspense fallback={fallback}>
-        <Planning
-          key={active}
-          account={account}
-          bots={list}
-          environments={envs}
-          scope={scope}
-          automation={active === 'automations' ? scheduleActions : undefined}
-          open={select}
-        />
-      </Suspense>
-    ) : active === 'threads' || active === 'pulls' ? (
-      <Suspense fallback={fallback}>
-        <Directory key={active} scope={scope} pulls={active === 'pulls'} open={select} />
-      </Suspense>
-    ) : active === 'environments' ? (
-      <div className="capy-scroll h-full">
-        <div className="mx-auto max-w-3xl px-6">
-          <EnvironmentList
-            environments={envs}
-            create={() => setModal('environment')}
-            scope={scope}
-            workspaceId={account.workspace.id}
-            onStartThread={(environmentId) => createThread(environmentId)}
-          />
-        </div>
-      </div>
-    ) : active === 'suggestions' ? (
-      <Suspense fallback={fallback}>
-        <Suggestions scope={scope} />
-      </Suspense>
-    ) : bots.isPending && !threadId ? (
-      <p role="status" className="m-auto">
-        正在加载 Bot…
-      </p>
-    ) : bot || threadId ? (
-      <ConversationPanes
-        key={chatKey}
-        owner={chatKey}
-        scope={scope}
-        workspaceId={workspace}
-        bot={bot}
-        threadId={threadId}
-        environments={envs}
-        narrow={narrow}
-        selection={selection}
-        sideRequest={sideRequest}
-        open={select}
-        conversation={conversation}
-        title={title}
-        create={() => setModal('environment')}
-        onStartThread={(environmentId) => createThread(environmentId)}
-      />
-    ) : (
-      conversation(chatKey)
-    )
   return (
     <div className="flex h-dvh overflow-hidden bg-sidebar text-sidebar-foreground">
       <SplitView
         primary="workspace"
         storageKey={scope + ':navigation'}
-        navigation={!narrow && sidebar ? <aside className="h-full p-2">{nav}</aside> : undefined}
+        navigation={!ctrl.narrow && ctrl.sidebar ? <aside className="h-full p-2">{nav}</aside> : undefined}
       >
         <main className="min-w-0 flex flex-col h-full bg-background text-foreground">
-          <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center bg-sidebar sm:px-2 sm:gap-1 border-b">
-            <Icon label="工作区导航" action={toggleSidebar}>
-              <PanelLeft />
-            </Icon>
-            <WorkspaceTabBar
-              active={active}
-              tabs={tabState.tabs}
-              replace={tabState.replace}
-              recent={tabState.recent}
-              select={select}
-              title={title}
-              add={() => select('new:' + crypto.randomUUID())}
+          <WorkspaceHeader scope={scope} tabState={tabState} ctrl={ctrl} />
+          <div className="flex-1 min-h-0">
+            <WorkspaceScreen
+              scope={scope}
+              account={account}
+              preferences={preferences}
+              drafts={drafts}
+              scheduleActions={scheduleActions}
+              tabState={tabState}
+              ctrl={ctrl}
             />
-            <div className="hidden shrink-0 pointer-coarse:hidden md:flex">
-              <Button
-                variant="ghost"
-                aria-label="命令面板"
-                title="命令面板 (⌘K)"
-                onClick={() => setModal('palette')}
-              >
-                <Search aria-hidden="true" />
-                <kbd className="rounded border bg-background px-1.5 py-0.5 text-xs font-sans text-foreground">
-                  ⌘K
-                </kbd>
-              </Button>
-            </div>
-          </header>
-          {connection !== 'connected' && connection !== 'connecting' && (
-            <div
-              role="status"
-              className="flex justify-center items-center gap-2 text-xs text-muted-foreground"
-            >
-              {connection === 'offline' ? '连接中断，正在重连' : '实时更新暂不可用'}
-              <Button onClick={() => void client.invalidateQueries({ queryKey: [scope] })}>
-                <RefreshCw />
-                刷新
-              </Button>
-            </div>
-          )}
-          {modal !== 'workspace' && <Notice error={session.error} />}
-          <Notice error={bots.error} retry={bots.refetch} />
-          <Notice error={environments.error} retry={environments.refetch} />
-          <div className="flex-1 min-h-0">{screen}</div>
+          </div>
         </main>
       </SplitView>
-      {modal === 'palette' && (
-        <CommandPalette
-          scope={scope}
-          bots={list}
-          tabs={tabState.tabs.map((id) => ({ id, label: title(id) }))}
-          shortcuts={preferences.shortcuts}
-          dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
-          close={close}
-          createThread={() => createThread()}
-          toggleSidebar={toggleSidebar}
-          toggleTheme={toggleTheme}
-          openSettings={() => void select('settings')}
-          openView={(view) => void select(view)}
-          openSettingsSection={openSettingsSection}
-          openThread={(row) => void select(row)}
-        />
-      )}
-      {modal === 'nav' && (
-        <Modal title="工作区导航" side="left" close={close}>
-          {nav}
-        </Modal>
-      )}
-      {modal === 'workspace' && (
-        <Modal title="创建工作区" close={close}>
-          <form
-            className="grid gap-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              const name = String(new FormData(event.currentTarget).get('name')).trim()
-              if (name && !session.isPending) session.mutate({ name, key: workspaceIntentKey })
-            }}
-          >
-            <label className="grid gap-2">
-              工作区名称
-              <Input
-                name="name"
-                required
-                maxLength={120}
-                disabled={session.isPending}
-                onChange={() => {
-                  setWorkspaceIntentKey(crypto.randomUUID())
-                  session.reset()
-                }}
-              />
-            </label>
-            <Notice error={session.error} />
-            <Button variant="primary" type="submit" disabled={session.isPending}>
-              创建
-            </Button>
-          </form>
-        </Modal>
-      )}
-      {(modal === 'environment' || modal === 'bot') && (
-        <CreateResource
-          kind={modal}
-          workspace={workspace}
-          environments={envs}
-          close={close}
-          done={(botId) => {
-            void client.invalidateQueries({ queryKey: [scope, 'bots'] })
-            void client.invalidateQueries({ queryKey: [scope, 'environments'] })
-            close()
-            if (botId) select('bot:' + botId)
-          }}
-        />
-      )}
+      <WorkspaceModals scope={scope} preferences={preferences} tabState={tabState} ctrl={ctrl} nav={nav} />
     </div>
   )
 }

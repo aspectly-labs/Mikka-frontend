@@ -13,6 +13,19 @@ const invalidation = z.strictObject({
 export type EventKey = z.infer<typeof invalidation>
 export type Connection = 'connecting' | 'offline' | 'connected' | 'unavailable'
 
+function parseInvalidationEvent(raw: unknown): EventKey | null {
+  if (typeof raw !== 'string' || raw.length > 2048) return null
+  let payload: unknown
+  try {
+    payload = JSON.parse(raw)
+  } catch {
+    // boundary-fallback: ignore malformed non-JSON WebSocket frames from the live event stream
+    return null
+  }
+  const parsed = invalidation.safeParse(payload)
+  return parsed.success ? parsed.data : null
+}
+
 export function watchWorkspace(
   workspace: string,
   refresh: (events: EventKey[]) => void,
@@ -40,16 +53,8 @@ export function watchWorkspace(
     )
   }
   function receive(raw: unknown) {
-    if (typeof raw !== 'string' || raw.length > 2048) return
-    let payload: unknown
-    try {
-      payload = JSON.parse(raw)
-    } catch {
-      return
-    }
-    const parsed = invalidation.safeParse(payload)
-    if (!parsed.success) return
-    const event = parsed.data
+    const event = parseInvalidationEvent(raw)
+    if (!event) return
     const key = event.kind + ':' + event.id
     if (event.rev) {
       if ((revisions.get(key) ?? 0) >= event.rev) return
