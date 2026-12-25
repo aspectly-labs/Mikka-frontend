@@ -10,7 +10,7 @@ import {
   type Submission,
   type ThreadStart,
 } from '@mikka/client'
-import { Button, Picker, Tabs } from '@mikka/ui'
+import { Button, Picker } from '@mikka/ui'
 import {
   Cloud,
   ChevronDown,
@@ -56,7 +56,6 @@ export function NewThread({
   const client = useQueryClient()
   const dispatch = draft.dispatch ?? { agent: 'codex', cloud: false }
   const env = environments.find((e) => e.id === dispatch.environmentId)
-  const outcome = draft.outcome ?? 'delivery'
   const withTask = !!draft.withTask
   const deviceId = !withTask && draft.machineId !== 'cloud' ? draft.machineId : undefined
   const local = !!deviceId
@@ -207,28 +206,7 @@ export function NewThread({
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-178 flex-col justify-center gap-3 px-4 py-8 sm:px-7">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">新建线程</h1>
-          <Tabs
-            label="Warp Factory 模式"
-            value={outcome}
-            change={(next) =>
-              change({
-                outcome: next === 'answer' ? 'answer' : 'delivery',
-                ...(next === 'answer' ? { withTask: false } : {}),
-              })
-            }
-            items={[
-              { id: 'delivery', label: '代码与交付', disabled: locked },
-              { id: 'answer', label: '快速问答', disabled: locked },
-            ]}
-          />
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {outcome === 'answer'
-            ? 'Warp Factory · 快速问答：分诊 → 完成（跳过方案与实现）'
-            : 'Warp Factory · 代码与交付：分诊 → 实现 → 审阅 → 交给你 → 完成'}
-        </p>
+        <h1 className="text-xl font-semibold">新建线程</h1>
         <div className="flex flex-wrap items-center text-muted-foreground">
           <Picker
             label="环境"

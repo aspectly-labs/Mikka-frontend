@@ -205,4 +205,45 @@ describe('Stripe client contract', () => {
     expect(isUpgradeRequired(new ApiError(400, 'update_required'))).toBe(true)
     expect(isUpgradeRequired(new ApiError(500, 'internal'))).toBe(false)
   })
+
+  it('parses structured Stripe RPC error envelopes and strictly validates organization responses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              version: 1,
+              ok: true,
+              result: { error: { code: 'update_required', requestId: 'req_body_426' } },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    )
+    let caught: unknown
+    try {
+      await api.setConversationOrganization(crypto.randomUUID(), 'pinned', true, 'idem-pin-2')
+    } catch (error) {
+      caught = error
+    }
+    expect(isUpgradeRequired(caught)).toBe(true)
+    expect(caught).toMatchObject({ status: 426, code: 'update_required', requestId: 'req_body_426' })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ version: 1, ok: true, result: { invalid: true } })),
+    )
+    await expect(
+      api.setConversationOrganization(crypto.randomUUID(), 'pinned', true, 'idem-pin-3'),
+    ).rejects.toThrow()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ version: 1, ok: true, result: { archived: false, pinned: true } })),
+    )
+    await expect(
+      api.setConversationOrganization(crypto.randomUUID(), 'pinned', true, 'idem-pin-4'),
+    ).resolves.toEqual({ archived: false, pinned: true })
+  })
 })

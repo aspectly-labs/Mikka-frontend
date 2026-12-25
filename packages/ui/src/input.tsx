@@ -22,16 +22,23 @@ export function Input({
   | 'aria-label'
   | 'disabled'
 >) {
+  const [dirty, setDirty] = useState(false)
   const [invalid, setInvalid] = useState(false)
   return (
     <Field
       {...props}
       type={type}
       value={value === undefined ? undefined : String(value)}
-      aria-invalid={invalid || undefined}
-      onBlur={(event) => setInvalid(!event.currentTarget.validity.valid)}
-      onInvalid={() => setInvalid(true)}
+      aria-invalid={invalid ? 'true' : 'false'}
+      onBlur={(event) => {
+        if (dirty) setInvalid(!event.currentTarget.validity.valid)
+      }}
+      onInvalid={() => {
+        setDirty(true)
+        setInvalid(true)
+      }}
       onChange={(event) => {
+        if (!dirty) setDirty(true)
         if (invalid && event.currentTarget.validity.valid) setInvalid(false)
         onChange?.(event)
       }}

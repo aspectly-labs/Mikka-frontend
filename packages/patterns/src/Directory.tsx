@@ -1,18 +1,21 @@
 import { useState } from 'react'
-import type { Environment } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
-import { ChevronDown, Folder, Plus, GitPullRequest } from 'lucide-react'
-import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
-import { Phase, phases } from './NavigationSidebar'
+import { ChevronDown, GitPullRequest, Plus } from 'lucide-react'
 import { pullState } from './ContextPanel'
+import { Phase, phases } from './NavigationSidebar'
+import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 
 export function Directory({ scope, pulls, open }: { scope: string; pulls: boolean; open: OpenView }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(pulls ? 'linked' : 'all')
   const options: Record<string, string> = pulls
-    ? { linked: '所有 PR', ...pullState }
-    : { all: '所有状态', ...phases }
-  const filters = { search: search.trim(), state: pulls ? 'all' : filter, pullState: pulls ? filter : 'all' }
+    ? { linked: '全部 PR', ...pullState }
+    : { all: '全部状态', ...phases }
+  const filters = {
+    search: search.trim(),
+    state: pulls ? 'all' : filter,
+    pullState: pulls ? filter : 'all',
+  }
   const list = useDirectory(scope, filters)
   const rows = list.error ? [] : (list.data?.pages.flatMap((p) => p.items) ?? [])
   return (
@@ -84,35 +87,5 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
         )}
       </div>
     </div>
-  )
-}
-
-export function EnvironmentList({
-  environments,
-  create,
-}: {
-  environments: Environment[]
-  create: () => void
-}) {
-  return (
-    <section className="flex flex-col gap-4 py-5">
-      <div className="flex flex-wrap justify-between items-center">
-        <h2 className="font-medium">工作区环境</h2>
-        <Button variant="outline" onClick={create}>
-          <Plus />
-          新建环境
-        </Button>
-      </div>
-      {!environments.length && <p className="text-muted-foreground">暂无环境</p>}
-      {environments.map((e) => (
-        <div key={e.id} className="flex gap-3 wrap-anywhere">
-          <Folder />
-          <div>
-            {e.name}
-            <p className="text-xs text-muted-foreground">{e.repositoryKeys.join(' · ')}</p>
-          </div>
-        </div>
-      ))}
-    </section>
   )
 }

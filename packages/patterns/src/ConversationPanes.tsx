@@ -1,12 +1,23 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { Bot, Environment } from '@mikka/client'
 import { SplitView } from '@mikka/ui'
 import { PanelRight } from 'lucide-react'
 import { ContextPanel } from './ContextPanel'
-import { Directory, EnvironmentList } from './Directory'
+import { EnvironmentList } from './EnvironmentList'
 import { Icon, openView, type OpenView } from './controls'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
+
+const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
 
 type Group = { tabs: string[]; active: string }
 type Layout = { main: Group; side: Group; visible: boolean; focus: 'main' | 'side'; order: string[] }
@@ -257,7 +268,7 @@ export function ConversationPanes({
     return (
       <div className="flex items-center min-h-11 shrink-0 px-2 border-b">
         <WorkspaceTabBar
-          pane={place === 'main' ? '对话标签' : '侧栏标签'}
+          pane={place === 'main' ? '线程标签' : '侧栏标签'}
           tabs={merged ? order : ordered(group)}
           active={merged ? selected : group.active}
           anchor={place === 'main' ? 'chat' : undefined}
@@ -323,7 +334,17 @@ export function ConversationPanes({
         </div>
       )
     if (id.startsWith('thread:')) return conversation(id)
-    return <Directory key={id} scope={scope} pulls={id === 'pulls'} open={choose} />
+    return (
+      <Suspense
+        fallback={
+          <p role="status" className="p-4 text-muted-foreground">
+            正在加载…
+          </p>
+        }
+      >
+        <Directory key={id} scope={scope} pulls={id === 'pulls'} open={choose} />
+      </Suspense>
+    )
   }
   return (
     <SplitView

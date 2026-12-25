@@ -19,14 +19,15 @@ import {
   Notice,
   useAppearance,
   useDisplayPreferences,
+  useIntentKey,
   useMedia,
   useReportZone,
   openView,
 } from './controls'
 import { NavigationSidebar, pages } from './NavigationSidebar'
-import { Directory, EnvironmentList } from './Directory'
+import { EnvironmentList } from './EnvironmentList'
 import { NewThread } from './NewThread'
-import { Planning, useScheduleActions } from './Planning'
+import { useScheduleActions } from './schedule'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { ThreadScreen } from './ThreadScreen'
 import { ConversationPanes } from './ConversationPanes'
@@ -34,6 +35,8 @@ import type { Draft } from './Composer'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
 const Suggestions = lazy(() => import('./Settings').then((m) => ({ default: m.Suggestions })))
+const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
+const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Planning })))
 
 const valid = (view: unknown): view is string =>
   typeof view === 'string' &&
@@ -311,13 +314,23 @@ function Workspace({
     await navigate({ to: '/', search: { view: undefined }, replace: true })
     await client.resetQueries({ queryKey: ['account'] })
   }
+  const intents = useIntentKey()
   const session = useMutation({
     mutationFn: async (target?: { id: string; accountId: string } | { name: string; key: string }) => {
       if (target && 'name' in target) await api.createWorkspace(target.name, target.key)
-      else if (target) await api.switchWorkspace(target.id, target.accountId)
-      else await api.signOut()
+      else if (target)
+        await api.switchWorkspace(
+          target.id,
+          target.accountId,
+          intents.keyFor('switch:' + target.accountId + ':' + target.id),
+        )
+      else await api.signOut(intents.keyFor('signOut'))
     },
-    onSuccess: () => refresh(),
+    onSuccess: (_, target) => {
+      if (target && 'id' in target) intents.clear('switch:' + target.accountId + ':' + target.id)
+      else if (!target) intents.clear('signOut')
+      return refresh()
+    },
   })
   const list = bots.error ? [] : (bots.data ?? [])
   const envs = environments.error ? [] : (environments.data?.environments ?? [])

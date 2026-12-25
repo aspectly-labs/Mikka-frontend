@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -13,6 +13,23 @@ import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { ChevronDown, Laptop, Moon, Sun, RefreshCw, ArrowRight, Check, Copy } from 'lucide-react'
 
 export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+export function useIntentKey() {
+  const keys = useRef<Map<string, string>>(new Map())
+  return {
+    keyFor(intent: string) {
+      let existing = keys.current.get(intent)
+      if (!existing) {
+        existing = crypto.randomUUID()
+        keys.current.set(intent, existing)
+      }
+      return existing
+    },
+    clear(intent: string) {
+      keys.current.delete(intent)
+    },
+  }
+}
 
 export function useReportZone(scope: string) {
   const client = useQueryClient()
@@ -44,63 +61,42 @@ export function useReportZone(scope: string) {
 }
 
 export type ChatFont = 'sans' | 'mono' | 'serif'
-export type DiffView = 'unified' | 'split'
 
-function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+function readFont(): ChatFont {
   try {
-    const value = localStorage.getItem(key)
-    if (value && (allowed as readonly string[]).includes(value)) return value as T
+    const value = localStorage.getItem('mikka:chat-font')
+    if (value === 'sans' || value === 'mono' || value === 'serif') return value
   } catch {
     /* Storage can be disabled by the browser. */
   }
-  return fallback
-}
-
-function writeStored(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    /* Keep preference in memory when storage is blocked. */
-  }
+  return 'sans'
 }
 
 export function useDisplayPreferences() {
-  const [chatFont, setChatFontState] = useState<ChatFont>(() =>
-    readStored('mikka:chat-font', ['sans', 'mono', 'serif'] as const, 'sans'),
-  )
-  const [diffView, setDiffViewState] = useState<DiffView>(() =>
-    readStored('mikka:diff-view', ['unified', 'split'] as const, 'unified'),
-  )
+  const [chatFont, setChatFontState] = useState<ChatFont>(readFont)
 
   useEffect(() => {
     document.documentElement.dataset.chatFont = chatFont
-    document.documentElement.dataset.diffView = diffView
-  }, [chatFont, diffView])
+  }, [chatFont])
 
   useEffect(() => {
-    const sync = () => {
-      setChatFontState(readStored('mikka:chat-font', ['sans', 'mono', 'serif'] as const, 'sans'))
-      setDiffViewState(readStored('mikka:diff-view', ['unified', 'split'] as const, 'unified'))
-    }
+    const sync = () => setChatFontState(readFont())
     window.addEventListener('mikka:prefs', sync)
     return () => window.removeEventListener('mikka:prefs', sync)
   }, [])
 
   function setChatFont(next: ChatFont) {
     document.documentElement.dataset.chatFont = next
-    writeStored('mikka:chat-font', next)
+    try {
+      localStorage.setItem('mikka:chat-font', next)
+    } catch {
+      /* Keep preference in memory when storage is blocked. */
+    }
     setChatFontState(next)
     window.dispatchEvent(new Event('mikka:prefs'))
   }
 
-  function setDiffView(next: DiffView) {
-    document.documentElement.dataset.diffView = next
-    writeStored('mikka:diff-view', next)
-    setDiffViewState(next)
-    window.dispatchEvent(new Event('mikka:prefs'))
-  }
-
-  return { chatFont, setChatFont, diffView, setDiffView }
+  return { chatFont, setChatFont }
 }
 
 export function Logo() {
@@ -263,7 +259,7 @@ export function useAppearance() {
     }
   }, [dark, theme])
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="segmented inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1 text-foreground">
       {(
         [
           ['system', '系统', Laptop],

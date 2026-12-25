@@ -7,7 +7,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/dropdown-menu.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Use trigger, popup, groups, hr separators, checkable items and recursive L2/L3 nested submenus with ArrowRight/ArrowLeft/Escape keyboard handling and SDK collision flipping.",
+    "adaptation": "Use trigger, popup, groups, hr separators, radio groups, checkable items, uniform leading icon slots, and recursive L2/L3 submenus with ArrowRight/ArrowLeft/Escape and mobile viewport-safe placement.",
     "test": "e2e/workspace.spec.ts"
   },
   "Button": {
@@ -85,17 +85,6 @@
     "presentation": "https://www.shadcn.io/r/ui-sdk/textarea.json",
     "presentationLicense": "https://www.shadcn.io/terms",
     "adaptation": "Use textarea presentation inside TriggerMenuInput. The outer composer renders the focus ring. Command behavior comes from UI SDK trigger-menu.",
-    "test": "e2e/workspace.spec.ts"
-  },
-  "Tabs": {
-    "file": "tabs.tsx",
-    "primitive": "@ui-sdk/react/tabs",
-    "primitiveExport": "Tabs",
-    "version": "0.1.0-beta.19",
-    "license": "Apache-2.0",
-    "presentation": "https://www.shadcn.io/r/ui-sdk/tabs.json",
-    "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Compose Tabs root, list and tab triggers for fixed option strips using semantic tokens and SDK keyboard roving focus.",
     "test": "e2e/workspace.spec.ts"
   }
 }

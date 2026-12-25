@@ -27,8 +27,9 @@ import {
   Archive,
   Copy,
   PanelRight,
+  ListFilter,
 } from 'lucide-react'
-import { Icon, Notice, ThreadLink, useDirectory, type OpenView } from './controls'
+import { Icon, Notice, ThreadLink, useDirectory, useIntentKey, type OpenView } from './controls'
 
 export const pages = [
   ['new', '新建线程', SquarePen],
@@ -42,6 +43,7 @@ export const pages = [
 
 export const phases = { working: '执行中', waiting: '等待回应', idle: '空闲', failed: '失败' }
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
+type StateFilter = 'all' | 'working' | 'waiting' | 'idle' | 'failed'
 
 export function Phase({ state }: { state: string }) {
   const Icon =
@@ -85,9 +87,10 @@ export function NavigationSidebar({
   busy: boolean
 }) {
   const client = useQueryClient()
+  const intents = useIntentKey()
   const [term, setTerm] = useState('')
   const [searching, setSearching] = useState(false)
-  const [stateFilter, setStateFilter] = useState<'all' | 'working' | 'waiting' | 'idle' | 'failed'>('all')
+  const [stateFilter, setStateFilter] = useState<StateFilter>('all')
   const [copyStatus, setCopyStatus] = useState('')
   const filters =
     term.trim() || stateFilter !== 'all'
@@ -105,8 +108,17 @@ export function NavigationSidebar({
       directoryId: string
       field: 'pinned' | 'archived'
       value: boolean
-    }) => api.setConversationOrganization(directoryId, field, value),
-    onSuccess: () => client.invalidateQueries({ queryKey: [scope, 'directory'] }),
+    }) =>
+      api.setConversationOrganization(
+        directoryId,
+        field,
+        value,
+        intents.keyFor(field + ':' + directoryId + ':' + String(value)),
+      ),
+    onSuccess: (_, { directoryId, field, value }) => {
+      intents.clear(field + ':' + directoryId + ':' + String(value))
+      return client.invalidateQueries({ queryKey: [scope, 'directory'] })
+    },
   })
 
   function copyLink(view: string) {
@@ -120,119 +132,74 @@ export function NavigationSidebar({
     )
   }
 
-  function stateFilterSubmenu(prefix: string): MenuItems[number] {
-    const choices: readonly ['all' | 'working' | 'waiting' | 'idle' | 'failed', string][] = [
-      ['all', '全部状态'],
-      ['working', '执行中'],
-      ['waiting', '等待回应'],
-      ['idle', '空闲'],
-      ['failed', '失败'],
-    ]
-    return {
-      kind: 'submenu',
-      id: prefix + ':filter-state',
-      label: '按状态筛选',
-      items: choices.map(([id, label]) => ({
-        kind: 'checkbox',
-        id: prefix + ':state:' + id,
-        label,
-        checked: stateFilter === id,
-        closeOnSelect: true,
-        onCheckedChange: () => setStateFilter(id),
-      })),
-    }
-  }
+  const filterMenuItems: MenuItems = [
+    {
+      kind: 'group',
+      id: 'state-filter-group',
+      label: '线程状态',
+      items: [
+        {
+          kind: 'radio-group',
+          id: 'state-filter-radio',
+          value: stateFilter,
+          onValueChange: (next) => setStateFilter(next as StateFilter),
+          items: [
+            { id: 'all', label: '全部状态' },
+            { id: 'working', label: '执行中' },
+            { id: 'waiting', label: '等待回应' },
+            { id: 'idle', label: '空闲' },
+            { id: 'failed', label: '失败' },
+          ],
+        },
+      ],
+    },
+  ]
 
   function threadMenuItems(item: ThreadRow): MenuItems {
-    const ownerBot = bots.find((b) => b.id === item.botId)
-    const sameEnvBots = bots.filter(
-      (b) => b.id !== item.botId && (!ownerBot?.environmentId || b.environmentId === ownerBot.environmentId),
-    )
-    const moveTargets: MenuItems = sameEnvBots.length
-      ? sameEnvBots.map((target) => ({
-          id: 'move:' + target.id,
-          label: target.name + ' · 待后端接入',
-          disabled: true,
-          action: () => {
-            void open('bot:' + target.id)
-          },
-        }))
-      : [
-          {
-            id: 'move:empty',
-            label: '暂无同环境 Bot',
-            disabled: true,
-            action: create,
-          },
-        ]
     return [
       {
         kind: 'submenu',
         id: 'open-mode',
-        label: (
-          <>
-            <PanelRight aria-hidden="true" />
-            打开方式
-          </>
-        ),
+        icon: <PanelRight />,
+        label: '打开方式',
         items: [
           {
             id: 'open-main',
-            label: '在主视图打开',
+            label: '主视图打开',
             action: () => void open(item),
           },
           {
             id: 'open-side',
-            label: openInSide ? '在侧边分栏打开' : '侧边分栏（需在对话内）',
+            label: '侧边分栏打开',
             disabled: !openInSide,
             action: () => {
               if (openInSide) openInSide(item)
             },
           },
-          {
-            id: 'copy-link',
-            label: (
-              <>
-                <Copy aria-hidden="true" />
-                复制链接
-              </>
-            ),
-            disabled: !item.threadId,
-            action: () => {
-              if (item.threadId) copyLink('thread:' + item.threadId)
-            },
-          },
         ],
       },
       {
+        id: 'copy-link',
+        icon: <Copy />,
+        label: '复制链接',
+        disabled: !item.threadId,
+        action: () => {
+          if (item.threadId) copyLink('thread:' + item.threadId)
+        },
+      },
+      {
         id: 'pin',
-        label: (
-          <>
-            <Pin aria-hidden="true" />
-            {item.pinned ? '取消置顶' : '置顶线程'}
-          </>
-        ),
+        icon: <Pin />,
+        label: item.pinned ? '取消置顶' : '置顶线程',
         disabled: organize.isPending,
         action: () =>
           organize.mutate({ directoryId: item.directoryId, field: 'pinned', value: !item.pinned }),
       },
-      stateFilterSubmenu('thread:' + item.directoryId),
-      { kind: 'separator', id: 'sep-move' },
-      {
-        kind: 'submenu',
-        id: 'move-bot',
-        label: '移动到 Bot',
-        items: moveTargets,
-      },
       { kind: 'separator', id: 'sep-archive' },
       {
         id: 'archive',
-        label: (
-          <>
-            <Archive aria-hidden="true" />
-            归档线程
-          </>
-        ),
+        icon: <Archive />,
+        label: '归档线程',
         destructive: true,
         disabled: organize.isPending,
         action: () => organize.mutate({ directoryId: item.directoryId, field: 'archived', value: true }),
@@ -245,38 +212,29 @@ export function NavigationSidebar({
     return [
       {
         id: 'open',
-        label: '打开 Bot 对话',
+        icon: <BotIcon />,
+        label: '打开 Bot 聊天',
         action: () => void open(view),
       },
       {
         id: 'new-thread',
-        label: (
-          <>
-            <SquarePen aria-hidden="true" />
-            在当前环境新建线程
-          </>
-        ),
+        icon: <SquarePen />,
+        label: '新建线程',
         action: () => createThread(bot.environmentId ?? undefined),
       },
       {
         id: 'copy-bot-link',
-        label: (
-          <>
-            <Copy aria-hidden="true" />
-            复制链接
-          </>
-        ),
+        icon: <Copy />,
+        label: '复制链接',
         action: () => copyLink(view),
       },
-      { kind: 'separator', id: 'sep-bot-filter' },
-      stateFilterSubmenu('bot:' + bot.id),
     ]
   }
 
   function row(item: ThreadRow) {
     const { title, state, unread, pinned } = item
     return (
-      <div key={item.directoryId} className="nav-row flex items-center gap-1">
+      <div key={item.directoryId} className="nav-row flex items-center">
         <div className="min-w-0 flex-1">
           <ThreadLink
             item={item}
@@ -334,22 +292,14 @@ export function NavigationSidebar({
               { kind: 'separator', id: 'sep-ws' },
               {
                 id: 'create',
-                label: (
-                  <>
-                    <Plus />
-                    创建工作区
-                  </>
-                ),
+                icon: <Plus />,
+                label: '创建工作区',
                 action: createWorkspace,
               },
               {
                 id: 'add',
-                label: (
-                  <>
-                    <UserPlus />
-                    添加账号
-                  </>
-                ),
+                icon: <UserPlus />,
+                label: '添加账号',
                 action: addAccount,
               },
             ]}
@@ -376,6 +326,9 @@ export function NavigationSidebar({
         >
           <Search />
         </Icon>
+        <DropdownMenu label="按状态筛选" variant="icon" align="end" items={filterMenuItems}>
+          <ListFilter aria-hidden="true" />
+        </DropdownMenu>
         <Button
           variant="icon"
           title="收件箱"
@@ -423,7 +376,7 @@ export function NavigationSidebar({
               </div>
               {bots.map((bot) => (
                 <div key={bot.id}>
-                  <div className="nav-row flex items-center gap-1">
+                  <div className="nav-row flex items-center">
                     <div className="min-w-0 flex-1">
                       <Button
                         variant="row"
@@ -492,23 +445,15 @@ export function NavigationSidebar({
           items={[
             {
               id: 'settings',
-              label: (
-                <>
-                  <Settings />
-                  设置
-                </>
-              ),
+              icon: <Settings />,
+              label: '设置',
               action: () => open('settings'),
             },
             { kind: 'separator', id: 'sep-account' },
             {
               id: 'logout',
-              label: (
-                <>
-                  <LogOut />
-                  退出登录
-                </>
-              ),
+              icon: <LogOut />,
+              label: '退出登录',
               destructive: true,
               action: signOut,
             },

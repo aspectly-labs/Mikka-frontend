@@ -22,33 +22,34 @@ ADR 0001 established the greenfield Vite + `@ui-sdk/react` + shadcn semantic CSS
   - Left `NavigationSidebar` work tree (Workspace switcher, Search, Bots with nested Threads, standalone Work Threads, L2/L3 `⋯` action menus, account/page footer).
   - Flat single-level `WorkspaceTabBar` with drag reorder, overflow menu, and per-scope restoration.
   - Right `ContextPanel` rail with capability-driven surfaces (Open PRs, Waiting Threads, Environment bindings, Artifacts, Warp Factory acceptance & diff view, PR merge controls).
-  - Grouped **L2/L3 Settings** matching Capy & `Mikka/lib/settings-sections.ts` (4 groups: 个人 / 连接与算力 [untitled divider] / Agent / 工作区) with live instant search and real L3 panels.
+  - Grouped **L2/L3 Settings** matching Capy & `Mikka/lib/settings-sections.ts` (4 groups: 个人 / 计算与环境 divider / Agent / 工作区) with live instant search and **only genuinely wired L3 panels** (unbuilt backend pages remain hidden until wired — zero dead-end stubs, zero fake toggles).
 - LobeHub and T3 Code remain engineering and interaction mechanics references only; they never override the Capy/Figma IA.
 
 ### 3. Warp Factory convergence for every Thread
 
 - Every Thread — including simple Q&A (`快速问答`) — converges into the **Warp Factory** flow (`分诊 → 方案 → 实现 → 审阅 → 交给你 → 完成`, or `已取消`).
+- Outcomes (`answer` vs `delivery`) are triaged **server-side**; the UI never offers an inert client-side mode toggle that the create RPC ignores, and never fabricates unverified stages (such as `review` without backend evidence).
 - Unneeded stages are skipped and never rendered (visited-only progression):
-  - Simple Q&A (`快速问答`) fast-completes from `分诊` directly to `完成`, skipping `方案`, `实现`, and `审阅`.
-  - Code & delivery work surfaces visited stages, PR/acceptance evidence, and a `查看 PR 并合并` CTA. Agents never auto-merge without explicit user consent.
-- `NewThread` remains Thread-first with Warp Factory delivery mode (`快速问答` / `代码与交付`); Task attachment (`同时创建任务`) stays optional/secondary rather than forcing a separate Task-first flow.
+  - Simple Q&A (`快速问答`) fast-completes from `分诊` directly to `完成`, without flashing `快速问答` while pulls are loading or unreadable.
+  - Code & delivery work surfaces evidenced stages, PR status (distinguishing open, merged, and closed-unmerged PRs), and a `查看 PR 并合并` CTA. Agents never auto-merge without explicit user consent.
+- `NewThread` stays Thread-first with real backend controls; Task attachment (`同时创建任务`) stays optional/secondary.
 
 ### 4. Modern Web Guidance & shadcn Design Specification
 
 - **Modal scroll containment**: Modal `<dialog>` / `.modal` sets `overscroll-behavior: contain`; modal backdrop sets `overflow: hidden; overscroll-behavior: contain`. Never lock root `<html>`/`<body>` overflow.
-- **L2/L3 nested submenus**: `@mikka/ui` `DropdownMenu` wraps `@ui-sdk/react/menu` with `MenuSub`, `MenuSubTrigger`, `MenuSubContent`, `MenuCheckboxItem`, `MenuGroup`, and `MenuSeparator` (`render={<hr aria-hidden="true" />}`), supporting `ArrowRight`/`ArrowLeft`/`Escape` one-level-at-a-time close, diagonal safe-triangle hover, viewport-aware collision flipping, and fixed-width leading check/icon alignment.
-- **After-interaction form validation**: `Input` synchronizes `aria-invalid` after user blur or failed submit (`:user-invalid`), never flagging untouched fields on initial load.
-- **shadcn design discipline**: Semantic tokens only (`--background`, `--foreground`, `--muted`, `--border`, `--accent`, etc.), `data-slot` attributes on UI primitives, `flex` + `gap-*` (no `space-y-*`), `size-*` for equal dimensions, zero hardcoded palette colors, zero fake/inert controls.
+- **L2/L3 nested submenus**: `@mikka/ui` `DropdownMenu` wraps `@ui-sdk/react/menu` with `MenuSub`, `MenuSubTrigger`, `MenuSubContent`, `MenuGroup`, `MenuGroupLabel`, `MenuRadioGroup`, `MenuRadioItem`, `MenuCheckboxItem`, and `MenuSeparator` (`render={<hr aria-hidden="true" />}`), supporting `ArrowRight`/`ArrowLeft`/`Escape` one-level-at-a-time close, diagonal safe-triangle hover, uniform fixed-width leading slots (`size-4`), single semantic border, and viewport-safe mobile (`<768px`) placement (`side="bottom"`, `collisionPadding={8}`, clamped width).
+- **After-interaction form validation**: `Input` starts with `aria-invalid="false"` and marks `"true"` only after user edit+blur or failed submit (`:user-invalid`), never flagging untouched fields on focus+blur.
+- **shadcn design discipline**: Semantic tokens only (`--background`, `--foreground`, `--muted`, `--border`, `--accent`, etc.), `data-slot` attributes on UI primitives, `flex` + `gap-*` (no `space-y-*`), `size-*` for equal dimensions, high-contrast active segmented tabs (`bg-background text-foreground shadow-sm`), zero hardcoded palette colors, zero fake/inert controls.
 
 ### 5. Stripe frontend engineering standards (`@mikka/client` & UI error handling)
 
 - Every request carries `X-Mikka-Api-Version: 1`.
-- Every mutating RPC/POST carries an `Idempotency-Key` header, reusing the exact same key across retries of the same user intent and rotating only when the user edits input.
-- Responses extract `X-Request-Id` onto `ApiError`; `Notice` presents single-CTA error recovery alongside a copyable Request ID for support and debugging.
+- Every mutating RPC/POST carries an `Idempotency-Key` header, retained across retries of the same user intent via intent-scoped key management and rotated only when the user edits input or starts a new intent.
+- Responses extract `X-Request-Id` onto `ApiError` (for HTTP, RPC envelopes, and Eve streams); `Notice` presents single-CTA error recovery alongside a copyable Request ID for support and debugging.
 - HTTP `426` (`update_required` / `hosted_api_upgrade_required`) fails closed across the shell and `Notice`, cancelling stale queries and presenting a single `刷新页面` refresh CTA.
-- Zero fake/inert controls, zero empty `() => {}` handlers, zero silent swallows. Unavailable backend write APIs display honest read-only capability notices.
+- Zero fake/inert controls, zero empty `() => {}` handlers, zero silent swallows, zero Potemkin preferences.
 
 ### 6. Performance and bundle discipline
 
 - Enforce `scripts/budget.mjs` (`web` JS <= 410,000 gzip bytes, CSS <= 8,000 gzip bytes; `catalog` JS <= 80,000 gzip bytes, CSS <= 3,500 gzip bytes).
-- Lazy-load heavy secondary routes (`Settings`, `Planning`, `Directory`) via `React.lazy()` + `Suspense` to minimize initial paint cost while staying comfortably within total gzip budgets.
+- Lazy-load secondary routes (`Settings`, `Suggestions`, `Planning`, `Directory`) via true `React.lazy()` + `Suspense` with zero dual static+dynamic imports.

@@ -16,7 +16,7 @@ import { ArrowDown, LoaderCircle, ListTodo, MessagesSquare, GitPullRequest } fro
 import { Composer, type Draft } from './Composer'
 import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
-import { Icon, Notice } from './controls'
+import { Icon, Notice, useIntentKey } from './controls'
 
 const examples = [
   ['梳理待办', ListTodo, '帮我梳理工作区里未完成的任务，按优先级列出下一步。'],
@@ -39,6 +39,7 @@ export function BotChat({
   update: (patch: Partial<Draft>, completedId?: string) => void
 }) {
   const client = useQueryClient()
+  const intents = useIntentKey()
   const queryKey = [scope, 'chat', bot.id]
   const history = useQuery({
     queryKey,
@@ -111,15 +112,17 @@ export function BotChat({
     turn.mutate(input)
   }
   const stop = useMutation({
-    mutationFn: () => api.stop(bot.id),
+    mutationFn: () => api.stop(bot.id, intents.keyFor('stop:' + bot.id)),
     onSuccess: async (result) => {
+      intents.clear('stop:' + bot.id)
       if (result.stopped) controller.current?.abort()
       await history.refetch()
     },
   })
   const retry = useMutation({
-    mutationFn: () => api.retry(bot.id),
+    mutationFn: () => api.retry(bot.id, intents.keyFor('retry:' + bot.id)),
     onSuccess: async () => {
+      intents.clear('retry:' + bot.id)
       turn.reset()
       await history.refetch()
     },

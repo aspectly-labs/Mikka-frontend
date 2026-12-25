@@ -1,17 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Pull, type Detail, type Environment, type Chat } from '@mikka/client'
 import { useState } from 'react'
-import { Button, Input, Tabs } from '@mikka/ui'
+import { Button, Input } from '@mikka/ui'
 import { GitPullRequest, RefreshCw, ExternalLink, ChevronRight, MessagesSquare } from 'lucide-react'
-import {
-  Notice,
-  ThreadLink,
-  useDirectory,
-  useDisplayPreferences,
-  type DiffView,
-  type OpenView,
-} from './controls'
-import { projectWarpFactory } from './FactoryFlow'
+import { Notice, ThreadLink, useDirectory, useIntentKey, type OpenView } from './controls'
 import { pages } from './NavigationSidebar'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
@@ -114,8 +106,8 @@ export function ContextPanel({
   summary: boolean
 }) {
   const client = useQueryClient()
+  const intents = useIntentKey()
   const [term, setTerm] = useState('')
-  const { diffView, setDiffView } = useDisplayPreferences()
   const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
   const env = environments.find((e) => e.id === bot?.environmentId)
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
@@ -129,7 +121,9 @@ export function ContextPanel({
   const change = useMutation({
     mutationFn: async (pull: Pull | null) => {
       if (pull) {
-        const result = await api.setMerge(threadId!, pull)
+        const intent = 'merge:' + pull.repo + ':' + pull.number + ':' + String(pull.autoMerge)
+        const result = await api.setMerge(threadId!, pull, intents.keyFor(intent))
+        intents.clear(intent)
         if (!result?.state || (pull.autoMerge && result.state !== 'cancelled')) return '请核对最新状态'
         if (result.state === 'cancelled') return '已取消自动合并'
         if (result.outcome?.outcome === 'failed') return '合并失败'
@@ -137,7 +131,9 @@ export function ContextPanel({
         if (result.outcome?.outcome === 'merged') return '已合并'
         return '已设置自动合并'
       }
-      const result = await api.syncMerges(threadId!)
+      const intent = 'sync:' + threadId!
+      const result = await api.syncMerges(threadId!, intents.keyFor(intent))
+      intents.clear(intent)
       if (!result) return '未能同步'
       if (result.some((row) => row.outcome === 'refused')) return '部分合并请求被拒绝'
       if (result.some((row) => row.outcome === 'failed')) return '部分合并失败'
@@ -145,7 +141,9 @@ export function ContextPanel({
     },
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   })
-  const flow = history.data ? projectWarpFactory(history.data, list.error ? null : list.data) : null
+  const toolCount = history.data
+    ? history.data.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
+    : 0
   return (
     <aside aria-label="上下文" className="workspace-nav flex h-full flex-col gap-4 overflow-y-auto p-3">
       <Input
@@ -209,41 +207,12 @@ export function ContextPanel({
           )}
           {summary && threadId && !history.error && history.data && (
             <>
-              <h2 className="font-semibold wrap-anywhere">{history.data.thread.detail.name || '工作线程'}</h2>
-              {flow && (
-                <section
-                  aria-label="Warp Factory 验收概览"
-                  className="flex flex-col gap-2 rounded-xl border bg-card p-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-xs">验收概览</span>
-                    <span className="rounded-md bg-muted px-2 py-1 text-xs text-foreground">
-                      {flow.outcome === 'answer' ? '快速问答' : '代码与交付'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">{flow.summary}</p>
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-xs text-muted-foreground">差异布局</span>
-                    <Tabs
-                      label="验收差异布局"
-                      value={diffView}
-                      change={(next) => setDiffView(next as DiffView)}
-                      items={[
-                        { id: 'unified', label: '统一' },
-                        { id: 'split', label: '分栏' },
-                      ]}
-                    />
-                  </div>
-                  <div data-diff-view={diffView} className="diff-grid text-xs">
-                    <div className="rounded-md bg-muted p-2 text-foreground">
-                      工具调用：{flow.toolCount} 次
-                    </div>
-                    <div className="rounded-md bg-muted p-2 text-foreground">
-                      关联 PR：{list.data ? list.data.length : 0} 项
-                    </div>
-                  </div>
-                </section>
-              )}
+              <div className="flex flex-col gap-1">
+                <h2 className="font-semibold wrap-anywhere">
+                  {history.data.thread.detail.name || '工作线程'}
+                </h2>
+                {toolCount > 0 && <p className="text-xs text-muted-foreground">工具调用 {toolCount} 次</p>}
+              </div>
               {history.data.thread.ownedByCurrentUser && (
                 <section className="flex flex-col gap-2">
                   <div className="flex items-center gap-2 pb-1">

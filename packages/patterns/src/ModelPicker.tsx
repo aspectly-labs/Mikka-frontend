@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, LoaderCircle } from 'lucide-react'
 import { Button, Picker } from '@mikka/ui'
 import { api, type Bot } from '@mikka/client'
-import { Notice } from './controls'
+import { Notice, useIntentKey } from './controls'
 export function ModelPicker({
   value,
   label,
@@ -36,11 +36,14 @@ export function BotModelPicker({
   disabled: boolean
 }) {
   const client = useQueryClient()
+  const intents = useIntentKey()
   const queryKey = [scope, 'models', bot.id]
   const models = useQuery({ queryKey, queryFn: ({ signal }) => api.models(bot.id, workspace, signal) })
   const pick = useMutation({
-    mutationFn: (value: string) => api.chooseModel(bot.id, value),
-    onSuccess: (menu) => {
+    mutationFn: (value: string) =>
+      api.chooseModel(bot.id, value, intents.keyFor('model:' + bot.id + ':' + value)),
+    onSuccess: (menu, value) => {
+      intents.clear('model:' + bot.id + ':' + value)
       client.setQueryData(queryKey, menu)
     },
   })
