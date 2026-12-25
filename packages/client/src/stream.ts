@@ -57,12 +57,17 @@ export async function send(input: Submission, signal: AbortSignal): Promise<Crea
         }),
         ...(input.mentions?.length ? { mentions: input.mentions } : {}),
       },
-      headers: { 'x-mikka-submission-id': input.id },
+      headers: {
+        'x-mikka-submission-id': input.id,
+        'Idempotency-Key': input.id,
+        'X-Mikka-Api-Version': '1',
+      },
       signal,
     })
     return delivery
   } catch (error) {
-    if (ClientError.is(error)) throw new ApiError(error.code === 'submissionConflict' ? 409 : error.status)
+    if (ClientError.is(error))
+      throw new ApiError(error.code === 'submissionConflict' ? 409 : error.status, error.code ?? '')
     throw error
   }
 }

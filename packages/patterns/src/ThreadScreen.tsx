@@ -13,6 +13,7 @@ import {
 import { Composer, type Draft } from './Composer'
 import { MessageRenderer } from './MessageRenderer'
 import { BotChat } from './BotChat'
+import { FactoryFlowBar } from './FactoryFlow'
 import { Notice } from './controls'
 
 type Props = {
@@ -46,6 +47,11 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     queryFn: ({ signal }) => api.thread(threadId, client.getQueryData<Detail>(key), signal),
   })
   const view = history.data
+  const pulls = useQuery({
+    queryKey: [scope, 'pulls', threadId],
+    queryFn: ({ signal }) => api.pulls(threadId, signal),
+    enabled: !!view?.thread.ownedByCurrentUser && !history.error,
+  })
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
   const pin = useRef(true)
   const log = useRef<HTMLDivElement>(null)
@@ -103,6 +109,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   const working = ['running', 'queued', 'starting', 'preparing', 'finishing'].includes(thread.status)
   return (
     <div className="flex flex-1 flex-col min-h-0">
+      <FactoryFlowBar view={view} pulls={pulls.error ? null : pulls.data} />
       <div
         ref={log}
         className="flex-1 overflow-auto"
@@ -111,7 +118,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
           pin.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
         }}
       >
-        <div className="mx-auto max-w-4xl space-y-6 p-6">
+        <div className="mx-auto flex max-w-4xl flex-col gap-6 p-6">
           {before && (
             <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
               加载更早的消息

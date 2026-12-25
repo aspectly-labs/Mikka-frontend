@@ -1273,3 +1273,239 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await expect(input).toHaveValue(/分析/)
   await accessible(page)
 })
+
+test('L2/L3 nested thread menus support keyboard traversal, one-level Escape, side pane open, pin RPC, and state filter', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const orgCalls: { args: unknown[]; idempotencyKey?: string; apiVersion?: string }[] = []
+  const filterStates: string[] = []
+  await page.route('**/mikka/api/rpc', (route) => {
+    const req = route.request()
+    const { action, args } = req.postDataJSON()
+    if (action === 'task-runs.setConversationOrganization') {
+      orgCalls.push({
+        args,
+        idempotencyKey: req.headers()['idempotency-key'],
+        apiVersion: req.headers()['x-mikka-api-version'],
+      })
+      return route.fulfill({ json: { version: 1, ok: true, result: { ok: true } } })
+    }
+    if (action === 'task-runs.listConversations' && args[0]?.state) {
+      filterStates.push(args[0].state)
+    }
+    return route.fallback()
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const moreThread = nav.getByRole('button', { name: '更多线程操作' }).first()
+  await moreThread.click()
+  await expect(page.getByRole('menuitem', { name: '打开方式' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '置顶线程' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '按状态筛选' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '移动到 Bot' })).toBeVisible()
+  await expect(page.locator('hr[aria-hidden="true"]')).toHaveCount(2)
+
+  // Keyboard ArrowRight opens L3 submenu, Escape closes only L3 leaving L2 open
+  const filterTrigger = page.getByRole('menuitem', { name: '按状态筛选' })
+  await filterTrigger.focus()
+  await page.keyboard.press('ArrowRight')
+  const waitingItem = page.getByRole('menuitemcheckbox', { name: '等待回应' })
+  await expect(waitingItem).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(waitingItem).toHaveCount(0)
+  await expect(filterTrigger).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await waitingItem.click()
+  await expect(page.getByText('状态筛选：等待回应')).toBeVisible()
+  await expect.poll(() => filterStates).toContain('waiting')
+  await button(page, '清除').click()
+  await expect(page.getByText('状态筛选：等待回应')).toHaveCount(0)
+
+  // Open L3 submenu "打开方式" -> "在侧边分栏打开"
+  await moreThread.click()
+  const openMode = page.getByRole('menuitem', { name: '打开方式' })
+  await openMode.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.getByRole('menuitem', { name: '在侧边分栏打开' }).click()
+  await expect(page.getByRole('navigation', { name: '侧栏标签' }).getByText('校对文档')).toBeVisible()
+
+  // Open L3 submenu "移动到 Bot" -> honest capability-gated disabled target
+  await moreThread.click()
+  const moveTrigger = page.getByRole('menuitem', { name: '移动到 Bot' })
+  await moveTrigger.focus()
+  await page.keyboard.press('ArrowRight')
+  const moveTarget = page.getByRole('menuitem', { name: /待后端接入|暂无同环境 Bot/ })
+  await expect(moveTarget).toBeVisible()
+  await expect(moveTarget).toBeDisabled()
+  await page.keyboard.press('Escape')
+
+  // Pin thread sends canonical RPC with Idempotency-Key + X-Mikka-Api-Version
+  await page.getByRole('menuitem', { name: '置顶线程' }).click()
+  await expect.poll(() => orgCalls.length).toBe(1)
+  expect(orgCalls[0].args).toEqual([
+    { kind: 'run', id: directoryId },
+    { field: 'pinned', value: true },
+  ])
+  expect(orgCalls[0].idempotencyKey).toBeTruthy()
+  expect(orgCalls[0].apiVersion).toBe('1')
+  await accessible(page)
+})
+
+test('Capy grouped L2/L3 Settings searches live, wires real Appearance font & diffView onto threads, and loads real Models/Devices/Workspace', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=settings')
+  const groups = page.getByRole('complementary', { name: '设置分组' })
+  await expect(groups.getByRole('heading', { name: '个人' })).toBeVisible()
+  await expect(groups.getByRole('heading', { name: 'Agent' })).toBeVisible()
+  await expect(groups.getByRole('heading', { name: '工作区' })).toBeVisible()
+
+  // Live instant search across labels & keywords
+  const search = page.getByRole('searchbox', { name: '搜索设置' })
+  await search.fill('font')
+  await expect(groups.getByRole('button', { name: '外观', exact: true })).toBeVisible()
+  await expect(groups.getByRole('button', { name: '设备', exact: true })).toHaveCount(0)
+  await groups.getByRole('button', { name: '外观', exact: true }).click()
+
+  // Switch chat font to mono and diff view to split -> verify live DOM + computed fontFamily
+  await page.getByRole('tab', { name: '等宽字体' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'mono')
+  const previewFont = await page
+    .locator('.message')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily)
+  expect(previewFont.toLowerCase()).toContain('mono')
+  await page.getByRole('tab', { name: '分栏对比' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-diff-view', 'split')
+  await expect(page.locator('.diff-grid')).toHaveAttribute('data-diff-view', 'split')
+
+  // Real Models & Subscriptions, Devices, Workspace, and honest read-only sections
+  await search.fill('')
+  await groups.getByRole('button', { name: '模型与订阅', exact: true }).click()
+  await expect(page.getByText('Mikka Cloud · 云端就绪')).toBeVisible()
+  await expect(page.getByText('cloud-model', { exact: true })).toBeVisible()
+  await expect(page.getByText('本地模型')).toBeVisible()
+
+  await groups.getByRole('button', { name: '设备', exact: true }).click()
+  await expect(page.getByText('开发机')).toBeVisible()
+  await expect(page.getByText(/设备 Codex/)).toBeVisible()
+
+  await groups.getByRole('button', { name: '工作区常规', exact: true }).click()
+  await expect(page.getByRole('button', { name: /研发工作区/ })).toBeVisible()
+
+  await groups.getByRole('button', { name: '通知', exact: true }).click()
+  await expect(page.getByText(/不提供虚假开关/)).toBeVisible()
+  await accessible(page)
+
+  // Navigate to thread and verify chat font & diff view persist onto actual thread DOM
+  await page.goto('/?view=thread%3A' + id)
+  const bubbleFont = await page
+    .locator('.message-user')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily)
+  expect(bubbleFont.toLowerCase()).toContain('mono')
+  await expect(page.locator('.diff-grid')).toHaveAttribute('data-diff-view', 'split')
+
+  // Responsive mobile Settings has zero horizontal overflow and passes axe
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?view=settings')
+  await expect(page.getByLabel('设置分区')).toBeVisible()
+  await accessible(page)
+})
+
+test('Warp Factory bar shows visited-only Q&A vs PR handoff stages and NewThread mode switch', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + id)
+  const bar = page.locator('[data-slot="factory-flow-bar"]')
+  await expect(bar).toHaveAttribute('data-outcome', 'delivery')
+  await expect(bar).toHaveAttribute('data-stage', 'handoff')
+  await expect(bar).toContainText('交给你')
+  await expect(bar).toContainText('PR 待审')
+  await expect(bar.getByRole('link', { name: '查看 PR 并合并' })).toBeVisible()
+  await expect(bar).not.toContainText('方案')
+
+  // Q&A thread (no tools, no PRs) skips spec/implement/review directly from 分诊 -> 完成
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'agents.listThreadPulls') return route.fallback()
+    return route.fulfill({ json: { version: 1, ok: true, result: [] } })
+  })
+  await page.reload()
+  await expect(bar).toHaveAttribute('data-outcome', 'answer')
+  await expect(bar).toHaveAttribute('data-stage', 'completed')
+  await expect(bar).toContainText('快速问答')
+  await expect(bar).toContainText('分诊')
+  await expect(bar).toContainText('完成')
+  await expect(bar).not.toContainText('实现')
+  await expect(bar).not.toContainText('审阅')
+
+  // NewThread Warp Factory mode switcher
+  await page.goto('/?view=new')
+  await page.getByRole('tab', { name: '快速问答' }).click()
+  await expect(page.getByText(/分诊 → 完成（跳过方案与实现）/)).toBeVisible()
+  await accessible(page)
+})
+
+test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal enforces scroll containment and after-interaction validation', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+
+  // Modal scroll containment + after-interaction aria-invalid
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: '创建工作区' }).click()
+  const modalStyles = await page.locator('.modal').evaluate((el) => getComputedStyle(el).overscrollBehavior)
+  const backdropStyles = await page.locator('.modal-backdrop').evaluate((el) => ({
+    overflow: getComputedStyle(el).overflow,
+    overscroll: getComputedStyle(el).overscrollBehavior,
+  }))
+  expect(modalStyles).toBe('contain')
+  expect(backdropStyles).toEqual({ overflow: 'hidden', overscroll: 'contain' })
+  const wsInput = page.getByLabel('工作区名称')
+  await expect(wsInput).not.toHaveAttribute('aria-invalid', 'true')
+  await wsInput.focus()
+  await wsInput.blur()
+  await expect(wsInput).toHaveAttribute('aria-invalid', 'true')
+  await wsInput.fill('新工作区')
+  await expect(wsInput).not.toHaveAttribute('aria-invalid', 'true')
+  await page.keyboard.press('Escape')
+
+  // X-Request-Id surface on Notice
+  await page.route('**/mikka/api/suggestions', (route) =>
+    route.fulfill({
+      status: 500,
+      headers: { 'X-Request-Id': 'req_e2e_500' },
+      json: { error: { code: 'internal' } },
+    }),
+  )
+  await page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱', exact: true })
+    .click()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_e2e_500')
+  await expect(button(page, '重试')).toBeVisible()
+
+  // Fail closed on HTTP 426 with refresh CTA and Request ID
+  await page.route('**/mikka/api/workspace/switcher', (route) =>
+    route.fulfill({
+      status: 426,
+      headers: { 'X-Request-Id': 'req_upgrade_426' },
+      json: { error: { code: 'hosted_api_upgrade_required' } },
+    }),
+  )
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '需要更新客户端' })).toBeVisible()
+  await expect(page.getByText('请刷新页面以更新客户端')).toBeVisible()
+  await expect(button(page, '刷新页面')).toBeVisible()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_upgrade_426')
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await accessible(page)
+})

@@ -17,7 +17,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
   const rows = list.error ? [] : (list.data?.pages.flatMap((p) => p.items) ?? [])
   return (
     <div className="overflow-y-auto h-full">
-      <div className="mx-auto max-w-3xl p-6 space-y-5">
+      <div className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
         <div className="flex flex-wrap items-center justify-between">
           <h1 className="text-xl font-semibold">{pulls ? 'PR' : '线程'}</h1>
           <Button variant="outline" onClick={() => open('new')}>
@@ -95,7 +95,7 @@ export function EnvironmentList({
   create: () => void
 }) {
   return (
-    <section className="space-y-4 py-5">
+    <section className="flex flex-col gap-4 py-5">
       <div className="flex flex-wrap justify-between items-center">
         <h2 className="font-medium">工作区环境</h2>
         <Button variant="outline" onClick={create}>

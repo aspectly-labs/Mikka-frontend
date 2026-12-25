@@ -14,6 +14,7 @@ export const directory = z.pipe(
         botId: z.nullish(z.string()),
         state: z.string(),
         unread: z.boolean(),
+        pinned: z.optional(z.boolean()),
         issueId: z.nullish(z.uuid()),
         identifier: z.nullish(z.string()),
         pulls: z.optional(

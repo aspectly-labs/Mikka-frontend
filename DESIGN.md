@@ -1,18 +1,17 @@
 # Mikka frontend design system and interaction direction
 
-Baseline: 2026-12-10. Approved direction, not a completed visual design. Actual design files/screens and final theme selection remain Phase 0 deliverables.
+Baseline: updated 2026-12-25 under [ADR 0002](docs/adr/0002-capy-figma-warp-factory-and-stripe-standards.md).
 
 ## 1. Reference hierarchy
 
-**LobeHub is the primary reference for interaction quality, shell/sidebar behavior, desktop/workspace tabs, panel resizing, overflow, shortcuts and layout polish.** Prefer its experience over T3 Code where they differ. Capy is a complementary reference for Agent Chat, Bot/Captain, managed Threads and contextual panels. T3 Code and Open Vetta can inform engineering and state-management choices, not override the LobeHub-first UX direction.
+**Capy (with our Figma blueprint) and Warp Factory are the primary references for workspace layout, navigation, grouped L2/L3 Settings, nested `⋯` menus, flat single-level tabs, right rail contextual surfaces, and Thread lifecycle flow.** Every Thread — including simple Q&A (`快速问答`) — converges into the Warp Factory flow (`分诊 → 方案 → 实现 → 审阅 → 交给你 → 完成`), displaying visited-only stages and skipping unneeded stages. LobeHub and T3 Code/Open Vetta remain engineering and interaction references only; they do not override the Capy-first + Warp Factory UX direction.
 
-Reference implementations inspected:
-- [LobeHub desktop TabBar](https://github.com/lobehub/lobehub/blob/cc6a2a8e76ade1ffe8259c0f5bb6a386de23697d/src/features/Electron/titlebar/TabBar/index.tsx)
-- [LobeHub RightPanel](https://github.com/lobehub/lobehub/blob/cc6a2a8e76ade1ffe8259c0f5bb6a386de23697d/src/features/RightPanel/index.tsx)
-- [LobeHub ChatTerminal](https://github.com/lobehub/lobehub/blob/cc6a2a8e76ade1ffe8259c0f5bb6a386de23697d/src/features/ChatTerminal/index.tsx)
-- [Capy documentation](https://docs.capy.ai/)
+Primary references:
+- [Capy documentation](https://docs.capy.ai/) ([Threads](https://docs.capy.ai/threads), [Captains](https://docs.capy.ai/captains))
+- Warp Factory flow (`分诊 → 方案 → 实现 → 审阅 → 交给你 → 完成`, visited-only stages, PR/acceptance handoff)
+- Engineering mechanics references: [LobeHub desktop TabBar](https://github.com/lobehub/lobehub/blob/cc6a2a8e76ade1ffe8259c0f5bb6a386de23697d/src/features/Electron/titlebar/TabBar/index.tsx), [LobeHub RightPanel](https://github.com/lobehub/lobehub/blob/cc6a2a8e76ade1ffe8259c0f5bb6a386de23697d/src/features/RightPanel/index.tsx)
 
-Reference UX and behavior, not branding, proprietary assets or an instruction to install Lobe UI. Respect third-party licenses and redistribution rights. The design agent owns screen reference research and original Mikka design deliverables.
+Reference UX and behavior, not branding, proprietary assets or an instruction to install external design systems. Respect third-party licenses and redistribution rights.
 
 ## 2. Visual system
 
@@ -31,19 +30,21 @@ Reference UX and behavior, not branding, proprietary assets or an instruction to
 - assistant-ui, coss ui and AffectUI are not approved wholesale under the new UI SDK choice. Any individual dependency-free visual component or independently verified adapter needs review; no unreviewed second chat runtime.
 - Source review, license/provenance record, token normalization, API/variant contract, keyboard/focus/ARIA and story/interaction tests are required before admission. Use registry preview/diff where supported; pin dependencies. Missing native component: first search approved sources and UI SDK behaviors, then propose a narrowly scoped shared implementation with evidence; no silent fallback or blind code copying.
 
-## 4. Shell, sidebar and tabs (LobeHub-first)
+## 4. Shell, sidebar, menus, and tabs (Capy-first)
 
 Use one three-pane shell where screen width and content justify it: global navigation at left, thread/main content in center, contextual work surfaces at right. On narrow screens use accessible drawers/sheets instead of crushing the chat. Reuse shell across product roles.
 
-- Left sidebar: a unified navigation and Thread directory with Bot ownership hierarchy and independent Threads. No Project or user-facing Run navigation. Exact order and grouping are design deliverables.
-- Right sidebar: one contextual panel container with a single typed surface registry; actual capabilities/authorization determine available surfaces (e.g. Overview, managed Threads, PRs, files, diff, terminal, preview, subagents, machine). Do not pretend every surface exists. Bot VM later uses the same panels. One implementation per surface.
-- Distinguish ordinary semantic Tabs (UI SDK-compatible shadcn component for fixed sections) from a shared dynamic WorkspaceTabBar / context-surface strip (product pattern). For the latter, borrow LobeHub's interaction principles: width-aware labels/overflow, activation and focus, close and add actions, keyboard navigation, context menus, drag reorder and per-scope restore where the design requires them. Pinning, reopen, split view and advanced floating/docking are optional and must be driven by product design, not assumed MVP.
-- Use native UI SDK behaviors and approved libraries for focus/selection/drag/resize rather than implementing unsafe low-level interactions. Do not install Dockview or an entire competing layout framework by default. State contract: stable tab IDs, resource identity, active tab, ordered tab list, close fallback, width, collapse and scope. Closing a panel must not cancel a task/terminal session unless explicitly requested; release hidden renderer resources safely. Do not share sensitive tab state across users or workspaces.
+- Left sidebar: a Capy-style unified navigation and Thread work tree with Bot ownership hierarchy, independent Work Threads, and L2/L3 nested `⋯` action menus (`@ui-sdk/react/menu` with `MenuSub`, checkable items, `<hr aria-hidden="true">` separators, `ArrowRight`/`ArrowLeft`/`Escape` one-level-at-a-time close). No Project or user-facing Run navigation.
+- Grouped L2/L3 Settings: follow Capy's 4 groups (个人 / 连接与算力 [divider] / Agent / 工作区) with live search and real L3 panels (Appearance `--mikka-chat-font` and `diffView` wired to actual thread/diff DOM; honest capability status for unbound backend write endpoints).
+- Right sidebar: one contextual panel container with a single typed surface registry; actual capabilities/authorization determine available surfaces (e.g. Overview, Open PRs, Waiting Threads, Environment, Artifacts, Warp Factory acceptance & diff view, PR merge controls). Do not pretend every surface exists. One implementation per surface.
+- Distinguish ordinary semantic Tabs (`@ui-sdk/react/tabs` for fixed sections) from a shared dynamic flat single-level `WorkspaceTabBar` (width-aware labels/overflow, activation and focus, close and add actions, keyboard navigation, context menus, drag reorder and per-scope restore).
+- Follow Modern Web Guidance and shadcn design rules: `overscroll-behavior: contain` on modal dialogs and `overflow: hidden; overscroll-behavior: contain` on backdrops, after-interaction `aria-invalid`, `data-slot` attributes, `flex`/`gap-*` (no `space-y-*`), `size-*`, and semantic CSS tokens only.
+- Use native UI SDK behaviors for focus/selection/resize rather than unsafe low-level interactions. Closing a panel must not cancel a backend task unless explicitly requested. Do not share sensitive tab state across users or workspaces.
 - Keep animation subtle; honor reduced motion and make resizing/overflow smooth. Test keyboard-only interactions, accessibility, narrow width, resize, focus restoration and multiple open tabs.
 
-### Bot and Thread work surfaces
+### Bot, Thread, and Warp Factory work surfaces
 
-Use the [Capy Thread](https://docs.capy.ai/threads) and [Captain](https://docs.capy.ai/captains) flows within this shell. The workspace strip opens a new Thread draft. Inside a conversation each group opens its own resource picker through the same tab pattern. Keep the original chat mounted and keep drafts keyed by conversation. Store panel identities and selection per browser tab, account, workspace and conversation. Recheck access on every resource read.
+Use the [Capy Thread](https://docs.capy.ai/threads), [Captain](https://docs.capy.ai/captains), and Warp Factory flows within this shell. Every Thread converges into visited-only Warp Factory stages (`分诊 → 方案 → 实现 → 审阅 → 交给你 → 完成`); simple Q&A (`快速问答`) fast-completes from `分诊` to `完成`. The workspace strip opens a new Thread draft. Inside a conversation each group opens its own resource picker through the same tab pattern. Keep the original chat mounted and keep drafts keyed by conversation. Store panel identities and selection per browser tab, account, workspace and conversation. Recheck access on every resource read.
 
 Navigation starts at 240px with a 224–330px range. The conversation starts at 62% when split. Reserve 208px per group for the shared touch controls. At 767px and below, combine the groups in one strip and show one active surface. Keep the navigation drawer separate.
 
