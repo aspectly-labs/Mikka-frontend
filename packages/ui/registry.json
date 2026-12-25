@@ -130,5 +130,16 @@
     "presentationLicense": "https://www.shadcn.io/terms",
     "adaptation": "Controlled command menu with combobox input, aria-activedescendant listbox navigation, grouped options, Safari IME and modifier-Enter guard, and .capy-scroll containment.",
     "test": "e2e/workspace.spec.ts"
+  },
+  "Textarea": {
+    "file": "textarea.tsx",
+    "primitive": "@ui-sdk/react/textarea",
+    "primitiveExport": "Textarea",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/textarea.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Plain multiline textarea with controlled value coercion, after-interaction aria-invalid synchronization, native browser undo/redo, and ref forwarding.",
+    "test": "e2e/workspace.spec.ts"
   }
 }

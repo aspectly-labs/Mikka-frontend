@@ -12,11 +12,12 @@
     "dev:web:agent": "node scripts/dev-agent.mjs",
     "lint": "oxlint --deny-warnings apps packages scripts e2e .dependency-cruiser.cjs && prettier --check apps packages scripts e2e *.json *.ts .github/workflows .github/dependabot.yml .dependency-cruiser.cjs pnpm-workspace.yaml",
     "boundaries": "depcruise --config .dependency-cruiser.cjs apps packages && node scripts/policy.mjs",
+    "anti-bloat": "node scripts/anti-bloat.mjs",
     "check": "turbo check && tsc --noEmit",
     "test": "vitest run",
     "build": "turbo build && node scripts/budget.mjs",
     "test:browser": "playwright test",
-    "verify": "pnpm lint && pnpm boundaries && pnpm check && pnpm test && pnpm build",
+    "verify": "pnpm lint && pnpm boundaries && pnpm anti-bloat && pnpm check && pnpm test && pnpm build",
     "ci": "pnpm verify && pnpm audit --audit-level=high && pnpm test:browser"
   },
   "devDependencies": {

@@ -34,6 +34,7 @@ import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { ThreadScreen } from './ThreadScreen'
 import { ConversationPanes } from './ConversationPanes'
 import { CommandPalette } from './CommandPalette'
+import { shouldInvalidateWorkspaceQuery } from './liveInvalidation'
 import type { CommandSettingsSectionId } from './commandRegistry'
 import type { Draft } from './Composer'
 
@@ -268,64 +269,14 @@ function Workspace({
       workspace,
       (events) => {
         void client.invalidateQueries({
-          predicate: (query) => {
-            const [owner, key, id] = query.queryKey
-            if (owner !== scope) return false
-            if (!events.length) return true
-            if (key === 'devices') return events.some((e) => e.kind === 'device_list')
-            if (key === 'tasks' && id && events.some((e) => e.id === id && e.kind.startsWith('issue')))
-              return true
-            if (key === 'tasks' || key === 'states')
-              return events.some((e) => e.kind === 'issue_list' || e.kind === 'workspace_settings')
-            if (key === 'schedules') return events.some((e) => e.kind === 'schedule_list')
-            if (
-              key === 'modelOrder' ||
-              key === 'personalSettings' ||
-              key === 'subscriptions' ||
-              key === 'workspaceDetail' ||
-              key === 'skills' ||
-              key === 'mcp' ||
-              key === 'billing'
-            )
-              return events.some((e) =>
-                ['device_list', 'workspace_settings', 'owner_settings'].includes(e.kind),
-              )
-            if (key === 'directory')
-              return events.some((e) => ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind))
-            if (key === 'bots' || key === 'environments' || key === 'archivedBots' || key === 'botDetail')
-              return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
-            if (key === 'chat')
-              return events.some((e) => e.kind === 'bot_chat' || e.kind === 'coordinator_session')
-            if (
-              key === 'factoryFlow' ||
-              key === 'factoryActivity' ||
-              key === 'factoryApproval' ||
-              key === 'factoryQuestions'
-            )
-              return events.some(
-                (e) =>
-                  (e.kind === 'factory_task' && (!id || !e.id || e.id === id)) ||
-                  ['factory_issue', 'thread', 'run', 'issue', 'issue_list'].includes(e.kind),
-              )
-            if (key === 'factoryQuestion')
-              return events.some((e) =>
-                ['factory_task', 'factory_issue', 'thread', 'run', 'issue', 'issue_list'].includes(e.kind),
-              )
-            if (key === 'taskPresentation')
-              return events.some(
-                (e) =>
-                  ((e.kind === 'factory_issue' || e.kind === 'issue') && (!id || !e.id || e.id === id)) ||
-                  ['factory_task', 'thread', 'run', 'issue_list'].includes(e.kind),
-              )
-            if (key === 'threadIssue')
-              return events.some(
-                (e) =>
-                  (e.kind === 'thread' && (!id || !e.id || e.id === id)) ||
-                  ['issue', 'issue_list', 'factory_issue'].includes(e.kind),
-              )
-            if (key === 'threadFiles' || key === 'threadMachine') {
-              const matchingDetail =
-                client.getQueryData<Detail>([scope, 'thread', id]) ??
+          predicate: (query) =>
+            shouldInvalidateWorkspaceQuery({
+              queryKey: query.queryKey,
+              scope,
+              workspace,
+              events,
+              getThreadDetail: (id) => client.getQueryData<Detail>([scope, 'thread', id]),
+              findThreadDetailByRun: (id) =>
                 client
                   .getQueriesData<Detail>({ queryKey: [scope, 'thread'] })
                   .map(([, data]) => data)
@@ -333,29 +284,8 @@ function Workspace({
                     (data) =>
                       data?.thread.latestRunId === id ||
                       data?.live?.runs.some((r) => r.workspaceId === workspace && r.id === id),
-                  )
-              return events.some(
-                (e) =>
-                  ['thread', 'run'].includes(e.kind) &&
-                  (e.id === id ||
-                    matchingDetail?.thread.id === e.id ||
-                    matchingDetail?.thread.threadId === e.id ||
-                    matchingDetail?.thread.latestRunId === e.id ||
-                    matchingDetail?.live?.runs.some((r) => r.workspaceId === workspace && r.id === e.id)),
-              )
-            }
-            if (key !== 'thread' && key !== 'pulls') return false
-            const detail = client.getQueryData<Detail>([scope, 'thread', id])
-            return events.some(
-              (e) =>
-                ['thread', 'run'].includes(e.kind) &&
-                (e.id === id ||
-                  detail?.thread.threadId === e.id ||
-                  detail?.thread.latestRunId === e.id ||
-                  detail?.live?.runs.some((r) => r.workspaceId === workspace && r.id === e.id)) &&
-                (key !== 'thread' || !e.rev || (detail?.live?.revisions?.[e.kind + ':' + e.id] ?? 0) < e.rev),
-            )
-          },
+                  ),
+            }),
         })
       },
       connect,
@@ -593,6 +523,7 @@ function Workspace({
           environments={envs}
           scope={scope}
           automation={active === 'automations' ? scheduleActions : undefined}
+          open={select}
         />
       </Suspense>
     ) : active === 'threads' || active === 'pulls' ? (
@@ -600,9 +531,15 @@ function Workspace({
         <Directory key={active} scope={scope} pulls={active === 'pulls'} open={select} />
       </Suspense>
     ) : active === 'environments' ? (
-      <div className="overflow-y-auto h-full">
+      <div className="capy-scroll h-full">
         <div className="mx-auto max-w-3xl px-6">
-          <EnvironmentList environments={envs} create={() => setModal('environment')} />
+          <EnvironmentList
+            environments={envs}
+            create={() => setModal('environment')}
+            scope={scope}
+            workspaceId={account.workspace.id}
+            onStartThread={(environmentId) => createThread(environmentId)}
+          />
         </div>
       </div>
     ) : active === 'suggestions' ? (
@@ -618,6 +555,7 @@ function Workspace({
         key={chatKey}
         owner={chatKey}
         scope={scope}
+        workspaceId={workspace}
         bot={bot}
         threadId={threadId}
         environments={envs}
@@ -628,6 +566,7 @@ function Workspace({
         conversation={conversation}
         title={title}
         create={() => setModal('environment')}
+        onStartThread={(environmentId) => createThread(environmentId)}
       />
     ) : (
       conversation(chatKey)

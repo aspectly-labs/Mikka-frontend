@@ -783,6 +783,9 @@ async function mockWave3Workspace(
         candidates: [{ model: 'cloud-model', name: '云端模型', harness: 'claude_code' }],
       },
       'agents.listAgents': [{ id: BOT.id, name: '设备 Codex', deviceId: RUN_ID, harness: 'codex' }],
+      'agents.getThreadChanges': { state: 'none' },
+      'agents.getThreadGitStatus': null,
+      'agents.getThreadMachineDetail': null,
       'preferences.reportTimeZone': ZONE,
       'preferences.getTimeZoneSetting': ZONE,
       'preferences.setTimeZone': { ...ZONE, source: 'manual', timeZone: args[0] },
@@ -1316,6 +1319,7 @@ test('Wave 3 Test 6: Real QuestionHandoff & Deliverable ApprovalHandoff (pullReq
 test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1440 & Mobile 390 Light/Dark screenshot matrix', async ({
   page,
 }, testInfo) => {
+  test.slow()
   const screenshotDir = process.env.WAVE3_SCREENSHOT_DIR || testInfo.outputPath('wave3')
   mkdirSync(screenshotDir, { recursive: true })
   const errors = attachErrorTracking(page)

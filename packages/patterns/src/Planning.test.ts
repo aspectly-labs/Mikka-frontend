@@ -1,0 +1,519 @@
+import { describe, expect, it } from 'vitest'
+import type { IssueThread, Schedule, TaskPresentationView } from '@mikka/client'
+import {
+  AutomationStatusBadge,
+  OccurrenceStatusBadge,
+  TaskFactoryStageBadge,
+  TaskPriorityBadge,
+  automationRowSubtitle,
+  canSaveTaskTitle,
+  describeTaskFactoryStage,
+  filterAutomations,
+  filterTasks,
+  isTaskTitleDirty,
+  normalizeTaskPriority,
+  occurrenceStatusMeta,
+  priorityFilterLabel,
+  resolveTaskState,
+  summarizeIssueThread,
+  taskPriorityLabel,
+  type StateOption,
+  type TaskListRow,
+} from './Planning'
+import {
+  buildAutomationUpdateDefinition,
+  canEditAutomationPrompt,
+  extractOccurrenceTask,
+  formatAutomationTiming,
+  formatOccurrenceDuration,
+  formatShortTimestamp,
+  getAutomationPrompt,
+} from './schedule'
+
+type ElementNode = {
+  type: unknown
+  props?: Record<string, unknown>
+}
+
+function walkTree(node: unknown, visit: (el: ElementNode) => void) {
+  if (!node || typeof node !== 'object') return
+  if (Array.isArray(node)) {
+    for (const child of node) walkTree(child, visit)
+    return
+  }
+  const el = node as ElementNode
+  if (typeof el.type === 'function') {
+    walkTree((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}), visit)
+    return
+  }
+  if (typeof el.type === 'string') {
+    visit(el)
+    if (el.props?.children !== undefined) walkTree(el.props.children, visit)
+  }
+}
+
+function collectText(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (!node || typeof node !== 'object') return ''
+  if (Array.isArray(node)) return node.map(collectText).join('')
+  const el = node as ElementNode
+  if (typeof el.type === 'function') {
+    return collectText((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
+  }
+  return collectText(el.props?.children)
+}
+
+function makeTask(overrides: Partial<TaskListRow> = {}): TaskListRow {
+  return {
+    id: crypto.randomUUID(),
+    title: '实现任务筛选',
+    status: 'todo',
+    stateId: null,
+    issuedIdentifier: 'DEV-101',
+    priority: 'normal',
+    revision: 1,
+    canSteer: true,
+    ...overrides,
+  }
+}
+
+function makeSchedule(overrides: Partial<Schedule> = {}): Schedule {
+  return {
+    id: crypto.randomUUID(),
+    version: 1,
+    owner_id: 'user-1',
+    status: 'active',
+    next_at: null,
+    definition: {
+      title: '每日发布巡检',
+      timezone: 'Asia/Shanghai',
+      timing: { kind: 'manual' },
+      task: {
+        kind: 'dispatch_task',
+        botId: null,
+        prompt: '检查最近 24 小时的构建失败并汇总',
+        agent: 'codex',
+      },
+      eachRun: 'new_task',
+      misfire: 'skip',
+      maxLatenessMinutes: 60,
+    },
+    ...overrides,
+  }
+}
+
+function makeThread(overrides: Partial<IssueThread> = {}): IssueThread {
+  const id = crypto.randomUUID()
+  return {
+    id,
+    threadId: id,
+    latestRunId: id,
+    status: 'running',
+    stopping: false,
+    createdAt: '2026-12-25T10:00:00Z',
+    ownedByCurrentUser: true,
+    ownerName: 'Alex',
+    detail: {
+      name: '修复移动端抽屉溢出',
+      agentName: 'Codex',
+      harness: 'codex',
+      summary: null,
+      botId: null,
+    },
+    question: null,
+    continuation: null,
+    ...overrides,
+  }
+}
+
+describe('Tasks L2 filtering & state resolution', () => {
+  it('filters tasks by search query (title & identifier), status category, and priority', () => {
+    const tasks = [
+      makeTask({ issuedIdentifier: 'DEV-1', title: '修复登录跳转', status: 'doing', priority: 'urgent' }),
+      makeTask({ issuedIdentifier: 'DEV-2', title: '升级自动化历史', status: 'review', priority: 'high' }),
+      makeTask({ issuedIdentifier: 'OPS-9', title: '清理过期镜像', status: 'done', priority: undefined }),
+      makeTask({ issuedIdentifier: 'DEV-3', title: '补充文档', status: 'backlog', priority: 'low' }),
+    ]
+
+    expect(filterTasks(tasks, { search: '', status: 'all', priority: 'all' })).toHaveLength(4)
+    expect(
+      filterTasks(tasks, { search: 'dev-2', status: 'all', priority: 'all' }).map((t) => t.title),
+    ).toEqual(['升级自动化历史'])
+    expect(filterTasks(tasks, { search: '  登录 ', status: 'doing', priority: 'urgent' })).toHaveLength(1)
+    expect(
+      filterTasks(tasks, { search: '', status: 'all', priority: 'normal' }).map((t) => t.issuedIdentifier),
+    ).toEqual(['OPS-9'])
+    expect(filterTasks(tasks, { search: '', status: 'review', priority: 'urgent' })).toHaveLength(0)
+  })
+
+  it('normalizes missing priorities to normal and returns accurate labels', () => {
+    expect(normalizeTaskPriority(undefined)).toBe('normal')
+    expect(normalizeTaskPriority(null)).toBe('normal')
+    expect(normalizeTaskPriority('urgent')).toBe('urgent')
+    expect(taskPriorityLabel('urgent')).toBe('紧急')
+    expect(taskPriorityLabel('high')).toBe('高')
+    expect(taskPriorityLabel(undefined)).toBe('中')
+    expect(taskPriorityLabel('low')).toBe('低')
+    expect(priorityFilterLabel('all')).toBe('全部优先级')
+    expect(priorityFilterLabel('high')).toBe('高')
+  })
+
+  it('resolves explicit stateId first and falls back to category default state', () => {
+    const options: StateOption[] = [
+      { id: 'st-todo', label: '待办', status: 'todo', default: true },
+      { id: 'st-doing-default', label: '进行中', status: 'doing', default: true },
+      { id: 'st-doing-custom', label: '联调中', status: 'doing', default: false },
+    ]
+    expect(resolveTaskState(options, 'st-doing-custom', 'doing')?.label).toBe('联调中')
+    expect(resolveTaskState(options, null, 'doing')?.label).toBe('进行中')
+    expect(resolveTaskState(options, null, 'done')).toBeUndefined()
+  })
+})
+
+describe('TaskDetail L3 honest title edit, Warp Factory badge & linked threads', () => {
+  it('computes dirty and savable title-only draft states accurately', () => {
+    expect(isTaskTitleDirty('原始标题', ' 原始标题 ')).toBe(false)
+    expect(canSaveTaskTitle('原始标题', '原始标题')).toBe(false)
+    expect(canSaveTaskTitle('原始标题', '   ')).toBe(false)
+    expect(canSaveTaskTitle('原始标题', '新标题')).toBe(true)
+    expect(canSaveTaskTitle('原始标题', '  新标题  ')).toBe(true)
+  })
+
+  it('describes live Warp Factory stage badges with honest unlinked/error fallbacks', () => {
+    expect(describeTaskFactoryStage(undefined, true, false)).toEqual({
+      label: '工厂状态加载中…',
+      tone: 'muted',
+      linked: false,
+    })
+    expect(describeTaskFactoryStage(undefined, false, true)).toEqual({
+      label: '暂未获取工厂状态',
+      tone: 'muted',
+      linked: false,
+    })
+    expect(describeTaskFactoryStage(null, false, false)).toEqual({
+      label: '未关联工厂',
+      tone: 'muted',
+      linked: false,
+    })
+
+    const activeView: TaskPresentationView = {
+      version: 1,
+      state: 'running',
+      group: 'running',
+      factoryStage: 'implement',
+      workStatus: 'working',
+    }
+    expect(describeTaskFactoryStage(activeView, false, false)).toEqual({
+      label: '实现中',
+      tone: 'working',
+      linked: true,
+    })
+
+    const specReviewView: TaskPresentationView = {
+      version: 1,
+      state: 'waiting',
+      group: 'pending',
+      factoryStage: 'spec',
+      needsAction: 'spec_review',
+    }
+    expect(describeTaskFactoryStage(specReviewView, false, false)).toEqual({
+      label: '方案 · 方案待审',
+      tone: 'attention',
+      linked: true,
+    })
+
+    const failedView: TaskPresentationView = {
+      version: 1,
+      state: 'failed',
+      group: 'pending',
+      factoryStage: 'review',
+      needsAction: 'failed',
+    }
+    expect(describeTaskFactoryStage(failedView, false, false)).toEqual({
+      label: '审阅 · 执行失败',
+      tone: 'destructive',
+      linked: true,
+    })
+
+    const completedView: TaskPresentationView = {
+      version: 1,
+      state: 'done',
+      group: 'done',
+      factoryStage: 'completed',
+      completion: 'merged',
+    }
+    expect(describeTaskFactoryStage(completedView, false, false)).toEqual({
+      label: '完成 · 已合并',
+      tone: 'success',
+      linked: true,
+    })
+  })
+
+  it('summarizes owned and teammate linked WorkThreads while honoring R-62 privacy', () => {
+    const owned = makeThread({
+      status: 'running',
+      continuation: { id: crypto.randomUUID(), status: 'succeeded', stopping: false },
+    })
+    const ownedSummary = summarizeIssueThread(owned)
+    expect(ownedSummary.title).toBe('修复移动端抽屉溢出')
+    expect(ownedSummary.statusLabel).toBe('已完成')
+    expect(ownedSummary.tone).toBe('success')
+    expect(ownedSummary.canOpen).toBe(true)
+    expect(ownedSummary.row?.directoryId).toBe(owned.id)
+    expect(ownedSummary.row?.threadId).toBe(owned.threadId)
+
+    const waiting = makeThread({ threadId: null, status: 'paused', question: 'waiting' })
+    const waitingSummary = summarizeIssueThread(waiting)
+    expect(waitingSummary.statusLabel).toBe('等待回应')
+    expect(waitingSummary.tone).toBe('attention')
+    expect(waitingSummary.row?.threadId).toBeNull()
+
+    const teammate = makeThread({
+      ownedByCurrentUser: false,
+      ownerName: '林青',
+      detail: null,
+      status: 'running',
+    })
+    const teammateSummary = summarizeIssueThread(teammate)
+    expect(teammateSummary.title).toBe('林青 的线程')
+    expect(teammateSummary.canOpen).toBe(false)
+    expect(teammateSummary.row).toBeNull()
+  })
+})
+
+describe('Automations L2/L3 filtering, lossless definition updates & history helpers', () => {
+  it('filters automations by status/search, hides deleted rows, and sorts pinned first', () => {
+    const a = makeSchedule({
+      status: 'active',
+      pinned: false,
+      definition: { ...makeSchedule().definition, title: '周报汇总' },
+    })
+    const b = makeSchedule({
+      status: 'paused',
+      pinned: true,
+      definition: { ...makeSchedule().definition, title: '安全扫描', description: '每周检查依赖' },
+    })
+    const c = makeSchedule({
+      status: 'active',
+      pinned: true,
+      definition: {
+        ...makeSchedule().definition,
+        title: '夜间回归',
+        task: { kind: 'dispatch_task', botId: null, prompt: '运行 Playwright 测试', agent: 'codex' },
+      },
+    })
+    const deleted = makeSchedule({ status: 'active', deleted: true })
+
+    const all = filterAutomations([a, b, c, deleted], { search: '', status: 'all' })
+    expect(all.map((s) => s.definition.title)).toEqual(['安全扫描', '夜间回归', '周报汇总'])
+    expect(
+      filterAutomations([a, b, c], { search: '', status: 'active' }).map((s) => s.definition.title),
+    ).toEqual(['夜间回归', '周报汇总'])
+    expect(
+      filterAutomations([a, b, c], { search: 'playwright', status: 'all' }).map((s) => s.definition.title),
+    ).toEqual(['夜间回归'])
+    expect(
+      filterAutomations([a, b, c], { search: '依赖', status: 'paused' }).map((s) => s.definition.title),
+    ).toEqual(['安全扫描'])
+  })
+
+  it('preserves exact manual subtitle and formats compact zh-CN timestamps without AM/PM', () => {
+    const manual = makeSchedule({ status: 'active', next_at: null })
+    expect(automationRowSubtitle(manual)).toBe('已启用 · 手动运行')
+
+    const formatted = formatShortTimestamp('2026-12-26T09:00:00Z')
+    expect(formatted).not.toMatch(/AM|PM/i)
+    expect(formatted).toMatch(/\d{2}\/\d{2}\s+\d{2}:\d{2}/)
+
+    const daily = makeSchedule({
+      status: 'paused',
+      definition: {
+        ...makeSchedule().definition,
+        timing: { kind: 'daily', time: '09:30', fold: 'earlier', gap: 'skip' },
+      },
+    })
+    expect(automationRowSubtitle(daily)).toBe('已暂停 · 每天 09:30')
+    expect(
+      formatAutomationTiming({
+        ...daily.definition,
+        timing: { kind: 'cron', expression: '0 9 * * 1-5' },
+      }),
+    ).toBe('Cron · 0 9 * * 1-5')
+    expect(
+      formatAutomationTiming({
+        ...daily.definition,
+        timing: { kind: 'interval', start: '2026-12-25T00:00:00Z', minutes: 30 },
+      }),
+    ).toBe('每 30 分钟')
+  })
+
+  it('preserves ALL backend schedule definition fields (events, webhook, notify, singleThreadId, model, etc.) on update', () => {
+    const envId = crypto.randomUUID()
+    const botId = crypto.randomUUID()
+    const singleThreadId = crypto.randomUUID()
+    const richSchedule = makeSchedule({
+      definition: {
+        title: '旧标题',
+        description: '保留说明',
+        timezone: 'Asia/Shanghai',
+        timing: { kind: 'daily', time: '08:00', customTimingMeta: 'keep-me' },
+        task: {
+          kind: 'dispatch_task',
+          botId,
+          prompt: '旧指令',
+          agent: 'claude_code',
+          title: '模板任务标题',
+          destination: { kind: 'team', teamId: 'team-1' },
+          profileId: 'profile-sec',
+          outcome: 'delivery',
+          customTaskMeta: 42,
+        },
+        environmentId: envId,
+        singleThreadId,
+        eachRun: 'existing_thread',
+        model: { id: 'claude-sonnet-4-6', effort: 'high' },
+        machineSize: 'large',
+        runs: { pin: true },
+        misfire: 'catch_up_once',
+        maxLatenessMinutes: 120,
+        maxConcurrent: 2,
+        maxRunsPerDay: 10,
+        events: [
+          { source: 'github', event: 'pull_request_opened', repositories: ['v2/github.com/org/repo'] },
+        ],
+        webhook: { batchMinutes: 5 },
+        notify: { slack: { channel: 'C01234567', locale: 'zh-CN', quiet: true } },
+        futureBackendFlag: 'preserve-unknown',
+      },
+    })
+
+    const updated = buildAutomationUpdateDefinition(richSchedule, {
+      title: '  新标题  ',
+      prompt: '  第一行\n第二行  ',
+    })
+
+    expect(updated).toEqual({
+      title: '新标题',
+      description: '保留说明',
+      timezone: 'Asia/Shanghai',
+      timing: { kind: 'daily', time: '08:00', fold: 'earlier', gap: 'skip', customTimingMeta: 'keep-me' },
+      task: {
+        kind: 'dispatch_task',
+        botId,
+        prompt: '第一行\n第二行',
+        agent: 'claude_code',
+        title: '模板任务标题',
+        destination: { kind: 'team', teamId: 'team-1' },
+        profileId: 'profile-sec',
+        outcome: 'delivery',
+        customTaskMeta: 42,
+      },
+      environmentId: envId,
+      singleThreadId,
+      eachRun: 'existing_thread',
+      model: { id: 'claude-sonnet-4-6', effort: 'high' },
+      machineSize: 'large',
+      runs: { pin: true },
+      misfire: 'catch_up_once',
+      maxLatenessMinutes: 120,
+      maxConcurrent: 2,
+      maxRunsPerDay: 10,
+      events: [{ source: 'github', event: 'pull_request_opened', repositories: ['v2/github.com/org/repo'] }],
+      webhook: { batchMinutes: 5 },
+      notify: { slack: { channel: 'C01234567', locale: 'zh-CN', quiet: true } },
+      futureBackendFlag: 'preserve-unknown',
+    })
+  })
+
+  it('patches reminder, agent_read, and issue_snapshot tasks without dropping task fields', () => {
+    const reminder = makeSchedule({
+      definition: {
+        title: '提醒',
+        timezone: 'UTC',
+        timing: { kind: 'manual' },
+        task: { kind: 'reminder', text: '旧提醒' },
+      },
+    })
+    expect(getAutomationPrompt(reminder.definition)).toBe('旧提醒')
+    expect(canEditAutomationPrompt(reminder.definition)).toBe(true)
+    expect(
+      buildAutomationUpdateDefinition(reminder, { title: '周会提醒', prompt: '准备演示稿' }).task,
+    ).toEqual({ kind: 'reminder', text: '准备演示稿' })
+
+    const issueId = crypto.randomUUID()
+    const snapshot = makeSchedule({
+      definition: {
+        title: '任务快照',
+        timezone: 'UTC',
+        timing: { kind: 'manual' },
+        task: { kind: 'issue_snapshot', issueId },
+      },
+    })
+    expect(canEditAutomationPrompt(snapshot.definition)).toBe(false)
+    expect(buildAutomationUpdateDefinition(snapshot, { title: '新快照', prompt: '' }).task).toEqual({
+      kind: 'issue_snapshot',
+      issueId,
+    })
+  })
+
+  it('extracts occurrence dispatched tasks, formats durations, and maps status metadata', () => {
+    expect(extractOccurrenceTask({ id: 't1', title: '巡检报告', identifier: 'DEV-44' })).toEqual({
+      id: 't1',
+      title: '巡检报告',
+      identifier: 'DEV-44',
+    })
+    expect(extractOccurrenceTask({ id: 't1' })).toBeNull()
+    expect(extractOccurrenceTask(null)).toBeNull()
+
+    expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:00:42Z')).toBe('42 秒')
+    expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:02:00Z')).toBe('2 分钟')
+    expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:02:15Z')).toBe('2 分 15 秒')
+    expect(formatOccurrenceDuration('2026-12-25T10:05:00Z', '2026-12-25T10:00:00Z')).toBeNull()
+    expect(formatOccurrenceDuration(null, '2026-12-25T10:00:00Z')).toBeNull()
+
+    expect(occurrenceStatusMeta('running')).toEqual({ label: '运行中', tone: 'working' })
+    expect(occurrenceStatusMeta('succeeded')).toEqual({ label: '成功', tone: 'success' })
+    expect(occurrenceStatusMeta('failed')).toEqual({ label: '失败', tone: 'destructive' })
+    expect(occurrenceStatusMeta('skipped')).toEqual({ label: '已跳过', tone: 'muted' })
+  })
+})
+
+describe('Planning pure badge rendering', () => {
+  it('renders TaskPriorityBadge with semantic tokens and data-priority', () => {
+    const urgent = TaskPriorityBadge({ priority: 'urgent' })
+    const nodes: ElementNode[] = []
+    walkTree(urgent, (el) => nodes.push(el))
+    expect(collectText(urgent)).toBe('紧急')
+    const root = nodes.find((el) => el.props?.['data-slot'] === 'task-priority-badge')
+    expect(root?.props?.['data-priority']).toBe('urgent')
+    expect(String(root?.props?.className)).toContain('text-destructive')
+
+    const fallback = TaskPriorityBadge({ priority: undefined })
+    expect(collectText(fallback)).toBe('中')
+  })
+
+  it('renders TaskFactoryStageBadge, AutomationStatusBadge, and OccurrenceStatusBadge cleanly', () => {
+    const stageTree = TaskFactoryStageBadge({
+      presentation: {
+        version: 1,
+        state: 'waiting',
+        group: 'pending',
+        factoryStage: 'handoff',
+        needsAction: 'pr_review',
+      },
+      loading: false,
+      failed: false,
+    })
+    expect(collectText(stageTree)).toBe('交给你 · PR 待审')
+    const stageNodes: ElementNode[] = []
+    walkTree(stageTree, (el) => stageNodes.push(el))
+    expect(stageNodes[0]?.props?.['data-slot']).toBe('task-factory-stage')
+    expect(String(stageNodes[0]?.props?.className)).toContain('text-status-attention')
+
+    const activeBadge = AutomationStatusBadge({ status: 'active' })
+    expect(collectText(activeBadge)).toBe('已启用')
+
+    const failedOcc = OccurrenceStatusBadge({ status: 'failed' })
+    expect(collectText(failedOcc)).toBe('失败')
+  })
+})

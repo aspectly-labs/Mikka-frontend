@@ -32,28 +32,6 @@ import {
   type CommandSettingsSectionId,
 } from './commandRegistry'
 
-export function isImeComposingKey(event: {
-  isComposing?: boolean
-  keyCode?: number
-  defaultPrevented?: boolean
-  repeat?: boolean
-  shiftKey?: boolean
-  ctrlKey?: boolean
-  metaKey?: boolean
-  altKey?: boolean
-}): boolean {
-  return Boolean(
-    event.defaultPrevented ||
-    event.isComposing ||
-    event.keyCode === 229 ||
-    event.repeat ||
-    event.shiftKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.altKey,
-  )
-}
-
 function CommandIcon({ id }: { id: CommandIconId }) {
   switch (id) {
     case 'new-thread':

@@ -1,5 +1,29 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Detail, FactoryBinding, FactoryFlowData, Pull, TaskPresentationView } from '@mikka/client'
+
+const recordedEffects: { fn: () => void; deps: unknown[] | undefined }[] = []
+const recordedSetters: ReturnType<typeof vi.fn>[] = []
+let nextStateOverride: unknown
+let hasStateOverride = false
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>()
+  return {
+    ...actual,
+    useRef: <T>(initial: T) => ({ current: initial }),
+    useState: <T>(initial: T) => {
+      const value = hasStateOverride ? (nextStateOverride as T) : initial
+      hasStateOverride = false
+      const setter = vi.fn()
+      recordedSetters.push(setter)
+      return [value, setter] as const
+    },
+    useEffect: (fn: () => void, deps?: unknown[]) => {
+      recordedEffects.push({ fn, deps })
+    },
+  }
+})
+
 import {
   BotFactoryStrip,
   computeSkippedStages,
@@ -11,7 +35,14 @@ import {
   projectWarpFactory,
   resolveFactoryHandoff,
   resolveStageState,
+  scrollActiveStageIntoView,
 } from './FactoryFlow'
+
+beforeEach(() => {
+  recordedEffects.length = 0
+  recordedSetters.length = 0
+  hasStateOverride = false
+})
 
 function makeDetail(status: string, tools: string[] = []): Detail {
   const id = crypto.randomUUID()
@@ -593,6 +624,87 @@ describe('FactoryFlowBar rendering', () => {
     expect(mergedConnectors).toEqual(['skipped', 'direct', 'direct', 'direct'])
     expect(collectText(mergedTree)).toContain('审阅')
     expect(collectText(mergedTree)).toContain('已合并')
+  })
+
+  it('auto-scrolls the active stage into view via useEffect on [stage, stages.length] and guards undefined scrollIntoView', () => {
+    const handoffFlow = makeServerFlow({
+      stage: 'handoff',
+      stages: ['triage', 'spec', 'implement', 'review', 'handoff'],
+      workStatus: 'needs_you',
+      needsYou: { kind: 'pr_review', since: '2026-12-25T07:10:00Z' },
+      pullRequest: { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42', state: 'open' },
+    })
+    const tree = FactoryFlowBar({
+      view: makeDetail('succeeded', ['edit_file']),
+      pulls: [],
+      pullsState: 'ready',
+      serverFlow: handoffFlow,
+    })
+    const items: ElementNode[] = []
+    let listEl: ElementNode | undefined
+    let fadeEl: ElementNode | undefined
+    walkTree(
+      tree,
+      (el) => {
+        if (el.type === 'ol') listEl = el
+        if (el.type === 'li') items.push(el)
+        if (el.props?.['data-slot'] === 'stage-scroll-fade-left') fadeEl = el
+      },
+      true,
+    )
+
+    expect(fadeEl).toBeUndefined()
+    expect(items).toHaveLength(5)
+    for (const item of items.slice(0, 4)) {
+      expect(item.props?.ref).toBeUndefined()
+    }
+    const listRef = listEl?.props?.ref as { current: unknown } | undefined
+    const activeRef = items[4].props?.ref as { current: unknown } | undefined
+    expect(listRef).toBeDefined()
+    expect(activeRef).toBeDefined()
+    expect(recordedEffects).toHaveLength(1)
+    expect(recordedEffects[0].deps).toEqual(['handoff', 5])
+
+    const scrollIntoView = vi.fn()
+    listRef!.current = { scrollLeft: 48 }
+    activeRef!.current = { scrollIntoView }
+    recordedEffects[0].fn()
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView).toHaveBeenCalledWith({ inline: 'end', block: 'nearest' })
+    expect(recordedSetters[0]).toHaveBeenCalledWith(true)
+
+    const onScroll = listEl?.props?.onScroll as
+      | ((e: { currentTarget: { scrollLeft: number } }) => void)
+      | undefined
+    onScroll?.({ currentTarget: { scrollLeft: 0 } })
+    expect(recordedSetters[0]).toHaveBeenLastCalledWith(false)
+
+    // When scrolled horizontally, renders left scroll-fade hint mask
+    nextStateOverride = true
+    hasStateOverride = true
+    const scrolledTree = FactoryFlowBar({
+      view: makeDetail('succeeded', ['edit_file']),
+      pulls: [],
+      pullsState: 'ready',
+      serverFlow: handoffFlow,
+    })
+    let scrolledFade: ElementNode | undefined
+    walkTree(
+      scrolledTree,
+      (el) => {
+        if (el.props?.['data-slot'] === 'stage-scroll-fade-left') scrolledFade = el
+      },
+      true,
+    )
+    expect(scrolledFade).toBeDefined()
+    expect(scrolledFade?.props?.['aria-hidden']).toBe('true')
+    expect(String(scrolledFade?.props?.className)).toContain('from-sidebar')
+
+    // Guard for jsdom/non-browser nodes where scrollIntoView may be undefined or ref is null
+    activeRef!.current = {}
+    expect(() => recordedEffects[0].fn()).not.toThrow()
+    expect(() => scrollActiveStageIntoView(null)).not.toThrow()
+    expect(() => scrollActiveStageIntoView({})).not.toThrow()
   })
 })
 

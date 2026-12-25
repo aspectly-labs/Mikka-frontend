@@ -1,33 +1,194 @@
+import { useState } from 'react'
 import type { Environment } from '@mikka/client'
-import { Button } from '@mikka/ui'
-import { Folder, Plus } from 'lucide-react'
+import { Button, Input } from '@mikka/ui'
+import { Folder, Plus, SlidersHorizontal } from 'lucide-react'
+import {
+  canSaveInstructions,
+  countInstructionChars,
+  DEFAULT_INSTRUCTIONS_MAX_CHARS,
+  EnvironmentDetailDrawer,
+  formatRepositoryLabel,
+  formatSnapshotTimestamp,
+  isInstructionsDirty,
+  SNAPSHOT_TEMPLATE_OPTIONS,
+  snapshotStateLabel,
+  StatusPill,
+} from './EnvironmentDetailDrawer'
+
+export {
+  canSaveInstructions,
+  countInstructionChars,
+  DEFAULT_INSTRUCTIONS_MAX_CHARS,
+  formatRepositoryLabel,
+  formatSnapshotTimestamp,
+  isInstructionsDirty,
+  SNAPSHOT_TEMPLATE_OPTIONS,
+  snapshotStateLabel,
+}
+
+export function filterEnvironments(environments: Environment[], query: string) {
+  const normalized = query.trim().toLowerCase()
+  if (!normalized) return environments
+  return environments.filter(
+    (env) =>
+      env.name.toLowerCase().includes(normalized) ||
+      env.repositoryKeys.some(
+        (repo) =>
+          repo.toLowerCase().includes(normalized) ||
+          formatRepositoryLabel(repo).toLowerCase().includes(normalized),
+      ),
+  )
+}
+
+function EnvironmentCard({
+  env,
+  onStartThread,
+  onConfigure,
+}: {
+  env: Environment
+  onStartThread?: (environmentId: string) => void
+  onConfigure: () => void
+}) {
+  return (
+    <article
+      data-slot="environment-card"
+      className="flex flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground"
+          >
+            <Folder aria-hidden="true" />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h3 className="text-sm font-semibold text-foreground wrap-anywhere">{env.name}</h3>
+            <p className="text-xs text-muted-foreground">
+              {env.repositoryKeys.length
+                ? '已绑定 ' + env.repositoryKeys.length + ' 个仓库'
+                : '未绑定代码仓库'}
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {onStartThread && (
+            <Button
+              variant="outline"
+              title={'在 ' + env.name + ' 中新建线程'}
+              onClick={() => onStartThread(env.id)}
+            >
+              <Plus aria-hidden="true" />
+              新建线程
+            </Button>
+          )}
+          <Button variant="outline" title={'配置 ' + env.name} onClick={onConfigure}>
+            <SlidersHorizontal aria-hidden="true" />
+            配置
+          </Button>
+        </div>
+      </div>
+      {env.repositoryKeys.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {env.repositoryKeys.map((repoKey) => (
+            <span
+              key={repoKey}
+              data-slot="environment-repo-badge"
+              className="inline-flex max-w-full items-center rounded-md border bg-background px-2 py-0.5 font-mono text-xs text-foreground"
+            >
+              <span className="truncate">{formatRepositoryLabel(repoKey)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </article>
+  )
+}
 
 export function EnvironmentList({
   environments,
   create,
+  scope,
+  workspaceId,
+  onStartThread,
 }: {
   environments: Environment[]
   create: () => void
+  scope: string
+  workspaceId: string
+  onStartThread?: (environmentId: string) => void
 }) {
+  const [search, setSearch] = useState('')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const visible = filterEnvironments(environments, search)
+  const hasFilter = Boolean(search.trim())
+  const selectedEnv = selectedId ? (environments.find((env) => env.id === selectedId) ?? null) : null
+
   return (
-    <section className="flex flex-col gap-4 py-5">
-      <div className="flex flex-wrap justify-between items-center">
-        <h2 className="font-medium">工作区环境</h2>
+    <section data-slot="environment-list" className="flex flex-col gap-4 py-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="text-xl font-semibold text-foreground">工作区环境</h2>
+          <StatusPill slot="environment-count" tone="muted" label={String(environments.length)} />
+        </div>
         <Button variant="outline" onClick={create}>
-          <Plus />
+          <Plus aria-hidden="true" />
           新建环境
         </Button>
       </div>
-      {!environments.length && <p className="text-muted-foreground">暂无环境</p>}
-      {environments.map((e) => (
-        <div key={e.id} className="flex gap-3 wrap-anywhere">
-          <Folder />
-          <div>
-            {e.name}
-            <p className="text-xs text-muted-foreground">{e.repositoryKeys.join(' · ')}</p>
-          </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1 basis-48">
+          <Input
+            type="search"
+            aria-label="搜索环境"
+            placeholder="搜索环境名称或关联仓库…"
+            maxLength={120}
+            value={search}
+            onChange={(event) => setSearch(event.currentTarget.value)}
+          />
         </div>
-      ))}
+        {hasFilter && (
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            显示 {visible.length} / {environments.length}
+          </span>
+        )}
+      </div>
+      {!environments.length ? (
+        <div data-slot="environment-empty" className="flex flex-col gap-1 rounded-xl border bg-card p-4">
+          <p className="text-sm font-medium text-foreground">暂无环境</p>
+          <p className="text-xs text-muted-foreground">创建工作区环境以绑定代码仓库、共享指令与云端快照。</p>
+        </div>
+      ) : !visible.length ? (
+        <div
+          data-slot="environment-empty"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
+        >
+          <p className="text-sm text-muted-foreground">未找到匹配的环境</p>
+          <Button variant="outline" onClick={() => setSearch('')}>
+            清除筛选
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {visible.map((env) => (
+            <EnvironmentCard
+              key={env.id}
+              env={env}
+              onStartThread={onStartThread}
+              onConfigure={() => setSelectedId(env.id)}
+            />
+          ))}
+        </div>
+      )}
+      {selectedEnv && (
+        <EnvironmentDetailDrawer
+          key={selectedEnv.id}
+          environment={selectedEnv}
+          scope={scope}
+          workspaceId={workspaceId}
+          close={() => setSelectedId(null)}
+        />
+      )}
     </section>
   )
 }

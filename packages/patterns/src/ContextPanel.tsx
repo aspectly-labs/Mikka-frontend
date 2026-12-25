@@ -1,30 +1,30 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   threadMessages,
   type Account,
   type Bot,
+  type ChangedFile,
   type Chat,
   type Detail,
   type Environment,
   type FactoryActivityData,
   type FactoryPublicStage,
   type Pull,
-  type ThreadFileStatus,
-  type ThreadMachineState,
+  type ThreadChangesResult,
+  type ThreadGitStatus,
 } from '@mikka/client'
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Disclosure, Input, SectionTabs, SegmentedControl } from '@mikka/ui'
+import { Button, Input, SectionTabs } from '@mikka/ui'
 import {
   ChevronRight,
   ExternalLink,
-  FileDiff,
   FolderOpen,
+  GitBranch,
   GitPullRequest,
   History,
   MessagesSquare,
   RefreshCw,
-  Server,
 } from 'lucide-react'
 import {
   Icon,
@@ -35,83 +35,88 @@ import {
   type DiffView,
   type OpenView,
 } from './controls'
+import {
+  DiffViewPresentation,
+  FileStatusBadge,
+  type DiffHunk,
+  type DiffLine,
+  type ParsedDiffFile,
+} from './DiffViewer'
 import { factoryStageLabel, projectWarpFactory, type PullsReadState } from './FactoryFlow'
 import { pages } from './NavigationSidebar'
+import { SandboxInspector } from './SandboxInspector'
+
+export {
+  DiffViewPresentation,
+  threadFileStatusLabel,
+  toSplitDiffRows,
+  type DiffHunk,
+  type DiffLine,
+  type DiffLineKind,
+  type ParsedDiffFile,
+  type SplitDiffRow,
+} from './DiffViewer'
+export { formatUptime, resolveSandboxLifecycleAction, threadMachineStateLabel } from './SandboxInspector'
 
 export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
 
-export type DiffLineKind = 'context' | 'add' | 'remove' | 'meta'
+type DiffViewRoot = { dataset?: { diffView?: string }; getAttribute?: (name: string) => string | null }
 
-export type DiffLine = {
-  kind: DiffLineKind
-  text: string
-  oldLine?: number
-  newLine?: number
+export function readDocumentDiffView(root?: DiffViewRoot | null): DiffView {
+  const target = root ?? (typeof document !== 'undefined' ? document.documentElement : null)
+  const raw = target?.dataset?.diffView ?? target?.getAttribute?.('data-diff-view')
+  return raw === 'split' ? 'split' : 'unified'
 }
 
-export type DiffHunk = {
-  header: string
-  lines: DiffLine[]
+export function observeDiffView(onChange: (next: DiffView) => void, root?: HTMLElement | null): () => void {
+  const target = root ?? (typeof document !== 'undefined' ? document.documentElement : null)
+  if (!target) return () => {}
+  onChange(readDocumentDiffView(target))
+  if (typeof MutationObserver === 'undefined') return () => {}
+  const observer = new MutationObserver(() => onChange(readDocumentDiffView(target)))
+  observer.observe(target, { attributes: true, attributeFilter: ['data-diff-view'] })
+  return () => observer.disconnect()
 }
 
-export type ParsedDiffFile = {
-  path: string
-  additions: number
-  deletions: number
-  hunks: DiffHunk[]
+export function useDiffView(override?: DiffView): DiffView {
+  const [observed, setObserved] = useState<DiffView>(() => override ?? readDocumentDiffView())
+  useEffect(() => (override ? undefined : observeDiffView(setObserved)), [override])
+  return override ?? observed
 }
 
-export type SplitDiffRow = {
-  left: DiffLine | null
-  right: DiffLine | null
-}
-
-type DiffViewRoot = {
-  dataset?: { diffView?: string }
-  getAttribute?: (name: string) => string | null
+export function DiffViewSection({
+  files,
+  diffView,
+  onLayoutChange,
+  source,
+}: {
+  files: ParsedDiffFile[]
+  diffView?: DiffView
+  onLayoutChange?: (next: DiffView) => void
+  source?: 'checkpoint' | 'prose'
+}) {
+  const baseLayout = useDiffView(diffView)
+  const [localLayout, setLocalLayout] = useState<DiffView | null>(null)
+  const [prevBase, setPrevBase] = useState(baseLayout)
+  if (baseLayout !== prevBase) {
+    setPrevBase(baseLayout)
+    setLocalLayout(null)
+  }
+  const layout = localLayout ?? baseLayout
+  return (
+    <DiffViewPresentation
+      files={files}
+      layout={layout}
+      source={source}
+      onLayoutChange={(next) => {
+        setLocalLayout(next)
+        onLayoutChange?.(next)
+      }}
+    />
+  )
 }
 
 type InspectorTabId = 'overview' | 'diff' | 'files' | 'setup'
-
-const DIFF_LAYOUT_OPTIONS = [
-  { value: 'unified', label: '统一视图' },
-  { value: 'split', label: '分栏对比' },
-]
-
-const THREAD_FILE_STATUS_LABELS: Record<ThreadFileStatus, string> = {
-  added: '新增',
-  modified: '修改',
-  deleted: '删除',
-  renamed: '重命名',
-  untracked: '未跟踪',
-}
-
-const MACHINE_STATE_LABELS: Record<ThreadMachineState, string> = {
-  online: '在线',
-  offline: '离线',
-  starting: '启动中',
-  running: '运行中',
-  paused: '已暂停',
-  restore: '恢复中',
-  ended: '已结束',
-  error: '异常',
-}
-
-const MACHINE_KIND_LABELS = {
-  cloud: '云端沙箱',
-  laptop: '本地设备',
-  server: '服务器',
-} as const
-
-const SNAPSHOT_STATE_LABELS: Record<string, string> = {
-  ready: '已就绪',
-  available: '已就绪',
-  saved: '已保存',
-  capturing: '快照中',
-  pending: '等待中',
-  failed: '快照失败',
-  none: '无快照',
-}
 
 const ACTIVITY_STAGE_LABELS: Record<string, string> = {
   triage: '分诊',
@@ -149,25 +154,9 @@ const EVIDENCE_KIND_LABELS: Record<string, string> = {
 }
 
 const ACTIVE_THREAD_STATUSES = new Set(['running', 'queued', 'starting', 'preparing', 'finishing'])
-
-export function threadFileStatusLabel(status: ThreadFileStatus): string {
-  return THREAD_FILE_STATUS_LABELS[status]
-}
-
-export function threadMachineStateLabel(state: ThreadMachineState): string {
-  return MACHINE_STATE_LABELS[state]
-}
-
-export function formatUptime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '0 秒'
-  const total = Math.floor(seconds)
-  const hours = Math.floor(total / 3600)
-  const minutes = Math.floor((total % 3600) / 60)
-  const secs = total % 60
-  if (hours > 0) return minutes > 0 ? hours + ' 小时 ' + minutes + ' 分钟' : hours + ' 小时'
-  if (minutes > 0) return minutes + ' 分钟'
-  return secs + ' 秒'
-}
+const hunkHeaderPattern = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
+const fencedDiffPattern = /^(`{3,})(?:diff|patch)[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*$/gm
+const standaloneDiffChunkTypes = new Set(['diff', 'file-diff', 'patch'])
 
 function formatActivityTime(iso?: string | null): string {
   if (!iso) return ''
@@ -180,40 +169,71 @@ function formatActivityTime(iso?: string | null): string {
   return month + '-' + day + ' ' + hour + ':' + minute
 }
 
-export function readDocumentDiffView(root?: DiffViewRoot | null): DiffView {
-  const target = root ?? (typeof document !== 'undefined' ? document.documentElement : null)
-  const raw = target?.dataset?.diffView ?? target?.getAttribute?.('data-diff-view')
-  return raw === 'split' ? 'split' : 'unified'
-}
-
-export function observeDiffView(onChange: (next: DiffView) => void, root?: HTMLElement | null): () => void {
-  const target = root ?? (typeof document !== 'undefined' ? document.documentElement : null)
-  if (!target) return () => {}
-  onChange(readDocumentDiffView(target))
-  if (typeof MutationObserver === 'undefined') return () => {}
-  const observer = new MutationObserver(() => {
-    onChange(readDocumentDiffView(target))
-  })
-  observer.observe(target, { attributes: true, attributeFilter: ['data-diff-view'] })
-  return () => observer.disconnect()
-}
-
-export function useDiffView(override?: DiffView): DiffView {
-  const [observed, setObserved] = useState<DiffView>(() => override ?? readDocumentDiffView())
-  useEffect(() => {
-    if (override) return
-    return observeDiffView(setObserved)
-  }, [override])
-  return override ?? observed
-}
-
 function stripDiffPrefix(rawPath: string) {
   const cleaned = rawPath.trim().split('\t')[0].trim()
   if (cleaned === '/dev/null') return ''
   return cleaned.replace(/^[ab]\//, '')
 }
 
-const hunkHeaderPattern = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
+export function changedFileToDiffFile(file: ChangedFile): ParsedDiffFile {
+  const hunks: DiffHunk[] = []
+  let currentLines: DiffLine[] = []
+  let pendingUnchanged = 0
+
+  for (const block of file.blocks) {
+    if (block.kind === 'unchanged') {
+      if (currentLines.length > 0) {
+        hunks.push({
+          header: '',
+          lines: currentLines,
+          ...(pendingUnchanged > 0 ? { unchangedBefore: pendingUnchanged } : {}),
+        })
+        currentLines = []
+        pendingUnchanged = block.count
+      } else {
+        pendingUnchanged += block.count
+      }
+      continue
+    }
+    const line = block.line
+    currentLines.push({
+      kind: line.kind === 'added' ? 'add' : line.kind === 'removed' ? 'remove' : 'context',
+      text: line.text,
+      ...(line.old !== null ? { oldLine: line.old } : {}),
+      ...(line.new !== null ? { newLine: line.new } : {}),
+    })
+  }
+
+  if (currentLines.length > 0) {
+    hunks.push({
+      header: '',
+      lines: currentLines,
+      ...(pendingUnchanged > 0 ? { unchangedBefore: pendingUnchanged } : {}),
+    })
+  } else if (pendingUnchanged > 0) {
+    if (hunks.length > 0) {
+      const last = hunks[hunks.length - 1]
+      last.unchangedAfter = (last.unchangedAfter ?? 0) + pendingUnchanged
+    } else {
+      hunks.push({ header: '', lines: [], unchangedBefore: pendingUnchanged })
+    }
+  }
+
+  return {
+    path: file.path,
+    previousPath: file.previousPath,
+    status: file.status,
+    binary: file.binary,
+    ...(file.url ? { url: file.url } : {}),
+    additions: file.additions,
+    deletions: file.deletions,
+    hunks,
+  }
+}
+
+export function changedFilesToDiffFiles(files: readonly ChangedFile[]): ParsedDiffFile[] {
+  return files.map(changedFileToDiffFile)
+}
 
 export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): ParsedDiffFile[] {
   const normalized = raw.replace(/\r\n/g, '\n').trim()
@@ -250,8 +270,7 @@ export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): Pa
     if (line.startsWith('diff --git ')) {
       hasStructuredHeader = true
       const match = line.match(/^diff --git a\/(.+?) b\/(.+)$/)
-      const path = match ? match[2] : fallbackPath
-      currentFile = { path, additions: 0, deletions: 0, hunks: [] }
+      currentFile = { path: match ? match[2] : fallbackPath, additions: 0, deletions: 0, hunks: [] }
       files.push(currentFile)
       currentHunk = null
       pendingOldPath = ''
@@ -283,8 +302,7 @@ export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): Pa
     if (line.startsWith('+++ ')) {
       hasStructuredHeader = true
       const nextPath = stripDiffPrefix(line.slice(4)) || pendingOldPath || fallbackPath
-      const file = ensureFile(nextPath)
-      file.path = nextPath
+      ensureFile(nextPath).path = nextPath
       continue
     }
     const hunkMatch = line.match(hunkHeaderPattern)
@@ -292,9 +310,8 @@ export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): Pa
       hasStructuredHeader = true
       oldLine = Number.parseInt(hunkMatch[1], 10)
       newLine = Number.parseInt(hunkMatch[2], 10)
-      const file = ensureFile()
       currentHunk = { header: line, lines: [] }
-      file.hunks.push(currentHunk)
+      ensureFile().hunks.push(currentHunk)
       continue
     }
     if (line.startsWith('\\ ')) {
@@ -303,21 +320,18 @@ export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): Pa
     }
     if (line.startsWith('+') && !line.startsWith('+++')) {
       const hunk = ensureHunk()
-      const file = ensureFile()
-      file.additions++
+      ensureFile().additions++
       hunk.lines.push({ kind: 'add', text: line.slice(1), newLine: newLine++ })
       continue
     }
     if (line.startsWith('-') && !line.startsWith('---')) {
       const hunk = ensureHunk()
-      const file = ensureFile()
-      file.deletions++
+      ensureFile().deletions++
       hunk.lines.push({ kind: 'remove', text: line.slice(1), oldLine: oldLine++ })
       continue
     }
     if (currentHunk || hasStructuredHeader) {
-      const hunk = ensureHunk()
-      hunk.lines.push({
+      ensureHunk().lines.push({
         kind: 'context',
         text: line.startsWith(' ') ? line.slice(1) : line,
         oldLine: oldLine++,
@@ -329,46 +343,10 @@ export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): Pa
   return files.filter((file) => file.hunks.some((hunk) => hunk.lines.length > 0))
 }
 
-export function toSplitDiffRows(lines: DiffLine[]): SplitDiffRow[] {
-  const rows: SplitDiffRow[] = []
-  let index = 0
-  while (index < lines.length) {
-    const line = lines[index]
-    if (line.kind === 'context') {
-      rows.push({ left: line, right: line })
-      index++
-      continue
-    }
-    if (line.kind === 'meta') {
-      rows.push({ left: line, right: null })
-      index++
-      continue
-    }
-    const removals: DiffLine[] = []
-    while (index < lines.length && lines[index].kind === 'remove') {
-      removals.push(lines[index])
-      index++
-    }
-    const additions: DiffLine[] = []
-    while (index < lines.length && lines[index].kind === 'add') {
-      additions.push(lines[index])
-      index++
-    }
-    const count = Math.max(removals.length, additions.length)
-    for (let i = 0; i < count; i++) {
-      rows.push({ left: removals[i] ?? null, right: additions[i] ?? null })
-    }
-  }
-  return rows
-}
-
-const fencedDiffPattern = /^(`{3,})(?:diff|patch)[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*$/gm
-
 function isRawUnifiedDiff(text: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return false
-  const hasHunk = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m.test(trimmed)
-  if (!hasHunk) return false
+  if (!/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m.test(trimmed)) return false
   return /^diff --git /m.test(trimmed) || (/^--- /m.test(trimmed) && /^\+\+\+ /m.test(trimmed))
 }
 
@@ -383,9 +361,7 @@ export function splitTextAndDiffs(text: string): { prose: string; diffs: ParsedD
     diffs.push(...parsed)
     return ''
   })
-  if (matchedFence) {
-    return { prose: stripped.replace(/\n{3,}/g, '\n\n').trim(), diffs }
-  }
+  if (matchedFence) return { prose: stripped.replace(/\n{3,}/g, '\n\n').trim(), diffs }
   if (isRawUnifiedDiff(text)) {
     const parsed = parseUnifiedDiff(text)
     if (parsed.length) return { prose: '', diffs: parsed }
@@ -393,15 +369,12 @@ export function splitTextAndDiffs(text: string): { prose: string; diffs: ParsedD
   return { prose: text, diffs: [] }
 }
 
-const standaloneDiffChunkTypes = new Set(['diff', 'file-diff', 'patch'])
-
 export function extractStandaloneDiffChunks(view: Detail): ParsedDiffFile[] {
   const files: ParsedDiffFile[] = []
   for (const entry of view.chunks) {
     if (!standaloneDiffChunkTypes.has(entry.chunk.type)) continue
     const raw = entry.chunk.text ?? entry.chunk.delta
-    if (!raw) continue
-    files.push(...parseUnifiedDiff(raw))
+    if (raw) files.push(...parseUnifiedDiff(raw))
   }
   return files
 }
@@ -410,278 +383,9 @@ export function extractThreadDiffs(view: Detail): ParsedDiffFile[] {
   const files: ParsedDiffFile[] = [...extractStandaloneDiffChunks(view)]
   for (const row of threadMessages(view)) {
     if (row.from === 'person') continue
-    const { diffs } = splitTextAndDiffs(row.text)
-    files.push(...diffs)
+    files.push(...splitTextAndDiffs(row.text).diffs)
   }
   return files
-}
-
-function UnifiedDiffLine({ line }: { line: DiffLine }) {
-  const marker =
-    line.oldLine !== undefined && line.newLine !== undefined
-      ? line.oldLine + ':' + line.newLine
-      : line.oldLine !== undefined
-        ? String(line.oldLine)
-        : line.newLine !== undefined
-          ? String(line.newLine)
-          : ''
-  if (line.kind === 'add') {
-    return (
-      <div
-        data-diff-line="add"
-        className="flex min-w-full w-max items-start gap-2 bg-diff-add-bg px-3 py-1 text-diff-add-fg"
-      >
-        <span className="w-10 shrink-0 select-none text-right tabular-nums text-diff-add-fg">{marker}</span>
-        <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
-          +
-        </span>{' '}
-        <code className="whitespace-pre">{line.text}</code>
-      </div>
-    )
-  }
-  if (line.kind === 'remove') {
-    return (
-      <div
-        data-diff-line="remove"
-        className="flex min-w-full w-max items-start gap-2 bg-diff-remove-bg px-3 py-1 text-diff-remove-fg"
-      >
-        <span className="w-10 shrink-0 select-none text-right tabular-nums text-diff-remove-fg">
-          {marker}
-        </span>
-        <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
-          -
-        </span>{' '}
-        <code className="whitespace-pre">{line.text}</code>
-      </div>
-    )
-  }
-  return (
-    <div
-      data-diff-line={line.kind}
-      className="flex min-w-full w-max items-start gap-2 bg-background px-3 py-1 text-muted-foreground"
-    >
-      <span className="w-10 shrink-0 select-none text-right tabular-nums text-muted-foreground">
-        {marker}
-      </span>
-      <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
-        {line.kind === 'meta' ? '' : ' '}
-      </span>{' '}
-      <code className="whitespace-pre">{line.text}</code>
-    </div>
-  )
-}
-
-function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
-  return (
-    <div data-slot="diff-hunk" data-diff-hunk="unified" className="flex flex-col border-t">
-      {hunk.header && (
-        <div className="border-b bg-sidebar px-3 py-1 text-xs text-muted-foreground">
-          <code className="block truncate">{hunk.header}</code>
-        </div>
-      )}
-      <div
-        tabIndex={0}
-        role="region"
-        aria-label="代码变更片段"
-        className="flex flex-col overflow-x-auto divide-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        {hunk.lines.map((line, index) => (
-          <UnifiedDiffLine
-            key={line.kind + ':' + (line.oldLine ?? '') + ':' + (line.newLine ?? '') + ':' + index}
-            line={line}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function SplitCell({ line, side }: { line: DiffLine | null; side: 'before' | 'after' }) {
-  if (!line) {
-    return (
-      <div
-        data-diff-side={side}
-        data-diff-line="empty"
-        className="min-w-0 bg-sidebar px-2 py-1 text-muted-foreground"
-      >
-        <span aria-hidden="true"> </span>
-      </div>
-    )
-  }
-  const num = side === 'before' ? line.oldLine : line.newLine
-  if (line.kind === 'add') {
-    return (
-      <div
-        data-diff-side={side}
-        data-diff-line="add"
-        className="flex min-w-0 items-start gap-1.5 bg-diff-add-bg px-2 py-1 text-diff-add-fg"
-      >
-        <span className="w-8 shrink-0 select-none text-right tabular-nums text-diff-add-fg">
-          {num !== undefined ? num : ''}
-        </span>
-        <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
-          +
-        </span>{' '}
-        <code className="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word">{line.text}</code>
-      </div>
-    )
-  }
-  if (line.kind === 'remove') {
-    return (
-      <div
-        data-diff-side={side}
-        data-diff-line="remove"
-        className="flex min-w-0 items-start gap-1.5 bg-diff-remove-bg px-2 py-1 text-diff-remove-fg"
-      >
-        <span className="w-8 shrink-0 select-none text-right tabular-nums text-diff-remove-fg">
-          {num !== undefined ? num : ''}
-        </span>
-        <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
-          -
-        </span>{' '}
-        <code className="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word">{line.text}</code>
-      </div>
-    )
-  }
-  return (
-    <div
-      data-diff-side={side}
-      data-diff-line={line.kind}
-      className="flex min-w-0 items-start gap-1.5 bg-background px-2 py-1 text-muted-foreground"
-    >
-      <span className="w-8 shrink-0 select-none text-right tabular-nums text-muted-foreground">
-        {num !== undefined ? num : ''}
-      </span>
-      <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
-        {line.kind === 'meta' ? '' : ' '}
-      </span>{' '}
-      <code className="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word">{line.text}</code>
-    </div>
-  )
-}
-
-function SplitHunk({ hunk }: { hunk: DiffHunk }) {
-  const rows = toSplitDiffRows(hunk.lines)
-  return (
-    <div data-slot="diff-hunk" data-diff-hunk="split" className="flex flex-col border-t">
-      {hunk.header && (
-        <div className="border-b bg-sidebar px-3 py-1 text-xs text-muted-foreground">
-          <code className="block truncate">{hunk.header}</code>
-        </div>
-      )}
-      <div className="grid grid-cols-1 gap-1 border-b bg-sidebar text-xs text-muted-foreground @md:grid-cols-2">
-        <span className="px-2 py-1 font-medium">变更前</span>
-        <span className="px-2 py-1 font-medium">变更后</span>
-      </div>
-      <div className="flex flex-col divide-y">
-        {rows.map((row, index) => (
-          <div
-            key={(row.left?.oldLine ?? '') + ':' + (row.right?.newLine ?? '') + ':' + index}
-            data-diff-split-row="true"
-            className="grid grid-cols-1 gap-1 @md:grid-cols-2"
-          >
-            <SplitCell line={row.left} side="before" />
-            <SplitCell line={row.right} side="after" />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-export function DiffViewPresentation({
-  files,
-  layout,
-  onLayoutChange,
-}: {
-  files: ParsedDiffFile[]
-  layout: DiffView
-  onLayoutChange?: (next: DiffView) => void
-}) {
-  if (!files.length) return null
-  const totalAdd = files.reduce((sum, file) => sum + file.additions, 0)
-  const totalDel = files.reduce((sum, file) => sum + file.deletions, 0)
-  return (
-    <section
-      aria-label="代码变更"
-      data-slot="diff-viewer"
-      data-diff-layout={layout}
-      className="@container flex flex-col gap-2"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <FileDiff aria-hidden="true" />
-          <h3 className="text-xs font-medium text-foreground">代码变更</h3>
-          <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums">
-            <span className="text-diff-add-fg">+{totalAdd}</span>{' '}
-            <span className="text-diff-remove-fg">-{totalDel}</span>
-          </span>
-        </div>
-        <SegmentedControl
-          label="Diff 视图"
-          value={layout}
-          onValueChange={(next) => onLayoutChange?.(next === 'split' ? 'split' : 'unified')}
-          options={DIFF_LAYOUT_OPTIONS}
-        />
-      </div>
-      <div className="flex flex-col gap-2">
-        {files.map((file, fileIdx) => (
-          <article
-            key={file.path + ':' + fileIdx}
-            data-slot="diff-file"
-            className="flex flex-col overflow-hidden rounded-lg border bg-card text-xs"
-          >
-            <Disclosure
-              defaultOpen
-              trigger={
-                <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                  <span className="min-w-0 flex-1 truncate font-medium text-foreground" title={file.path}>
-                    {file.path}
-                  </span>
-                  <span className="inline-flex shrink-0 items-center gap-1 font-medium tabular-nums">
-                    <span className="text-diff-add-fg">+{file.additions}</span>{' '}
-                    <span className="text-diff-remove-fg">-{file.deletions}</span>
-                  </span>
-                </span>
-              }
-            >
-              {file.hunks.map((hunk, hunkIdx) =>
-                layout === 'split' ? (
-                  <SplitHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} />
-                ) : (
-                  <UnifiedHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} />
-                ),
-              )}
-            </Disclosure>
-          </article>
-        ))}
-      </div>
-    </section>
-  )
-}
-
-export function DiffViewSection({
-  files,
-  diffView,
-  onLayoutChange,
-}: {
-  files: ParsedDiffFile[]
-  diffView?: DiffView
-  onLayoutChange?: (next: DiffView) => void
-}) {
-  const baseLayout = useDiffView(diffView)
-  const [localLayout, setLocalLayout] = useState<DiffView | null>(null)
-  const [prevBase, setPrevBase] = useState(baseLayout)
-  if (baseLayout !== prevBase) {
-    setPrevBase(baseLayout)
-    setLocalLayout(null)
-  }
-  const layout = localLayout ?? baseLayout
-  const handleLayoutChange = (next: DiffView) => {
-    setLocalLayout(next)
-    onLayoutChange?.(next)
-  }
-  return <DiffViewPresentation files={files} layout={layout} onLayoutChange={handleLayoutChange} />
 }
 
 function StageBadge({
@@ -694,7 +398,7 @@ function StageBadge({
   needsYou?: string
 }) {
   const label = factoryStageLabel(stage)
-  if (stage === 'cancelled' || needsYou === '执行失败') {
+  if (stage === 'cancelled' || needsYou === '执行失败')
     return (
       <span
         data-slot="inspector-stage-badge"
@@ -703,8 +407,7 @@ function StageBadge({
         {label}
       </span>
     )
-  }
-  if (needsYou) {
+  if (needsYou)
     return (
       <span
         data-slot="inspector-stage-badge"
@@ -713,8 +416,7 @@ function StageBadge({
         {label}
       </span>
     )
-  }
-  if (working) {
+  if (working)
     return (
       <span
         data-slot="inspector-stage-badge"
@@ -723,8 +425,7 @@ function StageBadge({
         {label}
       </span>
     )
-  }
-  if (stage === 'completed') {
+  if (stage === 'completed')
     return (
       <span
         data-slot="inspector-stage-badge"
@@ -733,86 +434,11 @@ function StageBadge({
         {label}
       </span>
     )
-  }
   return (
     <span
       data-slot="inspector-stage-badge"
       className="inline-flex items-center rounded-md border bg-card px-2 py-0.5 text-xs font-medium text-foreground"
     >
-      {label}
-    </span>
-  )
-}
-
-function FileStatusBadge({ status }: { status: ThreadFileStatus }) {
-  const label = threadFileStatusLabel(status)
-  if (status === 'added') {
-    return (
-      <span className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium bg-diff-add-bg text-diff-add-fg">
-        {label}
-      </span>
-    )
-  }
-  if (status === 'deleted') {
-    return (
-      <span className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium bg-diff-remove-bg text-diff-remove-fg">
-        {label}
-      </span>
-    )
-  }
-  if (status === 'renamed') {
-    return (
-      <span className="shrink-0 rounded border bg-background px-1.5 py-0.5 text-xs font-medium text-status-working">
-        {label}
-      </span>
-    )
-  }
-  if (status === 'untracked') {
-    return (
-      <span className="shrink-0 rounded border bg-background px-1.5 py-0.5 text-xs font-medium text-status-attention">
-        {label}
-      </span>
-    )
-  }
-  return (
-    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground">
-      {label}
-    </span>
-  )
-}
-
-function MachineStateBadge({ state }: { state: ThreadMachineState }) {
-  const label = threadMachineStateLabel(state)
-  if (state === 'running' || state === 'online') {
-    return (
-      <span className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-status-success">
-        {label}
-      </span>
-    )
-  }
-  if (state === 'starting' || state === 'restore') {
-    return (
-      <span className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-status-working">
-        {label}
-      </span>
-    )
-  }
-  if (state === 'paused') {
-    return (
-      <span className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-status-attention">
-        {label}
-      </span>
-    )
-  }
-  if (state === 'error') {
-    return (
-      <span className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-destructive">
-        {label}
-      </span>
-    )
-  }
-  return (
-    <span className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground">
       {label}
     </span>
   )
@@ -867,10 +493,7 @@ function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }
     })
   }, [activity])
 
-  if (!entries.length) {
-    return <p className="text-xs text-muted-foreground">暂无阶段流转记录</p>
-  }
-
+  if (!entries.length) return <p className="text-xs text-muted-foreground">暂无阶段流转记录</p>
   return (
     <ol data-slot="factory-activity-timeline" className="flex flex-col gap-2 border-l pl-3">
       {entries.map((entry) => (
@@ -909,7 +532,6 @@ function WorkspaceLinks({
   route?: OpenView
   pulls: boolean
 }) {
-  // The heading browses the directory beside the conversation; only PR rows need the full thread view.
   const rowOpen = pulls && route ? route : open
   const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
   const list = useDirectory(scope, filters)
@@ -975,112 +597,29 @@ function Results({ scope, search, open }: { scope: string; search: string; open:
   )
 }
 
-export function ContextPanel({
+function InspectorPullsSection({
   scope,
   threadId,
-  bot,
-  environments,
-  open,
-  route,
-  tabs,
-  summary,
-  diffView,
-  diffs,
+  pulls,
+  pullsError,
+  pullsPending,
+  refetchPulls,
 }: {
   scope: string
-  threadId?: string
-  bot?: Bot
-  environments: Environment[]
-  open: OpenView
-  // PR rows need the owning thread's full view, where its merge controls live.
-  route: OpenView
-  tabs: { id: string; label: string }[]
-  summary: boolean
-  diffView?: DiffView
-  diffs?: ParsedDiffFile[]
+  threadId: string
+  pulls: Pull[] | null | undefined
+  pullsError: unknown
+  pullsPending: boolean
+  refetchPulls: () => void
 }) {
   const client = useQueryClient()
   const intents = useIntentKey()
-  const [term, setTerm] = useState('')
-  const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('overview')
-  const [prevThreadId, setPrevThreadId] = useState(threadId)
-  if (threadId !== prevThreadId) {
-    setPrevThreadId(threadId)
-    setInspectorTab('overview')
-  }
-
-  const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
-  const env = environments.find((e) => e.id === bot?.environmentId)
-  const accountQuery = useQuery<Account | null>({ queryKey: ['account'], enabled: false })
-  const workspaceId = accountQuery.data?.workspace.id
-  const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
-  const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
-
-  const threadRecord = history.data?.thread
-  const isThreadInspector = Boolean(summary && threadId && !history.error && history.data)
-  const owned = Boolean(threadRecord?.ownedByCurrentUser)
-  const latestRunId = threadRecord?.latestRunId
-  const directFactoryTaskId = threadRecord?.factoryTaskId ?? undefined
-  const directIssueId = threadRecord?.issueId
-
-  const key = [scope, 'pulls', threadId]
-  const list = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => api.pulls(threadId!, signal),
-    enabled: isThreadInspector && owned,
-  })
-
-  const threadIssueQuery = useQuery({
-    queryKey: [scope, 'threadIssue', threadId],
-    queryFn: ({ signal }) => api.threadIssue(threadId!, signal),
-    enabled: isThreadInspector && owned && !directFactoryTaskId && directIssueId === undefined,
-    retry: false,
-  })
-  const issueId = directIssueId ?? (!threadIssueQuery.error ? threadIssueQuery.data : null) ?? undefined
-
-  const presentation = useQuery({
-    queryKey: [scope, 'taskPresentation', issueId],
-    queryFn: ({ signal }) => api.taskPresentationForIssue(workspaceId!, issueId!, signal),
-    enabled: isThreadInspector && owned && !directFactoryTaskId && Boolean(issueId && workspaceId),
-    retry: false,
-  })
-  const factoryTaskId = directFactoryTaskId ?? presentation.data?.factoryTaskId ?? undefined
-
-  const factoryFlowQuery = useQuery({
-    queryKey: [scope, 'factoryFlow', factoryTaskId],
-    queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
-    enabled: isThreadInspector && owned && Boolean(factoryTaskId),
-    retry: false,
-  })
-
-  const activityQuery = useQuery({
-    queryKey: [scope, 'factoryActivity', factoryTaskId],
-    queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
-    enabled: isThreadInspector && owned && Boolean(factoryTaskId),
-    retry: false,
-  })
-
-  const filesKey = [scope, 'threadFiles', latestRunId]
-  const filesQuery = useQuery({
-    queryKey: filesKey,
-    queryFn: ({ signal }) => api.threadFiles(latestRunId!, signal),
-    enabled: isThreadInspector && owned && Boolean(latestRunId) && inspectorTab === 'files',
-    retry: false,
-  })
-
-  const machineKey = [scope, 'threadMachine', latestRunId]
-  const machineQuery = useQuery({
-    queryKey: machineKey,
-    queryFn: ({ signal }) => api.threadMachine(latestRunId!, signal),
-    enabled: isThreadInspector && owned && Boolean(latestRunId) && inspectorTab === 'setup',
-    retry: false,
-  })
-
+  const pullsKey = [scope, 'pulls', threadId]
   const change = useMutation({
     mutationFn: async (pull: Pull | null) => {
       if (pull) {
         const intent = 'merge:' + pull.repo + ':' + pull.number + ':' + String(pull.autoMerge)
-        const result = await api.setMerge(threadId!, pull, intents.keyFor(intent))
+        const result = await api.setMerge(threadId, pull, intents.keyFor(intent))
         intents.clear(intent)
         if (!result?.state || (pull.autoMerge && result.state !== 'cancelled')) return '请核对最新状态'
         if (result.state === 'cancelled') return '已取消自动合并'
@@ -1089,69 +628,142 @@ export function ContextPanel({
         if (result.outcome?.outcome === 'merged') return '已合并'
         return '已设置自动合并'
       }
-      const intent = 'sync:' + threadId!
-      const result = await api.syncMerges(threadId!, intents.keyFor(intent))
+      const intent = 'sync:' + threadId
+      const result = await api.syncMerges(threadId, intents.keyFor(intent))
       intents.clear(intent)
       if (!result) return '未能同步'
       if (result.some((row) => row.outcome === 'refused')) return '部分合并请求被拒绝'
       if (result.some((row) => row.outcome === 'failed')) return '部分合并失败'
       return result.length ? '已同步' : '暂无待同步项'
     },
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
+    onSettled: () => client.invalidateQueries({ queryKey: pullsKey }),
   })
-
-  const rerunSetup = useMutation({
-    mutationFn: async (runId: string) => {
-      const intent = 'setup_rerun:' + runId
-      const result = await api.threadMachineAction(runId, { action: 'setup_rerun' }, intents.keyFor(intent))
-      intents.clear(intent)
-      return result
-    },
-    onSettled: () => client.invalidateQueries({ queryKey: machineKey }),
-  })
-  const resetRerunSetup = rerunSetup.reset
+  const resetChange = change.reset
   useEffect(() => {
-    resetRerunSetup()
-  }, [latestRunId, resetRerunSetup])
+    resetChange()
+  }, [threadId, resetChange])
 
-  const toolCount = history.data
-    ? history.data.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
-    : 0
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center gap-2 pb-1">
+        <GitPullRequest aria-hidden="true" />
+        <h3 className="font-medium">拉取请求</h3>
+      </div>
+      <Notice error={pullsError} retry={refetchPulls} />
+      {pullsPending && <p role="status">加载中…</p>}
+      {!pullsError && pulls === null && <p>暂时无法读取拉取请求</p>}
+      {!pullsError && pulls?.length === 0 && <p className="text-muted-foreground">暂无拉取请求</p>}
+      {!pullsError &&
+        pulls?.map((p, i) => (
+          <article key={p.url + i} className="flex flex-col gap-2 border-t py-3">
+            <p className="text-xs text-muted-foreground break-all">
+              {p.repo} #{p.number} · {pullState[p.state]}
+            </p>
+            {p.url.startsWith('https://github.com/') && (
+              <a
+                className="flex items-center gap-2 font-medium hover:underline wrap-anywhere"
+                href={p.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span className="min-w-0 flex-1">{p.title || p.url}</span>
+                <ExternalLink aria-hidden="true" />
+              </a>
+            )}
+            {(p.autoMerge || (p.state === 'open' && /^[a-f0-9]{40}$/.test(p.headSha ?? ''))) && (
+              <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate(p)}>
+                {p.autoMerge ? '取消自动合并' : '检查通过后合并'}
+              </Button>
+            )}
+          </article>
+        ))}
+      {!pullsError && pulls?.some((p) => p.autoMerge) && (
+        <Button disabled={change.isPending} onClick={() => change.mutate(null)}>
+          <RefreshCw aria-hidden="true" />
+          同步并尝试合并
+        </Button>
+      )}
+      <Notice error={change.error} />
+      {change.isSuccess && <p role="status">{change.data}</p>}
+    </section>
+  )
+}
+
+function InspectorOverviewTab({
+  scope,
+  threadId,
+  history,
+  owned,
+  workspaceId,
+  pulls,
+  pullsError,
+  pullsPending,
+  refetchPulls,
+}: {
+  scope: string
+  threadId: string
+  history: Detail
+  owned: boolean
+  workspaceId?: string
+  pulls: Pull[] | null | undefined
+  pullsError: unknown
+  pullsPending: boolean
+  refetchPulls: () => void
+}) {
+  const directFactoryTaskId = history.thread.factoryTaskId ?? undefined
+  const directIssueId = history.thread.issueId
+  const threadIssueQuery = useQuery({
+    queryKey: [scope, 'threadIssue', threadId],
+    queryFn: ({ signal }) => api.threadIssue(threadId, signal),
+    enabled: owned && !directFactoryTaskId && directIssueId === undefined,
+    retry: false,
+  })
+  const issueId = directIssueId ?? (!threadIssueQuery.error ? threadIssueQuery.data : null) ?? undefined
+  const presentation = useQuery({
+    queryKey: [scope, 'taskPresentation', issueId],
+    queryFn: ({ signal }) => api.taskPresentationForIssue(workspaceId!, issueId!, signal),
+    enabled: owned && !directFactoryTaskId && Boolean(issueId && workspaceId),
+    retry: false,
+  })
+  const factoryTaskId = directFactoryTaskId ?? presentation.data?.factoryTaskId ?? undefined
+  const factoryFlowQuery = useQuery({
+    queryKey: [scope, 'factoryFlow', factoryTaskId],
+    queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
+    enabled: owned && Boolean(factoryTaskId),
+    retry: false,
+  })
+  const activityQuery = useQuery({
+    queryKey: [scope, 'factoryActivity', factoryTaskId],
+    queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
+    enabled: owned && Boolean(factoryTaskId),
+    retry: false,
+  })
+  const toolCount = history.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
   const pullsState: PullsReadState =
-    !owned || list.error || list.data === null ? 'unavailable' : list.isPending ? 'loading' : 'ready'
+    !owned || pullsError || pulls === null ? 'unavailable' : pullsPending ? 'loading' : 'ready'
   const serverFlow =
     (!factoryFlowQuery.error ? factoryFlowQuery.data : null) ??
     (!activityQuery.error ? activityQuery.data?.task : null) ??
     null
-  const flow = history.data
-    ? projectWarpFactory(
-        history.data,
-        list.error ? null : list.data,
-        pullsState,
-        serverFlow,
-        presentation.error ? null : presentation.data,
-      )
-    : null
-  const threadDiffs = useMemo(
-    () => (diffs ? diffs : history.data ? extractThreadDiffs(history.data) : []),
-    [diffs, history.data],
+  const flow = projectWarpFactory(
+    history,
+    pullsError ? null : pulls,
+    pullsState,
+    serverFlow,
+    presentation.error ? null : presentation.data,
   )
-  const resolvedStage: FactoryPublicStage | undefined = flow?.stage
-  const working = Boolean(
-    flow ? flow.working : threadRecord && ACTIVE_THREAD_STATUSES.has(threadRecord.status),
-  )
+  const working = Boolean(flow.working || ACTIVE_THREAD_STATUSES.has(history.thread.status))
 
-  const overviewContent = history.data && (
+  return (
     <div data-slot="inspector-overview" className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
-        <h2 className="font-semibold wrap-anywhere">{history.data.thread.detail.name || '工作线程'}</h2>
+        <h2 className="font-semibold wrap-anywhere">{history.thread.detail.name || '工作线程'}</h2>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {resolvedStage && <StageBadge stage={resolvedStage} working={working} needsYou={flow?.needsYou} />}
-          {flow?.needsYou && <span>{flow.needsYou}</span>}
+          <StageBadge stage={flow.stage} working={working} needsYou={flow.needsYou} />
+          {flow.needsYou && <span>{flow.needsYou}</span>}
           {toolCount > 0 && <span>工具调用 {toolCount} 次</span>}
         </div>
       </div>
-
       {owned && factoryTaskId && (
         <section className="flex flex-col gap-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
@@ -1172,77 +784,106 @@ export function ContextPanel({
           )}
         </section>
       )}
-
       {owned && (
-        <section className="flex flex-col gap-2">
-          <div className="flex items-center gap-2 pb-1">
-            <GitPullRequest aria-hidden="true" />
-            <h3 className="font-medium">拉取请求</h3>
-          </div>
-          <Notice error={list.error} retry={list.refetch} />
-          {list.isPending && <p role="status">加载中…</p>}
-          {!list.error && list.data === null && <p>暂时无法读取拉取请求</p>}
-          {!list.error && list.data?.length === 0 && <p className="text-muted-foreground">暂无拉取请求</p>}
-          {!list.error &&
-            list.data?.map((p, i) => (
-              <article key={p.url + i} className="flex flex-col gap-2 border-t py-3">
-                <p className="text-xs text-muted-foreground break-all">
-                  {p.repo} #{p.number} · {pullState[p.state]}
-                </p>
-                {p.url.startsWith('https://github.com/') && (
-                  <a
-                    className="flex items-center gap-2 font-medium hover:underline wrap-anywhere"
-                    href={p.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <span className="min-w-0 flex-1">{p.title || p.url}</span>
-                    <ExternalLink aria-hidden="true" />
-                  </a>
-                )}
-                {(p.autoMerge || (p.state === 'open' && /^[a-f0-9]{40}$/.test(p.headSha ?? ''))) && (
-                  <Button variant="outline" disabled={change.isPending} onClick={() => change.mutate(p)}>
-                    {p.autoMerge ? '取消自动合并' : '检查通过后合并'}
-                  </Button>
-                )}
-              </article>
-            ))}
-          {!list.error && list.data?.some((p) => p.autoMerge) && (
-            <Button disabled={change.isPending} onClick={() => change.mutate(null)}>
-              <RefreshCw aria-hidden="true" />
-              同步并尝试合并
-            </Button>
-          )}
-          <Notice error={change.error} />
-          {change.isSuccess && <p role="status">{change.data}</p>}
-        </section>
+        <InspectorPullsSection
+          scope={scope}
+          threadId={threadId}
+          pulls={pulls}
+          pullsError={pullsError}
+          pullsPending={pullsPending}
+          refetchPulls={refetchPulls}
+        />
       )}
     </div>
   )
+}
 
-  const diffContent = (
+function InspectorDiffTab({
+  owned,
+  changesData,
+  changesError,
+  changesLoading,
+  refetchChanges,
+  checkpointDiffs,
+  threadDiffs,
+  diffView,
+}: {
+  owned: boolean
+  changesData: ThreadChangesResult | undefined
+  changesError: unknown
+  changesLoading: boolean
+  refetchChanges: () => void
+  checkpointDiffs: ParsedDiffFile[]
+  threadDiffs: ParsedDiffFile[]
+  diffView?: DiffView
+}) {
+  return (
     <div data-slot="inspector-diff" className="flex flex-col gap-3">
-      {threadDiffs.length > 0 ? (
-        <DiffViewSection files={threadDiffs} diffView={diffView} />
-      ) : (
+      {owned && <Notice error={changesError} retry={refetchChanges} />}
+      {owned && !changesError && changesData?.state === 'ready' ? (
+        <DiffViewSection files={checkpointDiffs} diffView={diffView} source="checkpoint" />
+      ) : owned && !changesError && changesData?.state === 'tooLarge' ? (
         <div
-          data-slot="diff-empty"
-          className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
+          data-slot="diff-too-large"
+          role="status"
+          className="flex flex-col gap-1.5 rounded-lg border bg-card p-4 text-xs text-foreground"
         >
-          当前线程暂无代码变更
+          <p className="font-medium">代码变更过大，请在 PR 中查看完整 Diff</p>
+          <p className="text-muted-foreground">
+            当前检查点超出单页预览上限，可在「总览」标签页打开关联 PR 查看。
+          </p>
         </div>
+      ) : (
+        <>
+          {owned && changesLoading && (
+            <p role="status" className="text-xs text-muted-foreground">
+              正在读取代码变更…
+            </p>
+          )}
+          {threadDiffs.length > 0 ? (
+            <DiffViewSection files={threadDiffs} diffView={diffView} source="prose" />
+          ) : (
+            !(owned && changesLoading) &&
+            !(owned && changesError) && (
+              <div
+                data-slot="diff-empty"
+                className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
+              >
+                当前线程暂无代码变更
+              </div>
+            )
+          )}
+        </>
       )}
     </div>
   )
+}
 
-  const filesContent = (
+function InspectorFilesTab({
+  owned,
+  latestRunId,
+  data,
+  error,
+  isPending,
+  isFetching,
+  refetch,
+}: {
+  owned: boolean
+  latestRunId?: string
+  data: Awaited<ReturnType<typeof api.threadFiles>> | undefined
+  error: unknown
+  isPending: boolean
+  isFetching: boolean
+  refetch: () => void
+}) {
+  return (
     <section data-slot="inspector-files" className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
           <FolderOpen aria-hidden="true" />
           <h3>变更文件</h3>
-          {filesQuery.data &&
-            (filesQuery.data.source === 'live' ? (
+          {data &&
+            (data.source === 'live' ? (
               <span className="rounded-md border bg-card px-1.5 py-0.5 text-xs font-medium text-status-success">
                 实时工作区
               </span>
@@ -1253,11 +894,7 @@ export function ContextPanel({
             ))}
         </div>
         {owned && latestRunId && (
-          <Icon
-            label="刷新文件列表"
-            action={() => void filesQuery.refetch()}
-            disabled={filesQuery.isFetching}
-          >
+          <Icon label="刷新文件列表" action={refetch} disabled={isFetching}>
             <RefreshCw aria-hidden="true" />
           </Icon>
         )}
@@ -1268,25 +905,25 @@ export function ContextPanel({
         </p>
       ) : (
         <>
-          <Notice error={filesQuery.error} retry={filesQuery.refetch} />
-          {filesQuery.isPending && (
+          <Notice error={error} retry={refetch} />
+          {isPending && (
             <p role="status" className="text-xs text-muted-foreground">
               正在读取文件列表…
             </p>
           )}
-          {!filesQuery.error && filesQuery.data === null && (
+          {!error && data === null && (
             <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
               暂时无法读取当前线程的文件列表
             </p>
           )}
-          {!filesQuery.error && filesQuery.data && filesQuery.data.files.length === 0 && (
+          {!error && data && data.files.length === 0 && (
             <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
               当前线程暂无变更文件
             </p>
           )}
-          {!filesQuery.error && filesQuery.data && filesQuery.data.files.length > 0 && (
+          {!error && data && data.files.length > 0 && (
             <ul data-slot="thread-files-list" className="flex flex-col divide-y rounded-lg border bg-card">
-              {filesQuery.data.files.map((file, idx) => (
+              {data.files.map((file, idx) => (
                 <li
                   key={file.path + ':' + file.status + ':' + idx}
                   className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
@@ -1303,124 +940,385 @@ export function ContextPanel({
       )}
     </section>
   )
+}
 
-  const machine = machineQuery.data
-  const hasSetupCommand = Boolean(machine?.setup?.command?.trim())
-  const setupContent = (
-    <section data-slot="inspector-setup" className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-          <Server aria-hidden="true" />
-          <h3>运行环境</h3>
-        </div>
-        {owned && latestRunId && (
-          <Icon
-            label="刷新环境状态"
-            action={() => void machineQuery.refetch()}
-            disabled={machineQuery.isFetching}
-          >
-            <RefreshCw aria-hidden="true" />
-          </Icon>
-        )}
-      </div>
-      {!owned ? (
-        <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-          非本人线程，暂不支持查看云端环境
-        </p>
-      ) : (
-        <>
-          <Notice error={machineQuery.error} retry={machineQuery.refetch} />
-          {machineQuery.isPending && (
-            <p role="status" className="text-xs text-muted-foreground">
-              正在读取环境状态…
-            </p>
-          )}
-          {!machineQuery.error && machine === null && (
-            <div
-              data-slot="thread-machine-empty"
-              className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
-            >
-              此线程未挂载云端环境
-            </div>
-          )}
-          {!machineQuery.error && machine && (
-            <div
-              data-slot="thread-machine-card"
-              className="flex flex-col gap-3 rounded-lg border bg-card p-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-sm font-medium text-foreground">
-                  {machine.environment?.name || MACHINE_KIND_LABELS[machine.kind]}
-                </span>
-                <MachineStateBadge state={machine.state} />
-              </div>
-              <dl className="grid grid-cols-2 gap-2 text-xs">
-                <div className="flex flex-col gap-0.5">
-                  <dt className="text-muted-foreground">沙箱 ID</dt>
-                  <dd className="truncate font-mono text-foreground">{machine.sandboxId || '—'}</dd>
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <dt className="text-muted-foreground">运行时长</dt>
-                  <dd className="tabular-nums text-foreground">{formatUptime(machine.uptimeSeconds)}</dd>
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <dt className="text-muted-foreground">快照状态</dt>
-                  <dd className="text-foreground">
-                    {machine.snapshot?.state
-                      ? (SNAPSHOT_STATE_LABELS[machine.snapshot.state] ?? machine.snapshot.state)
-                      : '无快照'}
-                  </dd>
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <dt className="text-muted-foreground">环境类型</dt>
-                  <dd className="truncate text-foreground">
-                    {machine.templateKind || MACHINE_KIND_LABELS[machine.kind]}
-                  </dd>
-                </div>
-              </dl>
-              {machine.setup?.command && (
-                <div className="flex flex-col gap-1 border-t pt-2 text-xs">
-                  <span className="text-muted-foreground">配置脚本</span>
-                  <code className="block truncate rounded bg-muted px-2 py-1 text-foreground">
-                    {machine.setup.command}
-                  </code>
-                </div>
-              )}
-              {latestRunId && (
-                <div className="flex flex-col gap-2 border-t pt-2">
-                  <Button
-                    variant="outline"
-                    disabled={rerunSetup.isPending || machine.state !== 'running' || !hasSetupCommand}
-                    onClick={() => rerunSetup.mutate(latestRunId)}
-                  >
-                    <RefreshCw aria-hidden="true" />
-                    {rerunSetup.isPending ? '正在重新运行配置…' : '重新运行配置'}
-                  </Button>
-                  {!hasSetupCommand ? (
-                    <p className="text-xs text-muted-foreground">当前环境未配置初始化脚本</p>
-                  ) : (
-                    machine.state !== 'running' && (
-                      <p className="text-xs text-muted-foreground">仅运行中的云端环境支持重新运行配置</p>
-                    )
-                  )}
-                  <Notice error={rerunSetup.error} />
-                  {rerunSetup.isSuccess && (
-                    <p role="status" className="text-xs text-foreground">
-                      {'exitCode' in rerunSetup.data
-                        ? rerunSetup.data.exitCode === 0
-                          ? '配置重新运行成功'
-                          : '配置运行结束（退出码 ' + rerunSetup.data.exitCode + '）'
-                        : '已提交环境配置更新'}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </>
+function BotSummarySection({
+  scope,
+  open,
+  route,
+  env,
+  chat,
+}: {
+  scope: string
+  open: OpenView
+  route: OpenView
+  env?: Environment
+  chat: { error: unknown; data?: Chat }
+}) {
+  return (
+    <>
+      <WorkspaceLinks scope={scope} open={open} pulls={false} />
+      <WorkspaceLinks scope={scope} open={open} route={route} pulls />
+      {env && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">工作环境</h3>
+          <div className="flex flex-col gap-1 rounded-lg border bg-card p-3">
+            <p className="font-medium wrap-anywhere">{env.name}</p>
+            {env.repositoryKeys.map((repo) => (
+              <p key={repo} className="text-xs text-muted-foreground break-all">
+                {repo}
+              </p>
+            ))}
+          </div>
+        </section>
       )}
-    </section>
+      {!chat.error && chat.data && !!Object.keys(chat.data.artifacts).length && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">产物</h3>
+          <div className="flex flex-col divide-y rounded-lg border bg-card">
+            {Object.values(chat.data.artifacts).map((a) => (
+              <div key={a.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                <span className="truncate font-medium">{a.title}</span>
+                <span className="shrink-0 text-muted-foreground">v{a.latestVersion}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
   )
+}
+
+const OFFLINE_GIT_REASON_LABELS = {
+  machine_unavailable: '沙箱未运行，显示已保留快照信息',
+  checkout_unavailable: '工作树暂不可用，显示已保留信息',
+  no_live_checkout: '无实时工作树，显示已保留信息',
+} as const
+
+export type ThreadGitStatusSummary = {
+  availability: 'online' | 'offline'
+  branchLabel: string
+  detached: boolean
+  shortSha: string | null
+  clean: boolean | null
+  dirtyCount: number
+  stagedCount: number
+  untrackedCount: number
+  conflictedCount: number
+  truncated: boolean
+  ahead: number | null
+  behind: number | null
+  upstreamLabel: string | null
+  offlineReasonLabel: string | null
+}
+
+export function summarizeThreadGitStatus(status: ThreadGitStatus): ThreadGitStatusSummary | null {
+  if (!status) return null
+  if (status.availability === 'online') {
+    const dirtyCount = status.entries.length
+    const upstream = status.branch.upstream
+    return {
+      availability: 'online',
+      branchLabel: status.branch.branch || (status.branch.detached ? '游离 HEAD' : '未知分支'),
+      detached: status.branch.detached,
+      shortSha: status.commitSha.slice(0, 7),
+      clean: dirtyCount === 0 && !status.truncated,
+      dirtyCount,
+      stagedCount: status.entries.filter((e) => e.index !== null).length,
+      untrackedCount: status.entries.filter((e) => e.untracked).length,
+      conflictedCount: status.entries.filter((e) => e.conflicted).length,
+      truncated: status.truncated,
+      ahead: upstream ? upstream.ahead : null,
+      behind: upstream ? upstream.behind : null,
+      upstreamLabel: upstream ? upstream.remote + '/' + upstream.branch : null,
+      offlineReasonLabel: null,
+    }
+  }
+  return {
+    availability: 'offline',
+    branchLabel: status.branch || '未知分支',
+    detached: false,
+    shortSha: status.commitSha ? status.commitSha.slice(0, 7) : null,
+    clean: null,
+    dirtyCount: 0,
+    stagedCount: 0,
+    untrackedCount: 0,
+    conflictedCount: 0,
+    truncated: false,
+    ahead: null,
+    behind: null,
+    upstreamLabel: null,
+    offlineReasonLabel: OFFLINE_GIT_REASON_LABELS[status.reason],
+  }
+}
+
+function ThreadGitStatusSection({
+  scope,
+  runId,
+  enabled,
+}: {
+  scope: string
+  runId?: string
+  enabled: boolean
+}) {
+  const gitStatusQuery = useQuery({
+    queryKey: [scope, 'threadGitStatus', runId],
+    queryFn: ({ signal }) => api.threadGitStatus(runId!, signal),
+    enabled: enabled && Boolean(runId),
+    retry: false,
+  })
+  const summary = useMemo(
+    () =>
+      !gitStatusQuery.error && gitStatusQuery.data ? summarizeThreadGitStatus(gitStatusQuery.data) : null,
+    [gitStatusQuery.error, gitStatusQuery.data],
+  )
+  return (
+    <>
+      <Notice error={gitStatusQuery.error} retry={gitStatusQuery.refetch} />
+      {gitStatusQuery.isPending && (
+        <p role="status" className="text-xs text-muted-foreground">
+          正在读取 Git 状态…
+        </p>
+      )}
+      {!gitStatusQuery.error && summary && (
+        <div
+          data-slot="thread-git-status"
+          data-git-availability={summary.availability}
+          className="flex flex-col gap-2.5 rounded-lg border bg-card p-3 text-xs"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+              <GitBranch aria-hidden="true" />
+              <span data-slot="thread-git-branch" className="truncate font-mono" title={summary.branchLabel}>
+                {summary.branchLabel}
+              </span>
+            </div>
+            {summary.availability === 'online' ? (
+              summary.clean ? (
+                <span
+                  data-slot="thread-git-clean-badge"
+                  className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-status-success"
+                >
+                  工作区干净
+                </span>
+              ) : (
+                <span
+                  data-slot="thread-git-dirty-badge"
+                  className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium tabular-nums text-status-attention"
+                >
+                  {summary.dirtyCount} 个未提交变更{summary.truncated ? '+' : ''}
+                </span>
+              )
+            ) : (
+              <span
+                data-slot="thread-git-offline-badge"
+                className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground"
+              >
+                离线快照
+              </span>
+            )}
+          </div>
+          <dl className="grid grid-cols-2 gap-2">
+            {summary.shortSha && (
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-muted-foreground">当前提交</dt>
+                <dd className="truncate font-mono text-foreground">{summary.shortSha}</dd>
+              </div>
+            )}
+            {summary.availability === 'online' && summary.ahead !== null && summary.behind !== null && (
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-muted-foreground">同步状态</dt>
+                <dd data-slot="thread-git-sync" className="tabular-nums text-foreground">
+                  {summary.ahead === 0 && summary.behind === 0
+                    ? '与上游一致'
+                    : '领先 ' + summary.ahead + ' · 落后 ' + summary.behind}
+                </dd>
+              </div>
+            )}
+            {summary.availability === 'online' && summary.upstreamLabel && (
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-muted-foreground">上游分支</dt>
+                <dd className="truncate font-mono text-foreground" title={summary.upstreamLabel}>
+                  {summary.upstreamLabel}
+                </dd>
+              </div>
+            )}
+            {summary.availability === 'online' && !summary.clean && (
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-muted-foreground">变更明细</dt>
+                <dd data-slot="thread-git-counts" className="tabular-nums text-foreground">
+                  {'已暂存 ' +
+                    summary.stagedCount +
+                    ' · 未跟踪 ' +
+                    summary.untrackedCount +
+                    (summary.conflictedCount > 0 ? ' · 冲突 ' + summary.conflictedCount : '')}
+                </dd>
+              </div>
+            )}
+          </dl>
+          {summary.offlineReasonLabel && (
+            <p className="text-muted-foreground">{summary.offlineReasonLabel}</p>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+type ThreadInspectorTabsProps = {
+  scope: string
+  threadId: string
+  history: Detail
+  workspaceId?: string
+  diffView?: DiffView
+  diffs?: ParsedDiffFile[]
+}
+
+function ThreadInspectorTabs({
+  scope,
+  threadId,
+  history,
+  workspaceId,
+  diffView,
+  diffs,
+}: ThreadInspectorTabsProps) {
+  const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('overview')
+  const [prevThreadId, setPrevThreadId] = useState(threadId)
+  if (threadId !== prevThreadId) {
+    setPrevThreadId(threadId)
+    setInspectorTab('overview')
+  }
+  const owned = Boolean(history.thread.ownedByCurrentUser)
+  const latestRunId = history.thread.latestRunId
+  const machineRunId = latestRunId ?? threadId
+  const list = useQuery({
+    queryKey: [scope, 'pulls', threadId],
+    queryFn: ({ signal }) => api.pulls(threadId, signal),
+    enabled: owned,
+  })
+  const filesQuery = useQuery({
+    queryKey: [scope, 'threadFiles', latestRunId],
+    queryFn: ({ signal }) => api.threadFiles(latestRunId!, signal),
+    enabled: owned && Boolean(latestRunId) && inspectorTab === 'files',
+    retry: false,
+  })
+  const changesQuery = useQuery({
+    queryKey: [scope, 'threadChanges', threadId],
+    queryFn: ({ signal }) => api.threadChanges(threadId, signal),
+    enabled: owned && inspectorTab === 'diff',
+    retry: false,
+  })
+  const threadDiffs = useMemo(() => (diffs ? diffs : extractThreadDiffs(history)), [diffs, history])
+  const checkpointDiffs = useMemo(
+    () =>
+      changesQuery.data?.state === 'ready' ? changedFilesToDiffFiles(changesQuery.data.changes.files) : [],
+    [changesQuery.data],
+  )
+  const diffBadge =
+    owned && changesQuery.data?.state === 'ready'
+      ? changesQuery.data.changes.files.length
+      : owned && changesQuery.data?.state === 'tooLarge'
+        ? undefined
+        : threadDiffs.length
+
+  const overview = (
+    <InspectorOverviewTab
+      scope={scope}
+      threadId={threadId}
+      history={history}
+      owned={owned}
+      workspaceId={workspaceId}
+      pulls={list.data}
+      pullsError={list.error}
+      pullsPending={list.isPending}
+      refetchPulls={() => void list.refetch()}
+    />
+  )
+  const diff = (
+    <InspectorDiffTab
+      owned={owned}
+      changesData={changesQuery.data}
+      changesError={changesQuery.error}
+      changesLoading={changesQuery.isLoading}
+      refetchChanges={() => void changesQuery.refetch()}
+      checkpointDiffs={checkpointDiffs}
+      threadDiffs={threadDiffs}
+      diffView={diffView}
+    />
+  )
+  const files = (
+    <InspectorFilesTab
+      owned={owned}
+      latestRunId={latestRunId}
+      data={filesQuery.data}
+      error={filesQuery.error}
+      isPending={filesQuery.isPending}
+      isFetching={filesQuery.isFetching}
+      refetch={() => void filesQuery.refetch()}
+    />
+  )
+  const setup = (
+    <SandboxInspector
+      scope={scope}
+      threadId={threadId}
+      latestRunId={latestRunId}
+      owned={owned}
+      active={inspectorTab === 'setup'}
+      footer={
+        <ThreadGitStatusSection
+          scope={scope}
+          runId={machineRunId}
+          enabled={owned && inspectorTab === 'setup'}
+        />
+      }
+    />
+  )
+  return (
+    <SectionTabs
+      label="线程检查器"
+      activation="manual"
+      value={inspectorTab}
+      onValueChange={(next) => setInspectorTab(next as InspectorTabId)}
+      items={[
+        { value: 'overview', label: '总览', content: overview },
+        { value: 'diff', label: '变更', badge: diffBadge, content: diff },
+        { value: 'files', label: '文件', badge: filesQuery.data?.files.length, content: files },
+        { value: 'setup', label: '沙箱', content: setup },
+      ]}
+    />
+  )
+}
+
+export function ContextPanel({
+  scope,
+  threadId,
+  bot,
+  environments,
+  open,
+  route,
+  tabs,
+  summary,
+  diffView,
+  diffs,
+}: {
+  scope: string
+  threadId?: string
+  bot?: Bot
+  environments: Environment[]
+  open: OpenView
+  route: OpenView
+  tabs: { id: string; label: string }[]
+  summary: boolean
+  diffView?: DiffView
+  diffs?: ParsedDiffFile[]
+}) {
+  const [term, setTerm] = useState('')
+  const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
+  const env = environments.find((e) => e.id === bot?.environmentId)
+  const accountQuery = useQuery<Account | null>({ queryKey: ['account'], enabled: false })
+  const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
+  const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
+  const isThreadInspector = Boolean(summary && threadId && !history.error && history.data)
 
   return (
     <aside
@@ -1464,54 +1362,16 @@ export function ContextPanel({
               </div>
             )}
             {summary && bot && (
-              <>
-                <WorkspaceLinks scope={scope} open={open} pulls={false} />
-                <WorkspaceLinks scope={scope} open={open} route={route} pulls />
-                {env && (
-                  <section className="flex flex-col gap-2">
-                    <h3 className="text-xs font-medium text-muted-foreground">工作环境</h3>
-                    <div className="flex flex-col gap-1 rounded-lg border bg-card p-3">
-                      <p className="font-medium wrap-anywhere">{env.name}</p>
-                      {env.repositoryKeys.map((repo) => (
-                        <p key={repo} className="text-xs text-muted-foreground break-all">
-                          {repo}
-                        </p>
-                      ))}
-                    </div>
-                  </section>
-                )}
-                {!chat.error && chat.data && !!Object.keys(chat.data.artifacts).length && (
-                  <section className="flex flex-col gap-2">
-                    <h3 className="text-xs font-medium text-muted-foreground">产物</h3>
-                    <div className="flex flex-col divide-y rounded-lg border bg-card">
-                      {Object.values(chat.data.artifacts).map((a) => (
-                        <div key={a.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
-                          <span className="truncate font-medium">{a.title}</span>
-                          <span className="shrink-0 text-muted-foreground">v{a.latestVersion}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
-              </>
+              <BotSummarySection scope={scope} open={open} route={route} env={env} chat={chat} />
             )}
-            {isThreadInspector && (
-              <SectionTabs
-                label="线程检查器"
-                activation="manual"
-                value={inspectorTab}
-                onValueChange={(next) => setInspectorTab(next as InspectorTabId)}
-                items={[
-                  { value: 'overview', label: '总览', content: overviewContent },
-                  { value: 'diff', label: '变更', badge: threadDiffs.length, content: diffContent },
-                  {
-                    value: 'files',
-                    label: '文件',
-                    badge: filesQuery.data?.files.length,
-                    content: filesContent,
-                  },
-                  { value: 'setup', label: '沙箱', content: setupContent },
-                ]}
+            {isThreadInspector && history.data && threadId && (
+              <ThreadInspectorTabs
+                scope={scope}
+                threadId={threadId}
+                history={history.data}
+                workspaceId={accountQuery.data?.workspace.id}
+                diffView={diffView}
+                diffs={diffs}
               />
             )}
           </>
