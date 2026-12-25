@@ -1,9 +1,13 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ThreadGitStatus } from '@mikka/client'
-import { FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
+import { Button } from '@mikka/ui'
+import { Code2, FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
+import { artifactKindLabel } from './artifactHelpers'
 import { Icon, Notice } from './controls'
 import { FileStatusBadge } from './DiffViewer'
+
+const ArtifactDetailDrawer = lazy(() => import('./ArtifactDetailDrawer'))
 
 const OFFLINE_GIT_REASON_LABELS = {
   machine_unavailable: '沙箱未运行，显示已保留快照信息',

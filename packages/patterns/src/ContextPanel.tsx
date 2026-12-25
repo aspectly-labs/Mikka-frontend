@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Account, type Bot, type Chat, type Detail, type Environment } from '@mikka/client'
 import { Button, Input, SectionTabs } from '@mikka/ui'
-import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
+import { ChevronRight, Code2, FileText, GitPullRequest, MessagesSquare } from 'lucide-react'
+import { artifactKindLabel } from './artifactHelpers'
 import { Notice, ThreadLink, useDirectory, type DiffView, type OpenView } from './controls'
 import { changedFilesToDiffFiles, extractThreadDiffs } from './diffParsing'
 import type { ParsedDiffFile } from './DiffViewer'
@@ -11,6 +12,8 @@ import { InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
 import { pages } from './NavigationSidebar'
 import { SandboxInspector } from './SandboxInspector'
+
+const ArtifactDetailDrawer = lazy(() => import('./ArtifactDetailDrawer'))
 
 export {
   DiffViewPresentation,

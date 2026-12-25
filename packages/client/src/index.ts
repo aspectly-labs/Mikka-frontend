@@ -1,11 +1,51 @@
+import { artifactsApi } from './artifacts-api'
 import { coreApi } from './core-api'
 import { factoryApi } from './factory-api'
+import { pullDetailApi } from './pull-detail'
 import { settingsApi } from './settings-api'
 import { mutateRpc, rest, rpc } from './transport'
 import { createWorkspaceApi } from './workspace-api'
 
 export { plainTextToTaskDocument } from './plan'
 export { isSafeGitHubFileUrl } from './workspace'
+export { artifactDownloadUrl, artifactFrameUrl, artifactsApi } from './artifacts-api'
+export type {
+  ArtifactDetail,
+  ArtifactKind,
+  ArtifactListItem,
+  ArtifactMedia,
+  ArtifactShareVisibility,
+  ArtifactVersionInfo,
+  CreatedArtifactShare,
+  SaveArtifactVersionInput,
+  SavedArtifactVersion,
+} from './artifacts-api'
+export { pullDetailApi } from './pull-detail'
+export type {
+  PullCheck,
+  PullDetail,
+  PullIssueComment,
+  PullIssueCommentInput,
+  PullIssueCommentResult,
+  PullLifecycleAction,
+  PullLifecycleInput,
+  PullLifecycleResult,
+  PullMergeInput,
+  PullMergeMethod,
+  PullMergeResult,
+  PullRepositoryMergeSettings,
+  PullReview,
+  PullReviewEvent,
+  PullReviewInlineComment,
+  PullReviewInput,
+  PullReviewResult,
+  PullReviewThread,
+  PullThreadComment,
+  PullThreadReplyInput,
+  PullThreadReplyResult,
+  PullThreadResolveInput,
+  PullThreadResolveResult,
+} from './pull-detail'
 export type * from './plan'
 export type * from './workspace'
 export type {
@@ -133,5 +173,7 @@ export const api = {
   ...coreApi,
   ...settingsApi,
   ...factoryApi,
+  ...pullDetailApi,
+  ...artifactsApi,
   ...createWorkspaceApi({ rpc, mutateRpc, rest }),
 }
