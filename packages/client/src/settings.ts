@@ -122,6 +122,7 @@ export function isTrustedSubscriptionUrl(
       url.searchParams.get('code_challenge_method') === 'S256'
     )
   } catch {
+    // boundary-fallback: new URL throws TypeError on malformed untrusted subscription URLs
     return false
   }
 }

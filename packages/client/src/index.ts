@@ -239,7 +239,7 @@ async function requestWithMeta(
   })
   const headerRequestId = response.headers?.get('x-request-id') ?? ''
   if (!response.ok) {
-    const failure = await response.json().catch(() => null)
+    const failure = await response.json().catch(() => null) // boundary-fallback: non-JSON HTTP error body
     const code =
       typeof failure?.error?.code === 'string'
         ? failure.error.code

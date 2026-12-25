@@ -28,7 +28,7 @@ export function SplitView({
       const saved = Number(localStorage.getItem(storageKey))
       if (saved >= 224 && saved <= 330) return saved
     } catch {
-      // The handle remains usable without storage.
+      // boundary-fallback: browser localStorage can throw when storage is disabled or blocked
     }
     return 240
   })
@@ -67,7 +67,7 @@ export function SplitView({
         try {
           localStorage.setItem(storageKey, String(Math.round(size / percent)))
         } catch {
-          // Keep the width in memory.
+          // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
         }
       }}
     >

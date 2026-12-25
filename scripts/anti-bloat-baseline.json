@@ -8,9 +8,6 @@
   "fileLines": {
     "packages/client/src/factory.ts": 830,
     "packages/client/src/index.ts": 939,
-    "packages/patterns/src/ApplicationShell.tsx": 695,
-    "packages/patterns/src/ContextPanel.tsx": 1382,
-    "packages/patterns/src/FactoryFlow.tsx": 992,
     "packages/patterns/src/NavigationSidebar.tsx": 492,
     "packages/patterns/src/commandRegistry.ts": 483,
     "packages/patterns/src/controls.tsx": 755,
@@ -18,14 +15,10 @@
     "packages/patterns/src/settings/ConnectionsPanels.tsx": 922
   },
   "functionLines": {
-    "packages/client/src/live.ts#watchWorkspace": 127,
-    "packages/patterns/src/ApplicationShell.tsx#Workspace": 483,
     "packages/patterns/src/BotChat.tsx#BotChat": 235,
     "packages/patterns/src/CommandPalette.tsx#CommandPalette": 139,
     "packages/patterns/src/Composer.tsx#Composer": 243,
     "packages/patterns/src/ConversationPanes.tsx#ConversationPanes": 250,
-    "packages/patterns/src/FactoryFlow.tsx#QuestionHandoff": 146,
-    "packages/patterns/src/FactoryFlow.tsx#projectWarpFactory": 124,
     "packages/patterns/src/NavigationSidebar.tsx#NavigationSidebar": 433,
     "packages/patterns/src/NewThread.tsx#NewThread": 362,
     "packages/patterns/src/Settings.tsx#Settings": 236,
@@ -45,13 +38,5 @@
     "packages/ui/src/dropdown-menu.tsx#renderEntries.<map>": 123
   },
   "functionNesting": {},
-  "silentCatches": {
-    "packages/client/src/index.ts": 1,
-    "packages/client/src/live.ts": 1,
-    "packages/client/src/settings.ts": 1,
-    "packages/patterns/src/ApplicationShell.tsx": 3,
-    "packages/patterns/src/ConversationPanes.tsx": 2,
-    "packages/patterns/src/controls.tsx": 2,
-    "packages/ui/src/resizable.tsx": 2
-  }
+  "silentCatches": {}
 }

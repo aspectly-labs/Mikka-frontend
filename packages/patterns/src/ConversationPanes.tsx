@@ -56,7 +56,7 @@ function restore(key: string, owner: string): Layout {
       return { ...saved, order }
     }
   } catch {
-    // Use the initial layout if storage is unavailable or stale.
+    // boundary-fallback: browser sessionStorage may be blocked or contain corrupt layout JSON
   }
   return {
     main: { tabs: ['chat'], active: 'chat' },
@@ -183,7 +183,7 @@ export function ConversationPanes({
     try {
       sessionStorage.setItem(key, JSON.stringify(layout))
     } catch {
-      // Drafts and panels still work in memory.
+      // boundary-fallback: browser sessionStorage can throw on quota exceeded or blocked storage
     }
   }, [key, layout])
   const selectedSide = narrow && visible && focus === 'side'

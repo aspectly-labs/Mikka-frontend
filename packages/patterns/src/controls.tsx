@@ -173,7 +173,7 @@ function readStored<T extends string>(key: string, allowed: readonly T[], fallba
     const value = localStorage.getItem(key) as T | null
     if (value && allowed.includes(value)) return value
   } catch {
-    /* Storage can be disabled by the browser. */
+    // boundary-fallback: browser localStorage can throw when storage is disabled or blocked
   }
   return fallback
 }
@@ -182,7 +182,7 @@ function writeStored(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
   } catch {
-    /* Keep preference in memory when storage is blocked. */
+    // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
   }
 }
 

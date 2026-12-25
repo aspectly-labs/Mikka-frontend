@@ -1,0 +1,146 @@
+import type { ReactNode } from 'react'
+import { Button, Input, Modal } from '@mikka/ui'
+import { PanelLeft, RefreshCw, Search } from 'lucide-react'
+import { CommandPalette } from './CommandPalette'
+import { CreateResource, Icon, Notice, type PersonalPreferencesController } from './controls'
+import type { TabState, WorkspaceController } from './useWorkspaceController'
+import { WorkspaceTabBar } from './WorkspaceTabBar'
+
+export function WorkspaceHeader({
+  scope,
+  tabState,
+  ctrl,
+}: {
+  scope: string
+  tabState: TabState
+  ctrl: WorkspaceController
+}) {
+  return (
+    <>
+      <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center bg-sidebar sm:px-2 sm:gap-1 border-b">
+        <Icon label="工作区导航" action={ctrl.toggleSidebar}>
+          <PanelLeft />
+        </Icon>
+        <WorkspaceTabBar
+          active={ctrl.active}
+          tabs={tabState.tabs}
+          replace={tabState.replace}
+          recent={tabState.recent}
+          select={ctrl.select}
+          title={ctrl.title}
+          add={() => ctrl.select('new:' + crypto.randomUUID())}
+        />
+        <div className="hidden shrink-0 pointer-coarse:hidden md:flex">
+          <Button
+            variant="ghost"
+            aria-label="命令面板"
+            title="命令面板 (⌘K)"
+            onClick={() => ctrl.setModal('palette')}
+          >
+            <Search aria-hidden="true" />
+            <kbd className="rounded border bg-background px-1.5 py-0.5 text-xs font-sans text-foreground">
+              ⌘K
+            </kbd>
+          </Button>
+        </div>
+      </header>
+      {ctrl.connection !== 'connected' && ctrl.connection !== 'connecting' && (
+        <div role="status" className="flex justify-center items-center gap-2 text-xs text-muted-foreground">
+          {ctrl.connection === 'offline' ? '连接中断，正在重连' : '实时更新暂不可用'}
+          <Button onClick={() => void ctrl.client.invalidateQueries({ queryKey: [scope] })}>
+            <RefreshCw />
+            刷新
+          </Button>
+        </div>
+      )}
+      {ctrl.modal !== 'workspace' && <Notice error={ctrl.session.error} />}
+      <Notice error={ctrl.bots.error} retry={ctrl.bots.refetch} />
+      <Notice error={ctrl.environments.error} retry={ctrl.environments.refetch} />
+    </>
+  )
+}
+
+export function WorkspaceModals({
+  scope,
+  preferences,
+  tabState,
+  ctrl,
+  nav,
+}: {
+  scope: string
+  preferences: PersonalPreferencesController
+  tabState: TabState
+  ctrl: WorkspaceController
+  nav: ReactNode
+}) {
+  return (
+    <>
+      {ctrl.modal === 'palette' && (
+        <CommandPalette
+          scope={scope}
+          bots={ctrl.list}
+          tabs={tabState.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
+          shortcuts={preferences.shortcuts}
+          dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
+          close={ctrl.close}
+          createThread={() => ctrl.createThread()}
+          toggleSidebar={ctrl.toggleSidebar}
+          toggleTheme={ctrl.toggleTheme}
+          openSettings={() => void ctrl.select('settings')}
+          openView={(view) => void ctrl.select(view)}
+          openSettingsSection={ctrl.openSettingsSection}
+          openThread={(row) => void ctrl.select(row)}
+        />
+      )}
+      {ctrl.modal === 'nav' && (
+        <Modal title="工作区导航" side="left" close={ctrl.close}>
+          {nav}
+        </Modal>
+      )}
+      {ctrl.modal === 'workspace' && (
+        <Modal title="创建工作区" close={ctrl.close}>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const name = String(new FormData(event.currentTarget).get('name')).trim()
+              if (name && !ctrl.session.isPending) ctrl.session.mutate({ name, key: ctrl.workspaceIntentKey })
+            }}
+          >
+            <label className="grid gap-2">
+              工作区名称
+              <Input
+                name="name"
+                required
+                maxLength={120}
+                disabled={ctrl.session.isPending}
+                onChange={() => {
+                  ctrl.setWorkspaceIntentKey(crypto.randomUUID())
+                  ctrl.session.reset()
+                }}
+              />
+            </label>
+            <Notice error={ctrl.session.error} />
+            <Button variant="primary" type="submit" disabled={ctrl.session.isPending}>
+              创建
+            </Button>
+          </form>
+        </Modal>
+      )}
+      {(ctrl.modal === 'environment' || ctrl.modal === 'bot') && (
+        <CreateResource
+          kind={ctrl.modal}
+          workspace={ctrl.workspace}
+          environments={ctrl.envs}
+          close={ctrl.close}
+          done={(botId) => {
+            void ctrl.client.invalidateQueries({ queryKey: [scope, 'bots'] })
+            void ctrl.client.invalidateQueries({ queryKey: [scope, 'environments'] })
+            ctrl.close()
+            if (botId) ctrl.select('bot:' + botId)
+          }}
+        />
+      )}
+    </>
+  )
+}
