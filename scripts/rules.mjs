@@ -275,10 +275,18 @@ export function inspect(file, source, registry) {
   return issues
 }
 
+const tokenScrollbarColor = /^var\(--[a-z0-9-]+\)\s+(?:var\(--[a-z0-9-]+\)|transparent)$/i
+const tokenScrollShadow =
+  /^radial-gradient\((?:farthest-side|closest-side)\s+at\s+[\d.]+%?\s+[\d.]+%?,\s*var\(--[a-z0-9-]+\),\s*transparent\)$/i
+
 export function checkWorkspaceStyles(source) {
   const errors = []
   const css = postcss.parse(source)
   css.walkDecls((decl) => {
+    const prop = decl.prop.toLowerCase()
+    const value = decl.value.trim()
+    if (prop === 'scrollbar-color' && tokenScrollbarColor.test(value)) return
+    if (prop === 'background-image' && tokenScrollShadow.test(value) && !colorLiteral.test(value)) return
     if (
       decl.prop.startsWith('--') ||
       colorLiteral.test(decl.value) ||
@@ -286,7 +294,7 @@ export function checkWorkspaceStyles(source) {
       /^(?:border(?:-(?:top|right|bottom|left|(?:block|inline)(?:-start|-end)?))?|background-image|text-decoration|column-rule)$/i.test(
         decl.prop,
       ) ||
-      (decl.prop.toLowerCase() === 'outline' && decl.value !== 'none')
+      (prop === 'outline' && decl.value !== 'none')
     )
       errors.push('U02 apply semantic utilities for ' + decl.prop)
   })
@@ -342,6 +350,16 @@ export function checkTheme(source) {
     'sidebar-accent-foreground',
     'sidebar-border',
     'sidebar-ring',
+    'diff-add-bg',
+    'diff-add-fg',
+    'diff-remove-bg',
+    'diff-remove-fg',
+    'status-working',
+    'status-attention',
+    'status-success',
+    'scrollbar-thumb',
+    'scrollbar-track',
+    'scroll-shadow',
   ]
   return required
     .filter(

@@ -86,5 +86,49 @@
     "presentationLicense": "https://www.shadcn.io/terms",
     "adaptation": "Use textarea presentation inside TriggerMenuInput. The outer composer renders the focus ring. Command behavior comes from UI SDK trigger-menu.",
     "test": "e2e/workspace.spec.ts"
+  },
+  "SectionTabs": {
+    "file": "tabs.tsx",
+    "primitive": "@ui-sdk/react/tabs",
+    "primitiveExport": "Tabs",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/tabs.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Controlled fixed section tabs with accessible tablist label, optional numeric badge counts, and sliding TabsIndicator.",
+    "test": "e2e/workspace.spec.ts"
+  },
+  "Disclosure": {
+    "file": "collapsible.tsx",
+    "primitive": "@ui-sdk/react/collapsible",
+    "primitiveExport": "Collapsible",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/collapsible.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Controlled or uncontrolled collapsible disclosure with accessible trigger, rotating chevron indicator, and animated --collapsible-panel-height.",
+    "test": "e2e/workspace.spec.ts"
+  },
+  "SegmentedControl": {
+    "file": "segmented-control.tsx",
+    "primitive": "@ui-sdk/react/segmented-control",
+    "primitiveExport": "SegmentedControl",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/segmented-control.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Controlled radio-group segmented switcher with accessible aria-label, sliding SegmentedControlIndicator, and coarse-pointer 44px touch targets.",
+    "test": "e2e/workspace.spec.ts"
+  },
+  "CommandMenu": {
+    "file": "command.tsx",
+    "primitive": "@ui-sdk/react/command",
+    "primitiveExport": "Command",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/command.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Controlled command menu with combobox input, aria-activedescendant listbox navigation, grouped options, Safari IME and modifier-Enter guard, and .capy-scroll containment.",
+    "test": "e2e/workspace.spec.ts"
   }
 }

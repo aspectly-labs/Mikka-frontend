@@ -3,7 +3,79 @@ import { ApiError, isUpgradeRequired } from './error'
 import * as work from './thread'
 import * as plan from './planning'
 import * as cfg from './settings'
+import * as fac from './factory'
 export type { Schedule, NewSchedule, TaskCursor } from './planning'
+export type {
+  FactoryAcceptanceMedia,
+  FactoryActivityAgent,
+  FactoryActivityArtifact,
+  FactoryActivityAttempt,
+  FactoryActivityData,
+  FactoryActivityWait,
+  FactoryApprovalEvidence,
+  FactoryApprovalInput,
+  FactoryApprovalInputMap,
+  FactoryApprovalOperation,
+  FactoryApprovalResult,
+  FactoryAttemptRole,
+  FactoryBinding,
+  FactoryCandidateKind,
+  FactoryCompletion,
+  FactoryComputerSession,
+  FactoryEvidenceArtifact,
+  FactoryEvidenceKind,
+  FactoryEvidenceRef,
+  FactoryFlowAcceptance,
+  FactoryFlowApproval,
+  FactoryFlowCandidate,
+  FactoryFlowData,
+  FactoryFlowPullRequest,
+  FactoryFlowQuestion,
+  FactoryFlowReview,
+  FactoryFlowSpec,
+  FactoryNeedsYou,
+  FactoryNeedsYouKind,
+  FactoryPendingQuestion,
+  FactoryPendingQuestions,
+  FactoryPublicationAction,
+  FactoryPublicStage,
+  FactoryQuestionAnswerBody,
+  FactoryQuestionAnswerResult,
+  FactoryQuestionDetail,
+  FactoryQuestionKind,
+  FactoryQuestionReference,
+  FactoryQuestionStatus,
+  FactoryReviewSummary,
+  FactoryRevisionBinding,
+  FactorySpecApprovalInput,
+  FactorySpecApprovalResult,
+  FactoryTaskEvent,
+  FactoryTaskStatus,
+  IssueStatus,
+  ReviewCheckCounts,
+  ReviewVerdict,
+  TaskBlockedReason,
+  TaskGroup,
+  TaskNeedsAction,
+  TaskPresentationView,
+  TaskReason,
+  TaskState,
+  ThreadFileStatus,
+  ThreadFilesData,
+  ThreadIssueLookup,
+  ThreadMachineActionBody,
+  ThreadMachineActionKind,
+  ThreadMachineActionResult,
+  ThreadMachineData,
+  ThreadMachineKind,
+  ThreadMachineMetrics,
+  ThreadMachineSandbox,
+  ThreadMachineSetup,
+  ThreadMachineSnapshot,
+  ThreadMachineState,
+  ThreadTouchedFile,
+  UserWorkStatus,
+} from './factory'
 export { isTrustedSubscriptionUrl } from './settings'
 export type {
   AgentProfile,
@@ -94,6 +166,27 @@ const ERROR_MESSAGES: Record<string, string> = {
   slackProviderUnavailable: 'Slack 服务暂时无法完成操作，请稍后重试',
   skills_search_unavailable: '技能目录暂不可用，请稍后重试',
   skills_search_identity_unavailable: '技能目录未配置访问凭证',
+  factoryHumanRequired: '需要登录网页会话后才能确认操作',
+  factoryStale: '任务状态已更新，请刷新后重试',
+  factoryTransition: '当前阶段不支持此操作，请刷新确认',
+  factoryEvidenceRequired: '当前候选版本缺少所需验证证据',
+  factory_visual_evidence_required: '缺少运行截图或录屏证据，暂不能交付',
+  factory_public_evidence_required: 'PR 缺少可访问的验证证据链接',
+  factoryQuestionExpired: '该问题已过期，无法继续提交',
+  factoryQuestionStale: '问题状态已变更，请刷新后重试',
+  factoryQuestionClosed: '该问题已关闭',
+  factoryQuestionAnswerConflict: '回答已被重复提交且内容冲突',
+  factoryAcceptanceUnavailable: '当前环境暂不支持确认验收',
+  factoryStopped: '该任务已停止，无法继续操作',
+  factoryReplayMismatch: '操作请求与已记录内容不一致，请刷新后重试',
+  factoryRecoveryBudgetExceeded: '自动修复次数已达上限，请人工处理',
+  githubMergeAuthorizationRequired: '请先连接 GitHub 账号后再合并',
+  githubMergeForbidden: '没有该仓库的 GitHub 合并权限',
+  githubMergeConflict: 'PR 存在合并冲突，请先解决冲突',
+  githubMergeBlocked: 'PR 尚未满足合并检查要求',
+  githubMergeHeadMoved: 'PR 已有新提交，请刷新后再确认',
+  githubMergeClosed: 'PR 已关闭，无法合并',
+  githubUnavailable: 'GitHub 服务暂不可用，请稍后重试',
 }
 
 export function describeError(error: unknown) {
@@ -121,6 +214,7 @@ async function requestWithMeta(
   noContent = false,
   idempotencyKey?: string,
   method?: HttpMethod,
+  timeoutMs = 30000,
 ) {
   const httpMethod: HttpMethod = method ?? (body === undefined ? 'GET' : 'POST')
   const mutating = httpMethod !== 'GET'
@@ -137,7 +231,7 @@ async function requestWithMeta(
     cache: 'no-store',
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(30000)]),
+    signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(timeoutMs)]),
   })
   const headerRequestId = response.headers?.get('x-request-id') ?? ''
   if (!response.ok) {
@@ -180,7 +274,13 @@ async function request(
 async function rest<T>(
   schema: z.ZodMiniType<T>,
   path: string,
-  options?: { method?: HttpMethod; body?: unknown; signal?: AbortSignal; idempotencyKey?: string },
+  options?: {
+    method?: HttpMethod
+    body?: unknown
+    signal?: AbortSignal
+    idempotencyKey?: string
+    timeoutMs?: number
+  },
 ) {
   const { data, requestId } = await requestWithMeta(
     path,
@@ -189,6 +289,7 @@ async function rest<T>(
     false,
     options?.idempotencyKey,
     options?.method,
+    options?.timeoutMs,
   )
   const failed = z
     .object({
@@ -199,6 +300,25 @@ async function rest<T>(
     .safeParse(data)
   if (failed.success) throw new ApiError(400, failed.data.code ?? failed.data.error ?? '', requestId)
   return schema.parse(data)
+}
+async function restOrNull<T>(
+  schema: z.ZodMiniType<T>,
+  path: string,
+  nullStatuses: readonly number[],
+  options?: {
+    method?: HttpMethod
+    body?: unknown
+    signal?: AbortSignal
+    idempotencyKey?: string
+    timeoutMs?: number
+  },
+): Promise<T | null> {
+  try {
+    return await rest(schema, path, options)
+  } catch (error) {
+    if (error instanceof ApiError && nullStatuses.includes(error.status)) return null
+    throw error
+  }
 }
 async function rpc<T>(
   schema: z.ZodMiniType<T>,
@@ -796,5 +916,86 @@ export const api = {
       method: 'PATCH',
       body: { workspaceId, environmentIds },
       idempotencyKey,
+    }),
+
+  // Wave 3 — Live Warp Factory, Execution Questions, Thread Files & Thread Machine
+  async threadIssue(threadId: string, signal?: AbortSignal): Promise<string | null> {
+    const result = await rpc(fac.threadIssueLookup, 'agents.findThreadIssue', [threadId], signal)
+    return result?.issueId ?? null
+  },
+  async taskPresentationForIssue(
+    workspaceId: string,
+    issueId: string,
+    signal?: AbortSignal,
+  ): Promise<fac.TaskPresentationView | null> {
+    const batch = await rpc(
+      fac.taskPresentationsBatch(workspaceId),
+      'task-domain.getTaskPresentations',
+      [{ workspaceId, issueIds: [issueId], includeFactoryIdentity: true }],
+      signal,
+    )
+    return batch.items[issueId] ?? batch.items[issueId.toLowerCase()] ?? null
+  },
+  factoryFlow: (taskId: string, signal?: AbortSignal) =>
+    restOrNull(fac.factoryFlowData, 'factory/tasks/' + encodeURIComponent(taskId) + '/flow', [404], {
+      signal,
+    }),
+  factoryActivity: (taskId: string, signal?: AbortSignal) =>
+    restOrNull(fac.factoryActivityData, 'factory/tasks/' + encodeURIComponent(taskId) + '/activity', [404], {
+      signal,
+    }),
+  factoryApprovalEvidence: (taskId: string, signal?: AbortSignal) =>
+    restOrNull(
+      fac.factoryApprovalEvidence,
+      'factory/tasks/' + encodeURIComponent(taskId) + '/approval',
+      [404],
+      { signal },
+    ),
+  factoryApproveSpec: (taskId: string, input: fac.FactorySpecApprovalInput, idempotencyKey?: string) =>
+    rest(fac.factorySpecApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/flow', {
+      method: 'POST',
+      body: { operation: 'approve_spec', input },
+      idempotencyKey: idempotencyKey ?? input.eventId,
+    }),
+  factorySubmitApproval: <Op extends fac.FactoryApprovalOperation>(
+    taskId: string,
+    operation: Op,
+    input: fac.FactoryApprovalInput<Op>,
+    idempotencyKey?: string,
+  ) =>
+    rest(fac.factoryApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/approval', {
+      method: 'POST',
+      body: { operation, input },
+      idempotencyKey: idempotencyKey ?? input.eventId,
+    }),
+  factoryPendingQuestions: (taskId: string, signal?: AbortSignal) =>
+    restOrNull(fac.factoryPendingQuestions, 'factory/questions?taskId=' + encodeURIComponent(taskId), [404], {
+      signal,
+    }),
+  factoryQuestion: (questionId: string, signal?: AbortSignal) =>
+    restOrNull(fac.factoryQuestionDetail, 'factory/questions/' + encodeURIComponent(questionId), [404], {
+      signal,
+    }),
+  factoryAnswerQuestion: (questionId: string, body: fac.FactoryQuestionAnswerBody, idempotencyKey?: string) =>
+    rest(fac.factoryQuestionAnswerResult, 'factory/questions/' + encodeURIComponent(questionId), {
+      method: 'POST',
+      body,
+      idempotencyKey: idempotencyKey ?? body.answerId,
+    }),
+  threadFiles: (runId: string, signal?: AbortSignal) =>
+    restOrNull(fac.threadFilesData, 'threads/' + encodeURIComponent(runId) + '/files', [404], {
+      signal,
+      timeoutMs: 60_000,
+    }),
+  threadMachine: (runId: string, signal?: AbortSignal) =>
+    restOrNull(fac.threadMachineData, 'threads/' + encodeURIComponent(runId) + '/machine', [404], {
+      signal,
+    }),
+  threadMachineAction: (runId: string, body: fac.ThreadMachineActionBody, idempotencyKey?: string) =>
+    rest(fac.threadMachineActionResult, 'threads/' + encodeURIComponent(runId) + '/machine', {
+      method: 'POST',
+      body,
+      idempotencyKey,
+      timeoutMs: 300_000,
     }),
 }

@@ -34,6 +34,7 @@ export function MessageInput({
   controls: (open: (trigger: string) => void) => React.ReactNode
 }) {
   const menu = useRef(false)
+  const lastCompositionEndAt = useRef<number | null>(null)
   const [controller] = useState(createTriggerMenuController)
   const triggers = useMemo(
     () => [
@@ -67,8 +68,14 @@ export function MessageInput({
           placeholder={placeholder}
           className="editor resize-none max-h-52 leading-6 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 disabled:bg-input/50 dark:disabled:bg-input/80 bg-transparent px-2.5 py-2 text-base aria-invalid:ring-3 md:text-sm field-sizing-content flex min-h-16 w-full outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
           onChange={(event) => change(event.currentTarget.value)}
+          onCompositionEnd={(event) => {
+            lastCompositionEndAt.current = event.nativeEvent.timeStamp
+          }}
           onKeyDown={(event) => {
-            if (canSend(event.nativeEvent, menu.current) && !event.defaultPrevented) {
+            if (
+              canSend(event.nativeEvent, menu.current, lastCompositionEndAt.current) &&
+              !event.defaultPrevented
+            ) {
               event.preventDefault()
               send()
             }
@@ -97,9 +104,11 @@ export function MessageInput({
     </>
   )
 }
+const IME_SAFARI_TIMESTAMP_WINDOW_MS = 50
 function canSend(
-  event: Pick<KeyboardEvent, 'key' | 'isComposing' | 'keyCode' | 'shiftKey' | 'repeat'>,
+  event: Pick<KeyboardEvent, 'key' | 'isComposing' | 'keyCode' | 'shiftKey' | 'repeat' | 'timeStamp'>,
   menu: boolean,
+  lastCompositionEndAt: number | null,
 ) {
   return (
     event.key === 'Enter' &&
@@ -107,6 +116,8 @@ function canSend(
     event.keyCode !== 229 &&
     !event.shiftKey &&
     !event.repeat &&
-    !menu
+    !menu &&
+    (lastCompositionEndAt === null ||
+      Math.abs(event.timeStamp - lastCompositionEndAt) >= IME_SAFARI_TIMESTAMP_WINDOW_MS)
   )
 }

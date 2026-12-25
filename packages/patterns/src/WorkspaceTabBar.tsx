@@ -16,7 +16,7 @@ function layout(tabs: string[], active: string, width: number, touch: boolean) {
   if (!tabs.length) return { visible: [] as string[], hidden: [] as string[], selected: 0, other: 0 }
   const available = width - (touch ? 44 : 28)
   // Touch tabs reserve a permanent close target. Compact desktop tabs prioritize the title.
-  const slot = (touch || width < 480 ? 144 : 72) + 6
+  const slot = (touch || width < 480 ? 144 : 66) + 6
   const capacity = (space: number) => Math.max(1, 1 + Math.floor((space - 156) / slot))
   const count = tabs.length <= capacity(available) ? tabs.length : capacity(available - 50)
   const visible = tabs.slice(0, count)
@@ -55,6 +55,7 @@ export function WorkspaceTabBar({
   const strip = useRef<HTMLElement>(null)
   const refs = useRef(new Map<string, HTMLButtonElement>())
   const dragging = useRef<string | null>(null)
+  const [dragOver, setDragOver] = useState<string | null>(null)
   const [width, setWidth] = useState(0)
   const touch = useMedia('(pointer: coarse)')
   useLayoutEffect(() => {
@@ -88,6 +89,7 @@ export function WorkspaceTabBar({
     requestAnimationFrame(() => (refs.current.get(id) ?? refs.current.get(active))?.focus())
   }
   function navigate(event: KeyboardEvent, index: number) {
+    if (event.nativeEvent.isComposing) return
     const { key } = event
     if (key === 'Delete' && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault()
@@ -143,6 +145,7 @@ export function WorkspaceTabBar({
               <div
                 data-slot="workspace-tab"
                 data-active={current || undefined}
+                data-drag-over={dragOver === id || undefined}
                 className="workspace-tab"
                 data-tab={pane ? id : undefined}
                 aria-current={current ? 'page' : undefined}
@@ -153,16 +156,24 @@ export function WorkspaceTabBar({
                   event.dataTransfer.setData('text/plain', id)
                 }}
                 onDragOver={(event) => {
-                  if (dragging.current) event.preventDefault()
+                  if (dragging.current) {
+                    event.preventDefault()
+                    if (dragging.current !== id) setDragOver(id)
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOver === id) setDragOver(null)
                 }}
                 onDrop={(event) => {
                   const start = tabs.indexOf(dragging.current ?? '')
+                  setDragOver(null)
                   if (start < 0) return
                   event.preventDefault()
                   move(start, index)
                 }}
                 onDragEnd={() => {
                   dragging.current = null
+                  setDragOver(null)
                 }}
                 onAuxClick={(event) => {
                   if (event.button === 1) {
