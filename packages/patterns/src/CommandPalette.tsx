@@ -22,6 +22,7 @@ import {
   SunMoon,
   Users,
   Wrench,
+  type LucideIcon,
 } from 'lucide-react'
 import { useDirectory, type ShortcutAction } from './controls'
 import {
@@ -29,53 +30,62 @@ import {
   filterCommands,
   groupCommands,
   type CommandIconId,
+  type CommandItem,
   type CommandSettingsSectionId,
 } from './commandRegistry'
 
+const COMMAND_ICONS: Record<CommandIconId, LucideIcon> = {
+  'new-thread': SquarePen,
+  sidebar: PanelLeft,
+  theme: SunMoon,
+  settings: Settings,
+  inbox: Inbox,
+  tasks: ListTodo,
+  pulls: GitPullRequest,
+  threads: MessagesSquare,
+  automations: Clock3,
+  environments: Folder,
+  appearance: Palette,
+  shortcuts: Keyboard,
+  models: Cpu,
+  billing: CreditCard,
+  'skills-mcp': Wrench,
+  integrations: Plug,
+  members: Users,
+  bots: Bot,
+  bot: Bot,
+  thread: MessageSquare,
+  tab: AppWindow,
+}
+
 function CommandIcon({ id }: { id: CommandIconId }) {
-  switch (id) {
-    case 'new-thread':
-      return <SquarePen aria-hidden="true" />
-    case 'sidebar':
-      return <PanelLeft aria-hidden="true" />
-    case 'theme':
-      return <SunMoon aria-hidden="true" />
-    case 'settings':
-      return <Settings aria-hidden="true" />
-    case 'inbox':
-      return <Inbox aria-hidden="true" />
-    case 'tasks':
-      return <ListTodo aria-hidden="true" />
-    case 'pulls':
-      return <GitPullRequest aria-hidden="true" />
-    case 'threads':
-      return <MessagesSquare aria-hidden="true" />
-    case 'automations':
-      return <Clock3 aria-hidden="true" />
-    case 'environments':
-      return <Folder aria-hidden="true" />
-    case 'appearance':
-      return <Palette aria-hidden="true" />
-    case 'shortcuts':
-      return <Keyboard aria-hidden="true" />
-    case 'models':
-      return <Cpu aria-hidden="true" />
-    case 'billing':
-      return <CreditCard aria-hidden="true" />
-    case 'skills-mcp':
-      return <Wrench aria-hidden="true" />
-    case 'integrations':
-      return <Plug aria-hidden="true" />
-    case 'members':
-      return <Users aria-hidden="true" />
-    case 'bots':
-    case 'bot':
-      return <Bot aria-hidden="true" />
-    case 'thread':
-      return <MessageSquare aria-hidden="true" />
-    case 'tab':
-      return <AppWindow aria-hidden="true" />
-  }
+  const Symbol = COMMAND_ICONS[id]
+  return <Symbol aria-hidden="true" />
+}
+
+function toMenuSections(sections: { id: string; label: string; items: CommandItem[] }[]) {
+  return sections.map((section) => ({
+    id: section.id,
+    label: section.label,
+    items: section.items.map((item) => ({
+      id: item.id,
+      label: item.label,
+      content: (
+        <>
+          <CommandIcon id={item.icon} />
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          {item.subtitle && (
+            <span className="shrink-0 text-xs text-secondary-foreground">{item.subtitle}</span>
+          )}
+          {item.shortcut && (
+            <kbd className="hidden shrink-0 rounded border bg-background px-1.5 py-0.5 text-xs font-sans text-foreground pointer-coarse:hidden sm:inline-flex">
+              {item.shortcut}
+            </kbd>
+          )}
+        </>
+      ),
+    })),
+  }))
 }
 
 export function CommandPalette({
@@ -164,33 +174,7 @@ export function CommandPalette({
     if (!trimmed) return groupCommands(filtered)
     return filtered.length ? [{ id: 'search', label: '匹配结果', items: filtered }] : []
   }, [filtered, trimmed])
-
-  const menuSections = useMemo(
-    () =>
-      sections.map((section) => ({
-        id: section.id,
-        label: section.label,
-        items: section.items.map((item) => ({
-          id: item.id,
-          label: item.label,
-          content: (
-            <>
-              <CommandIcon id={item.icon} />
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {item.subtitle && (
-                <span className="shrink-0 text-xs text-secondary-foreground">{item.subtitle}</span>
-              )}
-              {item.shortcut && (
-                <kbd className="hidden shrink-0 rounded border bg-background px-1.5 py-0.5 text-xs font-sans text-foreground pointer-coarse:hidden sm:inline-flex">
-                  {item.shortcut}
-                </kbd>
-              )}
-            </>
-          ),
-        })),
-      })),
-    [sections],
-  )
+  const menuSections = useMemo(() => toMenuSections(sections), [sections])
 
   return (
     <Modal title="命令面板" close={close}>

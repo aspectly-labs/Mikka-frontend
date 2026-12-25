@@ -25,6 +25,7 @@ export function getComposerCharCount(length: number): ComposerCharCount | null {
 }
 
 type Extras = Pick<Submission, 'image' | 'mentions'>
+type MentionItem = NonNullable<Submission['mentions']>[number]
 export type Draft = Extras & {
   text: string
   submissionId?: string
@@ -39,6 +40,201 @@ export type Draft = Extras & {
   pendingStart?: ThreadStart
   createdThreadId?: string
 }
+
+function shiftMentions(text: string, next: string, caret: number, mentions: MentionItem[]): MentionItem[] {
+  const delta = next.length - text.length
+  let end = text.length
+  while (end > 0 && end + delta > caret && text[end - 1] === next[end + delta - 1]) end--
+  let start = 0
+  while (start < end && start < end + delta && text[start] === next[start]) start++
+  return mentions.flatMap((item) => {
+    if (item.end <= start) return [item]
+    if (item.start < end) return []
+    return [{ ...item, start: item.start + delta, end: item.end + delta }]
+  })
+}
+
+const IMAGE_ERROR = '请选择 1 MB 以内的 PNG、JPEG 或 WebP 图片'
+
+function readImageAttachment(
+  blob: File,
+  setReading: (value: boolean) => void,
+  onLoad: (image: NonNullable<Submission['image']>) => void,
+  onError: (message: string) => void,
+) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(blob.type) || blob.size > 1024 * 1024) {
+    onError(IMAGE_ERROR)
+    return
+  }
+  const reader = new FileReader()
+  setReading(true)
+  reader.onloadend = () => setReading(false)
+  reader.onload = () => onLoad({ mediaType: blob.type, data: String(reader.result) })
+  reader.onerror = () => onError('无法读取图片')
+  reader.readAsDataURL(blob)
+}
+
+function renderComposerToolbar(
+  tools: ReactNode,
+  allowImages: boolean | undefined,
+  hasMentions: boolean,
+  hasCommands: boolean,
+  hasText: boolean,
+  disabled: boolean | undefined,
+  working: boolean | undefined,
+  reading: boolean,
+  ready: boolean,
+  model: ReactNode,
+  stop: (() => void) | undefined,
+  onAttach: (file: File) => void,
+  onImageReject: () => void,
+  onOpenTrigger: (trigger: '@' | '/') => void,
+  onSend: () => void,
+) {
+  return (
+    <div className="flex flex-wrap items-center gap-1 pt-1">
+      {tools}
+      {allowImages && (
+        <ImagePicker select={onAttach} disabled={disabled || working || reading} reject={onImageReject}>
+          <ImagePlus aria-hidden="true" />
+        </ImagePicker>
+      )}
+      {hasMentions && (
+        <Icon label="提及 Bot" action={() => onOpenTrigger('@')} disabled={disabled || working}>
+          <AtSign aria-hidden="true" />
+        </Icon>
+      )}
+      {hasCommands && (
+        <Icon label="命令" action={() => onOpenTrigger('/')} disabled={disabled || working || hasText}>
+          <Slash aria-hidden="true" />
+        </Icon>
+      )}
+      <div className="flex flex-1 min-w-0 items-center gap-1 basis-56">
+        <div className="flex flex-1 min-w-0 justify-end">{model}</div>
+        {working && stop ? (
+          <Button variant="send" aria-label="停止" disabled={disabled} onClick={stop}>
+            <Square aria-hidden="true" />
+          </Button>
+        ) : (
+          <Button aria-label="发送" variant="send" disabled={!ready} onClick={onSend}>
+            <ArrowUp aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function renderComposerMeta(working: boolean | undefined, charCount: ComposerCharCount | null) {
+  if (working && !charCount) return null
+  const hint = (
+    <span
+      data-slot="composer-shortcut-hint"
+      className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
+    >
+      Enter 发送 · Shift+Enter 换行
+    </span>
+  )
+  if (!charCount) {
+    return (
+      <div
+        data-slot="composer-meta"
+        className="mt-1.5 hidden sm:flex pointer-coarse:hidden items-center justify-between gap-2 px-2"
+      >
+        {hint}
+      </div>
+    )
+  }
+  return (
+    <div data-slot="composer-meta" className="mt-1.5 flex items-center justify-between gap-2 px-2">
+      {!working && hint}
+      {charCount.overLimit ? (
+        <span
+          role="alert"
+          data-slot="composer-char-count"
+          data-over="true"
+          className="ml-auto text-xs font-medium text-destructive tabular-nums"
+        >
+          {charCount.label}
+        </span>
+      ) : (
+        <span data-slot="composer-char-count" className="ml-auto text-xs text-muted-foreground tabular-nums">
+          {charCount.label}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function renderComposerExamples(
+  examples: readonly (readonly [string, LucideIcon, string])[],
+  disabled: boolean | undefined,
+  hasContent: boolean,
+  onPick: (prompt: string) => void,
+) {
+  return (
+    <div
+      className="composer-examples mt-4 flex flex-wrap justify-center gap-2 aria-hidden:invisible"
+      aria-hidden={hasContent || disabled}
+    >
+      {examples.map(([label, Symbol, prompt]) => (
+        <Button
+          key={label}
+          variant="outline"
+          title={prompt}
+          aria-label={label}
+          disabled={disabled || hasContent}
+          onClick={() => onPick(prompt)}
+        >
+          <Symbol aria-hidden="true" />
+          {label}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+function trimMentionsForSubmit(text: string, mentions: MentionItem[]): MentionItem[] {
+  const offset = text.length - text.trimStart().length
+  return mentions
+    .filter((m) => text.slice(m.start, m.end) === '@' + m.label)
+    .map((m) => ({ ...m, start: m.start - offset, end: m.end - offset }))
+}
+
+function renderComposerAttachment(data: string, onRemove: () => void) {
+  return (
+    <div data-slot="composer-attachments" className="flex flex-wrap items-center gap-2 px-1.5 pb-2 pt-0.5">
+      <div
+        data-slot="composer-attachment"
+        className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/50 p-1"
+      >
+        <img className="size-12 shrink-0 rounded-md object-cover" src={data} alt="待发送的图片" />
+        <Icon label="移除图片" action={onRemove}>
+          <X aria-hidden="true" />
+        </Icon>
+      </div>
+    </div>
+  )
+}
+
+type ComposerProps = {
+  draft: Draft
+  update: (patch: Partial<Draft>) => void
+  welcome: boolean
+  submit: (extras: Extras) => void
+  commands?: Command[]
+  bots?: Bot[]
+  model?: ReactNode
+  stop?: () => void
+  disabled?: boolean
+  sendDisabled?: boolean
+  working?: boolean
+  examples?: readonly (readonly [string, LucideIcon, string])[]
+  allowImages?: boolean
+  placeholder?: string
+  tools?: ReactNode
+}
+
 export function Composer({
   draft,
   update,
@@ -55,73 +251,27 @@ export function Composer({
   allowImages,
   placeholder,
   tools,
-}: {
-  draft: Draft
-  update: (patch: Partial<Draft>) => void
-  welcome: boolean
-  submit: (extras: Extras) => void
-  commands?: Command[]
-  bots?: Bot[]
-  model?: ReactNode
-  stop?: () => void
-  disabled?: boolean
-  sendDisabled?: boolean
-  working?: boolean
-  examples?: readonly (readonly [string, LucideIcon, string])[]
-  allowImages?: boolean
-  placeholder?: string
-  tools?: ReactNode
-}) {
+}: ComposerProps) {
   const { image, text, mentions = [] } = draft
   const [imageError, setImageError] = useState('')
-  const input = useRef<HTMLTextAreaElement>(null)
-
-  function moveMentions(next: string) {
-    const delta = next.length - text.length
-    const caret = input.current?.selectionStart ?? next.length
-    let end = text.length
-    while (end > 0 && end + delta > caret && text[end - 1] === next[end + delta - 1]) end--
-    let start = 0
-    while (start < end && start < end + delta && text[start] === next[start]) start++
-    return mentions.flatMap((item) => {
-      if (item.end <= start) return [item]
-      if (item.start < end) return []
-      return [{ ...item, start: item.start + delta, end: item.end + delta }]
-    })
-  }
-
   const [reading, setReading] = useState(false)
+  const input = useRef<HTMLTextAreaElement>(null)
   const actions = useMemo(
     () => commands?.map((c) => ({ value: c.name, label: c.name, description: c.description })),
     [commands],
   )
   const choices = useMemo(() => bots?.map((bot) => ({ value: bot.id, label: bot.name })), [bots])
-  function attach(blob: File) {
+  const moveMentions = (next: string) =>
+    shiftMentions(text, next, input.current?.selectionStart ?? next.length, mentions)
+  const attach = (blob: File) => {
     setImageError('')
     update({ image: undefined })
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(blob.type) || blob.size > 1024 * 1024) {
-      setImageError('请选择 1 MB 以内的 PNG、JPEG 或 WebP 图片')
-      return
-    }
-    const reader = new FileReader()
-    setReading(true)
-    reader.onloadend = () => setReading(false)
-    reader.onload = () => update({ image: { mediaType: blob.type, data: String(reader.result) } })
-    reader.onerror = () => setImageError('无法读取图片')
-    reader.readAsDataURL(blob)
+    readImageAttachment(blob, setReading, (loaded) => update({ image: loaded }), setImageError)
   }
   const ready =
     !disabled && !sendDisabled && !working && !reading && !!text.trim() && text.length <= COMPOSER_MAX_LENGTH
-  const charCount = getComposerCharCount(text.length)
-  function send() {
-    if (!ready) return
-    const offset = text.length - text.trimStart().length
-    submit({
-      image,
-      mentions: mentions
-        .filter((m) => text.slice(m.start, m.end) === '@' + m.label)
-        .map((m) => ({ ...m, start: m.start - offset, end: m.end - offset })),
-    })
+  const send = () => {
+    if (ready) submit({ image, mentions: trimMentionsForSubmit(text, mentions) })
   }
   return (
     <div
@@ -137,23 +287,7 @@ export function Composer({
         </div>
       )}
       <div className="rounded-2xl border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
-        {image && !working && (
-          <div
-            data-slot="composer-attachments"
-            className="flex flex-wrap items-center gap-2 px-1.5 pb-2 pt-0.5"
-          >
-            <div
-              data-slot="composer-attachment"
-              className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/50 p-1"
-            >
-              <img className="size-12 shrink-0 rounded-md object-cover" src={image.data} alt="待发送的图片" />
-              <Icon label="移除图片" action={() => update({ image: undefined })}>
-                <X aria-hidden="true" />
-              </Icon>
-            </div>
-          </div>
-        )}
-
+        {image && !working && renderComposerAttachment(image.data, () => update({ image: undefined }))}
         <MessageInput
           inputRef={input}
           text={text}
@@ -171,42 +305,25 @@ export function Composer({
               ],
             })
           }
-          controls={(open) => (
-            <div className="flex flex-wrap items-center gap-1 pt-1">
-              {tools}
-              {allowImages && (
-                <ImagePicker
-                  select={attach}
-                  disabled={disabled || working || reading}
-                  reject={() => setImageError('请选择 1 MB 以内的 PNG、JPEG 或 WebP 图片')}
-                >
-                  <ImagePlus aria-hidden="true" />
-                </ImagePicker>
-              )}
-              {!!choices?.length && (
-                <Icon label="提及 Bot" action={() => open('@')} disabled={disabled || working}>
-                  <AtSign aria-hidden="true" />
-                </Icon>
-              )}
-              {!!actions?.length && (
-                <Icon label="命令" action={() => open('/')} disabled={disabled || working || !!text}>
-                  <Slash aria-hidden="true" />
-                </Icon>
-              )}
-              <div className="flex flex-1 min-w-0 items-center gap-1 basis-56">
-                <div className="flex flex-1 min-w-0 justify-end">{model}</div>
-                {working && stop ? (
-                  <Button variant="send" aria-label="停止" disabled={disabled} onClick={stop}>
-                    <Square aria-hidden="true" />
-                  </Button>
-                ) : (
-                  <Button aria-label="发送" variant="send" disabled={!ready} onClick={send}>
-                    <ArrowUp aria-hidden="true" />
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
+          controls={(open) =>
+            renderComposerToolbar(
+              tools,
+              allowImages,
+              Boolean(choices?.length),
+              Boolean(actions?.length),
+              Boolean(text),
+              disabled,
+              working,
+              reading,
+              ready,
+              model,
+              stop,
+              attach,
+              () => setImageError(IMAGE_ERROR),
+              open,
+              send,
+            )
+          }
         />
         {imageError && (
           <p role="alert" className="px-2 pt-1 text-xs text-destructive">
@@ -214,71 +331,13 @@ export function Composer({
           </p>
         )}
       </div>
-      {(!working || charCount) &&
-        (charCount ? (
-          <div data-slot="composer-meta" className="mt-1.5 flex items-center justify-between gap-2 px-2">
-            {!working && (
-              <span
-                data-slot="composer-shortcut-hint"
-                className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
-              >
-                Enter 发送 · Shift+Enter 换行
-              </span>
-            )}
-            {charCount.overLimit ? (
-              <span
-                role="alert"
-                data-slot="composer-char-count"
-                data-over="true"
-                className="ml-auto text-xs font-medium text-destructive tabular-nums"
-              >
-                {charCount.label}
-              </span>
-            ) : (
-              <span
-                data-slot="composer-char-count"
-                className="ml-auto text-xs text-muted-foreground tabular-nums"
-              >
-                {charCount.label}
-              </span>
-            )}
-          </div>
-        ) : (
-          <div
-            data-slot="composer-meta"
-            className="mt-1.5 hidden sm:flex pointer-coarse:hidden items-center justify-between gap-2 px-2"
-          >
-            <span
-              data-slot="composer-shortcut-hint"
-              className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
-            >
-              Enter 发送 · Shift+Enter 换行
-            </span>
-          </div>
-        ))}
-      {examples && !working && (
-        <div
-          className="composer-examples mt-4 flex flex-wrap justify-center gap-2 aria-hidden:invisible"
-          aria-hidden={!!text || !!image || disabled}
-        >
-          {examples.map(([label, Symbol, prompt]) => (
-            <Button
-              key={label}
-              variant="outline"
-              title={prompt}
-              aria-label={label}
-              disabled={disabled || !!text || !!image}
-              onClick={() => {
-                update({ text: prompt })
-                input.current?.focus()
-              }}
-            >
-              <Symbol aria-hidden="true" />
-              {label}
-            </Button>
-          ))}
-        </div>
-      )}
+      {renderComposerMeta(working, getComposerCharCount(text.length))}
+      {examples &&
+        !working &&
+        renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {
+          update({ text: prompt })
+          input.current?.focus()
+        })}
     </div>
   )
 }

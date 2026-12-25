@@ -1,6 +1,11 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useIntentKey } from '../controls'
+import { Button, Modal, Picker } from '@mikka/ui'
+import { Check, ChevronDown, Copy } from 'lucide-react'
+import { Notice, useIntentKey } from '../controls'
+
+export const agentLabel = (id: string) =>
+  id === 'claude_code' ? 'Claude Code' : id === 'codex' ? 'Codex' : id
 
 export function CardList({ children }: { children: ReactNode }) {
   return <div className="flex flex-col divide-y rounded-xl border bg-card">{children}</div>
@@ -54,6 +59,80 @@ export function Field({ label, children }: { label: string; children: ReactNode 
       {label}
       {children}
     </label>
+  )
+}
+
+export function PickerField({
+  label,
+  value,
+  items,
+  change,
+}: {
+  label: string
+  value: string
+  items: { id: string; label: string }[]
+  change: (next: string) => void
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-xs font-medium">{label}</span>
+      <Picker label={label} value={value} items={items} change={change}>
+        <span className="truncate">{items.find((i) => i.id === value)?.label}</span>
+        <ChevronDown />
+      </Picker>
+    </div>
+  )
+}
+
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        onClick={() => {
+          setFailed(false)
+          navigator.clipboard.writeText(text).then(
+            () => {
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            },
+            () => setFailed(true),
+          )
+        }}
+      >
+        {copied ? <Check /> : <Copy />}
+        {copied ? '已复制' : label}
+      </Button>
+      {failed && <span className="text-xs text-destructive">复制失败</span>}
+    </>
+  )
+}
+
+export function renderConfirmModal(
+  title: string,
+  message: string,
+  confirmLabel: string,
+  error: unknown,
+  isPending: boolean,
+  onClose: () => void,
+  onConfirm: () => void,
+) {
+  return (
+    <Modal title={title} close={onClose}>
+      <p className="text-sm text-muted-foreground">{message}</p>
+      <Notice error={error} />
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" onClick={onClose}>
+          取消
+        </Button>
+        <Button variant="primary" disabled={isPending} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
+      </div>
+    </Modal>
   )
 }
 

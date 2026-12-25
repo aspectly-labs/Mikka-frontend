@@ -1,0 +1,182 @@
+import * as z from 'zod/mini'
+import * as cfg from './settings'
+import { mutateRpc, rest, rpc } from './transport'
+
+// Wave 2 — Personal Settings, Bot CRUD, Connections, Billing/Usage, Members, Skills & MCP
+export const settingsApi = {
+  personalSettings: (workspaceId: string, signal?: AbortSignal) =>
+    rest(cfg.personalSettings, 'settings/personal?workspaceId=' + encodeURIComponent(workspaceId), {
+      signal,
+    }),
+  patchPersonalSettings: (workspaceId: string, values: cfg.PersonalSettingsPatch, idempotencyKey?: string) =>
+    rest(cfg.personalSettings, 'settings/personal?workspaceId=' + encodeURIComponent(workspaceId), {
+      method: 'PATCH',
+      body: { values },
+      idempotencyKey,
+    }),
+  resetPersonalSettings: (workspaceId: string, group: string, idempotencyKey?: string) =>
+    rest(cfg.personalSettings, 'settings/personal/reset?workspaceId=' + encodeURIComponent(workspaceId), {
+      method: 'POST',
+      body: { group },
+      idempotencyKey,
+    }),
+  botDetail: (botId: string, workspaceId: string, signal?: AbortSignal) =>
+    rest(
+      cfg.botDetail,
+      'bots/' + encodeURIComponent(botId) + '?workspaceId=' + encodeURIComponent(workspaceId),
+      { signal },
+    ),
+  updateBot: (botId: string, workspaceId: string, patch: cfg.BotUpdate, idempotencyKey?: string) =>
+    rest(
+      cfg.botDetail,
+      'bots/' + encodeURIComponent(botId) + '?workspaceId=' + encodeURIComponent(workspaceId),
+      { method: 'PATCH', body: patch, idempotencyKey },
+    ),
+  archiveBot: (workspaceId: string, botId: string, archived: boolean, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ id: z.uuid(), archived: z.boolean() }),
+      'bots.archiveBot',
+      [botId, archived, workspaceId],
+      idempotencyKey,
+    ),
+  deleteBot: (workspaceId: string, botId: string, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ id: z.uuid(), deleted: z.literal(true) }),
+      'bots.deleteBot',
+      [botId, workspaceId],
+      idempotencyKey,
+    ),
+  archivedBots: (workspaceId: string, signal?: AbortSignal) =>
+    rpc(cfg.archivedBots, 'bots.listArchivedOwnBots', [workspaceId], signal),
+  agentProfiles: (workspaceId: string, signal?: AbortSignal) =>
+    rest(cfg.agentProfiles, 'factory/agent-profiles?workspaceId=' + encodeURIComponent(workspaceId), {
+      signal,
+    }),
+  botInstructions: (botId: string, workspaceId: string, signal?: AbortSignal) =>
+    rest(
+      cfg.botInstructions,
+      'bots/' + encodeURIComponent(botId) + '/instructions?workspaceId=' + encodeURIComponent(workspaceId),
+      { signal },
+    ),
+  updateBotInstructions: (
+    botId: string,
+    workspaceId: string,
+    instructions: string,
+    idempotencyKey?: string,
+  ) =>
+    rest(
+      cfg.botInstructions,
+      'bots/' + encodeURIComponent(botId) + '/instructions?workspaceId=' + encodeURIComponent(workspaceId),
+      { method: 'PATCH', body: { instructions, workspaceId }, idempotencyKey },
+    ),
+  subscriptions: (workspace: string, signal?: AbortSignal) =>
+    rest(cfg.subscriptions, 'subscriptions?workspace=' + encodeURIComponent(workspace), { signal }),
+  subscriptionAction: (input: cfg.SubscriptionActionInput, idempotencyKey?: string) =>
+    rest(cfg.subscriptionActionResult, 'subscriptions', { method: 'POST', body: input, idempotencyKey }),
+  githubConnection: (signal?: AbortSignal) => rest(cfg.githubConnection, 'integrations/github', { signal }),
+  githubConnectUrl: (returnTo: string) =>
+    '/mikka/api/integrations/github/connect?returnTo=' + encodeURIComponent(returnTo),
+  disconnectGithub: (viewerId: string, githubAccountId: string, idempotencyKey?: string) =>
+    rest(z.object({ viewerId: z.string(), githubAccountId: z.string() }), 'integrations/github/connection', {
+      method: 'DELETE',
+      body: { viewerId, githubAccountId },
+      idempotencyKey,
+    }),
+  slackConnection: (workspaceId: string, signal?: AbortSignal) =>
+    rest(cfg.slackConnection, 'integrations/slack?workspaceId=' + encodeURIComponent(workspaceId), {
+      signal,
+    }),
+  slackAction: (input: cfg.SlackActionInput, idempotencyKey?: string) =>
+    rest(cfg.slackActionResult, 'integrations/slack', { method: 'POST', body: input, idempotencyKey }),
+  slackConnectUrl: (intent: string) =>
+    '/mikka/api/integrations/slack/connect?intent=' + encodeURIComponent(intent) + '&settings=integrations',
+  linearStatus: (signal?: AbortSignal) => rest(cfg.linearStatus, 'integrations/linear/status', { signal }),
+  connectLinear: (idempotencyKey?: string) =>
+    mutateRpc(cfg.urlResult, 'linear-sync.startLinearOAuth', [], idempotencyKey),
+  disconnectLinear: (idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ success: z.literal(true) }),
+      'linear-sync.disconnectLinearAccount',
+      [],
+      idempotencyKey,
+    ),
+  billing: (workspaceId: string, signal?: AbortSignal) =>
+    rpc(cfg.billingView, 'billing.getBilling', [workspaceId], signal),
+  creditBilling: (workspaceId: string, signal?: AbortSignal) =>
+    rpc(cfg.creditBilling, 'billing.getCreditBilling', [workspaceId], signal),
+  usage: (workspaceId: string, month: string, signal?: AbortSignal) =>
+    rpc(cfg.workspaceUsage, 'usage.getUsage', [month, workspaceId], signal),
+  openBillingPortal: (workspaceId: string, returnUrl: string, idempotencyKey?: string) =>
+    mutateRpc(cfg.urlResult, 'billing.openBillingPortal', [returnUrl, workspaceId], idempotencyKey),
+  workspaceDetail: (workspace: string, signal?: AbortSignal) =>
+    rest(cfg.workspaceDetail, 'workspace?workspace=' + encodeURIComponent(workspace), { signal }),
+  inviteMembers: (workspaceId: string, emails: string[], role: cfg.MemberRole, idempotencyKey?: string) =>
+    mutateRpc(
+      cfg.invitationResult,
+      'workspace.createWorkspaceInvitation',
+      [{ workspaceId, emails, role }],
+      idempotencyKey,
+    ),
+  updateMember: (
+    workspaceId: string,
+    userId: string,
+    role: cfg.MemberRole,
+    status: 'active' | 'suspended',
+    idempotencyKey?: string,
+  ) =>
+    mutateRpc(
+      cfg.okTrue,
+      'workspace.updateWorkspaceMember',
+      [{ workspaceId, userId, role, status }],
+      idempotencyKey,
+    ),
+  revokeInvitation: (workspaceId: string, invitationId: string, idempotencyKey?: string) =>
+    mutateRpc(cfg.okTrue, 'workspace.revokeWorkspaceInvitation', [workspaceId, invitationId], idempotencyKey),
+  skills: (signal?: AbortSignal) => rest(cfg.skillsList, 'skills', { signal }),
+  searchSkills: (q: string, page = 0, signal?: AbortSignal) =>
+    rest(cfg.skillsSearch, 'skills/search?' + new URLSearchParams({ q, page: String(page) }), { signal }),
+  installSkill: (
+    input: { source: string; slug: string } | { name: string; slug: string; instructions: string },
+    idempotencyKey?: string,
+  ) => rest(cfg.skillWrap, 'skills', { method: 'POST', body: input, idempotencyKey }),
+  toggleSkill: (id: string, enabled: boolean, idempotencyKey?: string) =>
+    rest(cfg.skillWrap, 'skills', { method: 'PATCH', body: { id, enabled }, idempotencyKey }),
+  deleteSkill: (id: string, idempotencyKey?: string) =>
+    rest(cfg.deletedTrue, 'skills', { method: 'DELETE', body: { id }, idempotencyKey }),
+  mcpServers: (signal?: AbortSignal) => rest(cfg.mcpList, 'integrations/mcp', { signal }),
+  mcpConnections: (signal?: AbortSignal) =>
+    rest(cfg.mcpConnectionSearch, 'integrations/mcp/search', { signal }),
+  createMcpServer: (
+    input: { name: string; url: string; transport: 'http' | 'sse'; enabled: boolean },
+    idempotencyKey?: string,
+  ) => rest(cfg.mcpWrap, 'integrations/mcp', { method: 'POST', body: input, idempotencyKey }),
+  toggleMcpServer: (id: string, enabled: boolean, idempotencyKey?: string) =>
+    rest(cfg.mcpWrap, 'integrations/mcp', { method: 'PATCH', body: { id, enabled }, idempotencyKey }),
+  deleteMcpServer: (id: string, idempotencyKey?: string) =>
+    rest(cfg.deletedTrue, 'integrations/mcp', { method: 'DELETE', body: { id }, idempotencyKey }),
+  workspaceMcpServers: (workspaceId: string, signal?: AbortSignal) =>
+    rest(cfg.workspaceMcpList, 'workspaces/' + encodeURIComponent(workspaceId) + '/mcp-servers', { signal }),
+  toggleWorkspaceMcpServer: (
+    workspaceId: string,
+    serverId: string,
+    enabled: boolean,
+    expectedRevision?: number,
+    idempotencyKey?: string,
+  ) =>
+    rest(
+      cfg.workspaceMcpServer,
+      'workspaces/' + encodeURIComponent(workspaceId) + '/mcp-servers/' + encodeURIComponent(serverId),
+      { method: 'PATCH', body: { enabled, expectedRevision }, idempotencyKey },
+    ),
+  setMcpEnvironments: (
+    serverId: string,
+    workspaceId: string,
+    environmentIds: string[],
+    idempotencyKey?: string,
+  ) =>
+    rest(cfg.mcpEnvironments, 'integrations/mcp/' + encodeURIComponent(serverId) + '/environments', {
+      method: 'PATCH',
+      body: { workspaceId, environmentIds },
+      idempotencyKey,
+    }),
+}

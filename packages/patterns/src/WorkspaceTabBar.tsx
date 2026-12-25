@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Button, DropdownMenu } from '@mikka/ui'
 import { Bot, ChevronDown, MessageSquare, Settings, X, Plus, Search } from 'lucide-react'
 import { Icon, useMedia } from './controls'
@@ -29,6 +29,158 @@ function layout(tabs: string[], active: string, width: number, touch: boolean) {
   return { visible, hidden, selected, other: Math.min(224, other) }
 }
 
+function buildTabActions(
+  tabs: string[],
+  id: string,
+  index: number,
+  anchor: string | undefined,
+  closable: boolean,
+  recent: string | undefined,
+  onClose: (index: number) => void,
+  onKeep: (remaining: string[], fallback: string) => void,
+  onReopen: (id: string) => void,
+) {
+  const actions = closable ? [{ id: 'close', label: '关闭标签页', action: () => onClose(index) }] : []
+  if (tabs.some((tab) => tab !== id && tab !== anchor))
+    actions.push({ id: 'others', label: '关闭其他标签页', action: () => onKeep([id], id) })
+  if (tabs.slice(0, index).some((tab) => tab !== anchor))
+    actions.push({ id: 'left', label: '关闭左侧标签页', action: () => onKeep(tabs.slice(index), id) })
+  if (tabs.slice(index + 1).some((tab) => tab !== anchor))
+    actions.push({ id: 'right', label: '关闭右侧标签页', action: () => onKeep(tabs.slice(0, index + 1), id) })
+  if (recent) actions.push({ id: 'reopen', label: '重新打开关闭的标签页', action: () => onReopen(recent) })
+  return actions
+}
+
+function renderTabItem(
+  id: string,
+  index: number,
+  tabs: string[],
+  name: string,
+  current: boolean,
+  size: number,
+  touch: boolean,
+  pane: string | undefined,
+  anchor: string | undefined,
+  closable: boolean,
+  recent: string | undefined,
+  dragOver: string | null,
+  dragging: RefObject<string | null>,
+  refs: RefObject<Map<string, HTMLButtonElement>>,
+  onDragOver: (id: string | null) => void,
+  onClose: (index: number) => void,
+  onKeep: (remaining: string[], fallback: string) => void,
+  onMove: (from: number, to: number) => void,
+  onSelect: (id: string) => void,
+  onReopen: (id: string) => void,
+  onKeyDown: (event: KeyboardEvent, index: number) => void,
+) {
+  const Symbol = id === 'chat' ? MessageSquare : symbol(id)
+  const actions = buildTabActions(tabs, id, index, anchor, closable, recent, onClose, onKeep, onReopen)
+  return (
+    <DropdownMenu key={id} label={name} context disabled={!actions.length} items={actions}>
+      <div
+        data-slot="workspace-tab"
+        data-active={current || undefined}
+        data-drag-over={dragOver === id || undefined}
+        className="workspace-tab"
+        data-tab={pane ? id : undefined}
+        aria-current={current ? 'page' : undefined}
+        draggable={tabs.length > 1}
+        onDragStart={(event) => {
+          dragging.current = id
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', id)
+        }}
+        onDragOver={(event) => {
+          if (dragging.current) {
+            event.preventDefault()
+            if (dragging.current !== id) onDragOver(id)
+          }
+        }}
+        onDragLeave={() => {
+          if (dragOver === id) onDragOver(null)
+        }}
+        onDrop={(event) => {
+          const start = tabs.indexOf(dragging.current ?? '')
+          onDragOver(null)
+          if (start < 0) return
+          event.preventDefault()
+          onMove(start, index)
+        }}
+        onDragEnd={() => {
+          dragging.current = null
+          onDragOver(null)
+        }}
+        onAuxClick={(event) => {
+          if (event.button === 1) {
+            event.preventDefault()
+            onClose(index)
+          }
+        }}
+      >
+        <Button
+          ref={(node) => {
+            if (node) refs.current.set(id, node)
+            else refs.current.delete(id)
+          }}
+          onKeyDown={(event) => onKeyDown(event, index)}
+          aria-label={name}
+          aria-current={current ? 'page' : undefined}
+          title={size < 130 ? name : undefined}
+          onClick={() => onSelect(id)}
+        >
+          {size >= (touch ? 180 : 130) && <Symbol aria-hidden="true" />}
+          <span className="truncate">{name}</span>
+        </Button>
+        {closable && size >= 96 && (
+          <Icon label={'关闭 ' + name} action={() => onClose(index)}>
+            <X aria-hidden="true" />
+          </Icon>
+        )}
+      </div>
+    </DropdownMenu>
+  )
+}
+
+function useElementWidth(ref: RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element) return
+    setWidth(element.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [ref])
+  return width
+}
+
+function handleTabKeyDown(
+  event: KeyboardEvent,
+  index: number,
+  tabs: string[],
+  close: (index: number) => void,
+  move: (index: number, next: number) => void,
+  select: (id: string) => void,
+  focus: (id: string) => void,
+) {
+  if (event.nativeEvent.isComposing) return
+  const { key } = event
+  if (key === 'Delete' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault()
+    close(index)
+    return
+  }
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
+  event.preventDefault()
+  const next = key === 'Home' ? 0 : key === 'End' ? tabs.length - 1 : index + (key === 'ArrowRight' ? 1 : -1)
+  if (event.shiftKey) return move(index, next)
+  const target = tabs[(next + tabs.length) % tabs.length]
+  select(target)
+  focus(target)
+}
+
 export function WorkspaceTabBar({
   tabs,
   active,
@@ -56,21 +208,10 @@ export function WorkspaceTabBar({
   const refs = useRef(new Map<string, HTMLButtonElement>())
   const dragging = useRef<string | null>(null)
   const [dragOver, setDragOver] = useState<string | null>(null)
-  const [width, setWidth] = useState(0)
+  const width = useElementWidth(strip)
   const touch = useMedia('(pointer: coarse)')
-  useLayoutEffect(() => {
-    const element = strip.current
-    if (!element) return
-    setWidth(element.clientWidth)
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => setWidth(element.clientWidth))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
   const { visible, hidden, selected, other } = layout(tabs, active, width, touch)
-  function focus(id: string) {
-    requestAnimationFrame(() => refs.current.get(id)?.focus())
-  }
+  const focus = (id: string) => requestAnimationFrame(() => refs.current.get(id)?.focus())
   function keep(remaining: string[], fallback: string) {
     if (anchor && !remaining.includes(anchor)) remaining.unshift(anchor)
     const next = remaining.includes(active) ? active : fallback
@@ -88,23 +229,12 @@ export function WorkspaceTabBar({
     replace(tabs.toSpliced(index, 1).toSpliced(next, 0, id), active)
     requestAnimationFrame(() => (refs.current.get(id) ?? refs.current.get(active))?.focus())
   }
-  function navigate(event: KeyboardEvent, index: number) {
-    if (event.nativeEvent.isComposing) return
-    const { key } = event
-    if (key === 'Delete' && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      event.preventDefault()
-      close(index)
-      return
-    }
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
-    event.preventDefault()
-    const next =
-      key === 'Home' ? 0 : key === 'End' ? tabs.length - 1 : index + (key === 'ArrowRight' ? 1 : -1)
-    if (event.shiftKey) return move(index, next)
-    const target = tabs[(next + tabs.length) % tabs.length]
-    select(target)
-    focus(target)
+  const reopen = (id: string) => {
+    select(id)
+    focus(id)
   }
+  const navigate = (event: KeyboardEvent, idx: number) =>
+    handleTabKeyDown(event, idx, tabs, close, move, select, focus)
   return (
     <nav
       ref={strip}
@@ -115,94 +245,29 @@ export function WorkspaceTabBar({
       {width > 0 &&
         visible.map((id) => {
           const index = tabs.indexOf(id)
-          const name = title(id)
           const current = active === id
-          const size = current ? selected : other
-          const Symbol = id === 'chat' ? MessageSquare : symbol(id)
-          const closable = id !== anchor && (tabs.length > 1 || !!onEmpty)
-          const actions = closable ? [{ id: 'close', label: '关闭标签页', action: () => close(index) }] : []
-          if (tabs.some((tab) => tab !== id && tab !== anchor))
-            actions.push({ id: 'others', label: '关闭其他标签页', action: () => keep([id], id) })
-          if (tabs.slice(0, index).some((tab) => tab !== anchor))
-            actions.push({ id: 'left', label: '关闭左侧标签页', action: () => keep(tabs.slice(index), id) })
-          if (tabs.slice(index + 1).some((tab) => tab !== anchor))
-            actions.push({
-              id: 'right',
-              label: '关闭右侧标签页',
-              action: () => keep(tabs.slice(0, index + 1), id),
-            })
-          if (recent)
-            actions.push({
-              id: 'reopen',
-              label: '重新打开关闭的标签页',
-              action: () => {
-                select(recent)
-                focus(recent)
-              },
-            })
-          return (
-            <DropdownMenu key={id} label={name} context disabled={!actions.length} items={actions}>
-              <div
-                data-slot="workspace-tab"
-                data-active={current || undefined}
-                data-drag-over={dragOver === id || undefined}
-                className="workspace-tab"
-                data-tab={pane ? id : undefined}
-                aria-current={current ? 'page' : undefined}
-                draggable={tabs.length > 1}
-                onDragStart={(event) => {
-                  dragging.current = id
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('text/plain', id)
-                }}
-                onDragOver={(event) => {
-                  if (dragging.current) {
-                    event.preventDefault()
-                    if (dragging.current !== id) setDragOver(id)
-                  }
-                }}
-                onDragLeave={() => {
-                  if (dragOver === id) setDragOver(null)
-                }}
-                onDrop={(event) => {
-                  const start = tabs.indexOf(dragging.current ?? '')
-                  setDragOver(null)
-                  if (start < 0) return
-                  event.preventDefault()
-                  move(start, index)
-                }}
-                onDragEnd={() => {
-                  dragging.current = null
-                  setDragOver(null)
-                }}
-                onAuxClick={(event) => {
-                  if (event.button === 1) {
-                    event.preventDefault()
-                    close(index)
-                  }
-                }}
-              >
-                <Button
-                  ref={(node) => {
-                    if (node) refs.current.set(id, node)
-                    else refs.current.delete(id)
-                  }}
-                  onKeyDown={(event) => navigate(event, index)}
-                  aria-label={name}
-                  aria-current={current ? 'page' : undefined}
-                  title={size < 130 ? name : undefined}
-                  onClick={() => select(id)}
-                >
-                  {size >= (touch ? 180 : 130) && <Symbol aria-hidden="true" />}
-                  <span className="truncate">{name}</span>
-                </Button>
-                {closable && size >= 96 && (
-                  <Icon label={'关闭 ' + name} action={() => close(index)}>
-                    <X aria-hidden="true" />
-                  </Icon>
-                )}
-              </div>
-            </DropdownMenu>
+          return renderTabItem(
+            id,
+            index,
+            tabs,
+            title(id),
+            current,
+            current ? selected : other,
+            touch,
+            pane,
+            anchor,
+            id !== anchor && (tabs.length > 1 || !!onEmpty),
+            recent,
+            dragOver,
+            dragging,
+            refs,
+            setDragOver,
+            close,
+            keep,
+            move,
+            select,
+            reopen,
+            navigate,
           )
         })}
       <Icon label={pane ? pane + '添加工具' : '新建标签页'} action={add}>
@@ -211,14 +276,7 @@ export function WorkspaceTabBar({
       {hidden.length > 0 && (
         <DropdownMenu
           label={pane ? '更多' + pane : '更多标签页'}
-          items={hidden.map((id) => ({
-            id,
-            label: title(id),
-            action: () => {
-              select(id)
-              focus(id)
-            },
-          }))}
+          items={hidden.map((id) => ({ id, label: title(id), action: () => reopen(id) }))}
         >
           <ChevronDown aria-hidden="true" />
           {hidden.length}

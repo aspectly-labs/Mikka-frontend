@@ -15,102 +15,20 @@ import { PanelRight } from 'lucide-react'
 import { ContextPanel } from './ContextPanel'
 import { EnvironmentList } from './EnvironmentList'
 import { Icon, openView, type OpenView } from './controls'
+import {
+  activatePaneTab,
+  focusControl,
+  focusedControl,
+  insertTab,
+  replacePaneTabs,
+  restorePaneLayout,
+  type FocusTarget,
+  type PaneGroup,
+  type PaneLayout,
+} from './paneLayout'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
 const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
-
-type Group = { tabs: string[]; active: string }
-type Layout = { main: Group; side: Group; visible: boolean; focus: 'main' | 'side'; order: string[] }
-
-function restore(key: string, owner: string): Layout {
-  function valid(group: Group, anchor: string) {
-    return (
-      Array.isArray(group.tabs) &&
-      group.tabs.includes(group.active) &&
-      new Set(group.tabs).size === group.tabs.length &&
-      group.tabs.every(
-        (id) =>
-          typeof id === 'string' &&
-          id !== owner &&
-          (id === anchor ||
-            (anchor === 'chat' && id === 'main-tools') ||
-            /^(threads|pulls|environments|thread:[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(id)),
-      )
-    )
-  }
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
-    if (
-      saved &&
-      valid(saved.main, 'chat') &&
-      saved.main.tabs.includes('chat') &&
-      valid(saved.side, 'tools') &&
-      typeof saved.visible === 'boolean' &&
-      ['main', 'side'].includes(saved.focus) &&
-      !saved.main.tabs.some((id: string) => saved.side.tabs.includes(id))
-    ) {
-      const tabs = [...saved.main.tabs, ...saved.side.tabs]
-      const order = [...new Set([...(Array.isArray(saved.order) ? saved.order : []), ...tabs])].filter((id) =>
-        tabs.includes(id),
-      )
-      return { ...saved, order }
-    }
-  } catch {
-    // boundary-fallback: browser sessionStorage may be blocked or contain corrupt layout JSON
-  }
-  return {
-    main: { tabs: ['chat'], active: 'chat' },
-    side: { tabs: ['tools'], active: 'tools' },
-    visible: matchMedia('(min-width: 1360px)').matches,
-    focus: 'main',
-    order: ['chat', 'tools'],
-  }
-}
-
-function weave(order: string[], owned: string[], next: string[]) {
-  const queue = [...next]
-  const woven = order.flatMap((id) => {
-    if (!owned.includes(id)) return [id]
-    const replacement = queue.shift()
-    return replacement ? [replacement] : []
-  })
-  return [...woven, ...queue]
-}
-
-function insert(order: string[], target: string, owned: string[]) {
-  const at = order.findLastIndex((id) => owned.includes(id))
-  if (at < 0) return [...order, target]
-  return [...order.slice(0, at + 1), target, ...order.slice(at + 1)]
-}
-
-type FocusTarget = { id: string; close: boolean }
-
-function focusedControl(): FocusTarget | null {
-  const active = document.activeElement
-  if (!(active instanceof HTMLElement)) return null
-  const tab = active.closest('[data-tab]')
-  if (tab) {
-    // The select button is first; a second button is the close control.
-    const buttons = tab.querySelectorAll('button')
-    return {
-      id: tab.getAttribute('data-tab') ?? '',
-      close: buttons.length > 1 && active === buttons[buttons.length - 1],
-    }
-  }
-  return active.closest('[data-context-toggle]') ? { id: 'toggle', close: false } : null
-}
-
-function control(target: FocusTarget) {
-  if (target.id === 'toggle') return document.querySelector<HTMLElement>('[data-context-toggle] button')
-  const buttons = document.querySelector(`[data-tab="${target.id}"]`)?.querySelectorAll<HTMLElement>('button')
-  if (!buttons?.length) return null
-  if (target.close && buttons.length > 1) return buttons[buttons.length - 1]
-  return buttons[0]
-}
-
-function focusControl(target: FocusTarget, fallback: string) {
-  requestAnimationFrame(() => (control(target) ?? control({ id: fallback, close: false }))?.focus())
-}
 
 function usePeerTitle(scope: string, id: string) {
   useQuery({
@@ -118,6 +36,38 @@ function usePeerTitle(scope: string, id: string) {
     enabled: false,
     notifyOnChangeProps: ['data', 'error'],
   })
+}
+
+function usePaneFocusRestore(
+  narrow: boolean,
+  visible: boolean,
+  mainActive: string,
+  restoreControl: RefObject<FocusTarget | null>,
+) {
+  const resizeControl = useRef<{ target: FocusTarget; element: Element | null } | null>(null)
+  // Capture before resize handlers let the media query update unmount the side strip.
+  useLayoutEffect(() => {
+    const capture = () => {
+      const target = focusedControl()
+      resizeControl.current = target ? { target, element: document.activeElement } : null
+    }
+    addEventListener('resize', capture, true)
+    return () => removeEventListener('resize', capture, true)
+  }, [])
+  useLayoutEffect(() => {
+    const captured = resizeControl.current
+    resizeControl.current = null
+    if (!captured) return
+    // A control that survives the breakpoint in place keeps focus by itself.
+    if (document.activeElement === captured.element) return
+    focusControl(captured.target, mainActive)
+    // The capture is only meaningful across the narrow breakpoint, not after unrelated tab activation.
+  }, [narrow])
+  useLayoutEffect(() => {
+    const target = restoreControl.current
+    restoreControl.current = null
+    if (target) focusControl(target, mainActive)
+  }, [visible, mainActive, restoreControl])
 }
 
 type ConversationPanesProps = {
@@ -137,26 +87,120 @@ type ConversationPanesProps = {
   onStartThread?: (environmentId: string) => void
 }
 
-export function ConversationPanes({
-  scope,
-  workspaceId,
-  owner,
-  bot,
-  threadId,
-  environments,
-  narrow,
-  selection,
-  sideRequest,
-  conversation,
-  open,
-  title,
-  create,
-  onStartThread,
-}: ConversationPanesProps) {
+function renderPaneStrip(
+  place: 'main' | 'side',
+  layout: PaneLayout,
+  narrow: boolean,
+  selected: string,
+  ordered: (group: PaneGroup) => string[],
+  name: (id: string) => string,
+  onReplace: (place: 'main' | 'side', merged: boolean, tabs: string[], active: string) => void,
+  onEmptySide: (id: string) => void,
+  onSelect: (place: 'main' | 'side', id: string) => void,
+  onAdd: (place: 'main' | 'side') => void,
+  onToggleContext: () => void,
+) {
+  const group = layout[place]
+  const merged = narrow && layout.visible
+  return (
+    <div className="flex items-center min-h-11 shrink-0 px-2 border-b">
+      <WorkspaceTabBar
+        pane={place === 'main' ? '线程标签' : '侧栏标签'}
+        tabs={merged ? layout.order : ordered(group)}
+        active={merged ? selected : group.active}
+        anchor={place === 'main' ? 'chat' : undefined}
+        onEmpty={place === 'side' ? onEmptySide : undefined}
+        replace={(tabs, active) => onReplace(place, merged, tabs, active)}
+        select={(id) => onSelect(place, id)}
+        title={name}
+        add={() => onAdd(place)}
+      />
+      {(narrow || !layout.visible || place === 'side') && (
+        <span className="contents" data-context-toggle>
+          <Icon label="线程上下文" pressed={layout.visible} action={onToggleContext}>
+            <PanelRight />
+          </Icon>
+        </span>
+      )}
+    </div>
+  )
+}
+
+function renderPaneResource(
+  id: string,
+  place: 'main' | 'side',
+  scope: string,
+  workspaceId: string,
+  bot: Bot | undefined,
+  threadId: string | undefined,
+  environments: Environment[],
+  narrow: boolean,
+  selection: RefObject<number>,
+  conversation: (key: string) => ReactNode,
+  open: OpenView,
+  create: () => void,
+  onStartThread: ((environmentId: string) => void) | undefined,
+  layout: PaneLayout,
+  ordered: (group: PaneGroup) => string[],
+  name: (id: string) => string,
+  activate: (group: 'main' | 'side', id: string) => void,
+) {
+  const choose = openView(selection, (view) => {
+    if (view === 'new') void open(view)
+    else activate(place, view)
+  })
+  if (id === 'tools' || id === 'main-tools')
+    return (
+      <ContextPanel
+        scope={scope}
+        bot={bot}
+        threadId={threadId}
+        environments={environments}
+        open={choose}
+        route={open}
+        tabs={ordered(layout[place])
+          .filter((tab) => tab !== id)
+          .map((tab) => ({ id: tab, label: name(tab) }))}
+        summary={place === 'side' || !layout.visible || layout.side.active !== 'tools' || narrow}
+      />
+    )
+  if (id === 'environments')
+    return (
+      <div className="capy-scroll h-full px-4">
+        <EnvironmentList
+          environments={environments}
+          create={create}
+          scope={scope}
+          workspaceId={workspaceId}
+          onStartThread={onStartThread}
+        />
+      </div>
+    )
+  if (id.startsWith('thread:')) return conversation(id)
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="p-4 text-muted-foreground">
+          正在加载…
+        </p>
+      }
+    >
+      <Directory key={id} scope={scope} pulls={id === 'pulls'} open={choose} />
+    </Suspense>
+  )
+}
+
+function useConversationPaneState(
+  scope: string,
+  owner: string,
+  narrow: boolean,
+  selection: RefObject<number>,
+  sideRequest?: { seq: number; target: string },
+) {
   const key = scope + ':panes:' + owner
-  const [layout, setLayout] = useState(() => restore(key, owner))
-  const { main, side, visible, focus, order } = layout
+  const [layout, setLayout] = useState(() => restorePaneLayout(key, owner))
   const handledSide = useRef(0)
+  const restoreControl = useRef<FocusTarget | null>(null)
   useEffect(() => {
     if (!sideRequest || sideRequest.seq === handledSide.current) return
     handledSide.current = sideRequest.seq
@@ -166,7 +210,7 @@ export function ConversationPanes({
       const owned = prev[place].tabs
       return {
         ...prev,
-        order: prev.order.includes(target) ? prev.order : insert(prev.order, target, owned),
+        order: prev.order.includes(target) ? prev.order : insertTab(prev.order, target, owned),
         [place]: { tabs: owned.includes(target) ? owned : [...owned, target], active: target },
         visible: prev.visible || place === 'side',
         focus: place,
@@ -186,178 +230,99 @@ export function ConversationPanes({
       // boundary-fallback: browser sessionStorage can throw on quota exceeded or blocked storage
     }
   }, [key, layout])
-  const selectedSide = narrow && visible && focus === 'side'
-  const selected = selectedSide ? side.active : main.active
-  const resizeControl = useRef<{ target: FocusTarget; element: Element | null } | null>(null)
-  const restoreControl = useRef<FocusTarget | null>(null)
-  // Capture before resize handlers let the media query update unmount the side strip.
-  useLayoutEffect(() => {
-    const capture = () => {
-      const target = focusedControl()
-      resizeControl.current = target ? { target, element: document.activeElement } : null
-    }
-    addEventListener('resize', capture, true)
-    return () => removeEventListener('resize', capture, true)
-  }, [])
-  useLayoutEffect(() => {
-    const captured = resizeControl.current
-    resizeControl.current = null
-    if (!captured) return
-    // A control that survives the breakpoint in place keeps focus by itself.
-    if (document.activeElement === captured.element) return
-    focusControl(captured.target, main.active)
-    // The capture is only meaningful across the narrow breakpoint, not after unrelated tab activation.
-  }, [narrow])
-  useLayoutEffect(() => {
-    const target = restoreControl.current
-    restoreControl.current = null
-    if (target) focusControl(target, main.active)
-  }, [visible, main.active])
+  const { main, side, visible, order } = layout
+  usePaneFocusRestore(narrow, visible, main.active, restoreControl)
   // Subscribe to the title loaded by ThreadScreen, including newly resolved historical rows.
   usePeerTitle(scope, main.active)
   usePeerTitle(scope, side.active)
-  function name(id: string) {
-    if (id === 'chat') return '聊天'
-    if (id === 'main-tools') return '主区工具'
-    if (id === 'tools') return '工具'
-    return title(id)
+  const activate = (group: 'main' | 'side', id: string) =>
+    setLayout(activatePaneTab(layout, owner, group, id))
+  const onToggleContext = () => {
+    if (visible) {
+      restoreControl.current = { id: 'toggle', close: false }
+      setLayout({ ...layout, visible: false, focus: 'main' })
+    } else activate('side', side.active)
   }
-  function activate(group: 'main' | 'side', id: string) {
-    const target = id === owner ? 'chat' : id
-    const place = main.tabs.includes(target) ? 'main' : side.tabs.includes(target) ? 'side' : group
-    const owned = layout[place].tabs
+  const onEmptySide = (id: string) => {
+    restoreControl.current = { id, close: false }
     setLayout({
       ...layout,
-      order: order.includes(target) ? order : insert(order, target, owned),
-      [place]: { tabs: owned.includes(target) ? owned : [...owned, target], active: target },
-      visible: visible || place === 'side',
-      focus: place,
+      side: { tabs: ['tools'], active: 'tools' },
+      visible: false,
+      focus: 'main',
+      order: order.filter((tab) => tab !== id),
     })
   }
-  function hide() {
-    restoreControl.current = { id: 'toggle', close: false }
-    setLayout({ ...layout, visible: false, focus: 'main' })
-  }
-  function ordered(group: Group) {
-    return order.filter((tab) => group.tabs.includes(tab))
-  }
-  function strip(place: 'main' | 'side') {
-    const group = layout[place]
-    const merged = narrow && visible
-    function replace(tabs: string[], active: string) {
-      if (!merged) {
-        const reordered = tabs.length === group.tabs.length
-        setLayout({
-          ...layout,
-          order: reordered
-            ? weave(order, group.tabs, tabs)
-            : order.filter((tab) => !group.tabs.includes(tab) || tabs.includes(tab)),
-          [place]: { tabs, active },
-          focus: place,
-        })
-        return
-      }
-      function remaining(old: Group) {
-        const kept = tabs.filter((tab) => old.tabs.includes(tab))
-        const fallback = kept.includes(old.active) ? old.active : kept[0]
-        return { tabs: kept, active: kept.includes(active) ? active : fallback }
-      }
-      const next = remaining(side)
-      setLayout({
-        main: remaining(main),
-        side: next.tabs.length ? next : { tabs: ['tools'], active: 'tools' },
-        visible: !!next.tabs.length,
-        focus: next.tabs.includes(active) ? 'side' : 'main',
-        order: tabs,
-      })
-    }
-    return (
-      <div className="flex items-center min-h-11 shrink-0 px-2 border-b">
-        <WorkspaceTabBar
-          pane={place === 'main' ? '线程标签' : '侧栏标签'}
-          tabs={merged ? order : ordered(group)}
-          active={merged ? selected : group.active}
-          anchor={place === 'main' ? 'chat' : undefined}
-          onEmpty={
-            place === 'side'
-              ? (id) => {
-                  restoreControl.current = { id, close: false }
-                  setLayout({
-                    ...layout,
-                    side: { tabs: ['tools'], active: 'tools' },
-                    visible: false,
-                    focus: 'main',
-                    order: order.filter((tab) => tab !== id),
-                  })
-                }
-              : undefined
-          }
-          replace={replace}
-          select={(id) => activate(place, id)}
-          title={name}
-          add={() =>
-            narrow || place === 'side' ? activate('side', 'tools') : activate('main', 'main-tools')
-          }
-        />
-        {(narrow || !visible || place === 'side') && (
-          <span className="contents" data-context-toggle>
-            <Icon
-              label="线程上下文"
-              pressed={visible}
-              action={visible ? hide : () => activate('side', side.active)}
-            >
-              <PanelRight />
-            </Icon>
-          </span>
-        )}
-      </div>
+  const onAdd = (place: 'main' | 'side') =>
+    narrow || place === 'side' ? activate('side', 'tools') : activate('main', 'main-tools')
+  const onReplace = (place: 'main' | 'side', merged: boolean, tabs: string[], active: string) =>
+    setLayout(replacePaneTabs(layout, place, merged, tabs, active))
+  return [key, layout, activate, onToggleContext, onEmptySide, onAdd, onReplace] as const
+}
+
+export function ConversationPanes({
+  scope,
+  workspaceId,
+  owner,
+  bot,
+  threadId,
+  environments,
+  narrow,
+  selection,
+  sideRequest,
+  conversation,
+  open,
+  title,
+  create,
+  onStartThread,
+}: ConversationPanesProps) {
+  const [key, layout, activate, onToggleContext, onEmptySide, onAdd, onReplace] = useConversationPaneState(
+    scope,
+    owner,
+    narrow,
+    selection,
+    sideRequest,
+  )
+  const { main, side, visible, focus, order } = layout
+  const selectedSide = narrow && visible && focus === 'side'
+  const selected = selectedSide ? side.active : main.active
+  const name = (id: string) =>
+    id === 'chat' ? '聊天' : id === 'main-tools' ? '主区工具' : id === 'tools' ? '工具' : title(id)
+  const ordered = (group: PaneGroup) => order.filter((tab) => group.tabs.includes(tab))
+  const strip = (place: 'main' | 'side') =>
+    renderPaneStrip(
+      place,
+      layout,
+      narrow,
+      selected,
+      ordered,
+      name,
+      onReplace,
+      onEmptySide,
+      activate,
+      onAdd,
+      onToggleContext,
     )
-  }
-  function resource(id: string, place: 'main' | 'side') {
-    const choose = openView(selection, (view) => {
-      if (view === 'new') void open(view)
-      else activate(place, view)
-    })
-    if (id === 'tools' || id === 'main-tools')
-      return (
-        <ContextPanel
-          scope={scope}
-          bot={bot}
-          threadId={threadId}
-          environments={environments}
-          open={choose}
-          route={open}
-          tabs={ordered(layout[place])
-            .filter((tab) => tab !== id)
-            .map((tab) => ({ id: tab, label: name(tab) }))}
-          summary={place === 'side' || !visible || side.active !== 'tools' || narrow}
-        />
-      )
-    if (id === 'environments')
-      return (
-        <div className="capy-scroll h-full px-4">
-          <EnvironmentList
-            environments={environments}
-            create={create}
-            scope={scope}
-            workspaceId={workspaceId}
-            onStartThread={onStartThread}
-          />
-        </div>
-      )
-    if (id.startsWith('thread:')) return conversation(id)
-    return (
-      <Suspense
-        fallback={
-          <p role="status" className="p-4 text-muted-foreground">
-            正在加载…
-          </p>
-        }
-      >
-        <Directory key={id} scope={scope} pulls={id === 'pulls'} open={choose} />
-      </Suspense>
+  const resource = (id: string, place: 'main' | 'side') =>
+    renderPaneResource(
+      id,
+      place,
+      scope,
+      workspaceId,
+      bot,
+      threadId,
+      environments,
+      narrow,
+      selection,
+      conversation,
+      open,
+      create,
+      onStartThread,
+      layout,
+      ordered,
+      name,
+      activate,
     )
-  }
   return (
     <SplitView
       primary="conversation"

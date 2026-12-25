@@ -65,119 +65,45 @@ function needsSlot(items: MenuEntry[]): boolean {
   )
 }
 
-function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlot(items)): ReactNode {
-  return items.map((item) => {
-    if (item.kind === 'separator') {
-      return (
-        <MenuSeparator
-          key={item.id}
-          data-slot="dropdown-menu-separator"
-          render={<hr aria-hidden="true" />}
-          className="my-2 border-t border-border"
-        />
-      )
-    }
-    if (item.kind === 'group') {
-      return (
-        <MenuGroup key={item.id} data-slot="dropdown-menu-group">
-          {item.label && (
-            <MenuGroupLabel
-              data-slot="dropdown-menu-label"
-              className="px-3 py-1 text-xs font-medium text-muted-foreground"
-            >
-              {item.label}
-            </MenuGroupLabel>
-          )}
-          {renderEntries(item.items, narrow, alignSlot)}
-        </MenuGroup>
-      )
-    }
-    if (item.kind === 'radio-group') {
-      return (
-        <MenuRadioGroup
-          key={item.id}
-          data-slot="dropdown-menu-radio-group"
-          value={item.value}
-          onValueChange={(next) => {
-            if (next) item.onValueChange(next)
-          }}
-        >
-          {item.items.map((choice) => (
-            <MenuRadioItem
-              key={choice.id}
-              data-slot="dropdown-menu-radio-item"
-              value={choice.id}
-              disabled={choice.disabled}
-              closeOnSelect
-              className="choice text-sm focus:bg-accent focus:text-accent-foreground"
-            >
-              <span aria-hidden="true" className="inline-flex size-4 shrink-0 items-center justify-center">
-                <MenuItemIndicator>✓</MenuItemIndicator>
-              </span>
-              <span className="flex-1 min-w-0 truncate">{choice.label}</span>
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      )
-    }
-    if (item.kind === 'submenu') {
-      return (
-        <MenuSub key={item.id}>
-          <MenuSubTrigger
-            data-slot="dropdown-menu-sub-trigger"
-            disabled={item.disabled}
-            className="choice text-sm focus:bg-accent focus:text-accent-foreground"
-          >
-            {alignSlot && (
-              <span aria-hidden="true" className="inline-flex size-4 shrink-0 items-center justify-center">
-                {item.icon}
-              </span>
-            )}
-            <span className="flex-1 min-w-0 truncate">{item.label}</span>
-            <span aria-hidden="true" className="ml-auto text-muted-foreground">
-              ›
-            </span>
-          </MenuSubTrigger>
-          <MenuSubContent
-            data-slot="dropdown-menu-sub-content"
-            side={narrow ? 'bottom' : 'right'}
-            align="start"
-            sideOffset={narrow ? 2 : 4}
-            collisionPadding={8}
-            className="popup bg-popover text-popover-foreground rounded-lg p-1 shadow-md overflow-y-auto overflow-x-hidden outline-none"
-          >
-            {renderEntries(item.items, narrow)}
-          </MenuSubContent>
-        </MenuSub>
-      )
-    }
-    if (item.kind === 'checkbox') {
-      return (
-        <MenuCheckboxItem
-          key={item.id}
-          data-slot="dropdown-menu-checkbox-item"
-          value={item.id}
-          checked={item.checked}
-          disabled={item.disabled}
-          closeOnSelect={item.closeOnSelect ?? false}
-          onCheckedChange={(checked) => item.onCheckedChange(checked)}
+function renderRadioGroup(item: Extract<MenuEntry, { kind: 'radio-group' }>): ReactNode {
+  return (
+    <MenuRadioGroup
+      key={item.id}
+      data-slot="dropdown-menu-radio-group"
+      value={item.value}
+      onValueChange={(next) => {
+        if (next) item.onValueChange(next)
+      }}
+    >
+      {item.items.map((choice) => (
+        <MenuRadioItem
+          key={choice.id}
+          data-slot="dropdown-menu-radio-item"
+          value={choice.id}
+          disabled={choice.disabled}
+          closeOnSelect
           className="choice text-sm focus:bg-accent focus:text-accent-foreground"
         >
           <span aria-hidden="true" className="inline-flex size-4 shrink-0 items-center justify-center">
             <MenuItemIndicator>✓</MenuItemIndicator>
           </span>
-          <span className="flex-1 min-w-0 truncate">{item.label}</span>
-        </MenuCheckboxItem>
-      )
-    }
-    return (
-      <MenuItem
-        key={item.id}
-        data-slot="dropdown-menu-item"
-        value={item.id}
+          <span className="flex-1 min-w-0 truncate">{choice.label}</span>
+        </MenuRadioItem>
+      ))}
+    </MenuRadioGroup>
+  )
+}
+
+function renderSubmenu(
+  item: Extract<MenuEntry, { kind: 'submenu' }>,
+  narrow: boolean,
+  alignSlot: boolean,
+): ReactNode {
+  return (
+    <MenuSub key={item.id}>
+      <MenuSubTrigger
+        data-slot="dropdown-menu-sub-trigger"
         disabled={item.disabled}
-        destructive={item.destructive}
-        onSelect={() => item.action()}
         className="choice text-sm focus:bg-accent focus:text-accent-foreground"
       >
         {alignSlot && (
@@ -185,10 +111,94 @@ function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlo
             {item.icon}
           </span>
         )}
-        <span className="flex flex-1 min-w-0 items-center gap-2">{item.label}</span>
-      </MenuItem>
+        <span className="flex-1 min-w-0 truncate">{item.label}</span>
+        <span aria-hidden="true" className="ml-auto text-muted-foreground">
+          ›
+        </span>
+      </MenuSubTrigger>
+      <MenuSubContent
+        data-slot="dropdown-menu-sub-content"
+        side={narrow ? 'bottom' : 'right'}
+        align="start"
+        sideOffset={narrow ? 2 : 4}
+        collisionPadding={8}
+        className="popup bg-popover text-popover-foreground rounded-lg p-1 shadow-md overflow-y-auto overflow-x-hidden outline-none"
+      >
+        {renderEntries(item.items, narrow)}
+      </MenuSubContent>
+    </MenuSub>
+  )
+}
+
+function renderMenuEntry(item: MenuEntry, narrow: boolean, alignSlot: boolean): ReactNode {
+  if (item.kind === 'separator') {
+    return (
+      <MenuSeparator
+        key={item.id}
+        data-slot="dropdown-menu-separator"
+        render={<hr aria-hidden="true" />}
+        className="my-2 border-t border-border"
+      />
     )
-  })
+  }
+  if (item.kind === 'group') {
+    return (
+      <MenuGroup key={item.id} data-slot="dropdown-menu-group">
+        {item.label && (
+          <MenuGroupLabel
+            data-slot="dropdown-menu-label"
+            className="px-3 py-1 text-xs font-medium text-muted-foreground"
+          >
+            {item.label}
+          </MenuGroupLabel>
+        )}
+        {renderEntries(item.items, narrow, alignSlot)}
+      </MenuGroup>
+    )
+  }
+  if (item.kind === 'radio-group') return renderRadioGroup(item)
+  if (item.kind === 'submenu') return renderSubmenu(item, narrow, alignSlot)
+  if (item.kind === 'checkbox') {
+    return (
+      <MenuCheckboxItem
+        key={item.id}
+        data-slot="dropdown-menu-checkbox-item"
+        value={item.id}
+        checked={item.checked}
+        disabled={item.disabled}
+        closeOnSelect={item.closeOnSelect ?? false}
+        onCheckedChange={(checked) => item.onCheckedChange(checked)}
+        className="choice text-sm focus:bg-accent focus:text-accent-foreground"
+      >
+        <span aria-hidden="true" className="inline-flex size-4 shrink-0 items-center justify-center">
+          <MenuItemIndicator>✓</MenuItemIndicator>
+        </span>
+        <span className="flex-1 min-w-0 truncate">{item.label}</span>
+      </MenuCheckboxItem>
+    )
+  }
+  return (
+    <MenuItem
+      key={item.id}
+      data-slot="dropdown-menu-item"
+      value={item.id}
+      disabled={item.disabled}
+      destructive={item.destructive}
+      onSelect={() => item.action()}
+      className="choice text-sm focus:bg-accent focus:text-accent-foreground"
+    >
+      {alignSlot && (
+        <span aria-hidden="true" className="inline-flex size-4 shrink-0 items-center justify-center">
+          {item.icon}
+        </span>
+      )}
+      <span className="flex flex-1 min-w-0 items-center gap-2">{item.label}</span>
+    </MenuItem>
+  )
+}
+
+function renderEntries(items: MenuEntry[], narrow: boolean, alignSlot = needsSlot(items)): ReactNode {
+  return items.map((item) => renderMenuEntry(item, narrow, alignSlot))
 }
 
 export function DropdownMenu({
