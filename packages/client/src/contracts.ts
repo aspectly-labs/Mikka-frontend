@@ -98,7 +98,9 @@ const chat = z.object({
   continuation: z.optional(z.object({ after: z.number(), prefix: z.string(), cursor: z.number() })),
   artifacts,
 })
-export type Chat = z.infer<typeof chat>
+export type Chat = Omit<z.infer<typeof chat>, 'sources'> & {
+  sources: Record<string, z.infer<typeof sources>[string] | null>
+}
 export const chatPoll = z.union([
   chat,
   z.object({

@@ -431,7 +431,10 @@ export const coreApi = {
       args,
       signal,
     )
-    return reconcile(held, result.chat)
+    const chat = reconcile(held, result.chat)
+    // A missing grant clears the label. Keep only known IDs for the next access check.
+    if (held) for (const key of sourceIds) chat.sources[key] ??= null
+    return chat
   },
   older: (id: string, before: number, signal?: AbortSignal) =>
     rpc(chatPage, 'coordinator.coordinatorHistory', [id, before - 1, 100], signal),

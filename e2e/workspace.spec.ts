@@ -3877,26 +3877,35 @@ test('Bot citations use current task access without rewriting links or code', as
     [task]: { kind: 'issue', id: task, title: '发布清单' },
     [execution]: { kind: 'run', id: execution, name: '**生产检查**' },
   }
+  const history = { [archived]: { kind: 'issue', id: archived, title: '历史清单' } }
   await page.route('**/mikka/api/rpc', async (route) => {
-    const { action } = route.request().postDataJSON()
+    const { action, args } = route.request().postDataJSON()
     if (action === 'coordinator.coordinatorHistory') {
       const result = {
-        sources: { [archived]: { kind: 'issue', id: archived, title: '历史清单' } },
+        sources: history,
         items: [{ ...reply, from: 'event', position: 1, text: '', line: { ...line, issueId: archived } }],
       }
       return route.fulfill({ json: { version: 1, ok: true, result } })
     }
     if (action !== 'coordinator.syncCoordinatorChat') return route.fallback()
-    const chat = {
-      botId: bot.id,
-      items,
-      historyBefore: 2,
-      working: false,
-      enabled: true,
-      error: null,
-      artifacts: {},
-      sources: revoked ? {} : sources,
-    }
+    const state = { botId: bot.id, version: 'a'.repeat(32), working: false, enabled: true, error: null }
+    const authorized = Object.entries({ ...sources, ...history }).filter(([id]) =>
+      args[2]?.sourceIds.includes(id),
+    )
+    const chat = args[2]
+      ? {
+          ...state,
+          unchanged: true,
+          metadata: { artifacts: {}, sources: revoked ? {} : Object.fromEntries(authorized) },
+        }
+      : {
+          ...state,
+          items,
+          historyBefore: 2,
+          artifacts: {},
+          sources,
+          continuation: { after: 2, prefix: 'b'.repeat(32), cursor: 3 },
+        }
     await route.fulfill({ json: { version: 1, ok: true, result: { chat } } })
   })
   await page.goto('/')
@@ -3917,4 +3926,9 @@ test('Bot citations use current task access without rewriting links or code', as
   await expect(link).toHaveCount(0)
   await expect(older).toHaveCount(0)
   await expect(log).not.toContainText('不应显示的历史标题')
+  revoked = false
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_document', id: archived, rev: 2 }))
+  await expect(older).toBeVisible()
+  await expect(link).toBeVisible()
+  await expect(log).toContainText('检查 发布清单 和 **生产检查**，线程不可用')
 })
