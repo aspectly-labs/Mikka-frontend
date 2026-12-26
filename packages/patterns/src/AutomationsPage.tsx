@@ -11,6 +11,7 @@ import {
   automationRowSubtitle,
   filterAutomations,
   type AutomationStatusFilter,
+  usePlanningSelection,
   type useScheduleActions,
 } from './schedule'
 
@@ -293,21 +294,38 @@ export function AutomationsPage({
   const workspace = account.workspace.id
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<AutomationStatusFilter>('all')
-  const [selected, setSelected] = useState<Schedule>()
+  const [selected, setSelected] = usePlanningSelection('automation')
   const list = useInfiniteQuery({
     queryKey: [scope, 'schedules'],
     initialPageParam: null as string | null,
     queryFn: ({ signal, pageParam }) => api.schedules(workspace, pageParam, signal),
     getNextPageParam: (p) => p.nextCursor ?? undefined,
   })
-  if (list.error) return <Notice error={list.error} retry={list.refetch} />
-  if (!list.data) return <p role="status">加载中…</p>
+  const drawer = selected && (
+    <AutomationDetailDrawer
+      key={selected}
+      scope={scope}
+      account={account}
+      bots={bots}
+      environments={environments}
+      scheduleId={selected}
+      change={change}
+      close={() => setSelected()}
+    />
+  )
+  if (list.error || !list.data)
+    return (
+      <>
+        {drawer}
+        {list.error ? <Notice error={list.error} retry={list.refetch} /> : <p role="status">加载中…</p>}
+      </>
+    )
   const rows = list.data.pages.flatMap((p) => p.schedules)
   const hasActiveFilter = Boolean(search.trim()) || statusFilter !== 'all'
   const filteredRows = filterAutomations(rows, { search, status: statusFilter })
-  const activeSelected = selected ? (rows.find((r) => r.id === selected.id) ?? selected) : undefined
   return (
     <>
+      {drawer}
       <AutomationsToolbar
         search={search}
         statusFilter={statusFilter}
@@ -319,18 +337,6 @@ export function AutomationsPage({
       />
       <Notice error={change.error} />
       {change.isSuccess && change.variables.requestId && <p role="status">已提交运行请求</p>}
-      {activeSelected && (
-        <AutomationDetailDrawer
-          key={activeSelected.id}
-          scope={scope}
-          account={account}
-          bots={bots}
-          environments={environments}
-          schedule={activeSelected}
-          change={change}
-          close={() => setSelected(undefined)}
-        />
-      )}
       {!rows.length ? (
         <div
           data-slot="automations-empty"
@@ -363,7 +369,7 @@ export function AutomationsPage({
           item={s}
           currentAccountId={account.currentAccountId}
           change={change}
-          onSelect={() => setSelected(s)}
+          onSelect={() => setSelected(s.id)}
         />
       ))}
       {list.hasNextPage && (
