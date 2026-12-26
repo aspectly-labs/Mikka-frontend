@@ -196,14 +196,16 @@ export function InspectorOverviewTab({
     enabled: owned && !directFactoryTaskId && directIssueId === undefined,
     retry: false,
   })
-  const issueId = directIssueId ?? (!threadIssueQuery.error ? threadIssueQuery.data : null) ?? undefined
+  const issueId =
+    directIssueId === undefined && !threadIssueQuery.error ? threadIssueQuery.data : directIssueId
   const presentation = useQuery({
     queryKey: [scope, 'taskPresentation', issueId],
     queryFn: ({ signal }) => api.taskPresentationForIssue(workspaceId!, issueId!, signal),
     enabled: owned && !directFactoryTaskId && Boolean(issueId && workspaceId),
     retry: false,
   })
-  const factoryTaskId = directFactoryTaskId ?? presentation.data?.factoryTaskId ?? undefined
+  const factoryTaskId =
+    directFactoryTaskId ?? (presentation.error ? undefined : presentation.data?.factoryTaskId)
   const factoryFlowQuery = useQuery({
     queryKey: [scope, 'factoryFlow', factoryTaskId],
     queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
@@ -224,10 +226,10 @@ export function InspectorOverviewTab({
     null
   const flow = projectWarpFactory(
     history,
-    pullsError ? null : pulls,
+    !owned || pullsError ? null : pulls,
     pullsState,
-    serverFlow,
-    presentation.error ? null : presentation.data,
+    owned ? serverFlow : null,
+    !owned || presentation.error ? null : presentation.data,
   )
   const working = flow.working || ACTIVE_THREAD_STATUSES.has(history.thread.status)
 

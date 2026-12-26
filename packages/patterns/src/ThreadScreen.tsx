@@ -78,14 +78,15 @@ function useWorkThreadData(threadId: string, scope: string, workspaceId: string)
     enabled: needsIssueLookup,
     retry: false,
   })
-  const issueId = view?.thread.issueId ?? threadIssue.data ?? undefined
+  const issueId = needsIssueLookup && !threadIssue.error ? threadIssue.data : view?.thread.issueId
   const presentation = useQuery({
     queryKey: [scope, 'taskPresentation', issueId],
     queryFn: ({ signal }) => api.taskPresentationForIssue(workspaceId, issueId!, signal),
     enabled: !!issueId && !view?.thread.factoryTaskId && !!view?.thread.ownedByCurrentUser && !history.error,
     retry: false,
   })
-  const factoryTaskId = view?.thread.factoryTaskId ?? presentation.data?.factoryTaskId ?? undefined
+  const factoryTaskId =
+    view?.thread.factoryTaskId ?? (presentation.error ? undefined : presentation.data?.factoryTaskId)
   const flowKey = [scope, 'factoryFlow', factoryTaskId]
   const factoryFlow = useQuery({
     queryKey: flowKey,
@@ -324,10 +325,10 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <FactoryFlowBar
         view={view}
-        pulls={pulls.error ? null : pulls.data}
+        pulls={!thread.ownedByCurrentUser || pulls.error ? null : pulls.data}
         pullsState={pullsState}
-        serverFlow={factoryFlow.error ? null : factoryFlow.data}
-        presentation={presentation.error ? null : presentation.data}
+        serverFlow={!thread.ownedByCurrentUser || factoryFlow.error ? null : factoryFlow.data}
+        presentation={!thread.ownedByCurrentUser || presentation.error ? null : presentation.data}
         scope={scope}
         onMutated={invalidateFactory}
       />
