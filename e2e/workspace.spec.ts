@@ -2201,6 +2201,34 @@ test('the selected server can disable email login', async ({ page }) => {
   await expect(page.getByLabel('邮箱')).toHaveCount(0)
 })
 
+test('site links sign in on the issuing server without offering a remote account', async ({ page }) => {
+  await mockWorkspace(page, false)
+  await page.addInitScript(() => {
+    Reflect.set(
+      window,
+      Symbol.for('mikka.web.server-transport'),
+      Object.assign(() => true, {
+        siteLinkKind: (url: URL) =>
+          url.pathname === '/w/alpha' || url.pathname === '/alpha'
+            ? 'authentication'
+            : url.searchParams.get('section') === 'plugins' && url.searchParams.get('app') === 'github'
+              ? 'github'
+              : null,
+        getSnapshot: () => ({ account: null, expiredServer: null }),
+        getServers: () => [],
+        subscribe: () => () => undefined,
+      }),
+    )
+  })
+  for (const path of ['/w/alpha', '/alpha', '/?section=plugins&app=github']) {
+    await page.goto(path)
+    await expect(page.getByLabel('邮箱')).toBeVisible()
+    await expect(button(page, '更改服务器')).toHaveCount(0)
+  }
+  await page.goto('/')
+  await expect(button(page, '更改服务器')).toBeVisible()
+})
+
 for (const organization of [false, true]) {
   const kind = organization ? 'organization-invite' : 'invite'
   const token = 'a'.repeat(64)
@@ -2309,6 +2337,14 @@ test('GitHub browser handoff waits for owner confirmation after login', async ({
   })
   await page.goto('/sign-in?next=' + encodeURIComponent(githubReturn + '&intent=' + githubToken))
   const proceed = button(page, '继续连接 GitHub')
+  await expect(proceed).toBeVisible()
+  const link = githubReturn + '&intent=' + githubToken
+  await expect(page).toHaveURL(link)
+  await page.reload()
+  await expect(proceed).toBeVisible()
+  await page.goto('/settings?section=general')
+  await page.goBack()
+  await expect(page).toHaveURL(link)
   await expect(proceed).toBeVisible()
   await expect(page.getByText('test@example.test').first()).toBeVisible()
   expect(starts).toEqual([])

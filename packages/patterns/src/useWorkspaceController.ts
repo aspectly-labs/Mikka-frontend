@@ -50,7 +50,8 @@ function restore(scope: string) {
 export function useWorkspaceTabs(scope: string) {
   const [initial] = useState(() => restore(scope))
   const pathname = useLocation({ select: (l) => l.pathname })
-  const search = useSearch({ strict: false }) as { view?: string; section?: string }
+  const search = useSearch({ strict: false }) as { view?: string; section?: string; app?: string }
+  const github = search.section === 'plugins' && search.app === 'github'
   const navigate = useNavigate()
   useEffect(
     () =>
@@ -59,11 +60,8 @@ export function useWorkspaceTabs(scope: string) {
       }),
     [navigate],
   )
-  const active = pathname.endsWith('/settings')
-    ? 'settings'
-    : valid(search.view)
-      ? search.view
-      : initial.active
+  const active =
+    github || pathname.endsWith('/settings') ? 'settings' : valid(search.view) ? search.view : initial.active
   const [order, setOrder] = useState(initial.tabs)
   const [closed, setClosed] = useState<string[]>([])
   const tabs = order.includes(active) ? order : [...order, active]
@@ -87,7 +85,7 @@ export function useWorkspaceTabs(scope: string) {
     }
     setOrder(remaining)
   }
-  return { tabs, active, recent, replace, settingsSection: search.section }
+  return { tabs, active, recent, replace, settingsSection: github ? 'integrations' : search.section }
 }
 
 export type TabState = ReturnType<typeof useWorkspaceTabs>
