@@ -67,16 +67,18 @@ export function PickerField({
   value,
   items,
   change,
+  disabled,
 }: {
   label: string
   value: string
   items: { id: string; label: string }[]
   change: (next: string) => void
+  disabled?: boolean
 }) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs font-medium">{label}</span>
-      <Picker label={label} value={value} items={items} change={change}>
+      <Picker disabled={disabled} label={label} value={value} items={items} change={change}>
         <span className="truncate">{items.find((i) => i.id === value)?.label}</span>
         <ChevronDown />
       </Picker>

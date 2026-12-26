@@ -3386,3 +3386,167 @@ test('inbox reuses the reminder deadline after a lost response and clears rows a
   expect(posts).toHaveLength(2)
   expect(posts[1]).toEqual(posts[0])
 })
+
+test('personal access tokens use explicit scopes, one-time display and confirmed revocation', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const tokenId = crypto.randomUUID()
+  const synthetic = 'mkp_' + 'X'.repeat(39) + 'abcd'
+  let rows: unknown[] = []
+  let revokeCalls = 0
+  let createCalls = 0
+  let leaked = false
+  page.on('console', (message) => {
+    if (message.text().includes(synthetic)) leaked = true
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const request = route.request()
+    const { action, args } = request.postDataJSON()
+    const reply = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+    if (action === 'tokens.listAccessTokens') {
+      expect(args).toEqual([workspace.id])
+      return reply(rows)
+    }
+    if (action === 'tokens.createAccessToken') {
+      createCalls++
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      const { expiresAt } = args[0]
+      expect(args).toEqual([
+        { name: 'Local tools', scopes: ['tasks:read', 'tasks:write'], expiresAt },
+        workspace.id,
+      ])
+      expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(29 * 86400000)
+      expect(Date.parse(expiresAt) - Date.now()).toBeLessThanOrEqual(30 * 86400000)
+      const row = {
+        ...args[0],
+        id: tokenId,
+        hint: 'abcd',
+        expired: false,
+        legacy: false,
+        lastUsedAt: null,
+        createdAt: new Date().toISOString(),
+        rotatedAt: null,
+      }
+      rows = [row]
+      return reply({ ...row, token: synthetic })
+    }
+    if (action === 'tokens.revokeAccessToken') {
+      revokeCalls++
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      expect(args).toEqual([{ id: tokenId }, workspace.id])
+      rows = []
+      return reply({ id: tokenId })
+    }
+    return route.fallback()
+  })
+  await page.goto('/settings?section=developer')
+  await expect(page.getByText('还没有令牌。')).toBeVisible()
+  await button(page, '新建').click()
+  const dialog = page.getByRole('dialog')
+  const submit = dialog.getByRole('button', { name: '新建' })
+  await expect(submit).toBeDisabled()
+  await dialog.getByLabel('名称').fill('Local tools')
+  const reads = dialog.getByRole('checkbox', { name: /:read$/ })
+  await expect(reads).toHaveCount(7)
+  await expect(dialog.getByRole('checkbox', { name: /:write$/ })).toHaveCount(6)
+  await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(7)
+  for (const box of await reads.all()) {
+    await expect(box).toBeChecked()
+    await box.uncheck()
+  }
+  await expect(submit).toBeDisabled()
+  await dialog.getByLabel('tasks:read').check()
+  await dialog.getByLabel('tasks:write').check()
+  await submit.click()
+  const secret = page.getByRole('textbox', { name: '令牌', exact: true })
+  await expect(secret).toBeVisible()
+  expect((await secret.inputValue()) === synthetic).toBe(true)
+  await button(page, '完成').click()
+  await expect(secret).toHaveCount(0)
+  await button(page, '设备').click()
+  await button(page, 'API').click()
+  await expect(page.getByText('Local tools')).toBeVisible()
+  await expect(page.getByText(/mkp_…abcd · 从未使用/)).toBeVisible()
+  await expect(secret).toHaveCount(0)
+  expect(
+    await page
+      .evaluate(() => JSON.stringify([localStorage, sessionStorage, location.href, document.body.innerHTML]))
+      .then((value) => value.includes(synthetic)),
+  ).toBe(false)
+  expect(leaked).toBe(false)
+  await button(page, '撤销').click()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  expect(revokeCalls).toBe(0)
+  await button(page, '撤销').click()
+  await dialog.getByRole('button', { name: '撤销' }).click()
+  await expect(page.getByText('还没有令牌。')).toBeVisible()
+  expect(createCalls).toBe(1)
+  expect(revokeCalls).toBe(1)
+})
+
+test('personal access tokens reject excess permissions and clear on account change', async ({ page }) => {
+  await mockWorkspace(page)
+  let creates = 0
+  let switched = false
+  const row = {
+    id: crypto.randomUUID(),
+    name: 'CLI',
+    hint: 'abcd',
+    expired: false,
+    legacy: false,
+    lastUsedAt: null,
+    expiresAt: null,
+  }
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    const reply = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+    if (action === 'tokens.listAccessTokens') {
+      return reply(switched ? [] : [{ ...row, legacy: true, scopes: [] }])
+    }
+    if (action === 'tokens.createAccessToken') {
+      const [input] = args
+      expect(input.expiresAt).toBeNull()
+      const scopes = ++creates === 1 ? [...input.scopes, 'tasks:write'] : input.scopes
+      return reply({
+        ...row,
+        id: crypto.randomUUID(),
+        ...input,
+        scopes,
+        token: 'mkp_' + 'X'.repeat(39) + 'abcd',
+      })
+    }
+    return route.fallback()
+  })
+  await page.goto('/settings?section=developer')
+  await expect(page.getByText(/旧版令牌，仅限旧版 API/)).toBeVisible()
+  await button(page, '新建').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('名称').fill('Example')
+  await dialog.getByLabel('有效期').click()
+  await page.getByRole('option', { name: '永不过期' }).click()
+  await expect(dialog.getByText(/直到你手动撤销/)).toBeVisible()
+  const issue = dialog.getByRole('button', { name: '新建' })
+  await issue.click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  const secret = page.getByRole('textbox', { name: '令牌', exact: true })
+  await expect(secret).toHaveCount(0)
+  await dialog.getByLabel('名称').fill('Another')
+  await issue.click()
+  await expect(secret).toBeVisible()
+  const other = crypto.randomUUID()
+  switched = true
+  await page.route('**/mikka/api/workspace/switcher', (route) =>
+    route.fulfill({
+      json: {
+        currentAccountId: other,
+        workspace,
+        accounts: [{ id: other, email: 'other@example.test', choices: [workspace] }],
+      },
+    }),
+  )
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('还没有令牌。')).toBeVisible()
+  expect(creates).toBe(2)
+})

@@ -12,6 +12,7 @@ import {
   ModelsPanel,
 } from './settings/ConnectionsPanels'
 import { BotsPanel, SkillsMcpPanel } from './settings/AgentPanels'
+import { AccessTokensPanel } from './settings/AccessTokensPanel'
 import { MembersPanel, WorkspaceGeneralPanel } from './settings/WorkspacePanels'
 
 type GroupId = 'personal' | 'compute' | 'agent' | 'workspace'
@@ -22,6 +23,7 @@ type SectionId =
   | 'shortcuts'
   | 'models'
   | 'integrations'
+  | 'developer'
   | 'billing'
   | 'environments'
   | 'computers'
@@ -49,6 +51,7 @@ const SECTIONS: readonly SectionDef[] = [
   ['shortcuts', 'personal', '快捷键', 'Shortcuts 键盘 keyboard keys binding'],
   ['models', 'compute', '模型与订阅', 'Models subscriptions claude max codex 路由 effort cloud'],
   ['integrations', 'compute', '外部集成', 'Integrations github linear slack oauth 连接'],
+  ['developer', 'compute', 'API', '开发者 个人访问令牌 token developer'],
   ['billing', 'compute', '账单与用量', 'Billing usage 额度 积分 账单 成本 credits plan'],
   ['environments', 'compute', '云端环境', 'Cloud environments 环境 仓库 repo'],
   ['computers', 'compute', '设备', 'Devices 设备 本机 agent codex claude'],
@@ -256,6 +259,8 @@ function renderSettingsSection(
       return <ModelsPanel scope={scope} workspaceId={workspaceId} />
     case 'integrations':
       return <IntegrationsPanel scope={scope} workspaceId={workspaceId} email={account.accounts[0].email} />
+    case 'developer':
+      return <AccessTokensPanel scope={scope} workspaceId={workspaceId} />
     case 'billing':
       return <BillingUsagePanel scope={scope} workspaceId={workspaceId} />
     case 'environments':
