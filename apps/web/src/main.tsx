@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createRouter, createRootRoute, createRoute, RouterProvider } from '@tanstack/react-router'
 import { createSessionClient } from './session'
-import { ApplicationShell, SharedArtifact } from '@mikka/patterns'
+import { ApplicationShell, PasswordRecovery, SharedArtifact, SharedThread } from '@mikka/patterns'
 import '@fontsource-variable/inter/wght.css'
 import '@mikka/ui/workspace.css'
 
@@ -25,12 +25,31 @@ const share = createRoute({
   path: '/a/$token',
   component: () => <SharedArtifact token={share.useParams().token} />,
 })
+const sharedThread = createRoute({
+  getParentRoute: () => root,
+  path: '/threads/shared/$token',
+  component: () => <SharedThread token={sharedThread.useParams().token} />,
+})
 const routeTree = root.addChildren([
+  createRoute({ getParentRoute: () => root, path: '/forgot-password', component: PasswordRecovery }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/reset-password',
+    component: () => <PasswordRecovery reset />,
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/verify-email',
+    component: () => <PasswordRecovery verificationFailed />,
+  }),
+  sharedThread,
   share,
   app.addChildren([
     page('/'),
     page('/settings'),
     page('/sign-in'),
+    page('/device'),
+    page('/oauth/consent'),
     page('/sign-up'),
     page('/invite/$token'),
     page('/organization-invite/$token'),

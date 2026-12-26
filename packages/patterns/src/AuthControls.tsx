@@ -1,9 +1,10 @@
-import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { api, isDesktop, registerFromDesktop } from '@mikka/client'
+import { lazy, useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useRouter } from '@tanstack/react-router'
+import { api, type browserLogin, isDesktop, registerFromDesktop, serverOrigin } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { ArrowRight } from 'lucide-react'
-import { Logo, Notice } from './controls'
+import { Invitation, Logo, Notice, usePersonalPreferences } from './controls'
 
 function renderAuthFields(
   signup: boolean,
@@ -57,6 +58,15 @@ function renderAuthFields(
           />
         </label>
       )}
+      {passwordStep &&
+        !signup &&
+        (isDesktop() ? (
+          <a href={serverOrigin() + '/mikka/forgot-password'} target="_blank" rel="noreferrer">
+            忘记密码？
+          </a>
+        ) : (
+          <Link to="/forgot-password">忘记密码？</Link>
+        ))}
       {error && (
         <p role="alert" className="text-destructive">
           {signup ? '请检查邮箱和密码，或直接登录' : '登录失败，请检查邮箱和密码'}
@@ -209,4 +219,66 @@ export function DesktopConfirmation({
       </section>
     </main>
   )
+}
+
+const DeviceAuthorization = lazy(() =>
+  import('./DeviceAuthorization').then((m) => ({ default: m.DeviceAuthorization })),
+)
+const OAuthConsent = lazy(() => import('./OAuthConsent').then((m) => ({ default: m.OAuthConsent })))
+
+export const LOADING_FALLBACK = (
+  <p role="status" className="p-6 text-muted-foreground">
+    正在加载…
+  </p>
+)
+
+type Login = Exclude<ReturnType<typeof browserLogin>, null | { kind: 'invalid' }>
+
+export function BrowserLogin({ login, register }: { login: Login; register: boolean }) {
+  usePersonalPreferences()
+  const [another, setAnother] = useState(login.kind === 'confirm' && login.addAccount)
+  const base = useRouter().basepath.replace(/\/$/, '')
+  const expected = useRef<string | null>(null)
+  const client = useQueryClient()
+  const identity = useQuery({
+    queryKey: ['browserIdentity'],
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const session = await api.handoffSession(signal)
+      signal.throwIfAborted()
+      if (expected.current && expected.current !== session?.user.id)
+        throw new Error('The active account did not match the login response')
+      expected.current = null
+      return session
+    },
+  })
+  useEffect(() => {
+    if (login.kind === 'login' && identity.isSuccess && identity.data) location.replace(base + login.path)
+  }, [base, login.kind, login.path, identity.isSuccess, identity.data])
+  if (identity.error) return <Notice error={identity.error} retry={identity.refetch} />
+  if (identity.isPending) return LOADING_FALLBACK
+  if (login.kind === 'invite')
+    return (
+      <Invitation
+        key={identity.data?.session.id}
+        invite={login}
+        base={base}
+        email={identity.data?.user.email}
+      />
+    )
+  if (identity.data && (login.kind === 'device' || login.kind === 'consent')) {
+    const Approval = login.kind === 'device' ? DeviceAuthorization : OAuthConsent
+    return <Approval key={identity.data.session.id} account={identity.data} search={login.search} />
+  }
+  if (identity.data && !another)
+    return login.kind === 'confirm' ? (
+      <DesktopConfirmation account={identity.data} path={login.path} change={() => setAnother(true)} />
+    ) : null
+  async function signedIn(user: string) {
+    expected.current = user
+    setAnother(false)
+    client.setQueryData(['account'], null)
+    await client.resetQueries({ queryKey: ['browserIdentity'] })
+  }
+  return <Auth done={signedIn} register={register} />
 }

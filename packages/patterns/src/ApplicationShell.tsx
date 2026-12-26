@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react-router'
-import { Auth, DesktopConfirmation } from './AuthControls'
+import { useNavigate, useLocation, useMatches } from '@tanstack/react-router'
+import { Auth, BrowserLogin, LOADING_FALLBACK } from './AuthControls'
 import {
   api,
   isUpgradeRequired,
@@ -12,7 +12,7 @@ import {
   type ThreadRow,
 } from '@mikka/client'
 import { SplitView } from '@mikka/ui'
-import { Invitation, Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
+import { Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
 import { ConversationPanes } from './ConversationPanes'
 import { EnvironmentList } from './EnvironmentList'
 import { NavigationSidebar } from './NavigationSidebar'
@@ -86,53 +86,6 @@ export function ApplicationShell() {
     )
   if (login) return <BrowserLogin key={login.path} login={login} register={pathname.endsWith('/sign-up')} />
   return <WorkspaceSession />
-}
-
-type Login = Exclude<ReturnType<typeof browserLogin>, null | { kind: 'invalid' }>
-
-function BrowserLogin({ login, register }: { login: Login; register: boolean }) {
-  usePersonalPreferences()
-  const [another, setAnother] = useState(login.kind === 'confirm' && login.addAccount)
-  const base = useRouter().basepath.replace(/\/$/, '')
-  const expected = useRef<string | null>(null)
-  const client = useQueryClient()
-  const identity = useQuery({
-    queryKey: ['browserIdentity'],
-    gcTime: 0,
-    queryFn: async ({ signal }) => {
-      const session = await api.handoffSession(signal)
-      signal.throwIfAborted()
-      if (expected.current && expected.current !== session?.user.id)
-        throw new Error('The active account did not match the login response')
-      expected.current = null
-      return session
-    },
-  })
-  useEffect(() => {
-    if (login.kind === 'login' && identity.isSuccess && identity.data) location.replace(base + login.path)
-  }, [base, login.kind, login.path, identity.isSuccess, identity.data])
-  if (identity.error) return <Notice error={identity.error} retry={identity.refetch} />
-  if (identity.isPending) return LOADING_FALLBACK
-  if (login.kind === 'invite')
-    return (
-      <Invitation
-        key={identity.data?.session.id}
-        invite={login}
-        base={base}
-        email={identity.data?.user.email}
-      />
-    )
-  if (identity.data && !another)
-    return login.kind === 'confirm' ? (
-      <DesktopConfirmation account={identity.data} path={login.path} change={() => setAnother(true)} />
-    ) : null
-  async function signedIn(user: string) {
-    expected.current = user
-    setAnother(false)
-    client.setQueryData(['account'], null)
-    await client.resetQueries({ queryKey: ['browserIdentity'] })
-  }
-  return <Auth done={signedIn} register={register} />
 }
 
 function WorkspaceSession() {
@@ -215,12 +168,6 @@ function WorkspaceState({
   const tabState = useWorkspaceTabs(scope)
   return children(drafts, setDrafts, scheduleActions, tabState)
 }
-
-const LOADING_FALLBACK = (
-  <p role="status" className="p-6 text-muted-foreground">
-    正在加载…
-  </p>
-)
 
 function WorkspaceConversation({
   scope,

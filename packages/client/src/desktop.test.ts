@@ -270,3 +270,14 @@ it('resolves historical workspace addresses through the active session and switc
   request.mockResolvedValueOnce(Response.json({}, { status: 401 }))
   await expect(api.workspaceLink('expired', signal)).rejects.toMatchObject({ status: 401 })
 })
+
+it('resumes signed OAuth requests only through the same-server authorize endpoint', () => {
+  const request =
+    '?sig=old&exp=1&client_id=client&state=abc&prompt=login&next=//invalid&ba_error=1&resource=x&resource=y'
+  expect(browserLogin('/mikka/sign-in', request)).toEqual({
+    kind: 'login',
+    path: '/api/auth/oauth2/authorize?client_id=client&state=abc&resource=x&resource=y',
+  })
+  expect(browserLogin('/sign-in', request + '&client_id=other')).toEqual({ kind: 'invalid' })
+  expect(browserLogin('/sign-up', request)).toEqual({ kind: 'login', path: '/' })
+})

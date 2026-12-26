@@ -340,7 +340,9 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
   it('keeps local frames sandboxed and downloadable without opening desktop API URLs', ({
     onTestFinished,
   }) => {
-    onTestFinished(() => vi.unstubAllGlobals())
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
     vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
     const frameUrl = safeArtifactFrameUrl('art_1', 2)
     const downloadUrl = safeArtifactDownloadUrl('art_1', 2)

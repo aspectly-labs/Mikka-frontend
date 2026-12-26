@@ -15,6 +15,10 @@ export {
   desktopHandoff,
   registerFromDesktop,
 } from './desktop'
+export { deviceAuthorization } from './device-authorization'
+export { recoverPassword } from './password-recovery'
+export { oauthConsent } from './oauth-consent'
+export { readSharedThread } from './shared-thread'
 export { plainTextToTaskDocument } from './plan'
 export { isSafeGitHubFileUrl } from './workspace'
 export { artifactDownloadUrl, artifactFrameUrl, artifactShareToken, artifactsApi } from './artifacts-api'

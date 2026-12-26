@@ -133,6 +133,8 @@ const invitation = /^\/(invite|organization-invite)\/([a-f0-9]{64})$/
 
 export function browserLogin(pathname: string, search: string) {
   const path = pathname.replace(/^\/mikka(?=\/)/, '').replace(/^\/(?:en|zh-CN)(?=\/)/, '')
+  if (path === '/device' || path === '/oauth/consent')
+    return { kind: path === '/device' ? 'device' : 'consent', path: path + search, search } as const
   const invite = invitation.exec(path)
   if (invite)
     return {
@@ -145,7 +147,20 @@ export function browserLogin(pathname: string, search: string) {
   if (path !== '/sign-in' && path !== '/sign-up') return null
   const handoff = desktopHandoff(search)
   if (handoff) return handoff
-  const targets = new URLSearchParams(search).getAll('next')
+  const query = new URLSearchParams(search)
+  if (path === '/sign-in' && query.has('sig') && query.has('client_id')) {
+    if (query.getAll('sig').length !== 1 || query.getAll('client_id').length !== 1)
+      return { kind: 'invalid' } as const
+    // Better Auth signs a fresh consent request when the authenticated user resumes.
+    for (const name of new Set(query.keys()))
+      if (
+        ['sig', 'exp', 'prompt', 'oauth', 'continue', 'next', 'error'].includes(name) ||
+        name.startsWith('ba_')
+      )
+        query.delete(name)
+    return { kind: 'login', path: '/api/auth/oauth2/authorize?' + query } as const
+  }
+  const targets = query.getAll('next')
   const next = targets.length === 1 ? targets[0] : '/'
   // The callback reads the in-progress connection from its own server-side cookie.
   return {
