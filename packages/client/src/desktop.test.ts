@@ -193,3 +193,25 @@ it('opens registration through the main process without sending credentials to t
   await expect(api.authenticate('test@example.test', 'test', 'Name')).rejects.toMatchObject({ status: 400 })
   expect(request).not.toHaveBeenCalled()
 })
+
+it('resolves historical workspace addresses through the active session and switches by ID alone', async () => {
+  const request = install(undefined, 'https:')
+  const signal = new AbortController().signal
+  request.mockResolvedValueOnce(
+    Response.json({ version: 1, ok: true, result: { workspaceId: workspace.id, slug: 'current-name' } }),
+  )
+  const resolved = await api.workspaceLink('old-name', signal)
+  expect(resolved).toEqual({ workspaceId: workspace.id })
+  request.mockResolvedValueOnce(
+    Response.json({ version: 1, ok: true, result: { ok: true, data: { workspaceId: workspace.id } } }),
+  )
+  await api.switchWorkspace(resolved!.workspaceId)
+  expect(request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+    { version: 1, action: 'desktop.workspaceLink', args: ['old-name'] },
+    { version: 1, action: 'workspace.switchWorkspace', args: [workspace.id] },
+  ])
+  request.mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: null }))
+  expect(await api.workspaceLink('removed', signal)).toBeNull()
+  request.mockResolvedValueOnce(Response.json({}, { status: 401 }))
+  await expect(api.workspaceLink('expired', signal)).rejects.toMatchObject({ status: 401 })
+})

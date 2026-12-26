@@ -195,18 +195,18 @@ function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
   }, [])
 }
 
-function useWorkspaceSession(client: QueryClient, close: () => void) {
+export function useWorkspaceSession(client: QueryClient, close?: () => void) {
   const navigate = useNavigate()
   const intents = useIntentKey()
   const refresh = async () => {
-    close()
+    close?.()
     await client.cancelQueries()
     client.setQueryData(['account'], null)
     await navigate({ to: '/', search: { view: undefined }, replace: true })
     await client.resetQueries({ queryKey: ['account'] })
   }
   return useMutation({
-    mutationFn: async (target?: { id: string; accountId: string } | { name: string; key: string }) => {
+    mutationFn: async (target?: { id: string; accountId?: string } | { name: string; key: string }) => {
       if (target && 'name' in target) await api.createWorkspace(target.name, target.key)
       else if (target)
         await api.switchWorkspace(

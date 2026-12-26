@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useLocation, useRouter } from '@tanstack/react-router'
+import { useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react-router'
 import { Auth, DesktopConfirmation } from './AuthControls'
 import {
   api,
@@ -29,6 +29,7 @@ import {
   type TabState,
   type WorkspaceController,
 } from './useWorkspaceController'
+import { WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
@@ -135,6 +136,7 @@ function BrowserLogin({ login, register }: { login: Login; register: boolean }) 
 }
 
 function WorkspaceSession() {
+  const slug = useMatches({ select: (matches) => (matches.at(-1)?.params as { slug?: string })?.slug })
   const client = useQueryClient()
   const navigate = useNavigate()
   const expectedUser = useRef<string | null>(null)
@@ -173,7 +175,10 @@ function WorkspaceSession() {
   return (
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>
-        failure ?? (
+        failure ??
+        (slug ? (
+          <WorkspaceLink key={slug} slug={slug} account={account} drafts={drafts} />
+        ) : (
           <Workspace
             scope={scope}
             account={account}
@@ -184,7 +189,7 @@ function WorkspaceSession() {
             scheduleActions={scheduleActions}
             tabState={tabState}
           />
-        )
+        ))
       }
     </WorkspaceState>
   )

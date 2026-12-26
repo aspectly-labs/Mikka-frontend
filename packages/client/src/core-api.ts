@@ -268,6 +268,8 @@ export const coreApi = {
   },
   createWorkspace: (name: string, idempotencyKey?: string) =>
     mutateRpc(workspaceResult, 'workspace.createWorkspace', [name], idempotencyKey),
+  workspaceLink: (slug: string, signal: AbortSignal) =>
+    rpc(z.nullable(z.object({ workspaceId: z.uuid() })), 'desktop.workspaceLink', [slug], signal),
   switchWorkspace: (id: string, accountId?: string, idempotencyKey?: string) =>
     mutateRpc(
       z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.literal(id) }) }),
