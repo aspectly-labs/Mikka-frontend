@@ -90,16 +90,14 @@ export const coreApi = {
   setZone: (zone: string, idempotencyKey?: string) =>
     mutateRpc(work.zone, 'preferences.setTimeZone', [zone], idempotencyKey),
   async suggestions(signal?: AbortSignal) {
-    return work.suggestions.parse(await request('suggestions', undefined, signal))
+    return work.suggestions.parse((await request('suggestions', { signal })).data)
   },
   async refreshSuggestions(tz: string, locale: string, idempotencyKey?: string) {
-    await request(
-      'suggestions?' + new URLSearchParams({ tz, locale }),
-      {},
-      undefined,
-      true,
-      idempotencyKey || crypto.randomUUID(),
-    )
+    await request('suggestions?' + new URLSearchParams({ tz, locale }), {
+      body: {},
+      noContent: true,
+      idempotencyKey,
+    })
     return coreApi.suggestions()
   },
   directory: (
@@ -215,7 +213,7 @@ export const coreApi = {
     '/mikka/api/mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }),
   async account(signal?: AbortSignal) {
     try {
-      return switcher.parse(await request('workspace/switcher', undefined, signal))
+      return switcher.parse((await request('workspace/switcher', { signal })).data)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return null
       throw error
@@ -224,23 +222,20 @@ export const coreApi = {
   async authenticate(email: string, password: string, name?: string, idempotencyKey?: string) {
     const signup = name !== undefined
     if (signup && !name.trim()) throw new ApiError(400)
-    const result = await request(
-      signup ? 'auth/sign-up/email' : 'auth/sign-in/email',
-      { email, password, name },
-      undefined,
-      false,
-      idempotencyKey || crypto.randomUUID(),
-    ).catch((error: unknown) => {
+    const { data } = await request(signup ? 'auth/sign-up/email' : 'auth/sign-in/email', {
+      body: { email, password, name },
+      idempotencyKey,
+    }).catch((error: unknown) => {
       // An invalid password when adding another account does not expire the current one.
       if (error instanceof ApiError && error.status === 401)
         throw new ApiError(400, error.code, error.requestId)
       throw error
     })
-    const value = z.object({ user: z.object({ id: z.string() }) }).parse(result)
+    const value = z.object({ user: z.object({ id: z.string() }) }).parse(data)
     return value.user.id
   },
   async signOut(idempotencyKey?: string) {
-    await request('auth/sign-out', {}, undefined, false, idempotencyKey || crypto.randomUUID())
+    await request('auth/sign-out', { body: {}, idempotencyKey })
   },
   createWorkspace: (name: string, idempotencyKey?: string) =>
     mutateRpc(

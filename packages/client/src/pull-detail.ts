@@ -20,8 +20,7 @@ import {
   type ZodMiniType,
   type infer as Infer,
 } from 'zod/mini'
-import { ApiError } from './error'
-import { rest } from './transport'
+import { fetchApi, readFailure, rest } from './transport'
 
 const str = string()
 const nonEmpty = string().check(minLength(1))
@@ -251,21 +250,9 @@ export type PullThreadResolveResult = Infer<typeof pullThreadResolveResult>
 const PULLS = 'integrations/github/repositories/pulls/'
 
 async function pullPost<T>(schema: ZodMiniType<T>, path: string, body: unknown, idempotencyKey?: string) {
-  const response = await fetch('/mikka/api/' + PULLS + path, {
-    method: 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: {
-      'X-Mikka-Rpc': '1',
-      'X-Mikka-Api-Version': '1',
-      'Content-Type': 'application/json',
-      'Idempotency-Key': idempotencyKey || crypto.randomUUID(),
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(60_000),
-  })
+  const response = await fetchApi(PULLS + path, { body, idempotencyKey, timeoutMs: 60_000 })
   if (response.ok) return schema.parse(await response.json())
-  const failure = await response.json().catch(() => null) // boundary-fallback: non-JSON HTTP error body from pull mutation endpoint
+  const { failure, error } = await readFailure(response)
   if (
     (response.status === 403 || response.status === 404 || response.status === 409) &&
     (failure?.kind === 'refused' || failure?.kind === 'needs_confirm')
@@ -273,13 +260,7 @@ async function pullPost<T>(schema: ZodMiniType<T>, path: string, body: unknown, 
     const parsed = schema.safeParse(failure)
     if (parsed.success) return parsed.data
   }
-  const code = failure?.error?.code ?? failure?.code ?? failure?.error
-  const rid = response.headers?.get('x-request-id') || failure?.error?.requestId || failure?.requestId
-  throw new ApiError(
-    response.status,
-    typeof code === 'string' ? code : '',
-    typeof rid === 'string' ? rid : '',
-  )
+  throw error
 }
 
 export const pullDetailApi = {

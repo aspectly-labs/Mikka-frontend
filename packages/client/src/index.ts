@@ -3,8 +3,7 @@ import { coreApi } from './core-api'
 import { factoryApi } from './factory-api'
 import { pullDetailApi } from './pull-detail'
 import { settingsApi } from './settings-api'
-import { mutateRpc, rest, rpc } from './transport'
-import { createWorkspaceApi } from './workspace-api'
+import { workspaceApi } from './workspace-api'
 
 export { plainTextToTaskDocument } from './plan'
 export { isSafeGitHubFileUrl } from './workspace'
@@ -175,5 +174,5 @@ export const api = {
   ...factoryApi,
   ...pullDetailApi,
   ...artifactsApi,
-  ...createWorkspaceApi({ rpc, mutateRpc, rest }),
+  ...workspaceApi,
 }

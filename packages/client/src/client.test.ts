@@ -1,5 +1,13 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { api, ApiError, describeError, isUpgradeRequired, reconcile, type Chat } from './index'
+import {
+  api,
+  ApiError,
+  describeError,
+  isUpgradeRequired,
+  reconcile,
+  watchWorkspace,
+  type Chat,
+} from './index'
 import { appendText, pendingTurn } from './stream'
 import { switcher } from './contracts'
 
@@ -106,6 +114,30 @@ it('keeps reasoning private and replaces text deltas with final content', () => 
 describe('Stripe client contract', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it.each([401, 403])('revalidates the workspace after live ticket denial (%i)', async (status) => {
+    const request = vi.fn(async () => Response.json({ error: 'denied' }, { status }))
+    vi.stubGlobal('fetch', request)
+    vi.stubGlobal('window', { clearTimeout, setTimeout })
+    const refresh = vi.fn()
+    const state = vi.fn()
+    const workspace = crypto.randomUUID()
+    const stop = watchWorkspace(workspace, refresh, state)
+    try {
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith([]))
+      expect(state).toHaveBeenLastCalledWith('unavailable')
+      expect(request).toHaveBeenCalledWith(
+        '/mikka/api/live/ticket?workspace=' + workspace,
+        expect.objectContaining({
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: expect.objectContaining({ 'X-Mikka-Api-Version': '1' }),
+        }),
+      )
+    } finally {
+      stop()
+    }
   })
 
   it('sends X-Mikka-Api-Version on reads and Idempotency-Key reused across mutating retries', async () => {

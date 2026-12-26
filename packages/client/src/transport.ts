@@ -2,9 +2,9 @@ import * as z from 'zod/mini'
 import { ApiError } from './error'
 import { envelope } from './contracts'
 
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
-export type RestOptions = {
+type RestOptions = {
   method?: HttpMethod
   body?: unknown
   signal?: AbortSignal
@@ -12,14 +12,9 @@ export type RestOptions = {
   timeoutMs?: number
 }
 
-async function requestWithMeta(
+export function fetchApi(
   path: string,
-  body?: unknown,
-  signal?: AbortSignal,
-  noContent = false,
-  idempotencyKey?: string,
-  method?: HttpMethod,
-  timeoutMs = 30000,
+  { body, signal, idempotencyKey, method, timeoutMs = 30000 }: RestOptions,
 ) {
   const httpMethod: HttpMethod = method ?? (body === undefined ? 'GET' : 'POST')
   const mutating = httpMethod !== 'GET'
@@ -30,7 +25,7 @@ async function requestWithMeta(
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   else if (mutating && path !== 'rpc') headers['Idempotency-Key'] = crypto.randomUUID()
-  const response = await fetch('/mikka/api/' + path, {
+  return fetch('/mikka/api/' + path, {
     method: httpMethod,
     credentials: 'same-origin',
     cache: 'no-store',
@@ -38,26 +33,35 @@ async function requestWithMeta(
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(timeoutMs)]),
   })
-  const headerRequestId = response.headers?.get('x-request-id') ?? ''
-  if (!response.ok) {
-    const failure = await response.json().catch(() => null) // boundary-fallback: non-JSON HTTP error body
-    const code =
-      typeof failure?.error?.code === 'string'
-        ? failure.error.code
-        : typeof failure?.code === 'string'
-          ? failure.code
-          : typeof failure?.error === 'string'
-            ? failure.error
-            : ''
-    const bodyRequestId =
-      typeof failure?.error?.requestId === 'string'
-        ? failure.error.requestId
-        : typeof failure?.requestId === 'string'
-          ? failure.requestId
+}
+
+export async function readFailure(response: Response) {
+  const failure = await response.json().catch(() => null) // boundary-fallback: non-JSON HTTP error body
+  const code =
+    typeof failure?.error?.code === 'string'
+      ? failure.error.code
+      : typeof failure?.code === 'string'
+        ? failure.code
+        : typeof failure?.error === 'string'
+          ? failure.error
           : ''
-    throw new ApiError(response.status, code, headerRequestId || bodyRequestId)
+  const bodyRequestId =
+    typeof failure?.error?.requestId === 'string'
+      ? failure.error.requestId
+      : typeof failure?.requestId === 'string'
+        ? failure.requestId
+        : ''
+  return {
+    failure,
+    error: new ApiError(response.status, code, response.headers?.get('x-request-id') || bodyRequestId),
   }
-  if (noContent) {
+}
+
+export async function request(path: string, options: RestOptions & { noContent?: boolean } = {}) {
+  const response = await fetchApi(path, options)
+  if (!response.ok) throw (await readFailure(response)).error
+  const headerRequestId = response.headers?.get('x-request-id') ?? ''
+  if (options.noContent) {
     if (response.status !== 204) throw new ApiError(502, '', headerRequestId)
     return { data: undefined as unknown, requestId: headerRequestId }
   }
@@ -67,27 +71,8 @@ async function requestWithMeta(
   return { data, requestId: headerRequestId }
 }
 
-export async function request(
-  path: string,
-  body?: unknown,
-  signal?: AbortSignal,
-  noContent = false,
-  idempotencyKey?: string,
-  method?: HttpMethod,
-) {
-  return (await requestWithMeta(path, body, signal, noContent, idempotencyKey, method)).data
-}
-
 export async function rest<T>(schema: z.ZodMiniType<T>, path: string, options?: RestOptions) {
-  const { data, requestId } = await requestWithMeta(
-    path,
-    options?.body,
-    options?.signal,
-    false,
-    options?.idempotencyKey,
-    options?.method,
-    options?.timeoutMs,
-  )
+  const { data, requestId } = await request(path, options)
   const failed = z
     .object({
       ok: z.literal(false),
@@ -102,13 +87,12 @@ export async function rest<T>(schema: z.ZodMiniType<T>, path: string, options?: 
 export async function restOrNull<T>(
   schema: z.ZodMiniType<T>,
   path: string,
-  nullStatuses: readonly number[],
   options?: RestOptions,
 ): Promise<T | null> {
   try {
     return await rest(schema, path, options)
   } catch (error) {
-    if (error instanceof ApiError && nullStatuses.includes(error.status)) return null
+    if (error instanceof ApiError && error.status === 404) return null
     throw error
   }
 }
@@ -121,15 +105,12 @@ export async function rpc<T>(
   idempotencyKey?: string,
   timeoutMs?: number,
 ) {
-  const { data, requestId } = await requestWithMeta(
-    'rpc',
-    { version: 1, action, args },
+  const { data, requestId } = await request('rpc', {
+    body: { version: 1, action, args },
     signal,
-    false,
     idempotencyKey,
-    undefined,
     timeoutMs,
-  )
+  })
   const { result } = envelope.parse(data)
   const failure = z
     .object({

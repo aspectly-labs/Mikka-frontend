@@ -1,4 +1,6 @@
 import * as z from 'zod/mini'
+import { ApiError } from './error'
+import { rest } from './transport'
 
 const ticket = z.object({
   url: z.nullable(z.string()),
@@ -73,18 +75,10 @@ export function watchWorkspace(
     if (signal.aborted) return
     try {
       state('connecting')
-      const response = await fetch('/mikka/api/live/ticket?workspace=' + encodeURIComponent(workspace), {
-        cache: 'no-store',
-        credentials: 'same-origin',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      const value = await rest(ticket, 'live/ticket?workspace=' + encodeURIComponent(workspace), {
+        signal,
+        timeoutMs: 15000,
       })
-      if (response.status === 401 || response.status === 403) {
-        state('unavailable')
-        refresh([])
-        return
-      }
-      if (!response.ok) throw new Error('liveTicket')
-      const value = ticket.parse(await response.json())
       if (signal.aborted) return
       if (!value.url || !value.protocol || !value.expiresAt) {
         state('unavailable')
@@ -128,7 +122,12 @@ export function watchWorkspace(
         reconnect()
       }
       ws.onerror = () => ws.close()
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        state('unavailable')
+        refresh([])
+        return
+      }
       reconnect()
     }
   }
