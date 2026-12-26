@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, browserLogin, serverLink, type MemberRole, type WorkspaceDetail } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
@@ -10,17 +10,17 @@ export const ROLES: { id: MemberRole; label: string }[] = [
   { id: 'admin', label: '管理员' },
 ]
 
-export function useMemberInvitation(
-  target:
-    | { workspaceId: string }
-    | { organizationId: string; canInviteAdmin: boolean; pending: { id: string }[] },
-  queryKey: string[],
-) {
+type Issuance = { id: string; expiresAt: string }
+type Target =
+  | { workspaceId: string }
+  | { organizationId: string; canInviteAdmin: boolean; pending: Issuance[] | undefined }
+
+export function useMemberInvitation(target: Target, queryKey: string[]) {
   const client = useQueryClient()
   const organization = 'organizationId' in target
   const [email, setEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<MemberRole>('member')
-  const [link, setLink] = useState<{ url: string; id?: string }>()
+  const [link, setLink] = useState<{ url: string; issuance?: Issuance }>()
   const [inviteFeedback, setInviteFeedback] = useState('')
   const [intent, setIntent] = useState(() => crypto.randomUUID())
   const rotateIntent = () => {
@@ -32,10 +32,9 @@ export function useMemberInvitation(
     // Keep one-time links in this form only, never in the mutation result cache.
     mutationFn: async (address: string) => {
       if (organization) {
-        const {
-          outcomes: [outcome],
-        } = await api.inviteOrganizationMember(target.organizationId, address, inviteRole, intent)
-        if (outcome.created) setLink({ url: serverLink('/mikka' + outcome.path), id: outcome.id })
+        const result = await api.inviteOrganizationMember(target.organizationId, address, inviteRole, intent)
+        const outcome = result.outcomes[0]
+        if (outcome.created) setLink({ url: serverLink('/mikka' + outcome.path), issuance: outcome })
         else
           setInviteFeedback(
             address + (outcome.reason === 'alreadyMember' ? ' 已是组织成员' : ' 已有待处理邀请'),
@@ -59,7 +58,17 @@ export function useMemberInvitation(
       void client.invalidateQueries({ queryKey })
     },
   })
-  const inviteLink = (!organization || target.pending.some((row) => row.id === link?.id)) && link?.url
+  // A new token can reuse the same invitation ID. Only a settled read confirms this issuance.
+  const issued = link?.issuance
+  const valid =
+    !organization ||
+    target.pending?.some(
+      (row) =>
+        row.id === issued?.id && row.expiresAt === issued.expiresAt && Date.parse(row.expiresAt) > Date.now(),
+    )
+  useEffect(() => {
+    if (valid === false && !invite.isPending) setLink(undefined)
+  }, [valid, invite.isPending])
   const form = (
     <form
       className="flex flex-col gap-3 rounded-xl border bg-card p-4"
@@ -112,13 +121,13 @@ export function useMemberInvitation(
           {inviteFeedback}
         </p>
       )}
-      {inviteLink && (
+      {valid && link && (
         <div
           role="status"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2 text-xs"
         >
-          <span className="truncate">{inviteLink}</span>
-          <CopyButton text={inviteLink} label="复制链接" />
+          <span className="truncate">{link.url}</span>
+          <CopyButton text={link.url} label="复制链接" />
         </div>
       )}
     </form>

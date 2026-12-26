@@ -106,7 +106,10 @@ function OrganizationDetails({
     getNextPageParam: (page) => page.nextCursor,
   })
   const pending = details.data?.pending ?? []
-  const invite = useMemberInvitation({ organizationId: id, canInviteAdmin: admin, pending }, key)
+  const invite = useMemberInvitation(
+    { organizationId: id, canInviteAdmin: admin, pending: details.isFetching ? undefined : pending },
+    key,
+  )
   const revoke = useAction(
     (invitationId: string) => invitationId,
     (invitationId, k) => api.revokeOrganizationInvitation(id, invitationId, k),
