@@ -206,6 +206,7 @@ export function AccountPanel({
   addAccount: () => void
   signOut: () => void
 }) {
+  const servers = serverControls()
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
@@ -224,7 +225,7 @@ export function AccountPanel({
           退出登录
         </Button>
       </div>
-      {serverControls() && <Servers manage addAccount={isDesktop() ? addAccount : undefined} />}
+      {servers && <Servers servers={servers} manage addAccount={isDesktop() ? addAccount : undefined} />}
     </section>
   )
 }
