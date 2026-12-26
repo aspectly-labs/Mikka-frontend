@@ -10,10 +10,8 @@ import {
   number,
   object as o,
   optional as opt,
-  pipe,
   positive,
   string,
-  transform,
   union,
   unknown,
   uuid as zuuid,
@@ -188,11 +186,8 @@ export const factoryApprovalResult = union([
 ])
 export type FactoryApprovalResult = Infer<typeof factoryApprovalResult>
 
-// 5. Execution Questions (`GET/POST /api/factory/questions/:questionId` & `GET /api/factory/questions`)
-export const factoryQuestionKind = pipe(
-  en(['context', 'decision', 'external', 'permission']),
-  transform((kind): 'context' | 'decision' | 'external' => (kind === 'permission' ? 'decision' : kind)),
-)
+// 5. Execution Questions (`POST /api/factory/questions/:questionId` & `GET /api/factory/questions`)
+export const factoryQuestionKind = en(['context', 'decision', 'external'])
 export type FactoryQuestionKind = Infer<typeof factoryQuestionKind>
 
 export const factoryQuestionStatus = en([
@@ -216,35 +211,6 @@ export const factoryQuestionReference = o({
   originSessionId: str,
 })
 export type FactoryQuestionReference = Infer<typeof factoryQuestionReference>
-
-export const factoryQuestionDetail = o({
-  id: uuid,
-  issueId: uuid,
-  taskId: uuid,
-  attemptId: opt(uuid),
-  candidateId: nsh(uuid),
-  stage: opt(str),
-  originRunId: opt(uuid),
-  originSessionId: opt(str),
-  originRevision: opt(num),
-  waitingBinding: opt(factoryBinding),
-  kind: factoryQuestionKind,
-  question: str,
-  context: opt(str),
-  options: a(str),
-  status: factoryQuestionStatus,
-  revision: num,
-  reason: nsh(str),
-  expiresAt: nsh(str),
-  answerId: nsh(uuid),
-  answerSource: nsh(str),
-  continuationRunId: nsh(uuid),
-  createdAt: opt(str),
-  reference: factoryQuestionReference,
-  thread: opt(o({ taskId: uuid, originRunId: uuid })),
-  recoverReference: nsh(o({ expectedFailedRunId: uuid, reference: factoryQuestionReference })),
-})
-export type FactoryQuestionDetail = Infer<typeof factoryQuestionDetail>
 
 export const factoryPendingQuestion = o({
   questionId: uuid,
@@ -273,8 +239,6 @@ export type FactoryQuestionAnswerBody = {
   reference: FactoryQuestionReference
   answerId: string
   text: string
-  value?: string
-  sourceEventId?: string
 }
 
 export const factoryQuestionAnswerResult = o({

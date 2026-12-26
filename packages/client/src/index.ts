@@ -108,7 +108,6 @@ export type {
   FactoryPublicStage,
   FactoryQuestionAnswerBody,
   FactoryQuestionAnswerResult,
-  FactoryQuestionDetail,
   FactoryQuestionKind,
   FactoryQuestionReference,
   FactoryQuestionStatus,

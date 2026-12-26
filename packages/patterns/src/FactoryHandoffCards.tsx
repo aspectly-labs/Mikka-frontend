@@ -106,14 +106,13 @@ function QuestionForm({
   const { questionId, reference, options } = question
   const intent = 'answer:' + questionId + ':' + reference.questionRevision + ':'
   const answer = useMutation({
-    mutationFn: ({ text, value }: { text: string; value?: string }) =>
+    mutationFn: (text: string) =>
       api.factoryAnswerQuestion(questionId, {
         reference,
         answerId: intents.keyFor(intent + text),
         text,
-        ...(value ? { value } : {}),
       }),
-    onSuccess: async (_, { text }) => {
+    onSuccess: async (_, text) => {
       intents.clear(intent + text)
       setDraftAnswer('')
       await onMutated?.()
@@ -123,28 +122,26 @@ function QuestionForm({
   return (
     <div data-slot="factory-handoff" data-handoff-kind="question" className="factory-handoff">
       <div className="flex w-full flex-col gap-2 text-xs">
-        <p className="font-medium text-foreground">{question.question}</p>
-        {options.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            {options.map((opt) => (
-              <Button
-                key={opt.value}
-                variant="outline"
-                disabled={answer.isPending}
-                onClick={() => answer.mutate({ text: opt.label, value: opt.value })}
-              >
-                {opt.label}
-              </Button>
-            ))}
-          </div>
-        )}
+        <div className="capy-scroll flex max-h-48 flex-wrap items-start gap-2 overflow-y-auto overscroll-contain">
+          <p className="w-full font-medium wrap-anywhere text-foreground">{question.question}</p>
+          {options.map((opt) => (
+            <Button
+              key={opt.value}
+              variant="outline"
+              disabled={answer.isPending}
+              onClick={() => answer.mutate(opt.label)}
+            >
+              <span className="whitespace-normal wrap-anywhere">{opt.label}</span>
+            </Button>
+          ))}
+        </div>
         <form
           className="flex flex-wrap items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault()
             const trimmed = draftAnswer.trim()
             if (!trimmed || answer.isPending) return
-            answer.mutate({ text: trimmed })
+            answer.mutate(trimmed)
           }}
         >
           <div className="min-w-0 flex-1">
