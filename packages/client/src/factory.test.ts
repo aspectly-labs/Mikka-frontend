@@ -288,7 +288,7 @@ describe('Warp Factory flow & spec approval', () => {
     expect(await api.factoryFlow(IDS.task)).toBeNull()
   })
 
-  it('parses optional spec, candidate, question, approval fields and rejects invalid stages', async () => {
+  it('parses the spec review handoff and rejects invalid stages', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -302,10 +302,6 @@ describe('Warp Factory flow & spec approval', () => {
           stages: ['triage', 'spec'],
           needsYou: { kind: 'spec_review', since: ISO },
           workStatus: 'needs_you',
-          spec: { artifactId: IDS.artifact, version: 1, title: 'Design Spec', summary: 'Split rail tabs' },
-          candidate: { id: IDS.candidate, kind: 'repository', sha: SHA, repository: 'aspectly-labs/Mikka' },
-          question: { questionId: IDS.question, question: 'Proceed?', options: ['Yes', 'No'] },
-          approval: { binding: BINDING, candidateKind: 'repository', evidenceDigest: DIGEST },
           review: null,
           acceptance: null,
           pullRequest: null,
@@ -314,9 +310,8 @@ describe('Warp Factory flow & spec approval', () => {
     )
 
     const flow = await api.factoryFlow(IDS.task)
-    expect(flow?.spec?.title).toBe('Design Spec')
-    expect(flow?.question?.questionId).toBe(IDS.question)
-    expect(flow?.approval?.binding?.revision).toBe(3)
+    expect(flow?.needsYou).toEqual({ kind: 'spec_review', since: ISO })
+    expect(flow?.revision).toBe(2)
 
     vi.stubGlobal(
       'fetch',
@@ -681,125 +676,87 @@ describe('Warp Factory questions', () => {
     originSessionId: 'sess-q1',
   }
 
-  it('fetches pending questions and question detail (404 -> null) and answers with Idempotency-Key', async () => {
-    const calls: { url: string; method: string; headers: Record<string, string>; body?: string }[] = []
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
-        calls.push({
-          url,
-          method: init?.method ?? 'GET',
-          headers: (init?.headers ?? {}) as Record<string, string>,
-          body: typeof init?.body === 'string' ? init.body : undefined,
-        })
-        if (url.includes('?taskId=')) {
-          return Response.json({
-            questions: [
-              {
-                questionId: IDS.question,
-                taskId: IDS.task,
-                runId: IDS.run,
-                status: 'waiting_user',
-                type: 'decision',
-                originalText: 'Use split diff by default?',
-                question: 'Use split diff by default?',
-                header: 'Decision',
-                options: [
-                  { label: 'Split', description: '', value: 'Split' },
-                  { label: 'Unified', description: '', value: 'Unified' },
-                ],
-                multiSelect: false,
-                reference,
-                createdAt: ISO,
-              },
-            ],
-          })
-        }
-        if ((init?.method ?? 'GET') === 'GET') {
-          return Response.json({
-            id: IDS.question,
-            issueId: IDS.issue,
-            taskId: IDS.task,
-            attemptId: IDS.attempt,
-            candidateId: IDS.candidate,
-            stage: 'spec',
-            originRunId: IDS.run,
-            originSessionId: 'sess-q1',
-            originRevision: 3,
-            waitingBinding: BINDING,
-            kind: 'decision',
-            question: 'Use split diff by default?',
-            context: 'Comparing Capy right rail modes',
-            options: ['Split', 'Unified'],
-            status: 'waiting_user',
-            revision: 1,
-            reason: 'Need user preference',
-            expiresAt: null,
-            answerId: null,
-            answerSource: null,
-            continuationRunId: null,
-            createdAt: ISO,
-            reference,
-            thread: { taskId: IDS.task, originRunId: IDS.run },
-            recoverReference: null,
-          })
-        }
-        return Response.json({
-          questionId: IDS.question,
-          continuationRunId: IDS.run,
-          replayed: false,
-          task: { id: IDS.task, issueId: IDS.issue, stage: 'execute', status: 'running', revision: 4 },
-        })
-      }),
-    )
+  const pending = {
+    questionId: IDS.question,
+    taskId: IDS.task,
+    runId: IDS.run,
+    status: 'waiting_user',
+    type: 'decision',
+    originalText: 'Use split diff by default?',
+    question: 'Use split diff by default?',
+    header: 'Decision',
+    options: [
+      { label: 'Split', description: '', value: 'Split' },
+      { label: 'Unified', description: '', value: 'Unified' },
+    ],
+    multiSelect: false,
+    reference,
+    createdAt: ISO,
+  }
+
+  it('uses the pending question reference and the same answer ID on replay', async () => {
+    const receipt = { questionId: IDS.question, continuationRunId: IDS.run }
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ questions: [pending] }))
+      .mockResolvedValueOnce(Response.json({ ...receipt, replayed: false }))
+      .mockResolvedValueOnce(Response.json({ ...receipt, replayed: true }))
+    vi.stubGlobal('fetch', send)
 
     const list = await api.factoryPendingQuestions(IDS.task)
-    expect(list?.questions[0]?.questionId).toBe(IDS.question)
-
-    const q = await api.factoryQuestion(IDS.question)
-    expect(q?.options).toEqual(['Split', 'Unified'])
-    expect(q?.reference).toEqual(reference)
-
-    const answer = await api.factoryAnswerQuestion(
-      IDS.question,
-      { reference, answerId: IDS.event, text: 'Split', value: 'Split' },
-      'idem-answer-1',
-    )
-    expect(answer).toMatchObject({ questionId: IDS.question, continuationRunId: IDS.run, replayed: false })
-    expect(calls[2]).toMatchObject({
-      url: '/mikka/api/factory/questions/' + IDS.question,
-      method: 'POST',
-    })
-    expect(calls[2].headers['X-Mikka-Api-Version']).toBe('1')
-    expect(calls[2].headers['Idempotency-Key']).toBe('idem-answer-1')
-
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json({ error: 'factoryNotFound' }, { status: 404 })),
-    )
-    expect(await api.factoryQuestion(IDS.question)).toBeNull()
-    expect(await api.factoryPendingQuestions(IDS.task)).toBeNull()
+    expect(send.mock.calls[0]).toMatchObject([
+      '/mikka/api/factory/questions?taskId=' + IDS.task,
+      { method: 'GET' },
+    ])
+    const question = list!.questions[0]
+    expect(question).toEqual(pending)
+    const body = { reference: question.reference, answerId: IDS.event, text: question.options[0].label }
+    for (const replayed of [false, true]) {
+      const answer = await api.factoryAnswerQuestion(question.questionId, body)
+      expect(answer).toMatchObject({ ...receipt, replayed })
+      expect(send.mock.calls.at(-1)).toMatchObject([
+        '/mikka/api/factory/questions/' + IDS.question,
+        {
+          method: 'POST',
+          headers: { 'X-Mikka-Api-Version': '1', 'Idempotency-Key': IDS.event },
+          body: JSON.stringify({ reference, answerId: IDS.event, text: 'Split' }),
+        },
+      ])
+    }
+    expect(send).toHaveBeenCalledTimes(3)
   })
 
-  it('normalizes legacy permission question kind to decision', async () => {
+  it('rejects the retired permission kind and distinguishes empty, missing and denied lists', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        Response.json({
-          id: IDS.question,
-          issueId: IDS.issue,
-          taskId: IDS.task,
-          kind: 'permission',
-          question: 'Allow running migrations?',
-          options: ['Allow', 'Deny'],
-          status: 'waiting_user',
-          revision: 1,
-          reference,
-        }),
-      ),
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ questions: [{ ...pending, type: 'permission' }] }))
+        .mockResolvedValueOnce(Response.json({ questions: [] }))
+        .mockResolvedValueOnce(Response.json({ error: 'factoryNotFound' }, { status: 404 }))
+        .mockResolvedValueOnce(Response.json({ error: 'authRequired' }, { status: 401 })),
     )
-    const q = await api.factoryQuestion(IDS.question)
-    expect(q?.kind).toBe('decision')
+    await expect(api.factoryPendingQuestions(IDS.task)).rejects.toMatchObject({
+      issues: [{ code: 'invalid_value', path: ['questions', 0, 'type'] }],
+    })
+    expect(await api.factoryPendingQuestions(IDS.task)).toEqual({ questions: [] })
+    expect(await api.factoryPendingQuestions(IDS.task)).toBeNull()
+    await expect(api.factoryPendingQuestions(IDS.task)).rejects.toMatchObject({ status: 401 })
+  })
+
+  it('preserves the explicit idempotency key and propagates an answer refusal', async () => {
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ error: 'originRejected' }, { status: 403 }))
+    vi.stubGlobal('fetch', send)
+    await expect(
+      api.factoryAnswerQuestion(
+        IDS.question,
+        { reference, answerId: IDS.event, text: 'Split' },
+        'idem-answer-1',
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'originRejected' })
+    expect(send.mock.calls[0][1]?.headers).toMatchObject({ 'Idempotency-Key': 'idem-answer-1' })
   })
 })
 
@@ -969,7 +926,7 @@ describe('Thread Files & Thread Machine', () => {
       () => api.factoryFlow(IDS.task),
       () => api.factoryActivity(IDS.task),
       () => api.factoryApprovalEvidence(IDS.task),
-      () => api.factoryQuestion(IDS.question),
+      () => api.factoryPendingQuestions(IDS.task),
       () => api.threadFiles(IDS.run),
       () => api.threadMachine(IDS.run),
     ]) {

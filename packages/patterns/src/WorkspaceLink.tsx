@@ -77,7 +77,7 @@ export function WorkspaceLink({
 
 export function LinkedThread({ scope, directoryId }: { scope: string; directoryId: string }) {
   const target = useQuery({
-    queryKey: [scope, 'threadLink', directoryId],
+    queryKey: ['threadLink', scope, directoryId],
     queryFn: ({ signal }) => api.resolveThreadId(directoryId, signal),
     gcTime: 0,
     retry: false,

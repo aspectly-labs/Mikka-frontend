@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { api } from './index'
-import { detail, mergeHistory, prepend, type Position } from './thread'
+import { detail, directory, mergeHistory, prepend, type Position } from './thread'
 
 const id = crypto.randomUUID()
 const position: Position = { id, runId: id, seq: -1, lane: 0, at: '2026-12-01T08:00:00.123456Z' }
@@ -70,6 +70,21 @@ it('prepends a fork once, only at the original cursor in the same chain', () => 
   const next = prepend(view, page, position)
   expect(next.chunks).toEqual([chunk])
   expect(prepend(next, page, position)).toBe(next)
+})
+it('only work rows require a persistent identity, never the directory key', () => {
+  const row = { id, title: 'work', state: 'idle', unread: false }
+  const chat = { ...row, kind: 'chat' }
+  const run = { ...row, kind: 'run' }
+  expect(directory.safeParse({ items: [run], cursor: null }).success).toBe(false)
+  const threadId = crypto.randomUUID()
+  const { items } = directory.parse({ items: [chat, { ...run, threadId }], cursor: null })
+  expect(items).toEqual([expect.objectContaining({ directoryId: id, threadId })])
+})
+it('requires a bound detail for the requested thread', async () => {
+  const unbound = { ...view.thread, threadId: null }
+  expect(detail.safeParse({ ...view, thread: unbound }).success).toBe(false)
+  vi.stubGlobal('fetch', async () => Response.json({ version: 1, ok: true, result: view }))
+  await expect(api.thread(crypto.randomUUID())).rejects.toMatchObject({ code: 'threadMismatch' })
 })
 it('round trips the independent directory cursor through a filtered empty page', async () => {
   const cursor = { id, kind: 'run', at: position.at, pinned: false }

@@ -73,7 +73,7 @@ function Queue({ scope, workspace, open, tab }: Props & { tab: InboxTab }) {
   const intents = useIntentKey()
   const [task, select] = useState<string>()
   const states = useTaskStates(scope, workspace, !!task)
-  const thread = useMutation({ mutationFn: (directoryId: string) => open({ directoryId }) })
+  const thread = useMutation({ mutationFn: (runId: string) => open({ runId }) })
   const list = useInfiniteQuery({
     queryKey: [scope, 'inbox', tab],
     initialPageParam: null as string | null,

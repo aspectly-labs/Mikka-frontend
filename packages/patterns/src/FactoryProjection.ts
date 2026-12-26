@@ -1,6 +1,5 @@
 import type {
   Detail,
-  FactoryBinding,
   FactoryCompletion,
   FactoryFlowData,
   FactoryNeedsYouKind,
@@ -38,24 +37,16 @@ export type FactoryHandoffAction =
       kind: 'spec_review'
       taskId: string
       revision: number
-      issueId: string
-      title?: string
-      summary?: string
-      specUrl?: string
     }
   | {
       kind: 'question'
       taskId: string
-      questionId?: string
-      inlineQuestion?: string
-      inlineOptions?: string[]
     }
   | {
       kind: 'pr_review'
       taskId: string
       revision: number
       pullUrl?: string
-      approvalBinding?: FactoryBinding
       deliverable: boolean
       reviewVerdict?: ReviewVerdict | null
     }
@@ -125,17 +116,6 @@ export const ACTIVE_THREAD_STATUSES = new Set(['running', 'queued', 'starting', 
 export const WAITING_THREAD_STATUSES = new Set(['waiting', 'waiting_input', 'paused'])
 const pullPattern = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/
 
-function isSafeLink(url: string | null | undefined): url is string {
-  if (!url) return false
-  return /^https:\/\//i.test(url) || (url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\'))
-}
-
-function isDeliverableFlow(serverFlow: FactoryFlowData): boolean {
-  const candidateKind = serverFlow.approval?.candidateKind ?? serverFlow.candidate?.kind
-  if (candidateKind === 'report' || candidateKind === 'deliverable') return true
-  return Boolean(serverFlow.acceptance && !serverFlow.pullRequest)
-}
-
 function normalizeVisitedStages(serverFlow: FactoryFlowData): FactoryStage[] {
   const visited: FactoryStage[] = []
   for (const stage of serverFlow.stages) {
@@ -184,13 +164,8 @@ function projectServerFactoryFlow(
   const pullUrl = !terminal ? (serverPullOpen ?? fallbackOpenPull) : undefined
   const needsYou = needsYouKind ? needsYouLabel(needsYouKind, pullUrl, serverFlow) : undefined
   const hasDeliveryEvidence =
-    Boolean(
-      serverFlow.pullRequest ||
-      serverFlow.candidate ||
-      serverFlow.acceptance ||
-      serverFlow.review ||
-      serverFlow.spec,
-    ) || stages.some((s) => s === 'spec' || s === 'implement' || s === 'review' || s === 'handoff')
+    Boolean(serverFlow.pullRequest || serverFlow.acceptance || serverFlow.review) ||
+    stages.some((s) => s === 'spec' || s === 'implement' || s === 'review' || s === 'handoff')
 
   let outcome: FactoryOutcome = 'unknown'
   if (completion === 'answered') outcome = 'answer'
@@ -308,29 +283,16 @@ export function resolveFactoryHandoff(
       kind: 'spec_review',
       taskId: serverFlow.id,
       revision: serverFlow.revision,
-      issueId: serverFlow.issueId,
-      title: serverFlow.spec?.title?.trim() || undefined,
-      summary: serverFlow.spec?.summary?.trim() || undefined,
-      specUrl: isSafeLink(serverFlow.spec?.url) ? serverFlow.spec.url : undefined,
     }
-  if (kind === 'question')
-    return {
-      kind: 'question',
-      taskId: serverFlow.id,
-      questionId: serverFlow.question?.questionId,
-      inlineQuestion: serverFlow.question?.question,
-      inlineOptions: serverFlow.question?.options,
-    }
+  if (kind === 'question') return { kind, taskId: serverFlow.id }
   if (kind === 'pr_review') {
-    const approvalBinding = serverFlow.approval?.binding
-    if (!flow.pullUrl && serverFlow.pullRequest?.state === 'closed' && !approvalBinding) return null
+    if (!flow.pullUrl && serverFlow.pullRequest?.state === 'closed') return null
     return {
       kind: 'pr_review',
       taskId: serverFlow.id,
       revision: serverFlow.revision,
       pullUrl: flow.pullUrl,
-      approvalBinding,
-      deliverable: isDeliverableFlow(serverFlow),
+      deliverable: Boolean(serverFlow.acceptance && !serverFlow.pullRequest),
       reviewVerdict: serverFlow.review?.verdict ?? null,
     }
   }

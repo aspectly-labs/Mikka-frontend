@@ -47,10 +47,6 @@ export const factoryApi = {
     restOrNull(fac.factoryPendingQuestions, 'factory/questions?taskId=' + encodeURIComponent(taskId), {
       signal,
     }),
-  factoryQuestion: (questionId: string, signal?: AbortSignal) =>
-    restOrNull(fac.factoryQuestionDetail, 'factory/questions/' + encodeURIComponent(questionId), {
-      signal,
-    }),
   factoryAnswerQuestion: (questionId: string, body: fac.FactoryQuestionAnswerBody, idempotencyKey?: string) =>
     rest(fac.factoryQuestionAnswerResult, 'factory/questions/' + encodeURIComponent(questionId), {
       body,

@@ -10,7 +10,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   terminal_only: '此命令仅限终端使用，请在终端中执行',
   host_owned: '此命令由应用处理，请改用普通消息描述需求',
   threadReplaced: '线程有新的执行，请确认后再停止',
-  missingThreadId: '未找到线程编号，请联系管理员检查数据迁移',
+  runNotFound: '线程不可用',
   threadMismatch: '线程编号不匹配，请从线程列表重新打开',
   agentNoDevice: '设备不可用，请重新选择',
   agentHarnessMissing: '设备缺少所选 Agent',

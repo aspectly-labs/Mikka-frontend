@@ -12,7 +12,6 @@ import {
   type IssueThread,
   type Schedule,
   type TaskPresentationView,
-  type ThreadRow,
 } from '@mikka/client'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { linkId, useIntentKey } from './controls'
@@ -152,8 +151,7 @@ export function summarizeIssueThread(thread: IssueThread): {
   title: string
   statusLabel: string
   tone: SemanticTone
-  canOpen: boolean
-  row: ThreadRow | null
+  view: string | null
 } {
   const effectiveStatus = thread.continuation?.status ?? thread.status
   const title = thread.ownedByCurrentUser
@@ -179,18 +177,8 @@ export function summarizeIssueThread(thread: IssueThread): {
     statusLabel = '已取消'
     tone = 'muted'
   }
-  const canOpen = Boolean(thread.ownedByCurrentUser)
-  const row: ThreadRow | null = canOpen
-    ? {
-        directoryId: thread.id,
-        threadId: thread.threadId ?? null,
-        title,
-        botId: thread.detail?.botId ?? null,
-        state: effectiveStatus,
-        unread: false,
-      }
-    : null
-  return { title, statusLabel, tone, canOpen, row }
+  const view = thread.ownedByCurrentUser && thread.threadId ? 'thread:' + thread.threadId : null
+  return { title, statusLabel, tone, view }
 }
 
 export function getAutomationPrompt(definition: Schedule['definition']): string {

@@ -166,10 +166,10 @@ it('uses the same in-app thread target for queued and live desktop clicks', asyn
 it('projects existing directory rows into the main tray without fetching or resolving legacy runs', async () => {
   const request = install({})
   const update = vi.fn()
-  const rows = Array.from({ length: 7 }, (_, i) => ({
+  const rows = Array.from({ length: 7 }, () => ({
     title: 'x'.repeat(400),
     directoryId: crypto.randomUUID(),
-    threadId: i ? crypto.randomUUID() : null,
+    threadId: crypto.randomUUID(),
     state: 'waiting',
     unread: false,
   }))
@@ -182,7 +182,7 @@ it('projects existing directory rows into the main tray without fetching or reso
     waiting: 9999,
     hasMore: true,
     threads: rows
-      .slice(1, 6)
+      .slice(0, 5)
       .map((row) => ({ title: 'x'.repeat(300), href: '/?view=thread%3A' + row.threadId })),
   })
   await updateDesktopTray()

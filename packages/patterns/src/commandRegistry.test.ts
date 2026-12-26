@@ -15,7 +15,6 @@ function createFixture(overrides?: { dark?: boolean }) {
   const openSettings = vi.fn()
   const openView = vi.fn()
   const openSettingsSection = vi.fn<(section: CommandSettingsSectionId) => void>()
-  const openThread = vi.fn()
 
   const items = commandRegistry({
     actions: {
@@ -25,7 +24,6 @@ function createFixture(overrides?: { dark?: boolean }) {
       openSettings,
       openView,
       openSettingsSection,
-      openThread,
     },
     shortcuts: {
       'task.create': 'KeyC',
@@ -45,16 +43,12 @@ function createFixture(overrides?: { dark?: boolean }) {
     ],
     threads: [
       {
-        directoryId: 'dir-1',
         threadId: '00000000-0000-4000-8000-000000000010',
         title: '校对文档',
-        state: 'idle',
       },
       {
-        directoryId: 'dir-2',
         threadId: '00000000-0000-4000-8000-000000000012',
         title: '修复构建超时',
-        state: 'working',
       },
     ],
   })
@@ -68,7 +62,6 @@ function createFixture(overrides?: { dark?: boolean }) {
       openSettings,
       openView,
       openSettingsSection,
-      openThread,
     },
   }
 }
@@ -113,7 +106,7 @@ describe('commandRegistry', () => {
       'bot:00000000-0000-4000-8000-000000000002',
       'tab:thread:00000000-0000-4000-8000-000000000010',
       'tab:new:00000000-0000-4000-8000-000000000011',
-      'thread:dir-2',
+      'thread:00000000-0000-4000-8000-000000000012',
     ])
   })
 
@@ -151,10 +144,8 @@ describe('commandRegistry', () => {
     byId.get('bot:00000000-0000-4000-8000-000000000002')?.run()
     expect(spies.openView).toHaveBeenCalledWith('bot:00000000-0000-4000-8000-000000000002')
 
-    byId.get('thread:dir-2')?.run()
-    expect(spies.openThread).toHaveBeenCalledWith(
-      expect.objectContaining({ directoryId: 'dir-2', title: '修复构建超时' }),
-    )
+    byId.get('thread:00000000-0000-4000-8000-000000000012')?.run()
+    expect(spies.openView).toHaveBeenLastCalledWith('thread:00000000-0000-4000-8000-000000000012')
   })
 
   it('supports Chinese, English, keyword, multi-token, and fuzzy subsequence matching', () => {
@@ -172,7 +163,7 @@ describe('commandRegistry', () => {
       expect.arrayContaining(['action:toggle-theme', 'settings:appearance']),
     )
     expect(filterCommands(items, '校对文档')[0]?.id).toBe('tab:thread:00000000-0000-4000-8000-000000000010')
-    expect(filterCommands(items, '修复构建')[0]?.id).toBe('thread:dir-2')
+    expect(filterCommands(items, '修复构建')[0]?.id).toBe('thread:00000000-0000-4000-8000-000000000012')
     expect(filterCommands(items, 'blng').map((i) => i.id)).toContain('settings:billing')
     expect(filterCommands(items, '外观 个人')[0]?.id).toBe('settings:appearance')
     expect(filterCommands(items, 'nonexistent-xyz')).toEqual([])

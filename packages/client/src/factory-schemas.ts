@@ -199,25 +199,6 @@ export const factoryAcceptanceMedia = o({
 })
 export type FactoryAcceptanceMedia = Infer<typeof factoryAcceptanceMedia>
 
-export const factoryFlowSpec = o({
-  artifactId: opt(str),
-  version: opt(num),
-  title: nsh(str),
-  summary: nsh(str),
-  url: nsh(str),
-})
-export type FactoryFlowSpec = Infer<typeof factoryFlowSpec>
-
-export const factoryFlowCandidate = o({
-  id: opt(uuid),
-  kind: opt(factoryCandidateKind),
-  sha: nsh(str),
-  repository: nsh(str),
-  environment: nsh(str),
-  scope: nsh(str),
-})
-export type FactoryFlowCandidate = Infer<typeof factoryFlowCandidate>
-
 export const factoryFlowReview = o({
   verdict: nul(reviewVerdict),
   candidateId: nul(uuid),
@@ -242,21 +223,6 @@ export const factoryFlowPullRequest = o({
 })
 export type FactoryFlowPullRequest = Infer<typeof factoryFlowPullRequest>
 
-export const factoryFlowQuestion = o({
-  questionId: uuid,
-  question: opt(str),
-  status: opt(str),
-  options: opt(a(str)),
-})
-export type FactoryFlowQuestion = Infer<typeof factoryFlowQuestion>
-
-export const factoryFlowApproval = o({
-  binding: opt(factoryBinding),
-  candidateKind: opt(factoryCandidateKind),
-  evidenceDigest: opt(str),
-})
-export type FactoryFlowApproval = Infer<typeof factoryFlowApproval>
-
 export const factoryFlowData = o({
   version: lit(2),
   id: uuid,
@@ -268,13 +234,9 @@ export const factoryFlowData = o({
   needsYou: nsh(factoryNeedsYou),
   completion: nsh(factoryCompletion),
   workStatus: userWorkStatus,
-  spec: nsh(factoryFlowSpec),
-  candidate: nsh(factoryFlowCandidate),
   review: nsh(factoryFlowReview),
   acceptance: nsh(factoryFlowAcceptance),
   pullRequest: nsh(factoryFlowPullRequest),
-  question: nsh(factoryFlowQuestion),
-  approval: nsh(factoryFlowApproval),
 })
 export type FactoryFlowData = Infer<typeof factoryFlowData>
 

@@ -78,7 +78,6 @@ function useWorkThreadData(threadId: string, scope: string) {
         client.invalidateQueries({ queryKey: [scope, 'factoryActivity', factoryTaskId] }),
         client.invalidateQueries({ queryKey: [scope, 'factoryApproval', factoryTaskId] }),
         client.invalidateQueries({ queryKey: [scope, 'factoryQuestions', factoryTaskId] }),
-        client.invalidateQueries({ queryKey: [scope, 'factoryQuestion'] }),
       )
     }
     if (issueId) tasks.push(client.invalidateQueries({ queryKey: [scope, 'taskPresentation', issueId] }))
@@ -171,16 +170,13 @@ function useWorkThreadMutations(
   const intents = useIntentKey()
   const older = useMutation({
     mutationFn: (before: Position) => api.olderThread(threadId, before),
-    onSuccess: async (page, before) => {
-      await client.cancelQueries({ queryKey: key })
-      const current = client.getQueryData<Detail>(key)
-      if (!current) return
-      const next = prepend(current, page, before)
-      if (next !== current) {
-        if (log.current) anchor.current = log.current.scrollHeight - log.current.scrollTop
-        client.setQueryData(key, next)
-      }
-      await client.invalidateQueries({ queryKey: key })
+    onSuccess: (page, before) => {
+      const current = client.getQueryState<Detail>(key)
+      if (current?.status !== 'success' || current.fetchStatus !== 'idle') return
+      const next = prepend(current.data!, page, before)
+      if (next === current.data) return
+      if (log.current) anchor.current = log.current.scrollHeight - log.current.scrollTop
+      client.setQueryData(key, next)
     },
   })
   const mutationKey = [scope, 'reply', threadId]

@@ -54,7 +54,7 @@ export type CommandGroup = {
   items: CommandItem[]
 }
 
-export type CommandThreadRef = Pick<ThreadRow, 'directoryId' | 'threadId' | 'title' | 'state'>
+type CommandThreadRef = Pick<ThreadRow, 'threadId' | 'title'>
 
 export type CommandRegistryContext = {
   actions: {
@@ -64,7 +64,6 @@ export type CommandRegistryContext = {
     openSettings: () => void
     openView: (view: string) => void
     openSettingsSection: (section: CommandSettingsSectionId) => void
-    openThread: (thread: CommandThreadRef) => void
   }
   shortcuts?: Partial<Record<ShortcutAction, string>>
   dark?: boolean
@@ -301,23 +300,24 @@ export function buildRecentCommands({
     )
   }
   for (const thread of threads) {
-    const viewId = thread.threadId ? 'thread:' + thread.threadId : undefined
-    if (viewId && seenViews.has(viewId)) continue
-    if (viewId) seenViews.add(viewId)
-    items.push(threadCommand(thread, actions.openThread))
+    const item = threadCommand(thread, actions.openView)
+    if (seenViews.has(item.id)) continue
+    seenViews.add(item.id)
+    items.push(item)
   }
   return items
 }
 
-export function threadCommand(thread: CommandThreadRef, open: (ref: CommandThreadRef) => void) {
+export function threadCommand(thread: CommandThreadRef, open: (view: string) => void) {
+  const view = 'thread:' + thread.threadId
   const label = thread.title || '工作线程'
   return makeCommand(
-    'thread:' + thread.directoryId,
+    view,
     'recent',
     label,
     'thread',
     ['thread', '工作线程', label],
-    () => open(thread),
+    () => open(view),
     '工作线程',
   )
 }
