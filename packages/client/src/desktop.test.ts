@@ -276,7 +276,7 @@ it('resumes signed OAuth requests only through the same-server authorize endpoin
     '?sig=old&exp=1&client_id=client&state=abc&prompt=login&next=//invalid&ba_error=1&resource=x&resource=y'
   expect(browserLogin('/mikka/sign-in', request)).toEqual({
     kind: 'login',
-    path: '/api/auth/oauth2/authorize?client_id=client&state=abc&resource=x&resource=y',
+    path: '/mikka/api/auth/oauth2/authorize?client_id=client&state=abc&resource=x&resource=y',
   })
   expect(browserLogin('/sign-in', request + '&client_id=other')).toEqual({ kind: 'invalid' })
   expect(browserLogin('/sign-up', request)).toEqual({ kind: 'login', path: '/' })
@@ -324,4 +324,13 @@ it.each(['https:', 'mikka:'])('defers device setup to the Electron bridge on %s'
   vi.stubGlobal('window', { mikka: { app: { runtime: 'electron' }, ssh: { autoLocal } } })
   await localDeviceSetup()?.()
   expect(autoLocal).toHaveBeenCalledExactlyOnceWith()
+})
+
+it.each(['', '/mikka'])('keeps API callbacks on the server from mount %s', (base) => {
+  const callback = '/api/integrations/composio/callback'
+  expect(browserLogin('/sign-in', '?next=' + callback, base)).toMatchObject({ path: '/mikka' + callback })
+  expect(browserLogin('/sign-in', '?next=/settings', base)).toMatchObject({ path: base + '/settings' })
+  expect(browserLogin('/sign-in', '?client_id=c&sig=proof', base)).toMatchObject({
+    path: '/mikka/api/auth/oauth2/authorize?client_id=c',
+  })
 })

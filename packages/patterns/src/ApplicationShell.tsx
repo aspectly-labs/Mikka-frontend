@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useLocation, useMatches } from '@tanstack/react-router'
+import { useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react-router'
 import { Auth, BrowserLogin, LOADING_FALLBACK } from './AuthControls'
 import {
   api,
@@ -40,7 +40,8 @@ const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Plann
 
 export function ApplicationShell() {
   const { pathname } = useLocation()
-  const login = isDesktop() ? null : browserLogin(pathname, location.search)
+  const base = useRouter().basepath.replace(/\/$/, '')
+  const login = isDesktop() ? null : browserLogin(pathname, location.search, base)
   const [upgradeError, setUpgradeError] = useState<unknown>(null)
   const client = useQueryClient()
 
@@ -85,7 +86,10 @@ export function ApplicationShell() {
         登录请求无效或邀请已过期。
       </main>
     )
-  if (login) return <BrowserLogin key={login.path} login={login} register={pathname.endsWith('/sign-up')} />
+  if (login)
+    return (
+      <BrowserLogin base={base} key={login.path} login={login} register={pathname.endsWith('/sign-up')} />
+    )
   return <WorkspaceSession />
 }
 

@@ -2259,12 +2259,12 @@ test('signed-in Composio returns use the exact server callback after login or re
 }) => {
   await mockWorkspace(page)
   const callback = '/api/integrations/composio/callback'
-  await page.route('**' + callback, (route) =>
+  await page.route('**/mikka' + callback, (route) =>
     route.fulfill({ contentType: 'text/plain', body: 'Connected' }),
   )
   for (const action of ['sign-in', 'sign-up']) {
     await page.goto('/' + action + '?next=' + encodeURIComponent(callback))
-    await expect(page).toHaveURL(callback)
+    await expect(page).toHaveURL('/mikka' + callback)
     await expect(page.locator('body')).toHaveText('Connected')
   }
 })

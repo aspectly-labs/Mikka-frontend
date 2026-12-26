@@ -178,7 +178,7 @@ function handoff(query: URLSearchParams) {
 
 const invitation = /^\/(invite|organization-invite)\/([a-f0-9]{64})$/
 
-export function browserLogin(pathname: string, search: string) {
+export function browserLogin(pathname: string, search: string, base = '') {
   const path = pathname.replace(/^\/mikka(?=\/)/, '').replace(/^\/(?:en|zh-CN)(?=\/)/, '')
   if (path === '/device' || path === '/oauth/consent')
     return { kind: path === '/device' ? 'device' : 'consent', path: path + search, search } as const
@@ -204,20 +204,14 @@ export function browserLogin(pathname: string, search: string) {
         name.startsWith('ba_')
       )
         query.delete(name)
-    return { kind: 'login', path: '/api/auth/oauth2/authorize?' + query } as const
+    return { kind: 'login', path: '/mikka/api/auth/oauth2/authorize?' + query } as const
   }
   const targets = query.getAll('next')
   const next = targets.length === 1 ? targets[0] : '/'
-  // The callback reads the in-progress connection from its own server-side cookie.
-  return {
-    kind: 'login',
-    path:
-      next === '/api/integrations/composio/callback' ||
-      invitation.test(next) ||
-      /^\/(?:settings)?(?:\?[\w&=:%.-]+)?$/.test(next)
-        ? next
-        : '/',
-  } as const
+  // API destinations stay under the backend mount even when the UI is served at /.
+  if (next === '/api/integrations/composio/callback') return { kind: 'login', path: '/mikka' + next } as const
+  const allowed = invitation.test(next) || /^\/(?:settings)?(?:\?[\w&=:%.-]+)?$/.test(next)
+  return { kind: 'login', path: base + (allowed ? next : '/') } as const
 }
 
 export function browserSignIn(mode: BrowserSignIn['mode'], addAccount: boolean, provider?: Provider) {

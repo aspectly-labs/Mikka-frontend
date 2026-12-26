@@ -1,6 +1,6 @@
 import { lazy, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import {
   api,
   ApiError,
@@ -323,11 +323,10 @@ export const LOADING_FALLBACK = (
 
 type Login = Exclude<ReturnType<typeof browserLogin>, null | { kind: 'invalid' }>
 
-export function BrowserLogin({ login, register }: { login: Login; register: boolean }) {
+export function BrowserLogin({ login, register, base }: { login: Login; register: boolean; base: string }) {
   usePersonalPreferences()
   const desktop = login.kind === 'confirm' && login.target === 'desktop' ? login : undefined
   const [another, setAnother] = useState(!!desktop?.addAccount)
-  const base = useRouter().basepath.replace(/\/$/, '')
   const expected = useRef<string | null>(null)
   const client = useQueryClient()
   const identity = useQuery({
@@ -343,8 +342,8 @@ export function BrowserLogin({ login, register }: { login: Login; register: bool
     },
   })
   useEffect(() => {
-    if (login.kind === 'login' && identity.isSuccess && identity.data) location.replace(base + login.path)
-  }, [base, login.kind, login.path, identity.isSuccess, identity.data])
+    if (login.kind === 'login' && identity.isSuccess && identity.data) location.replace(login.path)
+  }, [login.kind, login.path, identity.isSuccess, identity.data])
   if (identity.error) return <Notice error={identity.error} retry={identity.refetch} />
   if (identity.isPending) return LOADING_FALLBACK
   if (login.kind === 'invite')
