@@ -1,10 +1,12 @@
-import { useEffect } from 'react'
+import { lazy, useEffect } from 'react'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import { api, type Account } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Notice } from './controls'
 import { useWorkspaceSession, type Drafts, type TabState } from './useWorkspaceController'
+
+export const ArtifactDetailDrawer = lazy(() => import('./ArtifactDetailDrawer'))
 
 export function workspaceLinkTarget(account: Account, id: string | undefined, drafts: Drafts) {
   if (!id || !account.accounts[0].choices.some((choice) => choice.id === id)) return 'missing'
@@ -71,4 +73,16 @@ export function WorkspaceLink({
       </Link>
     </main>
   )
+}
+
+export function LinkedThread({ scope, directoryId }: { scope: string; directoryId: string }) {
+  const target = useQuery({
+    queryKey: [scope, 'threadLink', directoryId],
+    queryFn: ({ signal }) => api.resolveThreadId(directoryId, signal),
+    gcTime: 0,
+    retry: false,
+  })
+  if (target.isError) return <Notice error={target.error} retry={target.refetch} />
+  if (target.isPending) return <p role="status">正在打开线程…</p>
+  return <Navigate to="/" search={{ view: 'thread:' + target.data }} replace />
 }

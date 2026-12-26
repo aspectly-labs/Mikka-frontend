@@ -32,7 +32,7 @@ export type ServerControls = {
 
 type Remote = Pick<ServerInfo, 'url' | 'name' | 'version' | 'signIn'>
 type Directory = {
-  siteLinkKind(url: URL): 'authentication' | 'github' | null
+  siteLinkKind(url: URL): 'authentication' | 'github' | 'workspace' | null
   readConnectedFrame(path: string, signal: AbortSignal): Promise<string>
   openConnectedAsset(path: string, kind: 'frame' | 'download'): Promise<void>
   liveAllowed(url: string): boolean

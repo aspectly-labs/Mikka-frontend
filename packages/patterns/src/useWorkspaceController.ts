@@ -6,7 +6,6 @@ import {
   selectedWebServer,
   onDesktopThreadClick,
   updateDesktopTray,
-  watchWorkspace,
   type Account,
   type Connection,
   type Detail,
@@ -14,6 +13,8 @@ import {
 import type { CommandSettingsSectionId } from './commandRegistry'
 import type { Draft } from './Composer'
 import {
+  linkId,
+  linkedResource,
   matchesShortcut,
   openView,
   SHORTCUT_ACTIONS,
@@ -22,7 +23,7 @@ import {
   useReportZone,
   type PersonalPreferencesController,
 } from './controls'
-import { shouldInvalidateWorkspaceQuery } from './liveInvalidation'
+import { useWorkspaceLiveSync } from './liveInvalidation'
 import { pages } from './NavigationSidebar'
 import type { useScheduleActions } from './schedule'
 
@@ -33,10 +34,12 @@ type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 
 
 export const SEED_DRAFT: Draft = { text: '' }
 
-const valid = (view: unknown): view is string =>
-  typeof view === 'string' &&
-  (pages.some(([key]) => key === view) ||
-    /^(home|settings|(thread|bot|new):[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(view))
+function valid(view: unknown): view is string {
+  if (typeof view !== 'string') return false
+  if (view === 'home' || view === 'settings' || pages.some(([key]) => key === view)) return true
+  const colon = view.indexOf(':')
+  return ['thread', 'bot', 'new'].includes(view.slice(0, colon)) && !!linkId(view.slice(colon + 1))
+}
 
 function restore(scope: string) {
   try {
@@ -59,25 +62,23 @@ function workspaceDestination(workspaceId: unknown, label: string, current: stri
 export function useWorkspaceTabs(scope: string, workspace: string) {
   const [initial] = useState(() => restore(scope))
   const pathname = useLocation({ select: (l) => l.pathname })
-  const search = useSearch({ strict: false }) as {
-    view?: string
-    section?: string
-    app?: string
-    workspace?: unknown
-    workspaceId?: unknown
-  }
+  const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
   const settings = pathname.endsWith('/settings')
   const app = search.app === 'slack' ? 'Slack' : search.app === 'github' ? 'GitHub' : undefined
   const plugin = search.section === 'plugins' && !!app
   const integrations = settings && (search.section === 'connections' || search.section === 'integrations')
+  const resource = settings || plugin || valid(search.view) ? undefined : linkedResource(search)
   const linkedWorkspace =
     settings && search.section === 'billing'
       ? workspaceDestination(search.workspace, '查看账单', workspace)
       : app && (integrations || (plugin && search.app === 'slack'))
         ? workspaceDestination(plugin ? search.workspaceId : search.workspace, '查看 ' + app, workspace)
-        : undefined
+        : resource
+          ? workspaceDestination(search.workspace, '打开链接', workspace)
+          : undefined
   const navigate = useNavigate()
-  const active = plugin || settings ? 'settings' : valid(search.view) ? search.view : initial.active
+  const active =
+    plugin || settings ? 'settings' : valid(search.view) ? search.view : (resource?.view ?? initial.active)
   const [order, setOrder] = useState(initial.tabs)
   const [closed, setClosed] = useState<string[]>([])
   const tabs = order.includes(active) ? order : [...order, active]
@@ -109,6 +110,7 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
     replace,
     settingsSection: plugin ? 'integrations' : search.section,
     linkedWorkspace,
+    resource,
   }
 }
 
@@ -133,43 +135,6 @@ function useSidebarPreference(scope: string, narrow: boolean, openNav: () => voi
     }
   }
   return { sidebar, toggleSidebar }
-}
-
-function useWorkspaceLiveSync(
-  scope: string,
-  workspace: string,
-  client: QueryClient,
-  connect: (status: Connection) => void,
-) {
-  useEffect(() => {
-    return watchWorkspace(
-      workspace,
-      (events) => {
-        void client.invalidateQueries({
-          predicate: (query) =>
-            shouldInvalidateWorkspaceQuery({
-              queryKey: query.queryKey,
-              scope,
-              workspace,
-              events,
-              getChat: () => client.getQueryData(query.queryKey),
-              getTaskList: () => client.getQueryData([scope, 'tasks']),
-              getThreadDetail: (id) => client.getQueryData<Detail>([scope, 'thread', id]),
-              findThreadDetailByRun: (id) =>
-                client
-                  .getQueriesData<Detail>({ queryKey: [scope, 'thread'] })
-                  .map(([, data]) => data)
-                  .find(
-                    (data) =>
-                      data?.thread.latestRunId === id ||
-                      data?.live?.runs.some((r) => r.workspaceId === workspace && r.id === id),
-                  ),
-            }),
-        })
-      },
-      connect,
-    )
-  }, [workspace, scope, client, connect])
 }
 
 type ShortcutHandlers = {

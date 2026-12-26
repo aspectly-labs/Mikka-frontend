@@ -1,5 +1,6 @@
-import type { Chat, Detail, TaskPage } from '@mikka/client'
-import type { InfiniteData } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { watchWorkspace, type Connection, type Chat, type Detail, type TaskPage } from '@mikka/client'
+import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 
 export type WorkspaceLiveEvent = { kind: string; id: string; rev?: number }
 
@@ -163,4 +164,41 @@ export function shouldInvalidateWorkspaceQuery({
   return events.some(
     (e) => matchesThreadEvent(e, id, workspace, detail) && (key !== 'thread' || !covers(detail?.live, e)),
   )
+}
+
+export function useWorkspaceLiveSync(
+  scope: string,
+  workspace: string,
+  client: QueryClient,
+  connect: (status: Connection) => void,
+) {
+  useEffect(() => {
+    return watchWorkspace(
+      workspace,
+      (events) => {
+        void client.invalidateQueries({
+          predicate: (query) =>
+            shouldInvalidateWorkspaceQuery({
+              queryKey: query.queryKey,
+              scope,
+              workspace,
+              events,
+              getChat: () => client.getQueryData(query.queryKey),
+              getTaskList: () => client.getQueryData([scope, 'tasks']),
+              getThreadDetail: (id) => client.getQueryData<Detail>([scope, 'thread', id]),
+              findThreadDetailByRun: (id) =>
+                client
+                  .getQueriesData<Detail>({ queryKey: [scope, 'thread'] })
+                  .map(([, data]) => data)
+                  .find(
+                    (data) =>
+                      data?.thread.latestRunId === id ||
+                      data?.live?.runs.some((r) => r.workspaceId === workspace && r.id === id),
+                  ),
+            }),
+        })
+      },
+      connect,
+    )
+  }, [workspace, scope, client, connect])
 }

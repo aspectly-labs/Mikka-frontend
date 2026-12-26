@@ -200,12 +200,13 @@ export const coreApi = {
       ],
       idempotencyKey,
     ),
-  async resolveThreadId(directoryId: string) {
+  async resolveThreadId(directoryId: string, signal?: AbortSignal) {
     // Rows awaiting backfill may only use the directory key for this read.
     const { thread } = await rpc(
       z.object({ thread: z.object({ threadId: z.nullish(z.uuid()) }) }),
       'agents.getIssueThread',
       [null, directoryId],
+      signal,
     )
     if (!thread.threadId) throw new ApiError(409, 'missingThreadId')
     return thread.threadId

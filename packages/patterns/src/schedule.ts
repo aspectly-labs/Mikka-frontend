@@ -14,13 +14,25 @@ import {
   type TaskPresentationView,
   type ThreadRow,
 } from '@mikka/client'
-import { useIntentKey } from './controls'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { linkId, useIntentKey } from './controls'
 import {
   ACTIVE_THREAD_STATUSES,
   WAITING_THREAD_STATUSES,
   factoryCompletionLabel,
   factoryStageLabel,
 } from './FactoryProjection'
+
+export function usePlanningSelection(key: 'issue' | 'automation') {
+  const search = useSearch({ strict: false }) as Record<string, unknown>
+  const navigate = useNavigate()
+  const selected = linkId(search[key])
+  function select(id?: string) {
+    const view = key === 'issue' ? 'tasks' : 'automations'
+    void navigate({ to: '/', search: { view, [key]: id }, replace: true })
+  }
+  return [selected, select] as const
+}
 
 export type AutomationStatusFilter = 'all' | 'active' | 'paused'
 export type SemanticTone = 'working' | 'attention' | 'success' | 'destructive' | 'neutral' | 'muted'

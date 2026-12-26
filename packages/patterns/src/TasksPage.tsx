@@ -13,6 +13,7 @@ import {
   resolveTaskState,
   type StateOption,
   type TaskListRow,
+  usePlanningSelection,
 } from './schedule'
 
 export type TaskStatusFilter = 'all' | 'todo' | 'doing' | 'review' | 'done'
@@ -266,7 +267,7 @@ export function useTaskStates(scope: string, workspace: string, enabled = true) 
 }
 
 export function TasksPage({ scope, workspace, open }: { scope: string; workspace: string; open?: OpenView }) {
-  const [selected, select] = useState<string>()
+  const [selected, select] = usePlanningSelection('issue')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
   const [priorityFilter, setPriorityFilter] = useState<TaskPriorityFilter>('all')

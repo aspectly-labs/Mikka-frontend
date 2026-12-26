@@ -35,7 +35,7 @@ import {
   type WorkspaceController,
 } from './useWorkspaceController'
 import { DesktopOffline } from './DesktopOffline'
-import { WorkspaceLink } from './WorkspaceLink'
+import { LinkedThread, WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
@@ -288,6 +288,8 @@ function WorkspaceScreen({
   ctrl: WorkspaceController
 }) {
   const { active } = ctrl
+  if (tabState.resource?.directoryId)
+    return <LinkedThread scope={scope} directoryId={tabState.resource.directoryId} />
   if (active === 'settings')
     return (
       <Suspense fallback={LOADING_FALLBACK}>

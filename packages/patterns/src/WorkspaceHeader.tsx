@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react'
+import { Suspense, type ReactNode } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { Button, Input, Modal } from '@mikka/ui'
 import { PanelLeft, RefreshCw, Search } from 'lucide-react'
 import { CommandPalette } from './CommandPalette'
@@ -76,8 +78,20 @@ export function WorkspaceModals({
   ctrl: WorkspaceController
   nav: ReactNode
 }) {
+  const navigate = useNavigate()
+  const artifact = tabState.resource?.artifact
   return (
     <>
+      {artifact && (
+        <Suspense fallback={<p role="status">正在打开文件…</p>}>
+          <ArtifactDetailDrawer
+            key={artifact}
+            scope={scope}
+            artifactId={artifact}
+            close={() => void navigate({ to: '/', search: { view: ctrl.active }, replace: true })}
+          />
+        </Suspense>
+      )}
       {ctrl.modal === 'palette' && (
         <CommandPalette
           scope={scope}
