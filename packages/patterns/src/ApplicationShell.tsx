@@ -90,6 +90,7 @@ export function ApplicationShell() {
 type Login = Exclude<ReturnType<typeof browserLogin>, null | { kind: 'invalid' }>
 
 function BrowserLogin({ login, register }: { login: Login; register: boolean }) {
+  usePersonalPreferences()
   const [another, setAnother] = useState(login.kind === 'confirm' && login.addAccount)
   const base = useRouter().basepath.replace(/\/$/, '')
   const expected = useRef<string | null>(null)

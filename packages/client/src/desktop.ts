@@ -24,20 +24,40 @@ type Host = {
 
 export const isDesktop = () => globalThis.location?.protocol === 'mikka:'
 
+type Preload = {
+  bundled: Host
+  notifications: {
+    onClick(listener: (href: string) => void): () => void
+    consumePendingClick(): Promise<string | null>
+  }
+}
+
 function preload() {
-  if (isDesktop() && location.host === 'app')
-    return (window as Window & { mikka?: { bundled?: Host } }).mikka?.bundled
+  if (isDesktop() && location.host === 'app') return (window as Window & { mikka?: Preload }).mikka
 }
 
 export function desktop() {
   if (!isDesktop()) return
-  const host = preload()
+  const host = preload()?.bundled
   if (!host) throw new ApiError(503, 'desktop_preload_unavailable')
   return host
 }
 
 export function onDesktopSessionChanged(listener: () => void) {
-  return preload()?.onSessionChanged(listener)
+  return preload()?.bundled?.onSessionChanged(listener)
+}
+
+export function onDesktopThreadClick(open: (view: string) => void) {
+  const notifications = preload()?.notifications
+  if (!notifications) return
+  const visit = (href: string | null) => {
+    if (!href?.startsWith('/?')) return
+    const view = new URLSearchParams(href.slice(2)).get('view')
+    if (view?.startsWith('thread:')) open(view)
+  }
+  const unsubscribe = notifications.onClick(visit)
+  void notifications.consumePendingClick().then(visit)
+  return unsubscribe
 }
 
 const identity = z.nullable(z.object({ user: z.object({ id: z.string().check(z.minLength(1)) }) }))

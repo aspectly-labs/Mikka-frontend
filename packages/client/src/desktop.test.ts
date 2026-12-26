@@ -1,5 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { api, desktopHandoff, registerFromDesktop, watchWorkspace, onDesktopSessionChanged } from './index'
+import {
+  api,
+  desktopHandoff,
+  registerFromDesktop,
+  watchWorkspace,
+  onDesktopSessionChanged,
+  onDesktopThreadClick,
+} from './index'
 
 const workspace = { id: crypto.randomUUID(), name: 'Example', kind: 'team' }
 const owner = crypto.randomUUID()
@@ -30,6 +37,27 @@ it('fails closed without a desktop preload, and ignores a bridge on ordinary web
     '/mikka/api/workspace/switcher',
     expect.objectContaining({ credentials: 'same-origin' }),
   )
+})
+
+it('uses the same in-app thread target for queued and live desktop clicks', async () => {
+  const onClick = vi.fn<(visit: (href: string) => void) => () => void>().mockReturnValue(vi.fn())
+  const first = 'thread:' + crypto.randomUUID()
+  const next = 'thread:' + crypto.randomUUID()
+  const consumePendingClick = vi.fn(async () => '/?view=' + encodeURIComponent(first))
+  vi.stubGlobal('window', { mikka: { notifications: { onClick, consumePendingClick } } })
+  const open = vi.fn()
+  vi.stubGlobal('location', { protocol: 'https:', host: 'app' })
+  expect(onDesktopThreadClick(open)).toBeUndefined()
+  vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
+  const off = onDesktopThreadClick(open)
+  await Promise.resolve()
+  const visit = onClick.mock.calls[0][0]
+  visit('https://example.test/?view=' + next)
+  visit('/?view=settings')
+  visit('/?view=' + next)
+  expect(open.mock.calls).toEqual([[first], [next]])
+  expect(consumePendingClick).toHaveBeenCalledTimes(1)
+  expect(off).toBe(onClick.mock.results[0].value)
 })
 
 it('delegates authentication to main and verifies owner before using the switcher', async () => {

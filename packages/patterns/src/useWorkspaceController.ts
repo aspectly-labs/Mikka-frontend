@@ -1,7 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
-import { api, watchWorkspace, type Account, type Connection, type Detail } from '@mikka/client'
+import {
+  api,
+  onDesktopThreadClick,
+  watchWorkspace,
+  type Account,
+  type Connection,
+  type Detail,
+} from '@mikka/client'
 import type { CommandSettingsSectionId } from './commandRegistry'
 import type { Draft } from './Composer'
 import {
@@ -45,6 +52,13 @@ export function useWorkspaceTabs(scope: string) {
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as { view?: string; section?: string }
   const navigate = useNavigate()
+  useEffect(
+    () =>
+      onDesktopThreadClick((view) => {
+        if (valid(view)) void navigate({ to: '/', search: { view } })
+      }),
+    [navigate],
+  )
   const active = pathname.endsWith('/settings')
     ? 'settings'
     : valid(search.view)

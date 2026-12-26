@@ -7,6 +7,7 @@ import { workspaceApi } from './workspace-api'
 
 export {
   onDesktopSessionChanged,
+  onDesktopThreadClick,
   isDesktop,
   browserLogin,
   desktopHandoff,
