@@ -193,10 +193,8 @@ export function MembersPanel({
       )}
 
       {data && renderPendingInvitations(data.invitations, isAdmin, revoke)}
-      {isTeam && isAdmin && !detail.error && (
-        <PausedBots key={scope} scope={scope} workspaceId={workspaceId} />
-      )}
-      <OrganizationPanel key={scope} scope={scope} />
+      {isTeam && isAdmin && !detail.error && <PausedBots scope={scope} workspaceId={workspaceId} />}
+      <OrganizationPanel scope={scope} />
     </section>
   )
 }

@@ -2411,6 +2411,9 @@ test('only team admins can confirm takeover of a paused Bot, independently of pe
 
   viewer.role = 'admin'
   await members()
+  await expect(button(page, '接管')).toBeVisible()
+  await button(page, '撤销邀请').click()
+  await expect(page.getByText('pending@example.test')).toHaveCount(0)
   await button(page, '接管').click()
   const dialog = page.getByRole('dialog', { name: '接管 ' + paused.name })
   await expect(dialog).toContainText('使用你的资源')
