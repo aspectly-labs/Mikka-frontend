@@ -5,15 +5,11 @@ import { pullDetailApi } from './pull-detail'
 import { settingsApi } from './settings-api'
 import { workspaceApi } from './workspace-api'
 
+export { type ServerInfo, type ServerState, type ServerProbe, type ServerControls } from './servers'
 export {
-  type DesktopServer,
-  type ServerState,
-  type ServerProbe,
-  type ServerControls,
-  desktopServers,
-  desktopLoginTarget,
+  serverControls,
   localDeviceSetup,
-  onDesktopSessionChanged,
+  onSessionChanged,
   onDesktopThreadClick,
   isDesktop,
   serverOrigin,
@@ -22,6 +18,7 @@ export {
   browserSignIn,
   type Provider,
 } from './desktop'
+export { selectedWebServer } from './servers'
 export { deviceAuthorization } from './device-authorization'
 export { recoverPassword } from './password-recovery'
 export { oauthConsent } from './oauth-consent'

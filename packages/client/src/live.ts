@@ -2,6 +2,7 @@ import * as z from 'zod/mini'
 import { ApiError } from './error'
 import { desktop } from './desktop'
 import { rest } from './transport'
+import { webTransport } from './servers'
 
 const ticket = z.object({
   url: z.nullable(z.string()),
@@ -75,6 +76,8 @@ async function prepare(
     timeoutMs: 15000,
   })
   if (signal.aborted || !value.url || !value.protocol || !value.expiresAt) return null
+  const directory = webTransport()
+  if (directory && !directory.liveAllowed(value.url)) return null
   const url = new URL(value.url)
   if (
     url.protocol !== 'wss:' &&

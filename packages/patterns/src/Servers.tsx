@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { desktopServers, type DesktopServer, type ServerControls, type ServerState } from '@mikka/client'
+import { serverControls, type ServerInfo, type ServerControls, type ServerState } from '@mikka/client'
 import { Button, Input, Modal } from '@mikka/ui'
 import { ConfirmActionModal, Notice } from './controls'
 import { Block, CardList, Field, Row } from './settings/shared'
@@ -21,7 +21,7 @@ function ServerProbe({
   pending,
 }: {
   servers: ServerControls
-  choose: (server: DesktopServer) => void
+  choose: (server: ServerInfo) => void
   pending: boolean
 }) {
   const [address, setAddress] = useState('')
@@ -67,7 +67,7 @@ function ServerProbe({
 
 type Props = { servers?: ServerControls; manage?: boolean; addAccount?: () => void }
 
-export default function Servers({ servers = desktopServers(), manage, addAccount }: Props) {
+export default function Servers({ servers = serverControls(), manage, addAccount }: Props) {
   if (!servers) return null
   return <ServerSelection servers={servers} manage={manage} addAccount={addAccount} />
 }
@@ -75,7 +75,7 @@ export default function Servers({ servers = desktopServers(), manage, addAccount
 function ServerSelection({ servers, manage, addAccount }: Props & { servers: ServerControls }) {
   const client = useQueryClient()
   const [choosing, setChoosing] = useState(false)
-  const [leaving, setLeaving] = useState<DesktopServer>()
+  const [leaving, setLeaving] = useState<ServerInfo>()
   const queryKey = ['servers']
   const state = useQuery({ queryKey, queryFn: () => servers.state() })
   const change = useMutation({
@@ -98,8 +98,11 @@ function ServerSelection({ servers, manage, addAccount }: Props & { servers: Ser
   const { current, target, servers: known } = state.data
   const shown = manage ? current : target
   // Web opens its authentication popup synchronously in this click.
-  const choose = (server: DesktopServer) => change.mutate(servers.select(server.cloud ? null : server.url))
-  const label = (server: DesktopServer) => (server.cloud ? 'Mikka Cloud' : server.name || server.url)
+  const choose = (server: ServerInfo, userId?: string) =>
+    change.mutate(
+      userId ? servers.select(server.url, userId) : servers.select(server.cloud ? null : server.url),
+    )
+  const label = (server: ServerInfo) => (server.cloud ? 'Mikka Cloud' : server.name || server.url)
   const edit = (
     <Button variant="outline" onClick={() => setChoosing(true)}>
       更改服务器
@@ -134,9 +137,20 @@ function ServerSelection({ servers, manage, addAccount }: Props & { servers: Ser
             <CardList>
               {known.map((server) => (
                 <Row key={server.url} title={label(server)} meta={server.url}>
-                  <Button disabled={change.isPending} onClick={() => choose(server)}>
-                    选择
-                  </Button>
+                  <div className="grid gap-2">
+                    {server.users?.map((user) => (
+                      <Button
+                        key={user.id}
+                        disabled={change.isPending}
+                        onClick={() => choose(server, user.id)}
+                      >
+                        {user.email}
+                      </Button>
+                    ))}
+                    <Button disabled={change.isPending} onClick={() => choose(server)}>
+                      {server.users?.length ? '登录其他账号' : '选择'}
+                    </Button>
+                  </div>
                 </Row>
               ))}
             </CardList>

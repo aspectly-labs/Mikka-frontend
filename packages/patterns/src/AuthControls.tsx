@@ -8,7 +8,8 @@ import {
   browserSignIn,
   isDesktop,
   type Provider,
-  serverOrigin,
+  serverControls,
+  selectedWebServer,
 } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { ArrowRight } from 'lucide-react'
@@ -17,6 +18,7 @@ import { Invitation, Logo, Notice, usePersonalPreferences } from './controls'
 declare const __MIKKA_TURNSTILE_SITE_KEY__: string
 
 const SignupChallenge = lazy(() => import('./SignupChallenge'))
+const Servers = lazy(() => import('./Servers'))
 const TwoFactor = lazy(() => import('./TwoFactor'))
 
 type Step = 'email' | 'password' | 'signup' | 'sso'
@@ -25,18 +27,16 @@ type LoginProps = {
   back?: () => void
   register?: boolean
   provider?: Provider
+  siteOnly?: boolean
 }
 
-function useLogin({ done, back, register, provider }: LoginProps) {
-  const config = useQuery({
-    queryKey: ['signInConfig'],
-    queryFn: ({ signal }) => api.signInConfig(signal),
-  })
+type Methods = Awaited<ReturnType<typeof api.signInConfig>>
+function useLogin({ done, back, register, provider }: LoginProps, providers: Methods) {
   const [step, setStep] = useState<Step>(register ? 'signup' : 'email')
   const [email, setEmail] = useState('')
   const [token, setToken] = useState<string | null>(null)
   const [intent, setIntent] = useState(() => crypto.randomUUID())
-  const signup = step === 'signup' && config.data?.emailEnabled
+  const signup = step === 'signup' && providers.emailEnabled
   const siteKey = signup && !isDesktop() && __MIKKA_TURNSTILE_SITE_KEY__
   const external = useMutation({
     mutationFn: (method: Provider | 'sso' | 'sign-up' | 'sign-in') => {
@@ -48,13 +48,8 @@ function useLogin({ done, back, register, provider }: LoginProps) {
   })
   const started = useRef(false)
   const begin = external.mutate
-  const providers = config.data
   useEffect(() => {
-    if (
-      !provider ||
-      !providers?.[provider === 'github' ? 'githubEnabled' : 'googleEnabled'] ||
-      started.current
-    )
+    if (!provider || !providers[provider === 'github' ? 'githubEnabled' : 'googleEnabled'] || started.current)
       return
     started.current = true
     begin(provider)
@@ -91,12 +86,12 @@ function useLogin({ done, back, register, provider }: LoginProps) {
   function submit(form: HTMLFormElement) {
     if (pending || needsChallenge) return
     if (step === 'sso') return begin('sso')
-    if (!providers?.emailEnabled) return
+    if (!providers.emailEnabled) return
     if (step === 'email') return change('password')
     credentials.mutate(form)
   }
   return {
-    config,
+    origin: providers.origin,
     step,
     signup,
     email,
@@ -166,7 +161,7 @@ function Credentials({ login }: { login: ReturnType<typeof useLogin> }) {
       )}
       {passwordStep &&
         (isDesktop() ? (
-          <a href={serverOrigin() + '/mikka/forgot-password'} target="_blank" rel="noreferrer">
+          <a href={login.origin + '/mikka/forgot-password'} target="_blank" rel="noreferrer">
             忘记密码？
           </a>
         ) : (
@@ -196,14 +191,46 @@ function Credentials({ login }: { login: ReturnType<typeof useLogin> }) {
 }
 
 export function Auth(props: LoginProps) {
+  const remote = props.siteOnly ? null : selectedWebServer()
+  const config = useQuery({
+    queryKey: ['signInConfig'],
+    queryFn: ({ signal }) => api.signInConfig(signal),
+    enabled: !remote,
+  })
+  const login = useMutation({ mutationFn: (attempt: Promise<void>) => attempt })
+  const selector = !props.siteOnly && serverControls() && <Servers />
+  if (remote || config.error)
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-84 flex-col justify-center gap-4 p-6">
+        {remote && (
+          <>
+            <h1 className="text-xl font-medium">登录自托管服务器</h1>
+            <Button
+              variant="primary"
+              disabled={login.isPending}
+              onClick={() => login.mutate(api.remoteLogin())}
+            >
+              使用浏览器登录
+            </Button>
+            <Notice error={login.error} />
+          </>
+        )}
+        {config.error && <Notice error={config.error} retry={config.refetch} />}
+        {selector}
+        {props.back && <Button onClick={props.back}>返回当前账号</Button>}
+      </main>
+    )
+  if (config.isPending) return <main role="status">正在打开 Mikka…</main>
+  return <LoginForm key={config.data.origin} loginProps={props} providers={config.data} />
+}
+
+function LoginForm({ providers, loginProps: props }: { loginProps: LoginProps; providers: Methods }) {
   const { done, back } = props
-  const login = useLogin(props)
-  const { credentials, config, pending, step, signup, begin, change } = login
+  const login = useLogin(props, providers)
+  const { credentials, pending, step, signup, begin, change } = login
   if (credentials.data && typeof credentials.data !== 'string')
     return <TwoFactor methods={credentials.data.twoFactorMethods} done={done} back={login.edit} />
-  if (config.error) return <Notice error={config.error} retry={config.refetch} />
-  if (config.isPending) return <main role="status">正在打开 Mikka…</main>
-  const { emailEnabled, githubEnabled, googleEnabled } = config.data
+  const { emailEnabled, githubEnabled, googleEnabled } = providers
   const title =
     step === 'sso'
       ? '企业单点登录'
@@ -261,6 +288,7 @@ export function Auth(props: LoginProps) {
             )}
             {login.external.isError && <p role="alert">无法启动登录，请核对登录方式后重试。</p>}
           </form>
+          {!props.siteOnly && !pending && serverControls() && <Servers />}
         </div>
       </section>
     </main>
@@ -374,5 +402,5 @@ export function BrowserLogin({ login, register, base }: { login: Login; register
     client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['browserIdentity'] })
   }
-  return <Auth done={signedIn} register={register} provider={desktop?.provider} />
+  return <Auth siteOnly done={signedIn} register={register} provider={desktop?.provider} />
 }

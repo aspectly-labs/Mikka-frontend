@@ -1,6 +1,7 @@
 import * as z from 'zod/mini'
 import { desktop, isDesktop } from './desktop'
 import { ApiError } from './error'
+import { webTransport } from './servers'
 import { envelope } from './contracts'
 
 type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
@@ -66,15 +67,12 @@ async function readFailure(response: Response) {
   }
 }
 
-const serverTransport = Symbol.for('mikka.web.server-transport')
-type Browser = typeof globalThis & { [serverTransport]?: (response: Response) => boolean }
-
 export async function readApi(path: string, options: RestOptions & { noContent?: boolean }) {
   const response = await fetchApi(path, options)
   const refusal = response.ok ? null : await readFailure(response)
   const text = response.ok && !options.noContent ? await response.text() : null
   // A server or workspace switch can race the body, including an error body.
-  const current = (globalThis as Browser)[serverTransport]
+  const current = webTransport()
   if (
     current &&
     !path.startsWith('auth/') &&

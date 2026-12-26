@@ -8,7 +8,7 @@ import {
   browserLogin,
   isDesktop,
   localDeviceSetup,
-  onDesktopSessionChanged,
+  onSessionChanged,
   type Account,
   type ThreadRow,
 } from '@mikka/client'
@@ -46,7 +46,7 @@ export function ApplicationShell() {
   const client = useQueryClient()
 
   useEffect(() => {
-    const unsubscribe = onDesktopSessionChanged(() => {
+    const unsubscribe = onSessionChanged(() => {
       void client.cancelQueries()
       client.setQueryData(['account'], null)
       void client.resetQueries({ queryKey: ['account'] })

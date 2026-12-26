@@ -1,6 +1,7 @@
 import * as z from 'zod/mini'
-import { authenticateDesktop, desktop, desktopUser, type Provider } from './desktop'
+import { authenticateDesktop, desktop, desktopUser, desktopLoginTarget, type Provider } from './desktop'
 import { ApiError } from './error'
+import { selectedWebServer, webTransport } from './servers'
 import * as work from './thread'
 import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
 import { bot, chat, commands, environments, message, modelMenu, modelOrder, switcher } from './contracts'
@@ -76,12 +77,23 @@ export const coreApi = {
   // Workspace RPC can be routed to a different, selected self-hosted account.
   handoffSession: (signal?: AbortSignal) =>
     rest(browserSession, 'auth/get-session?disableCookieCache=true', { signal }),
-  signInConfig: (signal: AbortSignal) =>
-    rest(
-      z.object({ emailEnabled: z.boolean(), githubEnabled: z.boolean(), googleEnabled: z.boolean() }),
-      'desktop/config',
-      { signal },
-    ),
+  async signInConfig(signal: AbortSignal) {
+    const { origin, methods } = await desktopLoginTarget()
+    const enabled =
+      methods ??
+      (await rest(
+        z.object({ emailEnabled: z.boolean(), githubEnabled: z.boolean(), googleEnabled: z.boolean() }),
+        'desktop/config',
+        { signal },
+      ))
+    return { origin, ...enabled }
+  },
+  async remoteLogin() {
+    const directory = webTransport()
+    const target = selectedWebServer()
+    if (!directory || !target) throw new ApiError(409, 'web_connection_session_changed')
+    return directory.signInToServer(target, true)
+  },
   async providerLogin(input: { provider: Provider } | { email: string }, idempotencyKey: string) {
     const resume = new URL(location.href)
     resume.hash = ''
@@ -264,10 +276,11 @@ export const coreApi = {
   async account(signal?: AbortSignal) {
     try {
       const host = desktop()
-      const user = host && (await desktopUser(host))
+      const user = host ? await desktopUser(host) : webTransport()?.getSnapshot().account?.user.id
       if (host && !user) return null
       const account = await rest(switcher, 'workspace/switcher', { signal })
-      if (user && account.currentAccountId !== user) throw new ApiError(409, 'desktop_session_changed')
+      if (user && account.currentAccountId !== user)
+        throw new ApiError(409, host ? 'desktop_session_changed' : 'web_connection_session_changed')
       return account
     } catch (error) {
       if (ApiError.isSessionExpired(error)) return null
@@ -304,7 +317,11 @@ export const coreApi = {
   async signOut(idempotencyKey?: string) {
     const host = desktop()
     if (host) return host.signOut()
+    const directory = webTransport()
+    if (directory && selectedWebServer()) return directory.signOut()
+    const session = directory?.getSnapshot()
     await request('auth/sign-out', { body: {}, idempotencyKey })
+    if (directory && directory.getSnapshot() === session) await directory.switchServer(null)
   },
   createWorkspace: (name: string, idempotencyKey?: string) =>
     mutateRpc(workspaceResult, 'workspace.createWorkspace', [name], idempotencyKey),

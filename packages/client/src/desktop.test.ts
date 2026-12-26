@@ -1,16 +1,16 @@
+import { desktopLoginTarget } from './desktop'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   api,
   ApiError,
   browserLogin,
   localDeviceSetup,
-  desktopServers,
-  desktopLoginTarget,
+  serverControls,
   openDesktopIntegration,
   serverOrigin,
   browserSignIn,
   watchWorkspace,
-  onDesktopSessionChanged,
+  onSessionChanged,
   onDesktopThreadClick,
 } from './index'
 
@@ -131,7 +131,7 @@ it('delegates authentication to main and verifies owner before using the switche
   expect(signInEmail).toHaveBeenCalledWith({ email: 'a@example.test', password: 'test' })
   await api.signOut()
   expect(signOut).toHaveBeenCalledOnce()
-  onDesktopSessionChanged(vi.fn())?.()
+  onSessionChanged(vi.fn())?.()
   expect(unsubscribe).toHaveBeenCalledOnce()
   expect(request).not.toHaveBeenCalled()
   request.mockResolvedValueOnce(Response.json(account))
@@ -348,7 +348,7 @@ it('uses discovery only for a different sign-in target, including the built-in s
   const state = vi.fn().mockResolvedValue({ current, target: current })
   const server = { state, probe: vi.fn() }
   install({ server }, 'https:')
-  expect(desktopServers()).toBeUndefined()
+  expect(serverControls()).toBeUndefined()
   const request = install({ server })
   expect(await desktopLoginTarget()).toEqual({ origin: 'https://cloud.example.test' })
   state.mockResolvedValue({ current, target: remote })

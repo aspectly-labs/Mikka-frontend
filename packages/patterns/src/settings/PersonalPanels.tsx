@@ -1,6 +1,6 @@
 import { lazy, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, desktopServers, type Account } from '@mikka/client'
+import { api, isDesktop, serverControls, type Account } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown, Globe, LogOut, UserPlus } from 'lucide-react'
 import {
@@ -223,7 +223,7 @@ export function AccountPanel({
           退出登录
         </Button>
       </div>
-      {desktopServers() && <Servers manage addAccount={addAccount} />}
+      {serverControls() && <Servers manage addAccount={isDesktop() ? addAccount : undefined} />}
     </section>
   )
 }
