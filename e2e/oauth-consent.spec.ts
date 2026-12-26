@@ -22,12 +22,11 @@ for (const action of ['允许', '拒绝', '会话变更']) {
     await page.route('**/mikka/api/**', (route) => {
       const request = route.request()
       const url = new URL(request.url())
-      if (url.pathname === '/mikka/api/rpc' && request.postDataJSON().action === 'desktop.session')
+      if (url.pathname === '/mikka/api/auth/get-session' && request.method() === 'GET')
         return route.fulfill({
           json: {
-            version: 1,
-            ok: true,
-            result: { user: { id: 'owner', email: 'owner@example.test' }, session: { id: session } },
+            user: { id: 'owner', email: 'owner@example.test' },
+            session: { id: session },
           },
         })
       if (

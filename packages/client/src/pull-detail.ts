@@ -20,7 +20,7 @@ import {
   type ZodMiniType,
   type infer as Infer,
 } from 'zod/mini'
-import { fetchApi, readFailure, rest } from './transport'
+import { readApi, rest } from './transport'
 
 const str = string()
 const nonEmpty = string().check(minLength(1))
@@ -250,11 +250,11 @@ export type PullThreadResolveResult = Infer<typeof pullThreadResolveResult>
 const PULLS = 'integrations/github/repositories/pulls/'
 
 async function pullPost<T>(schema: ZodMiniType<T>, path: string, body: unknown, idempotencyKey?: string) {
-  const response = await fetchApi(PULLS + path, { body, idempotencyKey, timeoutMs: 60_000 })
-  if (response.ok) return schema.parse(await response.json())
-  const { failure, error } = await readFailure(response)
+  const result = await readApi(PULLS + path, { body, idempotencyKey, timeoutMs: 60_000 })
+  if ('data' in result) return schema.parse(result.data)
+  const { failure, error } = result
   if (
-    (response.status === 403 || response.status === 404 || response.status === 409) &&
+    (error.status === 403 || error.status === 404 || error.status === 409) &&
     (failure?.kind === 'refused' || failure?.kind === 'needs_confirm')
   ) {
     const parsed = schema.safeParse(failure)

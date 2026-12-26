@@ -281,3 +281,38 @@ it('resumes signed OAuth requests only through the same-server authorize endpoin
   expect(browserLogin('/sign-in', request + '&client_id=other')).toEqual({ kind: 'invalid' })
   expect(browserLogin('/sign-up', request)).toEqual({ kind: 'login', path: '/' })
 })
+
+it.each([200, 401, 426])(
+  'discards a response completed after a workspace switch (HTTP %d)',
+  async (status) => {
+    const { request } = await import('./transport')
+    let current = true
+    let pending!: ReadableStreamDefaultController<Uint8Array>
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        pending = controller
+      },
+    })
+    const response = new Response(body, { status })
+    const check = vi.fn(() => current)
+    vi.stubGlobal(Symbol.for('mikka.web.server-transport'), check)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+    const result = request('rpc', { body: {} })
+    await vi.waitFor(() => expect(response.bodyUsed).toBe(true))
+    current = false
+    pending.enqueue(new TextEncoder().encode('{"ok":true}'))
+    pending.close()
+    await expect(result).rejects.toMatchObject({ code: 'web_connection_session_changed' })
+    expect(check).toHaveBeenCalledWith(response)
+  },
+)
+
+it('keeps registration proof out of password sign-in and the JSON body', async () => {
+  const send = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ user: { id: owner } })))
+  vi.stubGlobal('fetch', send)
+  await api.authenticate('user@example.test', 'passphrase', 'Name', 'create', 'proof')
+  await api.authenticate('user@example.test', 'passphrase', undefined, 'retry', 'proof')
+  expect(send.mock.calls[0][1].headers['x-turnstile-token']).toBe('proof')
+  expect(send.mock.calls[0][1].body).not.toContain('proof')
+  expect(send.mock.calls[1][1].headers).not.toHaveProperty('x-turnstile-token')
+})

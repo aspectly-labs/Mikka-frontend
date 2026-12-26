@@ -291,9 +291,8 @@ export function BotChat({
         commands={commands.data?.commands}
         working={working}
         stop={() => stop.mutate()}
-        disabled={
-          admitting || stop.isPending || retry.isPending || (!working && (!chat.enabled || !!history.error))
-        }
+        disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
+        sendDisabled={!chat.enabled}
         draft={pending ? { text: '' } : draft}
         update={(patch) => {
           turn.reset()

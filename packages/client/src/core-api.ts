@@ -53,7 +53,17 @@ export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?
 }
 
 const requiredText = z.string().check(z.minLength(1))
-const signedIn = z.object({ user: z.object({ id: z.string() }) })
+const signedIn = z.object({ user: z.object({ id: requiredText }) })
+const passwordResponse = z.union([
+  signedIn,
+  z.object({ twoFactorRedirect: z.literal(true), twoFactorMethods: z.array(requiredText) }),
+])
+
+// Rejected login credentials do not expire another account already open in the app.
+function loginFailure(error: unknown): never {
+  if (error instanceof ApiError && error.status === 401) throw new ApiError(400, error.code, error.requestId)
+  throw error
+}
 const browserSession = z.nullable(
   z.object({
     user: z.object({ id: requiredText, email: requiredText }),
@@ -62,14 +72,10 @@ const browserSession = z.nullable(
 )
 
 export const coreApi = {
-  async handoffSession(signal?: AbortSignal) {
-    try {
-      return await rpc(browserSession, 'desktop.session', [], signal)
-    } catch (error) {
-      if (ApiError.isSessionExpired(error)) return null
-      throw error
-    }
-  },
+  // Confirm the browser cookie used by this server's authorization endpoints.
+  // Workspace RPC can be routed to a different, selected self-hosted account.
+  handoffSession: (signal?: AbortSignal) =>
+    rest(browserSession, 'auth/get-session?disableCookieCache=true', { signal }),
   signInConfig: (signal: AbortSignal) =>
     rest(z.object({ emailEnabled: z.boolean() }), 'desktop/config', { signal }),
   modelOrder: (workspace: string, signal: AbortSignal) =>
@@ -242,7 +248,13 @@ export const coreApi = {
       throw error
     }
   },
-  async authenticate(email: string, password: string, name?: string, idempotencyKey?: string) {
+  async authenticate(
+    email: string,
+    password: string,
+    name?: string,
+    idempotencyKey?: string,
+    turnstileToken?: string,
+  ) {
     const host = desktop()
     if (host) {
       if (name !== undefined) throw new ApiError(400, 'desktop_signup_unsupported')
@@ -250,15 +262,17 @@ export const coreApi = {
     }
     const signup = name !== undefined
     if (signup && !name.trim()) throw new ApiError(400)
-    const { user } = await rest(signedIn, signup ? 'auth/sign-up/email' : 'auth/sign-in/email', {
+    const result = await rest(passwordResponse, signup ? 'auth/sign-up/email' : 'auth/sign-in/email', {
       body: { email, password, name },
       idempotencyKey,
-    }).catch((error: unknown) => {
-      // An invalid password when adding another account does not expire the current one.
-      if (error instanceof ApiError && error.status === 401)
-        throw new ApiError(400, error.code, error.requestId)
-      throw error
-    })
+      turnstileToken: signup ? turnstileToken : undefined,
+    }).catch(loginFailure)
+    return 'user' in result ? result.user.id : result
+  },
+  async verifyTwoFactor(method: 'totp' | 'backup-code', code: string) {
+    const { user } = await rest(signedIn, 'auth/two-factor/verify-' + method, { body: { code } }).catch(
+      loginFailure,
+    )
     return user.id
   },
   async signOut(idempotencyKey?: string) {

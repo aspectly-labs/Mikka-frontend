@@ -11,11 +11,12 @@ type RestOptions = {
   signal?: AbortSignal
   idempotencyKey?: string
   timeoutMs?: number
+  turnstileToken?: string
 }
 
-export function fetchApi(
+function fetchApi(
   path: string,
-  { body, signal, idempotencyKey, method, timeoutMs = 30000 }: RestOptions,
+  { body, signal, idempotencyKey, method, turnstileToken, timeoutMs = 30000 }: RestOptions,
 ) {
   const httpMethod: HttpMethod = method ?? (body === undefined ? 'GET' : 'POST')
   const mutating = httpMethod !== 'GET'
@@ -23,6 +24,7 @@ export function fetchApi(
   const headers: Record<string, string> = { 'X-Mikka-Api-Version': '1' }
   if (!native) headers['X-Mikka-Rpc'] = '1'
   if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (turnstileToken) headers['x-turnstile-token'] = turnstileToken
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   else if (mutating && path !== 'rpc') headers['Idempotency-Key'] = crypto.randomUUID()
   const endpoint = native && path === 'rpc' ? 'desktop/rpc' : path
@@ -36,7 +38,7 @@ export function fetchApi(
   })
 }
 
-export async function readFailure(response: Response) {
+async function readFailure(response: Response) {
   const failure = await response.json().catch(() => null) // boundary-fallback: non-JSON HTTP error body
   const code =
     typeof failure?.error?.code === 'string'
@@ -64,18 +66,31 @@ export async function readFailure(response: Response) {
   }
 }
 
-export async function request(path: string, options: RestOptions & { noContent?: boolean } = {}) {
+const serverTransport = Symbol.for('mikka.web.server-transport')
+type Browser = typeof globalThis & { [serverTransport]?: (response: Response) => boolean }
+
+export async function readApi(path: string, options: RestOptions & { noContent?: boolean }) {
   const response = await fetchApi(path, options)
-  if (!response.ok) throw (await readFailure(response)).error
-  const headerRequestId = response.headers?.get('x-request-id') ?? ''
-  if (options.noContent) {
-    if (response.status !== 204) throw new ApiError(502, '', headerRequestId)
-    return { data: undefined as unknown, requestId: headerRequestId }
-  }
-  const data = JSON.parse(await response.text(), (_, value) =>
-    value?.$mikka === 'undefined' ? undefined : value,
-  ) as unknown
-  return { data, requestId: headerRequestId }
+  const refusal = response.ok ? null : await readFailure(response)
+  const text = response.ok && !options.noContent ? await response.text() : null
+  // A server or workspace switch can race the body, including an error body.
+  const current = (globalThis as Browser)[serverTransport]
+  if (current && !path.startsWith('auth/') && path !== 'version' && !current(response))
+    throw new ApiError(409, 'web_connection_session_changed')
+  if (refusal) return refusal
+  const requestId = response.headers?.get('x-request-id') ?? ''
+  if (options.noContent && response.status !== 204) throw new ApiError(502, '', requestId)
+  const data: unknown =
+    text === null
+      ? undefined
+      : JSON.parse(text, (_, value) => (value?.$mikka === 'undefined' ? undefined : value))
+  return { data, requestId }
+}
+
+export async function request(path: string, options: RestOptions & { noContent?: boolean } = {}) {
+  const result = await readApi(path, options)
+  if ('error' in result) throw result.error
+  return result
 }
 
 const restFailure = z.object({

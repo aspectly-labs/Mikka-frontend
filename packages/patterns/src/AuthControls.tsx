@@ -6,11 +6,17 @@ import { Button, Input } from '@mikka/ui'
 import { ArrowRight } from 'lucide-react'
 import { Invitation, Logo, Notice, usePersonalPreferences } from './controls'
 
+declare const __MIKKA_TURNSTILE_SITE_KEY__: string
+
+const SignupChallenge = lazy(() => import('./SignupChallenge'))
+const TwoFactor = lazy(() => import('./TwoFactor'))
+
 function renderAuthFields(
   signup: boolean,
   passwordStep: boolean,
   email: string,
   pending: boolean,
+  needsChallenge: boolean,
   error: boolean,
   onEmailChange: (next: string) => void,
   onResetEmail: () => void,
@@ -72,7 +78,7 @@ function renderAuthFields(
           {signup ? '请检查邮箱和密码，或直接登录' : '登录失败，请检查邮箱和密码'}
         </p>
       )}
-      <Button type="submit" variant="primary" disabled={pending}>
+      <Button type="submit" variant="primary" disabled={pending || needsChallenge}>
         {signup ? '创建账号' : passwordStep ? '登录' : '继续'}
         <ArrowRight />
       </Button>
@@ -100,6 +106,9 @@ export function Auth({
   const registration = useMutation({ mutationFn: () => registerFromDesktop(Boolean(back)) })
   const [email, setEmail] = useState('')
   const [passwordStep, setPasswordStep] = useState(false)
+  const [token, setToken] = useState<string | null>(null)
+  const siteKey = signup && !isDesktop() && __MIKKA_TURNSTILE_SITE_KEY__
+  const needsChallenge = !!siteKey && !token
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
   const mutation = useMutation({
     gcTime: 0,
@@ -110,10 +119,24 @@ export function Auth({
         String(data.get('password')),
         signup ? String(data.get('name')).trim() : undefined,
         intentKey,
+        token ?? undefined,
       )
     },
-    onSuccess: done,
+    onSuccess: (result) => {
+      if (typeof result === 'string') return done(result)
+    },
   })
+  if (mutation.data && typeof mutation.data !== 'string')
+    return (
+      <TwoFactor
+        methods={mutation.data.twoFactorMethods}
+        done={done}
+        back={() => {
+          mutation.reset()
+          setIntentKey(crypto.randomUUID())
+        }}
+      />
+    )
   if (config.error) return <Notice error={config.error} retry={config.refetch} />
   if (config.isPending) return <main role="status">正在打开 Mikka…</main>
   if (!config.data.emailEnabled)
@@ -145,7 +168,7 @@ export function Auth({
             className="grid grid-cols-1 gap-4"
             onSubmit={(event) => {
               event.preventDefault()
-              if (mutation.isPending) return
+              if (mutation.isPending || needsChallenge) return
               if (!passwordStep && !signup) setPasswordStep(true)
               else mutation.mutate(event.currentTarget)
             }}
@@ -155,6 +178,7 @@ export function Auth({
               passwordStep,
               email,
               mutation.isPending || registration.isPending,
+              needsChallenge,
               mutation.isError,
               (next) => {
                 setEmail(next)
@@ -174,6 +198,7 @@ export function Auth({
                 else setSignup(!signup)
               },
             )}
+            {siteKey && !mutation.isPending && <SignupChallenge siteKey={siteKey} onToken={setToken} />}
             {registration.isError && <p role="alert">无法打开浏览器，请重试。</p>}
           </form>
         </div>

@@ -69,6 +69,7 @@ async function mockWorkspace(
   order = { location: 'cloud', cloudReady: true },
   options?: {
     startInTeam?: boolean
+    chatEnabled?: boolean
     withExtraBot?: boolean
     linearEnabled?: boolean
   },
@@ -122,11 +123,11 @@ async function mockWorkspace(
       return route.fulfill({ json: { user: { id: user } } })
     }
     if (path.endsWith('/desktop/config')) return route.fulfill({ json: { emailEnabled: true } })
+    if (path.endsWith('/auth/get-session'))
+      return route.fulfill({
+        json: signedIn ? { user: { id: user, email: 'test@example.test' }, session: { id: 'active' } } : null,
+      })
     if (!signedIn) return route.fulfill({ status: 401 })
-    if (path.endsWith('/rpc') && request.postDataJSON().action === 'desktop.session') {
-      const result = { user: { id: user, email: 'test@example.test' }, session: { id: 'active' } }
-      return route.fulfill({ json: { version: 1, ok: true, result } })
-    }
     if (path.endsWith('/auth/sign-out')) {
       signedIn = false
       return route.fulfill({ json: { success: true } })
@@ -232,7 +233,14 @@ async function mockWorkspace(
       'bots.listBotsForWorkspace': [bot],
       'bots.listBotEnvironments': { environments: [] },
       'coordinator.syncCoordinatorChat': {
-        chat: { botId: bot.id, items: [], working: false, enabled: true, error: null, artifacts: {} },
+        chat: {
+          botId: bot.id,
+          items: [],
+          working: false,
+          enabled: options?.chatEnabled ?? true,
+          error: null,
+          artifacts: {},
+        },
       },
       'coordinator.getBotCommands': {
         commands: [{ name: 'help', description: '帮助', _meta: { source: 'test' } }],
@@ -908,6 +916,17 @@ test('overflow holds only hidden tabs and keeps the selected tab visible after r
   await page.setViewportSize({ width: 1440, height: 820 })
   await expect(overflow).toHaveCount(0)
   await accessible(page)
+})
+
+test('the composer keeps a local draft without sending while the Bot is unavailable', async ({ page }) => {
+  await mockWorkspace(page, true, undefined, { chatEnabled: false })
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toContainText('暂时无法发送')
+  const draft = page.getByRole('textbox', { name: '消息', exact: true })
+  await draft.fill('稍后发送')
+  await expect(button(page, '发送')).toBeDisabled()
+  await draft.press('Enter')
+  await expect(draft).toHaveValue('稍后发送')
 })
 
 test('Bot and adjacent thread keep independent drafts across resource tabs and responsive changes', async ({
@@ -2033,7 +2052,9 @@ test('desktop signup authenticates a new account before confirmation', async ({ 
 
 test('desktop identity failure must not become an anonymous login', async ({ page }) => {
   await mockWorkspace(page)
-  await page.route('**/mikka/api/rpc', (route) => route.fulfill({ status: 503 }))
+  await page.route('**/mikka/api/auth/get-session?disableCookieCache=true', (route) =>
+    route.fulfill({ status: 503 }),
+  )
   const query = desktopQuery()
   await page.goto('/sign-in?' + query)
   await expect(page.getByRole('alert')).toBeVisible()
@@ -2046,9 +2067,9 @@ test('desktop handoff refuses a replaced browser session even for the same user'
   await page.goto('/sign-in?' + desktopQuery())
   const confirm = page.getByTestId('desktop-continue')
   await expect(confirm).toBeVisible()
-  await page.route('**/mikka/api/rpc', (route) => {
+  await page.route('**/mikka/api/auth/get-session?disableCookieCache=true', (route) => {
     const result = { user: { id: user, email: 'test@example.test' }, session: { id: 'changed' } }
-    return route.fulfill({ json: { version: 1, ok: true, result } })
+    return route.fulfill({ json: result })
   })
   await confirm.click()
   await expect(page.getByRole('alert')).toContainText('无法确认此账号')
@@ -2084,7 +2105,6 @@ for (const organization of [false, true]) {
       await page.route(organization ? '**/organization-invitations/accept' : '**/api/rpc', (route) => {
         const req = route.request()
         const body = req.postDataJSON()
-        if (!organization && body.action === 'desktop.session') return route.fallback()
         if (organization) expect(body).toEqual({ token })
         else expect(body).toMatchObject({ action: 'workspace.acceptWorkspaceInvitation', args: [token] })
         attempts.push(req.headers()['idempotency-key'])

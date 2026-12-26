@@ -19,6 +19,7 @@ function serveMount({ config, middlewares }: ViteDevServer | PreviewServer) {
 
 export default defineConfig(({ mode }) => {
   const {
+    MIKKA_PUBLIC_TURNSTILE_SITE_KEY: siteKey = '',
     MIKKA_API_ORIGIN: target,
     MIKKA_PREVIEW_ORIGIN: preview,
     MIKKA_WEB_BASE: base = '/',
@@ -33,6 +34,7 @@ export default defineConfig(({ mode }) => {
   const eveRoot = normalizePath(dirname(client.resolve('eve/package.json'))) + '/'
   return {
     base,
+    define: { __MIKKA_TURNSTILE_SITE_KEY__: JSON.stringify(siteKey) },
     plugins: [
       {
         name: 'eve-shared-zod',

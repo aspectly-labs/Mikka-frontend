@@ -12,7 +12,7 @@ const query = new URLSearchParams({
   sig: 'fixture+signature',
 }).toString()
 const identity = { session: { id: 'session' }, user: { id: 'user', email: 'owner@example.test' } }
-const session = (result: typeof identity | null = identity) => Response.json({ version: 1, ok: true, result })
+const session = (result: typeof identity | null = identity) => Response.json(result)
 
 function setup() {
   return vi
@@ -37,6 +37,7 @@ it.each([true, false])(
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch.mock.calls[0][0]).toBe('/mikka/api/auth/oauth2/public-client?client_id=app')
     expect(await consent.decide(accept)).toBe(url)
+    expect(fetch.mock.calls[1][0]).toBe('/mikka/api/auth/get-session?disableCookieCache=true')
     const [path, options] = fetch.mock.calls[2]
     expect(path).toBe('/mikka/api/auth/oauth2/consent')
     expect(options?.method).toBe('POST')

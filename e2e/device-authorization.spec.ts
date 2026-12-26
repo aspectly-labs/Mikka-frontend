@@ -9,9 +9,9 @@ async function device(page: Page) {
   await page.route('**/mikka/api/**', (route) => {
     const req = route.request()
     const url = new URL(req.url())
-    if (url.pathname === '/mikka/api/rpc' && req.postDataJSON().action === 'desktop.session') {
+    if (url.pathname === '/mikka/api/auth/get-session' && req.method() === 'GET') {
       const result = { user: { id: 'owner', email: 'owner@example.test' }, session: { id: state.session } }
-      return route.fulfill({ json: { version: 1, ok: true, result } })
+      return route.fulfill({ json: result })
     }
     if (req.method() === 'GET' && url.pathname === '/mikka/api/auth/device') {
       expect(url.search).toBe('?user_code=' + code)
