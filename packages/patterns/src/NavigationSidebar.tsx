@@ -3,24 +3,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, updateDesktopTray, type Account, type Bot, type ThreadRow } from '@mikka/client'
 import { useDirectory, useIntentKey, useViewLink, type OpenView } from './controls'
 import { pages, renderSidebarFooter, renderSidebarHeader, type StateFilter } from './SidebarHeader'
-import { Phase, phases, renderSidebarThreadList } from './SidebarThreadList'
+import { renderSidebarThreadList, type OrganizeInput } from './SidebarThreadList'
 import { useCopyFeedback } from './useCopyFeedback'
 
-export { pages, Phase, phases }
+export { pages }
 
 export function useDirectoryMutation(scope: string, announce?: (message: string) => void) {
   const client = useQueryClient()
   const intents = useIntentKey()
   return useMutation({
-    mutationFn: ({
-      directoryId,
-      field,
-      value,
-    }: {
-      directoryId: string
-      field: 'pinned' | 'archived'
-      value: boolean
-    }) =>
+    mutationFn: ({ directoryId, field, value }: OrganizeInput) =>
       api.setConversationOrganization(
         directoryId,
         field,

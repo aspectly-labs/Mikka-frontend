@@ -20,8 +20,8 @@ import type { StateFilter } from './SidebarHeader'
 
 export const phases = { working: '执行中', waiting: '等待回应', idle: '空闲', failed: '失败' }
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
-type OrganizeInput = { directoryId: string; field: 'pinned' | 'archived'; value: boolean }
-type OrganizeState = { error: unknown; isPending: boolean; mutate: (input: OrganizeInput) => void }
+export type OrganizeInput = { directoryId: string; field: 'pinned' | 'archived'; value: boolean }
+export type OrganizeState = { error: unknown; isPending: boolean; mutate: (input: OrganizeInput) => void }
 type DirectoryState = ReturnType<typeof useDirectory>
 
 export function Phase({ state }: { state: string }) {
@@ -36,52 +36,52 @@ export function Phase({ state }: { state: string }) {
   return <Symbol aria-hidden="true" />
 }
 
-function buildThreadMenuItems(
+export function buildThreadMenuItems(
   item: ThreadRow,
-  open: OpenView,
-  openInSide: ((item: ThreadRow) => void) | undefined,
   organize: OrganizeState,
   copyLink: (view: string) => void,
+  sidebar?: { open: OpenView; openInSide?: (item: ThreadRow) => void },
 ): MenuItems {
-  return [
-    {
+  const copy = {
+    id: 'copy-link',
+    icon: <Copy />,
+    label: '复制链接',
+    disabled: !item.threadId,
+    action: () => {
+      if (item.threadId) copyLink('thread:' + item.threadId)
+    },
+  }
+  const pin = {
+    id: 'pin',
+    icon: <Pin />,
+    label: item.pinned ? '取消置顶' : sidebar ? '置顶线程' : '置顶',
+    disabled: organize.isPending,
+    action: () => organize.mutate({ directoryId: item.directoryId, field: 'pinned', value: !item.pinned }),
+  }
+  const items: MenuItems = sidebar ? [copy, pin] : [pin, copy]
+  if (sidebar)
+    items.unshift({
       kind: 'submenu',
       id: 'open-mode',
       icon: <PanelRight />,
       label: '打开方式',
       items: [
-        { id: 'open-main', label: '主视图打开', action: () => void open(item) },
+        { id: 'open-main', label: '主视图打开', action: () => void sidebar.open(item) },
         {
           id: 'open-side',
           label: '侧边分栏打开',
-          disabled: !openInSide,
-          action: () => {
-            if (openInSide) openInSide(item)
-          },
+          disabled: !sidebar.openInSide,
+          action: () => sidebar.openInSide?.(item),
         },
       ],
-    },
-    {
-      id: 'copy-link',
-      icon: <Copy />,
-      label: '复制链接',
-      disabled: !item.threadId,
-      action: () => {
-        if (item.threadId) copyLink('thread:' + item.threadId)
-      },
-    },
-    {
-      id: 'pin',
-      icon: <Pin />,
-      label: item.pinned ? '取消置顶' : '置顶线程',
-      disabled: organize.isPending,
-      action: () => organize.mutate({ directoryId: item.directoryId, field: 'pinned', value: !item.pinned }),
-    },
+    })
+  return [
+    ...items,
     { kind: 'separator', id: 'sep-archive' },
     {
       id: 'archive',
       icon: <Archive />,
-      label: '归档线程',
+      label: sidebar ? '归档线程' : '归档',
       destructive: true,
       disabled: organize.isPending,
       action: () => organize.mutate({ directoryId: item.directoryId, field: 'archived', value: true }),
@@ -137,7 +137,7 @@ function renderThreadRow(
           label="更多线程操作"
           variant="icon"
           align="end"
-          items={buildThreadMenuItems(item, open, openInSide, organize, copyLink)}
+          items={buildThreadMenuItems(item, organize, copyLink, { open, openInSide })}
         >
           <MoreHorizontal aria-hidden="true" />
         </DropdownMenu>

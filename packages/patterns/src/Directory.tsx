@@ -3,7 +3,8 @@ import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Plus } from 'lucide-react'
 import { pullState } from './ContextPanel'
 import { DirectoryRow } from './DirectoryRow'
-import { phases, useDirectoryMutation } from './NavigationSidebar'
+import { phases } from './SidebarThreadList'
+import { useDirectoryMutation } from './NavigationSidebar'
 import { Notice, useDirectory, useViewLink, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
 
@@ -145,14 +146,8 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
                 pulls={pulls}
                 filter={filter}
                 open={open}
-                pending={organize.isPending}
-                onPin={(row) =>
-                  organize.mutate({ directoryId: row.directoryId, field: 'pinned', value: !row.pinned })
-                }
-                onArchive={(row) =>
-                  organize.mutate({ directoryId: row.directoryId, field: 'archived', value: true })
-                }
-                onCopyLink={(threadId) => void copy(viewLink('thread:' + threadId))}
+                organize={organize}
+                onCopyLink={(view) => void copy(viewLink(view))}
               />
             ))}
           </div>
