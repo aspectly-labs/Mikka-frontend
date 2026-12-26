@@ -1,14 +1,13 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { Components } from 'react-markdown'
 import {
-  isDesktop,
   serverLink,
   type ArtifactDetail,
   type ArtifactShareVisibility,
   type CreatedArtifactShare,
 } from '@mikka/client'
 import { Button, Input, Picker, Textarea } from '@mikka/ui'
-import { Check, ChevronDown, Copy, Download, ExternalLink, Link2, Link2Off } from 'lucide-react'
+import { Check, ChevronDown, Copy, Link2, Link2Off } from 'lucide-react'
 import { ConfirmActionModal, Notice } from './controls'
 import {
   ARTIFACT_SHARE_VISIBILITY_OPTIONS,
@@ -197,66 +196,6 @@ export function ArtifactMarkdownEditor({
         </Button>
       </div>
     </form>
-  )
-}
-
-export function ArtifactHtmlPreview({
-  title,
-  frameUrl,
-  downloadUrl,
-  shared = false,
-}: {
-  title: string
-  shared?: boolean
-  frameUrl: string | null
-  downloadUrl: string | null
-}) {
-  if (!frameUrl) {
-    return (
-      <p role="alert" className="rounded-lg border bg-card p-3 text-xs text-destructive">
-        无法生成安全的预览地址，请刷新后重试
-      </p>
-    )
-  }
-  const external = !isDesktop() || !frameUrl.startsWith('/') ? frameUrl : shared ? serverLink(frameUrl) : null
-  return (
-    <div data-slot="artifact-html-preview" className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {external && (
-          <a
-            href={external}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-slot="button"
-            data-variant="outline"
-            className="btn text-sm text-foreground"
-          >
-            <ExternalLink aria-hidden="true" />
-            新窗口打开
-          </a>
-        )}
-        {downloadUrl && (
-          <a
-            href={downloadUrl}
-            download
-            data-slot="button"
-            data-variant="outline"
-            className="btn text-sm text-foreground"
-          >
-            <Download aria-hidden="true" />
-            下载
-          </a>
-        )}
-      </div>
-      <iframe
-        data-slot="artifact-html-frame"
-        src={frameUrl}
-        sandbox="allow-scripts"
-        referrerPolicy="no-referrer"
-        title={title || 'HTML 产物预览'}
-        className="h-120 w-full rounded-lg border bg-background"
-      />
-    </div>
   )
 }
 

@@ -1,3 +1,4 @@
+import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import { describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
@@ -33,7 +34,6 @@ import {
   toArtifactNoticeError,
 } from './artifactHelpers'
 import {
-  ArtifactHtmlPreview,
   ArtifactShareSection,
   ArtifactVersionSection,
   RevokeSharesConfirmModal,
@@ -330,6 +330,33 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
 
     const invalidTree = ArtifactHtmlPreview({ title: '', frameUrl: null, downloadUrl: null }) as ElementNode
     expect(invalidTree.props?.role).toBe('alert')
+  })
+
+  it('keeps a site share on its origin even when the remote workspace expires', ({ onTestFinished }) => {
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    vi.stubGlobal(Symbol.for('mikka.web.server-transport'), {
+      getSnapshot: () => ({ account: null, expiredServer: 'https://other.example/mikka' }),
+    })
+    const path = '/mikka/' + 'api/artifacts/shared/mks_note/frame'
+    const nodes: ElementNode[] = []
+    walkElements(
+      ArtifactHtmlPreview({ title: '公开产物', shared: true, frameUrl: path, downloadUrl: null }),
+      (el) => nodes.push(el),
+    )
+    expect(nodes.find((el) => el.type === 'iframe')?.props?.src).toBe(path)
+    expect(nodes.find((el) => el.type === 'a')?.props?.href).toBe(path)
+    const privateNodes: ElementNode[] = []
+    walkElements(
+      ArtifactHtmlPreview({
+        title: '产物',
+        frameUrl: safeArtifactFrameUrl('art_1', 2),
+        downloadUrl: safeArtifactDownloadUrl('art_1', 2),
+      }),
+      (el) => privateNodes.push(el),
+    )
+    expect(privateNodes.some((el) => el.type === 'a' || el.type === 'iframe')).toBe(false)
   })
 
   it('keeps local frames sandboxed and downloadable without opening desktop API URLs', ({

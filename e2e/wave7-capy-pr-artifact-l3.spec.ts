@@ -1161,6 +1161,59 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   errors.assertClean()
 })
 
+test('private artifacts use the connected server for HTML, popup and both HTML and Markdown downloads', async ({
+  page,
+}) => {
+  await mockWave7Workspace(page, { failFirstArtifactSaveConflict: false })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const calls: string[] = []
+  await page.exposeFunction('assetCall', (action: string) => {
+    calls.push(action)
+  })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const panel = page.locator('[data-slot="context-panel"]')
+  await panel.getByRole('tab', { name: /文件/ }).click()
+  const row = panel.locator('[data-slot="thread-artifacts-list"] button').nth(1)
+  await expect(row).toBeVisible()
+  await page.evaluate(() => {
+    const call = Reflect.get(window, 'assetCall')
+    Reflect.set(
+      window,
+      Symbol.for('mikka.web.server-transport'),
+      Object.assign(() => true, {
+        getSnapshot: () => ({ version: 2, account: { server: 'https://other.example/mikka' } }),
+        readConnectedFrame: async (path: string) => {
+          await call('read ' + path)
+          return '<h2>Remote HTML</h2>'
+        },
+        openConnectedAsset: (path: string, kind: string) => call(kind + ' ' + path),
+      }),
+    )
+  })
+  await row.click()
+  const drawer = page.locator('[data-slot="artifact-detail"]')
+  const frame = drawer.locator('iframe')
+  await expect(frame).not.toHaveAttribute('src')
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+  await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')
+  await expect(frame.contentFrame().getByRole('heading', { name: 'Remote HTML' })).toBeVisible()
+  await expect(drawer.locator('a[href*="/api/artifacts/"]')).toHaveCount(0)
+  await drawer.getByRole('button', { name: '新窗口打开' }).click()
+  const download = drawer.getByRole('button', { name: '下载' })
+  await download.click()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toHaveCount(0)
+  await panel.locator('[data-slot="thread-artifacts-list"] button').first().click()
+  await download.click()
+  const url = '/mikka/api/artifacts/' + HTML_ARTIFACT_ID + '/versions/1/'
+  expect(calls).toEqual([
+    'read ' + url + 'frame',
+    'frame ' + url + 'frame',
+    'download ' + url + 'download',
+    'download /mikka/api/artifacts/' + MD_ARTIFACT_ID + '/versions/2/download',
+  ])
+})
+
 test('shared artifacts open directly, without initializing a workspace', async ({ page }) => {
   const requests = new Set<string>()
   const base = '/mikka/api/artifacts/shared/'

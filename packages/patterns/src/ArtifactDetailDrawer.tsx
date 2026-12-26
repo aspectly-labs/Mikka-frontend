@@ -1,14 +1,16 @@
+import { ArtifactHtmlPreview, artifactAction } from './ArtifactHtmlPreview'
 import { useEffect, useReducer, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
+  connectedAssets,
   ApiError,
   type ArtifactDetail,
   type ArtifactShareVisibility,
   type CreatedArtifactShare,
 } from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
-import { Check, Download, Pencil, RefreshCw } from 'lucide-react'
+import { Check, Pencil, RefreshCw } from 'lucide-react'
 import { Icon, Notice, useIntentKey, usePersonalPreferences } from './controls'
 import {
   artifactDrawerReducer,
@@ -21,7 +23,6 @@ import {
   toArtifactNoticeError,
 } from './artifactHelpers'
 import {
-  ArtifactHtmlPreview,
   ArtifactMarkdownEditor,
   ArtifactMarkdownReader,
   ArtifactShareSection,
@@ -203,18 +204,7 @@ function ArtifactMarkdownBody({
                   切换至最新版编辑
                 </Button>
               ))}
-            {downloadUrl && (
-              <a
-                href={downloadUrl}
-                download
-                data-slot="button"
-                data-variant="outline"
-                className="btn text-sm text-foreground"
-              >
-                <Download aria-hidden="true" />
-                下载
-              </a>
-            )}
+            {downloadUrl && artifactAction(downloadUrl, 'download', connectedAssets())}
           </div>
         )}
       </div>

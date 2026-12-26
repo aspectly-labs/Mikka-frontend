@@ -32,8 +32,14 @@ export type ServerControls = {
 
 type Remote = Pick<ServerInfo, 'url' | 'name' | 'version' | 'signIn'>
 type Directory = {
+  readConnectedFrame(path: string, signal: AbortSignal): Promise<string>
+  openConnectedAsset(path: string, kind: 'frame' | 'download'): Promise<void>
   liveAllowed(url: string): boolean
-  getSnapshot(): { account: { server: string; user: { id: string } } | null; expiredServer: string | null }
+  getSnapshot(): {
+    version: number
+    account: { server: string; user: { id: string } } | null
+    expiredServer: string | null
+  }
   subscribe(listener: () => void): () => void
   getServers(): (Remote & { accounts: { user: { id: string; email: string } }[] })[]
   addServer(
@@ -53,6 +59,16 @@ export const webTransport = () => (globalThis as Browser)[installed]
 export function selectedWebServer() {
   const snapshot = webTransport()?.getSnapshot()
   return snapshot?.account?.server ?? snapshot?.expiredServer
+}
+
+export function connectedAssets() {
+  const directory = webTransport()
+  if (!directory || !selectedWebServer()) return
+  return {
+    version: directory.getSnapshot().version,
+    read: directory.readConnectedFrame,
+    open: directory.openConnectedAsset,
+  }
 }
 
 function remoteServer(server: Remote, users: NonNullable<ServerInfo['users']> = []): ServerInfo {

@@ -18,7 +18,7 @@ export {
   browserSignIn,
   type Provider,
 } from './desktop'
-export { selectedWebServer } from './servers'
+export { selectedWebServer, connectedAssets } from './servers'
 export { deviceAuthorization } from './device-authorization'
 export { recoverPassword } from './password-recovery'
 export { oauthConsent } from './oauth-consent'
