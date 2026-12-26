@@ -108,8 +108,6 @@ async function mockWorkspace(
     linearEnabled: options?.linearEnabled,
   })
   const actions: string[] = []
-  const suggestionMethods: string[] = []
-  const inboxScopes: string[] = []
   let auto = false
   const continuationId = crypto.randomUUID()
   let continuation: { id: string; status: string; stopping: boolean } | null = null
@@ -155,23 +153,6 @@ async function mockWorkspace(
       return route.fulfill({
         json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
-    if (path.endsWith('/inbox')) {
-      const params = new URL(request.url()).searchParams
-      const requested = params.get('workspaceId')
-      if (params.has('count')) {
-        expect([workspace.id, team.id]).toContain(requested)
-        inboxScopes.push(requested!)
-        return route.fulfill({ json: { count: requested === team.id ? 2 : 1 } })
-      }
-      expect(requested).toBe(current.id)
-      return route.fulfill({ json: { items: [], nextCursor: null } })
-    }
-    if (path.endsWith('/suggestions')) {
-      suggestionMethods.push(request.method())
-      return request.method() === 'GET'
-        ? route.fulfill({ json: { groups: [] } })
-        : route.fulfill({ status: 204 })
-    }
     if (await wave2.handleRest(route, path)) return
     const { action, args } = request.postDataJSON()
     actions.push(action)
@@ -331,8 +312,8 @@ async function mockWorkspace(
   })
   return {
     actions,
-    suggestionMethods,
-    inboxScopes,
+    suggestionMethods: wave2.suggestionMethods,
+    inboxScopes: wave2.inboxScopes,
     sockets,
     finishReply,
     wave2,
@@ -426,7 +407,7 @@ for (const protocol of ['oidc', 'saml'])
 test('a failed account refresh after adding an identity cannot reopen the previous workspace', async ({
   page,
 }) => {
-  await mockWorkspace(page)
+  const { inboxScopes } = await mockWorkspace(page)
   await page.goto('/?view=thread%3A' + id)
   await expect(page.getByText('检查文档内容')).toBeVisible()
   await button(page, '切换工作区').click()
@@ -456,6 +437,7 @@ test('a failed account refresh after adding an identity cannot reopen the previo
   available = true
   await button(page, '重试').click()
   await expect(button(page, '切换工作区')).toContainText(team.name)
+  await expect.poll(() => inboxScopes.at(-1)).toBe(team.id)
   await expect(page.getByText('检查文档内容')).toHaveCount(0)
 })
 

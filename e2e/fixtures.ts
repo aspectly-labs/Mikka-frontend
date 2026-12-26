@@ -343,12 +343,28 @@ export function createWave2FixtureState(opts: {
       ],
     },
   }
+  const suggestionMethods: string[] = []
+  const inboxScopes: (string | null)[] = []
   async function handleRest(route: Route, path: string): Promise<boolean> {
     const request = route.request()
     const url = new URL(request.url())
     const method = request.method()
     const ws = opts.getCurrentWorkspace()
 
+    if (path.endsWith('/inbox') && method === 'GET') {
+      const scope = url.searchParams.get('workspaceId')
+      inboxScopes.push(scope)
+      if (url.searchParams.has('count'))
+        await fulfill(route, { count: scope === opts.teamWorkspace.id ? 2 : 1 })
+      else await fulfill(route, { items: [], nextCursor: null })
+      return true
+    }
+    if (path.endsWith('/suggestions')) {
+      suggestionMethods.push(method)
+      if (method === 'GET') await fulfill(route, { groups: [] })
+      else await route.fulfill({ status: 204 })
+      return true
+    }
     if (path.endsWith('/workspaces/' + ws.id + '/billing')) {
       if (method === 'POST') {
         record(request, path)
@@ -975,6 +991,8 @@ export function createWave2FixtureState(opts: {
     pausedBots,
     teamMembers,
     billing,
+    suggestionMethods,
+    inboxScopes,
     handleRest,
     handleRpc,
     getPersonalValues: () => personalValues,
