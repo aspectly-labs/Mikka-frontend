@@ -86,6 +86,9 @@ const browserSession = z.nullable(
   }),
 )
 
+export const isValidHeadSha = (sha: string | null | undefined): sha is string =>
+  typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha)
+
 export const coreApi = {
   // Confirm the browser cookie used by this server's authorization endpoints.
   // Workspace RPC can be routed to a different, selected self-hosted account.
@@ -268,7 +271,7 @@ export const coreApi = {
     rpc(work.pulls, 'agents.listThreadPulls', [null, threadId], signal),
   async setMerge(threadId: string, pull: work.Pull, idempotencyKey?: string) {
     const { repo, number, headSha, autoMerge } = pull
-    if (!autoMerge && !/^[a-f0-9]{40}$/.test(headSha ?? '')) throw new ApiError(400)
+    if (!autoMerge && !isValidHeadSha(headSha)) throw new ApiError(400)
     return mutateRpc(
       work.intent,
       'agents.setThreadPullMergeWhenReady',

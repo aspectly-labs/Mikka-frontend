@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { api, type PullDetail, type PullReviewEvent } from '@mikka/client'
+import { api, isValidHeadSha, type PullDetail, type PullReviewEvent } from '@mikka/client'
 import { Button, SegmentedControl, Textarea } from '@mikka/ui'
 import { useIntentKey } from './controls'
 import * as pull from './PullDiffSections'
@@ -59,7 +59,7 @@ export function canSubmitPullReview(input: {
   if (input.state === 'merged' || input.state === 'closed')
     return { allowed: false, reason: '已关闭或已合并的 PR 无法提交审查' }
   if (input.isPending) return { allowed: false }
-  if (input.event === 'APPROVE' && !pull.isValidHeadSha(input.headSha))
+  if (input.event === 'APPROVE' && !isValidHeadSha(input.headSha))
     return { allowed: false, reason: '缺少有效的提交 SHA，无法批准' }
   if (input.event !== 'APPROVE' && input.body.trim().length === 0)
     return { allowed: false, reason: '请求修改或仅评论时需填写审查意见' }
@@ -76,7 +76,7 @@ export function PullReviewForm({ detail, onMutated }: { detail: PullDetail; onMu
   const headDrifted = Boolean(pinnedHeadSha && detail.headSha && pinnedHeadSha !== detail.headSha)
   const submitArg = (): ReviewSubmitArgs => ({
     event,
-    expectedHeadSha: pull.isValidHeadSha(effectiveHeadSha) ? effectiveHeadSha : undefined,
+    expectedHeadSha: isValidHeadSha(effectiveHeadSha) ? effectiveHeadSha : undefined,
   })
   const review = useRefusableMutation({
     intentFor: (arg: ReviewSubmitArgs) =>

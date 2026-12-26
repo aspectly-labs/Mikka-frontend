@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, type Pull } from '@mikka/client'
+import { api, isValidHeadSha, type Pull } from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
 import { ChevronRight, ExternalLink, GitPullRequest, RefreshCw } from 'lucide-react'
 import { Notice, useIntentKey } from './controls'
@@ -22,7 +22,7 @@ function InspectorPullRow({
   onToggleMerge: (pull: Pull) => void
 }) {
   const displayTitle = pull.title || `${pull.repo} #${pull.number}`
-  const canAutoMerge = pull.autoMerge || (pull.state === 'open' && /^[a-f0-9]{40}$/.test(pull.headSha ?? ''))
+  const canAutoMerge = pull.autoMerge || (pull.state === 'open' && isValidHeadSha(pull.headSha))
   return (
     <article data-slot="inspector-pull-item" className="flex flex-col gap-2 border-t py-3">
       <div className="flex items-start justify-between gap-1.5">

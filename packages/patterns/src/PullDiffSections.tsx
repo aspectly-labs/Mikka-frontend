@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, ApiError, describeError } from '@mikka/client'
+import { api, ApiError, describeError, isValidHeadSha } from '@mikka/client'
 import type * as C from '@mikka/client'
 import { Disclosure } from '@mikka/ui'
 import { Check, ExternalLink, FileDiff, ShieldCheck } from 'lucide-react'
@@ -65,7 +65,6 @@ const PULL_TIME_FORMAT = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hour12: false,
 })
-const HEAD_SHA_RE = /^[a-f0-9]{40}$/
 const GITHUB_PULL_PATH_RE = /^\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/
 const KNOWN_MERGE_NOTICE_CODES = new Set(
   'githubMergeAuthorizationRequired githubMergeForbidden githubMergeConflict githubMergeBlocked githubMergeHeadMoved githubMergeClosed githubUnavailable'.split(
@@ -89,9 +88,6 @@ const PULL_REFUSAL_MESSAGES: Record<string, string> = {
   githubPullUpdateConflict: '更新分支时发生合并冲突，请先手动解决冲突',
   githubPullLifecycleRefused: 'GitHub 拒绝了此次 PR 状态更新',
 }
-
-export const isValidHeadSha = (sha: string | null | undefined): sha is string =>
-  typeof sha === 'string' && HEAD_SHA_RE.test(sha)
 
 function parseSafeHttpsUrl(url: string | null | undefined): URL | null {
   const trimmed = url?.trim() ?? ''

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type PullDetail, type PullLifecycleAction, type PullMergeMethod } from '@mikka/client'
+import { api, isValidHeadSha } from '@mikka/client'
+import type { PullDetail, PullLifecycleAction, PullMergeMethod } from '@mikka/client'
 import { Button, Modal, Picker, SectionTabs } from '@mikka/ui'
 import { ChevronDown, ExternalLink, GitBranch, GitMerge, RefreshCw } from 'lucide-react'
 import { ConfirmActionModal, Icon, Notice, useIntentKey } from './controls'
@@ -257,6 +258,7 @@ export function availableLifecycleActions(
 function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated: () => void }) {
   const [confirmClose, setConfirmClose] = useState(false)
   const actions = availableLifecycleActions(detail)
+  const expectedHeadSha = isValidHeadSha(detail.headSha) ? detail.headSha : undefined
   const lifecycle = pull.useRefusableMutation({
     intentFor: (action: PullLifecycleAction) =>
       `lifecycle:${detail.repo}:${detail.number}:${action}:${detail.headSha ?? ''}`,
@@ -266,9 +268,7 @@ function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated
           repo: detail.repo,
           number: detail.number,
           action,
-          ...(action === 'update_branch' && pull.isValidHeadSha(detail.headSha)
-            ? { expectedHeadSha: detail.headSha }
-            : {}),
+          ...(action === 'update_branch' && expectedHeadSha ? { expectedHeadSha } : {}),
         },
         key,
       ),
@@ -295,10 +295,7 @@ function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated
           <Button
             key={opt.action}
             variant="outline"
-            disabled={
-              lifecycle.mutation.isPending ||
-              Boolean(opt.requiresHeadSha && !pull.isValidHeadSha(detail.headSha))
-            }
+            disabled={lifecycle.mutation.isPending || Boolean(opt.requiresHeadSha && !expectedHeadSha)}
             onClick={() => {
               lifecycle.clear()
               if (opt.destructive) setConfirmClose(true)

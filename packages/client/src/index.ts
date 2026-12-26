@@ -191,7 +191,7 @@ export { send, follow, pendingTurn, type Submission } from './stream'
 export { ApiError, isUpgradeRequired } from './error'
 export { describeError } from './errors'
 export { watchWorkspace, type Connection } from './live'
-export { reconcile, threadModels } from './core-api'
+export { isValidHeadSha, reconcile, threadModels } from './core-api'
 
 export const api = {
   ...coreApi,
