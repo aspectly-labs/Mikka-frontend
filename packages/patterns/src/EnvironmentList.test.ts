@@ -169,10 +169,22 @@ describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
       scope,
       workspace,
       events,
+      getChat: () => ({
+        artifacts: { card: { id: 'card', title: 'Report', kind: 'markdown', latestVersion: 1 } },
+      }),
       getTaskList: () => list,
       getThreadDetail: (id) => (id === threadId ? detail : undefined),
       findThreadDetailByRun: (id) => (id === runId ? detail : undefined),
     })
+
+  it('refreshes only chats holding the changed artifact in the active scope', () => {
+    const chat = [scope, 'chat', 'bot']
+    const event = { kind: 'artifact', id: 'card' }
+    expect(check(chat, [event])).toBe(true)
+    expect(check(['other', 'chat', 'bot'], [event])).toBe(false)
+    expect(check(chat, [{ ...event, id: 'unrelated' }])).toBe(false)
+    expect(check(chat, [{ ...event, id: 'constructor' }])).toBe(false)
+  })
 
   it('requires every cached task page to cover every home and selected-workspace list event', () => {
     const query = [scope, 'tasks']

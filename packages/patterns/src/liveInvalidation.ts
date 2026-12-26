@@ -1,4 +1,4 @@
-import type { Detail, TaskPage } from '@mikka/client'
+import type { Chat, Detail, TaskPage } from '@mikka/client'
 import type { InfiniteData } from '@tanstack/react-query'
 
 export type WorkspaceLiveEvent = { kind: string; id: string; rev?: number }
@@ -60,6 +60,7 @@ export function shouldInvalidateWorkspaceQuery({
   scope,
   workspace,
   events,
+  getChat,
   getTaskList,
   getThreadDetail,
   findThreadDetailByRun,
@@ -68,6 +69,7 @@ export function shouldInvalidateWorkspaceQuery({
   scope: string
   workspace: string
   events: readonly WorkspaceLiveEvent[]
+  getChat: () => Pick<Chat, 'artifacts'> | undefined
   getTaskList: () => TaskList | undefined
   getThreadDetail: (id: unknown) => Detail | undefined
   findThreadDetailByRun: (id: unknown) => Detail | undefined
@@ -121,7 +123,13 @@ export function shouldInvalidateWorkspaceQuery({
     return events.some((e) => ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind))
   if (key === 'bots' || key === 'environments' || key === 'archivedBots' || key === 'botDetail')
     return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
-  if (key === 'chat') return events.some((e) => e.kind === 'bot_chat' || e.kind === 'coordinator_session')
+  if (key === 'chat')
+    return events.some(
+      (e) =>
+        e.kind === 'bot_chat' ||
+        e.kind === 'coordinator_session' ||
+        (e.kind === 'artifact' && getChat()?.artifacts[e.id]?.id === e.id),
+    )
   if (FACTORY_TASK_KEYS.has(key))
     return events.some(
       (e) => (e.kind === 'factory_task' && (!id || !e.id || e.id === id)) || matchesIssueOrFactoryEvent(e),
