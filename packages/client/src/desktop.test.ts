@@ -12,6 +12,7 @@ import {
   watchWorkspace,
   onSessionChanged,
   onDesktopThreadClick,
+  updateDesktopTray,
 } from './index'
 
 const workspace = { id: crypto.randomUUID(), name: 'Example', kind: 'team' }
@@ -127,20 +128,66 @@ it('uses the same in-app thread target for queued and live desktop clicks', asyn
   const first = 'thread:' + crypto.randomUUID()
   const next = 'thread:' + crypto.randomUUID()
   const consumePendingClick = vi.fn(async () => '/?view=' + encodeURIComponent(first))
-  vi.stubGlobal('window', { mikka: { notifications: { onClick, consumePendingClick } } })
+  const onMenuCommand = vi.fn<(run: (command: unknown) => void) => () => void>().mockReturnValue(vi.fn())
+  vi.stubGlobal('window', {
+    mikka: { app: { onMenuCommand }, notifications: { onClick, consumePendingClick } },
+  })
   const open = vi.fn()
   vi.stubGlobal('location', { protocol: 'https:', host: 'app' })
   expect(onDesktopThreadClick(open)).toBeUndefined()
   vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
+  onDesktopThreadClick(open)?.()
   const off = onDesktopThreadClick(open)
   await Promise.resolve()
-  const visit = onClick.mock.calls[0][0]
+  await Promise.resolve()
+  const visit = onClick.mock.calls[1][0]
   visit('https://example.test/?view=' + next)
   visit('/?view=settings')
   visit('/?view=' + next)
-  expect(open.mock.calls).toEqual([[first], [next]])
+  visit('/?view=inbox')
+  visit('/?view=threads')
+  visit('/?section=inbox')
+  const command = onMenuCommand.mock.calls[1][0]
+  command({ type: 'settings.open' })
+  command({ type: 'thread.new' })
+  expect(open.mock.calls).toEqual([[first], [next], ['inbox'], ['threads'], ['new']])
   expect(consumePendingClick).toHaveBeenCalledTimes(1)
-  expect(off).toBe(onClick.mock.results[0].value)
+  off?.()
+  expect(onClick.mock.results[1].value).toHaveBeenCalled()
+  expect(onMenuCommand.mock.results[1].value).toHaveBeenCalled()
+  open.mockClear()
+  const stop = onDesktopThreadClick(open)
+  await Promise.resolve()
+  stop?.()
+  await Promise.resolve()
+  expect(open).not.toHaveBeenCalled()
+})
+
+it('projects existing directory rows into the main tray without fetching or resolving legacy runs', async () => {
+  const request = install({})
+  const update = vi.fn()
+  const rows = Array.from({ length: 7 }, (_, i) => ({
+    title: 'x'.repeat(400),
+    directoryId: crypto.randomUUID(),
+    threadId: i ? crypto.randomUUID() : null,
+    state: 'waiting',
+    unread: false,
+  }))
+  const state = { waiting: 12000, rows, hasMore: false }
+  expect(updateDesktopTray(state)).toBeUndefined()
+  vi.stubGlobal('window', { mikka: { tray: { update } } })
+  await updateDesktopTray(state)
+  expect(update).toHaveBeenCalledWith({
+    signedIn: true,
+    waiting: 9999,
+    hasMore: true,
+    threads: rows
+      .slice(1, 6)
+      .map((row) => ({ title: 'x'.repeat(300), href: '/?view=thread%3A' + row.threadId })),
+  })
+  await updateDesktopTray()
+  expect(update).toHaveBeenLastCalledWith({ signedIn: false, waiting: 0, threads: null, hasMore: false })
+  expect(request).not.toHaveBeenCalled()
 })
 
 it('delegates authentication to main and verifies owner before using the switcher', async () => {

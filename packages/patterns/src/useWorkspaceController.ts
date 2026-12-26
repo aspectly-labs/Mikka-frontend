@@ -5,6 +5,7 @@ import {
   api,
   selectedWebServer,
   onDesktopThreadClick,
+  updateDesktopTray,
   watchWorkspace,
   type Account,
   type Connection,
@@ -69,13 +70,6 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
   const id = typeof destination === 'string' && !selectedWebServer() ? destination.toLowerCase() : null
   const linkedWorkspace = destination !== undefined && id !== workspace ? id : undefined
   const navigate = useNavigate()
-  useEffect(
-    () =>
-      onDesktopThreadClick((view) => {
-        if (valid(view)) void navigate({ to: '/', search: { view } })
-      }),
-    [navigate],
-  )
   const active = plugin || settings ? 'settings' : valid(search.view) ? search.view : initial.active
   const [order, setOrder] = useState(initial.tabs)
   const [closed, setClosed] = useState<string[]>([])
@@ -174,6 +168,9 @@ type ShortcutHandlers = {
   toggleSidebar: () => void
   openSettings: () => void
   createThread: () => void
+  select: (view: string) => Promise<void>
+  busy: boolean
+  sidebarHidden: boolean
   toggleTheme: () => void
   openPalette: () => void
   modalOpen: boolean
@@ -184,6 +181,10 @@ type ShortcutHandlers = {
 function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
   const ref = useRef(handlers)
   ref.current = handlers
+  useEffect(() => {
+    // An unmounted sidebar stops observing its queries. Keep navigation, never private rows.
+    if (handlers.sidebarHidden) void updateDesktopTray({ waiting: 0, rows: [], hasMore: true })
+  }, [handlers.sidebarHidden])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
@@ -213,7 +214,16 @@ function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    const stop = onDesktopThreadClick((view) => {
+      if (ref.current.busy) return
+      if (view === 'new') ref.current.createThread()
+      else if (valid(view)) void ref.current.select(view)
+    })
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      stop?.()
+      void updateDesktopTray()
+    }
   }, [])
 }
 
@@ -386,7 +396,10 @@ export function useWorkspaceController({
   useWorkspaceShortcuts({
     toggleSidebar,
     openSettings: () => void select('settings'),
-    createThread: () => createThread(),
+    createThread,
+    select,
+    busy: session.isPending,
+    sidebarHidden: modal === 'account' || ((narrow || !sidebar) && modal !== 'nav'),
     toggleTheme,
     openPalette: () => setModal((prev) => (prev === 'palette' ? undefined : 'palette')),
     modalOpen: Boolean(modal),
