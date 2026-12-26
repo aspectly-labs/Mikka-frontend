@@ -27,27 +27,25 @@ const num = number()
 const uuid = zuuid()
 
 // 3. Factory Activity Timeline (`GET /api/factory/tasks/:taskId/activity`)
-const planReference = o({
-  artifactId: str,
-  version: num,
-  url: str,
-})
-
 export const factoryAttemptRole = en(['plan', 'implement', 'review', 'fix'])
 export type FactoryAttemptRole = Infer<typeof factoryAttemptRole>
 
-export const factoryActivityAttempt = o({
-  id: str,
-  runId: nul(str),
+const activityAttemptFields = {
   candidateId: nul(str),
-  position: num,
   stage: factoryPublicStage,
   role: nul(factoryAttemptRole),
   title: nul(str),
   revisionOf: nul(str),
-  status: str,
   artifactIds: a(str),
-  plan: nul(planReference),
+  plan: nul(o({ artifactId: str, version: num, url: str })),
+}
+
+export const factoryActivityAttempt = o({
+  id: str,
+  runId: nul(str),
+  position: num,
+  ...activityAttemptFields,
+  status: str,
   createdAt: nul(str),
   startedAt: nul(str),
   endedAt: nul(str),
@@ -78,11 +76,7 @@ export type FactoryActivityWait = Infer<typeof factoryActivityWait>
 export const factoryActivityAgent = o({
   attemptId: str,
   runId: str,
-  candidateId: nul(str),
-  stage: factoryPublicStage,
-  role: nul(factoryAttemptRole),
-  title: nul(str),
-  revisionOf: nul(str),
+  ...activityAttemptFields,
   status: nul(str),
   createdAt: nul(str),
   startedAt: nul(str),
@@ -92,8 +86,6 @@ export const factoryActivityAgent = o({
   harness: nul(str),
   model: nul(str),
   machine: nul(o({ id: str, name: nul(str), kind: nul(str) })),
-  artifactIds: a(str),
-  plan: nul(planReference),
 })
 export type FactoryActivityAgent = Infer<typeof factoryActivityAgent>
 
