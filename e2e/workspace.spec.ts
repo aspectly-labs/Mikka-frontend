@@ -1446,6 +1446,43 @@ test('directory entries need a persistent thread identity before navigation', as
   expect(lookups).toBe(2)
 })
 
+test('blocked thread replies keep the draft and only display known command guidance', async ({ page }) => {
+  const session = await mockWorkspace(page)
+  await page.goto('/?view=thread%3A' + id)
+  const editor = page.getByLabel('消息', { exact: true })
+  const cases = [
+    ['login', 'dangerous_passthrough', '此命令不能转发给 Agent，请移除命令后重新发送'],
+    ['terminal', 'terminal_only', '此命令仅限终端使用，请在终端中执行'],
+    ['cost', 'host_owned', '此命令由应用处理，请改用普通消息描述需求'],
+    ['other', 'workspaceOperationFailed', '服务版本不匹配，请刷新页面'],
+  ]
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'agents.replyToThread') return route.fallback()
+    const entry = cases.find(([command]) => args[0].text === '/' + command)
+    if (!entry) return route.abort('aborted')
+    const [command, reason] = entry
+    const blocked = { command, reason, originalText: 'private text', validCommands: ['private command'] }
+    return route.fulfill({
+      json: { version: 1, ok: true, result: { sent: true, runId: id, continued: false, blocked } },
+    })
+  })
+  for (const [command, , message] of cases) {
+    await editor.fill('/' + command)
+    await button(page, '发送').click()
+    await expect(page.getByRole('alert')).toHaveText(message)
+    await expect(editor).toHaveValue('/' + command)
+  }
+  await editor.fill('取消请求')
+  await button(page, '发送').click()
+  await expect(page.getByRole('alert')).toHaveText('连接失败，请重试')
+  await expect(editor).toHaveValue('取消请求')
+  await page.unroute('**/mikka/api/rpc')
+  session.expire()
+  await button(page, '发送').click()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+})
+
 test('shared workspace opens a standalone thread, reads pulls and changes settings', async ({ page }) => {
   const { actions, suggestionMethods, sockets, finishReply } = await mockWorkspace(page)
   await page.goto('/')

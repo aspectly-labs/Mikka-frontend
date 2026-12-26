@@ -232,7 +232,9 @@ export const coreApi = {
         sent: z.literal(true),
         runId: z.uuid(),
         continued: z.boolean(),
-        blocked: z.optional(z.unknown()),
+        blocked: z.optional(
+          z.object({ reason: z.enum(['dangerous_passthrough', 'terminal_only', 'host_owned']) }),
+        ),
       }),
       'agents.replyToThread',
       [
@@ -246,7 +248,7 @@ export const coreApi = {
       ],
       requestId,
     )
-    if (data.blocked) throw new ApiError(400)
+    if (data.blocked) throw new ApiError(400, data.blocked.reason)
     return data
   },
   stopThread: (threadId: string, current: work.Detail, idempotencyKey?: string) =>
