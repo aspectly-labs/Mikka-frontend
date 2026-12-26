@@ -5,6 +5,32 @@ import { selectedWebServer } from './servers'
 import * as cfg from './settings'
 import { mutateRpc, rest, rpc } from './transport'
 
+export const apiScopes = [
+  'tasks:read',
+  'tasks:write',
+  'runs:read',
+  'runs:write',
+  'threads:read',
+  'threads:write',
+  'artifacts:read',
+  'drive:read',
+  'drive:write',
+  'bots:read',
+  'bots:write',
+  'grants:read',
+  'grants:write',
+] as const
+const accessToken = {
+  id: z.uuid(),
+  name: z.string().check(z.minLength(1), z.maxLength(64)),
+  hint: z.string().check(z.regex(/^[A-Za-z0-9_-]{4}$/)),
+  scopes: z.array(z.enum(apiScopes)),
+  legacy: z.boolean(),
+  expiresAt: z.nullable(z.iso.datetime()),
+  expired: z.boolean(),
+  lastUsedAt: z.nullable(z.iso.datetime()),
+}
+
 const githubIntentPattern = /^ghi_[A-Za-z0-9_-]{43}$/
 const githubResumeUrl = (intent: string) =>
   '/mikka/api/integrations/github/connect?intent=' + encodeURIComponent(intent)
@@ -18,6 +44,31 @@ const botInstructionsPath = (botId: string, workspaceId: string) =>
 
 // Wave 2 — Personal Settings, Bot CRUD, Connections, Billing/Usage, Members, Skills & MCP
 export const settingsApi = {
+  listAccessTokens: (workspaceId: string, signal: AbortSignal) =>
+    rpc(z.array(z.object(accessToken)), 'tokens.listAccessTokens', [workspaceId], signal),
+  createAccessToken: (
+    workspaceId: string,
+    input: { name: string; expiresAt: string | null; scopes: (typeof apiScopes)[number][] },
+    key: string,
+  ) =>
+    mutateRpc(
+      z
+        .object({ ...accessToken, token: z.string().check(z.regex(/^mkp_[A-Za-z0-9_-]{43}$/)) })
+        .check(
+          z.refine(
+            (row) =>
+              !row.legacy &&
+              row.expiresAt === input.expiresAt &&
+              row.scopes.length === input.scopes.length &&
+              input.scopes.every((scope) => row.scopes.includes(scope)),
+          ),
+        ),
+      'tokens.createAccessToken',
+      [input, workspaceId],
+      key,
+    ),
+  revokeAccessToken: (workspaceId: string, id: string, key: string) =>
+    mutateRpc(z.object({ id: z.literal(id) }), 'tokens.revokeAccessToken', [{ id }, workspaceId], key),
   async daemonCommands(signal: AbortSignal) {
     const { daemonPackageName } = await rpc(
       z.object({
