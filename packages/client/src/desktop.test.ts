@@ -221,6 +221,36 @@ it('uses only the owned live handle and disposes the listener on scope change', 
   expect(request).not.toHaveBeenCalled()
 })
 
+it('keeps the 30 second heartbeat across five minute live ticket renewals', async () => {
+  vi.useFakeTimers()
+  let emit: (event: unknown) => void
+  let ticket = 0
+  const beats: number[] = []
+  const live = {
+    prepare: async () => ({ id: String(++ticket), expiresAt: Date.now() + 300_000 }),
+    onEvent(listener: typeof emit) {
+      emit = listener
+      return () => {}
+    },
+    connect: async (id: string) => emit({ id, type: 'open' }),
+    close: vi.fn(async () => {}),
+    async send(id: string) {
+      expect(id).toBe(String(ticket))
+      beats.push(Date.now())
+      emit({ id, type: 'message', data: 'pong' })
+    },
+  }
+  install({ live })
+  const stop = watchWorkspace(workspace.id, vi.fn(), vi.fn())
+  await vi.advanceTimersByTimeAsync(3_600_000)
+  stop()
+  expect(ticket).toBe(12)
+  expect(live.close).toHaveBeenCalledTimes(12)
+  // One second spent reconnecting at each renewal puts the 120th ping beyond the hour.
+  expect(beats).toHaveLength(119)
+  expect(beats.slice(1).every((time, i) => time - beats[i] >= 30_000)).toBe(true)
+})
+
 it('discards a prepared live handle if the owner changes before connection', async () => {
   const live = {
     prepare: vi.fn(async () => ({ id: 'old', expiresAt: Date.now() + 30000 })),

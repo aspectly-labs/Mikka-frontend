@@ -100,6 +100,8 @@ async function prepare(
   }
 }
 
+const HEARTBEAT_MS = 30_000
+
 export function watchWorkspace(
   workspace: string,
   refresh: (events: EventKey[]) => void,
@@ -109,6 +111,8 @@ export function watchWorkspace(
   let retry: number | undefined
   let flush: number | undefined
   let heartbeat: number | undefined
+  // Keep the workspace heartbeat on schedule when ticket renewal replaces the socket.
+  let nextPingAt = performance.now() + HEARTBEAT_MS
   let renewal: number | undefined
   let failures = 0
   let pending = new Map<string, EventKey>()
@@ -151,15 +155,16 @@ export function watchWorkspace(
       function ping() {
         if (!pong) return socket?.close()
         pong = false
+        nextPingAt = performance.now() + HEARTBEAT_MS
         socket?.ping()
-        heartbeat = window.setTimeout(ping, 30000)
+        heartbeat = window.setTimeout(ping, HEARTBEAT_MS)
       }
       const connection = await prepare(workspace, signal, {
         open() {
           failures = 0
           state('connected')
           refresh([])
-          heartbeat = window.setTimeout(ping, 30000)
+          heartbeat = window.setTimeout(ping, Math.max(0, nextPingAt - performance.now()))
         },
         message(data) {
           if (data === 'pong') pong = true
