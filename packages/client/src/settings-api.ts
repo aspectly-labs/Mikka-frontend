@@ -84,6 +84,15 @@ export const settingsApi = {
     ),
   archivedBots: (workspaceId: string, signal?: AbortSignal) =>
     rpc(cfg.archivedBots, 'bots.listArchivedOwnBots', [workspaceId], signal),
+  pausedBots: (workspaceId: string, signal?: AbortSignal) =>
+    rpc(cfg.archivedBots, 'workspace-settings.listArchivedBots', [workspaceId], signal),
+  takeOverArchivedBot: (workspaceId: string, botId: string, idempotencyKey: string) =>
+    mutateRpc(
+      z.object({ bots: z.literal(1) }),
+      'workspace-settings.takeOverArchivedBot',
+      [botId, workspaceId],
+      idempotencyKey,
+    ),
   agentProfiles: (workspaceId: string, signal?: AbortSignal) =>
     rest(cfg.agentProfiles, 'factory/agent-profiles?workspaceId=' + encodeURIComponent(workspaceId), {
       signal,

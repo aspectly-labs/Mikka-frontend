@@ -94,6 +94,7 @@ export function createWave2FixtureState(opts: {
         ]
       : []),
   ]
+  const pausedBots: { id: string; name: string; color: string; shape: string }[] = []
   const archivedBots: { id: string; name: string; color?: string; shape?: string }[] = []
 
   const otherEnvId = '00000000-0000-4000-8000-000000000099'
@@ -642,7 +643,7 @@ export function createWave2FixtureState(opts: {
       const isTeam = ws.kind === 'team'
       await fulfill(route, {
         workspace: ws,
-        role: 'admin',
+        role: teamMembers[0].role,
         currentUserId: opts.userId,
         members: isTeam ? teamMembers : [teamMembers[0]],
         invitations: isTeam ? teamInvitations : [],
@@ -811,6 +812,21 @@ export function createWave2FixtureState(opts: {
     if (action === 'bots.listBotEnvironments') {
       return { handled: true, result: { environments } }
     }
+    if (
+      action === 'workspace-settings.listArchivedBots' ||
+      action === 'workspace-settings.takeOverArchivedBot'
+    ) {
+      const listing = action === 'workspace-settings.listArchivedBots'
+      if (!listing) record(request, path, action)
+      if (teamMembers[0].role !== 'admin' || args.at(-1) !== opts.teamWorkspace.id)
+        return { handled: true, result: { error: 'workspaceAccessDenied' } }
+      if (listing) return { handled: true, result: { bots: pausedBots } }
+      const index = pausedBots.findIndex((b) => b.id === args[0])
+      if (index < 0) return { handled: true, result: { error: 'botNotFound' } }
+      const [claimed] = pausedBots.splice(index, 1)
+      activeBots.push({ ...claimed, visibility: 'private', instructions: '' })
+      return { handled: true, result: { bots: 1 } }
+    }
     if (action === 'bots.listArchivedOwnBots') {
       return { handled: true, result: { bots: archivedBots } }
     }
@@ -956,6 +972,8 @@ export function createWave2FixtureState(opts: {
 
   return {
     mutations,
+    pausedBots,
+    teamMembers,
     billing,
     handleRest,
     handleRpc,

@@ -26,6 +26,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   billingResourcePlanUnavailable: '所选方案已不可用，请刷新账单',
   billingCheckoutPending: '上次结算尚未确认，请稍后刷新账单',
   billingProviderFailed: '付款服务暂不可用，请稍后重试',
+  botTransferBusy: 'Bot 仍有任务在运行，请在任务结束后重试',
+  botTransferNameConflict: '你已有同名 Bot，请先为它改名',
   botAliasTaken: '该 Bot 别名已被占用',
   botDuplicateName: 'Bot 名称已存在',
   botNotFound: '未找到该 Bot',

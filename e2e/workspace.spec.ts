@@ -2392,10 +2392,57 @@ test('workspace billing hides stale financial data after revocation and keeps pe
   await expect(page.getByText('本月线程数')).toHaveCount(0)
 })
 
+test('only team admins can confirm takeover of a paused Bot, independently of personal archives', async ({
+  page,
+}) => {
+  const { wave2, actions } = await mockWorkspace(page, true, undefined, { startInTeam: true })
+  const paused = { id: crypto.randomUUID(), name: '交接助手', color: 'blue', shape: 'circle' }
+  wave2.pausedBots.push(paused)
+  const viewer = wave2.teamMembers[0]
+  const members = async () => {
+    await page.goto('/?view=settings')
+    await button(page, '成员与角色').click()
+    await expect(page.getByRole('heading', { name: /工作区成员/ })).toBeVisible()
+  }
+  viewer.role = 'member'
+  await members()
+  await expect(button(page, '接管')).toHaveCount(0)
+  expect(actions).not.toContain('workspace-settings.listArchivedBots')
+
+  viewer.role = 'admin'
+  await members()
+  await expect(button(page, '接管')).toBeVisible()
+  await button(page, '撤销邀请').click()
+  await expect(page.getByText('pending@example.test')).toHaveCount(0)
+  await button(page, '接管').click()
+  const dialog = page.getByRole('dialog', { name: '接管 ' + paused.name })
+  await expect(dialog).toContainText('使用你的资源')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  expect(actions).not.toContain('workspace-settings.takeOverArchivedBot')
+
+  await button(page, '接管').click()
+  viewer.role = 'member'
+  await button(page, '确认接管').click()
+  await expect(dialog).toContainText('没有此工作区的访问权限')
+  expect(wave2.pausedBots).toEqual([paused])
+  viewer.role = 'admin'
+  await button(page, '确认接管').click()
+  await expect(dialog).toHaveCount(0)
+  await expect(button(page, '接管')).toHaveCount(0)
+  const writes = wave2.mutations.filter((m) => m.action === 'workspace-settings.takeOverArchivedBot')
+  expect(writes).toHaveLength(2)
+  expect(writes[0].idempotencyKey).toBeTruthy()
+  expect(writes[1].idempotencyKey).toBe(writes[0].idempotencyKey)
+  await button(page, 'Bot 管理').click()
+  await expect(button(page, '配置 ' + paused.name)).toBeVisible()
+  await expect(button(page, '取消归档')).toHaveCount(0)
+  expect(actions).not.toContain('bots.archiveBot')
+})
+
 test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMember feedback, role changes, and last-admin protection', async ({
   page,
 }) => {
-  await mockWorkspace(page, true, undefined, { startInTeam: false })
+  const { actions } = await mockWorkspace(page, true, undefined, { startInTeam: false })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=settings')
   const groups = page.getByRole('complementary', { name: '设置分组' })
@@ -2403,6 +2450,8 @@ test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMem
   // Personal workspace shows honest guidance instead of broken invite form
   await groups.getByRole('button', { name: '成员与角色', exact: true }).click()
   await expect(button(page, '创建团队工作区')).toBeVisible()
+
+  expect(actions).not.toContain('workspace-settings.listArchivedBots')
 
   // Switch to team workspace and reopen Settings -> 成员与角色
   await groups.getByRole('button', { name: '工作区常规', exact: true }).click()
