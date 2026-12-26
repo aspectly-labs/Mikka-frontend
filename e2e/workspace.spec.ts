@@ -131,6 +131,7 @@ async function mockWorkspace(
         json: signedIn ? { user: { id: user, email: 'test@example.test' }, session: { id: 'active' } } : null,
       })
     if (!signedIn) return route.fulfill({ status: 401 })
+    if (path.endsWith('/enterprise/logout-target')) return route.fulfill({ json: { target: null } })
     if (path.endsWith('/auth/sign-out')) {
       signedIn = false
       return route.fulfill({ json: { success: true } })
@@ -361,6 +362,42 @@ test('sign-in restores the requested thread and workspace changes survive reload
   await page.reload()
   await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
 })
+
+for (const protocol of ['oidc', 'saml'])
+  test('site logout via ' + protocol, async ({ page }) => {
+    const session = await mockWorkspace(page)
+    const providerId = 'enterprise-' + protocol
+    const endpoint =
+      '/mikka/api/auth/sso/' + (protocol === 'saml' ? 'saml2' : 'oidc') + '/logout/' + providerId
+    const calls: string[] = []
+    const destination = 'https://idp.example.test/signed-out'
+    await page.route('**/mikka/api/enterprise/logout-target', (route) => {
+      calls.push(route.request().method())
+      return route.fulfill({ json: { target: { providerId, protocol } } })
+    })
+    await page.route('**' + endpoint, (route) => {
+      const request = route.request()
+      calls.push(request.method())
+      if (protocol === 'saml') {
+        expect(request.isNavigationRequest()).toBeTruthy()
+        expect([...new URLSearchParams(request.postData()!)]).toEqual([
+          ['callbackURL', new URL(request.url()).origin + '/mikka/sign-in?login=1'],
+        ])
+        session.expire()
+        return route.fulfill({ status: 302, headers: { location: '/sign-in?login=1' } })
+      }
+      expect(request.postDataJSON()).toEqual({})
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      return route.fulfill({ json: { localSessionRevoked: true, upstream: 'requested', url: destination } })
+    })
+    await page.route(destination, (route) => route.fulfill({ contentType: 'text/html', body: 'IdP' }))
+    await page.goto('/')
+    await button(page, '账号菜单').click()
+    await page.getByRole('menuitem', { name: '退出登录' }).click()
+    if (protocol === 'saml') await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+    else await expect(page.locator('body')).toHaveText('IdP')
+    expect(calls).toEqual(['GET', 'POST'])
+  })
 
 test('a failed account refresh after adding an identity cannot reopen the previous workspace', async ({
   page,

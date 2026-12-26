@@ -1,6 +1,6 @@
 import * as z from 'zod/mini'
 import { authenticateDesktop, desktop, desktopUser, desktopLoginTarget, type Provider } from './desktop'
-import { ApiError } from './error'
+import { ApiError, isUpgradeRequired } from './error'
 import { selectedWebServer, webTransport } from './servers'
 import * as work from './thread'
 import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
@@ -54,6 +54,14 @@ export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?
 }
 
 const requiredText = z.string().check(z.minLength(1))
+const logoutTarget = z.object({
+  target: z.nullable(
+    z.object({
+      providerId: z.string().check(z.regex(/^[A-Za-z0-9_-]{1,200}$/)),
+      protocol: z.enum(['oidc', 'saml']),
+    }),
+  ),
+})
 const signedIn = z.object({ user: z.object({ id: requiredText }) })
 const passwordResponse = z.union([
   signedIn,
@@ -320,8 +328,46 @@ export const coreApi = {
     const directory = webTransport()
     if (directory && selectedWebServer()) return directory.signOut()
     const session = directory?.getSnapshot()
-    await request('auth/sign-out', { body: {}, idempotencyKey })
-    if (directory && directory.getSnapshot() === session) await directory.switchServer(null)
+    const descriptor = await rest(logoutTarget, 'enterprise/logout-target', { redirect: 'error' }).catch(
+      (error) => {
+        if (
+          isUpgradeRequired(error) ||
+          (error instanceof ApiError && error.code === 'web_connection_session_changed')
+        )
+          throw error
+        return null // The optional routing endpoint may be unavailable. Local logout must still work.
+      },
+    )
+    if (directory?.getSnapshot() !== session) throw new ApiError(409, 'web_connection_session_changed')
+    const target = descriptor?.target
+    if (target?.protocol === 'saml')
+      return { action: '/mikka/api/auth/sso/saml2/logout/' + target.providerId }
+    let destination: URL | null = null
+    if (target?.protocol === 'oidc') {
+      const { url, upstream } = await rest(
+        z.object({
+          localSessionRevoked: z.literal(true),
+          upstream: z.enum(['requested', 'not_supported', 'unavailable']),
+          url: requiredText,
+        }),
+        'auth/sso/oidc/logout/' + target.providerId,
+        { body: {}, idempotencyKey, redirect: 'error' },
+      )
+      destination = URL.parse(url)
+      if (
+        !destination ||
+        destination.username ||
+        destination.password ||
+        destination.hash ||
+        (upstream === 'requested'
+          ? destination.protocol !== 'https:'
+          : destination.href !== location.origin + '/mikka/sign-in')
+      )
+        throw new ApiError(502, 'invalid_provider_url')
+    } else await request('auth/sign-out', { body: {}, idempotencyKey })
+    if (directory?.getSnapshot() !== session) return
+    await directory?.switchServer(null)
+    if (destination && !selectedWebServer()) return { url: destination.href }
   },
   createWorkspace: (name: string, idempotencyKey?: string) =>
     mutateRpc(workspaceResult, 'workspace.createWorkspace', [name], idempotencyKey),

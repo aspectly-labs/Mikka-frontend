@@ -46,19 +46,64 @@ it.each(['active', 'expired'] as const)(
 
 it('only clears site data after confirmed sign-out of the same session', async () => {
   const directory = install('site')
-  vi.mocked(fetch).mockResolvedValueOnce(Response.json({}, { status: 503 }))
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(Response.json({ target: null }))
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
   await expect(api.signOut()).rejects.toMatchObject({ status: 503 })
   expect(directory.switchServer).not.toHaveBeenCalled()
-  vi.mocked(fetch).mockImplementationOnce(async () => {
-    directory.getSnapshot.mockReturnValue({ account: { server: url, user }, expiredServer: null })
-    return Response.json({})
-  })
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(Response.json({ target: null }))
+    .mockImplementationOnce(async () => {
+      directory.getSnapshot.mockReturnValue({ account: { server: url, user }, expiredServer: null })
+      return Response.json({})
+    })
   await api.signOut()
   expect(directory.switchServer).not.toHaveBeenCalled()
   directory.getSnapshot.mockReturnValue({ account: null, expiredServer: null })
-  vi.mocked(fetch).mockResolvedValueOnce(Response.json({}))
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({}))
   await api.signOut()
   expect(directory.switchServer).toHaveBeenCalledWith(null)
+})
+
+const oidc = { target: { protocol: 'oidc', providerId: 'enterprise-oidc' } }
+it('does not log out a different account while reading the site logout route', async () => {
+  const directory = install('site')
+  vi.mocked(fetch).mockImplementationOnce(async () => {
+    directory.getSnapshot.mockReturnValue({ account: { server: url, user }, expiredServer: null })
+    return Response.json(oidc)
+  })
+  await expect(api.signOut()).rejects.toMatchObject({ status: 409 })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(directory.signOut).not.toHaveBeenCalled()
+  expect(directory.switchServer).not.toHaveBeenCalled()
+})
+
+it.each(['not_supported', 'unavailable'])(
+  'accepts only the site sign-in page for %s logout',
+  async (upstream) => {
+    const directory = install('site')
+    const url = site.origin + '/mikka/sign-in'
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json(oidc))
+      .mockResolvedValueOnce(Response.json({ localSessionRevoked: true, upstream, url }))
+    await expect(api.signOut()).resolves.toEqual({ url })
+    expect(directory.switchServer).toHaveBeenCalledWith(null)
+  },
+)
+
+it.each([
+  { localSessionRevoked: false, upstream: 'requested', url: 'https://idp.example.test/logout' },
+  { localSessionRevoked: true, upstream: 'requested', url: 'http://idp.example.test/logout' },
+  { localSessionRevoked: true, upstream: 'requested', url: 'https://user@idp.example.test/logout' },
+  { localSessionRevoked: true, upstream: 'unavailable', url: 'https://idp.example.test/logout' },
+])('refuses invalid OIDC response without another sign-out', async (result) => {
+  const directory = install('site')
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(oidc)).mockResolvedValueOnce(Response.json(result))
+  await expect(api.signOut()).rejects.toThrow()
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(directory.switchServer).not.toHaveBeenCalled()
 })
 
 it('selects only explicit remote users and opens a new login on probe or expiry', async () => {

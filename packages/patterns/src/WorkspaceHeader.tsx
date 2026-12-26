@@ -53,6 +53,9 @@ export function WorkspaceHeader({
           </Button>
         </div>
       )}
+      <form ref={ctrl.logoutForm} method="post" hidden>
+        <Input type="hidden" name="callbackURL" value={location.origin + '/mikka/sign-in?login=1'} />
+      </form>
       {ctrl.modal !== 'workspace' && <Notice error={ctrl.session.error} />}
       <Notice error={ctrl.bots.error} retry={ctrl.bots.refetch} />
       <Notice error={ctrl.environments.error} retry={ctrl.environments.refetch} />

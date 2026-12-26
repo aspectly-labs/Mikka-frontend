@@ -13,11 +13,12 @@ type RestOptions = {
   idempotencyKey?: string
   timeoutMs?: number
   turnstileToken?: string
+  redirect?: 'error'
 }
 
 function fetchApi(
   path: string,
-  { body, signal, idempotencyKey, method, turnstileToken, timeoutMs = 30000 }: RestOptions,
+  { body, signal, idempotencyKey, method, turnstileToken, redirect, timeoutMs = 30000 }: RestOptions,
 ) {
   const httpMethod: HttpMethod = method ?? (body === undefined ? 'GET' : 'POST')
   const mutating = httpMethod !== 'GET'
@@ -33,6 +34,7 @@ function fetchApi(
     method: httpMethod,
     credentials: native ? 'omit' : 'same-origin',
     cache: 'no-store',
+    redirect,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(timeoutMs)]),
