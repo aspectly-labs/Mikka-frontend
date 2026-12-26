@@ -65,7 +65,6 @@ const handoffQuery = z.object({
     .check(z.regex(/^http:\/\/(?:localhost|127\.0\.0\.1):[1-9]\d{0,4}\/auth\/callback$/)),
   addAccount: z.optional(z.literal('1')),
   desktop_next: z.optional(z.string()),
-  oauth: z.optional(z.never()),
 })
 
 export function desktopHandoff(search: string) {
@@ -73,7 +72,8 @@ export function desktopHandoff(search: string) {
   if (!query.has('desktop')) return null
   const input = Object.fromEntries(query)
   const parsed = handoffQuery.safeParse(input)
-  if (!parsed.success || query.size !== Object.keys(input).length) return { kind: 'invalid' } as const
+  if (!parsed.success || query.has('oauth') || query.size !== Object.keys(input).length)
+    return { kind: 'invalid' } as const
   const { desktop_callback, desktop_state, desktop_next, addAccount } = parsed.data
   const port = Number(desktop_callback.split(':')[2].split('/')[0])
   if (port > 65535 || port === 80) return { kind: 'invalid' } as const

@@ -3,12 +3,7 @@ import { ApiError, type Account } from '@mikka/client'
 
 export function createSessionClient() {
   function checkSession(error: unknown) {
-    if (
-      error instanceof ApiError &&
-      error.status === 401 &&
-      !error.sessionActive &&
-      client.getQueryData(['account'])
-    ) {
+    if (ApiError.isSessionExpired(error) && client.getQueryData(['account'])) {
       void client.cancelQueries({ queryKey: ['account'] })
       client.setQueryData(['account'], null)
     }

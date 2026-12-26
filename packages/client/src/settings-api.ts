@@ -1,8 +1,14 @@
 import * as z from 'zod/mini'
+import { workspaceResult } from './contracts'
 import * as cfg from './settings'
 import { mutateRpc, rest, rpc } from './transport'
 
 const invitationFields = { inviterName: z.nullable(z.string()), role: cfg.memberRole }
+
+const botPath = (botId: string, workspaceId: string) =>
+  'bots/' + encodeURIComponent(botId) + '?workspaceId=' + encodeURIComponent(workspaceId)
+const botInstructionsPath = (botId: string, workspaceId: string) =>
+  'bots/' + encodeURIComponent(botId) + '/instructions?workspaceId=' + encodeURIComponent(workspaceId)
 
 // Wave 2 — Personal Settings, Bot CRUD, Connections, Billing/Usage, Members, Skills & MCP
 export const settingsApi = {
@@ -22,12 +28,7 @@ export const settingsApi = {
           body: { token },
           idempotencyKey,
         })
-      : mutateRpc(
-          z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.uuid() }) }),
-          'workspace.acceptWorkspaceInvitation',
-          [token],
-          idempotencyKey,
-        ),
+      : mutateRpc(workspaceResult, 'workspace.acceptWorkspaceInvitation', [token], idempotencyKey),
   personalSettings: (workspaceId: string, signal?: AbortSignal) =>
     rest(cfg.personalSettings, 'settings/personal?workspaceId=' + encodeURIComponent(workspaceId), {
       signal,
@@ -40,22 +41,13 @@ export const settingsApi = {
     }),
   resetPersonalSettings: (workspaceId: string, group: string, idempotencyKey?: string) =>
     rest(cfg.personalSettings, 'settings/personal/reset?workspaceId=' + encodeURIComponent(workspaceId), {
-      method: 'POST',
       body: { group },
       idempotencyKey,
     }),
   botDetail: (botId: string, workspaceId: string, signal?: AbortSignal) =>
-    rest(
-      cfg.botDetail,
-      'bots/' + encodeURIComponent(botId) + '?workspaceId=' + encodeURIComponent(workspaceId),
-      { signal },
-    ),
+    rest(cfg.botDetail, botPath(botId, workspaceId), { signal }),
   updateBot: (botId: string, workspaceId: string, patch: cfg.BotUpdate, idempotencyKey?: string) =>
-    rest(
-      cfg.botDetail,
-      'bots/' + encodeURIComponent(botId) + '?workspaceId=' + encodeURIComponent(workspaceId),
-      { method: 'PATCH', body: patch, idempotencyKey },
-    ),
+    rest(cfg.botDetail, botPath(botId, workspaceId), { method: 'PATCH', body: patch, idempotencyKey }),
   archiveBot: (workspaceId: string, botId: string, archived: boolean, idempotencyKey?: string) =>
     mutateRpc(
       z.object({ id: z.uuid(), archived: z.boolean() }),
@@ -77,26 +69,22 @@ export const settingsApi = {
       signal,
     }),
   botInstructions: (botId: string, workspaceId: string, signal?: AbortSignal) =>
-    rest(
-      cfg.botInstructions,
-      'bots/' + encodeURIComponent(botId) + '/instructions?workspaceId=' + encodeURIComponent(workspaceId),
-      { signal },
-    ),
+    rest(cfg.botInstructions, botInstructionsPath(botId, workspaceId), { signal }),
   updateBotInstructions: (
     botId: string,
     workspaceId: string,
     instructions: string,
     idempotencyKey?: string,
   ) =>
-    rest(
-      cfg.botInstructions,
-      'bots/' + encodeURIComponent(botId) + '/instructions?workspaceId=' + encodeURIComponent(workspaceId),
-      { method: 'PATCH', body: { instructions, workspaceId }, idempotencyKey },
-    ),
+    rest(cfg.botInstructions, botInstructionsPath(botId, workspaceId), {
+      method: 'PATCH',
+      body: { instructions, workspaceId },
+      idempotencyKey,
+    }),
   subscriptions: (workspace: string, signal?: AbortSignal) =>
     rest(cfg.subscriptions, 'subscriptions?workspace=' + encodeURIComponent(workspace), { signal }),
   subscriptionAction: (input: cfg.SubscriptionActionInput, idempotencyKey?: string) =>
-    rest(cfg.subscriptionActionResult, 'subscriptions', { method: 'POST', body: input, idempotencyKey }),
+    rest(cfg.subscriptionActionResult, 'subscriptions', { body: input, idempotencyKey }),
   githubReturn: (search: string) => {
     const params = new URLSearchParams(search)
     const tokens = params.getAll('intent')
@@ -131,7 +119,7 @@ export const settingsApi = {
       signal,
     }),
   slackAction: (input: cfg.SlackActionInput, idempotencyKey?: string) =>
-    rest(cfg.slackActionResult, 'integrations/slack', { method: 'POST', body: input, idempotencyKey }),
+    rest(cfg.slackActionResult, 'integrations/slack', { body: input, idempotencyKey }),
   slackConnectUrl: (intent: string) =>
     '/mikka/api/integrations/slack/connect?intent=' + encodeURIComponent(intent) + '&settings=integrations',
   linearStatus: (signal?: AbortSignal) => rest(cfg.linearStatus, 'integrations/linear/status', { signal }),
@@ -182,7 +170,7 @@ export const settingsApi = {
   installSkill: (
     input: { source: string; slug: string } | { name: string; slug: string; instructions: string },
     idempotencyKey?: string,
-  ) => rest(cfg.skillWrap, 'skills', { method: 'POST', body: input, idempotencyKey }),
+  ) => rest(cfg.skillWrap, 'skills', { body: input, idempotencyKey }),
   toggleSkill: (id: string, enabled: boolean, idempotencyKey?: string) =>
     rest(cfg.skillWrap, 'skills', { method: 'PATCH', body: { id, enabled }, idempotencyKey }),
   deleteSkill: (id: string, idempotencyKey?: string) =>
@@ -193,7 +181,7 @@ export const settingsApi = {
   createMcpServer: (
     input: { name: string; url: string; transport: 'http' | 'sse'; enabled: boolean },
     idempotencyKey?: string,
-  ) => rest(cfg.mcpWrap, 'integrations/mcp', { method: 'POST', body: input, idempotencyKey }),
+  ) => rest(cfg.mcpWrap, 'integrations/mcp', { body: input, idempotencyKey }),
   toggleMcpServer: (id: string, enabled: boolean, idempotencyKey?: string) =>
     rest(cfg.mcpWrap, 'integrations/mcp', { method: 'PATCH', body: { id, enabled }, idempotencyKey }),
   deleteMcpServer: (id: string, idempotencyKey?: string) =>

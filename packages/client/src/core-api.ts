@@ -2,7 +2,7 @@ import * as z from 'zod/mini'
 import { authenticateDesktop, desktop, desktopUser } from './desktop'
 import { ApiError } from './error'
 import * as work from './thread'
-import type { Account, Chat, ThreadStart } from './contracts'
+import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
 import { bot, chat, commands, environments, message, modelMenu, modelOrder, switcher } from './contracts'
 import { mutateRpc, request, rest, rpc } from './transport'
 
@@ -52,10 +52,12 @@ export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?
   return Array.from(choices.values())
 }
 
+const requiredText = z.string().check(z.minLength(1))
+const signedIn = z.object({ user: z.object({ id: z.string() }) })
 const browserSession = z.nullable(
   z.object({
-    user: z.object({ id: z.string().check(z.minLength(1)), email: z.string().check(z.minLength(1)) }),
-    session: z.object({ id: z.string().check(z.minLength(1)) }),
+    user: z.object({ id: requiredText, email: requiredText }),
+    session: z.object({ id: requiredText }),
   }),
 )
 
@@ -64,7 +66,7 @@ export const coreApi = {
     try {
       return await rpc(browserSession, 'desktop.session', [], signal)
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401 && !error.sessionActive) return null
+      if (ApiError.isSessionExpired(error)) return null
       throw error
     }
   },
@@ -107,9 +109,7 @@ export const coreApi = {
     mutateRpc(work.zone, 'preferences.reportTimeZone', [zone], undefined, signal),
   setZone: (zone: string, idempotencyKey?: string) =>
     mutateRpc(work.zone, 'preferences.setTimeZone', [zone], idempotencyKey),
-  async suggestions(signal?: AbortSignal) {
-    return work.suggestions.parse((await request('suggestions', { signal })).data)
-  },
+  suggestions: (signal?: AbortSignal) => rest(work.suggestions, 'suggestions', { signal }),
   async refreshSuggestions(tz: string, locale: string, idempotencyKey?: string) {
     await request('suggestions?' + new URLSearchParams({ tz, locale }), {
       body: {},
@@ -234,11 +234,11 @@ export const coreApi = {
       const host = desktop()
       const user = host && (await desktopUser(host))
       if (host && !user) return null
-      const account = switcher.parse((await request('workspace/switcher', { signal })).data)
+      const account = await rest(switcher, 'workspace/switcher', { signal })
       if (user && account.currentAccountId !== user) throw new ApiError(409, 'desktop_session_changed')
       return account
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401 && !error.sessionActive) return null
+      if (ApiError.isSessionExpired(error)) return null
       throw error
     }
   },
@@ -250,7 +250,7 @@ export const coreApi = {
     }
     const signup = name !== undefined
     if (signup && !name.trim()) throw new ApiError(400)
-    const { data } = await request(signup ? 'auth/sign-up/email' : 'auth/sign-in/email', {
+    const { user } = await rest(signedIn, signup ? 'auth/sign-up/email' : 'auth/sign-in/email', {
       body: { email, password, name },
       idempotencyKey,
     }).catch((error: unknown) => {
@@ -259,8 +259,7 @@ export const coreApi = {
         throw new ApiError(400, error.code, error.requestId)
       throw error
     })
-    const value = z.object({ user: z.object({ id: z.string() }) }).parse(data)
-    return value.user.id
+    return user.id
   },
   async signOut(idempotencyKey?: string) {
     const host = desktop()
@@ -268,12 +267,7 @@ export const coreApi = {
     await request('auth/sign-out', { body: {}, idempotencyKey })
   },
   createWorkspace: (name: string, idempotencyKey?: string) =>
-    mutateRpc(
-      z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.uuid() }) }),
-      'workspace.createWorkspace',
-      [name],
-      idempotencyKey,
-    ),
+    mutateRpc(workspaceResult, 'workspace.createWorkspace', [name], idempotencyKey),
   switchWorkspace: (id: string, accountId?: string, idempotencyKey?: string) =>
     mutateRpc(
       z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.literal(id) }) }),

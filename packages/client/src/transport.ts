@@ -78,15 +78,19 @@ export async function request(path: string, options: RestOptions & { noContent?:
   return { data, requestId: headerRequestId }
 }
 
+const restFailure = z.object({
+  ok: z.literal(false),
+  code: z.optional(z.string()),
+  error: z.optional(z.string()),
+})
+const rpcFailure = z.object({
+  code: z.optional(z.string()),
+  error: z.union([z.string(), z.object({ code: z.string(), requestId: z.optional(z.string()) })]),
+})
+
 export async function rest<T>(schema: z.ZodMiniType<T>, path: string, options?: RestOptions) {
   const { data, requestId } = await request(path, options)
-  const failed = z
-    .object({
-      ok: z.literal(false),
-      code: z.optional(z.string()),
-      error: z.optional(z.string()),
-    })
-    .safeParse(data)
+  const failed = restFailure.safeParse(data)
   if (failed.success) throw new ApiError(400, failed.data.code ?? failed.data.error ?? '', requestId)
   return schema.parse(data)
 }
@@ -119,23 +123,17 @@ export async function rpc<T>(
     timeoutMs,
   })
   const { result } = envelope.parse(data)
-  const failure = z
-    .object({
-      code: z.optional(z.string()),
-      error: z.union([z.string(), z.object({ code: z.string(), requestId: z.optional(z.string()) })]),
-    })
-    .safeParse(result)
+  const failure = rpcFailure.safeParse(result)
   if (failure.success) {
     const err = failure.data.error
     const code = failure.data.code || (typeof err === 'string' ? err : err.code)
     const serverMessage = failure.data.code && typeof err === 'string' && err !== code ? err : ''
     const rid = (typeof err === 'string' ? '' : (err.requestId ?? '')) || requestId
-    if (code === 'authRequired') throw new ApiError(401, code, rid, serverMessage)
-    if (['botNotFound', 'workspaceAccessDenied'].includes(code))
-      throw new ApiError(403, code, rid, serverMessage)
-    if (code === 'update_required' || code === 'hosted_api_upgrade_required')
-      throw new ApiError(426, code, rid, serverMessage)
-    throw new ApiError(400, code, rid, serverMessage)
+    let status = 400
+    if (code === 'authRequired') status = 401
+    else if (code === 'botNotFound' || code === 'workspaceAccessDenied') status = 403
+    else if (code === 'update_required' || code === 'hosted_api_upgrade_required') status = 426
+    throw new ApiError(status, code, rid, serverMessage)
   }
   return schema.parse(result)
 }

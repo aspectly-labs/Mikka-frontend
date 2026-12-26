@@ -34,7 +34,6 @@ export const factoryApi = {
     }),
   factoryApproveSpec: (taskId: string, input: fac.FactorySpecApprovalInput, idempotencyKey?: string) =>
     rest(fac.factorySpecApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/flow', {
-      method: 'POST',
       body: { operation: 'approve_spec', input },
       idempotencyKey: idempotencyKey ?? input.eventId,
     }),
@@ -45,7 +44,6 @@ export const factoryApi = {
     idempotencyKey?: string,
   ) =>
     rest(fac.factoryApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/approval', {
-      method: 'POST',
       body: { operation, input },
       idempotencyKey: idempotencyKey ?? input.eventId,
     }),
@@ -59,7 +57,6 @@ export const factoryApi = {
     }),
   factoryAnswerQuestion: (questionId: string, body: fac.FactoryQuestionAnswerBody, idempotencyKey?: string) =>
     rest(fac.factoryQuestionAnswerResult, 'factory/questions/' + encodeURIComponent(questionId), {
-      method: 'POST',
       body,
       idempotencyKey: idempotencyKey ?? body.answerId,
     }),
@@ -74,7 +71,6 @@ export const factoryApi = {
     }),
   threadMachineAction: (runId: string, body: fac.ThreadMachineActionBody, idempotencyKey?: string) =>
     rest(fac.threadMachineActionResult, 'threads/' + encodeURIComponent(runId) + '/machine', {
-      method: 'POST',
       body,
       idempotencyKey,
       timeoutMs: 300_000,

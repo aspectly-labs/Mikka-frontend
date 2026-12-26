@@ -11,6 +11,7 @@ export const switcher = z
       .check(z.minLength(1)),
   })
   .check(z.refine((value) => value.accounts[0]?.id === value.currentAccountId))
+export const workspaceResult = z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.uuid() }) })
 export type Account = z.infer<typeof switcher>
 
 export const bot = z.object({
