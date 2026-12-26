@@ -132,7 +132,7 @@ export const detail = z.pipe(
       messageUpdates: z.optional(z.array(entry)),
       thread: z.object({
         id: z.string(),
-        threadId: z.nullish(z.uuid()),
+        threadId: z.uuid(),
         issueId: z.nullable(z.uuid()),
         factoryTaskId: z.nullable(z.uuid()),
         latestRunId: z.string(),

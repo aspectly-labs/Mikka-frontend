@@ -80,6 +80,12 @@ it('only work rows require a persistent identity, never the directory key', () =
   const { items } = directory.parse({ items: [chat, { ...run, threadId }], cursor: null })
   expect(items).toEqual([expect.objectContaining({ directoryId: id, threadId })])
 })
+it('requires a bound detail for the requested thread', async () => {
+  const unbound = { ...view.thread, threadId: null }
+  expect(detail.safeParse({ ...view, thread: unbound }).success).toBe(false)
+  vi.stubGlobal('fetch', async () => Response.json({ version: 1, ok: true, result: view }))
+  await expect(api.thread(crypto.randomUUID())).rejects.toMatchObject({ code: 'threadMismatch' })
+})
 it('round trips the independent directory cursor through a filtered empty page', async () => {
   const cursor = { id, kind: 'run', at: position.at, pinned: false }
   const send = vi.fn(async () => Response.json({ version: 1, ok: true, result: { items: [], cursor } }))

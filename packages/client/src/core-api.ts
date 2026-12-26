@@ -201,13 +201,13 @@ export const coreApi = {
       idempotencyKey,
     ),
   async resolveThreadId(reference: string, signal?: AbortSignal) {
-    const { thread } = await rpc(
-      z.object({ thread: z.object({ threadId: z.nullish(z.uuid()) }) }),
-      'agents.getIssueThread',
-      [null, reference],
+    const thread = await rpc(
+      z.nullable(z.object({ threadId: z.uuid() })),
+      'agents.findThreadIssue',
+      [reference],
       signal,
     )
-    if (!thread.threadId) throw new ApiError(409, 'missingThreadId')
+    if (!thread) throw new ApiError(400, 'runNotFound')
     return thread.threadId
   },
   readThread(receipt: work.ReadReceipt, signal: AbortSignal) {
@@ -225,7 +225,6 @@ export const coreApi = {
         [null, threadId, { kind: 'history', after: cursor }],
         signal,
       )
-      if (!page.thread.threadId) throw new ApiError(409, 'missingThreadId')
       if (page.thread.threadId !== threadId) throw new ApiError(409, 'threadMismatch')
       return page
     }

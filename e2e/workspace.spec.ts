@@ -71,6 +71,15 @@ test('mobile sign-in precedes the workspace and preserves email through registra
   await expect(page.getByLabel('邮箱')).toHaveValue('test@example.test')
   await accessible(page)
 })
+
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
 async function mockWorkspace(
   page: Page,
   signedIn = true,
@@ -117,10 +126,7 @@ async function mockWorkspace(
   const context = page.context()
   const sockets = new Set<import('@playwright/test').WebSocketRoute>()
   const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
-  let finishReply!: () => void
-  const reply = new Promise<void>((resolve) => {
-    finishReply = resolve
-  })
+  const { promise: reply, resolve: finishReply } = deferred()
   await context.routeWebSocket(gateway + '**', (socket) => {
     sockets.add(socket)
     socket.onClose(() => sockets.delete(socket))
@@ -199,7 +205,9 @@ async function mockWorkspace(
         json: { version: 1, ok: true, result: { stoppedRunIds: [continuationId] } },
       })
     }
-    if (action === 'agents.getIssueThread') expect(args.slice(0, 2)).toEqual([null, id])
+    if (action === 'agents.findThreadIssue') expect(args).toEqual([id])
+    if (action === 'agents.getIssueThread')
+      expect(args).toEqual([null, id, expect.objectContaining({ kind: 'history' })])
     if (action === 'agents.setThreadPullMergeWhenReady') {
       expect(args.slice(0, 2)).toEqual([null, id])
       if (auto) expect(args[2]).toEqual({ repo: 'example/docs', number: 42, enabled: false })
@@ -279,6 +287,7 @@ async function mockWorkspace(
       'agents.pollIssueThreads': { threads: [] },
       'task-domain.getTaskPresentations': { version: 1, workspaceId: current.id, items: {} },
       'environments.getSnapshot': { enabled: false, snapshot: null },
+      'agents.findThreadIssue': { issueId: null, threadId: id },
       'agents.getIssueThread': {
         readReceipts: options?.readReceipts,
         thread: {
@@ -332,7 +341,9 @@ async function mockWorkspace(
 }
 
 test('a cross-workspace thread link resolves once after confirmation', async ({ page }) => {
-  await mockWorkspace(page)
+  // Opening the live socket refreshes the visible history independently of navigation.
+  const { promise: ticketReady, resolve: connect } = deferred()
+  const { actions } = await mockWorkspace(page, true, undefined, { ticketReady })
   const errors: Error[] = []
   page.on('pageerror', (error) => errors.push(error))
   // The hosted router mounts at /mikka/ while preview serves its assets from /.
@@ -345,6 +356,13 @@ test('a cross-workspace thread link resolves once after confirmation', async ({ 
   await button(page, '切换至 研发工作区 打开链接').click()
   await expect(page.getByRole('region', { name: '线程消息' })).toBeVisible()
   expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+  const reads = () =>
+    actions.filter((action) => ['agents.findThreadIssue', 'agents.getIssueThread'].includes(action))
+  expect(reads()).toEqual(['agents.findThreadIssue', 'agents.getIssueThread'])
+  connect()
+  await expect
+    .poll(reads)
+    .toEqual(['agents.findThreadIssue', 'agents.getIssueThread', 'agents.getIssueThread'])
   expect(errors).toEqual([])
 })
 
@@ -585,10 +603,7 @@ for (const [preference, key] of [
 
 test('composer send key: no accidental sends while settings are pending or unavailable', async ({ page }) => {
   await mockWorkspace(page)
-  let deny!: () => void
-  const pending = new Promise<void>((resolve) => {
-    deny = resolve
-  })
+  const { promise: pending, resolve: deny } = deferred()
   await page.route('**/mikka/api/settings/personal?*', async (route) => {
     await pending
     await route.fulfill({ status: 503 })
@@ -1029,10 +1044,7 @@ test('command search pages tasks and threads independently and opens an unlisted
 
 test('command search isolates late results, denied pages and workspace changes', async ({ page }) => {
   await mockWorkspace(page)
-  let resume!: () => void
-  const held = new Promise<void>((resolve) => {
-    resume = resolve
-  })
+  const { promise: held, resolve: resume } = deferred()
   const scopes: string[] = []
   await page.route('**/mikka/api/search?*', async (route) => {
     const params = new URL(route.request().url()).searchParams
@@ -1136,10 +1148,7 @@ test('a manual automation run retains its request across tabs and actions on oth
   const first = { ...manualSchedule }
   const second = { ...first, id: directoryId, definition: { ...first.definition, title: '月报' } }
   const requests: string[] = []
-  let release!: () => void
-  const pending = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const { promise: pending, resolve: release } = deferred()
   await page.route('**/mikka/api/rpc', async (route) => {
     const { action, args } = route.request().postDataJSON()
     if (action === 'automations.listAutomations')
@@ -1643,8 +1652,16 @@ test('the Bot overview keeps the directory cursor across a chat-only page', asyn
   await expect(page.getByText('检查文档内容')).toBeVisible()
 })
 
-async function inboxRun(page: Page) {
-  await mockWorkspace(page)
+async function inboxRun(page: Page, lookup: () => string | null | Promise<string>) {
+  const { actions } = await mockWorkspace(page)
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'agents.findThreadIssue') return route.fallback()
+    expect(args).toEqual([directoryId])
+    const threadId = await lookup()
+    const result = threadId === null ? null : { issueId: null, threadId }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
   await page.route('**/mikka/api/inbox**', (route) => {
     if (new URL(route.request().url()).searchParams.has('count')) return route.fallback()
     const item = {
@@ -1659,25 +1676,15 @@ async function inboxRun(page: Page) {
     }
     return route.fulfill({ json: { items: [item], nextCursor: null } })
   })
+  return actions
 }
 
 for (const destination of ['sidebar', 'adjacent pane']) {
   test('a delayed inbox lookup respects the latest selection in the ' + destination, async ({ page }) => {
-    await inboxRun(page)
-    const historicalId = crypto.randomUUID()
-    let release!: () => void
-    const waiting = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    await page.route('**/mikka/api/rpc', async (route) => {
-      const { action, args } = route.request().postDataJSON()
-      if (action === 'agents.getIssueThread' && args[1] === directoryId) {
-        await waiting
-        return route.fulfill({
-          json: { version: 1, ok: true, result: { thread: { threadId: historicalId } } },
-        })
-      }
-      return route.fallback()
+    const { promise: waiting, resolve: release } = deferred()
+    await inboxRun(page, async () => {
+      await waiting
+      return crypto.randomUUID()
     })
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/?view=inbox')
@@ -1701,7 +1708,8 @@ for (const destination of ['sidebar', 'adjacent pane']) {
     }
     const resolved = page.waitForResponse(
       (response) =>
-        response.url().endsWith('/rpc') && response.request().postDataJSON().args[1] === directoryId,
+        response.url().endsWith('/rpc') &&
+        response.request().postDataJSON().action === 'agents.findThreadIssue',
     )
     release()
     await (await resolved).finished()
@@ -1718,28 +1726,22 @@ for (const destination of ['sidebar', 'adjacent pane']) {
 }
 
 test('inbox entries need a persistent thread identity before navigation', async ({ page }) => {
-  await inboxRun(page)
   let lookups = 0
-  await page.route('**/mikka/api/rpc', (route) => {
-    const { action, args } = route.request().postDataJSON()
-    if (action === 'agents.getIssueThread' && args[1] === directoryId) {
-      expect(args).toEqual([null, directoryId])
-      lookups++
-      return route.fulfill({
-        json: { version: 1, ok: true, result: { thread: { threadId: lookups === 1 ? null : id } } },
-      })
-    }
-    return route.fallback()
+  const actions = await inboxRun(page, () => {
+    lookups++
+    return lookups === 1 ? null : id
   })
   await page.goto('/?view=inbox')
   const entry = button(page, '打开')
   await entry.click()
-  await expect(page.getByText('未找到线程编号，请联系管理员检查数据迁移')).toBeVisible()
+  await expect(page.getByText('线程不可用')).toBeVisible()
+  expect(actions).not.toContain('agents.getIssueThread')
   expect(new URL(page.url()).searchParams.get('view')).toBe('inbox')
   await entry.click()
   await expect(page.getByText('检查文档内容')).toBeVisible()
   expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
   expect(lookups).toBe(2)
+  expect(actions.filter((action) => action === 'agents.getIssueThread')).toHaveLength(1)
 })
 
 test('blocked thread replies keep the draft and only display known command guidance', async ({ page }) => {
@@ -2415,8 +2417,7 @@ test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, prof
   await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
   await button(page, '归档 Bot').click()
   await expect(page.getByRole('heading', { name: /已归档 Bot/ })).toBeVisible()
-  let release!: () => void
-  const delayed = new Promise<void>((resolve) => (release = resolve))
+  const { promise: delayed, resolve: release } = deferred()
   await page.route('**/mikka/api/rpc', async (route) => {
     if (route.request().postDataJSON().action === 'bots.listArchivedOwnBots') await delayed
     await route.fallback()
@@ -3178,10 +3179,7 @@ test('Slack workspace links require an explicit switch and preserve the callback
   page,
 }) => {
   // Separate the initial settings read from the socket-open refresh that covers the connection gap.
-  let release!: () => void
-  const ticketReady = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const { promise: ticketReady, resolve: release } = deferred()
   const { actions } = await mockWorkspace(page, true, undefined, { ticketReady })
   const target = teamWorkspace.id
   const path = '/settings?section=integrations&app=slack&workspace=' + target
@@ -3378,8 +3376,7 @@ test('Organization access is independent of workspace roles and clears private r
   let pending = false
   let createdBy = user
   let reissueBeforeRead = false
-  let release!: () => void
-  const reissue = new Promise<void>((resolve) => (release = resolve))
+  const { promise: reissue, resolve: release } = deferred()
   let expiresAt = '2031-01-01T00:00:00.000Z'
   let forbidden = false
   const writes: string[] = []
