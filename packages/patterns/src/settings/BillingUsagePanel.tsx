@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import {
   api,
   ApiError,
@@ -72,12 +72,13 @@ function renderMonthlyUsage(
   month: string,
   months: { id: string; label: string }[],
   onMonthChange: (next: string) => void,
-  usage: { data: WorkspaceUsage | undefined; error: unknown; isPending: boolean; refetch: () => unknown },
+  usage: UseQueryResult<WorkspaceUsage>,
+  denied: boolean,
 ) {
-  const use = usage.data
+  const use = usage.isSuccess && (!denied || usage.data.scope === 'own') ? usage.data : undefined
   return (
     <Block
-      title="月度用量明细"
+      title={use?.scope === 'own' ? '个人用量明细' : '月度用量明细'}
       action={
         <Picker label="用量月份" value={month} items={months} change={onMonthChange}>
           <span>{month}</span>
@@ -218,6 +219,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
   })
   const usage = useQuery({
     queryKey: [scope, 'usage', month],
+    gcTime: 0,
     queryFn: ({ signal }) => api.usage(workspaceId, month, signal),
   })
   const payment = useAction(
@@ -234,7 +236,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
     retry: false,
   })
   const errors = [billing.error, payment.error, purchase && catalog.error]
-  const denied = errors.some(
+  const denied = [...errors, usage.error].some(
     (error) => error instanceof ApiError && (error.status === 401 || error.status === 403),
   )
   const account = denied ? undefined : view
@@ -247,7 +249,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
     : prices &&
       bill &&
       (payment.variables?.action === 'topup' || (!bill.live && bill.resourceCheckoutAvailable))
-  const busy = payment.isPending || billing.isFetching || catalog.isFetching
+  const busy = payment.isPending || billing.isFetching || catalog.isFetching || usage.isFetching
 
   return (
     <section className="flex flex-col gap-6">
@@ -257,7 +259,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
             variant="outline"
             disabled={busy}
             onClick={async () => {
-              await Promise.all([billing.refetch(), purchase && catalog.refetch()])
+              await Promise.all([billing.refetch(), usage.refetch(), purchase && catalog.refetch()])
               payment.reset()
             }}
           >
@@ -271,7 +273,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
         </Row>
       </CardList>
 
-      {denied && <p>账单管理仅限工作区管理员查看，下方为您当前工作区的个人用量明细</p>}
+      {denied && <p>账单管理仅限工作区管理员查看</p>}
       <Notice error={!denied && errors.find(Boolean)} />
       {billing.isPending && <p role="status">正在加载账单与余额…</p>}
       {account && renderBillingSummary(account.billing, account.credits)}
@@ -295,7 +297,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
           </a>
         </div>
       )}
-      {renderMonthlyUsage(month, months, setMonth, usage)}
+      {renderMonthlyUsage(month, months, setMonth, usage, denied)}
       {account && renderCreditTransactions(account.credits.transactions)}
     </section>
   )

@@ -2355,7 +2355,16 @@ test('workspace billing uses server offers and explicit authenticated checkout, 
 test('workspace billing hides stale financial data after revocation and keeps personal usage', async ({
   page,
 }) => {
-  const { wave2 } = await mockWorkspace(page)
+  const { wave2 } = await mockWorkspace(page, true, undefined, { startInTeam: true })
+  let scope = 'workspace'
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'usage.getUsage') return route.fallback()
+    if (scope === 'removed') return route.fulfill({ status: 403 })
+    const totals = { threads: 4, seconds: 180 }
+    const bots = [{ id: bot.id, name: scope === 'own' ? '我的助手' : '同事的助手', ...totals }]
+    return route.fulfill({ json: { version: 1, ok: true, result: { month: args[0], scope, totals, bots } } })
+  })
   wave2.billing.canManagePayments = false
   await page.goto('/settings?section=billing')
   await expect(page.getByText('当前账单为只读。')).toBeVisible()
@@ -2364,6 +2373,8 @@ test('workspace billing hides stale financial data after revocation and keeps pe
   await button(page, '刷新账单').click()
   await expect(page.getByText('当前服务器未启用付款。')).toBeVisible()
   await expect(page.getByText('$31.00')).toBeVisible()
+  await expect(page.getByText('同事的助手')).toBeVisible()
+  scope = 'own'
   await page.route('**/workspaces/*/billing', (route) =>
     route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),
   )
@@ -2371,7 +2382,14 @@ test('workspace billing hides stale financial data after revocation and keeps pe
   await expect(page.getByText(/账单管理仅限/)).toBeVisible()
   await expect(page.getByText('$31.00')).toHaveCount(0)
   await expect(page.getByText('近期额度记录')).toHaveCount(0)
+  await expect(page.getByText('同事的助手')).toHaveCount(0)
+  await expect(page.getByText('我的助手')).toBeVisible()
   await expect(page.getByText('本月线程数')).toBeVisible()
+  scope = 'removed'
+  await button(page, '刷新账单').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('我的助手')).toHaveCount(0)
+  await expect(page.getByText('本月线程数')).toHaveCount(0)
 })
 
 test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMember feedback, role changes, and last-admin protection', async ({
