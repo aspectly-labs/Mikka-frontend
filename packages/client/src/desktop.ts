@@ -74,8 +74,7 @@ export function serverLink(path: string) {
     link.password
   )
     throw new ApiError(400, 'invalid_server_address')
-  if (selected)
-    link.pathname = target.pathname.replace(/\/$/, '') + link.pathname.replace(/^\/mikka(?=\/|$)/, '')
+  if (selected) link.pathname = link.pathname.replace(/^\/mikka(?=\/|$)/, target.pathname.replace(/\/$/, ''))
   return link.href
 }
 

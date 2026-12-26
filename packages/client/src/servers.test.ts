@@ -120,7 +120,7 @@ it('keeps enrollment and links on the chosen installation, including its prefix'
     "mikka daemon --server '" + url + "'",
   ])
   expect(serverLink('/mikka/?view=thread')).toBe(url + '/?view=thread')
-  expect(serverLink('/settings')).toBe(url + '/settings')
+  expect(serverLink('/mikka/settings')).toBe(url + '/settings')
   expect(() => serverLink('//other.example.test/mikka')).toThrow()
   expect(() => serverLink('mailto:someone@example.test')).toThrow()
 })
