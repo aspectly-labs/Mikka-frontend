@@ -4,6 +4,7 @@ import { useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react
 import { Auth, BrowserLogin, LOADING_FALLBACK } from './AuthControls'
 import {
   api,
+  ApiError,
   isUpgradeRequired,
   browserLogin,
   selectedWebServer,
@@ -32,6 +33,7 @@ import {
   type TabState,
   type WorkspaceController,
 } from './useWorkspaceController'
+import { DesktopOffline } from './DesktopOffline'
 import { WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
@@ -109,6 +111,7 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
   const expectedUser = useRef<string | null>(null)
   const session = useQuery({
     queryKey: ['account'],
+    networkMode: isDesktop() ? 'always' : 'online',
     queryFn: async ({ signal }) => {
       const current = await api.account(signal)
       signal.throwIfAborted()
@@ -134,6 +137,16 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
   }, [account?.currentAccountId, register, setup])
   const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : undefined
   const preferences = usePersonalPreferences(scope, account?.workspace.id)
+  if (
+    isDesktop() &&
+    account === undefined &&
+    session.error instanceof ApiError &&
+    session.error.status === 503 &&
+    session.error.code === 'desktop_backend_unavailable'
+  ) {
+    const card = document.getElementById('desktop-offline')?.shadowRoot
+    if (card) return <DesktopOffline card={card} retry={refetch} />
+  }
   const failure = session.error && (
     <main className="p-6">
       <Notice error={session.error} retry={session.refetch} />
