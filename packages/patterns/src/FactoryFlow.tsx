@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Detail, FactoryFlowData, Pull, TaskPresentationView } from '@mikka/client'
+import type {
+  Detail,
+  FactoryFlowData,
+  FactoryPublicStage as FactoryStage,
+  Pull,
+  TaskPresentationView,
+} from '@mikka/client'
 import { Check, CircleAlert, ExternalLink, LoaderCircle, X } from 'lucide-react'
 import { FactoryHandoff } from './FactoryHandoffCards'
 import {
-  ACTIVE_FACTORY_STATUSES,
   factoryCompletionLabel,
   factoryStageLabel,
   hasSkippedStagesBetween,
@@ -13,26 +18,6 @@ import {
   resolveStageState,
   type BotFactoryInput,
   type FactoryProjection,
-  type FactoryStage,
-  type FactoryStageState,
-  type PullsReadState,
-} from './FactoryProjection'
-
-export {
-  CANONICAL_FACTORY_STAGES,
-  computeSkippedStages,
-  factoryCompletionLabel,
-  factoryStageLabel,
-  hasSkippedStagesBetween,
-  projectBotFactory,
-  projectWarpFactory,
-  resolveFactoryHandoff,
-  resolveStageState,
-  type BotFactoryInput,
-  type FactoryHandoffAction,
-  type FactoryOutcome,
-  type FactoryProjection,
-  type FactoryStage,
   type FactoryStageState,
   type PullsReadState,
 } from './FactoryProjection'
@@ -111,15 +96,7 @@ export function scrollActiveStageIntoView(
   }
 }
 
-function StageList({
-  flow,
-  working,
-  failed,
-}: {
-  flow: FactoryProjection
-  working: boolean
-  failed: boolean
-}) {
+function StageList({ flow, failed }: { flow: FactoryProjection; failed: boolean }) {
   const listRef = useRef<HTMLOListElement | null>(null)
   const activeStepRef = useRef<HTMLLIElement | null>(null)
   const [scrolledLeft, setScrolledLeft] = useState(false)
@@ -142,7 +119,7 @@ function StageList({
       >
         {flow.stages.map((stage, index) => {
           const current = stage === flow.stage
-          const state = resolveStageState(stage, flow, working)
+          const state = resolveStageState(stage, flow)
           const skippedBetween = index > 0 && hasSkippedStagesBetween(flow.stages[index - 1], stage)
           return (
             <li
@@ -196,7 +173,6 @@ export function FactoryFlowBar({
   onMutated?: () => Promise<void> | void
 }) {
   const flow = projectWarpFactory(view, pulls, pullsState, serverFlow, presentation)
-  const working = flow.working ?? ACTIVE_FACTORY_STATUSES.has(view.thread.status)
   const failed = flow.needsYou === '执行失败'
   const handoff = resolveFactoryHandoff(serverFlow, flow)
   const showCompletionPill =
@@ -220,7 +196,7 @@ export function FactoryFlowBar({
               快速问答
             </span>
           )}
-          <StageList flow={flow} working={working} failed={failed} />
+          <StageList flow={flow} failed={failed} />
         </div>
         {!handoff &&
           (flow.pullUrl ? (
@@ -287,7 +263,7 @@ export function BotFactoryStrip({ working, failed = false }: BotFactoryInput) {
             快速问答
           </span>
         )}
-        <StageList flow={flow} working={Boolean(flow.working)} failed={isFailed} />
+        <StageList flow={flow} failed={isFailed} />
       </div>
       {flow.needsYou && (
         <span

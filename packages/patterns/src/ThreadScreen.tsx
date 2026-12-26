@@ -17,6 +17,7 @@ import { BotChat } from './BotChat'
 import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
 import type { ParsedDiffFile } from './DiffViewer'
 import { FactoryFlowBar } from './FactoryFlow'
+import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { Notice, useIntentKey, type DiffView } from './controls'
 
 type Props = {
@@ -322,7 +323,7 @@ function WorkThread({
       </p>
     )
   const { thread } = view
-  const working = ['running', 'queued', 'starting', 'preparing', 'finishing'].includes(thread.status)
+  const working = ACTIVE_THREAD_STATUSES.has(thread.status)
   const pullsState =
     !thread.ownedByCurrentUser || pulls.error || pulls.data === null
       ? 'unavailable'

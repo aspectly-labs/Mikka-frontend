@@ -4,25 +4,18 @@ import type {
   FactoryCompletion,
   FactoryFlowData,
   FactoryNeedsYouKind,
+  FactoryPublicStage as FactoryStage,
   Pull,
   ReviewVerdict,
   TaskPresentationView,
   UserWorkStatus,
 } from '@mikka/client'
 
-export type FactoryStage = 'triage' | 'spec' | 'implement' | 'review' | 'handoff' | 'completed' | 'cancelled'
 export type FactoryStageState = 'done' | 'active' | 'attention' | 'cancelled'
 
-export const CANONICAL_FACTORY_STAGES = [
-  'triage',
-  'spec',
-  'implement',
-  'review',
-  'handoff',
-  'completed',
-] as const
+const CANONICAL_FACTORY_STAGES = ['triage', 'spec', 'implement', 'review', 'handoff', 'completed'] as const
 
-export type FactoryOutcome = 'answer' | 'delivery' | 'pending' | 'unknown'
+type FactoryOutcome = 'answer' | 'delivery' | 'pending' | 'unknown'
 export type PullsReadState = 'loading' | 'unavailable' | 'ready'
 
 export type FactoryProjection = {
@@ -37,8 +30,8 @@ export type FactoryProjection = {
   reviewVerdict?: ReviewVerdict | null
   pullUrl?: string
   toolCount: number
-  working?: boolean
-  source?: 'server' | 'fallback'
+  working: boolean
+  source: 'server' | 'fallback'
 }
 
 export type FactoryHandoffAction =
@@ -70,7 +63,7 @@ export type FactoryHandoffAction =
 
 export type BotFactoryInput = { working: boolean; failed?: boolean }
 
-const stageLabels: Record<FactoryStage, string> = {
+export const stageLabels: Record<FactoryStage, string> = {
   triage: '分诊',
   spec: '方案',
   implement: '实现',
@@ -120,18 +113,17 @@ export function hasSkippedStagesBetween(from: FactoryStage, to: FactoryStage): b
 
 export function resolveStageState(
   stage: FactoryStage,
-  flow: Pick<FactoryProjection, 'stage' | 'needsYou'>,
-  working: boolean,
+  flow: Pick<FactoryProjection, 'stage' | 'needsYou' | 'working'>,
 ): FactoryStageState {
   if (stage === 'cancelled') return 'cancelled'
   const current = stage === flow.stage
   if (current && flow.needsYou) return 'attention'
-  if (current && working) return 'active'
+  if (current && flow.working) return 'active'
   return 'done'
 }
 
-export const ACTIVE_FACTORY_STATUSES = new Set(['running', 'queued', 'starting', 'preparing', 'finishing'])
-const waitingStatuses = new Set(['waiting', 'waiting_input', 'paused'])
+export const ACTIVE_THREAD_STATUSES = new Set(['running', 'queued', 'starting', 'preparing', 'finishing'])
+export const WAITING_THREAD_STATUSES = new Set(['waiting', 'waiting_input', 'paused'])
 const pullPattern = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/
 
 function isSafeLink(url: string | null | undefined): url is string {
@@ -233,8 +225,8 @@ function projectFallbackFactoryFlow(
   pullsState: PullsReadState,
 ): FactoryProjection {
   const status = view.thread.status
-  const working = ACTIVE_FACTORY_STATUSES.has(status)
-  const waiting = waitingStatuses.has(status)
+  const working = ACTIVE_THREAD_STATUSES.has(status)
+  const waiting = WAITING_THREAD_STATUSES.has(status)
   const make = (
     outcome: FactoryOutcome,
     stage: FactoryStage,
