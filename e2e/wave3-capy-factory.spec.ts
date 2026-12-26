@@ -1061,6 +1061,13 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
   await expect(msgCopyBtn).toBeEnabled()
   await expect(msgLiveStatus).toHaveText(/^已复制\u00A0?$/)
 
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await msgCopyBtn.click()
+  await expect(msgLiveStatus).toHaveText('复制失败')
+  await expect(msgActions).toHaveAttribute('data-failed', '')
+  await expect(msgLiveStatus).toBeEmpty()
+  await expect(msgActions).not.toHaveAttribute('data-failed', '')
+
   // Part B: WorkThread coalesces 3 consecutive tool-input-start chunks into ONE Disclosure trace
   await page.goto('/?view=thread%3A' + THREAD_ID)
   const threadTraces = page.locator('[data-slot="thread-screen"] [data-slot="tool-trace"]')

@@ -4,9 +4,9 @@ import {
   codeBlockCopyLabel,
   detectCodeLanguage,
   extractCodeBlockText,
-  formatCopyStatusAnnouncement,
   summarizeToolTrace,
 } from './MessageRenderer'
+import { formatStatusAnnouncement } from './useCopyFeedback'
 import { COMPOSER_MAX_LENGTH, COMPOSER_WARN_LENGTH, getComposerCharCount } from './Composer'
 
 function makeWorkThreadDetail(chunks: Detail['chunks']): Detail {
@@ -178,17 +178,17 @@ describe('summarizeToolTrace', () => {
   })
 })
 
-describe('formatCopyStatusAnnouncement', () => {
+describe('formatStatusAnnouncement', () => {
   it('appends a non-breaking space when repeating an identical status for VoiceOver deduplication', () => {
-    const first = formatCopyStatusAnnouncement('copied', '')
-    const second = formatCopyStatusAnnouncement('copied', first)
-    const third = formatCopyStatusAnnouncement('copied', second)
+    const first = formatStatusAnnouncement('已复制', '')
+    const second = formatStatusAnnouncement('已复制', first)
+    const third = formatStatusAnnouncement('已复制', second)
     expect(first).toBe('已复制')
     expect(second).toBe('已复制\u00A0')
     expect(third).toBe('已复制')
 
-    const err1 = formatCopyStatusAnnouncement('failed', third)
-    const err2 = formatCopyStatusAnnouncement('failed', err1)
+    const err1 = formatStatusAnnouncement('复制失败', third)
+    const err2 = formatStatusAnnouncement('复制失败', err1)
     expect(err1).toBe('复制失败')
     expect(err2).toBe('复制失败\u00A0')
   })

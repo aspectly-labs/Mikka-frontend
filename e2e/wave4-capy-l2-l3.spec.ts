@@ -1802,6 +1802,14 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
   const copied = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts)
   expect(copied[0]).toContain('view=thread%3A' + THREAD_ID)
 
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'))
+  })
+  await firstMore.click()
+  await page.getByRole('menuitem', { name: '复制链接', exact: true }).click()
+  await expect(directory.locator('[data-slot="directory-status"]')).toHaveText('复制链接失败')
+  await expect(directory.locator('[data-slot="directory-status"]')).toHaveAttribute('data-failed', '')
+
   await directory.getByRole('button', { name: '更多操作 排查环境快照构建日志' }).click()
   await page.getByRole('menuitem', { name: '归档', exact: true }).click()
   await expect(directory.locator('[data-slot="directory-status"]')).toHaveText(/^已归档\u00A0?$/)
