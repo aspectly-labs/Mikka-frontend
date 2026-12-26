@@ -2,13 +2,14 @@ import { useEffect, useReducer, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
+  ApiError,
   type ArtifactDetail,
   type ArtifactShareVisibility,
   type CreatedArtifactShare,
 } from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
 import { Check, Download, Pencil, RefreshCw } from 'lucide-react'
-import { Icon, Notice, useIntentKey } from './controls'
+import { Icon, Notice, useIntentKey, usePersonalPreferences } from './controls'
 import {
   artifactDrawerReducer,
   artifactKindLabel,
@@ -385,6 +386,38 @@ export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetai
         )}
       </div>
     </Modal>
+  )
+}
+
+export function SharedArtifact({ token }: { token: string }) {
+  usePersonalPreferences()
+  const { data, error, refetch } = useQuery({
+    queryKey: ['sharedArtifact', token],
+    queryFn: ({ signal }) => api.sharedArtifact(token, signal),
+    gcTime: 0,
+    retry: false,
+  })
+  return (
+    <main className="mx-auto flex max-w-5xl flex-col gap-4 p-6">
+      {error instanceof ApiError && error.status === 404 ? (
+        <p role="alert">分享链接不可用或已过期。</p>
+      ) : error ? (
+        <Notice error={error} retry={refetch} />
+      ) : data ? (
+        <>
+          <h1 className="text-xl font-semibold">{data.title}</h1>
+          {data.markdown !== null ? (
+            <article>
+              <ArtifactMarkdownReader content={data.markdown} />
+            </article>
+          ) : (
+            <ArtifactHtmlPreview title={data.title} frameUrl={data.frameUrl} downloadUrl={null} />
+          )}
+        </>
+      ) : (
+        <p role="status">正在加载…</p>
+      )}
+    </main>
   )
 }
 

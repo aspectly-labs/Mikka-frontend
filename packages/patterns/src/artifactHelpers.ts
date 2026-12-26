@@ -2,6 +2,7 @@ import {
   ApiError,
   artifactDownloadUrl,
   artifactFrameUrl,
+  artifactShareToken,
   type ArtifactDetail,
   type ArtifactShareVisibility,
   type ArtifactVersionInfo,
@@ -16,8 +17,6 @@ const ARTIFACT_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hour12: false,
 })
-
-const SAFE_SHARE_TOKEN = /^[A-Za-z0-9._-]{1,128}$/
 
 const HARNESS_LABELS: Record<string, string> = {
   claude_code: 'Claude Code',
@@ -136,7 +135,7 @@ export function isSafeArtifactMarkdownHref(href?: string): boolean {
 
 export function formatArtifactShareUrl(token: string, origin?: string): string | null {
   const trimmed = token.trim()
-  if (!SAFE_SHARE_TOKEN.test(trimmed) || trimmed.includes('..')) return null
+  if (!artifactShareToken.test(trimmed)) return null
   const path = '/mikka/a/' + encodeURIComponent(trimmed)
   if (!origin) return path
   const parsed = URL.parse(path, origin)

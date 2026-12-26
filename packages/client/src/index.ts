@@ -15,7 +15,7 @@ export {
 } from './desktop'
 export { plainTextToTaskDocument } from './plan'
 export { isSafeGitHubFileUrl } from './workspace'
-export { artifactDownloadUrl, artifactFrameUrl, artifactsApi } from './artifacts-api'
+export { artifactDownloadUrl, artifactFrameUrl, artifactShareToken, artifactsApi } from './artifacts-api'
 export type {
   ArtifactDetail,
   ArtifactKind,

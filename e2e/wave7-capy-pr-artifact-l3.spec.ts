@@ -749,7 +749,7 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
           version: 1,
           ok: true,
           result: {
-            token: 'shr_wave7_onetime_token_9042',
+            token: 'mks_wave7_onetime_token_9042',
             scope: { visibility: visibility ?? 'workspace', workspaceId: current.id },
             source: 'explicit',
           },
@@ -953,7 +953,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await button(page, '创建分享链接').click()
   const onceBox = drawer.locator('[data-slot="artifact-share-once"]')
   await expect(onceBox).toBeVisible()
-  await expect(onceBox).toContainText('shr_wave7_onetime_token_9042')
+  await expect(onceBox).toContainText('mks_wave7_onetime_token_9042')
   await expect(drawer.locator('[data-slot="artifact-shared-badge"]')).toHaveText('已开启分享')
 
   await button(page, '撤销所有分享').click()
@@ -1159,4 +1159,44 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   await page.screenshot({ path: join(screenshotDir, 'mobile-390-light-artifact-l3.png') })
 
   errors.assertClean()
+})
+
+test('shared artifacts open directly, without initializing a workspace', async ({ page }) => {
+  const requests = new Set<string>()
+  const base = '/mikka/api/artifacts/shared/'
+  await page.route('**/mikka/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    requests.add(path)
+    if (path === base + 'mks_missing') return route.fulfill({ status: 404, json: { error: 'not_found' } })
+    if (path.endsWith('/frame')) return route.fulfill({ contentType: 'text/html', body: '<h2>Preview</h2>' })
+    const html = path === base + 'mks_html'
+    return route.fulfill({
+      json: {
+        artifact: {
+          id: html ? HTML_ARTIFACT_ID : MD_ARTIFACT_ID,
+          title: 'Release notes',
+          kind: html ? 'html' : 'markdown',
+          latestVersion: 1,
+          runId: null,
+          issueId: null,
+          versions: [],
+        },
+        markdown: html ? null : '## Highlights\n<img src="https://example.test/track" />',
+      },
+    })
+  })
+  await page.goto('/a/mks_notes')
+  await expect(page.getByRole('heading', { name: 'Release notes' })).toBeVisible()
+  await expect(page.getByRole('article').getByRole('heading', { name: 'Highlights' })).toBeVisible()
+  await expect(page.locator('article img')).toHaveCount(0)
+  await page.goto('/a/mks_html')
+  const frame = page.locator('main iframe')
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+  await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')
+  await expect(frame.contentFrame().getByRole('heading', { name: 'Preview' })).toBeVisible()
+  await page.goto('/a/mks_missing')
+  await expect(page.getByRole('alert')).toHaveText('分享链接不可用或已过期。')
+  expect([...requests]).toEqual(
+    ['mks_notes', 'mks_html', 'mks_html/frame', 'mks_missing'].map((path) => base + path),
+  )
 })
