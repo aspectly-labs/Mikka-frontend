@@ -1796,12 +1796,19 @@ test('device appearance follows the server and account across workspaces and fai
   await expect(reset).toBeEnabled()
   await expect(root).not.toHaveClass(/dark/)
   await page.unroute(switcher)
-  await page.route('**/mikka/api/settings/personal?*', (route) => route.fulfill({ status: 503 }), {
-    times: 1,
-  })
+  const personal = '**/mikka/api/settings/personal?*'
+  await page.route(personal, (route) =>
+    route.fulfill({
+      status: 503,
+      headers: { 'X-Request-Id': 'req_settings_offline' },
+      json: { error: 'offline' },
+    }),
+  )
   await page.reload()
+  await expect(button(page, '复制请求编号')).toContainText('req_settings_offline')
   await expect(reset).toBeDisabled()
   await expect(root).toHaveClass(/dark/)
+  await page.unroute(personal)
   await page.reload()
   await expect(reset).toBeEnabled()
   await expect(root).toHaveClass(/dark/)
@@ -1855,20 +1862,21 @@ for (const sync of [true, false]) {
     expect(stored.appearanceColorScheme.value).toBe(sync ? 'dark' : 'light')
     expect(wave2.mutations.filter((m) => m.path.endsWith('/settings/personal'))).toHaveLength(sync ? 1 : 0)
 
-    await page.route(
-      '**/mikka/api/settings/personal?*',
-      (route) =>
-        route.fulfill({
-          status: 500,
-          headers: { 'X-Request-Id': 'req_reset_500' },
-          json: { error: 'internal' },
-        }),
-      { times: 1 },
+    const personal = '**/mikka/api/settings/personal?*'
+    await page.route(personal, (route) =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({
+            status: 500,
+            headers: { 'X-Request-Id': 'req_reset_500' },
+            json: { error: 'internal' },
+          })
+        : route.fallback(),
     )
     await reset.click()
     await expect(button(page, '复制请求编号')).toContainText('req_reset_500')
     await expect(root).toHaveClass(/dark/)
     await expect(root).toHaveAttribute('data-chat-font', 'sans')
+    await page.unroute(personal)
     await reset.click()
     await expect(button(page, '系统')).toHaveAttribute('aria-pressed', 'true')
     await expect(root).toHaveAttribute('data-chat-font', 'default')
@@ -1952,11 +1960,13 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
 
   // Reset restores default key D
   await button(page, '恢复默认快捷键').click()
+  await expect(page.getByText('D', { exact: true })).toBeVisible()
   await expect(page.getByText('Alt + T')).toHaveCount(0)
   await accessible(page)
 
   // Cmd/Ctrl + K opens and focuses the canonical Command Palette from Home view
   await page.goto('/?view=home')
+  await expect(button(page, '命令面板')).toBeVisible()
   await expect(page.getByRole('combobox', { name: '搜索命令与页面' })).toHaveCount(0)
   await page.keyboard.press('Control+KeyK')
   const paletteSearch = page.getByRole('combobox', { name: '搜索命令与页面' })
