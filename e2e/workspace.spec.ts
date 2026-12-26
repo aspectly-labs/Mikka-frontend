@@ -329,6 +329,23 @@ async function mockWorkspace(
   }
 }
 
+test('a cross-workspace thread link resolves once after confirmation', async ({ page }) => {
+  await mockWorkspace(page)
+  const errors: Error[] = []
+  page.on('pageerror', (error) => errors.push(error))
+  // The hosted router mounts at /mikka/ while preview serves its assets from /.
+  await page.route(/\/mikka\/\?thread=/, async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace('data-base="/"', 'data-base="/mikka/"')
+    await route.fulfill({ response, body })
+  })
+  await page.goto('/mikka/?thread=' + id + '&workspace=' + teamWorkspace.id)
+  await button(page, '切换至 研发工作区 打开链接').click()
+  await expect(page.getByRole('region', { name: '线程消息' })).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+  expect(errors).toEqual([])
+})
+
 test('only a focused thread at the bottom acknowledges the observed run, preserving later unread activity', async ({
   page,
 }) => {

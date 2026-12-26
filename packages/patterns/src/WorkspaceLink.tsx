@@ -1,6 +1,6 @@
 import { lazy, useEffect } from 'react'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, Navigate, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { api, type Account } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Notice } from './controls'
@@ -82,7 +82,11 @@ export function LinkedThread({ scope, directoryId }: { scope: string; directoryI
     gcTime: 0,
     retry: false,
   })
+  const navigate = useNavigate()
+  const threadId = target.isSuccess ? target.data : undefined
+  useEffect(() => {
+    if (threadId) void navigate({ to: '/', search: { view: 'thread:' + threadId }, replace: true })
+  }, [navigate, threadId])
   if (target.isError) return <Notice error={target.error} retry={target.refetch} />
-  if (target.isPending) return <p role="status">正在打开线程…</p>
-  return <Navigate to="/" search={{ view: 'thread:' + target.data }} replace />
+  return <p role="status">正在打开线程…</p>
 }
