@@ -4,7 +4,7 @@ import { ApiError, isUpgradeRequired } from './error'
 import { selectedWebServer, webTransport } from './servers'
 import * as work from './thread'
 import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
-import { bot, chatPoll, commands, environments, message, modelMenu, modelOrder, switcher } from './contracts'
+import { bot, chatPage, chatPoll, commands, environments, modelMenu, modelOrder, switcher } from './contracts'
 import { mutateRpc, request, rest, rpc } from './transport'
 
 export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatPoll>): Chat {
@@ -12,7 +12,7 @@ export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatP
     if (!previous?.continuation || previous.botId !== next.botId || previous.version !== next.version)
       throw new ApiError(409)
     const { unchanged: _, metadata, ...state } = next
-    return { ...previous, ...state, artifacts: metadata.artifacts }
+    return { ...previous, ...state, ...metadata }
   }
   if (next.after === undefined) return next
   if (
@@ -417,10 +417,13 @@ export const coreApi = {
     ),
   async history(id: string, signal?: AbortSignal, previous?: Chat) {
     const artifactIds = Object.keys(previous?.artifacts ?? {})
+    const sourceIds = Object.keys(previous?.sources ?? {})
     const held =
-      previous?.botId === id && previous.continuation && artifactIds.length <= 400 ? previous : undefined
+      previous?.botId === id && previous.continuation && Math.max(sourceIds.length, artifactIds.length) <= 400
+        ? previous
+        : undefined
     const args = held
-      ? [id, held.version ?? { $mikka: 'undefined' }, { ...held.continuation, artifactIds }]
+      ? [id, held.version ?? { $mikka: 'undefined' }, { ...held.continuation, artifactIds, sourceIds }]
       : [id]
     const result = await rpc(
       z.object({ chat: chatPoll.check(z.refine((view) => view.botId === id)) }),
@@ -431,12 +434,7 @@ export const coreApi = {
     return reconcile(held, result.chat)
   },
   older: (id: string, before: number, signal?: AbortSignal) =>
-    rpc(
-      z.object({ items: z.array(message), historyBefore: z.nullish(z.number()) }),
-      'coordinator.coordinatorHistory',
-      [id, before - 1, 100],
-      signal,
-    ),
+    rpc(chatPage, 'coordinator.coordinatorHistory', [id, before - 1, 100], signal),
   stop: (id: string, idempotencyKey?: string) =>
     mutateRpc(z.object({ stopped: z.boolean() }), 'coordinator.stopCoordinatorTurn', [id], idempotencyKey),
   retry: (id: string, idempotencyKey?: string) =>

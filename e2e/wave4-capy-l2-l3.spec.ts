@@ -1290,7 +1290,15 @@ async function mockWave4Workspace(
       'preferences.getTimeZoneSetting': ZONE,
       'preferences.setTimeZone': { ...ZONE, source: 'manual', timeZone: args[0] },
       'coordinator.syncCoordinatorChat': {
-        chat: { botId: BOT.id, items: [], working: false, enabled: true, error: null, artifacts: {} },
+        chat: {
+          botId: BOT.id,
+          items: [],
+          working: false,
+          enabled: true,
+          error: null,
+          sources: {},
+          artifacts: {},
+        },
       },
       'coordinator.getBotCommands': {
         commands: [{ name: 'help', description: '帮助', _meta: { source: 'test' } }],

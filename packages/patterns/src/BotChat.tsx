@@ -39,7 +39,14 @@ function useBotChatQueries(scope: string, botId: string) {
     queryKey: [scope, 'older', botId, before],
     initialPageParam: before ?? 0,
     enabled: false,
-    queryFn: ({ pageParam, signal }) => api.older(botId, pageParam, signal),
+    queryFn: async ({ pageParam, signal }) => {
+      const held = client.getQueryState<Chat>(queryKey)
+      const { sources, ...page } = await api.older(botId, pageParam, signal)
+      // Include older sources in future access checks, never over a newer poll or denial.
+      if (!signal.aborted && held?.data && held === client.getQueryState(queryKey))
+        client.setQueryData(queryKey, { ...held.data, sources: { ...sources, ...held.data.sources } })
+      return page
+    },
     getNextPageParam: (page) => page.historyBefore ?? undefined,
   })
   const commands = useQuery({
@@ -182,7 +189,12 @@ function renderBotMessageLog(
         )}
         <Notice error={older.error} />
         {[...previous, ...(visible?.items ?? chat.items)].map((item) => (
-          <MessageRenderer name={botName} key={item.id ?? item.submissionId ?? item.position} item={item} />
+          <MessageRenderer
+            name={botName}
+            sources={chat.sources}
+            key={item.id ?? item.submissionId ?? item.position}
+            item={item}
+          />
         ))}
         {pending && visible?.showPerson && (
           <MessageRenderer
@@ -191,7 +203,11 @@ function renderBotMessageLog(
           />
         )}
         {visible?.reply && (
-          <MessageRenderer name={botName} item={{ from: 'coordinator', text: visible.reply, tools: [] }} />
+          <MessageRenderer
+            name={botName}
+            sources={chat.sources}
+            item={{ from: 'coordinator', text: visible.reply, tools: [] }}
+          />
         )}
         {working && (
           <div role="status" className="flex items-center gap-2 text-muted-foreground">

@@ -796,6 +796,7 @@ async function mockWave3Workspace(
           working: false,
           enabled: true,
           error: null,
+          sources: {},
           artifacts: {},
         },
       },
