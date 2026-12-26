@@ -1,6 +1,19 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type PreviewServer, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
+
+// The isolated account runner opens the public mount without a slash and
+// deliberately refuses redirects when presenting a session.
+function serveMount({ config, middlewares }: ViteDevServer | PreviewServer) {
+  const mount = config.base.slice(0, -1)
+  if (!mount) return
+  middlewares.use((req, _res, next) => {
+    if (req.url === mount || req.url?.startsWith(mount + '?')) {
+      req.url = config.base + req.url.slice(mount.length)
+    }
+    next()
+  })
+}
 
 export default defineConfig(({ mode }) => {
   const {
@@ -15,7 +28,11 @@ export default defineConfig(({ mode }) => {
   }
   return {
     base,
-    plugins: [react(), tailwind()],
+    plugins: [
+      react(),
+      tailwind(),
+      { name: 'mikka-mount', configureServer: serveMount, configurePreviewServer: serveMount },
+    ],
     publicDir: '../../packages/ui/notices',
     build: {
       license: { fileName: 'licenses.md' },
