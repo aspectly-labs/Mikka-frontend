@@ -1,10 +1,11 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutationState, useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
 import { Monitor } from 'lucide-react'
 import { Notice } from '../controls'
 import { agentLabel, CardList, Row } from './shared'
 
 export function ComputersPanel({ scope }: { scope: string }) {
+  const setup = useMutationState({ filters: { mutationKey: ['localDeviceSetup'] } }).at(-1)
   const devices = useQuery({ queryKey: [scope, 'devices'], queryFn: ({ signal }) => api.devices(signal) })
   const deviceAgents = useQuery({
     queryKey: [scope, 'devices', 'agents'],
@@ -12,6 +13,7 @@ export function ComputersPanel({ scope }: { scope: string }) {
   })
   return (
     <section className="flex flex-col gap-4">
+      {setup?.status === 'error' && <p role="alert">无法连接这台电脑，请检查本地服务。</p>}
       <Notice error={devices.error ?? deviceAgents.error} retry={devices.refetch} />
       {devices.isPending && <p role="status">正在加载设备…</p>}
       {devices.data && !devices.data.length && <p className="text-muted-foreground">暂无本地设备</p>}

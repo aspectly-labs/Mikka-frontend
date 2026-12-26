@@ -25,16 +25,27 @@ type Host = {
 export const isDesktop = () => globalThis.location?.protocol === 'mikka:'
 
 type Preload = {
-  app: { serverUrl: string; openExternal(url: string): Promise<void> }
+  app: { runtime: 'electron'; serverUrl: string; openExternal(url: string): Promise<void> }
   bundled: Host
+  ssh: { autoLocal(): Promise<unknown> }
   notifications: {
     onClick(listener: (href: string) => void): () => void
     consumePendingClick(): Promise<string | null>
   }
 }
 
+function nativeBridge() {
+  return (globalThis.window as (Window & { mikka?: Preload }) | undefined)?.mikka
+}
+
 function preload() {
-  if (isDesktop() && location.host === 'app') return (window as Window & { mikka?: Preload }).mikka
+  if (isDesktop() && location.host === 'app') return nativeBridge()
+}
+
+// Both hosted and bundled Electron use the same main-process enrollment decision.
+export function localDeviceSetup() {
+  const host = nativeBridge()
+  if (host?.app?.runtime === 'electron') return host.ssh.autoLocal
 }
 
 function desktopApp() {

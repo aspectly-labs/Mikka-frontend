@@ -6,6 +6,7 @@ import { settingsApi } from './settings-api'
 import { workspaceApi } from './workspace-api'
 
 export {
+  localDeviceSetup,
   onDesktopSessionChanged,
   onDesktopThreadClick,
   isDesktop,

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation, useMatches } from '@tanstack/react-router'
 import { Auth, BrowserLogin, LOADING_FALLBACK } from './AuthControls'
 import {
@@ -7,6 +7,7 @@ import {
   isUpgradeRequired,
   browserLogin,
   isDesktop,
+  localDeviceSetup,
   onDesktopSessionChanged,
   type Account,
   type ThreadRow,
@@ -105,6 +106,11 @@ function WorkspaceSession() {
     },
   })
   const account = session.data
+  const setup = localDeviceSetup()
+  const { mutate: register } = useMutation({ mutationKey: ['localDeviceSetup'], mutationFn: setup })
+  useEffect(() => {
+    if (account?.currentAccountId && setup) register()
+  }, [account?.currentAccountId, register, setup])
   const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : undefined
   const preferences = usePersonalPreferences(scope, account?.workspace.id)
   const failure = session.error && (

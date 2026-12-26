@@ -4,6 +4,7 @@ import {
   ApiError,
   browserLogin,
   desktopHandoff,
+  localDeviceSetup,
   openDesktopIntegration,
   serverOrigin,
   registerFromDesktop,
@@ -315,4 +316,13 @@ it('keeps registration proof out of password sign-in and the JSON body', async (
   expect(send.mock.calls[0][1].headers['x-turnstile-token']).toBe('proof')
   expect(send.mock.calls[0][1].body).not.toContain('proof')
   expect(send.mock.calls[1][1].headers).not.toHaveProperty('x-turnstile-token')
+})
+
+it.each(['https:', 'mikka:'])('defers device setup to the Electron bridge on %s', async (protocol) => {
+  const autoLocal = vi.fn(async () => null)
+  install({}, protocol)
+  expect(localDeviceSetup()).toBeUndefined()
+  vi.stubGlobal('window', { mikka: { app: { runtime: 'electron' }, ssh: { autoLocal } } })
+  await localDeviceSetup()?.()
+  expect(autoLocal).toHaveBeenCalledExactlyOnceWith()
 })
