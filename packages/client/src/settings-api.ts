@@ -135,8 +135,11 @@ export const settingsApi = {
       { signal },
     ),
   githubConnection: (signal?: AbortSignal) => rest(cfg.githubConnection, 'integrations/github', { signal }),
-  githubConnectUrl: (returnTo: string) =>
-    '/mikka/api/integrations/github/connect?returnTo=' + encodeURIComponent(returnTo),
+  githubConnectUrl: (workspace: string) =>
+    '/mikka/api/integrations/github/connect?returnTo=' +
+    encodeURIComponent(
+      '/settings?' + new URLSearchParams({ section: 'integrations', app: 'github', workspace }),
+    ),
   githubResumeUrl,
   async githubHandoff(idempotencyKey: string) {
     // The sign-in cookie at the destination may belong to another user.

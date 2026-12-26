@@ -172,10 +172,9 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
         failure ??
         (slug || tabState.linkedWorkspace !== undefined ? (
           <WorkspaceLink
-            key={slug ?? tabState.linkedWorkspace}
+            key={slug ?? tabState.linkedWorkspace?.id}
             slug={slug}
-            workspaceId={tabState.linkedWorkspace}
-            section={tabState.settingsSection}
+            destination={tabState.linkedWorkspace}
             account={account}
             drafts={drafts}
           />
