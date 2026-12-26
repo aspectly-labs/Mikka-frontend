@@ -7,15 +7,21 @@ import { Notice } from '../controls'
 import { BotEditor } from './BotEditorPanel'
 import { Block, CardList, Row, useAction } from './shared'
 
-function renderArchivedBots(bots: ArchivedBot[], isPending: boolean, onRestore: (botId: string) => void) {
+export function renderArchivedBots(
+  bots: ArchivedBot[],
+  title: string,
+  action: string,
+  isPending: boolean,
+  onSelect: (botId: string) => void,
+) {
   if (!bots.length) return null
   return (
-    <Block title={'已归档 Bot · ' + bots.length}>
+    <Block title={title + ' · ' + bots.length}>
       <CardList>
         {bots.map((item) => (
           <Row key={item.id} title={item.name}>
-            <Button variant="outline" disabled={isPending} onClick={() => onRestore(item.id)}>
-              取消归档
+            <Button variant="outline" disabled={isPending} onClick={() => onSelect(item.id)}>
+              {action}
             </Button>
           </Row>
         ))}
@@ -122,7 +128,8 @@ export function BotsPanel({
       )}
 
       <Notice error={archived.error ?? restore.error} retry={archived.refetch} />
-      {archived.data && renderArchivedBots(archived.data.bots, restore.isPending, (id) => restore.mutate(id))}
+      {archived.data &&
+        renderArchivedBots(archived.data.bots, '已归档 Bot', '取消归档', restore.isPending, restore.mutate)}
     </section>
   )
 }

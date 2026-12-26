@@ -1,10 +1,12 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Account, type MemberRole, type WorkspaceDetail } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { Check, ChevronDown, Plus } from 'lucide-react'
 import { Notice } from '../controls'
-import { Block, CardList, Row, useAction } from './shared'
+import { Block, CardList, Row, renderConfirmModal, useAction } from './shared'
 import { ROLES, useMemberInvitation, renderPendingInvitations } from './MemberInvitations'
+import { renderArchivedBots } from './BotsPanel'
 import { OrganizationPanel } from './OrganizationPanel'
 
 export function WorkspaceGeneralPanel({
@@ -191,7 +193,47 @@ export function MembersPanel({
       )}
 
       {data && renderPendingInvitations(data.invitations, isAdmin, revoke)}
+      {isTeam && isAdmin && !detail.error && (
+        <PausedBots key={scope} scope={scope} workspaceId={workspaceId} />
+      )}
       <OrganizationPanel key={scope} scope={scope} />
     </section>
+  )
+}
+
+function PausedBots({ scope, workspaceId }: { scope: string; workspaceId: string }) {
+  const [selected, select] = useState<string>()
+  const queryKey = [scope, 'archivedBots', 'team']
+  const list = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => api.pausedBots(workspaceId, signal),
+  })
+  const takeOver = useAction(
+    (id: string) => 'bot:takeover:' + id,
+    (id, key) => api.takeOverArchivedBot(workspaceId, id, key),
+    [queryKey, [scope, 'bots']],
+    () => select(undefined),
+  )
+  if (list.error) return <Notice error={list.error} retry={list.refetch} />
+  if (list.isPending) return <p role="status">正在加载待接管 Bot…</p>
+  const { bots } = list.data
+  const bot = bots.find((item) => item.id === selected)
+  return (
+    <>
+      {renderArchivedBots(bots, '待接管 Bot', '接管', takeOver.isPending, (id) => {
+        takeOver.reset()
+        select(id)
+      })}
+      {bot &&
+        renderConfirmModal(
+          '接管 ' + bot.name,
+          '接管后，你将成为此 Bot 的所有者。聊天和线程会保留，Bot 将使用你的资源和内置配置运行。',
+          '确认接管',
+          takeOver.error,
+          takeOver.isPending,
+          () => select(undefined),
+          () => takeOver.mutate(bot.id),
+        )}
+    </>
   )
 }
