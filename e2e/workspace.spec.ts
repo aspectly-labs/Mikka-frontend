@@ -2136,3 +2136,59 @@ test('signed-in browser follows only supported local login destinations', async 
     await expect(page).toHaveURL(target.startsWith('/settings') ? target : '/')
   }
 })
+
+const githubToken = 'ghi_' + 'A'.repeat(43)
+const githubReturn = '/?section=plugins&app=github'
+test('GitHub browser handoff waits for owner confirmation after login', async ({ page }) => {
+  await mockWorkspace(page)
+  const starts: string[] = []
+  await page.route('**/mikka/api/integrations/github/connect?*', (route) => {
+    starts.push(route.request().url())
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/mikka/api/integrations/github/connect/intent?*', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('token')).toBe(githubToken)
+    return route.fulfill({ json: { state: 'waiting', browserAccount: null } })
+  })
+  await page.goto('/sign-in?next=' + encodeURIComponent(githubReturn + '&intent=' + githubToken))
+  const proceed = button(page, '继续连接 GitHub')
+  await expect(proceed).toBeVisible()
+  await expect(page.getByText('test@example.test').first()).toBeVisible()
+  expect(starts).toEqual([])
+  await proceed.click()
+  await expect.poll(() => starts.map((url) => new URL(url).search)).toEqual(['?intent=' + githubToken])
+})
+
+test('GitHub browser handoff stops on mismatched, used, expired and ambiguous links', async ({ page }) => {
+  await mockWorkspace(page)
+  const starts: string[] = []
+  await page.route('**/mikka/api/integrations/github/connect?*', (route) => {
+    starts.push(route.request().url())
+    return route.fulfill({ status: 204 })
+  })
+  for (const [state, message] of [
+    ['otherAccount', '请切换至 o***@example.test'],
+    ['started', '已开始授权'],
+    ['expired', '链接已失效'],
+  ]) {
+    await page.route('**/mikka/api/integrations/github/connect/intent?*', (route) =>
+      route.fulfill({
+        json: { state, appAccount: 'o***@example.test', browserAccount: 'test@example.test' },
+      }),
+    )
+    await page.goto(githubReturn + '&github=link-failed&reason=browser-account&intent=' + githubToken)
+    await expect(page.getByText(message)).toBeVisible()
+    await expect(button(page, '继续连接 GitHub')).toHaveCount(0)
+  }
+  await page.route('**/mikka/api/integrations/github/connect/intent?*', (route) =>
+    route.fulfill({ status: 403, json: { error: 'sessionRequired' } }),
+  )
+  await page.goto(githubReturn + '&intent=' + githubToken)
+  await expect(button(page, '重试')).toBeVisible()
+  await expect(button(page, '继续连接 GitHub')).toHaveCount(0)
+  await page.goto(githubReturn + '&intent=' + githubToken + '&intent=' + githubToken)
+  await expect(page.getByRole('alert').filter({ hasText: '链接已失效' })).toBeVisible()
+  await page.goto(githubReturn + '&github=link-failed&reason=cancelled')
+  await expect(page.getByRole('alert').filter({ hasText: 'GitHub 连接失败' })).toBeVisible()
+  expect(starts).toEqual([])
+})

@@ -256,7 +256,7 @@ function renderSettingsSection(
     case 'models':
       return <ModelsPanel scope={scope} workspaceId={workspaceId} />
     case 'integrations':
-      return <IntegrationsPanel scope={scope} workspaceId={workspaceId} />
+      return <IntegrationsPanel scope={scope} workspaceId={workspaceId} email={account.accounts[0].email} />
     case 'billing':
       return <BillingUsagePanel scope={scope} workspaceId={workspaceId} />
     case 'environments':

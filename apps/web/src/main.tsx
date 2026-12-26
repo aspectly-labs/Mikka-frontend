@@ -9,10 +9,14 @@ import '@mikka/ui/workspace.css'
 
 const client = createSessionClient()
 const root = createRootRoute({
-  validateSearch: (params): { view?: string; section?: string } => ({
-    ...(typeof params.view === 'string' ? { view: params.view } : {}),
-    ...(typeof params.section === 'string' ? { section: params.section } : {}),
-  }),
+  validateSearch: (params): { view?: string; section?: string } => {
+    if (params.section === 'plugins' && params.app === 'github')
+      return { view: 'settings', section: 'integrations' }
+    return {
+      ...(typeof params.view === 'string' ? { view: params.view } : {}),
+      ...(typeof params.section === 'string' ? { section: params.section } : {}),
+    }
+  },
   component: ApplicationShell,
 })
 const indexRoute = createRoute({ getParentRoute: () => root, path: '/' })

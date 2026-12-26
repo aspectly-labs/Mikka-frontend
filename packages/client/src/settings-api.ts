@@ -97,9 +97,29 @@ export const settingsApi = {
     rest(cfg.subscriptions, 'subscriptions?workspace=' + encodeURIComponent(workspace), { signal }),
   subscriptionAction: (input: cfg.SubscriptionActionInput, idempotencyKey?: string) =>
     rest(cfg.subscriptionActionResult, 'subscriptions', { method: 'POST', body: input, idempotencyKey }),
+  githubReturn: (search: string) => {
+    const params = new URLSearchParams(search)
+    const tokens = params.getAll('intent')
+    return {
+      failed: params.get('github') === 'link-failed',
+      token: tokens.length === 1 && /^ghi_[A-Za-z0-9_-]{43}$/.test(tokens[0]) ? tokens[0] : null,
+      hasIntent: tokens.length > 0,
+    }
+  },
+  githubIntent: (token: string, signal: AbortSignal) =>
+    rest(
+      z.union([
+        z.object({ state: z.enum(['waiting', 'started', 'expired']) }),
+        z.object({ state: z.literal('otherAccount'), appAccount: z.string() }),
+      ]),
+      'integrations/github/connect/intent?token=' + encodeURIComponent(token),
+      { signal },
+    ),
   githubConnection: (signal?: AbortSignal) => rest(cfg.githubConnection, 'integrations/github', { signal }),
   githubConnectUrl: (returnTo: string) =>
     '/mikka/api/integrations/github/connect?returnTo=' + encodeURIComponent(returnTo),
+  githubResumeUrl: (intent: string) =>
+    '/mikka/api/integrations/github/connect?intent=' + encodeURIComponent(intent),
   disconnectGithub: (viewerId: string, githubAccountId: string, idempotencyKey?: string) =>
     rest(z.object({ viewerId: z.string(), githubAccountId: z.string() }), 'integrations/github/connection', {
       method: 'DELETE',

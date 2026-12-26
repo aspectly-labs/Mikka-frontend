@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type GitHubConnection, type LinearStatus, type SlackConnection } from '@mikka/client'
+import { api, type LinearStatus, type SlackConnection } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ExternalLink } from 'lucide-react'
 import { Notice } from '../controls'
@@ -8,10 +8,25 @@ import { CardList, renderConfirmModal, Row, useAction } from './shared'
 
 type Mut<T> = { isPending: boolean; mutate: (arg: T) => void }
 
-function renderGithubRow(
-  github: { isPending: boolean; data: GitHubConnection | undefined },
-  disconnectGh: Mut<{ viewerId: string; accountId: string }>,
-) {
+function GitHubRow({ scope }: { scope: string }) {
+  const ghKey = [scope, 'github']
+  const github = useQuery({ queryKey: ghKey, queryFn: ({ signal }) => api.githubConnection(signal) })
+  const disconnectGh = useAction(
+    ({ accountId }: { viewerId: string; accountId: string }) => 'gh:disc:' + accountId,
+    ({ viewerId, accountId }, key) => api.disconnectGithub(viewerId, accountId, key),
+    [ghKey],
+  )
+  const error = github.error ?? disconnectGh.error
+  if (error)
+    return (
+      <Notice
+        error={error}
+        retry={() => {
+          disconnectGh.reset()
+          void github.refetch()
+        }}
+      />
+    )
   const gh = github.data
   const meta = github.isPending
     ? '正在检查连接…'
@@ -123,26 +138,58 @@ function renderLinearRow(
   )
 }
 
-export function IntegrationsPanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
+function GitHubIntent({ token, email }: { token: string; email: string }) {
+  const query = useQuery({
+    queryKey: ['githubIntent', token, email],
+    queryFn: ({ signal }) => api.githubIntent(token, signal),
+    gcTime: 0,
+  })
+  if (query.error) return <Notice error={query.error} retry={() => void query.refetch()} />
+  const intent = query.data
+  if (intent?.state === 'waiting')
+    return (
+      <Row title="GitHub" meta={email}>
+        <Button onClick={() => location.assign(api.githubResumeUrl(token))}>继续连接 GitHub</Button>
+      </Row>
+    )
+  return (
+    <Row
+      title="GitHub"
+      meta={
+        !intent
+          ? '正在检查连接…'
+          : intent.state === 'otherAccount'
+            ? '请切换至 ' + intent.appAccount
+            : intent.state === 'started'
+              ? '已开始授权'
+              : '链接已失效'
+      }
+    />
+  )
+}
+
+export function IntegrationsPanel({
+  scope,
+  workspaceId,
+  email,
+}: {
+  scope: string
+  workspaceId: string
+  email: string
+}) {
+  const { token, failed, hasIntent } = api.githubReturn(location.search)
   const [slackIntent, setSlackIntent] = useState('')
   const [confirmSlackUninstall, setConfirmSlackUninstall] = useState(false)
   const [linearUrl, setLinearUrl] = useState('')
-  const ghKey = [scope, 'github']
   const slackKey = [scope, 'slack']
   const linearKey = [scope, 'linear']
 
-  const github = useQuery({ queryKey: ghKey, queryFn: ({ signal }) => api.githubConnection(signal) })
   const slack = useQuery({
     queryKey: slackKey,
     queryFn: ({ signal }) => api.slackConnection(workspaceId, signal),
   })
   const linear = useQuery({ queryKey: linearKey, queryFn: ({ signal }) => api.linearStatus(signal) })
 
-  const disconnectGh = useAction(
-    ({ accountId }: { viewerId: string; accountId: string }) => 'gh:disc:' + accountId,
-    ({ viewerId, accountId }, key) => api.disconnectGithub(viewerId, accountId, key),
-    [ghKey],
-  )
   const slackMut = useAction(
     (op: 'connect' | 'unlink' | 'uninstall') => 'slack:' + op,
     (operation, key) => api.slackAction({ operation, workspaceId, viewerId: slack.data!.viewerId }, key),
@@ -168,23 +215,21 @@ export function IntegrationsPanel({ scope, workspaceId }: { scope: string; works
   return (
     <section className="flex flex-col gap-4">
       <Notice
-        error={
-          github.error ??
-          slack.error ??
-          linear.error ??
-          disconnectGh.error ??
-          slackMut.error ??
-          linearConnect.error ??
-          linearDisconnect.error
-        }
+        error={slack.error ?? linear.error ?? slackMut.error ?? linearConnect.error ?? linearDisconnect.error}
         retry={() => {
-          void github.refetch()
           void slack.refetch()
           void linear.refetch()
         }}
       />
+      {failed && <p role="alert">GitHub 连接失败，请检查登录账号后重试。</p>}
       <CardList>
-        {renderGithubRow(github, disconnectGh)}
+        {token ? (
+          <GitHubIntent token={token} email={email} />
+        ) : hasIntent ? (
+          <p role="alert">链接已失效</p>
+        ) : (
+          <GitHubRow scope={scope} />
+        )}
         {renderSlackRow(slack, slackMut, setConfirmSlackUninstall)}
         {renderLinearRow(linear, linearConnect, linearDisconnect)}
       </CardList>
