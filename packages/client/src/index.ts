@@ -1,14 +1,41 @@
 import { artifactsApi } from './artifacts-api'
+import { inboxApi } from './inbox'
+export type { InboxItem, InboxCommand, InboxTab } from './inbox'
 import { coreApi } from './core-api'
 import { factoryApi } from './factory-api'
 import { pullDetailApi } from './pull-detail'
 import { settingsApi } from './settings-api'
-import { mutateRpc, rest, rpc } from './transport'
-import { createWorkspaceApi } from './workspace-api'
+import { organizationApi } from './organizations'
+import { workspaceApi } from './workspace-api'
 
+export { type ServerInfo, type ServerState, type ServerProbe, type ServerControls } from './servers'
+export {
+  serverControls,
+  localDeviceSetup,
+  onSessionChanged,
+  onDesktopThreadClick,
+  updateDesktopTray,
+  isDesktop,
+  serverLink,
+  openDesktopIntegration,
+  browserLogin,
+  browserSignIn,
+  type Provider,
+} from './desktop'
+export { selectedWebServer, connectedAssets, isSiteLink } from './servers'
+export { deviceAuthorization } from './device-authorization'
+export { recoverPassword } from './password-recovery'
+export { oauthConsent } from './oauth-consent'
+export { readSharedThread } from './shared-thread'
 export { plainTextToTaskDocument } from './plan'
 export { isSafeGitHubFileUrl } from './workspace'
-export { artifactDownloadUrl, artifactFrameUrl, artifactsApi } from './artifacts-api'
+export {
+  artifactDownloadUrl,
+  artifactFrameUrl,
+  artifactWindowLink,
+  artifactShareToken,
+  artifactsApi,
+} from './artifacts-api'
 export type {
   ArtifactDetail,
   ArtifactKind,
@@ -167,13 +194,15 @@ export { send, follow, pendingTurn, type Submission } from './stream'
 export { ApiError, isUpgradeRequired } from './error'
 export { describeError } from './errors'
 export { watchWorkspace, type Connection } from './live'
-export { reconcile, threadModels } from './core-api'
+export { isValidHeadSha, reconcile, threadModels } from './core-api'
 
 export const api = {
   ...coreApi,
+  ...inboxApi,
   ...settingsApi,
+  ...organizationApi,
   ...factoryApi,
   ...pullDetailApi,
   ...artifactsApi,
-  ...createWorkspaceApi({ rpc, mutateRpc, rest }),
+  ...workspaceApi,
 }

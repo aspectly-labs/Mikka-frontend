@@ -1,7 +1,15 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { api, ApiError, describeError, isUpgradeRequired, reconcile, type Chat } from './index'
-import { appendText, pendingTurn } from './stream'
-import { switcher } from './contracts'
+import {
+  api,
+  ApiError,
+  describeError,
+  isUpgradeRequired,
+  reconcile,
+  watchWorkspace,
+  type Chat,
+} from './index'
+import { appendText, pendingTurn, send } from './stream'
+import { modelMenu, switcher } from './contracts'
 
 const previous: Chat = {
   botId: 'a',
@@ -76,6 +84,11 @@ it('requires the logged-in identity to own the first workspace entry', () => {
     }).success,
   ).toBe(false)
 })
+it('rejects a malformed selected model instead of treating it as unselected', () => {
+  const current = { kind: 'hosted', id: 'selected', available: true }
+  expect(modelMenu.safeParse({ current, groups: [] }).success).toBe(false)
+})
+
 it('describes a schema mismatch as a service version mismatch', () => {
   let error: unknown
   try {
@@ -106,6 +119,75 @@ it('keeps reasoning private and replaces text deltas with final content', () => 
 describe('Stripe client contract', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('polls only the loaded bot version and refreshes live state and artifact access without replacing pages', async () => {
+    const botId = crypto.randomUUID(),
+      artifactId = crypto.randomUUID()
+    const version = 'a'.repeat(32)
+    const continuation = { after: 1, cursor: 2, prefix: 'b'.repeat(32) }
+    const first = {
+      ...previous,
+      botId,
+      version,
+      continuation,
+      historyBefore: 1,
+      artifacts: { [artifactId]: { id: artifactId, title: 'note', kind: 'text', latestVersion: 1 } },
+    }
+    const state = { botId, version, enabled: false, working: false, error: 'interrupted' }
+    const unchanged = { ...state, unchanged: true as const, metadata: { artifacts: {} } }
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: first } }))
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: unchanged } }))
+    vi.stubGlobal('fetch', request)
+    const page = await api.history(botId)
+    const next = await api.history(botId, undefined, page)
+    expect(request.mock.calls.map(([, init]) => JSON.parse(init.body).args)).toEqual([
+      [botId],
+      [botId, version, { ...continuation, artifactIds: [artifactId] }],
+    ])
+    expect(next).toEqual({ ...first, ...state, artifacts: {} })
+    expect(next.items).toBe(page.items)
+    expect(() => reconcile(undefined, unchanged)).toThrow()
+    expect(() => reconcile(page, { ...unchanged, version: 'c'.repeat(32) })).toThrow()
+    expect(() => reconcile(page, { ...unchanged, botId: crypto.randomUUID() })).toThrow()
+  })
+
+  it('preserves the request ID from Eve on a submission conflict', async () => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ code: 'submissionConflict' }, { status: 400, headers: { 'X-Request-Id': 'eve-1' } }),
+    )
+    const input = { id: crypto.randomUUID(), botId: 'a', owner: 'b', workspace: 'c', text: 'test' }
+    await expect(send(input, new AbortController().signal)).rejects.toMatchObject({
+      status: 409,
+      code: 'submissionConflict',
+      requestId: 'eve-1',
+    })
+  })
+
+  it.each([401, 403])('revalidates the workspace after live ticket denial (%i)', async (status) => {
+    const request = vi.fn(async () => Response.json({ error: 'denied' }, { status }))
+    vi.stubGlobal('fetch', request)
+    vi.stubGlobal('window', { clearTimeout, setTimeout })
+    const refresh = vi.fn()
+    const state = vi.fn()
+    const workspace = crypto.randomUUID()
+    const stop = watchWorkspace(workspace, refresh, state)
+    try {
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith([]))
+      expect(state).toHaveBeenLastCalledWith('unavailable')
+      expect(request).toHaveBeenCalledWith(
+        '/mikka/api/live/ticket?workspace=' + workspace,
+        expect.objectContaining({
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: expect.objectContaining({ 'X-Mikka-Api-Version': '1' }),
+        }),
+      )
+    } finally {
+      stop()
+    }
   })
 
   it('sends X-Mikka-Api-Version on reads and Idempotency-Key reused across mutating retries', async () => {

@@ -1,77 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from '@mikka/client'
+import { useState } from 'react'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Plus } from 'lucide-react'
 import { pullState } from './ContextPanel'
 import { DirectoryRow } from './DirectoryRow'
-import { phases } from './NavigationSidebar'
-import { Notice, useDirectory, useIntentKey, type OpenView } from './controls'
-
-const STATUS_FEEDBACK_DURATION_MS = 2000
-
-function useDirectoryStatus() {
-  const [statusText, setStatusText] = useState('')
-  const [statusFailed, setStatusFailed] = useState(false)
-  const mountedRef = useRef(true)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const rafRef = useRef<number | null>(null)
-  const lastAnnouncedRef = useRef('')
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      if (timerRef.current !== null) clearTimeout(timerRef.current)
-      if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(rafRef.current)
-      }
-    }
-  }, [])
-
-  function announce(message: string, failed = false) {
-    if (!mountedRef.current) return
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current)
-      timerRef.current = null
-    }
-    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = null
-    }
-    const nextMessage = message === lastAnnouncedRef.current ? message + '\u00A0' : message
-    lastAnnouncedRef.current = nextMessage
-    setStatusFailed(failed)
-    setStatusText('')
-    if (typeof requestAnimationFrame === 'function') {
-      rafRef.current = requestAnimationFrame(() => {
-        rafRef.current = null
-        if (mountedRef.current) setStatusText(nextMessage)
-      })
-    } else {
-      setStatusText(nextMessage)
-    }
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null
-      if (!mountedRef.current) return
-      setStatusFailed(false)
-      setStatusText('')
-    }, STATUS_FEEDBACK_DURATION_MS)
-  }
-
-  async function copyLink(threadId: string) {
-    const url = new URL('/?view=' + encodeURIComponent('thread:' + threadId), location.origin).href
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
-      await navigator.clipboard.writeText(url)
-      announce('已复制链接', false)
-    } catch {
-      announce('复制链接失败', true)
-    }
-  }
-
-  return { statusText, statusFailed, announce, copyLink }
-}
+import { phases } from './SidebarThreadList'
+import { useDirectoryMutation } from './NavigationSidebar'
+import { Notice, useDirectory, useViewLink, type OpenView } from './controls'
+import { useCopyFeedback } from './useCopyFeedback'
 
 function DirectoryToolbar({
   pulls,
@@ -142,35 +77,13 @@ function DirectoryToolbar({
 }
 
 export function Directory({ scope, pulls, open }: { scope: string; pulls: boolean; open: OpenView }) {
-  const client = useQueryClient()
-  const intents = useIntentKey()
-  const { statusText, statusFailed, announce, copyLink } = useDirectoryStatus()
+  const viewLink = useViewLink()
+  const { statusText, state, announce, copy } = useCopyFeedback('link')
   const defaultFilter = pulls ? 'linked' : 'all'
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(defaultFilter)
 
-  const organize = useMutation({
-    mutationFn: ({
-      directoryId,
-      field,
-      value,
-    }: {
-      directoryId: string
-      field: 'pinned' | 'archived'
-      value: boolean
-    }) =>
-      api.setConversationOrganization(
-        directoryId,
-        field,
-        value,
-        intents.keyFor(field + ':' + directoryId + ':' + String(value)),
-      ),
-    onSuccess: (_, { directoryId, field, value }) => {
-      intents.clear(field + ':' + directoryId + ':' + String(value))
-      announce(field === 'archived' ? '已归档' : value ? '已置顶' : '已取消置顶', false)
-      return client.invalidateQueries({ queryKey: [scope, 'directory'] })
-    },
-  })
+  const organize = useDirectoryMutation(scope, announce)
 
   const options: Record<string, string> = pulls
     ? { linked: '全部 PR', ...pullState }
@@ -200,7 +113,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
           options={options}
           countText={list.isSuccess ? `显示 ${rows.length} 条` : ''}
           statusText={statusText}
-          statusFailed={statusFailed}
+          statusFailed={state === 'failed'}
           onSearch={setSearch}
           onFilter={setFilter}
           onNewThread={() => open('new')}
@@ -233,14 +146,8 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
                 pulls={pulls}
                 filter={filter}
                 open={open}
-                pending={organize.isPending}
-                onPin={(row) =>
-                  organize.mutate({ directoryId: row.directoryId, field: 'pinned', value: !row.pinned })
-                }
-                onArchive={(row) =>
-                  organize.mutate({ directoryId: row.directoryId, field: 'archived', value: true })
-                }
-                onCopyLink={(threadId) => void copyLink(threadId)}
+                organize={organize}
+                onCopyLink={(view) => void copy(viewLink(view))}
               />
             ))}
           </div>

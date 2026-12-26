@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { api, type PersonalSettingsPatch } from '@mikka/client'
+import { createContext, useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, serverLink, type Account, type PersonalSettingsPatch } from '@mikka/client'
 
 export function useIntentKey() {
   const keys = useRef<Map<string, string>>(new Map())
@@ -30,6 +30,12 @@ export function useMedia(query: string) {
   return matches
 }
 
+export const messageKeys = {
+  enter: ['Enter', 'Shift+Enter'],
+  modEnter: ['Cmd/Ctrl+Enter', 'Enter'],
+} as const
+export const SendKeyContext = createContext<keyof typeof messageKeys>('enter')
+
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type ChatFont = 'default' | 'sans' | 'system' | 'readable'
 export type DiffView = 'unified' | 'split'
@@ -58,16 +64,17 @@ const CODE_LABELS: Record<string, string> = {
   Backquote: '`',
 }
 
+export function shortcutKeyLabel(code: string) {
+  if (code.startsWith('Key')) return code.slice(3)
+  if (code.startsWith('Digit')) return code.slice(5)
+  return CODE_LABELS[code] ?? code
+}
+
 export function formatShortcut(binding: string) {
   if (!binding) return '已禁用'
   return binding
     .split('+')
-    .map((part) => {
-      if (part === 'Mod') return 'Cmd/Ctrl'
-      if (part.startsWith('Key')) return part.slice(3)
-      if (part.startsWith('Digit')) return part.slice(5)
-      return CODE_LABELS[part] ?? part
-    })
+    .map((part) => (part === 'Mod' ? 'Cmd/Ctrl' : shortcutKeyLabel(part)))
     .join(' + ')
 }
 
@@ -137,7 +144,8 @@ export function matchesShortcut(
   )
 }
 
-function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+function readStored<T extends string>(key: string | undefined, allowed: readonly T[], fallback: T): T {
+  if (!key) return fallback
   try {
     const value = localStorage.getItem(key) as T | null
     if (value && allowed.includes(value)) return value
@@ -174,22 +182,22 @@ function pickAllowed<T extends string>(value: unknown, allowed: readonly T[], fa
 
 function resolvePreferences(
   values: ServerValues,
-  localTheme: ThemeMode,
-  localFont: ChatFont,
-  localDiff: DiffView,
-  localShortcuts: Partial<Record<ShortcutAction, string>>,
+  local: ReturnType<typeof readLocal>,
+  synced: boolean,
   optimistic: OptimisticPreferences,
 ) {
-  const confirmedTheme = pickAllowed(values?.appearanceColorScheme?.value, THEMES, localTheme)
-  const confirmedFont = pickAllowed(values?.chatFont?.value, FONTS, localFont)
-  const confirmedDiff = pickAllowed(values?.diffView?.value, DIFFS, localDiff)
+  const confirmedTheme = synced
+    ? pickAllowed(values?.appearanceColorScheme?.value, THEMES, local.theme)
+    : local.theme
+  const confirmedFont = pickAllowed(values?.chatFont?.value, FONTS, local.chatFont)
+  const confirmedDiff = pickAllowed(values?.diffView?.value, DIFFS, local.diffView)
   const shortcuts = Object.fromEntries(
     SHORTCUT_ACTIONS.map(({ action, defaultBinding }) => {
       const opt = optimistic.shortcuts?.[action]
       if (opt !== undefined) return [action, opt]
       const srv = values?.['keyboardShortcuts.' + action]?.value
       if (typeof srv === 'string') return [action, srv]
-      return [action, localShortcuts[action] ?? defaultBinding]
+      return [action, defaultBinding]
     }),
   ) as Record<ShortcutAction, string>
   return [
@@ -203,15 +211,7 @@ function resolvePreferences(
   ] as const
 }
 
-function useSyncPreferenceDom(
-  dark: boolean,
-  theme: ThemeMode,
-  chatFont: ChatFont,
-  diffView: DiffView,
-  confirmedTheme: ThemeMode,
-  confirmedFont: ChatFont,
-  confirmedDiff: DiffView,
-) {
+function useSyncPreferenceDom(dark: boolean, theme: ThemeMode, chatFont: ChatFont, diffView: DiffView) {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && dark))
   }, [dark, theme])
@@ -221,117 +221,89 @@ function useSyncPreferenceDom(
   useEffect(() => {
     document.documentElement.dataset.diffView = diffView
   }, [diffView])
-  useEffect(() => {
-    writeStored('mikka:appearance', confirmedTheme)
-  }, [confirmedTheme])
-  useEffect(() => {
-    writeStored('mikka:chat-font', confirmedFont)
-  }, [confirmedFont])
-  useEffect(() => {
-    writeStored('mikka:diff-view', confirmedDiff)
-  }, [confirmedDiff])
 }
 
-function usePreferenceMutations(
-  workspaceId: string | undefined,
-  queryKey: string[],
-  client: QueryClient,
-  intents: ReturnType<typeof useIntentKey>,
-  setLocalTheme: (next: ThemeMode) => void,
-  setLocalFont: (next: ChatFont) => void,
-  setLocalDiff: (next: DiffView) => void,
-  setLocalShortcuts: (next: Partial<Record<ShortcutAction, string>>) => void,
-  setOptimistic: (next: OptimisticPreferences) => void,
-) {
-  const patch = useMutation({
-    mutationFn: ({ body, intent }: { body: PersonalSettingsPatch; intent: string }) =>
-      api.patchPersonalSettings(workspaceId!, body, intents.keyFor(intent)),
-    onSuccess: (data, { intent }) => {
-      intents.clear(intent)
-      client.setQueryData(queryKey, data)
-      const nextTheme = data.values.appearanceColorScheme?.value
-      const nextFont = data.values.chatFont?.value
-      const nextDiff = data.values.diffView?.value
-      if (typeof nextTheme === 'string' && THEMES.includes(nextTheme as ThemeMode))
-        setLocalTheme(nextTheme as ThemeMode)
-      if (typeof nextFont === 'string' && FONTS.includes(nextFont as ChatFont))
-        setLocalFont(nextFont as ChatFont)
-      if (typeof nextDiff === 'string' && DIFFS.includes(nextDiff as DiffView))
-        setLocalDiff(nextDiff as DiffView)
-      setOptimistic({})
-    },
-    onError: () => setOptimistic({}),
-  })
-  const reset = useMutation({
-    mutationFn: (group: 'appearance' | 'keyboard_shortcuts') =>
-      api.resetPersonalSettings(workspaceId!, group, intents.keyFor('reset:' + group)),
-    onSuccess: (data, group) => {
-      intents.clear('reset:' + group)
-      client.setQueryData(queryKey, data)
-      setOptimistic({})
-      if (group === 'appearance') {
-        setLocalTheme('system')
-        setLocalFont('default')
-        setLocalDiff('unified')
-      } else {
-        setLocalShortcuts({})
-      }
-    },
-  })
-  return [patch, reset] as const
+function readLocal(owner?: string) {
+  return {
+    owner,
+    theme: readStored(owner && 'mikka:appearance:' + owner, THEMES, 'system'),
+    chatFont: readStored(owner && 'mikka:chat-font:' + owner, FONTS, 'default'),
+    diffView: readStored(owner && 'mikka:diff-view:' + owner, DIFFS, 'unified'),
+  }
 }
 
-export function usePersonalPreferences(scope?: string, workspaceId?: string) {
+export function usePersonalPreferences(scope?: string, account?: Account) {
+  const workspaceId = account?.workspace.id
+  const owner = account && JSON.stringify([serverLink('/mikka'), account.currentAccountId])
   const client = useQueryClient()
   const intents = useIntentKey()
   const dark = useMedia('(prefers-color-scheme:dark)')
-  const [localTheme, setLocalTheme] = useState<ThemeMode>(() =>
-    readStored('mikka:appearance', THEMES, 'system'),
-  )
-  const [localFont, setLocalFont] = useState<ChatFont>(() => readStored('mikka:chat-font', FONTS, 'default'))
-  const [localDiff, setLocalDiff] = useState<DiffView>(() => readStored('mikka:diff-view', DIFFS, 'unified'))
-  const [localShortcuts, setLocalShortcuts] = useState<Partial<Record<ShortcutAction, string>>>({})
+  const [local, setLocal] = useState(() => readLocal(owner))
   const [optimistic, setOptimistic] = useState<OptimisticPreferences>({})
+  if (local.owner !== owner) {
+    setLocal(readLocal(owner))
+    setOptimistic({})
+  }
 
-  const queryKey = [scope ?? 'anon', 'personalSettings']
+  const queryKey = [scope ?? 'anon', 'personalSettings', owner]
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => api.personalSettings(workspaceId!, signal),
     enabled: Boolean(scope && workspaceId),
     retry: false,
   })
+  const values = query.data?.values
+  // A missing preference on older servers means Enter. Never guess Enter while loading or on failure.
+  const sendKey: keyof typeof messageKeys =
+    values && !query.error && (!values.sendKey || values.sendKey.value === 'enter') ? 'enter' : 'modEnter'
+  const synced = values?.appearanceSync?.value === true
   const [confirmedTheme, confirmedFont, confirmedDiff, theme, chatFont, diffView, shortcuts] =
-    resolvePreferences(query.data?.values, localTheme, localFont, localDiff, localShortcuts, optimistic)
-  useSyncPreferenceDom(dark, theme, chatFont, diffView, confirmedTheme, confirmedFont, confirmedDiff)
-  const [patch, reset] = usePreferenceMutations(
-    workspaceId,
-    queryKey,
-    client,
-    intents,
-    setLocalTheme,
-    setLocalFont,
-    setLocalDiff,
-    setLocalShortcuts,
-    setOptimistic,
-  )
+    resolvePreferences(values, local, synced, optimistic)
+  useSyncPreferenceDom(dark, theme, chatFont, diffView)
+  useEffect(() => {
+    if (!owner || !values) return
+    writeStored('mikka:appearance:' + owner, confirmedTheme)
+    writeStored('mikka:chat-font:' + owner, confirmedFont)
+    writeStored('mikka:diff-view:' + owner, confirmedDiff)
+  }, [owner, values, confirmedTheme, confirmedFont, confirmedDiff])
+
+  const patch = useMutation({
+    mutationKey: queryKey,
+    mutationFn: ({
+      body,
+      intent,
+    }: {
+      body: PersonalSettingsPatch | 'keyboard_shortcuts'
+      intent: string
+    }) => {
+      const key = intents.keyFor(owner + ':' + intent)
+      return body === 'keyboard_shortcuts'
+        ? api.resetPersonalSettings(workspaceId!, body, key)
+        : api.patchPersonalSettings(workspaceId!, body, key)
+    },
+    onSuccess: (data, { intent }) => {
+      intents.clear(owner + ':' + intent)
+      client.setQueryData(queryKey, data)
+      if (intent === 'reset:appearance:local')
+        setLocal((prev) => (prev.owner === owner ? { ...prev, theme: 'system' } : prev))
+    },
+    onSettled: () => setOptimistic({}),
+  })
 
   function setTheme(next: ThemeMode) {
-    if (!workspaceId) return setLocalTheme(next)
+    if (!synced) return setLocal((prev) => ({ ...prev, theme: next }))
     setOptimistic((prev) => ({ ...prev, theme: next }))
     patch.mutate({ body: { appearanceColorScheme: next }, intent: 'pref:theme:' + next })
   }
   function setChatFont(next: ChatFont) {
-    if (!workspaceId) return setLocalFont(next)
     setOptimistic((prev) => ({ ...prev, chatFont: next }))
     patch.mutate({ body: { chatFont: next }, intent: 'pref:font:' + next })
   }
   function setDiffView(next: DiffView) {
-    if (!workspaceId) return setLocalDiff(next)
     setOptimistic((prev) => ({ ...prev, diffView: next }))
     patch.mutate({ body: { diffView: next }, intent: 'pref:diff:' + next })
   }
   function setShortcut(action: ShortcutAction, binding: string) {
-    if (!workspaceId) return setLocalShortcuts((prev) => ({ ...prev, [action]: binding }))
     setOptimistic((prev) => ({ ...prev, shortcuts: { ...prev.shortcuts, [action]: binding } }))
     patch.mutate({
       body: { ['keyboardShortcuts.' + action]: binding },
@@ -339,12 +311,10 @@ export function usePersonalPreferences(scope?: string, workspaceId?: string) {
     })
   }
   function resetGroup(group: 'appearance' | 'keyboard_shortcuts') {
-    if (workspaceId) return reset.mutate(group)
-    if (group === 'appearance') {
-      setLocalTheme('system')
-      setLocalFont('default')
-      setLocalDiff('unified')
-    } else setLocalShortcuts({})
+    if (group === 'keyboard_shortcuts') return patch.mutate({ body: group, intent: 'reset:' + group })
+    const body: PersonalSettingsPatch = { chatFont: null, diffView: null }
+    if (synced) body.appearanceColorScheme = null
+    patch.mutate({ body, intent: synced ? 'reset:appearance' : 'reset:appearance:local' })
   }
 
   return {
@@ -353,13 +323,14 @@ export function usePersonalPreferences(scope?: string, workspaceId?: string) {
     chatFont,
     diffView,
     shortcuts,
+    sendKey,
     setTheme,
     setChatFont,
     setDiffView,
     setShortcut,
     resetGroup,
-    isPending: patch.isPending || reset.isPending,
-    error: patch.error ?? reset.error ?? (query.error && scope && workspaceId ? query.error : null),
+    isPending: patch.isPending || !values,
+    error: patch.error ?? (query.error && scope && workspaceId ? query.error : null),
     refetch: query.refetch,
   }
 }

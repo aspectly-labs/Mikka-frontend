@@ -1,13 +1,12 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ThreadGitStatus } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Code2, FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
+import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { artifactKindLabel, formatArtifactTitle } from './artifactHelpers'
 import { Icon, Notice } from './controls'
 import { FileStatusBadge } from './DiffViewer'
-
-const ArtifactDetailDrawer = lazy(() => import('./ArtifactDetailDrawer'))
 
 export type ArtifactListRow = {
   id: string
@@ -146,12 +145,12 @@ export function ThreadGitStatusSection({
   enabled,
 }: {
   scope: string
-  runId?: string
+  runId: string
   enabled: boolean
 }) {
   const gitStatusQuery = useQuery({
     queryKey: [scope, 'threadGitStatus', runId],
-    queryFn: ({ signal }) => api.threadGitStatus(runId!, signal),
+    queryFn: ({ signal }) => api.threadGitStatus(runId, signal),
     enabled: enabled && Boolean(runId),
     retry: false,
   })
@@ -320,7 +319,7 @@ export function InspectorFilesTab({
 }: {
   scope: string
   owned: boolean
-  latestRunId?: string
+  latestRunId: string
   active: boolean
   data: Awaited<ReturnType<typeof api.threadFiles>> | undefined
   error: unknown

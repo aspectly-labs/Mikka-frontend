@@ -30,12 +30,10 @@ export function useDiffView(override?: DiffView): DiffView {
 export function DiffViewSection({
   files,
   diffView,
-  onLayoutChange,
   source,
 }: {
   files: ParsedDiffFile[]
   diffView?: DiffView
-  onLayoutChange?: (next: DiffView) => void
   source?: 'checkpoint' | 'prose'
 }) {
   const baseLayout = useDiffView(diffView)
@@ -47,15 +45,7 @@ export function DiffViewSection({
   }
   const layout = localLayout ?? baseLayout
   return (
-    <DiffViewPresentation
-      files={files}
-      layout={layout}
-      source={source}
-      onLayoutChange={(next) => {
-        setLocalLayout(next)
-        onLayoutChange?.(next)
-      }}
-    />
+    <DiffViewPresentation files={files} layout={layout} source={source} onLayoutChange={setLocalLayout} />
   )
 }
 
@@ -67,7 +57,6 @@ export function InspectorDiffTab({
   refetchChanges,
   checkpointDiffs,
   threadDiffs,
-  diffView,
 }: {
   owned: boolean
   changesData: ThreadChangesResult | undefined
@@ -76,13 +65,12 @@ export function InspectorDiffTab({
   refetchChanges: () => void
   checkpointDiffs: ParsedDiffFile[]
   threadDiffs: ParsedDiffFile[]
-  diffView?: DiffView
 }) {
   return (
     <div data-slot="inspector-diff" className="flex flex-col gap-3">
       {owned && <Notice error={changesError} retry={refetchChanges} />}
       {owned && !changesError && changesData?.state === 'ready' ? (
-        <DiffViewSection files={checkpointDiffs} diffView={diffView} source="checkpoint" />
+        <DiffViewSection files={checkpointDiffs} source="checkpoint" />
       ) : owned && !changesError && changesData?.state === 'tooLarge' ? (
         <div
           data-slot="diff-too-large"
@@ -102,7 +90,7 @@ export function InspectorDiffTab({
             </p>
           )}
           {threadDiffs.length > 0 ? (
-            <DiffViewSection files={threadDiffs} diffView={diffView} source="prose" />
+            <DiffViewSection files={threadDiffs} source="prose" />
           ) : (
             !(owned && changesLoading) &&
             !(owned && changesError) && (

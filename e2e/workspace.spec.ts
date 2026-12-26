@@ -5,6 +5,12 @@ import { createWave2FixtureState } from './fixtures'
 test.use({ baseURL: 'http://127.0.0.1:4182' })
 const user = '00000000-0000-4000-8000-000000000001'
 const workspace = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
+const teamWorkspace = {
+  ...workspace,
+  id: '00000000-0000-4000-8000-000000000006',
+  name: '研发工作区',
+  kind: 'team',
+}
 const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
 const id = '00000000-0000-4000-8000-000000000004'
 const directoryId = '00000000-0000-4000-8000-000000000005'
@@ -42,6 +48,9 @@ test('mobile sign-in precedes the workspace and preserves email through registra
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/mikka/api/desktop/config', (route) =>
+    route.fulfill({ json: { emailEnabled: true, githubEnabled: false, googleEnabled: false } }),
+  )
   await page.route('**/mikka/api/workspace/switcher', (route) => route.fulfill({ status: 401 }))
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
@@ -67,12 +76,14 @@ async function mockWorkspace(
   signedIn = true,
   order = { location: 'cloud', cloudReady: true },
   options?: {
+    ticketReady?: Promise<void>
     startInTeam?: boolean
+    chatEnabled?: boolean
     withExtraBot?: boolean
     linearEnabled?: boolean
   },
 ) {
-  const team = { ...workspace, id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
+  const team = teamWorkspace
   let current = options?.startInTeam ? team : workspace
   const wave2 = createWave2FixtureState({
     userId: user,
@@ -98,7 +109,6 @@ async function mockWorkspace(
     linearEnabled: options?.linearEnabled,
   })
   const actions: string[] = []
-  const suggestionMethods: string[] = []
   let auto = false
   const continuationId = crypto.randomUUID()
   let continuation: { id: string; status: string; stopping: boolean } | null = null
@@ -120,7 +130,14 @@ async function mockWorkspace(
       signedIn = true
       return route.fulfill({ json: { user: { id: user } } })
     }
+    if (path.endsWith('/desktop/config'))
+      return route.fulfill({ json: { emailEnabled: true, githubEnabled: false, googleEnabled: false } })
+    if (path.endsWith('/auth/get-session'))
+      return route.fulfill({
+        json: signedIn ? { user: { id: user, email: 'test@example.test' }, session: { id: 'active' } } : null,
+      })
     if (!signedIn) return route.fulfill({ status: 401 })
+    if (path.endsWith('/enterprise/logout-target')) return route.fulfill({ json: { target: null } })
     if (path.endsWith('/auth/sign-out')) {
       signedIn = false
       return route.fulfill({ json: { success: true } })
@@ -133,15 +150,11 @@ async function mockWorkspace(
           accounts: [{ id: user, email: 'test@example.test', choices: [workspace, team] }],
         },
       })
-    if (path.endsWith('/ticket'))
+    if (path.endsWith('/ticket')) {
+      if (options?.ticketReady) await options.ticketReady
       return route.fulfill({
         json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
-    if (path.endsWith('/suggestions')) {
-      suggestionMethods.push(request.method())
-      return request.method() === 'GET'
-        ? route.fulfill({ json: { groups: [] } })
-        : route.fulfill({ status: 204 })
     }
     if (await wave2.handleRest(route, path)) return
     const { action, args } = request.postDataJSON()
@@ -193,6 +206,7 @@ async function mockWorkspace(
       for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread', id, rev: auto ? 1 : 2 }))
     }
     const responses: Record<string, unknown> = {
+      'desktop.bootstrap': { daemonPackageName: '@company/mikka' },
       'agents.listDevices': [
         {
           id: directoryId,
@@ -226,7 +240,14 @@ async function mockWorkspace(
       'bots.listBotsForWorkspace': [bot],
       'bots.listBotEnvironments': { environments: [] },
       'coordinator.syncCoordinatorChat': {
-        chat: { botId: bot.id, items: [], working: false, enabled: true, error: null, artifacts: {} },
+        chat: {
+          botId: bot.id,
+          items: [],
+          working: false,
+          enabled: options?.chatEnabled ?? true,
+          error: null,
+          artifacts: {},
+        },
       },
       'coordinator.getBotCommands': {
         commands: [{ name: 'help', description: '帮助', _meta: { source: 'test' } }],
@@ -294,7 +315,8 @@ async function mockWorkspace(
   })
   return {
     actions,
-    suggestionMethods,
+    suggestionMethods: wave2.suggestionMethods,
+    inboxScopes: wave2.inboxScopes,
     sockets,
     finishReply,
     wave2,
@@ -321,8 +343,12 @@ test('sign-in restores the requested thread and workspace changes survive reload
   await expect(page.getByText('检查文档内容')).toBeVisible()
   await page.goto('/')
   await expect(page.getByText('检查文档内容')).toBeVisible()
+  const inbox = button(page, '收件箱')
+  await expect(inbox).toHaveText('1')
   await button(page, '切换工作区').click()
   await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(inbox).toHaveText('2')
+  expect(session.inboxScopes.at(-1)).toBe(teamWorkspace.id)
   await expect(button(page, '切换工作区')).toContainText('研发工作区')
   await expect(page.getByText('检查文档内容')).toHaveCount(0)
   await page.reload()
@@ -331,6 +357,7 @@ test('sign-in restores the requested thread and workspace changes survive reload
     .getByRole('navigation', { name: '工作区', exact: true })
     .getByRole('button', { name: '收件箱', exact: true })
     .click()
+  await button(page, '查看今日建议').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   session.expire()
   await button(page, '刷新建议').click()
@@ -344,10 +371,46 @@ test('sign-in restores the requested thread and workspace changes survive reload
   await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
 })
 
+for (const protocol of ['oidc', 'saml'])
+  test('site logout via ' + protocol, async ({ page }) => {
+    const session = await mockWorkspace(page)
+    const providerId = 'enterprise-' + protocol
+    const endpoint =
+      '/mikka/api/auth/sso/' + (protocol === 'saml' ? 'saml2' : 'oidc') + '/logout/' + providerId
+    const calls: string[] = []
+    const destination = 'https://idp.example.test/signed-out'
+    await page.route('**/mikka/api/enterprise/logout-target', (route) => {
+      calls.push(route.request().method())
+      return route.fulfill({ json: { target: { providerId, protocol } } })
+    })
+    await page.route('**' + endpoint, (route) => {
+      const request = route.request()
+      calls.push(request.method())
+      if (protocol === 'saml') {
+        expect(request.isNavigationRequest()).toBeTruthy()
+        expect([...new URLSearchParams(request.postData()!)]).toEqual([
+          ['callbackURL', new URL(request.url()).origin + '/mikka/sign-in?login=1'],
+        ])
+        session.expire()
+        return route.fulfill({ status: 302, headers: { location: '/sign-in?login=1' } })
+      }
+      expect(request.postDataJSON()).toEqual({})
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      return route.fulfill({ json: { localSessionRevoked: true, upstream: 'requested', url: destination } })
+    })
+    await page.route(destination, (route) => route.fulfill({ contentType: 'text/html', body: 'IdP' }))
+    await page.goto('/')
+    await button(page, '账号菜单').click()
+    await page.getByRole('menuitem', { name: '退出登录' }).click()
+    if (protocol === 'saml') await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+    else await expect(page.locator('body')).toHaveText('IdP')
+    expect(calls).toEqual(['GET', 'POST'])
+  })
+
 test('a failed account refresh after adding an identity cannot reopen the previous workspace', async ({
   page,
 }) => {
-  await mockWorkspace(page)
+  const { inboxScopes } = await mockWorkspace(page)
   await page.goto('/?view=thread%3A' + id)
   await expect(page.getByText('检查文档内容')).toBeVisible()
   await button(page, '切换工作区').click()
@@ -377,6 +440,7 @@ test('a failed account refresh after adding an identity cannot reopen the previo
   available = true
   await button(page, '重试').click()
   await expect(button(page, '切换工作区')).toContainText(team.name)
+  await expect.poll(() => inboxScopes.at(-1)).toBe(team.id)
   await expect(page.getByText('检查文档内容')).toHaveCount(0)
 })
 
@@ -401,6 +465,70 @@ test('retrying a background account check restores drafts only for the same work
     .getByRole('button', { name: '新建线程', exact: true })
     .click()
   await expect(input).toHaveValue('')
+})
+
+for (const [preference, key] of [
+  ['modEnter', 'Control+Enter'],
+  ['modEnter', 'Meta+Enter'],
+  ['enter', 'Enter'],
+  [undefined, 'Enter'],
+] as const) {
+  test(`composer send key: ${preference ?? 'legacy'} via ${key}`, async ({ page }) => {
+    const { wave2, actions, finishReply } = await mockWorkspace(page)
+    if (preference) wave2.getPersonalValues().sendKey = { value: preference, source: 'personal' }
+    await page.goto('/?view=thread%3A' + id)
+    const editor = page.getByLabel('消息', { exact: true })
+    const modified = preference === 'modEnter'
+    await expect(page.locator('[data-slot="composer-shortcut-hint"]')).toHaveText(
+      modified ? 'Cmd/Ctrl+Enter 发送 · Enter 换行' : 'Enter 发送 · Shift+Enter 换行',
+    )
+    await editor.fill('草稿')
+    for (const guarded of [{ isComposing: true }, { repeat: true }, { keyCode: 229 }]) {
+      await editor.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, ...guarded })
+    }
+    await editor.press('Shift+Enter')
+    if (modified) await editor.press('Enter')
+    await expect(editor).toHaveValue(modified ? '草稿\n\n' : '草稿\n')
+    expect(actions).not.toContain('agents.replyToThread')
+    finishReply()
+    await editor.press(key)
+    await expect.poll(() => actions.filter((action) => action === 'agents.replyToThread')).toHaveLength(1)
+  })
+}
+
+test('composer send key: no accidental sends while settings are pending or unavailable', async ({ page }) => {
+  await mockWorkspace(page)
+  let deny!: () => void
+  const pending = new Promise<void>((resolve) => {
+    deny = resolve
+  })
+  await page.route('**/mikka/api/settings/personal?*', async (route) => {
+    await pending
+    await route.fulfill({ status: 503 })
+  })
+  const response = page.waitForResponse('**/mikka/api/settings/personal?*')
+  let sends = 0
+  await page.route('**/mikka/api/agents**', (route) => {
+    sends++
+    return route.abort()
+  })
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: '消息', exact: true })
+  await input.fill('待发送')
+  await input.press('Enter')
+  await expect(input).toHaveValue('待发送\n')
+  deny()
+  expect((await response).status()).toBe(503)
+  await input.press('Enter')
+  await expect(input).toHaveValue('待发送\n\n')
+  await input.fill('')
+  await button(page, '命令').click()
+  await expect(page.getByText('帮助')).toBeVisible()
+  await input.press('Control+Enter')
+  await expect(input).toHaveValue('/')
+  await input.press('Enter')
+  await expect(input).toHaveValue('/help ')
+  expect(sends).toBe(0)
 })
 
 test('editing before a selected Bot mention moves its reference with the text', async ({ page }) => {
@@ -619,6 +747,62 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await expect(input).toHaveValue('')
   expect(submissions[0]).toBeTruthy()
   expect(submissions).toEqual([submissions[0], submissions[0]])
+})
+
+test('task list reads only when a live revision is missing from a loaded page', async ({ page }) => {
+  const { sockets } = await mockWorkspace(page, true, undefined, { startInTeam: true })
+  const team = teamWorkspace.id
+  let reads = 0,
+    stateReads = 0,
+    revision = 1
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'issue-states.getIssueStates') {
+      stateReads++
+      return route.fulfill({ json: { version: 1, ok: true, result: { states: [] } } })
+    }
+    if (action !== 'issues.listWorkspaceTaskPage') return route.fallback()
+    reads++
+    const second = !!args[0].after
+    const task = {
+      id: second ? directoryId : id,
+      title: second ? '后页' : '首页',
+      status: 'todo',
+      issuedIdentifier: null,
+      stateId: null,
+      revision: 1,
+      canSteer: true,
+    }
+    const result = {
+      workspaceId: team,
+      reset: false,
+      items: [task],
+      next: second ? null : { id, updatedAt: '2026-01-01T00:00:00Z' },
+      live: {
+        revisions: { ['issue_list:' + workspace.id]: 2, ['issue_list:' + team]: second ? 2 : revision },
+      },
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/?view=tasks')
+  await expect.poll(() => sockets.size).toBe(1)
+  await button(page, '加载更多').click()
+  await expect(page.getByRole('button', { name: /后页/ }).first()).toBeVisible()
+  const loaded = reads
+  async function push(id: string, rev: number) {
+    const before = stateReads
+    for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_list', id, rev }))
+    // The independent states query always refreshes and proves the batch was processed.
+    await expect.poll(() => stateReads).toBeGreaterThan(before)
+  }
+  await push(workspace.id, 1)
+  expect(reads).toBe(loaded)
+  revision = 2
+  await push(team, 2)
+  await expect.poll(() => reads).toBe(loaded + 2)
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_list', id: team, rev: 2 }))
+  await push(workspace.id, 2)
+  expect(reads).toBe(loaded + 2)
 })
 
 test('task details open by keyboard independently of the status picker', async ({ page }) => {
@@ -902,6 +1086,51 @@ test('overflow holds only hidden tabs and keeps the selected tab visible after r
   await page.setViewportSize({ width: 1440, height: 820 })
   await expect(overflow).toHaveCount(0)
   await accessible(page)
+})
+
+test('Bot model menu accepts an unselected model and saves the chosen route', async ({ page }) => {
+  await mockWorkspace(page, true, undefined, { chatEnabled: false })
+  const empty = { id: '', kind: 'none', provider: '', modelId: '', chosen: false, available: false }
+  const model = { id: 'model', name: 'Test model', entryId: 'route-test', route: { label: 'Test account' } }
+  let reads = 0
+  await page.route('**/mikka/api/rpc', (route) => {
+    const request = route.request()
+    const { action, args } = request.postDataJSON()
+    if (action === 'execution-settings.getBotModelMenu') {
+      expect(args).toEqual([bot.id, workspace.id])
+      reads++
+    } else if (action === 'execution-settings.chooseBotModel') {
+      expect(args).toEqual([bot.id, model.entryId])
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+    } else return route.fallback()
+    const current = action === 'execution-settings.getBotModelMenu' ? empty : model
+    return route.fulfill({
+      json: { version: 1, ok: true, result: { current, groups: [{ options: [model] }] } },
+    })
+  })
+  await page.goto('/')
+  const picker = page.getByRole('combobox', { name: '选择模型' })
+  await expect(picker).toHaveText('未选择模型')
+  const draft = page.getByRole('textbox', { name: '消息', exact: true })
+  await draft.fill('未发送的草稿')
+  await expect(button(page, '发送')).toBeDisabled()
+  await picker.click()
+  await page.getByRole('option', { name: 'Test model · Test account' }).click()
+  await expect(picker).toHaveText('Test model')
+  expect(reads).toBe(1)
+  await expect(draft).toHaveValue('未发送的草稿')
+  await expect(button(page, '发送')).toBeDisabled()
+})
+
+test('the composer keeps a local draft without sending while the Bot is unavailable', async ({ page }) => {
+  await mockWorkspace(page, true, undefined, { chatEnabled: false })
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toContainText('暂时无法发送')
+  const draft = page.getByRole('textbox', { name: '消息', exact: true })
+  await draft.fill('稍后发送')
+  await expect(button(page, '发送')).toBeDisabled()
+  await draft.press('Enter')
+  await expect(draft).toHaveValue('稍后发送')
 })
 
 test('Bot and adjacent thread keep independent drafts across resource tabs and responsive changes', async ({
@@ -1254,6 +1483,43 @@ test('directory entries need a persistent thread identity before navigation', as
   expect(lookups).toBe(2)
 })
 
+test('blocked thread replies keep the draft and only display known command guidance', async ({ page }) => {
+  const session = await mockWorkspace(page)
+  await page.goto('/?view=thread%3A' + id)
+  const editor = page.getByLabel('消息', { exact: true })
+  const cases = [
+    ['login', 'dangerous_passthrough', '此命令不能转发给 Agent，请移除命令后重新发送'],
+    ['terminal', 'terminal_only', '此命令仅限终端使用，请在终端中执行'],
+    ['cost', 'host_owned', '此命令由应用处理，请改用普通消息描述需求'],
+    ['other', 'workspaceOperationFailed', '服务版本不匹配，请刷新页面'],
+  ]
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'agents.replyToThread') return route.fallback()
+    const entry = cases.find(([command]) => args[0].text === '/' + command)
+    if (!entry) return route.abort('aborted')
+    const [command, reason] = entry
+    const blocked = { command, reason, originalText: 'private text', validCommands: ['private command'] }
+    return route.fulfill({
+      json: { version: 1, ok: true, result: { sent: true, runId: id, continued: false, blocked } },
+    })
+  })
+  for (const [command, , message] of cases) {
+    await editor.fill('/' + command)
+    await button(page, '发送').click()
+    await expect(page.getByRole('alert')).toHaveText(message)
+    await expect(editor).toHaveValue('/' + command)
+  }
+  await editor.fill('取消请求')
+  await button(page, '发送').click()
+  await expect(page.getByRole('alert')).toHaveText('连接失败，请重试')
+  await expect(editor).toHaveValue('取消请求')
+  await page.unroute('**/mikka/api/rpc')
+  session.expire()
+  await button(page, '发送').click()
+  await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
+})
+
 test('shared workspace opens a standalone thread, reads pulls and changes settings', async ({ page }) => {
   const { actions, suggestionMethods, sockets, finishReply } = await mockWorkspace(page)
   await page.goto('/')
@@ -1284,6 +1550,7 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await expect.poll(() => actions).toContain('agents.replyToThread')
   const navigation = page.getByRole('navigation', { name: '工作区', exact: true })
   await navigation.getByRole('button', { name: '收件箱', exact: true }).click()
+  await button(page, '查看今日建议').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   await navigation.getByText('校对文档').click()
   await expect(editor).not.toBeEditable()
@@ -1296,6 +1563,7 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   expect(actions).not.toContain('agents.syncThreadPullMerges')
   await accessible(page)
   await navigation.getByRole('button', { name: '收件箱', exact: true }).click()
+  await button(page, '查看今日建议').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   expect(suggestionMethods).toEqual(['GET', 'GET'])
   await button(page, '刷新建议').click()
@@ -1511,6 +1779,16 @@ test('Capy grouped L2/L3 Settings has strictly wired sections, clean search & mo
   await expect(page.getByText('开发机')).toBeVisible()
   await expect(page.getByText(/设备 Codex/)).toBeVisible()
   await expect(page.getByText(/执行器/)).toHaveCount(0)
+  await button(page, '添加设备').click()
+  const setup = page.getByRole('dialog', { name: '添加设备' })
+  const server = new URL(page.url()).origin + '/mikka'
+  await expect(setup.locator('code')).toHaveText([
+    'npm install --global @company/mikka',
+    `mikka daemon login --server '${server}'`,
+    `mikka daemon --server '${server}'`,
+  ])
+  await setup.getByRole('button', { name: '完成', exact: true }).click()
+  await expect(setup).toHaveCount(0)
 
   await groups.getByRole('button', { name: '工作区常规', exact: true }).click()
   await expect(page.getByRole('button', { name: /研发工作区/ })).toBeVisible()
@@ -1606,6 +1884,7 @@ test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal
     .getByRole('navigation', { name: '工作区', exact: true })
     .getByRole('button', { name: '收件箱', exact: true })
     .click()
+  await button(page, '查看今日建议').click()
   await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_e2e_500')
   await expect(button(page, '重试')).toBeVisible()
 
@@ -1626,10 +1905,134 @@ test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal
   await accessible(page)
 })
 
+test('device appearance follows the server and account across workspaces and failed reads', async ({
+  page,
+}) => {
+  const { wave2, expire } = await mockWorkspace(page)
+  wave2.getPersonalValues().appearanceSync = { value: false, source: 'personal' }
+  await page.emulateMedia({ colorScheme: 'light' })
+  const root = page.locator('html')
+  const reset = button(page, '恢复默认外观')
+  await page.goto('/?view=settings&section=appearance')
+  await expect(reset).toBeEnabled()
+  await button(page, '深色').click()
+  await expect(root).toHaveClass(/dark/)
+
+  const switcher = '**/mikka/api/workspace/switcher'
+  let accountId = user
+  await page.route(switcher, (route) =>
+    route.fulfill({
+      json: {
+        currentAccountId: accountId,
+        workspace: teamWorkspace,
+        accounts: [{ id: accountId, email: 'owner@example.test', choices: [teamWorkspace] }],
+      },
+    }),
+  )
+  await page.reload()
+  await expect(reset).toBeEnabled()
+  await expect(root).toHaveClass(/dark/)
+  accountId = '00000000-0000-4000-8000-000000000022'
+  await page.reload()
+  await expect(reset).toBeEnabled()
+  await expect(root).not.toHaveClass(/dark/)
+  await page.unroute(switcher)
+  const personal = '**/mikka/api/settings/personal?*'
+  await page.route(personal, (route) =>
+    route.fulfill({
+      status: 503,
+      headers: { 'X-Request-Id': 'req_settings_offline' },
+      json: { error: 'offline' },
+    }),
+  )
+  await page.reload()
+  await expect(button(page, '复制请求编号')).toContainText('req_settings_offline')
+  await expect(reset).toBeDisabled()
+  await expect(root).toHaveClass(/dark/)
+  await page.unroute(personal)
+  await page.reload()
+  await expect(reset).toBeEnabled()
+  await expect(root).toHaveClass(/dark/)
+  await page.addInitScript((id) => {
+    if (location.hash !== '#remote') return
+    Reflect.set(
+      window,
+      Symbol.for('mikka.web.server-transport'),
+      Object.assign(() => true, {
+        siteLinkKind: () => null,
+        liveAllowed: () => true,
+        getSnapshot: () => ({ version: 2, account: { server: 'https://other.example/mikka', user: { id } } }),
+        getServers: () => [],
+        subscribe: () => () => undefined,
+      }),
+    )
+  }, user)
+  await page.goto('/settings?section=appearance#remote')
+  await expect(reset).toBeEnabled()
+  await expect(root).not.toHaveClass(/dark/)
+  expire()
+  await page.goto('/')
+  await expect(page.getByLabel('邮箱')).toBeVisible()
+  await expect(root).not.toHaveClass(/dark/)
+})
+
+for (const sync of [true, false]) {
+  test(`appearance reset only touches visible fields and respects sync=${sync}`, async ({ page }) => {
+    const { wave2 } = await mockWorkspace(page)
+    const stored = wave2.getPersonalValues()
+    const hidden = {
+      appearanceTheme: { value: 'oled', source: 'personal' as const },
+      appearanceAccentColor: { value: '#7aa2ff', source: 'personal' as const },
+      appearanceSync: { value: sync, source: 'personal' as const },
+    }
+    Object.assign(stored, hidden, {
+      appearanceColorScheme: { value: 'light', source: 'personal' },
+      chatFont: { value: 'sans', source: 'personal' },
+      diffView: { value: 'split', source: 'personal' },
+    })
+    const root = page.locator('html')
+    const reset = button(page, '恢复默认外观')
+    await page.goto('/?view=settings&section=appearance')
+    await expect(reset).toBeEnabled()
+    await button(page, '深色').click()
+    await expect(root).toHaveClass(/dark/)
+    await expect(reset).toBeEnabled()
+    await page.reload()
+    await expect(reset).toBeEnabled()
+    await expect(root).toHaveClass(/dark/)
+    expect(stored.appearanceColorScheme.value).toBe(sync ? 'dark' : 'light')
+    expect(wave2.mutations.filter((m) => m.path.endsWith('/settings/personal'))).toHaveLength(sync ? 1 : 0)
+
+    const personal = '**/mikka/api/settings/personal?*'
+    await page.route(personal, (route) =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({
+            status: 500,
+            headers: { 'X-Request-Id': 'req_reset_500' },
+            json: { error: 'internal' },
+          })
+        : route.fallback(),
+    )
+    await reset.click()
+    await expect(button(page, '复制请求编号')).toContainText('req_reset_500')
+    await expect(root).toHaveClass(/dark/)
+    await expect(root).toHaveAttribute('data-chat-font', 'sans')
+    await page.unroute(personal)
+    await reset.click()
+    await expect(button(page, '系统')).toHaveAttribute('aria-pressed', 'true')
+    await expect(root).toHaveAttribute('data-chat-font', 'default')
+    await expect(root).toHaveAttribute('data-diff-view', 'unified')
+    expect(stored).toMatchObject(hidden)
+    expect(stored.appearanceColorScheme.value).toBe(sync ? 'system' : 'light')
+    expect(wave2.mutations.some((m) => m.path.endsWith('/settings/personal/reset'))).toBe(false)
+  })
+}
+
 test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollback, and live Keyboard Shortcuts (incl. Cmd+K everywhere)', async ({
   page,
 }) => {
   const { wave2 } = await mockWorkspace(page)
+  wave2.getPersonalValues().sendKey = { value: 'modEnter', source: 'personal' }
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=settings')
   const groups = page.getByRole('complementary', { name: '设置分组' })
@@ -1683,6 +2086,7 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
 
   // Live Keyboard Shortcut recording, runtime execution, conflict 409 handling, and reset
   await groups.getByRole('button', { name: '快捷键', exact: true }).click()
+  await expect(page.getByText('Cmd/Ctrl+Enter / Enter', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '修改切换浅色与深色模式' }).click()
   await page.keyboard.press('Alt+KeyT')
   await expect(page.getByText('Alt + T')).toBeVisible()
@@ -1699,11 +2103,14 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
 
   // Reset restores default key D
   await button(page, '恢复默认快捷键').click()
+  await expect(page.getByText('D', { exact: true })).toBeVisible()
   await expect(page.getByText('Alt + T')).toHaveCount(0)
+  await expect(page.getByText('Cmd/Ctrl+Enter / Enter', { exact: true })).toBeVisible()
   await accessible(page)
 
   // Cmd/Ctrl + K opens and focuses the canonical Command Palette from Home view
   await page.goto('/?view=home')
+  await expect(button(page, '命令面板')).toBeVisible()
   await expect(page.getByRole('combobox', { name: '搜索命令与页面' })).toHaveCount(0)
   await page.keyboard.press('Control+KeyK')
   const paletteSearch = page.getByRole('combobox', { name: '搜索命令与页面' })
@@ -1723,12 +2130,13 @@ test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, prof
 
   await groups.getByRole('button', { name: 'Bot 管理', exact: true }).click()
   const main = page.getByRole('main')
-  await expect(main.getByText('发布检查 Bot')).toBeVisible()
+  const settings = main.locator('.settings-shell')
+  await expect(settings.getByText('发布检查 Bot')).toBeVisible()
   await page.getByRole('button', { name: '配置 发布检查 Bot' }).click()
   await expect(page.getByRole('heading', { name: '配置 Bot · 发布检查 Bot' })).toBeVisible()
 
   // Bound environment is honestly read-only; personal workspace hides 团队共享; disabled profile excluded
-  await expect(main.getByText('生产构建环境 · 已锁定')).toBeVisible()
+  await expect(settings.getByText('生产构建环境 · 已锁定')).toBeVisible()
   await expect(page.getByLabel('可见范围')).toHaveCount(0)
   await page.getByLabel('默认配置档').click()
   await expect(page.getByRole('option', { name: '代码审查专家', exact: true })).toBeVisible()
@@ -1741,15 +2149,24 @@ test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, prof
   await page.getByLabel('推理强度').click()
   await page.getByRole('option', { name: '最高', exact: true }).click()
   await button(page, '保存配置').click()
-  await expect(main.getByText('发布守卫 Bot')).toBeVisible()
+  await expect(settings.getByText('发布守卫 Bot')).toBeVisible()
   expect(wave2.mutations.some((m) => m.method === 'PATCH' && m.path.includes('/bots/'))).toBe(true)
 
   // Archive and restore
   await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
   await button(page, '归档 Bot').click()
   await expect(page.getByRole('heading', { name: /已归档 Bot/ })).toBeVisible()
+  let release!: () => void
+  const delayed = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/mikka/api/rpc', async (route) => {
+    if (route.request().postDataJSON().action === 'bots.listArchivedOwnBots') await delayed
+    await route.fallback()
+  })
   await button(page, '取消归档').click()
-  await expect(main.getByText('发布守卫 Bot')).toBeVisible()
+  await expect(settings.getByRole('button', { name: '配置 发布守卫 Bot' })).toBeVisible()
+  await expect(settings.getByText('发布守卫 Bot')).toBeVisible()
+  await expect(settings.getByRole('heading', { name: /已归档 Bot/ })).toHaveCount(0)
+  release()
 
   // Delete with confirmation Modal
   await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
@@ -1774,13 +2191,13 @@ test('Wave 2: Model Subscriptions OAuth (Codex device + Claude callback), GitHub
   await expect(page.getByText('当前环境未启用 Linear 同步')).toBeVisible()
   await expect(button(page, '连接 Linear')).toBeDisabled()
 
-  // GitHub disconnect shows allowlisted returnTo=/settings?section=integrations&app=github link
+  // GitHub reconnect returns to the workspace that started the flow
   await button(page, '断开 GitHub').click()
   const ghConnect = page.getByRole('link', { name: '连接 GitHub' })
   await expect(ghConnect).toHaveAttribute(
     'href',
     '/mikka/api/integrations/github/connect?returnTo=' +
-      encodeURIComponent('/settings?section=integrations&app=github'),
+      encodeURIComponent('/settings?section=integrations&app=github&workspace=' + workspace.id),
   )
 
   // Slack uninstall requires confirmation Modal; reconnect returns connect link without leaking raw 43-char token in DOM
@@ -1861,10 +2278,186 @@ test('Wave 2: Model Subscriptions OAuth (Codex device + Claude callback), GitHub
   await accessible(page)
 })
 
+test('workspace billing uses server offers and explicit authenticated checkout, never a return flag', async ({
+  page,
+}) => {
+  const { wave2, actions } = await mockWorkspace(page)
+  const { billing } = wave2
+  Object.assign(billing.billing, {
+    live: false,
+    hasCustomer: false,
+    entitlementPlan: 'free',
+    plan: null,
+    status: null,
+  })
+  const accountWorkspaceId = teamWorkspace.id
+  const requests: unknown[] = []
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      request.url().endsWith('/workspaces/' + accountWorkspaceId + '/billing')
+    ) {
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      requests.push(request.postDataJSON())
+    }
+  })
+  await page.route('**/api/billing/catalog?*', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('workspace')).toBe(accountWorkspaceId)
+    const plan = {
+      id: 'team',
+      name: 'Team',
+      stripePriceId: 'price_team',
+      amountCents: 4300,
+      currency: 'usd',
+      interval: 'month',
+      includedCreditCents: 4300,
+      seatModel: 'per_seat',
+      active: true,
+    }
+    return route.fulfill({
+      json: {
+        configured: true,
+        plans: [plan, { ...plan, name: 'Retired', active: false }],
+        creditConversion: { topUpAmountsUsd: [25] },
+        activeOffer: {
+          planId: 'team',
+          introAmountCents: 500,
+          introInterval: 'week',
+          introCreditCents: 500,
+          endsAt: '2099-01-01T00:00:00Z',
+        },
+      },
+    })
+  })
+  await page.goto(
+    '/settings?section=billing&workspace=' + accountWorkspaceId + '&topup=success&session_id=example',
+  )
+  const choose = button(page, '切换至 研发工作区 查看账单')
+  await expect(choose).toBeVisible()
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  await choose.click()
+  await expect(page.getByText(/每席位每月 .*43.00.*首周 .*5.00/)).toBeVisible()
+  await expect(button(page, '管理账单与发票')).toHaveCount(0)
+  await expect(button(page, '订阅 Retired')).toHaveCount(0)
+  await expect(page.getByText(/充值成功|付款成功/)).toHaveCount(0)
+  expect(requests).toEqual([])
+  await button(page, '订阅 Team').click()
+  const link = page.getByRole('link', { name: '前往结算' })
+  await expect(link).toHaveAttribute('href', 'https://checkout.stripe.com/c/pay/test')
+  await button(page, '充值 USD 25').click()
+  await expect
+    .poll(() => requests)
+    .toEqual([
+      { action: 'checkout', priceId: 'price_team', accountWorkspaceId },
+      { action: 'topup', amount: 25, locale: 'zh-CN', accountWorkspaceId },
+    ])
+  await expect(link).toBeVisible()
+  billing.canPurchasePlatform = false
+  billing.billing.hasCustomer = true
+  await button(page, '刷新账单').click()
+  await expect(button(page, '管理账单与发票')).toBeVisible()
+  await expect(link).toHaveCount(0)
+  await expect(button(page, '充值 USD 25')).toHaveCount(0)
+  await expect(button(page, '订阅 Team')).toHaveCount(0)
+  await page.route('**/workspaces/*/billing', (route) =>
+    route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),
+  )
+  await button(page, '管理账单与发票').click()
+  await expect(page.getByText(/账单管理仅限/)).toBeVisible()
+  await expect(page.getByText('$31.00')).toHaveCount(0)
+})
+
+test('workspace billing hides stale financial data after revocation and keeps personal usage', async ({
+  page,
+}) => {
+  const { wave2 } = await mockWorkspace(page, true, undefined, { startInTeam: true })
+  let scope = 'workspace'
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'usage.getUsage') return route.fallback()
+    if (scope === 'removed') return route.fulfill({ status: 403 })
+    const totals = { threads: 4, seconds: 180 }
+    const bots = [{ id: bot.id, name: scope === 'own' ? '我的助手' : '同事的助手', ...totals }]
+    return route.fulfill({ json: { version: 1, ok: true, result: { month: args[0], scope, totals, bots } } })
+  })
+  wave2.billing.canManagePayments = false
+  await page.goto('/settings?section=billing')
+  await expect(page.getByText('当前账单为只读。')).toBeVisible()
+  await expect(button(page, '管理账单与发票')).toHaveCount(0)
+  wave2.billing.billing.configured = false
+  await button(page, '刷新账单').click()
+  await expect(page.getByText('当前服务器未启用付款。')).toBeVisible()
+  await expect(page.getByText('$31.00')).toBeVisible()
+  await expect(page.getByText('同事的助手')).toBeVisible()
+  scope = 'own'
+  await page.route('**/workspaces/*/billing', (route) =>
+    route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),
+  )
+  await button(page, '刷新账单').click()
+  await expect(page.getByText(/账单管理仅限/)).toBeVisible()
+  await expect(page.getByText('$31.00')).toHaveCount(0)
+  await expect(page.getByText('近期额度记录')).toHaveCount(0)
+  await expect(page.getByText('同事的助手')).toHaveCount(0)
+  await expect(page.getByText('我的助手')).toBeVisible()
+  await expect(page.getByText('本月线程数')).toBeVisible()
+  scope = 'removed'
+  await button(page, '刷新账单').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('我的助手')).toHaveCount(0)
+  await expect(page.getByText('本月线程数')).toHaveCount(0)
+})
+
+test('only team admins can confirm takeover of a paused Bot, independently of personal archives', async ({
+  page,
+}) => {
+  const { wave2, actions } = await mockWorkspace(page, true, undefined, { startInTeam: true })
+  const paused = { id: crypto.randomUUID(), name: '交接助手', color: 'blue', shape: 'circle' }
+  wave2.pausedBots.push(paused)
+  const viewer = wave2.teamMembers[0]
+  const members = async () => {
+    await page.goto('/?view=settings')
+    await button(page, '成员与角色').click()
+    await expect(page.getByRole('heading', { name: /工作区成员/ })).toBeVisible()
+  }
+  viewer.role = 'member'
+  await members()
+  await expect(button(page, '接管')).toHaveCount(0)
+  expect(actions).not.toContain('workspace-settings.listArchivedBots')
+
+  viewer.role = 'admin'
+  await members()
+  await expect(button(page, '接管')).toBeVisible()
+  await button(page, '撤销邀请').click()
+  await expect(page.getByText('pending@example.test')).toHaveCount(0)
+  await button(page, '接管').click()
+  const dialog = page.getByRole('dialog', { name: '接管 ' + paused.name })
+  await expect(dialog).toContainText('使用你的资源')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  expect(actions).not.toContain('workspace-settings.takeOverArchivedBot')
+
+  await button(page, '接管').click()
+  viewer.role = 'member'
+  await button(page, '确认接管').click()
+  await expect(dialog).toContainText('没有此工作区的访问权限')
+  expect(wave2.pausedBots).toEqual([paused])
+  viewer.role = 'admin'
+  await button(page, '确认接管').click()
+  await expect(dialog).toHaveCount(0)
+  await expect(button(page, '接管')).toHaveCount(0)
+  const writes = wave2.mutations.filter((m) => m.action === 'workspace-settings.takeOverArchivedBot')
+  expect(writes).toHaveLength(2)
+  expect(writes[0].idempotencyKey).toBeTruthy()
+  expect(writes[1].idempotencyKey).toBe(writes[0].idempotencyKey)
+  await button(page, 'Bot 管理').click()
+  await expect(button(page, '配置 ' + paused.name)).toBeVisible()
+  await expect(button(page, '取消归档')).toHaveCount(0)
+  expect(actions).not.toContain('bots.archiveBot')
+})
+
 test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMember feedback, role changes, and last-admin protection', async ({
   page,
 }) => {
-  await mockWorkspace(page, true, undefined, { startInTeam: false })
+  const { actions } = await mockWorkspace(page, true, undefined, { startInTeam: false })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=settings')
   const groups = page.getByRole('complementary', { name: '设置分组' })
@@ -1872,6 +2465,8 @@ test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMem
   // Personal workspace shows honest guidance instead of broken invite form
   await groups.getByRole('button', { name: '成员与角色', exact: true }).click()
   await expect(button(page, '创建团队工作区')).toBeVisible()
+
+  expect(actions).not.toContain('workspace-settings.listArchivedBots')
 
   // Switch to team workspace and reopen Settings -> 成员与角色
   await groups.getByRole('button', { name: '工作区常规', exact: true }).click()
@@ -1890,6 +2485,9 @@ test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMem
   await button(page, '发送邀请').click()
   await expect(page.getByText('newdev@example.test')).toBeVisible()
   await expect(button(page, '复制链接')).toBeVisible()
+  await expect(
+    page.getByText(new URL('/mikka/invite/' + 'a'.repeat(64), page.url()).href, { exact: true }),
+  ).toBeVisible()
   await page.getByRole('button', { name: '撤销邀请' }).first().click()
   await expect(page.getByText('pending@example.test')).toHaveCount(0)
 
@@ -1970,4 +2568,830 @@ test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env bind
     await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible()
     await accessible(page)
   }
+})
+
+const desktopQuery = () =>
+  new URLSearchParams({
+    desktop: '1',
+    desktop_state: crypto.randomUUID(),
+    desktop_callback: 'http://localhost:48123/auth/callback',
+  })
+
+test('desktop handoff requires visible account confirmation and only navigates through the API', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const workspaceReads: string[] = []
+  await page.route(/\/api\/(workspace\/switcher|settings\/personal)/, (route) => {
+    workspaceReads.push(route.request().url())
+    return route.fulfill({ status: 503 })
+  })
+  const query = desktopQuery()
+  const returns: URL[] = []
+  await page.route('**/mikka/api/desktop/return?*', (route) => {
+    returns.push(new URL(route.request().url()))
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/en/sign-in?' + query)
+  await expect(page.getByText('test@example.test')).toBeVisible()
+  expect(returns).toHaveLength(0)
+  await page.getByTestId('desktop-continue').click()
+  await expect.poll(() => returns.length).toBe(1)
+  expect(returns[0].searchParams.get('state')).toBe(query.get('desktop_state'))
+  expect(returns[0].searchParams.get('callback')).toBe('http://127.0.0.1:48123/auth/callback')
+  await page.goto('/sign-in?' + query + '&desktop=1')
+  await expect(page.getByRole('alert')).toContainText('登录请求无效')
+  expect(returns).toHaveLength(1)
+  expect(workspaceReads).toEqual([])
+})
+
+test('desktop social login resumes on site once, before an explicit handoff', async ({ page }) => {
+  await mockWorkspace(page, false)
+  const params = desktopQuery()
+  const state = params.get('desktop_state')
+  const attempts: URL[] = []
+  const returns: URL[] = []
+  await page.route('**/mikka/api/desktop/config', (route) =>
+    route.fulfill({
+      json: {
+        emailEnabled: false,
+        googleEnabled: true,
+        githubEnabled: true,
+      },
+    }),
+  )
+  await page.route('**/mikka/api/auth/get-session?*', (route) =>
+    route.fulfill({
+      json: attempts.length
+        ? { user: { id: user, email: 'member@example.test' }, session: { id: 'proof' } }
+        : null,
+    }),
+  )
+  await page.route('**/mikka/api/auth/sign-in/social', (route) => {
+    const body = route.request().postDataJSON()
+    expect(body).toMatchObject({ provider: 'google', disableRedirect: true })
+    expect(new URL(body.errorCallbackURL).searchParams.has('continue')).toBe(false)
+    attempts.push(new URL(body.callbackURL))
+    return route.fulfill({ json: { url: 'https://login.example.test/authorize', redirect: false } })
+  })
+  await page.route('https://login.example.test/authorize', (route) =>
+    route.fulfill({ status: 302, headers: { location: attempts[0].href } }),
+  )
+  await page.route('**/mikka/api/desktop/return?*', (route) => {
+    returns.push(new URL(route.request().url()))
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/sign-in?' + params + '&continue=google&addAccount=1')
+  await expect(page.getByText('member@example.test')).toBeVisible()
+  expect(attempts).toHaveLength(1)
+  expect(attempts[0].origin).toBe(new URL(page.url()).origin)
+  expect(attempts[0].pathname).toBe('/sign-in')
+  expect(attempts[0].searchParams.get('desktop_state')).toBe(state)
+  expect(attempts[0].searchParams.has('continue')).toBe(false)
+  expect(attempts[0].searchParams.has('addAccount')).toBe(false)
+  expect(returns).toHaveLength(0)
+  await page.getByTestId('desktop-continue').click()
+  await expect.poll(() => returns.length).toBe(1)
+  expect(returns[0].searchParams.get('state')).toBe(state)
+})
+
+test('web connection returns to the local API after explicit identity confirmation', async ({ page }) => {
+  await mockWorkspace(page)
+  const callback = 'https://app.example.test/mikka/api/web/complete'
+  const state = crypto.randomUUID()
+  const query = new URLSearchParams({ web: '1', web_callback: callback, web_state: state })
+  const returns: URL[] = []
+  await page.route('**/mikka/api/web/return?*', (route) => {
+    returns.push(new URL(route.request().url()))
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/sign-in?' + query)
+  await expect(page.getByText('test@example.test')).toBeVisible()
+  expect(returns).toHaveLength(0)
+  await page.getByTestId('web-continue').press('Enter')
+  await expect.poll(() => returns.length).toBe(1)
+  expect(Object.fromEntries(returns[0].searchParams)).toEqual({ callback, state })
+  await page.goto('/sign-in?' + query + '&desktop=1')
+  await expect(page.getByRole('alert')).toContainText('登录请求无效')
+  expect(returns).toHaveLength(1)
+})
+
+test('SSO stays available without passwords and rejects an invalid provider destination', async ({
+  page,
+}) => {
+  await mockWorkspace(page, false)
+  await page.route('**/mikka/api/desktop/config', (route) =>
+    route.fulfill({
+      json: {
+        emailEnabled: false,
+        googleEnabled: false,
+        githubEnabled: true,
+      },
+    }),
+  )
+  const calls: string[] = []
+  await page.route('**/mikka/api/auth/sign-in/sso', (route) => {
+    const body = route.request().postDataJSON()
+    calls.push(body.email)
+    expect(body.callbackURL).toBe(page.url())
+    expect(body.password).toBeUndefined()
+    return route.fulfill({ json: { url: 'http://login.invalid/' } })
+  })
+  await page.goto('/sign-in?next=%2Fsettings')
+  await expect(button(page, '使用 GitHub 登录')).toBeVisible()
+  await expect(button(page, '使用 Google 登录')).toHaveCount(0)
+  await button(page, '企业单点登录').click()
+  await page.getByLabel('工作邮箱').fill('member@example.test')
+  await button(page, '继续').click()
+  await expect(page.getByRole('alert')).toContainText('无法启动登录')
+  expect(calls).toEqual(['member@example.test'])
+})
+
+test('desktop signup authenticates a new account before confirmation', async ({ page }) => {
+  await mockWorkspace(page, false)
+  const query = desktopQuery()
+  await page.goto('/sign-up?' + query)
+  await expect(page.getByRole('heading', { name: '创建 Mikka 账号' })).toBeVisible()
+  await button(page, '已有账号，去登录').click()
+  await page.getByLabel('邮箱').fill('test@example.test')
+  await button(page, '继续').click()
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  await button(page, '登录').click()
+  await expect(button(page, '使用此账号继续')).toBeVisible()
+  await button(page, '使用其他账号').click()
+  await expect(page.getByLabel('邮箱')).toBeVisible()
+})
+
+test('desktop identity failure must not become an anonymous login', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/auth/get-session?disableCookieCache=true', (route) =>
+    route.fulfill({ status: 503 }),
+  )
+  const query = desktopQuery()
+  await page.goto('/sign-in?' + query)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByLabel('邮箱')).toHaveCount(0)
+  await expect(page.getByTestId('desktop-continue')).toHaveCount(0)
+})
+
+test('desktop handoff refuses a replaced browser session even for the same user', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.goto('/sign-in?' + desktopQuery())
+  const confirm = page.getByTestId('desktop-continue')
+  await expect(confirm).toBeVisible()
+  await page.route('**/mikka/api/auth/get-session?disableCookieCache=true', (route) => {
+    const result = { user: { id: user, email: 'test@example.test' }, session: { id: 'changed' } }
+    return route.fulfill({ json: result })
+  })
+  await confirm.click()
+  await expect(page.getByRole('alert')).toContainText('无法确认此账号')
+})
+
+test('the selected server can disable email login', async ({ page }) => {
+  await mockWorkspace(page, false)
+  await page.route('**/mikka/api/desktop/config', (route) =>
+    route.fulfill({ json: { emailEnabled: false, githubEnabled: false, googleEnabled: false } }),
+  )
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toContainText('未启用邮箱登录')
+  await expect(page.getByLabel('邮箱')).toHaveCount(0)
+})
+
+test('site links sign in on the issuing server without offering a remote account', async ({ page }) => {
+  await mockWorkspace(page, false)
+  await page.addInitScript(() => {
+    Reflect.set(
+      window,
+      Symbol.for('mikka.web.server-transport'),
+      Object.assign(() => true, {
+        siteLinkKind: (url: URL) =>
+          url.pathname === '/w/alpha' || url.pathname === '/alpha'
+            ? 'authentication'
+            : url.searchParams.get('section') === 'plugins' && url.searchParams.get('app') === 'github'
+              ? 'github'
+              : null,
+        getSnapshot: () => ({ account: null, expiredServer: null }),
+        getServers: () => [],
+        subscribe: () => () => undefined,
+      }),
+    )
+  })
+  for (const path of ['/w/alpha', '/alpha', '/?section=plugins&app=github']) {
+    await page.goto(path)
+    await expect(page.getByLabel('邮箱')).toBeVisible()
+    await expect(button(page, '更改服务器')).toHaveCount(0)
+  }
+  await page.goto('/')
+  await expect(button(page, '更改服务器')).toBeVisible()
+})
+
+for (const organization of [false, true]) {
+  const kind = organization ? 'organization-invite' : 'invite'
+  const token = 'a'.repeat(64)
+  const path = '/' + kind + '/' + token
+  const preview = '**/mikka/api/' + (organization ? 'organization-invitations/' : 'invitations/') + token
+  test(
+    kind + ' resumes after sign-in and accepts only on confirmation without a workspace',
+    async ({ page }) => {
+      await mockWorkspace(page, false)
+      const reads: string[] = []
+      await page.route(/\/api\/(workspace\/switcher|settings\/personal)/, (route) => {
+        reads.push(route.request().url())
+        return route.fulfill({ status: 503 })
+      })
+      const target = organization ? { organizationName: 'Test org' } : { workspaceName: 'Test team' }
+      await page.route(preview, (route) =>
+        route.fulfill({ json: { ...target, inviterName: 'Alex', role: 'member' } }),
+      )
+      const attempts: string[] = []
+      await page.route(organization ? '**/organization-invitations/accept' : '**/api/rpc', (route) => {
+        const req = route.request()
+        const body = req.postDataJSON()
+        if (organization) expect(body).toEqual({ token })
+        else expect(body).toMatchObject({ action: 'workspace.acceptWorkspaceInvitation', args: [token] })
+        attempts.push(req.headers()['idempotency-key'])
+        if (attempts.length === 1) return route.fulfill({ status: 403 })
+        return route.fulfill({
+          json: organization
+            ? { joined: true, role: 'member', organizationId: id }
+            : { version: 1, ok: true, result: { ok: true, data: { workspaceId: workspace.id } } },
+        })
+      })
+      await page.goto('/en' + path)
+      await button(page, '登录后加入').click()
+      await expect(page.getByLabel('邮箱')).toBeVisible()
+      expect(new URL(page.url()).searchParams.get('next')).toBe(path)
+      await page.getByLabel('邮箱').fill('test@example.test')
+      await button(page, '继续').click()
+      await page.getByLabel('密码').fill(crypto.randomUUID())
+      await button(page, '登录').click()
+      await expect(page).toHaveURL(path)
+      await expect(page.getByText('test@example.test')).toBeVisible()
+      expect(attempts).toHaveLength(0)
+      await button(page, '接受邀请').click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await button(page, '接受邀请').click()
+      await expect(page.getByRole('status')).toContainText('已加入')
+      expect(attempts[0]).toBeTruthy()
+      expect(attempts).toEqual([attempts[0], attempts[0]])
+      expect(reads).toEqual([])
+    },
+  )
+
+  test(kind + ' cannot be accepted after expiry', async ({ page }) => {
+    await mockWorkspace(page)
+    await page.route(preview, (route) =>
+      route.fulfill({ status: 404, json: { error: 'invitationNotFound' } }),
+    )
+    await page.goto(path)
+    await expect(page.getByRole('alert')).toContainText('邀请已失效')
+    await expect(button(page, '接受邀请')).toHaveCount(0)
+  })
+}
+
+test('signed-in Composio returns use the exact server callback after login or registration', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const callback = '/api/integrations/composio/callback'
+  await page.route('**/mikka' + callback, (route) =>
+    route.fulfill({ contentType: 'text/plain', body: 'Connected' }),
+  )
+  for (const action of ['sign-in', 'sign-up']) {
+    await page.goto('/' + action + '?next=' + encodeURIComponent(callback))
+    await expect(page).toHaveURL('/mikka' + callback)
+    await expect(page.locator('body')).toHaveText('Connected')
+  }
+})
+
+test('signed-in browser follows only supported local login destinations', async ({ page }) => {
+  await mockWorkspace(page)
+  for (const target of [
+    '/settings?section=integrations',
+    '//other.invalid',
+    '/\\other.invalid',
+    '/api/rpc',
+    '/api/integrations/composio/callback?next=//other.invalid',
+  ]) {
+    await page.goto('/sign-in?next=' + encodeURIComponent(target))
+    await expect(page).toHaveURL(target.startsWith('/settings') ? target : '/')
+  }
+})
+
+const githubToken = 'ghi_' + 'A'.repeat(43)
+const githubReturn = '/?section=plugins&app=github'
+test('a link to the current workspace settles at home without a navigation loop', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const errors: Error[] = []
+  page.on('pageerror', (error) => errors.push(error))
+  await page.route('**/api/rpc', (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action !== 'desktop.workspaceLink') return route.fallback()
+    expect(body.args).toEqual(['alpha'])
+    return route.fulfill({ json: { version: 1, ok: true, result: { workspaceId: workspace.id } } })
+  })
+  for (const path of ['/w/alpha', '/alpha']) {
+    await page.goto(path)
+    await expect(page).toHaveURL('/')
+    await expect(button(page, '切换工作区')).toBeVisible()
+  }
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  expect(errors).toEqual([])
+})
+
+test('GitHub settings links preserve the result and require a confirmed workspace', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const path = '/settings?section=connections&app=github&workspace='
+  const callback = path + teamWorkspace.id + '&github=link-failed&reason=cancelled'
+  await page.goto(path + crypto.randomUUID())
+  await expect(page.getByText('当前账号无法打开此工作区。')).toBeVisible()
+  await page.goto(callback)
+  const choose = button(page, '切换至 研发工作区 查看 GitHub')
+  await expect(choose).toBeVisible()
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  await choose.click()
+  await expect(page.getByText('GitHub 连接失败，请检查登录账号后重试。')).toBeVisible()
+  await expect(page).toHaveURL(callback)
+  expect(actions.filter((action) => action === 'workspace.switchWorkspace')).toHaveLength(1)
+})
+
+test('Slack workspace links require an explicit switch and preserve the callback on the target', async ({
+  page,
+}) => {
+  // Separate the initial settings read from the socket-open refresh that covers the connection gap.
+  let release!: () => void
+  const ticketReady = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const { actions } = await mockWorkspace(page, true, undefined, { ticketReady })
+  const target = teamWorkspace.id
+  const path = '/settings?section=integrations&app=slack&workspace=' + target
+  const reads: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/integrations/slack'))
+      reads.push(request.method() + ' ' + url.searchParams.get('workspaceId'))
+  })
+  const scope = 'mikka:' + user + ':' + workspace.id
+  await page.addInitScript(
+    (key) => localStorage.setItem(key, JSON.stringify({ active: 'home', tabs: ['home'] })),
+    scope,
+  )
+  await page.goto(path)
+  const choose = button(page, '切换至 研发工作区 查看 Slack')
+  await expect(choose).toBeVisible()
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  expect(reads).toEqual([])
+  expect(JSON.parse(await page.evaluate((key) => localStorage.getItem(key)!, scope)).active).toBe('home')
+  await choose.click()
+  await expect(button(page, '卸载工作区 Slack')).toBeVisible()
+  await expect(page).toHaveURL(path)
+  expect(reads).toEqual(['GET ' + target])
+  expect(actions.filter((action) => action === 'workspace.switchWorkspace')).toHaveLength(1)
+  release()
+  await expect.poll(() => reads).toEqual(['GET ' + target, 'GET ' + target])
+  await page.goto(path + '&installation=cancelled')
+  await expect(page.getByText('已取消 Slack 授权')).toBeVisible()
+  await page.goto('/?section=plugins&app=slack&installation=connected&workspaceId=' + target)
+  await expect(page.getByText('已连接 Slack', { exact: true })).toBeVisible()
+  await page.goto('/?section=plugins&app=slack&installation=failed')
+  await expect(page.getByText('Slack 连接失败，请核对登录账号后重试。')).toBeVisible()
+  expect(reads.every((entry) => entry === 'GET ' + target)).toBe(true)
+})
+
+test('Slack does not open a missing workspace or trust a success flag alone', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const path = '/settings?section=connections&app=slack&workspace='
+  for (const value of [crypto.randomUUID(), workspace.id + '&workspace=' + workspace.id]) {
+    await page.goto(path + value)
+    await expect(page.getByText('当前账号无法打开此工作区。')).toBeVisible()
+    await expect(button(page, '卸载工作区 Slack')).toHaveCount(0)
+  }
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  await page.route('**/api/integrations/slack?*', (route) =>
+    route.fulfill({
+      json: { configured: true, viewerId: user, workspaceId: workspace.id, installation: null, channels: [] },
+    }),
+  )
+  await page.goto(path + workspace.id + '&installation=connected')
+  await expect(button(page, '连接 Slack')).toBeVisible()
+  await expect(page.getByText('已连接 Slack', { exact: true })).toHaveCount(0)
+})
+
+test('GitHub and Slack handoffs use the selected installation and its mount', async ({ page }) => {
+  await mockWorkspace(page)
+  const server = 'https://selected.example.test/custom'
+  const starts: string[] = []
+  await page.route('**/api/integrations/github/connect/intent', (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().headers()['idempotency-key']).toBeTruthy()
+    return route.fulfill({ json: { token: githubToken } })
+  })
+  await page.route('**/api/integrations/github/connect?*', (route) => {
+    starts.push(route.request().url())
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/settings?section=integrations')
+  await expect(button(page, '断开 GitHub')).toBeVisible()
+  await page.evaluate((server) => {
+    Reflect.set(
+      window,
+      Symbol.for('mikka.web.server-transport'),
+      Object.assign(() => true, { getSnapshot: () => ({ version: 2, account: { server } }) }),
+    )
+  }, server)
+  await button(page, '卸载工作区 Slack').click()
+  await button(page, '确认卸载').click()
+  await button(page, '连接 Slack').click()
+  await expect(page.getByRole('link', { name: '继续完成 Slack 授权' })).toHaveAttribute(
+    'href',
+    server + '/api/integrations/slack/connect?intent=' + 'S'.repeat(43) + '&settings=integrations',
+  )
+  await button(page, '断开 GitHub').click()
+  await button(page, '连接 GitHub').click()
+  await expect.poll(() => starts).toEqual([server + '/api/integrations/github/connect?intent=' + githubToken])
+})
+
+test('GitHub browser handoff waits for owner confirmation after login', async ({ page }) => {
+  await mockWorkspace(page)
+  const starts: string[] = []
+  await page.route('**/mikka/api/integrations/github/connect?*', (route) => {
+    starts.push(route.request().url())
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/mikka/api/integrations/github/connect/intent?*', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('token')).toBe(githubToken)
+    return route.fulfill({ json: { state: 'waiting', browserAccount: null } })
+  })
+  await page.goto('/sign-in?next=' + encodeURIComponent(githubReturn + '&intent=' + githubToken))
+  const proceed = button(page, '继续连接 GitHub')
+  await expect(proceed).toBeVisible()
+  const link = githubReturn + '&intent=' + githubToken
+  await expect(page).toHaveURL(link)
+  await page.reload()
+  await expect(proceed).toBeVisible()
+  await page.goto('/settings?section=general')
+  await page.goBack()
+  await expect(page).toHaveURL(link)
+  await expect(proceed).toBeVisible()
+  await expect(page.getByText('test@example.test').first()).toBeVisible()
+  expect(starts).toEqual([])
+  await proceed.click()
+  await expect.poll(() => starts.map((url) => new URL(url).search)).toEqual(['?intent=' + githubToken])
+})
+
+test('GitHub browser handoff stops on mismatched, used, expired and ambiguous links', async ({ page }) => {
+  await mockWorkspace(page)
+  const starts: string[] = []
+  await page.route('**/mikka/api/integrations/github/connect?*', (route) => {
+    starts.push(route.request().url())
+    return route.fulfill({ status: 204 })
+  })
+  for (const [state, message] of [
+    ['otherAccount', '请切换至 o***@example.test'],
+    ['started', '已开始授权'],
+    ['expired', '链接已失效'],
+  ]) {
+    await page.route('**/mikka/api/integrations/github/connect/intent?*', (route) =>
+      route.fulfill({
+        json: { state, appAccount: 'o***@example.test', browserAccount: 'test@example.test' },
+      }),
+    )
+    await page.goto(githubReturn + '&github=link-failed&reason=browser-account&intent=' + githubToken)
+    await expect(page.getByText(message)).toBeVisible()
+    await expect(button(page, '继续连接 GitHub')).toHaveCount(0)
+  }
+  await page.route('**/mikka/api/integrations/github/connect/intent?*', (route) =>
+    route.fulfill({ status: 403, json: { error: 'sessionRequired' } }),
+  )
+  await page.goto(githubReturn + '&intent=' + githubToken)
+  await expect(button(page, '重试')).toBeVisible()
+  await expect(button(page, '继续连接 GitHub')).toHaveCount(0)
+  await page.goto(githubReturn + '&intent=' + githubToken + '&intent=' + githubToken)
+  await expect(page.getByRole('alert').filter({ hasText: '链接已失效' })).toBeVisible()
+  await page.goto(githubReturn + '&github=link-failed&reason=cancelled')
+  await expect(page.getByRole('alert').filter({ hasText: 'GitHub 连接失败' })).toBeVisible()
+  expect(starts).toEqual([])
+})
+
+test('identical account emails and workspace names remain distinct across servers', async ({ page }) => {
+  await mockWorkspace(page)
+  const sites = ['https://cloud.example.test/mikka', 'https://team.example.test/mikka']
+  await page.route('**/mikka/api/workspace/switcher', (route) =>
+    route.fulfill({
+      json: {
+        currentAccountId: user,
+        workspace,
+        accounts: sites.map((url, i) => ({
+          id: i ? 'other' : user,
+          email: 'same@example.test',
+          choices: [workspace],
+          server: { url, cloud: i === 0, name: 'Example' },
+        })),
+      },
+    }),
+  )
+  await page.goto('/')
+  await button(page, '切换工作区').click()
+  for (const url of sites) await expect(page.getByRole('menuitem').filter({ hasText: url })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.goto('/settings?section=general')
+  for (const url of sites) await expect(page.locator('.settings-shell').getByText(url)).toBeVisible()
+  await page.goto('/settings?section=account')
+  await expect(button(page, '退出登录')).toBeVisible()
+  await expect(button(page, '更改服务器')).toHaveCount(0)
+})
+
+test('Organization access is independent of workspace roles and clears private rows on refusal', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const admin = crypto.randomUUID()
+  const member = crypto.randomUUID()
+  const invitationId = crypto.randomUUID()
+  let path = '/organization-invite/' + 'f'.repeat(64)
+  const email = 'invited@example.test'
+  const directory = [
+    { id: member, name: '成员组织', role: 'member' },
+    { id: admin, name: '管理组织', role: 'owner' },
+  ]
+  let reads = 0
+  let pending = false
+  let createdBy = user
+  let reissueBeforeRead = false
+  let release!: () => void
+  const reissue = new Promise<void>((resolve) => (release = resolve))
+  let expiresAt = '2031-01-01T00:00:00.000Z'
+  let forbidden = false
+  const writes: string[] = []
+  await page.route('**/mikka/api/organizations**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    expect(request.headers()['x-mikka-api-version']).toBe('1')
+    if (url.pathname.endsWith('/organizations')) {
+      reads++
+      if (reads === 1) return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } })
+      return route.fulfill({ json: { organizations: reads === 2 ? [] : directory } })
+    }
+    const [org, resource] = url.pathname.split('/').slice(-2)
+    if (resource === 'invitations') {
+      const role = org === admin ? 'admin' : 'member'
+      if (request.method() !== 'GET') {
+        const key = request.headers()['idempotency-key']
+        expect(key).toBeTruthy()
+        writes.push(key)
+        if (request.method() === 'POST') {
+          expect(request.postDataJSON()).toEqual({ emails: [email], role })
+          pending = true
+          const outcome = { created: true, id: invitationId, email, path, expiresAt }
+          if (reissueBeforeRead) expiresAt = '2031-01-04T00:00:00.000Z'
+          return route.fulfill({ json: { outcomes: [outcome] } })
+        }
+        expect(request.method()).toBe('DELETE')
+        expect(request.postDataJSON()).toEqual({ invitationId })
+        pending = false
+        return route.fulfill({ json: { revoked: true } })
+      }
+      if (createdBy !== user) await reissue
+      const invitations = pending
+        ? [
+            {
+              id: invitationId,
+              email,
+              role,
+              status: 'pending',
+              createdBy,
+              expiresAt,
+            },
+          ]
+        : []
+      return route.fulfill({ json: { invitations } })
+    }
+    expect(org).toBe(admin)
+    if (resource === 'members')
+      return route.fulfill({
+        json: { members: [{ name: '私有成员', email: 'admin@example.test', userId: user, role: 'owner' }] },
+      })
+    expect(resource).toBe('audit-log')
+    expect(request.method()).toBe('GET')
+    expect(url.searchParams.get('view')).toBe('events')
+    const cursor = url.searchParams.get('cursor')
+    if (forbidden) {
+      expect(cursor).toBe('second')
+      return route.fulfill({
+        status: 403,
+        json: { error: { code: 'governance_denied', detail: 'access_denied' } },
+      })
+    }
+    if (cursor) expect(cursor).toBe('first+/=')
+    const action = cursor ? 'organization.member_changed' : 'organization.member_invited'
+    return route.fulfill({
+      json: {
+        events: [
+          {
+            id: crypto.randomUUID(),
+            actorId: user,
+            action,
+            result: 'success',
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+        nextCursor: cursor ? 'second' : 'first+/=',
+      },
+    })
+  })
+  await page.goto('/?view=settings&section=members')
+  await expect(button(page, '创建团队工作区')).toBeVisible()
+  expect(reads).toBe(0)
+  await button(page, '查看组织').click()
+  await button(page, '重试').click()
+  await expect(page.getByText('当前账号尚未加入组织')).toBeVisible()
+  await button(page, '收起组织').click()
+  await button(page, '查看组织').click()
+  await button(page, '查看组织 成员组织').click()
+  await expect(page.getByLabel('组织成员邮箱')).toBeVisible()
+  await expect(page.getByLabel('组织邀请角色')).toHaveCount(0)
+  await expect(button(page, '查看审计记录')).toHaveCount(0)
+  await page.getByLabel('组织成员邮箱').fill(email)
+  await button(page, '发送组织邀请').click()
+  await expect(button(page, '复制链接')).toBeVisible()
+  await button(page, '撤销邀请').click()
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  await button(page, '返回组织列表').click()
+  await button(page, '查看组织 管理组织').click()
+  await expect(page.getByText('私有成员')).toBeVisible()
+  await page.getByLabel('组织邀请角色').click()
+  await page.getByRole('option', { name: '管理员', exact: true }).click()
+  await page.getByLabel('组织成员邮箱').fill(email)
+  await button(page, '发送组织邀请').click()
+  await expect(button(page, '复制链接')).toBeVisible()
+  // Another admin reissued the same row while this tab was away.
+  const refocus = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  createdBy = crypto.randomUUID()
+  expiresAt = '2031-01-02T00:00:00.000Z'
+  await refocus()
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  await expect(page.getByText(/有效期至 2031-01-01/)).toBeVisible()
+  release()
+  await expect(page.getByText(/有效期至 2031-01-02/)).toBeVisible()
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  await expect(button(page, '撤销邀请')).toBeVisible()
+  expect(writes).toHaveLength(3)
+  await button(page, '撤销邀请').click()
+  await expect(button(page, '撤销邀请')).toHaveCount(0)
+  createdBy = user
+  path = '/organization-invite/' + 'b'.repeat(64)
+  // This account reissued the invitation in a second tab before our first list read.
+  expiresAt = '2031-01-03T00:00:00.000Z'
+  reissueBeforeRead = true
+  await page.getByLabel('组织成员邮箱').fill(email)
+  await button(page, '发送组织邀请').click()
+  await expect(page.getByText(/有效期至 2031-01-04/)).toBeVisible()
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  await button(page, '撤销邀请').click()
+  await expect(button(page, '撤销邀请')).toHaveCount(0)
+  reissueBeforeRead = false
+  expiresAt = '2031-01-05T00:00:00.000Z'
+  path = '/organization-invite/' + 'c'.repeat(64)
+  await page.getByLabel('组织成员邮箱').fill(email)
+  await button(page, '发送组织邀请').click()
+  await expect(button(page, '复制链接')).toBeVisible()
+  await expect(page.getByText(path)).toBeVisible()
+  await button(page, '查看审计记录').click()
+  await expect(page.getByText('organization.member_invited')).toBeVisible()
+  await button(page, '加载更多审计记录').click()
+  await expect(page.getByText('organization.member_changed')).toBeVisible()
+  forbidden = true
+  await button(page, '加载更多审计记录').click()
+  await expect(page.getByText('没有执行此管理操作的权限')).toBeVisible()
+  await expect(page.getByText('私有成员')).toHaveCount(0)
+  await expect(page.getByText('organization.member_invited')).toHaveCount(0)
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  await button(page, '重试').click()
+  await button(page, '查看组织 管理组织').click()
+  await expect(page.getByText('私有成员')).toBeVisible()
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  expect(new Set(writes).size).toBe(7)
+  expect(page.url()).not.toContain(path)
+})
+
+test('inbox uses the active workspace, opaque cursors, receipts and only the actions offered by the server', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const entry = {
+    type: 'task',
+    id,
+    title: '团队待办',
+    source: 'agent',
+    reason: 'needsReply',
+    runId: directoryId,
+    snoozedUntil: null,
+  }
+  const cursor = 'task:' + id
+  const command = { workspaceId: workspace.id, type: 'task', id, action: 'dismiss' }
+  let dismissed = false
+  let refused = false
+  const keys: string[] = []
+  await page.route('**/mikka/api/inbox**', async (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      expect(req.postDataJSON()).toEqual(command)
+      expect(req.headers()['x-mikka-api-version']).toBe('1')
+      keys.push(req.headers()['idempotency-key'])
+      if (keys.length === 1) return route.fulfill({ status: 503 })
+      dismissed = true
+      return route.fulfill({ json: { changed: true } })
+    }
+    const params = new URL(req.url()).searchParams
+    expect(params.get('workspaceId')).toBe(workspace.id)
+    if (params.has('count')) return route.fulfill({ json: { count: dismissed ? 0 : 1 } })
+    if (refused) return route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
+    if (params.get('tab') === 'done') {
+      const items = [directoryId, id].map((receipt) => ({
+        ...entry,
+        actions: [],
+        completion: { id: receipt, at: new Date().toISOString() },
+      }))
+      return route.fulfill({ json: { items, nextCursor: null } })
+    }
+    if (params.has('cursor')) {
+      expect(params.get('cursor')).toBe(cursor)
+      return route.fulfill({
+        json: {
+          items: [{ ...entry, id: directoryId, type: 'conversation', title: '会话提醒', actions: ['open'] }],
+          nextCursor: null,
+        },
+      })
+    }
+    const items = dismissed ? [] : [{ ...entry, actions: ['dismiss'] }]
+    return route.fulfill({ json: { items, nextCursor: dismissed ? null : cursor } })
+  })
+  await page.goto('/')
+  const inbox = page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱' })
+  await expect(inbox).toHaveText('1')
+  await inbox.click()
+  await expect(page.getByText('团队待办')).toBeVisible()
+  await expect(button(page, '回复')).toHaveCount(0)
+  await button(page, '加载更多').click()
+  await expect(page.getByText('会话提醒')).toBeVisible()
+  await button(page, '标为已处理').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await button(page, '标为已处理').click()
+  await expect(page.getByText('暂无事项')).toBeVisible()
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  await expect(inbox).toHaveText('')
+  await page.getByText('已完成', { exact: true }).click()
+  await expect(page.getByText('团队待办')).toHaveCount(2)
+  await accessible(page)
+  refused = true
+  await page.getByText('稍后处理', { exact: true }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('团队待办')).toHaveCount(0)
+})
+
+test('inbox reuses the reminder deadline after a lost response and clears rows after revocation', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const posts: { key: string; body: { until: string } }[] = []
+  const row = {
+    type: 'conversation',
+    id: directoryId,
+    runId: directoryId,
+    title: '私人提醒',
+    source: 'agent',
+    reason: 'confirm',
+    snoozedUntil: null,
+    actions: ['snooze'],
+  }
+  await page.route('**/mikka/api/inbox**', (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      posts.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() })
+      if (posts.length === 1) return route.abort('connectionfailed')
+    }
+    if (posts.length === 2) return route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
+    const count = new URL(req.url()).searchParams.has('count')
+    return route.fulfill({ json: count ? { count: 1 } : { items: [row], nextCursor: null } })
+  })
+  await page.goto('/?view=inbox')
+  const inbox = page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱' })
+  await expect(inbox).toHaveText('1')
+  const reminder = button(page, '一小时后提醒')
+  const started = Date.now()
+  await reminder.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect(posts[0].key).toBeTruthy()
+  expect(Date.parse(posts[0].body.until)).toBeGreaterThanOrEqual(started + 3600000)
+  await reminder.click()
+  await expect(page.getByText('私人提醒')).toHaveCount(0)
+  await expect(inbox).toHaveText('')
+  expect(posts).toHaveLength(2)
+  expect(posts[1]).toEqual(posts[0])
 })

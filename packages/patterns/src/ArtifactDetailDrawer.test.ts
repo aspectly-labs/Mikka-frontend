@@ -1,3 +1,4 @@
+import { ArtifactHtmlPreview, ArtifactWindow } from './ArtifactHtmlPreview'
 import { describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
@@ -33,7 +34,6 @@ import {
   toArtifactNoticeError,
 } from './artifactHelpers'
 import {
-  ArtifactHtmlPreview,
   ArtifactShareSection,
   ArtifactVersionSection,
   RevokeSharesConfirmModal,
@@ -95,7 +95,7 @@ const SAMPLE_DETAIL: ArtifactDetail = {
 }
 
 const SAMPLE_SHARE: CreatedArtifactShare = {
-  token: 'tok_AbC123._-9',
+  token: 'mks_AbC123_-9',
   scope: { visibility: 'workspace', workspaceId: 'ws_1' },
   source: 'explicit',
 }
@@ -186,12 +186,7 @@ describe('Artifact safe URLs, markdown link sanitization, and typed error mappin
     expect(safeArtifactFrameUrl('../escape', 1)).toBeNull()
     expect(safeArtifactDownloadUrl('art_2026_spec', 0)).toBeNull()
 
-    expect(formatArtifactShareUrl('tok_AbC123._-9')).toBe('/mikka/a/tok_AbC123._-9')
-    expect(formatArtifactShareUrl('tok_AbC123._-9', 'https://app.mikka.ai')).toBe(
-      'https://app.mikka.ai/mikka/a/tok_AbC123._-9',
-    )
-    const unsafeOrigin = ['java', 'script://bad'].join('')
-    expect(formatArtifactShareUrl('tok_AbC123._-9', unsafeOrigin)).toBe('/mikka/a/tok_AbC123._-9')
+    expect(formatArtifactShareUrl('mks_AbC123_-9')).toBe('/mikka/a/mks_AbC123_-9')
     expect(formatArtifactShareUrl('bad..token')).toBeNull()
     expect(formatArtifactShareUrl('bad/token')).toBeNull()
     expect(formatArtifactShareUrl('   ')).toBeNull()
@@ -335,6 +330,96 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
 
     const invalidTree = ArtifactHtmlPreview({ title: '', frameUrl: null, downloadUrl: null }) as ElementNode
     expect(invalidTree.props?.role).toBe('alert')
+  })
+
+  it('keeps a site share on its origin even when the remote workspace expires', ({ onTestFinished }) => {
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    vi.stubGlobal(Symbol.for('mikka.web.server-transport'), {
+      getSnapshot: () => ({ account: null, expiredServer: 'https://other.example/mikka' }),
+    })
+    const path = '/mikka/' + 'api/artifacts/shared/mks_note/frame'
+    const nodes: ElementNode[] = []
+    walkElements(
+      ArtifactHtmlPreview({ title: '公开产物', shared: true, frameUrl: path, downloadUrl: null }),
+      (el) => nodes.push(el),
+    )
+    expect(nodes.find((el) => el.type === 'iframe')?.props?.src).toBe(path)
+    expect(nodes.find((el) => el.type === 'a')?.props?.href).toBe(path)
+    const privateNodes: ElementNode[] = []
+    walkElements(
+      ArtifactHtmlPreview({
+        title: '产物',
+        frameUrl: safeArtifactFrameUrl('art_1', 2),
+        downloadUrl: safeArtifactDownloadUrl('art_1', 2),
+      }),
+      (el) => privateNodes.push(el),
+    )
+    expect(privateNodes.some((el) => el.type === 'a' || el.type === 'iframe')).toBe(false)
+  })
+
+  it('keeps local frames sandboxed and downloadable without opening desktop API URLs', ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
+    const frameUrl = safeArtifactFrameUrl('art_1', 2)
+    const downloadUrl = safeArtifactDownloadUrl('art_1', 2)
+    const nodes: ElementNode[] = []
+    walkElements(ArtifactHtmlPreview({ title: '产物', frameUrl, downloadUrl }), (el) => nodes.push(el))
+    expect(nodes.find((el) => el.type === 'iframe')?.props).toMatchObject({
+      src: frameUrl,
+      sandbox: 'allow-scripts',
+      referrerPolicy: 'no-referrer',
+    })
+    const anchors = nodes.filter((el) => el.type === 'a')
+    expect(anchors).toHaveLength(2)
+    expect(anchors[0].props).toMatchObject({
+      href: '/mikka/preview/artifacts/art_1/versions/2/frame',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    })
+    expect(anchors[1].props).toMatchObject({ href: downloadUrl, download: true })
+    expect(anchors[1].props?.target).toBeUndefined()
+    vi.stubGlobal('window', { mikka: { app: { serverUrl: 'https://work.example/mikka' } } })
+    const shared = '/public/frame'
+    const publicNodes: ElementNode[] = []
+    walkElements(
+      ArtifactHtmlPreview({ title: '公开产物', shared: true, frameUrl: shared, downloadUrl: null }),
+      (el) => publicNodes.push(el),
+    )
+    expect(publicNodes.find((el) => el.type === 'a')?.props).toMatchObject({
+      href: 'https://work.example' + shared,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    })
+    expect(publicNodes.find((el) => el.type === 'iframe')?.props?.src).toBe(shared)
+  })
+
+  it('only renders canonical version frames in a dedicated desktop preview', ({ onTestFinished }) => {
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    const dataset = { desktopWindow: 'child' }
+    vi.stubGlobal('document', { documentElement: { dataset } })
+    vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
+    const params = { artifactId: 'art_1', version: '2' }
+    expect(ArtifactWindow(params).props.role).toBe('alert')
+    dataset.desktopWindow = 'artifact'
+    expect(ArtifactWindow(params).props.children.props).toMatchObject({
+      src: safeArtifactFrameUrl('art_1', 2),
+      sandbox: 'allow-scripts',
+      referrerPolicy: 'no-referrer',
+    })
+    for (const version of ['0', '2e0', '3/other', '9007199254740992']) {
+      expect(ArtifactWindow({ ...params, version }).props.role).toBe('alert')
+    }
+    expect(ArtifactWindow({ ...params, artifactId: '../escape' }).props.role).toBe('alert')
+    vi.stubGlobal('location', { protocol: 'https:' })
+    expect(ArtifactWindow(params).props.role).toBe('alert')
   })
 
   it('strips markdown images and neutralizes unsafe links', () => {

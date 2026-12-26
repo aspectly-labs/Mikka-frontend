@@ -571,9 +571,6 @@ async function mockWave4Workspace(
         json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
     }
-    if (path.endsWith('/suggestions')) {
-      return method === 'GET' ? route.fulfill({ json: { groups: [] } }) : route.fulfill({ status: 204 })
-    }
 
     // Environment instructions REST (`GET`/`PATCH /mikka/api/workspaces/:wsId/environments/:envId/instructions`)
     const instMatch = /\/workspaces\/([^/]+)\/environments\/([^/]+)\/instructions$/.exec(path)
@@ -1535,6 +1532,55 @@ test('Wave 4 Test 2: Tasks L2 search/filters + TaskDetail L3 drawer (Warp Factor
   errors.assertClean()
 })
 
+test('Automation links read off-page details directly and never fall back to a revoked list row', async ({
+  page,
+}) => {
+  await mockWave4Workspace(page)
+  const cursors: unknown[] = []
+  const history: string[] = []
+  let revoked = false
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'automations.listAutomations') {
+      if (revoked) return route.fallback()
+      cursors.push(args[0].cursor)
+      return route.fulfill({ json: { version: 1, ok: true, result: { schedules: [], nextCursor: 'next' } } })
+    }
+    if (action === 'automations.automationHistory') {
+      history.push(args[0])
+      if (revoked) return route.fulfill({ status: 403 })
+    }
+    if (action === 'automations.getAutomation') {
+      expect(args[1]).toBe(WORKSPACE.id)
+      if (revoked) return route.fulfill({ status: 403 })
+    }
+    return route.fallback()
+  })
+  await page.goto('/?section=automations&automation=' + AUTO_1_ID)
+  const dialog = page.getByRole('dialog')
+  const runs = dialog.locator('[data-slot="automation-history-item"]')
+  await expect(runs).toHaveCount(2)
+  revoked = true
+  await dialog.getByRole('button', { name: '刷新运行历史' }).click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await expect(runs).toHaveCount(0)
+  const historyReads = history.length
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL('/?view=automations')
+  await expect(page.getByRole('button', { name: '加载更多', exact: true })).toBeVisible()
+  revoked = false
+  await page.goto('/?view=automations&automation=' + crypto.randomUUID())
+  await expect(dialog.getByText('该自动化已不存在或已被删除')).toBeVisible()
+  revoked = true
+  await page.goto('/?view=automations&automation=' + AUTO_1_ID)
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await expect(dialog.locator('[data-slot="automation-editor"]')).toHaveCount(0)
+  expect(cursors.every((value) => value === undefined)).toBe(true)
+  expect(history).toHaveLength(historyReads)
+  expect(history.every((id) => id === AUTO_1_ID)).toBe(true)
+})
+
 test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history drawer (zh-CN timestamps, multiline Textarea, lossless updateAutomation, pin, 2-step delete)', async ({
   page,
 }) => {
@@ -1563,6 +1609,7 @@ test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history
 
   // Open L3 Automation Detail & History Drawer for 每日回归检查
   await autoPage.getByRole('button', { name: /每日回归检查/ }).click()
+  await expect(page).toHaveURL('/?view=automations&automation=' + AUTO_1_ID)
   const dialog = page.getByRole('dialog')
   const detail = dialog.locator('[data-slot="automation-detail"]')
   await expect(detail).toBeVisible()
@@ -1801,6 +1848,14 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
   await expect(directory.locator('[data-slot="directory-status"]')).toHaveText(/^已复制链接\u00A0?$/)
   const copied = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts)
   expect(copied[0]).toContain('view=thread%3A' + THREAD_ID)
+
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'))
+  })
+  await firstMore.click()
+  await page.getByRole('menuitem', { name: '复制链接', exact: true }).click()
+  await expect(directory.locator('[data-slot="directory-status"]')).toHaveText('复制链接失败')
+  await expect(directory.locator('[data-slot="directory-status"]')).toHaveAttribute('data-failed', '')
 
   await directory.getByRole('button', { name: '更多操作 排查环境快照构建日志' }).click()
   await page.getByRole('menuitem', { name: '归档', exact: true }).click()

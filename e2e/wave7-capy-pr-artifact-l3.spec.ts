@@ -353,9 +353,6 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
         json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
     }
-    if (path.endsWith('/suggestions')) {
-      return method === 'GET' ? route.fulfill({ json: { groups: [] } }) : route.fulfill({ status: 204 })
-    }
     if (path.endsWith('/threads/' + RUN_ID + '/files') && method === 'GET') {
       return route.fulfill({
         json: {
@@ -749,7 +746,7 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
           version: 1,
           ok: true,
           result: {
-            token: 'shr_wave7_onetime_token_9042',
+            token: 'mks_wave7_onetime_token_9042',
             scope: { visibility: visibility ?? 'workspace', workspaceId: current.id },
             source: 'explicit',
           },
@@ -953,7 +950,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await button(page, '创建分享链接').click()
   const onceBox = drawer.locator('[data-slot="artifact-share-once"]')
   await expect(onceBox).toBeVisible()
-  await expect(onceBox).toContainText('shr_wave7_onetime_token_9042')
+  await expect(onceBox).toContainText('mks_wave7_onetime_token_9042')
   await expect(drawer.locator('[data-slot="artifact-shared-badge"]')).toHaveText('已开启分享')
 
   await button(page, '撤销所有分享').click()
@@ -1159,4 +1156,97 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   await page.screenshot({ path: join(screenshotDir, 'mobile-390-light-artifact-l3.png') })
 
   errors.assertClean()
+})
+
+test('private artifacts use the connected server for HTML, popup and both HTML and Markdown downloads', async ({
+  page,
+}) => {
+  await mockWave7Workspace(page, { failFirstArtifactSaveConflict: false })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const calls: string[] = []
+  await page.exposeFunction('assetCall', (action: string) => {
+    calls.push(action)
+  })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const panel = page.locator('[data-slot="context-panel"]')
+  await panel.getByRole('tab', { name: /文件/ }).click()
+  const row = panel.locator('[data-slot="thread-artifacts-list"] button').nth(1)
+  await expect(row).toBeVisible()
+  await page.evaluate(() => {
+    const call = Reflect.get(window, 'assetCall')
+    Reflect.set(
+      window,
+      Symbol.for('mikka.web.server-transport'),
+      Object.assign(() => true, {
+        getSnapshot: () => ({ version: 2, account: { server: 'https://other.example/mikka' } }),
+        readConnectedFrame: async (path: string) => {
+          await call('read ' + path)
+          return '<h2>Remote HTML</h2>'
+        },
+        openConnectedAsset: (path: string, kind: string) => call(kind + ' ' + path),
+      }),
+    )
+  })
+  await row.click()
+  const drawer = page.locator('[data-slot="artifact-detail"]')
+  const frame = drawer.locator('iframe')
+  await expect(frame).not.toHaveAttribute('src')
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+  await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')
+  await expect(frame.contentFrame().getByRole('heading', { name: 'Remote HTML' })).toBeVisible()
+  await expect(drawer.locator('a[href*="/api/artifacts/"]')).toHaveCount(0)
+  await drawer.getByRole('button', { name: '新窗口打开' }).click()
+  const download = drawer.getByRole('button', { name: '下载' })
+  await download.click()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toHaveCount(0)
+  await panel.locator('[data-slot="thread-artifacts-list"] button').first().click()
+  await download.click()
+  const url = '/mikka/api/artifacts/' + HTML_ARTIFACT_ID + '/versions/1/'
+  expect(calls).toEqual([
+    'read ' + url + 'frame',
+    'frame ' + url + 'frame',
+    'download ' + url + 'download',
+    'download /mikka/api/artifacts/' + MD_ARTIFACT_ID + '/versions/2/download',
+  ])
+})
+
+test('shared artifacts open directly, without initializing a workspace', async ({ page }) => {
+  const requests = new Set<string>()
+  const base = '/mikka/api/artifacts/shared/'
+  await page.route('**/mikka/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    requests.add(path)
+    if (path === base + 'mks_missing') return route.fulfill({ status: 404, json: { error: 'not_found' } })
+    if (path.endsWith('/frame')) return route.fulfill({ contentType: 'text/html', body: '<h2>Preview</h2>' })
+    const html = path === base + 'mks_html'
+    return route.fulfill({
+      json: {
+        artifact: {
+          id: html ? HTML_ARTIFACT_ID : MD_ARTIFACT_ID,
+          title: 'Release notes',
+          kind: html ? 'html' : 'markdown',
+          latestVersion: 1,
+          runId: null,
+          issueId: null,
+          versions: [],
+        },
+        markdown: html ? null : '## Highlights\n<img src="https://example.test/track" />',
+      },
+    })
+  })
+  await page.goto('/a/mks_notes')
+  await expect(page.getByRole('heading', { name: 'Release notes' })).toBeVisible()
+  await expect(page.getByRole('article').getByRole('heading', { name: 'Highlights' })).toBeVisible()
+  await expect(page.locator('article img')).toHaveCount(0)
+  await page.goto('/a/mks_html')
+  const frame = page.locator('main iframe')
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+  await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')
+  await expect(frame.contentFrame().getByRole('heading', { name: 'Preview' })).toBeVisible()
+  await page.goto('/a/mks_missing')
+  await expect(page.getByRole('alert')).toHaveText('分享链接不可用或已过期。')
+  expect([...requests]).toEqual(
+    ['mks_notes', 'mks_html', 'mks_html/frame', 'mks_missing'].map((path) => base + path),
+  )
 })

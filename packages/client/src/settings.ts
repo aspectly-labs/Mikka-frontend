@@ -2,6 +2,7 @@ import {
   array as a,
   boolean,
   enum as en,
+  extend,
   literal as lit,
   nullable as nul,
   nullish as nsh,
@@ -208,7 +209,7 @@ export const slackActionResult = o({ ok: opt(lit(true)), intent: opt(str) })
 export const linearStatus = o({ enabled: bool, state: str })
 export type LinearStatus = Infer<typeof linearStatus>
 
-export const billingView = o({
+const billingView = o({
   configured: bool,
   resourceCheckoutAvailable: bool,
   billingModel: nul(en(['legacy_seat', 'resource_v1'])),
@@ -227,7 +228,7 @@ export const billingView = o({
 })
 export type BillingView = Infer<typeof billingView>
 
-export const creditBilling = o({
+const creditBilling = o({
   balancePoints: num,
   transactions: a(
     o({
@@ -242,6 +243,42 @@ export const creditBilling = o({
   ),
 })
 export type CreditBilling = Infer<typeof creditBilling>
+
+export const billingManagement = (workspaceId: string) =>
+  o({
+    account: o({ workspaceId: lit(workspaceId) }),
+    billing: billingView,
+    credits: creditBilling,
+    canManagePayments: bool,
+    canPurchasePlatform: bool,
+  })
+
+export const billingCatalog = o({
+  configured: bool,
+  plans: a(
+    o({
+      id: str,
+      name: str,
+      active: bool,
+      stripePriceId: nul(str),
+      amountCents: num,
+      currency: lit('usd'),
+      interval: lit('month'),
+      includedCreditCents: num,
+      seatModel: en(['per_workspace', 'per_seat']),
+    }),
+  ),
+  creditConversion: o({ topUpAmountsUsd: a(num) }),
+  activeOffer: nul(
+    o({
+      planId: str,
+      introAmountCents: num,
+      introInterval: en(['week', 'month']),
+      introCreditCents: num,
+      endsAt: str,
+    }),
+  ),
+})
 
 export const executionAccountKind = en([
   'api_key',
@@ -340,19 +377,7 @@ export type McpServer = Infer<typeof mcpServer>
 export const mcpList = o({ servers: a(mcpServer), count: num })
 
 export const mcpConnectionSearch = o({
-  servers: a(
-    o({
-      id: uuid,
-      name: str,
-      url: nsh(str),
-      transport: en(['http', 'sse', 'stdio']),
-      enabled: bool,
-      revision: num,
-      authKind: en(['header', 'none', 'env', 'oauth']),
-      createdAt: str,
-      environmentIds: a(uuid),
-    }),
-  ),
+  servers: a(extend(mcpServer, { environmentIds: a(uuid) })),
   count: num,
 })
 export type McpConnectionSearchItem = Infer<typeof mcpConnectionSearch>['servers'][number]

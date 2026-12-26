@@ -3,6 +3,12 @@ import { ApiError, isUpgradeRequired } from './error'
 import { WORKSPACE_ERROR_MESSAGES } from './workspace-api'
 
 const ERROR_MESSAGES: Record<string, string> = {
+  invitationNotFound: '邀请已失效或不存在',
+  inviteInvalid: '邀请无效，请核对登录邮箱',
+  inviteExpired: '邀请已过期',
+  dangerous_passthrough: '此命令不能转发给 Agent，请移除命令后重新发送',
+  terminal_only: '此命令仅限终端使用，请在终端中执行',
+  host_owned: '此命令由应用处理，请改用普通消息描述需求',
   threadReplaced: '线程有新的执行，请确认后再停止',
   missingThreadId: '未找到线程编号，请联系管理员检查数据迁移',
   threadMismatch: '线程编号不匹配，请从线程列表重新打开',
@@ -15,6 +21,13 @@ const ERROR_MESSAGES: Record<string, string> = {
   submissionConflict: '提交内容已变更，请核对线程列表',
   scheduleVersionConflict: '自动化已变更，请核对后重试',
   keyboardShortcutConflict: '快捷键与现有绑定冲突，请更换组合键',
+  billingNotConfigured: '当前服务器未启用付款',
+  billingPolicyChanged: '付款账户已变更，请刷新账单',
+  billingResourcePlanUnavailable: '所选方案已不可用，请刷新账单',
+  billingCheckoutPending: '上次结算尚未确认，请稍后刷新账单',
+  billingProviderFailed: '付款服务暂不可用，请稍后重试',
+  botTransferBusy: 'Bot 仍有任务在运行，请在任务结束后重试',
+  botTransferNameConflict: '你已有同名 Bot，请先为它改名',
   botAliasTaken: '该 Bot 别名已被占用',
   botDuplicateName: 'Bot 名称已存在',
   botNotFound: '未找到该 Bot',
@@ -61,6 +74,7 @@ export function describeError(error: unknown) {
     if (error.code && Object.hasOwn(ERROR_MESSAGES, error.code)) return ERROR_MESSAGES[error.code]
     if (error.code === 'workspaceOperationFailed' && error.serverMessage) return error.serverMessage
     if (error.status === 401) return '登录已过期，请重新登录'
+    if (error.status === 403 && error.code === 'governance_denied') return '没有执行此管理操作的权限'
     if (error.status === 403) return '没有此工作区的访问权限'
     if (error.status === 429) return '请求过于频繁，请稍后重试'
     if (error.status === 422) return '请求内容无法处理，请检查配置'

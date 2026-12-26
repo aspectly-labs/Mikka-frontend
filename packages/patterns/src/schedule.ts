@@ -14,8 +14,25 @@ import {
   type TaskPresentationView,
   type ThreadRow,
 } from '@mikka/client'
-import { useIntentKey } from './controls'
-import { factoryCompletionLabel, factoryStageLabel } from './FactoryFlow'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { linkId, useIntentKey } from './controls'
+import {
+  ACTIVE_THREAD_STATUSES,
+  WAITING_THREAD_STATUSES,
+  factoryCompletionLabel,
+  factoryStageLabel,
+} from './FactoryProjection'
+
+export function usePlanningSelection(key: 'issue' | 'automation') {
+  const search = useSearch({ strict: false }) as Record<string, unknown>
+  const navigate = useNavigate()
+  const selected = linkId(search[key])
+  function select(id?: string) {
+    const view = key === 'issue' ? 'tasks' : 'automations'
+    void navigate({ to: '/', search: { view, [key]: id }, replace: true })
+  }
+  return [selected, select] as const
+}
 
 export type AutomationStatusFilter = 'all' | 'active' | 'paused'
 export type SemanticTone = 'working' | 'attention' | 'success' | 'destructive' | 'neutral' | 'muted'
@@ -86,8 +103,6 @@ const NEEDS_ACTION_LABELS: Record<NonNullable<TaskPresentationView['needsAction'
   quota: '额度受限',
 }
 
-const ACTIVE_THREAD_STATUSES = new Set(['running', 'queued', 'starting', 'preparing', 'finishing'])
-
 export function normalizeTaskPriority(priority?: IssuePriority | null): IssuePriority {
   return priority ?? 'normal'
 }
@@ -148,7 +163,7 @@ export function summarizeIssueThread(thread: IssueThread): {
       : '协作成员的线程'
   let statusLabel = effectiveStatus
   let tone: SemanticTone = 'neutral'
-  if (thread.question === 'waiting') {
+  if (thread.question === 'waiting' || WAITING_THREAD_STATUSES.has(effectiveStatus)) {
     statusLabel = '等待回应'
     tone = 'attention'
   } else if (ACTIVE_THREAD_STATUSES.has(effectiveStatus)) {
@@ -163,9 +178,6 @@ export function summarizeIssueThread(thread: IssueThread): {
   } else if (effectiveStatus === 'cancelled') {
     statusLabel = '已取消'
     tone = 'muted'
-  } else if (['waiting', 'waiting_input', 'paused'].includes(effectiveStatus)) {
-    statusLabel = '等待回应'
-    tone = 'attention'
   }
   const canOpen = Boolean(thread.ownedByCurrentUser)
   const row: ThreadRow | null = canOpen

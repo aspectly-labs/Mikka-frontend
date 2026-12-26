@@ -21,23 +21,19 @@ export const factoryApi = {
     return batch.items[issueId] ?? batch.items[issueId.toLowerCase()] ?? null
   },
   factoryFlow: (taskId: string, signal?: AbortSignal) =>
-    restOrNull(fac.factoryFlowData, 'factory/tasks/' + encodeURIComponent(taskId) + '/flow', [404], {
+    restOrNull(fac.factoryFlowData, 'factory/tasks/' + encodeURIComponent(taskId) + '/flow', {
       signal,
     }),
   factoryActivity: (taskId: string, signal?: AbortSignal) =>
-    restOrNull(fac.factoryActivityData, 'factory/tasks/' + encodeURIComponent(taskId) + '/activity', [404], {
+    restOrNull(fac.factoryActivityData, 'factory/tasks/' + encodeURIComponent(taskId) + '/activity', {
       signal,
     }),
   factoryApprovalEvidence: (taskId: string, signal?: AbortSignal) =>
-    restOrNull(
-      fac.factoryApprovalEvidence,
-      'factory/tasks/' + encodeURIComponent(taskId) + '/approval',
-      [404],
-      { signal },
-    ),
+    restOrNull(fac.factoryApprovalEvidence, 'factory/tasks/' + encodeURIComponent(taskId) + '/approval', {
+      signal,
+    }),
   factoryApproveSpec: (taskId: string, input: fac.FactorySpecApprovalInput, idempotencyKey?: string) =>
     rest(fac.factorySpecApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/flow', {
-      method: 'POST',
       body: { operation: 'approve_spec', input },
       idempotencyKey: idempotencyKey ?? input.eventId,
     }),
@@ -48,36 +44,33 @@ export const factoryApi = {
     idempotencyKey?: string,
   ) =>
     rest(fac.factoryApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/approval', {
-      method: 'POST',
       body: { operation, input },
       idempotencyKey: idempotencyKey ?? input.eventId,
     }),
   factoryPendingQuestions: (taskId: string, signal?: AbortSignal) =>
-    restOrNull(fac.factoryPendingQuestions, 'factory/questions?taskId=' + encodeURIComponent(taskId), [404], {
+    restOrNull(fac.factoryPendingQuestions, 'factory/questions?taskId=' + encodeURIComponent(taskId), {
       signal,
     }),
   factoryQuestion: (questionId: string, signal?: AbortSignal) =>
-    restOrNull(fac.factoryQuestionDetail, 'factory/questions/' + encodeURIComponent(questionId), [404], {
+    restOrNull(fac.factoryQuestionDetail, 'factory/questions/' + encodeURIComponent(questionId), {
       signal,
     }),
   factoryAnswerQuestion: (questionId: string, body: fac.FactoryQuestionAnswerBody, idempotencyKey?: string) =>
     rest(fac.factoryQuestionAnswerResult, 'factory/questions/' + encodeURIComponent(questionId), {
-      method: 'POST',
       body,
       idempotencyKey: idempotencyKey ?? body.answerId,
     }),
   threadFiles: (runId: string, signal?: AbortSignal) =>
-    restOrNull(fac.threadFilesData, 'threads/' + encodeURIComponent(runId) + '/files', [404], {
+    restOrNull(fac.threadFilesData, 'threads/' + encodeURIComponent(runId) + '/files', {
       signal,
       timeoutMs: 60_000,
     }),
   threadMachine: (runId: string, signal?: AbortSignal) =>
-    restOrNull(fac.threadMachineData, 'threads/' + encodeURIComponent(runId) + '/machine', [404], {
+    restOrNull(fac.threadMachineData, 'threads/' + encodeURIComponent(runId) + '/machine', {
       signal,
     }),
   threadMachineAction: (runId: string, body: fac.ThreadMachineActionBody, idempotencyKey?: string) =>
     rest(fac.threadMachineActionResult, 'threads/' + encodeURIComponent(runId) + '/machine', {
-      method: 'POST',
       body,
       idempotencyKey,
       timeoutMs: 300_000,

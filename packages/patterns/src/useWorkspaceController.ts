@@ -1,10 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
-import { api, watchWorkspace, type Account, type Connection, type Detail } from '@mikka/client'
+import {
+  api,
+  selectedWebServer,
+  onDesktopThreadClick,
+  updateDesktopTray,
+  type Account,
+  type Connection,
+  type Detail,
+} from '@mikka/client'
 import type { CommandSettingsSectionId } from './commandRegistry'
 import type { Draft } from './Composer'
 import {
+  linkId,
+  linkedResource,
   matchesShortcut,
   openView,
   SHORTCUT_ACTIONS,
@@ -13,7 +23,7 @@ import {
   useReportZone,
   type PersonalPreferencesController,
 } from './controls'
-import { shouldInvalidateWorkspaceQuery } from './liveInvalidation'
+import { useWorkspaceLiveSync } from './liveInvalidation'
 import { pages } from './NavigationSidebar'
 import type { useScheduleActions } from './schedule'
 
@@ -24,10 +34,12 @@ type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 
 
 export const SEED_DRAFT: Draft = { text: '' }
 
-const valid = (view: unknown): view is string =>
-  typeof view === 'string' &&
-  (pages.some(([key]) => key === view) ||
-    /^(home|settings|(thread|bot|new):[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(view))
+function valid(view: unknown): view is string {
+  if (typeof view !== 'string') return false
+  if (view === 'home' || view === 'settings' || pages.some(([key]) => key === view)) return true
+  const colon = view.indexOf(':')
+  return ['thread', 'bot', 'new'].includes(view.slice(0, colon)) && !!linkId(view.slice(colon + 1))
+}
 
 function restore(scope: string) {
   try {
@@ -40,21 +52,39 @@ function restore(scope: string) {
   return { active: 'home', tabs: ['home'] }
 }
 
-export function useWorkspaceTabs(scope: string) {
+function workspaceDestination(workspaceId: unknown, label: string, current: string) {
+  if (workspaceId === undefined) return
+  // Only the issuing site may resolve a linked workspace. Null blocks ambiguous links.
+  const id = typeof workspaceId === 'string' && !selectedWebServer() ? workspaceId.toLowerCase() : null
+  if (id !== current) return { id, label }
+}
+
+export function useWorkspaceTabs(scope: string, workspace: string) {
   const [initial] = useState(() => restore(scope))
   const pathname = useLocation({ select: (l) => l.pathname })
-  const search = useSearch({ strict: false }) as { view?: string; section?: string }
+  const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
+  const settings = pathname.endsWith('/settings')
+  const app = search.app === 'slack' ? 'Slack' : search.app === 'github' ? 'GitHub' : undefined
+  const plugin = search.section === 'plugins' && !!app
+  const integrations = settings && (search.section === 'connections' || search.section === 'integrations')
+  const resource = settings || plugin || valid(search.view) ? undefined : linkedResource(search)
+  const linkedWorkspace =
+    settings && search.section === 'billing'
+      ? workspaceDestination(search.workspace, '查看账单', workspace)
+      : app && (integrations || (plugin && search.app === 'slack'))
+        ? workspaceDestination(plugin ? search.workspaceId : search.workspace, '查看 ' + app, workspace)
+        : resource
+          ? workspaceDestination(search.workspace, '打开链接', workspace)
+          : undefined
   const navigate = useNavigate()
-  const active = pathname.endsWith('/settings')
-    ? 'settings'
-    : valid(search.view)
-      ? search.view
-      : initial.active
+  const active =
+    plugin || settings ? 'settings' : valid(search.view) ? search.view : (resource?.view ?? initial.active)
   const [order, setOrder] = useState(initial.tabs)
   const [closed, setClosed] = useState<string[]>([])
   const tabs = order.includes(active) ? order : [...order, active]
   const recent = closed.find((id) => !tabs.includes(id))
   useEffect(() => {
+    if (linkedWorkspace !== undefined) return
     if (!order.includes(active)) {
       setOrder([...order, active])
       return
@@ -64,7 +94,7 @@ export function useWorkspaceTabs(scope: string) {
     } catch {
       // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
     }
-  }, [active, order, scope])
+  }, [active, order, scope, linkedWorkspace])
   async function replace(remaining: string[], next: string) {
     if (active !== next) await navigate({ to: '/', search: { view: next }, replace: true })
     const removed = tabs.filter((id) => !remaining.includes(id))
@@ -73,7 +103,15 @@ export function useWorkspaceTabs(scope: string) {
     }
     setOrder(remaining)
   }
-  return { tabs, active, recent, replace, settingsSection: search.section }
+  return {
+    tabs,
+    active,
+    recent,
+    replace,
+    settingsSection: plugin ? 'integrations' : search.section,
+    linkedWorkspace,
+    resource,
+  }
 }
 
 export type TabState = ReturnType<typeof useWorkspaceTabs>
@@ -99,45 +137,13 @@ function useSidebarPreference(scope: string, narrow: boolean, openNav: () => voi
   return { sidebar, toggleSidebar }
 }
 
-function useWorkspaceLiveSync(
-  scope: string,
-  workspace: string,
-  client: QueryClient,
-  connect: (status: Connection) => void,
-) {
-  useEffect(() => {
-    return watchWorkspace(
-      workspace,
-      (events) => {
-        void client.invalidateQueries({
-          predicate: (query) =>
-            shouldInvalidateWorkspaceQuery({
-              queryKey: query.queryKey,
-              scope,
-              workspace,
-              events,
-              getThreadDetail: (id) => client.getQueryData<Detail>([scope, 'thread', id]),
-              findThreadDetailByRun: (id) =>
-                client
-                  .getQueriesData<Detail>({ queryKey: [scope, 'thread'] })
-                  .map(([, data]) => data)
-                  .find(
-                    (data) =>
-                      data?.thread.latestRunId === id ||
-                      data?.live?.runs.some((r) => r.workspaceId === workspace && r.id === id),
-                  ),
-            }),
-        })
-      },
-      connect,
-    )
-  }, [workspace, scope, client, connect])
-}
-
 type ShortcutHandlers = {
   toggleSidebar: () => void
   openSettings: () => void
   createThread: () => void
+  select: (view: string) => Promise<void>
+  busy: boolean
+  sidebarHidden: boolean
   toggleTheme: () => void
   openPalette: () => void
   modalOpen: boolean
@@ -148,6 +154,10 @@ type ShortcutHandlers = {
 function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
   const ref = useRef(handlers)
   ref.current = handlers
+  useEffect(() => {
+    // An unmounted sidebar stops observing its queries. Keep navigation, never private rows.
+    if (handlers.sidebarHidden) void updateDesktopTray({ waiting: 0, rows: [], hasMore: true })
+  }, [handlers.sidebarHidden])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
@@ -177,21 +187,38 @@ function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    const stop = onDesktopThreadClick((view) => {
+      if (ref.current.busy) return
+      if (view === 'new') ref.current.createThread()
+      else if (valid(view)) void ref.current.select(view)
+    })
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      stop?.()
+      void updateDesktopTray()
+    }
   }, [])
 }
 
-function useWorkspaceSession(client: QueryClient, close: () => void) {
+export function useWorkspaceSession(
+  client: QueryClient,
+  {
+    close,
+    stayOnPage,
+    logoutForm,
+  }: { close?: () => void; stayOnPage?: boolean; logoutForm?: RefObject<HTMLFormElement | null> } = {},
+) {
   const navigate = useNavigate()
   const intents = useIntentKey()
   const refresh = async () => {
-    close()
+    close?.()
     await client.cancelQueries()
-    await navigate({ to: '/', search: { view: undefined }, replace: true })
+    client.setQueryData(['account'], null)
+    if (!stayOnPage) await navigate({ to: '/', search: { view: undefined }, replace: true })
     await client.resetQueries({ queryKey: ['account'] })
   }
   return useMutation({
-    mutationFn: async (target?: { id: string; accountId: string } | { name: string; key: string }) => {
+    mutationFn: async (target?: { id: string; accountId?: string } | { name: string; key: string }) => {
       if (target && 'name' in target) await api.createWorkspace(target.name, target.key)
       else if (target)
         await api.switchWorkspace(
@@ -199,11 +226,20 @@ function useWorkspaceSession(client: QueryClient, close: () => void) {
           target.accountId,
           intents.keyFor('switch:' + target.accountId + ':' + target.id),
         )
-      else await api.signOut(intents.keyFor('signOut'))
+      else return api.signOut(intents.keyFor('signOut'))
     },
-    onSuccess: (_, target) => {
+    onSuccess: (step, target) => {
       if (target && 'id' in target) intents.clear('switch:' + target.accountId + ':' + target.id)
       else if (!target) intents.clear('signOut')
+      if (step?.url) return location.replace(step.url)
+      if (step?.action) {
+        const form = logoutForm?.current
+        if (form) {
+          form.action = step.action
+          form.submit()
+        }
+        return
+      }
       return refresh()
     },
   })
@@ -296,7 +332,8 @@ export function useWorkspaceController({
     close()
     setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
   })
-  const session = useWorkspaceSession(client, close)
+  const logoutForm = useRef<HTMLFormElement>(null)
+  const session = useWorkspaceSession(client, { close, logoutForm })
 
   function edit(key: string) {
     return (patch: Partial<Draft>, completedId?: string) => {
@@ -332,7 +369,10 @@ export function useWorkspaceController({
   useWorkspaceShortcuts({
     toggleSidebar,
     openSettings: () => void select('settings'),
-    createThread: () => createThread(),
+    createThread,
+    select,
+    busy: session.isPending,
+    sidebarHidden: modal === 'account' || ((narrow || !sidebar) && modal !== 'nav'),
     toggleTheme,
     openPalette: () => setModal((prev) => (prev === 'palette' ? undefined : 'palette')),
     modalOpen: Boolean(modal),
@@ -360,6 +400,7 @@ export function useWorkspaceController({
     select,
     openSide,
     session,
+    logoutForm,
     draft: drafts[data.chatKey] ?? SEED_DRAFT,
     edit,
     createThread,

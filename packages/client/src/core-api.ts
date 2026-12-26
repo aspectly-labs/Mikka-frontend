@@ -1,11 +1,19 @@
 import * as z from 'zod/mini'
-import { ApiError } from './error'
+import { authenticateDesktop, desktop, desktopUser, desktopLoginTarget, type Provider } from './desktop'
+import { ApiError, isUpgradeRequired } from './error'
+import { selectedWebServer, webTransport } from './servers'
 import * as work from './thread'
-import type { Account, Chat, ThreadStart } from './contracts'
-import { bot, chat, commands, environments, message, modelMenu, modelOrder, switcher } from './contracts'
-import { mutateRpc, request, rpc } from './transport'
+import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
+import { bot, chatPoll, commands, environments, message, modelMenu, modelOrder, switcher } from './contracts'
+import { mutateRpc, request, rest, rpc } from './transport'
 
-export function reconcile(previous: Chat | undefined, next: Chat) {
+export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatPoll>): Chat {
+  if ('unchanged' in next) {
+    if (!previous?.continuation || previous.botId !== next.botId || previous.version !== next.version)
+      throw new ApiError(409)
+    const { unchanged: _, metadata, ...state } = next
+    return { ...previous, ...state, artifacts: metadata.artifacts }
+  }
   if (next.after === undefined) return next
   if (
     !previous?.continuation ||
@@ -51,7 +59,80 @@ export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?
   return Array.from(choices.values())
 }
 
+const requiredText = z.string().check(z.minLength(1))
+const logoutTarget = z.object({
+  target: z.nullable(
+    z.object({
+      providerId: z.string().check(z.regex(/^[A-Za-z0-9_-]{1,200}$/)),
+      protocol: z.enum(['oidc', 'saml']),
+    }),
+  ),
+})
+const signedIn = z.object({ user: z.object({ id: requiredText }) })
+const passwordResponse = z.union([
+  signedIn,
+  z.object({ twoFactorRedirect: z.literal(true), twoFactorMethods: z.array(requiredText) }),
+])
+
+// Rejected login credentials do not expire another account already open in the app.
+function loginFailure(error: unknown): never {
+  if (error instanceof ApiError && error.status === 401) throw new ApiError(400, error.code, error.requestId)
+  throw error
+}
+const browserSession = z.nullable(
+  z.object({
+    user: z.object({ id: requiredText, email: requiredText }),
+    session: z.object({ id: requiredText }),
+  }),
+)
+
+export const isValidHeadSha = (sha: string | null | undefined): sha is string =>
+  typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha)
+
 export const coreApi = {
+  // Confirm the browser cookie used by this server's authorization endpoints.
+  // Workspace RPC can be routed to a different, selected self-hosted account.
+  handoffSession: (signal?: AbortSignal) =>
+    rest(browserSession, 'auth/get-session?disableCookieCache=true', { signal }),
+  async signInConfig(signal: AbortSignal) {
+    const { serverUrl, methods } = await desktopLoginTarget()
+    const enabled =
+      methods ??
+      (await rest(
+        z.object({ emailEnabled: z.boolean(), githubEnabled: z.boolean(), googleEnabled: z.boolean() }),
+        'desktop/config',
+        { signal },
+      ))
+    return { serverUrl, ...enabled }
+  },
+  async remoteLogin() {
+    const directory = webTransport()
+    const target = selectedWebServer()
+    if (!directory || !target) throw new ApiError(409, 'web_connection_session_changed')
+    return directory.signInToServer(target, true)
+  },
+  async providerLogin(input: { provider: Provider } | { email: string }, idempotencyKey: string) {
+    const resume = new URL(location.href)
+    resume.hash = ''
+    for (const name of ['continue', 'addAccount', 'error', 'error_description'])
+      resume.searchParams.delete(name)
+    const callbackURL = resume.href
+    resume.searchParams.set('error', 'sign-in')
+    const callbacks = { callbackURL, errorCallbackURL: resume.href }
+    const social = 'provider' in input
+    const { url } = await rest(
+      z.object({ url: requiredText }),
+      social ? 'auth/sign-in/social' : 'auth/sign-in/sso',
+      {
+        body: social ? { ...input, ...callbacks, disableRedirect: true } : { ...input, ...callbacks },
+        idempotencyKey,
+      },
+    ).catch(loginFailure)
+    const destination = URL.parse(url)
+    if (destination?.protocol !== 'https:' || destination.username || destination.password)
+      throw new ApiError(502, 'invalid_provider_url')
+    location.assign(destination.href)
+  },
   modelOrder: (workspace: string, signal: AbortSignal) =>
     rpc(modelOrder, 'model-order.getModelOrder', [workspace], signal),
   devices: (signal: AbortSignal) =>
@@ -89,17 +170,13 @@ export const coreApi = {
     mutateRpc(work.zone, 'preferences.reportTimeZone', [zone], undefined, signal),
   setZone: (zone: string, idempotencyKey?: string) =>
     mutateRpc(work.zone, 'preferences.setTimeZone', [zone], idempotencyKey),
-  async suggestions(signal?: AbortSignal) {
-    return work.suggestions.parse(await request('suggestions', undefined, signal))
-  },
+  suggestions: (signal?: AbortSignal) => rest(work.suggestions, 'suggestions', { signal }),
   async refreshSuggestions(tz: string, locale: string, idempotencyKey?: string) {
-    await request(
-      'suggestions?' + new URLSearchParams({ tz, locale }),
-      {},
-      undefined,
-      true,
-      idempotencyKey || crypto.randomUUID(),
-    )
+    await request('suggestions?' + new URLSearchParams({ tz, locale }), {
+      body: {},
+      noContent: true,
+      idempotencyKey,
+    })
     return coreApi.suggestions()
   },
   directory: (
@@ -123,12 +200,13 @@ export const coreApi = {
       ],
       idempotencyKey,
     ),
-  async resolveThreadId(directoryId: string) {
+  async resolveThreadId(directoryId: string, signal?: AbortSignal) {
     // Rows awaiting backfill may only use the directory key for this read.
     const { thread } = await rpc(
       z.object({ thread: z.object({ threadId: z.nullish(z.uuid()) }) }),
       'agents.getIssueThread',
       [null, directoryId],
+      signal,
     )
     if (!thread.threadId) throw new ApiError(409, 'missingThreadId')
     return thread.threadId
@@ -164,7 +242,9 @@ export const coreApi = {
         sent: z.literal(true),
         runId: z.uuid(),
         continued: z.boolean(),
-        blocked: z.optional(z.unknown()),
+        blocked: z.optional(
+          z.object({ reason: z.enum(['dangerous_passthrough', 'terminal_only', 'host_owned']) }),
+        ),
       }),
       'agents.replyToThread',
       [
@@ -178,7 +258,7 @@ export const coreApi = {
       ],
       requestId,
     )
-    if (data.blocked) throw new ApiError(400)
+    if (data.blocked) throw new ApiError(400, data.blocked.reason)
     return data
   },
   stopThread: (threadId: string, current: work.Detail, idempotencyKey?: string) =>
@@ -192,7 +272,7 @@ export const coreApi = {
     rpc(work.pulls, 'agents.listThreadPulls', [null, threadId], signal),
   async setMerge(threadId: string, pull: work.Pull, idempotencyKey?: string) {
     const { repo, number, headSha, autoMerge } = pull
-    if (!autoMerge && !/^[a-f0-9]{40}$/.test(headSha ?? '')) throw new ApiError(400)
+    if (!autoMerge && !isValidHeadSha(headSha)) throw new ApiError(400)
     return mutateRpc(
       work.intent,
       'agents.setThreadPullMergeWhenReady',
@@ -215,40 +295,96 @@ export const coreApi = {
     '/mikka/api/mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }),
   async account(signal?: AbortSignal) {
     try {
-      return switcher.parse(await request('workspace/switcher', undefined, signal))
+      const host = desktop()
+      const user = host ? await desktopUser(host) : webTransport()?.getSnapshot().account?.user.id
+      if (host && !user) return null
+      const account = await rest(switcher, 'workspace/switcher', { signal })
+      if (user && account.currentAccountId !== user)
+        throw new ApiError(409, host ? 'desktop_session_changed' : 'web_connection_session_changed')
+      return account
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return null
+      if (ApiError.isSessionExpired(error)) return null
       throw error
     }
   },
-  async authenticate(email: string, password: string, name?: string, idempotencyKey?: string) {
+  async authenticate(
+    email: string,
+    password: string,
+    name?: string,
+    idempotencyKey?: string,
+    turnstileToken?: string,
+  ) {
+    const host = desktop()
+    if (host) {
+      if (name !== undefined) throw new ApiError(400, 'desktop_signup_unsupported')
+      return authenticateDesktop(host, email, password)
+    }
     const signup = name !== undefined
     if (signup && !name.trim()) throw new ApiError(400)
-    const result = await request(
-      signup ? 'auth/sign-up/email' : 'auth/sign-in/email',
-      { email, password, name },
-      undefined,
-      false,
-      idempotencyKey || crypto.randomUUID(),
-    ).catch((error: unknown) => {
-      // An invalid password when adding another account does not expire the current one.
-      if (error instanceof ApiError && error.status === 401)
-        throw new ApiError(400, error.code, error.requestId)
-      throw error
-    })
-    const value = z.object({ user: z.object({ id: z.string() }) }).parse(result)
-    return value.user.id
+    const result = await rest(passwordResponse, signup ? 'auth/sign-up/email' : 'auth/sign-in/email', {
+      body: { email, password, name },
+      idempotencyKey,
+      turnstileToken: signup ? turnstileToken : undefined,
+    }).catch(loginFailure)
+    return 'user' in result ? result.user.id : result
+  },
+  async verifyTwoFactor(method: 'totp' | 'backup-code', code: string) {
+    const { user } = await rest(signedIn, 'auth/two-factor/verify-' + method, { body: { code } }).catch(
+      loginFailure,
+    )
+    return user.id
   },
   async signOut(idempotencyKey?: string) {
-    await request('auth/sign-out', {}, undefined, false, idempotencyKey || crypto.randomUUID())
+    const host = desktop()
+    if (host) return host.signOut()
+    const directory = webTransport()
+    if (directory && selectedWebServer()) return directory.signOut()
+    const session = directory?.getSnapshot()
+    const descriptor = await rest(logoutTarget, 'enterprise/logout-target', { redirect: 'error' }).catch(
+      (error) => {
+        if (
+          isUpgradeRequired(error) ||
+          (error instanceof ApiError && error.code === 'web_connection_session_changed')
+        )
+          throw error
+        return null // The optional routing endpoint may be unavailable. Local logout must still work.
+      },
+    )
+    if (directory?.getSnapshot() !== session) throw new ApiError(409, 'web_connection_session_changed')
+    const target = descriptor?.target
+    if (target?.protocol === 'saml')
+      return { action: '/mikka/api/auth/sso/saml2/logout/' + target.providerId }
+    let destination: URL | null = null
+    if (target?.protocol === 'oidc') {
+      const { url, upstream } = await rest(
+        z.object({
+          localSessionRevoked: z.literal(true),
+          upstream: z.enum(['requested', 'not_supported', 'unavailable']),
+          url: requiredText,
+        }),
+        'auth/sso/oidc/logout/' + target.providerId,
+        { body: {}, idempotencyKey, redirect: 'error' },
+      )
+      destination = URL.parse(url)
+      if (
+        !destination ||
+        destination.username ||
+        destination.password ||
+        destination.hash ||
+        (upstream === 'requested'
+          ? destination.protocol !== 'https:'
+          : destination.href !== location.origin + '/mikka/sign-in')
+      )
+        throw new ApiError(502, 'invalid_provider_url')
+    } else await request('auth/sign-out', { body: {}, idempotencyKey })
+    if (directory?.getSnapshot() !== session) return
+    await directory?.switchServer(null)
+    if (destination && !selectedWebServer()) return { url: destination.href }
   },
   createWorkspace: (name: string, idempotencyKey?: string) =>
-    mutateRpc(
-      z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.uuid() }) }),
-      'workspace.createWorkspace',
-      [name],
-      idempotencyKey,
-    ),
+    mutateRpc(workspaceResult, 'workspace.createWorkspace', [name], idempotencyKey),
+  workspaceLink: (slug: string, signal: AbortSignal) =>
+    rpc(z.nullable(z.object({ workspaceId: z.uuid() })), 'desktop.workspaceLink', [slug], signal),
   switchWorkspace: (id: string, accountId?: string, idempotencyKey?: string) =>
     mutateRpc(
       z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.literal(id) }) }),
@@ -276,17 +412,18 @@ export const coreApi = {
     ),
   async history(id: string, signal?: AbortSignal, previous?: Chat) {
     const artifactIds = Object.keys(previous?.artifacts ?? {})
-    const args =
-      previous?.continuation && artifactIds.length <= 400
-        ? [id, { $mikka: 'undefined' }, { ...previous.continuation, artifactIds }]
-        : [id]
+    const held =
+      previous?.botId === id && previous.continuation && artifactIds.length <= 400 ? previous : undefined
+    const args = held
+      ? [id, held.version ?? { $mikka: 'undefined' }, { ...held.continuation, artifactIds }]
+      : [id]
     const result = await rpc(
-      z.object({ chat: chat.check(z.refine((view) => view.botId === id)) }),
+      z.object({ chat: chatPoll.check(z.refine((view) => view.botId === id)) }),
       'coordinator.syncCoordinatorChat',
       args,
       signal,
     )
-    return reconcile(previous, result.chat)
+    return reconcile(held, result.chat)
   },
   older: (id: string, before: number, signal?: AbortSignal) =>
     rpc(

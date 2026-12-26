@@ -87,6 +87,7 @@ describe('commandRegistry', () => {
     ])
 
     expect(groups[1].items.map((i) => i.id)).toEqual([
+      'nav:inbox',
       'nav:suggestions',
       'nav:tasks',
       'nav:pulls',

@@ -22,7 +22,8 @@ import { Icon, type OpenView } from './controls'
 
 export const pages = [
   ['new', '新建线程', SquarePen],
-  ['suggestions', '收件箱', Inbox],
+  ['inbox', '收件箱', Inbox],
+  ['suggestions', '今日建议', Clock3],
   ['tasks', '任务', ListTodo],
   ['pulls', 'PR', GitPullRequest],
   ['threads', '线程', MessagesSquare],
@@ -49,6 +50,11 @@ function buildWorkspaceMenuItems(
             <span className="min-w-0 flex-1">
               <span className="block truncate">{w.name}</span>
               <span className="block truncate text-xs text-muted-foreground">{owner.email}</span>
+              {owner.server && (
+                <span className="block truncate text-xs" title={owner.server.url}>
+                  {owner.server.url}
+                </span>
+              )}
             </span>
             {selected && <Check aria-label="当前工作区" />}
           </>
@@ -107,6 +113,7 @@ export function renderSidebarHeader(
   switchTo: (workspace: string, account: string) => void,
   createWorkspace: () => void,
   addAccount: () => void,
+  pending: number,
 ) {
   return (
     <div className="flex items-center">
@@ -139,13 +146,14 @@ export function renderSidebarHeader(
         <ListFilter aria-hidden="true" />
       </DropdownMenu>
       <Button
-        variant="icon"
-        title="收件箱"
+        variant={pending ? 'ghost' : 'icon'}
+        title={pending ? `收件箱 · ${pending} 项待处理` : '收件箱'}
         aria-label="收件箱"
-        aria-current={active === 'suggestions' ? 'page' : undefined}
-        onClick={() => open('suggestions')}
+        aria-current={active === 'inbox' ? 'page' : undefined}
+        onClick={() => open('inbox')}
       >
         <Inbox />
+        {pending > 0 && <span className="text-xs">{pending}</span>}
       </Button>
     </div>
   )
@@ -178,7 +186,7 @@ export function renderSidebarFooter(
           {email[0]?.toUpperCase()}
         </span>
       </DropdownMenu>
-      {pages.slice(2).map(([id, title, Symbol]) => (
+      {pages.slice(3).map(([id, title, Symbol]) => (
         <Button
           key={id}
           variant="icon"

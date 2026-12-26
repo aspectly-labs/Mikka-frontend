@@ -23,25 +23,23 @@ const EACH_RUN_LABELS: Record<NonNullable<Schedule['definition']['eachRun']>, st
   existing_thread: '追加到指定线程',
 }
 
-function useAutomationDetailState(scope: string, account: Account, schedule: Schedule) {
+function useAutomationDetailState(scope: string, account: Account, scheduleId: string) {
   const workspace = account.workspace.id
   const detail = useQuery({
-    queryKey: [scope, 'automationDetail', schedule.id],
-    queryFn: ({ signal }) => api.automationDetail(schedule.id, workspace, signal),
+    queryKey: [scope, 'automationDetail', scheduleId],
+    queryFn: ({ signal }) => api.automationDetail(scheduleId, workspace, signal),
     retry: false,
+    gcTime: 0,
   })
+  const item = detail.isSuccess ? detail.data.automation : null
   const history = useQuery({
-    queryKey: [scope, 'automationHistory', schedule.id],
-    queryFn: ({ signal }) => api.automationHistory(schedule.id, workspace, signal),
+    queryKey: [scope, 'automationHistory', scheduleId],
+    enabled: !!item,
+    gcTime: 0,
+    queryFn: ({ signal }) => api.automationHistory(scheduleId, workspace, signal),
     retry: false,
   })
-  const actions = useAutomationDetailActions(scope, workspace, schedule.id)
-  const item = detail.data?.automation ?? schedule
-  const serverTitle = item.definition.title
-  const serverPrompt = getAutomationPrompt(item.definition)
-  const promptEditable = canEditAutomationPrompt(item.definition)
-  const isOwner = item.owner_id === account.currentAccountId
-  const editable = isOwner && !item.deleted && (item.status === 'active' || item.status === 'paused')
+  const actions = useAutomationDetailActions(scope, workspace, scheduleId)
   const [draft, setDraft] = useState<{
     baseVersion: number
     basePrompt: string
@@ -50,6 +48,12 @@ function useAutomationDetailState(scope: string, account: Account, schedule: Sch
   } | null>(null)
   const [savedMessage, setSavedMessage] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  if (!item) return { detail, item }
+  const serverTitle = item.definition.title
+  const serverPrompt = getAutomationPrompt(item.definition)
+  const promptEditable = canEditAutomationPrompt(item.definition)
+  const isOwner = item.owner_id === account.currentAccountId
+  const editable = isOwner && !item.deleted && (item.status === 'active' || item.status === 'paused')
   const activeDraft =
     draft && draft.baseVersion === item.version && draft.basePrompt === serverPrompt ? draft : null
   const currentTitle = activeDraft ? activeDraft.title : serverTitle
@@ -72,7 +76,6 @@ function useAutomationDetailState(scope: string, account: Account, schedule: Sch
     history,
     actions,
     item,
-    missing: detail.isSuccess && detail.data.automation === null,
     isOwner,
     editable,
     promptEditable,
@@ -90,7 +93,7 @@ function useAutomationDetailState(scope: string, account: Account, schedule: Sch
   }
 }
 
-type DetailState = ReturnType<typeof useAutomationDetailState>
+type DetailState = Extract<ReturnType<typeof useAutomationDetailState>, { item: Schedule }>
 
 function AutomationHeaderActions({
   s,
@@ -295,7 +298,7 @@ function AutomationEditorForm({ s }: { s: DetailState }) {
 }
 
 function AutomationHistorySection({ history }: { history: DetailState['history'] }) {
-  const occurrences = history.data?.occurrences ?? []
+  const occurrences = history.isSuccess ? history.data.occurrences : []
   return (
     <div data-slot="automation-history" className="flex flex-col gap-2 border-t pt-3">
       <div className="flex items-center justify-between gap-2">
@@ -407,18 +410,20 @@ export function AutomationDetailDrawer(p: {
   account: Account
   bots: Bot[]
   environments: Environment[]
-  schedule: Schedule
+  scheduleId: string
   change: ReturnType<typeof useScheduleActions>
   close: () => void
 }) {
-  const s = useAutomationDetailState(p.scope, p.account, p.schedule)
+  const s = useAutomationDetailState(p.scope, p.account, p.scheduleId)
   return (
     <Modal side="right" title="自动化详情" close={p.close}>
       <div data-slot="automation-detail" className="flex flex-col gap-4 wrap-anywhere">
         <Notice error={s.detail.error} retry={s.detail.refetch} />
-        {s.missing ? (
+        {s.detail.isPending && <p role="status">加载中…</p>}
+        {s.detail.isSuccess && !s.item && (
           <p className="text-sm text-muted-foreground">该自动化已不存在或已被删除</p>
-        ) : (
+        )}
+        {s.item && (
           <>
             <AutomationHeaderActions s={s} change={p.change} />
             <AutomationScheduleInfo item={s.item} bots={p.bots} environments={p.environments} />

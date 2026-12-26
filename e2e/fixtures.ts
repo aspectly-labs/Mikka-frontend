@@ -34,7 +34,14 @@ export function createWave2FixtureState(opts: {
     string,
     { value: string | number | boolean | string[]; source: 'personal' | 'workspace' | 'default' }
   > => ({
+    appearanceSync: { value: true, source: 'default' },
     appearanceColorScheme: { value: 'system', source: 'default' },
+    appearanceTheme: { value: 'mikka', source: 'default' },
+    appearanceAccentColor: { value: '#2365db', source: 'default' },
+    appearanceBackgroundEffect: { value: 'colorful', source: 'default' },
+    codeFontSize: { value: 'default', source: 'default' },
+    diffColors: { value: 'redGreen', source: 'default' },
+    hiddenFiles: { value: 'generated', source: 'default' },
     chatFont: { value: 'default', source: 'default' },
     diffView: { value: 'unified', source: 'default' },
     'keyboardShortcuts.search.open': { value: 'Mod+KeyK', source: 'default' },
@@ -87,6 +94,7 @@ export function createWave2FixtureState(opts: {
         ]
       : []),
   ]
+  const pausedBots: { id: string; name: string; color: string; shape: string }[] = []
   const archivedBots: { id: string; name: string; color?: string; shape?: string }[] = []
 
   const otherEnvId = '00000000-0000-4000-8000-000000000099'
@@ -291,12 +299,96 @@ export function createWave2FixtureState(opts: {
     return route.fulfill({ status, headers: { 'X-Request-Id': nextReqId() }, json: body })
   }
 
+  const billing = {
+    canManagePayments: true,
+    canPurchasePlatform: true,
+    billing: {
+      configured: true,
+      resourceCheckoutAvailable: true,
+      billingModel: 'resource_v1',
+      entitlementPlan: 'pro',
+      entitlementExpiresAt: '2027-01-25T00:00:00.000Z',
+      plan: 'Pro',
+      status: 'active',
+      live: true,
+      seats: 2,
+      members: teamMembers.length,
+      currentPeriodEnd: '2027-01-25T00:00:00.000Z',
+      hasCustomer: true,
+      planPoints: 1850,
+      planPointsLimit: 2000,
+      purchasedPoints: 1250,
+    },
+    credits: {
+      balancePoints: 3100,
+      transactions: [
+        {
+          id: 'tx_1',
+          date: '2026-12-01T00:00:00.000Z',
+          type: 'subscription',
+          points: 2000,
+          amountCents: 2000,
+          currency: 'usd',
+          status: 'succeeded',
+        },
+        {
+          id: 'tx_2',
+          date: '2026-12-10T00:00:00.000Z',
+          type: 'topup',
+          points: 1250,
+          amountCents: 1250,
+          currency: 'usd',
+          status: 'succeeded',
+        },
+      ],
+    },
+  }
+  const suggestionMethods: string[] = []
+  const inboxScopes: (string | null)[] = []
   async function handleRest(route: Route, path: string): Promise<boolean> {
     const request = route.request()
     const url = new URL(request.url())
     const method = request.method()
     const ws = opts.getCurrentWorkspace()
 
+    if (path.endsWith('/inbox') && method === 'GET') {
+      const scope = url.searchParams.get('workspaceId')
+      inboxScopes.push(scope)
+      if (url.searchParams.has('count'))
+        await fulfill(route, { count: scope === opts.teamWorkspace.id ? 2 : 1 })
+      else await fulfill(route, { items: [], nextCursor: null })
+      return true
+    }
+    if (path.endsWith('/suggestions')) {
+      suggestionMethods.push(method)
+      if (method === 'GET') await fulfill(route, { groups: [] })
+      else await route.fulfill({ status: 204 })
+      return true
+    }
+    if (path.endsWith('/workspaces/' + ws.id + '/billing')) {
+      if (method === 'POST') {
+        record(request, path)
+        const { action } = request.postDataJSON()
+        await fulfill(route, {
+          url:
+            action === 'portal'
+              ? 'https://billing.stripe.com/p/session/test'
+              : 'https://checkout.stripe.com/c/pay/test',
+        })
+        return true
+      }
+      await fulfill(route, { account: { workspaceId: ws.id }, ...billing })
+      return true
+    }
+    if (path.endsWith('/billing/catalog')) {
+      await fulfill(route, {
+        configured: true,
+        plans: [],
+        creditConversion: { topUpAmountsUsd: [5, 10, 25, 50] },
+        activeOffer: null,
+      })
+      return true
+    }
     if (path.endsWith('/settings/personal')) {
       if (method === 'GET') {
         await fulfill(route, { workspaceId: ws.id, values: personalValues })
@@ -334,12 +426,9 @@ export function createWave2FixtureState(opts: {
       record(request, path)
       const { group } = request.postDataJSON() as { group: string }
       const defs = defaultSettings()
-      if (group === 'appearance') {
-        for (const k of ['appearanceColorScheme', 'chatFont', 'diffView']) personalValues[k] = defs[k]
-      } else if (group === 'keyboard_shortcuts') {
-        for (const k of Object.keys(defs)) {
-          if (k.startsWith('keyboardShortcuts.')) personalValues[k] = defs[k]
-        }
+      for (const [key, value] of Object.entries(defs)) {
+        const fieldGroup = key.startsWith('keyboardShortcuts.') ? 'keyboard_shortcuts' : 'appearance'
+        if (fieldGroup === group) personalValues[key] = value
       }
       await fulfill(route, { workspaceId: ws.id, values: personalValues })
       return true
@@ -570,7 +659,7 @@ export function createWave2FixtureState(opts: {
       const isTeam = ws.kind === 'team'
       await fulfill(route, {
         workspace: ws,
-        role: 'admin',
+        role: teamMembers[0].role,
         currentUserId: opts.userId,
         members: isTeam ? teamMembers : [teamMembers[0]],
         invitations: isTeam ? teamInvitations : [],
@@ -739,6 +828,21 @@ export function createWave2FixtureState(opts: {
     if (action === 'bots.listBotEnvironments') {
       return { handled: true, result: { environments } }
     }
+    if (
+      action === 'workspace-settings.listArchivedBots' ||
+      action === 'workspace-settings.takeOverArchivedBot'
+    ) {
+      const listing = action === 'workspace-settings.listArchivedBots'
+      if (!listing) record(request, path, action)
+      if (teamMembers[0].role !== 'admin' || args.at(-1) !== opts.teamWorkspace.id)
+        return { handled: true, result: { error: 'workspaceAccessDenied' } }
+      if (listing) return { handled: true, result: { bots: pausedBots } }
+      const index = pausedBots.findIndex((b) => b.id === args[0])
+      if (index < 0) return { handled: true, result: { error: 'botNotFound' } }
+      const [claimed] = pausedBots.splice(index, 1)
+      activeBots.push({ ...claimed, visibility: 'private', instructions: '' })
+      return { handled: true, result: { bots: 1 } }
+    }
     if (action === 'bots.listArchivedOwnBots') {
       return { handled: true, result: { bots: archivedBots } }
     }
@@ -766,60 +870,6 @@ export function createWave2FixtureState(opts: {
       const idx = activeBots.findIndex((b) => b.id === botId)
       if (idx >= 0) activeBots.splice(idx, 1)
       return { handled: true, result: { id: botId, deleted: true } }
-    }
-    if (action === 'billing.getBilling') {
-      return {
-        handled: true,
-        result: {
-          configured: true,
-          resourceCheckoutAvailable: true,
-          billingModel: 'resource_v1',
-          entitlementPlan: 'pro',
-          entitlementExpiresAt: '2027-01-25T00:00:00.000Z',
-          plan: 'Pro',
-          status: 'active',
-          live: true,
-          seats: 2,
-          members: teamMembers.length,
-          currentPeriodEnd: '2027-01-25T00:00:00.000Z',
-          hasCustomer: true,
-          planPoints: 1850,
-          planPointsLimit: 2000,
-          purchasedPoints: 1250,
-        },
-      }
-    }
-    if (action === 'billing.getCreditBilling') {
-      return {
-        handled: true,
-        result: {
-          balancePoints: 3100,
-          transactions: [
-            {
-              id: 'tx_1',
-              date: '2026-12-01T00:00:00.000Z',
-              type: 'subscription',
-              points: 2000,
-              amountCents: 2000,
-              currency: 'usd',
-              status: 'succeeded',
-            },
-            {
-              id: 'tx_2',
-              date: '2026-12-10T00:00:00.000Z',
-              type: 'topup',
-              points: 1250,
-              amountCents: 1250,
-              currency: 'usd',
-              status: 'succeeded',
-            },
-          ],
-        },
-      }
-    }
-    if (action === 'billing.openBillingPortal') {
-      record(request, path, action)
-      return { handled: true, result: { url: 'https://billing.stripe.com/p/session/test' } }
     }
     if (action === 'usage.getUsage') {
       const [month] = args as [string]
@@ -938,6 +988,11 @@ export function createWave2FixtureState(opts: {
 
   return {
     mutations,
+    pausedBots,
+    teamMembers,
+    billing,
+    suggestionMethods,
+    inboxScopes,
     handleRest,
     handleRpc,
     getPersonalValues: () => personalValues,

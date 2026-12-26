@@ -51,7 +51,31 @@ async function leaseAccounts(environment) {
   }
 }
 
-async function openWorkspace(browser, accounts) {
+async function verifyAppearance(page, base, workspace) {
+  const endpoint = origin + '/mikka/api/settings/personal?workspaceId=' + workspace
+  const settings = async (method, trigger) => {
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.url() === endpoint && r.request().method() === method),
+      trigger(),
+    ])
+    assert.equal(response.status(), 200)
+    const headers = response.request().headers()
+    assert.equal(headers['x-mikka-api-version'], '1')
+    if (method === 'PATCH') assert.ok(headers['idempotency-key'])
+    const data = await response.json()
+    assert.equal(data.workspaceId, workspace)
+    return data.values.appearanceColorScheme
+  }
+  const previous = await settings('GET', () => page.goto(origin + base + 'settings?section=appearance'))
+  const dark = previous.value !== 'dark'
+  const expected = { value: dark ? 'dark' : 'light', source: 'personal' }
+  const button = page.getByRole('button', { name: dark ? '深色' : '浅色', exact: true })
+  assert.deepEqual(await settings('PATCH', () => button.click()), expected)
+  assert.deepEqual(await settings('GET', () => page.reload()), expected)
+  await page.getByRole('button', { name: dark ? '深色' : '浅色', exact: true, pressed: true }).waitFor()
+}
+
+async function openWorkspace(browser, accounts, base) {
   const context = await browser.newContext({ storageState: accounts.owner.storageStatePath })
   const page = await context.newPage()
   page.setDefaultTimeout(30000)
@@ -67,10 +91,25 @@ async function openWorkspace(browser, accounts) {
     await accounts.assertActive()
     return account.workspace.id
   }
-  const workspace = await verify(() => page.goto(origin))
+  const [zone, workspace] = await Promise.all([
+    check &&
+      page.waitForResponse(
+        (r) =>
+          r.url() === origin + '/mikka/api/rpc' &&
+          r.request().postDataJSON().action === 'preferences.reportTimeZone',
+      ),
+    verify(() => page.goto(new URL(base, origin).href)),
+  ])
   if (check) {
+    stage = 'verify time zone RPC'
+    assert.equal(zone.status(), 200)
+    assert.ok(zone.request().headers()['idempotency-key'])
+    assert.equal((await zone.json()).result.detected, zone.request().postDataJSON().args[0])
     stage = 'verify workspace identity after refresh'
-    if ((await verify(() => page.reload())) !== workspace) throw new Error('Workspace changed')
+    assert.equal(await verify(() => page.reload()), workspace)
+    stage = 'write personal appearance and verify the persisted value on reload'
+    await verifyAppearance(page, base, workspace)
+    await accounts.assertActive()
     stage = 'verify sign-out'
     await page.getByRole('button', { name: '账号菜单' }).click()
     await page.getByRole('menuitem', { name: '退出登录' }).click()
@@ -110,7 +149,12 @@ async function run() {
   stage = 'start Vite on 127.0.0.1:5180'
   const server = fork(new URL('../apps/web/agent-server.mjs', import.meta.url), {
     cwd: new URL('../apps/web/', import.meta.url),
-    env: { ...childEnv, MIKKA_API_ORIGIN: target.origin, MIKKA_PREVIEW_ORIGIN: '' },
+    env: {
+      ...childEnv,
+      MIKKA_API_ORIGIN: target.origin,
+      MIKKA_PREVIEW_ORIGIN: '',
+      MIKKA_WEB_BASE: process.env.MIKKA_WEB_BASE,
+    },
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   })
   const stopped = once(server, 'exit')
@@ -122,7 +166,7 @@ async function run() {
   server.once('exit', fail)
   try {
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(30000)])
-    await once(server, 'message', { signal })
+    const [base] = await once(server, 'message', { signal })
     stage = 'launch Chromium (pnpm exec playwright install chromium)'
     const browser = await chromium.launch({
       headless: check,
@@ -141,7 +185,7 @@ async function run() {
       accounts.onLeaseLost(fail)
       stage = 'open the authenticated workspace'
       await accounts.assertActive()
-      await openWorkspace(browser, accounts)
+      await openWorkspace(browser, accounts, base)
       if (failed) throw new Error('Lost server or lease')
       stage = 'close the browser and release the test accounts'
     } finally {
@@ -161,7 +205,7 @@ async function run() {
     if (server.connected) server.disconnect()
     await stopped
   }
-  if (check) console.log('Workspace, refresh, sign-out and lease release passed.')
+  if (check) console.log('Workspace, persisted appearance, sign-out and lease release passed.')
 }
 
 run().catch((error) => {

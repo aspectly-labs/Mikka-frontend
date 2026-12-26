@@ -17,6 +17,7 @@ import { BotChat } from './BotChat'
 import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
 import type { ParsedDiffFile } from './DiffViewer'
 import { FactoryFlowBar } from './FactoryFlow'
+import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { Notice, useIntentKey, type DiffView } from './controls'
 
 type Props = {
@@ -25,7 +26,6 @@ type Props = {
   bots: Bot[]
   draft: Draft
   update: (patch: Partial<Draft>, completedId?: string) => void
-  diffView?: DiffView
 }
 
 export function ThreadScreen({
@@ -36,7 +36,6 @@ export function ThreadScreen({
   threadId,
   draft,
   update,
-  diffView,
 }: Props & { bot?: Bot; threadId?: string }) {
   if (bot)
     return <BotChat account={account} scope={scope} bot={bot} bots={bots} draft={draft} update={update} />
@@ -49,7 +48,6 @@ export function ThreadScreen({
         scope={scope}
         draft={draft}
         update={update}
-        diffView={diffView}
       />
     )
   return <p className="m-auto text-muted-foreground">请选择 Bot 或工作线程</p>
@@ -295,15 +293,8 @@ function renderThreadMessageList(
   )
 }
 
-function WorkThread({
-  threadId,
-  scope,
-  account,
-  draft,
-  update,
-  diffView,
-}: Omit<Props, 'bots'> & { threadId: string }) {
-  const resolvedDiffView = useDiffView(diffView)
+function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
+  const resolvedDiffView = useDiffView()
   const [key, history, view, pulls, presentation, factoryFlow, invalidateFactory] = useWorkThreadData(
     threadId,
     scope,
@@ -322,7 +313,7 @@ function WorkThread({
       </p>
     )
   const { thread } = view
-  const working = ['running', 'queued', 'starting', 'preparing', 'finishing'].includes(thread.status)
+  const working = ACTIVE_THREAD_STATUSES.has(thread.status)
   const pullsState =
     !thread.ownedByCurrentUser || pulls.error || pulls.data === null
       ? 'unavailable'

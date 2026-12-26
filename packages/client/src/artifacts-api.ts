@@ -12,10 +12,13 @@ import {
   object as o,
   optional as opt,
   positive,
+  regex,
   string,
   type infer as Infer,
 } from 'zod/mini'
-import { mutateRpc, rpc } from './transport'
+import { isDesktop, serverLink } from './desktop'
+import { ApiError } from './error'
+import { mutateRpc, rest, rpc } from './transport'
 
 const str = string()
 const nonEmpty = string().check(minLength(1))
@@ -80,8 +83,11 @@ export type ArtifactListItem = Infer<typeof artifactListItem>
 const artifactList = a(artifactListItem)
 const artifactDetailN = nul(artifactDetail)
 
+export const artifactShareToken = /^mks_[A-Za-z0-9_-]{1,124}$/
+const sharedArtifact = o({ artifact: artifactDetail, markdown: strN })
+
 export const createdArtifactShare = o({
-  token: nonEmpty,
+  token: string().check(regex(artifactShareToken)),
   scope: o({ visibility: artifactShareVisibility, workspaceId: nonEmpty }),
   source: en(['explicit', 'workspace', 'default']),
 })
@@ -117,6 +123,12 @@ function artifactVersionUrl(artifactId: string, version: number, leaf: 'frame' |
   return `/mikka/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}/${leaf}`
 }
 
+export function artifactWindowLink(path: string, shared: boolean) {
+  if (!isDesktop() || !path.startsWith('/')) return path
+  if (shared) return serverLink(path)
+  return path.startsWith('/mikka/api/artifacts/') ? path.replace('/api/', '/preview/') : null
+}
+
 export const artifactFrameUrl = (artifactId: string, version: number): string =>
   artifactVersionUrl(artifactId, version, 'frame')
 
@@ -124,6 +136,26 @@ export const artifactDownloadUrl = (artifactId: string, version: number): string
   artifactVersionUrl(artifactId, version, 'download')
 
 export const artifactsApi = {
+  async sharedArtifact(token: string, signal: AbortSignal) {
+    if (!artifactShareToken.test(token)) throw new ApiError(404, 'not_found')
+    const path = 'artifacts/shared/' + token
+    const { artifact, markdown } = await rest(sharedArtifact, path, { signal })
+    let frameUrl: string | null = '/mikka/api/' + path + '/frame'
+    if (artifact.engine === 'open_artifact') {
+      const url = artifact.embedUrl && URL.parse(artifact.embedUrl)
+      frameUrl =
+        url &&
+        (url.protocol === 'https:' ||
+          (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) &&
+        !url.username &&
+        !url.password &&
+        url.pathname === '/a/' + artifact.externalId &&
+        url.searchParams.get('share') === token
+          ? url.href
+          : null
+    }
+    return { title: artifact.title, markdown, frameUrl }
+  },
   listRunArtifacts: (runId: string, signal?: AbortSignal) =>
     rpc(artifactList, 'artifacts.listRunArtifacts', [runId], signal),
   listTaskArtifacts: (issueId: string, signal?: AbortSignal) =>

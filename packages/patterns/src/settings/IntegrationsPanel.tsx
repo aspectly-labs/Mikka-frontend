@@ -1,6 +1,14 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { api, type GitHubConnection, type LinearStatus, type SlackConnection } from '@mikka/client'
+import { useSearch } from '@tanstack/react-router'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import {
+  api,
+  isDesktop,
+  selectedWebServer,
+  openDesktopIntegration,
+  type LinearStatus,
+  type SlackConnection,
+} from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ExternalLink } from 'lucide-react'
 import { Notice } from '../controls'
@@ -8,10 +16,42 @@ import { CardList, renderConfirmModal, Row, useAction } from './shared'
 
 type Mut<T> = { isPending: boolean; mutate: (arg: T) => void }
 
-function renderGithubRow(
-  github: { isPending: boolean; data: GitHubConnection | undefined },
-  disconnectGh: Mut<{ viewerId: string; accountId: string }>,
-) {
+type Handoff = Mut<'github' | 'slack'> | undefined
+
+function GitHubRow({
+  scope,
+  workspaceId,
+  handoff,
+}: {
+  scope: string
+  workspaceId: string
+  handoff: Handoff
+}) {
+  const ghKey = [scope, 'github']
+  const github = useQuery({ queryKey: ghKey, queryFn: ({ signal }) => api.githubConnection(signal) })
+  const connect = useAction(
+    () => 'github:connect',
+    (_, key) => api.githubHandoff(key),
+    undefined,
+    (address) => location.assign(address),
+  )
+  const disconnectGh = useAction(
+    ({ accountId }: { viewerId: string; accountId: string }) => 'gh:disc:' + accountId,
+    ({ viewerId, accountId }, key) => api.disconnectGithub(viewerId, accountId, key),
+    [ghKey],
+  )
+  const error = github.error ?? disconnectGh.error ?? connect.error
+  if (error)
+    return (
+      <Notice
+        error={error}
+        retry={() => {
+          connect.reset()
+          disconnectGh.reset()
+          void github.refetch()
+        }}
+      />
+    )
   const gh = github.data
   const meta = github.isPending
     ? '正在检查连接…'
@@ -32,13 +72,23 @@ function renderGithubRow(
           断开 GitHub
         </Button>
       ) : gh?.configured && !gh.connected ? (
-        <a
-          href={api.githubConnectUrl('/settings?section=integrations&app=github')}
-          className="btn inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-sm font-medium"
-        >
-          连接 GitHub
-          <ExternalLink />
-        </a>
+        handoff || selectedWebServer() ? (
+          <Button
+            variant="outline"
+            disabled={handoff?.isPending || connect.isPending}
+            onClick={() => (handoff ? handoff.mutate('github') : connect.mutate(undefined))}
+          >
+            连接 GitHub <ExternalLink />
+          </Button>
+        ) : (
+          <a
+            href={api.githubConnectUrl(workspaceId)}
+            className="btn inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-sm font-medium"
+          >
+            连接 GitHub
+            <ExternalLink />
+          </a>
+        )
       ) : gh && !gh.configured ? (
         <Button variant="outline" disabled>
           连接 GitHub
@@ -52,6 +102,8 @@ function renderSlackRow(
   slack: { isPending: boolean; data: SlackConnection | undefined },
   slackMut: Mut<'connect' | 'unlink' | 'uninstall'>,
   setConfirmSlackUninstall: (open: boolean) => void,
+  handoff: Handoff,
+  outcome: string | undefined,
 ) {
   const sl = slack.data
   const meta = slack.isPending
@@ -63,7 +115,16 @@ function renderSlackRow(
         : '服务端未配置 Slack 集成'
 
   return (
-    <Row title="Slack" meta={meta}>
+    <Row
+      title="Slack"
+      meta={
+        <>
+          {meta} {outcome === 'failed' && <span role="alert">Slack 连接失败，请核对登录账号后重试。</span>}
+          {outcome === 'cancelled' && <span role="status">已取消 Slack 授权</span>}
+          {outcome === 'connected' && sl?.installation?.connected && <span role="status">已连接 Slack</span>}
+        </>
+      }
+    >
       {sl &&
         (sl.installation?.connected ? (
           <>
@@ -79,8 +140,8 @@ function renderSlackRow(
         ) : (
           <Button
             variant="outline"
-            disabled={!sl.configured || slackMut.isPending}
-            onClick={() => slackMut.mutate('connect')}
+            disabled={!sl.configured || slackMut.isPending || handoff?.isPending}
+            onClick={() => (handoff ? handoff.mutate('slack') : slackMut.mutate('connect'))}
           >
             连接 Slack
           </Button>
@@ -123,26 +184,69 @@ function renderLinearRow(
   )
 }
 
-export function IntegrationsPanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
+function GitHubIntent({ token, email, handoff }: { token: string; email: string; handoff: Handoff }) {
+  const query = useQuery({
+    queryKey: ['githubIntent', token, email],
+    queryFn: ({ signal }) => api.githubIntent(token, signal),
+    gcTime: 0,
+  })
+  if (query.error) return <Notice error={query.error} retry={() => void query.refetch()} />
+  const intent = query.data
+  if (intent?.state === 'waiting')
+    return (
+      <Row title="GitHub" meta={email}>
+        <Button
+          disabled={handoff?.isPending}
+          onClick={() => (handoff ? handoff.mutate('github') : location.assign(api.githubResumeUrl(token)))}
+        >
+          继续连接 GitHub
+        </Button>
+      </Row>
+    )
+  return (
+    <Row
+      title="GitHub"
+      meta={
+        !intent
+          ? '正在检查连接…'
+          : intent.state === 'otherAccount'
+            ? '请切换至 ' + intent.appAccount
+            : intent.state === 'started'
+              ? '已开始授权'
+              : '链接已失效'
+      }
+    />
+  )
+}
+
+export function IntegrationsPanel({
+  scope,
+  workspaceId,
+  email,
+}: {
+  scope: string
+  workspaceId: string
+  email: string
+}) {
+  const search = useSearch({ strict: false }) as { app?: string; installation?: string }
+  const outcome = search.app === 'slack' ? search.installation : undefined
+  const { token, failed, hasIntent } = api.githubReturn(location.search)
+  const browser = useMutation({
+    mutationFn: (app: 'github' | 'slack') => openDesktopIntegration(app, workspaceId, token),
+  })
+  const handoff = isDesktop() ? browser : undefined
   const [slackIntent, setSlackIntent] = useState('')
   const [confirmSlackUninstall, setConfirmSlackUninstall] = useState(false)
   const [linearUrl, setLinearUrl] = useState('')
-  const ghKey = [scope, 'github']
   const slackKey = [scope, 'slack']
   const linearKey = [scope, 'linear']
 
-  const github = useQuery({ queryKey: ghKey, queryFn: ({ signal }) => api.githubConnection(signal) })
   const slack = useQuery({
     queryKey: slackKey,
     queryFn: ({ signal }) => api.slackConnection(workspaceId, signal),
   })
   const linear = useQuery({ queryKey: linearKey, queryFn: ({ signal }) => api.linearStatus(signal) })
 
-  const disconnectGh = useAction(
-    ({ accountId }: { viewerId: string; accountId: string }) => 'gh:disc:' + accountId,
-    ({ viewerId, accountId }, key) => api.disconnectGithub(viewerId, accountId, key),
-    [ghKey],
-  )
   const slackMut = useAction(
     (op: 'connect' | 'unlink' | 'uninstall') => 'slack:' + op,
     (operation, key) => api.slackAction({ operation, workspaceId, viewerId: slack.data!.viewerId }, key),
@@ -169,23 +273,29 @@ export function IntegrationsPanel({ scope, workspaceId }: { scope: string; works
     <section className="flex flex-col gap-4">
       <Notice
         error={
-          github.error ??
+          browser.error ??
           slack.error ??
           linear.error ??
-          disconnectGh.error ??
           slackMut.error ??
           linearConnect.error ??
           linearDisconnect.error
         }
         retry={() => {
-          void github.refetch()
+          browser.reset()
           void slack.refetch()
           void linear.refetch()
         }}
       />
+      {failed && <p role="alert">GitHub 连接失败，请检查登录账号后重试。</p>}
       <CardList>
-        {renderGithubRow(github, disconnectGh)}
-        {renderSlackRow(slack, slackMut, setConfirmSlackUninstall)}
+        {token ? (
+          <GitHubIntent token={token} email={email} handoff={handoff} />
+        ) : hasIntent ? (
+          <p role="alert">链接已失效</p>
+        ) : (
+          <GitHubRow scope={scope} workspaceId={workspaceId} handoff={handoff} />
+        )}
+        {renderSlackRow(slack, slackMut, setConfirmSlackUninstall, handoff, outcome)}
         {renderLinearRow(linear, linearConnect, linearDisconnect)}
       </CardList>
 

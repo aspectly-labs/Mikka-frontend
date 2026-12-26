@@ -2,8 +2,21 @@
   "$schema": "https://turborepo.com/schema.json",
   "globalDependencies": ["tsconfig.base.json", ".node-version"],
   "tasks": {
-    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+    "build": {
+      "env": ["MIKKA_PUBLIC_TURNSTILE_SITE_KEY", "MIKKA_WEB_BASE"],
+      "dependsOn": ["^build"],
+      "cache": false
+    },
     "check": { "dependsOn": ["^check"] },
-    "dev": { "persistent": true, "cache": false }
+    "dev": {
+      "passThroughEnv": [
+        "MIKKA_PUBLIC_TURNSTILE_SITE_KEY",
+        "MIKKA_WEB_BASE",
+        "MIKKA_API_ORIGIN",
+        "MIKKA_PREVIEW_ORIGIN"
+      ],
+      "persistent": true,
+      "cache": false
+    }
   }
 }

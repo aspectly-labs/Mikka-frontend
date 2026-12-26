@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   api,
+  isValidHeadSha,
   type ChangedFile,
   type Pull,
   type PullCheck,
@@ -116,7 +117,6 @@ import {
   isKnownMergeNoticeCode,
   isSafeExternalCheckUrl,
   isSafeGitHubPullUrl,
-  isValidHeadSha,
   PULL_MERGE_METHOD_LABELS,
   PullChecksSection,
   PullDiffSection,

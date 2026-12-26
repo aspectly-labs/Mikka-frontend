@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useRouter } from '@tanstack/react-router'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   ApiError,
   describeError,
   isUpgradeRequired,
+  serverLink,
   type Cursor,
   type Environment,
   type ThreadRow,
 } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { ChevronDown, Laptop, Moon, Sun, RefreshCw, Check, Copy } from 'lucide-react'
-import { Auth, Logo } from './AuthControls'
 import {
   eventToShortcut,
   formatShortcut,
@@ -28,10 +29,8 @@ import {
 } from './usePersonalPreferences'
 
 export {
-  Auth,
   eventToShortcut,
   formatShortcut,
-  Logo,
   matchesShortcut,
   SHORTCUT_ACTIONS,
   useIntentKey,
@@ -45,6 +44,16 @@ export {
 }
 
 export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+export function Logo() {
+  return (
+    <span className="brand">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" width="100%">
+        <path d="M3 6H9V12L3 18V6ZM9 12L15 6H21V18L15 12L9 18V12Z" />
+      </svg>
+    </span>
+  )
+}
 
 export function useReportZone(scope: string) {
   const client = useQueryClient()
@@ -175,9 +184,31 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
   )
 }
 
-export type OpenView = (target: string | ThreadRow) => Promise<void>
+export type OpenView = (target: string | Pick<ThreadRow, 'threadId' | 'directoryId'>) => Promise<void>
+
+export function useViewLink() {
+  const router = useRouter()
+  return (view: string) => serverLink(router.buildLocation({ to: '/', search: { view } }).publicHref)
+}
 
 // Sidebar and conversation panes share the same latest selection across historical lookups.
+export function linkId(value: unknown) {
+  if (typeof value === 'string' && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value))
+    return value.toLowerCase()
+}
+
+export function linkedResource(search: Record<string, unknown>) {
+  const bot = linkId(search.bot)
+  const directoryId = linkId(search.thread)
+  const artifact = linkId(search.artifact)
+  if (directoryId) return { view: 'threads', directoryId }
+  if (artifact) return { view: 'home', artifact }
+  if (bot) return { view: 'bot:' + bot }
+  if (linkId(search.issue)) return { view: 'tasks' }
+  if (search.section === 'automations' || linkId(search.automation)) return { view: 'automations' }
+  if (search.topup === 'success' || search.topup === 'cancelled') return { view: 'home' }
+}
+
 export function openView(selection: RefObject<number>, show: (view: string) => void): OpenView {
   return async (target) => {
     const request = ++selection.current
@@ -343,5 +374,69 @@ export function ConfirmActionModal(p: {
         </div>
       </div>
     </Modal>
+  )
+}
+
+export function Invitation({
+  invite,
+  base,
+  email,
+}: {
+  invite: { token: string; organization: boolean; path: string }
+  base: string
+  email?: string
+}) {
+  const { organization, token, path } = invite
+  const preview = useQuery({
+    queryKey: ['invitation', path],
+    queryFn: ({ signal }) => api.invitation(organization, token, signal),
+    gcTime: 0,
+  })
+  const [key] = useState(() => crypto.randomUUID())
+  const accept = useMutation({
+    mutationFn: () => api.acceptInvitation(organization, token, key),
+  })
+  const back =
+    organization || document.documentElement.dataset.mikkaServerPage ? '/' : '/settings?section=members'
+  if (accept.isSuccess)
+    return (
+      <main className="grid gap-4 p-6">
+        <p role="status">已加入{organization ? '组织' : '工作区'}</p>
+        <Button onClick={() => location.replace(base + back)}>继续</Button>
+      </main>
+    )
+  if (preview.error) return <Notice error={preview.error} retry={preview.refetch} />
+  const data = preview.data
+  if (!data) return <main role="status">正在读取邀请…</main>
+  return (
+    <main className="flex min-h-dvh items-center justify-center p-6">
+      <section className="flex w-full max-w-84 flex-col gap-4">
+        <h1 className="text-xl font-medium">
+          加入{'organizationName' in data ? data.organizationName : data.workspaceName}
+        </h1>
+        <p>
+          {data.inviterName} 邀请你成为{data.role === 'admin' ? '管理员' : '成员'}
+        </p>
+        {email ? (
+          <>
+            <p className="break-all">{email}</p>
+            <Notice error={accept.error} />
+            <Button variant="primary" disabled={accept.isPending} onClick={() => accept.mutate()}>
+              接受邀请
+            </Button>
+          </>
+        ) : (
+          <Button
+            variant="primary"
+            onClick={() => location.assign(base + '/sign-in?next=' + encodeURIComponent(path))}
+          >
+            登录后加入
+          </Button>
+        )}
+        <Button disabled={accept.isPending} onClick={() => location.replace(base + '/')}>
+          暂不加入
+        </Button>
+      </section>
+    </main>
   )
 }

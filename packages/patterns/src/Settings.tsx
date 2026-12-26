@@ -1,10 +1,9 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Account, type Bot, type Environment } from '@mikka/client'
+import { type Account, type Bot, type Environment } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Plus } from 'lucide-react'
 import { EnvironmentList } from './EnvironmentList'
-import { localZone, Notice, useIntentKey, useMedia, type PersonalPreferencesController } from './controls'
+import { useMedia, type PersonalPreferencesController } from './controls'
 import { AccountPanel, AppearancePanel, PreferencesPanel, ShortcutsPanel } from './settings/PersonalPanels'
 import {
   BillingUsagePanel,
@@ -256,7 +255,7 @@ function renderSettingsSection(
     case 'models':
       return <ModelsPanel scope={scope} workspaceId={workspaceId} />
     case 'integrations':
-      return <IntegrationsPanel scope={scope} workspaceId={workspaceId} />
+      return <IntegrationsPanel scope={scope} workspaceId={workspaceId} email={account.accounts[0].email} />
     case 'billing':
       return <BillingUsagePanel scope={scope} workspaceId={workspaceId} />
     case 'environments':
@@ -347,53 +346,6 @@ export function Settings(props: SettingsProps) {
             {renderSettingsSection(activeSection, setSection, props)}
           </div>
         )}
-      </div>
-    </div>
-  )
-}
-
-export function Suggestions({ scope }: { scope: string }) {
-  const key = [scope, 'suggestions']
-  const client = useQueryClient()
-  const intents = useIntentKey()
-  const list = useQuery({ queryKey: key, queryFn: ({ signal }) => api.suggestions(signal) })
-  const refresh = useMutation({
-    mutationFn: () => api.refreshSuggestions(localZone(), 'zh-CN', intents.keyFor('suggestions')),
-    onSuccess: async (data) => {
-      intents.clear('suggestions')
-      await client.cancelQueries({ queryKey: key })
-      client.setQueryData(key, data)
-    },
-  })
-  return (
-    <div className="overflow-y-auto h-full">
-      <div className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
-        <div className="flex justify-between items-center">
-          <h1 className="text-xl font-semibold">今日建议</h1>
-          <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
-            {refresh.isPending ? '正在刷新…' : '刷新建议'}
-          </Button>
-        </div>
-        <Notice error={list.error ?? refresh.error} retry={list.refetch} />
-        {list.isPending && <p role="status">加载中…</p>}
-        {list.data?.groups.length === 0 && <p className="text-muted-foreground">今天暂无建议</p>}
-        {!list.error &&
-          list.data?.groups.map((g) => (
-            <section key={g.source} className="flex flex-col gap-2">
-              <h2 className="text-muted-foreground">{g.source}</h2>
-              {g.items.map((i) => (
-                <p key={i.id} className="py-3 border-t wrap-anywhere">
-                  {i.url && i.url.startsWith('https://') ? (
-                    <a href={i.url} rel="noreferrer" target="_blank" className="hover:underline">
-                      {i.title}
-                    </a>
-                  ) : (
-                    i.title
-                  )}
-                </p>
-              ))}
-            </section>
-          ))}
       </div>
     </div>
   )

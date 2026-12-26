@@ -1,16 +1,26 @@
 import * as z from 'zod/mini'
 
 // Public projections at Mikka 3ba09f6. Strip unconsumed fields at the network boundary.
+export const revisions = z.optional(z.record(z.string(), z.number()))
+export const serverLabel = z.object({ url: z.string(), cloud: z.boolean(), name: z.nullable(z.string()) })
 const workspace = z.object({ id: z.uuid(), name: z.string(), kind: z.enum(['personal', 'team']) })
 export const switcher = z
   .object({
     currentAccountId: z.string().check(z.minLength(1)),
     workspace,
     accounts: z
-      .array(z.object({ id: z.string(), email: z.string(), choices: z.array(workspace) }))
+      .array(
+        z.object({
+          id: z.string(),
+          email: z.string(),
+          choices: z.array(workspace),
+          server: z.optional(serverLabel),
+        }),
+      )
       .check(z.minLength(1)),
   })
   .check(z.refine((value) => value.accounts[0]?.id === value.currentAccountId))
+export const workspaceResult = z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.uuid() }) })
 export type Account = z.infer<typeof switcher>
 
 export const bot = z.object({
@@ -56,20 +66,35 @@ export const message = z.object({
 })
 export type Message = z.infer<typeof message>
 const artifact = z.object({ id: z.string(), title: z.string(), kind: z.string(), latestVersion: z.number() })
-export const chat = z.object({
-  metadataRefresh: z.optional(z.boolean()),
-  after: z.optional(z.number()),
-  baseCursor: z.optional(z.number()),
-  continuation: z.optional(z.object({ after: z.number(), prefix: z.string(), cursor: z.number() })),
+const chatState = {
   botId: z.uuid(),
   enabled: z.boolean(),
   working: z.boolean(),
   error: z.nullable(z.string()),
+}
+const chatVersion = z.string().check(z.regex(/^[0-9a-f]{32}$/))
+const artifacts = z.record(z.string(), artifact)
+const chat = z.object({
+  ...chatState,
+  version: z.optional(chatVersion),
+  metadataRefresh: z.optional(z.boolean()),
+  after: z.optional(z.number()),
+  baseCursor: z.optional(z.number()),
+  continuation: z.optional(z.object({ after: z.number(), prefix: z.string(), cursor: z.number() })),
   items: z.array(message),
-  artifacts: z.record(z.string(), artifact),
+  artifacts,
   historyBefore: z.nullish(z.number()),
 })
 export type Chat = z.infer<typeof chat>
+export const chatPoll = z.union([
+  chat,
+  z.object({
+    ...chatState,
+    unchanged: z.literal(true),
+    version: chatVersion,
+    metadata: z.object({ artifacts }),
+  }),
+])
 export const commands = z.object({
   commands: z.array(
     z.object({
@@ -81,7 +106,7 @@ export const commands = z.object({
 })
 export type Command = z.infer<typeof commands>['commands'][number]
 const option = z.object({
-  id: z.string(),
+  id: z.string().check(z.minLength(1)),
   name: z.string(),
   entryId: z.optional(z.string()),
   available: z.optional(z.boolean()),
@@ -89,7 +114,16 @@ const option = z.object({
   route: z.optional(z.object({ label: z.optional(z.string()) })),
 })
 export const modelMenu = z.object({
-  current: option,
+  current: z.union([
+    option,
+    z.object({
+      kind: z.literal('none'),
+      id: z.literal(''),
+      modelId: z.literal(''),
+      provider: z.literal(''),
+      available: z.literal(false),
+    }),
+  ]),
   groups: z.array(z.object({ options: z.array(option) })),
 })
 export const modelOrder = z.object({

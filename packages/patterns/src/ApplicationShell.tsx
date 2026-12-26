@@ -1,9 +1,23 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { api, isUpgradeRequired, type Account, type ThreadRow } from '@mikka/client'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react-router'
+import { Auth, BrowserLogin, LOADING_FALLBACK } from './AuthControls'
+import {
+  api,
+  ApiError,
+  isUpgradeRequired,
+  browserLogin,
+  selectedWebServer,
+  isSiteLink,
+  isDesktop,
+  localDeviceSetup,
+  onSessionChanged,
+  type Account,
+  type ThreadRow,
+} from '@mikka/client'
 import { SplitView } from '@mikka/ui'
-import { Auth, Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
+import { SendKeyContext } from './usePersonalPreferences'
+import { Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
 import { ConversationPanes } from './ConversationPanes'
 import { EnvironmentList } from './EnvironmentList'
 import { NavigationSidebar } from './NavigationSidebar'
@@ -20,34 +34,33 @@ import {
   type TabState,
   type WorkspaceController,
 } from './useWorkspaceController'
+import { DesktopOffline } from './DesktopOffline'
+import { LinkedThread, WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
-const Suggestions = lazy(() => import('./Settings').then((m) => ({ default: m.Suggestions })))
+const Inbox = lazy(() => import('./Inbox'))
 const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
 const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Planning })))
 
 export function ApplicationShell() {
-  const expectedUser = useRef<string | null>(null)
+  const { pathname } = useLocation()
+  const base = useRouter().basepath.replace(/\/$/, '')
+  const siteOnly = isSiteLink()
+  const reloadSite = siteOnly && selectedWebServer()
+  useEffect(() => {
+    if (reloadSite) location.reload()
+  }, [reloadSite])
+  const login = isDesktop() ? null : browserLogin(pathname, location.search, base)
   const [upgradeError, setUpgradeError] = useState<unknown>(null)
-  const session = useQuery({
-    queryKey: ['account'],
-    queryFn: async ({ signal }) => {
-      const current = await api.account(signal)
-      signal.throwIfAborted()
-      if (expectedUser.current && current && current.currentAccountId !== expectedUser.current)
-        throw new Error('The active account did not match the login response')
-      expectedUser.current = null
-      return current
-    },
-  })
-  const account = session.data
-  const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : undefined
-  const preferences = usePersonalPreferences(scope, account?.workspace.id)
   const client = useQueryClient()
-  const navigate = useNavigate()
 
   useEffect(() => {
+    const unsubscribe = onSessionChanged(() => {
+      void client.cancelQueries()
+      client.setQueryData(['account'], null)
+      void client.resetQueries({ queryKey: ['account'] })
+    })
     const check = (error: unknown) => {
       if (!isUpgradeRequired(error)) return
       void client.cancelQueries()
@@ -60,33 +73,87 @@ export function ApplicationShell() {
       if (event.type === 'updated' && event.action.type === 'error') check(event.action.error)
     })
     return () => {
+      unsubscribe?.()
       unsubQuery()
       unsubMutation()
     }
   }, [client])
 
-  if (upgradeError || isUpgradeRequired(session.error)) {
+  if (upgradeError) {
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">
         <div className="flex max-w-84 flex-col gap-4 rounded-xl border bg-card p-6">
           <h1 className="text-lg font-semibold">需要更新客户端</h1>
-          <Notice error={upgradeError ?? session.error} />
+          <Notice error={upgradeError} />
         </div>
       </main>
     )
   }
 
+  // A history entry can outlive the account that opened this document.
+  if (reloadSite) return LOADING_FALLBACK
+  if (login?.kind === 'invalid')
+    return (
+      <main role="alert" className="p-6">
+        登录请求无效或邀请已过期。
+      </main>
+    )
+  if (login)
+    return (
+      <BrowserLogin base={base} key={login.path} login={login} register={pathname.endsWith('/sign-up')} />
+    )
+  return <WorkspaceSession siteOnly={siteOnly} />
+}
+
+function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
+  const slug = useMatches({ select: (matches) => (matches.at(-1)?.params as { slug?: string })?.slug })
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const expectedUser = useRef<string | null>(null)
+  const session = useQuery({
+    queryKey: ['account'],
+    networkMode: isDesktop() ? 'always' : 'online',
+    queryFn: async ({ signal }) => {
+      const current = await api.account(signal)
+      signal.throwIfAborted()
+      if (expectedUser.current && current && current.currentAccountId !== expectedUser.current)
+        throw new Error('The active account did not match the login response')
+      expectedUser.current = null
+      return current
+    },
+  })
+  // Main can start offline while Chromium already reports that it is online.
+  const { isError, refetch } = session
+  useEffect(() => {
+    if (!isDesktop() || !isError) return
+    const retry = () => void refetch({ cancelRefetch: false })
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [isError, refetch])
+  const account = session.data
+  const setup = localDeviceSetup()
+  const { mutate: register } = useMutation({ mutationKey: ['localDeviceSetup'], mutationFn: setup })
+  useEffect(() => {
+    if (account?.currentAccountId && setup) register()
+  }, [account?.currentAccountId, register, setup])
+  const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : undefined
+  const preferences = usePersonalPreferences(scope, account ?? undefined)
+  if (
+    isDesktop() &&
+    account === undefined &&
+    session.error instanceof ApiError &&
+    session.error.status === 503 &&
+    session.error.code === 'desktop_backend_unavailable'
+  ) {
+    const card = document.getElementById('desktop-offline')?.shadowRoot
+    if (card) return <DesktopOffline card={card} retry={refetch} />
+  }
   const failure = session.error && (
     <main className="p-6">
       <Notice error={session.error} retry={session.refetch} />
     </main>
   )
-  if (session.isPending)
-    return (
-      <main className="p-6" role="status">
-        正在打开 Mikka…
-      </main>
-    )
+  if (session.isPending) return LOADING_FALLBACK
   async function signedIn(user: string) {
     await client.cancelQueries()
     expectedUser.current = user
@@ -98,11 +165,20 @@ export function ApplicationShell() {
     client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['account'] })
   }
-  if (!account || !scope) return failure ?? <Auth done={signedIn} />
+  if (!account || !scope) return failure ?? <Auth siteOnly={siteOnly} done={signedIn} />
   return (
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>
-        failure ?? (
+        failure ??
+        (slug || tabState.linkedWorkspace !== undefined ? (
+          <WorkspaceLink
+            key={slug ?? tabState.linkedWorkspace?.id}
+            slug={slug}
+            destination={tabState.linkedWorkspace}
+            account={account}
+            drafts={drafts}
+          />
+        ) : (
           <Workspace
             scope={scope}
             account={account}
@@ -113,7 +189,7 @@ export function ApplicationShell() {
             scheduleActions={scheduleActions}
             tabState={tabState}
           />
-        )
+        ))
       }
     </WorkspaceState>
   )
@@ -136,15 +212,9 @@ function WorkspaceState({
 }) {
   const [drafts, setDrafts] = useState<Drafts>({})
   const scheduleActions = useScheduleActions(scope, workspace)
-  const tabState = useWorkspaceTabs(scope)
+  const tabState = useWorkspaceTabs(scope, workspace)
   return children(drafts, setDrafts, scheduleActions, tabState)
 }
-
-const LOADING_FALLBACK = (
-  <p role="status" className="p-6 text-muted-foreground">
-    正在加载…
-  </p>
-)
 
 function WorkspaceConversation({
   scope,
@@ -218,6 +288,8 @@ function WorkspaceScreen({
   ctrl: WorkspaceController
 }) {
   const { active } = ctrl
+  if (tabState.resource?.directoryId)
+    return <LinkedThread scope={scope} directoryId={tabState.resource.directoryId} />
   if (active === 'settings')
     return (
       <Suspense fallback={LOADING_FALLBACK}>
@@ -286,10 +358,15 @@ function WorkspaceScreen({
         </div>
       </div>
     )
-  if (active === 'suggestions')
+  if (active === 'inbox' || active === 'suggestions')
     return (
       <Suspense fallback={LOADING_FALLBACK}>
-        <Suggestions scope={scope} />
+        <Inbox
+          scope={scope}
+          workspace={ctrl.workspace}
+          open={ctrl.select}
+          suggestions={active === 'suggestions'}
+        />
       </Suspense>
     )
   return <WorkspaceConversation scope={scope} account={account} drafts={drafts} ctrl={ctrl} />
@@ -353,15 +430,17 @@ function Workspace({
         <main className="min-w-0 flex flex-col h-full bg-background text-foreground">
           <WorkspaceHeader scope={scope} tabState={tabState} ctrl={ctrl} />
           <div className="flex-1 min-h-0">
-            <WorkspaceScreen
-              scope={scope}
-              account={account}
-              preferences={preferences}
-              drafts={drafts}
-              scheduleActions={scheduleActions}
-              tabState={tabState}
-              ctrl={ctrl}
-            />
+            <SendKeyContext value={preferences.sendKey}>
+              <WorkspaceScreen
+                scope={scope}
+                account={account}
+                preferences={preferences}
+                drafts={drafts}
+                scheduleActions={scheduleActions}
+                tabState={tabState}
+                ctrl={ctrl}
+              />
+            </SendKeyContext>
           </div>
         </main>
       </SplitView>
