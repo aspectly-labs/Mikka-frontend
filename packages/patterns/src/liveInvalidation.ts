@@ -70,7 +70,7 @@ export function shouldInvalidateWorkspaceQuery({
   scope: string
   workspace: string
   events: readonly WorkspaceLiveEvent[]
-  getChat: () => Pick<Chat, 'artifacts'> | undefined
+  getChat: () => Pick<Chat, 'artifacts' | 'sources'> | undefined
   getTaskList: () => TaskList | undefined
   getThreadDetail: (id: unknown) => Detail | undefined
   findThreadDetailByRun: (id: unknown) => Detail | undefined
@@ -125,12 +125,13 @@ export function shouldInvalidateWorkspaceQuery({
   if (key === 'bots' || key === 'environments' || key === 'archivedBots' || key === 'botDetail')
     return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
   if (key === 'chat')
-    return events.some(
-      (e) =>
-        e.kind === 'bot_chat' ||
-        e.kind === 'coordinator_session' ||
-        (e.kind === 'artifact' && getChat()?.artifacts[e.id]?.id === e.id),
-    )
+    return events.some((e) => {
+      if (e.kind === 'bot_chat' || e.kind === 'coordinator_session') return true
+      if (e.kind === 'artifact') return getChat()?.artifacts[e.id]?.id === e.id
+      if (!['issue_document', 'issue_members', 'issue_relations'].includes(e.kind)) return false
+      const source = getChat()?.sources[e.id]
+      return source === null || source?.kind === 'issue'
+    })
   if (FACTORY_TASK_KEYS.has(key))
     return events.some(
       (e) => (e.kind === 'factory_task' && (!id || !e.id || e.id === id)) || matchesIssueOrFactoryEvent(e),

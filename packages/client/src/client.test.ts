@@ -11,7 +11,7 @@ import {
 import { appendText, pendingTurn, send } from './stream'
 import { modelMenu, switcher } from './contracts'
 
-const previous: Chat = {
+const previous = {
   botId: 'a',
   working: true,
   enabled: true,
@@ -26,7 +26,7 @@ const previous: Chat = {
     tools: [],
     createdAt: '',
   })),
-}
+} satisfies Chat
 it('keeps streamed text visible through a user echo and drops it after the matching reply', () => {
   const person = { ...previous.items[0], submissionId: 'turn' }
   const assistant = { ...previous.items[1], from: 'coordinator' as const, text: 'Hello!' }
@@ -150,7 +150,7 @@ describe('Stripe client contract', () => {
       [botId],
       [botId, version, { ...continuation, artifactIds: [artifactId], sourceIds: [sourceId] }],
     ])
-    expect(next).toEqual({ ...first, ...state, artifacts: {}, sources: {} })
+    expect(next).toEqual({ ...first, ...state, artifacts: {}, sources: { [sourceId]: null } })
     expect(next.items).toBe(page.items)
     expect(() => reconcile(undefined, unchanged)).toThrow()
     expect(() => reconcile(page, { ...unchanged, version: 'c'.repeat(32) })).toThrow()
