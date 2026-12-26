@@ -2,6 +2,7 @@ import {
   array as a,
   boolean,
   enum as en,
+  extend,
   literal as lit,
   nullable as nul,
   nullish as nsh,
@@ -340,19 +341,7 @@ export type McpServer = Infer<typeof mcpServer>
 export const mcpList = o({ servers: a(mcpServer), count: num })
 
 export const mcpConnectionSearch = o({
-  servers: a(
-    o({
-      id: uuid,
-      name: str,
-      url: nsh(str),
-      transport: en(['http', 'sse', 'stdio']),
-      enabled: bool,
-      revision: num,
-      authKind: en(['header', 'none', 'env', 'oauth']),
-      createdAt: str,
-      environmentIds: a(uuid),
-    }),
-  ),
+  servers: a(extend(mcpServer, { environmentIds: a(uuid) })),
   count: num,
 })
 export type McpConnectionSearchItem = Infer<typeof mcpConnectionSearch>['servers'][number]
