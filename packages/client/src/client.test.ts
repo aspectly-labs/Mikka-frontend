@@ -121,6 +121,39 @@ describe('Stripe client contract', () => {
     vi.unstubAllGlobals()
   })
 
+  it('polls only the loaded bot version and refreshes live state and artifact access without replacing pages', async () => {
+    const botId = crypto.randomUUID(),
+      artifactId = crypto.randomUUID()
+    const version = 'a'.repeat(32)
+    const continuation = { after: 1, cursor: 2, prefix: 'b'.repeat(32) }
+    const first = {
+      ...previous,
+      botId,
+      version,
+      continuation,
+      historyBefore: 1,
+      artifacts: { [artifactId]: { id: artifactId, title: 'note', kind: 'text', latestVersion: 1 } },
+    }
+    const state = { botId, version, enabled: false, working: false, error: 'interrupted' }
+    const unchanged = { ...state, unchanged: true as const, metadata: { artifacts: {} } }
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: first } }))
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: unchanged } }))
+    vi.stubGlobal('fetch', request)
+    const page = await api.history(botId)
+    const next = await api.history(botId, undefined, page)
+    expect(request.mock.calls.map(([, init]) => JSON.parse(init.body).args)).toEqual([
+      [botId],
+      [botId, version, { ...continuation, artifactIds: [artifactId] }],
+    ])
+    expect(next).toEqual({ ...first, ...state, artifacts: {} })
+    expect(next.items).toBe(page.items)
+    expect(() => reconcile(undefined, unchanged)).toThrow()
+    expect(() => reconcile(page, { ...unchanged, version: 'c'.repeat(32) })).toThrow()
+    expect(() => reconcile(page, { ...unchanged, botId: crypto.randomUUID() })).toThrow()
+  })
+
   it('preserves the request ID from Eve on a submission conflict', async () => {
     vi.stubGlobal('fetch', async () =>
       Response.json({ code: 'submissionConflict' }, { status: 400, headers: { 'X-Request-Id': 'eve-1' } }),

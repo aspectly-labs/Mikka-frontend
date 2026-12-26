@@ -4,10 +4,16 @@ import { ApiError, isUpgradeRequired } from './error'
 import { selectedWebServer, webTransport } from './servers'
 import * as work from './thread'
 import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
-import { bot, chat, commands, environments, message, modelMenu, modelOrder, switcher } from './contracts'
+import { bot, chatPoll, commands, environments, message, modelMenu, modelOrder, switcher } from './contracts'
 import { mutateRpc, request, rest, rpc } from './transport'
 
-export function reconcile(previous: Chat | undefined, next: Chat) {
+export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatPoll>): Chat {
+  if ('unchanged' in next) {
+    if (!previous?.continuation || previous.botId !== next.botId || previous.version !== next.version)
+      throw new ApiError(409)
+    const { unchanged: _, metadata, ...state } = next
+    return { ...previous, ...state, artifacts: metadata.artifacts }
+  }
   if (next.after === undefined) return next
   if (
     !previous?.continuation ||
@@ -402,17 +408,18 @@ export const coreApi = {
     ),
   async history(id: string, signal?: AbortSignal, previous?: Chat) {
     const artifactIds = Object.keys(previous?.artifacts ?? {})
-    const args =
-      previous?.continuation && artifactIds.length <= 400
-        ? [id, { $mikka: 'undefined' }, { ...previous.continuation, artifactIds }]
-        : [id]
+    const held =
+      previous?.botId === id && previous.continuation && artifactIds.length <= 400 ? previous : undefined
+    const args = held
+      ? [id, held.version ?? { $mikka: 'undefined' }, { ...held.continuation, artifactIds }]
+      : [id]
     const result = await rpc(
-      z.object({ chat: chat.check(z.refine((view) => view.botId === id)) }),
+      z.object({ chat: chatPoll.check(z.refine((view) => view.botId === id)) }),
       'coordinator.syncCoordinatorChat',
       args,
       signal,
     )
-    return reconcile(previous, result.chat)
+    return reconcile(held, result.chat)
   },
   older: (id: string, before: number, signal?: AbortSignal) =>
     rpc(
