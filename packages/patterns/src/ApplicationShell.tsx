@@ -6,6 +6,8 @@ import {
   api,
   isUpgradeRequired,
   browserLogin,
+  selectedWebServer,
+  isSiteLink,
   isDesktop,
   localDeviceSetup,
   onSessionChanged,
@@ -41,6 +43,11 @@ const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Plann
 export function ApplicationShell() {
   const { pathname } = useLocation()
   const base = useRouter().basepath.replace(/\/$/, '')
+  const siteOnly = isSiteLink()
+  const reloadSite = siteOnly && selectedWebServer()
+  useEffect(() => {
+    if (reloadSite) location.reload()
+  }, [reloadSite])
   const login = isDesktop() ? null : browserLogin(pathname, location.search, base)
   const [upgradeError, setUpgradeError] = useState<unknown>(null)
   const client = useQueryClient()
@@ -80,6 +87,8 @@ export function ApplicationShell() {
     )
   }
 
+  // A history entry can outlive the account that opened this document.
+  if (reloadSite) return LOADING_FALLBACK
   if (login?.kind === 'invalid')
     return (
       <main role="alert" className="p-6">
@@ -90,10 +99,10 @@ export function ApplicationShell() {
     return (
       <BrowserLogin base={base} key={login.path} login={login} register={pathname.endsWith('/sign-up')} />
     )
-  return <WorkspaceSession />
+  return <WorkspaceSession siteOnly={siteOnly} />
 }
 
-function WorkspaceSession() {
+function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
   const slug = useMatches({ select: (matches) => (matches.at(-1)?.params as { slug?: string })?.slug })
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -142,7 +151,7 @@ function WorkspaceSession() {
     client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['account'] })
   }
-  if (!account || !scope) return failure ?? <Auth done={signedIn} />
+  if (!account || !scope) return failure ?? <Auth siteOnly={siteOnly} done={signedIn} />
   return (
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>

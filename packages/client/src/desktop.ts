@@ -219,6 +219,8 @@ function handoff(query: URLSearchParams) {
   } as const
 }
 
+const slackReturn =
+  /^\/api\/integrations\/slack\/connect\?intent=[A-Za-z0-9_-]{43}(?:&settings=(?:connections|integrations))?$/
 const invitation = /^\/(invite|organization-invite)\/([a-f0-9]{64})$/
 
 export function browserLogin(pathname: string, search: string, base = '') {
@@ -252,7 +254,8 @@ export function browserLogin(pathname: string, search: string, base = '') {
   const targets = query.getAll('next')
   const next = targets.length === 1 ? targets[0] : '/'
   // API destinations stay under the backend mount even when the UI is served at /.
-  if (next === '/api/integrations/composio/callback') return { kind: 'login', path: '/mikka' + next } as const
+  if (next === '/api/integrations/composio/callback' || (path === '/sign-in' && slackReturn.test(next)))
+    return { kind: 'login', path: '/mikka' + next } as const
   const allowed = invitation.test(next) || /^\/(?:settings)?(?:\?[\w&=:%.-]+)?$/.test(next)
   return { kind: 'login', path: base + (allowed ? next : '/') } as const
 }

@@ -32,6 +32,7 @@ export type ServerControls = {
 
 type Remote = Pick<ServerInfo, 'url' | 'name' | 'version' | 'signIn'>
 type Directory = {
+  siteLinkKind(url: URL): 'authentication' | 'github' | null
   readConnectedFrame(path: string, signal: AbortSignal): Promise<string>
   openConnectedAsset(path: string, kind: 'frame' | 'download'): Promise<void>
   liveAllowed(url: string): boolean
@@ -55,6 +56,7 @@ type Directory = {
 const installed = Symbol.for('mikka.web.server-transport')
 type Browser = typeof globalThis & { [installed]?: ((response: Response) => boolean) & Directory }
 export const webTransport = () => (globalThis as Browser)[installed]
+export const isSiteLink = () => Boolean(webTransport()?.siteLinkKind(new URL(location.href)))
 
 export function selectedWebServer() {
   const snapshot = webTransport()?.getSnapshot()
