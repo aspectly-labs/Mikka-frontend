@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Account, type Bot, type Chat, type Detail, type Environment } from '@mikka/client'
+import { api, type Bot, type Chat, type Detail, type Environment } from '@mikka/client'
 import { Button, Input, SectionTabs } from '@mikka/ui'
 import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
@@ -162,7 +162,7 @@ type ThreadInspectorTabsProps = {
   scope: string
   threadId: string
   history: Detail
-  workspaceId?: string
+  workspaceId: string
 }
 
 function ThreadInspectorTabs({ scope, threadId, history, workspaceId }: ThreadInspectorTabsProps) {
@@ -174,11 +174,6 @@ function ThreadInspectorTabs({ scope, threadId, history, workspaceId }: ThreadIn
   }
   const owned = Boolean(history.thread.ownedByCurrentUser)
   const latestRunId = history.thread.latestRunId
-  const list = useQuery({
-    queryKey: [scope, 'pulls', threadId],
-    queryFn: ({ signal }) => api.pulls(threadId, signal),
-    enabled: owned,
-  })
   const filesQuery = useQuery({
     queryKey: [scope, 'threadFiles', latestRunId],
     queryFn: ({ signal }) => api.threadFiles(latestRunId, signal),
@@ -205,17 +200,7 @@ function ThreadInspectorTabs({ scope, threadId, history, workspaceId }: ThreadIn
         : threadDiffs.length
 
   const overview = (
-    <InspectorOverviewTab
-      scope={scope}
-      threadId={threadId}
-      history={history}
-      owned={owned}
-      workspaceId={workspaceId}
-      pulls={list.data}
-      pullsError={list.error}
-      pullsPending={list.isPending}
-      refetchPulls={() => void list.refetch()}
-    />
+    <InspectorOverviewTab scope={scope} threadId={threadId} history={history} workspaceId={workspaceId} />
   )
   const diff = (
     <InspectorDiffTab
@@ -275,6 +260,7 @@ function ThreadInspectorTabs({ scope, threadId, history, workspaceId }: ThreadIn
 
 export function ContextPanel({
   scope,
+  workspaceId,
   threadId,
   bot,
   environments,
@@ -284,6 +270,7 @@ export function ContextPanel({
   summary,
 }: {
   scope: string
+  workspaceId: string
   threadId?: string
   bot?: Bot
   environments: Environment[]
@@ -295,7 +282,6 @@ export function ContextPanel({
   const [term, setTerm] = useState('')
   const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
   const env = environments.find((e) => e.id === bot?.environmentId)
-  const accountQuery = useQuery<Account | null>({ queryKey: ['account'], enabled: false })
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
   const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
   const isThreadInspector = Boolean(summary && threadId && !history.error && history.data)
@@ -349,7 +335,7 @@ export function ContextPanel({
                 scope={scope}
                 threadId={threadId}
                 history={history.data}
-                workspaceId={accountQuery.data?.workspace.id}
+                workspaceId={workspaceId}
               />
             )}
           </>

@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Detail, type FactoryActivityData, type FactoryPublicStage, type Pull } from '@mikka/client'
+import { api, type Detail, type FactoryActivityData, type FactoryPublicStage } from '@mikka/client'
+import { useThreadFactory } from './FactoryFlow'
 import { History } from 'lucide-react'
 import { Notice } from './controls'
 import {
@@ -8,7 +9,6 @@ import {
   factoryStageLabel,
   projectWarpFactory,
   stageLabels,
-  type PullsReadState,
 } from './FactoryProjection'
 import { InspectorPullsSection } from './InspectorPullsTab'
 
@@ -171,65 +171,33 @@ export function InspectorOverviewTab({
   scope,
   threadId,
   history,
-  owned,
   workspaceId,
-  pulls,
-  pullsError,
-  pullsPending,
-  refetchPulls,
 }: {
   scope: string
   threadId: string
   history: Detail
-  owned: boolean
-  workspaceId?: string
-  pulls: Pull[] | null | undefined
-  pullsError: unknown
-  pullsPending: boolean
-  refetchPulls: () => void
+  workspaceId: string
 }) {
-  const directFactoryTaskId = history.thread.factoryTaskId ?? undefined
-  const directIssueId = history.thread.issueId
-  const threadIssueQuery = useQuery({
-    queryKey: [scope, 'threadIssue', threadId],
-    queryFn: ({ signal }) => api.threadIssue(threadId, signal),
-    enabled: owned && !directFactoryTaskId && directIssueId === undefined,
-    retry: false,
-  })
-  const issueId =
-    directIssueId === undefined && !threadIssueQuery.error ? threadIssueQuery.data : directIssueId
-  const presentation = useQuery({
-    queryKey: [scope, 'taskPresentation', issueId],
-    queryFn: ({ signal }) => api.taskPresentationForIssue(workspaceId!, issueId!, signal),
-    enabled: owned && !directFactoryTaskId && Boolean(issueId && workspaceId),
-    retry: false,
-  })
-  const factoryTaskId =
-    directFactoryTaskId ?? (presentation.error ? undefined : presentation.data?.factoryTaskId)
-  const factoryFlowQuery = useQuery({
-    queryKey: [scope, 'factoryFlow', factoryTaskId],
-    queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
-    enabled: owned && Boolean(factoryTaskId),
-    retry: false,
-  })
+  const owned = history.thread.ownedByCurrentUser
+  const { factoryTaskId, pulls, projection } = useThreadFactory(
+    scope,
+    workspaceId,
+    threadId,
+    history.thread,
+    'inspector',
+  )
   const activityQuery = useQuery({
     queryKey: [scope, 'factoryActivity', factoryTaskId],
     queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
     enabled: owned && Boolean(factoryTaskId),
     retry: false,
   })
-  const pullsState: PullsReadState =
-    !owned || pullsError || pulls === null ? 'unavailable' : pullsPending ? 'loading' : 'ready'
-  const serverFlow =
-    (!factoryFlowQuery.error ? factoryFlowQuery.data : null) ??
-    (!activityQuery.error ? activityQuery.data?.task : null) ??
-    null
   const flow = projectWarpFactory(
     history,
-    !owned || pullsError ? null : pulls,
-    pullsState,
-    owned ? serverFlow : null,
-    !owned || presentation.error ? null : presentation.data,
+    projection.pulls,
+    projection.pullsState,
+    projection.serverFlow ?? (owned && !activityQuery.error ? activityQuery.data?.task : null),
+    projection.presentation,
   )
   const working = flow.working || ACTIVE_THREAD_STATUSES.has(history.thread.status)
 
@@ -267,10 +235,10 @@ export function InspectorOverviewTab({
         <InspectorPullsSection
           scope={scope}
           threadId={threadId}
-          pulls={pulls}
-          pullsError={pullsError}
-          pullsPending={pullsPending}
-          refetchPulls={refetchPulls}
+          pulls={pulls.data}
+          pullsError={pulls.error}
+          pullsPending={pulls.isPending}
+          refetchPulls={pulls.refetch}
         />
       )}
     </div>

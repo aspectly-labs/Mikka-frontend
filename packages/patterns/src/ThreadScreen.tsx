@@ -16,7 +16,7 @@ import { MessageRenderer } from './MessageRenderer'
 import { BotChat } from './BotChat'
 import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
 import type { ParsedDiffFile } from './DiffViewer'
-import { FactoryFlowBar } from './FactoryFlow'
+import { FactoryFlowBar, useThreadFactory } from './FactoryFlow'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { Notice, useIntentKey, type DiffView } from './controls'
 
@@ -61,39 +61,13 @@ function useWorkThreadData(threadId: string, scope: string, workspaceId: string)
     queryFn: ({ signal }) => api.thread(threadId, client.getQueryData<Detail>(key), signal),
   })
   const view = history.data
-  const pulls = useQuery({
-    queryKey: [scope, 'pulls', threadId],
-    queryFn: ({ signal }) => api.pulls(threadId, signal),
-    enabled: !!view?.thread.ownedByCurrentUser && !history.error,
-  })
-  const needsIssueLookup =
-    !!view &&
-    !view.thread.factoryTaskId &&
-    view.thread.issueId === undefined &&
-    view.thread.ownedByCurrentUser &&
-    !history.error
-  const threadIssue = useQuery({
-    queryKey: [scope, 'threadIssue', threadId],
-    queryFn: ({ signal }) => api.threadIssue(threadId, signal),
-    enabled: needsIssueLookup,
-    retry: false,
-  })
-  const issueId = needsIssueLookup && !threadIssue.error ? threadIssue.data : view?.thread.issueId
-  const presentation = useQuery({
-    queryKey: [scope, 'taskPresentation', issueId],
-    queryFn: ({ signal }) => api.taskPresentationForIssue(workspaceId, issueId!, signal),
-    enabled: !!issueId && !view?.thread.factoryTaskId && !!view?.thread.ownedByCurrentUser && !history.error,
-    retry: false,
-  })
-  const factoryTaskId =
-    view?.thread.factoryTaskId ?? (presentation.error ? undefined : presentation.data?.factoryTaskId)
-  const flowKey = [scope, 'factoryFlow', factoryTaskId]
-  const factoryFlow = useQuery({
-    queryKey: flowKey,
-    queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
-    enabled: !!factoryTaskId && !!view?.thread.ownedByCurrentUser && !history.error,
-    retry: false,
-  })
+  const { issueId, factoryTaskId, projection } = useThreadFactory(
+    scope,
+    workspaceId,
+    threadId,
+    history.error ? undefined : view?.thread,
+    'screen',
+  )
   async function invalidateFactory() {
     const tasks: Promise<unknown>[] = [
       client.invalidateQueries({ queryKey: key }),
@@ -103,7 +77,7 @@ function useWorkThreadData(threadId: string, scope: string, workspaceId: string)
       tasks.push(client.invalidateQueries({ queryKey: [scope, 'threadIssue', threadId] }))
     if (factoryTaskId) {
       tasks.push(
-        client.invalidateQueries({ queryKey: flowKey }),
+        client.invalidateQueries({ queryKey: [scope, 'factoryFlow', factoryTaskId] }),
         client.invalidateQueries({ queryKey: [scope, 'factoryActivity', factoryTaskId] }),
         client.invalidateQueries({ queryKey: [scope, 'factoryApproval', factoryTaskId] }),
         client.invalidateQueries({ queryKey: [scope, 'factoryQuestions', factoryTaskId] }),
@@ -113,7 +87,7 @@ function useWorkThreadData(threadId: string, scope: string, workspaceId: string)
     if (issueId) tasks.push(client.invalidateQueries({ queryKey: [scope, 'taskPresentation', issueId] }))
     await Promise.all(tasks)
   }
-  return [key, history, view, pulls, presentation, factoryFlow, invalidateFactory] as const
+  return [key, history, view, projection, invalidateFactory] as const
 }
 
 function useThreadScroll(rows: ReturnType<typeof threadMessages>) {
@@ -296,7 +270,7 @@ function renderThreadMessageList(
 
 function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
   const resolvedDiffView = useDiffView()
-  const [key, history, view, pulls, presentation, factoryFlow, invalidateFactory] = useWorkThreadData(
+  const [key, history, view, projection, invalidateFactory] = useWorkThreadData(
     threadId,
     scope,
     account.workspace.id,
@@ -315,20 +289,14 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     )
   const { thread } = view
   const working = ACTIVE_THREAD_STATUSES.has(thread.status)
-  const pullsState =
-    !thread.ownedByCurrentUser || pulls.error || pulls.data === null
-      ? 'unavailable'
-      : pulls.isPending
-        ? 'loading'
-        : 'ready'
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <FactoryFlowBar
         view={view}
-        pulls={!thread.ownedByCurrentUser || pulls.error ? null : pulls.data}
-        pullsState={pullsState}
-        serverFlow={!thread.ownedByCurrentUser || factoryFlow.error ? null : factoryFlow.data}
-        presentation={!thread.ownedByCurrentUser || presentation.error ? null : presentation.data}
+        pulls={projection.pulls}
+        pullsState={projection.pullsState}
+        serverFlow={projection.serverFlow}
+        presentation={projection.presentation}
         scope={scope}
         onMutated={invalidateFactory}
       />

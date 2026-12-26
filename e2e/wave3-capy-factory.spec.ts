@@ -922,6 +922,19 @@ test('Wave 3 Test 1: Live Warp Factory resolves via real agents.findThreadIssue 
   await expect(panel.locator('[data-slot="inspector-stage-badge"]')).toHaveText('方案')
   await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
 
+  // The thread stays open while the inspector is replaced by search or collapsed.
+  const reads = [getFindThreadIssueCalls(), getPresentationCalls()]
+  const search = panel.getByRole('searchbox', { name: '查找工作线程' })
+  await search.fill('Diff')
+  await expect(panel.locator('[data-slot="inspector-overview"]')).toHaveCount(0)
+  await search.fill('')
+  await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
+  await button(page, '线程上下文').click()
+  await expect(panel).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
+  expect([getFindThreadIssueCalls(), getPresentationCalls()]).toEqual(reads)
+
   const handoff = bar.locator('[data-slot="factory-handoff"]')
   await expect(handoff).toHaveAttribute('data-handoff-kind', 'spec_review')
   await expect(handoff.getByRole('button', { name: '批准方案', exact: true })).toBeVisible()
