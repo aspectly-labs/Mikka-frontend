@@ -9,6 +9,18 @@ const cursor = z.object({ id: z.uuid(), updatedAt: z.iso.datetime({ offset: true
 export type TaskCursor = z.infer<typeof cursor> | null
 
 const timestamp = z.iso.datetime({ offset: true })
+export const taskSearch = z.object({
+  source: z.literal('tasks'),
+  items: z.array(
+    z.object({
+      type: z.literal('task'),
+      id: z.uuid(),
+      title: z.string(),
+      identifier: z.nullable(z.string()),
+    }),
+  ),
+  nextCursor: z.nullable(z.string().check(z.regex(/^[A-Za-z0-9_-]{1,1024}$/))),
+})
 const wireTimestamp = z.union([
   timestamp,
   z.pipe(

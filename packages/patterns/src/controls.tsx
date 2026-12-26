@@ -223,8 +223,9 @@ export function openView(selection: RefObject<number>, show: (view: string) => v
 const noThreads: ThreadRow[] = []
 const directoryRows = ({ pages }: { pages: { items: ThreadRow[] }[] }) => pages.flatMap((page) => page.items)
 
-export function useDirectory(scope: string, filters?: Parameters<typeof api.directory>[2]) {
+export function useDirectory(scope: string, filters?: Parameters<typeof api.directory>[2], enabled = true) {
   const query = useInfiniteQuery({
+    enabled,
     queryKey: [scope, 'directory', filters],
     select: directoryRows,
     initialPageParam: null as Cursor,

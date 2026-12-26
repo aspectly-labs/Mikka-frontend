@@ -854,6 +854,154 @@ test('task details open by keyboard independently of the status picker', async (
   expect(detailIds).toEqual([id])
 })
 
+test('command search pages tasks and threads independently and opens an unlisted task', async ({ page }) => {
+  await mockWorkspace(page)
+  const task = {
+    id,
+    title: '远程任务',
+    status: 'todo',
+    issuedIdentifier: 'DEV-93',
+    stateId: directoryId,
+    revision: 1,
+    canSteer: true,
+  }
+  const cursor = { id: directoryId, kind: 'chat', at: new Date().toISOString(), pinned: false }
+  const reads: (string | null)[] = []
+  await page.route('**/mikka/api/search?*', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    expect(params.get('source')).toBe('tasks')
+    expect(params.get('workspaceId')).toBe(workspace.id)
+    expect(params.get('q')).toBe('DEV-93')
+    const next = params.get('cursor')
+    reads.push(next)
+    const hit = {
+      type: 'task',
+      title: task.title,
+      id,
+      identifier: task.issuedIdentifier,
+      timestamp: cursor.at,
+      status: 'todo',
+      priority: 'normal',
+    }
+    return route.fulfill({
+      json: {
+        source: 'tasks',
+        items: [next ? hit : { ...hit, id: directoryId, title: '另一任务' }],
+        nextCursor: next ? null : 'next_1',
+      },
+    })
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    const reply = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+    if (action === 'task-runs.listConversations' && args[0].search === 'DEV-93') {
+      if (!args[0].cursor)
+        return reply({
+          items: [{ kind: 'chat', id: directoryId, title: '会话', state: 'idle', unread: false }],
+          cursor,
+        })
+      expect(args[0].cursor).toEqual(cursor)
+      return reply({
+        items: [
+          { kind: 'run', id: directoryId, threadId: id, title: '关联工作线程', state: 'idle', unread: false },
+        ],
+        cursor: null,
+      })
+    }
+    if (action === 'issues.listWorkspaceTaskPage')
+      return reply({ workspaceId: workspace.id, reset: false, next: null, items: [] })
+    if (action === 'issue-states.getIssueStates')
+      return reply({ states: [{ id: directoryId, name: '待办', category: 'todo', isDefault: true }] })
+    if (action === 'issues.getIssue') {
+      expect(args).toEqual([id])
+      return reply({
+        issue: {
+          ...task,
+          metadata: { assignee: bot, delegate: null },
+          content: {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: '任务搜索成功' }] }],
+          },
+        },
+      })
+    }
+    return route.fallback()
+  })
+  await page.goto('/')
+  await button(page, '命令面板').click()
+  const box = page.getByRole('combobox', { name: '搜索命令与页面' })
+  await box.fill(' DEV-93 ')
+  await button(page, '加载更多线程').click()
+  await expect(page.getByRole('option', { name: /关联工作线程/ })).toBeVisible()
+  await button(page, '加载更多任务').click()
+  await page.getByRole('option', { name: /远程任务/ }).click()
+  await expect(page).toHaveURL(new RegExp('issue=' + id))
+  await expect(page.getByRole('dialog')).toContainText('任务搜索成功')
+  expect(reads).toEqual([null, 'next_1'])
+})
+
+test('command search isolates late results, denied pages and workspace changes', async ({ page }) => {
+  await mockWorkspace(page)
+  let resume!: () => void
+  const held = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  const scopes: string[] = []
+  await page.route('**/mikka/api/search?*', async (route) => {
+    const params = new URL(route.request().url()).searchParams
+    const q = params.get('q')
+    const scope = params.get('workspaceId')!
+    scopes.push(scope)
+    if (q === '旧') await held
+    if (params.has('cursor')) return route.fulfill({ status: 403, json: { error: 'searchAccessDenied' } })
+    const title = q === '旧' ? '旧结果' : scope === workspace.id ? '个人任务' : '团队任务'
+    const hit = {
+      type: 'task',
+      id,
+      title,
+      identifier: null,
+      timestamp: new Date().toISOString(),
+      status: 'todo',
+      priority: 'normal',
+    }
+    return route.fulfill({
+      json: { source: 'tasks', items: q === '空空' ? [] : [hit], nextCursor: q === '7' ? 'second' : null },
+    })
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'task-runs.listConversations' || !args[0].search) return route.fallback()
+    return route.fulfill({ json: { version: 1, ok: true, result: { items: [], cursor: null } } })
+  })
+  await page.goto('/')
+  const box = page.getByRole('combobox', { name: '搜索命令与页面' })
+  await button(page, '命令面板').click()
+  await box.fill('旧')
+  await expect.poll(() => scopes.length).toBe(1)
+  await box.fill('7')
+  const personal = page.getByRole('option', { name: /个人任务/ })
+  await expect(personal).toBeVisible()
+  resume()
+  await button(page, '加载更多任务').click()
+  await expect(page.getByText('没有此工作区的访问权限')).toBeVisible()
+  await expect(personal).toHaveCount(0)
+  await expect(page.getByText('旧结果')).toHaveCount(0)
+  await box.fill('空空')
+  await expect(page.getByText('未找到匹配的命令、任务或线程')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveValue('')
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(button(page, '切换工作区')).toContainText('研发工作区')
+  await button(page, '命令面板').click()
+  await box.fill('7')
+  await expect(page.getByRole('option', { name: /团队任务/ })).toBeVisible()
+  await expect(personal).toHaveCount(0)
+  expect(scopes.at(-1)).toBe(teamWorkspace.id)
+})
+
 const manualSchedule = {
   id,
   version: 1,

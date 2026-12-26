@@ -94,6 +94,7 @@ export function WorkspaceModals({
       )}
       {ctrl.modal === 'palette' && (
         <CommandPalette
+          workspace={ctrl.workspace}
           scope={scope}
           bots={ctrl.list}
           tabs={tabState.tabs.map((id) => ({ id, label: ctrl.title(id) }))}

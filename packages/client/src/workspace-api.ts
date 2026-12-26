@@ -53,6 +53,11 @@ export const workspaceApi = {
 
   receipt: (workspaceId: string, botId: string, requestId: string) =>
     rpc(plan.dispatchReceipt, 'issues.getDispatchedTaskReceipt', [{ workspaceId, botId, requestId }]),
+  searchTasks(workspaceId: string, q: string, cursor: string | null, signal: AbortSignal) {
+    const params = new URLSearchParams({ source: 'tasks', workspaceId, q })
+    if (cursor) params.set('cursor', cursor)
+    return rest(plan.taskSearch, 'search?' + params, { signal })
+  },
   tasks: (workspaceId: string, after: plan.TaskCursor, signal?: AbortSignal) =>
     rpc(plan.tasks(workspaceId), 'issues.listWorkspaceTaskPage', [{ workspaceId, after }], signal),
   taskDetail: (id: string, signal?: AbortSignal) => rpc(plan.taskDetail(id), 'issues.getIssue', [id], signal),

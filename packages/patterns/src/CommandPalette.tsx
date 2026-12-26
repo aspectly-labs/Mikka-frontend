@@ -1,6 +1,9 @@
-import { useMemo, useState } from 'react'
-import type { Bot as BotRecord } from '@mikka/client'
-import { CommandMenu, Modal } from '@mikka/ui'
+import { useEffect, useState } from 'react'
+import { api } from '@mikka/client'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { usePlanningSelection } from './schedule'
+import { taskCommand, threadCommand } from './commandRegistryBuilders'
+import { Button, CommandMenu, Modal } from '@mikka/ui'
 import {
   AppWindow,
   Bot,
@@ -24,14 +27,14 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
-import { useDirectory, type OpenView, type ShortcutAction } from './controls'
+import { Notice, useDirectory, type OpenView } from './controls'
 import {
   commandRegistry,
   filterCommands,
   groupCommands,
   type CommandIconId,
   type CommandItem,
-  type CommandSettingsSectionId,
+  type CommandRegistryContext,
 } from './commandRegistry'
 
 const COMMAND_ICONS: Record<CommandIconId, LucideIcon> = {
@@ -88,88 +91,104 @@ function toMenuSections(sections: { id: string; label: string; items: CommandIte
   }))
 }
 
+function useSearch(scope: string, workspace: string, q: string) {
+  const [settled, setSettled] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(q), 200)
+    return () => clearTimeout(timer)
+  }, [q])
+  const ready = !!q && settled === q
+  const threads = useDirectory(scope, { search: ready ? q : '', state: 'all', pullState: 'all' }, ready)
+  // parseSearchQuery accepts a single CJK character or a positive task number.
+  const eligible =
+    [...q].length > 1 ||
+    /^[1-9\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u.test(q)
+  const tasks = useInfiniteQuery({
+    queryKey: [scope, 'tasks', 'search', q],
+    enabled: ready && eligible,
+    gcTime: 0,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => api.searchTasks(workspace, q, pageParam, signal),
+    getNextPageParam: (page) => page.nextCursor,
+  })
+  const pending = !!q && (!ready || !threads.query.isFetchedAfterMount || tasks.isLoading)
+  return { threads, tasks, ready, pending }
+}
+
+type PaletteProps = Omit<CommandRegistryContext, 'actions' | 'threads'> &
+  Omit<CommandRegistryContext['actions'], 'openThread' | 'openView'> & {
+    workspace: string
+    scope: string
+    close: () => void
+    openView: OpenView
+  }
+
 export function CommandPalette({
+  workspace,
   scope,
   bots,
   tabs,
   shortcuts,
   dark,
   close,
-  createThread,
-  toggleSidebar,
-  toggleTheme,
-  openSettings,
-  openView,
-  openSettingsSection,
-}: {
-  scope: string
-  bots: Pick<BotRecord, 'id' | 'name' | 'coordinator'>[]
-  tabs: { id: string; label: string }[]
-  shortcuts: Partial<Record<ShortcutAction, string>>
-  dark: boolean
-  close: () => void
-  createThread: () => void
-  toggleSidebar: () => void
-  toggleTheme: () => void
-  openSettings: () => void
-  openView: OpenView
-  openSettingsSection: (section: CommandSettingsSectionId) => void
-}) {
+  ...actions
+}: PaletteProps) {
   const [query, setQuery] = useState('')
-  const { rows: directoryThreads } = useDirectory(scope)
-
-  const allCommands = useMemo(
-    () =>
-      commandRegistry({
-        actions: {
-          createThread,
-          toggleSidebar,
-          toggleTheme,
-          openSettings,
-          openView,
-          openSettingsSection,
-          openThread: openView,
-        },
-        shortcuts,
-        dark,
-        bots,
-        tabs,
-        threads: directoryThreads.slice(0, 12),
-      }),
-    [
-      createThread,
-      toggleSidebar,
-      toggleTheme,
-      openSettings,
-      openView,
-      openSettingsSection,
-      shortcuts,
-      dark,
-      bots,
-      tabs,
-      directoryThreads,
-    ],
-  )
-
-  const commandMap = useMemo(() => new Map(allCommands.map((item) => [item.id, item])), [allCommands])
   const trimmed = query.trim()
-  const filtered = useMemo(() => filterCommands(allCommands, trimmed), [allCommands, trimmed])
-  const sections = useMemo(() => {
-    if (!trimmed) return groupCommands(filtered)
-    return filtered.length ? [{ id: 'search', label: '匹配结果', items: filtered }] : []
-  }, [filtered, trimmed])
-  const menuSections = useMemo(() => toMenuSections(sections), [sections])
+  const { threads, tasks, ready, pending } = useSearch(scope, workspace, trimmed)
+  const [, openTask] = usePlanningSelection('issue')
+  const { rows: directoryThreads } = useDirectory(scope)
+  const commands = commandRegistry({
+    actions: { ...actions, openThread: actions.openView },
+    shortcuts,
+    dark,
+    bots,
+    tabs,
+    threads: ready && threads.query.isError ? [] : directoryThreads.slice(0, 12),
+  })
+  const commandMap = new Map(filterCommands(commands, trimmed).map((item) => [item.id, item]))
+  if (ready) {
+    // Server matches can come from associated metadata rather than the displayed title.
+    for (const row of threads.query.isFetchedAfterMount ? threads.rows : []) {
+      if (row.threadId && commandMap.has('tab:thread:' + row.threadId)) continue
+      const item = threadCommand(row, actions.openView)
+      commandMap.set(item.id, item)
+    }
+    if (tasks.isSuccess)
+      for (const page of tasks.data.pages)
+        for (const row of page.items) {
+          const item = taskCommand(row, openTask)
+          commandMap.set(item.id, item)
+        }
+  }
+  const sources = [
+    ['线程', threads.query],
+    ['任务', tasks],
+  ] as const
+  const filtered = [...commandMap.values()]
+  const sections = !trimmed
+    ? groupCommands(filtered)
+    : filtered.length
+      ? [{ id: 'search', label: '匹配结果', items: filtered }]
+      : []
+  const menuSections = toMenuSections(sections)
 
   return (
     <Modal title="命令面板" close={close}>
       <div data-slot="command-palette" className="flex flex-col gap-3">
         <CommandMenu
           label="搜索命令与页面"
-          placeholder="搜索命令、设置项或线程…"
+          placeholder="搜索命令、设置项、任务或线程…"
           query={query}
           onQueryChange={setQuery}
           sections={menuSections}
-          empty="未找到匹配的命令或线程"
+          empty={
+            pending
+              ? '搜索中…'
+              : sources.some(([, list]) => list.isError || list.hasNextPage)
+                ? null
+                : '未找到匹配的命令、任务或线程'
+          }
           onSelect={(id) => {
             const selected = commandMap.get(id)
             if (!selected) return
@@ -177,6 +196,21 @@ export function CommandPalette({
             selected.run()
           }}
         />
+        {ready &&
+          sources.map(([label, list]) =>
+            list.isError ? (
+              <div key={label}>
+                {label}搜索失败
+                <Notice error={list.error} retry={() => void list.refetch()} />
+              </div>
+            ) : (
+              list.hasNextPage && (
+                <Button key={label} disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
+                  加载更多{label}
+                </Button>
+              )
+            ),
+          )}
         <div className="hidden items-center justify-between border-t pt-2 text-xs text-muted-foreground sm:flex">
           <span>↑↓ 选择 · Enter 执行 · Esc 关闭</span>
           <span>{filtered.length} 项</span>

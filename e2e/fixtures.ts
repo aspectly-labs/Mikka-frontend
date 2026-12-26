@@ -351,6 +351,10 @@ export function createWave2FixtureState(opts: {
     const method = request.method()
     const ws = opts.getCurrentWorkspace()
 
+    if (path.endsWith('/api/search') && method === 'GET' && url.searchParams.get('source') === 'tasks') {
+      await fulfill(route, { source: 'tasks', items: [], nextCursor: null })
+      return true
+    }
     if (path.endsWith('/inbox') && method === 'GET') {
       const scope = url.searchParams.get('workspaceId')
       inboxScopes.push(scope)
