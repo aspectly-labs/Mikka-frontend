@@ -1,13 +1,21 @@
 import * as z from 'zod/mini'
 
 // Public projections at Mikka 3ba09f6. Strip unconsumed fields at the network boundary.
+export const serverLabel = z.object({ url: z.string(), cloud: z.boolean(), name: z.nullable(z.string()) })
 const workspace = z.object({ id: z.uuid(), name: z.string(), kind: z.enum(['personal', 'team']) })
 export const switcher = z
   .object({
     currentAccountId: z.string().check(z.minLength(1)),
     workspace,
     accounts: z
-      .array(z.object({ id: z.string(), email: z.string(), choices: z.array(workspace) }))
+      .array(
+        z.object({
+          id: z.string(),
+          email: z.string(),
+          choices: z.array(workspace),
+          server: z.optional(serverLabel),
+        }),
+      )
       .check(z.minLength(1)),
   })
   .check(z.refine((value) => value.accounts[0]?.id === value.currentAccountId))

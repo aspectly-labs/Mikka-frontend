@@ -2231,3 +2231,31 @@ test('GitHub browser handoff stops on mismatched, used, expired and ambiguous li
   await expect(page.getByRole('alert').filter({ hasText: 'GitHub 连接失败' })).toBeVisible()
   expect(starts).toEqual([])
 })
+
+test('identical account emails and workspace names remain distinct across servers', async ({ page }) => {
+  await mockWorkspace(page)
+  const sites = ['https://cloud.example.test/mikka', 'https://team.example.test/mikka']
+  await page.route('**/mikka/api/workspace/switcher', (route) =>
+    route.fulfill({
+      json: {
+        currentAccountId: user,
+        workspace,
+        accounts: sites.map((url, i) => ({
+          id: i ? 'other' : user,
+          email: 'same@example.test',
+          choices: [workspace],
+          server: { url, cloud: i === 0, name: 'Example' },
+        })),
+      },
+    }),
+  )
+  await page.goto('/')
+  await button(page, '切换工作区').click()
+  for (const url of sites) await expect(page.getByRole('menuitem').filter({ hasText: url })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.goto('/settings?section=general')
+  for (const url of sites) await expect(page.locator('.settings-shell').getByText(url)).toBeVisible()
+  await page.goto('/settings?section=account')
+  await expect(button(page, '退出登录')).toBeVisible()
+  await expect(button(page, '更改服务器')).toHaveCount(0)
+})
