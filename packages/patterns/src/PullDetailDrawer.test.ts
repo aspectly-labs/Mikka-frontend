@@ -478,7 +478,7 @@ describe('CI check-rollup badges and PullChecksSection rendering', () => {
       failed: 1,
       pending: 1,
       skipped: 1,
-      summaryText: '检查项 · 1 通过 / 1 失败 / 1 进行中',
+      summaryText: '检查项 · 1 通过 · 1 失败 · 1 进行中 · 1 已跳过',
     })
     expect(pullChecksRollupMeta('SUCCESS', runs)).toEqual({ label: '检查失败 (1)', tone: 'destructive' })
     expect(pullChecksRollupMeta('FAILURE', [])).toEqual({ label: '检查失败', tone: 'destructive' })
@@ -492,7 +492,7 @@ describe('CI check-rollup badges and PullChecksSection rendering', () => {
     expect(pullCheckStateMeta('failure')).toEqual({ label: '失败', tone: 'destructive' })
   })
 
-  it('renders PullChecksSection expanded on failure with rollup pill and strips unsafe check links', () => {
+  it('renders PullChecksSection expanded on failure with accessible icon check links and strips unsafe URLs', () => {
     const detail = makePullDetail({
       checks: 'FAILURE',
       moreChecks: true,
@@ -506,17 +506,17 @@ describe('CI check-rollup badges and PullChecksSection rendering', () => {
     walkTree(tree, (el) => nodes.push(el))
     const disclosure = nodes.find((el) => el.type === Disclosure)
     expect(disclosure?.props?.defaultOpen).toBe(true)
-    const rollupPill = nodes.find((el) => el.props?.['data-slot'] === 'pull-checks-rollup')
-    expect(collectText(rollupPill)).toBe('检查失败 (1)')
+    expect(collectText(disclosure?.props?.trigger)).toContain('1 通过 · 1 失败')
     const links = nodes.filter((el) => el.type === 'a')
     expect(links).toHaveLength(1)
     expect(links[0]?.props?.href).toBe('https://ci.example.com/build/1')
+    expect(links[0]?.props?.['data-variant']).toBe('icon')
     expect(collectText(tree)).toContain('仅显示部分检查项')
   })
 })
 
 describe('diff extraction, discussion timeline, and review/comment rendering contracts', () => {
-  it('orders discussion timeline chronologically and extracts deduplicated review-thread diffs', () => {
+  it('orders discussion timeline chronologically, skips empty COMMENTED wrappers, and extracts deduplicated review-thread diffs', () => {
     const detail = makePullDetail({
       issueComments: [
         {
@@ -549,6 +549,13 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
         },
       ],
       reviews: [
+        {
+          id: 'PRR_EMPTY',
+          author: 'bob',
+          state: 'COMMENTED',
+          submittedAt: '2026-12-25T10:30:00Z',
+          body: '   ',
+        },
         {
           id: 'PRR_1',
           author: 'bob',
@@ -650,7 +657,7 @@ function invokeHandler(el: ElementNode | undefined, name: string, ...args: unkno
 }
 
 describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', () => {
-  it('dispatches real comment and review mutations with idempotency keys and honest refusal handling', async () => {
+  it('dispatches real comment and pinned-SHA review mutations with idempotency keys and honest refusal handling', async () => {
     const commentSpy = vi
       .spyOn(api, 'commentOnPull')
       .mockResolvedValue({ kind: 'commented', comment: makePullDetail().issueComments![0] })
@@ -658,10 +665,11 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
       .spyOn(api, 'reviewPull')
       .mockResolvedValue({ kind: 'refused', code: 'githubReviewSelf' })
     const onMutated = vi.fn()
+    const PINNED_SHA = 'b'.repeat(40)
 
     // PullTextReplyForm: body, refusal, status + Notice (copied, copyFailed);
-    // PullReviewForm: event, body, refusal, status
-    stateOverrides.push('Ship with tests', null, '', false, false, 'APPROVE', 'LGTM', null, '')
+    // PullReviewForm: event, body, pinnedHeadSha, refusal, status
+    stateOverrides.push('Ship with tests', null, '', false, false, 'APPROVE', 'LGTM', PINNED_SHA, null, '')
     const tree = PullDiscussionAndReviewSection({ detail: makePullDetail(), onMutated })
     const nodes: ElementNode[] = []
     walkTree(tree, (el) => nodes.push(el))
@@ -679,13 +687,20 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
       expect.any(String),
     )
     expect(reviewSpy).toHaveBeenCalledWith(
-      { repo: 'aspectly-labs/Mikka', number: 42, event: 'APPROVE', body: 'LGTM', expectedHeadSha: SHA },
+      {
+        repo: 'aspectly-labs/Mikka',
+        number: 42,
+        event: 'APPROVE',
+        body: 'LGTM',
+        expectedHeadSha: PINNED_SHA,
+      },
       expect.any(String),
     )
     expect(onMutated).toHaveBeenCalledTimes(1)
   })
 
-  it('dispatches force-merge and close-PR mutations only after confirming in PullConfirmModal', async () => {
+  it('dispatches force-merge with pinned headSha and close-PR mutations only after confirming in ConfirmActionModal', async () => {
+    const PINNED_SHA = 'c'.repeat(40)
     const detail = makePullDetail()
     queryResults.set('pullDetail', { data: detail })
     const mergeSpy = vi.spyOn(api, 'mergePull').mockResolvedValue({ kind: 'merged', mergeCommitSha: SHA })
@@ -698,18 +713,16 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
     })
 
     // PullDetailDrawer Notice(2), PullDetailBody tab(1), PullMergeSection selected(1),
-    // usePullMerge confirmFailing=2, refusal=null, status='', Notice(2), confirmModal Notice(2),
+    // usePullMerge confirmFailing={failing:2, headSha:PINNED_SHA}, refusal=null, status='', confirmModal Notice(2),
     // PullLifecycleBar confirmClose=true, refusal=null, status=''
     stateOverrides.push(
       false,
       false,
       'overview',
       'squash',
-      2,
+      { failing: 2, headSha: PINNED_SHA },
       null,
       '',
-      false,
-      false,
       false,
       false,
       true,
@@ -736,7 +749,7 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
       {
         repo: 'aspectly-labs/Mikka',
         number: 42,
-        expectedHeadSha: SHA,
+        expectedHeadSha: PINNED_SHA,
         method: 'squash',
         confirmFailedChecks: true,
       },

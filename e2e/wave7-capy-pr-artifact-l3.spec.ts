@@ -681,12 +681,33 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
       const [, input] = args as [string, { title?: string; content: string; expectedVersion?: number }]
       if (failSaveOnce) {
         failSaveOnce = false
+        const concurrentVersion = mdArtifact.latestVersion + 1
+        mdArtifact.latestVersion = concurrentVersion
+        mdTexts[concurrentVersion] = '# 并发更新 v3\n\n另一位协作者刚保存了 v3。'
+        mdArtifact.versions.unshift({
+          version: concurrentVersion,
+          authorName: 'Teammate',
+          authorColor: null,
+          authorShape: null,
+          authorHarness: 'claude_code',
+          createdAt: ISO,
+        })
         return route.fulfill({
           status: 409,
           json: {
             version: 1,
             ok: false,
             error: { code: 'artifactVersionConflict', message: 'version conflict' },
+          },
+        })
+      }
+      if (input.expectedVersion !== undefined && input.expectedVersion !== mdArtifact.latestVersion) {
+        return route.fulfill({
+          status: 409,
+          json: {
+            version: 1,
+            ok: false,
+            error: { code: 'artifactVersionConflict', message: 'stale expectedVersion' },
           },
         })
       }
@@ -907,18 +928,28 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await button(page, '切换至最新版编辑').click()
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText('浏览器回归')
 
-  // Optimistic-concurrency edit: first save triggers 409 conflict notice, second succeeds to v3
+  // Optimistic-concurrency edit: first save triggers 409 conflict (server moved to v3),
+  // disables Save, user clicks explicit "加载最新版本" CTA, then re-edits and saves v4 cleanly.
   await button(page, '编辑').click()
   await expect(drawer.locator('[data-slot="artifact-editor"]')).toBeVisible()
   await drawer.getByLabel('标题').fill('发布验收报告（终版）')
-  await drawer.getByLabel('Markdown 内容').fill('# 发布验收报告 v3\n\n全部盲审通过。')
+  await drawer.getByLabel('Markdown 内容').fill('# 发布验收报告 v4\n\n全部盲审通过。')
   await button(page, '保存新版本').click()
   await expect(drawer.getByRole('alert')).toBeVisible()
-  await button(page, '保存新版本').click()
+  await expect(button(page, '保存新版本')).toBeDisabled()
+  await button(page, '加载最新版本').click()
   await expect(drawer.locator('[data-slot="artifact-meta"]')).toContainText('v3')
+  await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText(
+    '另一位协作者刚保存了 v3',
+  )
+  await button(page, '编辑').click()
+  await drawer.getByLabel('标题').fill('发布验收报告（终版）')
+  await drawer.getByLabel('Markdown 内容').fill('# 发布验收报告 v4\n\n全部盲审通过。')
+  await button(page, '保存新版本').click()
+  await expect(drawer.locator('[data-slot="artifact-meta"]')).toContainText('v4')
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText('全部盲审通过')
 
-  // Create one-time share token & revoke via 2-step confirmation modal
+  // Create one-time share token & revoke via 2-step alertdialog confirmation modal
   await button(page, '创建分享链接').click()
   const onceBox = drawer.locator('[data-slot="artifact-share-once"]')
   await expect(onceBox).toBeVisible()
@@ -926,7 +957,10 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await expect(drawer.locator('[data-slot="artifact-shared-badge"]')).toHaveText('已开启分享')
 
   await button(page, '撤销所有分享').click()
-  await expect(page.locator('[data-slot="artifact-revoke-confirm"]')).toBeVisible()
+  const revokeDialog = page.getByRole('dialog', { name: '撤销所有分享链接' })
+  await expect(revokeDialog).toBeVisible()
+  await expect(revokeDialog).toHaveAttribute('aria-describedby', /.+/)
+  await expect(revokeDialog.getByRole('button', { name: '取消', exact: true })).toBeFocused()
   await button(page, '确认撤销').click()
   await expect(drawer.locator('[data-slot="artifact-shared-badge"]')).toHaveCount(0)
 
@@ -967,17 +1001,23 @@ test('Wave 7 Test 2: PR Detail & Review L3 Drawer (Overview, Checks, Lifecycle, 
 
   const drawer = page.locator('[data-slot="pull-detail"]')
   await expect(drawer).toBeVisible()
+  await expect(drawer.locator('[data-slot="pull-header-summary"]')).toContainText('#48')
   await expect(drawer.locator('[data-slot="pull-state-pill"]')).toHaveText('开放中')
   await expect(drawer.locator('[data-slot="pull-rollup-pill"]')).toContainText('检查失败')
   await expect(drawer.locator('[data-slot="pull-check-item"]')).toHaveCount(2)
+  const checkLinkBox = await drawer.locator('[data-slot="pull-check-item"] a').first().boundingBox()
+  expect(checkLinkBox && checkLinkBox.width >= 24 && checkLinkBox.height >= 24).toBe(true)
 
-  // Lifecycle actions: convert_to_draft -> mark_ready -> close confirm modal cancel
+  // Lifecycle actions: convert_to_draft -> mark_ready -> close dialog cancel (aria-describedby + Cancel focused)
   await button(page, '转为草稿').click()
   await expect(drawer.locator('[data-slot="pull-state-pill"]')).toHaveText('草稿')
   await button(page, '标记为可审查').click()
   await expect(drawer.locator('[data-slot="pull-state-pill"]')).toHaveText('开放中')
   await button(page, '关闭 PR').click()
-  await expect(page.locator('[data-slot="pull-confirm-modal"]')).toBeVisible()
+  const closeDialog = page.getByRole('dialog', { name: '关闭 PR' })
+  await expect(closeDialog).toBeVisible()
+  await expect(closeDialog).toHaveAttribute('aria-describedby', /.+/)
+  await expect(closeDialog.getByRole('button', { name: '取消', exact: true })).toBeFocused()
   await button(page, '取消').click()
   await expect(page.locator('[data-slot="pull-confirm-modal"]')).toHaveCount(0)
 
@@ -1010,7 +1050,10 @@ test('Wave 7 Test 2: PR Detail & Review L3 Drawer (Overview, Checks, Lifecycle, 
   // Return to Overview tab -> Merge with failing checks triggers 2-step force-merge modal -> confirm -> merged!
   await prTabs.getByRole('tab', { name: /总览/ }).click()
   await button(page, '合并 PR').click()
-  await expect(page.locator('[data-slot="pull-confirm-modal"]')).toContainText('1 项 CI 检查未通过')
+  const forceDialog = page.getByRole('dialog', { name: '存在失败检查，确认强制合并？' })
+  await expect(forceDialog).toContainText('1 项 CI 检查未通过')
+  await expect(forceDialog).toHaveAttribute('aria-describedby', /.+/)
+  await expect(forceDialog.getByRole('button', { name: '取消', exact: true })).toBeFocused()
   await button(page, '确认强制合并').click()
   await expect(drawer.locator('[data-slot="pull-state-pill"]')).toHaveText('已合并')
 

@@ -38,7 +38,7 @@ const SHARE_SOURCE_LABELS: Record<CreatedArtifactShare['source'], string> = {
 
 const ARTIFACT_ERROR_MESSAGES: Record<string, string> = {
   artifactVersionConflict:
-    '该产物已更新到新版本，当前编辑未覆盖服务器内容。请先复制保留修改，再点击重试加载最新版本。',
+    '该产物已更新到新版本，当前编辑未覆盖服务器内容。请先复制保留修改，再点击「加载最新版本」同步。',
   artifactNotFound: '未找到该产物，可能已被删除或无权访问',
   artifactNotEditable: '当前产物类型不支持在线编辑',
   artifactContentTooLarge: '内容超出大小限制，请精简后再保存',
@@ -193,6 +193,9 @@ export type ArtifactDrawerUiState = {
   artifactId: string
   requestedVersion: number | null
   editing: boolean
+  editBaseVersion: number | null
+  editBaseTitle: string
+  editBaseContent: string
   draftTitle: string
   draftContent: string
   visibility: ArtifactShareVisibility
@@ -206,7 +209,7 @@ export type ArtifactDrawerUiState = {
 export type ArtifactDrawerUiAction =
   | { type: 'switchArtifact'; artifactId: string }
   | { type: 'selectVersion'; version: number | null }
-  | { type: 'startEdit'; title: string; content: string }
+  | { type: 'startEdit'; title: string; content: string; baseVersion: number }
   | { type: 'setDraftTitle'; title: string }
   | { type: 'setDraftContent'; content: string }
   | { type: 'cancelEdit' }
@@ -223,6 +226,9 @@ export function initialArtifactDrawerState(artifactId: string): ArtifactDrawerUi
     artifactId,
     requestedVersion: null,
     editing: false,
+    editBaseVersion: null,
+    editBaseTitle: '',
+    editBaseContent: '',
     draftTitle: '',
     draftContent: '',
     visibility: 'link',
@@ -242,11 +248,14 @@ export function artifactDrawerReducer(
     case 'switchArtifact':
       return { ...initialArtifactDrawerState(action.artifactId), visibility: state.visibility }
     case 'selectVersion':
-      return { ...state, editing: false, requestedVersion: action.version }
+      return { ...state, editing: false, editBaseVersion: null, requestedVersion: action.version }
     case 'startEdit':
       return {
         ...state,
         editing: true,
+        editBaseVersion: action.baseVersion,
+        editBaseTitle: action.title,
+        editBaseContent: action.content,
         statusMessage: '',
         draftTitle: action.title,
         draftContent: action.content,
@@ -256,16 +265,23 @@ export function artifactDrawerReducer(
     case 'setDraftContent':
       return { ...state, draftContent: action.content }
     case 'cancelEdit':
-      return { ...state, editing: false }
+      return { ...state, editing: false, editBaseVersion: null }
     case 'saved':
       return {
         ...state,
         editing: false,
+        editBaseVersion: null,
         requestedVersion: null,
         statusMessage: formatArtifactSaveStatus(action.version),
       }
     case 'reloadLatest':
-      return { ...state, editing: false, requestedVersion: null, statusMessage: '' }
+      return {
+        ...state,
+        editing: false,
+        editBaseVersion: null,
+        requestedVersion: null,
+        statusMessage: '',
+      }
     case 'setVisibility':
       return { ...state, visibility: action.visibility }
     case 'startShare':

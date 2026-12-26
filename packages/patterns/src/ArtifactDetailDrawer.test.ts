@@ -243,8 +243,16 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     expect(state.visibility).toBe('link')
     expect(state.editing).toBe(false)
 
-    state = artifactDrawerReducer(state, { type: 'startEdit', title: '初稿', content: '# v1' })
+    state = artifactDrawerReducer(state, {
+      type: 'startEdit',
+      title: '初稿',
+      content: '# v1',
+      baseVersion: 2,
+    })
     expect(state.editing).toBe(true)
+    expect(state.editBaseVersion).toBe(2)
+    expect(state.editBaseTitle).toBe('初稿')
+    expect(state.editBaseContent).toBe('# v1')
     expect(state.draftTitle).toBe('初稿')
     expect(state.draftContent).toBe('# v1')
 
@@ -255,9 +263,11 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
 
     const cancelled = artifactDrawerReducer(state, { type: 'cancelEdit' })
     expect(cancelled.editing).toBe(false)
+    expect(cancelled.editBaseVersion).toBeNull()
 
     const saved = artifactDrawerReducer(state, { type: 'saved', version: 3 })
     expect(saved.editing).toBe(false)
+    expect(saved.editBaseVersion).toBeNull()
     expect(saved.requestedVersion).toBeNull()
     expect(saved.statusMessage).toBe('已保存为 v3')
 
@@ -327,7 +337,7 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     expect(invalidTree.props?.role).toBe('alert')
   })
 
-  it('strips markdown images, neutralizes unsafe links, and exposes keyboard-scrollable tables', () => {
+  it('strips markdown images and neutralizes unsafe links', () => {
     const imgRender = artifactMarkdownComponents.img as (props: Record<string, unknown>) => unknown
     expect(imgRender({ src: 'https://evil.example/pixel.png' })).toBeNull()
 
@@ -340,18 +350,9 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     const unsafeLink = linkRender({ href: ['java', 'script:alert(1)'].join(''), children: '点击' })
     expect(unsafeLink.type).toBe('span')
     expect(unsafeLink.props?.href).toBeUndefined()
-
-    const tableRender = artifactMarkdownComponents.table as (props: Record<string, unknown>) => ElementNode
-    const tableWrapper = tableRender({ children: null })
-    expect(tableWrapper.props?.tabIndex).toBe(0)
-    expect(tableWrapper.props?.role).toBe('region')
-    expect(tableWrapper.props?.['aria-label']).toBe('数据表格')
-
-    const thRender = artifactMarkdownComponents.th as (props: Record<string, unknown>) => ElementNode
-    expect(thRender({ children: '字段' }).props?.scope).toBe('col')
   })
 
-  it('wires accessible version picker, share visibility picker, one-time live status, and Modal Esc close', () => {
+  it('wires accessible version picker, share visibility picker, one-time live status, and Modal dismiss guard', () => {
     const onSelectVersion = vi.fn()
     const versionTree = ArtifactVersionSection({
       detail: SAMPLE_DETAIL,
@@ -419,6 +420,22 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     expect(typeof onOpenChange).toBe('function')
     if (typeof onOpenChange === 'function') onOpenChange(false)
     expect(close).toHaveBeenCalledTimes(1)
+
+    const blockedClose = vi.fn()
+    const cancel = vi.fn()
+    const alertModal = Modal({
+      alert: true,
+      title: '确认操作',
+      description: '不可恢复',
+      dismissible: false,
+      close: blockedClose,
+      children: null,
+    }) as ElementNode
+    const alertOnOpenChange = alertModal.props?.onOpenChange
+    expect(typeof alertOnOpenChange).toBe('function')
+    if (typeof alertOnOpenChange === 'function') alertOnOpenChange(false, { cancel })
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(blockedClose).not.toHaveBeenCalled()
   })
 
   it('renders keyboard-operable @mikka/ui Button rows in ArtifactSummaryRows and forwards selection', () => {

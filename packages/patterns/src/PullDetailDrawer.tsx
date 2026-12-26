@@ -30,10 +30,11 @@ function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefre
     >
       <div className="flex items-center justify-between gap-2">
         <span
-          className="min-w-0 flex-1 truncate font-mono font-medium text-muted-foreground"
+          className="flex min-w-0 flex-1 items-center gap-1 font-mono font-medium text-muted-foreground"
           title={`${detail.repo} #${detail.number}`}
         >
-          {detail.repo} #{detail.number}
+          <span className="min-w-0 truncate">{detail.repo}</span>
+          <span className="shrink-0 tabular-nums text-foreground">#{detail.number}</span>
         </span>
         <div className="flex shrink-0 items-center gap-1">
           <Icon label="刷新 PR 详情" action={p.onRefresh} disabled={p.refreshing}>
@@ -66,7 +67,7 @@ function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefre
           <span className="mt-1 shrink-0">
             <GitBranch aria-hidden="true" />
           </span>
-          <code className="min-w-0 flex-1 break-all rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
+          <code className="min-w-0 flex-1 wrap-anywhere rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
             {detail.head || 'head'} → {detail.base || 'base'}
           </code>
         </div>
@@ -89,31 +90,34 @@ function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefre
   )
 }
 
+type MergeConfirmState = { failing: number; headSha: string }
+type MergeSubmitArgs = { confirmFailedChecks: boolean; expectedHeadSha: string }
+
 function usePullMerge(detail: PullDetail, method: PullMergeMethod | undefined, onMutated: () => void) {
   const intents = useIntentKey()
-  const [confirmFailing, setConfirmFailing] = useState<number | null>(null)
+  const [confirmFailing, setConfirmFailing] = useState<MergeConfirmState | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [status, setStatus] = useState('')
-  const intentFor = (force: boolean) =>
-    `merge:${detail.repo}:${detail.number}:${detail.headSha ?? ''}:${method ?? ''}:${String(force)}`
+  const intentFor = (arg: MergeSubmitArgs) =>
+    `merge:${detail.repo}:${detail.number}:${arg.expectedHeadSha}:${method ?? ''}:${String(arg.confirmFailedChecks)}`
 
   const mutation = useMutation({
-    mutationFn: (confirmFailedChecks: boolean) =>
+    mutationFn: (arg: MergeSubmitArgs) =>
       api.mergePull(
         {
           repo: detail.repo,
           number: detail.number,
-          expectedHeadSha: detail.headSha ?? '',
+          expectedHeadSha: arg.expectedHeadSha,
           method,
-          ...(confirmFailedChecks ? { confirmFailedChecks: true } : {}),
+          ...(arg.confirmFailedChecks ? { confirmFailedChecks: true } : {}),
         },
-        intents.keyFor(intentFor(confirmFailedChecks)),
+        intents.keyFor(intentFor(arg)),
       ),
-    onSuccess: (res, confirmFailedChecks) => {
-      intents.clear(intentFor(confirmFailedChecks))
+    onSuccess: (res, arg) => {
+      intents.clear(intentFor(arg))
       if (res.kind === 'needs_confirm') {
         setRefusal(null)
-        setConfirmFailing(res.failing)
+        setConfirmFailing({ failing: res.failing, headSha: arg.expectedHeadSha })
         return
       }
       setConfirmFailing(null)
@@ -127,9 +131,12 @@ function usePullMerge(detail: PullDetail, method: PullMergeMethod | undefined, o
     setRefusal(null)
     setStatus('')
   }
-  const submit = (force: boolean) => {
+  const submit = (confirmFailedChecks: boolean, pinnedHeadSha?: string) => {
     clear()
-    mutation.mutate(force)
+    mutation.mutate({
+      confirmFailedChecks,
+      expectedHeadSha: pinnedHeadSha ?? detail.headSha ?? '',
+    })
   }
   const dismissConfirm = () => {
     mutation.reset()
@@ -204,18 +211,20 @@ function PullMergeSection({ detail, onMutated }: { detail: PullDetail; onMutated
       )}
       {!guard.allowed && guard.reason && !closed && <p className="text-muted-foreground">{guard.reason}</p>}
       <pull.PullStatusBadge status={merge.status} />
-      <pull.PullRefusalBanner error={merge.mutation.error} refusedCode={merge.refusal} />
+      {merge.confirmFailing === null && (
+        <pull.PullRefusalBanner error={merge.mutation.error} refusedCode={merge.refusal} />
+      )}
       {merge.confirmFailing !== null && (
         <ConfirmActionModal
           slot="pull-confirm-modal"
           title="存在失败检查，确认强制合并？"
-          description={`当前有 ${merge.confirmFailing} 项 CI 检查未通过，强制合并可能引入回归问题。确认继续合并？`}
+          description={`当前有 ${merge.confirmFailing.failing} 项 CI 检查未通过，强制合并可能引入回归问题。确认继续合并？`}
           confirmLabel="确认强制合并"
           pendingLabel="合并中…"
           isPending={merge.mutation.isPending}
           banner={<pull.PullRefusalBanner error={merge.mutation.error} refusedCode={merge.refusal} />}
           onCancel={merge.dismissConfirm}
-          onConfirm={() => merge.mutation.mutate(true)}
+          onConfirm={() => merge.submit(true, merge.confirmFailing?.headSha)}
         />
       )}
     </section>
@@ -301,11 +310,13 @@ function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated
         ))}
       </div>
       <pull.PullStatusBadge status={lifecycle.status} />
-      <pull.PullRefusalBanner error={lifecycle.mutation.error} refusedCode={lifecycle.refusal} />
+      {!confirmClose && (
+        <pull.PullRefusalBanner error={lifecycle.mutation.error} refusedCode={lifecycle.refusal} />
+      )}
       {confirmClose && (
         <ConfirmActionModal
           slot="pull-confirm-modal"
-          title="关闭拉取请求"
+          title="关闭 PR"
           description={`关闭「${detail.title || `#${detail.number}`}」后将停止合并，可随时重新打开。确认关闭？`}
           confirmLabel="确认关闭"
           pendingLabel="关闭中…"

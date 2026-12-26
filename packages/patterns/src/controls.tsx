@@ -322,9 +322,16 @@ export function ConfirmActionModal(p: {
     return () => cancelAnimationFrame(frameId)
   }, [])
   return (
-    <Modal title={p.title} close={p.onCancel}>
+    <Modal
+      alert
+      title={p.title}
+      description={p.description}
+      dismissible={!p.isPending}
+      close={() => {
+        if (!p.isPending) p.onCancel()
+      }}
+    >
       <div data-slot={p.slot} className="flex flex-col gap-3">
-        <p className="text-sm text-muted-foreground">{p.description}</p>
         {p.banner}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button ref={cancelRef} variant="outline" disabled={p.isPending} onClick={p.onCancel}>

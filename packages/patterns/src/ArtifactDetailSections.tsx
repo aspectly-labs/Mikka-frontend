@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { Components } from 'react-markdown'
 import type { ArtifactDetail, ArtifactShareVisibility, CreatedArtifactShare } from '@mikka/client'
 import { Button, Input, Picker, Textarea } from '@mikka/ui'
@@ -32,26 +32,6 @@ export const artifactMarkdownComponents: Components = {
     ) : (
       <span>{children}</span>
     ),
-  table: ({ children }) => (
-    <div
-      data-slot="markdown-table"
-      tabIndex={0}
-      role="region"
-      aria-label="数据表格"
-      className="my-3 overflow-x-auto rounded-lg border"
-    >
-      <table className="w-full border-collapse text-left text-sm">{children}</table>
-    </div>
-  ),
-  thead: ({ children }) => <thead className="border-b bg-muted/50 text-xs font-medium">{children}</thead>,
-  tbody: ({ children }) => <tbody className="divide-y divide-border">{children}</tbody>,
-  tr: ({ children }) => <tr>{children}</tr>,
-  th: ({ children }) => (
-    <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold text-foreground">
-      {children}
-    </th>
-  ),
-  td: ({ children }) => <td className="px-3 py-2 align-top text-foreground">{children}</td>,
 }
 
 export function ArtifactVersionSection({
@@ -115,7 +95,7 @@ export function ArtifactMarkdownReader({ content }: { content: string }) {
   return (
     <div
       data-slot="artifact-markdown-preview"
-      className="message rounded-lg border bg-card p-3 text-sm wrap-anywhere"
+      className="message rounded-lg border bg-card p-3 text-sm leading-6 wrap-anywhere"
     >
       <Suspense fallback={<pre className="whitespace-pre-wrap text-xs text-muted-foreground">{content}</pre>}>
         <Markdown skipHtml components={artifactMarkdownComponents}>
@@ -127,11 +107,11 @@ export function ArtifactMarkdownReader({ content }: { content: string }) {
 }
 
 export function ArtifactMarkdownEditor({
-  currentTitle,
-  currentContent,
+  baseTitle,
+  baseContent,
   draftTitle,
   draftContent,
-  latestVersion,
+  baseVersion,
   saving,
   error,
   onTitleChange,
@@ -140,11 +120,11 @@ export function ArtifactMarkdownEditor({
   onSave,
   onReloadLatest,
 }: {
-  currentTitle: string
-  currentContent: string
+  baseTitle: string
+  baseContent: string
   draftTitle: string
   draftContent: string
-  latestVersion: number
+  baseVersion: number
   saving: boolean
   error: unknown
   onTitleChange: (next: string) => void
@@ -155,7 +135,7 @@ export function ArtifactMarkdownEditor({
 }) {
   const titleId = useId()
   const contentId = useId()
-  const canSave = canSaveArtifactDraft(currentTitle, currentContent, draftTitle, draftContent)
+  const canSave = canSaveArtifactDraft(baseTitle, baseContent, draftTitle, draftContent)
   const isConflict = isArtifactVersionConflictError(error)
   return (
     <form
@@ -163,11 +143,11 @@ export function ArtifactMarkdownEditor({
       className="flex flex-col gap-3 rounded-lg border bg-card p-3"
       onSubmit={(event) => {
         event.preventDefault()
-        if (canSave && !saving) onSave()
+        if (canSave && !saving && !isConflict) onSave()
       }}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-muted-foreground">编辑并保存为 v{latestVersion + 1}</span>
+        <span className="text-xs font-semibold text-muted-foreground">编辑并保存为 v{baseVersion + 1}</span>
       </div>
       <div className="grid gap-1">
         <label htmlFor={titleId} className="text-xs font-medium text-muted-foreground">
@@ -196,12 +176,17 @@ export function ArtifactMarkdownEditor({
           onChange={(e) => onContentChange(e.currentTarget.value)}
         />
       </div>
-      <Notice error={toArtifactNoticeError(error)} retry={isConflict ? onReloadLatest : undefined} />
+      <Notice error={toArtifactNoticeError(error)} />
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button variant="outline" disabled={saving} onClick={onCancel}>
           取消
         </Button>
-        <Button variant="primary" type="submit" disabled={!canSave || saving}>
+        {isConflict && (
+          <Button variant="outline" disabled={saving} onClick={onReloadLatest}>
+            加载最新版本
+          </Button>
+        )}
+        <Button variant="primary" type="submit" disabled={!canSave || saving || isConflict}>
           {saving ? '保存中…' : '保存新版本'}
         </Button>
       </div>
@@ -232,7 +217,9 @@ export function ArtifactHtmlPreview({
           href={frameUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="btn border border-border bg-background text-xs text-foreground hover:bg-muted"
+          data-slot="button"
+          data-variant="outline"
+          className="btn text-sm text-foreground"
         >
           <ExternalLink aria-hidden="true" />
           新窗口打开
@@ -241,7 +228,9 @@ export function ArtifactHtmlPreview({
           <a
             href={downloadUrl}
             download
-            className="btn border border-border bg-background text-xs text-foreground hover:bg-muted"
+            data-slot="button"
+            data-variant="outline"
+            className="btn text-sm text-foreground"
           >
             <Download aria-hidden="true" />
             下载
@@ -263,25 +252,52 @@ export function ArtifactHtmlPreview({
 function ShareCopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (timerRef.current) clearTimeout(timerRef.current)
+    }
+  }, [])
   return (
     <>
       <Button
         variant="outline"
         onClick={() => {
           setFailed(false)
-          navigator.clipboard.writeText(text).then(
+          const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined
+          if (!clipboard?.writeText) {
+            setFailed(true)
+            return
+          }
+          clipboard.writeText(text).then(
             () => {
+              if (!mountedRef.current) return
               setCopied(true)
-              setTimeout(() => setCopied(false), 1500)
+              if (timerRef.current) clearTimeout(timerRef.current)
+              timerRef.current = setTimeout(() => {
+                if (mountedRef.current) setCopied(false)
+              }, 1500)
             },
-            () => setFailed(true),
+            () => {
+              if (mountedRef.current) setFailed(true)
+            },
           )
         }}
       >
         {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
         {copied ? '已复制' : '复制链接'}
       </Button>
-      {failed && <span className="text-xs text-destructive">复制失败</span>}
+      <span className="sr-only" role="status">
+        {copied ? '分享链接已复制' : ''}
+      </span>
+      {failed && (
+        <span role="alert" className="text-xs text-destructive">
+          复制失败
+        </span>
+      )}
     </>
   )
 }
@@ -351,7 +367,6 @@ export function ArtifactShareSection({
         typeof window !== 'undefined' ? window.location.origin : undefined,
       )
     : null
-  const displayValue = shareUrl ?? createdShare?.token ?? ''
   return (
     <section data-slot="artifact-share" className="flex flex-col gap-2.5 border-t pt-3">
       <div className="flex items-center justify-between gap-2">
@@ -382,7 +397,7 @@ export function ArtifactShareSection({
         </Button>
       </div>
       <Notice error={toArtifactNoticeError(shareError)} />
-      {createdShare && displayValue && (
+      {createdShare && shareUrl && (
         <div
           data-slot="artifact-share-once"
           role="status"
@@ -396,16 +411,16 @@ export function ArtifactShareSection({
             </span>
           </div>
           <code className="break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs text-foreground">
-            {displayValue}
+            {shareUrl}
           </code>
           <div className="flex items-center justify-end gap-2">
-            <ShareCopyButton text={displayValue} />
+            <ShareCopyButton text={shareUrl} />
           </div>
         </div>
       )}
       {shared && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
-          <span className="text-muted-foreground">已有生效分享链接，历史链接无法再次查看</span>
+          {!shareUrl && <span className="text-muted-foreground">已有生效分享链接，历史链接无法再次查看</span>}
           <Button variant="outline" disabled={revokePending} onClick={onOpenRevokeConfirm}>
             <Link2Off aria-hidden="true" />
             撤销所有分享

@@ -49,7 +49,7 @@ const PULL_CHECK_STATE_META: Record<C.PullCheck['state'], ToneMeta> = {
 const REVIEW_STATE_META: Record<C.PullReview['state'], ToneMeta> = {
   APPROVED: { label: '已批准', tone: 'success' },
   CHANGES_REQUESTED: { label: '请求修改', tone: 'destructive' },
-  COMMENTED: { label: '评论', tone: 'neutral' },
+  COMMENTED: { label: '评论', tone: 'muted' },
   PENDING: { label: '待提交', tone: 'attention' },
   DISMISSED: { label: '已撤回', tone: 'muted' },
 }
@@ -129,9 +129,12 @@ export function summarizePullChecks(checks: readonly C.PullCheck[]) {
     else if (check.state === 'pending') c.pending++
     else c.skipped++
   }
-  const summaryText = c.total
-    ? `检查项 · ${c.passed} 通过 / ${c.failed} 失败 / ${c.pending} 进行中`
-    : '检查项 · 暂无'
+  const parts: string[] = []
+  if (c.passed) parts.push(`${c.passed} 通过`)
+  if (c.failed) parts.push(`${c.failed} 失败`)
+  if (c.pending) parts.push(`${c.pending} 进行中`)
+  if (c.skipped) parts.push(`${c.skipped} 已跳过`)
+  const summaryText = parts.length ? `检查项 · ${parts.join(' · ')}` : '检查项 · 暂无'
   return { ...c, summaryText }
 }
 
@@ -185,17 +188,21 @@ export function buildDiscussionTimeline(
       body: c.body || c.bodyText,
       at: c.createdAt,
     })),
-    ...reviews.map((r, idx) => {
+    ...reviews.flatMap((r, idx) => {
+      const body = (r.body || r.bodyMarkdown || '').trim()
+      if (r.state === 'COMMENTED' && !body) return []
       const m = REVIEW_STATE_META[r.state]
-      return {
-        key: 'r:' + (r.id || r.databaseId || String(idx)),
-        kind: 'review' as const,
-        author: r.author || '未知用户',
-        badgeLabel: m.label,
-        badgeTone: m.tone,
-        body: (r.body || r.bodyMarkdown || '').trim(),
-        at: r.submittedAt,
-      }
+      return [
+        {
+          key: 'r:' + (r.id || r.databaseId || String(idx)),
+          kind: 'review' as const,
+          author: r.author || '未知用户',
+          badgeLabel: m.label,
+          badgeTone: m.tone,
+          body,
+          at: r.submittedAt,
+        },
+      ]
     }),
   ]
   return rows.sort((a, b) => {
@@ -277,13 +284,12 @@ export function PullDiffStats({
 }
 
 export function PullStatusBadge({ status }: { status: string }) {
-  return status ? (
+  if (!status) return null
+  return (
     <span role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
       <Check aria-hidden="true" />
       {status}
     </span>
-  ) : (
-    <span aria-hidden="true" />
   )
 }
 
@@ -303,18 +309,14 @@ export function PullRefusalBanner({ error, refusedCode }: { error: unknown; refu
 
 export function PullChecksSection({ detail }: { detail: C.PullDetail }) {
   const summary = summarizePullChecks(detail.checkRuns)
-  const rollup = pullChecksRollupMeta(detail.checks, detail.checkRuns)
   return (
     <section data-slot="pull-checks" className="rounded-xl border bg-card p-1.5">
       <Disclosure
         defaultOpen={summary.failed > 0 || summary.pending > 0}
         trigger={
-          <span className="flex min-w-0 flex-1 items-center justify-between gap-2 text-foreground">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <ShieldCheck aria-hidden="true" />
-              <span className="truncate tabular-nums">{summary.summaryText}</span>
-            </span>
-            <SemanticPill slot="pull-checks-rollup" label={rollup.label} tone={rollup.tone} />
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-foreground">
+            <ShieldCheck aria-hidden="true" />
+            <span className="truncate tabular-nums">{summary.summaryText}</span>
           </span>
         }
       >
@@ -327,13 +329,13 @@ export function PullChecksSection({ detail }: { detail: C.PullDetail }) {
               <div
                 key={(check.id || check.name) + ':' + idx}
                 data-slot="pull-check-item"
-                className="flex items-start justify-between gap-2 rounded-lg border bg-background px-2.5 py-2"
+                className="flex items-center justify-between gap-2 rounded-lg border bg-background px-2.5 py-1.5"
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate font-medium text-foreground">{check.name}</span>
                   {subtitle && <span className="truncate text-muted-foreground">{subtitle}</span>}
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1">
                   <SemanticPill label={meta.label} tone={meta.tone} />
                   {isSafeExternalCheckUrl(check.url) && (
                     <a
@@ -341,7 +343,8 @@ export function PullChecksSection({ detail }: { detail: C.PullDetail }) {
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={`查看检查 ${check.name}`}
-                      className="text-muted-foreground hover:text-foreground"
+                      className="btn shrink-0 text-muted-foreground hover:text-foreground"
+                      data-variant="icon"
                     >
                       <ExternalLink aria-hidden="true" />
                     </a>

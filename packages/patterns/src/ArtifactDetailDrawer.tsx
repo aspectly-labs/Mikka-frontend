@@ -1,4 +1,4 @@
-import { useReducer } from 'react'
+import { useEffect, useReducer, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -44,7 +44,10 @@ function useArtifactDrawerActions(
 ) {
   const client = useQueryClient()
   const intents = useIntentKey()
-  const detailKey = [scope, 'artifact', artifactId]
+  const activeIdRef = useRef(artifactId)
+  useEffect(() => {
+    activeIdRef.current = artifactId
+  }, [artifactId])
 
   const invalidateLists = () =>
     Promise.all([
@@ -53,45 +56,55 @@ function useArtifactDrawerActions(
     ])
 
   const save = useMutation({
-    mutationFn: (v: { title: string; content: string; expectedVersion: number }) =>
+    mutationFn: (v: { artifactId: string; title: string; content: string; expectedVersion: number }) =>
       api.saveArtifactVersion(
-        artifactId,
+        v.artifactId,
         { title: v.title.trim(), content: v.content, expectedVersion: v.expectedVersion },
-        intents.keyFor(`save:${artifactId}:${v.expectedVersion}:${v.title.trim()}:${v.content}`),
+        intents.keyFor(`save:${v.artifactId}:${v.expectedVersion}:${v.title.trim()}:${v.content}`),
       ),
     onSuccess: (saved, v) => {
-      intents.clear(`save:${artifactId}:${v.expectedVersion}:${v.title.trim()}:${v.content}`)
-      if (saved.artifact) client.setQueryData<ArtifactDetail | null>(detailKey, saved.artifact)
-      void client.invalidateQueries({ queryKey: detailKey })
-      void client.invalidateQueries({ queryKey: [scope, 'artifactText', artifactId] })
+      intents.clear(`save:${v.artifactId}:${v.expectedVersion}:${v.title.trim()}:${v.content}`)
+      const key = [scope, 'artifact', v.artifactId]
+      if (saved.artifact) client.setQueryData<ArtifactDetail | null>(key, saved.artifact)
+      void client.invalidateQueries({ queryKey: key })
+      void client.invalidateQueries({ queryKey: [scope, 'artifactText', v.artifactId] })
       void invalidateLists()
-      callbacks.onSaved(saved.version)
+      if (activeIdRef.current === v.artifactId) callbacks.onSaved(saved.version)
     },
   })
 
   const share = useMutation({
-    mutationFn: (v: { visibility: ArtifactShareVisibility; nonce: number }) =>
+    mutationFn: (v: { artifactId: string; visibility: ArtifactShareVisibility; nonce: number }) =>
       api.shareArtifact(
-        artifactId,
+        v.artifactId,
         v.visibility,
-        intents.keyFor(`share:${artifactId}:${v.visibility}:${v.nonce}`),
+        intents.keyFor(`share:${v.artifactId}:${v.visibility}:${v.nonce}`),
       ),
     onSuccess: (created, v) => {
-      intents.clear(`share:${artifactId}:${v.visibility}:${v.nonce}`)
-      void client.invalidateQueries({ queryKey: detailKey })
-      callbacks.onShared(created)
+      intents.clear(`share:${v.artifactId}:${v.visibility}:${v.nonce}`)
+      void client.invalidateQueries({ queryKey: [scope, 'artifact', v.artifactId] })
+      if (activeIdRef.current === v.artifactId) callbacks.onShared(created)
     },
   })
 
   const revoke = useMutation({
-    mutationFn: (nonce: number) =>
-      api.stopSharingArtifact(artifactId, intents.keyFor(`revoke:${artifactId}:${nonce}`)),
-    onSuccess: (res, nonce) => {
-      intents.clear(`revoke:${artifactId}:${nonce}`)
-      void client.invalidateQueries({ queryKey: detailKey })
-      callbacks.onRevoked(res.revoked)
+    mutationFn: (v: { artifactId: string; nonce: number }) =>
+      api.stopSharingArtifact(v.artifactId, intents.keyFor(`revoke:${v.artifactId}:${v.nonce}`)),
+    onSuccess: (res, v) => {
+      intents.clear(`revoke:${v.artifactId}:${v.nonce}`)
+      void client.invalidateQueries({ queryKey: [scope, 'artifact', v.artifactId] })
+      if (activeIdRef.current === v.artifactId) callbacks.onRevoked(res.revoked)
     },
   })
+
+  const resetSave = save.reset
+  const resetShare = share.reset
+  const resetRevoke = revoke.reset
+  useEffect(() => {
+    resetSave()
+    resetShare()
+    resetRevoke()
+  }, [artifactId, resetSave, resetShare, resetRevoke])
 
   return { save, share, revoke }
 }
@@ -134,6 +147,12 @@ function useArtifactDetailState(scope: string, artifactId: string) {
 
 type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
 
+export function isArtifactEditable(
+  detail: Pick<ArtifactDetail, 'kind' | 'engine' | 'acceptanceTaskId'>,
+): boolean {
+  return detail.kind === 'markdown' && detail.engine !== 'open_artifact' && !detail.acceptanceTaskId
+}
+
 function ArtifactMarkdownBody({
   s,
   detail,
@@ -146,40 +165,50 @@ function ArtifactMarkdownBody({
   const { ui, dispatch, textQuery, actions } = s
   const text = textQuery.data
   const downloadUrl = safeArtifactDownloadUrl(detail.id, selectedVersion)
+  const editable = isArtifactEditable(detail)
+  const editBaseVersion = ui.editBaseVersion ?? detail.latestVersion
   return (
     <section data-slot="artifact-markdown-section" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-muted-foreground">文档内容</h3>
         {!ui.editing && (
           <div className="flex flex-wrap items-center gap-2">
-            {s.isLatest ? (
-              <Button
-                variant="outline"
-                disabled={textQuery.isPending || Boolean(textQuery.error)}
-                onClick={() => {
-                  actions.save.reset()
-                  dispatch({ type: 'startEdit', title: detail.title, content: text ?? '' })
-                }}
-              >
-                <Pencil aria-hidden="true" />
-                编辑
-              </Button>
-            ) : (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  actions.save.reset()
-                  dispatch({ type: 'selectVersion', version: null })
-                }}
-              >
-                切换至最新版编辑
-              </Button>
-            )}
+            {editable &&
+              (s.isLatest ? (
+                <Button
+                  variant="outline"
+                  disabled={textQuery.isPending || Boolean(textQuery.error)}
+                  onClick={() => {
+                    actions.save.reset()
+                    dispatch({
+                      type: 'startEdit',
+                      title: detail.title,
+                      content: text ?? '',
+                      baseVersion: detail.latestVersion,
+                    })
+                  }}
+                >
+                  <Pencil aria-hidden="true" />
+                  编辑
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    actions.save.reset()
+                    dispatch({ type: 'selectVersion', version: null })
+                  }}
+                >
+                  切换至最新版编辑
+                </Button>
+              ))}
             {downloadUrl && (
               <a
                 href={downloadUrl}
                 download
-                className="btn border border-border bg-background text-xs text-foreground hover:bg-muted"
+                data-slot="button"
+                data-variant="outline"
+                className="btn text-sm text-foreground"
               >
                 <Download aria-hidden="true" />
                 下载
@@ -190,11 +219,11 @@ function ArtifactMarkdownBody({
       </div>
       {ui.editing ? (
         <ArtifactMarkdownEditor
-          currentTitle={detail.title}
-          currentContent={text ?? ''}
+          baseTitle={ui.editBaseTitle}
+          baseContent={ui.editBaseContent}
           draftTitle={ui.draftTitle}
           draftContent={ui.draftContent}
-          latestVersion={detail.latestVersion}
+          baseVersion={editBaseVersion}
           saving={actions.save.isPending}
           error={actions.save.error}
           onTitleChange={(title) => {
@@ -211,9 +240,10 @@ function ArtifactMarkdownBody({
           }}
           onSave={() =>
             actions.save.mutate({
+              artifactId: detail.id,
               title: ui.draftTitle,
               content: ui.draftContent,
-              expectedVersion: detail.latestVersion,
+              expectedVersion: editBaseVersion,
             })
           }
           onReloadLatest={s.reloadLatest}
@@ -315,7 +345,7 @@ function ArtifactDetailBody({
         onCreateShare={() => {
           actions.share.reset()
           dispatch({ type: 'startShare' })
-          actions.share.mutate({ visibility: ui.visibility, nonce: ui.shareNonce })
+          actions.share.mutate({ artifactId: detail.id, visibility: ui.visibility, nonce: ui.shareNonce })
         }}
         onOpenRevokeConfirm={() => {
           actions.revoke.reset()
@@ -325,7 +355,7 @@ function ArtifactDetailBody({
           actions.revoke.reset()
           dispatch({ type: 'setConfirmRevoke', open: false })
         }}
-        onConfirmRevoke={() => actions.revoke.mutate(ui.revokeNonce)}
+        onConfirmRevoke={() => actions.revoke.mutate({ artifactId: detail.id, nonce: ui.revokeNonce })}
       />
     </>
   )
