@@ -209,7 +209,7 @@ export const slackActionResult = o({ ok: opt(lit(true)), intent: opt(str) })
 export const linearStatus = o({ enabled: bool, state: str })
 export type LinearStatus = Infer<typeof linearStatus>
 
-export const billingView = o({
+const billingView = o({
   configured: bool,
   resourceCheckoutAvailable: bool,
   billingModel: nul(en(['legacy_seat', 'resource_v1'])),
@@ -228,7 +228,7 @@ export const billingView = o({
 })
 export type BillingView = Infer<typeof billingView>
 
-export const creditBilling = o({
+const creditBilling = o({
   balancePoints: num,
   transactions: a(
     o({
@@ -243,6 +243,42 @@ export const creditBilling = o({
   ),
 })
 export type CreditBilling = Infer<typeof creditBilling>
+
+export const billingManagement = (workspaceId: string) =>
+  o({
+    account: o({ workspaceId: lit(workspaceId) }),
+    billing: billingView,
+    credits: creditBilling,
+    canManagePayments: bool,
+    canPurchasePlatform: bool,
+  })
+
+export const billingCatalog = o({
+  configured: bool,
+  plans: a(
+    o({
+      id: str,
+      name: str,
+      active: bool,
+      stripePriceId: nul(str),
+      amountCents: num,
+      currency: lit('usd'),
+      interval: lit('month'),
+      includedCreditCents: num,
+      seatModel: en(['per_workspace', 'per_seat']),
+    }),
+  ),
+  creditConversion: o({ topUpAmountsUsd: a(num) }),
+  activeOffer: nul(
+    o({
+      planId: str,
+      introAmountCents: num,
+      introInterval: en(['week', 'month']),
+      introCreditCents: num,
+      endsAt: str,
+    }),
+  ),
+})
 
 export const executionAccountKind = en([
   'api_key',

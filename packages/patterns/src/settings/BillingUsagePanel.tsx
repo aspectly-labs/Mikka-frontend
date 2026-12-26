@@ -36,7 +36,7 @@ function recentMonths() {
   })
 }
 
-function renderBillingSummary(bill: BillingView, cred: CreditBilling | undefined) {
+function renderBillingSummary(bill: BillingView, cred: CreditBilling) {
   const planSummary =
     bill.entitlementPlan === 'free'
       ? 'Free'
@@ -55,7 +55,7 @@ function renderBillingSummary(bill: BillingView, cred: CreditBilling | undefined
       />
       <StatCard
         label="可用额度余额"
-        value={usd(cred?.balancePoints ?? (bill.planPoints ?? 0) + bill.purchasedPoints)}
+        value={usd(cred.balancePoints)}
         sub={
           '套餐余量 ' +
           usd(bill.planPoints ?? 0) +
@@ -146,73 +146,157 @@ function renderCreditTransactions(transactions: CreditBilling['transactions']) {
   )
 }
 
+type BillingOperation = Parameters<typeof api.billingSession>[1]
+
+function renderOffers(
+  bill: BillingView,
+  prices: Awaited<ReturnType<typeof api.billingCatalog>>,
+  busy: boolean,
+  select: (value: BillingOperation) => void,
+) {
+  const plans =
+    !bill.live && bill.resourceCheckoutAvailable
+      ? prices.plans.filter((p) => p.active && p.stripePriceId)
+      : []
+  const amounts = prices.creditConversion.topUpAmountsUsd
+  return (
+    <Block title="订阅与充值">
+      {!bill.live && !plans.length && <p>暂无可订阅的方案。</p>}
+      <CardList>
+        {plans.map((plan) => {
+          const { stripePriceId, name, seatModel, amountCents, includedCreditCents } = plan
+          const offer = prices.activeOffer
+          const unit = seatModel === 'per_seat' ? '每席位' : '每工作区'
+          const rate = `${unit}每月 ${usd(amountCents)}，含 ${usd(includedCreditCents)} 额度`
+          const intro =
+            offer?.planId === plan.id && Date.parse(offer.endsAt) > Date.now()
+              ? ` · 首${offer.introInterval === 'week' ? '周' : '月'} ${usd(offer.introAmountCents)}，含 ${usd(offer.introCreditCents)} 额度`
+              : ''
+          return (
+            stripePriceId && (
+              <Row key={stripePriceId} title={name} meta={rate + intro}>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => select({ action: 'checkout', priceId: stripePriceId })}
+                >
+                  订阅 {name}
+                </Button>
+              </Row>
+            )
+          )
+        })}
+        {amounts.length > 0 && (
+          <Row title="充值额度" meta="充值额度自购买起 12 个月内有效">
+            {amounts.map((amount) => (
+              <Button
+                key={amount}
+                variant="outline"
+                disabled={busy}
+                onClick={() => select({ action: 'topup', amount })}
+              >
+                充值 USD {amount}
+              </Button>
+            ))}
+          </Row>
+        )}
+      </CardList>
+      <p className="text-xs text-muted-foreground">价格以美元计，实际席位、优惠及税费以结算页面为准。</p>
+    </Block>
+  )
+}
+
 export function BillingUsagePanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
   const months = recentMonths()
   const [month, setMonth] = useState(months[0].id)
-  const [portalUrl, setPortalUrl] = useState('')
 
   const billing = useQuery({
     queryKey: [scope, 'billing'],
+    gcTime: 0,
     queryFn: ({ signal }) => api.billing(workspaceId, signal),
-    retry: false,
-  })
-  const credits = useQuery({
-    queryKey: [scope, 'credits'],
-    queryFn: ({ signal }) => api.creditBilling(workspaceId, signal),
     retry: false,
   })
   const usage = useQuery({
     queryKey: [scope, 'usage', month],
     queryFn: ({ signal }) => api.usage(workspaceId, month, signal),
   })
-  const portal = useAction(
-    () => 'billing:portal',
-    (_, key) => api.openBillingPortal(workspaceId, key),
-    undefined,
-    (data) => setPortalUrl(data.url),
+  const payment = useAction(
+    (operation: BillingOperation) => JSON.stringify(operation),
+    (operation, key) => api.billingSession(workspaceId, operation, key),
   )
-
-  const bill = billing.data
-  const cred = credits.data
-  const billingForbidden = billing.error instanceof ApiError && billing.error.status === 403
-  const creditsForbidden = credits.error instanceof ApiError && credits.error.status === 403
-  const billingError = billingForbidden ? null : billing.error
-  const creditsError = creditsForbidden ? null : credits.error
+  const view = billing.isSuccess ? billing.data : undefined
+  const purchase = view?.billing.configured && view.canManagePayments && view.canPurchasePlatform
+  const catalog = useQuery({
+    queryKey: [scope, 'billing', 'catalog'],
+    queryFn: ({ signal }) => api.billingCatalog(workspaceId, signal),
+    enabled: Boolean(purchase),
+    gcTime: 0,
+    retry: false,
+  })
+  const errors = [billing.error, payment.error, purchase && catalog.error]
+  const denied = errors.some(
+    (error) => error instanceof ApiError && (error.status === 401 || error.status === 403),
+  )
+  const account = denied ? undefined : view
+  const bill = account?.billing
+  const manage = bill?.configured && account?.canManagePayments
+  const prices = purchase && catalog.isSuccess && catalog.data.configured ? catalog.data : undefined
+  const portal = payment.variables?.action === 'portal'
+  const showLink = portal
+    ? manage && bill.hasCustomer
+    : prices &&
+      bill &&
+      (payment.variables?.action === 'topup' || (!bill.live && bill.resourceCheckoutAvailable))
+  const busy = payment.isPending || billing.isFetching || catalog.isFetching
 
   return (
     <section className="flex flex-col gap-6">
       <CardList>
         <Row title="按成本透明计费" meta="套餐包含等值可用额度，模型与云端机器均按官方原价结算">
-          {bill?.configured && bill.hasCustomer && (
-            <Button variant="outline" disabled={portal.isPending} onClick={() => portal.mutate(undefined)}>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={async () => {
+              await Promise.all([billing.refetch(), purchase && catalog.refetch()])
+              payment.reset()
+            }}
+          >
+            刷新账单
+          </Button>
+          {manage && bill.hasCustomer && (
+            <Button variant="outline" disabled={busy} onClick={() => payment.mutate({ action: 'portal' })}>
               管理账单与发票
             </Button>
           )}
         </Row>
       </CardList>
 
-      {(billingForbidden || creditsForbidden) && (
-        <p className="rounded-xl border bg-card p-4 text-xs text-muted-foreground">
-          账单管理仅限工作区管理员查看，下方为您当前工作区的个人用量明细
-        </p>
-      )}
-      <Notice error={billingError ?? creditsError ?? portal.error} retry={billing.refetch} />
-      {portalUrl.startsWith('https://') && (
+      {denied && <p>账单管理仅限工作区管理员查看，下方为您当前工作区的个人用量明细</p>}
+      <Notice error={!denied && errors.find(Boolean)} />
+      {billing.isPending && <p role="status">正在加载账单与余额…</p>}
+      {account && renderBillingSummary(account.billing, account.credits)}
+      {bill &&
+        (!bill.configured ? (
+          <p>当前服务器未启用付款。</p>
+        ) : !manage ? (
+          <p>当前账单为只读。</p>
+        ) : !purchase ? (
+          <p>请前往组织的付款工作区订阅或充值。</p>
+        ) : null)}
+      {prices && bill && renderOffers(bill, prices, busy, payment.mutate)}
+      {payment.data && showLink && (
         <div
           role="status"
           className="flex items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs"
         >
-          <span>账单门户链接已生成</span>
-          <a href={portalUrl} target="_blank" rel="noreferrer" className="font-medium hover:underline">
-            打开账单门户
+          <span>链接已生成</span>
+          <a href={payment.data.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
+            {portal ? '打开账单门户' : '前往结算'}
           </a>
         </div>
       )}
-      {(billing.isPending || credits.isPending) && <p role="status">正在加载账单与余额…</p>}
-
-      {bill && renderBillingSummary(bill, cred)}
       {renderMonthlyUsage(month, months, setMonth, usage)}
-      {cred && renderCreditTransactions(cred.transactions)}
+      {account && renderCreditTransactions(account.credits.transactions)}
     </section>
   )
 }

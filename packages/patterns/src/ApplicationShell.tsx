@@ -170,11 +170,12 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>
         failure ??
-        (slug || tabState.slackWorkspace !== undefined ? (
+        (slug || tabState.linkedWorkspace !== undefined ? (
           <WorkspaceLink
-            key={slug ?? tabState.slackWorkspace}
+            key={slug ?? tabState.linkedWorkspace}
             slug={slug}
-            workspaceId={tabState.slackWorkspace}
+            workspaceId={tabState.linkedWorkspace}
+            section={tabState.settingsSection}
             account={account}
             drafts={drafts}
           />

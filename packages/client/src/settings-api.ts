@@ -10,6 +10,7 @@ const githubResumeUrl = (intent: string) =>
   '/mikka/api/integrations/github/connect?intent=' + encodeURIComponent(intent)
 const invitationFields = { inviterName: z.nullable(z.string()), role: cfg.memberRole }
 
+const billingPath = (workspaceId: string) => 'workspaces/' + encodeURIComponent(workspaceId) + '/billing'
 const botPath = (botId: string, workspaceId: string) =>
   'bots/' + encodeURIComponent(botId) + '?workspaceId=' + encodeURIComponent(workspaceId)
 const botInstructionsPath = (botId: string, workspaceId: string) =>
@@ -167,15 +168,29 @@ export const settingsApi = {
       idempotencyKey,
     ),
   billing: (workspaceId: string, signal?: AbortSignal) =>
-    rpc(cfg.billingView, 'billing.getBilling', [workspaceId], signal),
-  creditBilling: (workspaceId: string, signal?: AbortSignal) =>
-    rpc(cfg.creditBilling, 'billing.getCreditBilling', [workspaceId], signal),
+    rest(cfg.billingManagement(workspaceId), billingPath(workspaceId), { signal }),
+  billingCatalog: (workspaceId: string, signal?: AbortSignal) =>
+    rest(cfg.billingCatalog, 'billing/catalog?workspace=' + encodeURIComponent(workspaceId), { signal }),
   usage: (workspaceId: string, month: string, signal?: AbortSignal) =>
     rpc(cfg.workspaceUsage, 'usage.getUsage', [month, workspaceId], signal),
-  openBillingPortal: (workspaceId: string, idempotencyKey?: string) => {
-    const back = new URL(serverLink(location.pathname))
-    back.search = 'view=settings&section=billing'
-    return mutateRpc(cfg.urlResult, 'billing.openBillingPortal', [back.href, workspaceId], idempotencyKey)
+  billingSession: (
+    workspaceId: string,
+    operation:
+      | { action: 'portal' }
+      | { action: 'checkout'; priceId: string }
+      | { action: 'topup'; amount: number },
+    idempotencyKey: string,
+  ) => {
+    const prefix =
+      operation.action === 'portal' ? 'https://billing.stripe.com/' : 'https://checkout.stripe.com/'
+    return rest(z.object({ url: z.url().check(z.startsWith(prefix)) }), billingPath(workspaceId), {
+      body: {
+        accountWorkspaceId: workspaceId,
+        ...operation,
+        ...(operation.action === 'topup' ? { locale: 'zh-CN' } : {}),
+      },
+      idempotencyKey,
+    })
   },
   workspaceDetail: (workspace: string, signal?: AbortSignal) =>
     rest(cfg.workspaceDetail, 'workspace?workspace=' + encodeURIComponent(workspace), { signal }),
