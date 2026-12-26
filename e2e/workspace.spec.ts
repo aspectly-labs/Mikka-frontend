@@ -1807,7 +1807,7 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await navigation.getByRole('button', { name: '收件箱', exact: true }).click()
   await button(page, '查看今日建议').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
-  expect(suggestionMethods).toEqual(['GET', 'GET'])
+  await expect.poll(() => suggestionMethods).toEqual(['GET', 'GET'])
   await button(page, '刷新建议').click()
   await expect.poll(() => suggestionMethods).toEqual(['GET', 'GET', 'POST', 'GET'])
   await button(page, '切换工作区').click()
