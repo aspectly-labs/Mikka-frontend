@@ -1,11 +1,12 @@
 import * as z from 'zod/mini'
-export { states, receipt, dispatchReceipt, type TaskCursor, type NewSchedule } from './planning'
 
 const status = z.enum(['backlog', 'todo', 'doing', 'review', 'done', 'canceled', 'duplicate'])
 export const issuePriority = z.enum(['urgent', 'high', 'normal', 'low'])
 export type IssuePriority = z.infer<typeof issuePriority>
 
 const cursor = z.object({ id: z.uuid(), updatedAt: z.iso.datetime({ offset: true }) })
+export type TaskCursor = z.infer<typeof cursor> | null
+
 const timestamp = z.iso.datetime({ offset: true })
 const wireTimestamp = z.union([
   timestamp,
@@ -98,6 +99,25 @@ export const tasks = (workspace: string) =>
       }),
     ),
   })
+
+export const states = z.object({
+  states: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.nullable(z.string()),
+      category: status,
+      isDefault: z.boolean(),
+    }),
+  ),
+})
+export const receipt = z.object({
+  version: z.literal(1),
+  taskId: z.uuid(),
+  identifier: z.string().check(z.minLength(1)),
+})
+export const dispatchReceipt = z.nullable(
+  z.extend(receipt, { dispatch: z.object({ sourceEventId: z.uuid(), botId: z.uuid() }) }),
+)
 
 export type SaveTaskInput = {
   id?: string
@@ -254,6 +274,16 @@ export const schedule = z.object({
 })
 export const schedules = z.object({ schedules: z.array(schedule), nextCursor: z.nullable(z.string()) })
 export type Schedule = z.infer<typeof schedule>
+
+export type NewSchedule = {
+  title: string
+  prompt: string
+  agent: 'codex' | 'claude_code'
+  botId: string | null
+  environmentId?: string
+  time: string
+  timezone: string
+}
 
 export const automationDetail = z.object({
   automation: z.nullable(schedule),
