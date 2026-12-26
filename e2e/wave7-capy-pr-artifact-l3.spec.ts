@@ -353,9 +353,6 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
         json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
     }
-    if (path.endsWith('/suggestions')) {
-      return method === 'GET' ? route.fulfill({ json: { groups: [] } }) : route.fulfill({ status: 204 })
-    }
     if (path.endsWith('/threads/' + RUN_ID + '/files') && method === 'GET') {
       return route.fulfill({
         json: {

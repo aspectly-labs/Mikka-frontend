@@ -292,9 +292,6 @@ async function mockWave3Workspace(
         json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
     }
-    if (path.endsWith('/suggestions')) {
-      return method === 'GET' ? route.fulfill({ json: { groups: [] } }) : route.fulfill({ status: 204 })
-    }
 
     // Live Warp Factory Flow GET & POST
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/flow')) {

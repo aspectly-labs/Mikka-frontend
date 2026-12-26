@@ -571,9 +571,6 @@ async function mockWave4Workspace(
         json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
     }
-    if (path.endsWith('/suggestions')) {
-      return method === 'GET' ? route.fulfill({ json: { groups: [] } }) : route.fulfill({ status: 204 })
-    }
 
     // Environment instructions REST (`GET`/`PATCH /mikka/api/workspaces/:wsId/environments/:envId/instructions`)
     const instMatch = /\/workspaces\/([^/]+)\/environments\/([^/]+)\/instructions$/.exec(path)
