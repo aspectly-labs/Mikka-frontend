@@ -19,7 +19,7 @@ export type PullsReadState = 'loading' | 'unavailable' | 'ready'
 
 export type FactoryProjection = {
   outcome: FactoryOutcome
-  stage: FactoryStage
+  stage: FactoryStage | null
   stages: FactoryStage[]
   skippedStages: FactoryStage[]
   needsYou?: string
@@ -255,31 +255,20 @@ function projectFallbackFactoryFlow(
     return make('delivery', 'handoff', ['triage', 'implement', 'handoff'], { needsYou: 'PR 已关闭' })
   }
 
-  if (toolCount > 0) {
-    if (status === 'cancelled') return make('delivery', 'cancelled', ['triage', 'implement', 'cancelled'])
-    if (status === 'failed')
-      return make('delivery', 'implement', ['triage', 'implement'], { needsYou: '执行失败' })
-    if (waiting)
-      return make('delivery', 'handoff', ['triage', 'implement', 'handoff'], { needsYou: '等待回应' })
-    if (working) return make('delivery', 'implement', ['triage', 'implement'])
-    return make('delivery', 'completed', ['triage', 'implement', 'completed'])
-  }
+  const visited: FactoryStage[] = toolCount ? ['triage', 'implement'] : ['triage']
+  const outcome = toolCount ? 'delivery' : 'unknown'
+  const current = toolCount ? 'implement' : 'triage'
+  if (status === 'stopped' || status === 'cancelled')
+    return make(outcome, 'cancelled', [...visited, 'cancelled'])
+  if (status === 'failed') return make(outcome, current, visited, { needsYou: '执行失败' })
+  if (waiting) return make(outcome, 'handoff', [...visited, 'handoff'], { needsYou: '等待回应' })
 
-  // Zero-tool failed or waiting run is not a completed Q&A answer.
-  if (status === 'failed') return make('unknown', 'triage', ['triage'], { needsYou: '执行失败' })
-  if (status === 'cancelled') return make('unknown', 'cancelled', ['triage', 'cancelled'])
-  if (waiting) return make('unknown', 'handoff', ['triage', 'handoff'], { needsYou: '等待回应' })
-
-  // Avoid flashing or falsely claiming 快速问答 while pulls are loading or inaccessible (non-owned thread).
-  if (pullsState === 'loading') return make('pending', 'triage', ['triage'])
-  if (pullsState === 'unavailable') {
-    return working
-      ? make('unknown', 'triage', ['triage'])
-      : make('unknown', 'completed', ['triage', 'completed'])
-  }
-
-  if (working) return make('answer', 'triage', ['triage'])
-  return make('answer', 'completed', ['triage', 'completed'])
+  // Only an explicit success with readable pulls can settle standalone work.
+  if (pullsState === 'loading') return make('pending', current, visited)
+  if (pullsState === 'unavailable') return make(outcome, current, visited)
+  if (!working && status !== 'succeeded' && status !== 'completed') return make(outcome, current, visited)
+  const result = toolCount ? 'delivery' : 'answer'
+  return working ? make(result, current, visited) : make(result, 'completed', [...visited, 'completed'])
 }
 
 export function projectWarpFactory(
@@ -292,6 +281,18 @@ export function projectWarpFactory(
   const list = pulls ?? []
   const openPull = list.find((p) => p.state === 'open' || p.state === 'draft')
   if (serverFlow) return projectServerFactoryFlow(serverFlow, toolCount, openPull)
+  // A successful attempt or an older PR cannot establish the bound task's outcome.
+  if (view.thread.factoryTaskId) {
+    return {
+      outcome: serverFlow === undefined ? 'pending' : 'unknown',
+      stage: null,
+      stages: [],
+      skippedStages: [],
+      toolCount,
+      working: false,
+      source: 'fallback',
+    }
+  }
   return projectFallbackFactoryFlow(view, list, openPull, toolCount, pullsState)
 }
 

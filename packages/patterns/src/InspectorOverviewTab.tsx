@@ -4,12 +4,7 @@ import { api, type Detail, type FactoryActivityData, type FactoryPublicStage } f
 import { useThreadFactory } from './FactoryFlow'
 import { History } from 'lucide-react'
 import { Notice } from './controls'
-import {
-  ACTIVE_THREAD_STATUSES,
-  factoryStageLabel,
-  projectWarpFactory,
-  stageLabels,
-} from './FactoryProjection'
+import { factoryStageLabel, projectWarpFactory, stageLabels } from './FactoryProjection'
 import { InspectorPullsSection } from './InspectorPullsTab'
 
 const ACTIVITY_STAGE_LABELS: Record<string, string> = {
@@ -181,28 +176,22 @@ export function InspectorOverviewTab({
   const activityQuery = useQuery({
     queryKey: [scope, 'factoryActivity', factoryTaskId],
     queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
-    enabled: owned && Boolean(factoryTaskId),
+    enabled: !!projection.serverFlow,
     retry: false,
   })
-  const flow = projectWarpFactory(
-    history,
-    projection.pulls,
-    projection.pullsState,
-    projection.serverFlow ?? (owned && !activityQuery.error ? activityQuery.data?.task : null),
-  )
-  const working = flow.working || ACTIVE_THREAD_STATUSES.has(history.thread.status)
+  const flow = projectWarpFactory(history, projection.pulls, projection.pullsState, projection.serverFlow)
 
   return (
     <div data-slot="inspector-overview" className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
         <h2 className="font-semibold wrap-anywhere">{history.thread.detail.name || '工作线程'}</h2>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <StageBadge stage={flow.stage} working={working} needsYou={flow.needsYou} />
+          {flow.stage && <StageBadge stage={flow.stage} working={flow.working} needsYou={flow.needsYou} />}
           {flow.needsYou && <span>{flow.needsYou}</span>}
           {flow.toolCount > 0 && <span>工具调用 {flow.toolCount} 次</span>}
         </div>
       </div>
-      {owned && factoryTaskId && (
+      {projection.serverFlow && (
         <section className="flex flex-col gap-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
             <History aria-hidden="true" />

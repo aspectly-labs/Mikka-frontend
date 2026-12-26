@@ -161,8 +161,34 @@ describe('projectWarpFactory (fallback projection)', () => {
     expect(flow.stages).not.toContain('review')
   })
 
+  it('keeps stopped standalone work out of completed answers and deliveries', () => {
+    for (const tools of [[], ['edit_file']]) {
+      const flow = projectWarpFactory(makeDetail('stopped', tools), [])
+      expect(flow.stage).toBe('cancelled')
+      expect(flow.outcome).not.toBe('answer')
+      expect(flow.stages).not.toContain('completed')
+    }
+  })
+
+  it('waits for the bound flow even when the latest attempt succeeded or has a PR', () => {
+    const view = makeDetail('succeeded')
+    view.thread.factoryTaskId = crypto.randomUUID()
+    for (const serverFlow of [undefined, null]) {
+      for (const pulls of [[], [makePull('merged')], [makePull('open')]]) {
+        const flow = projectWarpFactory(view, pulls, 'ready', serverFlow)
+        expect(flow.stage).toBeNull()
+        expect(flow.stages).toEqual([])
+        expect(flow.outcome).toBe(serverFlow === undefined ? 'pending' : 'unknown')
+        expect(flow.needsYou).toBeUndefined()
+        expect(flow.pullUrl).toBeUndefined()
+      }
+    }
+  })
+
   it('never flashes answer while pulls are loading or unavailable on non-owned threads', () => {
     expect(projectWarpFactory(makeDetail('succeeded'), undefined, 'loading').outcome).toBe('pending')
+    expect(projectWarpFactory(makeDetail('succeeded', ['edit_file']), null).stage).toBe('implement')
+    expect(projectWarpFactory(makeDetail('unknown'), []).stages).not.toContain('completed')
     expect(projectWarpFactory(makeDetail('succeeded'), null, 'unavailable').outcome).toBe('unknown')
     expect(projectWarpFactory(makeDetail('failed'), [], 'ready')).toMatchObject({
       outcome: 'unknown',

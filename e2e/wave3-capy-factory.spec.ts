@@ -845,6 +845,16 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(bar).toHaveAttribute('data-source', 'server')
   await expect(overview).toContainText('方案待审')
+  const flow = '**/factory/tasks/' + FACTORY_TASK_ID + '/flow'
+  await page.route(flow, (route) => route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }))
+  await refresh()
+  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect(bar).not.toContainText(/完成|快速问答|查看 PR 并合并/)
+  await expect(overview.locator('[data-slot="inspector-stage-badge"]')).toHaveCount(0)
+  await expect(overview.locator('[data-slot="factory-activity-timeline"]')).toHaveCount(0)
+  await page.unroute(flow)
+  await refresh()
+  await expect(bar).toHaveAttribute('data-source', 'server')
   const factory = '**/factory/tasks/' + FACTORY_TASK_ID + '/**'
   await page.route(factory, (route) =>
     route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),

@@ -226,7 +226,11 @@ export function FactoryFlowBar({
               快速问答
             </span>
           )}
-          <StageList flow={flow} failed={failed} />
+          {flow.stage ? (
+            <StageList flow={flow} failed={failed} />
+          ) : (
+            <span role="status">{flow.outcome === 'pending' ? '正在加载流程…' : '流程不可用'}</span>
+          )}
         </div>
         {!handoff &&
           (flow.pullUrl ? (
