@@ -260,5 +260,5 @@ export function browserLogin(pathname: string, search: string, base = '') {
 export function browserSignIn(mode: BrowserSignIn['mode'], addAccount: boolean, provider?: Provider) {
   const host = desktop()
   if (!host) throw new ApiError(400)
-  return host.signIn({ mode, next: '/', addAccount, provider })
+  return host.signIn({ mode, next: '/', addAccount, ...(provider && { provider }) })
 }

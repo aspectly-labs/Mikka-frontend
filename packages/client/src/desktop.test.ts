@@ -263,7 +263,11 @@ it('opens registration through the main process without sending credentials to t
   const signIn = vi.fn(async () => {})
   const request = install({ signIn })
   await browserSignIn('sign-up', true)
-  expect(signIn).toHaveBeenCalledWith({ mode: 'sign-up', next: '/', addAccount: true })
+  expect(signIn.mock.calls[0]).toStrictEqual([{ mode: 'sign-up', next: '/', addAccount: true }])
+  await browserSignIn('sign-in', false, 'github')
+  expect(signIn.mock.calls[1]).toStrictEqual([
+    { mode: 'sign-in', next: '/', addAccount: false, provider: 'github' },
+  ])
   await expect(api.authenticate('test@example.test', 'test', 'Name')).rejects.toMatchObject({ status: 400 })
   expect(request).not.toHaveBeenCalled()
 })
