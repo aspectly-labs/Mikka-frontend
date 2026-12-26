@@ -152,6 +152,7 @@ function useWorkspaceLiveSync(
               scope,
               workspace,
               events,
+              getChat: () => client.getQueryData(query.queryKey),
               getTaskList: () => client.getQueryData([scope, 'tasks']),
               getThreadDetail: (id) => client.getQueryData<Detail>([scope, 'thread', id]),
               findThreadDetailByRun: (id) =>
