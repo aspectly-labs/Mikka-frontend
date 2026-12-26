@@ -95,3 +95,23 @@ it('does not read suggestions after an unexpected refresh status', async () => {
     expect.objectContaining({ method: 'POST' }),
   )
 })
+
+it('acknowledges only the run and exact server watermark and manual-unread revision', async () => {
+  const send = vi.fn(async () => Response.json({ ok: true }))
+  vi.stubGlobal('fetch', send)
+  const runId = crypto.randomUUID()
+  for (const through of [null, '2026-12-01T08:00:00.123Z']) {
+    const receipt = { id: runId, through, revision: 7, unread: true }
+    expect(detail.parse({ ...view, readReceipts: [receipt] }).readReceipts).toEqual([receipt])
+    await api.readThread(receipt, new AbortController().signal)
+    expect(send).toHaveBeenLastCalledWith(
+      '/mikka/api/conversations/read-state',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ action: 'read', runId, through, revision: 7 }),
+        headers: expect.objectContaining({ 'Idempotency-Key': expect.any(String) }),
+      }),
+    )
+    expect(detail.safeParse({ ...view, readReceipts: [{ ...receipt, revision: -1 }] }).success).toBe(false)
+  }
+})

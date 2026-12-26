@@ -77,6 +77,8 @@ async function mockWorkspace(
   order = { location: 'cloud', cloudReady: true },
   options?: {
     ticketReady?: Promise<void>
+    readReceipts?: { id: string; through: string | null; revision: number; unread: boolean }[]
+    prompt?: string
     startInTeam?: boolean
     chatEnabled?: boolean
     withExtraBot?: boolean
@@ -265,7 +267,7 @@ async function mockWorkspace(
             id: directoryId,
             botId: null,
             state: 'idle',
-            unread: false,
+            unread: options?.readReceipts?.some((r) => r.unread) ?? false,
           },
         ],
         cursor: null,
@@ -278,6 +280,7 @@ async function mockWorkspace(
       'task-domain.getTaskPresentations': { version: 1, workspaceId: current.id, items: {} },
       'environments.getSnapshot': { enabled: false, snapshot: null },
       'agents.getIssueThread': {
+        readReceipts: options?.readReceipts,
         thread: {
           id: directoryId,
           threadId: id,
@@ -288,7 +291,7 @@ async function mockWorkspace(
           status: 'succeeded',
           stopping: false,
           replyAvailable: true,
-          prompt: '检查文档内容',
+          prompt: options?.prompt ?? '检查文档内容',
         },
         chunks: [],
         chunksAppend: false,
@@ -325,6 +328,61 @@ async function mockWorkspace(
     },
   }
 }
+
+test('only a focused thread at the bottom acknowledges the observed run, preserving later unread activity', async ({
+  page,
+}) => {
+  const through = '2026-12-01T08:00:00.123Z'
+  const runId = crypto.randomUUID()
+  const readReceipts = [
+    { id: directoryId, through, revision: 1, unread: false },
+    { id: runId, through, revision: 2, unread: true },
+  ]
+  await mockWorkspace(page, true, undefined, { readReceipts, prompt: '检查文档内容。'.repeat(800) })
+  const writes: unknown[] = []
+  await page.route('**/api/conversations/read-state', (route) => {
+    writes.push(route.request().postDataJSON())
+    if (writes.length === 1) readReceipts[1].revision++
+    else readReceipts[1].unread = false
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false })
+  })
+  await page.goto('/?view=thread%3A' + id)
+  const unread = page.locator('[aria-label="未读"]').first()
+  const log = page.getByRole('region', { name: '线程消息' })
+  await expect(unread).toBeVisible()
+  await log.evaluate((el) => (el.scrollTop = 0))
+  await expect(button(page, '回到底部')).toBeVisible()
+  const focus = () =>
+    page.evaluate(() => {
+      Reflect.deleteProperty(document, 'hasFocus')
+      window.dispatchEvent(new Event('focus'))
+    })
+  await focus()
+  expect(writes).toEqual([])
+  const refreshed = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/api/rpc') && r.request().postDataJSON()?.action === 'task-runs.listConversations',
+  )
+  await button(page, '回到底部').click()
+  await refreshed
+  await expect.poll(() => writes).toEqual([{ action: 'read', runId, through, revision: 2 }])
+  await expect(unread).toBeVisible()
+  await log.evaluate((el) => (el.scrollTop = 0))
+  await button(page, '回到底部').click()
+  await expect(button(page, '回到底部')).toHaveCount(0)
+  expect(writes).toHaveLength(1)
+  await page.reload()
+  await expect(log).toBeVisible()
+  await focus()
+  await expect(unread).toHaveCount(0)
+  expect(writes).toEqual([
+    { action: 'read', runId, through, revision: 2 },
+    { action: 'read', runId, through, revision: 3 },
+  ])
+})
 
 test('sign-in restores the requested thread and workspace changes survive reload until logout', async ({
   page,
