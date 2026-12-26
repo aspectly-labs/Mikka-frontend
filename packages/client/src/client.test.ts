@@ -1,13 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import {
-  api,
-  ApiError,
-  describeError,
-  isUpgradeRequired,
-  reconcile,
-  watchWorkspace,
-  type Chat,
-} from './index'
+import { api, ApiError, describeError, isUpgradeRequired, watchWorkspace, type Chat } from './index'
+import { reconcile } from './core-api'
 import { appendText, pendingTurn, send } from './stream'
 import { modelMenu, switcher } from './contracts'
 

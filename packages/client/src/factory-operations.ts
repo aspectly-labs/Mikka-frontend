@@ -96,8 +96,7 @@ export const factoryApprovalEvidence = o({
 })
 export type FactoryApprovalEvidence = Infer<typeof factoryApprovalEvidence>
 
-export const factoryPublicationAction = en(['deploy_preview', 'deploy_production', 'merge', 'activate_skill'])
-export type FactoryPublicationAction = Infer<typeof factoryPublicationAction>
+export type FactoryPublicationAction = 'deploy_preview' | 'deploy_production' | 'merge' | 'activate_skill'
 
 export type FactoryApprovalOperation = 'accept' | 'approve' | 'reject' | 'revoke' | 'publish' | 'reconcile'
 

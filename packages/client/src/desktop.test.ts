@@ -320,6 +320,60 @@ it('discards a prepared live handle if the owner changes before connection', asy
   expect(live.connect).not.toHaveBeenCalled()
 })
 
+it.each([401, 403] as const)(
+  'revalidates the workspace after desktop live bridge denial (%i)',
+  async (status) => {
+    vi.useFakeTimers()
+    const live = { prepare: vi.fn(async () => ({ status })), connect: vi.fn() }
+    const request = install({ live })
+    const refresh = vi.fn(),
+      state = vi.fn()
+    const stop = watchWorkspace(workspace.id, refresh, state)
+    await vi.advanceTimersByTimeAsync(60_000)
+    stop()
+    expect(live.prepare).toHaveBeenCalledExactlyOnceWith(workspace.id)
+    expect(live.connect).not.toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalled()
+    expect(state).toHaveBeenLastCalledWith('unavailable')
+    expect(refresh).toHaveBeenCalledExactlyOnceWith([])
+  },
+)
+
+it('preserves views on desktop null/transient live errors and ignores late denial after cleanup', async () => {
+  vi.useFakeTimers()
+  const refresh = vi.fn(),
+    state = vi.fn()
+  const nullLive = { prepare: vi.fn(async () => null) }
+  install({ live: nullLive })
+  const stopNull = watchWorkspace(workspace.id, refresh, state)
+  await vi.advanceTimersByTimeAsync(60_000)
+  stopNull()
+  expect(state).toHaveBeenLastCalledWith('unavailable')
+  expect(nullLive.prepare).toHaveBeenCalledTimes(1)
+
+  const flakyLive = {
+    prepare: vi.fn(async () => {
+      throw new Error('fetch failed')
+    }),
+  }
+  install({ live: flakyLive })
+  const stopFlaky = watchWorkspace(workspace.id, refresh, state)
+  await vi.advanceTimersByTimeAsync(1_000)
+  stopFlaky()
+  expect(state).toHaveBeenLastCalledWith('offline')
+  expect(flakyLive.prepare).toHaveBeenCalledTimes(2)
+
+  let settle!: (value: { status: 403 }) => void
+  install({ live: { prepare: () => new Promise((resolve) => (settle = resolve)) } })
+  state.mockClear()
+  const stopDisposed = watchWorkspace(workspace.id, refresh, state)
+  stopDisposed()
+  settle({ status: 403 })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(refresh).not.toHaveBeenCalled()
+  expect(state).not.toHaveBeenCalledWith('unavailable')
+})
+
 it('rejects invalid, ambiguous or refused desktop returns', () => {
   const params = new URLSearchParams({
     desktop: '1',

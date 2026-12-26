@@ -5,8 +5,10 @@ import { type ServerControls, webServers, webTransport, selectedWebServer } from
 
 // Narrow renderer projection of Mikka's BundledBridge. Secrets, server
 // selection and the remote live ticket stay in the Electron main process.
+export type LivePrepareResult = { id: string; expiresAt: number } | { status: 401 | 403 } | null
+
 export type LiveBridge = {
-  prepare(workspace: string): Promise<{ id: string; expiresAt: number } | null>
+  prepare(workspace: string): Promise<LivePrepareResult>
   connect(id: string): Promise<void>
   send(id: string, message: 'ping'): Promise<void>
   close(id: string): Promise<void>

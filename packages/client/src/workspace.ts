@@ -37,17 +37,10 @@ export function isSafeGitHubFileUrl(url: string | null | undefined): url is stri
   if (!url) return false
   const trimmed = url.trim()
   if (!trimmed || /[\s\\]/.test(trimmed)) return false
-  try {
-    const parsed = new URL(trimmed)
-    if (parsed.protocol !== 'https:') return false
-    if (parsed.hostname !== 'github.com') return false
-    if (parsed.port || parsed.username || parsed.password) return false
-    const segments = parsed.pathname.split('/').filter(Boolean)
-    return segments.length >= 2
-  } catch {
-    // boundary-fallback: URL constructor throws TypeError on malformed external file URLs
-    return false
-  }
+  const parsed = URL.parse(trimmed)
+  if (!parsed || parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') return false
+  if (parsed.port || parsed.username || parsed.password) return false
+  return parsed.pathname.split('/').filter(Boolean).length >= 2
 }
 
 const safeGitHubFileUrl = opt(
@@ -58,18 +51,16 @@ const safeGitHubFileUrl = opt(
 )
 
 // 1. Real Git Checkpoint Diffs (`agents.getThreadChanges`, aligned 1:1 with Mikka lib/thread-changes.ts)
-export const threadDiffLine = union([
+const threadDiffLine = union([
   o({ kind: lit('context'), old: nonNegInt, new: nonNegInt, text: str }),
   o({ kind: lit('added'), old: zNull(), new: nonNegInt, text: str }),
   o({ kind: lit('removed'), old: nonNegInt, new: zNull(), text: str }),
 ])
-export type ThreadDiffLine = Infer<typeof threadDiffLine>
 
-export const threadDiffBlock = union([
+const threadDiffBlock = union([
   o({ kind: lit('line'), line: threadDiffLine }),
   o({ kind: lit('unchanged'), count: intPos }),
 ])
-export type ThreadDiffBlock = Infer<typeof threadDiffBlock>
 
 const changedFileBase = o({
   path: nonEmpty,
@@ -80,18 +71,17 @@ const changedFileBase = o({
   url: safeGitHubFileUrl,
 })
 
-export const changedFile = union([
+const changedFile = union([
   extend(changedFileBase, { status: lit('renamed'), previousPath: nonEmpty }),
   extend(changedFileBase, { status: en(['added', 'deleted', 'modified']), previousPath: zNull() }),
 ])
 export type ChangedFile = Infer<typeof changedFile>
 
-export const threadChanges = o({
+const threadChanges = o({
   files: a(changedFile).check(minLength(1)),
   additions: nonNegInt,
   deletions: nonNegInt,
 })
-export type ThreadChanges = Infer<typeof threadChanges>
 
 export const threadChangesResult = union([
   o({ state: lit('none') }),
@@ -130,7 +120,6 @@ export const threadMachineDetail = nul(
     worktreePath: nul(str),
   }),
 )
-export type ThreadMachineDetail = Infer<typeof threadMachineDetail>
 
 export type ThreadMachineLifecycleAction = 'pause' | 'resume'
 
@@ -140,13 +129,11 @@ export const threadMachineLifecycleResult = nul(
     state: str,
   }),
 )
-export type ThreadMachineLifecycleResult = Infer<typeof threadMachineLifecycleResult>
 
 export const threadMachineKeepAwakeResult = nul(bool)
-export type ThreadMachineKeepAwakeResult = Infer<typeof threadMachineKeepAwakeResult>
 
 // 3. Thread Git Status (`agents.getThreadGitStatus`, aligned with @mikka/protocol/coding-workspace-git)
-export const gitChangeState = en([
+const gitChangeState = en([
   'added',
   'modified',
   'deleted',
@@ -156,9 +143,8 @@ export const gitChangeState = en([
   'untracked',
   'conflicted',
 ])
-export type GitChangeState = Infer<typeof gitChangeState>
 
-export const threadGitStatusEntry = o({
+const threadGitStatusEntry = o({
   path: nonEmpty,
   previousPath: nul(str),
   index: nul(gitChangeState),
@@ -168,26 +154,23 @@ export const threadGitStatusEntry = o({
   binary: nsh(bool),
   lfs: opt(bool),
 })
-export type ThreadGitStatusEntry = Infer<typeof threadGitStatusEntry>
 
-export const threadGitUpstream = o({
+const threadGitUpstream = o({
   remote: nonEmpty,
   branch: nonEmpty,
   ahead: nonNegInt,
   behind: nonNegInt,
 })
-export type ThreadGitUpstream = Infer<typeof threadGitUpstream>
 
-export const threadGitBranchState = o({
+const threadGitBranchState = o({
   headSha: sha,
   baseSha: nul(sha),
   branch: nul(str),
   detached: bool,
   upstream: nul(threadGitUpstream),
 })
-export type ThreadGitBranchState = Infer<typeof threadGitBranchState>
 
-export const threadGitStatusOnline = o({
+const threadGitStatusOnline = o({
   ok: lit(true),
   kind: lit('git_status'),
   observedAt: str,
@@ -197,9 +180,8 @@ export const threadGitStatusOnline = o({
   entries: a(threadGitStatusEntry),
   truncated: bool,
 })
-export type ThreadGitStatusOnline = Infer<typeof threadGitStatusOnline>
 
-export const threadGitStatusOffline = o({
+const threadGitStatusOffline = o({
   ok: lit(true),
   kind: lit('git_status'),
   observedAt: str,
@@ -220,22 +202,20 @@ export const threadGitStatusOffline = o({
     }),
   ),
 })
-export type ThreadGitStatusOffline = Infer<typeof threadGitStatusOffline>
 
 export const threadGitStatus = nul(union([threadGitStatusOnline, threadGitStatusOffline]))
 export type ThreadGitStatus = Infer<typeof threadGitStatus>
 
 // 4. Environment Snapshots (`environments.getSnapshot`, `environments.buildSnapshot`)
-export const environmentSnapshotTemplateKind = en(['claude', 'codex'])
+const environmentSnapshotTemplateKind = en(['claude', 'codex'])
 export type EnvironmentSnapshotTemplateKind = Infer<typeof environmentSnapshotTemplateKind>
 
-export const environmentSnapshotProvider = en(['e2b', 'cloudflare'])
-export type EnvironmentSnapshotProvider = Infer<typeof environmentSnapshotProvider>
+export type EnvironmentSnapshotProvider = 'e2b' | 'cloudflare'
 
-export const environmentSnapshotState = en(['building', 'failed', 'ready', 'outdated'])
+const environmentSnapshotState = en(['building', 'failed', 'ready', 'outdated'])
 export type EnvironmentSnapshotState = Infer<typeof environmentSnapshotState>
 
-export const environmentSnapshotView = o({
+const environmentSnapshotView = o({
   id: uuid,
   revision: intPos,
   templateKind: environmentSnapshotTemplateKind,
@@ -249,13 +229,11 @@ export const environmentSnapshotResult = o({
   enabled: bool,
   snapshot: nul(environmentSnapshotView),
 }).check(refine((value) => value.enabled || value.snapshot === null))
-export type EnvironmentSnapshotResult = Infer<typeof environmentSnapshotResult>
 
 export const environmentSnapshotBuildResult = o({
   id: uuid,
   revision: intPos,
 })
-export type EnvironmentSnapshotBuildResult = Infer<typeof environmentSnapshotBuildResult>
 
 // 5. Environment Instructions (`GET`/`PATCH /api/workspaces/:workspaceId/environments/:environmentId/instructions`)
 export const environmentInstructions = (workspaceId: string, environmentId: string) =>
@@ -271,16 +249,3 @@ export const environmentInstructions = (workspaceId: string, environmentId: stri
     canEdit: bool,
     source: en(['environment', 'default']),
   })
-
-export type EnvironmentInstructions = {
-  workspaceId: string
-  environmentId: string
-  name: string
-  instructions: string
-  charCount: number
-  maxChars: number
-  revision: number
-  archived: boolean
-  canEdit: boolean
-  source: 'environment' | 'default'
-}

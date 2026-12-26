@@ -1,12 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  api,
-  ApiError,
-  describeError,
-  isSafeGitHubFileUrl,
-  isUpgradeRequired,
-  plainTextToTaskDocument,
-} from './index'
+import { api, ApiError, describeError, isSafeGitHubFileUrl, isUpgradeRequired } from './index'
+import { plainTextToTaskDocument } from './plan'
 import { detail, threadMessages } from './thread'
 
 const IDS = {

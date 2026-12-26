@@ -202,6 +202,7 @@ function useWorkThreadMutations(
   })
   const submitReply = (draft: Draft) => {
     if (client.isMutating({ mutationKey })) return
+    stop.reset()
     const requestId = draft.submissionId ?? crypto.randomUUID()
     update({ submissionId: requestId })
     reply.mutate({ requestId, text: draft.text.trim() })
@@ -304,7 +305,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     scroll,
   )
   const mutations = useWorkThreadMutations(threadId, scope, account, key, scroll, update, invalidateFactory)
-  const [, sending, , stop, submitReply] = mutations
+  const [, sending, reply, stop, submitReply] = mutations
   if (history.error) return <Notice error={history.error} retry={history.refetch} />
   if (!view)
     return (
@@ -328,11 +329,18 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
       {thread.ownedByCurrentUser && (thread.replyAvailable || working) ? (
         <Composer
           draft={draft}
-          update={(patch) => update({ ...patch, submissionId: undefined })}
+          update={(patch) => {
+            reply.reset()
+            stop.reset()
+            update({ ...patch, submissionId: undefined })
+          }}
           welcome={false}
           working={working}
           disabled={sending || stop.isPending || thread.stopping}
-          stop={() => stop.mutate(view)}
+          stop={() => {
+            reply.reset()
+            stop.mutate(view)
+          }}
           submit={() => submitReply(draft)}
         />
       ) : (

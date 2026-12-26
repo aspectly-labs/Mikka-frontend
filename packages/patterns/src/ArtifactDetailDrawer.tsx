@@ -149,9 +149,7 @@ function useArtifactDetailState(scope: string, artifactId: string) {
 
 type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
 
-export function isArtifactEditable(
-  detail: Pick<ArtifactDetail, 'kind' | 'engine' | 'acceptanceTaskId'>,
-): boolean {
+function isArtifactEditable(detail: Pick<ArtifactDetail, 'kind' | 'engine' | 'acceptanceTaskId'>): boolean {
   return detail.kind === 'markdown' && detail.engine !== 'open_artifact' && !detail.acceptanceTaskId
 }
 
