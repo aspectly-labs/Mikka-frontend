@@ -238,6 +238,7 @@ async function mockWave3Workspace(
     originSessionId: 'sess-w3-q1',
   }
 
+  const threadAccess: { ownedByCurrentUser: boolean; issueId?: string | null } = { ownedByCurrentUser: true }
   const factoryMutations: MutationCapture[] = []
   const questionMutations: MutationCapture[] = []
   const approvalMutations: MutationCapture[] = []
@@ -712,7 +713,7 @@ async function mockWave3Workspace(
                 : { issueId: ISSUE_ID, factoryTaskId: FACTORY_TASK_ID }),
               continuation: null,
               detail: { name: '实现 Capy 检查器与 Warp Factory', agentName: 'Codex' },
-              ownedByCurrentUser: true,
+              ...threadAccess,
               status: 'succeeded',
               stopping: false,
               replyAvailable: true,
@@ -833,6 +834,7 @@ async function mockWave3Workspace(
   })
 
   return {
+    threadAccess,
     factoryMutations,
     questionMutations,
     approvalMutations,
@@ -845,6 +847,48 @@ async function mockWave3Workspace(
     wave2,
   }
 }
+
+test('thread handoff drops an old lookup on denial, explicit unlink and loss of ownership', async ({
+  page,
+}) => {
+  const { threadAccess } = await mockWave3Workspace(page, {
+    initialFlowMode: 'spec_review',
+    omitThreadFactoryIdentity: true,
+  })
+  const bar = page.locator('[data-slot="factory-flow-bar"]')
+  const overview = page.locator('[data-slot="inspector-overview"]')
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await expect(bar).toHaveAttribute('data-source', 'server')
+  await expect(overview).toContainText('方案待审')
+  for (const action of ['agents.findThreadIssue', 'task-domain.getTaskPresentations']) {
+    await page.route('**/mikka/api/rpc', (route) =>
+      route.request().postDataJSON().action === action
+        ? route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
+        : route.fallback(),
+    )
+    await refresh()
+    await expect(bar).toHaveAttribute('data-source', 'fallback')
+    await expect(overview).not.toContainText('方案待审')
+    await page.unroute('**/mikka/api/rpc')
+    await refresh()
+    await expect(bar).toHaveAttribute('data-source', 'server')
+  }
+  threadAccess.issueId = null
+  await refresh()
+  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect(overview).not.toContainText('方案待审')
+  threadAccess.issueId = ISSUE_ID
+  await refresh()
+  await expect(bar).toHaveAttribute('data-source', 'server')
+  threadAccess.ownedByCurrentUser = false
+  await refresh()
+  await expect(page.getByText('此线程当前只读')).toBeVisible()
+  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect(overview).not.toContainText('方案待审')
+  await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
+})
 
 test('Wave 3 Test 1: Live Warp Factory resolves via real agents.findThreadIssue + getTaskPresentations and approves spec with retry-stable Idempotency-Key', async ({
   page,
@@ -877,6 +921,19 @@ test('Wave 3 Test 1: Live Warp Factory resolves via real agents.findThreadIssue 
   const panel = page.locator('[data-slot="context-panel"]')
   await expect(panel.locator('[data-slot="inspector-stage-badge"]')).toHaveText('方案')
   await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
+
+  // The thread stays open while the inspector is replaced by search or collapsed.
+  const reads = [getFindThreadIssueCalls(), getPresentationCalls()]
+  const search = panel.getByRole('searchbox', { name: '查找工作线程' })
+  await search.fill('Diff')
+  await expect(panel.locator('[data-slot="inspector-overview"]')).toHaveCount(0)
+  await search.fill('')
+  await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
+  await button(page, '线程上下文').click()
+  await expect(panel).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
+  expect([getFindThreadIssueCalls(), getPresentationCalls()]).toEqual(reads)
 
   const handoff = bar.locator('[data-slot="factory-handoff"]')
   await expect(handoff).toHaveAttribute('data-handoff-kind', 'spec_review')

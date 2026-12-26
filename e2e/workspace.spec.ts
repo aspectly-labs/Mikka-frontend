@@ -854,6 +854,154 @@ test('task details open by keyboard independently of the status picker', async (
   expect(detailIds).toEqual([id])
 })
 
+test('command search pages tasks and threads independently and opens an unlisted task', async ({ page }) => {
+  await mockWorkspace(page)
+  const task = {
+    id,
+    title: '远程任务',
+    status: 'todo',
+    issuedIdentifier: 'DEV-93',
+    stateId: directoryId,
+    revision: 1,
+    canSteer: true,
+  }
+  const cursor = { id: directoryId, kind: 'chat', at: new Date().toISOString(), pinned: false }
+  const reads: (string | null)[] = []
+  await page.route('**/mikka/api/search?*', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    expect(params.get('source')).toBe('tasks')
+    expect(params.get('workspaceId')).toBe(workspace.id)
+    expect(params.get('q')).toBe('DEV-93')
+    const next = params.get('cursor')
+    reads.push(next)
+    const hit = {
+      type: 'task',
+      title: task.title,
+      id,
+      identifier: task.issuedIdentifier,
+      timestamp: cursor.at,
+      status: 'todo',
+      priority: 'normal',
+    }
+    return route.fulfill({
+      json: {
+        source: 'tasks',
+        items: [next ? hit : { ...hit, id: directoryId, title: '另一任务' }],
+        nextCursor: next ? null : 'next_1',
+      },
+    })
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    const reply = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+    if (action === 'task-runs.listConversations' && args[0].search === 'DEV-93') {
+      if (!args[0].cursor)
+        return reply({
+          items: [{ kind: 'chat', id: directoryId, title: '会话', state: 'idle', unread: false }],
+          cursor,
+        })
+      expect(args[0].cursor).toEqual(cursor)
+      return reply({
+        items: [
+          { kind: 'run', id: directoryId, threadId: id, title: '关联工作线程', state: 'idle', unread: false },
+        ],
+        cursor: null,
+      })
+    }
+    if (action === 'issues.listWorkspaceTaskPage')
+      return reply({ workspaceId: workspace.id, reset: false, next: null, items: [] })
+    if (action === 'issue-states.getIssueStates')
+      return reply({ states: [{ id: directoryId, name: '待办', category: 'todo', isDefault: true }] })
+    if (action === 'issues.getIssue') {
+      expect(args).toEqual([id])
+      return reply({
+        issue: {
+          ...task,
+          metadata: { assignee: bot, delegate: null },
+          content: {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: '任务搜索成功' }] }],
+          },
+        },
+      })
+    }
+    return route.fallback()
+  })
+  await page.goto('/')
+  await button(page, '命令面板').click()
+  const box = page.getByRole('combobox', { name: '搜索命令与页面' })
+  await box.fill(' DEV-93 ')
+  await button(page, '加载更多线程').click()
+  await expect(page.getByRole('option', { name: /关联工作线程/ })).toBeVisible()
+  await button(page, '加载更多任务').click()
+  await page.getByRole('option', { name: /远程任务/ }).click()
+  await expect(page).toHaveURL(new RegExp('issue=' + id))
+  await expect(page.getByRole('dialog')).toContainText('任务搜索成功')
+  expect(reads).toEqual([null, 'next_1'])
+})
+
+test('command search isolates late results, denied pages and workspace changes', async ({ page }) => {
+  await mockWorkspace(page)
+  let resume!: () => void
+  const held = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  const scopes: string[] = []
+  await page.route('**/mikka/api/search?*', async (route) => {
+    const params = new URL(route.request().url()).searchParams
+    const q = params.get('q')
+    const scope = params.get('workspaceId')!
+    scopes.push(scope)
+    if (q === '旧') await held
+    if (params.has('cursor')) return route.fulfill({ status: 403, json: { error: 'searchAccessDenied' } })
+    const title = q === '旧' ? '旧结果' : scope === workspace.id ? '个人任务' : '团队任务'
+    const hit = {
+      type: 'task',
+      id,
+      title,
+      identifier: null,
+      timestamp: new Date().toISOString(),
+      status: 'todo',
+      priority: 'normal',
+    }
+    return route.fulfill({
+      json: { source: 'tasks', items: q === '空空' ? [] : [hit], nextCursor: q === '7' ? 'second' : null },
+    })
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'task-runs.listConversations' || !args[0].search) return route.fallback()
+    return route.fulfill({ json: { version: 1, ok: true, result: { items: [], cursor: null } } })
+  })
+  await page.goto('/')
+  const box = page.getByRole('combobox', { name: '搜索命令与页面' })
+  await button(page, '命令面板').click()
+  await box.fill('旧')
+  await expect.poll(() => scopes.length).toBe(1)
+  await box.fill('7')
+  const personal = page.getByRole('option', { name: /个人任务/ })
+  await expect(personal).toBeVisible()
+  resume()
+  await button(page, '加载更多任务').click()
+  await expect(page.getByText('没有此工作区的访问权限')).toBeVisible()
+  await expect(personal).toHaveCount(0)
+  await expect(page.getByText('旧结果')).toHaveCount(0)
+  await box.fill('空空')
+  await expect(page.getByText('未找到匹配的命令、任务或线程')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveValue('')
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(button(page, '切换工作区')).toContainText('研发工作区')
+  await button(page, '命令面板').click()
+  await box.fill('7')
+  await expect(page.getByRole('option', { name: /团队任务/ })).toBeVisible()
+  await expect(personal).toHaveCount(0)
+  expect(scopes.at(-1)).toBe(teamWorkspace.id)
+})
+
 const manualSchedule = {
   id,
   version: 1,
@@ -3394,4 +3542,168 @@ test('inbox reuses the reminder deadline after a lost response and clears rows a
   await expect(inbox).toHaveText('')
   expect(posts).toHaveLength(2)
   expect(posts[1]).toEqual(posts[0])
+})
+
+test('personal access tokens use explicit scopes, one-time display and confirmed revocation', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const tokenId = crypto.randomUUID()
+  const synthetic = 'mkp_' + 'X'.repeat(39) + 'abcd'
+  let rows: unknown[] = []
+  let revokeCalls = 0
+  let createCalls = 0
+  let leaked = false
+  page.on('console', (message) => {
+    if (message.text().includes(synthetic)) leaked = true
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const request = route.request()
+    const { action, args } = request.postDataJSON()
+    const reply = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+    if (action === 'tokens.listAccessTokens') {
+      expect(args).toEqual([workspace.id])
+      return reply(rows)
+    }
+    if (action === 'tokens.createAccessToken') {
+      createCalls++
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      const { expiresAt } = args[0]
+      expect(args).toEqual([
+        { name: 'Local tools', scopes: ['tasks:read', 'tasks:write'], expiresAt },
+        workspace.id,
+      ])
+      expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(29 * 86400000)
+      expect(Date.parse(expiresAt) - Date.now()).toBeLessThanOrEqual(30 * 86400000)
+      const row = {
+        ...args[0],
+        id: tokenId,
+        hint: 'abcd',
+        expired: false,
+        legacy: false,
+        lastUsedAt: null,
+        createdAt: new Date().toISOString(),
+        rotatedAt: null,
+      }
+      rows = [row]
+      return reply({ ...row, token: synthetic })
+    }
+    if (action === 'tokens.revokeAccessToken') {
+      revokeCalls++
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      expect(args).toEqual([{ id: tokenId }, workspace.id])
+      rows = []
+      return reply({ id: tokenId })
+    }
+    return route.fallback()
+  })
+  await page.goto('/settings?section=developer')
+  await expect(page.getByText('还没有令牌。')).toBeVisible()
+  await button(page, '新建').click()
+  const dialog = page.getByRole('dialog')
+  const submit = dialog.getByRole('button', { name: '新建' })
+  await expect(submit).toBeDisabled()
+  await dialog.getByLabel('名称').fill('Local tools')
+  const reads = dialog.getByRole('checkbox', { name: /:read$/ })
+  await expect(reads).toHaveCount(7)
+  await expect(dialog.getByRole('checkbox', { name: /:write$/ })).toHaveCount(6)
+  await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(7)
+  for (const box of await reads.all()) {
+    await expect(box).toBeChecked()
+    await box.uncheck()
+  }
+  await expect(submit).toBeDisabled()
+  await dialog.getByLabel('tasks:read').check()
+  await dialog.getByLabel('tasks:write').check()
+  await submit.click()
+  const secret = page.getByRole('textbox', { name: '令牌', exact: true })
+  await expect(secret).toBeVisible()
+  expect((await secret.inputValue()) === synthetic).toBe(true)
+  await button(page, '完成').click()
+  await expect(secret).toHaveCount(0)
+  await button(page, '设备').click()
+  await button(page, 'API').click()
+  await expect(page.getByText('Local tools')).toBeVisible()
+  await expect(page.getByText(/mkp_…abcd · 从未使用/)).toBeVisible()
+  await expect(secret).toHaveCount(0)
+  expect(
+    await page
+      .evaluate(() => JSON.stringify([localStorage, sessionStorage, location.href, document.body.innerHTML]))
+      .then((value) => value.includes(synthetic)),
+  ).toBe(false)
+  expect(leaked).toBe(false)
+  await button(page, '撤销').click()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  expect(revokeCalls).toBe(0)
+  await button(page, '撤销').click()
+  await dialog.getByRole('button', { name: '撤销' }).click()
+  await expect(page.getByText('还没有令牌。')).toBeVisible()
+  expect(createCalls).toBe(1)
+  expect(revokeCalls).toBe(1)
+})
+
+test('personal access tokens reject excess permissions and clear on account change', async ({ page }) => {
+  await mockWorkspace(page)
+  let creates = 0
+  let switched = false
+  const row = {
+    id: crypto.randomUUID(),
+    name: 'CLI',
+    hint: 'abcd',
+    expired: false,
+    legacy: false,
+    lastUsedAt: null,
+    expiresAt: null,
+  }
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    const reply = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+    if (action === 'tokens.listAccessTokens') {
+      return reply(switched ? [] : [{ ...row, legacy: true, scopes: [] }])
+    }
+    if (action === 'tokens.createAccessToken') {
+      const [input] = args
+      expect(input.expiresAt).toBeNull()
+      const scopes = ++creates === 1 ? [...input.scopes, 'tasks:write'] : input.scopes
+      return reply({
+        ...row,
+        id: crypto.randomUUID(),
+        ...input,
+        scopes,
+        token: 'mkp_' + 'X'.repeat(39) + 'abcd',
+      })
+    }
+    return route.fallback()
+  })
+  await page.goto('/settings?section=developer')
+  await expect(page.getByText(/旧版令牌，仅限旧版 API/)).toBeVisible()
+  await button(page, '新建').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('名称').fill('Example')
+  await dialog.getByLabel('有效期').click()
+  await page.getByRole('option', { name: '永不过期' }).click()
+  await expect(dialog.getByText(/直到你手动撤销/)).toBeVisible()
+  const issue = dialog.getByRole('button', { name: '新建' })
+  await issue.click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  const secret = page.getByRole('textbox', { name: '令牌', exact: true })
+  await expect(secret).toHaveCount(0)
+  await dialog.getByLabel('名称').fill('Another')
+  await issue.click()
+  await expect(secret).toBeVisible()
+  const other = crypto.randomUUID()
+  switched = true
+  await page.route('**/mikka/api/workspace/switcher', (route) =>
+    route.fulfill({
+      json: {
+        currentAccountId: other,
+        workspace,
+        accounts: [{ id: other, email: 'other@example.test', choices: [workspace] }],
+      },
+    }),
+  )
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('还没有令牌。')).toBeVisible()
+  expect(creates).toBe(2)
 })

@@ -220,13 +220,19 @@ export function openView(selection: RefObject<number>, show: (view: string) => v
   }
 }
 
-export function useDirectory(scope: string, filters?: Parameters<typeof api.directory>[2]) {
-  return useInfiniteQuery({
+const noThreads: ThreadRow[] = []
+const directoryRows = ({ pages }: { pages: { items: ThreadRow[] }[] }) => pages.flatMap((page) => page.items)
+
+export function useDirectory(scope: string, filters?: Parameters<typeof api.directory>[2], enabled = true) {
+  const query = useInfiniteQuery({
+    enabled,
     queryKey: [scope, 'directory', filters],
+    select: directoryRows,
     initialPageParam: null as Cursor,
     queryFn: ({ signal, pageParam }) => api.directory(pageParam, signal, filters),
     getNextPageParam: (page) => page.cursor ?? undefined,
   })
+  return { query, rows: query.isSuccess ? query.data : noThreads }
 }
 
 export function ThreadLink({
