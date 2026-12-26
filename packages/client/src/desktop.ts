@@ -58,10 +58,25 @@ function desktopApp() {
   return app
 }
 
-export function serverOrigin() {
-  if (isDesktop()) return new URL(desktopApp().serverUrl).origin
-  const remote = selectedWebServer()
-  return remote ? new URL(remote).origin : globalThis.location?.origin
+// Links leave the renderer. A selected installation can use a different mount.
+export function serverLink(path: string) {
+  const selected = isDesktop() ? desktopApp().serverUrl : selectedWebServer()
+  const target = new URL(selected ?? location.origin)
+  const link = new URL(path, target.origin)
+  if (
+    !['http:', 'https:'].includes(target.protocol) ||
+    target.username ||
+    target.password ||
+    target.search ||
+    target.hash ||
+    link.origin !== target.origin ||
+    link.username ||
+    link.password
+  )
+    throw new ApiError(400, 'invalid_server_address')
+  if (selected)
+    link.pathname = target.pathname.replace(/\/$/, '') + link.pathname.replace(/^\/mikka(?=\/|$)/, '')
+  return link.href
 }
 
 export function serverControls() {
@@ -72,10 +87,10 @@ export function serverControls() {
 // For an additional account on another server, use the sign-in target in main.
 export async function desktopLoginTarget() {
   const servers = preload()?.bundled?.server
-  if (!servers) return { origin: isDesktop() ? serverOrigin() : globalThis.location?.origin }
+  if (!servers) return { serverUrl: isDesktop() ? desktopApp().serverUrl : location.origin + '/mikka' }
   const { current, target } = await servers.state()
-  const { origin } = new URL(target.url)
-  if (target.url === current.url) return { origin }
+  const serverUrl = target.url
+  if (target.url === current.url) return { serverUrl }
   let methods = target.signIn
   if (!methods) {
     const result = await servers.probe(target.url)
@@ -84,7 +99,7 @@ export async function desktopLoginTarget() {
     methods = result.server.signIn
   }
   return {
-    origin,
+    serverUrl,
     methods: { googleEnabled: methods.google, githubEnabled: methods.github, emailEnabled: methods.email },
   }
 }
@@ -99,7 +114,7 @@ export function openDesktopIntegration(
     provider === 'github' && intent
       ? '/mikka/?section=plugins&app=github&intent=' + encodeURIComponent(intent)
       : '/mikka/settings?section=integrations&app=' + provider + '&workspace=' + encodeURIComponent(workspace)
-  return app.openExternal(new URL(path, app.serverUrl).href)
+  return app.openExternal(serverLink(path))
 }
 
 export function desktop() {

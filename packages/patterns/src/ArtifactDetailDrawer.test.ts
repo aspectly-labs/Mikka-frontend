@@ -187,11 +187,6 @@ describe('Artifact safe URLs, markdown link sanitization, and typed error mappin
     expect(safeArtifactDownloadUrl('art_2026_spec', 0)).toBeNull()
 
     expect(formatArtifactShareUrl('mks_AbC123_-9')).toBe('/mikka/a/mks_AbC123_-9')
-    expect(formatArtifactShareUrl('mks_AbC123_-9', 'https://app.mikka.ai')).toBe(
-      'https://app.mikka.ai/mikka/a/mks_AbC123_-9',
-    )
-    const unsafeOrigin = ['java', 'script://bad'].join('')
-    expect(formatArtifactShareUrl('mks_AbC123_-9', unsafeOrigin)).toBe('/mikka/a/mks_AbC123_-9')
     expect(formatArtifactShareUrl('bad..token')).toBeNull()
     expect(formatArtifactShareUrl('bad/token')).toBeNull()
     expect(formatArtifactShareUrl('   ')).toBeNull()

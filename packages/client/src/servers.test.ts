@@ -1,12 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import {
-  api,
-  onSessionChanged,
-  selectedWebServer,
-  serverControls,
-  serverOrigin,
-  watchWorkspace,
-} from './index'
+import { api, onSessionChanged, selectedWebServer, serverControls, serverLink, watchWorkspace } from './index'
 
 const url = 'https://team.example.test/org/mikka'
 const site = new URL('https://site.example.test/mikka/')
@@ -43,7 +36,7 @@ it.each(['active', 'expired'] as const)(
   async (state) => {
     const directory = install(state)
     expect(selectedWebServer()).toBe(url)
-    expect(serverOrigin()).toBe(new URL(url).origin)
+    expect(serverLink('/mikka/a/ID')).toBe(url + '/a/ID')
     await api.signOut()
     expect(directory.signOut).toHaveBeenCalledOnce()
     expect(fetch).not.toHaveBeenCalled()
@@ -114,4 +107,20 @@ it('keeps a different user from taking the selected account during refresh', asy
   vi.mocked(fetch).mockResolvedValueOnce(snapshot(second)).mockResolvedValueOnce(snapshot(user))
   await expect(api.account()).rejects.toMatchObject({ code: 'web_connection_session_changed' })
   expect((await api.account())?.currentAccountId).toBe(user.id)
+})
+
+it('keeps enrollment and links on the chosen installation, including its prefix', async () => {
+  install('active')
+  vi.mocked(fetch).mockResolvedValue(
+    Response.json({ version: 1, ok: true, result: { daemonPackageName: 'mikka' } }),
+  )
+  const commands = await api.daemonCommands(new AbortController().signal)
+  expect(commands.slice(1)).toEqual([
+    "mikka daemon login --server '" + url + "'",
+    "mikka daemon --server '" + url + "'",
+  ])
+  expect(serverLink('/mikka/?view=thread')).toBe(url + '/?view=thread')
+  expect(serverLink('/settings')).toBe(url + '/settings')
+  expect(() => serverLink('//other.example.test/mikka')).toThrow()
+  expect(() => serverLink('mailto:someone@example.test')).toThrow()
 })

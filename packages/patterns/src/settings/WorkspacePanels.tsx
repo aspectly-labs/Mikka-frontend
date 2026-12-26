@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   browserLogin,
-  serverOrigin,
+  serverLink,
   type Account,
   type MemberRole,
   type WorkspaceDetail,
@@ -267,7 +267,7 @@ export function MembersPanel({
       setInviteIntent(crypto.randomUUID())
       const first = res.data[0]
       const invite = first && browserLogin(first.path, '')
-      setInviteLink(invite?.kind === 'invite' ? new URL('/mikka' + invite.path, serverOrigin()).href : '')
+      setInviteLink(invite?.kind === 'invite' ? serverLink('/mikka' + invite.path) : '')
       const skipped = (res.outcomes ?? []).filter((o) => !o.created)
       setInviteFeedback(
         skipped

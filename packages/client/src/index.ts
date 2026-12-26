@@ -12,7 +12,7 @@ export {
   onSessionChanged,
   onDesktopThreadClick,
   isDesktop,
-  serverOrigin,
+  serverLink,
   openDesktopIntegration,
   browserLogin,
   browserSignIn,

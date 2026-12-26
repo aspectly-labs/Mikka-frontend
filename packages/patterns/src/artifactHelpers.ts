@@ -133,14 +133,10 @@ export function isSafeArtifactMarkdownHref(href?: string): boolean {
   return Boolean(parsed && (parsed.protocol === 'https:' || parsed.protocol === 'http:'))
 }
 
-export function formatArtifactShareUrl(token: string, origin?: string): string | null {
+export function formatArtifactShareUrl(token: string): string | null {
   const trimmed = token.trim()
   if (!artifactShareToken.test(trimmed)) return null
-  const path = '/mikka/a/' + encodeURIComponent(trimmed)
-  if (!origin) return path
-  const parsed = URL.parse(path, origin)
-  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) return path
-  return parsed.href
+  return '/mikka/a/' + encodeURIComponent(trimmed)
 }
 
 export function artifactShareVisibilityLabel(visibility: ArtifactShareVisibility): string {

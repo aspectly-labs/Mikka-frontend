@@ -91,7 +91,7 @@ function useLogin({ done, back, register, provider }: LoginProps, providers: Met
     credentials.mutate(form)
   }
   return {
-    origin: providers.origin,
+    serverUrl: providers.serverUrl,
     step,
     signup,
     email,
@@ -161,7 +161,7 @@ function Credentials({ login }: { login: ReturnType<typeof useLogin> }) {
       )}
       {passwordStep &&
         (isDesktop() ? (
-          <a href={login.origin + '/mikka/forgot-password'} target="_blank" rel="noreferrer">
+          <a href={login.serverUrl + '/forgot-password'} target="_blank" rel="noreferrer">
             忘记密码？
           </a>
         ) : (
@@ -221,7 +221,7 @@ export function Auth(props: LoginProps) {
       </main>
     )
   if (config.isPending) return <main role="status">正在打开 Mikka…</main>
-  return <LoginForm key={config.data.origin} loginProps={props} providers={config.data} />
+  return <LoginForm key={config.data.serverUrl} loginProps={props} providers={config.data} />
 }
 
 function LoginForm({ providers, loginProps: props }: { loginProps: LoginProps; providers: Methods }) {

@@ -7,7 +7,7 @@ import {
   localDeviceSetup,
   serverControls,
   openDesktopIntegration,
-  serverOrigin,
+  serverLink,
   browserSignIn,
   watchWorkspace,
   onSessionChanged,
@@ -50,7 +50,7 @@ it('opens only the selected server’s integration settings or pending GitHub co
   const origin = 'https://team.example.test:9443'
   const openExternal = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined)
   vi.stubGlobal('window', { mikka: { app: { serverUrl: origin + '/mikka', openExternal } } })
-  expect(serverOrigin()).toBe(origin)
+  expect(serverLink('/mikka/a/ID')).toBe(origin + '/mikka/a/ID')
   expect(openExternal).not.toHaveBeenCalled()
   const intent = 'ghi_' + 'x'.repeat(43)
   await openDesktopIntegration('github', workspace.id, null)
@@ -65,7 +65,7 @@ it('opens only the selected server’s integration settings or pending GitHub co
   await expect(openDesktopIntegration('github', workspace.id, null)).rejects.toThrow('refused')
   expect(request).not.toHaveBeenCalled()
   vi.stubGlobal('location', { protocol: 'https:', host: 'app', origin: 'https://app' })
-  expect(serverOrigin()).toBe('https://app')
+  expect(serverLink('/mikka/a/ID')).toBe('https://app/mikka/a/ID')
   expect(() => openDesktopIntegration('github', workspace.id, null)).toThrow(ApiError)
   expect(openExternal).toHaveBeenCalledTimes(4)
 })
@@ -367,10 +367,10 @@ it('uses discovery only for a different sign-in target, including the built-in s
   install({ server }, 'https:')
   expect(serverControls()).toBeUndefined()
   const request = install({ server })
-  expect(await desktopLoginTarget()).toEqual({ origin: 'https://cloud.example.test' })
+  expect(await desktopLoginTarget()).toEqual({ serverUrl: current.url })
   state.mockResolvedValue({ current, target: remote })
   expect(await desktopLoginTarget()).toEqual({
-    origin: 'https://work.example.test:9443',
+    serverUrl: remote.url,
     methods: { googleEnabled: false, githubEnabled: true, emailEnabled: false },
   })
   expect(server.probe).not.toHaveBeenCalled()
@@ -384,7 +384,7 @@ it('uses discovery only for a different sign-in target, including the built-in s
     server: { ...current, signIn: { google: true, github: false, email: true } },
   })
   expect(await desktopLoginTarget()).toEqual({
-    origin: 'https://cloud.example.test',
+    serverUrl: current.url,
     methods: { googleEnabled: true, githubEnabled: false, emailEnabled: true },
   })
   expect(server.probe).toHaveBeenCalledWith(current.url)

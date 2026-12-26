@@ -78,7 +78,7 @@ export const coreApi = {
   handoffSession: (signal?: AbortSignal) =>
     rest(browserSession, 'auth/get-session?disableCookieCache=true', { signal }),
   async signInConfig(signal: AbortSignal) {
-    const { origin, methods } = await desktopLoginTarget()
+    const { serverUrl, methods } = await desktopLoginTarget()
     const enabled =
       methods ??
       (await rest(
@@ -86,7 +86,7 @@ export const coreApi = {
         'desktop/config',
         { signal },
       ))
-    return { origin, ...enabled }
+    return { serverUrl, ...enabled }
   },
   async remoteLogin() {
     const directory = webTransport()

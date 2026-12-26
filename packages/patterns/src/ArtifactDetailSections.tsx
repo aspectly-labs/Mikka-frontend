@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { Components } from 'react-markdown'
 import {
   isDesktop,
-  serverOrigin,
+  serverLink,
   type ArtifactDetail,
   type ArtifactShareVisibility,
   type CreatedArtifactShare,
@@ -218,8 +218,7 @@ export function ArtifactHtmlPreview({
       </p>
     )
   }
-  const external =
-    !isDesktop() || !frameUrl.startsWith('/') ? frameUrl : shared ? serverOrigin() + frameUrl : null
+  const external = !isDesktop() || !frameUrl.startsWith('/') ? frameUrl : shared ? serverLink(frameUrl) : null
   return (
     <div data-slot="artifact-html-preview" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -373,7 +372,8 @@ export function ArtifactShareSection({
   onCloseRevokeConfirm: () => void
   onConfirmRevoke: () => void
 }) {
-  const shareUrl = createdShare ? formatArtifactShareUrl(createdShare.token, serverOrigin()) : null
+  const sharePath = createdShare && formatArtifactShareUrl(createdShare.token)
+  const shareUrl = sharePath && serverLink(sharePath)
   return (
     <section data-slot="artifact-share" className="flex flex-col gap-2.5 border-t pt-3">
       <div className="flex items-center justify-between gap-2">

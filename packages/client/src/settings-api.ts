@@ -1,6 +1,6 @@
 import * as z from 'zod/mini'
 import { workspaceResult } from './contracts'
-import { serverOrigin } from './desktop'
+import { serverLink } from './desktop'
 import * as cfg from './settings'
 import { mutateRpc, rest, rpc } from './transport'
 
@@ -22,9 +22,9 @@ export const settingsApi = {
       [],
       signal,
     )
-    const origin = serverOrigin()
-    if (!/^https?:\/\/[^'/]+$/.test(origin)) throw new Error('Invalid server origin')
-    const flag = " --server '" + origin + "/mikka'"
+    const address = serverLink('/mikka')
+    if (address.includes("'")) throw new Error('Invalid server address')
+    const flag = " --server '" + address + "'"
     return ['npm install --global ' + daemonPackageName, 'mikka daemon login' + flag, 'mikka daemon' + flag]
   },
   invitation: async (organization: boolean, token: string, signal: AbortSignal) =>
@@ -154,8 +154,7 @@ export const settingsApi = {
   usage: (workspaceId: string, month: string, signal?: AbortSignal) =>
     rpc(cfg.workspaceUsage, 'usage.getUsage', [month, workspaceId], signal),
   openBillingPortal: (workspaceId: string, idempotencyKey?: string) => {
-    const back = new URL(serverOrigin())
-    back.pathname = location.pathname
+    const back = new URL(serverLink(location.pathname))
     back.search = 'view=settings&section=billing'
     return mutateRpc(cfg.urlResult, 'billing.openBillingPortal', [back.href, workspaceId], idempotencyKey)
   },
