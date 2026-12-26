@@ -1,4 +1,6 @@
 import { artifactsApi } from './artifacts-api'
+import { inboxApi } from './inbox'
+export type { InboxItem, InboxCommand, InboxTab } from './inbox'
 import { coreApi } from './core-api'
 import { factoryApi } from './factory-api'
 import { pullDetailApi } from './pull-detail'
@@ -195,6 +197,7 @@ export { reconcile, threadModels } from './core-api'
 
 export const api = {
   ...coreApi,
+  ...inboxApi,
   ...settingsApi,
   ...organizationApi,
   ...factoryApi,

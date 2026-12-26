@@ -281,6 +281,21 @@ function useTaskMove(scope: string, queryKey: string[]) {
   })
 }
 
+export function useTaskStates(scope: string, workspace: string, enabled = true) {
+  return useQuery({
+    queryKey: [scope, 'states'],
+    queryFn: ({ signal }) => api.states(workspace, signal),
+    enabled,
+    select: ({ states }): StateOption[] =>
+      states.map((s) => ({
+        id: s.id,
+        label: s.name || TASK_STATUS_LABELS[s.category],
+        status: s.category,
+        default: s.isDefault,
+      })),
+  })
+}
+
 export function TasksPage({ scope, workspace, open }: { scope: string; workspace: string; open?: OpenView }) {
   const [selected, select] = useState<string>()
   const [search, setSearch] = useState('')
@@ -294,10 +309,7 @@ export function TasksPage({ scope, workspace, open }: { scope: string; workspace
     queryFn: ({ signal, pageParam }) => api.tasks(workspace, pageParam, signal),
     getNextPageParam: (p) => p.next ?? undefined,
   })
-  const states = useQuery({
-    queryKey: [scope, 'states'],
-    queryFn: ({ signal }) => api.states(workspace, signal),
-  })
+  const states = useTaskStates(scope, workspace)
   const move = useTaskMove(scope, queryKey)
   if (list.error || states.error) {
     return (
@@ -314,12 +326,7 @@ export function TasksPage({ scope, workspace, open }: { scope: string; workspace
   if (list.data.pages.some((page) => page.reset)) {
     return <Button onClick={() => void client.resetQueries({ queryKey })}>任务已变更，重新加载</Button>
   }
-  const options: StateOption[] = states.data.states.map((s) => ({
-    id: s.id,
-    label: s.name || TASK_STATUS_LABELS[s.category],
-    status: s.category,
-    default: s.isDefault,
-  }))
+  const options = states.data
   const rows: TaskListRow[] = list.data.pages.flatMap((p) => p.items)
   const hasActiveFilter = Boolean(search.trim()) || statusFilter !== 'all' || priorityFilter !== 'all'
   const filteredRows = filterTasks(rows, { search, status: statusFilter, priority: priorityFilter })

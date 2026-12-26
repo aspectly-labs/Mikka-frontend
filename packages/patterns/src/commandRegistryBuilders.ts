@@ -184,13 +184,14 @@ const SETTINGS_COMMANDS: readonly [CommandSettingsSectionId, string, string, Com
 ]
 
 const NAV_COMMANDS: readonly [
-  'suggestions' | 'tasks' | 'pulls' | 'threads' | 'automations' | 'environments',
+  'inbox' | 'suggestions' | 'tasks' | 'pulls' | 'threads' | 'automations' | 'environments',
   string,
   CommandIconId,
   string,
   string?,
 ][] = [
-  ['suggestions', '收件箱', 'inbox', 'inbox suggestions today 收件箱 建议 今日', '今日建议'],
+  ['inbox', '收件箱', 'inbox', 'inbox 收件箱 待处理 稍后处理 已完成'],
+  ['suggestions', '今日建议', 'inbox', 'suggestions today 建议 今日'],
   ['tasks', '任务', 'tasks', 'tasks issues planning todo 任务 规划'],
   ['pulls', 'PR', 'pulls', 'pr pull pulls github merge 拉取请求 合并', '拉取请求'],
   ['threads', '线程', 'threads', 'threads directory conversations history 线程 列表 目录', '全部工作线程'],

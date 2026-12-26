@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Account, type Bot, type ThreadRow } from '@mikka/client'
 import { useDirectory, useIntentKey, useViewLink, type OpenView } from './controls'
 import { pages, renderSidebarFooter, renderSidebarHeader, type StateFilter } from './SidebarHeader'
@@ -92,6 +92,10 @@ export function NavigationSidebar({
     term.trim() || stateFilter !== 'all'
       ? { search: term.trim(), state: stateFilter, pullState: 'all' }
       : undefined
+  const count = useQuery({
+    queryKey: [scope, 'inbox', 'count'],
+    queryFn: ({ signal }) => api.inboxCount(account.workspace.id, signal),
+  })
   const directory = useDirectory(scope, filters)
   const threads = directory.error ? [] : (directory.data?.pages.flatMap((page) => page.items) ?? [])
   const organize = useDirectoryMutation(scope)
@@ -112,6 +116,7 @@ export function NavigationSidebar({
         switchTo,
         createWorkspace,
         addAccount,
+        count.isSuccess ? count.data.count : 0,
       )}
       {renderSidebarThreadList(
         bots,

@@ -75,6 +75,19 @@ export function shouldInvalidateWorkspaceQuery({
   const [owner, key, id] = queryKey
   if (owner !== scope || typeof key !== 'string') return false
   if (!events.length) return true
+  if (key === 'inbox')
+    return events.some((e) =>
+      [
+        'issue_list',
+        'pending_actions',
+        'thread_list',
+        'task_run_list',
+        'bot_chat_list',
+        'bot_chat',
+        'factory_task',
+      ].includes(e.kind),
+    )
+  if (key === 'suggestions') return events.some((e) => e.kind === 'pending_actions')
   if (key === 'devices') return events.some((e) => e.kind === 'device_list')
   if (key === 'tasks' && id && events.some((e) => e.id === id && ISSUE_DETAIL_KINDS.has(e.kind))) return true
   if (key === 'tasks' || key === 'states') {
