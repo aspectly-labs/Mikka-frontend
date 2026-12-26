@@ -6,6 +6,7 @@ import {
   ApiError,
   describeError,
   isUpgradeRequired,
+  serverOrigin,
   type Cursor,
   type Environment,
   type ThreadRow,
@@ -188,7 +189,7 @@ export type OpenView = (target: string | ThreadRow) => Promise<void>
 export function useViewLink() {
   const router = useRouter()
   return (view: string) =>
-    new URL(router.buildLocation({ to: '/', search: { view } }).publicHref, location.origin).href
+    new URL(router.buildLocation({ to: '/', search: { view } }).publicHref, serverOrigin()).href
 }
 
 // Sidebar and conversation panes share the same latest selection across historical lookups.

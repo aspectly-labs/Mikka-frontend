@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Account, type MemberRole, type WorkspaceDetail } from '@mikka/client'
+import {
+  api,
+  browserLogin,
+  serverOrigin,
+  type Account,
+  type MemberRole,
+  type WorkspaceDetail,
+} from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { Check, ChevronDown, Plus, UserPlus } from 'lucide-react'
 import { Notice } from '../controls'
@@ -253,7 +260,8 @@ export function MembersPanel({
       setEmail('')
       setInviteIntent(crypto.randomUUID())
       const first = res.data[0]
-      setInviteLink(first ? new URL(first.path, location.origin).href : '')
+      const invite = first && browserLogin(first.path, '')
+      setInviteLink(invite?.kind === 'invite' ? new URL('/mikka' + invite.path, serverOrigin()).href : '')
       const skipped = (res.outcomes ?? []).filter((o) => !o.created)
       setInviteFeedback(
         skipped

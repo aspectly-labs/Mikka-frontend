@@ -1,5 +1,6 @@
 import * as z from 'zod/mini'
 import { workspaceResult } from './contracts'
+import { serverOrigin } from './desktop'
 import * as cfg from './settings'
 import { mutateRpc, rest, rpc } from './transport'
 
@@ -138,8 +139,12 @@ export const settingsApi = {
     rpc(cfg.creditBilling, 'billing.getCreditBilling', [workspaceId], signal),
   usage: (workspaceId: string, month: string, signal?: AbortSignal) =>
     rpc(cfg.workspaceUsage, 'usage.getUsage', [month, workspaceId], signal),
-  openBillingPortal: (workspaceId: string, returnUrl: string, idempotencyKey?: string) =>
-    mutateRpc(cfg.urlResult, 'billing.openBillingPortal', [returnUrl, workspaceId], idempotencyKey),
+  openBillingPortal: (workspaceId: string, idempotencyKey?: string) => {
+    const back = new URL(serverOrigin())
+    back.pathname = location.pathname
+    back.search = 'view=settings&section=billing'
+    return mutateRpc(cfg.urlResult, 'billing.openBillingPortal', [back.href, workspaceId], idempotencyKey)
+  },
   workspaceDetail: (workspace: string, signal?: AbortSignal) =>
     rest(cfg.workspaceDetail, 'workspace?workspace=' + encodeURIComponent(workspace), { signal }),
   inviteMembers: (workspaceId: string, emails: string[], role: cfg.MemberRole, idempotencyKey?: string) =>

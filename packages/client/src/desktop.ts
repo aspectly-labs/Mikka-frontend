@@ -25,6 +25,7 @@ type Host = {
 export const isDesktop = () => globalThis.location?.protocol === 'mikka:'
 
 type Preload = {
+  app: { serverUrl: string; openExternal(url: string): Promise<void> }
   bundled: Host
   notifications: {
     onClick(listener: (href: string) => void): () => void
@@ -34,6 +35,29 @@ type Preload = {
 
 function preload() {
   if (isDesktop() && location.host === 'app') return (window as Window & { mikka?: Preload }).mikka
+}
+
+function desktopApp() {
+  const app = preload()?.app
+  if (!app) throw new ApiError(503, 'desktop_preload_unavailable')
+  return app
+}
+
+export function serverOrigin() {
+  return isDesktop() ? new URL(desktopApp().serverUrl).origin : globalThis.location?.origin
+}
+
+export function openDesktopIntegration(
+  provider: 'github' | 'slack',
+  workspace: string,
+  intent: string | null,
+) {
+  const app = desktopApp()
+  const path =
+    provider === 'github' && intent
+      ? '/mikka/?section=plugins&app=github&intent=' + encodeURIComponent(intent)
+      : '/mikka/settings?section=integrations&app=' + provider + '&workspace=' + encodeURIComponent(workspace)
+  return app.openExternal(new URL(path, app.serverUrl).href)
 }
 
 export function desktop() {
@@ -123,10 +147,15 @@ export function browserLogin(pathname: string, search: string) {
   if (handoff) return handoff
   const targets = new URLSearchParams(search).getAll('next')
   const next = targets.length === 1 ? targets[0] : '/'
-  // Only routes rendered by this app can be login destinations.
+  // The callback reads the in-progress connection from its own server-side cookie.
   return {
     kind: 'login',
-    path: invitation.test(next) || /^\/(?:settings)?(?:\?[\w&=:%.-]+)?$/.test(next) ? next : '/',
+    path:
+      next === '/api/integrations/composio/callback' ||
+      invitation.test(next) ||
+      /^\/(?:settings)?(?:\?[\w&=:%.-]+)?$/.test(next)
+        ? next
+        : '/',
   } as const
 }
 

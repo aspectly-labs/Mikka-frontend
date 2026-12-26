@@ -167,7 +167,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
   })
   const portal = useAction(
     () => 'billing:portal',
-    (_, key) => api.openBillingPortal(workspaceId, location.href, key),
+    (_, key) => api.openBillingPortal(workspaceId, key),
     undefined,
     (data) => setPortalUrl(data.url),
   )

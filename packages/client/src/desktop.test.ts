@@ -1,7 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   api,
+  ApiError,
+  browserLogin,
   desktopHandoff,
+  openDesktopIntegration,
+  serverOrigin,
   registerFromDesktop,
   watchWorkspace,
   onDesktopSessionChanged,
@@ -37,6 +41,57 @@ it('fails closed without a desktop preload, and ignores a bridge on ordinary web
     '/mikka/api/workspace/switcher',
     expect.objectContaining({ credentials: 'same-origin' }),
   )
+})
+
+it('opens only the selected server’s integration settings or pending GitHub confirmation', async () => {
+  const request = install({})
+  const origin = 'https://team.example.test:9443'
+  const openExternal = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined)
+  vi.stubGlobal('window', { mikka: { app: { serverUrl: origin + '/mikka', openExternal } } })
+  expect(serverOrigin()).toBe(origin)
+  expect(openExternal).not.toHaveBeenCalled()
+  const intent = 'ghi_' + 'x'.repeat(43)
+  await openDesktopIntegration('github', workspace.id, null)
+  await openDesktopIntegration('slack', workspace.id, intent)
+  await openDesktopIntegration('github', workspace.id, intent)
+  expect(openExternal.mock.calls).toEqual([
+    [origin + '/mikka/settings?section=integrations&app=github&workspace=' + workspace.id],
+    [origin + '/mikka/settings?section=integrations&app=slack&workspace=' + workspace.id],
+    [origin + '/mikka/?section=plugins&app=github&intent=' + intent],
+  ])
+  openExternal.mockRejectedValueOnce(new Error('refused'))
+  await expect(openDesktopIntegration('github', workspace.id, null)).rejects.toThrow('refused')
+  expect(request).not.toHaveBeenCalled()
+  vi.stubGlobal('location', { protocol: 'https:', host: 'app', origin: 'https://app' })
+  expect(serverOrigin()).toBe('https://app')
+  expect(() => openDesktopIntegration('github', workspace.id, null)).toThrow(ApiError)
+  expect(openExternal).toHaveBeenCalledTimes(4)
+})
+
+it('returns from billing to the selected server without disclosing login parameters', async () => {
+  const request = install({})
+  const serverUrl = 'https://team.example.test:9443/mikka'
+  vi.stubGlobal('window', { mikka: { bundled: {}, app: { serverUrl } } })
+  vi.stubGlobal('location', new URL('mikka://app/mikka/settings?intent=private&code=private#token'))
+  request.mockResolvedValueOnce(
+    Response.json({ version: 1, ok: true, result: { url: 'https://billing.stripe.com' } }),
+  )
+  await api.openBillingPortal(workspace.id, 'billing-key')
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+    version: 1,
+    action: 'billing.openBillingPortal',
+    args: [serverUrl + '/settings?view=settings&section=billing', workspace.id],
+  })
+})
+
+it.each(['/invite/', '/mikka/invite/'])('identifies %s invitation paths on the selected server', (prefix) => {
+  const token = 'a'.repeat(64)
+  expect(browserLogin(prefix + token, '')).toMatchObject({
+    kind: 'invite',
+    path: '/invite/' + token,
+    organization: false,
+  })
+  expect(browserLogin('https://other.example' + prefix + token, '')).toBeNull()
 })
 
 it('uses the same in-app thread target for queued and live desktop clicks', async () => {

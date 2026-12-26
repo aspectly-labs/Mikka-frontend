@@ -1,6 +1,12 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { Components } from 'react-markdown'
-import type { ArtifactDetail, ArtifactShareVisibility, CreatedArtifactShare } from '@mikka/client'
+import {
+  isDesktop,
+  serverOrigin,
+  type ArtifactDetail,
+  type ArtifactShareVisibility,
+  type CreatedArtifactShare,
+} from '@mikka/client'
 import { Button, Input, Picker, Textarea } from '@mikka/ui'
 import { Check, ChevronDown, Copy, Download, ExternalLink, Link2, Link2Off } from 'lucide-react'
 import { ConfirmActionModal, Notice } from './controls'
@@ -213,17 +219,19 @@ export function ArtifactHtmlPreview({
   return (
     <div data-slot="artifact-html-preview" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <a
-          href={frameUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-slot="button"
-          data-variant="outline"
-          className="btn text-sm text-foreground"
-        >
-          <ExternalLink aria-hidden="true" />
-          新窗口打开
-        </a>
+        {(!isDesktop() || !frameUrl.startsWith('/')) && (
+          <a
+            href={frameUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-slot="button"
+            data-variant="outline"
+            className="btn text-sm text-foreground"
+          >
+            <ExternalLink aria-hidden="true" />
+            新窗口打开
+          </a>
+        )}
         {downloadUrl && (
           <a
             href={downloadUrl}
@@ -361,12 +369,7 @@ export function ArtifactShareSection({
   onCloseRevokeConfirm: () => void
   onConfirmRevoke: () => void
 }) {
-  const shareUrl = createdShare
-    ? formatArtifactShareUrl(
-        createdShare.token,
-        typeof window !== 'undefined' ? window.location.origin : undefined,
-      )
-    : null
+  const shareUrl = createdShare ? formatArtifactShareUrl(createdShare.token, serverOrigin()) : null
   return (
     <section data-slot="artifact-share" className="flex flex-col gap-2.5 border-t pt-3">
       <div className="flex items-center justify-between gap-2">

@@ -1,6 +1,12 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { api, type LinearStatus, type SlackConnection } from '@mikka/client'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import {
+  api,
+  isDesktop,
+  openDesktopIntegration,
+  type LinearStatus,
+  type SlackConnection,
+} from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ExternalLink } from 'lucide-react'
 import { Notice } from '../controls'
@@ -8,7 +14,9 @@ import { CardList, renderConfirmModal, Row, useAction } from './shared'
 
 type Mut<T> = { isPending: boolean; mutate: (arg: T) => void }
 
-function GitHubRow({ scope }: { scope: string }) {
+type Handoff = Mut<'github' | 'slack'> | undefined
+
+function GitHubRow({ scope, handoff }: { scope: string; handoff: Handoff }) {
   const ghKey = [scope, 'github']
   const github = useQuery({ queryKey: ghKey, queryFn: ({ signal }) => api.githubConnection(signal) })
   const disconnectGh = useAction(
@@ -47,13 +55,19 @@ function GitHubRow({ scope }: { scope: string }) {
           断开 GitHub
         </Button>
       ) : gh?.configured && !gh.connected ? (
-        <a
-          href={api.githubConnectUrl('/settings?section=integrations&app=github')}
-          className="btn inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-sm font-medium"
-        >
-          连接 GitHub
-          <ExternalLink />
-        </a>
+        handoff ? (
+          <Button variant="outline" disabled={handoff.isPending} onClick={() => handoff.mutate('github')}>
+            连接 GitHub <ExternalLink />
+          </Button>
+        ) : (
+          <a
+            href={api.githubConnectUrl('/settings?section=integrations&app=github')}
+            className="btn inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-sm font-medium"
+          >
+            连接 GitHub
+            <ExternalLink />
+          </a>
+        )
       ) : gh && !gh.configured ? (
         <Button variant="outline" disabled>
           连接 GitHub
@@ -67,6 +81,7 @@ function renderSlackRow(
   slack: { isPending: boolean; data: SlackConnection | undefined },
   slackMut: Mut<'connect' | 'unlink' | 'uninstall'>,
   setConfirmSlackUninstall: (open: boolean) => void,
+  handoff: Handoff,
 ) {
   const sl = slack.data
   const meta = slack.isPending
@@ -94,8 +109,8 @@ function renderSlackRow(
         ) : (
           <Button
             variant="outline"
-            disabled={!sl.configured || slackMut.isPending}
-            onClick={() => slackMut.mutate('connect')}
+            disabled={!sl.configured || slackMut.isPending || handoff?.isPending}
+            onClick={() => (handoff ? handoff.mutate('slack') : slackMut.mutate('connect'))}
           >
             连接 Slack
           </Button>
@@ -138,7 +153,7 @@ function renderLinearRow(
   )
 }
 
-function GitHubIntent({ token, email }: { token: string; email: string }) {
+function GitHubIntent({ token, email, handoff }: { token: string; email: string; handoff: Handoff }) {
   const query = useQuery({
     queryKey: ['githubIntent', token, email],
     queryFn: ({ signal }) => api.githubIntent(token, signal),
@@ -149,7 +164,12 @@ function GitHubIntent({ token, email }: { token: string; email: string }) {
   if (intent?.state === 'waiting')
     return (
       <Row title="GitHub" meta={email}>
-        <Button onClick={() => location.assign(api.githubResumeUrl(token))}>继续连接 GitHub</Button>
+        <Button
+          disabled={handoff?.isPending}
+          onClick={() => (handoff ? handoff.mutate('github') : location.assign(api.githubResumeUrl(token)))}
+        >
+          继续连接 GitHub
+        </Button>
       </Row>
     )
   return (
@@ -178,6 +198,10 @@ export function IntegrationsPanel({
   email: string
 }) {
   const { token, failed, hasIntent } = api.githubReturn(location.search)
+  const browser = useMutation({
+    mutationFn: (app: 'github' | 'slack') => openDesktopIntegration(app, workspaceId, token),
+  })
+  const handoff = isDesktop() ? browser : undefined
   const [slackIntent, setSlackIntent] = useState('')
   const [confirmSlackUninstall, setConfirmSlackUninstall] = useState(false)
   const [linearUrl, setLinearUrl] = useState('')
@@ -215,8 +239,16 @@ export function IntegrationsPanel({
   return (
     <section className="flex flex-col gap-4">
       <Notice
-        error={slack.error ?? linear.error ?? slackMut.error ?? linearConnect.error ?? linearDisconnect.error}
+        error={
+          browser.error ??
+          slack.error ??
+          linear.error ??
+          slackMut.error ??
+          linearConnect.error ??
+          linearDisconnect.error
+        }
         retry={() => {
+          browser.reset()
           void slack.refetch()
           void linear.refetch()
         }}
@@ -224,13 +256,13 @@ export function IntegrationsPanel({
       {failed && <p role="alert">GitHub 连接失败，请检查登录账号后重试。</p>}
       <CardList>
         {token ? (
-          <GitHubIntent token={token} email={email} />
+          <GitHubIntent token={token} email={email} handoff={handoff} />
         ) : hasIntent ? (
           <p role="alert">链接已失效</p>
         ) : (
-          <GitHubRow scope={scope} />
+          <GitHubRow scope={scope} handoff={handoff} />
         )}
-        {renderSlackRow(slack, slackMut, setConfirmSlackUninstall)}
+        {renderSlackRow(slack, slackMut, setConfirmSlackUninstall, handoff)}
         {renderLinearRow(linear, linearConnect, linearDisconnect)}
       </CardList>
 

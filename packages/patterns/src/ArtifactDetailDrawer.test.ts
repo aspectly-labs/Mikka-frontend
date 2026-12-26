@@ -337,6 +337,26 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     expect(invalidTree.props?.role).toBe('alert')
   })
 
+  it('keeps local frames sandboxed and downloadable without opening desktop API URLs', ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => vi.unstubAllGlobals())
+    vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
+    const frameUrl = safeArtifactFrameUrl('art_1', 2)
+    const downloadUrl = safeArtifactDownloadUrl('art_1', 2)
+    const nodes: ElementNode[] = []
+    walkElements(ArtifactHtmlPreview({ title: '产物', frameUrl, downloadUrl }), (el) => nodes.push(el))
+    expect(nodes.find((el) => el.type === 'iframe')?.props).toMatchObject({
+      src: frameUrl,
+      sandbox: 'allow-scripts',
+      referrerPolicy: 'no-referrer',
+    })
+    const anchors = nodes.filter((el) => el.type === 'a')
+    expect(anchors).toHaveLength(1)
+    expect(anchors[0].props).toMatchObject({ href: downloadUrl, download: true })
+    expect(anchors[0].props?.target).toBeUndefined()
+  })
+
   it('strips markdown images and neutralizes unsafe links', () => {
     const imgRender = artifactMarkdownComponents.img as (props: Record<string, unknown>) => unknown
     expect(imgRender({ src: 'https://evil.example/pixel.png' })).toBeNull()

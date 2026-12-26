@@ -1896,6 +1896,9 @@ test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMem
   await button(page, '发送邀请').click()
   await expect(page.getByText('newdev@example.test')).toBeVisible()
   await expect(button(page, '复制链接')).toBeVisible()
+  await expect(
+    page.getByText(new URL('/mikka/invite/' + 'a'.repeat(64), page.url()).href, { exact: true }),
+  ).toBeVisible()
   await page.getByRole('button', { name: '撤销邀请' }).first().click()
   await expect(page.getByText('pending@example.test')).toHaveCount(0)
 
@@ -2124,6 +2127,21 @@ for (const organization of [false, true]) {
   })
 }
 
+test('signed-in Composio returns use the exact server callback after login or registration', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const callback = '/api/integrations/composio/callback'
+  await page.route('**' + callback, (route) =>
+    route.fulfill({ contentType: 'text/plain', body: 'Connected' }),
+  )
+  for (const action of ['sign-in', 'sign-up']) {
+    await page.goto('/' + action + '?next=' + encodeURIComponent(callback))
+    await expect(page).toHaveURL(callback)
+    await expect(page.locator('body')).toHaveText('Connected')
+  }
+})
+
 test('signed-in browser follows only supported local login destinations', async ({ page }) => {
   await mockWorkspace(page)
   for (const target of [
@@ -2131,6 +2149,7 @@ test('signed-in browser follows only supported local login destinations', async 
     '//other.invalid',
     '/\\other.invalid',
     '/api/rpc',
+    '/api/integrations/composio/callback?next=//other.invalid',
   ]) {
     await page.goto('/sign-in?next=' + encodeURIComponent(target))
     await expect(page).toHaveURL(target.startsWith('/settings') ? target : '/')

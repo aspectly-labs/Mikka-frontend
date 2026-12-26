@@ -9,6 +9,8 @@ export {
   onDesktopSessionChanged,
   onDesktopThreadClick,
   isDesktop,
+  serverOrigin,
+  openDesktopIntegration,
   browserLogin,
   desktopHandoff,
   registerFromDesktop,
