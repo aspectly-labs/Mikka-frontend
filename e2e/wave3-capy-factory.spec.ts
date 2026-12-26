@@ -236,6 +236,23 @@ async function mockWave3Workspace(
     originSessionId: 'sess-w3-q1',
   }
 
+  const pendingQuestion = {
+    questionId: QUESTION_ID,
+    taskId: FACTORY_TASK_ID,
+    runId: RUN_ID,
+    status: 'waiting_user',
+    type: 'decision',
+    originalText: '默认 Diff 视图使用分栏还是统一？',
+    question: '默认 Diff 视图使用分栏还是统一？',
+    header: '选择默认 Diff 视图',
+    options: [
+      { label: '优先分栏对比', description: '', value: 'split' },
+      { label: '保持统一视图', description: '', value: 'unified' },
+    ],
+    multiSelect: false,
+    reference: questionReference,
+    createdAt: ISO,
+  }
   const threadAccess: { ownedByCurrentUser: boolean; factoryTaskId: string | null; issueId: string | null } =
     { ownedByCurrentUser: true, issueId: ISSUE_ID, factoryTaskId: FACTORY_TASK_ID }
   const factoryMutations: MutationCapture[] = []
@@ -340,25 +357,7 @@ async function mockWave3Workspace(
     if (path.endsWith('/factory/questions') && method === 'GET') {
       return route.fulfill({
         json: {
-          questions: [
-            {
-              questionId: QUESTION_ID,
-              taskId: FACTORY_TASK_ID,
-              runId: RUN_ID,
-              status: 'waiting_user',
-              type: 'decision',
-              originalText: '默认 Diff 视图使用分栏还是统一？',
-              question: '默认 Diff 视图使用分栏还是统一？',
-              header: '选择默认 Diff 视图',
-              options: [
-                { label: '优先分栏对比', description: '', value: 'split' },
-                { label: '保持统一视图', description: '', value: 'unified' },
-              ],
-              multiSelect: false,
-              reference: questionReference,
-              createdAt: ISO,
-            },
-          ],
+          questions: [pendingQuestion],
         },
       })
     }
@@ -797,6 +796,8 @@ async function mockWave3Workspace(
   })
 
   return {
+    flowState,
+    pendingQuestion,
     threadAccess,
     factoryMutations,
     questionMutations,
@@ -1348,6 +1349,46 @@ test('Wave 3 Test 5: ⌘K / Ctrl+K Command Palette exposes WAI-ARIA APG Combobox
 
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
+})
+
+test('a replacement question clears the draft and a missing pending list cannot revive it', async ({
+  page,
+}) => {
+  const { pendingQuestion } = await mockWave3Workspace(page, { initialFlowMode: 'question' })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const card = page.locator('[data-handoff-kind="question"]')
+  await expect(card.getByRole('button', { name: '优先分栏对比' })).toBeVisible()
+  await card.getByRole('textbox').fill('旧问题草稿')
+  const id = crypto.randomUUID()
+  pendingQuestion.questionId = pendingQuestion.reference.questionId = id
+  pendingQuestion.question = '是否采用新方案？'
+  pendingQuestion.options = [{ label: '采用新方案', value: 'accept', description: '' }]
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(card.getByRole('button', { name: '采用新方案' })).toBeVisible()
+  await expect(card.getByRole('button', { name: '优先分栏对比' })).toHaveCount(0)
+  await expect(card.getByRole('textbox')).toHaveValue('')
+  await expect(card.getByRole('button', { name: '提交回复' })).toBeDisabled()
+  await page.route('**/factory/questions?taskId=*', (route) => route.fulfill({ status: 404, json: {} }))
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(card).toHaveCount(0)
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveAttribute('data-source', 'server')
+})
+
+test('a PR handoff without an approval binding cannot reuse cached deliverable evidence', async ({
+  page,
+}) => {
+  const { flowState, getApprovalEvidenceRequests } = await mockWave3Workspace(page, {
+    initialFlowMode: 'deliverable_handoff',
+  })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const card = page.locator('[data-handoff-kind="pr_review"]')
+  await expect(card.getByRole('button', { name: '确认验收' })).toBeVisible()
+  flowState.pullRequest = { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42', state: 'open' }
+  flowState.revision = 6
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(card.getByRole('link', { name: '查看 PR 并合并' })).toBeVisible()
+  await expect(card.getByRole('button', { name: '确认验收' })).toHaveCount(0)
+  expect(getApprovalEvidenceRequests()).toBeGreaterThan(0)
 })
 
 test('Wave 3 Test 6: Real QuestionHandoff & Deliverable ApprovalHandoff (pullRequest=null, acceptance=null) execute with Stripe headers', async ({

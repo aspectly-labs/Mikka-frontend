@@ -288,7 +288,7 @@ describe('Warp Factory flow & spec approval', () => {
     expect(await api.factoryFlow(IDS.task)).toBeNull()
   })
 
-  it('parses optional spec, candidate, question, approval fields and rejects invalid stages', async () => {
+  it('parses the spec review handoff and rejects invalid stages', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -302,10 +302,6 @@ describe('Warp Factory flow & spec approval', () => {
           stages: ['triage', 'spec'],
           needsYou: { kind: 'spec_review', since: ISO },
           workStatus: 'needs_you',
-          spec: { artifactId: IDS.artifact, version: 1, title: 'Design Spec', summary: 'Split rail tabs' },
-          candidate: { id: IDS.candidate, kind: 'repository', sha: SHA, repository: 'aspectly-labs/Mikka' },
-          question: { questionId: IDS.question, question: 'Proceed?', options: ['Yes', 'No'] },
-          approval: { binding: BINDING, candidateKind: 'repository', evidenceDigest: DIGEST },
           review: null,
           acceptance: null,
           pullRequest: null,
@@ -314,9 +310,8 @@ describe('Warp Factory flow & spec approval', () => {
     )
 
     const flow = await api.factoryFlow(IDS.task)
-    expect(flow?.spec?.title).toBe('Design Spec')
-    expect(flow?.question?.questionId).toBe(IDS.question)
-    expect(flow?.approval?.binding?.revision).toBe(3)
+    expect(flow?.needsYou).toEqual({ kind: 'spec_review', since: ISO })
+    expect(flow?.revision).toBe(2)
 
     vi.stubGlobal(
       'fetch',

@@ -7,7 +7,7 @@ import {
   type ThreadRow,
   type TaskPage,
 } from '@mikka/client'
-import type { InfiniteData, QueryClient } from '@tanstack/react-query'
+import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query'
 
 export type WorkspaceLiveEvent = { kind: string; id: string; rev?: number }
 
@@ -56,6 +56,7 @@ function matchesIssueOrFactoryEvent(event: WorkspaceLiveEvent) {
   )
 }
 
+type Directory = InfiniteData<{ items: ThreadRow[] }>
 export type TaskList = InfiniteData<Pick<TaskPage, 'workspaceId' | 'live' | 'reset'>>
 
 function covers(live: TaskPage['live'], event: WorkspaceLiveEvent) {
@@ -63,29 +64,14 @@ function covers(live: TaskPage['live'], event: WorkspaceLiveEvent) {
   return !!event.rev && Number.isSafeInteger(held) && held >= event.rev
 }
 
-export function shouldInvalidateWorkspaceQuery({
-  queryKey,
-  scope,
-  workspace,
-  events,
-  getChat,
-  getTaskList,
-  holdsIssue,
-  getThreadDetail,
-  findThreadDetailByRun,
-}: {
-  queryKey: readonly unknown[]
-  scope: string
-  workspace: string
-  events: readonly WorkspaceLiveEvent[]
-  getChat: () => Pick<Chat, 'artifacts' | 'sources'> | undefined
-  getTaskList: () => TaskList | undefined
-  holdsIssue: (id: string) => boolean
-  getThreadDetail: (id: unknown) => Detail | undefined
-  findThreadDetailByRun: (id: unknown) => Detail | undefined
-}): boolean {
-  const [owner, key, id] = queryKey
-  if (owner !== scope || typeof key !== 'string') return false
+function affectsQuery(
+  client: QueryClient,
+  queryKey: readonly unknown[],
+  workspace: string,
+  events: readonly WorkspaceLiveEvent[],
+) {
+  const [scope, key, id] = queryKey
+  if (typeof key !== 'string') return false
   if (!events.length) return true
   if (key === 'inbox')
     return events.some((e) =>
@@ -103,7 +89,8 @@ export function shouldInvalidateWorkspaceQuery({
   if (key === 'devices') return events.some((e) => e.kind === 'device_list')
   if (key === 'tasks' && id && events.some((e) => e.id === id && ISSUE_DETAIL_KINDS.has(e.kind))) return true
   if (key === 'tasks' || key === 'states') {
-    const list = key === 'tasks' && queryKey.length === 2 ? getTaskList() : undefined
+    const list =
+      key === 'tasks' && queryKey.length === 2 ? client.getQueryData<TaskList>(queryKey) : undefined
     return events.some((event) => {
       if (event.kind !== 'issue_list') return event.kind === 'workspace_settings'
       if (!list?.pages.length || list.pages.length !== list.pageParams.length) return true
@@ -129,51 +116,92 @@ export function shouldInvalidateWorkspaceQuery({
     )
   if (SETTINGS_QUERY_KEYS.has(key))
     return events.some((e) => ['device_list', 'workspace_settings', 'owner_settings'].includes(e.kind))
-  if (key === 'directory')
+  if (key === 'directory') {
+    const rows = client.getQueryData<Directory>(queryKey)
+    const open = client.getQueriesData<Detail>({ queryKey: [scope, 'thread'], type: 'active' })
     return events.some(
       (e) =>
         ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind) ||
-        (e.kind === 'issue_document' && holdsIssue(e.id)),
+        (e.kind === 'issue_document' &&
+          (open.some(([, d]) => d?.thread.issueId === e.id) ||
+            rows?.pages.some((page) => page.items.some((row) => row.issueId === e.id)))),
     )
+  }
   if (key === 'bots' || key === 'environments' || key === 'archivedBots' || key === 'botDetail')
     return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
-  if (key === 'chat')
+  if (key === 'chat') {
+    const chat = client.getQueryData<Chat>(queryKey)
     return events.some((e) => {
       if (e.kind === 'bot_chat' || e.kind === 'coordinator_session') return true
-      if (e.kind === 'artifact') return getChat()?.artifacts[e.id]?.id === e.id
+      if (e.kind === 'artifact') return chat?.artifacts[e.id]?.id === e.id
       if (!['issue_document', 'issue_members', 'issue_relations'].includes(e.kind)) return false
-      const source = getChat()?.sources[e.id]
+      const source = chat?.sources[e.id]
       return source === null || source?.kind === 'issue'
     })
+  }
   if (FACTORY_TASK_KEYS.has(key))
     return events.some(
       (e) => (e.kind === 'factory_task' && (!id || !e.id || e.id === id)) || matchesIssueOrFactoryEvent(e),
     )
-  if (key === 'factoryQuestion')
-    return events.some((e) => e.kind === 'factory_task' || matchesIssueOrFactoryEvent(e))
   if (key === 'taskPresentation')
     return events.some(
       (e) =>
         ((e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind)) && (!id || !e.id || e.id === id)) ||
         ['factory_task', 'thread', 'run', 'issue_list'].includes(e.kind),
     )
+  if (key !== 'thread' && key !== 'pulls' && !THREAD_RESOURCE_KEYS.has(key)) return false
+  const thread = client.getQueryData<Detail>([scope, 'thread', id])
   if (THREAD_RESOURCE_KEYS.has(key)) {
-    const detail = getThreadDetail(id) ?? findThreadDetailByRun(id)
+    const detail =
+      thread ??
+      client
+        .getQueriesData<Detail>({ queryKey: [scope, 'thread'] })
+        .find(
+          ([, d]) =>
+            d?.thread.latestRunId === id ||
+            d?.live?.runs.some((r) => r.workspaceId === workspace && r.id === id),
+        )?.[1]
     return events.some(
       (e) =>
         matchesThreadEvent(e, id, workspace, detail) ||
         ((key === 'threadChanges' || key === 'threadGitStatus') && e.kind === 'pull_request_status'),
     )
   }
-  if (key !== 'thread' && key !== 'pulls') return false
-  const detail = getThreadDetail(id)
+  const issue =
+    thread?.thread.issueId ??
+    client
+      .getQueriesData<Directory>({ queryKey: [scope, 'directory'] })
+      .flatMap(([, list]) => list?.pages ?? [])
+      .flatMap((page) => page.items)
+      .find((row) => row.threadId === id)?.issueId
   return events.some(
     (e) =>
       (key === 'thread' &&
-        e.id === detail?.thread.issueId &&
+        (!issue || e.id === issue) &&
         (e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind))) ||
-      (matchesThreadEvent(e, id, workspace, detail) && (key !== 'thread' || !covers(detail?.live, e))),
+      (matchesThreadEvent(e, id, workspace, thread) && (key !== 'thread' || !covers(thread?.live, e))),
   )
+}
+
+export function refreshWorkspaceQueries(
+  client: QueryClient,
+  scope: string,
+  workspace: string,
+  events: readonly WorkspaceLiveEvent[],
+) {
+  const restart = new Set<Query>()
+  const refresh = new Set<Query>()
+  for (const query of client.getQueryCache().findAll({ queryKey: [scope] })) {
+    if (!affectsQuery(client, query.queryKey, workspace, events)) continue
+    // Invalidation reuses pending first reads and leaves hidden panes' titles intact.
+    if (query.queryKey[1] === 'thread' && (query.state.data === undefined || !query.isActive()))
+      restart.add(query)
+    else refresh.add(query)
+  }
+  return Promise.all([
+    client.resetQueries({ predicate: (q) => restart.has(q) }),
+    client.invalidateQueries({ predicate: (q) => refresh.has(q) }),
+  ])
 }
 
 export function useWorkspaceLiveSync(
@@ -182,41 +210,13 @@ export function useWorkspaceLiveSync(
   client: QueryClient,
   connect: (status: Connection) => void,
 ) {
-  useEffect(() => {
-    return watchWorkspace(
-      workspace,
-      (events) => {
-        void client.invalidateQueries({
-          predicate: (query) =>
-            shouldInvalidateWorkspaceQuery({
-              queryKey: query.queryKey,
-              scope,
-              workspace,
-              events,
-              getChat: () => client.getQueryData(query.queryKey),
-              getTaskList: () => client.getQueryData([scope, 'tasks']),
-              // An open thread still identifies the issue when a grant restores a removed row.
-              holdsIssue: (id) =>
-                client
-                  .getQueryData<InfiniteData<{ items: ThreadRow[] }>>(query.queryKey)
-                  ?.pages.some((page) => page.items.some((row) => row.issueId === id)) ||
-                client
-                  .getQueriesData<Detail>({ queryKey: [scope, 'thread'], type: 'active' })
-                  .some(([, d]) => d?.thread.issueId === id),
-              getThreadDetail: (id) => client.getQueryData<Detail>([scope, 'thread', id]),
-              findThreadDetailByRun: (id) =>
-                client
-                  .getQueriesData<Detail>({ queryKey: [scope, 'thread'] })
-                  .map(([, data]) => data)
-                  .find(
-                    (data) =>
-                      data?.thread.latestRunId === id ||
-                      data?.live?.runs.some((r) => r.workspaceId === workspace && r.id === id),
-                  ),
-            }),
-        })
-      },
-      connect,
-    )
-  }, [workspace, scope, client, connect])
+  useEffect(
+    () =>
+      watchWorkspace(
+        workspace,
+        (events) => void refreshWorkspaceQueries(client, scope, workspace, events),
+        connect,
+      ),
+    [workspace, scope, client, connect],
+  )
 }

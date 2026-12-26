@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import type { Detail, Environment } from '@mikka/client'
 import {
   canSaveInstructions,
@@ -11,7 +12,7 @@ import {
   SNAPSHOT_TEMPLATE_OPTIONS,
   snapshotStateLabel,
 } from './EnvironmentList'
-import { shouldInvalidateWorkspaceQuery, type TaskList, type WorkspaceLiveEvent } from './liveInvalidation'
+import { refreshWorkspaceQueries, type TaskList, type WorkspaceLiveEvent } from './liveInvalidation'
 
 const ENV_PROD: Environment = {
   id: '00000000-0000-4000-8000-000000000090',
@@ -159,7 +160,7 @@ describe('snapshot display helpers', () => {
   })
 })
 
-describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
+describe('workspace live queries', () => {
   const scope = 'mikka:user-1:ws-1'
   const workspace = 'ws-1'
   const threadId = '00000000-0000-4000-8000-000000000101'
@@ -170,21 +171,72 @@ describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
   const scheduleId = '00000000-0000-4000-8000-000000000505'
   const detail = makeThreadDetail(workspace, threadId, runId, issueId)
 
-  const check = (queryKey: readonly unknown[], events: WorkspaceLiveEvent[], list?: TaskList) =>
-    shouldInvalidateWorkspaceQuery({
-      queryKey,
-      scope,
-      workspace,
-      events,
-      getChat: () => ({
-        sources: { [issueId]: { kind: 'issue', title: 'Task' }, [runId]: { kind: 'run', name: 'Work' } },
-        artifacts: { card: { id: 'card', title: 'Report', kind: 'markdown', latestVersion: 1 } },
-      }),
-      getTaskList: () => list,
-      holdsIssue: (id) => id === issueId,
-      getThreadDetail: (id) => (id === threadId ? detail : undefined),
-      findThreadDetailByRun: (id) => (id === runId ? detail : undefined),
+  function check(queryKey: readonly unknown[], events: WorkspaceLiveEvent[], list?: TaskList) {
+    const client = new QueryClient()
+    client.setQueryData(queryKey, null)
+    client.setQueryData([scope, 'thread', threadId], detail)
+    client.setQueryData([scope, 'directory'], { pages: [{ items: [detail.thread] }] })
+    client.setQueryData([scope, 'chat', 'bot'], {
+      sources: { [issueId]: { kind: 'issue', title: 'Task' }, [runId]: { kind: 'run', name: 'Work' } },
+      artifacts: { card: { id: 'card', title: 'Report', kind: 'markdown', latestVersion: 1 } },
     })
+    if (list) client.setQueryData([scope, 'tasks'], list)
+    const stop = new QueryObserver(client, {
+      queryKey: [scope, 'thread', threadId],
+      queryFn: () => detail,
+      staleTime: Infinity,
+    }).subscribe(() => {})
+    void refreshWorkspaceQueries(client, scope, workspace, events)
+    const invalidated = client.getQueryState(queryKey)?.isInvalidated
+    stop()
+    client.clear()
+    return invalidated
+  }
+
+  it('discards both pre-revocation snapshots and reads once when access returns', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryKey = [scope, 'thread', threadId]
+    const reads: { signal: AbortSignal; resolve: (data: Detail) => void; reject: (error: Error) => void }[] =
+      []
+    const observer = new QueryObserver(client, {
+      queryKey,
+      queryFn: ({ signal }) =>
+        new Promise<Detail>((resolve, reject) => reads.push({ signal, resolve, reject })),
+    })
+    const seen: Detail[] = []
+    const stop = observer.subscribe(({ data }) => {
+      if (data) seen.push(data)
+    })
+    const change = [{ kind: 'issue_document', id: issueId }]
+    client.setQueryData([scope, 'directory', undefined], { pages: [{ items: [detail.thread] }] })
+    await refreshWorkspaceQueries(client, 'other', workspace, change)
+    await refreshWorkspaceQueries(client, scope, workspace, [
+      { kind: 'issue_document', id: otherIssueId },
+      { kind: 'device_list', id: threadId },
+      { kind: 'thread', id: otherThreadId },
+      { kind: 'issue_list', id: workspace },
+    ])
+    expect(reads).toHaveLength(1)
+    const opened = refreshWorkspaceQueries(client, scope, workspace, [])
+    const revoked = refreshWorkspaceQueries(client, scope, workspace, change)
+    expect(reads.map((r) => r.signal.aborted)).toEqual([true, true, false])
+    reads[2].reject(new Error('runNotFound'))
+    reads[0].resolve(detail)
+    reads[1].resolve(detail)
+    await Promise.all([opened, revoked])
+    expect(seen).toEqual([])
+    const restored = refreshWorkspaceQueries(client, scope, workspace, change)
+    expect(reads).toHaveLength(4)
+    reads[3].resolve(detail)
+    await restored
+    expect(seen).toEqual([detail])
+    observer.setOptions({ queryKey, enabled: false })
+    await refreshWorkspaceQueries(client, scope, workspace, change)
+    expect(client.getQueryData(queryKey)).toBeUndefined()
+    expect(reads).toHaveLength(4)
+    stop()
+    client.clear()
+  })
 
   it('refreshes scoped directories only for a known issue document', () => {
     const event = { kind: 'issue_document', id: issueId }

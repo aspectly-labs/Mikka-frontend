@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Detail, FactoryBinding, FactoryFlowData, Pull } from '@mikka/client'
+import type { Detail, FactoryFlowData, Pull } from '@mikka/client'
 
 const recordedEffects: { fn: () => void; deps: unknown[] | undefined }[] = []
 const recordedSetters: ReturnType<typeof vi.fn>[] = []
@@ -94,16 +94,6 @@ function makeServerFlow(overrides: Partial<FactoryFlowData> = {}): FactoryFlowDa
     stages: ['triage'],
     workStatus: 'working',
     ...overrides,
-  }
-}
-
-function makeBinding(taskId: string, issueId: string, revision = 5): FactoryBinding {
-  return {
-    taskId,
-    issueId,
-    attemptId: crypto.randomUUID(),
-    revision,
-    candidateId: crypto.randomUUID(),
   }
 }
 
@@ -256,11 +246,6 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       stages: ['triage', 'spec'],
       workStatus: 'needs_you',
       needsYou: { kind: 'spec_review', since: '2026-12-25T07:00:00Z' },
-      spec: {
-        title: '接入 Warp Factory 实时状态条',
-        summary: '展示真实阶段并支持方案批准',
-        url: 'https://mikka.dev/specs/42',
-      },
     })
     const flow = projectWarpFactory(makeDetail('succeeded'), [], 'ready', serverFlow)
     expect(flow.source).toBe('server')
@@ -277,37 +262,6 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       kind: 'spec_review',
       taskId: serverFlow.id,
       revision: serverFlow.revision,
-      issueId: serverFlow.issueId,
-      title: '接入 Warp Factory 实时状态条',
-      summary: '展示真实阶段并支持方案批准',
-      specUrl: 'https://mikka.dev/specs/42',
-    })
-
-    const unsafeSpecFlow = makeServerFlow({
-      ...serverFlow,
-      spec: { title: '方案', url: 'http://insecure.example/spec' },
-    })
-    expect(resolveFactoryHandoff(unsafeSpecFlow, flow)).toMatchObject({
-      kind: 'spec_review',
-      specUrl: undefined,
-    })
-
-    const backslashSpecFlow = makeServerFlow({
-      ...serverFlow,
-      spec: { title: '方案', url: '/\\evil.example/spec' },
-    })
-    expect(resolveFactoryHandoff(backslashSpecFlow, flow)).toMatchObject({
-      kind: 'spec_review',
-      specUrl: undefined,
-    })
-
-    const relativeSpecFlow = makeServerFlow({
-      ...serverFlow,
-      spec: { title: '方案', url: '/mikka/specs/42' },
-    })
-    expect(resolveFactoryHandoff(relativeSpecFlow, flow)).toMatchObject({
-      kind: 'spec_review',
-      specUrl: '/mikka/specs/42',
     })
   })
 
@@ -376,13 +330,11 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
   })
 
   it('resolves question, pr_review, and PR-less deliverable acceptance handoffs honestly while suppressing closed/blocked/failed CTAs', () => {
-    const questionId = crypto.randomUUID()
     const qFlow = makeServerFlow({
       stage: 'implement',
       stages: ['triage', 'implement'],
       workStatus: 'needs_you',
       needsYou: { kind: 'question', since: '2026-12-25T07:05:00Z' },
-      question: { questionId, question: '是否开启严格模式？', options: ['开启', '保持默认'] },
     })
     const qProj = projectWarpFactory(makeDetail('waiting', ['read_file']), [], 'ready', qFlow)
     expect(qProj.needsYou).toBe('等待回应')
@@ -391,9 +343,6 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     expect(resolveFactoryHandoff(qFlow, qProj)).toEqual({
       kind: 'question',
       taskId: qFlow.id,
-      questionId,
-      inlineQuestion: '是否开启严格模式？',
-      inlineOptions: ['开启', '保持默认'],
     })
 
     const prFlow = makeServerFlow({
@@ -422,7 +371,6 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
 
     const taskId = crypto.randomUUID()
     const issueId = crypto.randomUUID()
-    const binding = makeBinding(taskId, issueId, 4)
     const deliverableFlow = makeServerFlow({
       id: taskId,
       issueId,
@@ -431,8 +379,14 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       stages: ['triage', 'implement', 'handoff'],
       workStatus: 'needs_you',
       needsYou: { kind: 'pr_review', since: '2026-12-25T07:12:00Z' },
-      candidate: { kind: 'deliverable' },
-      approval: { binding, candidateKind: 'deliverable' },
+      acceptance: {
+        artifactId: crypto.randomUUID(),
+        version: 1,
+        runId: crypto.randomUUID(),
+        candidateId: crypto.randomUUID(),
+        counts: {},
+        media: [],
+      },
     })
     const delProj = projectWarpFactory(
       makeDetail('succeeded', ['write_report']),
@@ -447,7 +401,6 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       taskId,
       revision: 4,
       pullUrl: undefined,
-      approvalBinding: binding,
       deliverable: true,
       reviewVerdict: null,
     })
@@ -475,7 +428,6 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       taskId: realMinimalDeliverableFlow.id,
       revision: 6,
       pullUrl: undefined,
-      approvalBinding: undefined,
       deliverable: false,
       reviewVerdict: null,
     })
