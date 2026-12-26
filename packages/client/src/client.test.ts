@@ -8,7 +8,7 @@ import {
   watchWorkspace,
   type Chat,
 } from './index'
-import { appendText, pendingTurn } from './stream'
+import { appendText, pendingTurn, send } from './stream'
 import { switcher } from './contracts'
 
 const previous: Chat = {
@@ -114,6 +114,18 @@ it('keeps reasoning private and replaces text deltas with final content', () => 
 describe('Stripe client contract', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('preserves the request ID from Eve on a submission conflict', async () => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ code: 'submissionConflict' }, { status: 400, headers: { 'X-Request-Id': 'eve-1' } }),
+    )
+    const input = { id: crypto.randomUUID(), botId: 'a', owner: 'b', workspace: 'c', text: 'test' }
+    await expect(send(input, new AbortController().signal)).rejects.toMatchObject({
+      status: 409,
+      code: 'submissionConflict',
+      requestId: 'eve-1',
+    })
   })
 
   it.each([401, 403])('revalidates the workspace after live ticket denial (%i)', async (status) => {
