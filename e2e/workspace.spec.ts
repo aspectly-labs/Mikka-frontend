@@ -42,6 +42,7 @@ test('mobile sign-in precedes the workspace and preserves email through registra
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/mikka/api/desktop/config', (route) => route.fulfill({ json: { emailEnabled: true } }))
   await page.route('**/mikka/api/workspace/switcher', (route) => route.fulfill({ status: 401 }))
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
@@ -2048,4 +2049,90 @@ test('desktop handoff refuses a replaced browser session even for the same user'
   })
   await confirm.click()
   await expect(page.getByRole('alert')).toContainText('无法确认此账号')
+})
+
+test('the selected server can disable email login', async ({ page }) => {
+  await mockWorkspace(page, false)
+  await page.route('**/mikka/api/desktop/config', (route) => route.fulfill({ json: { emailEnabled: false } }))
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toContainText('未启用邮箱登录')
+  await expect(page.getByLabel('邮箱')).toHaveCount(0)
+})
+
+for (const organization of [false, true]) {
+  const kind = organization ? 'organization-invite' : 'invite'
+  const token = 'a'.repeat(64)
+  const path = '/' + kind + '/' + token
+  const preview = '**/mikka/api/' + (organization ? 'organization-invitations/' : 'invitations/') + token
+  test(
+    kind + ' resumes after sign-in and accepts only on confirmation without a workspace',
+    async ({ page }) => {
+      await mockWorkspace(page, false)
+      const reads: string[] = []
+      await page.route(/\/api\/(workspace\/switcher|settings\/personal)/, (route) => {
+        reads.push(route.request().url())
+        return route.fulfill({ status: 503 })
+      })
+      const target = organization ? { organizationName: 'Test org' } : { workspaceName: 'Test team' }
+      await page.route(preview, (route) =>
+        route.fulfill({ json: { ...target, inviterName: 'Alex', role: 'member' } }),
+      )
+      const attempts: string[] = []
+      await page.route(organization ? '**/organization-invitations/accept' : '**/api/rpc', (route) => {
+        const req = route.request()
+        const body = req.postDataJSON()
+        if (!organization && body.action === 'desktop.session') return route.fallback()
+        if (organization) expect(body).toEqual({ token })
+        else expect(body).toMatchObject({ action: 'workspace.acceptWorkspaceInvitation', args: [token] })
+        attempts.push(req.headers()['idempotency-key'])
+        if (attempts.length === 1) return route.fulfill({ status: 403 })
+        return route.fulfill({
+          json: organization
+            ? { joined: true, role: 'member', organizationId: id }
+            : { version: 1, ok: true, result: { ok: true, data: { workspaceId: workspace.id } } },
+        })
+      })
+      await page.goto('/en' + path)
+      await button(page, '登录后加入').click()
+      await expect(page.getByLabel('邮箱')).toBeVisible()
+      expect(new URL(page.url()).searchParams.get('next')).toBe(path)
+      await page.getByLabel('邮箱').fill('test@example.test')
+      await button(page, '继续').click()
+      await page.getByLabel('密码').fill(crypto.randomUUID())
+      await button(page, '登录').click()
+      await expect(page).toHaveURL(path)
+      await expect(page.getByText('test@example.test')).toBeVisible()
+      expect(attempts).toHaveLength(0)
+      await button(page, '接受邀请').click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await button(page, '接受邀请').click()
+      await expect(page.getByRole('status')).toContainText('已加入')
+      expect(attempts[0]).toBeTruthy()
+      expect(attempts).toEqual([attempts[0], attempts[0]])
+      expect(reads).toEqual([])
+    },
+  )
+
+  test(kind + ' cannot be accepted after expiry', async ({ page }) => {
+    await mockWorkspace(page)
+    await page.route(preview, (route) =>
+      route.fulfill({ status: 404, json: { error: 'invitationNotFound' } }),
+    )
+    await page.goto(path)
+    await expect(page.getByRole('alert')).toContainText('邀请已失效')
+    await expect(button(page, '接受邀请')).toHaveCount(0)
+  })
+}
+
+test('signed-in browser follows only supported local login destinations', async ({ page }) => {
+  await mockWorkspace(page)
+  for (const target of [
+    '/settings?section=integrations',
+    '//other.invalid',
+    '/\\other.invalid',
+    '/api/rpc',
+  ]) {
+    await page.goto('/sign-in?next=' + encodeURIComponent(target))
+    await expect(page).toHaveURL(target.startsWith('/settings') ? target : '/')
+  }
 })

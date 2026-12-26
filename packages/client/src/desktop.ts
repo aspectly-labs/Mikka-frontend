@@ -85,6 +85,31 @@ export function desktopHandoff(search: string) {
   return { kind: 'confirm', addAccount: !!addAccount, path: '/mikka/api/desktop/return?' + params } as const
 }
 
+const invitation = /^\/(invite|organization-invite)\/([a-f0-9]{64})$/
+
+export function browserLogin(pathname: string, search: string) {
+  const path = pathname.replace(/^\/mikka(?=\/)/, '').replace(/^\/(?:en|zh-CN)(?=\/)/, '')
+  const invite = invitation.exec(path)
+  if (invite)
+    return {
+      kind: 'invite',
+      path,
+      token: invite[2],
+      organization: invite[1] === 'organization-invite',
+    } as const
+  if (/^\/(?:invite|organization-invite)(?:\/|$)/.test(path)) return { kind: 'invalid' } as const
+  if (path !== '/sign-in' && path !== '/sign-up') return null
+  const handoff = desktopHandoff(search)
+  if (handoff) return handoff
+  const targets = new URLSearchParams(search).getAll('next')
+  const next = targets.length === 1 ? targets[0] : '/'
+  // Only routes rendered by this app can be login destinations.
+  return {
+    kind: 'login',
+    path: invitation.test(next) || /^\/(?:settings)?(?:\?[\w&=:%.-]+)?$/.test(next) ? next : '/',
+  } as const
+}
+
 export function registerFromDesktop(addAccount: boolean) {
   const host = desktop()
   if (!host) throw new ApiError(400)

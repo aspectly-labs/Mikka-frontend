@@ -1,18 +1,9 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, isDesktop, registerFromDesktop } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { ArrowRight } from 'lucide-react'
-
-export function Logo() {
-  return (
-    <span className="brand">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" width="100%">
-        <path d="M3 6H9V12L3 18V6ZM9 12L15 6H21V18L15 12L9 18V12Z" />
-      </svg>
-    </span>
-  )
-}
+import { Logo, Notice } from './controls'
 
 function renderAuthFields(
   signup: boolean,
@@ -91,6 +82,10 @@ export function Auth({
   back?: () => void
   register?: boolean
 }) {
+  const config = useQuery({
+    queryKey: ['signInConfig'],
+    queryFn: ({ signal }) => api.signInConfig(signal),
+  })
   const [signup, setSignup] = useState(register)
   const registration = useMutation({ mutationFn: () => registerFromDesktop(Boolean(back)) })
   const [email, setEmail] = useState('')
@@ -109,6 +104,15 @@ export function Auth({
     },
     onSuccess: done,
   })
+  if (config.error) return <Notice error={config.error} retry={config.refetch} />
+  if (config.isPending) return <main role="status">正在打开 Mikka…</main>
+  if (!config.data.emailEnabled)
+    return (
+      <main role="alert">
+        此服务器未启用邮箱登录。
+        {back && <Button onClick={back}>返回当前账号</Button>}
+      </main>
+    )
   return (
     <main className="flex min-h-dvh flex-col">
       <header className="flex items-center justify-between px-5 py-5 sm:px-8 sm:py-6 lg:px-10">

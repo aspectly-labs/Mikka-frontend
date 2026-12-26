@@ -19,7 +19,9 @@ const indexRoute = createRoute({ getParentRoute: () => root, path: '/' })
 const settingsRoute = createRoute({ getParentRoute: () => root, path: '/settings' })
 const signIn = createRoute({ getParentRoute: () => root, path: '/sign-in' })
 const signUp = createRoute({ getParentRoute: () => root, path: '/sign-up' })
-const routeTree = root.addChildren([indexRoute, settingsRoute, signIn, signUp])
+const invite = createRoute({ getParentRoute: () => root, path: '/invite/$token' })
+const organizationInvite = createRoute({ getParentRoute: () => root, path: '/organization-invite/$token' })
+const routeTree = root.addChildren([indexRoute, settingsRoute, signIn, signUp, invite, organizationInvite])
 const container = document.getElementById('root')!
 const router = createRouter({ routeTree, basepath: container.dataset.base })
 declare module '@tanstack/react-router' {

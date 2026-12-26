@@ -1,18 +1,18 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useLocation } from '@tanstack/react-router'
-import { DesktopConfirmation } from './AuthControls'
+import { useNavigate, useLocation, useRouter } from '@tanstack/react-router'
+import { Auth, DesktopConfirmation } from './AuthControls'
 import {
   api,
   isUpgradeRequired,
-  desktopHandoff,
+  browserLogin,
   isDesktop,
   onDesktopSessionChanged,
   type Account,
   type ThreadRow,
 } from '@mikka/client'
 import { SplitView } from '@mikka/ui'
-import { Auth, Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
+import { Invitation, Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
 import { ConversationPanes } from './ConversationPanes'
 import { EnvironmentList } from './EnvironmentList'
 import { NavigationSidebar } from './NavigationSidebar'
@@ -37,10 +37,8 @@ const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Dir
 const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Planning })))
 
 export function ApplicationShell() {
-  const path = useLocation({ select: (l) => l.pathname })
-  const register = !isDesktop() && path.endsWith('/sign-up')
-  const handoff =
-    !isDesktop() && (register || path.endsWith('/sign-in')) ? desktopHandoff(location.search) : null
+  const { pathname } = useLocation()
+  const login = isDesktop() ? null : browserLogin(pathname, location.search)
   const [upgradeError, setUpgradeError] = useState<unknown>(null)
   const client = useQueryClient()
 
@@ -79,32 +77,25 @@ export function ApplicationShell() {
     )
   }
 
-  if (handoff?.kind === 'invalid')
+  if (login?.kind === 'invalid')
     return (
       <main role="alert" className="p-6">
-        登录请求无效或已过期，请从桌面端重新登录。
+        登录请求无效或邀请已过期。
       </main>
     )
-  if (handoff)
-    return (
-      <DesktopLogin
-        key={handoff.path}
-        register={register}
-        path={handoff.path}
-        addAccount={handoff.addAccount}
-      />
-    )
-  return <WorkspaceSession register={register} />
+  if (login) return <BrowserLogin key={login.path} login={login} register={pathname.endsWith('/sign-up')} />
+  return <WorkspaceSession />
 }
 
-type LoginProps = { register: boolean; path: string; addAccount: boolean }
+type Login = Exclude<ReturnType<typeof browserLogin>, null | { kind: 'invalid' }>
 
-function DesktopLogin({ register, path, addAccount }: LoginProps) {
-  const [another, setAnother] = useState(addAccount)
+function BrowserLogin({ login, register }: { login: Login; register: boolean }) {
+  const [another, setAnother] = useState(login.kind === 'confirm' && login.addAccount)
+  const base = useRouter().basepath.replace(/\/$/, '')
   const expected = useRef<string | null>(null)
   const client = useQueryClient()
   const identity = useQuery({
-    queryKey: ['desktopIdentity'],
+    queryKey: ['browserIdentity'],
     gcTime: 0,
     queryFn: async ({ signal }) => {
       const session = await api.handoffSession(signal)
@@ -115,27 +106,34 @@ function DesktopLogin({ register, path, addAccount }: LoginProps) {
       return session
     },
   })
-  const config = useQuery({
-    queryKey: ['signInConfig'],
-    queryFn: ({ signal }) => api.signInConfig(signal),
-    enabled: another || identity.data === null,
-  })
+  useEffect(() => {
+    if (login.kind === 'login' && identity.isSuccess && identity.data) location.replace(base + login.path)
+  }, [base, login.kind, login.path, identity.isSuccess, identity.data])
   if (identity.error) return <Notice error={identity.error} retry={identity.refetch} />
+  if (identity.isPending) return LOADING_FALLBACK
+  if (login.kind === 'invite')
+    return (
+      <Invitation
+        key={identity.data?.session.id}
+        invite={login}
+        base={base}
+        email={identity.data?.user.email}
+      />
+    )
   if (identity.data && !another)
-    return <DesktopConfirmation account={identity.data} path={path} change={() => setAnother(true)} />
-  if (config.error) return <Notice error={config.error} retry={config.refetch} />
-  if (identity.isPending || config.isPending) return <main role="status">正在打开 Mikka…</main>
-  if (!config.data.emailEnabled) return <main role="alert">此服务器未启用邮箱登录。</main>
+    return login.kind === 'confirm' ? (
+      <DesktopConfirmation account={identity.data} path={login.path} change={() => setAnother(true)} />
+    ) : null
   async function signedIn(user: string) {
     expected.current = user
     setAnother(false)
     client.setQueryData(['account'], null)
-    await client.resetQueries({ queryKey: ['desktopIdentity'] })
+    await client.resetQueries({ queryKey: ['browserIdentity'] })
   }
   return <Auth done={signedIn} register={register} />
 }
 
-function WorkspaceSession({ register }: { register: boolean }) {
+function WorkspaceSession() {
   const client = useQueryClient()
   const navigate = useNavigate()
   const expectedUser = useRef<string | null>(null)
@@ -158,12 +156,7 @@ function WorkspaceSession({ register }: { register: boolean }) {
       <Notice error={session.error} retry={session.refetch} />
     </main>
   )
-  if (session.isPending)
-    return (
-      <main className="p-6" role="status">
-        正在打开 Mikka…
-      </main>
-    )
+  if (session.isPending) return LOADING_FALLBACK
   async function signedIn(user: string) {
     await client.cancelQueries()
     expectedUser.current = user
@@ -175,7 +168,7 @@ function WorkspaceSession({ register }: { register: boolean }) {
     client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['account'] })
   }
-  if (!account || !scope) return failure ?? <Auth done={signedIn} register={register} />
+  if (!account || !scope) return failure ?? <Auth done={signedIn} />
   return (
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>

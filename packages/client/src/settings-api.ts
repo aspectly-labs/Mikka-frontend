@@ -2,8 +2,32 @@ import * as z from 'zod/mini'
 import * as cfg from './settings'
 import { mutateRpc, rest, rpc } from './transport'
 
+const invitationFields = { inviterName: z.nullable(z.string()), role: cfg.memberRole }
+
 // Wave 2 — Personal Settings, Bot CRUD, Connections, Billing/Usage, Members, Skills & MCP
 export const settingsApi = {
+  invitation: async (organization: boolean, token: string, signal: AbortSignal) =>
+    organization
+      ? rest(
+          z.object({ ...invitationFields, organizationName: z.string() }),
+          'organization-invitations/' + token,
+          { signal },
+        )
+      : rest(z.object({ ...invitationFields, workspaceName: z.string() }), 'invitations/' + token, {
+          signal,
+        }),
+  acceptInvitation: async (organization: boolean, token: string, idempotencyKey: string) =>
+    organization
+      ? rest(z.object({ joined: z.literal(true) }), 'organization-invitations/accept', {
+          body: { token },
+          idempotencyKey,
+        })
+      : mutateRpc(
+          z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.uuid() }) }),
+          'workspace.acceptWorkspaceInvitation',
+          [token],
+          idempotencyKey,
+        ),
   personalSettings: (workspaceId: string, signal?: AbortSignal) =>
     rest(cfg.personalSettings, 'settings/personal?workspaceId=' + encodeURIComponent(workspaceId), {
       signal,

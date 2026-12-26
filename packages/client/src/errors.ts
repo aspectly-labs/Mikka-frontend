@@ -3,6 +3,9 @@ import { ApiError, isUpgradeRequired } from './error'
 import { WORKSPACE_ERROR_MESSAGES } from './workspace-api'
 
 const ERROR_MESSAGES: Record<string, string> = {
+  invitationNotFound: '邀请已失效或不存在',
+  inviteInvalid: '邀请无效，请核对登录邮箱',
+  inviteExpired: '邀请已过期',
   threadReplaced: '线程有新的执行，请确认后再停止',
   missingThreadId: '未找到线程编号，请联系管理员检查数据迁移',
   threadMismatch: '线程编号不匹配，请从线程列表重新打开',
