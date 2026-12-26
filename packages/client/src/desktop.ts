@@ -1,5 +1,6 @@
 import * as z from 'zod/mini'
 import { ApiError } from './error'
+import type { serverLabel } from './contracts'
 
 // Narrow renderer projection of Mikka's BundledBridge. Secrets, server
 // selection and the remote live ticket stay in the Electron main process.
@@ -15,7 +16,36 @@ export type LiveBridge = {
 
 export type Provider = 'google' | 'github'
 type BrowserSignIn = { mode: 'sign-in' | 'sign-up'; next: '/'; addAccount: boolean; provider?: Provider }
+export type DesktopServer = z.infer<typeof serverLabel> & {
+  version: string | null
+  readonly?: boolean
+  accounts: number
+  signIn: { google: boolean; github: boolean; email: boolean } | null
+}
+
+export type ServerState = { current: DesktopServer; target: DesktopServer; servers: DesktopServer[] }
+export type ServerProbe =
+  | { status: 'ok'; server: DesktopServer }
+  | {
+      status:
+        | 'invalid_address'
+        | 'https_required'
+        | 'unreachable'
+        | 'not_mikka'
+        | 'server_update_required'
+        | 'app_update_required'
+        | 'web_disabled'
+    }
+
+export type ServerControls = {
+  state(): Promise<ServerState>
+  probe(address: string): Promise<ServerProbe>
+  select(url: string | null): Promise<ServerState>
+  disconnect(url: string): Promise<ServerState>
+}
+
 type Host = {
+  server?: ServerControls
   session(): Promise<unknown>
   signIn(input: BrowserSignIn): Promise<void>
   signInEmail(input: { email: string; password: string }): Promise<unknown>
@@ -58,6 +88,31 @@ function desktopApp() {
 
 export function serverOrigin() {
   return isDesktop() ? new URL(desktopApp().serverUrl).origin : globalThis.location?.origin
+}
+
+export function desktopServers() {
+  return preload()?.bundled?.server
+}
+
+// With an active account, authenticated REST still goes to its own server.
+// For an additional account on another server, use the sign-in target in main.
+export async function desktopLoginTarget() {
+  const servers = desktopServers()
+  if (!servers) return { origin: serverOrigin() }
+  const { current, target } = await servers.state()
+  const { origin } = new URL(target.url)
+  if (target.url === current.url) return { origin }
+  let methods = target.signIn
+  if (!methods) {
+    const result = await servers.probe(target.url)
+    if (result.status !== 'ok' || result.server.url !== target.url || !result.server.signIn)
+      throw new ApiError(503, 'desktop_server_unavailable')
+    methods = result.server.signIn
+  }
+  return {
+    origin,
+    methods: { googleEnabled: methods.google, githubEnabled: methods.github, emailEnabled: methods.email },
+  }
 }
 
 export function openDesktopIntegration(

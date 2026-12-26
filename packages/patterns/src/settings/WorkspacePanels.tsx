@@ -31,6 +31,7 @@ export function WorkspaceGeneralPanel({
     owner.choices.map((w) => ({
       ownerId: owner.id,
       email: owner.email,
+      server: owner.server,
       workspace: w,
       selected: owner.id === account.currentAccountId && w.id === account.workspace.id,
     })),
@@ -53,7 +54,7 @@ export function WorkspaceGeneralPanel({
         }
       >
         <div className="flex flex-col gap-1 rounded-xl border bg-card p-2">
-          {workspaces.map(({ ownerId, email, workspace: ws, selected }) => (
+          {workspaces.map(({ ownerId, email, server, workspace: ws, selected }) => (
             <Button
               key={ownerId + ':' + ws.id}
               variant="row"
@@ -68,6 +69,11 @@ export function WorkspaceGeneralPanel({
                   <span className="block truncate text-xs text-foreground">{email}</span>
                 ) : (
                   <span className="block truncate text-xs text-muted-foreground">{email}</span>
+                )}
+                {server && (
+                  <span className="block truncate text-xs" title={server.url}>
+                    {server.url}
+                  </span>
                 )}
               </span>
               {selected && <Check aria-label="当前工作区" />}

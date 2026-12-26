@@ -4,6 +4,8 @@ import {
   ApiError,
   browserLogin,
   localDeviceSetup,
+  desktopServers,
+  desktopLoginTarget,
   openDesktopIntegration,
   serverOrigin,
   browserSignIn,
@@ -333,4 +335,41 @@ it.each(['', '/mikka'])('keeps API callbacks on the server from mount %s', (base
   expect(browserLogin('/sign-in', '?client_id=c&sig=proof', base)).toMatchObject({
     path: '/mikka/api/auth/oauth2/authorize?client_id=c',
   })
+})
+
+it('uses discovery only for a different sign-in target, including the built-in site', async () => {
+  const current = { url: 'https://cloud.example.test/mikka', cloud: true, name: null, signIn: null }
+  const remote = {
+    url: 'https://work.example.test:9443/mikka',
+    cloud: false,
+    name: 'Team',
+    signIn: { google: false, github: true, email: false },
+  }
+  const state = vi.fn().mockResolvedValue({ current, target: current })
+  const server = { state, probe: vi.fn() }
+  install({ server }, 'https:')
+  expect(desktopServers()).toBeUndefined()
+  const request = install({ server })
+  expect(await desktopLoginTarget()).toEqual({ origin: 'https://cloud.example.test' })
+  state.mockResolvedValue({ current, target: remote })
+  expect(await desktopLoginTarget()).toEqual({
+    origin: 'https://work.example.test:9443',
+    methods: { googleEnabled: false, githubEnabled: true, emailEnabled: false },
+  })
+  expect(server.probe).not.toHaveBeenCalled()
+  state.mockResolvedValue({ current: remote, target: current })
+  server.probe.mockResolvedValueOnce({ status: 'unreachable' })
+  await expect(desktopLoginTarget()).rejects.toMatchObject({ status: 503 })
+  server.probe.mockResolvedValueOnce({ status: 'ok', server: remote })
+  await expect(desktopLoginTarget()).rejects.toMatchObject({ status: 503 })
+  server.probe.mockResolvedValueOnce({
+    status: 'ok',
+    server: { ...current, signIn: { google: true, github: false, email: true } },
+  })
+  expect(await desktopLoginTarget()).toEqual({
+    origin: 'https://cloud.example.test',
+    methods: { googleEnabled: true, githubEnabled: false, emailEnabled: true },
+  })
+  expect(server.probe).toHaveBeenCalledWith(current.url)
+  expect(request).not.toHaveBeenCalled()
 })

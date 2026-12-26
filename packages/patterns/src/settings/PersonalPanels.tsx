@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { lazy, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Account } from '@mikka/client'
+import { api, desktopServers, type Account } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown, Globe, LogOut, UserPlus } from 'lucide-react'
 import {
@@ -16,6 +16,8 @@ import {
   type PersonalPreferencesController,
   type ShortcutAction,
 } from '../controls'
+
+const Servers = lazy(() => import('../Servers'))
 
 const FONT_OPTIONS: readonly [ChatFont, string][] = [
   ['default', '默认'],
@@ -221,6 +223,7 @@ export function AccountPanel({
           退出登录
         </Button>
       </div>
+      {desktopServers() && <Servers manage addAccount={addAccount} />}
     </section>
   )
 }

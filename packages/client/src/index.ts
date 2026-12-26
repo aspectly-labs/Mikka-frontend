@@ -6,6 +6,12 @@ import { settingsApi } from './settings-api'
 import { workspaceApi } from './workspace-api'
 
 export {
+  type DesktopServer,
+  type ServerState,
+  type ServerProbe,
+  type ServerControls,
+  desktopServers,
+  desktopLoginTarget,
   localDeviceSetup,
   onDesktopSessionChanged,
   onDesktopThreadClick,

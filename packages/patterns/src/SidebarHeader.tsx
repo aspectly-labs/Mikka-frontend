@@ -49,6 +49,11 @@ function buildWorkspaceMenuItems(
             <span className="min-w-0 flex-1">
               <span className="block truncate">{w.name}</span>
               <span className="block truncate text-xs text-muted-foreground">{owner.email}</span>
+              {owner.server && (
+                <span className="block truncate text-xs" title={owner.server.url}>
+                  {owner.server.url}
+                </span>
+              )}
             </span>
             {selected && <Check aria-label="当前工作区" />}
           </>
