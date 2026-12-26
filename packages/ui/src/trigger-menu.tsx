@@ -9,6 +9,7 @@ import {
   TriggerMenuStatus,
   type TriggerMenuDataItem,
 } from '@ui-sdk/react/trigger-menu'
+type SendKey = 'enter' | 'modEnter'
 type Choice = { value: string; label: string; description?: string }
 export function MessageInput({
   text,
@@ -19,6 +20,7 @@ export function MessageInput({
   mentions,
   mention,
   send,
+  sendKey,
   controls,
   inputRef,
 }: {
@@ -31,6 +33,7 @@ export function MessageInput({
   mentions?: Choice[]
   mention: (start: number, id: string, label: string) => void
   send: () => void
+  sendKey: SendKey
   controls: (open: (trigger: string) => void) => React.ReactNode
 }) {
   const menu = useRef(false)
@@ -73,7 +76,7 @@ export function MessageInput({
           }}
           onKeyDown={(event) => {
             if (
-              canSend(event.nativeEvent, menu.current, lastCompositionEndAt.current) &&
+              canSend(event.nativeEvent, menu.current, lastCompositionEndAt.current, sendKey) &&
               !event.defaultPrevented
             ) {
               event.preventDefault()
@@ -105,16 +108,13 @@ export function MessageInput({
   )
 }
 const IME_SAFARI_TIMESTAMP_WINDOW_MS = 50
-function canSend(
-  event: Pick<KeyboardEvent, 'key' | 'isComposing' | 'keyCode' | 'shiftKey' | 'repeat' | 'timeStamp'>,
-  menu: boolean,
-  lastCompositionEndAt: number | null,
-) {
+function canSend(event: KeyboardEvent, menu: boolean, lastCompositionEndAt: number | null, sendKey: SendKey) {
   return (
     event.key === 'Enter' &&
     !event.isComposing &&
     event.keyCode !== 229 &&
     !event.shiftKey &&
+    (sendKey === 'enter' || event.ctrlKey || event.metaKey) &&
     !event.repeat &&
     !menu &&
     (lastCompositionEndAt === null ||
