@@ -64,16 +64,17 @@ const CODE_LABELS: Record<string, string> = {
   Backquote: '`',
 }
 
+export function shortcutKeyLabel(code: string) {
+  if (code.startsWith('Key')) return code.slice(3)
+  if (code.startsWith('Digit')) return code.slice(5)
+  return CODE_LABELS[code] ?? code
+}
+
 export function formatShortcut(binding: string) {
   if (!binding) return '已禁用'
   return binding
     .split('+')
-    .map((part) => {
-      if (part === 'Mod') return 'Cmd/Ctrl'
-      if (part.startsWith('Key')) return part.slice(3)
-      if (part.startsWith('Digit')) return part.slice(5)
-      return CODE_LABELS[part] ?? part
-    })
+    .map((part) => (part === 'Mod' ? 'Cmd/Ctrl' : shortcutKeyLabel(part)))
     .join(' + ')
 }
 
