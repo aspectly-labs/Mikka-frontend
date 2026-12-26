@@ -1,5 +1,12 @@
 import { useEffect } from 'react'
-import { watchWorkspace, type Connection, type Chat, type Detail, type TaskPage } from '@mikka/client'
+import {
+  watchWorkspace,
+  type Connection,
+  type Chat,
+  type Detail,
+  type ThreadRow,
+  type TaskPage,
+} from '@mikka/client'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 
 export type WorkspaceLiveEvent = { kind: string; id: string; rev?: number }
@@ -63,6 +70,7 @@ export function shouldInvalidateWorkspaceQuery({
   events,
   getChat,
   getTaskList,
+  holdsIssue,
   getThreadDetail,
   findThreadDetailByRun,
 }: {
@@ -72,6 +80,7 @@ export function shouldInvalidateWorkspaceQuery({
   events: readonly WorkspaceLiveEvent[]
   getChat: () => Pick<Chat, 'artifacts' | 'sources'> | undefined
   getTaskList: () => TaskList | undefined
+  holdsIssue: (id: string) => boolean
   getThreadDetail: (id: unknown) => Detail | undefined
   findThreadDetailByRun: (id: unknown) => Detail | undefined
 }): boolean {
@@ -121,7 +130,11 @@ export function shouldInvalidateWorkspaceQuery({
   if (SETTINGS_QUERY_KEYS.has(key))
     return events.some((e) => ['device_list', 'workspace_settings', 'owner_settings'].includes(e.kind))
   if (key === 'directory')
-    return events.some((e) => ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind))
+    return events.some(
+      (e) =>
+        ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind) ||
+        (e.kind === 'issue_document' && holdsIssue(e.id)),
+    )
   if (key === 'bots' || key === 'environments' || key === 'archivedBots' || key === 'botDetail')
     return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
   if (key === 'chat')
@@ -182,6 +195,14 @@ export function useWorkspaceLiveSync(
               events,
               getChat: () => client.getQueryData(query.queryKey),
               getTaskList: () => client.getQueryData([scope, 'tasks']),
+              // An open thread still identifies the issue when a grant restores a removed row.
+              holdsIssue: (id) =>
+                client
+                  .getQueryData<InfiniteData<{ items: ThreadRow[] }>>(query.queryKey)
+                  ?.pages.some((page) => page.items.some((row) => row.issueId === id)) ||
+                client
+                  .getQueriesData<Detail>({ queryKey: [scope, 'thread'], type: 'active' })
+                  .some(([, d]) => d?.thread.issueId === id),
               getThreadDetail: (id) => client.getQueryData<Detail>([scope, 'thread', id]),
               findThreadDetailByRun: (id) =>
                 client

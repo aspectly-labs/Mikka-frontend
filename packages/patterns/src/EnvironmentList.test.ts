@@ -181,9 +181,17 @@ describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
         artifacts: { card: { id: 'card', title: 'Report', kind: 'markdown', latestVersion: 1 } },
       }),
       getTaskList: () => list,
+      holdsIssue: (id) => id === issueId,
       getThreadDetail: (id) => (id === threadId ? detail : undefined),
       findThreadDetailByRun: (id) => (id === runId ? detail : undefined),
     })
+
+  it('refreshes scoped directories only for a known issue document', () => {
+    const event = { kind: 'issue_document', id: issueId }
+    expect(check([scope, 'directory'], [event])).toBe(true)
+    expect(check([scope, 'directory'], [{ ...event, id: otherIssueId }])).toBe(false)
+    expect(check(['other', 'directory'], [event])).toBe(false)
+  })
 
   it('reauthorizes only task citations held in the current workspace', () => {
     const chat = [scope, 'chat', 'bot']

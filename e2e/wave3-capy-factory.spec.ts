@@ -773,6 +773,7 @@ async function mockWave3Workspace(
           {
             kind: 'run',
             title: '实现 Capy 检查器与 Warp Factory',
+            issueId: ISSUE_ID,
             threadId: THREAD_ID,
             id: RUN_ID,
             botId: null,
@@ -830,6 +831,45 @@ test('an unbound Thread follows its issue’s Factory changes without a second l
   await expect(bar).toHaveAttribute('data-source', 'server')
   expect(getThreadReads()).toBe(reads + 1)
   expect(unexpectedLookups).toEqual([])
+})
+
+test('revoking task access clears the directory entry and tab title until access returns', async ({
+  page,
+}) => {
+  const { getLive } = await mockWave3Workspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const title = '实现 Capy 检查器与 Warp Factory'
+  const tab = page.locator('[data-slot="workspace-tab"]').filter({ hasText: title })
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true }).getByText(title, { exact: true })
+  await expect(tab).toBeVisible()
+  await expect(nav).toBeVisible()
+  await expect.poll(getLive).toBeDefined()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveAttribute('data-source', 'server')
+  let revoked = true
+  let directories = 0
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'task-runs.listConversations') {
+      directories++
+      if (revoked)
+        return route.fulfill({ json: { version: 1, ok: true, result: { items: [], cursor: null } } })
+    }
+    if (revoked && action === 'agents.getIssueThread')
+      return route.fulfill({ status: 400, json: { version: 1, ok: false, error: { code: 'runNotFound' } } })
+    return route.fallback()
+  })
+  const change = () => getLive().send(JSON.stringify({ kind: 'issue_document', id: ISSUE_ID }))
+  change()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(tab).toHaveCount(0)
+  await expect(nav).toHaveCount(0)
+  expect(directories).toBe(1)
+  revoked = false
+  change()
+  await expect(tab).toBeVisible()
+  await expect(nav).toBeVisible()
+  expect(directories).toBe(2)
 })
 
 test('thread handoff drops old Factory state on denial, explicit unlink and loss of ownership', async ({

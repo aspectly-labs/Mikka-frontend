@@ -259,8 +259,8 @@ function resolveViewTitle(
   if (page) return page[1]
   if (view === 'home') return homeBot?.name ?? 'Bot 聊天'
   if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? 'Bot 聊天'
-  const data = client.getQueryData<Detail>([scope, 'thread', view.slice(7)])
-  return data?.thread.detail.name || '工作线程'
+  const history = client.getQueryState<Detail>([scope, 'thread', view.slice(7)])
+  return (history?.status === 'success' && history.data?.thread.detail.name) || '工作线程'
 }
 
 function useWorkspaceData(scope: string, workspace: string, active: string) {
