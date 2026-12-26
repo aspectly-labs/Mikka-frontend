@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
 
@@ -1333,16 +1333,19 @@ test('overflow holds only hidden tabs and keeps the selected tab visible after r
 })
 
 test('Bot model menu accepts an unselected model and saves the chosen route', async ({ page }) => {
-  await mockWorkspace(page, true, undefined, { chatEnabled: false })
+  const { promise: ticketReady, resolve: connect } = deferred()
+  const { promise: refresh, resolve: release } = deferred()
+  await mockWorkspace(page, true, undefined, { chatEnabled: false, ticketReady })
   const empty = { id: '', kind: 'none', provider: '', modelId: '', chosen: false, available: false }
   const model = { id: 'model', name: 'Test model', entryId: 'route-test', route: { label: 'Test account' } }
-  let reads = 0
-  await page.route('**/mikka/api/rpc', (route) => {
+  const reads: Request[] = []
+  await page.route('**/mikka/api/rpc', async (route) => {
     const request = route.request()
     const { action, args } = request.postDataJSON()
     if (action === 'execution-settings.getBotModelMenu') {
       expect(args).toEqual([bot.id, workspace.id])
-      reads++
+      reads.push(request)
+      if (reads.length === 2) await refresh
     } else if (action === 'execution-settings.chooseBotModel') {
       expect(args).toEqual([bot.id, model.entryId])
       expect(request.headers()['idempotency-key']).toBeTruthy()
@@ -1358,10 +1361,18 @@ test('Bot model menu accepts an unselected model and saves the chosen route', as
   const draft = page.getByRole('textbox', { name: '消息', exact: true })
   await draft.fill('未发送的草稿')
   await expect(button(page, '发送')).toBeDisabled()
+  expect(reads).toHaveLength(1)
+  connect()
+  await expect.poll(() => reads.length).toBe(2)
   await picker.click()
   await page.getByRole('option', { name: 'Test model · Test account' }).click()
   await expect(picker).toHaveText('Test model')
-  expect(reads).toBe(1)
+  release()
+  await reads[1]!.response()
+  await picker.click()
+  await expect(picker).toHaveText('Test model')
+  await page.keyboard.press('Escape')
+  expect(reads).toHaveLength(2)
   await expect(draft).toHaveValue('未发送的草稿')
   await expect(button(page, '发送')).toBeDisabled()
 })

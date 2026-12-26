@@ -193,8 +193,8 @@ export function refreshWorkspaceQueries(
   const refresh = new Set<Query>()
   for (const query of client.getQueryCache().findAll({ queryKey: [scope] })) {
     if (!affectsQuery(client, query.queryKey, workspace, events)) continue
-    // Invalidation reuses pending first reads and leaves hidden panes' titles intact.
-    if (query.queryKey[1] === 'thread' && (query.state.data === undefined || !query.isActive()))
+    // Invalidation reuses an in-flight first read. Hidden threads must also drop stale titles.
+    if (query.state.data === undefined || (query.queryKey[1] === 'thread' && !query.isActive()))
       restart.add(query)
     else refresh.add(query)
   }

@@ -42,7 +42,8 @@ export function BotModelPicker({
   const pick = useMutation({
     mutationFn: (value: string) =>
       api.chooseModel(bot.id, value, intents.keyFor('model:' + bot.id + ':' + value)),
-    onSuccess: (menu, value) => {
+    onSuccess: async (menu, value) => {
+      await client.cancelQueries({ queryKey })
       intents.clear('model:' + bot.id + ':' + value)
       client.setQueryData(queryKey, menu)
     },

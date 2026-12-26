@@ -245,6 +245,32 @@ describe('workspace live queries', () => {
     expect(check(['other', 'directory'], [event])).toBe(false)
   })
 
+  it.each(['factoryQuestions', 'factoryApproval', 'factoryFlow', 'factoryActivity'])(
+    'never publishes a superseded first %s response',
+    async (key) => {
+      const client = new QueryClient()
+      const reads: ((value: string) => void)[] = []
+      const seen: string[] = []
+      const stop = new QueryObserver(client, {
+        queryKey: [scope, key, 'task'],
+        queryFn: () => new Promise<string>((resolve) => reads.push(resolve)),
+      }).subscribe(({ data }) => {
+        if (data) seen.push(data)
+      })
+      const refresh = refreshWorkspaceQueries(client, scope, workspace, [
+        { kind: 'factory_task', id: 'task' },
+      ])
+      expect(reads).toHaveLength(2)
+      reads[1]('B')
+      await refresh
+      reads[0]('A')
+      await Promise.resolve()
+      expect(seen).toEqual(['B'])
+      stop()
+      client.clear()
+    },
+  )
+
   it('reauthorizes only task citations held in the current workspace', () => {
     const chat = [scope, 'chat', 'bot']
     for (const kind of ['issue_document', 'issue_members', 'issue_relations']) {
