@@ -152,6 +152,7 @@ function renderPaneResource(
   if (id === 'tools' || id === 'main-tools')
     return (
       <ContextPanel
+        workspaceId={workspaceId}
         scope={scope}
         bot={bot}
         threadId={threadId}
