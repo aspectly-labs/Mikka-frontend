@@ -3,11 +3,10 @@ import {
   api,
   ApiError,
   browserLogin,
-  desktopHandoff,
   localDeviceSetup,
   openDesktopIntegration,
   serverOrigin,
-  registerFromDesktop,
+  browserSignIn,
   watchWorkspace,
   onDesktopSessionChanged,
   onDesktopThreadClick,
@@ -222,13 +221,13 @@ it('rejects invalid, ambiguous or refused desktop returns', () => {
     desktop_state: crypto.randomUUID(),
     desktop_callback: 'http://localhost:42100/auth/callback',
   })
-  expect(desktopHandoff('')).toBeNull()
+  expect(browserLogin('/sign-in', '')).toEqual({ kind: 'login', path: '/' })
   for (const query of [
     params + '&oauth=failed',
     params + '&desktop=1',
     params + '&desktop_next=/&desktop_next=/settings',
   ]) {
-    expect(desktopHandoff(query)).toEqual({ kind: 'invalid' })
+    expect(browserLogin('/sign-in', query)).toEqual({ kind: 'invalid' })
   }
   for (const callback of [
     'https://example.org/auth/callback',
@@ -237,14 +236,14 @@ it('rejects invalid, ambiguous or refused desktop returns', () => {
     'http://127.0.0.1:1234/auth/callback?extra',
   ]) {
     params.set('desktop_callback', callback)
-    expect(desktopHandoff(String(params))).toEqual({ kind: 'invalid' })
+    expect(browserLogin('/sign-in', String(params))).toEqual({ kind: 'invalid' })
   }
 })
 
 it('opens registration through the main process without sending credentials to the API', async () => {
   const signIn = vi.fn(async () => {})
   const request = install({ signIn })
-  await registerFromDesktop(true)
+  await browserSignIn('sign-up', true)
   expect(signIn).toHaveBeenCalledWith({ mode: 'sign-up', next: '/', addAccount: true })
   await expect(api.authenticate('test@example.test', 'test', 'Name')).rejects.toMatchObject({ status: 400 })
   expect(request).not.toHaveBeenCalled()

@@ -13,9 +13,11 @@ export type LiveBridge = {
   ): () => void
 }
 
+export type Provider = 'google' | 'github'
+type BrowserSignIn = { mode: 'sign-in' | 'sign-up'; next: '/'; addAccount: boolean; provider?: Provider }
 type Host = {
   session(): Promise<unknown>
-  signIn(input: { mode: 'sign-up'; next: '/'; addAccount: boolean }): Promise<void>
+  signIn(input: BrowserSignIn): Promise<void>
   signInEmail(input: { email: string; password: string }): Promise<unknown>
   signOut(): Promise<void>
   onSessionChanged(listener: () => void): () => void
@@ -112,32 +114,66 @@ export async function authenticateDesktop(host: Host, email: string, password: s
 
 // Browser only. The server binds the request to the selected account and
 // registered callback. The browser never navigates to a supplied URL directly.
-const handoffQuery = z.object({
+const state = z.string().check(z.regex(/^[A-Za-z0-9_-]{16,128}$/))
+const desktopQuery = z.object({
   desktop: z.literal('1'),
-  desktop_state: z.string().check(z.regex(/^[A-Za-z0-9_-]{16,128}$/)),
+  desktop_state: state,
   desktop_callback: z
     .string()
     .check(z.regex(/^http:\/\/(?:localhost|127\.0\.0\.1):[1-9]\d{0,4}\/auth\/callback$/)),
   addAccount: z.optional(z.literal('1')),
+  continue: z.optional(z.enum(['google', 'github'])),
   desktop_next: z.optional(z.string()),
 })
+const webQuery = z.object({
+  web: z.literal('1'),
+  web_state: state,
+  web_callback: z.string().check(z.maxLength(2048)),
+})
 
-export function desktopHandoff(search: string) {
-  const query = new URLSearchParams(search)
-  if (!query.has('desktop')) return null
+function handoff(query: URLSearchParams) {
   const input = Object.fromEntries(query)
-  const parsed = handoffQuery.safeParse(input)
-  if (!parsed.success || query.has('oauth') || query.size !== Object.keys(input).length)
-    return { kind: 'invalid' } as const
+  const invalid = { kind: 'invalid' } as const
+  if (query.size !== Object.keys(input).length || query.has('oauth') || query.has('error')) return invalid
+  if (query.has('web')) {
+    const parsed = webQuery.safeParse(input)
+    if (!parsed.success || query.has('desktop')) return invalid
+    const { web_callback: callback, web_state: state } = parsed.data
+    const url = URL.parse(callback)
+    if (
+      !url ||
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !url.pathname.endsWith('/api/web/complete')
+    )
+      return invalid
+    return {
+      kind: 'confirm',
+      target: 'web',
+      path: '/mikka/api/web/return?' + new URLSearchParams({ state, callback }),
+    } as const
+  }
+  const parsed = desktopQuery.safeParse(input)
+  if (!parsed.success) return invalid
   const { desktop_callback, desktop_state, desktop_next, addAccount } = parsed.data
-  const port = Number(desktop_callback.split(':')[2].split('/')[0])
-  if (port > 65535 || port === 80) return { kind: 'invalid' } as const
+  const callback = URL.parse(desktop_callback)
+  if (!callback?.port) return invalid
+  callback.hostname = '127.0.0.1'
   const params = new URLSearchParams({
     state: desktop_state,
-    callback: desktop_callback.replace('localhost', '127.0.0.1'),
+    callback: callback.href,
     next: desktop_next === '/settings' ? desktop_next : '/',
   })
-  return { kind: 'confirm', addAccount: !!addAccount, path: '/mikka/api/desktop/return?' + params } as const
+  return {
+    kind: 'confirm',
+    target: 'desktop',
+    provider: parsed.data.continue,
+    addAccount: !!addAccount,
+    path: '/mikka/api/desktop/return?' + params,
+  } as const
 }
 
 const invitation = /^\/(invite|organization-invite)\/([a-f0-9]{64})$/
@@ -156,9 +192,8 @@ export function browserLogin(pathname: string, search: string) {
     } as const
   if (/^\/(?:invite|organization-invite)(?:\/|$)/.test(path)) return { kind: 'invalid' } as const
   if (path !== '/sign-in' && path !== '/sign-up') return null
-  const handoff = desktopHandoff(search)
-  if (handoff) return handoff
   const query = new URLSearchParams(search)
+  if (query.has('desktop') || query.has('web')) return handoff(query)
   if (path === '/sign-in' && query.has('sig') && query.has('client_id')) {
     if (query.getAll('sig').length !== 1 || query.getAll('client_id').length !== 1)
       return { kind: 'invalid' } as const
@@ -185,8 +220,8 @@ export function browserLogin(pathname: string, search: string) {
   } as const
 }
 
-export function registerFromDesktop(addAccount: boolean) {
+export function browserSignIn(mode: BrowserSignIn['mode'], addAccount: boolean, provider?: Provider) {
   const host = desktop()
   if (!host) throw new ApiError(400)
-  return host.signIn({ mode: 'sign-up', next: '/', addAccount })
+  return host.signIn({ mode, next: '/', addAccount, provider })
 }

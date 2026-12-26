@@ -1,5 +1,5 @@
 import * as z from 'zod/mini'
-import { authenticateDesktop, desktop, desktopUser } from './desktop'
+import { authenticateDesktop, desktop, desktopUser, type Provider } from './desktop'
 import { ApiError } from './error'
 import * as work from './thread'
 import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
@@ -77,7 +77,33 @@ export const coreApi = {
   handoffSession: (signal?: AbortSignal) =>
     rest(browserSession, 'auth/get-session?disableCookieCache=true', { signal }),
   signInConfig: (signal: AbortSignal) =>
-    rest(z.object({ emailEnabled: z.boolean() }), 'desktop/config', { signal }),
+    rest(
+      z.object({ emailEnabled: z.boolean(), githubEnabled: z.boolean(), googleEnabled: z.boolean() }),
+      'desktop/config',
+      { signal },
+    ),
+  async providerLogin(input: { provider: Provider } | { email: string }, idempotencyKey: string) {
+    const resume = new URL(location.href)
+    resume.hash = ''
+    for (const name of ['continue', 'addAccount', 'error', 'error_description'])
+      resume.searchParams.delete(name)
+    const callbackURL = resume.href
+    resume.searchParams.set('error', 'sign-in')
+    const callbacks = { callbackURL, errorCallbackURL: resume.href }
+    const social = 'provider' in input
+    const { url } = await rest(
+      z.object({ url: requiredText }),
+      social ? 'auth/sign-in/social' : 'auth/sign-in/sso',
+      {
+        body: social ? { ...input, ...callbacks, disableRedirect: true } : { ...input, ...callbacks },
+        idempotencyKey,
+      },
+    ).catch(loginFailure)
+    const destination = URL.parse(url)
+    if (destination?.protocol !== 'https:' || destination.username || destination.password)
+      throw new ApiError(502, 'invalid_provider_url')
+    location.assign(destination.href)
+  },
   modelOrder: (workspace: string, signal: AbortSignal) =>
     rpc(modelOrder, 'model-order.getModelOrder', [workspace], signal),
   devices: (signal: AbortSignal) =>

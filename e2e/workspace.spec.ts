@@ -42,7 +42,9 @@ test('mobile sign-in precedes the workspace and preserves email through registra
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.route('**/mikka/api/desktop/config', (route) => route.fulfill({ json: { emailEnabled: true } }))
+  await page.route('**/mikka/api/desktop/config', (route) =>
+    route.fulfill({ json: { emailEnabled: true, githubEnabled: false, googleEnabled: false } }),
+  )
   await page.route('**/mikka/api/workspace/switcher', (route) => route.fulfill({ status: 401 }))
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
@@ -122,7 +124,8 @@ async function mockWorkspace(
       signedIn = true
       return route.fulfill({ json: { user: { id: user } } })
     }
-    if (path.endsWith('/desktop/config')) return route.fulfill({ json: { emailEnabled: true } })
+    if (path.endsWith('/desktop/config'))
+      return route.fulfill({ json: { emailEnabled: true, githubEnabled: false, googleEnabled: false } })
     if (path.endsWith('/auth/get-session'))
       return route.fulfill({
         json: signedIn ? { user: { id: user, email: 'test@example.test' }, session: { id: 'active' } } : null,
@@ -2035,6 +2038,108 @@ test('desktop handoff requires visible account confirmation and only navigates t
   expect(workspaceReads).toEqual([])
 })
 
+test('desktop social login resumes on site once, before an explicit handoff', async ({ page }) => {
+  await mockWorkspace(page, false)
+  const params = desktopQuery()
+  const state = params.get('desktop_state')
+  const attempts: URL[] = []
+  const returns: URL[] = []
+  await page.route('**/mikka/api/desktop/config', (route) =>
+    route.fulfill({
+      json: {
+        emailEnabled: false,
+        googleEnabled: true,
+        githubEnabled: true,
+      },
+    }),
+  )
+  await page.route('**/mikka/api/auth/get-session?*', (route) =>
+    route.fulfill({
+      json: attempts.length
+        ? { user: { id: user, email: 'member@example.test' }, session: { id: 'proof' } }
+        : null,
+    }),
+  )
+  await page.route('**/mikka/api/auth/sign-in/social', (route) => {
+    const body = route.request().postDataJSON()
+    expect(body).toMatchObject({ provider: 'google', disableRedirect: true })
+    expect(new URL(body.errorCallbackURL).searchParams.has('continue')).toBe(false)
+    attempts.push(new URL(body.callbackURL))
+    return route.fulfill({ json: { url: 'https://login.example.test/authorize', redirect: false } })
+  })
+  await page.route('https://login.example.test/authorize', (route) =>
+    route.fulfill({ status: 302, headers: { location: attempts[0].href } }),
+  )
+  await page.route('**/mikka/api/desktop/return?*', (route) => {
+    returns.push(new URL(route.request().url()))
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/sign-in?' + params + '&continue=google&addAccount=1')
+  await expect(page.getByText('member@example.test')).toBeVisible()
+  expect(attempts).toHaveLength(1)
+  expect(attempts[0].origin).toBe(new URL(page.url()).origin)
+  expect(attempts[0].pathname).toBe('/sign-in')
+  expect(attempts[0].searchParams.get('desktop_state')).toBe(state)
+  expect(attempts[0].searchParams.has('continue')).toBe(false)
+  expect(attempts[0].searchParams.has('addAccount')).toBe(false)
+  expect(returns).toHaveLength(0)
+  await page.getByTestId('desktop-continue').click()
+  await expect.poll(() => returns.length).toBe(1)
+  expect(returns[0].searchParams.get('state')).toBe(state)
+})
+
+test('web connection returns to the local API after explicit identity confirmation', async ({ page }) => {
+  await mockWorkspace(page)
+  const callback = 'https://app.example.test/mikka/api/web/complete'
+  const state = crypto.randomUUID()
+  const query = new URLSearchParams({ web: '1', web_callback: callback, web_state: state })
+  const returns: URL[] = []
+  await page.route('**/mikka/api/web/return?*', (route) => {
+    returns.push(new URL(route.request().url()))
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/sign-in?' + query)
+  await expect(page.getByText('test@example.test')).toBeVisible()
+  expect(returns).toHaveLength(0)
+  await page.getByTestId('web-continue').press('Enter')
+  await expect.poll(() => returns.length).toBe(1)
+  expect(Object.fromEntries(returns[0].searchParams)).toEqual({ callback, state })
+  await page.goto('/sign-in?' + query + '&desktop=1')
+  await expect(page.getByRole('alert')).toContainText('登录请求无效')
+  expect(returns).toHaveLength(1)
+})
+
+test('SSO stays available without passwords and rejects an invalid provider destination', async ({
+  page,
+}) => {
+  await mockWorkspace(page, false)
+  await page.route('**/mikka/api/desktop/config', (route) =>
+    route.fulfill({
+      json: {
+        emailEnabled: false,
+        googleEnabled: false,
+        githubEnabled: true,
+      },
+    }),
+  )
+  const calls: string[] = []
+  await page.route('**/mikka/api/auth/sign-in/sso', (route) => {
+    const body = route.request().postDataJSON()
+    calls.push(body.email)
+    expect(body.callbackURL).toBe(page.url())
+    expect(body.password).toBeUndefined()
+    return route.fulfill({ json: { url: 'http://login.invalid/' } })
+  })
+  await page.goto('/sign-in?next=%2Fsettings')
+  await expect(button(page, '使用 GitHub 登录')).toBeVisible()
+  await expect(button(page, '使用 Google 登录')).toHaveCount(0)
+  await button(page, '企业单点登录').click()
+  await page.getByLabel('工作邮箱').fill('member@example.test')
+  await button(page, '继续').click()
+  await expect(page.getByRole('alert')).toContainText('无法启动登录')
+  expect(calls).toEqual(['member@example.test'])
+})
+
 test('desktop signup authenticates a new account before confirmation', async ({ page }) => {
   await mockWorkspace(page, false)
   const query = desktopQuery()
@@ -2077,7 +2182,9 @@ test('desktop handoff refuses a replaced browser session even for the same user'
 
 test('the selected server can disable email login', async ({ page }) => {
   await mockWorkspace(page, false)
-  await page.route('**/mikka/api/desktop/config', (route) => route.fulfill({ json: { emailEnabled: false } }))
+  await page.route('**/mikka/api/desktop/config', (route) =>
+    route.fulfill({ json: { emailEnabled: false, githubEnabled: false, googleEnabled: false } }),
+  )
   await page.goto('/')
   await expect(page.getByRole('alert')).toContainText('未启用邮箱登录')
   await expect(page.getByLabel('邮箱')).toHaveCount(0)

@@ -1,7 +1,15 @@
 import { lazy, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
-import { api, type browserLogin, isDesktop, registerFromDesktop, serverOrigin } from '@mikka/client'
+import {
+  api,
+  ApiError,
+  type browserLogin,
+  browserSignIn,
+  isDesktop,
+  type Provider,
+  serverOrigin,
+} from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { ArrowRight } from 'lucide-react'
 import { Invitation, Logo, Notice, usePersonalPreferences } from './controls'
@@ -11,40 +19,132 @@ declare const __MIKKA_TURNSTILE_SITE_KEY__: string
 const SignupChallenge = lazy(() => import('./SignupChallenge'))
 const TwoFactor = lazy(() => import('./TwoFactor'))
 
-function renderAuthFields(
-  signup: boolean,
-  passwordStep: boolean,
-  email: string,
-  pending: boolean,
-  needsChallenge: boolean,
-  error: boolean,
-  onEmailChange: (next: string) => void,
-  onResetEmail: () => void,
-  onFieldChange: () => void,
-  onToggleMode: () => void,
-) {
+type Step = 'email' | 'password' | 'signup' | 'sso'
+type LoginProps = {
+  done: (user: string) => Promise<void>
+  back?: () => void
+  register?: boolean
+  provider?: Provider
+}
+
+function useLogin({ done, back, register, provider }: LoginProps) {
+  const config = useQuery({
+    queryKey: ['signInConfig'],
+    queryFn: ({ signal }) => api.signInConfig(signal),
+  })
+  const [step, setStep] = useState<Step>(register ? 'signup' : 'email')
+  const [email, setEmail] = useState('')
+  const [token, setToken] = useState<string | null>(null)
+  const [intent, setIntent] = useState(() => crypto.randomUUID())
+  const signup = step === 'signup' && config.data?.emailEnabled
+  const siteKey = signup && !isDesktop() && __MIKKA_TURNSTILE_SITE_KEY__
+  const external = useMutation({
+    mutationFn: (method: Provider | 'sso' | 'sign-up' | 'sign-in') => {
+      if (method === 'sign-up' || method === 'sign-in') return browserSignIn(method, !!back)
+      if (method === 'sso') return api.providerLogin({ email: email.trim() }, intent + '-sso')
+      if (isDesktop()) return browserSignIn('sign-in', !!back, method)
+      return api.providerLogin({ provider: method }, intent + '-' + method)
+    },
+  })
+  const started = useRef(false)
+  const begin = external.mutate
+  const providers = config.data
+  useEffect(() => {
+    if (
+      !provider ||
+      !providers?.[provider === 'github' ? 'githubEnabled' : 'googleEnabled'] ||
+      started.current
+    )
+      return
+    started.current = true
+    begin(provider)
+  }, [begin, provider, providers])
+  const credentials = useMutation({
+    gcTime: 0,
+    mutationFn: (form: HTMLFormElement) => {
+      const data = new FormData(form)
+      return api.authenticate(
+        email.trim(),
+        String(data.get('password')),
+        signup ? String(data.get('name')).trim() : undefined,
+        intent,
+        token ?? undefined,
+      )
+    },
+    onSuccess: (result) => {
+      if (typeof result === 'string') return done(result)
+    },
+  })
+  const pending = credentials.isPending || external.isPending
+  const needsChallenge = !!siteKey && !token
+  function edit() {
+    setIntent(crypto.randomUUID())
+    credentials.reset()
+    external.reset()
+  }
+  function change(next: Step) {
+    if (isDesktop() && next === 'signup') return begin('sign-up')
+    if (isDesktop() && next === 'sso') return begin('sign-in')
+    edit()
+    setStep(next)
+  }
+  function submit(form: HTMLFormElement) {
+    if (pending || needsChallenge) return
+    if (step === 'sso') return begin('sso')
+    if (!providers?.emailEnabled) return
+    if (step === 'email') return change('password')
+    credentials.mutate(form)
+  }
+  return {
+    config,
+    step,
+    signup,
+    email,
+    setEmail,
+    edit,
+    change,
+    submit,
+    begin,
+    siteKey,
+    setToken,
+    needsChallenge,
+    pending,
+    credentials,
+    external,
+  }
+}
+
+function Credentials({ login }: { login: ReturnType<typeof useLogin> }) {
+  const { signup, step, pending, needsChallenge, credentials, email, setEmail, edit, change, begin } = login
+  const passwordStep = step === 'password'
+  const sso = step === 'sso'
+  const secondFactor =
+    credentials.error instanceof ApiError && credentials.error.code === 'TWO_FACTOR_REQUIRED' && isDesktop()
   return (
     <>
       {signup && (
         <label className="grid gap-2">
           姓名
-          <Input name="name" autoComplete="name" required maxLength={80} onChange={onFieldChange} />
+          <Input name="name" autoComplete="name" required maxLength={80} onChange={edit} />
         </label>
       )}
       {passwordStep ? (
-        <Button disabled={pending} onClick={onResetEmail}>
+        <Button disabled={pending} onClick={() => change('email')}>
           <span className="truncate">{email}</span>更改
         </Button>
       ) : (
         <label className="grid gap-2">
-          邮箱
+          {sso ? '工作邮箱' : '邮箱'}
           <Input
             type="email"
             name="email"
             autoComplete="email"
             placeholder="you@example.com"
             value={email}
-            onChange={(e) => onEmailChange(e.currentTarget.value)}
+            onChange={(e) => {
+              setEmail(e.currentTarget.value)
+              edit()
+            }}
             required
           />
         </label>
@@ -60,12 +160,11 @@ function renderAuthFields(
             required
             autoComplete={signup ? 'new-password' : 'current-password'}
             autoFocus={passwordStep}
-            onChange={onFieldChange}
+            onChange={edit}
           />
         </label>
       )}
       {passwordStep &&
-        !signup &&
         (isDesktop() ? (
           <a href={serverOrigin() + '/mikka/forgot-password'} target="_blank" rel="noreferrer">
             忘记密码？
@@ -73,79 +172,48 @@ function renderAuthFields(
         ) : (
           <Link to="/forgot-password">忘记密码？</Link>
         ))}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {signup ? '请检查邮箱和密码，或直接登录' : '登录失败，请检查邮箱和密码'}
-        </p>
+      {secondFactor ? (
+        <Button disabled={pending} onClick={() => begin('sign-in')}>
+          在浏览器中完成双重验证
+        </Button>
+      ) : (
+        credentials.isError && (
+          <p role="alert" className="text-destructive">
+            {signup ? '请检查邮箱和密码，或直接登录' : '登录失败，请检查邮箱和密码'}
+          </p>
+        )
       )}
       <Button type="submit" variant="primary" disabled={pending || needsChallenge}>
         {signup ? '创建账号' : passwordStep ? '登录' : '继续'}
         <ArrowRight />
       </Button>
-      <Button disabled={pending} onClick={onToggleMode}>
-        {signup ? '已有账号，去登录' : '注册账号'}
+      <Button disabled={pending} onClick={() => change(signup || sso ? 'email' : 'signup')}>
+        {sso ? '返回登录' : signup ? '已有账号，去登录' : '注册账号'}
       </Button>
+      {login.siteKey && !pending && <SignupChallenge siteKey={login.siteKey} onToken={login.setToken} />}
     </>
   )
 }
 
-export function Auth({
-  done,
-  back,
-  register = false,
-}: {
-  done: (user: string) => Promise<void>
-  back?: () => void
-  register?: boolean
-}) {
-  const config = useQuery({
-    queryKey: ['signInConfig'],
-    queryFn: ({ signal }) => api.signInConfig(signal),
-  })
-  const [signup, setSignup] = useState(register)
-  const registration = useMutation({ mutationFn: () => registerFromDesktop(Boolean(back)) })
-  const [email, setEmail] = useState('')
-  const [passwordStep, setPasswordStep] = useState(false)
-  const [token, setToken] = useState<string | null>(null)
-  const siteKey = signup && !isDesktop() && __MIKKA_TURNSTILE_SITE_KEY__
-  const needsChallenge = !!siteKey && !token
-  const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
-  const mutation = useMutation({
-    gcTime: 0,
-    mutationFn: (form: HTMLFormElement) => {
-      const data = new FormData(form)
-      return api.authenticate(
-        email.trim(),
-        String(data.get('password')),
-        signup ? String(data.get('name')).trim() : undefined,
-        intentKey,
-        token ?? undefined,
-      )
-    },
-    onSuccess: (result) => {
-      if (typeof result === 'string') return done(result)
-    },
-  })
-  if (mutation.data && typeof mutation.data !== 'string')
-    return (
-      <TwoFactor
-        methods={mutation.data.twoFactorMethods}
-        done={done}
-        back={() => {
-          mutation.reset()
-          setIntentKey(crypto.randomUUID())
-        }}
-      />
-    )
+export function Auth(props: LoginProps) {
+  const { done, back } = props
+  const login = useLogin(props)
+  const { credentials, config, pending, step, signup, begin, change } = login
+  if (credentials.data && typeof credentials.data !== 'string')
+    return <TwoFactor methods={credentials.data.twoFactorMethods} done={done} back={login.edit} />
   if (config.error) return <Notice error={config.error} retry={config.refetch} />
   if (config.isPending) return <main role="status">正在打开 Mikka…</main>
-  if (!config.data.emailEnabled)
-    return (
-      <main role="alert">
-        此服务器未启用邮箱登录。
-        {back && <Button onClick={back}>返回当前账号</Button>}
-      </main>
-    )
+  const { emailEnabled, githubEnabled, googleEnabled } = config.data
+  const title =
+    step === 'sso'
+      ? '企业单点登录'
+      : signup
+        ? '创建 Mikka 账号'
+        : step === 'password'
+          ? '输入密码'
+          : back
+            ? '添加账号'
+            : '登录 Mikka'
   return (
     <main className="flex min-h-dvh flex-col">
       <header className="flex items-center justify-between px-5 py-5 sm:px-8 sm:py-6 lg:px-10">
@@ -154,52 +222,44 @@ export function Auth({
           Mikka
         </div>
         {back && (
-          <Button disabled={mutation.isPending} onClick={back}>
+          <Button disabled={pending} onClick={back}>
             返回当前账号
           </Button>
         )}
       </header>
       <section className="flex flex-1 items-center justify-center px-5 pt-6 pb-24">
         <div className="flex w-full max-w-84 flex-col gap-6">
-          <h1 className="text-center text-xl font-medium">
-            {signup ? '创建 Mikka 账号' : passwordStep ? '输入密码' : back ? '添加账号' : '登录 Mikka'}
-          </h1>
+          <h1 className="text-center text-xl font-medium">{title}</h1>
           <form
             className="grid grid-cols-1 gap-4"
             onSubmit={(event) => {
               event.preventDefault()
-              if (mutation.isPending || needsChallenge) return
-              if (!passwordStep && !signup) setPasswordStep(true)
-              else mutation.mutate(event.currentTarget)
+              login.submit(event.currentTarget)
             }}
           >
-            {renderAuthFields(
-              signup,
-              passwordStep,
-              email,
-              mutation.isPending || registration.isPending,
-              needsChallenge,
-              mutation.isError,
-              (next) => {
-                setEmail(next)
-                setIntentKey(crypto.randomUUID())
-              },
-              () => {
-                mutation.reset()
-                setIntentKey(crypto.randomUUID())
-                setPasswordStep(false)
-              },
-              () => setIntentKey(crypto.randomUUID()),
-              () => {
-                mutation.reset()
-                setIntentKey(crypto.randomUUID())
-                setPasswordStep(false)
-                if (isDesktop()) registration.mutate()
-                else setSignup(!signup)
-              },
+            {emailEnabled || step === 'sso' ? (
+              <Credentials login={login} />
+            ) : (
+              <p role="alert">此服务器未启用邮箱登录。</p>
             )}
-            {siteKey && !mutation.isPending && <SignupChallenge siteKey={siteKey} onToken={setToken} />}
-            {registration.isError && <p role="alert">无法打开浏览器，请重试。</p>}
+            {step !== 'password' && step !== 'sso' && (
+              <>
+                {githubEnabled && (
+                  <Button disabled={pending} onClick={() => begin('github')}>
+                    使用 GitHub 登录
+                  </Button>
+                )}
+                {googleEnabled && (
+                  <Button disabled={pending} onClick={() => begin('google')}>
+                    使用 Google 登录
+                  </Button>
+                )}
+                <Button disabled={pending} onClick={() => change('sso')}>
+                  {isDesktop() ? '在浏览器中登录' : '企业单点登录'}
+                </Button>
+              </>
+            )}
+            {login.external.isError && <p role="alert">无法启动登录，请核对登录方式后重试。</p>}
           </form>
         </div>
       </section>
@@ -207,11 +267,13 @@ export function Auth({
   )
 }
 
-export function DesktopConfirmation({
+function AccountConfirmation({
+  target,
   account,
   path,
   change,
 }: {
+  target: 'desktop' | 'web'
   account: NonNullable<Awaited<ReturnType<typeof api.handoffSession>>>
   path: string
   change: () => void
@@ -227,11 +289,13 @@ export function DesktopConfirmation({
   return (
     <main className="flex min-h-dvh items-center justify-center p-6">
       <section className="flex w-full max-w-84 flex-col gap-4">
-        <h1 className="text-xl font-medium">登录 Mikka 桌面端</h1>
+        <h1 className="text-xl font-medium">
+          {target === 'desktop' ? '登录 Mikka 桌面端' : '连接 Mikka 网页端'}
+        </h1>
         <p className="break-all">{account.user.email}</p>
         {confirm.isError && <p role="alert">无法确认此账号，请刷新页面。</p>}
         <Button
-          data-testid="desktop-continue"
+          data-testid={target + '-continue'}
           variant="primary"
           disabled={confirm.isPending}
           onClick={() => confirm.mutate()}
@@ -261,7 +325,8 @@ type Login = Exclude<ReturnType<typeof browserLogin>, null | { kind: 'invalid' }
 
 export function BrowserLogin({ login, register }: { login: Login; register: boolean }) {
   usePersonalPreferences()
-  const [another, setAnother] = useState(login.kind === 'confirm' && login.addAccount)
+  const desktop = login.kind === 'confirm' && login.target === 'desktop' ? login : undefined
+  const [another, setAnother] = useState(!!desktop?.addAccount)
   const base = useRouter().basepath.replace(/\/$/, '')
   const expected = useRef<string | null>(null)
   const client = useQueryClient()
@@ -297,7 +362,12 @@ export function BrowserLogin({ login, register }: { login: Login; register: bool
   }
   if (identity.data && !another)
     return login.kind === 'confirm' ? (
-      <DesktopConfirmation account={identity.data} path={login.path} change={() => setAnother(true)} />
+      <AccountConfirmation
+        target={login.target}
+        account={identity.data}
+        path={login.path}
+        change={() => setAnother(true)}
+      />
     ) : null
   async function signedIn(user: string) {
     expected.current = user
@@ -305,5 +375,5 @@ export function BrowserLogin({ login, register }: { login: Login; register: bool
     client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['browserIdentity'] })
   }
-  return <Auth done={signedIn} register={register} />
+  return <Auth done={signedIn} register={register} provider={desktop?.provider} />
 }

@@ -75,7 +75,13 @@ export async function readApi(path: string, options: RestOptions & { noContent?:
   const text = response.ok && !options.noContent ? await response.text() : null
   // A server or workspace switch can race the body, including an error body.
   const current = (globalThis as Browser)[serverTransport]
-  if (current && !path.startsWith('auth/') && path !== 'version' && !current(response))
+  if (
+    current &&
+    !path.startsWith('auth/') &&
+    path !== 'version' &&
+    path !== 'desktop/config' &&
+    !current(response)
+  )
     throw new ApiError(409, 'web_connection_session_changed')
   if (refusal) return refusal
   const requestId = response.headers?.get('x-request-id') ?? ''

@@ -13,8 +13,8 @@ export {
   serverOrigin,
   openDesktopIntegration,
   browserLogin,
-  desktopHandoff,
-  registerFromDesktop,
+  browserSignIn,
+  type Provider,
 } from './desktop'
 export { deviceAuthorization } from './device-authorization'
 export { recoverPassword } from './password-recovery'

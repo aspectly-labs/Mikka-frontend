@@ -22,7 +22,8 @@ for (const method of ['totp', 'backup-code']) {
         sessions.push(verified)
         return route.fulfill({ json: verified ? { user, session: { id: 'confirmed' } } : null })
       }
-      if (path === 'GET /mikka/api/desktop/config') return route.fulfill({ json: { emailEnabled: true } })
+      if (path === 'GET /mikka/api/desktop/config')
+        return route.fulfill({ json: { emailEnabled: true, githubEnabled: false, googleEnabled: false } })
       if (path === 'POST /mikka/api/auth/sign-in/email') {
         expect(sessions).toContain(false)
         expect(request.postDataJSON().email).toBe(user.email)
