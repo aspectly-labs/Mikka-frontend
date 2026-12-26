@@ -94,8 +94,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
     pullState: pulls ? filter : 'all',
   }
   const hasActiveFilter = Boolean(search.trim()) || filter !== defaultFilter
-  const list = useDirectory(scope, filters)
-  const rows = list.error ? [] : (list.data?.pages.flatMap((p) => p.items) ?? [])
+  const { query: list, rows } = useDirectory(scope, filters)
 
   return (
     <div

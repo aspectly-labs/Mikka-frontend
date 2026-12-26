@@ -64,7 +64,7 @@ export type CommandRegistryContext = {
     openSettings: () => void
     openView: (view: string) => void
     openSettingsSection: (section: CommandSettingsSectionId) => void
-    openThread?: (thread: CommandThreadRef) => void
+    openThread: (thread: CommandThreadRef) => void
   }
   shortcuts?: Partial<Record<ShortcutAction, string>>
   dark?: boolean
@@ -312,10 +312,7 @@ export function buildRecentCommands({
         label,
         'thread',
         ['thread', '工作线程', label],
-        () => {
-          if (actions.openThread) actions.openThread(thread)
-          else if (viewId) actions.openView(viewId)
-        },
+        () => actions.openThread(thread),
         '工作线程',
       ),
     )

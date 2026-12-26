@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { Bot as BotRecord, ThreadRow } from '@mikka/client'
+import type { Bot as BotRecord } from '@mikka/client'
 import { CommandMenu, Modal } from '@mikka/ui'
 import {
   AppWindow,
@@ -24,7 +24,7 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
-import { useDirectory, type ShortcutAction } from './controls'
+import { useDirectory, type OpenView, type ShortcutAction } from './controls'
 import {
   commandRegistry,
   filterCommands,
@@ -101,7 +101,6 @@ export function CommandPalette({
   openSettings,
   openView,
   openSettingsSection,
-  openThread,
 }: {
   scope: string
   bots: Pick<BotRecord, 'id' | 'name' | 'coordinator'>[]
@@ -113,20 +112,11 @@ export function CommandPalette({
   toggleSidebar: () => void
   toggleTheme: () => void
   openSettings: () => void
-  openView: (view: string) => void
+  openView: OpenView
   openSettingsSection: (section: CommandSettingsSectionId) => void
-  openThread: (row: ThreadRow) => void
 }) {
   const [query, setQuery] = useState('')
-  const directory = useDirectory(scope)
-  const directoryThreads = useMemo(
-    () => (directory.error ? [] : (directory.data?.pages.flatMap((page) => page.items) ?? [])),
-    [directory.error, directory.data],
-  )
-  const threadLookup = useMemo(
-    () => new Map(directoryThreads.map((row) => [row.directoryId, row])),
-    [directoryThreads],
-  )
+  const { rows: directoryThreads } = useDirectory(scope)
 
   const allCommands = useMemo(
     () =>
@@ -138,11 +128,7 @@ export function CommandPalette({
           openSettings,
           openView,
           openSettingsSection,
-          openThread: (ref) => {
-            const full = threadLookup.get(ref.directoryId)
-            if (full) openThread(full)
-            else if (ref.threadId) openView('thread:' + ref.threadId)
-          },
+          openThread: openView,
         },
         shortcuts,
         dark,
@@ -157,8 +143,6 @@ export function CommandPalette({
       openSettings,
       openView,
       openSettingsSection,
-      openThread,
-      threadLookup,
       shortcuts,
       dark,
       bots,

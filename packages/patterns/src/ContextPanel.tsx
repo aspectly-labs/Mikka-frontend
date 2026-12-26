@@ -49,9 +49,8 @@ function WorkspaceLinks({
 }) {
   const rowOpen = pulls && route ? route : open
   const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
-  const list = useDirectory(scope, filters)
-  const rows = (list.data?.pages ?? [])
-    .flatMap((page) => page.items)
+  const { query: list } = useDirectory(scope, filters)
+  const rows = (list.data ?? [])
     .filter((item) => (pulls ? item.pulls?.some((p) => p.state === 'open') : item.state === 'waiting'))
     .slice(0, 4)
   return (
@@ -88,8 +87,7 @@ function WorkspaceLinks({
 }
 
 function Results({ scope, search, open }: { scope: string; search: string; open: OpenView }) {
-  const list = useDirectory(scope, { search, state: 'all', pullState: 'all' })
-  const rows = list.error ? [] : (list.data?.pages.flatMap((page) => page.items) ?? [])
+  const { query: list, rows } = useDirectory(scope, { search, state: 'all', pullState: 'all' })
   return (
     <section className="flex flex-col gap-1">
       <Notice error={list.error} retry={list.refetch} />

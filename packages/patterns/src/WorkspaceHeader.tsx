@@ -104,9 +104,8 @@ export function WorkspaceModals({
           toggleSidebar={ctrl.toggleSidebar}
           toggleTheme={ctrl.toggleTheme}
           openSettings={() => void ctrl.select('settings')}
-          openView={(view) => void ctrl.select(view)}
+          openView={ctrl.select}
           openSettingsSection={ctrl.openSettingsSection}
-          openThread={(row) => void ctrl.select(row)}
         />
       )}
       {ctrl.modal === 'nav' && (
