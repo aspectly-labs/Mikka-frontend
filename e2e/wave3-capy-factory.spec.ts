@@ -817,13 +817,19 @@ test('an unbound Thread follows its issue’s Factory changes without a second l
     initialFlowMode: 'spec_review',
   })
   threadAccess.factoryTaskId = null
+  const bar = page.locator('[data-slot="factory-flow-bar"]')
+  // Separate initial loading and the socket-open refresh from the later Factory event batch.
+  await page.route('**/mikka/api/live/ticket**', async (route) => {
+    await bar.waitFor()
+    await route.fallback()
+  })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  const bar = page.locator('[data-slot="factory-flow-bar"]')
   await expect(bar).toBeVisible()
   await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
   await expect(bar).toHaveAttribute('data-source', 'fallback')
   await expect.poll(getLive).toBeDefined()
+  await expect.poll(getThreadReads).toBe(2)
   const reads = getThreadReads()
   threadAccess.factoryTaskId = FACTORY_TASK_ID
   getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))
