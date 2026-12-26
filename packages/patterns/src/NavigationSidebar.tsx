@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Account, type Bot, type ThreadRow } from '@mikka/client'
-import { useDirectory, useIntentKey, type OpenView } from './controls'
+import { useDirectory, useIntentKey, useViewLink, type OpenView } from './controls'
 import { pages, renderSidebarFooter, renderSidebarHeader, type StateFilter } from './SidebarHeader'
 import { Phase, phases, renderSidebarThreadList } from './SidebarThreadList'
 
@@ -33,8 +33,7 @@ function useSidebarOrganize(scope: string) {
   })
 }
 
-function copyViewLink(view: string, setCopyStatus: (status: string) => void) {
-  const url = new URL('/?view=' + encodeURIComponent(view), location.origin).href
+function copyViewLink(url: string, setCopyStatus: (status: string) => void) {
   navigator.clipboard.writeText(url).then(
     () => {
       setCopyStatus('已复制链接')
@@ -75,6 +74,7 @@ export function NavigationSidebar({
   busy: boolean
   searchFocusSeq?: number
 }) {
+  const viewLink = useViewLink()
   const [term, setTerm] = useState('')
   const [searching, setSearching] = useState(false)
   const [stateFilter, setStateFilter] = useState<StateFilter>('all')
@@ -129,7 +129,7 @@ export function NavigationSidebar({
         openInSide,
         create,
         createThread,
-        (view) => copyViewLink(view, setCopyStatus),
+        (view) => copyViewLink(viewLink(view), setCopyStatus),
       )}
       {renderSidebarFooter(account.accounts[0].email, active, busy, open, signOut)}
     </nav>

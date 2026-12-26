@@ -3,17 +3,18 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 
 export default defineConfig(({ mode }) => {
-  const { MIKKA_API_ORIGIN: target, MIKKA_PREVIEW_ORIGIN: preview } = loadEnv(
-    mode,
-    import.meta.dirname,
-    'MIKKA_',
-  )
+  const {
+    MIKKA_API_ORIGIN: target,
+    MIKKA_PREVIEW_ORIGIN: preview,
+    MIKKA_WEB_BASE: base = '/',
+  } = loadEnv(mode, import.meta.dirname, 'MIKKA_')
   if (mode === 'workspace' && !target) {
     throw new Error(
       'Set MIKKA_API_ORIGIN to the isolated backend origin in apps/web/.env.workspace.local or the shell. See CONTRIBUTING.md.',
     )
   }
   return {
+    base,
     plugins: [react(), tailwind()],
     publicDir: '../../packages/ui/notices',
     build: {

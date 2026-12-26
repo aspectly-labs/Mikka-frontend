@@ -8,4 +8,4 @@ const server = await createServer({
 })
 process.once('disconnect', () => void server.close())
 await server.listen()
-process.send('ready')
+process.send(server.config.base)

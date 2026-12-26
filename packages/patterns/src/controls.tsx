@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useRouter } from '@tanstack/react-router'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -176,6 +177,12 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
 }
 
 export type OpenView = (target: string | ThreadRow) => Promise<void>
+
+export function useViewLink() {
+  const router = useRouter()
+  return (view: string) =>
+    new URL(router.buildLocation({ to: '/', search: { view } }).publicHref, location.origin).href
+}
 
 // Sidebar and conversation panes share the same latest selection across historical lookups.
 export function openView(selection: RefObject<number>, show: (view: string) => void): OpenView {

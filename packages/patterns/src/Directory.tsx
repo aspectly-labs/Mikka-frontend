@@ -6,11 +6,12 @@ import { ChevronDown, Plus } from 'lucide-react'
 import { pullState } from './ContextPanel'
 import { DirectoryRow } from './DirectoryRow'
 import { phases } from './NavigationSidebar'
-import { Notice, useDirectory, useIntentKey, type OpenView } from './controls'
+import { Notice, useDirectory, useIntentKey, useViewLink, type OpenView } from './controls'
 
 const STATUS_FEEDBACK_DURATION_MS = 2000
 
 function useDirectoryStatus() {
+  const viewLink = useViewLink()
   const [statusText, setStatusText] = useState('')
   const [statusFailed, setStatusFailed] = useState(false)
   const mountedRef = useRef(true)
@@ -60,7 +61,7 @@ function useDirectoryStatus() {
   }
 
   async function copyLink(threadId: string) {
-    const url = new URL('/?view=' + encodeURIComponent('thread:' + threadId), location.origin).href
+    const url = viewLink('thread:' + threadId)
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
       await navigator.clipboard.writeText(url)

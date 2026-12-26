@@ -24,11 +24,13 @@ Use `pnpm dev` to work on the Vite catalog. Run `pnpm verify` for the offline su
 
 Vite forwards `/mikka/api/` and gateway socket upgrades under `/mikka/v1/live/` and `/mikka/v1/devices/`, preserving Host and Origin. Production requires the same routing. If RPCs fail with 403, check that the browser origin matches the backend configuration exactly, including hostname and port.
 
+The UI defaults to the origin root. For the hosted mount use `MIKKA_WEB_BASE=/mikka/ pnpm dev:web` or `MIKKA_WEB_BASE=/mikka/ pnpm build`. Serve `apps/web/dist` at that path. Serve the built assets under `/mikka/assets/` and route client pages such as `/mikka/settings` to the built index after matching the API and sockets above. Keep the API and socket paths unchanged for either mount. The router and copied workspace links use the same Vite base.
+
 For a shared PR preview, use a stable protected preview URL and a separate backend and database. Set the backend's `BETTER_AUTH_URL` to that preview URL. Preview access controls who can open the deployment. Mikka checks account and workspace access on each request.
 
 ### Open a development workspace without typing a password
 
-Run `pnpm dev:web:agent` from the frontend root after starting the isolated backend in step 1. It starts Vite, leases a test account pair and opens a dedicated Chromium window signed in through Better Auth. Keep the window open while editing. Close it or press Ctrl+C to release the pair. Use `pnpm dev:web:agent --check` for a headless check of account identity, reload, sign-out and cleanup.
+Run `pnpm dev:web:agent` from the frontend root after starting the isolated backend in step 1. It starts Vite, leases a test account pair and opens a dedicated Chromium window signed in through Better Auth. Keep the window open while editing. Close it or press Ctrl+C to release the pair. Use `pnpm dev:web:agent --check` for a headless check of account identity, the time zone RPC, appearance changes persisted across reload, sign-out and cleanup. Run it with `MIKKA_WEB_BASE=/mikka/` to exercise the hosted mount.
 
 Configure the runner once in the isolated Linux environment.
 

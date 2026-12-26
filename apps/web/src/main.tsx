@@ -18,13 +18,14 @@ const root = createRootRoute({
 const indexRoute = createRoute({ getParentRoute: () => root, path: '/' })
 const settingsRoute = createRoute({ getParentRoute: () => root, path: '/settings' })
 const routeTree = root.addChildren([indexRoute, settingsRoute])
-const router = createRouter({ routeTree })
+const container = document.getElementById('root')!
+const router = createRouter({ routeTree, basepath: container.dataset.base })
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router
   }
 }
-createRoot(document.getElementById('root')!).render(
+createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
