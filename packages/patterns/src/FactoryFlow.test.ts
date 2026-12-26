@@ -24,19 +24,17 @@ vi.mock('react', async (importOriginal) => {
   }
 })
 
+import { BotFactoryStrip, FactoryFlowBar, scrollActiveStageIntoView } from './FactoryFlow'
 import {
-  BotFactoryStrip,
   computeSkippedStages,
   factoryCompletionLabel,
-  FactoryFlowBar,
   factoryStageLabel,
   hasSkippedStagesBetween,
   projectBotFactory,
   projectWarpFactory,
   resolveFactoryHandoff,
   resolveStageState,
-  scrollActiveStageIntoView,
-} from './FactoryFlow'
+} from './FactoryProjection'
 
 beforeEach(() => {
   recordedEffects.length = 0
@@ -214,10 +212,12 @@ describe('projectWarpFactory (fallback projection)', () => {
     expect(computeSkippedStages(['triage', 'implement', 'completed'])).toEqual(['spec', 'review', 'handoff'])
     expect(hasSkippedStagesBetween('triage', 'completed')).toBe(true)
     expect(hasSkippedStagesBetween('handoff', 'completed')).toBe(false)
-    expect(resolveStageState('triage', { stage: 'implement' }, true)).toBe('done')
-    expect(resolveStageState('implement', { stage: 'implement' }, true)).toBe('active')
-    expect(resolveStageState('handoff', { stage: 'handoff', needsYou: 'PR 待审' }, false)).toBe('attention')
-    expect(resolveStageState('cancelled', { stage: 'cancelled' }, false)).toBe('cancelled')
+    expect(resolveStageState('triage', { stage: 'implement', working: true })).toBe('done')
+    expect(resolveStageState('implement', { stage: 'implement', working: true })).toBe('active')
+    expect(resolveStageState('handoff', { stage: 'handoff', needsYou: 'PR 待审', working: false })).toBe(
+      'attention',
+    )
+    expect(resolveStageState('cancelled', { stage: 'cancelled', working: false })).toBe('cancelled')
   })
 })
 

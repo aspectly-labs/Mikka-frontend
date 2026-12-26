@@ -3,22 +3,22 @@ import { useQuery } from '@tanstack/react-query'
 import { api, type Detail, type FactoryActivityData, type FactoryPublicStage, type Pull } from '@mikka/client'
 import { History } from 'lucide-react'
 import { Notice } from './controls'
-import { factoryStageLabel, projectWarpFactory, type PullsReadState } from './FactoryProjection'
+import {
+  ACTIVE_THREAD_STATUSES,
+  factoryStageLabel,
+  projectWarpFactory,
+  stageLabels,
+  type PullsReadState,
+} from './FactoryProjection'
 import { InspectorPullsSection } from './InspectorPullsTab'
 
 const ACTIVITY_STAGE_LABELS: Record<string, string> = {
-  triage: '分诊',
+  ...stageLabels,
   clarify: '澄清',
-  spec: '方案',
-  implement: '实现',
   execute: '实现',
-  review: '审阅',
   approval: '验收',
   publish: '发布',
   monitor: '监控',
-  handoff: '交给你',
-  completed: '完成',
-  cancelled: '已取消',
 }
 
 const ACTIVITY_STATUS_LABELS: Record<string, string> = {
@@ -40,8 +40,6 @@ const EVIDENCE_KIND_LABELS: Record<string, string> = {
   video: '录屏',
   pull_request: '拉取请求',
 }
-
-const ACTIVE_THREAD_STATUSES = new Set(['running', 'queued', 'starting', 'preparing', 'finishing'])
 
 function formatActivityTime(iso?: string | null): string {
   if (!iso) return ''
@@ -112,47 +110,29 @@ function StageBadge({
 
 function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }) {
   const entries = useMemo(() => {
-    if (activity.events.length > 0) {
-      return activity.events.map((event) => {
-        if (event.kind === 'factory_gate') {
-          const stageLabel = ACTIVITY_STAGE_LABELS[event.stage] ?? event.stage
-          const statusLabel = ACTIVITY_STATUS_LABELS[event.status] ?? event.status
-          return {
-            id: event.id,
-            title: stageLabel + ' · ' + statusLabel,
-            at: event.at,
-            tone:
-              event.status === 'failed' || event.status === 'cancelled'
-                ? ('error' as const)
-                : event.status === 'waiting' || event.status === 'blocked'
-                  ? ('attention' as const)
-                  : event.status === 'passed'
-                    ? ('success' as const)
-                    : ('working' as const),
-          }
-        }
-        const kindLabel = EVIDENCE_KIND_LABELS[event.evidenceKind] ?? event.evidenceKind
+    const records = activity.events.length ? activity.events : activity.timeline.attempts
+    return records.map((entry) => {
+      if ('evidenceKind' in entry) {
+        const kind = EVIDENCE_KIND_LABELS[entry.evidenceKind] ?? entry.evidenceKind
         return {
-          id: event.id,
-          title: event.title ? kindLabel + ' · ' + event.title : kindLabel,
-          at: event.at,
+          id: entry.id,
+          title: entry.title ? kind + ' · ' + entry.title : kind,
+          at: entry.at,
           tone: 'success' as const,
         }
-      })
-    }
-    return activity.timeline.attempts.map((attempt) => {
-      const stageLabel = factoryStageLabel(attempt.stage)
-      const statusLabel = ACTIVITY_STATUS_LABELS[attempt.status] ?? attempt.status
+      }
+      const stage = ACTIVITY_STAGE_LABELS[entry.stage] ?? entry.stage
+      const status = ACTIVITY_STATUS_LABELS[entry.status] ?? entry.status
       return {
-        id: attempt.id,
-        title: attempt.title ? stageLabel + ' · ' + attempt.title : stageLabel + ' · ' + statusLabel,
-        at: attempt.startedAt ?? attempt.createdAt ?? '',
+        id: entry.id,
+        title: stage + ' · ' + (('title' in entry && entry.title) || status),
+        at: 'at' in entry ? entry.at : (entry.startedAt ?? entry.createdAt ?? ''),
         tone:
-          attempt.status === 'failed' || attempt.status === 'cancelled'
+          entry.status === 'failed' || entry.status === 'cancelled'
             ? ('error' as const)
-            : attempt.status === 'waiting' || attempt.status === 'blocked'
+            : entry.status === 'waiting' || entry.status === 'blocked'
               ? ('attention' as const)
-              : attempt.status === 'passed'
+              : entry.status === 'passed'
                 ? ('success' as const)
                 : ('working' as const),
       }
@@ -236,7 +216,6 @@ export function InspectorOverviewTab({
     enabled: owned && Boolean(factoryTaskId),
     retry: false,
   })
-  const toolCount = history.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
   const pullsState: PullsReadState =
     !owned || pullsError || pulls === null ? 'unavailable' : pullsPending ? 'loading' : 'ready'
   const serverFlow =
@@ -250,7 +229,7 @@ export function InspectorOverviewTab({
     serverFlow,
     presentation.error ? null : presentation.data,
   )
-  const working = Boolean(flow.working || ACTIVE_THREAD_STATUSES.has(history.thread.status))
+  const working = flow.working || ACTIVE_THREAD_STATUSES.has(history.thread.status)
 
   return (
     <div data-slot="inspector-overview" className="flex flex-col gap-4">
@@ -259,7 +238,7 @@ export function InspectorOverviewTab({
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <StageBadge stage={flow.stage} working={working} needsYou={flow.needsYou} />
           {flow.needsYou && <span>{flow.needsYou}</span>}
-          {toolCount > 0 && <span>工具调用 {toolCount} 次</span>}
+          {flow.toolCount > 0 && <span>工具调用 {flow.toolCount} 次</span>}
         </div>
       </div>
       {owned && factoryTaskId && (
