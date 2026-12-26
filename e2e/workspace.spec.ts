@@ -2053,12 +2053,13 @@ test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, prof
 
   await groups.getByRole('button', { name: 'Bot 管理', exact: true }).click()
   const main = page.getByRole('main')
-  await expect(main.getByText('发布检查 Bot')).toBeVisible()
+  const settings = main.locator('.settings-shell')
+  await expect(settings.getByText('发布检查 Bot')).toBeVisible()
   await page.getByRole('button', { name: '配置 发布检查 Bot' }).click()
   await expect(page.getByRole('heading', { name: '配置 Bot · 发布检查 Bot' })).toBeVisible()
 
   // Bound environment is honestly read-only; personal workspace hides 团队共享; disabled profile excluded
-  await expect(main.getByText('生产构建环境 · 已锁定')).toBeVisible()
+  await expect(settings.getByText('生产构建环境 · 已锁定')).toBeVisible()
   await expect(page.getByLabel('可见范围')).toHaveCount(0)
   await page.getByLabel('默认配置档').click()
   await expect(page.getByRole('option', { name: '代码审查专家', exact: true })).toBeVisible()
@@ -2071,7 +2072,7 @@ test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, prof
   await page.getByLabel('推理强度').click()
   await page.getByRole('option', { name: '最高', exact: true }).click()
   await button(page, '保存配置').click()
-  await expect(main.getByText('发布守卫 Bot')).toBeVisible()
+  await expect(settings.getByText('发布守卫 Bot')).toBeVisible()
   expect(wave2.mutations.some((m) => m.method === 'PATCH' && m.path.includes('/bots/'))).toBe(true)
 
   // Archive and restore
@@ -2079,7 +2080,7 @@ test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, prof
   await button(page, '归档 Bot').click()
   await expect(page.getByRole('heading', { name: /已归档 Bot/ })).toBeVisible()
   await button(page, '取消归档').click()
-  await expect(main.getByText('发布守卫 Bot')).toBeVisible()
+  await expect(settings.getByText('发布守卫 Bot')).toBeVisible()
 
   // Delete with confirmation Modal
   await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
