@@ -1,97 +1,57 @@
-import type { ComponentProps } from 'react'
 import type { ThreadRow } from '@mikka/client'
 import { DropdownMenu } from '@mikka/ui'
-import { Archive, Copy, GitPullRequest, MoreHorizontal, Pin } from 'lucide-react'
+import { GitPullRequest, MoreHorizontal, Pin } from 'lucide-react'
 import { pullState } from './ContextPanel'
-import { Phase, phases } from './NavigationSidebar'
+import { buildThreadMenuItems, Phase, phases, type OrganizeState } from './SidebarThreadList'
 import { ThreadLink, type OpenView } from './controls'
 
-type MenuItems = ComponentProps<typeof DropdownMenu>['items']
-
-export function ThreadStateBadge({ state }: { state: string }) {
-  const label = phases[state as keyof typeof phases] ?? state
-  if (state === 'working') {
+function StateBadge(props: { pull: true; state: keyof typeof pullState } | { pull?: false; state: string }) {
+  const { pull, state } = props
+  const label = pull ? pullState[state] : (phases[state as keyof typeof phases] ?? state)
+  const slot = pull ? 'pull-state-badge' : 'thread-status-badge'
+  if (state === (pull ? 'open' : 'working'))
     return (
       <span
-        data-slot="thread-status-badge"
+        data-slot={slot}
         data-state={state}
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-status-working bg-background px-2 py-0.5 text-xs font-medium text-status-working"
       >
         {label}
       </span>
     )
-  }
-  if (state === 'waiting') {
+  if (state === (pull ? 'closed' : 'failed'))
     return (
       <span
-        data-slot="thread-status-badge"
-        data-state={state}
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-status-attention bg-background px-2 py-0.5 text-xs font-medium text-status-attention"
-      >
-        {label}
-      </span>
-    )
-  }
-  if (state === 'failed') {
-    return (
-      <span
-        data-slot="thread-status-badge"
+        data-slot={slot}
         data-state={state}
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-0.5 text-xs font-medium text-destructive"
       >
         {label}
       </span>
     )
-  }
-  return (
-    <span
-      data-slot="thread-status-badge"
-      data-state={state}
-      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground"
-    >
-      {label}
-    </span>
-  )
-}
-
-export function PullStateBadge({ state }: { state: keyof typeof pullState }) {
-  const label = pullState[state]
-  if (state === 'open') {
+  if (pull && state === 'merged')
     return (
       <span
-        data-slot="pull-state-badge"
-        data-state={state}
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-status-working bg-background px-2 py-0.5 text-xs font-medium text-status-working"
-      >
-        {label}
-      </span>
-    )
-  }
-  if (state === 'merged') {
-    return (
-      <span
-        data-slot="pull-state-badge"
+        data-slot={slot}
         data-state={state}
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-status-success bg-background px-2 py-0.5 text-xs font-medium text-status-success"
       >
         {label}
       </span>
     )
-  }
-  if (state === 'closed') {
+  if (!pull && state === 'waiting')
     return (
       <span
-        data-slot="pull-state-badge"
+        data-slot={slot}
         data-state={state}
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-0.5 text-xs font-medium text-destructive"
+        className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-status-attention bg-background px-2 py-0.5 text-xs font-medium text-status-attention"
       >
         {label}
       </span>
     )
-  }
   return (
     <span
-      data-slot="pull-state-badge"
+      data-slot={slot}
       data-state={state}
       className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground"
     >
@@ -105,53 +65,21 @@ export function DirectoryRow({
   pulls,
   filter,
   open,
-  pending,
-  onPin,
-  onArchive,
+  organize,
   onCopyLink,
 }: {
   item: ThreadRow
   pulls: boolean
   filter: string
   open: OpenView
-  pending: boolean
-  onPin: (item: ThreadRow) => void
-  onArchive: (item: ThreadRow) => void
-  onCopyLink: (threadId: string) => void
+  organize: OrganizeState
+  onCopyLink: (view: string) => void
 }) {
   const title = item.title || '工作线程'
   const visiblePulls =
     item.pulls?.filter(
       (p) => p.url.startsWith('https://github.com/') && (!pulls || filter === 'linked' || p.state === filter),
     ) ?? []
-
-  const menuItems: MenuItems = [
-    {
-      id: 'pin',
-      icon: <Pin />,
-      label: item.pinned ? '取消置顶' : '置顶',
-      disabled: pending,
-      action: () => onPin(item),
-    },
-    {
-      id: 'copy-link',
-      icon: <Copy />,
-      label: '复制链接',
-      disabled: !item.threadId,
-      action: () => {
-        if (item.threadId) onCopyLink(item.threadId)
-      },
-    },
-    { kind: 'separator', id: 'sep-archive' },
-    {
-      id: 'archive',
-      icon: <Archive />,
-      label: '归档',
-      destructive: true,
-      disabled: pending,
-      action: () => onArchive(item),
-    },
-  ]
 
   return (
     <div
@@ -176,11 +104,16 @@ export function DirectoryRow({
                 <span className="sr-only">未读</span>
               </span>
             )}
-            <ThreadStateBadge state={item.state} />
+            <StateBadge state={item.state} />
           </ThreadLink>
         </div>
         <div className="shrink-0">
-          <DropdownMenu label={'更多操作 ' + title} variant="icon" align="end" items={menuItems}>
+          <DropdownMenu
+            label={'更多操作 ' + title}
+            variant="icon"
+            align="end"
+            items={buildThreadMenuItems(item, organize, onCopyLink)}
+          >
             <MoreHorizontal aria-hidden="true" />
           </DropdownMenu>
         </div>
@@ -196,7 +129,7 @@ export function DirectoryRow({
         >
           <GitPullRequest aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">{p.title || p.url}</span>
-          <PullStateBadge state={p.state} />
+          <StateBadge pull state={p.state} />
         </a>
       ))}
     </div>
