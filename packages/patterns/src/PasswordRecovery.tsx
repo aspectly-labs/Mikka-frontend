@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { ApiError, describeError, recoverPassword } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { Logo, usePersonalPreferences } from './controls'
@@ -25,9 +25,10 @@ export default function PasswordRecovery({ reset, verificationFailed }: Props) {
     const tokens = query.getAll('token')
     if (!query.has('error') && tokens.length === 1 && tokens[0].length <= 4096) return tokens[0].trim()
   })
+  const navigate = useNavigate()
   useLayoutEffect(() => {
-    if (reset || verificationFailed) history.replaceState(history.state, '', location.pathname)
-  }, [reset, verificationFailed])
+    if (reset || verificationFailed) void navigate({ replace: true, state: true, resetScroll: false })
+  }, [navigate, reset, verificationFailed])
   const [mismatch, setMismatch] = useState(false)
   const action = useMutation({
     gcTime: 0,

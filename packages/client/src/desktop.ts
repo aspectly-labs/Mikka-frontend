@@ -109,11 +109,13 @@ export function openDesktopIntegration(
   intent: string | null,
 ) {
   const app = desktopApp()
-  const path =
-    provider === 'github' && intent
-      ? '/mikka/?section=plugins&app=github&intent=' + encodeURIComponent(intent)
-      : '/mikka/settings?section=integrations&app=' + provider + '&workspace=' + encodeURIComponent(workspace)
-  return app.openExternal(serverLink(path))
+  const pending = provider === 'github' && intent
+  const search = new URLSearchParams(
+    pending
+      ? { section: 'plugins', app: provider, intent }
+      : { section: 'integrations', app: provider, workspace },
+  )
+  return app.openExternal(serverLink((pending ? '/mikka/?' : '/mikka/settings?') + search))
 }
 
 export function desktop() {
