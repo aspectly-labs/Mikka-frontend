@@ -59,6 +59,7 @@ export function BotModelPicker({
     )
   const data = models.data
   if (!data) return <LoaderCircle aria-label="正在加载模型" />
+  const selected = 'name' in data.current ? data.current : null
   const items = data.groups.flatMap((group) =>
     group.options.map((option) => ({
       id: option.entryId ?? option.id,
@@ -69,8 +70,8 @@ export function BotModelPicker({
   return (
     <div className="min-w-0 max-w-full">
       <ModelPicker
-        label={data.current.name}
-        value={data.current.entryId ?? data.current.id}
+        label={selected?.name ?? '未选择模型'}
+        value={selected?.entryId ?? data.current.id}
         items={items}
         disabled={disabled || !items.length || pick.isPending}
         change={pick.mutate}
