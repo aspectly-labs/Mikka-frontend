@@ -3912,7 +3912,7 @@ test('Bot citations use current task access without rewriting links or code', as
   await expect(older).toBeVisible()
   await expect.poll(() => sockets.size).toBe(1)
   revoked = true
-  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'bot_chat', id: bot.id, rev: 1 }))
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_document', id: archived, rev: 1 }))
   await expect(log).toContainText('检查 任务不可用 和 线程不可用，线程不可用')
   await expect(link).toHaveCount(0)
   await expect(older).toHaveCount(0)

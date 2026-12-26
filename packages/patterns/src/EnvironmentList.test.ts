@@ -170,12 +170,23 @@ describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
       workspace,
       events,
       getChat: () => ({
+        sources: { [issueId]: { kind: 'issue', title: 'Task' }, [runId]: { kind: 'run', name: 'Work' } },
         artifacts: { card: { id: 'card', title: 'Report', kind: 'markdown', latestVersion: 1 } },
       }),
       getTaskList: () => list,
       getThreadDetail: (id) => (id === threadId ? detail : undefined),
       findThreadDetailByRun: (id) => (id === runId ? detail : undefined),
     })
+
+  it('reauthorizes only task citations held in the current workspace', () => {
+    const chat = [scope, 'chat', 'bot']
+    for (const kind of ['issue_document', 'issue_members', 'issue_relations']) {
+      expect(check(chat, [{ kind, id: issueId }])).toBe(true)
+      expect(check(chat, [{ kind, id: otherIssueId }])).toBe(false)
+      expect(check(chat, [{ kind, id: runId }])).toBe(false)
+      expect(check(['other', 'chat', 'bot'], [{ kind, id: issueId }])).toBe(false)
+    }
+  })
 
   it('refreshes only chats holding the changed artifact in the active scope', () => {
     const chat = [scope, 'chat', 'bot']

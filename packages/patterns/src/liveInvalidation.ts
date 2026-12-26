@@ -70,7 +70,7 @@ export function shouldInvalidateWorkspaceQuery({
   scope: string
   workspace: string
   events: readonly WorkspaceLiveEvent[]
-  getChat: () => Pick<Chat, 'artifacts'> | undefined
+  getChat: () => Pick<Chat, 'artifacts' | 'sources'> | undefined
   getTaskList: () => TaskList | undefined
   getThreadDetail: (id: unknown) => Detail | undefined
   findThreadDetailByRun: (id: unknown) => Detail | undefined
@@ -129,6 +129,8 @@ export function shouldInvalidateWorkspaceQuery({
       (e) =>
         e.kind === 'bot_chat' ||
         e.kind === 'coordinator_session' ||
+        (['issue_document', 'issue_members', 'issue_relations'].includes(e.kind) &&
+          getChat()?.sources[e.id]?.kind === 'issue') ||
         (e.kind === 'artifact' && getChat()?.artifacts[e.id]?.id === e.id),
     )
   if (FACTORY_TASK_KEYS.has(key))
