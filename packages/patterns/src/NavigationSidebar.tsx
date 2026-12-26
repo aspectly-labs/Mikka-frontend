@@ -4,6 +4,7 @@ import { api, type Account, type Bot, type ThreadRow } from '@mikka/client'
 import { useDirectory, useIntentKey, useViewLink, type OpenView } from './controls'
 import { pages, renderSidebarFooter, renderSidebarHeader, type StateFilter } from './SidebarHeader'
 import { Phase, phases, renderSidebarThreadList } from './SidebarThreadList'
+import { useCopyFeedback } from './useCopyFeedback'
 
 export { pages, Phase, phases }
 
@@ -32,16 +33,6 @@ export function useDirectoryMutation(scope: string, announce?: (message: string)
       return client.invalidateQueries({ queryKey: [scope, 'directory'] })
     },
   })
-}
-
-function copyViewLink(url: string, setCopyStatus: (status: string) => void) {
-  navigator.clipboard.writeText(url).then(
-    () => {
-      setCopyStatus('已复制链接')
-      setTimeout(() => setCopyStatus(''), 1500)
-    },
-    () => setCopyStatus('复制链接失败'),
-  )
 }
 
 export function NavigationSidebar({
@@ -79,7 +70,7 @@ export function NavigationSidebar({
   const [term, setTerm] = useState('')
   const [searching, setSearching] = useState(false)
   const [stateFilter, setStateFilter] = useState<StateFilter>('all')
-  const [copyStatus, setCopyStatus] = useState('')
+  const { statusText: copyStatus, copy } = useCopyFeedback('link', { duration: 1500, keepFailure: true })
   useEffect(() => {
     if (!searchFocusSeq) return
     setSearching(true)
@@ -130,7 +121,7 @@ export function NavigationSidebar({
         openInSide,
         create,
         createThread,
-        (view) => copyViewLink(viewLink(view), setCopyStatus),
+        (view) => copy(viewLink(view)),
       )}
       {renderSidebarFooter(account.accounts[0].email, active, busy, open, signOut)}
     </nav>
