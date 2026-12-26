@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, updateDesktopTray, type Account, type Bot, type ThreadRow } from '@mikka/client'
 import { useDirectory, useIntentKey, useViewLink, type OpenView } from './controls'
@@ -79,11 +79,7 @@ export function NavigationSidebar({
     queryKey: [scope, 'inbox', 'count'],
     queryFn: ({ signal }) => api.inboxCount(account.workspace.id, signal),
   })
-  const directory = useDirectory(scope, filters)
-  const threads = useMemo(
-    () => (directory.error ? [] : (directory.data?.pages.flatMap((page) => page.items) ?? [])),
-    [directory.data, directory.error],
-  )
+  const { query: directory, rows: threads } = useDirectory(scope, filters)
   const filtered = !!filters
   const waiting = count.data?.count ?? 0
   const unavailable = busy || count.isError || directory.isError

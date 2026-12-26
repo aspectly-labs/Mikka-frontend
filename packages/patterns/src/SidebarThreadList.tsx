@@ -22,7 +22,7 @@ export const phases = { working: '执行中', waiting: '等待回应', idle: '�
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
 export type OrganizeInput = { directoryId: string; field: 'pinned' | 'archived'; value: boolean }
 export type OrganizeState = { error: unknown; isPending: boolean; mutate: (input: OrganizeInput) => void }
-type DirectoryState = ReturnType<typeof useDirectory>
+type DirectoryState = ReturnType<typeof useDirectory>['query']
 
 export function Phase({ state }: { state: string }) {
   const Symbol =

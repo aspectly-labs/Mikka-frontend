@@ -64,7 +64,7 @@ export type CommandRegistryContext = {
     openSettings: () => void
     openView: (view: string) => void
     openSettingsSection: (section: CommandSettingsSectionId) => void
-    openThread?: (thread: CommandThreadRef) => void
+    openThread: (thread: CommandThreadRef) => void
   }
   shortcuts?: Partial<Record<ShortcutAction, string>>
   dark?: boolean
@@ -304,21 +304,35 @@ export function buildRecentCommands({
     const viewId = thread.threadId ? 'thread:' + thread.threadId : undefined
     if (viewId && seenViews.has(viewId)) continue
     if (viewId) seenViews.add(viewId)
-    const label = thread.title || '工作线程'
-    items.push(
-      makeCommand(
-        'thread:' + thread.directoryId,
-        'recent',
-        label,
-        'thread',
-        ['thread', '工作线程', label],
-        () => {
-          if (actions.openThread) actions.openThread(thread)
-          else if (viewId) actions.openView(viewId)
-        },
-        '工作线程',
-      ),
-    )
+    items.push(threadCommand(thread, actions.openThread))
   }
   return items
+}
+
+export function threadCommand(thread: CommandThreadRef, open: (ref: CommandThreadRef) => void) {
+  const label = thread.title || '工作线程'
+  return makeCommand(
+    'thread:' + thread.directoryId,
+    'recent',
+    label,
+    'thread',
+    ['thread', '工作线程', label],
+    () => open(thread),
+    '工作线程',
+  )
+}
+
+export function taskCommand(
+  task: { id: string; title: string; identifier: string | null },
+  open: (id: string) => void,
+) {
+  return makeCommand(
+    'task:' + task.id,
+    'navigation',
+    task.title,
+    'tasks',
+    [],
+    () => open(task.id),
+    task.identifier || '任务',
+  )
 }
