@@ -149,10 +149,9 @@ export function updateDesktopTray(state?: { waiting: number; rows: ThreadRow[] |
   const rows = state?.rows
   const threads =
     rows
-      ?.flatMap(({ threadId, title }) =>
-        threadId ? [{ title: title.slice(0, 300), href: '/?view=thread%3A' + threadId }] : [],
-      )
-      .slice(0, 5) ?? null
+      ?.slice(0, 5)
+      .map(({ threadId, title }) => ({ title: title.slice(0, 300), href: '/?view=thread%3A' + threadId })) ??
+    null
   return tray.update({
     signedIn: !!state,
     waiting: Math.min(state?.waiting ?? 0, 9999),

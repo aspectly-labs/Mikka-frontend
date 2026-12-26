@@ -1643,69 +1643,85 @@ test('the Bot overview keeps the directory cursor across a chat-only page', asyn
   await expect(page.getByText('检查文档内容')).toBeVisible()
 })
 
-for (const destination of ['sidebar', 'adjacent pane']) {
-  test(
-    'a delayed historical lookup respects the latest selection in the ' + destination,
-    async ({ page }) => {
-      await mockWorkspace(page)
-      const historicalId = crypto.randomUUID()
-      let release!: () => void
-      const waiting = new Promise<void>((resolve) => {
-        release = resolve
-      })
-      await page.route('**/mikka/api/rpc', async (route) => {
-        const { action, args } = route.request().postDataJSON()
-        if (action === 'task-runs.listConversations') {
-          const row = { kind: 'run', id: directoryId, title: '历史工作', state: 'idle', unread: false }
-          const items = [row, { ...row, id: id, threadId: id, title: '最新工作' }]
-          return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
-        }
-        if (action === 'agents.getIssueThread' && args[1] === directoryId) {
-          await waiting
-          return route.fulfill({
-            json: { version: 1, ok: true, result: { thread: { threadId: historicalId } } },
-          })
-        }
-        return route.fallback()
-      })
-      await page.setViewportSize({ width: 1440, height: 900 })
-      await page.goto('/')
-      const nav = page.getByRole('navigation', { name: '工作区', exact: true })
-      const historical = nav.getByRole('button', { name: /历史工作/ })
-      const latest = nav.getByRole('button', { name: /最新工作/ })
-      await historical.click()
-      await expect(historical).toBeDisabled()
-      if (destination === 'adjacent pane') {
-        await page.getByRole('searchbox', { name: '查找工作线程' }).fill('最新')
-        await page.getByRole('complementary', { name: '上下文' }).getByText('最新工作').click()
-        const side = page.getByRole('navigation', { name: '侧栏标签' })
-        await expect(side.getByText('校对文档')).toBeVisible()
-        release()
-        await expect(historical).toBeEnabled()
-        await expect(side.getByText('校对文档')).toBeVisible()
-        await expect(page.getByText('检查文档内容')).toBeVisible()
-        expect(new URL(page.url()).searchParams.has('view')).toBe(false)
-        return
-      }
-      await latest.click()
-      await expect(latest).toHaveAttribute('aria-current', 'page')
-      release()
-      await expect(historical).toBeEnabled()
-      await expect(latest).toHaveAttribute('aria-current', 'page')
-      expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
-    },
-  )
+async function inboxRun(page: Page) {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/inbox**', (route) => {
+    if (new URL(route.request().url()).searchParams.has('count')) return route.fallback()
+    const item = {
+      id: directoryId,
+      type: 'conversation',
+      title: '工作提醒',
+      source: 'agent',
+      runId: directoryId,
+      reason: 'failed',
+      snoozedUntil: null,
+      actions: ['open'],
+    }
+    return route.fulfill({ json: { items: [item], nextCursor: null } })
+  })
 }
 
-test('directory entries need a persistent thread identity before navigation', async ({ page }) => {
-  await mockWorkspace(page)
+for (const destination of ['sidebar', 'adjacent pane']) {
+  test('a delayed inbox lookup respects the latest selection in the ' + destination, async ({ page }) => {
+    await inboxRun(page)
+    const historicalId = crypto.randomUUID()
+    let release!: () => void
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/mikka/api/rpc', async (route) => {
+      const { action, args } = route.request().postDataJSON()
+      if (action === 'agents.getIssueThread' && args[1] === directoryId) {
+        await waiting
+        return route.fulfill({
+          json: { version: 1, ok: true, result: { thread: { threadId: historicalId } } },
+        })
+      }
+      return route.fallback()
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/?view=inbox')
+    const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+    const historical = button(page, '打开')
+    const latest = nav.getByRole('button', { name: /校对文档/ })
+    await historical.click()
+    await expect(historical).toBeDisabled()
+    const side = page.getByRole('navigation', { name: '侧栏标签' })
+    if (destination === 'adjacent pane') {
+      await page
+        .getByRole('navigation', { name: '工作区标签' })
+        .getByRole('button', { name: 'Coordinator', exact: true })
+        .click()
+      await page.getByRole('searchbox', { name: '查找工作线程' }).fill('校对')
+      await page.getByRole('complementary', { name: '上下文' }).getByText('校对文档').click()
+      await expect(side.getByText('校对文档')).toBeVisible()
+    } else {
+      await latest.click()
+      await expect(latest).toHaveAttribute('aria-current', 'page')
+    }
+    const resolved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/rpc') && response.request().postDataJSON().args[1] === directoryId,
+    )
+    release()
+    await (await resolved).finished()
+    await expect(historical).toHaveCount(0)
+    await expect(page.getByText('检查文档内容')).toBeVisible()
+    if (destination === 'adjacent pane') {
+      await expect(side.getByText('校对文档')).toBeVisible()
+      expect(new URL(page.url()).searchParams.get('view')).toBe('home')
+      return
+    }
+    await expect(latest).toHaveAttribute('aria-current', 'page')
+    expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+  })
+}
+
+test('inbox entries need a persistent thread identity before navigation', async ({ page }) => {
+  await inboxRun(page)
   let lookups = 0
   await page.route('**/mikka/api/rpc', (route) => {
     const { action, args } = route.request().postDataJSON()
-    if (action === 'task-runs.listConversations') {
-      const row = { kind: 'run', id: directoryId, title: '历史工作', state: 'idle', unread: false }
-      return route.fulfill({ json: { version: 1, ok: true, result: { items: [row], cursor: null } } })
-    }
     if (action === 'agents.getIssueThread' && args[1] === directoryId) {
       expect(args).toEqual([null, directoryId])
       lookups++
@@ -1715,11 +1731,11 @@ test('directory entries need a persistent thread identity before navigation', as
     }
     return route.fallback()
   })
-  await page.goto('/?view=threads')
-  const entry = page.getByRole('main').getByRole('button', { name: /^历史工作/ })
+  await page.goto('/?view=inbox')
+  const entry = button(page, '打开')
   await entry.click()
   await expect(page.getByText('未找到线程编号，请联系管理员检查数据迁移')).toBeVisible()
-  expect(new URL(page.url()).searchParams.get('view')).toBe('threads')
+  expect(new URL(page.url()).searchParams.get('view')).toBe('inbox')
   await entry.click()
   await expect(page.getByText('检查文档内容')).toBeVisible()
   expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)

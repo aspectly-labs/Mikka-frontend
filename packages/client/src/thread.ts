@@ -2,31 +2,34 @@ import * as z from 'zod/mini'
 import { revisions, type Message } from './contracts'
 import { ApiError } from './error'
 
+const directoryEntry = z.object({
+  id: z.string(),
+  title: z.string(),
+  botId: z.nullish(z.string()),
+  state: z.string(),
+  unread: z.boolean(),
+  pinned: z.optional(z.boolean()),
+  issueId: z.nullish(z.uuid()),
+  identifier: z.nullish(z.string()),
+  pulls: z.optional(
+    z.array(
+      z.object({
+        url: z.string().check(z.regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/)),
+        title: z.optional(z.string()),
+        state: z.enum(['open', 'draft', 'merged', 'closed']),
+      }),
+    ),
+  ),
+})
+
 // Keep the transport cursor intact even on pages containing only Bot chats.
 export const directory = z.pipe(
   z.object({
     items: z.array(
-      z.object({
-        kind: z.enum(['run', 'chat']),
-        id: z.string(),
-        threadId: z.nullish(z.uuid()),
-        title: z.string(),
-        botId: z.nullish(z.string()),
-        state: z.string(),
-        unread: z.boolean(),
-        pinned: z.optional(z.boolean()),
-        issueId: z.nullish(z.uuid()),
-        identifier: z.nullish(z.string()),
-        pulls: z.optional(
-          z.array(
-            z.object({
-              url: z.string().check(z.regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/)),
-              title: z.optional(z.string()),
-              state: z.enum(['open', 'draft', 'merged', 'closed']),
-            }),
-          ),
-        ),
-      }),
+      z.discriminatedUnion('kind', [
+        z.extend(directoryEntry, { kind: z.literal('run'), threadId: z.uuid() }),
+        z.extend(directoryEntry, { kind: z.literal('chat') }),
+      ]),
     ),
     cursor: z.nullable(
       z.object({
@@ -39,7 +42,9 @@ export const directory = z.pipe(
   }),
   z.transform(({ items, cursor }) => ({
     cursor,
-    items: items.flatMap(({ kind, id, ...item }) => (kind === 'run' ? [{ ...item, directoryId: id }] : [])),
+    items: items
+      .filter((row) => row.kind === 'run')
+      .map(({ kind: _kind, id, ...item }) => ({ ...item, directoryId: id })),
   })),
 )
 export type ThreadRow = z.infer<typeof directory>['items'][number]

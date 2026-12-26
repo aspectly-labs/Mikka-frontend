@@ -184,14 +184,13 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
   )
 }
 
-export type OpenView = (target: string | Pick<ThreadRow, 'threadId' | 'directoryId'>) => Promise<void>
+export type OpenView = (target: string | { threadId: string } | { runId: string }) => Promise<void>
 
 export function useViewLink() {
   const router = useRouter()
   return (view: string) => serverLink(router.buildLocation({ to: '/', search: { view } }).publicHref)
 }
 
-// Sidebar and conversation panes share the same latest selection across historical lookups.
 export function linkId(value: unknown) {
   if (typeof value === 'string' && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value))
     return value.toLowerCase()
@@ -215,7 +214,7 @@ export function openView(selection: RefObject<number>, show: (view: string) => v
     const view =
       typeof target === 'string'
         ? target
-        : 'thread:' + (target.threadId ?? (await api.resolveThreadId(target.directoryId)))
+        : 'thread:' + ('threadId' in target ? target.threadId : await api.resolveThreadId(target.runId))
     if (request === selection.current) show(view)
   }
 }
@@ -248,20 +247,15 @@ export function ThreadLink({
   title?: string
   children: ReactNode
 }) {
-  const lookup = useMutation({ mutationFn: (row: ThreadRow) => open(row) })
   return (
-    <>
-      <Button
-        variant="row"
-        title={title}
-        aria-current={item.threadId && active === 'thread:' + item.threadId ? 'page' : undefined}
-        disabled={lookup.isPending}
-        onClick={() => (item.threadId ? void open(item) : lookup.mutate(item))}
-      >
-        {children}
-      </Button>
-      <Notice error={lookup.error} />
-    </>
+    <Button
+      variant="row"
+      title={title}
+      aria-current={active === 'thread:' + item.threadId ? 'page' : undefined}
+      onClick={() => void open(item)}
+    >
+      {children}
+    </Button>
   )
 }
 

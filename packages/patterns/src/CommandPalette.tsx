@@ -27,7 +27,7 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
-import { Notice, useDirectory, type OpenView } from './controls'
+import { Notice, useDirectory } from './controls'
 import {
   commandRegistry,
   filterCommands,
@@ -116,11 +116,10 @@ function useSearch(scope: string, workspace: string, q: string) {
 }
 
 type PaletteProps = Omit<CommandRegistryContext, 'actions' | 'threads'> &
-  Omit<CommandRegistryContext['actions'], 'openThread' | 'openView'> & {
+  CommandRegistryContext['actions'] & {
     workspace: string
     scope: string
     close: () => void
-    openView: OpenView
   }
 
 export function CommandPalette({
@@ -139,7 +138,7 @@ export function CommandPalette({
   const [, openTask] = usePlanningSelection('issue')
   const { rows: directoryThreads } = useDirectory(scope)
   const commands = commandRegistry({
-    actions: { ...actions, openThread: actions.openView },
+    actions,
     shortcuts,
     dark,
     bots,
@@ -150,8 +149,8 @@ export function CommandPalette({
   if (ready) {
     // Server matches can come from associated metadata rather than the displayed title.
     for (const row of threads.query.isFetchedAfterMount ? threads.rows : []) {
-      if (row.threadId && commandMap.has('tab:thread:' + row.threadId)) continue
       const item = threadCommand(row, actions.openView)
+      if (commandMap.has('tab:' + item.id)) continue
       commandMap.set(item.id, item)
     }
     if (tasks.isSuccess)

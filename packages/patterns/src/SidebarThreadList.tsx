@@ -46,10 +46,7 @@ export function buildThreadMenuItems(
     id: 'copy-link',
     icon: <Copy />,
     label: '复制链接',
-    disabled: !item.threadId,
-    action: () => {
-      if (item.threadId) copyLink('thread:' + item.threadId)
-    },
+    action: () => copyLink('thread:' + item.threadId),
   }
   const pin = {
     id: 'pin',

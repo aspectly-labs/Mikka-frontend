@@ -246,7 +246,6 @@ function TaskLinkedThreads({ scope, id, open }: { scope: string; id: string; ope
     queryFn: ({ signal }) => api.issueThreads(id, signal),
     retry: false,
   })
-  const openThread = useMutation({ mutationFn: open })
   const items = threads.data?.threads ?? []
   return (
     <div data-slot="task-threads" className="flex flex-col gap-2 border-t pt-3">
@@ -255,7 +254,6 @@ function TaskLinkedThreads({ scope, id, open }: { scope: string; id: string; ope
         {threads.isSuccess && <span className="text-xs text-muted-foreground">{items.length} 条</span>}
       </div>
       <Notice error={threads.error} retry={threads.refetch} />
-      <Notice error={openThread.error} />
       {threads.isPending && (
         <p role="status" className="text-xs text-muted-foreground">
           正在加载关联线程…
@@ -267,7 +265,8 @@ function TaskLinkedThreads({ scope, id, open }: { scope: string; id: string; ope
       {items.map((item) => {
         const s = summarizeIssueThread(item)
         const pill = <SemanticPill label={s.statusLabel} tone={s.tone} />
-        if (s.canOpen && s.row && open) {
+        const { view } = s
+        if (view && open) {
           return (
             <div
               key={item.id}
@@ -275,11 +274,7 @@ function TaskLinkedThreads({ scope, id, open }: { scope: string; id: string; ope
               className="flex items-center justify-between gap-2 rounded-lg border bg-card py-1 pe-2.5"
             >
               <div className="min-w-0 flex-1">
-                <Button
-                  variant="row"
-                  disabled={openThread.isPending}
-                  onClick={() => openThread.mutate(s.row!)}
-                >
+                <Button variant="row" onClick={() => void open(view)}>
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.title}</span>
                   <ExternalLink aria-hidden="true" />
                 </Button>
@@ -296,7 +291,9 @@ function TaskLinkedThreads({ scope, id, open }: { scope: string; id: string; ope
           >
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-foreground">{s.title}</p>
-              {!s.canOpen && <p className="text-xs text-muted-foreground">协作成员线程 · 仅本人可查看</p>}
+              {!item.ownedByCurrentUser && (
+                <p className="text-xs text-muted-foreground">协作成员线程 · 仅本人可查看</p>
+              )}
             </div>
             {pill}
           </div>

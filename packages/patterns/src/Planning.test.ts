@@ -106,7 +106,7 @@ function makeThread(overrides: Partial<IssueThread> = {}): IssueThread {
   const id = crypto.randomUUID()
   return {
     id,
-    threadId: id,
+    threadId: crypto.randomUUID(),
     latestRunId: id,
     status: 'running',
     stopping: false,
@@ -258,15 +258,14 @@ describe('TaskDetail L3 honest title edit, Warp Factory badge & linked threads',
     expect(ownedSummary.title).toBe('修复移动端抽屉溢出')
     expect(ownedSummary.statusLabel).toBe('已完成')
     expect(ownedSummary.tone).toBe('success')
-    expect(ownedSummary.canOpen).toBe(true)
-    expect(ownedSummary.row?.directoryId).toBe(owned.id)
-    expect(ownedSummary.row?.threadId).toBe(owned.threadId)
+    expect(ownedSummary.view).toBe('thread:' + owned.threadId)
+    expect(ownedSummary.view).not.toBe('thread:' + owned.id)
 
     const waiting = makeThread({ threadId: null, status: 'paused', question: 'waiting' })
     const waitingSummary = summarizeIssueThread(waiting)
     expect(waitingSummary.statusLabel).toBe('等待回应')
     expect(waitingSummary.tone).toBe('attention')
-    expect(waitingSummary.row?.threadId).toBeNull()
+    expect(waitingSummary.view).toBeNull()
 
     const teammate = makeThread({
       ownedByCurrentUser: false,
@@ -276,8 +275,7 @@ describe('TaskDetail L3 honest title edit, Warp Factory badge & linked threads',
     })
     const teammateSummary = summarizeIssueThread(teammate)
     expect(teammateSummary.title).toBe('林青 的线程')
-    expect(teammateSummary.canOpen).toBe(false)
-    expect(teammateSummary.row).toBeNull()
+    expect(teammateSummary.view).toBeNull()
   })
 })
 

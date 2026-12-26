@@ -10,7 +10,6 @@ import {
   type CommandItem,
   type CommandRegistryContext,
   type CommandSettingsSectionId,
-  type CommandThreadRef,
 } from './commandRegistryBuilders'
 
 export {
@@ -22,7 +21,6 @@ export {
   type CommandItem,
   type CommandRegistryContext,
   type CommandSettingsSectionId,
-  type CommandThreadRef,
 }
 
 export function commandRegistry(context: CommandRegistryContext): CommandItem[] {
