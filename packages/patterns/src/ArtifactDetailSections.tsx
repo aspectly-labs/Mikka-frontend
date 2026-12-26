@@ -1,9 +1,9 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useState } from 'react'
 import type { Components } from 'react-markdown'
 import type { ArtifactDetail, ArtifactShareVisibility, CreatedArtifactShare } from '@mikka/client'
-import { Button, Input, Modal, Picker, Textarea } from '@mikka/ui'
+import { Button, Input, Picker, Textarea } from '@mikka/ui'
 import { Check, ChevronDown, Copy, Download, ExternalLink, Link2, Link2Off } from 'lucide-react'
-import { Notice } from './controls'
+import { ConfirmActionModal, Notice } from './controls'
 import {
   ARTIFACT_SHARE_VISIBILITY_OPTIONS,
   artifactShareSourceLabel,
@@ -299,28 +299,18 @@ export function RevokeSharesConfirmModal({
   onCancel: () => void
   onConfirm: () => void
 }) {
-  const cancelRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    const frameId = requestAnimationFrame(() => cancelRef.current?.focus())
-    return () => cancelAnimationFrame(frameId)
-  }, [])
   return (
-    <Modal title="撤销所有分享链接" close={onCancel}>
-      <div data-slot="artifact-revoke-confirm" className="flex flex-col gap-3">
-        <p className="text-sm text-muted-foreground">
-          撤销后，「{title || '当前产物'}」所有已创建的分享链接都将立即失效，且无法恢复。确认继续？
-        </p>
-        <Notice error={toArtifactNoticeError(error)} />
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button ref={cancelRef} variant="outline" disabled={isPending} onClick={onCancel}>
-            取消
-          </Button>
-          <Button variant="primary" disabled={isPending} onClick={onConfirm}>
-            {isPending ? '撤销中…' : '确认撤销'}
-          </Button>
-        </div>
-      </div>
-    </Modal>
+    <ConfirmActionModal
+      slot="artifact-revoke-confirm"
+      title="撤销所有分享链接"
+      description={`撤销后，「${title || '当前产物'}」所有已创建的分享链接都将立即失效，且无法恢复。确认继续？`}
+      confirmLabel="确认撤销"
+      pendingLabel="撤销中…"
+      isPending={isPending}
+      banner={<Notice error={toArtifactNoticeError(error)} />}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
   )
 }
 
@@ -400,7 +390,7 @@ export function ArtifactShareSection({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-status-attention">链接仅展示一次，关闭后无法再次查看</span>
-            <span className="rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-foreground">
               {artifactShareVisibilityLabel(createdShare.scope.visibility)} ·{' '}
               {artifactShareSourceLabel(createdShare.source)}
             </span>

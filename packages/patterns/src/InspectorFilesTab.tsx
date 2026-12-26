@@ -32,7 +32,7 @@ export function ArtifactSummaryRows({
           <Button variant="row" onClick={() => onSelect(item.id)}>
             {item.kind === 'html' ? <Code2 aria-hidden="true" /> : <FileText aria-hidden="true" />}
             <span className="min-w-0 flex-1 truncate font-medium">{formatArtifactTitle(item.title)}</span>
-            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-foreground">
               {artifactKindLabel(item.kind)}
             </span>
             <span className="shrink-0 tabular-nums text-xs text-muted-foreground">v{item.latestVersion}</span>
@@ -276,7 +276,7 @@ function ThreadArtifactsSection({
           <FileText aria-hidden="true" />
           <h3>产物</h3>
           {artifactsQuery.isSuccess && items.length > 0 && (
-            <span className="rounded-md bg-muted px-1.5 py-0.5 tabular-nums text-xs text-muted-foreground">
+            <span className="rounded-md bg-muted px-1.5 py-0.5 tabular-nums text-xs text-foreground">
               {items.length}
             </span>
           )}

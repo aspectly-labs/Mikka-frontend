@@ -1722,7 +1722,7 @@ test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, prof
   const groups = page.getByRole('complementary', { name: '设置分组' })
 
   await groups.getByRole('button', { name: 'Bot 管理', exact: true }).click()
-  const main = page.locator('#workspace')
+  const main = page.getByRole('main')
   await expect(main.getByText('发布检查 Bot')).toBeVisible()
   await page.getByRole('button', { name: '配置 发布检查 Bot' }).click()
   await expect(page.getByRole('heading', { name: '配置 Bot · 发布检查 Bot' })).toBeVisible()

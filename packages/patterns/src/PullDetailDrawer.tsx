@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type PullDetail, type PullLifecycleAction, type PullMergeMethod } from '@mikka/client'
 import { Button, Modal, Picker, SectionTabs } from '@mikka/ui'
 import { ChevronDown, ExternalLink, GitBranch, GitMerge, RefreshCw } from 'lucide-react'
-import { Icon, Notice, useIntentKey } from './controls'
+import { ConfirmActionModal, Icon, Notice, useIntentKey } from './controls'
 import { SemanticPill } from './PlanningBadges'
 import * as pull from './PullReviewSections'
 
@@ -14,40 +14,6 @@ export type PullDetailDrawerProps = {
   close: () => void
 }
 type PullTabId = 'overview' | 'review' | 'files'
-
-function PullConfirmModal(p: {
-  title: string
-  description: string
-  confirmLabel: string
-  pendingLabel: string
-  isPending: boolean
-  error: unknown
-  refusedCode: string | null
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  const cancelRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    const id = requestAnimationFrame(() => cancelRef.current?.focus())
-    return () => cancelAnimationFrame(id)
-  }, [])
-  return (
-    <Modal title={p.title} close={p.onCancel}>
-      <div data-slot="pull-confirm-modal" className="flex flex-col gap-3">
-        <p className="text-sm text-muted-foreground">{p.description}</p>
-        <pull.PullRefusalBanner error={p.error} refusedCode={p.refusedCode} />
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button ref={cancelRef} variant="outline" disabled={p.isPending} onClick={p.onCancel}>
-            取消
-          </Button>
-          <Button variant="primary" disabled={p.isPending} onClick={p.onConfirm}>
-            {p.isPending ? p.pendingLabel : p.confirmLabel}
-          </Button>
-        </div>
-      </div>
-    </Modal>
-  )
-}
 
 function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefresh: () => void }) {
   const { detail } = p
@@ -62,8 +28,11 @@ function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefre
       data-slot="pull-header-summary"
       className="flex flex-col gap-2 rounded-xl border bg-card p-3 text-xs"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0 font-mono font-medium text-muted-foreground break-all">
+      <div className="flex items-center justify-between gap-2">
+        <span
+          className="min-w-0 flex-1 truncate font-mono font-medium text-muted-foreground"
+          title={`${detail.repo} #${detail.number}`}
+        >
           {detail.repo} #{detail.number}
         </span>
         <div className="flex shrink-0 items-center gap-1">
@@ -93,9 +62,11 @@ function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefre
         )}
       </div>
       {(detail.head || detail.base) && (
-        <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-          <GitBranch aria-hidden="true" />
-          <code className="break-all rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
+        <div className="flex items-start gap-1.5 text-muted-foreground">
+          <span className="mt-1 shrink-0">
+            <GitBranch aria-hidden="true" />
+          </span>
+          <code className="min-w-0 flex-1 break-all rounded bg-muted px-1.5 py-0.5 font-mono text-foreground">
             {detail.head || 'head'} → {detail.base || 'base'}
           </code>
         </div>
@@ -235,14 +206,14 @@ function PullMergeSection({ detail, onMutated }: { detail: PullDetail; onMutated
       <pull.PullStatusBadge status={merge.status} />
       <pull.PullRefusalBanner error={merge.mutation.error} refusedCode={merge.refusal} />
       {merge.confirmFailing !== null && (
-        <PullConfirmModal
+        <ConfirmActionModal
+          slot="pull-confirm-modal"
           title="存在失败检查，确认强制合并？"
           description={`当前有 ${merge.confirmFailing} 项 CI 检查未通过，强制合并可能引入回归问题。确认继续合并？`}
           confirmLabel="确认强制合并"
           pendingLabel="合并中…"
           isPending={merge.mutation.isPending}
-          error={merge.mutation.error}
-          refusedCode={merge.refusal}
+          banner={<pull.PullRefusalBanner error={merge.mutation.error} refusedCode={merge.refusal} />}
           onCancel={merge.dismissConfirm}
           onConfirm={() => merge.mutation.mutate(true)}
         />
@@ -332,14 +303,14 @@ function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated
       <pull.PullStatusBadge status={lifecycle.status} />
       <pull.PullRefusalBanner error={lifecycle.mutation.error} refusedCode={lifecycle.refusal} />
       {confirmClose && (
-        <PullConfirmModal
+        <ConfirmActionModal
+          slot="pull-confirm-modal"
           title="关闭拉取请求"
           description={`关闭「${detail.title || `#${detail.number}`}」后将停止合并，可随时重新打开。确认关闭？`}
           confirmLabel="确认关闭"
           pendingLabel="关闭中…"
           isPending={lifecycle.mutation.isPending}
-          error={lifecycle.mutation.error}
-          refusedCode={lifecycle.refusal}
+          banner={<pull.PullRefusalBanner error={lifecycle.mutation.error} refusedCode={lifecycle.refusal} />}
           onCancel={dismissClose}
           onConfirm={() => lifecycle.mutation.mutate('close')}
         />
