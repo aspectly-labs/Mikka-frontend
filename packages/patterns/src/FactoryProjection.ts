@@ -7,7 +7,6 @@ import type {
   FactoryPublicStage as FactoryStage,
   Pull,
   ReviewVerdict,
-  TaskPresentationView,
   UserWorkStatus,
 } from '@mikka/client'
 
@@ -164,13 +163,12 @@ function projectServerFactoryFlow(
   serverFlow: FactoryFlowData,
   toolCount: number,
   openPull: Pull | undefined,
-  presentation?: TaskPresentationView | null,
 ): FactoryProjection {
   const stage: FactoryStage = serverFlow.stage
   const stages = normalizeVisitedStages(serverFlow)
   const terminal = stage === 'completed' || stage === 'cancelled'
   const completion: FactoryCompletion | undefined =
-    stage === 'completed' ? (serverFlow.completion ?? presentation?.completion ?? undefined) : undefined
+    stage === 'completed' ? (serverFlow.completion ?? undefined) : undefined
   const needsYouKind: FactoryNeedsYouKind | undefined = terminal
     ? undefined
     : (serverFlow.needsYou?.kind ?? undefined)
@@ -289,12 +287,11 @@ export function projectWarpFactory(
   pulls?: Pull[] | null,
   pullsState: PullsReadState = pulls === undefined ? 'loading' : pulls === null ? 'unavailable' : 'ready',
   serverFlow?: FactoryFlowData | null,
-  presentation?: TaskPresentationView | null,
 ): FactoryProjection {
   const toolCount = view.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
   const list = pulls ?? []
   const openPull = list.find((p) => p.state === 'open' || p.state === 'draft')
-  if (serverFlow) return projectServerFactoryFlow(serverFlow, toolCount, openPull, presentation)
+  if (serverFlow) return projectServerFactoryFlow(serverFlow, toolCount, openPull)
   return projectFallbackFactoryFlow(view, list, openPull, toolCount, pullsState)
 }
 

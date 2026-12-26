@@ -160,10 +160,9 @@ type ThreadInspectorTabsProps = {
   scope: string
   threadId: string
   history: Detail
-  workspaceId: string
 }
 
-function ThreadInspectorTabs({ scope, threadId, history, workspaceId }: ThreadInspectorTabsProps) {
+function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsProps) {
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('overview')
   const [prevThreadId, setPrevThreadId] = useState(threadId)
   if (threadId !== prevThreadId) {
@@ -197,9 +196,7 @@ function ThreadInspectorTabs({ scope, threadId, history, workspaceId }: ThreadIn
         ? undefined
         : threadDiffs.length
 
-  const overview = (
-    <InspectorOverviewTab scope={scope} threadId={threadId} history={history} workspaceId={workspaceId} />
-  )
+  const overview = <InspectorOverviewTab scope={scope} threadId={threadId} history={history} />
   const diff = (
     <InspectorDiffTab
       owned={owned}
@@ -258,7 +255,6 @@ function ThreadInspectorTabs({ scope, threadId, history, workspaceId }: ThreadIn
 
 export function ContextPanel({
   scope,
-  workspaceId,
   threadId,
   bot,
   environments,
@@ -268,7 +264,6 @@ export function ContextPanel({
   summary,
 }: {
   scope: string
-  workspaceId: string
   threadId?: string
   bot?: Bot
   environments: Environment[]
@@ -329,12 +324,7 @@ export function ContextPanel({
               <BotSummarySection scope={scope} open={open} route={route} env={env} chat={chat} />
             )}
             {isThreadInspector && history.data && threadId && (
-              <ThreadInspectorTabs
-                scope={scope}
-                threadId={threadId}
-                history={history.data}
-                workspaceId={workspaceId}
-              />
+              <ThreadInspectorTabs scope={scope} threadId={threadId} history={history.data} />
             )}
           </>
         )}

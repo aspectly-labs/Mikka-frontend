@@ -133,7 +133,6 @@ export type {
   TaskState,
   ThreadFileStatus,
   ThreadFilesData,
-  ThreadIssueLookup,
   ThreadMachineActionBody,
   ThreadMachineActionKind,
   ThreadMachineActionResult,

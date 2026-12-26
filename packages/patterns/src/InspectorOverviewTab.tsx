@@ -171,21 +171,13 @@ export function InspectorOverviewTab({
   scope,
   threadId,
   history,
-  workspaceId,
 }: {
   scope: string
   threadId: string
   history: Detail
-  workspaceId: string
 }) {
   const owned = history.thread.ownedByCurrentUser
-  const { factoryTaskId, pulls, projection } = useThreadFactory(
-    scope,
-    workspaceId,
-    threadId,
-    history.thread,
-    'inspector',
-  )
+  const { factoryTaskId, pulls, projection } = useThreadFactory(scope, threadId, history.thread, 'inspector')
   const activityQuery = useQuery({
     queryKey: [scope, 'factoryActivity', factoryTaskId],
     queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
@@ -197,7 +189,6 @@ export function InspectorOverviewTab({
     projection.pulls,
     projection.pullsState,
     projection.serverFlow ?? (owned && !activityQuery.error ? activityQuery.data?.task : null),
-    projection.presentation,
   )
   const working = flow.working || ACTIVE_THREAD_STATUSES.has(history.thread.status)
 

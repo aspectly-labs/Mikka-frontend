@@ -144,14 +144,6 @@ export function shouldInvalidateWorkspaceQuery({
         ((e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind)) && (!id || !e.id || e.id === id)) ||
         ['factory_task', 'thread', 'run', 'issue_list'].includes(e.kind),
     )
-  if (key === 'threadIssue')
-    return events.some(
-      (e) =>
-        (e.kind === 'thread' && (!id || !e.id || e.id === id)) ||
-        e.kind === 'issue_list' ||
-        e.kind === 'factory_issue' ||
-        ISSUE_DETAIL_KINDS.has(e.kind),
-    )
   if (THREAD_RESOURCE_KEYS.has(key)) {
     const detail = getThreadDetail(id) ?? findThreadDetailByRun(id)
     return events.some(
@@ -163,7 +155,11 @@ export function shouldInvalidateWorkspaceQuery({
   if (key !== 'thread' && key !== 'pulls') return false
   const detail = getThreadDetail(id)
   return events.some(
-    (e) => matchesThreadEvent(e, id, workspace, detail) && (key !== 'thread' || !covers(detail?.live, e)),
+    (e) =>
+      (key === 'thread' &&
+        e.id === detail?.thread.issueId &&
+        (e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind))) ||
+      (matchesThreadEvent(e, id, workspace, detail) && (key !== 'thread' || !covers(detail?.live, e))),
   )
 }
 

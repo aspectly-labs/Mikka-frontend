@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Detail, FactoryBinding, FactoryFlowData, Pull, TaskPresentationView } from '@mikka/client'
+import type { Detail, FactoryBinding, FactoryFlowData, Pull } from '@mikka/client'
 
 const recordedEffects: { fn: () => void; deps: unknown[] | undefined }[] = []
 const recordedSetters: ReturnType<typeof vi.fn>[] = []
@@ -48,6 +48,8 @@ function makeDetail(status: string, tools: string[] = []): Detail {
     thread: {
       id,
       threadId: id,
+      issueId: null,
+      factoryTaskId: null,
       latestRunId: id,
       prompt: '帮我确认一下实现方案',
       status,
@@ -334,19 +336,13 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     expect(merged.pullUrl).toBeUndefined()
     expect(factoryCompletionLabel('merged')).toBe('已合并')
 
-    const presentation: TaskPresentationView = {
-      version: 1,
-      state: 'done',
-      group: 'done',
-      completion: 'accepted',
-    }
     const acceptedFlow = makeServerFlow({
       stage: 'completed',
       stages: ['triage', 'spec', 'implement', 'handoff', 'completed'],
       workStatus: 'done',
-      completion: undefined,
+      completion: 'accepted',
     })
-    const accepted = projectWarpFactory(makeDetail('succeeded'), [], 'ready', acceptedFlow, presentation)
+    const accepted = projectWarpFactory(makeDetail('succeeded'), [], 'ready', acceptedFlow)
     expect(accepted.outcome).toBe('delivery')
     expect(accepted.completion).toBe('accepted')
     expect(accepted.skippedStages).toEqual(['review'])

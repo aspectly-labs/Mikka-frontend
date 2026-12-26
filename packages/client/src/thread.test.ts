@@ -9,6 +9,8 @@ const view = detail.parse({
   thread: {
     id,
     threadId: id,
+    issueId: null,
+    factoryTaskId: null,
     latestRunId: id,
     status: 'running',
     prompt: 'question',

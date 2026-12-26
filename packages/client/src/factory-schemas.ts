@@ -164,9 +164,6 @@ export const taskPresentationsBatch = (workspaceId: string) =>
     items: record(str, taskPresentationView),
   })
 
-export const threadIssueLookup = nul(o({ issueId: nul(uuid) }))
-export type ThreadIssueLookup = Infer<typeof threadIssueLookup>
-
 // 2. Public Factory Flow (`GET/POST /api/factory/tasks/:taskId/flow`)
 export const reviewCheckCounts = o({
   passed: num,

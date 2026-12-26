@@ -862,7 +862,6 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
     }
 
     const responses: Record<string, unknown> = {
-      'agents.findThreadIssue': { issueId: TASK_ID },
       'agents.listDevices': [
         { id: RUN_ID, name: '开发机', enabled: true, harnesses: [{ harness: 'codex', installed: true }] },
       ],

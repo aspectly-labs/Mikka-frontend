@@ -3,10 +3,6 @@ import { rest, restOrNull, rpc } from './transport'
 
 // Wave 3 — Live Warp Factory, Execution Questions, Thread Files & Thread Machine
 export const factoryApi = {
-  async threadIssue(threadId: string, signal?: AbortSignal): Promise<string | null> {
-    const result = await rpc(fac.threadIssueLookup, 'agents.findThreadIssue', [threadId], signal)
-    return result?.issueId ?? null
-  },
   async taskPresentationForIssue(
     workspaceId: string,
     issueId: string,
