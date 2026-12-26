@@ -2263,6 +2263,117 @@ test('Wave 2: Model Subscriptions OAuth (Codex device + Claude callback), GitHub
   await accessible(page)
 })
 
+test('workspace billing uses server offers and explicit authenticated checkout, never a return flag', async ({
+  page,
+}) => {
+  const { wave2, actions } = await mockWorkspace(page)
+  const { billing } = wave2
+  Object.assign(billing.billing, {
+    live: false,
+    hasCustomer: false,
+    entitlementPlan: 'free',
+    plan: null,
+    status: null,
+  })
+  const accountWorkspaceId = teamWorkspace.id
+  const requests: unknown[] = []
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      request.url().endsWith('/workspaces/' + accountWorkspaceId + '/billing')
+    ) {
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      requests.push(request.postDataJSON())
+    }
+  })
+  await page.route('**/api/billing/catalog?*', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('workspace')).toBe(accountWorkspaceId)
+    const plan = {
+      id: 'team',
+      name: 'Team',
+      stripePriceId: 'price_team',
+      amountCents: 4300,
+      currency: 'usd',
+      interval: 'month',
+      includedCreditCents: 4300,
+      seatModel: 'per_seat',
+      active: true,
+    }
+    return route.fulfill({
+      json: {
+        configured: true,
+        plans: [plan, { ...plan, name: 'Retired', active: false }],
+        creditConversion: { topUpAmountsUsd: [25] },
+        activeOffer: {
+          planId: 'team',
+          introAmountCents: 500,
+          introInterval: 'week',
+          introCreditCents: 500,
+          endsAt: '2099-01-01T00:00:00Z',
+        },
+      },
+    })
+  })
+  await page.goto(
+    '/settings?section=billing&workspace=' + accountWorkspaceId + '&topup=success&session_id=example',
+  )
+  const choose = button(page, '切换至 研发工作区 查看账单')
+  await expect(choose).toBeVisible()
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  await choose.click()
+  await expect(page.getByText(/每席位每月 .*43.00.*首周 .*5.00/)).toBeVisible()
+  await expect(button(page, '管理账单与发票')).toHaveCount(0)
+  await expect(button(page, '订阅 Retired')).toHaveCount(0)
+  await expect(page.getByText(/充值成功|付款成功/)).toHaveCount(0)
+  expect(requests).toEqual([])
+  await button(page, '订阅 Team').click()
+  const link = page.getByRole('link', { name: '前往结算' })
+  await expect(link).toHaveAttribute('href', 'https://checkout.stripe.com/c/pay/test')
+  await button(page, '充值 USD 25').click()
+  await expect
+    .poll(() => requests)
+    .toEqual([
+      { action: 'checkout', priceId: 'price_team', accountWorkspaceId },
+      { action: 'topup', amount: 25, locale: 'zh-CN', accountWorkspaceId },
+    ])
+  await expect(link).toBeVisible()
+  billing.canPurchasePlatform = false
+  billing.billing.hasCustomer = true
+  await button(page, '刷新账单').click()
+  await expect(button(page, '管理账单与发票')).toBeVisible()
+  await expect(link).toHaveCount(0)
+  await expect(button(page, '充值 USD 25')).toHaveCount(0)
+  await expect(button(page, '订阅 Team')).toHaveCount(0)
+  await page.route('**/workspaces/*/billing', (route) =>
+    route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),
+  )
+  await button(page, '管理账单与发票').click()
+  await expect(page.getByText(/账单管理仅限/)).toBeVisible()
+  await expect(page.getByText('$31.00')).toHaveCount(0)
+})
+
+test('workspace billing hides stale financial data after revocation and keeps personal usage', async ({
+  page,
+}) => {
+  const { wave2 } = await mockWorkspace(page)
+  wave2.billing.canManagePayments = false
+  await page.goto('/settings?section=billing')
+  await expect(page.getByText('当前账单为只读。')).toBeVisible()
+  await expect(button(page, '管理账单与发票')).toHaveCount(0)
+  wave2.billing.billing.configured = false
+  await button(page, '刷新账单').click()
+  await expect(page.getByText('当前服务器未启用付款。')).toBeVisible()
+  await expect(page.getByText('$31.00')).toBeVisible()
+  await page.route('**/workspaces/*/billing', (route) =>
+    route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),
+  )
+  await button(page, '刷新账单').click()
+  await expect(page.getByText(/账单管理仅限/)).toBeVisible()
+  await expect(page.getByText('$31.00')).toHaveCount(0)
+  await expect(page.getByText('近期额度记录')).toHaveCount(0)
+  await expect(page.getByText('本月线程数')).toBeVisible()
+})
+
 test('Wave 2: Workspace Members & Roles enforces team scope, invites, alreadyMember feedback, role changes, and last-admin protection', async ({
   page,
 }) => {

@@ -21,11 +21,13 @@ export function workspaceLinkTarget(account: Account, id: string | undefined, dr
 export function WorkspaceLink({
   slug,
   workspaceId,
+  section,
   account,
   drafts,
 }: {
   slug?: string
   workspaceId?: string | null
+  section?: string
   account: Account
   drafts: Drafts
 }) {
@@ -60,7 +62,8 @@ export function WorkspaceLink({
         <>
           <p className="break-all text-sm text-muted-foreground">{account.accounts[0].email}</p>
           <Button variant="primary" onClick={() => mutate({ id })}>
-            切换至 {account.accounts[0].choices.find((choice) => choice.id === id)?.name} 查看 Slack
+            切换至 {account.accounts[0].choices.find((choice) => choice.id === id)?.name} 查看
+            {section === 'billing' ? '账单' : ' Slack'}
           </Button>
         </>
       ) : (

@@ -87,20 +87,29 @@ it('binds both daemon commands to the active server and rejects executable packa
     await expect(commands(name)).rejects.toThrow()
 })
 
-it('returns from billing to the selected server without disclosing login parameters', async () => {
+it('leaves the billing return URL to the selected server without disclosing login parameters', async () => {
   const request = install({})
-  const serverUrl = 'https://team.example.test:9443/mikka'
-  vi.stubGlobal('window', { mikka: { bundled: {}, app: { serverUrl } } })
-  vi.stubGlobal('location', new URL('mikka://app/mikka/settings?intent=private&code=private#token'))
-  request.mockResolvedValueOnce(
-    Response.json({ version: 1, ok: true, result: { url: 'https://billing.stripe.com' } }),
-  )
-  await api.openBillingPortal(workspace.id, 'billing-key')
-  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
-    version: 1,
-    action: 'billing.openBillingPortal',
-    args: [serverUrl + '/settings?view=settings&section=billing', workspace.id],
+  vi.stubGlobal('window', {
+    mikka: { bundled: {}, app: { serverUrl: 'https://team.example.test:9443/mikka' } },
   })
+  vi.stubGlobal('location', new URL('mikka://app/mikka/settings?intent=private&code=private#token'))
+  request.mockResolvedValueOnce(Response.json({ url: 'https://billing.stripe.com/p/session' }))
+  await api.billingSession(workspace.id, { action: 'portal' }, 'billing-key')
+  expect(request.mock.calls[0][0]).toBe('/mikka/api/workspaces/' + workspace.id + '/billing')
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+    action: 'portal',
+    accountWorkspaceId: workspace.id,
+  })
+})
+
+it.each([
+  'https://checkout.stripe.com.example.test/pay',
+  'https://billing.stripe.com/p/session',
+  'http://checkout.stripe.com/pay',
+])('rejects a checkout link outside the payment provider at %s', async (url) => {
+  const request = install({})
+  request.mockResolvedValueOnce(Response.json({ url }))
+  await expect(api.billingSession(workspace.id, { action: 'topup', amount: 25 }, 'key')).rejects.toThrow()
 })
 
 it.each(['/invite/', '/mikka/invite/'])('identifies %s invitation paths on the selected server', (prefix) => {

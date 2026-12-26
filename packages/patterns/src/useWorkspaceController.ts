@@ -62,11 +62,12 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
   const slack = search.app === 'slack'
   const plugin = search.section === 'plugins' && (search.app === 'github' || slack)
   const integrations = settings && (search.section === 'connections' || search.section === 'integrations')
+  const billing = settings && search.section === 'billing'
   const destination =
-    slack && (plugin || integrations) ? (plugin ? search.workspaceId : search.workspace) : undefined
-  // Only the issuing site may resolve a Slack workspace. Null blocks ambiguous links.
+    slack && plugin ? search.workspaceId : (slack && integrations) || billing ? search.workspace : undefined
+  // Only the issuing site may resolve a linked workspace. Null blocks ambiguous links.
   const id = typeof destination === 'string' && !selectedWebServer() ? destination.toLowerCase() : null
-  const slackWorkspace = destination !== undefined && id !== workspace ? id : undefined
+  const linkedWorkspace = destination !== undefined && id !== workspace ? id : undefined
   const navigate = useNavigate()
   useEffect(
     () =>
@@ -81,7 +82,7 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
   const tabs = order.includes(active) ? order : [...order, active]
   const recent = closed.find((id) => !tabs.includes(id))
   useEffect(() => {
-    if (slackWorkspace !== undefined) return
+    if (linkedWorkspace !== undefined) return
     if (!order.includes(active)) {
       setOrder([...order, active])
       return
@@ -91,7 +92,7 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
     } catch {
       // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
     }
-  }, [active, order, scope, slackWorkspace])
+  }, [active, order, scope, linkedWorkspace])
   async function replace(remaining: string[], next: string) {
     if (active !== next) await navigate({ to: '/', search: { view: next }, replace: true })
     const removed = tabs.filter((id) => !remaining.includes(id))
@@ -106,7 +107,7 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
     recent,
     replace,
     settingsSection: plugin ? 'integrations' : search.section,
-    slackWorkspace,
+    linkedWorkspace,
   }
 }
 

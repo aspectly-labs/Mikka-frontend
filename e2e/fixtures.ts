@@ -298,12 +298,80 @@ export function createWave2FixtureState(opts: {
     return route.fulfill({ status, headers: { 'X-Request-Id': nextReqId() }, json: body })
   }
 
+  const billing = {
+    canManagePayments: true,
+    canPurchasePlatform: true,
+    billing: {
+      configured: true,
+      resourceCheckoutAvailable: true,
+      billingModel: 'resource_v1',
+      entitlementPlan: 'pro',
+      entitlementExpiresAt: '2027-01-25T00:00:00.000Z',
+      plan: 'Pro',
+      status: 'active',
+      live: true,
+      seats: 2,
+      members: teamMembers.length,
+      currentPeriodEnd: '2027-01-25T00:00:00.000Z',
+      hasCustomer: true,
+      planPoints: 1850,
+      planPointsLimit: 2000,
+      purchasedPoints: 1250,
+    },
+    credits: {
+      balancePoints: 3100,
+      transactions: [
+        {
+          id: 'tx_1',
+          date: '2026-12-01T00:00:00.000Z',
+          type: 'subscription',
+          points: 2000,
+          amountCents: 2000,
+          currency: 'usd',
+          status: 'succeeded',
+        },
+        {
+          id: 'tx_2',
+          date: '2026-12-10T00:00:00.000Z',
+          type: 'topup',
+          points: 1250,
+          amountCents: 1250,
+          currency: 'usd',
+          status: 'succeeded',
+        },
+      ],
+    },
+  }
   async function handleRest(route: Route, path: string): Promise<boolean> {
     const request = route.request()
     const url = new URL(request.url())
     const method = request.method()
     const ws = opts.getCurrentWorkspace()
 
+    if (path.endsWith('/workspaces/' + ws.id + '/billing')) {
+      if (method === 'POST') {
+        record(request, path)
+        const { action } = request.postDataJSON()
+        await fulfill(route, {
+          url:
+            action === 'portal'
+              ? 'https://billing.stripe.com/p/session/test'
+              : 'https://checkout.stripe.com/c/pay/test',
+        })
+        return true
+      }
+      await fulfill(route, { account: { workspaceId: ws.id }, ...billing })
+      return true
+    }
+    if (path.endsWith('/billing/catalog')) {
+      await fulfill(route, {
+        configured: true,
+        plans: [],
+        creditConversion: { topUpAmountsUsd: [5, 10, 25, 50] },
+        activeOffer: null,
+      })
+      return true
+    }
     if (path.endsWith('/settings/personal')) {
       if (method === 'GET') {
         await fulfill(route, { workspaceId: ws.id, values: personalValues })
@@ -771,60 +839,6 @@ export function createWave2FixtureState(opts: {
       if (idx >= 0) activeBots.splice(idx, 1)
       return { handled: true, result: { id: botId, deleted: true } }
     }
-    if (action === 'billing.getBilling') {
-      return {
-        handled: true,
-        result: {
-          configured: true,
-          resourceCheckoutAvailable: true,
-          billingModel: 'resource_v1',
-          entitlementPlan: 'pro',
-          entitlementExpiresAt: '2027-01-25T00:00:00.000Z',
-          plan: 'Pro',
-          status: 'active',
-          live: true,
-          seats: 2,
-          members: teamMembers.length,
-          currentPeriodEnd: '2027-01-25T00:00:00.000Z',
-          hasCustomer: true,
-          planPoints: 1850,
-          planPointsLimit: 2000,
-          purchasedPoints: 1250,
-        },
-      }
-    }
-    if (action === 'billing.getCreditBilling') {
-      return {
-        handled: true,
-        result: {
-          balancePoints: 3100,
-          transactions: [
-            {
-              id: 'tx_1',
-              date: '2026-12-01T00:00:00.000Z',
-              type: 'subscription',
-              points: 2000,
-              amountCents: 2000,
-              currency: 'usd',
-              status: 'succeeded',
-            },
-            {
-              id: 'tx_2',
-              date: '2026-12-10T00:00:00.000Z',
-              type: 'topup',
-              points: 1250,
-              amountCents: 1250,
-              currency: 'usd',
-              status: 'succeeded',
-            },
-          ],
-        },
-      }
-    }
-    if (action === 'billing.openBillingPortal') {
-      record(request, path, action)
-      return { handled: true, result: { url: 'https://billing.stripe.com/p/session/test' } }
-    }
     if (action === 'usage.getUsage') {
       const [month] = args as [string]
       return {
@@ -942,6 +956,7 @@ export function createWave2FixtureState(opts: {
 
   return {
     mutations,
+    billing,
     handleRest,
     handleRpc,
     getPersonalValues: () => personalValues,
