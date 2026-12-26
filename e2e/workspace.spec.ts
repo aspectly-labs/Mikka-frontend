@@ -203,6 +203,7 @@ async function mockWorkspace(
       for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread', id, rev: auto ? 1 : 2 }))
     }
     const responses: Record<string, unknown> = {
+      'desktop.bootstrap': { daemonPackageName: '@company/mikka' },
       'agents.listDevices': [
         {
           id: directoryId,
@@ -1539,6 +1540,16 @@ test('Capy grouped L2/L3 Settings has strictly wired sections, clean search & mo
   await expect(page.getByText('开发机')).toBeVisible()
   await expect(page.getByText(/设备 Codex/)).toBeVisible()
   await expect(page.getByText(/执行器/)).toHaveCount(0)
+  await button(page, '添加设备').click()
+  const setup = page.getByRole('dialog', { name: '添加设备' })
+  const server = new URL(page.url()).origin + '/mikka'
+  await expect(setup.locator('code')).toHaveText([
+    'npm install --global @company/mikka',
+    `mikka daemon login --server '${server}'`,
+    `mikka daemon --server '${server}'`,
+  ])
+  await setup.getByRole('button', { name: '完成', exact: true }).click()
+  await expect(setup).toHaveCount(0)
 
   await groups.getByRole('button', { name: '工作区常规', exact: true }).click()
   await expect(page.getByRole('button', { name: /研发工作区/ })).toBeVisible()

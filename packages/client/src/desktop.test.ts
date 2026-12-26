@@ -70,6 +70,23 @@ it('opens only the selected server’s integration settings or pending GitHub co
   expect(openExternal).toHaveBeenCalledTimes(4)
 })
 
+it('binds both daemon commands to the active server and rejects executable package settings', async () => {
+  const request = install({})
+  const serverUrl = 'https://team.example.test:9443/mikka'
+  vi.stubGlobal('window', { mikka: { bundled: {}, app: { serverUrl } } })
+  const commands = (daemonPackageName: string) => {
+    request.mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { daemonPackageName } }))
+    return api.daemonCommands(new AbortController().signal)
+  }
+  expect(await commands('@aspectlylabs/mikka')).toEqual([
+    'npm install --global @aspectlylabs/mikka',
+    `mikka daemon login --server '${serverUrl}'`,
+    `mikka daemon --server '${serverUrl}'`,
+  ])
+  for (const name of ['--registry=other', 'mikka; echo unsafe', '$(unsafe)'])
+    await expect(commands(name)).rejects.toThrow()
+})
+
 it('returns from billing to the selected server without disclosing login parameters', async () => {
   const request = install({})
   const serverUrl = 'https://team.example.test:9443/mikka'

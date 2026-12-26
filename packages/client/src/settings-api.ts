@@ -13,6 +13,20 @@ const botInstructionsPath = (botId: string, workspaceId: string) =>
 
 // Wave 2 — Personal Settings, Bot CRUD, Connections, Billing/Usage, Members, Skills & MCP
 export const settingsApi = {
+  async daemonCommands(signal: AbortSignal) {
+    const { daemonPackageName } = await rpc(
+      z.object({
+        daemonPackageName: z.string().check(z.regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/)),
+      }),
+      'desktop.bootstrap',
+      [],
+      signal,
+    )
+    const origin = serverOrigin()
+    if (!/^https?:\/\/[^'/]+$/.test(origin)) throw new Error('Invalid server origin')
+    const flag = " --server '" + origin + "/mikka'"
+    return ['npm install --global ' + daemonPackageName, 'mikka daemon login' + flag, 'mikka daemon' + flag]
+  },
   invitation: async (organization: boolean, token: string, signal: AbortSignal) =>
     organization
       ? rest(
