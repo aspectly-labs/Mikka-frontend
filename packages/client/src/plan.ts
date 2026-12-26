@@ -1,4 +1,5 @@
 import * as z from 'zod/mini'
+import { revisions } from './contracts'
 
 const status = z.enum(['backlog', 'todo', 'doing', 'review', 'done', 'canceled', 'duplicate'])
 export const issuePriority = z.enum(['urgent', 'high', 'normal', 'low'])
@@ -85,6 +86,7 @@ export const tasks = (workspace: string) =>
   z.object({
     workspaceId: z.literal(workspace),
     reset: z.boolean(),
+    live: z.optional(z.object({ revisions })),
     next: z.nullable(cursor),
     items: z.array(
       z.object({
@@ -99,6 +101,8 @@ export const tasks = (workspace: string) =>
       }),
     ),
   })
+
+export type TaskPage = z.infer<ReturnType<typeof tasks>>
 
 export const states = z.object({
   states: z.array(

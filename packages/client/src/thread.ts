@@ -1,5 +1,5 @@
 import * as z from 'zod/mini'
-import type { Message } from './contracts'
+import { revisions, type Message } from './contracts'
 import { ApiError } from './error'
 
 // Keep the transport cursor intact even on pages containing only Bot chats.
@@ -139,7 +139,7 @@ export const detail = z.pipe(
       live: z.optional(
         z.object({
           runs: z.array(z.object({ id: z.string(), workspaceId: z.nullable(z.string()) })),
-          revisions: z.optional(z.record(z.string(), z.number())),
+          revisions,
         }),
       ),
       historyPage: z.object({

@@ -1,4 +1,5 @@
-import type { Detail } from '@mikka/client'
+import type { Detail, TaskPage } from '@mikka/client'
+import type { InfiniteData } from '@tanstack/react-query'
 
 export type WorkspaceLiveEvent = { kind: string; id: string; rev?: number }
 
@@ -47,11 +48,19 @@ function matchesIssueOrFactoryEvent(event: WorkspaceLiveEvent) {
   )
 }
 
+export type TaskList = InfiniteData<Pick<TaskPage, 'workspaceId' | 'live' | 'reset'>>
+
+function covers(live: TaskPage['live'], event: WorkspaceLiveEvent) {
+  const held = live?.revisions?.[event.kind + ':' + event.id] ?? 0
+  return !!event.rev && Number.isSafeInteger(held) && held >= event.rev
+}
+
 export function shouldInvalidateWorkspaceQuery({
   queryKey,
   scope,
   workspace,
   events,
+  getTaskList,
   getThreadDetail,
   findThreadDetailByRun,
 }: {
@@ -59,6 +68,7 @@ export function shouldInvalidateWorkspaceQuery({
   scope: string
   workspace: string
   events: readonly WorkspaceLiveEvent[]
+  getTaskList: () => TaskList | undefined
   getThreadDetail: (id: unknown) => Detail | undefined
   findThreadDetailByRun: (id: unknown) => Detail | undefined
 }): boolean {
@@ -67,8 +77,17 @@ export function shouldInvalidateWorkspaceQuery({
   if (!events.length) return true
   if (key === 'devices') return events.some((e) => e.kind === 'device_list')
   if (key === 'tasks' && id && events.some((e) => e.id === id && ISSUE_DETAIL_KINDS.has(e.kind))) return true
-  if (key === 'tasks' || key === 'states')
-    return events.some((e) => e.kind === 'issue_list' || e.kind === 'workspace_settings')
+  if (key === 'tasks' || key === 'states') {
+    const list = key === 'tasks' && queryKey.length === 2 ? getTaskList() : undefined
+    return events.some((event) => {
+      if (event.kind !== 'issue_list') return event.kind === 'workspace_settings'
+      if (!list?.pages.length || list.pages.length !== list.pageParams.length) return true
+      for (const page of list.pages) {
+        if (page?.workspaceId !== workspace || page.reset || !covers(page.live, event)) return true
+      }
+      return false
+    })
+  }
   if (key === 'schedules' || key === 'automationDetail') return events.some((e) => e.kind === 'schedule_list')
   if (key === 'automationHistory')
     return events.some((e) => ['schedule_list', 'task_run_list', 'issue_list'].includes(e.kind))
@@ -121,8 +140,6 @@ export function shouldInvalidateWorkspaceQuery({
   if (key !== 'thread' && key !== 'pulls') return false
   const detail = getThreadDetail(id)
   return events.some(
-    (e) =>
-      matchesThreadEvent(e, id, workspace, detail) &&
-      (key !== 'thread' || !e.rev || (detail?.live?.revisions?.[e.kind + ':' + e.id] ?? 0) < e.rev),
+    (e) => matchesThreadEvent(e, id, workspace, detail) && (key !== 'thread' || !covers(detail?.live, e)),
   )
 }

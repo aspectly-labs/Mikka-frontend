@@ -11,7 +11,7 @@ import {
   SNAPSHOT_TEMPLATE_OPTIONS,
   snapshotStateLabel,
 } from './EnvironmentList'
-import { shouldInvalidateWorkspaceQuery, type WorkspaceLiveEvent } from './liveInvalidation'
+import { shouldInvalidateWorkspaceQuery, type TaskList, type WorkspaceLiveEvent } from './liveInvalidation'
 
 const ENV_PROD: Environment = {
   id: '00000000-0000-4000-8000-000000000090',
@@ -163,15 +163,42 @@ describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
   const scheduleId = '00000000-0000-4000-8000-000000000505'
   const detail = makeThreadDetail(workspace, threadId, runId)
 
-  const check = (queryKey: readonly unknown[], events: WorkspaceLiveEvent[]) =>
+  const check = (queryKey: readonly unknown[], events: WorkspaceLiveEvent[], list?: TaskList) =>
     shouldInvalidateWorkspaceQuery({
       queryKey,
       scope,
       workspace,
       events,
+      getTaskList: () => list,
       getThreadDetail: (id) => (id === threadId ? detail : undefined),
       findThreadDetailByRun: (id) => (id === runId ? detail : undefined),
     })
+
+  it('requires every cached task page to cover every home and selected-workspace list event', () => {
+    const query = [scope, 'tasks']
+    const events = [workspace, 'home'].map((id) => ({ kind: 'issue_list', id, rev: 2 }))
+    const page = {
+      workspaceId: workspace,
+      reset: false,
+      live: { revisions: { 'issue_list:ws-1': 2, 'issue_list:home': 3 } },
+    }
+    const list = { pages: [page, page], pageParams: [null, 'next'] }
+    expect(check(query, events, list)).toBe(false)
+    for (const partial of [
+      { ...list, pages: [page] },
+      { ...list, pages: [page, { ...page, reset: true }] },
+      { ...list, pages: [page, { ...page, live: undefined }] },
+      { ...list, pages: [{ ...page, workspaceId: 'other' }, page] },
+      { ...list, pages: [{ ...page, live: { revisions: { 'issue_list:ws-1': 2 } } }, page] },
+    ])
+      expect(check(query, events, partial)).toBe(true)
+    expect(check(query, events)).toBe(true)
+    expect(check(query, [], list)).toBe(true)
+    expect(check(query, [{ kind: 'issue_list', id: workspace }], list)).toBe(true)
+    expect(check(query, [...events, { kind: 'workspace_settings', id: workspace }], list)).toBe(true)
+    expect(check([...query, issueId], events, list)).toBe(true)
+    expect(check([scope, 'states'], events, list)).toBe(true)
+  })
 
   it('rejects queries belonging to a different workspace scope', () => {
     expect(check(['mikka:user-1:ws-other', 'environmentSnapshot', ENV_PROD.id, 'claude'], [])).toBe(false)
