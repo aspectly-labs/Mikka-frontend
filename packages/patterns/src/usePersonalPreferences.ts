@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, serverLink, type Account, type PersonalSettingsPatch } from '@mikka/client'
 
@@ -29,6 +29,12 @@ export function useMedia(query: string) {
   }, [query])
   return matches
 }
+
+export const messageKeys = {
+  enter: ['Enter', 'Shift+Enter'],
+  modEnter: ['Cmd/Ctrl+Enter', 'Enter'],
+} as const
+export const SendKeyContext = createContext<keyof typeof messageKeys>('enter')
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type ChatFont = 'default' | 'sans' | 'system' | 'readable'
@@ -246,6 +252,9 @@ export function usePersonalPreferences(scope?: string, account?: Account) {
     retry: false,
   })
   const values = query.data?.values
+  // A missing preference on older servers means Enter. Never guess Enter while loading or on failure.
+  const sendKey: keyof typeof messageKeys =
+    values && !query.error && (!values.sendKey || values.sendKey.value === 'enter') ? 'enter' : 'modEnter'
   const synced = values?.appearanceSync?.value === true
   const [confirmedTheme, confirmedFont, confirmedDiff, theme, chatFont, diffView, shortcuts] =
     resolvePreferences(values, local, synced, optimistic)
@@ -313,6 +322,7 @@ export function usePersonalPreferences(scope?: string, account?: Account) {
     chatFont,
     diffView,
     shortcuts,
+    sendKey,
     setTheme,
     setChatFont,
     setDiffView,

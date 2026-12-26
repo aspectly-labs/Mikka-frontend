@@ -16,6 +16,7 @@ import {
   type PersonalPreferencesController,
   type ShortcutAction,
 } from '../controls'
+import { messageKeys } from '../usePersonalPreferences'
 
 const Servers = lazy(() => import('../Servers'))
 
@@ -31,8 +32,8 @@ const DIFF_OPTIONS: readonly [DiffView, string][] = [
   ['split', '分栏对比'],
 ]
 
-const BUILTIN_SHORTCUTS: readonly [string, string][] = [
-  ['Enter / Shift+Enter', '发送消息 / 换行'],
+const builtinShortcuts = (sendKey: keyof typeof messageKeys) => [
+  [messageKeys[sendKey].join(' / '), '发送消息 / 换行'],
   ['/ · @', '命令菜单 · 提及 Bot'],
   ['ArrowLeft / Right', '切换标签页或子菜单'],
   ['Shift + Arrow', '调整标签页顺序'],
@@ -326,7 +327,7 @@ export function ShortcutsPanel({ preferences }: { preferences: PersonalPreferenc
       <div className="flex flex-col gap-2">
         <h2 className="text-sm font-medium">内置导航键</h2>
         <div className="flex flex-col divide-y rounded-xl border bg-card">
-          {BUILTIN_SHORTCUTS.map(([keys, desc]) => (
+          {builtinShortcuts(preferences.sendKey).map(([keys, desc]) => (
             <div key={keys} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
               <span>{desc}</span>
               <code className="rounded-md bg-muted px-2 py-1 text-xs">{keys}</code>
