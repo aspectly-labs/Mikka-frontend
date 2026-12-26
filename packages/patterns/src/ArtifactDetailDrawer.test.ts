@@ -357,6 +357,19 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     expect(anchors).toHaveLength(1)
     expect(anchors[0].props).toMatchObject({ href: downloadUrl, download: true })
     expect(anchors[0].props?.target).toBeUndefined()
+    vi.stubGlobal('window', { mikka: { app: { serverUrl: 'https://work.example/mikka' } } })
+    const shared = '/public/frame'
+    const publicNodes: ElementNode[] = []
+    walkElements(
+      ArtifactHtmlPreview({ title: '公开产物', shared: true, frameUrl: shared, downloadUrl: null }),
+      (el) => publicNodes.push(el),
+    )
+    expect(publicNodes.find((el) => el.type === 'a')?.props).toMatchObject({
+      href: 'https://work.example' + shared,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    })
+    expect(publicNodes.find((el) => el.type === 'iframe')?.props?.src).toBe(shared)
   })
 
   it('strips markdown images and neutralizes unsafe links', () => {

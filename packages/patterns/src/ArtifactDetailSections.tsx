@@ -204,8 +204,10 @@ export function ArtifactHtmlPreview({
   title,
   frameUrl,
   downloadUrl,
+  shared = false,
 }: {
   title: string
+  shared?: boolean
   frameUrl: string | null
   downloadUrl: string | null
 }) {
@@ -216,12 +218,14 @@ export function ArtifactHtmlPreview({
       </p>
     )
   }
+  const external =
+    !isDesktop() || !frameUrl.startsWith('/') ? frameUrl : shared ? serverOrigin() + frameUrl : null
   return (
     <div data-slot="artifact-html-preview" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {(!isDesktop() || !frameUrl.startsWith('/')) && (
+        {external && (
           <a
-            href={frameUrl}
+            href={external}
             target="_blank"
             rel="noopener noreferrer"
             data-slot="button"

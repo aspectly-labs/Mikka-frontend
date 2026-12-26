@@ -411,7 +411,7 @@ export function SharedArtifact({ token }: { token: string }) {
               <ArtifactMarkdownReader content={data.markdown} />
             </article>
           ) : (
-            <ArtifactHtmlPreview title={data.title} frameUrl={data.frameUrl} downloadUrl={null} />
+            <ArtifactHtmlPreview shared title={data.title} frameUrl={data.frameUrl} downloadUrl={null} />
           )}
         </>
       ) : (

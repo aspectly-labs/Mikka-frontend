@@ -105,6 +105,14 @@ function WorkspaceSession() {
       return current
     },
   })
+  // Main can start offline while Chromium already reports that it is online.
+  const { isError, refetch } = session
+  useEffect(() => {
+    if (!isDesktop() || !isError) return
+    const retry = () => void refetch({ cancelRefetch: false })
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [isError, refetch])
   const account = session.data
   const setup = localDeviceSetup()
   const { mutate: register } = useMutation({ mutationKey: ['localDeviceSetup'], mutationFn: setup })
