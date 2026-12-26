@@ -1,16 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  api,
-  ApiError,
-  artifactDownloadUrl,
-  artifactFrameUrl,
-  artifactsApi,
-  isUpgradeRequired,
-  pullDetailApi,
-} from './index'
-import { artifactDetail, createdArtifactShare, savedArtifactVersion } from './artifacts-api'
+import { api, ApiError, artifactDownloadUrl, artifactFrameUrl, isUpgradeRequired } from './index'
+import { artifactDetail, artifactsApi, createdArtifactShare, savedArtifactVersion } from './artifacts-api'
 import {
   pullDetail,
+  pullDetailApi,
   pullIssueCommentResult,
   pullLifecycleResult,
   pullMergeResult,

@@ -14,7 +14,7 @@ const invalidation = z.strictObject({
   id: z.guid(),
   rev: z.optional(z.int().check(z.positive())),
 })
-export type EventKey = z.infer<typeof invalidation>
+type EventKey = z.infer<typeof invalidation>
 export type Connection = 'connecting' | 'offline' | 'connected' | 'unavailable'
 
 function parseInvalidationEvent(raw: unknown): EventKey | null {
@@ -33,6 +33,13 @@ function parseInvalidationEvent(raw: unknown): EventKey | null {
 type LiveCallbacks = { open(): void; message(data: unknown): void; close(): void }
 type LiveConnection = { expiresAt: number; ping(): void; close(): void }
 
+const desktopTicket = z.nullable(
+  z.union([
+    z.object({ id: z.string().check(z.minLength(1)), expiresAt: z.number() }),
+    z.object({ status: z.union([z.literal(401), z.literal(403)]) }),
+  ]),
+)
+
 async function prepare(
   workspace: string,
   signal: AbortSignal,
@@ -41,8 +48,9 @@ async function prepare(
   const host = desktop()
   if (host) {
     const { live } = host
-    const handle = await live.prepare(workspace)
+    const handle = desktopTicket.parse(await live.prepare(workspace))
     if (!handle) return null
+    if ('status' in handle) throw new ApiError(handle.status, 'live_ticket_denied')
     const { id, expiresAt } = handle
     if (signal.aborted) {
       await live.close(id)
@@ -181,6 +189,7 @@ export function watchWorkspace(
       socket = connection
       renewal = window.setTimeout(connection.close, Math.max(1, connection.expiresAt - Date.now()))
     } catch (error) {
+      if (signal.aborted) return
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         state('unavailable')
         refresh([])

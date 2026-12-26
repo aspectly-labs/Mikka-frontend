@@ -92,6 +92,7 @@ async function mockWorkspace(
     chatEnabled?: boolean
     withExtraBot?: boolean
     linearEnabled?: boolean
+    threadStatus?: string
   },
 ) {
   const team = teamWorkspace
@@ -299,7 +300,7 @@ async function mockWorkspace(
           continuation,
           detail: { name: '校对文档' },
           ownedByCurrentUser: true,
-          status: 'succeeded',
+          status: options?.threadStatus ?? 'succeeded',
           stopping: false,
           replyAvailable: true,
           prompt: options?.prompt ?? '检查文档内容',
@@ -333,6 +334,9 @@ async function mockWorkspace(
     inboxScopes: wave2.inboxScopes,
     sockets,
     finishReply,
+    finishRun: () => {
+      continuation = { id: continuationId, status: 'succeeded', stopping: false }
+    },
     wave2,
     expire: () => {
       signedIn = false
@@ -3956,4 +3960,84 @@ test('Bot citations use current task access without rewriting links or code', as
   await expect(older).toBeVisible()
   await expect(link).toBeVisible()
   await expect(log).toContainText('检查 发布清单 和 **生产检查**，线程不可用')
+})
+
+test('failed thread retry clears 执行失败 on the same thread without duplicating work items and resets stale reply/stop errors on edit', async ({
+  page,
+}) => {
+  const { finishReply, finishRun } = await mockWorkspace(page, true, undefined, { threadStatus: 'failed' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const aborted = new Set<string>()
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action } = route.request().postDataJSON()
+    if ((action === 'agents.replyToThread' || action === 'agents.stopThread') && !aborted.has(action)) {
+      aborted.add(action)
+      if (action === 'agents.stopThread') finishRun()
+      return route.abort('aborted')
+    }
+    return route.fallback()
+  })
+  await page.goto('/?view=thread%3A' + id)
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const failedAlert = page.getByRole('alert').filter({ hasText: '执行失败' })
+  const rpcError = page.getByRole('alert').filter({ hasText: '连接失败，请重试' })
+  const editor = page.getByLabel('消息', { exact: true })
+  await expect(failedAlert).toBeVisible()
+  await expect(nav.getByText('校对文档', { exact: true })).toHaveCount(1)
+
+  await editor.fill('初次重试')
+  await button(page, '发送').click()
+  await expect(rpcError).toBeVisible()
+  await editor.fill('继续修复并重试')
+  await expect(rpcError).toHaveCount(0)
+  await expect(failedAlert).toBeVisible()
+
+  finishReply()
+  await button(page, '发送').click()
+  await expect(failedAlert).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: '处理中…' })).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+  await expect(nav.getByText('校对文档', { exact: true })).toHaveCount(1)
+
+  await button(page, '停止').click()
+  await expect(rpcError).toBeVisible()
+  await expect(editor).toBeEditable()
+  await editor.fill('补充下一步')
+  await expect(rpcError).toHaveCount(0)
+})
+
+test('live ticket 403 revocation triggers refresh([]) and clears revoked thread UI cleanly', async ({
+  page,
+}) => {
+  const { sockets } = await mockWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + id)
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const tab = page.locator('[data-slot="workspace-tab"]').filter({ hasText: '校对文档' })
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await expect(tab).toBeVisible()
+  await expect(nav.getByText('校对文档', { exact: true })).toBeVisible()
+  await expect.poll(() => sockets.size).toBe(1)
+
+  let ticket403Calls = 0
+  await page.route('**/mikka/api/live/ticket**', (route) => {
+    ticket403Calls++
+    return route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'agents.getIssueThread')
+      return route.fulfill({ status: 403, json: { error: { code: 'workspaceAccessDenied' } } })
+    if (action === 'task-runs.listConversations')
+      return route.fulfill({ json: { version: 1, ok: true, result: { items: [], cursor: null } } })
+    return route.fallback()
+  })
+
+  for (const socket of sockets) socket.close()
+  await expect.poll(() => ticket403Calls).toBe(1)
+  await expect(page.getByText('检查文档内容')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toContainText('没有此工作区的访问权限')
+  await expect(tab).toHaveCount(0)
+  await expect(nav.getByText('校对文档', { exact: true })).toHaveCount(0)
+  expect(ticket403Calls).toBe(1)
 })

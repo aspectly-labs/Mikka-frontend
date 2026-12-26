@@ -28,6 +28,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md), [DESIGN.md](DESIGN.md), [ADR 0001](docs
 - Minimize abstractions and dependencies. Professional specialist libraries are permitted after review; no unnecessary microfrontend/docking platform, custom UI engine or broad install of unneeded packages.
 - Maintain public boundaries: no secret values, private hosted source, internal deployment credentials, real user data or unlicensed competitor screenshots.
 - Do not modify gates, allowlists, expected snapshots or tests merely to make a change pass. Changes to governance require separate justified review.
+- Continuously record unspecified taste and design decisions made during implementation—including alternatives considered and rationale—and present this decision list on delivery.
 
 ## Anti-bloat & boundary discipline
 

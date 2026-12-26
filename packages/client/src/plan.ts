@@ -161,7 +161,6 @@ export const savedTask = (expectedId?: string) =>
       metadata: z.optional(z.object({ assignee: owner, delegate: owner })),
     }),
   })
-export type SavedTaskResult = z.infer<ReturnType<typeof savedTask>>
 
 export const priorityChangedTask = (id: string, priority: IssuePriority) =>
   z.object({
@@ -171,13 +170,11 @@ export const priorityChangedTask = (id: string, priority: IssuePriority) =>
       revision: z.int().check(z.positive()),
     }),
   })
-export type PriorityChangedTaskResult = z.infer<ReturnType<typeof priorityChangedTask>>
 
 // Issue linked threads (`agents.pollIssueThreads`)
-export const issueThreadQuestion = z.enum(['waiting', 'resuming'])
-export type IssueThreadQuestion = z.infer<typeof issueThreadQuestion>
+const issueThreadQuestion = z.enum(['waiting', 'resuming'])
 
-export const issueThread = z.object({
+const issueThread = z.object({
   id: z.uuid(),
   threadId: z.nullish(z.uuid()),
   latestRunId: z.uuid(),
@@ -214,7 +211,6 @@ export const issueThreads = z.object({
   threads: z.array(issueThread),
   live: z.optional(z.object({ workspaceId: z.nullable(z.uuid()) })),
 })
-export type IssueThreadsResult = z.infer<typeof issueThreads>
 
 // Automations (`automations.*`): preserve full backend definition contract via looseObject so edits never drop persisted fields.
 const scheduleTiming = z.looseObject({
@@ -304,9 +300,8 @@ export type NewSchedule = {
 export const automationDetail = z.object({
   automation: z.nullable(schedule),
 })
-export type AutomationDetailResult = z.infer<typeof automationDetail>
 
-export const automationOccurrenceStatus = z.enum([
+const automationOccurrenceStatus = z.enum([
   'pending',
   'running',
   'succeeded',
@@ -316,7 +311,7 @@ export const automationOccurrenceStatus = z.enum([
 ])
 export type AutomationOccurrenceStatus = z.infer<typeof automationOccurrenceStatus>
 
-export const automationOccurrence = z.object({
+const automationOccurrence = z.object({
   id: z.uuid(),
   due_at: wireTimestamp,
   started_at: z.nullable(wireTimestamp),
@@ -327,17 +322,14 @@ export const automationOccurrence = z.object({
   error: z.nullable(z.string()),
   result: z.optional(z.unknown()),
 })
-export type AutomationOccurrence = z.infer<typeof automationOccurrence>
 
 export const automationHistory = z.object({
   occurrences: z.array(automationOccurrence),
 })
-export type AutomationHistory = z.infer<typeof automationHistory>
 
 export const automationPinResult = z.object({
   pinned: z.boolean(),
 })
-export type AutomationPinResult = z.infer<typeof automationPinResult>
 
 export type AutomationTimingInput = (
   | { kind: 'manual' }

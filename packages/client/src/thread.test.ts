@@ -132,3 +132,29 @@ it('acknowledges only the run and exact server watermark and manual-unread revis
     expect(detail.safeParse({ ...view, readReceipts: [{ ...receipt, revision: -1 }] }).success).toBe(false)
   }
 })
+
+it('overrides a failed root run only when continuation matches latestRunId', () => {
+  const retryRunId = crypto.randomUUID()
+  const parse = (
+    latestRunId: string,
+    continuation: { id: string; status: string; stopping: boolean } | null,
+  ) =>
+    detail.parse({
+      ...view,
+      thread: { ...view.thread, status: 'failed', stopping: false, latestRunId, continuation },
+    }).thread
+
+  expect(parse(retryRunId, { id: retryRunId, status: 'running', stopping: true })).toMatchObject({
+    status: 'running',
+    stopping: true,
+  })
+  expect(parse(retryRunId, { id: retryRunId, status: 'succeeded', stopping: false })).toMatchObject({
+    status: 'succeeded',
+    stopping: false,
+  })
+  expect(parse(retryRunId, { id: crypto.randomUUID(), status: 'succeeded', stopping: true })).toMatchObject({
+    status: 'failed',
+    stopping: false,
+  })
+  expect(parse(id, null).status).toBe('failed')
+})

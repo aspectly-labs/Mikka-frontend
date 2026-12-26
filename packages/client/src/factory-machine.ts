@@ -273,8 +273,7 @@ export const threadMachineData = o({
 })
 export type ThreadMachineData = Infer<typeof threadMachineData>
 
-export const threadMachineActionKind = en(['pause', 'resume', 'end', 'refresh_runtime', 'setup_rerun'])
-export type ThreadMachineActionKind = Infer<typeof threadMachineActionKind>
+export type ThreadMachineActionKind = 'pause' | 'resume' | 'end' | 'refresh_runtime' | 'setup_rerun'
 
 export type ThreadMachineActionBody = {
   action: ThreadMachineActionKind
