@@ -5,7 +5,7 @@
     "build": {
       "env": ["MIKKA_PUBLIC_TURNSTILE_SITE_KEY", "MIKKA_WEB_BASE"],
       "dependsOn": ["^build"],
-      "outputs": ["dist/**"]
+      "cache": false
     },
     "check": { "dependsOn": ["^check"] },
     "dev": {
