@@ -133,7 +133,7 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
     if (account?.currentAccountId && setup) register()
   }, [account?.currentAccountId, register, setup])
   const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : undefined
-  const preferences = usePersonalPreferences(scope, account?.workspace.id)
+  const preferences = usePersonalPreferences(scope, account ?? undefined)
   const failure = session.error && (
     <main className="p-6">
       <Notice error={session.error} retry={session.refetch} />

@@ -34,7 +34,14 @@ export function createWave2FixtureState(opts: {
     string,
     { value: string | number | boolean | string[]; source: 'personal' | 'workspace' | 'default' }
   > => ({
+    appearanceSync: { value: true, source: 'default' },
     appearanceColorScheme: { value: 'system', source: 'default' },
+    appearanceTheme: { value: 'mikka', source: 'default' },
+    appearanceAccentColor: { value: '#2365db', source: 'default' },
+    appearanceBackgroundEffect: { value: 'colorful', source: 'default' },
+    codeFontSize: { value: 'default', source: 'default' },
+    diffColors: { value: 'redGreen', source: 'default' },
+    hiddenFiles: { value: 'generated', source: 'default' },
     chatFont: { value: 'default', source: 'default' },
     diffView: { value: 'unified', source: 'default' },
     'keyboardShortcuts.search.open': { value: 'Mod+KeyK', source: 'default' },
@@ -334,12 +341,9 @@ export function createWave2FixtureState(opts: {
       record(request, path)
       const { group } = request.postDataJSON() as { group: string }
       const defs = defaultSettings()
-      if (group === 'appearance') {
-        for (const k of ['appearanceColorScheme', 'chatFont', 'diffView']) personalValues[k] = defs[k]
-      } else if (group === 'keyboard_shortcuts') {
-        for (const k of Object.keys(defs)) {
-          if (k.startsWith('keyboardShortcuts.')) personalValues[k] = defs[k]
-        }
+      for (const [key, value] of Object.entries(defs)) {
+        const fieldGroup = key.startsWith('keyboardShortcuts.') ? 'keyboard_shortcuts' : 'appearance'
+        if (fieldGroup === group) personalValues[key] = value
       }
       await fulfill(route, { workspaceId: ws.id, values: personalValues })
       return true

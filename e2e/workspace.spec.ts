@@ -1764,6 +1764,121 @@ test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal
   await accessible(page)
 })
 
+test('device appearance follows the server and account across workspaces and failed reads', async ({
+  page,
+}) => {
+  const { wave2, expire } = await mockWorkspace(page)
+  wave2.getPersonalValues().appearanceSync = { value: false, source: 'personal' }
+  await page.emulateMedia({ colorScheme: 'light' })
+  const root = page.locator('html')
+  const reset = button(page, '恢复默认外观')
+  await page.goto('/?view=settings&section=appearance')
+  await expect(reset).toBeEnabled()
+  await button(page, '深色').click()
+  await expect(root).toHaveClass(/dark/)
+
+  const switcher = '**/mikka/api/workspace/switcher'
+  let accountId = user
+  await page.route(switcher, (route) =>
+    route.fulfill({
+      json: {
+        currentAccountId: accountId,
+        workspace: teamWorkspace,
+        accounts: [{ id: accountId, email: 'owner@example.test', choices: [teamWorkspace] }],
+      },
+    }),
+  )
+  await page.reload()
+  await expect(reset).toBeEnabled()
+  await expect(root).toHaveClass(/dark/)
+  accountId = '00000000-0000-4000-8000-000000000022'
+  await page.reload()
+  await expect(reset).toBeEnabled()
+  await expect(root).not.toHaveClass(/dark/)
+  await page.unroute(switcher)
+  await page.route('**/mikka/api/settings/personal?*', (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  })
+  await page.reload()
+  await expect(reset).toBeDisabled()
+  await expect(root).toHaveClass(/dark/)
+  await page.reload()
+  await expect(reset).toBeEnabled()
+  await expect(root).toHaveClass(/dark/)
+  await page.addInitScript((id) => {
+    if (location.hash !== '#remote') return
+    Reflect.set(
+      window,
+      Symbol.for('mikka.web.server-transport'),
+      Object.assign(() => true, {
+        siteLinkKind: () => null,
+        liveAllowed: () => true,
+        getSnapshot: () => ({ version: 2, account: { server: 'https://other.example/mikka', user: { id } } }),
+        getServers: () => [],
+        subscribe: () => () => undefined,
+      }),
+    )
+  }, user)
+  await page.goto('/settings?section=appearance#remote')
+  await expect(reset).toBeEnabled()
+  await expect(root).not.toHaveClass(/dark/)
+  expire()
+  await page.goto('/')
+  await expect(page.getByLabel('邮箱')).toBeVisible()
+  await expect(root).not.toHaveClass(/dark/)
+})
+
+for (const sync of [true, false]) {
+  test(`appearance reset only touches visible fields and respects sync=${sync}`, async ({ page }) => {
+    const { wave2 } = await mockWorkspace(page)
+    const stored = wave2.getPersonalValues()
+    const hidden = {
+      appearanceTheme: { value: 'oled', source: 'personal' as const },
+      appearanceAccentColor: { value: '#7aa2ff', source: 'personal' as const },
+      appearanceSync: { value: sync, source: 'personal' as const },
+    }
+    Object.assign(stored, hidden, {
+      appearanceColorScheme: { value: 'light', source: 'personal' },
+      chatFont: { value: 'sans', source: 'personal' },
+      diffView: { value: 'split', source: 'personal' },
+    })
+    const root = page.locator('html')
+    const reset = button(page, '恢复默认外观')
+    await page.goto('/?view=settings&section=appearance')
+    await expect(reset).toBeEnabled()
+    await button(page, '深色').click()
+    await expect(root).toHaveClass(/dark/)
+    await expect(reset).toBeEnabled()
+    await page.reload()
+    await expect(reset).toBeEnabled()
+    await expect(root).toHaveClass(/dark/)
+    expect(stored.appearanceColorScheme.value).toBe(sync ? 'dark' : 'light')
+    expect(wave2.mutations.filter((m) => m.path.endsWith('/settings/personal'))).toHaveLength(sync ? 1 : 0)
+
+    await page.route(
+      '**/mikka/api/settings/personal?*',
+      (route) =>
+        route.fulfill({
+          status: 500,
+          headers: { 'X-Request-Id': 'req_reset_500' },
+          json: { error: 'internal' },
+        }),
+      { times: 1 },
+    )
+    await reset.click()
+    await expect(button(page, '复制请求编号')).toContainText('req_reset_500')
+    await expect(root).toHaveClass(/dark/)
+    await expect(root).toHaveAttribute('data-chat-font', 'sans')
+    await reset.click()
+    await expect(button(page, '系统')).toHaveAttribute('aria-pressed', 'true')
+    await expect(root).toHaveAttribute('data-chat-font', 'default')
+    await expect(root).toHaveAttribute('data-diff-view', 'unified')
+    expect(stored).toMatchObject(hidden)
+    expect(stored.appearanceColorScheme.value).toBe(sync ? 'system' : 'light')
+    expect(wave2.mutations.some((m) => m.path.endsWith('/settings/personal/reset'))).toBe(false)
+  })
+}
+
 test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollback, and live Keyboard Shortcuts (incl. Cmd+K everywhere)', async ({
   page,
 }) => {
