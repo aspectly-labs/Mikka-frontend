@@ -10,6 +10,7 @@ const directory = z.object({
 const roster = z.object({
   members: z.array(z.object({ userId: z.string(), name: z.string(), email: z.string(), role })),
 })
+const expiresAt = z.iso.datetime({ offset: true })
 const invitations = z.object({
   invitations: z.array(
     z.object({
@@ -17,7 +18,7 @@ const invitations = z.object({
       email: z.string(),
       role: memberRole,
       status: z.enum(['pending', 'accepted', 'revoked']),
-      expiresAt: z.iso.datetime({ offset: true }),
+      expiresAt,
     }),
   ),
 })
@@ -26,6 +27,7 @@ const issued = z.object({
     z.discriminatedUnion('created', [
       z.object({
         created: z.literal(true),
+        expiresAt,
         id: z.uuid(),
         path: z.string().check(
           z.refine((path) => {
