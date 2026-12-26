@@ -1,9 +1,13 @@
 import * as z from 'zod/mini'
 import { workspaceResult } from './contracts'
 import { serverLink } from './desktop'
+import { selectedWebServer } from './servers'
 import * as cfg from './settings'
 import { mutateRpc, rest, rpc } from './transport'
 
+const githubIntentPattern = /^ghi_[A-Za-z0-9_-]{43}$/
+const githubResumeUrl = (intent: string) =>
+  '/mikka/api/integrations/github/connect?intent=' + encodeURIComponent(intent)
 const invitationFields = { inviterName: z.nullable(z.string()), role: cfg.memberRole }
 
 const botPath = (botId: string, workspaceId: string) =>
@@ -105,7 +109,9 @@ export const settingsApi = {
     const tokens = params.getAll('intent')
     return {
       failed: params.get('github') === 'link-failed',
-      token: tokens.length === 1 && /^ghi_[A-Za-z0-9_-]{43}$/.test(tokens[0]) ? tokens[0] : null,
+      // An incoming intent belongs to the site that served the link.
+      token:
+        !selectedWebServer() && tokens.length === 1 && githubIntentPattern.test(tokens[0]) ? tokens[0] : null,
       hasIntent: tokens.length > 0,
     }
   },
@@ -121,8 +127,16 @@ export const settingsApi = {
   githubConnection: (signal?: AbortSignal) => rest(cfg.githubConnection, 'integrations/github', { signal }),
   githubConnectUrl: (returnTo: string) =>
     '/mikka/api/integrations/github/connect?returnTo=' + encodeURIComponent(returnTo),
-  githubResumeUrl: (intent: string) =>
-    '/mikka/api/integrations/github/connect?intent=' + encodeURIComponent(intent),
+  githubResumeUrl,
+  async githubHandoff(idempotencyKey: string) {
+    // The sign-in cookie at the destination may belong to another user.
+    const { token } = await rest(
+      z.object({ token: z.string().check(z.regex(githubIntentPattern)) }),
+      'integrations/github/connect/intent',
+      { body: {}, idempotencyKey },
+    )
+    return serverLink(githubResumeUrl(token))
+  },
   disconnectGithub: (viewerId: string, githubAccountId: string, idempotencyKey?: string) =>
     rest(z.object({ viewerId: z.string(), githubAccountId: z.string() }), 'integrations/github/connection', {
       method: 'DELETE',
@@ -135,8 +149,11 @@ export const settingsApi = {
     }),
   slackAction: (input: cfg.SlackActionInput, idempotencyKey?: string) =>
     rest(cfg.slackActionResult, 'integrations/slack', { body: input, idempotencyKey }),
-  slackConnectUrl: (intent: string) =>
-    '/mikka/api/integrations/slack/connect?intent=' + encodeURIComponent(intent) + '&settings=integrations',
+  slackConnectUrl: (intent: string) => {
+    const path =
+      '/mikka/api/integrations/slack/connect?intent=' + encodeURIComponent(intent) + '&settings=integrations'
+    return selectedWebServer() ? serverLink(path) : path
+  },
   linearStatus: (signal?: AbortSignal) => rest(cfg.linearStatus, 'integrations/linear/status', { signal }),
   connectLinear: (idempotencyKey?: string) =>
     mutateRpc(cfg.urlResult, 'linear-sync.startLinearOAuth', [], idempotencyKey),

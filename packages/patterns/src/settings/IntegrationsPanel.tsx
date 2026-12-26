@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   api,
   isDesktop,
+  selectedWebServer,
   openDesktopIntegration,
   type LinearStatus,
   type SlackConnection,
@@ -19,17 +20,24 @@ type Handoff = Mut<'github' | 'slack'> | undefined
 function GitHubRow({ scope, handoff }: { scope: string; handoff: Handoff }) {
   const ghKey = [scope, 'github']
   const github = useQuery({ queryKey: ghKey, queryFn: ({ signal }) => api.githubConnection(signal) })
+  const connect = useAction(
+    () => 'github:connect',
+    (_, key) => api.githubHandoff(key),
+    undefined,
+    (address) => location.assign(address),
+  )
   const disconnectGh = useAction(
     ({ accountId }: { viewerId: string; accountId: string }) => 'gh:disc:' + accountId,
     ({ viewerId, accountId }, key) => api.disconnectGithub(viewerId, accountId, key),
     [ghKey],
   )
-  const error = github.error ?? disconnectGh.error
+  const error = github.error ?? disconnectGh.error ?? connect.error
   if (error)
     return (
       <Notice
         error={error}
         retry={() => {
+          connect.reset()
           disconnectGh.reset()
           void github.refetch()
         }}
@@ -55,8 +63,12 @@ function GitHubRow({ scope, handoff }: { scope: string; handoff: Handoff }) {
           断开 GitHub
         </Button>
       ) : gh?.configured && !gh.connected ? (
-        handoff ? (
-          <Button variant="outline" disabled={handoff.isPending} onClick={() => handoff.mutate('github')}>
+        handoff || selectedWebServer() ? (
+          <Button
+            variant="outline"
+            disabled={handoff?.isPending || connect.isPending}
+            onClick={() => (handoff ? handoff.mutate('github') : connect.mutate(undefined))}
+          >
             连接 GitHub <ExternalLink />
           </Button>
         ) : (

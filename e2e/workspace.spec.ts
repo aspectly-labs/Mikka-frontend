@@ -2296,6 +2296,40 @@ test('signed-in browser follows only supported local login destinations', async 
 
 const githubToken = 'ghi_' + 'A'.repeat(43)
 const githubReturn = '/?section=plugins&app=github'
+test('GitHub and Slack handoffs use the selected installation and its mount', async ({ page }) => {
+  await mockWorkspace(page)
+  const server = 'https://selected.example.test/custom'
+  const starts: string[] = []
+  await page.route('**/api/integrations/github/connect/intent', (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().headers()['idempotency-key']).toBeTruthy()
+    return route.fulfill({ json: { token: githubToken } })
+  })
+  await page.route('**/api/integrations/github/connect?*', (route) => {
+    starts.push(route.request().url())
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/settings?section=integrations')
+  await expect(button(page, '断开 GitHub')).toBeVisible()
+  await page.evaluate((server) => {
+    Reflect.set(
+      window,
+      Symbol.for('mikka.web.server-transport'),
+      Object.assign(() => true, { getSnapshot: () => ({ version: 2, account: { server } }) }),
+    )
+  }, server)
+  await button(page, '卸载工作区 Slack').click()
+  await button(page, '确认卸载').click()
+  await button(page, '连接 Slack').click()
+  await expect(page.getByRole('link', { name: '继续完成 Slack 授权' })).toHaveAttribute(
+    'href',
+    server + '/api/integrations/slack/connect?intent=' + 'S'.repeat(43) + '&settings=integrations',
+  )
+  await button(page, '断开 GitHub').click()
+  await button(page, '连接 GitHub').click()
+  await expect.poll(() => starts).toEqual([server + '/api/integrations/github/connect?intent=' + githubToken])
+})
+
 test('GitHub browser handoff waits for owner confirmation after login', async ({ page }) => {
   await mockWorkspace(page)
   const starts: string[] = []

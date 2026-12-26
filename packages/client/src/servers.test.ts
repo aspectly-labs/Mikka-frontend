@@ -124,3 +124,31 @@ it('keeps enrollment and links on the chosen installation, including its prefix'
   expect(() => serverLink('//other.example.test/mikka')).toThrow()
   expect(() => serverLink('mailto:someone@example.test')).toThrow()
 })
+
+it('binds provider confirmations to the chosen server without reusing an incoming site intent', async () => {
+  const token = 'ghi_' + 'a'.repeat(43)
+  install('site')
+  expect(api.githubReturn('?intent=' + token).token).toBe(token)
+  expect(api.slackConnectUrl('sample')).toBe(
+    '/mikka/api/integrations/slack/connect?intent=sample&settings=integrations',
+  )
+  install('active')
+  expect(api.githubReturn('?intent=' + token)).toMatchObject({ token: null, hasIntent: true })
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(Response.json({ token }))
+    .mockResolvedValueOnce(Response.json({ token: 'bad' }))
+  expect(await api.githubHandoff('connect-key')).toBe(
+    url + '/api/integrations/github/connect?intent=' + token,
+  )
+  expect(fetch).toHaveBeenCalledWith(
+    '/mikka/api/integrations/github/connect/intent',
+    expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ 'Idempotency-Key': 'connect-key' }),
+    }),
+  )
+  await expect(api.githubHandoff('retry-key')).rejects.toThrow()
+  expect(api.slackConnectUrl('sample')).toBe(
+    url + '/api/integrations/slack/connect?intent=sample&settings=integrations',
+  )
+})
