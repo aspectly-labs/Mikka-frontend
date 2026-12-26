@@ -1,6 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, browserLogin, serverLink, type MemberRole, type WorkspaceDetail } from '@mikka/client'
+import {
+  api,
+  browserLogin,
+  serverLink,
+  type Account,
+  type MemberRole,
+  type WorkspaceDetail,
+} from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, UserPlus } from 'lucide-react'
 import { Block, CardList, CopyButton, Row } from './shared'
@@ -10,17 +17,22 @@ export const ROLES: { id: MemberRole; label: string }[] = [
   { id: 'admin', label: '管理员' },
 ]
 
-export function useMemberInvitation(
-  target:
-    | { workspaceId: string }
-    | { organizationId: string; canInviteAdmin: boolean; pending: { id: string }[] },
-  queryKey: string[],
-) {
+type Issuance = { id: string; createdBy: string; expiresAt: string }
+
+type Target =
+  | { workspaceId: string }
+  | { organizationId: string; canInviteAdmin: boolean; pending: Issuance[]; refreshing: boolean }
+
+function sameIssuance(a: Issuance, b: Issuance) {
+  return a.id === b.id && a.createdBy === b.createdBy && a.expiresAt === b.expiresAt
+}
+
+export function useMemberInvitation(target: Target, queryKey: string[]) {
   const client = useQueryClient()
   const organization = 'organizationId' in target
   const [email, setEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<MemberRole>('member')
-  const [link, setLink] = useState<{ url: string; id?: string }>()
+  const [link, setLink] = useState<{ url: string; issuance?: Issuance }>()
   const [inviteFeedback, setInviteFeedback] = useState('')
   const [intent, setIntent] = useState(() => crypto.randomUUID())
   const rotateIntent = () => {
@@ -32,11 +44,17 @@ export function useMemberInvitation(
     // Keep one-time links in this form only, never in the mutation result cache.
     mutationFn: async (address: string) => {
       if (organization) {
-        const {
-          outcomes: [outcome],
-        } = await api.inviteOrganizationMember(target.organizationId, address, inviteRole, intent)
-        if (outcome.created) setLink({ url: serverLink('/mikka' + outcome.path), id: outcome.id })
-        else
+        const result = await api.inviteOrganizationMember(target.organizationId, address, inviteRole, intent)
+        const outcome = result.outcomes[0]
+        const url = outcome.created && serverLink('/mikka' + outcome.path)
+        const user = client.getQueryData<Account>(['account'])?.currentAccountId
+        await client.invalidateQueries({ queryKey })
+        if (outcome.created) {
+          // A reissue rotates the token but reuses the row ID. Bind only to this issuer's fresh read.
+          const details = client.getQueryState<{ pending: Issuance[] }>(queryKey)
+          const issuance = details?.data?.pending.find((r) => r.id === outcome.id && r.createdBy === user)
+          if (url && details?.status === 'success' && issuance) setLink({ url, issuance })
+        } else
           setInviteFeedback(
             address + (outcome.reason === 'alreadyMember' ? ' 已是组织成员' : ' 已有待处理邀请'),
           )
@@ -56,10 +74,14 @@ export function useMemberInvitation(
     onSuccess: () => {
       setEmail('')
       setIntent(crypto.randomUUID())
-      void client.invalidateQueries({ queryKey })
+      if (!organization) void client.invalidateQueries({ queryKey })
     },
   })
-  const inviteLink = (!organization || target.pending.some((row) => row.id === link?.id)) && link?.url
+  const issued = link?.issuance
+  const stale = organization && issued && !target.pending.some((row) => sameIssuance(row, issued))
+  useEffect(() => {
+    if (stale) setLink(undefined)
+  }, [stale])
   const form = (
     <form
       className="flex flex-col gap-3 rounded-xl border bg-card p-4"
@@ -112,13 +134,13 @@ export function useMemberInvitation(
           {inviteFeedback}
         </p>
       )}
-      {inviteLink && (
+      {link && !stale && !(organization && target.refreshing) && (
         <div
           role="status"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2 text-xs"
         >
-          <span className="truncate">{inviteLink}</span>
-          <CopyButton text={inviteLink} label="复制链接" />
+          <span className="truncate">{link.url}</span>
+          <CopyButton text={link.url} label="复制链接" />
         </div>
       )}
     </form>

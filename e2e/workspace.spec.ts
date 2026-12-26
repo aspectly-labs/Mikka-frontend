@@ -3004,7 +3004,7 @@ test('Organization access is independent of workspace roles and clears private r
   const admin = crypto.randomUUID()
   const member = crypto.randomUUID()
   const invitationId = crypto.randomUUID()
-  const path = '/organization-invite/' + 'f'.repeat(64)
+  let path = '/organization-invite/' + 'f'.repeat(64)
   const email = 'invited@example.test'
   const directory = [
     { id: member, name: '成员组织', role: 'member' },
@@ -3012,6 +3012,10 @@ test('Organization access is independent of workspace roles and clears private r
   ]
   let reads = 0
   let pending = false
+  let createdBy = user
+  let release!: () => void
+  const reissue = new Promise<void>((resolve) => (release = resolve))
+  let expiresAt = '2031-01-01T00:00:00.000Z'
   let forbidden = false
   const writes: string[] = []
   await page.route('**/mikka/api/organizations**', async (route) => {
@@ -3040,6 +3044,7 @@ test('Organization access is independent of workspace roles and clears private r
         pending = false
         return route.fulfill({ json: { revoked: true } })
       }
+      if (createdBy !== user) await reissue
       const invitations = pending
         ? [
             {
@@ -3047,7 +3052,8 @@ test('Organization access is independent of workspace roles and clears private r
               email,
               role,
               status: 'pending',
-              expiresAt: '2031-01-01T00:00:00.000Z',
+              createdBy,
+              expiresAt,
             },
           ]
         : []
@@ -3111,6 +3117,27 @@ test('Organization access is independent of workspace roles and clears private r
   await page.getByLabel('组织成员邮箱').fill(email)
   await button(page, '发送组织邀请').click()
   await expect(button(page, '复制链接')).toBeVisible()
+  // Another admin reissued the same row while this tab was away.
+  const refocus = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  createdBy = crypto.randomUUID()
+  expiresAt = '2031-01-02T00:00:00.000Z'
+  await refocus()
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  await expect(page.getByText(/有效期至 2031-01-01/)).toBeVisible()
+  release()
+  await expect(page.getByText(/有效期至 2031-01-02/)).toBeVisible()
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  await expect(button(page, '撤销邀请')).toBeVisible()
+  expect(writes).toHaveLength(3)
+  await button(page, '撤销邀请').click()
+  await expect(button(page, '撤销邀请')).toHaveCount(0)
+  createdBy = user
+  path = '/organization-invite/' + 'b'.repeat(64)
+  expiresAt = '2031-01-03T00:00:00.000Z'
+  await page.getByLabel('组织成员邮箱').fill(email)
+  await button(page, '发送组织邀请').click()
+  await expect(button(page, '复制链接')).toBeVisible()
+  await expect(page.getByText(path)).toBeVisible()
   await button(page, '查看审计记录').click()
   await expect(page.getByText('organization.member_invited')).toBeVisible()
   await button(page, '加载更多审计记录').click()
@@ -3125,6 +3152,6 @@ test('Organization access is independent of workspace roles and clears private r
   await button(page, '查看组织 管理组织').click()
   await expect(page.getByText('私有成员')).toBeVisible()
   await expect(button(page, '复制链接')).toHaveCount(0)
-  expect(new Set(writes).size).toBe(3)
+  expect(new Set(writes).size).toBe(5)
   expect(page.url()).not.toContain(path)
 })

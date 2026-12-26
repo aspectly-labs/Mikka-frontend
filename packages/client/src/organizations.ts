@@ -15,6 +15,7 @@ const invitations = z.object({
     z.object({
       id: z.uuid(),
       email: z.string(),
+      createdBy: z.string(),
       role: memberRole,
       status: z.enum(['pending', 'accepted', 'revoked']),
       expiresAt: z.iso.datetime({ offset: true }),
