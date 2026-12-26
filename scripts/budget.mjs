@@ -6,9 +6,10 @@ for (const [app, limits] of Object.entries({
   catalog: { js: 80000, css: 3500 },
   // Wave 2 baseline: web js <= 435000, css 7984/8000.
   // Wave 3 baseline: web js 460361/468000, css 10002/10200.
-  // Wave 4 adds real Git checkpoint diffs + sandbox detail/lifecycle/git status, Tasks & Automations L2/L3 drawers,
-  // Environments L2/L3 snapshots & Textarea instructions, Directory L2 actions, mobile Factory scroll-fade, and 16 Zod v4 client schemas (+20143 B js -> 480504 B; +338 B css -> 10340 B).
-  web: { js: 484000, css: 10500 },
+  // Wave 4 baseline: web js 480504/484000, css 10340/10500 (Wave 6 zero-bloat: 482336 B).
+  // Wave 9 adds Capy L3 PR Detail & Review drawer (lazy 9300 B), Capy L3 Artifact Detail/Version/Share drawer (lazy 4900 B),
+  // and 14 real Zod v4 PR/Artifact client APIs (+19625 B total js -> 501961 B; main entry 50.4 kB; css stays <= 10500 B).
+  web: { js: 506000, css: 10500 },
 })) {
   for (const [ext, limit] of Object.entries(limits)) {
     const files = globSync('apps/' + app + '/dist/**/*.' + ext)
