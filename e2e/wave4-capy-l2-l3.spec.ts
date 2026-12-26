@@ -1202,16 +1202,6 @@ async function mockWave4Workspace(
       })
     }
 
-    if (action === 'agents.findThreadIssue') {
-      const requestedThreadId = args[0] as string
-      return route.fulfill({
-        json: {
-          version: 1,
-          ok: true,
-          result: requestedThreadId === THREAD_ID ? { issueId: TASK_1_ID } : null,
-        },
-      })
-    }
     if (action === 'agents.getIssueThread') {
       return route.fulfill({
         json: {

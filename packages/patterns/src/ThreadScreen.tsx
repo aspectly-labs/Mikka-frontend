@@ -53,7 +53,7 @@ export function ThreadScreen({
   return <p className="m-auto text-muted-foreground">请选择 Bot 或工作线程</p>
 }
 
-function useWorkThreadData(threadId: string, scope: string, workspaceId: string) {
+function useWorkThreadData(threadId: string, scope: string) {
   const client = useQueryClient()
   const key = [scope, 'thread', threadId]
   const history = useQuery({
@@ -63,7 +63,6 @@ function useWorkThreadData(threadId: string, scope: string, workspaceId: string)
   const view = history.data
   const { issueId, factoryTaskId, projection } = useThreadFactory(
     scope,
-    workspaceId,
     threadId,
     history.error ? undefined : view?.thread,
     'screen',
@@ -73,8 +72,6 @@ function useWorkThreadData(threadId: string, scope: string, workspaceId: string)
       client.invalidateQueries({ queryKey: key }),
       client.invalidateQueries({ queryKey: [scope, 'pulls', threadId] }),
     ]
-    if (view?.thread.issueId === undefined)
-      tasks.push(client.invalidateQueries({ queryKey: [scope, 'threadIssue', threadId] }))
     if (factoryTaskId) {
       tasks.push(
         client.invalidateQueries({ queryKey: [scope, 'factoryFlow', factoryTaskId] }),
@@ -301,11 +298,7 @@ function renderThreadMessageList(
 
 function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
   const resolvedDiffView = useDiffView()
-  const [key, history, view, projection, invalidateFactory] = useWorkThreadData(
-    threadId,
-    scope,
-    account.workspace.id,
-  )
+  const [key, history, view, projection, invalidateFactory] = useWorkThreadData(threadId, scope)
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
   const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
   const scroll = useThreadScroll(rows)
@@ -332,7 +325,6 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
         pulls={projection.pulls}
         pullsState={projection.pullsState}
         serverFlow={projection.serverFlow}
-        presentation={projection.presentation}
         scope={scope}
         onMutated={invalidateFactory}
       />

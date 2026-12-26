@@ -15,6 +15,8 @@ function makeWorkThreadDetail(chunks: Detail['chunks']): Detail {
     thread: {
       id,
       threadId: id,
+      issueId: null,
+      factoryTaskId: null,
       latestRunId: id,
       prompt: '检查并修复工作线程工具折叠',
       status: 'succeeded',

@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
-import type {
-  Detail,
-  FactoryFlowData,
-  FactoryPublicStage as FactoryStage,
-  Pull,
-  TaskPresentationView,
-} from '@mikka/client'
+import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage, Pull } from '@mikka/client'
 import { Check, CircleAlert, ExternalLink, LoaderCircle, X } from 'lucide-react'
 import { FactoryHandoff } from './FactoryHandoffCards'
 import {
@@ -161,7 +155,6 @@ function StageList({ flow, failed }: { flow: FactoryProjection; failed: boolean 
 // without reloading them on every switch between search, tabs and overview.
 export function useThreadFactory(
   scope: string,
-  workspaceId: string,
   threadId: string,
   thread: Detail['thread'] | undefined,
   mode: 'screen' | 'inspector',
@@ -173,22 +166,7 @@ export function useThreadFactory(
     queryFn: ({ signal }) => api.pulls(threadId, signal),
     enabled,
   })
-  const needsLookup = !thread?.factoryTaskId && thread?.issueId === undefined
-  const lookup = useQuery({
-    queryKey: [scope, 'threadIssue', threadId],
-    queryFn: ({ signal }) => api.threadIssue(threadId, signal),
-    enabled: enabled && needsLookup,
-    retry: false,
-  })
-  const issueId = needsLookup && !lookup.error ? lookup.data : thread?.issueId
-  const presentation = useQuery({
-    queryKey: [scope, 'taskPresentation', issueId],
-    queryFn: ({ signal }) => api.taskPresentationForIssue(workspaceId, issueId!, signal),
-    enabled: enabled && !thread?.factoryTaskId && !!issueId,
-    retry: false,
-  })
-  const task = owned && !presentation.error ? presentation.data : null
-  const factoryTaskId = thread?.factoryTaskId ?? task?.factoryTaskId
+  const factoryTaskId = thread?.factoryTaskId
   const flow = useQuery({
     queryKey: [scope, 'factoryFlow', factoryTaskId],
     queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
@@ -198,14 +176,13 @@ export function useThreadFactory(
   const pullsState: PullsReadState =
     !owned || pulls.error || pulls.data === null ? 'unavailable' : pulls.isPending ? 'loading' : 'ready'
   return {
-    issueId,
+    issueId: thread?.issueId,
     factoryTaskId,
     pulls,
     projection: {
       pulls: owned && !pulls.error ? pulls.data : null,
       pullsState,
       serverFlow: owned && !flow.error ? flow.data : null,
-      presentation: task,
     },
   }
 }
@@ -215,7 +192,6 @@ export function FactoryFlowBar({
   pulls,
   pullsState,
   serverFlow,
-  presentation,
   scope = 'factory',
   onMutated,
 }: {
@@ -223,11 +199,10 @@ export function FactoryFlowBar({
   pulls?: Pull[] | null
   pullsState: PullsReadState
   serverFlow?: FactoryFlowData | null
-  presentation?: TaskPresentationView | null
   scope?: string
   onMutated?: () => Promise<void> | void
 }) {
-  const flow = projectWarpFactory(view, pulls, pullsState, serverFlow, presentation)
+  const flow = projectWarpFactory(view, pulls, pullsState, serverFlow)
   const failed = flow.needsYou === '执行失败'
   const handoff = resolveFactoryHandoff(serverFlow, flow)
   const showCompletionPill =
@@ -251,7 +226,11 @@ export function FactoryFlowBar({
               快速问答
             </span>
           )}
-          <StageList flow={flow} failed={failed} />
+          {flow.stage ? (
+            <StageList flow={flow} failed={failed} />
+          ) : (
+            <span role="status">{flow.outcome === 'pending' ? '正在加载流程…' : '流程不可用'}</span>
+          )}
         </div>
         {!handoff &&
           (flow.pullUrl ? (

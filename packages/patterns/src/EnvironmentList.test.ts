@@ -31,12 +31,19 @@ const ENV_EMPTY: Environment = {
   repositoryKeys: [],
 }
 
-function makeThreadDetail(workspaceId: string, threadId: string, latestRunId: string): Detail {
+function makeThreadDetail(
+  workspaceId: string,
+  threadId: string,
+  latestRunId: string,
+  issueId: string,
+): Detail {
   return {
     thread: {
       id: threadId,
       threadId,
       latestRunId,
+      issueId,
+      factoryTaskId: null,
       prompt: '检查环境构建',
       status: 'running',
       stopping: false,
@@ -161,7 +168,7 @@ describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
   const issueId = '00000000-0000-4000-8000-000000000404'
   const otherIssueId = '00000000-0000-4000-8000-000000000405'
   const scheduleId = '00000000-0000-4000-8000-000000000505'
-  const detail = makeThreadDetail(workspace, threadId, runId)
+  const detail = makeThreadDetail(workspace, threadId, runId, issueId)
 
   const check = (queryKey: readonly unknown[], events: WorkspaceLiveEvent[], list?: TaskList) =>
     shouldInvalidateWorkspaceQuery({
@@ -174,9 +181,17 @@ describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
         artifacts: { card: { id: 'card', title: 'Report', kind: 'markdown', latestVersion: 1 } },
       }),
       getTaskList: () => list,
+      holdsIssue: (id) => id === issueId,
       getThreadDetail: (id) => (id === threadId ? detail : undefined),
       findThreadDetailByRun: (id) => (id === runId ? detail : undefined),
     })
+
+  it('refreshes scoped directories only for a known issue document', () => {
+    const event = { kind: 'issue_document', id: issueId }
+    expect(check([scope, 'directory'], [event])).toBe(true)
+    expect(check([scope, 'directory'], [{ ...event, id: otherIssueId }])).toBe(false)
+    expect(check(['other', 'directory'], [event])).toBe(false)
+  })
 
   it('reauthorizes only task citations held in the current workspace', () => {
     const chat = [scope, 'chat', 'bot']
@@ -269,15 +284,18 @@ describe('shouldInvalidateWorkspaceQuery (Wave 4 live WS invalidation)', () => {
     )
   })
 
-  it('uses real Mikka LIVE_KINDS (not nonexistent issue kind) for tasks, taskPresentation, threadIssue, and issueThreads', () => {
+  it('uses real Mikka LIVE_KINDS (not nonexistent issue kind) for tasks, taskPresentation, thread, and issueThreads', () => {
     expect(check([scope, 'tasks', issueId], [{ kind: 'issue_document', id: issueId }])).toBe(true)
     expect(check([scope, 'tasks', issueId], [{ kind: 'issue_members', id: issueId }])).toBe(true)
     expect(check([scope, 'tasks', issueId], [{ kind: 'issue_relations', id: issueId }])).toBe(true)
     expect(check([scope, 'tasks', issueId], [{ kind: 'issue', id: issueId }])).toBe(false)
     expect(check([scope, 'taskPresentation', issueId], [{ kind: 'issue_document', id: issueId }])).toBe(true)
     expect(check([scope, 'taskPresentation', issueId], [{ kind: 'issue', id: issueId }])).toBe(false)
-    expect(check([scope, 'threadIssue', threadId], [{ kind: 'issue_threads', id: issueId }])).toBe(true)
-    expect(check([scope, 'threadIssue', threadId], [{ kind: 'issue', id: issueId }])).toBe(false)
+    expect(check([scope, 'thread', threadId], [{ kind: 'issue_threads', id: issueId }])).toBe(true)
+    expect(check([scope, 'thread', threadId], [{ kind: 'factory_issue', id: issueId }])).toBe(true)
+    expect(check([scope, 'thread', threadId], [{ kind: 'factory_issue', id: otherIssueId }])).toBe(false)
+    expect(check([scope, 'pulls', threadId], [{ kind: 'factory_issue', id: issueId }])).toBe(false)
+    expect(check([scope, 'thread', threadId], [{ kind: 'issue', id: issueId }])).toBe(false)
     expect(check([scope, 'issueThreads', issueId], [{ kind: 'issue_threads', id: issueId }])).toBe(true)
     expect(check([scope, 'issueThreads', issueId], [{ kind: 'issue_threads', id: otherIssueId }])).toBe(false)
     expect(check([scope, 'issueThreads', issueId], [{ kind: 'run', id: runId }])).toBe(true)

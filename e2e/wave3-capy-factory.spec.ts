@@ -123,8 +123,6 @@ async function mockWave3Workspace(
   page: Page,
   options?: {
     initialFlowMode?: 'spec_review' | 'handoff_pr' | 'question' | 'deliverable_handoff'
-    // Mirrors real Mikka main where agents.getIssueThread omits issueId/factoryTaskId (resolved via findThreadIssue)
-    omitThreadFactoryIdentity?: boolean
     failFirstSpecApprove?: boolean
     machineScenario?: MachineScenario
     botItems?: {
@@ -238,13 +236,14 @@ async function mockWave3Workspace(
     originSessionId: 'sess-w3-q1',
   }
 
-  const threadAccess: { ownedByCurrentUser: boolean; issueId?: string | null } = { ownedByCurrentUser: true }
+  const threadAccess: { ownedByCurrentUser: boolean; factoryTaskId: string | null; issueId: string | null } =
+    { ownedByCurrentUser: true, issueId: ISSUE_ID, factoryTaskId: FACTORY_TASK_ID }
   const factoryMutations: MutationCapture[] = []
   const questionMutations: MutationCapture[] = []
   const approvalMutations: MutationCapture[] = []
   const machineMutations: MutationCapture[] = []
-  let findThreadIssueCalls = 0
-  let presentationCalls = 0
+  const unexpectedLookups: string[] = []
+  let threadReads = 0
   let filesRequests = 0
   let machineRequests = 0
   let approvalEvidenceRequests = 0
@@ -252,7 +251,10 @@ async function mockWave3Workspace(
 
   const context = page.context()
   const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
-  await context.routeWebSocket(gateway + '**', () => {})
+  let live: import('@playwright/test').WebSocketRoute
+  await context.routeWebSocket(gateway + '**', (socket) => {
+    live = socket
+  })
 
   const toolsList = options?.threadTools ?? []
   const threadChunks = [
@@ -617,52 +619,12 @@ async function mockWave3Workspace(
       })
     }
 
-    // Real whitelisted Desktop RPC: agents.findThreadIssue([threadId])
-    if (action === 'agents.findThreadIssue') {
-      findThreadIssueCalls++
-      const requestedThreadId = args[0] as string
-      return route.fulfill({
-        json: {
-          version: 1,
-          ok: true,
-          result: requestedThreadId === THREAD_ID ? { issueId: ISSUE_ID } : null,
-        },
-      })
+    if (action === 'agents.findThreadIssue' || action === 'task-domain.getTaskPresentations') {
+      unexpectedLookups.push(action)
+      return route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
     }
-
-    // Real Task Presentation RPC: task-domain.getTaskPresentations([{ workspaceId, issueIds, includeFactoryIdentity: true }])
-    if (action === 'task-domain.getTaskPresentations') {
-      presentationCalls++
-      return route.fulfill({
-        json: {
-          version: 1,
-          ok: true,
-          result: {
-            version: 1,
-            workspaceId: current.id,
-            items: {
-              [ISSUE_ID]: {
-                version: 1,
-                state: 'waiting',
-                reason: 'approval',
-                blockedBy: null,
-                group: 'pending',
-                primaryStatus: 'doing',
-                factoryTaskId: FACTORY_TASK_ID,
-                factoryStage: String(flowState.stage),
-                runStatus: 'succeeded',
-                workStatus: String(flowState.workStatus),
-                needsAction: (flowState.needsYou as { kind?: string } | null | undefined)?.kind ?? null,
-                blockedReason: null,
-                completion: (flowState.completion as string | null | undefined) ?? null,
-              },
-            },
-          },
-        },
-      })
-    }
-
     if (action === 'agents.getIssueThread') {
+      threadReads++
       const requestedId = args[1] as string
       if (requestedId === QA_THREAD_ID) {
         return route.fulfill({
@@ -674,6 +636,8 @@ async function mockWave3Workspace(
                 id: QA_RUN_ID,
                 threadId: QA_THREAD_ID,
                 latestRunId: QA_RUN_ID,
+                issueId: null,
+                factoryTaskId: null,
                 continuation: null,
                 detail: { name: '快速解释 Diff 视图', agentName: 'Coordinator' },
                 ownedByCurrentUser: true,
@@ -708,9 +672,6 @@ async function mockWave3Workspace(
               id: RUN_ID,
               threadId: THREAD_ID,
               latestRunId: RUN_ID,
-              ...(options?.omitThreadFactoryIdentity
-                ? {}
-                : { issueId: ISSUE_ID, factoryTaskId: FACTORY_TASK_ID }),
               continuation: null,
               detail: { name: '实现 Capy 检查器与 Warp Factory', agentName: 'Codex' },
               ...threadAccess,
@@ -812,6 +773,7 @@ async function mockWave3Workspace(
           {
             kind: 'run',
             title: '实现 Capy 检查器与 Warp Factory',
+            issueId: ISSUE_ID,
             threadId: THREAD_ID,
             id: RUN_ID,
             botId: null,
@@ -840,8 +802,9 @@ async function mockWave3Workspace(
     questionMutations,
     approvalMutations,
     machineMutations,
-    getFindThreadIssueCalls: () => findThreadIssueCalls,
-    getPresentationCalls: () => presentationCalls,
+    unexpectedLookups,
+    getThreadReads: () => threadReads,
+    getLive: () => live,
     getFilesRequests: () => filesRequests,
     getMachineRequests: () => machineRequests,
     getApprovalEvidenceRequests: () => approvalEvidenceRequests,
@@ -849,12 +812,77 @@ async function mockWave3Workspace(
   }
 }
 
-test('thread handoff drops an old lookup on denial, explicit unlink and loss of ownership', async ({
+test('an unbound Thread follows its issue’s Factory changes without a second lookup', async ({ page }) => {
+  const { threadAccess, unexpectedLookups, getLive, getThreadReads } = await mockWave3Workspace(page, {
+    initialFlowMode: 'spec_review',
+  })
+  threadAccess.factoryTaskId = null
+  const bar = page.locator('[data-slot="factory-flow-bar"]')
+  // Separate initial loading and the socket-open refresh from the later Factory event batch.
+  await page.route('**/mikka/api/live/ticket**', async (route) => {
+    await bar.waitFor()
+    await route.fallback()
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await expect(bar).toBeVisible()
+  await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
+  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect.poll(getLive).toBeDefined()
+  await expect.poll(getThreadReads).toBe(2)
+  const reads = getThreadReads()
+  threadAccess.factoryTaskId = FACTORY_TASK_ID
+  getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))
+  getLive().send(JSON.stringify({ kind: 'factory_issue', id: ISSUE_ID }))
+  await expect(bar).toHaveAttribute('data-source', 'server')
+  expect(getThreadReads()).toBe(reads + 1)
+  expect(unexpectedLookups).toEqual([])
+})
+
+test('revoking task access clears the directory entry and tab title until access returns', async ({
+  page,
+}) => {
+  const { getLive } = await mockWave3Workspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const title = '实现 Capy 检查器与 Warp Factory'
+  const tab = page.locator('[data-slot="workspace-tab"]').filter({ hasText: title })
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true }).getByText(title, { exact: true })
+  await expect(tab).toBeVisible()
+  await expect(nav).toBeVisible()
+  await expect.poll(getLive).toBeDefined()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveAttribute('data-source', 'server')
+  let revoked = true
+  let directories = 0
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'task-runs.listConversations') {
+      directories++
+      if (revoked)
+        return route.fulfill({ json: { version: 1, ok: true, result: { items: [], cursor: null } } })
+    }
+    if (revoked && action === 'agents.getIssueThread')
+      return route.fulfill({ status: 400, json: { version: 1, ok: false, error: { code: 'runNotFound' } } })
+    return route.fallback()
+  })
+  const change = () => getLive().send(JSON.stringify({ kind: 'issue_document', id: ISSUE_ID }))
+  change()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(tab).toHaveCount(0)
+  await expect(nav).toHaveCount(0)
+  expect(directories).toBe(1)
+  revoked = false
+  change()
+  await expect(tab).toBeVisible()
+  await expect(nav).toBeVisible()
+  expect(directories).toBe(2)
+})
+
+test('thread handoff drops old Factory state on denial, explicit unlink and loss of ownership', async ({
   page,
 }) => {
   const { threadAccess } = await mockWave3Workspace(page, {
     initialFlowMode: 'spec_review',
-    omitThreadFactoryIdentity: true,
   })
   const bar = page.locator('[data-slot="factory-flow-bar"]')
   const overview = page.locator('[data-slot="inspector-overview"]')
@@ -863,24 +891,33 @@ test('thread handoff drops an old lookup on denial, explicit unlink and loss of 
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(bar).toHaveAttribute('data-source', 'server')
   await expect(overview).toContainText('方案待审')
-  for (const action of ['agents.findThreadIssue', 'task-domain.getTaskPresentations']) {
-    await page.route('**/mikka/api/rpc', (route) =>
-      route.request().postDataJSON().action === action
-        ? route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
-        : route.fallback(),
-    )
-    await refresh()
-    await expect(bar).toHaveAttribute('data-source', 'fallback')
-    await expect(overview).not.toContainText('方案待审')
-    await page.unroute('**/mikka/api/rpc')
-    await refresh()
-    await expect(bar).toHaveAttribute('data-source', 'server')
-  }
+  const flow = '**/factory/tasks/' + FACTORY_TASK_ID + '/flow'
+  await page.route(flow, (route) => route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }))
+  await refresh()
+  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect(bar).not.toContainText(/完成|快速问答|查看 PR 并合并/)
+  await expect(overview.locator('[data-slot="inspector-stage-badge"]')).toHaveCount(0)
+  await expect(overview.locator('[data-slot="factory-activity-timeline"]')).toHaveCount(0)
+  await page.unroute(flow)
+  await refresh()
+  await expect(bar).toHaveAttribute('data-source', 'server')
+  const factory = '**/factory/tasks/' + FACTORY_TASK_ID + '/**'
+  await page.route(factory, (route) =>
+    route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),
+  )
+  await refresh()
+  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect(overview).not.toContainText('方案待审')
+  await page.unroute(factory)
+  await refresh()
+  await expect(bar).toHaveAttribute('data-source', 'server')
+  threadAccess.factoryTaskId = null
   threadAccess.issueId = null
   await refresh()
   await expect(bar).toHaveAttribute('data-source', 'fallback')
   await expect(overview).not.toContainText('方案待审')
   threadAccess.issueId = ISSUE_ID
+  threadAccess.factoryTaskId = FACTORY_TASK_ID
   await refresh()
   await expect(bar).toHaveAttribute('data-source', 'server')
   threadAccess.ownedByCurrentUser = false
@@ -891,13 +928,12 @@ test('thread handoff drops an old lookup on denial, explicit unlink and loss of 
   await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
 })
 
-test('Wave 3 Test 1: Live Warp Factory resolves via real agents.findThreadIssue + getTaskPresentations and approves spec with retry-stable Idempotency-Key', async ({
+test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec with retry-stable Idempotency-Key', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page, { allowHttpStatuses: [503] })
-  const { factoryMutations, getFindThreadIssueCalls, getPresentationCalls } = await mockWave3Workspace(page, {
+  const { factoryMutations, getThreadReads, unexpectedLookups } = await mockWave3Workspace(page, {
     initialFlowMode: 'spec_review',
-    omitThreadFactoryIdentity: true,
     failFirstSpecApprove: true,
   })
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -907,8 +943,7 @@ test('Wave 3 Test 1: Live Warp Factory resolves via real agents.findThreadIssue 
   await expect(bar).toHaveAttribute('data-source', 'server')
   await expect(bar).toHaveAttribute('data-stage', 'spec')
   await expect(bar).toHaveAttribute('data-outcome', 'delivery')
-  expect(getFindThreadIssueCalls()).toBeGreaterThan(0)
-  expect(getPresentationCalls()).toBeGreaterThan(0)
+  expect(unexpectedLookups).toEqual([])
 
   await expect(bar.locator('[data-stage-id="triage"]')).toContainText('分诊')
   await expect(bar.locator('[data-stage-id="spec"]')).toContainText('方案')
@@ -924,7 +959,7 @@ test('Wave 3 Test 1: Live Warp Factory resolves via real agents.findThreadIssue 
   await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
 
   // The thread stays open while the inspector is replaced by search or collapsed.
-  const reads = [getFindThreadIssueCalls(), getPresentationCalls()]
+  const reads = getThreadReads()
   const search = panel.getByRole('searchbox', { name: '查找工作线程' })
   await search.fill('Diff')
   await expect(panel.locator('[data-slot="inspector-overview"]')).toHaveCount(0)
@@ -934,7 +969,8 @@ test('Wave 3 Test 1: Live Warp Factory resolves via real agents.findThreadIssue 
   await expect(panel).toHaveCount(0)
   await button(page, '线程上下文').click()
   await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
-  expect([getFindThreadIssueCalls(), getPresentationCalls()]).toEqual(reads)
+  expect(getThreadReads()).toBe(reads)
+  expect(unexpectedLookups).toEqual([])
 
   const handoff = bar.locator('[data-slot="factory-handoff"]')
   await expect(handoff).toHaveAttribute('data-handoff-kind', 'spec_review')
@@ -1143,7 +1179,7 @@ test('Wave 3 Test 4: Capy Right Rail Tabbed Inspector supports 总览/变更/文
   page,
 }) => {
   const errors = attachErrorTracking(page, { allowHttpStatuses: [503] })
-  const { machineMutations, getFindThreadIssueCalls, getFilesRequests, getMachineRequests } =
+  const { machineMutations, unexpectedLookups, getFilesRequests, getMachineRequests } =
     await mockWave3Workspace(page, {
       initialFlowMode: 'handoff_pr',
       threadHasDiff: true,
@@ -1168,13 +1204,12 @@ test('Wave 3 Test 4: Capy Right Rail Tabbed Inspector supports 总览/变更/文
   await expect(filesTab).toBeVisible()
   await expect(sandboxTab).toBeVisible()
 
-  // Fast path: thread already supplies factoryTaskId, so findThreadIssue is skipped
   await expect(panel.locator('[data-slot="inspector-overview"]')).toBeVisible()
   await expect(panel.locator('[data-slot="inspector-stage-badge"]')).toHaveText('交给你')
   await expect(panel.locator('[data-slot="factory-activity-timeline"]')).toBeVisible()
   await expect(panel).toContainText('Wave 3 Capy Inspector')
   await expect(panel.getByRole('link', { name: /Wave 3 Capy Inspector/ })).toBeVisible()
-  expect(getFindThreadIssueCalls()).toBe(0)
+  expect(unexpectedLookups).toEqual([])
   expect(getFilesRequests()).toBe(0)
   expect(getMachineRequests()).toBe(0)
 

@@ -67,7 +67,7 @@ describe('thread detail factory identity upgrade', () => {
     chunkCursor: null,
   })
 
-  it('parses optional issueId and factoryTaskId when present, null, or omitted, and rejects invalid uuids', () => {
+  it('requires nullable issueId and factoryTaskId and rejects invalid uuids', () => {
     const withIds = detail.parse(makeDetail({ issueId: IDS.issue, factoryTaskId: IDS.task }))
     expect(withIds.thread.issueId).toBe(IDS.issue)
     expect(withIds.thread.factoryTaskId).toBe(IDS.task)
@@ -76,17 +76,16 @@ describe('thread detail factory identity upgrade', () => {
     expect(withNulls.thread.issueId).toBeNull()
     expect(withNulls.thread.factoryTaskId).toBeNull()
 
-    const omitted = detail.parse(makeDetail({}))
-    expect(omitted.thread.issueId).toBeUndefined()
-    expect(omitted.thread.factoryTaskId).toBeUndefined()
+    expect(detail.safeParse(makeDetail({ issueId: null })).success).toBe(false)
+    expect(detail.safeParse(makeDetail({ factoryTaskId: null })).success).toBe(false)
 
-    expect(detail.safeParse(makeDetail({ issueId: 'not-a-uuid' })).success).toBe(false)
-    expect(detail.safeParse(makeDetail({ factoryTaskId: 'not-a-uuid' })).success).toBe(false)
+    expect(detail.safeParse(makeDetail({ issueId: 'not-a-uuid', factoryTaskId: null })).success).toBe(false)
+    expect(detail.safeParse(makeDetail({ factoryTaskId: 'not-a-uuid', issueId: null })).success).toBe(false)
   })
 
   it('coalesces consecutive tool-input-start chunks into one coordinator trace row until text or another turn', () => {
     const view = detail.parse({
-      ...makeDetail({}),
+      ...makeDetail({ issueId: null, factoryTaskId: null }),
       chunks: [
         {
           at: { $mikka: 'date', value: '2026-12-25T15:00:01.000Z' },
@@ -133,45 +132,6 @@ describe('thread detail factory identity upgrade', () => {
       { from: 'coordinator', text: '', tools: ['bash', 'vitest'] },
       { from: 'person', text: 'check lint too', tools: [] },
     ])
-  })
-})
-
-describe('threadIssue', () => {
-  it('calls agents.findThreadIssue RPC and handles issueId, null issueId, null result, and invalid uuids', async () => {
-    const calls: { url: string; headers: Record<string, string>; body?: string }[] = []
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
-        calls.push({
-          url,
-          headers: (init?.headers ?? {}) as Record<string, string>,
-          body: typeof init?.body === 'string' ? init.body : undefined,
-        })
-        if (calls.length === 1) {
-          return Response.json({ version: 1, ok: true, result: { issueId: IDS.issue } })
-        }
-        if (calls.length === 2) {
-          return Response.json({ version: 1, ok: true, result: { issueId: null } })
-        }
-        if (calls.length === 3) {
-          return Response.json({ version: 1, ok: true, result: null })
-        }
-        return Response.json({ version: 1, ok: true, result: { issueId: 'not-a-uuid' } })
-      }),
-    )
-
-    expect(await api.threadIssue(IDS.run)).toBe(IDS.issue)
-    expect(calls[0].url).toBe('/mikka/api/rpc')
-    expect(calls[0].headers['X-Mikka-Api-Version']).toBe('1')
-    expect(JSON.parse(calls[0].body ?? '{}')).toEqual({
-      version: 1,
-      action: 'agents.findThreadIssue',
-      args: [IDS.run],
-    })
-
-    expect(await api.threadIssue(IDS.run)).toBeNull()
-    expect(await api.threadIssue(IDS.run)).toBeNull()
-    await expect(api.threadIssue(IDS.run)).rejects.toThrow()
   })
 })
 
@@ -1005,7 +965,7 @@ describe('Thread Files & Thread Machine', () => {
     )
 
     for (const call of [
-      () => api.threadIssue(IDS.run),
+      () => api.thread(IDS.run),
       () => api.factoryFlow(IDS.task),
       () => api.factoryActivity(IDS.task),
       () => api.factoryApprovalEvidence(IDS.task),

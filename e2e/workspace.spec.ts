@@ -273,7 +273,6 @@ async function mockWorkspace(
         ],
         cursor: null,
       },
-      'agents.findThreadIssue': null,
       'agents.getThreadChanges': { state: 'none' },
       'agents.getThreadGitStatus': null,
       'agents.getThreadMachineDetail': null,
@@ -285,6 +284,8 @@ async function mockWorkspace(
         thread: {
           id: directoryId,
           threadId: id,
+          issueId: null,
+          factoryTaskId: null,
           latestRunId: continuation?.id ?? directoryId,
           continuation,
           detail: { name: '校对文档' },

@@ -37,6 +37,8 @@ function makeDetailWithChunks(chunks: Detail['chunks']): Detail {
     thread: {
       id,
       threadId: id,
+      issueId: null,
+      factoryTaskId: null,
       latestRunId: id,
       prompt: '把请求超时调整到 30 秒',
       status: 'succeeded',

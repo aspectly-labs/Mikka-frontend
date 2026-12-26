@@ -128,8 +128,8 @@ export const detail = z.pipe(
       thread: z.object({
         id: z.string(),
         threadId: z.nullish(z.uuid()),
-        issueId: z.nullish(z.uuid()),
-        factoryTaskId: z.nullish(z.uuid()),
+        issueId: z.nullable(z.uuid()),
+        factoryTaskId: z.nullable(z.uuid()),
         latestRunId: z.string(),
         continuation: z.nullish(z.object({ id: z.string(), status: z.string(), stopping: z.boolean() })),
         prompt: z.string(),
