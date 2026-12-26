@@ -91,7 +91,7 @@ export const commands = z.object({
 })
 export type Command = z.infer<typeof commands>['commands'][number]
 const option = z.object({
-  id: z.string(),
+  id: z.string().check(z.minLength(1)),
   name: z.string(),
   entryId: z.optional(z.string()),
   available: z.optional(z.boolean()),
@@ -99,7 +99,16 @@ const option = z.object({
   route: z.optional(z.object({ label: z.optional(z.string()) })),
 })
 export const modelMenu = z.object({
-  current: option,
+  current: z.union([
+    option,
+    z.object({
+      kind: z.literal('none'),
+      id: z.literal(''),
+      modelId: z.literal(''),
+      provider: z.literal(''),
+      available: z.literal(false),
+    }),
+  ]),
   groups: z.array(z.object({ options: z.array(option) })),
 })
 export const modelOrder = z.object({

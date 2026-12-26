@@ -9,7 +9,7 @@ import {
   type Chat,
 } from './index'
 import { appendText, pendingTurn, send } from './stream'
-import { switcher } from './contracts'
+import { modelMenu, switcher } from './contracts'
 
 const previous: Chat = {
   botId: 'a',
@@ -84,6 +84,11 @@ it('requires the logged-in identity to own the first workspace entry', () => {
     }).success,
   ).toBe(false)
 })
+it('rejects a malformed selected model instead of treating it as unselected', () => {
+  const current = { kind: 'hosted', id: 'selected', available: true }
+  expect(modelMenu.safeParse({ current, groups: [] }).success).toBe(false)
+})
+
 it('describes a schema mismatch as a service version mismatch', () => {
   let error: unknown
   try {
