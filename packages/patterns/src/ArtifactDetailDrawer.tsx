@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useReducer } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -6,18 +6,17 @@ import {
   type ArtifactShareVisibility,
   type CreatedArtifactShare,
 } from '@mikka/client'
-import { Button, Modal, Picker } from '@mikka/ui'
-import { Check, ChevronDown, Download, Pencil, RefreshCw } from 'lucide-react'
+import { Button, Modal } from '@mikka/ui'
+import { Check, Download, Pencil, RefreshCw } from 'lucide-react'
 import { Icon, Notice, useIntentKey } from './controls'
 import {
+  artifactDrawerReducer,
   artifactKindLabel,
-  formatArtifactTimestamp,
-  formatArtifactVersionAuthor,
-  formatArtifactVersionOption,
+  formatArtifactTitle,
+  initialArtifactDrawerState,
   resolveSelectedArtifactVersion,
   safeArtifactDownloadUrl,
   safeArtifactFrameUrl,
-  sortArtifactVersions,
   toArtifactNoticeError,
 } from './artifactHelpers'
 import {
@@ -25,27 +24,8 @@ import {
   ArtifactMarkdownEditor,
   ArtifactMarkdownReader,
   ArtifactShareSection,
+  ArtifactVersionSection,
 } from './ArtifactDetailSections'
-
-export {
-  ARTIFACT_SHARE_VISIBILITY_OPTIONS,
-  artifactKindLabel,
-  artifactShareSourceLabel,
-  artifactShareVisibilityLabel,
-  canSaveArtifactDraft,
-  formatArtifactError,
-  formatArtifactHarness,
-  formatArtifactShareUrl,
-  formatArtifactTimestamp,
-  formatArtifactVersionAuthor,
-  formatArtifactVersionOption,
-  isArtifactVersionConflictError,
-  resolveSelectedArtifactVersion,
-  safeArtifactDownloadUrl,
-  safeArtifactFrameUrl,
-  sortArtifactVersions,
-  toArtifactNoticeError,
-} from './artifactHelpers'
 
 export type ArtifactDetailDrawerProps = {
   scope: string
@@ -116,118 +96,82 @@ function useArtifactDrawerActions(
   return { save, share, revoke }
 }
 
-function ArtifactVersionSection({
-  detail,
-  selectedVersion,
-  editing,
-  onSelectVersion,
-}: {
-  detail: ArtifactDetail
-  selectedVersion: number
-  editing: boolean
-  onSelectVersion: (version: number) => void
-}) {
-  const sorted = useMemo(() => sortArtifactVersions(detail.versions), [detail.versions])
-  const active = sorted.find((v) => v.version === selectedVersion) ?? null
-  const isLatest = selectedVersion === detail.latestVersion
-  return (
-    <section
-      data-slot="artifact-versions"
-      className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-xs"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold text-muted-foreground">版本历史</span>
-        {sorted.length > 1 ? (
-          <Picker
-            label="切换产物版本"
-            value={String(selectedVersion)}
-            disabled={editing}
-            items={sorted.map((v) => ({
-              id: String(v.version),
-              label: formatArtifactVersionOption(v, detail.latestVersion),
-            }))}
-            change={(next) => {
-              const parsed = Number(next)
-              if (Number.isSafeInteger(parsed) && parsed > 0) onSelectVersion(parsed)
-            }}
-          >
-            <span className="truncate tabular-nums">
-              v{selectedVersion}
-              {isLatest ? '（最新）' : ''}
-            </span>
-            <ChevronDown aria-hidden="true" />
-          </Picker>
-        ) : (
-          <span className="tabular-nums text-muted-foreground">共 {sorted.length || 1} 个版本</span>
-        )}
-      </div>
-      {active && (
-        <div data-slot="artifact-version-meta" className="flex flex-wrap items-center justify-between gap-2">
-          <span className="truncate font-medium text-foreground">{formatArtifactVersionAuthor(active)}</span>
-          <span className="shrink-0 tabular-nums text-muted-foreground">
-            {formatArtifactTimestamp(active.createdAt)}
-          </span>
-        </div>
-      )}
-    </section>
-  )
+function useArtifactDetailState(scope: string, artifactId: string) {
+  const [ui, dispatch] = useReducer(artifactDrawerReducer, artifactId, initialArtifactDrawerState)
+  if (ui.artifactId !== artifactId) dispatch({ type: 'switchArtifact', artifactId })
+
+  const detailQuery = useQuery({
+    queryKey: [scope, 'artifact', artifactId],
+    queryFn: ({ signal }) => api.getArtifact(artifactId, signal),
+    retry: false,
+  })
+  const detail = detailQuery.data ?? null
+  const selectedVersion = detail ? resolveSelectedArtifactVersion(detail, ui.requestedVersion) : null
+  const isLatest = detail !== null && selectedVersion === detail.latestVersion
+
+  const textQuery = useQuery({
+    queryKey: [scope, 'artifactText', artifactId, selectedVersion],
+    queryFn: ({ signal }) => api.getArtifactText(artifactId, selectedVersion!, signal),
+    enabled: Boolean(detail && detail.kind === 'markdown' && selectedVersion !== null),
+    retry: false,
+  })
+
+  const actions = useArtifactDrawerActions(scope, artifactId, {
+    onSaved: (version) => dispatch({ type: 'saved', version }),
+    onShared: (share) => dispatch({ type: 'shared', share }),
+    onRevoked: (revoked) => dispatch({ type: 'revoked', revoked }),
+  })
+
+  const reloadLatest = () => {
+    actions.save.reset()
+    dispatch({ type: 'reloadLatest' })
+    void detailQuery.refetch()
+    void textQuery.refetch()
+  }
+
+  return { ui, dispatch, detailQuery, textQuery, detail, selectedVersion, isLatest, actions, reloadLatest }
 }
 
+type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
+
 function ArtifactMarkdownBody({
+  s,
   detail,
   selectedVersion,
-  isLatest,
-  text,
-  textPending,
-  textError,
-  refetchText,
-  editing,
-  draftTitle,
-  draftContent,
-  saving,
-  saveError,
-  onStartEdit,
-  onSwitchLatest,
-  onDraftTitle,
-  onDraftContent,
-  onCancelEdit,
-  onSave,
-  onReloadLatest,
 }: {
+  s: ArtifactDetailState
   detail: ArtifactDetail
   selectedVersion: number
-  isLatest: boolean
-  text: string | null | undefined
-  textPending: boolean
-  textError: unknown
-  refetchText: () => void
-  editing: boolean
-  draftTitle: string
-  draftContent: string
-  saving: boolean
-  saveError: unknown
-  onStartEdit: () => void
-  onSwitchLatest: () => void
-  onDraftTitle: (next: string) => void
-  onDraftContent: (next: string) => void
-  onCancelEdit: () => void
-  onSave: () => void
-  onReloadLatest: () => void
 }) {
+  const { ui, dispatch, textQuery, actions } = s
+  const text = textQuery.data
   const downloadUrl = safeArtifactDownloadUrl(detail.id, selectedVersion)
   return (
     <section data-slot="artifact-markdown-section" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-muted-foreground">文档内容</span>
-        {!editing && (
+        <h3 className="text-xs font-semibold text-muted-foreground">文档内容</h3>
+        {!ui.editing && (
           <div className="flex flex-wrap items-center gap-2">
-            {isLatest ? (
-              <Button variant="outline" disabled={textPending || Boolean(textError)} onClick={onStartEdit}>
+            {s.isLatest ? (
+              <Button
+                variant="outline"
+                disabled={textQuery.isPending || Boolean(textQuery.error)}
+                onClick={() => {
+                  actions.save.reset()
+                  dispatch({ type: 'startEdit', title: detail.title, content: text ?? '' })
+                }}
+              >
                 <Pencil aria-hidden="true" />
                 编辑
               </Button>
             ) : (
-              <Button variant="outline" onClick={onSwitchLatest}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  actions.save.reset()
+                  dispatch({ type: 'selectVersion', version: null })
+                }}
+              >
                 切换至最新版编辑
               </Button>
             )}
@@ -244,135 +188,57 @@ function ArtifactMarkdownBody({
           </div>
         )}
       </div>
-      {editing ? (
+      {ui.editing ? (
         <ArtifactMarkdownEditor
           currentTitle={detail.title}
           currentContent={text ?? ''}
-          draftTitle={draftTitle}
-          draftContent={draftContent}
+          draftTitle={ui.draftTitle}
+          draftContent={ui.draftContent}
           latestVersion={detail.latestVersion}
-          saving={saving}
-          error={saveError}
-          onTitleChange={onDraftTitle}
-          onContentChange={onDraftContent}
-          onCancel={onCancelEdit}
-          onSave={onSave}
-          onReloadLatest={onReloadLatest}
+          saving={actions.save.isPending}
+          error={actions.save.error}
+          onTitleChange={(title) => {
+            actions.save.reset()
+            dispatch({ type: 'setDraftTitle', title })
+          }}
+          onContentChange={(content) => {
+            actions.save.reset()
+            dispatch({ type: 'setDraftContent', content })
+          }}
+          onCancel={() => {
+            actions.save.reset()
+            dispatch({ type: 'cancelEdit' })
+          }}
+          onSave={() =>
+            actions.save.mutate({
+              title: ui.draftTitle,
+              content: ui.draftContent,
+              expectedVersion: detail.latestVersion,
+            })
+          }
+          onReloadLatest={s.reloadLatest}
         />
       ) : (
         <>
-          <Notice error={toArtifactNoticeError(textError)} retry={refetchText} />
-          {textPending && (
+          <Notice error={toArtifactNoticeError(textQuery.error)} retry={() => void textQuery.refetch()} />
+          {textQuery.isPending && (
             <p role="status" className="text-xs text-muted-foreground">
               正在加载文档内容…
             </p>
           )}
-          {!textError && !textPending && text === null && (
+          {!textQuery.error && !textQuery.isPending && text === null && (
             <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
               暂无可显示的文档内容
             </p>
           )}
-          {!textError && !textPending && typeof text === 'string' && <ArtifactMarkdownReader content={text} />}
+          {!textQuery.error && !textQuery.isPending && typeof text === 'string' && (
+            <ArtifactMarkdownReader content={text} />
+          )}
         </>
       )}
     </section>
   )
 }
-
-function useArtifactDetailState(scope: string, artifactId: string) {
-  const [prevArtifactId, setPrevArtifactId] = useState(artifactId)
-  const [requestedVersion, setRequestedVersion] = useState<number | null>(null)
-  const [editing, setEditing] = useState(false)
-  const [draftTitle, setDraftTitle] = useState('')
-  const [draftContent, setDraftContent] = useState('')
-  const [visibility, setVisibility] = useState<ArtifactShareVisibility>('link')
-  const [createdShare, setCreatedShare] = useState<CreatedArtifactShare | null>(null)
-  const [confirmRevoke, setConfirmRevoke] = useState(false)
-  const [statusMessage, setStatusMessage] = useState('')
-  const [shareNonce, setShareNonce] = useState(0)
-  const [revokeNonce, setRevokeNonce] = useState(0)
-
-  if (artifactId !== prevArtifactId) {
-    setPrevArtifactId(artifactId)
-    setRequestedVersion(null)
-    setEditing(false)
-    setCreatedShare(null)
-    setConfirmRevoke(false)
-    setStatusMessage('')
-  }
-
-  const detailQuery = useQuery({
-    queryKey: [scope, 'artifact', artifactId],
-    queryFn: ({ signal }) => api.getArtifact(artifactId, signal),
-    retry: false,
-  })
-  const detail = detailQuery.data ?? null
-  const selectedVersion = detail ? resolveSelectedArtifactVersion(detail, requestedVersion) : null
-  const isLatest = detail !== null && selectedVersion === detail.latestVersion
-
-  const textQuery = useQuery({
-    queryKey: [scope, 'artifactText', artifactId, selectedVersion],
-    queryFn: ({ signal }) => api.getArtifactText(artifactId, selectedVersion!, signal),
-    enabled: Boolean(detail && detail.kind === 'markdown' && selectedVersion !== null),
-    retry: false,
-  })
-
-  const actions = useArtifactDrawerActions(scope, artifactId, {
-    onSaved: (version) => {
-      setEditing(false)
-      setRequestedVersion(null)
-      setStatusMessage('已保存为 v' + version)
-    },
-    onShared: (created) => {
-      setShareNonce((n) => n + 1)
-      setCreatedShare(created)
-      setStatusMessage('已创建新分享链接')
-    },
-    onRevoked: (revoked) => {
-      setRevokeNonce((n) => n + 1)
-      setCreatedShare(null)
-      setConfirmRevoke(false)
-      setStatusMessage(revoked > 0 ? '已撤销 ' + revoked + ' 条分享链接' : '已撤销所有分享链接')
-    },
-  })
-
-  const reloadLatest = () => {
-    actions.save.reset()
-    setEditing(false)
-    setRequestedVersion(null)
-    setStatusMessage('')
-    void detailQuery.refetch()
-    void textQuery.refetch()
-  }
-
-  return {
-    detailQuery,
-    textQuery,
-    detail,
-    selectedVersion,
-    isLatest,
-    editing,
-    setEditing,
-    draftTitle,
-    setDraftTitle,
-    draftContent,
-    setDraftContent,
-    visibility,
-    setVisibility,
-    createdShare,
-    confirmRevoke,
-    setConfirmRevoke,
-    statusMessage,
-    setStatusMessage,
-    setRequestedVersion,
-    shareNonce,
-    revokeNonce,
-    actions,
-    reloadLatest,
-  }
-}
-
-type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
 
 function ArtifactDetailBody({
   s,
@@ -383,6 +249,7 @@ function ArtifactDetailBody({
   detail: ArtifactDetail
   selectedVersion: number
 }) {
+  const { ui, dispatch, actions } = s
   return (
     <>
       <div data-slot="artifact-meta" className="flex flex-wrap items-center justify-between gap-2">
@@ -407,68 +274,23 @@ function ArtifactDetailBody({
           <RefreshCw aria-hidden="true" />
         </Icon>
       </div>
-      {s.statusMessage && (
+      {ui.statusMessage && (
         <p role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
           <Check aria-hidden="true" />
-          {s.statusMessage}
+          {ui.statusMessage}
         </p>
       )}
       <ArtifactVersionSection
         detail={detail}
         selectedVersion={selectedVersion}
-        editing={s.editing}
+        editing={ui.editing}
         onSelectVersion={(next) => {
-          s.actions.save.reset()
-          s.setEditing(false)
-          s.setRequestedVersion(next === detail.latestVersion ? null : next)
+          actions.save.reset()
+          dispatch({ type: 'selectVersion', version: next === detail.latestVersion ? null : next })
         }}
       />
       {detail.kind === 'markdown' ? (
-        <ArtifactMarkdownBody
-          detail={detail}
-          selectedVersion={selectedVersion}
-          isLatest={s.isLatest}
-          text={s.textQuery.data}
-          textPending={s.textQuery.isPending}
-          textError={s.textQuery.error}
-          refetchText={() => void s.textQuery.refetch()}
-          editing={s.editing}
-          draftTitle={s.draftTitle}
-          draftContent={s.draftContent}
-          saving={s.actions.save.isPending}
-          saveError={s.actions.save.error}
-          onStartEdit={() => {
-            s.actions.save.reset()
-            s.setStatusMessage('')
-            s.setDraftTitle(detail.title)
-            s.setDraftContent(s.textQuery.data ?? '')
-            s.setEditing(true)
-          }}
-          onSwitchLatest={() => {
-            s.actions.save.reset()
-            s.setRequestedVersion(null)
-          }}
-          onDraftTitle={(next) => {
-            s.actions.save.reset()
-            s.setDraftTitle(next)
-          }}
-          onDraftContent={(next) => {
-            s.actions.save.reset()
-            s.setDraftContent(next)
-          }}
-          onCancelEdit={() => {
-            s.actions.save.reset()
-            s.setEditing(false)
-          }}
-          onSave={() =>
-            s.actions.save.mutate({
-              title: s.draftTitle,
-              content: s.draftContent,
-              expectedVersion: detail.latestVersion,
-            })
-          }
-          onReloadLatest={s.reloadLatest}
-        />
+        <ArtifactMarkdownBody s={s} detail={detail} selectedVersion={selectedVersion} />
       ) : (
         <ArtifactHtmlPreview
           title={detail.title}
@@ -478,32 +300,32 @@ function ArtifactDetailBody({
       )}
       <ArtifactShareSection
         title={detail.title}
-        shared={Boolean(detail.shared || s.createdShare)}
-        visibility={s.visibility}
-        createdShare={s.createdShare}
-        sharePending={s.actions.share.isPending}
-        shareError={s.actions.share.error}
-        revokePending={s.actions.revoke.isPending}
-        revokeError={s.actions.revoke.error}
-        confirmRevoke={s.confirmRevoke}
-        onVisibilityChange={(next) => {
-          s.actions.share.reset()
-          s.setVisibility(next)
+        shared={Boolean(detail.shared || ui.createdShare)}
+        visibility={ui.visibility}
+        createdShare={ui.createdShare}
+        sharePending={actions.share.isPending}
+        shareError={actions.share.error}
+        revokePending={actions.revoke.isPending}
+        revokeError={actions.revoke.error}
+        confirmRevoke={ui.confirmRevoke}
+        onVisibilityChange={(visibility) => {
+          actions.share.reset()
+          dispatch({ type: 'setVisibility', visibility })
         }}
         onCreateShare={() => {
-          s.actions.share.reset()
-          s.setStatusMessage('')
-          s.actions.share.mutate({ visibility: s.visibility, nonce: s.shareNonce })
+          actions.share.reset()
+          dispatch({ type: 'startShare' })
+          actions.share.mutate({ visibility: ui.visibility, nonce: ui.shareNonce })
         }}
         onOpenRevokeConfirm={() => {
-          s.actions.revoke.reset()
-          s.setConfirmRevoke(true)
+          actions.revoke.reset()
+          dispatch({ type: 'setConfirmRevoke', open: true })
         }}
         onCloseRevokeConfirm={() => {
-          s.actions.revoke.reset()
-          s.setConfirmRevoke(false)
+          actions.revoke.reset()
+          dispatch({ type: 'setConfirmRevoke', open: false })
         }}
-        onConfirmRevoke={() => s.actions.revoke.mutate(s.revokeNonce)}
+        onConfirmRevoke={() => actions.revoke.mutate(ui.revokeNonce)}
       />
     </>
   )
@@ -512,7 +334,7 @@ function ArtifactDetailBody({
 export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetailDrawerProps) {
   const s = useArtifactDetailState(scope, artifactId)
   return (
-    <Modal side="right" title={s.detail?.title || '产物详情'} close={close}>
+    <Modal side="right" title={s.detail ? formatArtifactTitle(s.detail.title) : '产物详情'} close={close}>
       <div data-slot="artifact-detail" className="flex flex-col gap-4 wrap-anywhere">
         <Notice
           error={toArtifactNoticeError(s.detailQuery.error)}

@@ -1,26 +1,31 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { Components } from 'react-markdown'
-import type { ArtifactShareVisibility, CreatedArtifactShare } from '@mikka/client'
+import type { ArtifactDetail, ArtifactShareVisibility, CreatedArtifactShare } from '@mikka/client'
 import { Button, Input, Modal, Picker, Textarea } from '@mikka/ui'
-import { ChevronDown, Download, ExternalLink, Link2, Link2Off } from 'lucide-react'
+import { Check, ChevronDown, Copy, Download, ExternalLink, Link2, Link2Off } from 'lucide-react'
 import { Notice } from './controls'
-import { CopyButton } from './settings/shared'
 import {
   ARTIFACT_SHARE_VISIBILITY_OPTIONS,
   artifactShareSourceLabel,
   artifactShareVisibilityLabel,
   canSaveArtifactDraft,
   formatArtifactShareUrl,
+  formatArtifactTimestamp,
+  formatArtifactVersionAuthor,
+  formatArtifactVersionOption,
   isArtifactVersionConflictError,
+  isSafeArtifactMarkdownHref,
+  parseArtifactVersionSelection,
+  sortArtifactVersions,
   toArtifactNoticeError,
 } from './artifactHelpers'
 
 const Markdown = lazy(() => import('react-markdown'))
 
-const artifactMarkdownComponents: Components = {
+export const artifactMarkdownComponents: Components = {
   img: () => null,
   a: ({ href, children }) =>
-    /^https?:\/\//.test(href ?? '') ? (
+    isSafeArtifactMarkdownHref(href) ? (
       <a href={href} target="_blank" rel="noopener noreferrer">
         {children}
       </a>
@@ -47,6 +52,63 @@ const artifactMarkdownComponents: Components = {
     </th>
   ),
   td: ({ children }) => <td className="px-3 py-2 align-top text-foreground">{children}</td>,
+}
+
+export function ArtifactVersionSection({
+  detail,
+  selectedVersion,
+  editing,
+  onSelectVersion,
+}: {
+  detail: ArtifactDetail
+  selectedVersion: number
+  editing: boolean
+  onSelectVersion: (version: number) => void
+}) {
+  const sorted = sortArtifactVersions(detail.versions)
+  const active = sorted.find((v) => v.version === selectedVersion) ?? null
+  const isLatest = selectedVersion === detail.latestVersion
+  return (
+    <section
+      data-slot="artifact-versions"
+      className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-xs"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold text-muted-foreground">版本历史</h3>
+        {sorted.length > 1 ? (
+          <Picker
+            label="切换产物版本"
+            value={String(selectedVersion)}
+            disabled={editing}
+            items={sorted.map((v) => ({
+              id: String(v.version),
+              label: formatArtifactVersionOption(v, detail.latestVersion),
+            }))}
+            change={(next) => {
+              const parsed = parseArtifactVersionSelection(next)
+              if (parsed !== null) onSelectVersion(parsed)
+            }}
+          >
+            <span className="truncate tabular-nums">
+              v{selectedVersion}
+              {isLatest ? '（最新）' : ''}
+            </span>
+            <ChevronDown aria-hidden="true" />
+          </Picker>
+        ) : (
+          <span className="tabular-nums text-muted-foreground">共 {sorted.length || 1} 个版本</span>
+        )}
+      </div>
+      {active && (
+        <div data-slot="artifact-version-meta" className="flex flex-wrap items-center justify-between gap-2">
+          <span className="truncate font-medium text-foreground">{formatArtifactVersionAuthor(active)}</span>
+          <span className="shrink-0 tabular-nums text-muted-foreground">
+            {formatArtifactTimestamp(active.createdAt)}
+          </span>
+        </div>
+      )}
+    </section>
+  )
 }
 
 export function ArtifactMarkdownReader({ content }: { content: string }) {
@@ -91,6 +153,8 @@ export function ArtifactMarkdownEditor({
   onSave: () => void
   onReloadLatest: () => void
 }) {
+  const titleId = useId()
+  const contentId = useId()
   const canSave = canSaveArtifactDraft(currentTitle, currentContent, draftTitle, draftContent)
   const isConflict = isArtifactVersionConflictError(error)
   return (
@@ -105,28 +169,33 @@ export function ArtifactMarkdownEditor({
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-muted-foreground">编辑并保存为 v{latestVersion + 1}</span>
       </div>
-      <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-        标题
+      <div className="grid gap-1">
+        <label htmlFor={titleId} className="text-xs font-medium text-muted-foreground">
+          标题
+        </label>
         <Input
-          aria-label="产物标题"
+          id={titleId}
+          autoFocus
           required
           maxLength={200}
           disabled={saving}
           value={draftTitle}
           onChange={(e) => onTitleChange(e.currentTarget.value)}
         />
-      </label>
-      <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-        Markdown 内容
+      </div>
+      <div className="grid gap-1">
+        <label htmlFor={contentId} className="text-xs font-medium text-muted-foreground">
+          Markdown 内容
+        </label>
         <Textarea
-          aria-label="产物内容"
+          id={contentId}
           rows={12}
           required
           disabled={saving}
           value={draftContent}
           onChange={(e) => onContentChange(e.currentTarget.value)}
         />
-      </label>
+      </div>
       <Notice error={toArtifactNoticeError(error)} retry={isConflict ? onReloadLatest : undefined} />
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button variant="outline" disabled={saving} onClick={onCancel}>
@@ -188,6 +257,32 @@ export function ArtifactHtmlPreview({
         className="h-120 w-full rounded-lg border bg-background"
       />
     </div>
+  )
+}
+
+function ShareCopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  const [failed, setFailed] = useState(false)
+  return (
+    <>
+      <Button
+        variant="outline"
+        onClick={() => {
+          setFailed(false)
+          navigator.clipboard.writeText(text).then(
+            () => {
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            },
+            () => setFailed(true),
+          )
+        }}
+      >
+        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        {copied ? '已复制' : '复制链接'}
+      </Button>
+      {failed && <span className="text-xs text-destructive">复制失败</span>}
+    </>
   )
 }
 
@@ -261,7 +356,10 @@ export function ArtifactShareSection({
   onConfirmRevoke: () => void
 }) {
   const shareUrl = createdShare
-    ? formatArtifactShareUrl(createdShare.token, typeof window !== 'undefined' ? window.location.origin : undefined)
+    ? formatArtifactShareUrl(
+        createdShare.token,
+        typeof window !== 'undefined' ? window.location.origin : undefined,
+      )
     : null
   const displayValue = shareUrl ?? createdShare?.token ?? ''
   return (
@@ -311,7 +409,7 @@ export function ArtifactShareSection({
             {displayValue}
           </code>
           <div className="flex items-center justify-end gap-2">
-            <CopyButton text={displayValue} label="复制链接" />
+            <ShareCopyButton text={displayValue} />
           </div>
         </div>
       )}

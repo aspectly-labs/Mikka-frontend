@@ -51,6 +51,11 @@ export const ARTIFACT_SHARE_VISIBILITY_OPTIONS: { id: ArtifactShareVisibility; l
   { id: 'private', label: SHARE_VISIBILITY_LABELS.private },
 ]
 
+export function formatArtifactTitle(title?: string | null): string {
+  const trimmed = title?.trim()
+  return trimmed || '未命名产物'
+}
+
 export function artifactKindLabel(kind: string): string {
   if (kind === 'markdown') return 'Markdown'
   if (kind === 'html') return 'HTML'
@@ -68,6 +73,11 @@ export function resolveSelectedArtifactVersion(
 ): number {
   if (requested !== null && detail.versions.some((v) => v.version === requested)) return requested
   return detail.latestVersion
+}
+
+export function parseArtifactVersionSelection(value: string): number | null {
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
 }
 
 export function formatArtifactTimestamp(iso: string): string {
@@ -117,6 +127,13 @@ export function safeArtifactDownloadUrl(artifactId: string, version: number): st
   }
 }
 
+export function isSafeArtifactMarkdownHref(href?: string): boolean {
+  const trimmed = href?.trim()
+  if (!trimmed) return false
+  const parsed = URL.parse(trimmed)
+  return Boolean(parsed && (parsed.protocol === 'https:' || parsed.protocol === 'http:'))
+}
+
 export function formatArtifactShareUrl(token: string, origin?: string): string | null {
   const trimmed = token.trim()
   if (!SAFE_SHARE_TOKEN.test(trimmed) || trimmed.includes('..')) return null
@@ -133,6 +150,14 @@ export function artifactShareVisibilityLabel(visibility: ArtifactShareVisibility
 
 export function artifactShareSourceLabel(source: CreatedArtifactShare['source']): string {
   return SHARE_SOURCE_LABELS[source]
+}
+
+export function formatArtifactSaveStatus(version: number): string {
+  return '已保存为 v' + version
+}
+
+export function formatArtifactRevokeStatus(revoked: number): string {
+  return revoked > 0 ? '已撤销 ' + revoked + ' 条分享链接' : '已撤销所有分享链接'
 }
 
 export function isArtifactVersionConflictError(error: unknown): boolean {
@@ -162,4 +187,105 @@ export function canSaveArtifactDraft(
   const nextTitle = draftTitle.trim()
   if (!nextTitle || !draftContent.trim()) return false
   return nextTitle !== currentTitle.trim() || draftContent !== currentContent
+}
+
+export type ArtifactDrawerUiState = {
+  artifactId: string
+  requestedVersion: number | null
+  editing: boolean
+  draftTitle: string
+  draftContent: string
+  visibility: ArtifactShareVisibility
+  createdShare: CreatedArtifactShare | null
+  confirmRevoke: boolean
+  statusMessage: string
+  shareNonce: number
+  revokeNonce: number
+}
+
+export type ArtifactDrawerUiAction =
+  | { type: 'switchArtifact'; artifactId: string }
+  | { type: 'selectVersion'; version: number | null }
+  | { type: 'startEdit'; title: string; content: string }
+  | { type: 'setDraftTitle'; title: string }
+  | { type: 'setDraftContent'; content: string }
+  | { type: 'cancelEdit' }
+  | { type: 'saved'; version: number }
+  | { type: 'reloadLatest' }
+  | { type: 'setVisibility'; visibility: ArtifactShareVisibility }
+  | { type: 'startShare' }
+  | { type: 'shared'; share: CreatedArtifactShare }
+  | { type: 'setConfirmRevoke'; open: boolean }
+  | { type: 'revoked'; revoked: number }
+
+export function initialArtifactDrawerState(artifactId: string): ArtifactDrawerUiState {
+  return {
+    artifactId,
+    requestedVersion: null,
+    editing: false,
+    draftTitle: '',
+    draftContent: '',
+    visibility: 'link',
+    createdShare: null,
+    confirmRevoke: false,
+    statusMessage: '',
+    shareNonce: 0,
+    revokeNonce: 0,
+  }
+}
+
+export function artifactDrawerReducer(
+  state: ArtifactDrawerUiState,
+  action: ArtifactDrawerUiAction,
+): ArtifactDrawerUiState {
+  switch (action.type) {
+    case 'switchArtifact':
+      return { ...initialArtifactDrawerState(action.artifactId), visibility: state.visibility }
+    case 'selectVersion':
+      return { ...state, editing: false, requestedVersion: action.version }
+    case 'startEdit':
+      return {
+        ...state,
+        editing: true,
+        statusMessage: '',
+        draftTitle: action.title,
+        draftContent: action.content,
+      }
+    case 'setDraftTitle':
+      return { ...state, draftTitle: action.title }
+    case 'setDraftContent':
+      return { ...state, draftContent: action.content }
+    case 'cancelEdit':
+      return { ...state, editing: false }
+    case 'saved':
+      return {
+        ...state,
+        editing: false,
+        requestedVersion: null,
+        statusMessage: formatArtifactSaveStatus(action.version),
+      }
+    case 'reloadLatest':
+      return { ...state, editing: false, requestedVersion: null, statusMessage: '' }
+    case 'setVisibility':
+      return { ...state, visibility: action.visibility }
+    case 'startShare':
+      return { ...state, statusMessage: '' }
+    case 'shared':
+      return {
+        ...state,
+        shareNonce: state.shareNonce + 1,
+        createdShare: action.share,
+        statusMessage: '已创建新分享链接',
+      }
+    case 'setConfirmRevoke':
+      return { ...state, confirmRevoke: action.open }
+    case 'revoked':
+      return {
+        ...state,
+        revokeNonce: state.revokeNonce + 1,
+        createdShare: null,
+        confirmRevoke: false,
+        statusMessage: formatArtifactRevokeStatus(action.revoked),
+      }
+  }
 }
