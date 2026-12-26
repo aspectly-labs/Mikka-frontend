@@ -66,20 +66,35 @@ export const message = z.object({
 })
 export type Message = z.infer<typeof message>
 const artifact = z.object({ id: z.string(), title: z.string(), kind: z.string(), latestVersion: z.number() })
-export const chat = z.object({
-  metadataRefresh: z.optional(z.boolean()),
-  after: z.optional(z.number()),
-  baseCursor: z.optional(z.number()),
-  continuation: z.optional(z.object({ after: z.number(), prefix: z.string(), cursor: z.number() })),
+const chatState = {
   botId: z.uuid(),
   enabled: z.boolean(),
   working: z.boolean(),
   error: z.nullable(z.string()),
+}
+const chatVersion = z.string().check(z.regex(/^[0-9a-f]{32}$/))
+const artifacts = z.record(z.string(), artifact)
+const chat = z.object({
+  ...chatState,
+  version: z.optional(chatVersion),
+  metadataRefresh: z.optional(z.boolean()),
+  after: z.optional(z.number()),
+  baseCursor: z.optional(z.number()),
+  continuation: z.optional(z.object({ after: z.number(), prefix: z.string(), cursor: z.number() })),
   items: z.array(message),
-  artifacts: z.record(z.string(), artifact),
+  artifacts,
   historyBefore: z.nullish(z.number()),
 })
 export type Chat = z.infer<typeof chat>
+export const chatPoll = z.union([
+  chat,
+  z.object({
+    ...chatState,
+    unchanged: z.literal(true),
+    version: chatVersion,
+    metadata: z.object({ artifacts }),
+  }),
+])
 export const commands = z.object({
   commands: z.array(
     z.object({
