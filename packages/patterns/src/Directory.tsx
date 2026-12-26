@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Plus } from 'lucide-react'
 import { pullState } from './ContextPanel'
 import { DirectoryRow } from './DirectoryRow'
-import { phases } from './NavigationSidebar'
-import { Notice, useDirectory, useIntentKey, useViewLink, type OpenView } from './controls'
+import { phases, useDirectoryMutation } from './NavigationSidebar'
+import { Notice, useDirectory, useViewLink, type OpenView } from './controls'
 
 const STATUS_FEEDBACK_DURATION_MS = 2000
 
@@ -143,35 +141,12 @@ function DirectoryToolbar({
 }
 
 export function Directory({ scope, pulls, open }: { scope: string; pulls: boolean; open: OpenView }) {
-  const client = useQueryClient()
-  const intents = useIntentKey()
   const { statusText, statusFailed, announce, copyLink } = useDirectoryStatus()
   const defaultFilter = pulls ? 'linked' : 'all'
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(defaultFilter)
 
-  const organize = useMutation({
-    mutationFn: ({
-      directoryId,
-      field,
-      value,
-    }: {
-      directoryId: string
-      field: 'pinned' | 'archived'
-      value: boolean
-    }) =>
-      api.setConversationOrganization(
-        directoryId,
-        field,
-        value,
-        intents.keyFor(field + ':' + directoryId + ':' + String(value)),
-      ),
-    onSuccess: (_, { directoryId, field, value }) => {
-      intents.clear(field + ':' + directoryId + ':' + String(value))
-      announce(field === 'archived' ? '已归档' : value ? '已置顶' : '已取消置顶', false)
-      return client.invalidateQueries({ queryKey: [scope, 'directory'] })
-    },
-  })
+  const organize = useDirectoryMutation(scope, announce)
 
   const options: Record<string, string> = pulls
     ? { linked: '全部 PR', ...pullState }

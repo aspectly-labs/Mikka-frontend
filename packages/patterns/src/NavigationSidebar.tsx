@@ -7,7 +7,7 @@ import { Phase, phases, renderSidebarThreadList } from './SidebarThreadList'
 
 export { pages, Phase, phases }
 
-function useSidebarOrganize(scope: string) {
+export function useDirectoryMutation(scope: string, announce?: (message: string) => void) {
   const client = useQueryClient()
   const intents = useIntentKey()
   return useMutation({
@@ -28,6 +28,7 @@ function useSidebarOrganize(scope: string) {
       ),
     onSuccess: (_, { directoryId, field, value }) => {
       intents.clear(field + ':' + directoryId + ':' + String(value))
+      announce?.(field === 'archived' ? '已归档' : value ? '已置顶' : '已取消置顶')
       return client.invalidateQueries({ queryKey: [scope, 'directory'] })
     },
   })
@@ -93,7 +94,7 @@ export function NavigationSidebar({
       : undefined
   const directory = useDirectory(scope, filters)
   const threads = directory.error ? [] : (directory.data?.pages.flatMap((page) => page.items) ?? [])
-  const organize = useSidebarOrganize(scope)
+  const organize = useDirectoryMutation(scope)
   return (
     <nav aria-label="工作区" className="workspace-nav flex flex-col min-h-0 h-full">
       {renderSidebarHeader(
