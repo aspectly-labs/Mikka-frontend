@@ -354,6 +354,37 @@ it.each(['', '/mikka'])('keeps API callbacks on the server from mount %s', (base
   })
 })
 
+it.each(['', '/mikka'])('resumes only the issuing site’s Slack sign-in handoff from %s', (base) => {
+  vi.stubGlobal(Symbol.for('mikka.web.server-transport'), {
+    getSnapshot: () => ({ account: { server: 'https://other.example/mikka' } }),
+  })
+  const token = 'A_-'.repeat(14) + '0'
+  const path = '/api/integrations/slack/connect?intent=' + token
+  for (const next of [path, path + '&settings=connections', path + '&settings=integrations']) {
+    const query = '?next=' + encodeURIComponent(next)
+    expect(browserLogin('/sign-in', query, base)).toEqual({ kind: 'login', path: '/mikka' + next })
+    expect(browserLogin('/sign-up', query, base)).toMatchObject({ path: base + '/' })
+    expect(browserLogin('/sign-in', query + '&next=' + encodeURIComponent(next), base)).toMatchObject({
+      path: base + '/',
+    })
+  }
+  for (const next of [
+    path.slice(0, -1),
+    path + 'a',
+    path + '&intent=' + token,
+    path + '&settings=account',
+    path + '&settings=connections&settings=integrations',
+    path + '&next=/settings',
+    path + '#other',
+    '//other.example' + path,
+    '/mikka' + path,
+  ]) {
+    expect(browserLogin('/sign-in', '?next=' + encodeURIComponent(next), base)).toMatchObject({
+      path: base + '/',
+    })
+  }
+})
+
 it('uses discovery only for a different sign-in target, including the built-in site', async () => {
   const current = { url: 'https://cloud.example.test/mikka', cloud: true, name: null, signIn: null }
   const remote = {
