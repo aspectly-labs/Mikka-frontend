@@ -3,9 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { api, type Account, type Bot, type Chat, type Detail, type Environment } from '@mikka/client'
 import { Button, Input, SectionTabs } from '@mikka/ui'
 import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
-import { Notice, ThreadLink, useDirectory, type DiffView, type OpenView } from './controls'
+import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 import { changedFilesToDiffFiles, extractThreadDiffs } from './diffParsing'
-import type { ParsedDiffFile } from './DiffViewer'
 import { InspectorDiffTab } from './InspectorDiffTab'
 import { ArtifactSummaryList, InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
@@ -164,18 +163,9 @@ type ThreadInspectorTabsProps = {
   threadId: string
   history: Detail
   workspaceId?: string
-  diffView?: DiffView
-  diffs?: ParsedDiffFile[]
 }
 
-function ThreadInspectorTabs({
-  scope,
-  threadId,
-  history,
-  workspaceId,
-  diffView,
-  diffs,
-}: ThreadInspectorTabsProps) {
+function ThreadInspectorTabs({ scope, threadId, history, workspaceId }: ThreadInspectorTabsProps) {
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('overview')
   const [prevThreadId, setPrevThreadId] = useState(threadId)
   if (threadId !== prevThreadId) {
@@ -184,7 +174,6 @@ function ThreadInspectorTabs({
   }
   const owned = Boolean(history.thread.ownedByCurrentUser)
   const latestRunId = history.thread.latestRunId
-  const machineRunId = latestRunId ?? threadId
   const list = useQuery({
     queryKey: [scope, 'pulls', threadId],
     queryFn: ({ signal }) => api.pulls(threadId, signal),
@@ -192,7 +181,7 @@ function ThreadInspectorTabs({
   })
   const filesQuery = useQuery({
     queryKey: [scope, 'threadFiles', latestRunId],
-    queryFn: ({ signal }) => api.threadFiles(latestRunId!, signal),
+    queryFn: ({ signal }) => api.threadFiles(latestRunId, signal),
     enabled: owned && Boolean(latestRunId) && inspectorTab === 'files',
     retry: false,
   })
@@ -202,7 +191,7 @@ function ThreadInspectorTabs({
     enabled: owned && inspectorTab === 'diff',
     retry: false,
   })
-  const threadDiffs = useMemo(() => (diffs ? diffs : extractThreadDiffs(history)), [diffs, history])
+  const threadDiffs = useMemo(() => extractThreadDiffs(history), [history])
   const checkpointDiffs = useMemo(
     () =>
       changesQuery.data?.state === 'ready' ? changedFilesToDiffFiles(changesQuery.data.changes.files) : [],
@@ -237,7 +226,6 @@ function ThreadInspectorTabs({
       refetchChanges={() => void changesQuery.refetch()}
       checkpointDiffs={checkpointDiffs}
       threadDiffs={threadDiffs}
-      diffView={diffView}
     />
   )
   const files = (
@@ -263,7 +251,7 @@ function ThreadInspectorTabs({
       footer={
         <ThreadGitStatusSection
           scope={scope}
-          runId={machineRunId}
+          runId={latestRunId}
           enabled={owned && inspectorTab === 'setup'}
         />
       }
@@ -294,8 +282,6 @@ export function ContextPanel({
   route,
   tabs,
   summary,
-  diffView,
-  diffs,
 }: {
   scope: string
   threadId?: string
@@ -305,8 +291,6 @@ export function ContextPanel({
   route: OpenView
   tabs: { id: string; label: string }[]
   summary: boolean
-  diffView?: DiffView
-  diffs?: ParsedDiffFile[]
 }) {
   const [term, setTerm] = useState('')
   const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
@@ -366,8 +350,6 @@ export function ContextPanel({
                 threadId={threadId}
                 history={history.data}
                 workspaceId={accountQuery.data?.workspace.id}
-                diffView={diffView}
-                diffs={diffs}
               />
             )}
           </>

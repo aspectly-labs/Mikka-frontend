@@ -146,12 +146,12 @@ export function ThreadGitStatusSection({
   enabled,
 }: {
   scope: string
-  runId?: string
+  runId: string
   enabled: boolean
 }) {
   const gitStatusQuery = useQuery({
     queryKey: [scope, 'threadGitStatus', runId],
-    queryFn: ({ signal }) => api.threadGitStatus(runId!, signal),
+    queryFn: ({ signal }) => api.threadGitStatus(runId, signal),
     enabled: enabled && Boolean(runId),
     retry: false,
   })
@@ -320,7 +320,7 @@ export function InspectorFilesTab({
 }: {
   scope: string
   owned: boolean
-  latestRunId?: string
+  latestRunId: string
   active: boolean
   data: Awaited<ReturnType<typeof api.threadFiles>> | undefined
   error: unknown

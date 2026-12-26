@@ -86,25 +86,26 @@ function MachineStateBadge({ state }: { state: ThreadMachineState }) {
   )
 }
 
-function useSandboxActions({
-  scope,
-  threadId,
-  latestRunId,
-  machineRunId,
-  serverKeepAwake,
-}: {
-  scope: string
-  threadId?: string
-  latestRunId?: string
-  machineRunId?: string
-  serverKeepAwake?: boolean
-}) {
+function useSandbox(scope: string, threadId: string, latestRunId: string, enabled: boolean) {
   const client = useQueryClient()
   const intents = useIntentKey()
-  const machineKey = [scope, 'threadMachine', machineRunId]
-  const machineDetailKey = [scope, 'threadMachineDetail', machineRunId]
-  const gitStatusKey = [scope, 'threadGitStatus', machineRunId]
-  const scopeKey = (threadId ?? '') + ':' + (latestRunId ?? '')
+  const machineKey = [scope, 'threadMachine', latestRunId]
+  const machineDetailKey = [scope, 'threadMachineDetail', latestRunId]
+  const gitStatusKey = [scope, 'threadGitStatus', latestRunId]
+  const machineQuery = useQuery({
+    queryKey: machineKey,
+    queryFn: ({ signal }) => api.threadMachine(latestRunId, signal),
+    enabled,
+    retry: false,
+  })
+  const machineDetailQuery = useQuery({
+    queryKey: machineDetailKey,
+    queryFn: ({ signal }) => api.threadMachineDetail(latestRunId, signal),
+    enabled,
+    retry: false,
+  })
+  const serverKeepAwake = !machineDetailQuery.error ? machineDetailQuery.data?.keepAwake : undefined
+  const scopeKey = threadId + ':' + latestRunId
   const [keepAwakeOverride, setKeepAwakeOverride] = useState<boolean | null>(null)
   const [prevScope, setPrevScope] = useState(scopeKey)
   const [prevServer, setPrevServer] = useState(serverKeepAwake)
@@ -182,15 +183,24 @@ function useSandboxActions({
         : null
 
   return {
-    keepAwake: keepAwakeOverride ?? serverKeepAwake ?? false,
-    rerun,
-    lifecycle,
-    keepAwakeToggle,
-    statusMessage,
+    machineQuery,
+    machineDetailQuery,
+    refresh() {
+      void machineQuery.refetch()
+      void machineDetailQuery.refetch()
+      void client.refetchQueries({ queryKey: gitStatusKey })
+    },
+    actions: {
+      keepAwake: keepAwakeOverride ?? serverKeepAwake ?? false,
+      rerun,
+      lifecycle,
+      keepAwakeToggle,
+      statusMessage,
+    },
   }
 }
 
-type SandboxActions = ReturnType<typeof useSandboxActions>
+type SandboxActions = ReturnType<typeof useSandbox>['actions']
 
 function ThreadMachineControls({
   machine,
@@ -354,29 +364,18 @@ export function SandboxInspector({
   footer,
 }: {
   scope: string
-  threadId?: string
-  latestRunId?: string
+  threadId: string
+  latestRunId: string
   owned: boolean
   active: boolean
   footer?: ReactNode
 }) {
-  const client = useQueryClient()
-  const machineRunId = latestRunId ?? threadId
-  const enabled = owned && Boolean(machineRunId) && active
-  const machineQuery = useQuery({
-    queryKey: [scope, 'threadMachine', machineRunId],
-    queryFn: ({ signal }) => api.threadMachine(machineRunId!, signal),
-    enabled,
-    retry: false,
-  })
-  const machineDetailQuery = useQuery({
-    queryKey: [scope, 'threadMachineDetail', machineRunId],
-    queryFn: ({ signal }) => api.threadMachineDetail(machineRunId!, signal),
-    enabled,
-    retry: false,
-  })
-  const serverKeepAwake = !machineDetailQuery.error ? machineDetailQuery.data?.keepAwake : undefined
-  const actions = useSandboxActions({ scope, threadId, latestRunId, machineRunId, serverKeepAwake })
+  const { machineQuery, machineDetailQuery, actions, refresh } = useSandbox(
+    scope,
+    threadId,
+    latestRunId,
+    owned && Boolean(latestRunId) && active,
+  )
   return (
     <section data-slot="inspector-setup" className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
@@ -384,14 +383,10 @@ export function SandboxInspector({
           <Server aria-hidden="true" />
           <h3>运行环境</h3>
         </div>
-        {owned && machineRunId && (
+        {owned && latestRunId && (
           <Icon
             label="刷新环境状态"
-            action={() => {
-              void machineQuery.refetch()
-              void machineDetailQuery.refetch()
-              void client.refetchQueries({ queryKey: [scope, 'threadGitStatus', machineRunId] })
-            }}
+            action={refresh}
             disabled={machineQuery.isFetching || machineDetailQuery.isFetching}
           >
             <RefreshCw aria-hidden="true" />
@@ -421,10 +416,10 @@ export function SandboxInspector({
               此线程未挂载云端环境
             </div>
           )}
-          {!machineQuery.error && machineQuery.data && machineRunId && (
+          {!machineQuery.error && machineQuery.data && latestRunId && (
             <ThreadMachineCard
               machine={machineQuery.data}
-              runId={machineRunId}
+              runId={latestRunId}
               detailPending={machineDetailQuery.isPending}
               actions={actions}
             />
