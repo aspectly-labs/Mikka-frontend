@@ -45,6 +45,22 @@ it('preserves the older cursor and prompt for an append, discards stale history 
     mergeHistory(view, { ...delta, historyPage: { ...delta.historyPage, chain: 'different' } }),
   ).toThrow()
 })
+it('applies the last update to a held message in place and ignores unknown messages', () => {
+  const held = { id, at: position.at, text: 'pending', mine: true, author: 'Alex' }
+  const second = { ...held, id: crypto.randomUUID(), text: 'unchanged' }
+  const update = { ...held, at: { $mikka: 'date', value: held.at } }
+  const delta = detail.parse({
+    ...view,
+    historyPage: { ...view.historyPage, append: true },
+    messageUpdates: [
+      { ...update, text: 'sending' },
+      { ...update, id: crypto.randomUUID(), text: 'outside the loaded page' },
+      { ...update, text: 'sent' },
+    ],
+  })
+  const next = mergeHistory({ ...view, messages: [held, second] }, delta)
+  expect(next.messages).toEqual([{ ...held, text: 'sent' }, second])
+})
 it('prepends a fork once, only at the original cursor in the same chain', () => {
   const page = { chain: id, chunks: [chunk], messages: [], before: null }
   expect(prepend(view, page, { ...position, seq: 0 })).toBe(view)
