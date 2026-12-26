@@ -76,6 +76,7 @@ async function mockWorkspace(
   signedIn = true,
   order = { location: 'cloud', cloudReady: true },
   options?: {
+    ticketReady?: Promise<void>
     startInTeam?: boolean
     chatEnabled?: boolean
     withExtraBot?: boolean
@@ -149,10 +150,12 @@ async function mockWorkspace(
           accounts: [{ id: user, email: 'test@example.test', choices: [workspace, team] }],
         },
       })
-    if (path.endsWith('/ticket'))
+    if (path.endsWith('/ticket')) {
+      if (options?.ticketReady) await options.ticketReady
       return route.fulfill({
         json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
+    }
     if (await wave2.handleRest(route, path)) return
     const { action, args } = request.postDataJSON()
     actions.push(action)
@@ -2179,13 +2182,13 @@ test('Wave 2: Model Subscriptions OAuth (Codex device + Claude callback), GitHub
   await expect(page.getByText('当前环境未启用 Linear 同步')).toBeVisible()
   await expect(button(page, '连接 Linear')).toBeDisabled()
 
-  // GitHub disconnect shows allowlisted returnTo=/settings?section=integrations&app=github link
+  // GitHub reconnect returns to the workspace that started the flow
   await button(page, '断开 GitHub').click()
   const ghConnect = page.getByRole('link', { name: '连接 GitHub' })
   await expect(ghConnect).toHaveAttribute(
     'href',
     '/mikka/api/integrations/github/connect?returnTo=' +
-      encodeURIComponent('/settings?section=integrations&app=github'),
+      encodeURIComponent('/settings?section=integrations&app=github&workspace=' + workspace.id),
   )
 
   // Slack uninstall requires confirmation Modal; reconnect returns connect link without leaking raw 43-char token in DOM
@@ -2887,11 +2890,32 @@ test('a link to the current workspace settles at home without a navigation loop'
   expect(errors).toEqual([])
 })
 
+test('GitHub settings links preserve the result and require a confirmed workspace', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const path = '/settings?section=connections&app=github&workspace='
+  const callback = path + teamWorkspace.id + '&github=link-failed&reason=cancelled'
+  await page.goto(path + crypto.randomUUID())
+  await expect(page.getByText('当前账号无法打开此工作区。')).toBeVisible()
+  await page.goto(callback)
+  const choose = button(page, '切换至 研发工作区 查看 GitHub')
+  await expect(choose).toBeVisible()
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  await choose.click()
+  await expect(page.getByText('GitHub 连接失败，请检查登录账号后重试。')).toBeVisible()
+  await expect(page).toHaveURL(callback)
+  expect(actions.filter((action) => action === 'workspace.switchWorkspace')).toHaveLength(1)
+})
+
 test('Slack workspace links require an explicit switch and preserve the callback on the target', async ({
   page,
 }) => {
-  const { actions } = await mockWorkspace(page)
-  const target = '00000000-0000-4000-8000-000000000006'
+  // Separate the initial settings read from the socket-open refresh that covers the connection gap.
+  let release!: () => void
+  const ticketReady = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const { actions } = await mockWorkspace(page, true, undefined, { ticketReady })
+  const target = teamWorkspace.id
   const path = '/settings?section=integrations&app=slack&workspace=' + target
   const reads: string[] = []
   page.on('request', (request) => {
@@ -2915,6 +2939,8 @@ test('Slack workspace links require an explicit switch and preserve the callback
   await expect(page).toHaveURL(path)
   expect(reads).toEqual(['GET ' + target])
   expect(actions.filter((action) => action === 'workspace.switchWorkspace')).toHaveLength(1)
+  release()
+  await expect.poll(() => reads).toEqual(['GET ' + target, 'GET ' + target])
   await page.goto(path + '&installation=cancelled')
   await expect(page.getByText('已取消 Slack 授权')).toBeVisible()
   await page.goto('/?section=plugins&app=slack&installation=connected&workspaceId=' + target)

@@ -49,6 +49,13 @@ function restore(scope: string) {
   return { active: 'home', tabs: ['home'] }
 }
 
+function workspaceDestination(workspaceId: unknown, label: string, current: string) {
+  if (workspaceId === undefined) return
+  // Only the issuing site may resolve a linked workspace. Null blocks ambiguous links.
+  const id = typeof workspaceId === 'string' && !selectedWebServer() ? workspaceId.toLowerCase() : null
+  if (id !== current) return { id, label }
+}
+
 export function useWorkspaceTabs(scope: string, workspace: string) {
   const [initial] = useState(() => restore(scope))
   const pathname = useLocation({ select: (l) => l.pathname })
@@ -60,15 +67,15 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
     workspaceId?: unknown
   }
   const settings = pathname.endsWith('/settings')
-  const slack = search.app === 'slack'
-  const plugin = search.section === 'plugins' && (search.app === 'github' || slack)
+  const app = search.app === 'slack' ? 'Slack' : search.app === 'github' ? 'GitHub' : undefined
+  const plugin = search.section === 'plugins' && !!app
   const integrations = settings && (search.section === 'connections' || search.section === 'integrations')
-  const billing = settings && search.section === 'billing'
-  const destination =
-    slack && plugin ? search.workspaceId : (slack && integrations) || billing ? search.workspace : undefined
-  // Only the issuing site may resolve a linked workspace. Null blocks ambiguous links.
-  const id = typeof destination === 'string' && !selectedWebServer() ? destination.toLowerCase() : null
-  const linkedWorkspace = destination !== undefined && id !== workspace ? id : undefined
+  const linkedWorkspace =
+    settings && search.section === 'billing'
+      ? workspaceDestination(search.workspace, '查看账单', workspace)
+      : app && (integrations || (plugin && search.app === 'slack'))
+        ? workspaceDestination(plugin ? search.workspaceId : search.workspace, '查看 ' + app, workspace)
+        : undefined
   const navigate = useNavigate()
   const active = plugin || settings ? 'settings' : valid(search.view) ? search.view : initial.active
   const [order, setOrder] = useState(initial.tabs)

@@ -4,7 +4,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { api, type Account } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Notice } from './controls'
-import { useWorkspaceSession, type Drafts } from './useWorkspaceController'
+import { useWorkspaceSession, type Drafts, type TabState } from './useWorkspaceController'
 
 export function workspaceLinkTarget(account: Account, id: string | undefined, drafts: Drafts) {
   if (!id || !account.accounts[0].choices.some((choice) => choice.id === id)) return 'missing'
@@ -20,14 +20,12 @@ export function workspaceLinkTarget(account: Account, id: string | undefined, dr
 
 export function WorkspaceLink({
   slug,
-  workspaceId,
-  section,
+  destination,
   account,
   drafts,
 }: {
   slug?: string
-  workspaceId?: string | null
-  section?: string
+  destination?: TabState['linkedWorkspace']
   account: Account
   drafts: Drafts
 }) {
@@ -39,7 +37,7 @@ export function WorkspaceLink({
   const { mutate, isIdle, error } = useWorkspaceSession(useQueryClient(), { stayOnPage: !slug })
   const navigate = useNavigate()
   const resolved = link.isSuccess && !link.isFetching ? link.data?.workspaceId : undefined
-  const id = slug ? resolved : (workspaceId ?? undefined)
+  const id = slug ? resolved : (destination?.id ?? undefined)
   const target = workspaceLinkTarget(account, id, drafts)
   useEffect(() => {
     if (!slug || !isIdle || !id) return
@@ -62,8 +60,7 @@ export function WorkspaceLink({
         <>
           <p className="break-all text-sm text-muted-foreground">{account.accounts[0].email}</p>
           <Button variant="primary" onClick={() => mutate({ id })}>
-            切换至 {account.accounts[0].choices.find((choice) => choice.id === id)?.name} 查看
-            {section === 'billing' ? '账单' : ' Slack'}
+            切换至 {account.accounts[0].choices.find((choice) => choice.id === id)?.name} {destination?.label}
           </Button>
         </>
       ) : (

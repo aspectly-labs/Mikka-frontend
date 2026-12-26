@@ -18,7 +18,15 @@ type Mut<T> = { isPending: boolean; mutate: (arg: T) => void }
 
 type Handoff = Mut<'github' | 'slack'> | undefined
 
-function GitHubRow({ scope, handoff }: { scope: string; handoff: Handoff }) {
+function GitHubRow({
+  scope,
+  workspaceId,
+  handoff,
+}: {
+  scope: string
+  workspaceId: string
+  handoff: Handoff
+}) {
   const ghKey = [scope, 'github']
   const github = useQuery({ queryKey: ghKey, queryFn: ({ signal }) => api.githubConnection(signal) })
   const connect = useAction(
@@ -74,7 +82,7 @@ function GitHubRow({ scope, handoff }: { scope: string; handoff: Handoff }) {
           </Button>
         ) : (
           <a
-            href={api.githubConnectUrl('/settings?section=integrations&app=github')}
+            href={api.githubConnectUrl(workspaceId)}
             className="btn inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-sm font-medium"
           >
             连接 GitHub
@@ -285,7 +293,7 @@ export function IntegrationsPanel({
         ) : hasIntent ? (
           <p role="alert">链接已失效</p>
         ) : (
-          <GitHubRow scope={scope} handoff={handoff} />
+          <GitHubRow scope={scope} workspaceId={workspaceId} handoff={handoff} />
         )}
         {renderSlackRow(slack, slackMut, setConfirmSlackUninstall, handoff, outcome)}
         {renderLinearRow(linear, linearConnect, linearDisconnect)}
