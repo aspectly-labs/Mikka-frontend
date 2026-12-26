@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 
-const COPY_FEEDBACK_DURATION_MS = 2000
 const messageHistory = { current: '' }
 const labels = {
   text: { copied: '已复制', failed: '复制失败' },
@@ -13,7 +12,10 @@ export function formatStatusAnnouncement(message: string, previous: string) {
   return message === previous ? message + '\u00A0' : message
 }
 
-export function useCopyFeedback(kind: keyof typeof labels = 'text') {
+export function useCopyFeedback(
+  kind: keyof typeof labels = 'text',
+  { duration = 2000, keepFailure = false } = {},
+) {
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [statusText, setStatusText] = useState('')
   // VoiceOver deduplicates consecutive copies even across separate replies and code blocks.
@@ -26,15 +28,16 @@ export function useCopyFeedback(kind: keyof typeof labels = 'text') {
     history.current = text
     setStatusText('')
     const frame = requestAnimationFrame(() => setStatusText(text))
+    if (keepFailure && feedback.state === 'failed') return () => cancelAnimationFrame(frame)
     const timer = setTimeout(() => {
       setFeedback(null)
       setStatusText('')
-    }, COPY_FEEDBACK_DURATION_MS)
+    }, duration)
     return () => {
       clearTimeout(timer)
       cancelAnimationFrame(frame)
     }
-  }, [feedback, history])
+  }, [feedback, history, duration, keepFailure])
 
   async function copy(text: string) {
     if (!text) return
