@@ -2996,3 +2996,135 @@ test('identical account emails and workspace names remain distinct across server
   await expect(button(page, '退出登录')).toBeVisible()
   await expect(button(page, '更改服务器')).toHaveCount(0)
 })
+
+test('Organization access is independent of workspace roles and clears private rows on refusal', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const admin = crypto.randomUUID()
+  const member = crypto.randomUUID()
+  const invitationId = crypto.randomUUID()
+  const path = '/organization-invite/' + 'f'.repeat(64)
+  const email = 'invited@example.test'
+  const directory = [
+    { id: member, name: '成员组织', role: 'member' },
+    { id: admin, name: '管理组织', role: 'owner' },
+  ]
+  let reads = 0
+  let pending = false
+  let forbidden = false
+  const writes: string[] = []
+  await page.route('**/mikka/api/organizations**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    expect(request.headers()['x-mikka-api-version']).toBe('1')
+    if (url.pathname.endsWith('/organizations')) {
+      reads++
+      if (reads === 1) return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } })
+      return route.fulfill({ json: { organizations: reads === 2 ? [] : directory } })
+    }
+    const [org, resource] = url.pathname.split('/').slice(-2)
+    if (resource === 'invitations') {
+      const role = org === admin ? 'admin' : 'member'
+      if (request.method() !== 'GET') {
+        const key = request.headers()['idempotency-key']
+        expect(key).toBeTruthy()
+        writes.push(key)
+        if (request.method() === 'POST') {
+          expect(request.postDataJSON()).toEqual({ emails: [email], role })
+          pending = true
+          return route.fulfill({ json: { outcomes: [{ created: true, id: invitationId, email, path }] } })
+        }
+        expect(request.method()).toBe('DELETE')
+        expect(request.postDataJSON()).toEqual({ invitationId })
+        pending = false
+        return route.fulfill({ json: { revoked: true } })
+      }
+      const invitations = pending
+        ? [
+            {
+              id: invitationId,
+              email,
+              role,
+              status: 'pending',
+              expiresAt: '2031-01-01T00:00:00.000Z',
+            },
+          ]
+        : []
+      return route.fulfill({ json: { invitations } })
+    }
+    expect(org).toBe(admin)
+    if (resource === 'members')
+      return route.fulfill({
+        json: { members: [{ name: '私有成员', email: 'admin@example.test', userId: user, role: 'owner' }] },
+      })
+    expect(resource).toBe('audit-log')
+    expect(request.method()).toBe('GET')
+    expect(url.searchParams.get('view')).toBe('events')
+    const cursor = url.searchParams.get('cursor')
+    if (forbidden) {
+      expect(cursor).toBe('second')
+      return route.fulfill({
+        status: 403,
+        json: { error: { code: 'governance_denied', detail: 'access_denied' } },
+      })
+    }
+    if (cursor) expect(cursor).toBe('first+/=')
+    const action = cursor ? 'organization.member_changed' : 'organization.member_invited'
+    return route.fulfill({
+      json: {
+        events: [
+          {
+            id: crypto.randomUUID(),
+            actorId: user,
+            action,
+            result: 'success',
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+        nextCursor: cursor ? 'second' : 'first+/=',
+      },
+    })
+  })
+  await page.goto('/?view=settings&section=members')
+  await expect(button(page, '创建团队工作区')).toBeVisible()
+  expect(reads).toBe(0)
+  await button(page, '查看组织').click()
+  await button(page, '重试').click()
+  await expect(page.getByText('当前账号尚未加入组织')).toBeVisible()
+  await button(page, '收起组织').click()
+  await button(page, '查看组织').click()
+  await button(page, '查看组织 成员组织').click()
+  await expect(page.getByLabel('组织成员邮箱')).toBeVisible()
+  await expect(page.getByLabel('组织邀请角色')).toHaveCount(0)
+  await expect(button(page, '查看审计记录')).toHaveCount(0)
+  await page.getByLabel('组织成员邮箱').fill(email)
+  await button(page, '发送组织邀请').click()
+  await expect(button(page, '复制链接')).toBeVisible()
+  await button(page, '撤销邀请').click()
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  await button(page, '返回组织列表').click()
+  await button(page, '查看组织 管理组织').click()
+  await expect(page.getByText('私有成员')).toBeVisible()
+  await page.getByLabel('组织邀请角色').click()
+  await page.getByRole('option', { name: '管理员', exact: true }).click()
+  await page.getByLabel('组织成员邮箱').fill(email)
+  await button(page, '发送组织邀请').click()
+  await expect(button(page, '复制链接')).toBeVisible()
+  await button(page, '查看审计记录').click()
+  await expect(page.getByText('organization.member_invited')).toBeVisible()
+  await button(page, '加载更多审计记录').click()
+  await expect(page.getByText('organization.member_changed')).toBeVisible()
+  forbidden = true
+  await button(page, '加载更多审计记录').click()
+  await expect(page.getByText('没有执行此管理操作的权限')).toBeVisible()
+  await expect(page.getByText('私有成员')).toHaveCount(0)
+  await expect(page.getByText('organization.member_invited')).toHaveCount(0)
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  await button(page, '重试').click()
+  await button(page, '查看组织 管理组织').click()
+  await expect(page.getByText('私有成员')).toBeVisible()
+  await expect(button(page, '复制链接')).toHaveCount(0)
+  expect(new Set(writes).size).toBe(3)
+  expect(page.url()).not.toContain(path)
+})

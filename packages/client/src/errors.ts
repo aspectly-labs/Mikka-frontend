@@ -72,6 +72,7 @@ export function describeError(error: unknown) {
     if (error.code && Object.hasOwn(ERROR_MESSAGES, error.code)) return ERROR_MESSAGES[error.code]
     if (error.code === 'workspaceOperationFailed' && error.serverMessage) return error.serverMessage
     if (error.status === 401) return '登录已过期，请重新登录'
+    if (error.status === 403 && error.code === 'governance_denied') return '没有执行此管理操作的权限'
     if (error.status === 403) return '没有此工作区的访问权限'
     if (error.status === 429) return '请求过于频繁，请稍后重试'
     if (error.status === 422) return '请求内容无法处理，请检查配置'
