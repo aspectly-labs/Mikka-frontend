@@ -1,6 +1,7 @@
 import * as z from 'zod/mini'
 
 // Public projections at Mikka 3ba09f6. Strip unconsumed fields at the network boundary.
+export const revisions = z.optional(z.record(z.string(), z.number()))
 export const serverLabel = z.object({ url: z.string(), cloud: z.boolean(), name: z.nullable(z.string()) })
 const workspace = z.object({ id: z.uuid(), name: z.string(), kind: z.enum(['personal', 'team']) })
 export const switcher = z

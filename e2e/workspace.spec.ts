@@ -5,6 +5,12 @@ import { createWave2FixtureState } from './fixtures'
 test.use({ baseURL: 'http://127.0.0.1:4182' })
 const user = '00000000-0000-4000-8000-000000000001'
 const workspace = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
+const teamWorkspace = {
+  ...workspace,
+  id: '00000000-0000-4000-8000-000000000006',
+  name: '研发工作区',
+  kind: 'team',
+}
 const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
 const id = '00000000-0000-4000-8000-000000000004'
 const directoryId = '00000000-0000-4000-8000-000000000005'
@@ -76,7 +82,7 @@ async function mockWorkspace(
     linearEnabled?: boolean
   },
 ) {
-  const team = { ...workspace, id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
+  const team = teamWorkspace
   let current = options?.startInTeam ? team : workspace
   const wave2 = createWave2FixtureState({
     userId: user,
@@ -674,6 +680,62 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await expect(input).toHaveValue('')
   expect(submissions[0]).toBeTruthy()
   expect(submissions).toEqual([submissions[0], submissions[0]])
+})
+
+test('task list reads only when a live revision is missing from a loaded page', async ({ page }) => {
+  const { sockets } = await mockWorkspace(page, true, undefined, { startInTeam: true })
+  const team = teamWorkspace.id
+  let reads = 0,
+    stateReads = 0,
+    revision = 1
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'issue-states.getIssueStates') {
+      stateReads++
+      return route.fulfill({ json: { version: 1, ok: true, result: { states: [] } } })
+    }
+    if (action !== 'issues.listWorkspaceTaskPage') return route.fallback()
+    reads++
+    const second = !!args[0].after
+    const task = {
+      id: second ? directoryId : id,
+      title: second ? '后页' : '首页',
+      status: 'todo',
+      issuedIdentifier: null,
+      stateId: null,
+      revision: 1,
+      canSteer: true,
+    }
+    const result = {
+      workspaceId: team,
+      reset: false,
+      items: [task],
+      next: second ? null : { id, updatedAt: '2026-01-01T00:00:00Z' },
+      live: {
+        revisions: { ['issue_list:' + workspace.id]: 2, ['issue_list:' + team]: second ? 2 : revision },
+      },
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/?view=tasks')
+  await expect.poll(() => sockets.size).toBe(1)
+  await button(page, '加载更多').click()
+  await expect(page.getByRole('button', { name: /后页/ }).first()).toBeVisible()
+  const loaded = reads
+  async function push(id: string, rev: number) {
+    const before = stateReads
+    for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_list', id, rev }))
+    // The independent states query always refreshes and proves the batch was processed.
+    await expect.poll(() => stateReads).toBeGreaterThan(before)
+  }
+  await push(workspace.id, 1)
+  expect(reads).toBe(loaded)
+  revision = 2
+  await push(team, 2)
+  await expect.poll(() => reads).toBe(loaded + 2)
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_list', id: team, rev: 2 }))
+  await push(workspace.id, 2)
+  expect(reads).toBe(loaded + 2)
 })
 
 test('task details open by keyboard independently of the status picker', async ({ page }) => {
