@@ -464,6 +464,70 @@ test('retrying a background account check restores drafts only for the same work
   await expect(input).toHaveValue('')
 })
 
+for (const [preference, key] of [
+  ['modEnter', 'Control+Enter'],
+  ['modEnter', 'Meta+Enter'],
+  ['enter', 'Enter'],
+  [undefined, 'Enter'],
+] as const) {
+  test(`composer send key: ${preference ?? 'legacy'} via ${key}`, async ({ page }) => {
+    const { wave2, actions, finishReply } = await mockWorkspace(page)
+    if (preference) wave2.getPersonalValues().sendKey = { value: preference, source: 'personal' }
+    await page.goto('/?view=thread%3A' + id)
+    const editor = page.getByLabel('消息', { exact: true })
+    const modified = preference === 'modEnter'
+    await expect(page.locator('[data-slot="composer-shortcut-hint"]')).toHaveText(
+      modified ? 'Cmd/Ctrl+Enter 发送 · Enter 换行' : 'Enter 发送 · Shift+Enter 换行',
+    )
+    await editor.fill('草稿')
+    for (const guarded of [{ isComposing: true }, { repeat: true }, { keyCode: 229 }]) {
+      await editor.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, ...guarded })
+    }
+    await editor.press('Shift+Enter')
+    if (modified) await editor.press('Enter')
+    await expect(editor).toHaveValue(modified ? '草稿\n\n' : '草稿\n')
+    expect(actions).not.toContain('agents.replyToThread')
+    finishReply()
+    await editor.press(key)
+    await expect.poll(() => actions.filter((action) => action === 'agents.replyToThread')).toHaveLength(1)
+  })
+}
+
+test('composer send key: no accidental sends while settings are pending or unavailable', async ({ page }) => {
+  await mockWorkspace(page)
+  let deny!: () => void
+  const pending = new Promise<void>((resolve) => {
+    deny = resolve
+  })
+  await page.route('**/mikka/api/settings/personal?*', async (route) => {
+    await pending
+    await route.fulfill({ status: 503 })
+  })
+  const response = page.waitForResponse('**/mikka/api/settings/personal?*')
+  let sends = 0
+  await page.route('**/mikka/api/agents**', (route) => {
+    sends++
+    return route.abort()
+  })
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: '消息', exact: true })
+  await input.fill('待发送')
+  await input.press('Enter')
+  await expect(input).toHaveValue('待发送\n')
+  deny()
+  expect((await response).status()).toBe(503)
+  await input.press('Enter')
+  await expect(input).toHaveValue('待发送\n\n')
+  await input.fill('')
+  await button(page, '命令').click()
+  await expect(page.getByText('帮助')).toBeVisible()
+  await input.press('Control+Enter')
+  await expect(input).toHaveValue('/')
+  await input.press('Enter')
+  await expect(input).toHaveValue('/help ')
+  expect(sends).toBe(0)
+})
+
 test('editing before a selected Bot mention moves its reference with the text', async ({ page }) => {
   await mockWorkspace(page)
   await page.route('**/mikka/api/agents**', (route) => route.fulfill({ status: 503 }))
@@ -1891,6 +1955,7 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
   page,
 }) => {
   const { wave2 } = await mockWorkspace(page)
+  wave2.getPersonalValues().sendKey = { value: 'modEnter', source: 'personal' }
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=settings')
   const groups = page.getByRole('complementary', { name: '设置分组' })
@@ -1944,6 +2009,7 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
 
   // Live Keyboard Shortcut recording, runtime execution, conflict 409 handling, and reset
   await groups.getByRole('button', { name: '快捷键', exact: true }).click()
+  await expect(page.getByText('Cmd/Ctrl+Enter / Enter', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '修改切换浅色与深色模式' }).click()
   await page.keyboard.press('Alt+KeyT')
   await expect(page.getByText('Alt + T')).toBeVisible()
@@ -1962,6 +2028,7 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
   await button(page, '恢复默认快捷键').click()
   await expect(page.getByText('D', { exact: true })).toBeVisible()
   await expect(page.getByText('Alt + T')).toHaveCount(0)
+  await expect(page.getByText('Cmd/Ctrl+Enter / Enter', { exact: true })).toBeVisible()
   await accessible(page)
 
   // Cmd/Ctrl + K opens and focuses the canonical Command Palette from Home view

@@ -16,6 +16,7 @@ import {
   type ThreadRow,
 } from '@mikka/client'
 import { SplitView } from '@mikka/ui'
+import { SendKeyContext } from './usePersonalPreferences'
 import { Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
 import { ConversationPanes } from './ConversationPanes'
 import { EnvironmentList } from './EnvironmentList'
@@ -422,15 +423,17 @@ function Workspace({
         <main className="min-w-0 flex flex-col h-full bg-background text-foreground">
           <WorkspaceHeader scope={scope} tabState={tabState} ctrl={ctrl} />
           <div className="flex-1 min-h-0">
-            <WorkspaceScreen
-              scope={scope}
-              account={account}
-              preferences={preferences}
-              drafts={drafts}
-              scheduleActions={scheduleActions}
-              tabState={tabState}
-              ctrl={ctrl}
-            />
+            <SendKeyContext value={preferences.sendKey}>
+              <WorkspaceScreen
+                scope={scope}
+                account={account}
+                preferences={preferences}
+                drafts={drafts}
+                scheduleActions={scheduleActions}
+                tabState={tabState}
+                ctrl={ctrl}
+              />
+            </SendKeyContext>
           </div>
         </main>
       </SplitView>

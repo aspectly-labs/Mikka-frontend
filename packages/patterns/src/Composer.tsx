@@ -1,7 +1,8 @@
-import { useState, useRef, useMemo, type ReactNode } from 'react'
+import { useContext, useState, useRef, useMemo, type ReactNode } from 'react'
 import { ImagePicker, MessageInput, Button } from '@mikka/ui'
 import { ArrowUp, AtSign, ImagePlus, Square, X, Slash, type LucideIcon } from 'lucide-react'
 import type { Bot, Submission, Command, ThreadStart } from '@mikka/client'
+import { messageKeys, SendKeyContext } from './usePersonalPreferences'
 import { Icon, Logo } from './controls'
 
 export const COMPOSER_WARN_LENGTH = 8000
@@ -125,14 +126,18 @@ function renderComposerToolbar(
   )
 }
 
-function renderComposerMeta(working: boolean | undefined, charCount: ComposerCharCount | null) {
+function renderComposerMeta(
+  working: boolean | undefined,
+  charCount: ComposerCharCount | null,
+  [send, newline]: readonly [string, string],
+) {
   if (working && !charCount) return null
   const hint = (
     <span
       data-slot="composer-shortcut-hint"
       className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
     >
-      Enter 发送 · Shift+Enter 换行
+      {send} 发送 · {newline} 换行
     </span>
   )
   if (!charCount) {
@@ -252,6 +257,7 @@ export function Composer({
   placeholder,
   tools,
 }: ComposerProps) {
+  const sendKey = useContext(SendKeyContext)
   const { image, text, mentions = [] } = draft
   const [imageError, setImageError] = useState('')
   const [reading, setReading] = useState(false)
@@ -290,6 +296,7 @@ export function Composer({
         {image && !working && renderComposerAttachment(image.data, () => update({ image: undefined }))}
         <MessageInput
           inputRef={input}
+          sendKey={sendKey}
           text={text}
           change={(next) => update({ text: next, mentions: moveMentions(next) })}
           readOnly={disabled || working}
@@ -331,7 +338,7 @@ export function Composer({
           </p>
         )}
       </div>
-      {renderComposerMeta(working, getComposerCharCount(text.length))}
+      {renderComposerMeta(working, getComposerCharCount(text.length), messageKeys[sendKey])}
       {examples &&
         !working &&
         renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {
