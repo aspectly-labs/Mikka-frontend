@@ -1,4 +1,6 @@
-import { defineConfig, loadEnv, type PreviewServer, type ViteDevServer } from 'vite'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { defineConfig, loadEnv, normalizePath, type PreviewServer, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 
@@ -26,9 +28,22 @@ export default defineConfig(({ mode }) => {
       'Set MIKKA_API_ORIGIN to the isolated backend origin in apps/web/.env.workspace.local or the shell. See CONTRIBUTING.md.',
     )
   }
+  const clientManifest = resolve(import.meta.dirname, '../../packages/client/package.json')
+  const client = createRequire(clientManifest)
+  const eveRoot = normalizePath(dirname(client.resolve('eve/package.json'))) + '/'
   return {
     base,
     plugins: [
+      {
+        name: 'eve-shared-zod',
+        enforce: 'pre',
+        resolveId(id, importer) {
+          // Eve ships its own compiled Zod. Share the client's full ESM entry only at the same version.
+          if (id !== '#compiled/zod/index.js' || !importer?.startsWith(eveRoot)) return
+          if (client('eve/package.json').devDependencies?.zod === client('zod/package.json').version)
+            return this.resolve('zod', clientManifest)
+        },
+      },
       react(),
       tailwind(),
       { name: 'mikka-mount', configureServer: serveMount, configurePreviewServer: serveMount },
