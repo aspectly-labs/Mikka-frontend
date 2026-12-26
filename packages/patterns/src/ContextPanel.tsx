@@ -1,19 +1,16 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Account, type Bot, type Chat, type Detail, type Environment } from '@mikka/client'
 import { Button, Input, SectionTabs } from '@mikka/ui'
-import { ChevronRight, Code2, FileText, GitPullRequest, MessagesSquare } from 'lucide-react'
-import { artifactKindLabel } from './artifactHelpers'
+import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type DiffView, type OpenView } from './controls'
 import { changedFilesToDiffFiles, extractThreadDiffs } from './diffParsing'
 import type { ParsedDiffFile } from './DiffViewer'
 import { InspectorDiffTab } from './InspectorDiffTab'
-import { InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
+import { ArtifactSummaryList, InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
 import { pages } from './NavigationSidebar'
 import { SandboxInspector } from './SandboxInspector'
-
-const ArtifactDetailDrawer = lazy(() => import('./ArtifactDetailDrawer'))
 
 export {
   DiffViewPresentation,
@@ -129,6 +126,7 @@ function BotSummarySection({
   env?: Environment
   chat: { error: unknown; data?: Chat }
 }) {
+  const artifacts = !chat.error && chat.data ? Object.values(chat.data.artifacts) : []
   return (
     <>
       <WorkspaceLinks scope={scope} open={open} pulls={false} />
@@ -146,17 +144,15 @@ function BotSummarySection({
           </div>
         </section>
       )}
-      {!chat.error && chat.data && !!Object.keys(chat.data.artifacts).length && (
-        <section className="flex flex-col gap-2">
+      {artifacts.length > 0 && (
+        <section data-slot="bot-artifacts" className="flex flex-col gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">产物</h3>
-          <div className="flex flex-col divide-y rounded-lg border bg-card">
-            {Object.values(chat.data.artifacts).map((a) => (
-              <div key={a.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
-                <span className="truncate font-medium">{a.title}</span>
-                <span className="shrink-0 text-muted-foreground">v{a.latestVersion}</span>
-              </div>
-            ))}
-          </div>
+          <ArtifactSummaryList
+            scope={scope}
+            resetKey={scope + ':' + (chat.data?.botId ?? '')}
+            items={artifacts}
+            slot="bot-artifacts-list"
+          />
         </section>
       )}
     </>
@@ -246,8 +242,10 @@ function ThreadInspectorTabs({
   )
   const files = (
     <InspectorFilesTab
+      scope={scope}
       owned={owned}
       latestRunId={latestRunId}
+      active={inspectorTab === 'files'}
       data={filesQuery.data}
       error={filesQuery.error}
       isPending={filesQuery.isPending}
