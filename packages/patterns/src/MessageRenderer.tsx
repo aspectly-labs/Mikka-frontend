@@ -1,22 +1,14 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
 import { Check, Copy, Wrench } from 'lucide-react'
 import { api, type Message } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
 import { Logo } from './controls'
+import { useCopyFeedback } from './useCopyFeedback'
 
 const Markdown = lazy(() => import('react-markdown'))
 
-export const COPY_FEEDBACK_DURATION_MS = 2000
-
 const LANGUAGE_CLASS_PATTERN = /(?:^|\s)language-([a-z0-9_+#.-]+)(?=\s|$)/i
-
-let lastAnnouncedCopyStatus = ''
-
-export function formatCopyStatusAnnouncement(outcome: 'copied' | 'failed', previousMessage: string): string {
-  const base = outcome === 'copied' ? '已复制' : '复制失败'
-  return base === previousMessage ? base + '\u00A0' : base
-}
 
 type ElementLike = {
   props?: {
@@ -96,70 +88,6 @@ export function summarizeToolTrace(tools: readonly string[]): ToolTraceSummary |
     label: steps.length === 1 ? steps[0] : `执行了 ${steps.length} 个步骤`,
     steps,
   }
-}
-
-type CopyState = 'idle' | 'copied' | 'failed'
-
-function useCopyFeedback() {
-  const [state, setState] = useState<CopyState>('idle')
-  const [statusText, setStatusText] = useState('')
-  const mountedRef = useRef(true)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const rafRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      if (timerRef.current !== null) clearTimeout(timerRef.current)
-      if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(rafRef.current)
-      }
-    }
-  }, [])
-
-  function report(outcome: 'copied' | 'failed') {
-    if (!mountedRef.current) return
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current)
-      timerRef.current = null
-    }
-    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = null
-    }
-    const nextMessage = formatCopyStatusAnnouncement(outcome, lastAnnouncedCopyStatus)
-    lastAnnouncedCopyStatus = nextMessage
-    setState(outcome)
-    setStatusText('')
-    if (typeof requestAnimationFrame === 'function') {
-      rafRef.current = requestAnimationFrame(() => {
-        rafRef.current = null
-        if (mountedRef.current) setStatusText(nextMessage)
-      })
-    } else {
-      setStatusText(nextMessage)
-    }
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null
-      if (!mountedRef.current) return
-      setState('idle')
-      setStatusText('')
-    }, COPY_FEEDBACK_DURATION_MS)
-  }
-
-  async function copy(text: string) {
-    if (!text) return
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
-      await navigator.clipboard.writeText(text)
-      report('copied')
-    } catch {
-      report('failed')
-    }
-  }
-
-  return { state, statusText, copy }
 }
 
 export function codeBlockCopyLabel(language: string | null): string {

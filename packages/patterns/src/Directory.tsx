@@ -1,76 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Plus } from 'lucide-react'
 import { pullState } from './ContextPanel'
 import { DirectoryRow } from './DirectoryRow'
 import { phases, useDirectoryMutation } from './NavigationSidebar'
 import { Notice, useDirectory, useViewLink, type OpenView } from './controls'
-
-const STATUS_FEEDBACK_DURATION_MS = 2000
-
-function useDirectoryStatus() {
-  const viewLink = useViewLink()
-  const [statusText, setStatusText] = useState('')
-  const [statusFailed, setStatusFailed] = useState(false)
-  const mountedRef = useRef(true)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const rafRef = useRef<number | null>(null)
-  const lastAnnouncedRef = useRef('')
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      if (timerRef.current !== null) clearTimeout(timerRef.current)
-      if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(rafRef.current)
-      }
-    }
-  }, [])
-
-  function announce(message: string, failed = false) {
-    if (!mountedRef.current) return
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current)
-      timerRef.current = null
-    }
-    if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = null
-    }
-    const nextMessage = message === lastAnnouncedRef.current ? message + '\u00A0' : message
-    lastAnnouncedRef.current = nextMessage
-    setStatusFailed(failed)
-    setStatusText('')
-    if (typeof requestAnimationFrame === 'function') {
-      rafRef.current = requestAnimationFrame(() => {
-        rafRef.current = null
-        if (mountedRef.current) setStatusText(nextMessage)
-      })
-    } else {
-      setStatusText(nextMessage)
-    }
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null
-      if (!mountedRef.current) return
-      setStatusFailed(false)
-      setStatusText('')
-    }, STATUS_FEEDBACK_DURATION_MS)
-  }
-
-  async function copyLink(threadId: string) {
-    const url = viewLink('thread:' + threadId)
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
-      await navigator.clipboard.writeText(url)
-      announce('已复制链接', false)
-    } catch {
-      announce('复制链接失败', true)
-    }
-  }
-
-  return { statusText, statusFailed, announce, copyLink }
-}
+import { useCopyFeedback } from './useCopyFeedback'
 
 function DirectoryToolbar({
   pulls,
@@ -141,7 +76,8 @@ function DirectoryToolbar({
 }
 
 export function Directory({ scope, pulls, open }: { scope: string; pulls: boolean; open: OpenView }) {
-  const { statusText, statusFailed, announce, copyLink } = useDirectoryStatus()
+  const viewLink = useViewLink()
+  const { statusText, state, announce, copy } = useCopyFeedback('link')
   const defaultFilter = pulls ? 'linked' : 'all'
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState(defaultFilter)
@@ -176,7 +112,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
           options={options}
           countText={list.isSuccess ? `显示 ${rows.length} 条` : ''}
           statusText={statusText}
-          statusFailed={statusFailed}
+          statusFailed={state === 'failed'}
           onSearch={setSearch}
           onFilter={setFilter}
           onNewThread={() => open('new')}
@@ -216,7 +152,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
                 onArchive={(row) =>
                   organize.mutate({ directoryId: row.directoryId, field: 'archived', value: true })
                 }
-                onCopyLink={(threadId) => void copyLink(threadId)}
+                onCopyLink={(threadId) => void copy(viewLink('thread:' + threadId))}
               />
             ))}
           </div>
