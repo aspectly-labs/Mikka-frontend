@@ -3286,3 +3286,46 @@ test('inbox uses the active workspace, opaque cursors, receipts and only the act
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.getByText('团队待办')).toHaveCount(0)
 })
+
+test('inbox reuses the reminder deadline after a lost response and clears rows after revocation', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const posts: { key: string; body: { until: string } }[] = []
+  const row = {
+    type: 'conversation',
+    id: directoryId,
+    runId: directoryId,
+    title: '私人提醒',
+    source: 'agent',
+    reason: 'confirm',
+    snoozedUntil: null,
+    actions: ['snooze'],
+  }
+  await page.route('**/mikka/api/inbox**', (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      posts.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() })
+      if (posts.length === 1) return route.abort('connectionfailed')
+    }
+    if (posts.length === 2) return route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
+    const count = new URL(req.url()).searchParams.has('count')
+    return route.fulfill({ json: count ? { count: 1 } : { items: [row], nextCursor: null } })
+  })
+  await page.goto('/?view=inbox')
+  const inbox = page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱' })
+  await expect(inbox).toHaveText('1')
+  const reminder = button(page, '一小时后提醒')
+  const started = Date.now()
+  await reminder.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect(posts[0].key).toBeTruthy()
+  expect(Date.parse(posts[0].body.until)).toBeGreaterThanOrEqual(started + 3600000)
+  await reminder.click()
+  await expect(page.getByText('私人提醒')).toHaveCount(0)
+  await expect(inbox).toHaveText('')
+  expect(posts).toHaveLength(2)
+  expect(posts[1]).toEqual(posts[0])
+})

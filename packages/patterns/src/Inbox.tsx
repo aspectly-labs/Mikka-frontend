@@ -83,8 +83,8 @@ function Queue({ scope, workspace, open, tab }: Props & { tab: InboxTab }) {
   const update = useMutation({
     mutationFn: (command: InboxCommand) =>
       api.actOnInbox(workspace, command, intents.keyFor(JSON.stringify(command))),
-    onSuccess: async (_, command) => {
-      intents.clear(JSON.stringify(command))
+    onSettled: async (_, error, command) => {
+      if (!error) intents.clear(JSON.stringify(command))
       await Promise.all([
         client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
         client.invalidateQueries({ queryKey: [scope, 'suggestions'] }),
@@ -97,11 +97,18 @@ function Queue({ scope, workspace, open, tab }: Props & { tab: InboxTab }) {
       if (runId) thread.mutate(runId)
       return
     }
-    update.mutate(
-      action === 'snooze'
-        ? { id, type, action, until: new Date(Date.now() + 3600000).toISOString() }
-        : { id, type, action },
-    )
+    if (action !== 'snooze') return update.mutate({ id, type, action })
+    const { isError, variables: previous } = update
+    const now = Date.now()
+    const until =
+      isError &&
+      previous.action === 'snooze' &&
+      previous.id === id &&
+      previous.type === type &&
+      Date.parse(previous.until) > now
+        ? previous.until
+        : new Date(now + 3600000).toISOString()
+    update.mutate({ id, type, action, until })
   }
   const items = list.data?.pages.flatMap((page) => page.items)
   return (

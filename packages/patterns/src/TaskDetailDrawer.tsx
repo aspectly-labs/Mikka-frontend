@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, type IssuePriority, type IssueStatus, type ThreadRow } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { Check, ChevronDown, ExternalLink, Pencil } from 'lucide-react'
@@ -20,6 +20,29 @@ import {
 type TaskDetailData = Awaited<ReturnType<typeof api.taskDetail>>
 type TaskIssue = TaskDetailData['issue']
 
+function refreshTasks(client: QueryClient, scope: string) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: [scope, 'tasks'] }),
+    client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
+  ])
+}
+
+type TaskMove = Pick<TaskListRow, 'id' | 'revision' | 'status'> & { stateId: string }
+
+export function useTaskMove(scope: string, onMoved?: () => void) {
+  const client = useQueryClient()
+  const intents = useIntentKey()
+  const key = (v: TaskMove) => `move:${v.id}:${v.revision}:${v.stateId}`
+  return useMutation({
+    mutationFn: (v: TaskMove) => api.moveTask(v.id, v.revision, v.stateId, v.status, intents.keyFor(key(v))),
+    onSuccess: (_, v) => {
+      intents.clear(key(v))
+      onMoved?.()
+    },
+    onSettled: () => refreshTasks(client, scope),
+  })
+}
+
 function useTaskMutations(ctx: {
   scope: string
   workspace: string
@@ -36,12 +59,6 @@ function useTaskMutations(ctx: {
     client.setQueryData(detailKey, (prev: TaskDetailData | undefined) =>
       prev ? { issue: fn(prev.issue) } : prev,
     )
-  const refresh = () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: [ctx.scope, 'tasks'] }),
-      client.invalidateQueries({ queryKey: detailKey }),
-    ])
-
   const save = useMutation({
     mutationFn: (v: { title: string; status: IssueStatus; revision: number }) =>
       api.saveTask(
@@ -67,7 +84,7 @@ function useTaskMutations(ctx: {
       }))
       ctx.onSaved()
       ctx.onStatus('已保存更改')
-      void refresh()
+      void refreshTasks(client, ctx.scope)
     },
   })
   const changePriority = useMutation({
@@ -82,27 +99,10 @@ function useTaskMutations(ctx: {
       intents.clear(`priority:${ctx.id}:${v.revision}:${v.nextPriority}`)
       patch((prev) => ({ ...prev, priority: res.issue.priority, revision: res.issue.revision }))
       ctx.onStatus('已更新优先级')
-      void refresh()
+      void refreshTasks(client, ctx.scope)
     },
   })
-  const move = useMutation({
-    mutationFn: (v: { nextStateId: string; nextStatus: IssueStatus; revision: number }) =>
-      api.moveTask(
-        ctx.id,
-        v.revision,
-        v.nextStateId,
-        v.nextStatus,
-        intents.keyFor(`move:${ctx.id}:${v.revision}:${v.nextStateId}`),
-      ),
-    onSuccess: async (_, v) => {
-      intents.clear(`move:${ctx.id}:${v.revision}:${v.nextStateId}`)
-      ctx.onStatus('已更新任务状态')
-      await Promise.all([
-        client.refetchQueries({ queryKey: detailKey }),
-        client.invalidateQueries({ queryKey: [ctx.scope, 'tasks'] }),
-      ])
-    },
-  })
+  const move = useTaskMove(ctx.scope, () => ctx.onStatus('已更新任务状态'))
   return { save, changePriority, move }
 }
 
@@ -184,8 +184,9 @@ function TaskPropertiesCard(p: {
               if (next && nextId !== currentState.id) {
                 clearStatus()
                 mutations.move.mutate({
-                  nextStateId: next.id,
-                  nextStatus: next.status,
+                  id: task.id,
+                  stateId: next.id,
+                  status: next.status,
                   revision: task.revision,
                 })
               }
