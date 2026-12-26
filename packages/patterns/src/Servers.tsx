@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { serverControls, type ServerInfo, type ServerControls, type ServerState } from '@mikka/client'
+import type { ServerInfo, ServerControls, ServerState } from '@mikka/client'
 import { Button, Input, Modal } from '@mikka/ui'
 import { ConfirmActionModal, Notice } from './controls'
 import { Block, CardList, Field, Row } from './settings/shared'
@@ -25,14 +25,16 @@ function ServerProbe({
   pending: boolean
 }) {
   const [address, setAddress] = useState('')
-  const probe = useMutation({ mutationFn: () => servers.probe(address.trim()) })
+  const url = address.trim()
+  const probe = useMutation({ mutationFn: () => servers.probe(url) })
+  const canProbe = !!url && !probe.isPending && !pending
   const result = probe.data
   return (
     <form
       className="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault()
-        if (address.trim() && !probe.isPending && !pending) probe.mutate()
+        if (canProbe) probe.mutate()
       }}
     >
       <Field label="自托管服务器地址">
@@ -57,7 +59,7 @@ function ServerProbe({
           </Button>
         </Row>
       ) : (
-        <Button type="submit" variant="outline" disabled={!address.trim() || probe.isPending || pending}>
+        <Button type="submit" variant="outline" disabled={!canProbe}>
           {probe.isPending ? '正在检查…' : '检查服务器'}
         </Button>
       )}
@@ -65,17 +67,12 @@ function ServerProbe({
   )
 }
 
-type Props = { servers?: ServerControls; manage?: boolean; addAccount?: () => void }
+type Props = { servers: ServerControls; manage?: boolean; addAccount?: () => void }
 
-export default function Servers({ servers = serverControls(), manage, addAccount }: Props) {
-  if (!servers) return null
-  return <ServerSelection servers={servers} manage={manage} addAccount={addAccount} />
-}
-
-function ServerSelection({ servers, manage, addAccount }: Props & { servers: ServerControls }) {
+export default function Servers({ servers, manage, addAccount }: Props) {
   const client = useQueryClient()
-  const [choosing, setChoosing] = useState(false)
-  const [leaving, setLeaving] = useState<ServerInfo>()
+  const [dialog, setDialog] = useState<'choose' | ServerInfo>()
+  const leaving = dialog !== 'choose' && dialog
   const queryKey = ['servers']
   const state = useQuery({ queryKey, queryFn: () => servers.state() })
   const change = useMutation({
@@ -84,15 +81,13 @@ function ServerSelection({ servers, manage, addAccount }: Props & { servers: Ser
       await client.cancelQueries({ queryKey })
       client.setQueryData(queryKey, next)
       await client.invalidateQueries({ queryKey: ['signInConfig'] })
-      setChoosing(false)
-      setLeaving(undefined)
+      setDialog(undefined)
       if (!leaving) addAccount?.()
     },
   })
   const close = () => {
     change.reset()
-    setChoosing(false)
-    setLeaving(undefined)
+    setDialog(undefined)
   }
   if (!state.data) return <Notice error={state.error} retry={state.refetch} />
   const { current, target, servers: known } = state.data
@@ -104,7 +99,7 @@ function ServerSelection({ servers, manage, addAccount }: Props & { servers: Ser
     )
   const label = (server: ServerInfo) => (server.cloud ? 'Mikka Cloud' : server.name || server.url)
   const edit = (
-    <Button variant="outline" onClick={() => setChoosing(true)}>
+    <Button variant="outline" onClick={() => setDialog('choose')}>
       更改服务器
     </Button>
   )
@@ -118,7 +113,7 @@ function ServerSelection({ servers, manage, addAccount }: Props & { servers: Ser
               <Row key={server.url} title={label(server)} meta={server.url}>
                 {server.url === shown.url && <span>当前服务器</span>}
                 {!server.readonly && server.accounts > 0 && (
-                  <Button aria-label={'断开 ' + server.url} onClick={() => setLeaving(server)}>
+                  <Button aria-label={'断开 ' + server.url} onClick={() => setDialog(server)}>
                     断开
                   </Button>
                 )}
@@ -131,7 +126,7 @@ function ServerSelection({ servers, manage, addAccount }: Props & { servers: Ser
           {edit}
         </Row>
       )}
-      {choosing && (
+      {dialog === 'choose' && (
         <Modal title="选择登录服务器" close={close} dismissible={!change.isPending}>
           <div className="grid gap-4">
             <CardList>

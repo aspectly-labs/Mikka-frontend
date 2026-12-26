@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef, useState } from 'react'
+import { lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
@@ -198,7 +198,8 @@ export function Auth(props: LoginProps) {
     enabled: !remote,
   })
   const login = useMutation({ mutationFn: (attempt: Promise<void>) => attempt })
-  const selector = !props.siteOnly && serverControls() && <Servers />
+  const servers = !props.siteOnly && serverControls()
+  const selector = servers && <Servers servers={servers} />
   if (remote || config.error)
     return (
       <main className="mx-auto flex min-h-dvh max-w-84 flex-col justify-center gap-4 p-6">
@@ -221,10 +222,13 @@ export function Auth(props: LoginProps) {
       </main>
     )
   if (config.isPending) return <main role="status">正在打开 Mikka…</main>
-  return <LoginForm key={config.data.serverUrl} loginProps={props} providers={config.data} />
+  const providers = config.data
+  return <LoginForm loginProps={props} key={providers.serverUrl} providers={providers} selector={selector} />
 }
 
-function LoginForm({ providers, loginProps: props }: { loginProps: LoginProps; providers: Methods }) {
+type FormProps = { loginProps: LoginProps; providers: Methods; selector: ReactNode }
+
+function LoginForm({ loginProps: props, providers, selector }: FormProps) {
   const { done, back } = props
   const login = useLogin(props, providers)
   const { credentials, pending, step, signup, begin, change } = login
@@ -288,7 +292,7 @@ function LoginForm({ providers, loginProps: props }: { loginProps: LoginProps; p
             )}
             {login.external.isError && <p role="alert">无法启动登录，请核对登录方式后重试。</p>}
           </form>
-          {!props.siteOnly && !pending && serverControls() && <Servers />}
+          {!pending && selector}
         </div>
       </section>
     </main>
