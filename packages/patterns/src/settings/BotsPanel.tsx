@@ -61,6 +61,9 @@ export function BotsPanel({
     queryKey: [scope, 'archivedBots'],
     queryFn: ({ signal }) => api.archivedBots(workspaceId, signal),
   })
+  // The active and archived reads can finish in either order after a restore.
+  const active = new Set(bots.map((b) => b.id))
+  const archivedBots = archived.data?.bots.filter((b) => !active.has(b.id)) ?? []
   const restore = useAction(
     (botId: string) => 'bot:restore:' + botId,
     (botId, key) => api.archiveBot(workspaceId, botId, false, key),
@@ -128,8 +131,7 @@ export function BotsPanel({
       )}
 
       <Notice error={archived.error ?? restore.error} retry={archived.refetch} />
-      {archived.data &&
-        renderArchivedBots(archived.data.bots, '已归档 Bot', '取消归档', restore.isPending, restore.mutate)}
+      {renderArchivedBots(archivedBots, '已归档 Bot', '取消归档', restore.isPending, restore.mutate)}
     </section>
   )
 }

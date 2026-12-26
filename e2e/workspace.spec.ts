@@ -2156,8 +2156,17 @@ test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, prof
   await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
   await button(page, '归档 Bot').click()
   await expect(page.getByRole('heading', { name: /已归档 Bot/ })).toBeVisible()
+  let release!: () => void
+  const delayed = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/mikka/api/rpc', async (route) => {
+    if (route.request().postDataJSON().action === 'bots.listArchivedOwnBots') await delayed
+    await route.fallback()
+  })
   await button(page, '取消归档').click()
+  await expect(settings.getByRole('button', { name: '配置 发布守卫 Bot' })).toBeVisible()
   await expect(settings.getByText('发布守卫 Bot')).toBeVisible()
+  await expect(settings.getByRole('heading', { name: /已归档 Bot/ })).toHaveCount(0)
+  release()
 
   // Delete with confirmation Modal
   await page.getByRole('button', { name: '配置 发布守卫 Bot' }).click()
