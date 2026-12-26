@@ -1,7 +1,7 @@
 import type { Bot, ThreadRow } from '@mikka/client'
-import type { ShortcutAction } from './controls'
+import { shortcutKeyLabel, type ShortcutAction } from './usePersonalPreferences'
 
-export type CommandGroupId = 'actions' | 'navigation' | 'settings' | 'recent'
+export type CommandGroupId = (typeof COMMAND_GROUPS)[number]['id']
 
 export type CommandSettingsSectionId =
   | 'appearance'
@@ -73,33 +73,14 @@ export type CommandRegistryContext = {
   threads?: CommandThreadRef[]
 }
 
-export const COMMAND_GROUPS: readonly { id: CommandGroupId; label: string }[] = [
+export const COMMAND_GROUPS = [
   { id: 'actions', label: '快捷操作' },
   { id: 'navigation', label: '导航页面' },
   { id: 'settings', label: '设置' },
   { id: 'recent', label: 'Bot 与最近标签页' },
-]
+] as const
 
-const GROUP_LABELS: Record<CommandGroupId, string> = {
-  actions: '快捷操作',
-  navigation: '导航页面',
-  settings: '设置',
-  recent: 'Bot 与最近标签页',
-}
-
-const SHORTCUT_CODE_LABELS: Record<string, string> = {
-  Comma: ',',
-  Period: '.',
-  Slash: '/',
-  Backslash: '\\',
-  Semicolon: ';',
-  Quote: "'",
-  BracketLeft: '[',
-  BracketRight: ']',
-  Minus: '-',
-  Equal: '=',
-  Backquote: '`',
-}
+const GROUP_LABELS = Object.fromEntries(COMMAND_GROUPS.map(({ id, label }) => [id, label]))
 
 export function formatCompactShortcut(binding?: string): string | undefined {
   if (!binding) return undefined
@@ -110,9 +91,7 @@ export function formatCompactShortcut(binding?: string): string | undefined {
       if (part === 'Mod') return '⌘'
       if (part === 'Alt') return '⌥'
       if (part === 'Shift') return '⇧'
-      if (part.startsWith('Key')) return part.slice(3)
-      if (part.startsWith('Digit')) return part.slice(5)
-      return SHORTCUT_CODE_LABELS[part] ?? part
+      return shortcutKeyLabel(part)
     })
     .join('')
 }
