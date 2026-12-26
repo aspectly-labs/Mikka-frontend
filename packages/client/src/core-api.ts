@@ -211,6 +211,11 @@ export const coreApi = {
     if (!thread.threadId) throw new ApiError(409, 'missingThreadId')
     return thread.threadId
   },
+  readThread(receipt: work.ReadReceipt, signal: AbortSignal) {
+    const { id: runId, through, revision } = receipt
+    const body = { action: 'read', runId, through, revision }
+    return rest(z.object({ ok: z.literal(true) }), 'conversations/read-state', { body, signal })
+  },
   async thread(threadId: string, previous?: work.Detail, signal?: AbortSignal) {
     const page = previous?.historyPage
     const after = page?.latest ? { chain: page.chain, count: page.count, position: page.latest } : undefined

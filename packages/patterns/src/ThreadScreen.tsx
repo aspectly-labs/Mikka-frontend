@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useLayoutEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient, useMutation, useIsMutating } from '@tanstack/react-query'
 import { Button } from '@mikka/ui'
 import { ArrowDown } from 'lucide-react'
@@ -117,7 +117,6 @@ function useThreadScroll(rows: ReturnType<typeof threadMessages>) {
   const jumpToBottom = () => {
     jumping.current = true
     pin.current = true
-    setPinned(true)
     const el = log.current
     if (el) {
       if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
@@ -128,6 +127,37 @@ function useThreadScroll(rows: ReturnType<typeof threadMessages>) {
 }
 
 type ThreadScrollTuple = ReturnType<typeof useThreadScroll>
+
+function useThreadRead(scope: string, receipts: Detail['readReceipts'], scroll: ThreadScrollTuple) {
+  const [log, , , pinned] = scroll
+  const client = useQueryClient()
+  const unread = useMemo(() => receipts?.filter((r) => r.unread) ?? [], [receipts])
+  const { mutate, data: acknowledged } = useMutation({
+    networkMode: 'always',
+    mutationFn: async (signal: AbortSignal) => {
+      await Promise.all(unread.map((receipt) => api.readThread(receipt, signal)))
+      return unread
+    },
+    onSuccess: (_, signal) => {
+      if (!signal.aborted) return client.invalidateQueries({ queryKey: [scope, 'directory'] })
+    },
+  })
+  useEffect(() => {
+    if (!pinned || !unread.length || acknowledged === unread) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const acknowledge = () => {
+      if (document.hidden || !document.hasFocus() || !log.current?.clientHeight) return
+      window.removeEventListener('focus', acknowledge)
+      document.removeEventListener('visibilitychange', acknowledge)
+      mutate(signal)
+    }
+    window.addEventListener('focus', acknowledge, { signal })
+    document.addEventListener('visibilitychange', acknowledge, { signal })
+    acknowledge()
+    return () => controller.abort()
+  }, [scope, unread, acknowledged, pinned, log, mutate])
+}
 
 function useWorkThreadMutations(
   threadId: string,
@@ -278,6 +308,11 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
   const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
   const scroll = useThreadScroll(rows)
+  useThreadRead(
+    scope,
+    history.isFetchedAfterMount && history.isSuccess ? view?.readReceipts : undefined,
+    scroll,
+  )
   const mutations = useWorkThreadMutations(threadId, scope, account, key, scroll, update, invalidateFactory)
   const [, sending, , stop, submitReply] = mutations
   if (history.error) return <Notice error={history.error} retry={history.refetch} />

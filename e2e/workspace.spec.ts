@@ -77,6 +77,8 @@ async function mockWorkspace(
   order = { location: 'cloud', cloudReady: true },
   options?: {
     ticketReady?: Promise<void>
+    readReceipts?: { id: string; through: string | null; revision: number; unread: boolean }[]
+    prompt?: string
     startInTeam?: boolean
     chatEnabled?: boolean
     withExtraBot?: boolean
@@ -265,7 +267,7 @@ async function mockWorkspace(
             id: directoryId,
             botId: null,
             state: 'idle',
-            unread: false,
+            unread: options?.readReceipts?.some((r) => r.unread) ?? false,
           },
         ],
         cursor: null,
@@ -278,6 +280,7 @@ async function mockWorkspace(
       'task-domain.getTaskPresentations': { version: 1, workspaceId: current.id, items: {} },
       'environments.getSnapshot': { enabled: false, snapshot: null },
       'agents.getIssueThread': {
+        readReceipts: options?.readReceipts,
         thread: {
           id: directoryId,
           threadId: id,
@@ -288,7 +291,7 @@ async function mockWorkspace(
           status: 'succeeded',
           stopping: false,
           replyAvailable: true,
-          prompt: '检查文档内容',
+          prompt: options?.prompt ?? '检查文档内容',
         },
         chunks: [],
         chunksAppend: false,
@@ -325,6 +328,61 @@ async function mockWorkspace(
     },
   }
 }
+
+test('only a focused thread at the bottom acknowledges the observed run, preserving later unread activity', async ({
+  page,
+}) => {
+  const through = '2026-12-01T08:00:00.123Z'
+  const runId = crypto.randomUUID()
+  const readReceipts = [
+    { id: directoryId, through, revision: 1, unread: false },
+    { id: runId, through, revision: 2, unread: true },
+  ]
+  await mockWorkspace(page, true, undefined, { readReceipts, prompt: '检查文档内容。'.repeat(800) })
+  const writes: unknown[] = []
+  await page.route('**/api/conversations/read-state', (route) => {
+    writes.push(route.request().postDataJSON())
+    if (writes.length === 1) readReceipts[1].revision++
+    else readReceipts[1].unread = false
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false })
+  })
+  await page.goto('/?view=thread%3A' + id)
+  const unread = page.locator('[aria-label="未读"]').first()
+  const log = page.getByRole('region', { name: '线程消息' })
+  await expect(unread).toBeVisible()
+  await log.evaluate((el) => (el.scrollTop = 0))
+  await expect(button(page, '回到底部')).toBeVisible()
+  const focus = () =>
+    page.evaluate(() => {
+      Reflect.deleteProperty(document, 'hasFocus')
+      window.dispatchEvent(new Event('focus'))
+    })
+  await focus()
+  expect(writes).toEqual([])
+  const refreshed = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/api/rpc') && r.request().postDataJSON()?.action === 'task-runs.listConversations',
+  )
+  await button(page, '回到底部').click()
+  await refreshed
+  await expect.poll(() => writes).toEqual([{ action: 'read', runId, through, revision: 2 }])
+  await expect(unread).toBeVisible()
+  await log.evaluate((el) => (el.scrollTop = 0))
+  await button(page, '回到底部').click()
+  await expect(button(page, '回到底部')).toHaveCount(0)
+  expect(writes).toHaveLength(1)
+  await page.reload()
+  await expect(log).toBeVisible()
+  await focus()
+  await expect(unread).toHaveCount(0)
+  expect(writes).toEqual([
+    { action: 'read', runId, through, revision: 2 },
+    { action: 'read', runId, through, revision: 3 },
+  ])
+})
 
 test('sign-in restores the requested thread and workspace changes survive reload until logout', async ({
   page,
@@ -3706,4 +3764,50 @@ test('personal access tokens reject excess permissions and clear on account chan
   await expect(dialog).toHaveCount(0)
   await expect(page.getByText('还没有令牌。')).toBeVisible()
   expect(creates).toBe(2)
+})
+
+test('stopping a Bot shows the saved reply and also marks empty stopped replies in history', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const partial = '已核对发布清单第一项'
+  const reply = { from: 'coordinator', tools: [], createdAt: '2026-12-01T12:00:00Z' }
+  let stopped = false
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    const ok = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+    if (action === 'coordinator.stopCoordinatorTurn') {
+      expect(args).toEqual([bot.id])
+      stopped = true
+      return ok({ stopped })
+    }
+    if (action === 'coordinator.coordinatorHistory') {
+      expect(args).toEqual([bot.id, 1, 100])
+      return ok({ items: [{ ...reply, position: 1, text: '', stopped: true }] })
+    }
+    if (action !== 'coordinator.syncCoordinatorChat') return route.fallback()
+    const items = [{ ...reply, position: 2, text: partial, stopped: stopped || undefined }]
+    return ok({
+      chat: {
+        botId: bot.id,
+        items,
+        working: !stopped,
+        enabled: true,
+        error: null,
+        artifacts: {},
+        historyBefore: 2,
+      },
+    })
+  })
+  await page.goto('/')
+  const log = page.getByRole('region', { name: '聊天消息' })
+  const markers = log.getByRole('status').filter({ hasText: '已停止' })
+  await expect(log.getByText(partial)).toBeVisible()
+  await expect(markers).toHaveCount(0)
+  await button(page, '停止').click()
+  await expect(markers).toHaveCount(1)
+  await expect(log.getByText(partial)).toBeVisible()
+  await button(page, '加载更早的消息').click()
+  await expect(markers).toHaveCount(2)
+  await expect(button(page, '复制回复')).toHaveCount(1)
 })
