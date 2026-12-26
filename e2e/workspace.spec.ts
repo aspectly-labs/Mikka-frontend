@@ -355,7 +355,10 @@ test('only a focused thread at the bottom acknowledges the observed run, preserv
     { id: directoryId, through, revision: 1, unread: false },
     { id: runId, through, revision: 2, unread: true },
   ]
-  await mockWorkspace(page, true, undefined, { readReceipts, prompt: '检查文档内容。'.repeat(800) })
+  const { sockets } = await mockWorkspace(page, true, undefined, {
+    readReceipts,
+    prompt: '检查文档内容。'.repeat(800),
+  })
   const writes: unknown[] = []
   await page.route('**/api/conversations/read-state', (route) => {
     writes.push(route.request().postDataJSON())
@@ -399,6 +402,13 @@ test('only a focused thread at the bottom acknowledges the observed run, preserv
     { action: 'read', runId, through, revision: 2 },
     { action: 'read', runId, through, revision: 3 },
   ])
+  const later = '2026-12-01T08:01:00.123Z'
+  Object.assign(readReceipts[1], { through: later, unread: true })
+  await expect.poll(() => sockets.size).toBe(1)
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread', id, rev: 1 }))
+  await expect.poll(() => writes.slice(2)).toEqual([{ action: 'read', runId, through: later, revision: 3 }])
+  await expect(unread).toHaveCount(0)
+  expect(writes).toHaveLength(3)
 })
 
 test('sign-in restores the requested thread and workspace changes survive reload until logout', async ({

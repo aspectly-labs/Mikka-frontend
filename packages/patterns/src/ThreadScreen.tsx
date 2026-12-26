@@ -142,8 +142,9 @@ function useThreadRead(scope: string, receipts: Detail['readReceipts'], scroll: 
       if (!signal.aborted) return client.invalidateQueries({ queryKey: [scope, 'directory'] })
     },
   })
+  const pending = pinned && unread !== acknowledged ? unread : undefined
   useEffect(() => {
-    if (!pinned || !unread.length || acknowledged === unread) return
+    if (!pending?.length) return
     const controller = new AbortController()
     const { signal } = controller
     const acknowledge = () => {
@@ -156,7 +157,7 @@ function useThreadRead(scope: string, receipts: Detail['readReceipts'], scroll: 
     document.addEventListener('visibilitychange', acknowledge, { signal })
     acknowledge()
     return () => controller.abort()
-  }, [scope, unread, acknowledged, pinned, log, mutate])
+  }, [scope, pending, log, mutate])
 }
 
 function useWorkThreadMutations(
