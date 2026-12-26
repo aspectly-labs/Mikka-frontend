@@ -1,7 +1,8 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
+import { Link } from '@tanstack/react-router'
 import { Check, Copy, Wrench } from 'lucide-react'
-import { api, type Message } from '@mikka/client'
+import { api, type Chat, type Message } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
 import { Logo } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
@@ -164,13 +165,35 @@ const markdownComponents: Components = {
   td: ({ children }) => <td className="px-3 py-2 align-top text-foreground">{children}</td>,
 }
 
-export function MessageRenderer({
-  item,
-  name,
-}: {
-  item: Pick<Message, 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped'>
+type MarkdownNode = { type: string; tagName?: string; value?: string; children?: MarkdownNode[] }
+
+// Substitute text after Markdown parsing so source titles cannot introduce markup.
+function citationLabels(sources: Chat['sources']) {
+  return () =>
+    function visit(node: MarkdownNode) {
+      if (node.tagName === 'a' || node.tagName === 'code' || node.tagName === 'pre') return
+      if (node.type === 'text' && node.value) {
+        node.value = node.value.replace(
+          /https?:\/\/[^\s]+|\[\[(issue|run):([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\]\]/gi,
+          (raw, kind, id) => {
+            if (!kind) return raw
+            const source = sources[id.toLowerCase()]
+            if (kind.toLowerCase() === 'issue') return source?.kind === 'issue' ? source.title : '任务不可用'
+            return source?.kind === 'run' ? source.name : '线程不可用'
+          },
+        )
+      }
+      node.children?.forEach(visit)
+    }
+}
+
+type MessageProps = {
+  sources?: Chat['sources']
+  item: Pick<Message, 'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped'>
   name: string
-}) {
+}
+
+export function MessageRenderer({ item, name, sources }: MessageProps) {
   const replyCopy = useCopyFeedback()
 
   if (item.from === 'person')
@@ -192,8 +215,22 @@ export function MessageRenderer({
         {item.pending && <small> · 排队中</small>}
       </div>
     )
-  if (item.from === 'event')
-    return item.text ? <p className="text-sm text-muted-foreground">{item.text}</p> : null
+  if (item.from === 'event') {
+    let text: ReactNode = item.text
+    if (item.line?.kind === 'issueSnapshot') {
+      const issue = item.line.issueId
+      const source = issue ? sources?.[issue] : undefined
+      text =
+        source?.kind === 'issue' ? (
+          <Link to="/" search={{ view: 'tasks', issue }}>
+            {source.title}
+          </Link>
+        ) : (
+          '任务不可用'
+        )
+    }
+    return text ? <p className="message text-sm text-muted-foreground">{text}</p> : null
+  }
 
   const trace = summarizeToolTrace(item.tools)
   const replyCopied = replyCopy.state === 'copied'
@@ -230,8 +267,12 @@ export function MessageRenderer({
         </div>
       )}
       <div className="message">
-        <Suspense fallback={item.text}>
-          <Markdown skipHtml components={markdownComponents}>
+        <Suspense fallback={sources ? null : item.text}>
+          <Markdown
+            skipHtml
+            components={markdownComponents}
+            rehypePlugins={sources ? [citationLabels(sources)] : undefined}
+          >
             {item.text}
           </Markdown>
         </Suspense>

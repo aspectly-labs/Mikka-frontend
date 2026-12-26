@@ -59,6 +59,7 @@ export const message = z.object({
   position: z.number(),
   from: z.enum(['person', 'coordinator', 'event']),
   text: z.string(),
+  line: z.optional(z.object({ kind: z.string(), issueId: z.nullable(z.string()) })),
   tools: z.array(z.string()),
   createdAt: z.string(),
   pending: z.optional(z.boolean()),
@@ -75,16 +76,27 @@ const chatState = {
 }
 const chatVersion = z.string().check(z.regex(/^[0-9a-f]{32}$/))
 const artifacts = z.record(z.string(), artifact)
+const sources = z.record(
+  z.uuid(),
+  z.union([
+    z.object({ kind: z.literal('issue'), title: z.string() }),
+    z.object({ kind: z.literal('run'), name: z.string() }),
+  ]),
+)
+export const chatPage = z.object({
+  items: z.array(message),
+  sources,
+  historyBefore: z.nullish(z.number()),
+})
 const chat = z.object({
+  ...chatPage.shape,
   ...chatState,
   version: z.optional(chatVersion),
   metadataRefresh: z.optional(z.boolean()),
   after: z.optional(z.number()),
   baseCursor: z.optional(z.number()),
   continuation: z.optional(z.object({ after: z.number(), prefix: z.string(), cursor: z.number() })),
-  items: z.array(message),
   artifacts,
-  historyBefore: z.nullish(z.number()),
 })
 export type Chat = z.infer<typeof chat>
 export const chatPoll = z.union([
@@ -93,7 +105,7 @@ export const chatPoll = z.union([
     ...chatState,
     unchanged: z.literal(true),
     version: chatVersion,
-    metadata: z.object({ artifacts }),
+    metadata: z.object({ artifacts, sources }),
   }),
 ])
 export const commands = z.object({

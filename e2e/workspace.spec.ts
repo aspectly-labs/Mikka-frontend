@@ -248,6 +248,7 @@ async function mockWorkspace(
           working: false,
           enabled: options?.chatEnabled ?? true,
           error: null,
+          sources: {},
           artifacts: {},
         },
       },
@@ -1579,7 +1580,15 @@ test('a long Bot conversation keeps its reading position when opening tools in e
   }))
   await page.route('**/mikka/api/rpc', (route) => {
     if (route.request().postDataJSON().action !== 'coordinator.syncCoordinatorChat') return route.fallback()
-    const chat = { botId: bot.id, items, working: false, enabled: true, error: null, artifacts: {} }
+    const chat = {
+      botId: bot.id,
+      items,
+      working: false,
+      enabled: true,
+      error: null,
+      sources: {},
+      artifacts: {},
+    }
     return route.fulfill({ json: { version: 1, ok: true, result: { chat } } })
   })
   await page.goto('/')
@@ -3810,7 +3819,7 @@ test('stopping a Bot shows the saved reply and also marks empty stopped replies 
     }
     if (action === 'coordinator.coordinatorHistory') {
       expect(args).toEqual([bot.id, 1, 100])
-      return ok({ items: [{ ...reply, position: 1, text: '', stopped: true }] })
+      return ok({ sources: {}, items: [{ ...reply, position: 1, text: '', stopped: true }] })
     }
     if (action !== 'coordinator.syncCoordinatorChat') return route.fallback()
     const items = [{ ...reply, position: 2, text: partial, stopped: stopped || undefined }]
@@ -3821,6 +3830,7 @@ test('stopping a Bot shows the saved reply and also marks empty stopped replies 
         working: !stopped,
         enabled: true,
         error: null,
+        sources: {},
         artifacts: {},
         historyBefore: 2,
       },
@@ -3837,4 +3847,74 @@ test('stopping a Bot shows the saved reply and also marks empty stopped replies 
   await button(page, '加载更早的消息').click()
   await expect(markers).toHaveCount(2)
   await expect(button(page, '复制回复')).toHaveCount(1)
+})
+
+test('Bot citations use current task access without rewriting links or code', async ({ page }) => {
+  const { sockets } = await mockWorkspace(page)
+  const task = crypto.randomUUID()
+  const execution = crypto.randomUUID()
+  const archived = crypto.randomUUID()
+  const reference = '[[issue:' + task + ']]'
+  const url = 'https://example.test/docs/' + execution
+  const line = { kind: 'issueSnapshot', issueId: task, title: '不应显示的历史标题', status: 'review' }
+  const reply = { tools: [], createdAt: '2026-12-01T12:00:00Z' }
+  const items = [
+    { ...reply, from: 'event', position: 2, text: '', line },
+    {
+      ...reply,
+      from: 'coordinator',
+      position: 3,
+      text: [
+        '检查 ' + reference + ' 和 [[run:' + execution + ']]，[[run:' + task + ']]',
+        '[文档](' + url + ')',
+        '`' + reference + '`',
+        '```txt\n' + reference + '\n```',
+      ].join('\n\n'),
+    },
+  ]
+  let revoked = false
+  const sources = {
+    [task]: { kind: 'issue', id: task, title: '发布清单' },
+    [execution]: { kind: 'run', id: execution, name: '**生产检查**' },
+  }
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'coordinator.coordinatorHistory') {
+      const result = {
+        sources: { [archived]: { kind: 'issue', id: archived, title: '历史清单' } },
+        items: [{ ...reply, from: 'event', position: 1, text: '', line: { ...line, issueId: archived } }],
+      }
+      return route.fulfill({ json: { version: 1, ok: true, result } })
+    }
+    if (action !== 'coordinator.syncCoordinatorChat') return route.fallback()
+    const chat = {
+      botId: bot.id,
+      items,
+      historyBefore: 2,
+      working: false,
+      enabled: true,
+      error: null,
+      artifacts: {},
+      sources: revoked ? {} : sources,
+    }
+    await route.fulfill({ json: { version: 1, ok: true, result: { chat } } })
+  })
+  await page.goto('/')
+  const log = page.getByRole('region', { name: '聊天消息' })
+  const link = log.getByRole('link', { name: '发布清单' })
+  await expect(link).toHaveAttribute('href', '/?view=tasks&issue=' + task)
+  await expect(log).toContainText('检查 发布清单 和 **生产检查**，线程不可用')
+  await expect(log.getByRole('link', { name: '文档' })).toHaveAttribute('href', url)
+  await expect(log.locator('code')).toHaveText([reference, reference])
+  await expect(log).not.toContainText(execution)
+  await button(page, '加载更早的消息').click()
+  const older = log.getByRole('link', { name: '历史清单' })
+  await expect(older).toBeVisible()
+  await expect.poll(() => sockets.size).toBe(1)
+  revoked = true
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'bot_chat', id: bot.id, rev: 1 }))
+  await expect(log).toContainText('检查 任务不可用 和 线程不可用，线程不可用')
+  await expect(link).toHaveCount(0)
+  await expect(older).toHaveCount(0)
+  await expect(log).not.toContainText('不应显示的历史标题')
 })

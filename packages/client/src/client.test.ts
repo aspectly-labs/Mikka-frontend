@@ -17,6 +17,7 @@ const previous: Chat = {
   enabled: true,
   error: null,
   artifacts: {},
+  sources: {},
   continuation: { after: 1, prefix: 'abc', cursor: 2 },
   items: [1, 2].map((position) => ({
     position,
@@ -123,7 +124,8 @@ describe('Stripe client contract', () => {
 
   it('polls only the loaded bot version and refreshes live state and artifact access without replacing pages', async () => {
     const botId = crypto.randomUUID(),
-      artifactId = crypto.randomUUID()
+      artifactId = crypto.randomUUID(),
+      sourceId = crypto.randomUUID()
     const version = 'a'.repeat(32)
     const continuation = { after: 1, cursor: 2, prefix: 'b'.repeat(32) }
     const first = {
@@ -132,10 +134,11 @@ describe('Stripe client contract', () => {
       version,
       continuation,
       historyBefore: 1,
+      sources: { [sourceId]: { kind: 'issue', title: 'Task' } },
       artifacts: { [artifactId]: { id: artifactId, title: 'note', kind: 'text', latestVersion: 1 } },
     }
     const state = { botId, version, enabled: false, working: false, error: 'interrupted' }
-    const unchanged = { ...state, unchanged: true as const, metadata: { artifacts: {} } }
+    const unchanged = { ...state, unchanged: true as const, metadata: { artifacts: {}, sources: {} } }
     const request = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: first } }))
@@ -145,9 +148,9 @@ describe('Stripe client contract', () => {
     const next = await api.history(botId, undefined, page)
     expect(request.mock.calls.map(([, init]) => JSON.parse(init.body).args)).toEqual([
       [botId],
-      [botId, version, { ...continuation, artifactIds: [artifactId] }],
+      [botId, version, { ...continuation, artifactIds: [artifactId], sourceIds: [sourceId] }],
     ])
-    expect(next).toEqual({ ...first, ...state, artifacts: {} })
+    expect(next).toEqual({ ...first, ...state, artifacts: {}, sources: {} })
     expect(next.items).toBe(page.items)
     expect(() => reconcile(undefined, unchanged)).toThrow()
     expect(() => reconcile(page, { ...unchanged, version: 'c'.repeat(32) })).toThrow()
