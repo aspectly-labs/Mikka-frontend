@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   api,
@@ -94,6 +95,7 @@ function renderSlackRow(
   slackMut: Mut<'connect' | 'unlink' | 'uninstall'>,
   setConfirmSlackUninstall: (open: boolean) => void,
   handoff: Handoff,
+  outcome: string | undefined,
 ) {
   const sl = slack.data
   const meta = slack.isPending
@@ -105,7 +107,16 @@ function renderSlackRow(
         : '服务端未配置 Slack 集成'
 
   return (
-    <Row title="Slack" meta={meta}>
+    <Row
+      title="Slack"
+      meta={
+        <>
+          {meta} {outcome === 'failed' && <span role="alert">Slack 连接失败，请核对登录账号后重试。</span>}
+          {outcome === 'cancelled' && <span role="status">已取消 Slack 授权</span>}
+          {outcome === 'connected' && sl?.installation?.connected && <span role="status">已连接 Slack</span>}
+        </>
+      }
+    >
       {sl &&
         (sl.installation?.connected ? (
           <>
@@ -209,6 +220,8 @@ export function IntegrationsPanel({
   workspaceId: string
   email: string
 }) {
+  const search = useSearch({ strict: false }) as { app?: string; installation?: string }
+  const outcome = search.app === 'slack' ? search.installation : undefined
   const { token, failed, hasIntent } = api.githubReturn(location.search)
   const browser = useMutation({
     mutationFn: (app: 'github' | 'slack') => openDesktopIntegration(app, workspaceId, token),
@@ -274,7 +287,7 @@ export function IntegrationsPanel({
         ) : (
           <GitHubRow scope={scope} handoff={handoff} />
         )}
-        {renderSlackRow(slack, slackMut, setConfirmSlackUninstall, handoff)}
+        {renderSlackRow(slack, slackMut, setConfirmSlackUninstall, handoff, outcome)}
         {renderLinearRow(linear, linearConnect, linearDisconnect)}
       </CardList>
 

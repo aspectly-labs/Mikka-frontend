@@ -156,8 +156,14 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>
         failure ??
-        (slug ? (
-          <WorkspaceLink key={slug} slug={slug} account={account} drafts={drafts} />
+        (slug || tabState.slackWorkspace !== undefined ? (
+          <WorkspaceLink
+            key={slug ?? tabState.slackWorkspace}
+            slug={slug}
+            workspaceId={tabState.slackWorkspace}
+            account={account}
+            drafts={drafts}
+          />
         ) : (
           <Workspace
             scope={scope}
@@ -192,7 +198,7 @@ function WorkspaceState({
 }) {
   const [drafts, setDrafts] = useState<Drafts>({})
   const scheduleActions = useScheduleActions(scope, workspace)
-  const tabState = useWorkspaceTabs(scope)
+  const tabState = useWorkspaceTabs(scope, workspace)
   return children(drafts, setDrafts, scheduleActions, tabState)
 }
 

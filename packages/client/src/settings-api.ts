@@ -144,9 +144,11 @@ export const settingsApi = {
       idempotencyKey,
     }),
   slackConnection: (workspaceId: string, signal?: AbortSignal) =>
-    rest(cfg.slackConnection, 'integrations/slack?workspaceId=' + encodeURIComponent(workspaceId), {
-      signal,
-    }),
+    rest(
+      cfg.slackConnection.check(z.refine((data) => data.workspaceId === workspaceId)),
+      'integrations/slack?workspaceId=' + encodeURIComponent(workspaceId),
+      { signal },
+    ),
   slackAction: (input: cfg.SlackActionInput, idempotencyKey?: string) =>
     rest(cfg.slackActionResult, 'integrations/slack', { body: input, idempotencyKey }),
   slackConnectUrl: (intent: string) => {

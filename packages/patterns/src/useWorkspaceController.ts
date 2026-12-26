@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import {
   api,
+  selectedWebServer,
   onDesktopThreadClick,
   watchWorkspace,
   type Account,
@@ -47,11 +48,25 @@ function restore(scope: string) {
   return { active: 'home', tabs: ['home'] }
 }
 
-export function useWorkspaceTabs(scope: string) {
+export function useWorkspaceTabs(scope: string, workspace: string) {
   const [initial] = useState(() => restore(scope))
   const pathname = useLocation({ select: (l) => l.pathname })
-  const search = useSearch({ strict: false }) as { view?: string; section?: string; app?: string }
-  const github = search.section === 'plugins' && search.app === 'github'
+  const search = useSearch({ strict: false }) as {
+    view?: string
+    section?: string
+    app?: string
+    workspace?: unknown
+    workspaceId?: unknown
+  }
+  const settings = pathname.endsWith('/settings')
+  const slack = search.app === 'slack'
+  const plugin = search.section === 'plugins' && (search.app === 'github' || slack)
+  const integrations = settings && (search.section === 'connections' || search.section === 'integrations')
+  const destination =
+    slack && (plugin || integrations) ? (plugin ? search.workspaceId : search.workspace) : undefined
+  // Only the issuing site may resolve a Slack workspace. Null blocks ambiguous links.
+  const id = typeof destination === 'string' && !selectedWebServer() ? destination.toLowerCase() : null
+  const slackWorkspace = destination !== undefined && id !== workspace ? id : undefined
   const navigate = useNavigate()
   useEffect(
     () =>
@@ -60,13 +75,13 @@ export function useWorkspaceTabs(scope: string) {
       }),
     [navigate],
   )
-  const active =
-    github || pathname.endsWith('/settings') ? 'settings' : valid(search.view) ? search.view : initial.active
+  const active = plugin || settings ? 'settings' : valid(search.view) ? search.view : initial.active
   const [order, setOrder] = useState(initial.tabs)
   const [closed, setClosed] = useState<string[]>([])
   const tabs = order.includes(active) ? order : [...order, active]
   const recent = closed.find((id) => !tabs.includes(id))
   useEffect(() => {
+    if (slackWorkspace !== undefined) return
     if (!order.includes(active)) {
       setOrder([...order, active])
       return
@@ -76,7 +91,7 @@ export function useWorkspaceTabs(scope: string) {
     } catch {
       // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
     }
-  }, [active, order, scope])
+  }, [active, order, scope, slackWorkspace])
   async function replace(remaining: string[], next: string) {
     if (active !== next) await navigate({ to: '/', search: { view: next }, replace: true })
     const removed = tabs.filter((id) => !remaining.includes(id))
@@ -85,7 +100,14 @@ export function useWorkspaceTabs(scope: string) {
     }
     setOrder(remaining)
   }
-  return { tabs, active, recent, replace, settingsSection: github ? 'integrations' : search.section }
+  return {
+    tabs,
+    active,
+    recent,
+    replace,
+    settingsSection: plugin ? 'integrations' : search.section,
+    slackWorkspace,
+  }
 }
 
 export type TabState = ReturnType<typeof useWorkspaceTabs>
@@ -193,14 +215,17 @@ function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
   }, [])
 }
 
-export function useWorkspaceSession(client: QueryClient, close?: () => void) {
+export function useWorkspaceSession(
+  client: QueryClient,
+  { close, stayOnPage }: { close?: () => void; stayOnPage?: boolean } = {},
+) {
   const navigate = useNavigate()
   const intents = useIntentKey()
   const refresh = async () => {
     close?.()
     await client.cancelQueries()
     client.setQueryData(['account'], null)
-    await navigate({ to: '/', search: { view: undefined }, replace: true })
+    if (!stayOnPage) await navigate({ to: '/', search: { view: undefined }, replace: true })
     await client.resetQueries({ queryKey: ['account'] })
   }
   return useMutation({
@@ -309,7 +334,7 @@ export function useWorkspaceController({
     close()
     setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
   })
-  const session = useWorkspaceSession(client, close)
+  const session = useWorkspaceSession(client, { close })
 
   function edit(key: string) {
     return (patch: Partial<Draft>, completedId?: string) => {

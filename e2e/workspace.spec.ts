@@ -2324,6 +2324,81 @@ test('signed-in browser follows only supported local login destinations', async 
 
 const githubToken = 'ghi_' + 'A'.repeat(43)
 const githubReturn = '/?section=plugins&app=github'
+test('a link to the current workspace settles at home without a navigation loop', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const errors: Error[] = []
+  page.on('pageerror', (error) => errors.push(error))
+  await page.route('**/api/rpc', (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action !== 'desktop.workspaceLink') return route.fallback()
+    expect(body.args).toEqual(['alpha'])
+    return route.fulfill({ json: { version: 1, ok: true, result: { workspaceId: workspace.id } } })
+  })
+  for (const path of ['/w/alpha', '/alpha']) {
+    await page.goto(path)
+    await expect(page).toHaveURL('/')
+    await expect(button(page, '切换工作区')).toBeVisible()
+  }
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  expect(errors).toEqual([])
+})
+
+test('Slack workspace links require an explicit switch and preserve the callback on the target', async ({
+  page,
+}) => {
+  const { actions } = await mockWorkspace(page)
+  const target = '00000000-0000-4000-8000-000000000006'
+  const path = '/settings?section=integrations&app=slack&workspace=' + target
+  const reads: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/integrations/slack'))
+      reads.push(request.method() + ' ' + url.searchParams.get('workspaceId'))
+  })
+  const scope = 'mikka:' + user + ':' + workspace.id
+  await page.addInitScript(
+    (key) => localStorage.setItem(key, JSON.stringify({ active: 'home', tabs: ['home'] })),
+    scope,
+  )
+  await page.goto(path)
+  const choose = button(page, '切换至 研发工作区 查看 Slack')
+  await expect(choose).toBeVisible()
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  expect(reads).toEqual([])
+  expect(JSON.parse(await page.evaluate((key) => localStorage.getItem(key)!, scope)).active).toBe('home')
+  await choose.click()
+  await expect(button(page, '卸载工作区 Slack')).toBeVisible()
+  await expect(page).toHaveURL(path)
+  expect(reads).toEqual(['GET ' + target])
+  expect(actions.filter((action) => action === 'workspace.switchWorkspace')).toHaveLength(1)
+  await page.goto(path + '&installation=cancelled')
+  await expect(page.getByText('已取消 Slack 授权')).toBeVisible()
+  await page.goto('/?section=plugins&app=slack&installation=connected&workspaceId=' + target)
+  await expect(page.getByText('已连接 Slack', { exact: true })).toBeVisible()
+  await page.goto('/?section=plugins&app=slack&installation=failed')
+  await expect(page.getByText('Slack 连接失败，请核对登录账号后重试。')).toBeVisible()
+  expect(reads.every((entry) => entry === 'GET ' + target)).toBe(true)
+})
+
+test('Slack does not open a missing workspace or trust a success flag alone', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const path = '/settings?section=connections&app=slack&workspace='
+  for (const value of [crypto.randomUUID(), workspace.id + '&workspace=' + workspace.id]) {
+    await page.goto(path + value)
+    await expect(page.getByText('当前账号无法打开此工作区。')).toBeVisible()
+    await expect(button(page, '卸载工作区 Slack')).toHaveCount(0)
+  }
+  expect(actions).not.toContain('workspace.switchWorkspace')
+  await page.route('**/api/integrations/slack?*', (route) =>
+    route.fulfill({
+      json: { configured: true, viewerId: user, workspaceId: workspace.id, installation: null, channels: [] },
+    }),
+  )
+  await page.goto(path + workspace.id + '&installation=connected')
+  await expect(button(page, '连接 Slack')).toBeVisible()
+  await expect(page.getByText('已连接 Slack', { exact: true })).toHaveCount(0)
+})
+
 test('GitHub and Slack handoffs use the selected installation and its mount', async ({ page }) => {
   await mockWorkspace(page)
   const server = 'https://selected.example.test/custom'
