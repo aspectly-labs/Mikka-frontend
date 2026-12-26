@@ -41,25 +41,8 @@ export function ApplicationShell() {
   const register = !isDesktop() && path.endsWith('/sign-up')
   const handoff =
     !isDesktop() && (register || path.endsWith('/sign-in')) ? desktopHandoff(location.search) : null
-  const [another, setAnother] = useState(handoff?.kind === 'confirm' && handoff.addAccount)
-  const expectedUser = useRef<string | null>(null)
   const [upgradeError, setUpgradeError] = useState<unknown>(null)
-  const session = useQuery({
-    queryKey: ['account'],
-    queryFn: async ({ signal }) => {
-      const current = await api.account(signal)
-      signal.throwIfAborted()
-      if (expectedUser.current && current && current.currentAccountId !== expectedUser.current)
-        throw new Error('The active account did not match the login response')
-      expectedUser.current = null
-      return current
-    },
-  })
-  const account = session.data
-  const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : undefined
-  const preferences = usePersonalPreferences(scope, account?.workspace.id)
   const client = useQueryClient()
-  const navigate = useNavigate()
 
   useEffect(() => {
     const unsubscribe = onDesktopSessionChanged(() => {
@@ -85,17 +68,91 @@ export function ApplicationShell() {
     }
   }, [client])
 
-  if (upgradeError || isUpgradeRequired(session.error)) {
+  if (upgradeError) {
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">
         <div className="flex max-w-84 flex-col gap-4 rounded-xl border bg-card p-6">
           <h1 className="text-lg font-semibold">需要更新客户端</h1>
-          <Notice error={upgradeError ?? session.error} />
+          <Notice error={upgradeError} />
         </div>
       </main>
     )
   }
 
+  if (handoff?.kind === 'invalid')
+    return (
+      <main role="alert" className="p-6">
+        登录请求无效或已过期，请从桌面端重新登录。
+      </main>
+    )
+  if (handoff)
+    return (
+      <DesktopLogin
+        key={handoff.path}
+        register={register}
+        path={handoff.path}
+        addAccount={handoff.addAccount}
+      />
+    )
+  return <WorkspaceSession register={register} />
+}
+
+type LoginProps = { register: boolean; path: string; addAccount: boolean }
+
+function DesktopLogin({ register, path, addAccount }: LoginProps) {
+  const [another, setAnother] = useState(addAccount)
+  const expected = useRef<string | null>(null)
+  const client = useQueryClient()
+  const identity = useQuery({
+    queryKey: ['desktopIdentity'],
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const session = await api.handoffSession(signal)
+      signal.throwIfAborted()
+      if (expected.current && expected.current !== session?.user.id)
+        throw new Error('The active account did not match the login response')
+      expected.current = null
+      return session
+    },
+  })
+  const config = useQuery({
+    queryKey: ['signInConfig'],
+    queryFn: ({ signal }) => api.signInConfig(signal),
+    enabled: another || identity.data === null,
+  })
+  if (identity.error) return <Notice error={identity.error} retry={identity.refetch} />
+  if (identity.data && !another)
+    return <DesktopConfirmation account={identity.data} path={path} change={() => setAnother(true)} />
+  if (config.error) return <Notice error={config.error} retry={config.refetch} />
+  if (identity.isPending || config.isPending) return <main role="status">正在打开 Mikka…</main>
+  if (!config.data.emailEnabled) return <main role="alert">此服务器未启用邮箱登录。</main>
+  async function signedIn(user: string) {
+    expected.current = user
+    setAnother(false)
+    client.setQueryData(['account'], null)
+    await client.resetQueries({ queryKey: ['desktopIdentity'] })
+  }
+  return <Auth done={signedIn} register={register} />
+}
+
+function WorkspaceSession({ register }: { register: boolean }) {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const expectedUser = useRef<string | null>(null)
+  const session = useQuery({
+    queryKey: ['account'],
+    queryFn: async ({ signal }) => {
+      const current = await api.account(signal)
+      signal.throwIfAborted()
+      if (expectedUser.current && current && current.currentAccountId !== expectedUser.current)
+        throw new Error('The active account did not match the login response')
+      expectedUser.current = null
+      return current
+    },
+  })
+  const account = session.data
+  const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : undefined
+  const preferences = usePersonalPreferences(scope, account?.workspace.id)
   const failure = session.error && (
     <main className="p-6">
       <Notice error={session.error} retry={session.refetch} />
@@ -110,8 +167,7 @@ export function ApplicationShell() {
   async function signedIn(user: string) {
     await client.cancelQueries()
     expectedUser.current = user
-    setAnother(false)
-    if (!handoff && account && account.currentAccountId !== user) {
+    if (account && account.currentAccountId !== user) {
       await navigate({ to: '/', search: { view: undefined }, replace: true })
     }
     // Authentication may already have changed the browser's identity. Drop the
@@ -119,18 +175,7 @@ export function ApplicationShell() {
     client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['account'] })
   }
-  if (handoff?.kind === 'invalid')
-    return (
-      <main role="alert" className="p-6">
-        登录请求无效或已过期，请从桌面端重新登录。
-      </main>
-    )
-  if (!account || !scope || (handoff && another))
-    return failure ?? <Auth done={signedIn} register={register} />
-  if (handoff)
-    return (
-      failure ?? <DesktopConfirmation account={account} path={handoff.path} change={() => setAnother(true)} />
-    )
+  if (!account || !scope) return failure ?? <Auth done={signedIn} register={register} />
   return (
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>

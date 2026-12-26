@@ -120,7 +120,12 @@ async function mockWorkspace(
       signedIn = true
       return route.fulfill({ json: { user: { id: user } } })
     }
+    if (path.endsWith('/desktop/config')) return route.fulfill({ json: { emailEnabled: true } })
     if (!signedIn) return route.fulfill({ status: 401 })
+    if (path.endsWith('/rpc') && request.postDataJSON().action === 'desktop.session') {
+      const result = { user: { id: user, email: 'test@example.test' }, session: { id: 'active' } }
+      return route.fulfill({ json: { version: 1, ok: true, result } })
+    }
     if (path.endsWith('/auth/sign-out')) {
       signedIn = false
       return route.fulfill({ json: { success: true } })
@@ -1972,39 +1977,44 @@ test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env bind
   }
 })
 
-test('desktop handoff requires visible account confirmation and only navigates through the API', async ({
-  page,
-}) => {
-  await mockWorkspace(page)
-  const query = new URLSearchParams({
+const desktopQuery = () =>
+  new URLSearchParams({
     desktop: '1',
     desktop_state: crypto.randomUUID(),
     desktop_callback: 'http://localhost:48123/auth/callback',
   })
+
+test('desktop handoff requires visible account confirmation and only navigates through the API', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const workspaceReads: string[] = []
+  await page.route(/\/api\/(workspace\/switcher|settings\/personal)/, (route) => {
+    workspaceReads.push(route.request().url())
+    return route.fulfill({ status: 503 })
+  })
+  const query = desktopQuery()
   const returns: URL[] = []
   await page.route('**/mikka/api/desktop/return?*', (route) => {
     returns.push(new URL(route.request().url()))
     return route.fulfill({ status: 204 })
   })
-  await page.goto('/sign-in?' + query)
+  await page.goto('/en/sign-in?' + query)
   await expect(page.getByText('test@example.test')).toBeVisible()
   expect(returns).toHaveLength(0)
-  await button(page, '使用此账号继续').click()
+  await page.getByTestId('desktop-continue').click()
   await expect.poll(() => returns.length).toBe(1)
   expect(returns[0].searchParams.get('state')).toBe(query.get('desktop_state'))
   expect(returns[0].searchParams.get('callback')).toBe('http://127.0.0.1:48123/auth/callback')
   await page.goto('/sign-in?' + query + '&desktop=1')
   await expect(page.getByRole('alert')).toContainText('登录请求无效')
   expect(returns).toHaveLength(1)
+  expect(workspaceReads).toEqual([])
 })
 
 test('desktop signup authenticates a new account before confirmation', async ({ page }) => {
   await mockWorkspace(page, false)
-  const query = new URLSearchParams({
-    desktop: '1',
-    desktop_state: crypto.randomUUID(),
-    desktop_callback: 'http://127.0.0.1:48123/auth/callback',
-  })
+  const query = desktopQuery()
   await page.goto('/sign-up?' + query)
   await expect(page.getByRole('heading', { name: '创建 Mikka 账号' })).toBeVisible()
   await button(page, '已有账号，去登录').click()
@@ -2015,4 +2025,27 @@ test('desktop signup authenticates a new account before confirmation', async ({ 
   await expect(button(page, '使用此账号继续')).toBeVisible()
   await button(page, '使用其他账号').click()
   await expect(page.getByLabel('邮箱')).toBeVisible()
+})
+
+test('desktop identity failure must not become an anonymous login', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/rpc', (route) => route.fulfill({ status: 503 }))
+  const query = desktopQuery()
+  await page.goto('/sign-in?' + query)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByLabel('邮箱')).toHaveCount(0)
+  await expect(page.getByTestId('desktop-continue')).toHaveCount(0)
+})
+
+test('desktop handoff refuses a replaced browser session even for the same user', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.goto('/sign-in?' + desktopQuery())
+  const confirm = page.getByTestId('desktop-continue')
+  await expect(confirm).toBeVisible()
+  await page.route('**/mikka/api/rpc', (route) => {
+    const result = { user: { id: user, email: 'test@example.test' }, session: { id: 'changed' } }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await confirm.click()
+  await expect(page.getByRole('alert')).toContainText('无法确认此账号')
 })

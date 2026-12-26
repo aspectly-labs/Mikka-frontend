@@ -4,7 +4,7 @@ import { ApiError } from './error'
 import * as work from './thread'
 import type { Account, Chat, ThreadStart } from './contracts'
 import { bot, chat, commands, environments, message, modelMenu, modelOrder, switcher } from './contracts'
-import { mutateRpc, request, rpc } from './transport'
+import { mutateRpc, request, rest, rpc } from './transport'
 
 export function reconcile(previous: Chat | undefined, next: Chat) {
   if (next.after === undefined) return next
@@ -52,7 +52,24 @@ export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?
   return Array.from(choices.values())
 }
 
+const browserSession = z.nullable(
+  z.object({
+    user: z.object({ id: z.string().check(z.minLength(1)), email: z.string().check(z.minLength(1)) }),
+    session: z.object({ id: z.string().check(z.minLength(1)) }),
+  }),
+)
+
 export const coreApi = {
+  async handoffSession(signal?: AbortSignal) {
+    try {
+      return await rpc(browserSession, 'desktop.session', [], signal)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401 && !error.sessionActive) return null
+      throw error
+    }
+  },
+  signInConfig: (signal: AbortSignal) =>
+    rest(z.object({ emailEnabled: z.boolean() }), 'desktop/config', { signal }),
   modelOrder: (workspace: string, signal: AbortSignal) =>
     rpc(modelOrder, 'model-order.getModelOrder', [workspace], signal),
   devices: (signal: AbortSignal) =>

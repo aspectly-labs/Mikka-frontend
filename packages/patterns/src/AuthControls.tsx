@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { api, isDesktop, registerFromDesktop, type Account } from '@mikka/client'
+import { api, isDesktop, registerFromDesktop } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { ArrowRight } from 'lucide-react'
 
@@ -173,14 +173,15 @@ export function DesktopConfirmation({
   path,
   change,
 }: {
-  account: Account
+  account: NonNullable<Awaited<ReturnType<typeof api.handoffSession>>>
   path: string
   change: () => void
 }) {
   const confirm = useMutation({
     mutationFn: async () => {
-      const current = await api.account()
-      if (current?.currentAccountId !== account.currentAccountId) throw new Error('Account changed')
+      const current = await api.handoffSession()
+      if (current?.user.id !== account.user.id || current.session.id !== account.session.id)
+        throw new Error('Account changed')
       location.assign(path)
     },
   })
@@ -188,9 +189,14 @@ export function DesktopConfirmation({
     <main className="flex min-h-dvh items-center justify-center p-6">
       <section className="flex w-full max-w-84 flex-col gap-4">
         <h1 className="text-xl font-medium">登录 Mikka 桌面端</h1>
-        <p className="break-all">{account.accounts[0].email}</p>
+        <p className="break-all">{account.user.email}</p>
         {confirm.isError && <p role="alert">无法确认此账号，请刷新页面。</p>}
-        <Button variant="primary" disabled={confirm.isPending} onClick={() => confirm.mutate()}>
+        <Button
+          data-testid="desktop-continue"
+          variant="primary"
+          disabled={confirm.isPending}
+          onClick={() => confirm.mutate()}
+        >
           使用此账号继续
         </Button>
         <Button disabled={confirm.isPending} onClick={change}>
