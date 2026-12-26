@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { connectedAssets, isDesktop, serverLink } from '@mikka/client'
+import { artifactWindowLink, connectedAssets, isDesktop } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Download, ExternalLink } from 'lucide-react'
+import { safeArtifactFrameUrl } from './artifactHelpers'
 import { Notice } from './controls'
 
 type Assets = NonNullable<ReturnType<typeof connectedAssets>>
@@ -69,18 +70,32 @@ function ConnectedFrame({ assets, path, title }: { assets: Assets; path: string;
   return artifactFrame(title, { srcDoc: frame.data })
 }
 
-function artifactFrame(title: string, source: { src: string } | { srcDoc: string }) {
-  return (
+function artifactFrame(title: string, source: { src: string } | { srcDoc: string }, standalone = false) {
+  const frame = (
     <iframe
       data-slot="artifact-html-frame"
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      className="h-120 w-full rounded-lg border bg-background"
+      className="block h-full w-full"
       title={title}
       src={'src' in source ? source.src : undefined}
       srcDoc={'srcDoc' in source ? source.srcDoc : undefined}
     />
   )
+  return standalone ? (
+    <main className="h-dvh bg-background">{frame}</main>
+  ) : (
+    <div className="h-120 overflow-hidden rounded-lg border bg-background">{frame}</div>
+  )
+}
+
+export function ArtifactWindow({ artifactId, version }: { artifactId: string; version: string }) {
+  const path =
+    isDesktop() &&
+    document.documentElement.dataset.desktopWindow === 'artifact' &&
+    String(Number(version)) === version &&
+    safeArtifactFrameUrl(artifactId, Number(version))
+  return path ? artifactFrame('HTML 产物预览', { src: path }, true) : <p role="alert">无法打开预览</p>
 }
 
 export function ArtifactHtmlPreview({
@@ -101,7 +116,7 @@ export function ArtifactHtmlPreview({
       </p>
     )
   }
-  const external = !isDesktop() || !frameUrl.startsWith('/') ? frameUrl : shared ? serverLink(frameUrl) : null
+  const external = artifactWindowLink(frameUrl, shared)
   const assets = shared ? null : connectedAssets()
   const label = title || 'HTML 产物预览'
   return (

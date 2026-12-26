@@ -16,6 +16,7 @@ import {
   string,
   type infer as Infer,
 } from 'zod/mini'
+import { isDesktop, serverLink } from './desktop'
 import { ApiError } from './error'
 import { mutateRpc, rest, rpc } from './transport'
 
@@ -120,6 +121,12 @@ function artifactVersionUrl(artifactId: string, version: number, leaf: 'frame' |
     throw new RangeError('Invalid artifact URL')
   }
   return `/mikka/api/artifacts/${encodeURIComponent(artifactId)}/versions/${version}/${leaf}`
+}
+
+export function artifactWindowLink(path: string, shared: boolean) {
+  if (!isDesktop() || !path.startsWith('/')) return path
+  if (shared) return serverLink(path)
+  return path.startsWith('/mikka/api/artifacts/') ? path.replace('/api/', '/preview/') : null
 }
 
 export const artifactFrameUrl = (artifactId: string, version: number): string =>

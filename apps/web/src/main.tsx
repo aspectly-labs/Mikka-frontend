@@ -3,7 +3,13 @@ import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createRouter, createRootRoute, createRoute, RouterProvider } from '@tanstack/react-router'
 import { createSessionClient } from './session'
-import { ApplicationShell, PasswordRecovery, SharedArtifact, SharedThread } from '@mikka/patterns'
+import {
+  ApplicationShell,
+  ArtifactWindow,
+  PasswordRecovery,
+  SharedArtifact,
+  SharedThread,
+} from '@mikka/patterns'
 import '@fontsource-variable/inter/wght.css'
 import '@mikka/ui/workspace.css'
 
@@ -18,6 +24,14 @@ const root = createRootRoute({
 })
 const app = createRoute({ getParentRoute: () => root, id: 'app', component: ApplicationShell })
 const page = <Path extends string>(path: Path) => createRoute({ getParentRoute: () => app, path })
+const preview = createRoute({
+  getParentRoute: () => root,
+  path: '/preview/artifacts/$artifactId/versions/$version/frame',
+  component: () => {
+    const { artifactId, version } = preview.useParams()
+    return <ArtifactWindow artifactId={artifactId} version={version} />
+  },
+})
 const share = createRoute({
   getParentRoute: () => root,
   path: '/a/$token',
@@ -40,6 +54,7 @@ const routeTree = root.addChildren([
     path: '/verify-email',
     component: () => <PasswordRecovery verificationFailed />,
   }),
+  preview,
   sharedThread,
   share,
   app.addChildren([
