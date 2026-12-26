@@ -3,6 +3,7 @@ import { coreApi } from './core-api'
 import { factoryApi } from './factory-api'
 import { pullDetailApi } from './pull-detail'
 import { settingsApi } from './settings-api'
+import { organizationApi } from './organizations'
 import { workspaceApi } from './workspace-api'
 
 export { type ServerInfo, type ServerState, type ServerProbe, type ServerControls } from './servers'
@@ -195,6 +196,7 @@ export { reconcile, threadModels } from './core-api'
 export const api = {
   ...coreApi,
   ...settingsApi,
+  ...organizationApi,
   ...factoryApi,
   ...pullDetailApi,
   ...artifactsApi,
