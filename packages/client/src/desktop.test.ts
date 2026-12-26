@@ -1,0 +1,167 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { api, desktopHandoff, registerFromDesktop, watchWorkspace, onDesktopSessionChanged } from './index'
+
+const workspace = { id: crypto.randomUUID(), name: 'Example', kind: 'team' }
+const owner = crypto.randomUUID()
+const account = {
+  currentAccountId: owner,
+  workspace,
+  accounts: [{ id: owner, email: 'test@example.test', choices: [workspace] }],
+}
+
+function install(host: unknown, protocol = 'mikka:') {
+  vi.stubGlobal('location', { protocol, host: 'app' })
+  vi.stubGlobal('window', { mikka: { bundled: host }, setTimeout, clearTimeout })
+  return vi.stubGlobal('fetch', vi.fn()).mocked(fetch)
+}
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+it('fails closed without a desktop preload, and ignores a bridge on ordinary web origins', async () => {
+  const request = install(undefined)
+  await expect(api.account()).rejects.toMatchObject({ status: 503 })
+  expect(request).not.toHaveBeenCalled()
+  const web = install({ session: () => null }, 'https:')
+  web.mockResolvedValue(Response.json(account))
+  expect(await api.account()).toEqual(account)
+  expect(web).toHaveBeenCalledWith(
+    '/mikka/api/workspace/switcher',
+    expect.objectContaining({ credentials: 'same-origin' }),
+  )
+})
+
+it('delegates authentication to main and verifies owner before using the switcher', async () => {
+  const session = vi.fn().mockResolvedValue(null)
+  const signInEmail = vi.fn().mockResolvedValue(null)
+  const signOut = vi.fn()
+  const unsubscribe = vi.fn()
+  const request = install({ session, signInEmail, signOut, onSessionChanged: () => unsubscribe })
+  expect(await api.account()).toBeNull()
+  signInEmail.mockResolvedValueOnce({ status: 401, code: 'INVALID_EMAIL_OR_PASSWORD' })
+  await expect(api.authenticate('a@example.test', 'test')).rejects.toMatchObject({ status: 400 })
+  session.mockResolvedValue({ user: { id: owner } })
+  expect(await api.authenticate('a@example.test', 'test')).toBe(owner)
+  expect(signInEmail).toHaveBeenCalledWith({ email: 'a@example.test', password: 'test' })
+  await api.signOut()
+  expect(signOut).toHaveBeenCalledOnce()
+  onDesktopSessionChanged(vi.fn())?.()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+  expect(request).not.toHaveBeenCalled()
+  request.mockResolvedValueOnce(Response.json(account))
+  expect(await api.account()).toEqual(account)
+  session.mockResolvedValue({ user: { id: 'other' } })
+  request.mockResolvedValueOnce(Response.json(account))
+  await expect(api.account()).rejects.toMatchObject({ status: 409 })
+})
+
+it('keeps account selection and API credentials in the desktop protocol', async () => {
+  const request = install({})
+  request.mockResolvedValue(
+    Response.json({ version: 1, ok: true, result: { ok: true, data: { workspaceId: workspace.id } } }),
+  )
+  const key = crypto.randomUUID()
+  await api.switchWorkspace(workspace.id, owner, key)
+  expect(request).toHaveBeenCalledWith(
+    '/mikka/api/desktop/rpc',
+    expect.objectContaining({
+      credentials: 'omit',
+      method: 'POST',
+      headers: { 'X-Mikka-Api-Version': '1', 'Content-Type': 'application/json', 'Idempotency-Key': key },
+      body: JSON.stringify({
+        version: 1,
+        action: 'workspace.switchWorkspace',
+        args: [{ workspaceId: workspace.id, accountId: owner }],
+      }),
+    }),
+  )
+  request.mockResolvedValue(
+    Response.json(
+      { error: { code: 'denied' } },
+      { status: 401, headers: { 'x-mikka-session-active': '1', 'x-request-id': 'ref' } },
+    ),
+  )
+  await expect(api.bots(workspace.id)).rejects.toMatchObject({
+    sessionActive: true,
+    status: 401,
+    requestId: 'ref',
+  })
+})
+
+it('uses only the owned live handle and disposes the listener on scope change', async () => {
+  vi.useFakeTimers()
+  const handle = { id: 'local', expiresAt: Date.now() + 90000 }
+  const stop = vi.fn()
+  const live = {
+    prepare: vi.fn(async () => handle),
+    connect: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
+    send: vi.fn(async () => {}),
+    onEvent: vi.fn((_listener: (event: unknown) => void) => stop),
+  }
+  const request = install({ live })
+  const refresh = vi.fn()
+  const release = watchWorkspace(workspace.id, refresh, vi.fn())
+  await vi.advanceTimersByTimeAsync(0)
+  const event = live.onEvent.mock.calls[0][0]
+  event({ id: 'other', type: 'open' })
+  expect(refresh).not.toHaveBeenCalled()
+  event({ id: 'local', type: 'open' })
+  const payload = { kind: 'thread', id: crypto.randomUUID(), rev: 2 }
+  event({ id: 'local', type: 'message', data: JSON.stringify(payload) })
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(refresh).toHaveBeenLastCalledWith([payload])
+  expect(live.send).toHaveBeenCalledWith('local', 'ping')
+  release()
+  expect(live.close).toHaveBeenCalledWith('local')
+  expect(stop).toHaveBeenCalledOnce()
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('discards a prepared live handle if the owner changes before connection', async () => {
+  const live = {
+    prepare: vi.fn(async () => ({ id: 'old', expiresAt: Date.now() + 30000 })),
+    close: vi.fn(async () => {}),
+    connect: vi.fn(),
+  }
+  install({ live })
+  const stop = watchWorkspace(workspace.id, vi.fn(), vi.fn())
+  stop()
+  await vi.waitFor(() => expect(live.close).toHaveBeenCalledWith('old'))
+  expect(live.connect).not.toHaveBeenCalled()
+})
+
+it('rejects invalid, ambiguous or refused desktop returns', () => {
+  const params = new URLSearchParams({
+    desktop: '1',
+    desktop_state: crypto.randomUUID(),
+    desktop_callback: 'http://localhost:42100/auth/callback',
+  })
+  expect(desktopHandoff('')).toBeNull()
+  for (const query of [
+    params + '&oauth=failed',
+    params + '&desktop=1',
+    params + '&desktop_next=/&desktop_next=/settings',
+  ]) {
+    expect(desktopHandoff(query)).toEqual({ kind: 'invalid' })
+  }
+  for (const callback of [
+    'https://example.org/auth/callback',
+    'http://localhost:99999/auth/callback',
+    'http://127.0.0.1:80/auth/callback',
+    'http://127.0.0.1:1234/auth/callback?extra',
+  ]) {
+    params.set('desktop_callback', callback)
+    expect(desktopHandoff(String(params))).toEqual({ kind: 'invalid' })
+  }
+})
+
+it('opens registration through the main process without sending credentials to the API', async () => {
+  const signIn = vi.fn(async () => {})
+  const request = install({ signIn })
+  await registerFromDesktop(true)
+  expect(signIn).toHaveBeenCalledWith({ mode: 'sign-up', next: '/', addAccount: true })
+  await expect(api.authenticate('test@example.test', 'test', 'Name')).rejects.toMatchObject({ status: 400 })
+  expect(request).not.toHaveBeenCalled()
+})

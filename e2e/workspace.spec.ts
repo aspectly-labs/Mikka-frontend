@@ -1971,3 +1971,48 @@ test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env bind
     await accessible(page)
   }
 })
+
+test('desktop handoff requires visible account confirmation and only navigates through the API', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const query = new URLSearchParams({
+    desktop: '1',
+    desktop_state: crypto.randomUUID(),
+    desktop_callback: 'http://localhost:48123/auth/callback',
+  })
+  const returns: URL[] = []
+  await page.route('**/mikka/api/desktop/return?*', (route) => {
+    returns.push(new URL(route.request().url()))
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/sign-in?' + query)
+  await expect(page.getByText('test@example.test')).toBeVisible()
+  expect(returns).toHaveLength(0)
+  await button(page, '使用此账号继续').click()
+  await expect.poll(() => returns.length).toBe(1)
+  expect(returns[0].searchParams.get('state')).toBe(query.get('desktop_state'))
+  expect(returns[0].searchParams.get('callback')).toBe('http://127.0.0.1:48123/auth/callback')
+  await page.goto('/sign-in?' + query + '&desktop=1')
+  await expect(page.getByRole('alert')).toContainText('登录请求无效')
+  expect(returns).toHaveLength(1)
+})
+
+test('desktop signup authenticates a new account before confirmation', async ({ page }) => {
+  await mockWorkspace(page, false)
+  const query = new URLSearchParams({
+    desktop: '1',
+    desktop_state: crypto.randomUUID(),
+    desktop_callback: 'http://127.0.0.1:48123/auth/callback',
+  })
+  await page.goto('/sign-up?' + query)
+  await expect(page.getByRole('heading', { name: '创建 Mikka 账号' })).toBeVisible()
+  await button(page, '已有账号，去登录').click()
+  await page.getByLabel('邮箱').fill('test@example.test')
+  await button(page, '继续').click()
+  await page.getByLabel('密码').fill(crypto.randomUUID())
+  await button(page, '登录').click()
+  await expect(button(page, '使用此账号继续')).toBeVisible()
+  await button(page, '使用其他账号').click()
+  await expect(page.getByLabel('邮箱')).toBeVisible()
+})

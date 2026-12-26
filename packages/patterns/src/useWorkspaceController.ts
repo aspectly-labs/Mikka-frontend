@@ -187,6 +187,7 @@ function useWorkspaceSession(client: QueryClient, close: () => void) {
   const refresh = async () => {
     close()
     await client.cancelQueries()
+    client.setQueryData(['account'], null)
     await navigate({ to: '/', search: { view: undefined }, replace: true })
     await client.resetQueries({ queryKey: ['account'] })
   }

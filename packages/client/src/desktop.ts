@@ -1,0 +1,92 @@
+import * as z from 'zod/mini'
+import { ApiError } from './error'
+
+// Narrow renderer projection of Mikka's BundledBridge. Secrets, server
+// selection and the remote live ticket stay in the Electron main process.
+export type LiveBridge = {
+  prepare(workspace: string): Promise<{ id: string; expiresAt: number } | null>
+  connect(id: string): Promise<void>
+  send(id: string, message: 'ping'): Promise<void>
+  close(id: string): Promise<void>
+  onEvent(
+    listener: (event: { id: string; type: 'open' | 'message' | 'close' | 'error'; data?: string }) => void,
+  ): () => void
+}
+
+type Host = {
+  session(): Promise<unknown>
+  signIn(input: { mode: 'sign-up'; next: '/'; addAccount: boolean }): Promise<void>
+  signInEmail(input: { email: string; password: string }): Promise<unknown>
+  signOut(): Promise<void>
+  onSessionChanged(listener: () => void): () => void
+  live: LiveBridge
+}
+
+export const isDesktop = () => globalThis.location?.protocol === 'mikka:'
+
+function preload() {
+  if (isDesktop() && location.host === 'app')
+    return (window as Window & { mikka?: { bundled?: Host } }).mikka?.bundled
+}
+
+export function desktop() {
+  if (!isDesktop()) return
+  const host = preload()
+  if (!host) throw new ApiError(503, 'desktop_preload_unavailable')
+  return host
+}
+
+export function onDesktopSessionChanged(listener: () => void) {
+  return preload()?.onSessionChanged(listener)
+}
+
+const identity = z.nullable(z.object({ user: z.object({ id: z.string().check(z.minLength(1)) }) }))
+const rejection = z.nullable(z.object({ code: z.optional(z.string()), status: z.optional(z.number()) }))
+
+export async function desktopUser(host: Host) {
+  return identity.parse(await host.session())?.user.id
+}
+
+export async function authenticateDesktop(host: Host, email: string, password: string) {
+  const failure = rejection.parse(await host.signInEmail({ email, password }))
+  if (failure) throw new ApiError(failure.status === 401 ? 400 : (failure.status ?? 400), failure.code)
+  const user = await desktopUser(host)
+  if (!user) throw new ApiError(401, 'desktop_session_expired')
+  return user
+}
+
+// Browser only. The server binds the request to the selected account and
+// registered callback. The browser never navigates to a supplied URL directly.
+const handoffQuery = z.object({
+  desktop: z.literal('1'),
+  desktop_state: z.string().check(z.regex(/^[A-Za-z0-9_-]{16,128}$/)),
+  desktop_callback: z
+    .string()
+    .check(z.regex(/^http:\/\/(?:localhost|127\.0\.0\.1):[1-9]\d{0,4}\/auth\/callback$/)),
+  addAccount: z.optional(z.literal('1')),
+  desktop_next: z.optional(z.string()),
+  oauth: z.optional(z.never()),
+})
+
+export function desktopHandoff(search: string) {
+  const query = new URLSearchParams(search)
+  if (!query.has('desktop')) return null
+  const input = Object.fromEntries(query)
+  const parsed = handoffQuery.safeParse(input)
+  if (!parsed.success || query.size !== Object.keys(input).length) return { kind: 'invalid' } as const
+  const { desktop_callback, desktop_state, desktop_next, addAccount } = parsed.data
+  const port = Number(desktop_callback.split(':')[2].split('/')[0])
+  if (port > 65535 || port === 80) return { kind: 'invalid' } as const
+  const params = new URLSearchParams({
+    state: desktop_state,
+    callback: desktop_callback.replace('localhost', '127.0.0.1'),
+    next: desktop_next === '/settings' ? desktop_next : '/',
+  })
+  return { kind: 'confirm', addAccount: !!addAccount, path: '/mikka/api/desktop/return?' + params } as const
+}
+
+export function registerFromDesktop(addAccount: boolean) {
+  const host = desktop()
+  if (!host) throw new ApiError(400)
+  return host.signIn({ mode: 'sign-up', next: '/', addAccount })
+}

@@ -146,14 +146,13 @@ export const workspaceApi = {
       requestId,
     ),
   changeSchedule: (workspace: string, item: plan.Schedule, requestId?: string, idempotencyKey?: string) => {
-    const action = requestId
-      ? 'runAutomationNow'
-      : item.status === 'active'
-        ? 'pauseAutomation'
-        : 'resumeAutomation'
     return mutateRpc(
       z.object({ schedule: plan.schedule }),
-      'automations.' + action,
+      requestId
+        ? 'automations.runAutomationNow'
+        : item.status === 'active'
+          ? 'automations.pauseAutomation'
+          : 'automations.resumeAutomation',
       [{ scheduleId: item.id, version: item.version, requestId }, workspace],
       idempotencyKey ?? requestId,
     )

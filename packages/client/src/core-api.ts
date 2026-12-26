@@ -1,4 +1,5 @@
 import * as z from 'zod/mini'
+import { authenticateDesktop, desktop, desktopUser } from './desktop'
 import { ApiError } from './error'
 import * as work from './thread'
 import type { Account, Chat, ThreadStart } from './contracts'
@@ -213,13 +214,23 @@ export const coreApi = {
     '/mikka/api/mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }),
   async account(signal?: AbortSignal) {
     try {
-      return switcher.parse((await request('workspace/switcher', { signal })).data)
+      const host = desktop()
+      const user = host && (await desktopUser(host))
+      if (host && !user) return null
+      const account = switcher.parse((await request('workspace/switcher', { signal })).data)
+      if (user && account.currentAccountId !== user) throw new ApiError(409, 'desktop_session_changed')
+      return account
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return null
+      if (error instanceof ApiError && error.status === 401 && !error.sessionActive) return null
       throw error
     }
   },
   async authenticate(email: string, password: string, name?: string, idempotencyKey?: string) {
+    const host = desktop()
+    if (host) {
+      if (name !== undefined) throw new ApiError(400, 'desktop_signup_unsupported')
+      return authenticateDesktop(host, email, password)
+    }
     const signup = name !== undefined
     if (signup && !name.trim()) throw new ApiError(400)
     const { data } = await request(signup ? 'auth/sign-up/email' : 'auth/sign-in/email', {
@@ -235,6 +246,8 @@ export const coreApi = {
     return value.user.id
   },
   async signOut(idempotencyKey?: string) {
+    const host = desktop()
+    if (host) return host.signOut()
     await request('auth/sign-out', { body: {}, idempotencyKey })
   },
   createWorkspace: (name: string, idempotencyKey?: string) =>

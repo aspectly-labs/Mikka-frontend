@@ -1,5 +1,6 @@
 import * as z from 'zod/mini'
 import { ApiError } from './error'
+import { desktop } from './desktop'
 import { rest } from './transport'
 
 const ticket = z.object({
@@ -28,12 +29,80 @@ function parseInvalidationEvent(raw: unknown): EventKey | null {
   return parsed.success ? parsed.data : null
 }
 
+type LiveCallbacks = { open(): void; message(data: unknown): void; close(): void }
+type LiveConnection = { expiresAt: number; ping(): void; close(): void }
+
+async function prepare(
+  workspace: string,
+  signal: AbortSignal,
+  events: LiveCallbacks,
+): Promise<LiveConnection | null> {
+  const host = desktop()
+  if (host) {
+    const { live } = host
+    const handle = await live.prepare(workspace)
+    if (!handle) return null
+    const { id, expiresAt } = handle
+    if (signal.aborted) {
+      await live.close(id)
+      return null
+    }
+    let closed = false
+    const stop = live.onEvent((event) => {
+      if (closed || event.id !== id) return
+      if (event.type === 'open') events.open()
+      else if (event.type === 'message') events.message(event.data)
+      else close()
+    })
+    function close() {
+      if (closed) return
+      closed = true
+      stop()
+      void live.close(id).then(events.close, events.close)
+    }
+    void live.connect(id).catch(close)
+    return {
+      expiresAt,
+      ping: () => {
+        void live.send(id, 'ping').catch(close)
+      },
+      close,
+    }
+  }
+
+  const value = await rest(ticket, 'live/ticket?workspace=' + encodeURIComponent(workspace), {
+    signal,
+    timeoutMs: 15000,
+  })
+  if (signal.aborted || !value.url || !value.protocol || !value.expiresAt) return null
+  const url = new URL(value.url)
+  if (
+    url.protocol !== 'wss:' &&
+    !(url.protocol === 'ws:' && ['localhost', '127.0.0.1'].includes(url.hostname))
+  )
+    return null
+  url.searchParams.set('revisions', '1')
+  const ws = new WebSocket(url, value.protocol)
+  ws.onopen = events.open
+  ws.onmessage = (event) => events.message(event.data)
+  ws.onclose = events.close
+  ws.onerror = () => ws.close()
+  return {
+    expiresAt: value.expiresAt,
+    ping: () => (ws.readyState === WebSocket.OPEN ? ws.send('ping') : ws.close()),
+    close: () => {
+      ws.onopen = ws.onmessage = null
+      ws.close()
+    },
+  }
+}
+
 export function watchWorkspace(
   workspace: string,
   refresh: (events: EventKey[]) => void,
   state: (status: Connection) => void,
 ) {
-  let socket: WebSocket | undefined
+  let socket: LiveConnection | undefined
   let retry: number | undefined
   let flush: number | undefined
   let heartbeat: number | undefined
@@ -75,53 +144,34 @@ export function watchWorkspace(
     if (signal.aborted) return
     try {
       state('connecting')
-      const value = await rest(ticket, 'live/ticket?workspace=' + encodeURIComponent(workspace), {
-        signal,
-        timeoutMs: 15000,
-      })
-      if (signal.aborted) return
-      if (!value.url || !value.protocol || !value.expiresAt) {
-        state('unavailable')
-        return
-      }
-      const url = new URL(value.url)
-      if (
-        url.protocol !== 'wss:' &&
-        !(url.protocol === 'ws:' && ['localhost', '127.0.0.1'].includes(url.hostname))
-      ) {
-        state('unavailable')
-        return
-      }
-      url.searchParams.set('revisions', '1')
-      const ws = new WebSocket(url, value.protocol)
-      socket = ws
       let pong = true
-      renewal = window.setTimeout(() => ws.close(), Math.max(1, value.expiresAt - Date.now()))
-      ws.onopen = () => {
-        failures = 0
-        state('connected')
-        refresh([])
-        function ping() {
-          if (!pong || ws.readyState !== WebSocket.OPEN) {
-            ws.close()
-            return
-          }
-          pong = false
-          ws.send('ping')
-          heartbeat = window.setTimeout(ping, 30000)
-        }
+      function ping() {
+        if (!pong) return socket?.close()
+        pong = false
+        socket?.ping()
         heartbeat = window.setTimeout(ping, 30000)
       }
-      ws.onmessage = (event) => {
-        if (event.data === 'pong') pong = true
-        else receive(event.data)
-      }
-      ws.onclose = () => {
-        window.clearTimeout(heartbeat)
-        window.clearTimeout(renewal)
-        reconnect()
-      }
-      ws.onerror = () => ws.close()
+      const connection = await prepare(workspace, signal, {
+        open() {
+          failures = 0
+          state('connected')
+          refresh([])
+          heartbeat = window.setTimeout(ping, 30000)
+        },
+        message(data) {
+          if (data === 'pong') pong = true
+          else receive(data)
+        },
+        close() {
+          window.clearTimeout(heartbeat)
+          window.clearTimeout(renewal)
+          reconnect()
+        },
+      })
+      if (signal.aborted) return connection?.close()
+      if (!connection) return state('unavailable')
+      socket = connection
+      renewal = window.setTimeout(connection.close, Math.max(1, connection.expiresAt - Date.now()))
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         state('unavailable')
@@ -138,9 +188,6 @@ export function watchWorkspace(
     window.clearTimeout(flush)
     window.clearTimeout(heartbeat)
     window.clearTimeout(renewal)
-    if (socket) {
-      socket.onclose = socket.onmessage = socket.onopen = socket.onerror = null
-      socket.close()
-    }
+    socket?.close()
   }
 }

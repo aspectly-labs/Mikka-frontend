@@ -1,4 +1,5 @@
 import * as z from 'zod/mini'
+import { desktop, isDesktop } from './desktop'
 import { ApiError } from './error'
 import { envelope } from './contracts'
 
@@ -18,16 +19,16 @@ export function fetchApi(
 ) {
   const httpMethod: HttpMethod = method ?? (body === undefined ? 'GET' : 'POST')
   const mutating = httpMethod !== 'GET'
-  const headers: Record<string, string> = {
-    'X-Mikka-Rpc': '1',
-    'X-Mikka-Api-Version': '1',
-  }
+  const native = desktop()
+  const headers: Record<string, string> = { 'X-Mikka-Api-Version': '1' }
+  if (!native) headers['X-Mikka-Rpc'] = '1'
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   else if (mutating && path !== 'rpc') headers['Idempotency-Key'] = crypto.randomUUID()
-  return fetch('/mikka/api/' + path, {
+  const endpoint = native && path === 'rpc' ? 'desktop/rpc' : path
+  return fetch('/mikka/api/' + endpoint, {
     method: httpMethod,
-    credentials: 'same-origin',
+    credentials: native ? 'omit' : 'same-origin',
     cache: 'no-store',
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -53,7 +54,13 @@ export async function readFailure(response: Response) {
         : ''
   return {
     failure,
-    error: new ApiError(response.status, code, response.headers?.get('x-request-id') || bodyRequestId),
+    error: new ApiError(
+      response.status,
+      code,
+      response.headers?.get('x-request-id') || bodyRequestId,
+      '',
+      isDesktop() && response.headers.get('x-mikka-session-active') === '1',
+    ),
   }
 }
 

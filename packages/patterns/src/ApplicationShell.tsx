@@ -1,7 +1,16 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { api, isUpgradeRequired, type Account, type ThreadRow } from '@mikka/client'
+import { useNavigate, useLocation } from '@tanstack/react-router'
+import { DesktopConfirmation } from './AuthControls'
+import {
+  api,
+  isUpgradeRequired,
+  desktopHandoff,
+  isDesktop,
+  onDesktopSessionChanged,
+  type Account,
+  type ThreadRow,
+} from '@mikka/client'
 import { SplitView } from '@mikka/ui'
 import { Auth, Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
 import { ConversationPanes } from './ConversationPanes'
@@ -28,6 +37,11 @@ const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Dir
 const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Planning })))
 
 export function ApplicationShell() {
+  const path = useLocation({ select: (l) => l.pathname })
+  const register = !isDesktop() && path.endsWith('/sign-up')
+  const handoff =
+    !isDesktop() && (register || path.endsWith('/sign-in')) ? desktopHandoff(location.search) : null
+  const [another, setAnother] = useState(handoff?.kind === 'confirm' && handoff.addAccount)
   const expectedUser = useRef<string | null>(null)
   const [upgradeError, setUpgradeError] = useState<unknown>(null)
   const session = useQuery({
@@ -48,6 +62,11 @@ export function ApplicationShell() {
   const navigate = useNavigate()
 
   useEffect(() => {
+    const unsubscribe = onDesktopSessionChanged(() => {
+      void client.cancelQueries()
+      client.setQueryData(['account'], null)
+      void client.resetQueries({ queryKey: ['account'] })
+    })
     const check = (error: unknown) => {
       if (!isUpgradeRequired(error)) return
       void client.cancelQueries()
@@ -60,6 +79,7 @@ export function ApplicationShell() {
       if (event.type === 'updated' && event.action.type === 'error') check(event.action.error)
     })
     return () => {
+      unsubscribe?.()
       unsubQuery()
       unsubMutation()
     }
@@ -90,7 +110,8 @@ export function ApplicationShell() {
   async function signedIn(user: string) {
     await client.cancelQueries()
     expectedUser.current = user
-    if (account && account.currentAccountId !== user) {
+    setAnother(false)
+    if (!handoff && account && account.currentAccountId !== user) {
       await navigate({ to: '/', search: { view: undefined }, replace: true })
     }
     // Authentication may already have changed the browser's identity. Drop the
@@ -98,7 +119,18 @@ export function ApplicationShell() {
     client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['account'] })
   }
-  if (!account || !scope) return failure ?? <Auth done={signedIn} />
+  if (handoff?.kind === 'invalid')
+    return (
+      <main role="alert" className="p-6">
+        登录请求无效或已过期，请从桌面端重新登录。
+      </main>
+    )
+  if (!account || !scope || (handoff && another))
+    return failure ?? <Auth done={signedIn} register={register} />
+  if (handoff)
+    return (
+      failure ?? <DesktopConfirmation account={account} path={handoff.path} change={() => setAnother(true)} />
+    )
   return (
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>

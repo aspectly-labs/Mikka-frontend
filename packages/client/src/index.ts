@@ -5,6 +5,7 @@ import { pullDetailApi } from './pull-detail'
 import { settingsApi } from './settings-api'
 import { workspaceApi } from './workspace-api'
 
+export { onDesktopSessionChanged, isDesktop, desktopHandoff, registerFromDesktop } from './desktop'
 export { plainTextToTaskDocument } from './plan'
 export { isSafeGitHubFileUrl } from './workspace'
 export { artifactDownloadUrl, artifactFrameUrl, artifactsApi } from './artifacts-api'
