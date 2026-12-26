@@ -14,6 +14,7 @@ export {
   localDeviceSetup,
   onSessionChanged,
   onDesktopThreadClick,
+  updateDesktopTray,
   isDesktop,
   serverLink,
   openDesktopIntegration,

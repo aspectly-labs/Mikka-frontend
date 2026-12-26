@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Account, type Bot, type ThreadRow } from '@mikka/client'
+import { api, updateDesktopTray, type Account, type Bot, type ThreadRow } from '@mikka/client'
 import { useDirectory, useIntentKey, useViewLink, type OpenView } from './controls'
 import { pages, renderSidebarFooter, renderSidebarHeader, type StateFilter } from './SidebarHeader'
 import { Phase, phases, renderSidebarThreadList } from './SidebarThreadList'
@@ -97,7 +97,23 @@ export function NavigationSidebar({
     queryFn: ({ signal }) => api.inboxCount(account.workspace.id, signal),
   })
   const directory = useDirectory(scope, filters)
-  const threads = directory.error ? [] : (directory.data?.pages.flatMap((page) => page.items) ?? [])
+  const threads = useMemo(
+    () => (directory.error ? [] : (directory.data?.pages.flatMap((page) => page.items) ?? [])),
+    [directory.data, directory.error],
+  )
+  const filtered = !!filters
+  const waiting = count.data?.count ?? 0
+  const unavailable = busy || count.isError || directory.isError
+  const ready = directory.isFetchedAfterMount && count.isFetchedAfterMount
+  useEffect(() => {
+    if (unavailable) void updateDesktopTray()
+    else
+      void updateDesktopTray({
+        waiting: ready ? waiting : 0,
+        rows: !ready ? null : filtered ? [] : threads,
+        hasMore: filtered || directory.hasNextPage,
+      })
+  }, [threads, directory.hasNextPage, filtered, unavailable, waiting, ready])
   const organize = useDirectoryMutation(scope)
   return (
     <nav aria-label="工作区" className="workspace-nav flex flex-col min-h-0 h-full">
@@ -116,7 +132,7 @@ export function NavigationSidebar({
         switchTo,
         createWorkspace,
         addAccount,
-        count.isSuccess ? count.data.count : 0,
+        count.isSuccess ? waiting : 0,
       )}
       {renderSidebarThreadList(
         bots,

@@ -1,4 +1,5 @@
 import * as z from 'zod/mini'
+import type { ThreadRow } from './thread'
 import { ApiError } from './error'
 import { type ServerControls, webServers, webTransport, selectedWebServer } from './servers'
 
@@ -29,7 +30,20 @@ type Host = {
 export const isDesktop = () => globalThis.location?.protocol === 'mikka:'
 
 type Preload = {
-  app: { runtime: 'electron'; serverUrl: string; openExternal(url: string): Promise<void> }
+  app: {
+    runtime: 'electron'
+    serverUrl: string
+    openExternal(url: string): Promise<void>
+    onMenuCommand?(listener: (command: unknown) => void): () => void
+  }
+  tray?: {
+    update(state: {
+      signedIn: boolean
+      waiting: number
+      threads: { title: string; href: string }[] | null
+      hasMore: boolean
+    }): Promise<void>
+  }
   bundled: Host
   ssh: { autoLocal(): Promise<unknown> }
   notifications: {
@@ -129,17 +143,47 @@ export function onSessionChanged(listener: () => void) {
   return isDesktop() ? preload()?.bundled?.onSessionChanged(listener) : webTransport()?.subscribe(listener)
 }
 
+export function updateDesktopTray(state?: { waiting: number; rows: ThreadRow[] | null; hasMore: boolean }) {
+  const tray = preload()?.tray
+  if (!tray) return
+  const rows = state?.rows
+  const threads =
+    rows
+      ?.flatMap(({ threadId, title }) =>
+        threadId ? [{ title: title.slice(0, 300), href: '/?view=thread%3A' + threadId }] : [],
+      )
+      .slice(0, 5) ?? null
+  return tray.update({
+    signedIn: !!state,
+    waiting: Math.min(state?.waiting ?? 0, 9999),
+    threads,
+    hasMore: !!state?.hasMore || (rows?.length ?? 0) > (threads?.length ?? 0),
+  })
+}
+
 export function onDesktopThreadClick(open: (view: string) => void) {
-  const notifications = preload()?.notifications
-  if (!notifications) return
+  const host = preload()
+  if (!host?.notifications) return
+  let active = true
   const visit = (href: string | null) => {
-    if (!href?.startsWith('/?')) return
+    if (!active || !href?.startsWith('/?')) return
     const view = new URLSearchParams(href.slice(2)).get('view')
-    if (view?.startsWith('thread:')) open(view)
+    if (view === 'inbox' || view === 'threads' || view?.startsWith('thread:')) open(view)
   }
-  const unsubscribe = notifications.onClick(visit)
-  void notifications.consumePendingClick().then(visit)
-  return unsubscribe
+  const unsubscribe = host.notifications.onClick(visit)
+  const stopMenu = host.app?.onMenuCommand?.((command) => {
+    if (command && typeof command === 'object' && 'type' in command && command.type === 'thread.new')
+      open('new')
+  })
+  // A StrictMode probe may detach before consuming a cold-start click.
+  queueMicrotask(() => {
+    if (active) void host.notifications.consumePendingClick().then(visit)
+  })
+  return () => {
+    active = false
+    unsubscribe()
+    stopMenu?.()
+  }
 }
 
 const identity = z.nullable(z.object({ user: z.object({ id: z.string().check(z.minLength(1)) }) }))
