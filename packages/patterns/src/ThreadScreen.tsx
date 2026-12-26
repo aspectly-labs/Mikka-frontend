@@ -26,7 +26,6 @@ type Props = {
   bots: Bot[]
   draft: Draft
   update: (patch: Partial<Draft>, completedId?: string) => void
-  diffView?: DiffView
 }
 
 export function ThreadScreen({
@@ -37,7 +36,6 @@ export function ThreadScreen({
   threadId,
   draft,
   update,
-  diffView,
 }: Props & { bot?: Bot; threadId?: string }) {
   if (bot)
     return <BotChat account={account} scope={scope} bot={bot} bots={bots} draft={draft} update={update} />
@@ -50,7 +48,6 @@ export function ThreadScreen({
         scope={scope}
         draft={draft}
         update={update}
-        diffView={diffView}
       />
     )
   return <p className="m-auto text-muted-foreground">请选择 Bot 或工作线程</p>
@@ -296,15 +293,8 @@ function renderThreadMessageList(
   )
 }
 
-function WorkThread({
-  threadId,
-  scope,
-  account,
-  draft,
-  update,
-  diffView,
-}: Omit<Props, 'bots'> & { threadId: string }) {
-  const resolvedDiffView = useDiffView(diffView)
+function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
+  const resolvedDiffView = useDiffView()
   const [key, history, view, pulls, presentation, factoryFlow, invalidateFactory] = useWorkThreadData(
     threadId,
     scope,
