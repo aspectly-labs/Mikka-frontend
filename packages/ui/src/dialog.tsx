@@ -1,21 +1,42 @@
 import type { ReactNode } from 'react'
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle, DialogClose } from '@ui-sdk/react/dialog'
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
+
 export function Modal({
   title,
+  description,
   children,
   close,
   side,
+  dismissible = true,
+  alert = false,
 }: {
   title: string
+  description?: string
   children: ReactNode
   close: () => void
   side?: 'left' | 'right'
+  dismissible?: boolean
+  alert?: boolean
 }) {
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open) close()
+      dismissible={dismissible}
+      closeOnOutsidePress={alert ? false : dismissible}
+      onOpenChange={(open, details) => {
+        if (open) return
+        if (!dismissible) {
+          details?.cancel?.()
+          return
+        }
+        close()
       }}
     >
       <DialogBackdrop
@@ -29,10 +50,13 @@ export function Modal({
       >
         <div data-slot="dialog-header" className="flex items-center justify-between gap-3">
           <DialogTitle className="truncate text-base font-semibold">{title}</DialogTitle>
-          <DialogClose aria-label="关闭" className="btn text-lg" data-variant="icon">
+          <DialogClose aria-label="关闭" disabled={!dismissible} className="btn text-lg" data-variant="icon">
             ×
           </DialogClose>
         </div>
+        {description && (
+          <DialogDescription className="text-sm text-muted-foreground">{description}</DialogDescription>
+        )}
         {children}
       </DialogContent>
     </Dialog>

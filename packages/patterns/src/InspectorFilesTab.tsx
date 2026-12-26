@@ -1,9 +1,81 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ThreadGitStatus } from '@mikka/client'
-import { FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
+import { Button } from '@mikka/ui'
+import { Code2, FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
+import { artifactKindLabel, formatArtifactTitle } from './artifactHelpers'
 import { Icon, Notice } from './controls'
 import { FileStatusBadge } from './DiffViewer'
+
+const ArtifactDetailDrawer = lazy(() => import('./ArtifactDetailDrawer'))
+
+export type ArtifactListRow = {
+  id: string
+  title: string
+  kind: string
+  latestVersion: number
+}
+
+export function ArtifactSummaryRows({
+  items,
+  slot,
+  onSelect,
+}: {
+  items: readonly ArtifactListRow[]
+  slot: string
+  onSelect: (artifactId: string) => void
+}) {
+  return (
+    <ul data-slot={slot} className="flex flex-col divide-y rounded-lg border bg-card">
+      {items.map((item) => (
+        <li key={item.id}>
+          <Button variant="row" onClick={() => onSelect(item.id)}>
+            {item.kind === 'html' ? <Code2 aria-hidden="true" /> : <FileText aria-hidden="true" />}
+            <span className="min-w-0 flex-1 truncate font-medium">{formatArtifactTitle(item.title)}</span>
+            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-foreground">
+              {artifactKindLabel(item.kind)}
+            </span>
+            <span className="shrink-0 tabular-nums text-xs text-muted-foreground">v{item.latestVersion}</span>
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function ArtifactSummaryList({
+  scope,
+  resetKey,
+  items,
+  slot,
+}: {
+  scope: string
+  resetKey: string
+  items: readonly ArtifactListRow[]
+  slot: string
+}) {
+  const [prevKey, setPrevKey] = useState(resetKey)
+  const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
+  if (resetKey !== prevKey) {
+    setPrevKey(resetKey)
+    setSelectedArtifactId(null)
+  }
+  return (
+    <>
+      <ArtifactSummaryRows items={items} slot={slot} onSelect={setSelectedArtifactId} />
+      {selectedArtifactId && (
+        <Suspense fallback={null}>
+          <ArtifactDetailDrawer
+            key={selectedArtifactId}
+            scope={scope}
+            artifactId={selectedArtifactId}
+            close={() => setSelectedArtifactId(null)}
+          />
+        </Suspense>
+      )}
+    </>
+  )
+}
 
 const OFFLINE_GIT_REASON_LABELS = {
   machine_unavailable: '沙箱未运行，显示已保留快照信息',
@@ -181,17 +253,75 @@ export function ThreadGitStatusSection({
   )
 }
 
+function ThreadArtifactsSection({
+  scope,
+  runId,
+  enabled,
+}: {
+  scope: string
+  runId: string
+  enabled: boolean
+}) {
+  const artifactsQuery = useQuery({
+    queryKey: [scope, 'runArtifacts', runId],
+    queryFn: ({ signal }) => api.listRunArtifacts(runId, signal),
+    enabled,
+    retry: false,
+  })
+  const items = artifactsQuery.data ?? []
+  return (
+    <section data-slot="inspector-artifacts" className="flex flex-col gap-2 border-t pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+          <FileText aria-hidden="true" />
+          <h3>产物</h3>
+          {artifactsQuery.isSuccess && items.length > 0 && (
+            <span className="rounded-md bg-muted px-1.5 py-0.5 tabular-nums text-xs text-foreground">
+              {items.length}
+            </span>
+          )}
+        </div>
+        <Icon
+          label="刷新产物列表"
+          action={() => void artifactsQuery.refetch()}
+          disabled={artifactsQuery.isFetching}
+        >
+          <RefreshCw aria-hidden="true" />
+        </Icon>
+      </div>
+      <Notice error={artifactsQuery.error} retry={() => void artifactsQuery.refetch()} />
+      {artifactsQuery.isPending && (
+        <p role="status" className="text-xs text-muted-foreground">
+          正在读取产物列表…
+        </p>
+      )}
+      {!artifactsQuery.error && artifactsQuery.isSuccess && items.length === 0 && (
+        <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
+          当前线程暂无产物
+        </p>
+      )}
+      {!artifactsQuery.error && items.length > 0 && (
+        <ArtifactSummaryList scope={scope} resetKey={runId} items={items} slot="thread-artifacts-list" />
+      )}
+    </section>
+  )
+}
+
 export function InspectorFilesTab({
+  scope,
   owned,
   latestRunId,
+  active,
   data,
   error,
   isPending,
   isFetching,
   refetch,
 }: {
+  scope: string
   owned: boolean
   latestRunId?: string
+  active: boolean
   data: Awaited<ReturnType<typeof api.threadFiles>> | undefined
   error: unknown
   isPending: boolean
@@ -199,67 +329,70 @@ export function InspectorFilesTab({
   refetch: () => void
 }) {
   return (
-    <section data-slot="inspector-files" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-          <FolderOpen aria-hidden="true" />
-          <h3>变更文件</h3>
-          {data &&
-            (data.source === 'live' ? (
-              <span className="rounded-md border bg-card px-1.5 py-0.5 text-xs font-medium text-status-success">
-                实时工作区
-              </span>
-            ) : (
-              <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground">
-                执行报告
-              </span>
-            ))}
-        </div>
-        {owned && latestRunId && (
-          <Icon label="刷新文件列表" action={refetch} disabled={isFetching}>
-            <RefreshCw aria-hidden="true" />
-          </Icon>
-        )}
-      </div>
-      {!owned ? (
-        <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-          非本人线程，暂不支持查看文件列表
-        </p>
-      ) : (
-        <>
-          <Notice error={error} retry={refetch} />
-          {isPending && (
-            <p role="status" className="text-xs text-muted-foreground">
-              正在读取文件列表…
-            </p>
-          )}
-          {!error && data === null && (
-            <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-              暂时无法读取当前线程的文件列表
-            </p>
-          )}
-          {!error && data && data.files.length === 0 && (
-            <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-              当前线程暂无变更文件
-            </p>
-          )}
-          {!error && data && data.files.length > 0 && (
-            <ul data-slot="thread-files-list" className="flex flex-col divide-y rounded-lg border bg-card">
-              {data.files.map((file, idx) => (
-                <li
-                  key={file.path + ':' + file.status + ':' + idx}
-                  className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                >
-                  <code className="min-w-0 flex-1 truncate text-foreground" title={file.path}>
-                    {file.path}
-                  </code>
-                  <FileStatusBadge status={file.status} />
-                </li>
+    <div className="flex flex-col gap-4">
+      <section data-slot="inspector-files" className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+            <FolderOpen aria-hidden="true" />
+            <h3>变更文件</h3>
+            {data &&
+              (data.source === 'live' ? (
+                <span className="rounded-md border bg-card px-1.5 py-0.5 text-xs font-medium text-status-success">
+                  实时工作区
+                </span>
+              ) : (
+                <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground">
+                  执行报告
+                </span>
               ))}
-            </ul>
+          </div>
+          {owned && latestRunId && (
+            <Icon label="刷新文件列表" action={refetch} disabled={isFetching}>
+              <RefreshCw aria-hidden="true" />
+            </Icon>
           )}
-        </>
-      )}
-    </section>
+        </div>
+        {!owned ? (
+          <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
+            非本人线程，暂不支持查看文件列表
+          </p>
+        ) : (
+          <>
+            <Notice error={error} retry={refetch} />
+            {isPending && (
+              <p role="status" className="text-xs text-muted-foreground">
+                正在读取文件列表…
+              </p>
+            )}
+            {!error && data === null && (
+              <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
+                暂时无法读取当前线程的文件列表
+              </p>
+            )}
+            {!error && data && data.files.length === 0 && (
+              <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
+                当前线程暂无变更文件
+              </p>
+            )}
+            {!error && data && data.files.length > 0 && (
+              <ul data-slot="thread-files-list" className="flex flex-col divide-y rounded-lg border bg-card">
+                {data.files.map((file, idx) => (
+                  <li
+                    key={file.path + ':' + file.status + ':' + idx}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <code className="min-w-0 flex-1 truncate text-foreground" title={file.path}>
+                      {file.path}
+                    </code>
+                    <FileStatusBadge status={file.status} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
+      {owned && latestRunId && <ThreadArtifactsSection scope={scope} runId={latestRunId} enabled={active} />}
+    </div>
   )
 }

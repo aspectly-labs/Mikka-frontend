@@ -203,8 +203,10 @@
 .message-user {
   font-family: var(--mikka-chat-font);
 }
-.message {
-  @apply leading-7 text-base wrap-anywhere;
+@layer components {
+  .message {
+    @apply leading-7 text-base wrap-anywhere;
+  }
 }
 .settings-shell[data-narrow] {
   @apply flex-col;

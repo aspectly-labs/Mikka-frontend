@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -301,6 +301,47 @@ export function CreateResource({
           创建
         </Button>
       </form>
+    </Modal>
+  )
+}
+
+export function ConfirmActionModal(p: {
+  slot: string
+  title: string
+  description: string
+  confirmLabel: string
+  pendingLabel: string
+  isPending: boolean
+  banner?: ReactNode
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const frameId = requestAnimationFrame(() => cancelRef.current?.focus())
+    return () => cancelAnimationFrame(frameId)
+  }, [])
+  return (
+    <Modal
+      alert
+      title={p.title}
+      description={p.description}
+      dismissible={!p.isPending}
+      close={() => {
+        if (!p.isPending) p.onCancel()
+      }}
+    >
+      <div data-slot={p.slot} className="flex flex-col gap-3">
+        {p.banner}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button ref={cancelRef} variant="outline" disabled={p.isPending} onClick={p.onCancel}>
+            取消
+          </Button>
+          <Button variant="primary" disabled={p.isPending} onClick={p.onConfirm}>
+            {p.isPending ? p.pendingLabel : p.confirmLabel}
+          </Button>
+        </div>
+      </div>
     </Modal>
   )
 }
