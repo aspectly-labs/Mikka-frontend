@@ -3707,3 +3707,49 @@ test('personal access tokens reject excess permissions and clear on account chan
   await expect(page.getByText('还没有令牌。')).toBeVisible()
   expect(creates).toBe(2)
 })
+
+test('stopping a Bot shows the saved reply and also marks empty stopped replies in history', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const partial = '已核对发布清单第一项'
+  const reply = { from: 'coordinator', tools: [], createdAt: '2026-12-01T12:00:00Z' }
+  let stopped = false
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    const ok = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+    if (action === 'coordinator.stopCoordinatorTurn') {
+      expect(args).toEqual([bot.id])
+      stopped = true
+      return ok({ stopped })
+    }
+    if (action === 'coordinator.coordinatorHistory') {
+      expect(args).toEqual([bot.id, 1, 100])
+      return ok({ items: [{ ...reply, position: 1, text: '', stopped: true }] })
+    }
+    if (action !== 'coordinator.syncCoordinatorChat') return route.fallback()
+    const items = [{ ...reply, position: 2, text: partial, stopped: stopped || undefined }]
+    return ok({
+      chat: {
+        botId: bot.id,
+        items,
+        working: !stopped,
+        enabled: true,
+        error: null,
+        artifacts: {},
+        historyBefore: 2,
+      },
+    })
+  })
+  await page.goto('/')
+  const log = page.getByRole('region', { name: '聊天消息' })
+  const markers = log.getByRole('status').filter({ hasText: '已停止' })
+  await expect(log.getByText(partial)).toBeVisible()
+  await expect(markers).toHaveCount(0)
+  await button(page, '停止').click()
+  await expect(markers).toHaveCount(1)
+  await expect(log.getByText(partial)).toBeVisible()
+  await button(page, '加载更早的消息').click()
+  await expect(markers).toHaveCount(2)
+  await expect(button(page, '复制回复')).toHaveCount(1)
+})

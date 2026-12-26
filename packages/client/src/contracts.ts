@@ -62,6 +62,7 @@ export const message = z.object({
   tools: z.array(z.string()),
   createdAt: z.string(),
   pending: z.optional(z.boolean()),
+  stopped: z.optional(z.literal(true)),
   images: z.optional(z.int().check(z.gte(0), z.lte(2))),
 })
 export type Message = z.infer<typeof message>

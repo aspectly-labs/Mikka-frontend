@@ -168,7 +168,7 @@ export function MessageRenderer({
   item,
   name,
 }: {
-  item: Pick<Message, 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending'>
+  item: Pick<Message, 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped'>
   name: string
 }) {
   const replyCopy = useCopyFeedback()
@@ -236,6 +236,11 @@ export function MessageRenderer({
           </Markdown>
         </Suspense>
       </div>
+      {item.stopped && (
+        <p role="status" className="text-xs text-muted-foreground">
+          已停止
+        </p>
+      )}
       {item.text && (
         <div
           data-slot="message-actions"
