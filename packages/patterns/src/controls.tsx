@@ -184,7 +184,7 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
   )
 }
 
-export type OpenView = (target: string | ThreadRow) => Promise<void>
+export type OpenView = (target: string | Pick<ThreadRow, 'threadId' | 'directoryId'>) => Promise<void>
 
 export function useViewLink() {
   const router = useRouter()

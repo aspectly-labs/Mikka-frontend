@@ -39,7 +39,7 @@ import { WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
-const Suggestions = lazy(() => import('./Settings').then((m) => ({ default: m.Suggestions })))
+const Inbox = lazy(() => import('./Inbox'))
 const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
 const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Planning })))
 
@@ -357,10 +357,15 @@ function WorkspaceScreen({
         </div>
       </div>
     )
-  if (active === 'suggestions')
+  if (active === 'inbox' || active === 'suggestions')
     return (
       <Suspense fallback={LOADING_FALLBACK}>
-        <Suggestions scope={scope} />
+        <Inbox
+          scope={scope}
+          workspace={ctrl.workspace}
+          open={ctrl.select}
+          suggestions={active === 'suggestions'}
+        />
       </Suspense>
     )
   return <WorkspaceConversation scope={scope} account={account} drafts={drafts} ctrl={ctrl} />

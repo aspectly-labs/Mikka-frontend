@@ -3,8 +3,8 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, type Bot, type IssuePriority, type TaskCursor } from '@mikka/client'
 import { Button, Input, Modal, Picker, SegmentedControl } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
-import { Notice, useIntentKey, type OpenView } from './controls'
-import { TaskDetailDrawer } from './TaskDetailDrawer'
+import { Notice, type OpenView } from './controls'
+import { TaskDetailDrawer, useTaskMove } from './TaskDetailDrawer'
 import { TaskPriorityBadge } from './PlanningBadges'
 import {
   TASK_PRIORITY_LABELS,
@@ -250,34 +250,18 @@ function TaskRow(props: {
   )
 }
 
-function useTaskMove(scope: string, queryKey: string[]) {
-  const client = useQueryClient()
-  const intents = useIntentKey()
-  return useMutation({
-    mutationFn: ({
-      id,
-      revision,
-      stateId,
-      status,
-    }: {
-      id: string
-      revision: number
-      stateId: string
-      status: string
-    }) =>
-      api.moveTask(
-        id,
-        revision,
-        stateId,
-        status,
-        intents.keyFor('move:' + id + ':' + revision + ':' + stateId),
-      ),
-    onSuccess: (_, { id, revision, stateId }) => intents.clear('move:' + id + ':' + revision + ':' + stateId),
-    onSettled: (_, __, { id }) =>
-      Promise.all([
-        client.invalidateQueries({ queryKey }),
-        client.invalidateQueries({ queryKey: [scope, 'tasks', id] }),
-      ]),
+export function useTaskStates(scope: string, workspace: string, enabled = true) {
+  return useQuery({
+    queryKey: [scope, 'states'],
+    queryFn: ({ signal }) => api.states(workspace, signal),
+    enabled,
+    select: ({ states }): StateOption[] =>
+      states.map((s) => ({
+        id: s.id,
+        label: s.name || TASK_STATUS_LABELS[s.category],
+        status: s.category,
+        default: s.isDefault,
+      })),
   })
 }
 
@@ -294,11 +278,8 @@ export function TasksPage({ scope, workspace, open }: { scope: string; workspace
     queryFn: ({ signal, pageParam }) => api.tasks(workspace, pageParam, signal),
     getNextPageParam: (p) => p.next ?? undefined,
   })
-  const states = useQuery({
-    queryKey: [scope, 'states'],
-    queryFn: ({ signal }) => api.states(workspace, signal),
-  })
-  const move = useTaskMove(scope, queryKey)
+  const states = useTaskStates(scope, workspace)
+  const move = useTaskMove(scope)
   if (list.error || states.error) {
     return (
       <Notice
@@ -314,12 +295,7 @@ export function TasksPage({ scope, workspace, open }: { scope: string; workspace
   if (list.data.pages.some((page) => page.reset)) {
     return <Button onClick={() => void client.resetQueries({ queryKey })}>任务已变更，重新加载</Button>
   }
-  const options: StateOption[] = states.data.states.map((s) => ({
-    id: s.id,
-    label: s.name || TASK_STATUS_LABELS[s.category],
-    status: s.category,
-    default: s.isDefault,
-  }))
+  const options = states.data
   const rows: TaskListRow[] = list.data.pages.flatMap((p) => p.items)
   const hasActiveFilter = Boolean(search.trim()) || statusFilter !== 'all' || priorityFilter !== 'all'
   const filteredRows = filterTasks(rows, { search, status: statusFilter, priority: priorityFilter })

@@ -109,6 +109,7 @@ async function mockWorkspace(
   })
   const actions: string[] = []
   const suggestionMethods: string[] = []
+  const inboxScopes: string[] = []
   let auto = false
   const continuationId = crypto.randomUUID()
   let continuation: { id: string; status: string; stopping: boolean } | null = null
@@ -154,6 +155,17 @@ async function mockWorkspace(
       return route.fulfill({
         json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
       })
+    if (path.endsWith('/inbox')) {
+      const params = new URL(request.url()).searchParams
+      const requested = params.get('workspaceId')
+      if (params.has('count')) {
+        expect([workspace.id, team.id]).toContain(requested)
+        inboxScopes.push(requested!)
+        return route.fulfill({ json: { count: requested === team.id ? 2 : 1 } })
+      }
+      expect(requested).toBe(current.id)
+      return route.fulfill({ json: { items: [], nextCursor: null } })
+    }
     if (path.endsWith('/suggestions')) {
       suggestionMethods.push(request.method())
       return request.method() === 'GET'
@@ -320,6 +332,7 @@ async function mockWorkspace(
   return {
     actions,
     suggestionMethods,
+    inboxScopes,
     sockets,
     finishReply,
     wave2,
@@ -346,8 +359,12 @@ test('sign-in restores the requested thread and workspace changes survive reload
   await expect(page.getByText('检查文档内容')).toBeVisible()
   await page.goto('/')
   await expect(page.getByText('检查文档内容')).toBeVisible()
+  const inbox = button(page, '收件箱')
+  await expect(inbox).toHaveText('1')
   await button(page, '切换工作区').click()
   await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(inbox).toHaveText('2')
+  expect(session.inboxScopes.at(-1)).toBe(teamWorkspace.id)
   await expect(button(page, '切换工作区')).toContainText('研发工作区')
   await expect(page.getByText('检查文档内容')).toHaveCount(0)
   await page.reload()
@@ -356,6 +373,7 @@ test('sign-in restores the requested thread and workspace changes survive reload
     .getByRole('navigation', { name: '工作区', exact: true })
     .getByRole('button', { name: '收件箱', exact: true })
     .click()
+  await button(page, '查看今日建议').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   session.expire()
   await button(page, '刷新建议').click()
@@ -1547,6 +1565,7 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await expect.poll(() => actions).toContain('agents.replyToThread')
   const navigation = page.getByRole('navigation', { name: '工作区', exact: true })
   await navigation.getByRole('button', { name: '收件箱', exact: true }).click()
+  await button(page, '查看今日建议').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   await navigation.getByText('校对文档').click()
   await expect(editor).not.toBeEditable()
@@ -1559,6 +1578,7 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   expect(actions).not.toContain('agents.syncThreadPullMerges')
   await accessible(page)
   await navigation.getByRole('button', { name: '收件箱', exact: true }).click()
+  await button(page, '查看今日建议').click()
   await expect(page.getByText('今天暂无建议')).toBeVisible()
   expect(suggestionMethods).toEqual(['GET', 'GET'])
   await button(page, '刷新建议').click()
@@ -1879,6 +1899,7 @@ test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal
     .getByRole('navigation', { name: '工作区', exact: true })
     .getByRole('button', { name: '收件箱', exact: true })
     .click()
+  await button(page, '查看今日建议').click()
   await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_e2e_500')
   await expect(button(page, '重试')).toBeVisible()
 
@@ -3235,4 +3256,125 @@ test('Organization access is independent of workspace roles and clears private r
   await expect(button(page, '复制链接')).toHaveCount(0)
   expect(new Set(writes).size).toBe(7)
   expect(page.url()).not.toContain(path)
+})
+
+test('inbox uses the active workspace, opaque cursors, receipts and only the actions offered by the server', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const entry = {
+    type: 'task',
+    id,
+    title: '团队待办',
+    source: 'agent',
+    reason: 'needsReply',
+    runId: directoryId,
+    snoozedUntil: null,
+  }
+  const cursor = 'task:' + id
+  const command = { workspaceId: workspace.id, type: 'task', id, action: 'dismiss' }
+  let dismissed = false
+  let refused = false
+  const keys: string[] = []
+  await page.route('**/mikka/api/inbox**', async (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      expect(req.postDataJSON()).toEqual(command)
+      expect(req.headers()['x-mikka-api-version']).toBe('1')
+      keys.push(req.headers()['idempotency-key'])
+      if (keys.length === 1) return route.fulfill({ status: 503 })
+      dismissed = true
+      return route.fulfill({ json: { changed: true } })
+    }
+    const params = new URL(req.url()).searchParams
+    expect(params.get('workspaceId')).toBe(workspace.id)
+    if (params.has('count')) return route.fulfill({ json: { count: dismissed ? 0 : 1 } })
+    if (refused) return route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
+    if (params.get('tab') === 'done') {
+      const items = [directoryId, id].map((receipt) => ({
+        ...entry,
+        actions: [],
+        completion: { id: receipt, at: new Date().toISOString() },
+      }))
+      return route.fulfill({ json: { items, nextCursor: null } })
+    }
+    if (params.has('cursor')) {
+      expect(params.get('cursor')).toBe(cursor)
+      return route.fulfill({
+        json: {
+          items: [{ ...entry, id: directoryId, type: 'conversation', title: '会话提醒', actions: ['open'] }],
+          nextCursor: null,
+        },
+      })
+    }
+    const items = dismissed ? [] : [{ ...entry, actions: ['dismiss'] }]
+    return route.fulfill({ json: { items, nextCursor: dismissed ? null : cursor } })
+  })
+  await page.goto('/')
+  const inbox = page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱' })
+  await expect(inbox).toHaveText('1')
+  await inbox.click()
+  await expect(page.getByText('团队待办')).toBeVisible()
+  await expect(button(page, '回复')).toHaveCount(0)
+  await button(page, '加载更多').click()
+  await expect(page.getByText('会话提醒')).toBeVisible()
+  await button(page, '标为已处理').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await button(page, '标为已处理').click()
+  await expect(page.getByText('暂无事项')).toBeVisible()
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  await expect(inbox).toHaveText('')
+  await page.getByText('已完成', { exact: true }).click()
+  await expect(page.getByText('团队待办')).toHaveCount(2)
+  await accessible(page)
+  refused = true
+  await page.getByText('稍后处理', { exact: true }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('团队待办')).toHaveCount(0)
+})
+
+test('inbox reuses the reminder deadline after a lost response and clears rows after revocation', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  const posts: { key: string; body: { until: string } }[] = []
+  const row = {
+    type: 'conversation',
+    id: directoryId,
+    runId: directoryId,
+    title: '私人提醒',
+    source: 'agent',
+    reason: 'confirm',
+    snoozedUntil: null,
+    actions: ['snooze'],
+  }
+  await page.route('**/mikka/api/inbox**', (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      posts.push({ key: req.headers()['idempotency-key'], body: req.postDataJSON() })
+      if (posts.length === 1) return route.abort('connectionfailed')
+    }
+    if (posts.length === 2) return route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
+    const count = new URL(req.url()).searchParams.has('count')
+    return route.fulfill({ json: count ? { count: 1 } : { items: [row], nextCursor: null } })
+  })
+  await page.goto('/?view=inbox')
+  const inbox = page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: '收件箱' })
+  await expect(inbox).toHaveText('1')
+  const reminder = button(page, '一小时后提醒')
+  const started = Date.now()
+  await reminder.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect(posts[0].key).toBeTruthy()
+  expect(Date.parse(posts[0].body.until)).toBeGreaterThanOrEqual(started + 3600000)
+  await reminder.click()
+  await expect(page.getByText('私人提醒')).toHaveCount(0)
+  await expect(inbox).toHaveText('')
+  expect(posts).toHaveLength(2)
+  expect(posts[1]).toEqual(posts[0])
 })
