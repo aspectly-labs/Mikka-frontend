@@ -1,4 +1,4 @@
-import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
+import { ArtifactHtmlPreview, ArtifactWindow } from './ArtifactHtmlPreview'
 import { describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
@@ -376,9 +376,14 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
       referrerPolicy: 'no-referrer',
     })
     const anchors = nodes.filter((el) => el.type === 'a')
-    expect(anchors).toHaveLength(1)
-    expect(anchors[0].props).toMatchObject({ href: downloadUrl, download: true })
-    expect(anchors[0].props?.target).toBeUndefined()
+    expect(anchors).toHaveLength(2)
+    expect(anchors[0].props).toMatchObject({
+      href: '/mikka/preview/artifacts/art_1/versions/2/frame',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    })
+    expect(anchors[1].props).toMatchObject({ href: downloadUrl, download: true })
+    expect(anchors[1].props?.target).toBeUndefined()
     vi.stubGlobal('window', { mikka: { app: { serverUrl: 'https://work.example/mikka' } } })
     const shared = '/public/frame'
     const publicNodes: ElementNode[] = []
@@ -392,6 +397,29 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
       rel: 'noopener noreferrer',
     })
     expect(publicNodes.find((el) => el.type === 'iframe')?.props?.src).toBe(shared)
+  })
+
+  it('only renders canonical version frames in a dedicated desktop preview', ({ onTestFinished }) => {
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    const dataset = { desktopWindow: 'child' }
+    vi.stubGlobal('document', { documentElement: { dataset } })
+    vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
+    const params = { artifactId: 'art_1', version: '2' }
+    expect(ArtifactWindow(params).props.role).toBe('alert')
+    dataset.desktopWindow = 'artifact'
+    expect(ArtifactWindow(params).props.children.props).toMatchObject({
+      src: safeArtifactFrameUrl('art_1', 2),
+      sandbox: 'allow-scripts',
+      referrerPolicy: 'no-referrer',
+    })
+    for (const version of ['0', '2e0', '3/other', '9007199254740992']) {
+      expect(ArtifactWindow({ ...params, version }).props.role).toBe('alert')
+    }
+    expect(ArtifactWindow({ ...params, artifactId: '../escape' }).props.role).toBe('alert')
+    vi.stubGlobal('location', { protocol: 'https:' })
+    expect(ArtifactWindow(params).props.role).toBe('alert')
   })
 
   it('strips markdown images and neutralizes unsafe links', () => {

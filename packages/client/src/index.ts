@@ -25,7 +25,13 @@ export { oauthConsent } from './oauth-consent'
 export { readSharedThread } from './shared-thread'
 export { plainTextToTaskDocument } from './plan'
 export { isSafeGitHubFileUrl } from './workspace'
-export { artifactDownloadUrl, artifactFrameUrl, artifactShareToken, artifactsApi } from './artifacts-api'
+export {
+  artifactDownloadUrl,
+  artifactFrameUrl,
+  artifactWindowLink,
+  artifactShareToken,
+  artifactsApi,
+} from './artifacts-api'
 export type {
   ArtifactDetail,
   ArtifactKind,
