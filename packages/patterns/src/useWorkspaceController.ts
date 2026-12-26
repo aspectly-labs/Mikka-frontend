@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import {
@@ -217,7 +217,11 @@ function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
 
 export function useWorkspaceSession(
   client: QueryClient,
-  { close, stayOnPage }: { close?: () => void; stayOnPage?: boolean } = {},
+  {
+    close,
+    stayOnPage,
+    logoutForm,
+  }: { close?: () => void; stayOnPage?: boolean; logoutForm?: RefObject<HTMLFormElement | null> } = {},
 ) {
   const navigate = useNavigate()
   const intents = useIntentKey()
@@ -237,11 +241,20 @@ export function useWorkspaceSession(
           target.accountId,
           intents.keyFor('switch:' + target.accountId + ':' + target.id),
         )
-      else await api.signOut(intents.keyFor('signOut'))
+      else return api.signOut(intents.keyFor('signOut'))
     },
-    onSuccess: (_, target) => {
+    onSuccess: (step, target) => {
       if (target && 'id' in target) intents.clear('switch:' + target.accountId + ':' + target.id)
       else if (!target) intents.clear('signOut')
+      if (step?.url) return location.replace(step.url)
+      if (step?.action) {
+        const form = logoutForm?.current
+        if (form) {
+          form.action = step.action
+          form.submit()
+        }
+        return
+      }
       return refresh()
     },
   })
@@ -334,7 +347,8 @@ export function useWorkspaceController({
     close()
     setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
   })
-  const session = useWorkspaceSession(client, { close })
+  const logoutForm = useRef<HTMLFormElement>(null)
+  const session = useWorkspaceSession(client, { close, logoutForm })
 
   function edit(key: string) {
     return (patch: Partial<Draft>, completedId?: string) => {
@@ -398,6 +412,7 @@ export function useWorkspaceController({
     select,
     openSide,
     session,
+    logoutForm,
     draft: drafts[data.chatKey] ?? SEED_DRAFT,
     edit,
     createThread,
