@@ -102,10 +102,18 @@ const cursor = { chain: z.string(), before: z.nullable(position) }
 const withinPage = (page: { chunks: unknown[]; messages: unknown[] }) =>
   page.chunks.length + page.messages.length <= 500
 export const older = z.object({ ...cursor, ...rows }).check(z.refine(withinPage))
+const receipt = z.object({
+  id: z.uuid(),
+  through: z.nullable(z.iso.datetime()),
+  revision: z.int().check(z.nonnegative()),
+  unread: z.boolean(),
+})
+export type ReadReceipt = z.infer<typeof receipt>
 export const detail = z.pipe(
   z
     .object({
       ...rows,
+      readReceipts: z.optional(z.array(receipt)),
       chunksAppend: z.boolean(),
       chunkCursor: z.nullable(
         z.object({
