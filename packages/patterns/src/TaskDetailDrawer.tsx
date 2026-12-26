@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { api, type IssuePriority, type IssueStatus, type ThreadRow } from '@mikka/client'
+import { api, type IssuePriority, type IssueStatus } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { Check, ChevronDown, ExternalLink, Pencil } from 'lucide-react'
 import { Notice, useIntentKey, type OpenView } from './controls'
@@ -240,28 +240,13 @@ function TaskPropertiesCard(p: {
   )
 }
 
-function TaskLinkedThreads({
-  scope,
-  id,
-  open,
-  close,
-}: {
-  scope: string
-  id: string
-  open?: OpenView
-  close: () => void
-}) {
+function TaskLinkedThreads({ scope, id, open }: { scope: string; id: string; open?: OpenView }) {
   const threads = useQuery({
     queryKey: [scope, 'issueThreads', id],
     queryFn: ({ signal }) => api.issueThreads(id, signal),
     retry: false,
   })
-  const openThread = useMutation({
-    mutationFn: async (row: ThreadRow) => {
-      if (open) await open(row)
-    },
-    onSuccess: close,
-  })
+  const openThread = useMutation({ mutationFn: open })
   const items = threads.data?.threads ?? []
   return (
     <div data-slot="task-threads" className="flex flex-col gap-2 border-t pt-3">
@@ -431,7 +416,7 @@ export function TaskDetailDrawer(p: {
               mutations={mutations}
               clearStatus={() => setStatusMessage('')}
             />
-            <TaskLinkedThreads scope={scope} id={id} open={open} close={close} />
+            <TaskLinkedThreads scope={scope} id={id} open={open} />
           </>
         )}
       </div>
