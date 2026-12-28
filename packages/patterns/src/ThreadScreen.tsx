@@ -11,7 +11,7 @@ import {
   threadMessages,
   type Position,
 } from '@mikka/client'
-import { Composer, type Draft } from './Composer'
+import { Composer, useComposerOnline, type Draft } from './Composer'
 import { MessageRenderer } from './MessageRenderer'
 import { BotChat } from './BotChat'
 import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
@@ -182,6 +182,7 @@ function useWorkThreadMutations(
   const mutationKey = [scope, 'reply', threadId]
   const sending = useIsMutating({ mutationKey }) > 0
   const reply = useMutation({
+    networkMode: 'always',
     mutationKey,
     mutationFn: ({ requestId, text }: { requestId: string; text: string }) =>
       api.replyToThread(threadId, account, text, requestId),
@@ -193,6 +194,7 @@ function useWorkThreadMutations(
     },
   })
   const stop = useMutation({
+    networkMode: 'always',
     mutationFn: (current: Detail) =>
       api.stopThread(threadId, current, intents.keyFor('stop:' + current.thread.latestRunId)),
     onSuccess: (_, current) => intents.clear('stop:' + current.thread.latestRunId),
@@ -294,6 +296,7 @@ function renderThreadMessageList(
 }
 
 function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
+  const online = useComposerOnline()
   const resolvedDiffView = useDiffView()
   const [key, history, view, projection, invalidateFactory] = useWorkThreadData(threadId, scope)
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
@@ -328,6 +331,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
       {renderThreadMessageList(scroll, mutations, view, rows, standaloneDiffs, resolvedDiffView, working)}
       {thread.ownedByCurrentUser && (thread.replyAvailable || working) ? (
         <Composer
+          online={online}
           draft={draft}
           update={(patch) => {
             reply.reset()

@@ -1,4 +1,5 @@
-import { useContext, useState, useRef, useMemo, type ReactNode } from 'react'
+import { useContext, useState, useRef, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { onlineManager } from '@tanstack/react-query'
 import { ImagePicker, MessageInput, Button } from '@mikka/ui'
 import { ArrowUp, AtSign, ImagePlus, Square, X, Slash, type LucideIcon } from 'lucide-react'
 import type { Bot, Submission, Command, ThreadStart } from '@mikka/client'
@@ -222,7 +223,13 @@ function renderComposerAttachment(data: string, onRemove: () => void) {
   )
 }
 
+// Gate user actions here. Their mutations use 'always' to prevent queued sends on reconnect.
+export function useComposerOnline() {
+  return useSyncExternalStore(onlineManager.subscribe, () => onlineManager.isOnline())
+}
+
 type ComposerProps = {
+  online: boolean
   draft: Draft
   update: (patch: Partial<Draft>) => void
   welcome: boolean
@@ -241,6 +248,7 @@ type ComposerProps = {
 }
 
 export function Composer({
+  online,
   draft,
   update,
   welcome,
@@ -274,8 +282,9 @@ export function Composer({
     update({ image: undefined })
     readImageAttachment(blob, setReading, (loaded) => update({ image: loaded }), setImageError)
   }
+  const readOnly = disabled || working
   const ready =
-    !disabled && !sendDisabled && !working && !reading && !!text.trim() && text.length <= COMPOSER_MAX_LENGTH
+    online && !readOnly && !sendDisabled && !reading && !!text.trim() && text.length <= COMPOSER_MAX_LENGTH
   const send = () => {
     if (ready) submit({ image, mentions: trimMentionsForSubmit(text, mentions) })
   }
@@ -299,7 +308,7 @@ export function Composer({
           sendKey={sendKey}
           text={text}
           change={(next) => update({ text: next, mentions: moveMentions(next) })}
-          readOnly={disabled || working}
+          readOnly={readOnly}
           placeholder={placeholder ?? '输入消息…'}
           commands={actions}
           mentions={choices}
@@ -319,7 +328,7 @@ export function Composer({
               Boolean(choices?.length),
               Boolean(actions?.length),
               Boolean(text),
-              disabled,
+              disabled || (working && !online),
               working,
               reading,
               ready,

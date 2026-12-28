@@ -13,7 +13,7 @@ import {
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ArrowDown, LoaderCircle, ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
-import { Composer, type Draft } from './Composer'
+import { Composer, useComposerOnline, type Draft } from './Composer'
 import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
 import { BotFactoryStrip } from './FactoryFlow'
@@ -73,6 +73,7 @@ function useBotChatTurn(
   useEffect(() => () => controller.current?.abort(), [])
 
   const turn = useMutation({
+    networkMode: 'always',
     mutationFn: async (input: Submission) => {
       const session = new AbortController()
       controller.current = session
@@ -108,6 +109,7 @@ function useBotChatTurn(
     turn.mutate(input)
   }
   const stop = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.stop(botId, intents.keyFor('stop:' + botId)),
     onSuccess: async (result) => {
       intents.clear('stop:' + botId)
@@ -116,6 +118,7 @@ function useBotChatTurn(
     },
   })
   const retry = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.retry(botId, intents.keyFor('retry:' + botId)),
     onSuccess: async () => {
       intents.clear('retry:' + botId)
@@ -226,6 +229,7 @@ function renderBotChatNotices(
   queries: QueriesTuple,
   turnState: TurnTuple,
   draftText: string,
+  online: boolean,
 ) {
   const [, history] = queries
   const [, , failed, , , turn, submit, stop, retry] = turnState
@@ -234,7 +238,7 @@ function renderBotChatNotices(
       {chat.error && !working && (
         <div role="alert" className="text-destructive">
           回复中断
-          <Button disabled={!chat.enabled} onClick={() => retry.mutate()}>
+          <Button disabled={!online || !chat.enabled} onClick={() => retry.mutate()}>
             重新生成
           </Button>
           {retry.data?.queued === false && '暂时无法重新生成'}
@@ -246,7 +250,7 @@ function renderBotChatNotices(
       {(!chat.error || failed) && (
         <Notice
           error={turn.error}
-          retry={failed && failed.text === draftText.trim() ? () => submit(failed) : undefined}
+          retry={online && failed && failed.text === draftText.trim() ? () => submit(failed) : undefined}
         />
       )}
       <Notice error={stop.error} />
@@ -269,6 +273,7 @@ export function BotChat({
   draft: Draft
   update: (patch: Partial<Draft>, completedId?: string) => void
 }) {
+  const online = useComposerOnline()
   const [pinned, pin] = useState(true)
   const queries = useBotChatQueries(scope, bot.id)
   const [queryKey, history, chat, , older, commands] = queries
@@ -297,8 +302,9 @@ export function BotChat({
           </Icon>
         </div>
       )}
-      {renderBotChatNotices(chat, working, queries, turnState, draft.text)}
+      {renderBotChatNotices(chat, working, queries, turnState, draft.text, online)}
       <Composer
+        online={online}
         allowImages
         placeholder={empty ? '描述任务，或用 @ 提及 Bot' : '给 ' + bot.name + ' 发消息'}
         examples={empty ? examples : undefined}

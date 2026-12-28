@@ -698,6 +698,37 @@ test('a workspace without a ready machine can draft but cannot send', async ({ p
   await expect(button(page, '发送')).toBeDisabled()
 })
 
+test('a draft entered offline needs an explicit send after reconnect', async ({ page, context }) => {
+  await mockWorkspace(page)
+  const sent: string[] = []
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'agents.startThread') return route.fallback()
+    sent.push(args[0].message)
+    return route.fulfill({ json: { version: 1, ok: true, result: { threadId: id, duplicate: false } } })
+  })
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('准备校对')
+  const send = button(page, '发送')
+  await expect(send).toBeEnabled()
+  await context.setOffline(true)
+  await page.waitForFunction(() => !navigator.onLine)
+  await input.fill('核对文档')
+  const disabled = await send.isDisabled()
+  await input.press('Enter')
+  const refreshed = page.waitForResponse('**/mikka/api/workspace/switcher')
+  await context.setOffline(false)
+  await refreshed
+  expect(sent).toEqual([])
+  expect(disabled).toBe(true)
+  await expect(input).toBeEditable()
+  await expect(input).toHaveValue('核对文档')
+  await send.click()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  expect(sent).toEqual(['核对文档'])
+})
+
 test('the first standalone create can be rate limited without losing the request', async ({ page }) => {
   await mockWorkspace(page)
   const attempts: unknown[] = []
@@ -715,6 +746,9 @@ test('the first standalone create can be rate limited without losing the request
   await expect(page.getByText('请求过于频繁，请稍后重试')).toBeVisible()
   await expect(input).not.toBeEditable()
   await expect(input).toHaveValue('校对文档')
+  await page.context().setOffline(true)
+  await expect(button(page, '重试创建')).toBeDisabled()
+  await page.context().setOffline(false)
   await button(page, '重试创建').click()
   await expect(page.getByText('检查文档内容')).toBeVisible()
   expect(attempts).toHaveLength(2)
@@ -832,6 +866,9 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await input.fill('核对构建结果')
   await button(page, '发送').click()
   await expect(button(page, '重试派发')).toBeVisible()
+  await page.context().setOffline(true)
+  await expect(button(page, '重试派发')).toBeDisabled()
+  await page.context().setOffline(false)
   await expect(page.getByLabel('创建方式')).toBeDisabled()
   await expect(input).not.toBeEditable()
   await expect.poll(() => sockets.size).toBeGreaterThan(0)
@@ -4002,6 +4039,9 @@ test('failed thread retry clears 执行失败 on the same thread without duplica
   await expect(page.getByRole('status').filter({ hasText: '处理中…' })).toBeVisible()
   expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
   await expect(nav.getByText('校对文档', { exact: true })).toHaveCount(1)
+  await page.context().setOffline(true)
+  await expect(button(page, '停止')).toBeDisabled()
+  await page.context().setOffline(false)
 
   await button(page, '停止').click()
   await expect(rpcError).toBeVisible()
