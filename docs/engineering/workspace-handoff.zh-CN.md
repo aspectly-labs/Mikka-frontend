@@ -21,7 +21,7 @@ git status -sb
 git rev-parse HEAD
 ```
 
-先读 [开发约定](https://github.com/aspectly-labs/Mikka-frontend/blob/45ae80d/AGENTS.md)、[架构](https://github.com/aspectly-labs/Mikka-frontend/blob/45ae80d/ARCHITECTURE.md)、[设计](https://github.com/aspectly-labs/Mikka-frontend/blob/45ae80d/DESIGN.md)、[ADR 0001](https://github.com/aspectly-labs/Mikka-frontend/blob/45ae80d/docs/adr/0001-greenfield-ui-stack.md) 和 [质量门禁](https://github.com/aspectly-labs/Mikka-frontend/blob/45ae80d/docs/engineering/quality-gates.md)。仓库以 LobeHub 为通用工作区参考，本次按用户要求以 Capy 核对 Bot、线程和资源区。涉及整体设计基线变更时记录决策。
+以上交接记录对应 `45ae80d`。继续开发时，先读[开发约定](../../AGENTS.md)、[架构](../../ARCHITECTURE.md)、[产品设计稿和节点索引](../../DESIGN.md#product-design-in-figma)、[ADR 0001](../adr/0001-greenfield-ui-stack.md)、[ADR 0002](../adr/0002-capy-figma-warp-factory-and-stripe-standards.md) 和[质量门禁](quality-gates.md)。按 Capy 核对工作区交互。Figma 第 22 页左侧是 Capy 参考图，右侧是 Mikka Web 实测图，仅用于定位差异。涉及整体设计基线变更时记录决策。
 
 ## 复现和验证
 
