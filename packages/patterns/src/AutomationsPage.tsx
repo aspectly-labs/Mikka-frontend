@@ -4,9 +4,9 @@ import { api, type Account, type Bot, type Environment, type Schedule } from '@m
 import { Button, Input, Modal, Picker, SegmentedControl, Textarea } from '@mikka/ui'
 import { ChevronDown, Pause, Pin, Play } from 'lucide-react'
 import { Notice } from './controls'
-import { agents } from './NewThread'
 import { AutomationDetailDrawer } from './AutomationDetailDrawer'
 import {
+  agents,
   AUTOMATION_STATUS_FILTER_OPTIONS,
   automationRowSubtitle,
   filterAutomations,

@@ -33,6 +33,11 @@ export function usePlanningSelection(key: 'issue' | 'automation') {
   return [selected, select] as const
 }
 
+export const agents = [
+  { id: 'codex', label: 'Codex' },
+  { id: 'claude_code', label: 'Claude Code' },
+]
+
 export type AutomationStatusFilter = 'all' | 'active' | 'paused'
 export type SemanticTone = 'working' | 'attention' | 'success' | 'destructive' | 'neutral' | 'muted'
 

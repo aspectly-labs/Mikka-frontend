@@ -31,10 +31,10 @@ type MentionItem = NonNullable<Submission['mentions']>[number]
 export type Draft = Extras & {
   text: string
   submissionId?: string
-  dispatch?: Submission['dispatch']
+  environmentId?: string
+  dispatchAgent?: NonNullable<Submission['dispatch']>['agent']
   pendingDispatch?: Submission
   awaitingReceipt?: boolean
-  withTask?: boolean
   machineId?: string
   agentId?: string
   model?: ThreadStart['model']
@@ -77,43 +77,42 @@ function readImageAttachment(
 }
 
 function renderComposerToolbar(
-  tools: ReactNode,
-  allowImages: boolean | undefined,
-  hasMentions: boolean,
-  hasCommands: boolean,
-  hasText: boolean,
-  disabled: boolean | undefined,
-  working: boolean | undefined,
+  props: ComposerProps,
   reading: boolean,
   ready: boolean,
-  model: ReactNode,
-  stop: (() => void) | undefined,
   onAttach: (file: File) => void,
   onImageReject: () => void,
   onOpenTrigger: (trigger: '@' | '/') => void,
   onSend: () => void,
   sendShortcut: string,
 ) {
+  const { context, model, working, stop, allowImages, bots, commands, draft } = props
+  const disabled = props.disabled || (working && !props.online)
   return (
     <div className="flex flex-wrap items-center gap-1 pt-1">
-      {tools}
       {allowImages && (
         <ImagePicker select={onAttach} disabled={disabled || working || reading} reject={onImageReject}>
           <ImagePlus aria-hidden="true" />
         </ImagePicker>
       )}
-      {hasMentions && (
+      {!!bots?.length && (
         <Icon label="提及 Bot" action={() => onOpenTrigger('@')} disabled={disabled || working}>
           <AtSign aria-hidden="true" />
         </Icon>
       )}
-      {hasCommands && (
-        <Icon label="命令" action={() => onOpenTrigger('/')} disabled={disabled || working || hasText}>
+      {!!commands?.length && (
+        <Icon label="命令" action={() => onOpenTrigger('/')} disabled={disabled || working || !!draft.text}>
           <Slash aria-hidden="true" />
         </Icon>
       )}
       <div className="flex flex-1 min-w-0 items-center gap-1 basis-56">
-        <div className="flex flex-1 min-w-0 justify-end">{model}</div>
+        {context ? (
+          <div className="flex min-w-0 flex-1 flex-wrap items-center text-muted-foreground wrap-anywhere">
+            {model}
+          </div>
+        ) : (
+          <div className="flex flex-1 min-w-0 justify-end">{model}</div>
+        )}
         {working && stop ? (
           <Button variant="send" aria-label="停止" disabled={disabled} onClick={stop}>
             <Square aria-hidden="true" />
@@ -138,9 +137,9 @@ function renderComposerMeta(
   online: boolean,
   working: boolean | undefined,
   charCount: ComposerCharCount | null,
-  [send, newline]: ReturnType<typeof shortcutHint>[],
+  hints?: ReturnType<typeof shortcutHint>[],
 ) {
-  if (online && working && !charCount) return null
+  if (online && (working || !hints) && !charCount) return null
   return (
     <div data-slot="composer-meta" className="flex items-center justify-between gap-2 px-2 *:mt-1.5">
       {!online && (
@@ -148,12 +147,12 @@ function renderComposerMeta(
           {working ? 'You’re offline.' : 'You’re offline. Send your message when you’re back online.'}
         </span>
       )}
-      {online && !working && (
+      {online && !working && hints && (
         <span
           data-slot="composer-shortcut-hint"
           className="hidden sm:flex items-center gap-1 pointer-coarse:hidden text-xs text-muted-foreground"
         >
-          <KbdGroup keys={send.labels} /> 发送 · <KbdGroup keys={newline.labels} /> 换行
+          <KbdGroup keys={hints[0].labels} /> 发送 · <KbdGroup keys={hints[1].labels} /> 换行
         </span>
       )}
       {charCount &&
@@ -162,14 +161,14 @@ function renderComposerMeta(
             role="alert"
             data-slot="composer-char-count"
             data-over="true"
-            className="ml-auto text-xs font-medium text-destructive tabular-nums"
+            className="ml-auto shrink-0 text-xs font-medium text-destructive tabular-nums"
           >
             {charCount.label}
           </span>
         ) : (
           <span
             data-slot="composer-char-count"
-            className="ml-auto text-xs text-muted-foreground tabular-nums"
+            className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums"
           >
             {charCount.label}
           </span>
@@ -250,27 +249,25 @@ type ComposerProps = {
   examples?: readonly (readonly [string, LucideIcon, string])[]
   allowImages?: boolean
   placeholder?: string
-  tools?: ReactNode
+  context?: ReactNode
 }
 
-export function Composer({
-  online,
-  draft,
-  update,
-  welcome,
-  submit,
-  commands,
-  bots,
-  model,
-  stop,
-  disabled,
-  sendDisabled,
-  working,
-  examples,
-  allowImages,
-  placeholder,
-  tools,
-}: ComposerProps) {
+export function Composer(props: ComposerProps) {
+  const {
+    online,
+    draft,
+    update,
+    welcome,
+    submit,
+    commands,
+    bots,
+    disabled,
+    sendDisabled,
+    working,
+    examples,
+    placeholder,
+    context,
+  } = props
   const sendKey = useContext(SendKeyContext)
   const hints = messageKeys[sendKey].map((binding) => shortcutHint(binding))
   const { image, text, mentions = [] } = draft
@@ -299,8 +296,8 @@ export function Composer({
     <div
       data-slot="composer"
       data-welcome={welcome || undefined}
-      data-launch={!!tools || undefined}
-      className="mx-auto w-full max-w-4xl px-4 pb-4 pt-2 data-welcome:my-auto data-launch:px-0"
+      data-launch={!!context || undefined}
+      className="mx-auto w-full max-w-4xl px-4 pb-4 pt-2 data-welcome:my-auto data-launch:p-0"
     >
       {welcome && (
         <div className="mb-6 flex items-center justify-center gap-2">
@@ -308,7 +305,11 @@ export function Composer({
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">今天要处理什么？</h1>
         </div>
       )}
-      <div className="rounded-2xl border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
+      {context && <div className="mb-2 flex flex-wrap items-center text-muted-foreground">{context}</div>}
+      <div
+        data-launch={!!context || undefined}
+        className="rounded-2xl data-launch:rounded-lg border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-1 focus-within:ring-ring"
+      >
         {image && !working && renderComposerAttachment(image.data, () => update({ image: undefined }))}
         <MessageInput
           inputRef={input}
@@ -330,17 +331,9 @@ export function Composer({
           }
           controls={(open) =>
             renderComposerToolbar(
-              tools,
-              allowImages,
-              Boolean(choices?.length),
-              Boolean(actions?.length),
-              Boolean(text),
-              disabled || (working && !online),
-              working,
+              props,
               reading,
               ready,
-              model,
-              stop,
               attach,
               () => setImageError(IMAGE_ERROR),
               open,
@@ -355,7 +348,7 @@ export function Composer({
           </p>
         )}
       </div>
-      {renderComposerMeta(online, working, getComposerCharCount(text.length), hints)}
+      {renderComposerMeta(online, working, getComposerCharCount(text.length), context ? undefined : hints)}
       {examples &&
         !working &&
         renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {
