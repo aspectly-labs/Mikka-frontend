@@ -168,10 +168,7 @@ export function SidebarHeader(props: SidebarProps) {
         </DropdownMenu>
       </div>
       <PaletteTrigger ctrl={ctrl} compact />
-      <Icon
-        label={t('New thread')}
-        action={() => (ctrl.active === 'new' ? ctrl.createThread() : ctrl.select('new'))}
-      >
+      <Icon label={t('New thread')} action={ctrl.startThread}>
         <SquarePen />
       </Icon>
       {!ctrl.narrow && <SidebarToggle ctrl={ctrl} />}

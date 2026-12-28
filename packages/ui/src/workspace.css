@@ -176,7 +176,7 @@
   @apply text-status-working;
 }
 .nav-row [data-state='failed'] {
-  color: color-mix(in oklab, var(--destructive) 90%, var(--foreground));
+  @apply text-status-attention;
 }
 .nav-row .btn[data-variant='row'] {
   @apply px-2 py-1.5 hover:bg-background;

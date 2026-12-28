@@ -264,7 +264,8 @@ function resolveViewTitle(
   client: QueryClient,
 ) {
   const t = i18n.getFixedT(null, 'shell')
-  if (view.startsWith('new:')) return drafts[view]?.text.trim().slice(0, 60) || t('New thread')
+  if (view === 'new' || view.startsWith('new:'))
+    return drafts[view]?.text.trim().slice(0, 60) || t('New thread')
   if (view === 'settings') return t('Settings')
   const page = pages.find(([key]) => key === view)
   if (page) return t(page[1])
@@ -415,6 +416,7 @@ export function useWorkspaceController({
     draft: drafts[data.chatKey] ?? SEED_DRAFT,
     edit,
     createThread,
+    startThread: () => (drafts.new || tabState.tabs.includes('new') ? createThread() : select('new')),
     toggleTheme,
     openSettingsSection,
     openCreateWorkspace,

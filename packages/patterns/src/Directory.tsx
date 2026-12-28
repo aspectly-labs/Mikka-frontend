@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Plus } from 'lucide-react'
 import { pullState } from './ContextPanel'
@@ -77,6 +78,7 @@ function DirectoryToolbar({
 }
 
 export function Directory({ scope, pulls, open }: { scope: string; pulls: boolean; open: OpenView }) {
+  const { t } = useTranslation('shell')
   const viewLink = useViewLink()
   const { statusText, state, announce, copy } = useCopyFeedback('link')
   const defaultFilter = pulls ? 'linked' : 'all'
@@ -87,7 +89,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
 
   const options: Record<string, string> = pulls
     ? { linked: '全部 PR', ...pullState }
-    : { all: '全部状态', ...phases() }
+    : { all: t('All statuses'), ...phases() }
   const filters = {
     search: search.trim(),
     state: pulls ? 'all' : filter,

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { Suspense, type ReactNode } from 'react'
+import { Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { isDesktop } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
@@ -21,8 +21,10 @@ export function WorkspaceHeader({
   ctrl: WorkspaceController
 }) {
   const { t } = useTranslation('shell')
-  // A single web draft can use the sidebar. Always expose the strip for additional or recently closed tabs.
+  // Selecting a draft in the strip must keep the tab and its keyboard focus mounted.
+  const [keepTabs, setKeepTabs] = useState(false)
   const compact =
+    !keepTabs &&
     !ctrl.narrow &&
     ctrl.sidebar &&
     !isDesktop() &&
@@ -39,7 +41,10 @@ export function WorkspaceHeader({
             tabs={tabState.tabs}
             replace={tabState.replace}
             recent={tabState.recent}
-            select={ctrl.select}
+            select={(view) => {
+              if (view === 'new') setKeepTabs(true)
+              void ctrl.select(view)
+            }}
             title={ctrl.title}
             add={() => ctrl.createThread()}
           />

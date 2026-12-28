@@ -175,6 +175,7 @@ type SidebarListProps = {
   open: OpenView
   openInSide?: (item: ThreadRow) => void
   create: () => void
+  startThread: () => void
   createThread: (environmentId?: string) => void
   copyLink: (view: string) => void
 }
@@ -333,7 +334,7 @@ export function SidebarThreadList(props: SidebarListProps) {
         (hasFilters ? (
           <p className="p-3 text-muted-foreground">{t('No threads found')}</p>
         ) : (
-          <Button variant="row" onClick={() => open('new')}>
+          <Button variant="row" onClick={props.startThread}>
             <SquarePen />
             {t('Start a thread')}
           </Button>
