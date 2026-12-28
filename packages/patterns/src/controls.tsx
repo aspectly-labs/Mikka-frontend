@@ -228,11 +228,13 @@ export function ThreadLink({
   open,
   active,
   title,
+  label,
   children,
 }: {
   item: ThreadRow
   open: OpenView
   active?: string
+  label?: string
   title?: string
   children: ReactNode
 }) {
@@ -240,6 +242,7 @@ export function ThreadLink({
     <Button
       variant="row"
       title={title}
+      aria-label={label}
       aria-current={active === 'thread:' + item.threadId ? 'page' : undefined}
       onClick={() => void open(item)}
     >
@@ -261,8 +264,9 @@ export function CreateResource({
   close: () => void
   done: (bot?: string) => void
 }) {
+  const { t } = useTranslation('shell')
   const isBot = kind === 'bot'
-  const title = isBot ? '新建 Bot' : '新建工作区环境'
+  const title = isBot ? t('New Bot', { ns: 'personal' }) : t('New workspace environment')
   const [environment, setEnvironment] = useState(environments[0]?.id)
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
   const create = useMutation({
@@ -273,7 +277,7 @@ export function CreateResource({
     onSuccess: (value) => done(isBot ? value.id : undefined),
   })
   return (
-    <Modal title={title} close={close}>
+    <Modal closeLabel={t('Close')} title={title} close={close}>
       <form
         className="grid gap-4"
         onSubmit={(event) => {
@@ -283,7 +287,7 @@ export function CreateResource({
         }}
       >
         <label className="grid gap-2">
-          名称
+          {t('Name')}
           <Input
             name="name"
             required
@@ -297,10 +301,10 @@ export function CreateResource({
         </label>
         {isBot && (
           <div className="flex items-center justify-between">
-            <span>环境</span>
+            <span>{t('Environment')}</span>
             {environments.length ? (
               <Picker
-                label="选择环境"
+                label={t('Choose environment')}
                 value={environment ?? ''}
                 items={environments.map((e) => ({ id: e.id, label: e.name }))}
                 change={(next) => {
@@ -312,13 +316,15 @@ export function CreateResource({
                 <ChevronDown />
               </Picker>
             ) : (
-              <span className="text-muted-foreground">自动创建默认环境</span>
+              <span className="text-muted-foreground">
+                {t('Create the default environment automatically')}
+              </span>
             )}
           </div>
         )}
         <Notice error={create.error} />
         <Button type="submit" disabled={create.isPending} variant="primary">
-          创建
+          {t('Create')}
         </Button>
       </form>
     </Modal>

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { api } from '@mikka/client'
 import { useInfiniteQuery } from '@tanstack/react-query'
@@ -137,6 +138,7 @@ export function CommandPalette({
   close,
   ...actions
 }: PaletteProps) {
+  const { t } = useTranslation('shell')
   const [query, setQuery] = useState('')
   const trimmed = query.trim()
   const { threads, tasks, ready, pending } = useSearch(scope, workspace, trimmed)
@@ -166,32 +168,32 @@ export function CommandPalette({
         }
   }
   const sources = [
-    ['线程', threads.query],
-    ['任务', tasks],
+    [t('Thread search failed'), t('Load more threads'), threads.query],
+    [t('Task search failed'), t('Load more tasks'), tasks],
   ] as const
   const filtered = [...commandMap.values()]
   const sections = !trimmed
     ? groupCommands(filtered)
     : filtered.length
-      ? [{ id: 'search', label: '匹配结果', items: filtered }]
+      ? [{ id: 'search', label: t('Search results'), items: filtered }]
       : []
   const menuSections = toMenuSections(sections)
 
   return (
-    <Modal title="命令面板" close={close}>
+    <Modal title={t('Command palette')} closeLabel={t('Close')} close={close}>
       <div data-slot="command-palette" className="flex flex-col gap-3">
         <CommandMenu
-          label="搜索命令与页面"
-          placeholder="搜索命令、设置项、任务或线程…"
+          label={t('Search commands and pages')}
+          placeholder={t('Search threads, tasks, actions, settings…')}
           query={query}
           onQueryChange={setQuery}
           sections={menuSections}
           empty={
             pending
-              ? '搜索中…'
-              : sources.some(([, list]) => list.isError || list.hasNextPage)
+              ? t('Searching…')
+              : sources.some(([, , list]) => list.isError || list.hasNextPage)
                 ? null
-                : '未找到匹配的命令、任务或线程'
+                : t('No matching commands, tasks or threads')
           }
           onSelect={(id) => {
             const selected = commandMap.get(id)
@@ -201,25 +203,25 @@ export function CommandPalette({
           }}
         />
         {ready &&
-          sources.map(([label, list]) =>
+          sources.map(([label, more, list]) =>
             list.isError ? (
               <div key={label}>
-                {label}搜索失败
+                {label}
                 <Notice error={list.error} retry={() => void list.refetch()} />
               </div>
             ) : (
               list.hasNextPage && (
                 <Button key={label} disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-                  加载更多{label}
+                  {more}
                 </Button>
               )
             ),
           )}
-        <div className="hidden items-center justify-between border-t pt-2 text-xs text-muted-foreground sm:flex">
+        <div className="hidden items-center justify-end border-t pt-2 text-xs text-muted-foreground sm:flex">
           <span>
-            <Kbd>↑</Kbd> <Kbd>↓</Kbd> 选择 · <Kbd>Enter</Kbd> 执行 · <Kbd>Esc</Kbd> 关闭
+            <Kbd>↑</Kbd> <Kbd>↓</Kbd> {t('Select')} · <Kbd>Enter</Kbd> {t('Run')} · <Kbd>Esc</Kbd>{' '}
+            {t('Close')}
           </span>
-          <span>{filtered.length} 项</span>
         </div>
       </div>
     </Modal>

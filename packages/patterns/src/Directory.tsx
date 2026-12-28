@@ -3,7 +3,7 @@ import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Plus } from 'lucide-react'
 import { pullState } from './ContextPanel'
 import { DirectoryRow } from './DirectoryRow'
-import { phases } from './SidebarThreadList'
+import { phases } from './SidebarHeader'
 import { useDirectoryMutation } from './NavigationSidebar'
 import { Notice, useDirectory, useViewLink, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
@@ -87,7 +87,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
 
   const options: Record<string, string> = pulls
     ? { linked: '全部 PR', ...pullState }
-    : { all: '全部状态', ...phases }
+    : { all: '全部状态', ...phases() }
   const filters = {
     search: search.trim(),
     state: pulls ? 'all' : filter,

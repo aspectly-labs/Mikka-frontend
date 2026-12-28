@@ -12,11 +12,13 @@ export function SplitView({
   navigation,
   storageKey,
   primary,
+  resizeLabel,
 }: {
   children: ReactNode
   detail?: ReactNode
   navigation?: ReactNode
   storageKey: string
+  resizeLabel: string
   primary: 'workspace' | 'conversation'
 }) {
   const [controller] = useState(createResizableController)
@@ -45,8 +47,9 @@ export function SplitView({
   const percent = showNav && width > 0 ? 100 / width : 0
   const handle = (
     <ResizableHandle
-      className="relative z-10 flex w-px shrink-0 items-center justify-center bg-border ring-offset-background after:absolute after:inset-s-1/2 after:inset-y-0 after:w-2 after:-translate-x-1/2 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1 hover:bg-ring"
-      aria-label={navigation ? '调整导航宽度' : '调整详情宽度'}
+      data-navigation={navigation ? true : undefined}
+      className="split-handle relative z-10 flex w-px shrink-0 justify-center bg-border hover:bg-ring"
+      aria-label={resizeLabel}
       onDoubleClick={() => controller.resize(0, navigation ? '240px' : 50)}
     />
   )

@@ -14,6 +14,7 @@ export function Modal({
   children,
   close,
   side,
+  closeLabel = '关闭',
   dismissible = true,
   alert = false,
 }: {
@@ -22,6 +23,7 @@ export function Modal({
   children: ReactNode
   close: () => void
   side?: 'left' | 'right'
+  closeLabel?: string
   dismissible?: boolean
   alert?: boolean
 }) {
@@ -41,7 +43,7 @@ export function Modal({
     >
       <DialogBackdrop
         data-slot="dialog-backdrop"
-        className="modal-backdrop bg-foreground/10 supports-backdrop-filter:backdrop-blur-xs fixed inset-0 isolate z-40"
+        className="modal-backdrop bg-foreground/20 fixed inset-0 isolate z-40"
       />
       <DialogContent
         data-slot="dialog-content"
@@ -50,7 +52,12 @@ export function Modal({
       >
         <div data-slot="dialog-header" className="flex items-center justify-between gap-3">
           <DialogTitle className="truncate text-base font-semibold">{title}</DialogTitle>
-          <DialogClose aria-label="关闭" disabled={!dismissible} className="btn text-lg" data-variant="icon">
+          <DialogClose
+            aria-label={closeLabel}
+            disabled={!dismissible}
+            className="btn text-lg"
+            data-variant="icon"
+          >
             ×
           </DialogClose>
         </div>

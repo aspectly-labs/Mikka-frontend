@@ -4306,3 +4306,111 @@ test('live ticket 403 revocation triggers refresh([]) and clears revoked thread 
   await expect(nav.getByText('校对文档', { exact: true })).toHaveCount(0)
   expect(ticket403Calls).toBe(1)
 })
+
+test.describe('Workspace shell', () => {
+  test.use({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+  test('a fresh web draft keeps sidebar navigation, activity and keyboard focus across locale changes', async ({
+    page,
+  }) => {
+    const { actions } = await mockWorkspace(page)
+    const at = '2026-12-28T08:57:00.123456Z'
+    await page.clock.setFixedTime(new Date('2026-12-28T09:00:10Z'))
+    await page.route('**/mikka/api/rpc', (route) => {
+      if (route.request().postDataJSON().action !== 'task-runs.listConversations') return route.fallback()
+      const items = [
+        {
+          kind: 'run',
+          id: directoryId,
+          threadId: id,
+          title: 'Update & 校对',
+          state: 'idle',
+          at,
+          taskTitle: 'Translate activity',
+          unread: false,
+        },
+        {
+          kind: 'run',
+          id: crypto.randomUUID(),
+          threadId: crypto.randomUUID(),
+          title: 'Another',
+          state: 'waiting',
+          unread: true,
+        },
+        {
+          kind: 'run',
+          id: crypto.randomUUID(),
+          threadId: crypto.randomUUID(),
+          title: 'Review queue',
+          state: 'failed',
+          unread: false,
+        },
+      ]
+      return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
+    })
+    await page.goto('/?view=new')
+    const nav = page.getByRole('navigation', { name: 'Workspace', exact: true })
+    const strip = page.getByRole('navigation', { name: 'Workspace tabs' })
+    await expect(nav.getByRole('heading', { name: 'Bots' })).toBeVisible()
+    await expect(nav.getByRole('heading', { name: 'Threads' })).toBeVisible()
+    await expect(strip).toHaveCount(0)
+    await expect(nav.getByRole('button', { name: 'Update & 校对', exact: true })).toContainText(
+      'Translate activity',
+    )
+    await expect(nav.locator('time')).toHaveAttribute('datetime', at)
+    await expect(nav.locator('time')).toHaveText('3m')
+    await expect(nav.getByText('Waiting for a reply')).toBeVisible()
+    await expect(nav.getByRole('img', { name: 'Unread' })).toBeVisible()
+    await expect(page.getByRole('separator', { name: 'Resize navigation' })).toBeVisible()
+    await expect(nav.getByRole('button', { name: 'Switch workspace' })).toContainText(workspace.name)
+    await accessible(page)
+    const toggle = button(page, 'Workspace navigation')
+    await toggle.press('Enter')
+    await expect(nav).toHaveCount(0)
+    await expect(toggle).toBeFocused()
+    await expect(strip).toBeVisible()
+    await toggle.press('Enter')
+    await expect(toggle).toBeFocused()
+    await expect(strip).toHaveCount(0)
+    await button(page, 'Command palette').press('Enter')
+    await expect(page.getByRole('combobox', { name: 'Search commands and pages' })).toBeFocused()
+    const palette = page.getByRole('dialog', { name: 'Command palette' })
+    await expect(palette.getByRole('option', { name: 'New thread', exact: true })).toBeVisible()
+    await expect(palette.getByRole('option', { name: /Toggle sidebar/ })).toBeVisible()
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'language', { value: 'zh-CN' })
+      window.dispatchEvent(new Event('languagechange'))
+    })
+    await expect(page.getByRole('combobox', { name: '搜索命令与页面' })).toBeFocused()
+    await expect(page.getByRole('option', { name: '切换侧边栏' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    const cn = page.getByRole('navigation', { name: '工作区', exact: true })
+    await expect(cn.getByRole('button', { name: 'Update & 校对', exact: true })).toBeVisible()
+    await expect(cn.getByText('等待回应')).toBeVisible()
+    await expect(cn.locator('time')).toHaveText('3分钟')
+    await expect(cn.getByText('Translate activity')).toBeVisible()
+    expect(actions).not.toContain('coordinator.syncCoordinatorChat')
+    await cn.getByRole('button', { name: '新建线程', exact: true }).click()
+    await expect(page.getByRole('navigation', { name: '工作区标签' })).toBeVisible()
+  })
+
+  test('the narrow navigation drawer keeps search and page commands usable', async ({ page }) => {
+    await mockWorkspace(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/?view=new')
+    await button(page, 'Workspace navigation').click()
+    const drawer = page.getByRole('dialog', { name: 'Workspace navigation' })
+    await drawer.getByRole('button', { name: 'Search threads' }).click()
+    const search = drawer.getByRole('searchbox', { name: 'Search threads' })
+    await expect(search).toBeFocused()
+    await search.fill('校对')
+    await expect(drawer.getByText('校对文档')).toBeVisible()
+    await drawer.getByRole('button', { name: 'Command palette' }).click()
+    const command = page.getByRole('combobox', { name: 'Search commands and pages' })
+    await expect(command).toBeFocused()
+    await command.fill('Open settings')
+    await command.press('Enter')
+    await expect(page.getByRole('searchbox', { name: 'Search settings' })).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await accessible(page)
+  })
+})
