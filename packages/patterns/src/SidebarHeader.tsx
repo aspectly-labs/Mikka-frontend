@@ -1,10 +1,12 @@
 import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
-import type { Account, ThreadRow } from '@mikka/client'
+import type { Account, UserWorkStatus } from '@mikka/client'
 import { Button, DropdownMenu, KbdGroup } from '@mikka/ui'
 import {
+  Bot as BotIcon,
   Check,
+  ChevronDown,
   Inbox,
   ListFilter,
   LogOut,
@@ -20,9 +22,13 @@ import { shortcutHint } from './usePersonalPreferences'
 import type { WorkspaceController } from './useWorkspaceController'
 import { pages } from './commandRegistryBuilders'
 
-export type StateFilter = 'all' | ThreadRow['state']
+export type StateFilter = 'all' | UserWorkStatus
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
 type SidebarProps = { account: Account; ctrl: WorkspaceController }
+
+const PRIMARY_NAV_PAGES = pages.filter(
+  ([id]) => id === 'tasks' || id === 'pulls' || id === 'automations' || id === 'environments',
+)
 
 function workspaceItems({ account, ctrl }: SidebarProps): MenuItems {
   const t = i18n.getFixedT(null, 'shell')
@@ -59,9 +65,59 @@ function workspaceItems({ account, ctrl }: SidebarProps): MenuItems {
   ]
 }
 
+function factoryItems(ctrl: WorkspaceController): MenuItems {
+  const t = i18n.getFixedT(null, 'shell')
+  return [
+    {
+      kind: 'group',
+      id: 'factory-group',
+      label: t('Factories'),
+      items: [
+        {
+          kind: 'radio-group',
+          id: 'factory-radio',
+          value: ctrl.activeFactoryId,
+          onValueChange: (next) => ctrl.setActiveFactoryId(next),
+          items: [
+            { id: 'all', label: t('All factories') },
+            ...ctrl.list.map((bot) => {
+              const envName = ctrl.envs.find((e) => e.id === bot.environmentId)?.name
+              return {
+                id: bot.id,
+                label: envName ? (
+                  <span className="block min-w-0">
+                    <span className="block truncate">{bot.name}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{envName}</span>
+                  </span>
+                ) : (
+                  bot.name
+                ),
+              }
+            }),
+          ],
+        },
+      ],
+    },
+    { kind: 'separator', id: 'sep-factory' },
+    { id: 'new-factory', icon: <Plus />, label: t('New factory'), action: () => ctrl.setModal('bot') },
+  ]
+}
+
 export function phases() {
   const t = i18n.getFixedT(null, 'shell')
   return { working: t('Working'), waiting: t('Waiting for a reply'), idle: t('Idle'), failed: t('Failed') }
+}
+
+export function workStatusLabels(): Record<UserWorkStatus, string> {
+  const t = i18n.getFixedT(null, 'shell')
+  return {
+    working: t('Working'),
+    waiting: t('Waiting'),
+    needs_you: t('Needs you'),
+    done: t('Done'),
+    blocked: t('Blocked'),
+    archived: t('Archived'),
+  }
 }
 
 export function ThreadFilter({
@@ -78,7 +134,7 @@ export function ThreadFilter({
   const { t } = useTranslation('shell')
   return (
     <div className="flex items-center pl-2 mt-3">
-      <h2 className="flex-1 font-medium">{t('Threads')}</h2>
+      <h2 className="flex-1 text-xs font-medium text-muted-foreground">{t('Recents')}</h2>
       <Icon label={t('Search threads')} pressed={searching} action={toggle}>
         <Search />
       </Icon>
@@ -98,7 +154,7 @@ export function ThreadFilter({
                 id: 'state-filter-radio',
                 value,
                 onValueChange: (next) => change(next as StateFilter),
-                items: Object.entries({ all: t('All statuses'), ...phases() }).map(([id, label]) => ({
+                items: Object.entries({ all: t('All'), ...workStatusLabels() }).map(([id, label]) => ({
                   id,
                   label,
                 })),
@@ -151,53 +207,105 @@ export function SidebarToggle({ ctrl }: { ctrl: WorkspaceController }) {
   )
 }
 
-export function SidebarHeader(props: SidebarProps) {
+export function SidebarHeader(props: SidebarProps & { pending: number }) {
   const { t } = useTranslation('shell')
-  const { account, ctrl } = props
+  const { account, ctrl, pending } = props
+  const activeFactoryLabel =
+    ctrl.activeFactoryId === 'all'
+      ? t('All factories')
+      : (ctrl.list.find((bot) => bot.id === ctrl.activeFactoryId)?.name ?? t('All factories'))
   return (
-    <div className="flex items-center min-h-11">
-      <div className="min-w-0 flex-1">
+    <>
+      <div className="flex items-center min-h-11">
+        <div className="min-w-0 flex-1">
+          <DropdownMenu
+            label={t('Switch workspace')}
+            title={account.workspace.name}
+            disabled={ctrl.session.isPending}
+            items={workspaceItems(props)}
+          >
+            <Logo />
+            <span className="truncate font-medium">{account.workspace.name}</span>
+          </DropdownMenu>
+        </div>
+        <PaletteTrigger ctrl={ctrl} compact />
+        {!ctrl.narrow && <SidebarToggle ctrl={ctrl} />}
+      </div>
+      <div className="mt-1">
         <DropdownMenu
-          label={t('Switch workspace')}
-          title={account.workspace.name}
+          label={t('Switch factory')}
+          title={activeFactoryLabel}
           disabled={ctrl.session.isPending}
-          items={workspaceItems(props)}
+          items={factoryItems(ctrl)}
         >
-          <Logo />
-          <span className="truncate font-medium">{account.workspace.name}</span>
+          <BotIcon aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate font-medium">{activeFactoryLabel}</span>
+          <ChevronDown aria-hidden="true" />
         </DropdownMenu>
       </div>
-      <PaletteTrigger ctrl={ctrl} compact />
-      <Icon label={t('New thread')} action={ctrl.startThread}>
-        <SquarePen />
-      </Icon>
-      {!ctrl.narrow && <SidebarToggle ctrl={ctrl} />}
-    </div>
+      <div className="mt-1 flex flex-col border-b pb-1">
+        <Button
+          variant="row"
+          aria-current={ctrl.active === 'new' ? 'page' : undefined}
+          onClick={ctrl.startThread}
+        >
+          <SquarePen aria-hidden="true" />
+          <span className="truncate">{t('New thread')}</span>
+        </Button>
+        <Button
+          variant="row"
+          title={pending ? t('Inbox · {{count, number}} pending', { count: pending }) : t('Inbox')}
+          aria-label={t('Inbox')}
+          aria-current={ctrl.active === 'inbox' ? 'page' : undefined}
+          onClick={() => void ctrl.select('inbox')}
+        >
+          <Inbox aria-hidden="true" />
+          <span className="truncate">{t('Inbox')}</span>
+          {pending > 0 && (
+            <span
+              data-slot="inbox-count-pill"
+              className="ml-auto shrink-0 rounded-full bg-muted px-1.5 text-xs font-medium tabular-nums text-foreground"
+            >
+              {pending}
+            </span>
+          )}
+        </Button>
+        {PRIMARY_NAV_PAGES.map(([id, title, Symbol]) => (
+          <Button
+            key={id}
+            variant="row"
+            title={t(title)}
+            aria-label={t(title)}
+            aria-current={ctrl.active === id ? 'page' : undefined}
+            onClick={() => void ctrl.select(id)}
+          >
+            <Symbol aria-hidden="true" />
+            <span className="truncate">{t(title)}</span>
+          </Button>
+        ))}
+      </div>
+    </>
   )
 }
 
 export function SidebarFooter({
   email,
-  active,
   busy,
   open,
   signOut,
-  pending,
 }: {
   email: string
-  active: string
   busy: boolean
   open: OpenView
   signOut: () => void
-  pending: number
 }) {
   const { t } = useTranslation('shell')
   return (
-    <div className="flex flex-wrap items-center justify-between border-t pt-1">
+    <div className="flex items-center border-t pt-1">
       <DropdownMenu
         label={t('Account menu')}
         title={email}
-        variant="icon"
+        variant="row"
         side="top"
         disabled={busy}
         items={[
@@ -218,31 +326,8 @@ export function SidebarFooter({
         >
           {email[0]?.toUpperCase()}
         </span>
+        <span className="min-w-0 flex-1 truncate">{email}</span>
       </DropdownMenu>
-      <Button
-        variant="icon"
-        title={pending ? t('Inbox · {{count, number}} pending', { count: pending }) : t('Inbox')}
-        aria-label={t('Inbox')}
-        aria-current={active === 'inbox' ? 'page' : undefined}
-        onClick={() => open('inbox')}
-      >
-        <Inbox />
-        {pending > 0 && (
-          <span className="absolute top-0 right-0 text-xs text-status-working bg-sidebar">{pending}</span>
-        )}
-      </Button>
-      {pages.slice(3).map(([id, title, Symbol]) => (
-        <Button
-          key={id}
-          variant="icon"
-          title={t(title)}
-          aria-label={t(title)}
-          aria-current={active === id ? 'page' : undefined}
-          onClick={() => open(id)}
-        >
-          <Symbol />
-        </Button>
-      ))}
     </div>
   )
 }

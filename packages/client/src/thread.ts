@@ -1,13 +1,49 @@
 import * as z from 'zod/mini'
 import { revisions, type Message } from './contracts'
-import { factoryTurn } from './factory-schemas'
+import {
+  factoryNeedsYouKind,
+  factoryPublicStage,
+  factoryTurn,
+  userWorkStatus,
+  type UserWorkStatus,
+} from './factory-schemas'
 import { ApiError } from './error'
+
+const LEGACY_WORK_STATUS: Record<'working' | 'waiting' | 'idle' | 'failed', UserWorkStatus> = {
+  working: 'working',
+  waiting: 'needs_you',
+  failed: 'blocked',
+  idle: 'done',
+}
+
+const WORK_STATUS_TO_STATE: Record<
+  Exclude<UserWorkStatus, 'archived'>,
+  'working' | 'waiting' | 'idle' | 'failed'
+> = {
+  working: 'working',
+  waiting: 'waiting',
+  needs_you: 'waiting',
+  done: 'idle',
+  blocked: 'failed',
+}
+
+export type DirectoryFilters = {
+  search?: string
+  state?: string
+  workStatus?: UserWorkStatus | 'all'
+  archived?: boolean
+  botId?: string
+  pullState?: string
+}
 
 const directoryEntry = z.object({
   id: z.string(),
   title: z.string(),
   botId: z.nullish(z.string()),
   state: z.enum(['working', 'waiting', 'idle', 'failed']),
+  workStatus: z.nullish(userWorkStatus),
+  needsYouKind: z.nullish(factoryNeedsYouKind),
+  factoryStage: z.nullish(factoryPublicStage),
   at: z.optional(z.iso.datetime()),
   taskTitle: z.nullish(z.string()),
   unread: z.boolean(),
@@ -47,11 +83,38 @@ export const directory = z.pipe(
     cursor,
     items: items
       .filter((row) => row.kind === 'run')
-      .map(({ kind: _kind, id, ...item }) => ({ ...item, directoryId: id })),
+      .map(({ kind: _kind, id, workStatus, ...item }) => ({
+        ...item,
+        directoryId: id,
+        workStatus: workStatus ?? LEGACY_WORK_STATUS[item.state],
+      })),
   })),
 )
-export type ThreadRow = z.infer<typeof directory>['items'][number]
-export type Cursor = z.infer<typeof directory>['cursor']
+export type DirectoryPage = z.infer<typeof directory>
+export type ThreadRow = DirectoryPage['items'][number]
+export type Cursor = DirectoryPage['cursor']
+
+// Backend directoryInput is z.strictObject: map workStatus to supported fields without sending unknown keys.
+export function directoryQuery(cursor: Cursor, filters?: DirectoryFilters) {
+  const input: Record<string, unknown> = {}
+  if (filters) {
+    if (filters.search !== undefined) input.search = filters.search
+    if (filters.pullState !== undefined) input.pullState = filters.pullState
+    if (filters.botId) input.botId = filters.botId
+    if (filters.state !== undefined) input.state = filters.state
+    if (filters.archived !== undefined) input.archived = filters.archived
+    if (filters.workStatus === 'archived') input.archived = true
+    else if (filters.workStatus && filters.workStatus !== 'all')
+      input.state = WORK_STATUS_TO_STATE[filters.workStatus]
+  }
+  if (cursor) input.cursor = cursor
+  return input
+}
+
+export function applyDirectoryScope(page: DirectoryPage, archivedOnly: boolean): DirectoryPage {
+  if (!archivedOnly) return page
+  return { ...page, items: page.items.map((item) => ({ ...item, workStatus: 'archived' })) }
+}
 export const zone = z.object({
   timeZone: z.nullable(z.string()),
   source: z.enum(['auto', 'manual']),

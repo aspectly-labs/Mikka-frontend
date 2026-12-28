@@ -13,12 +13,13 @@ beforeAll(async () => {
   await i18n.changeLanguage('zh-CN')
 })
 
-function createFixture(overrides?: { dark?: boolean }) {
+function createFixture(overrides?: { dark?: boolean; omitSelectFactory?: boolean }) {
   const createThread = vi.fn()
   const toggleSidebar = vi.fn()
   const toggleTheme = vi.fn()
   const openSettings = vi.fn()
   const openView = vi.fn()
+  const selectFactory = vi.fn<(botId: string) => void>()
   const openSettingsSection = vi.fn<(section: CommandSettingsSectionId) => void>()
 
   const items = commandRegistry({
@@ -28,6 +29,7 @@ function createFixture(overrides?: { dark?: boolean }) {
       toggleTheme,
       openSettings,
       openView,
+      ...(overrides?.omitSelectFactory ? {} : { selectFactory }),
       openSettingsSection,
     },
     shortcuts: {
@@ -66,6 +68,7 @@ function createFixture(overrides?: { dark?: boolean }) {
       toggleTheme,
       openSettings,
       openView,
+      selectFactory,
       openSettingsSection,
     },
   }
@@ -144,10 +147,14 @@ describe('commandRegistry', () => {
     expect(spies.openSettingsSection).toHaveBeenCalledWith('skills-mcp')
 
     byId.get('bot:00000000-0000-4000-8000-000000000001')?.run()
-    expect(spies.openView).toHaveBeenCalledWith('home')
+    expect(spies.selectFactory).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001')
 
     byId.get('bot:00000000-0000-4000-8000-000000000002')?.run()
-    expect(spies.openView).toHaveBeenCalledWith('bot:00000000-0000-4000-8000-000000000002')
+    expect(spies.selectFactory).toHaveBeenLastCalledWith('00000000-0000-4000-8000-000000000002')
+
+    const fallback = createFixture({ omitSelectFactory: true })
+    fallback.items.find((item) => item.id === 'bot:00000000-0000-4000-8000-000000000001')?.run()
+    expect(fallback.spies.openView).toHaveBeenCalledWith('new')
 
     byId.get('thread:00000000-0000-4000-8000-000000000012')?.run()
     expect(spies.openView).toHaveBeenLastCalledWith('thread:00000000-0000-4000-8000-000000000012')

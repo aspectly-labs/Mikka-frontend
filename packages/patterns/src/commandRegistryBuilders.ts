@@ -65,6 +65,7 @@ export type CommandRegistryContext = {
     toggleTheme: () => void
     openSettings: () => void
     openView: (view: string) => void
+    selectFactory?: (botId: string) => void
     openSettingsSection: (section: CommandSettingsSectionId) => void
   }
   shortcuts?: Partial<Record<ShortcutAction, string>>
@@ -271,9 +272,12 @@ export function buildRecentCommands({
         'recent',
         bot.name,
         'bot',
-        ['bot', 'chat', bot.name],
-        () => actions.openView(viewId),
-        bot.coordinator ? t('Main Bot') : 'Bot',
+        ['bot', 'factory', '工厂', 'chat', bot.name],
+        () => {
+          if (actions.selectFactory) actions.selectFactory(bot.id)
+          else actions.openView('new')
+        },
+        bot.coordinator ? t('Default factory') : t('Factory'),
       ),
     )
   }

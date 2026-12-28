@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { onDesktopThreadClick, updateDesktopTray, type DesktopMenuCommand } from '@mikka/client'
+import { useEffect, useRef, useState } from 'react'
+import { onDesktopThreadClick, updateDesktopTray, type Bot, type DesktopMenuCommand } from '@mikka/client'
 import { matchesShortcut, SHORTCUT_ACTIONS, type PersonalPreferencesController } from './controls'
 
 export type DesktopMenuContext = {
@@ -15,6 +15,48 @@ export type DesktopMenuContext = {
   openDevices: () => void
   historyBack: () => void
   historyForward: () => void
+}
+
+export function readStorage(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    // boundary-fallback: browser localStorage can throw when storage is disabled or blocked
+    return null
+  }
+}
+
+export function writeStorage(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
+  }
+}
+
+export function useSidebarPreference(scope: string, narrow: boolean, openNav: () => void) {
+  const sidebarButton = useRef<HTMLButtonElement>(null)
+  const [sidebar, setSidebar] = useState(() => readStorage(scope + ':sidebar') !== 'closed')
+  function toggleSidebar() {
+    if (narrow) return openNav()
+    if (document.activeElement === sidebarButton.current)
+      requestAnimationFrame(() => sidebarButton.current?.focus())
+    setSidebar(!sidebar)
+    writeStorage(scope + ':sidebar', sidebar ? 'closed' : 'open')
+  }
+  return { sidebar, toggleSidebar, sidebarButton }
+}
+
+export function useActiveFactory(scope: string, list: Bot[], homeBot?: Bot) {
+  const [stored, setStored] = useState(() => readStorage(scope + ':factory') || 'all')
+  const activeFactoryId = stored !== 'all' && list.some((b) => b.id === stored) ? stored : 'all'
+  const activeFactoryBot = list.find((b) => b.id === activeFactoryId) ?? homeBot
+  const setActiveFactoryId = (next: string) => {
+    setStored(next)
+    writeStorage(scope + ':factory', next === 'all' ? null : next)
+  }
+  return { activeFactoryId, activeFactoryBot, setActiveFactoryId }
 }
 
 export function canonicalView(id: string, homeBotView?: string) {

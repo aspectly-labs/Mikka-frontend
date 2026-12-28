@@ -1018,7 +1018,7 @@ test('Factory does not label a working Bot as having replied', async ({ page }) 
     botFlow: { stage: 'triage', stages: ['triage'], workStatus: 'working' },
     botItems: [{ position: 0, from: 'person', text: 'How can I switch themes?', tools: [], createdAt: ISO }],
   })
-  await page.goto('/')
+  await page.goto('/?view=home')
   const flow = page.locator('[data-slot="factory-flow-bar"]')
   await expect(flow).toHaveAttribute('data-outcome', 'pending')
   await expect(flow.locator('[aria-current="step"]')).toHaveAttribute('data-stage-state', 'active')
@@ -1052,7 +1052,7 @@ test('Wave 3 Test 2: Warp Factory Q&A convergence renders 已回复 + 分诊 →
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // Part A: BotChat convergence strip
-  await page.goto('/')
+  await page.goto('/?view=home')
   const botStrip = page.locator('[data-slot="factory-flow-bar"]')
   await expect(botStrip).toBeVisible()
   await expect(botStrip).toHaveAttribute('data-source', 'server')
@@ -1120,7 +1120,7 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
     ],
   })
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/')
+  await page.goto('/?view=home')
 
   // Part A: BotChat multi-tool Disclosure trace (click + Enter/Space keyboard toggle)
   const trace = page.locator('[data-slot="tool-trace"]')

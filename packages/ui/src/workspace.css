@@ -170,13 +170,13 @@
   @apply bg-background text-foreground;
 }
 .nav-row [data-state='working'] {
-  @apply text-status-success;
-}
-.nav-row [data-state='waiting'] {
   @apply text-status-working;
 }
-.nav-row [data-state='failed'] {
+.nav-row [data-state='needs_you'] {
   @apply text-status-attention;
+}
+.nav-row [data-state='blocked'] {
+  @apply text-destructive;
 }
 .nav-row .btn[data-variant='row'] {
   @apply px-2 py-1.5 hover:bg-background;

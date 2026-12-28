@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { isDesktop } from '@mikka/client'
+import { isDesktop, type Bot } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { Button, Input, Modal } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
@@ -23,7 +23,7 @@ export function WorkspaceHeader({ scope, ctrl }: { scope: string; ctrl: Workspac
     !isDesktop() &&
     active === 'new' &&
     !recent &&
-    tabs.every((id) => id === 'home' || id === 'new')
+    tabs.every((id) => id === 'new')
   return (
     <>
       {!compact && (
@@ -107,6 +107,7 @@ export function WorkspaceModals({
           toggleTheme={ctrl.toggleTheme}
           openSettings={() => void ctrl.select('settings')}
           openView={ctrl.select}
+          selectFactory={ctrl.selectFactory}
           openSettingsSection={ctrl.openSettingsSection}
         />
       )}
@@ -151,11 +152,16 @@ export function WorkspaceModals({
           workspace={ctrl.workspace}
           environments={ctrl.envs}
           close={ctrl.close}
-          done={(botId) => {
+          done={(created) => {
+            if (created) {
+              ctrl.client.setQueryData<Bot[]>([scope, 'bots'], (prev) =>
+                prev ? (prev.some((b) => b.id === created.id) ? prev : [...prev, created]) : [created],
+              )
+              ctrl.selectFactory(created.id, created.environmentId)
+            }
             void ctrl.client.invalidateQueries({ queryKey: [scope, 'bots'] })
             void ctrl.client.invalidateQueries({ queryKey: [scope, 'environments'] })
             ctrl.close()
-            if (botId) ctrl.select('bot:' + botId)
           }}
         />
       )}

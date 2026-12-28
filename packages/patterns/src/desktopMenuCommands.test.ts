@@ -219,3 +219,41 @@ describe('reloadOrUpdate (HTTP 426 CTA)', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('readStorage / writeStorage boundary fallbacks', () => {
+  it('reads, writes, removes keys and degrades safely when localStorage throws', async () => {
+    const { readStorage, writeStorage } = await import('./desktopMenuCommands')
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value)
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+    })
+
+    expect(readStorage('scope:factory')).toBeNull()
+    writeStorage('scope:factory', 'bot-1')
+    expect(readStorage('scope:factory')).toBe('bot-1')
+    writeStorage('scope:factory', null)
+    expect(readStorage('scope:factory')).toBeNull()
+
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('quota')
+      },
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    expect(readStorage('scope:factory')).toBeNull()
+    expect(() => writeStorage('scope:factory', 'bot-1')).not.toThrow()
+    expect(() => writeStorage('scope:factory', null)).not.toThrow()
+    vi.unstubAllGlobals()
+  })
+})

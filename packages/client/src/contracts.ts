@@ -48,6 +48,7 @@ export type ThreadStart = {
   expectedWorkspaceId: string
   requestId: string
   message: string
+  botId?: string | null
   environmentId?: string | null
   machine?: { kind: 'cloud' } | { kind: 'device'; deviceId: string; agentId?: string }
   model?: { id: string; effort?: string }

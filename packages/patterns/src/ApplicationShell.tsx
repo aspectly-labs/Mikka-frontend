@@ -225,17 +225,14 @@ function WorkspaceState({
   return children(drafts, setDrafts, scheduleActions, tabState)
 }
 
-function WorkspaceConversation({
-  scope,
-  account,
-  drafts,
-  ctrl,
-}: {
+type ShellWorkspaceProps = {
   scope: string
   account: Account
   drafts: Drafts
   ctrl: WorkspaceController
-}) {
+}
+
+function WorkspaceConversation({ scope, account, drafts, ctrl }: ShellWorkspaceProps) {
   const { t } = useTranslation('shell')
   function conversation(key: string) {
     return (
@@ -288,14 +285,10 @@ function WorkspaceScreen({
   scheduleActions,
   tabState,
   ctrl,
-}: {
-  scope: string
-  account: Account
+}: ShellWorkspaceProps & {
   preferences: PersonalPreferencesController
-  drafts: Drafts
   scheduleActions: ScheduleActions
   tabState: TabState
-  ctrl: WorkspaceController
 }) {
   const { active } = ctrl
   if (tabState.resource?.directoryId)
@@ -327,7 +320,16 @@ function WorkspaceScreen({
     open: ctrl.select,
   }
   if (active === 'new' || active.startsWith('new:'))
-    return <NewThread key={active} account={account} scope={scope} environments={ctrl.envs} editor={editor} />
+    return (
+      <NewThread
+        key={active}
+        account={account}
+        scope={scope}
+        environments={ctrl.envs}
+        activeFactory={ctrl.activeFactoryBot}
+        editor={editor}
+      />
+    )
   if (active === 'tasks' || active === 'automations')
     return (
       <Suspense fallback={LOADING_FALLBACK}>
