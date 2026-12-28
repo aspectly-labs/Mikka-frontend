@@ -13,6 +13,24 @@ Primary references:
 
 Reference UX and behavior, not branding, proprietary assets or an instruction to install external design systems. Respect third-party licenses and redistribution rights.
 
+### Product design in Figma
+
+Use [Mikka in Figma](https://www.figma.com/file/DVpO3mn0OGxORxl6Zp2ROt?locale=en&type=design) as the **only Figma file for Web and Electron product design**. Link the matching frame and state in the handoff. Node IDs belong to their file. If a state is missing, record the gap for review. Check design approval and backend support separately.
+
+| Surface | Design references |
+| --- | --- |
+| Workspace | [Home & search](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=3-4439) · [Desktop tabs](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=10-372) · [Command palette](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=10-2120) · [Dark desktop](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=37-11054) |
+| New Thread | [New thread](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=10-7) · [Ready to send](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=10-202) · [Machine](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=10-828) · [Model](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=10-1260) · [Context](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=10-1488) |
+| Thread states | [Thread](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-49764) · [Working](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-49992) · [Interrupted](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-53258) |
+| Thread tools | [Terminal](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=13-1343) · [Machine](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=13-2926) |
+| Bot and work | [Bot chat (Captain in the reference)](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=14-1293) · [Board](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=15-392) · [Review](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=15-11097) · [Automations](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=3-4444) |
+| Settings | [General (12:7)](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-7) · [General (12:714)](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-714) · [Models](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-11418) · [GitHub](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-23295) · [Cloud credentials](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-29070) |
+| Sign-in and devices | [Sign in](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=20-125) · [Devices](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-12430) · [Pair](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-12759) · [Review pairing](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=12-13050) · [Pair another computer](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=22-1540) |
+| Shared components | [Components](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=3-4459) · [Kbd row](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=6-4390) · [Kbd instance](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=6-4392) |
+| Shared layout | [Workspace sidebar](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=9-227) · [Settings sidebar](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=9-332) · [New Thread composer](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=9-664) · [Thread composer](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=9-709) · [Desktop tabs](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=9-741) |
+
+Page 22, [Mikka Web 实跑对照](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=85-4464), pairs the Capy reference on the left with the running Mikka Web build on the right. Use these captures only to spot differences, as in the [Automations comparison](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt?node-id=85-4523). Use the approved design frame as the visual baseline.
+
 ## 2. Visual system
 
 - Single shadcn semantic CSS-variable contract with Tailwind CSS. UI SDK is the interaction primitive system; tokens are independent of it. Do not use a second global CSS theme/variable convention.
