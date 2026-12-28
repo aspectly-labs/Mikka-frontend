@@ -13,7 +13,7 @@ export function workspaceLinkTarget(account: Account, id: string | undefined, dr
   if (id === account.workspace.id) return 'current'
   if (
     Object.values(drafts).some(
-      (d) => d.text || d.image || d.pendingStart || d.pendingDispatch || d.awaitingReceipt,
+      (d) => d.text || d.image || d.pendingStart || (d.taskDispatch && d.taskDispatch.state !== 'confirmed'),
     )
   )
     return 'draft'

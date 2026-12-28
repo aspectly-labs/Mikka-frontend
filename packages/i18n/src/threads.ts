@@ -1,4 +1,5 @@
 export const threads = {
+  'New thread': '新建线程',
   'Ask anything…': '说说你想问什么或做什么…',
   'Thread creation is unconfirmed.': '线程创建结果待确认',
   'Retry creation': '重试创建',
@@ -49,7 +50,7 @@ export const threads = {
   'Dispatch is unconfirmed.': '派发结果待确认',
   'Check receipt': '查询回执',
   'Retry dispatch': '重试派发',
-  'Edit as a new task': '作为新任务编辑',
+  'Dispatch another task': '派发另一项任务',
   'Submitted {{identifier}}': '已提交{{identifier}}',
   'View bot reply': '查看 Bot 回复',
   Tasks: '任务',

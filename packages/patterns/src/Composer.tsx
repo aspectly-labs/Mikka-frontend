@@ -3,7 +3,7 @@ import { useContext, useState, useRef, useMemo, useSyncExternalStore, type React
 import { onlineManager } from '@tanstack/react-query'
 import { ImagePicker, KbdGroup, MessageInput, Button } from '@mikka/ui'
 import { ArrowUp, AtSign, ImagePlus, Square, X, Slash, type LucideIcon } from 'lucide-react'
-import type { Bot, Submission, Command, ThreadStart } from '@mikka/client'
+import { ApiError, type Bot, type Submission, type Command, type ThreadStart } from '@mikka/client'
 import { messageKeys, SendKeyContext, shortcutHint } from './usePersonalPreferences'
 import { Icon, Logo } from './controls'
 
@@ -29,19 +29,29 @@ export function getComposerCharCount(length: number): ComposerCharCount | null {
 
 type Extras = Pick<Submission, 'image' | 'mentions'>
 type MentionItem = NonNullable<Submission['mentions']>[number]
+export type PendingDispatch = { state: 'pending' | 'accepted'; input: Submission }
 export type Draft = Extras & {
   text: string
   submissionId?: string
   environmentId?: string
   dispatchAgent?: NonNullable<Submission['dispatch']>['agent']
-  pendingDispatch?: Submission
-  awaitingReceipt?: boolean
+  taskDispatch?: PendingDispatch | { state: 'confirmed'; identifier: string; botId: string }
   machineId?: string
   agentId?: string
   model?: ThreadStart['model']
   repositoryKey?: string
   pendingStart?: ThreadStart
   createdThreadId?: string
+}
+
+// Only a definitive rejection of the initial request allows editing the draft.
+export function submissionRejected(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    ![408, 429].includes(error.status)
+  )
 }
 
 function shiftMentions(text: string, next: string, caret: number, mentions: MentionItem[]): MentionItem[] {

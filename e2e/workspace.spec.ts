@@ -809,6 +809,7 @@ test.describe('English composer', () => {
     await page.goto('/?view=new')
     const composer = page.locator('[data-slot="composer"]')
     const input = composer.getByRole('textbox')
+    await expect(page.getByRole('heading', { level: 1, name: 'New thread' })).toHaveClass('sr-only')
     await expect(input).toHaveAccessibleName('Message')
     await expect(input).toHaveAttribute('placeholder', 'Ask anything…')
     await expect(composer.getByLabel('Environment')).toHaveText('Default environment')
@@ -830,6 +831,7 @@ test.describe('English composer', () => {
       Object.defineProperty(navigator, 'language', { value: 'zh-CN' })
       window.dispatchEvent(new Event('languagechange'))
     })
+    await expect(page.getByRole('heading', { level: 1, name: '新建线程' })).toHaveClass('sr-only')
     await expect(input).toHaveAccessibleName('消息')
     await expect(input).toHaveValue('Check this change & 保留草稿')
     await expect(composer.getByLabel('执行机器')).toHaveText('开发机')
@@ -1105,13 +1107,16 @@ test('a denied task dispatch keeps the original intent until the user edits it',
   await input.fill('校验发布记录')
   await button(page, '发送').click()
   await expect(page.getByRole('alert')).toContainText('denied-task')
-  await expect(input).not.toBeEditable()
-  await button(page, '作为新任务编辑').click()
+  await expect(input).toBeEditable()
   await expect(input).toHaveValue('校验发布记录')
+  await button(page, '发送').click()
+  await expect.poll(() => attempts.length).toBe(2)
+  await expect(input).toBeEditable()
+  expect(attempts[1].headers()['idempotency-key']).toBe(attempts[0].headers()['idempotency-key'])
   await input.fill('校验发布记录和标签')
   await button(page, '发送').click()
   await expect(page.getByRole('alert')).toContainText('denied-task')
-  expect(attempts).toHaveLength(2)
+  expect(attempts).toHaveLength(3)
   expect(attempts[0].postDataJSON().clientContext).toMatchObject({
     botId: bot.id,
     taskCommand: {
@@ -1122,9 +1127,69 @@ test('a denied task dispatch keeps the original intent until the user edits it',
     },
     taskDestination: { kind: 'cloud' },
   })
-  expect(attempts[1].headers()['idempotency-key']).not.toBe(attempts[0].headers()['idempotency-key'])
+  expect(attempts[2].headers()['idempotency-key']).not.toBe(attempts[0].headers()['idempotency-key'])
   expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
   expect(actions).not.toContain('agents.startThread')
+})
+
+test('a dispatch confirmed while collapsed keeps the original task and Bot across tabs', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const gate = deferred()
+  const submissions: Request[] = []
+  const lookups: unknown[] = []
+  await page.route('**/mikka/api/agents**', async (route) => {
+    submissions.push(route.request())
+    await gate.promise
+    return route.fulfill({ status: 202, json: { sessionId: id, deliveryId: directoryId } })
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'issues.getDispatchedTaskReceipt') return route.fallback()
+    lookups.push(args)
+    const result = {
+      version: 1,
+      identifier: 'TEST-99',
+      taskId: id,
+      dispatch: { sourceEventId: directoryId, botId: bot.id },
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/?view=tasks')
+  const toggle = button(page, '创建并派发')
+  const input = page.getByLabel('消息', { exact: true })
+  await toggle.click()
+  await input.fill('只派发一次')
+  await button(page, '发送').click()
+  await expect.poll(() => submissions.length).toBe(1)
+  await toggle.click()
+  await expect(input).toBeHidden()
+  await toggle.click()
+  await expect(input).toHaveValue('只派发一次')
+  await expect(input).not.toBeEditable()
+  await expect(button(page, '发送')).toBeDisabled()
+  await toggle.click()
+  await expect(input).toBeHidden()
+  const lists = () => actions.filter((action) => action === 'issues.listWorkspaceTaskPage').length
+  const before = lists()
+  gate.resolve()
+  await expect.poll(lists).toBeGreaterThan(before)
+  await toggle.click()
+  const receipt = page.getByText(/已提交TEST-99/)
+  await expect(receipt).toBeVisible()
+  await expect(input).toBeHidden()
+  await button(page, '查看 Bot 回复').click()
+  await expect(page).toHaveURL('/?view=bot%3A' + bot.id)
+  await page.goBack()
+  await expect(receipt).toBeVisible()
+  await button(page, '派发另一项任务').click()
+  await expect(receipt).toBeHidden()
+  await expect(input).toHaveValue('')
+  await expect(button(page, '发送')).toBeDisabled()
+  expect(submissions).toHaveLength(1)
+  const requestId = submissions[0].headers()['idempotency-key']
+  expect(requestId).toBeTruthy()
+  expect(submissions[0].headers()['x-mikka-submission-id']).toBe(requestId)
+  expect(lookups).toEqual([[{ workspaceId: workspace.id, botId: bot.id, requestId }]])
 })
 
 test('an accepted dispatch keeps its draft until the original receipt is confirmed', async ({ page }) => {
@@ -1148,6 +1213,7 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
     expect(args).toEqual([{ workspaceId: workspace.id, botId: bot.id, requestId: submissions[0] }])
     reads++
     if (reads === 2) return route.fulfill({ status: 503 })
+    if (reads === 3) return route.fulfill({ status: 403, headers: { 'x-request-id': 'denied-receipt' } })
     const result =
       reads === 1
         ? null
@@ -1193,6 +1259,10 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
     },
   })
   await expect(button(page, '查询回执')).toBeVisible()
+  await expect(button(page, '作为新任务编辑')).toHaveCount(0)
+  await expect(button(page, '派发另一项任务')).toHaveCount(0)
+  await expect(button(page, '重试派发')).toHaveCount(0)
+  await expect(button(page, '发送')).toBeDisabled()
   await expect(page.getByText(/已提交/)).toHaveCount(0)
   await page
     .getByRole('navigation', { name: '工作区', exact: true })
@@ -1204,9 +1274,18 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await button(page, '查询回执').click()
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(input).toHaveValue('核对构建结果')
+  await expect(input).not.toBeEditable()
+  await expect(button(page, '作为新任务编辑')).toHaveCount(0)
+  await expect(button(page, '派发另一项任务')).toHaveCount(0)
+  await button(page, '查询回执').click()
+  await expect(page.getByRole('alert')).toContainText('denied-receipt')
+  await expect(input).not.toBeEditable()
+  await expect(button(page, '重试派发')).toHaveCount(0)
   await button(page, '查询回执').click()
   await expect(page.getByText(/已提交TEST-42/)).toBeVisible()
+  await button(page, '派发另一项任务').click()
   await expect(input).toHaveValue('')
+  expect(reads).toBe(4)
   expect(submissions[0]).toBeTruthy()
   expect(submissions).toEqual([submissions[0], submissions[0]])
 })

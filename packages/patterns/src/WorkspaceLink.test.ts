@@ -24,6 +24,12 @@ it('does not discard a draft or pending send when following a workspace link', (
   const drafts = { home: { text: 'Unsent' } }
   expect(workspaceLinkTarget(account, current.id, drafts)).toBe('current')
   expect(workspaceLinkTarget(account, team.id, drafts)).toBe('draft')
-  expect(workspaceLinkTarget(account, team.id, { home: { text: '', awaitingReceipt: true } })).toBe('draft')
+  const input = { id: 'request', botId: 'bot', text: 'Task', workspace: current.id, owner: 'owner' }
+  for (const state of ['pending', 'accepted'] as const)
+    expect(
+      workspaceLinkTarget(account, team.id, { tasks: { text: '', taskDispatch: { state, input } } }),
+    ).toBe('draft')
+  const taskDispatch = { state: 'confirmed' as const, identifier: 'TEST-42', botId: 'bot' }
+  expect(workspaceLinkTarget(account, team.id, { tasks: { text: '', taskDispatch } })).toBe('switch')
   expect(workspaceLinkTarget(account, team.id, { home: { text: '' } })).toBe('switch')
 })

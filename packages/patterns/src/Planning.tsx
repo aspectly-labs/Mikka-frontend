@@ -53,7 +53,7 @@ type PlanningProps = StartProps & {
 
 export function Planning({ bots, bot, automation, scope, account, environments, editor }: PlanningProps) {
   const { t } = useTranslation('threads')
-  const [dispatch, setDispatch] = useState(!!editor.draft.text)
+  const [dispatch, setDispatch] = useState(!!editor.draft.text || !!editor.draft.taskDispatch)
   const [create, setCreate] = useState(false)
   return (
     <div
@@ -65,7 +65,7 @@ export function Planning({ bots, bot, automation, scope, account, environments, 
           <h1 className="text-xl font-semibold">{automation ? t('Automations') : t('Tasks')}</h1>
           <div className="flex flex-wrap items-center gap-2">
             {!automation && (
-              <Button variant="outline" aria-pressed={dispatch} onClick={() => setDispatch(!dispatch)}>
+              <Button variant="outline" aria-expanded={dispatch} onClick={() => setDispatch(!dispatch)}>
                 {t('Create and dispatch')}
               </Button>
             )}

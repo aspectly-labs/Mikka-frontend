@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, ApiError, type ThreadStart } from '@mikka/client'
+import { api, type ThreadStart } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { Composer, useComposerOnline, type Draft } from './Composer'
+import { Composer, submissionRejected, useComposerOnline, type Draft } from './Composer'
 import { useThreadPickers, type StartProps } from './NewThreadPickers'
 import { Notice } from './controls'
 
@@ -27,15 +27,7 @@ export function NewThread(props: StartProps) {
       void client.invalidateQueries({ queryKey: [scope, 'directory'] })
     },
     onError: (error, { input, replay }) => {
-      // A rejection of a replay cannot rule out a previously accepted request.
-      if (replay) return
-      if (
-        error instanceof ApiError &&
-        error.status >= 400 &&
-        error.status < 500 &&
-        ![408, 429].includes(error.status)
-      )
-        update({ pendingStart: undefined }, input.requestId)
+      if (!replay && submissionRejected(error)) update({ pendingStart: undefined }, input.requestId)
     },
   })
   function change(patch: Partial<Draft>) {
@@ -65,6 +57,7 @@ export function NewThread(props: StartProps) {
   }
   return (
     <div className="h-full overflow-y-auto">
+      <h1 className="sr-only">{t('New thread')}</h1>
       <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center gap-3 px-4 py-8 sm:px-7">
         <Composer
           online={online}
