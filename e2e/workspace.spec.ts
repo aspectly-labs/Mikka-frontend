@@ -4041,3 +4041,48 @@ test('live ticket 403 revocation triggers refresh([]) and clears revoked thread 
   await expect(nav.getByText('校对文档', { exact: true })).toHaveCount(0)
   expect(ticket403Calls).toBe(1)
 })
+
+test('Composio settings lets the owner reconnect using provider-hosted fields', async ({ page }) => {
+  await mockWorkspace(page)
+  const token = 'coi_' + 'Q'.repeat(43)
+  await page.route('**/mikka/api/integrations/composio/catalog', (r) =>
+    r.fulfill({
+      json: { configured: true, apps: [{ id: 'fixture_app', name: 'Notebook', connect: 'credentials' }] },
+    }),
+  )
+  await page.route('**/mikka/api/integrations/composio/catalog/fixture_app', (r) =>
+    r.fulfill({ json: { auth: { kind: 'credentials', schemes: ['API_KEY', 'BASIC'] } } }),
+  )
+  await page.route('**/mikka/api/integrations/composio', (r) =>
+    r.fulfill({
+      json: {
+        accounts: [
+          {
+            id: 'ca-existing',
+            toolkit: 'fixture_app',
+            alias: 'Work Notebook',
+            status: 'ACTIVE',
+            enabled: true,
+          },
+        ],
+      },
+    }),
+  )
+  const posts: unknown[] = []
+  await page.route('**/mikka/api/integrations/composio/connect/intent', (r) => {
+    posts.push(r.request().postDataJSON())
+    return r.fulfill({ json: { token } })
+  })
+  await page.route('**/mikka/api/integrations/composio/connect?*', (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<title>Authorized Mikka handoff</title>' }),
+  )
+  await page.goto('/settings?section=integrations')
+  await page.getByLabel('选择要连接的应用').selectOption('fixture_app')
+  await page.getByLabel('连接方式').selectOption('BASIC')
+  await expect(page.locator('input[type=password]')).toHaveCount(0)
+  await page.getByRole('button', { name: '重新连接 Work Notebook' }).click()
+  await expect(page).toHaveURL(
+    (u) => u.pathname.endsWith('/integrations/composio/connect') && u.searchParams.get('intent') === token,
+  )
+  expect(posts).toEqual([{ accountId: 'ca-existing', scheme: 'BASIC' }])
+})

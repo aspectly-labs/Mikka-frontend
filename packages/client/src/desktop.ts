@@ -36,6 +36,8 @@ type Preload = {
     runtime: 'electron'
     serverUrl: string
     openExternal(url: string): Promise<void>
+    prepareReturn(state: string): Promise<string>
+    onReturn(listener: (event: { state: string; result: string }) => void): () => void
     onMenuCommand?(listener: (command: unknown) => void): () => void
   }
   tray?: {
@@ -92,6 +94,48 @@ export function serverLink(path: string) {
     throw new ApiError(400, 'invalid_server_address')
   if (selected) link.pathname = link.pathname.replace(/^\/mikka(?=\/|$)/, target.pathname.replace(/\/$/, ''))
   return link.href
+}
+
+let hostedReturnPending = false
+
+/** Desktop only opens the signed-in Mikka server. The system browser performs the provider handoff. */
+export async function openHostedConnection(
+  start: (loopback?: { returnTo: string; returnState: string }) => Promise<{ token: string }>,
+) {
+  const address = (token: string) =>
+    serverLink('/mikka/api/integrations/composio/connect?intent=' + encodeURIComponent(token))
+  if (!isDesktop()) {
+    location.assign(address((await start()).token))
+    return
+  }
+  if (hostedReturnPending) throw new Error('另一个连接正在等待浏览器返回。')
+  hostedReturnPending = true
+  try {
+    const app = desktopApp()
+    const bytes = crypto.getRandomValues(new Uint8Array(32))
+    const returnState = btoa(String.fromCharCode(...bytes))
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+      .replace(/=+$/, '')
+    const returnTo = await app.prepareReturn(returnState)
+    const { token } = await start({ returnTo, returnState })
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: unknown) => {
+        clearTimeout(timer)
+        unsubscribe()
+        if (error) reject(error)
+        else resolve()
+      }
+      const unsubscribe = app.onReturn(({ state, result }) => {
+        if (state === returnState)
+          finish(result === 'connected' ? undefined : new Error('连接未完成，请重试。'))
+      })
+      const timer = setTimeout(() => finish(new Error('连接已超时，请重试。')), 10 * 60_000)
+      void app.openExternal(address(token)).catch(finish)
+    })
+  } finally {
+    hostedReturnPending = false
+  }
 }
 
 export function serverControls() {

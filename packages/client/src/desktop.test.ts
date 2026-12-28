@@ -7,6 +7,7 @@ import {
   localDeviceSetup,
   serverControls,
   openDesktopIntegration,
+  openHostedConnection,
   serverLink,
   browserSignIn,
   watchWorkspace,
@@ -564,4 +565,42 @@ it('uses discovery only for a different sign-in target, including the built-in s
   })
   expect(server.probe).toHaveBeenCalledWith(current.url)
   expect(request).not.toHaveBeenCalled()
+})
+
+it('credential flow opens the selected Mikka, serializes native return listeners and ignores other events', async () => {
+  install({})
+  const token = 'coi_' + 'p'.repeat(43),
+    returnTo = 'http://127.0.0.1:46531/return'
+  let returnState = '',
+    listener: (e: { state: string; result: string }) => void = () => {}
+  const unsubscribe = vi.fn(),
+    openExternal = vi.fn(async () => {})
+  const app = {
+    serverUrl: 'https://mikka.example.test/custom',
+    prepareReturn: async (state: string) => {
+      returnState = state
+      return returnTo
+    },
+    onReturn: (callback: typeof listener) => {
+      listener = callback
+      return unsubscribe
+    },
+    openExternal,
+  }
+  vi.stubGlobal('window', { mikka: { app } })
+  const start = vi.fn(async () => ({ token }))
+  const run = openHostedConnection(start)
+  await vi.waitFor(() =>
+    expect(openExternal).toHaveBeenCalledWith(
+      'https://mikka.example.test/custom/api/integrations/composio/connect?intent=' + token,
+    ),
+  )
+  expect(returnState).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(start).toHaveBeenCalledWith({ returnState, returnTo })
+  await expect(openHostedConnection(start)).rejects.toThrow('正在等待')
+  listener({ state: 'another-attempt', result: 'connected' })
+  expect(unsubscribe).not.toHaveBeenCalled()
+  listener({ state: returnState, result: 'connected' })
+  await run
+  expect(unsubscribe).toHaveBeenCalledTimes(1)
 })

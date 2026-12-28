@@ -19,6 +19,7 @@ export {
   isDesktop,
   serverLink,
   openDesktopIntegration,
+  openHostedConnection,
   browserLogin,
   browserSignIn,
   type Provider,

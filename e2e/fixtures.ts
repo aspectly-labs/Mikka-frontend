@@ -607,6 +607,10 @@ export function createWave2FixtureState(opts: {
       }
     }
 
+    if (path.endsWith('/integrations/composio/catalog') && method === 'GET') {
+      await fulfill(route, { configured: false, apps: [], popular: [], latest: [], categories: [] })
+      return true
+    }
     if (path.endsWith('/integrations/github') && method === 'GET') {
       await fulfill(route, github)
       return true

@@ -12,6 +12,7 @@ import {
 import { Button } from '@mikka/ui'
 import { ExternalLink } from 'lucide-react'
 import { Notice } from '../controls'
+import { HostedConnections } from './HostedConnections'
 import { CardList, renderConfirmModal, Row, useAction } from './shared'
 
 type Mut<T> = { isPending: boolean; mutate: (arg: T) => void }
@@ -297,6 +298,7 @@ export function IntegrationsPanel({
         )}
         {renderSlackRow(slack, slackMut, setConfirmSlackUninstall, handoff, outcome)}
         {renderLinearRow(linear, linearConnect, linearDisconnect)}
+        <HostedConnections scope={scope} />
       </CardList>
 
       {slackIntent && (

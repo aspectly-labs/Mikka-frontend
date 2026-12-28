@@ -44,6 +44,47 @@ const botInstructionsPath = (botId: string, workspaceId: string) =>
 
 // Wave 2 — Personal Settings, Bot CRUD, Connections, Billing/Usage, Members, Skills & MCP
 export const settingsApi = {
+  connectionCatalog: (signal: AbortSignal) =>
+    rest(
+      z.object({
+        configured: z.boolean(),
+        apps: z.array(z.object({ id: z.string(), name: z.string(), connect: z.string() })),
+      }),
+      'integrations/composio/catalog',
+      { signal },
+    ),
+  connectionSchemes: (toolkit: string, signal: AbortSignal) =>
+    rest(
+      z.object({ auth: z.object({ kind: z.string(), schemes: z.array(z.string()) }) }),
+      'integrations/composio/catalog/' + encodeURIComponent(toolkit),
+      { signal },
+    ),
+  connectedAccounts: (signal: AbortSignal) =>
+    rest(
+      z.object({
+        accounts: z.array(
+          z.object({
+            id: z.string(),
+            toolkit: z.string(),
+            alias: z.nullable(z.string()),
+            status: z.string(),
+            enabled: z.boolean(),
+          }),
+        ),
+      }),
+      'integrations/composio',
+      { signal },
+    ),
+  hostedConnection: (
+    input: { toolkit: string } | { accountId: string },
+    scheme: string,
+    loopback?: { returnTo: string; returnState: string },
+  ) =>
+    rest(
+      z.object({ token: z.string().check(z.regex(/^coi_[A-Za-z0-9_-]{43}$/)) }),
+      'integrations/composio/connect/intent',
+      { body: { ...input, scheme, loopback } },
+    ),
   listAccessTokens: (workspaceId: string, signal: AbortSignal) =>
     rpc(z.array(z.object(accessToken)), 'tokens.listAccessTokens', [workspaceId], signal),
   createAccessToken: (
