@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import {
   watchWorkspace,
+  type Account,
   type Connection,
   type Chat,
   type Detail,
@@ -206,17 +207,35 @@ export function refreshWorkspaceQueries(
 
 export function useWorkspaceLiveSync(
   scope: string,
-  workspace: string,
+  account: Account,
   client: QueryClient,
   connect: (status: Connection) => void,
 ) {
-  useEffect(
-    () =>
-      watchWorkspace(
-        workspace,
-        (events) => void refreshWorkspaceQueries(client, scope, workspace, events),
-        connect,
-      ),
-    [workspace, scope, client, connect],
-  )
+  const workspace = account.workspace.id
+  const home = account.accounts[0].choices.find((choice) => choice.kind === 'personal')?.id
+  useEffect(() => {
+    const refreshAccount = () => void client.invalidateQueries({ queryKey: ['account'] })
+    function membership(events: WorkspaceLiveEvent[]) {
+      if (events.some((e) => e.kind === 'workspace_settings' && e.id === home)) refreshAccount()
+    }
+    const stop = watchWorkspace(
+      workspace,
+      (events) => {
+        if (workspace === home) membership(events)
+        void refreshWorkspaceQueries(client, scope, workspace, events)
+      },
+      connect,
+    )
+    // Suspended members only get the personal notification. Recheck access missed during a team handshake.
+    const stopHome =
+      home && home !== workspace
+        ? watchWorkspace(home, membership, (status) => {
+            if (status === 'connected' || status === 'unavailable') refreshAccount()
+          })
+        : undefined
+    return () => {
+      stop()
+      stopHome?.()
+    }
+  }, [workspace, home, scope, client, connect])
 }

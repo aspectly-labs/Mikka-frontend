@@ -314,7 +314,7 @@ export function useWorkspaceController({
   const { sidebar, toggleSidebar } = useSidebarPreference(scope, narrow, () => setModal('nav'))
 
   useReportZone(scope)
-  useWorkspaceLiveSync(scope, workspace, client, connect)
+  useWorkspaceLiveSync(scope, account, client, connect)
 
   const selection = useRef(0)
   useLayoutEffect(
