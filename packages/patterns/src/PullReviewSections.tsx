@@ -1,20 +1,29 @@
 import { useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { api, type PullDetail, type PullReviewThread } from '@mikka/client'
 import { Button, Disclosure, SegmentedControl, Textarea } from '@mikka/ui'
 import { MessageSquare, MessagesSquare, Send } from 'lucide-react'
 import { parseUnifiedDiff } from './diffParsing'
 import { SemanticPill } from './PlanningBadges'
 import * as pull from './PullDiffSections'
-import { PullReviewForm, useRefusableMutation } from './PullReviewForm'
+import { PullRefusalBanner, PullReviewForm, PullStatusBadge, useRefusableMutation } from './PullReviewForm'
 
 export * from './PullDiffSections'
-export { canSubmitPullReview, useRefusableMutation } from './PullReviewForm'
+export {
+  canSubmitPullReview,
+  describePullRefusal,
+  isKnownMergeNoticeCode,
+  PullRefusalBanner,
+  PullStatusBadge,
+  useRefusableMutation,
+} from './PullReviewForm'
 
 function PullThreadHunkPreview({ thread }: { thread: PullReviewThread }) {
+  const { t } = useTranslation('inspector')
   const raw = thread.diffHunk || thread.comments.find((c) => c.diffHunk)?.diffHunk
   if (!raw) return null
   const lines =
-    parseUnifiedDiff(raw, thread.path || '行内讨论')[0]
+    parseUnifiedDiff(raw, thread.path || t('Inline discussion'))[0]
       ?.hunks.at(-1)
       ?.lines.slice(-6) ?? []
   if (!lines.length) return null
@@ -23,7 +32,7 @@ function PullThreadHunkPreview({ thread }: { thread: PullReviewThread }) {
       data-slot="pull-thread-diff-hunk"
       tabIndex={0}
       role="region"
-      aria-label="行内代码上下文"
+      aria-label={t('Inline code context')}
       className="overflow-x-auto rounded-md border bg-muted py-1 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <code>
@@ -68,6 +77,7 @@ type TextReplyFormProps = {
 }
 
 function PullTextReplyForm(p: TextReplyFormProps) {
+  const { t } = useTranslation()
   const [body, setBody] = useState('')
   const action = useRefusableMutation({
     intentFor: () => p.intentKey,
@@ -102,11 +112,11 @@ function PullTextReplyForm(p: TextReplyFormProps) {
         }}
       />
       <div className="flex items-center justify-between gap-2">
-        <pull.PullStatusBadge status={action.status} />
+        <PullStatusBadge status={action.status} />
         <div className="flex items-center gap-1.5">
           {p.onCancel && (
             <Button variant="ghost" disabled={busy} onClick={p.onCancel}>
-              取消
+              {t('Cancel')}
             </Button>
           )}
           <Button variant={p.variant} type="submit" disabled={!body.trim() || busy}>
@@ -115,7 +125,7 @@ function PullTextReplyForm(p: TextReplyFormProps) {
           </Button>
         </div>
       </div>
-      <pull.PullRefusalBanner error={action.mutation.error} refusedCode={action.refusal} />
+      <PullRefusalBanner error={action.mutation.error} refusedCode={action.refusal} />
     </form>
   )
 }
@@ -126,6 +136,7 @@ function ReviewThreadCard(p: {
   thread: PullReviewThread
   onMutated: () => void
 }) {
+  const { t } = useTranslation('inspector')
   const { repo, number, thread, onMutated } = p
   const [replyOpen, setReplyOpen] = useState(false)
   const resolve = useRefusableMutation({
@@ -148,9 +159,9 @@ function ReviewThreadCard(p: {
           {pull.formatThreadLocation(thread)}
         </span>
         <div className="flex shrink-0 items-center gap-1">
-          {thread.isOutdated && <SemanticPill label="已过时" tone="muted" />}
+          {thread.isOutdated && <SemanticPill label={t('Outdated')} tone="muted" />}
           <SemanticPill
-            label={thread.isResolved ? '已解决' : '未解决'}
+            label={thread.isResolved ? t('Resolved') : t('Unresolved')}
             tone={thread.isResolved ? 'success' : 'attention'}
           />
         </div>
@@ -160,7 +171,7 @@ function ReviewThreadCard(p: {
         {thread.comments.map((c) => (
           <div key={c.id} className="flex flex-col gap-0.5 border-l-2 pl-2">
             <div className="flex items-center justify-between gap-2 text-muted-foreground">
-              <span className="truncate font-medium text-foreground">{c.author || '未知用户'}</span>
+              <span className="truncate font-medium text-foreground">{c.author || t('Unknown user')}</span>
               {c.createdAt && (
                 <span className="shrink-0 tabular-nums">{pull.formatPullTimestamp(c.createdAt)}</span>
               )}
@@ -169,24 +180,24 @@ function ReviewThreadCard(p: {
           </div>
         ))}
         {thread.hasMoreComments && (
-          <p className="text-muted-foreground">还有更多回复，请在 GitHub 查看完整记录</p>
+          <p className="text-muted-foreground">{t('More replies available on GitHub')}</p>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <Button variant="ghost" disabled={busy} onClick={toggleReply}>
-          {replyOpen ? '收起回复' : '回复'}
+          {replyOpen ? t('Hide reply') : t('Reply')}
         </Button>
         <Button variant="outline" disabled={busy} onClick={() => resolve.submit(!thread.isResolved)}>
-          {busy ? '更新中…' : thread.isResolved ? '重新打开' : '标记已解决'}
+          {busy ? t('Updating…') : thread.isResolved ? t('Reopen') : t('Resolve')}
         </Button>
       </div>
       {replyOpen && (
         <PullTextReplyForm
           slot="pull-thread-reply-form"
-          ariaLabel="回复行内讨论"
-          placeholder="输入回复内容…"
-          submitLabel="发送回复"
-          pendingLabel="发送中…"
+          ariaLabel={t('Reply to inline discussion')}
+          placeholder={t('Write your reply…', { ns: 'factory' })}
+          submitLabel={t('Send reply')}
+          pendingLabel={t('Sending…')}
           variant="primary"
           intentKey={`reply:${repo}:${number}:${thread.id}`}
           onSubmit={(body, key) => api.replyPullThread({ repo, number, threadId: thread.id, body }, key)}
@@ -194,7 +205,7 @@ function ReviewThreadCard(p: {
           onMutated={onMutated}
         />
       )}
-      <pull.PullRefusalBanner error={resolve.mutation.error} refusedCode={resolve.refusal} />
+      <PullRefusalBanner error={resolve.mutation.error} refusedCode={resolve.refusal} />
     </article>
   )
 }
@@ -206,13 +217,17 @@ export function PullReviewThreadsSection({
   detail: PullDetail
   onMutated: () => void
 }) {
+  const { t } = useTranslation('inspector')
   const [filter, setFilter] = useState<pull.PullReviewFilter>('unresolved')
   const threads = detail.reviewThreads ?? []
   const counts = pull.summarizeReviewThreads(threads)
   const visible = pull.filterReviewThreads(threads, filter)
   const summaryLabel = counts.total
-    ? `行内讨论 · ${counts.unresolved} 未解决 / ${counts.total} 全部`
-    : '行内讨论 · 暂无'
+    ? t('Inline discussions · {{unresolved, number}} unresolved / {{total, number}} total', {
+        unresolved: counts.unresolved,
+        total: counts.total,
+      })
+    : t('Inline discussions · None')
   return (
     <section data-slot="pull-review-threads" className="rounded-xl border bg-card p-1.5">
       <Disclosure
@@ -228,22 +243,24 @@ export function PullReviewThreadsSection({
           {counts.total > 0 && (
             <div className="flex items-center justify-between gap-2">
               <SegmentedControl
-                label="筛选行内讨论"
+                label={t('Filter inline discussions')}
                 value={filter}
                 onValueChange={(next) => {
                   if (next === 'unresolved' || next === 'all') setFilter(next)
                 }}
                 options={[
-                  { value: 'unresolved', label: '未解决' },
-                  { value: 'all', label: '全部' },
+                  { value: 'unresolved', label: t('Unresolved') },
+                  { value: 'all', label: t('All') },
                 ]}
               />
-              {detail.moreReviewThreads && <span className="text-xs text-muted-foreground">部分记录</span>}
+              {detail.moreReviewThreads && (
+                <span className="text-xs text-muted-foreground">{t('Partial list')}</span>
+              )}
             </div>
           )}
           {!visible.length ? (
             <p className="text-xs text-muted-foreground">
-              {counts.total === 0 ? '暂无行内审查讨论' : '当前没有未解决的行内讨论'}
+              {counts.total === 0 ? t('No inline review discussions') : t('No unresolved inline discussions')}
             </p>
           ) : (
             visible.map((thread) => (
@@ -269,18 +286,21 @@ export function PullDiscussionAndReviewSection({
   detail: PullDetail
   onMutated: () => void
 }) {
+  const { t } = useTranslation('inspector')
   const timeline = pull.buildDiscussionTimeline(detail.issueComments, detail.reviews)
   return (
     <section data-slot="pull-discussion" className="flex flex-col gap-3 rounded-xl border bg-card p-3.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
           <MessageSquare aria-hidden="true" />
-          <h3>讨论与审查</h3>
+          <h3>{t('Discussion & reviews')}</h3>
         </div>
-        <span className="text-xs tabular-nums text-muted-foreground">{timeline.length} 条</span>
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {t('{{count, number}} items', { count: timeline.length })}
+        </span>
       </div>
       {!timeline.length ? (
-        <p className="text-xs text-muted-foreground">暂无评论或审查记录</p>
+        <p className="text-xs text-muted-foreground">{t('No comments or reviews yet')}</p>
       ) : (
         <div className="flex flex-col gap-2">
           {timeline.map((item) => (
@@ -307,14 +327,14 @@ export function PullDiscussionAndReviewSection({
       )}
       <PullTextReplyForm
         slot="pull-comment-form"
-        ariaLabel="添加 PR 评论"
-        placeholder="添加讨论评论…"
-        submitLabel="发表评论"
-        pendingLabel="发表中…"
+        ariaLabel={t('Add PR comment')}
+        placeholder={t('Add a comment…')}
+        submitLabel={t('Post comment')}
+        pendingLabel={t('Posting…')}
         variant="outline"
         icon={<Send aria-hidden="true" />}
         intentKey={`comment:${detail.repo}:${detail.number}`}
-        successText="已发表评论"
+        successText={t('Comment posted')}
         onSubmit={(body, key) => api.commentOnPull({ repo: detail.repo, number: detail.number, body }, key)}
         onMutated={onMutated}
       />

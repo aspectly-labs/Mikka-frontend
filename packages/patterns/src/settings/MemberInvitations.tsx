@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, browserLogin, serverLink, type MemberRole, type WorkspaceDetail } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, UserPlus } from 'lucide-react'
-import { Block, CardList, CopyButton, Row } from './shared'
+import { Block, CardList, CopyButton, Row, type SettingsT } from './shared'
 
-export const ROLES: { id: MemberRole; label: string }[] = [
-  { id: 'member', label: '成员' },
-  { id: 'admin', label: '管理员' },
+export const roleChoices = (t: SettingsT): { id: MemberRole; label: string }[] => [
+  { id: 'member', label: t('Member') },
+  { id: 'admin', label: t('Admin') },
 ]
 
 type Issuance = { id: string; expiresAt: string }
@@ -15,7 +16,81 @@ type Target =
   | { workspaceId: string }
   | { organizationId: string; canInviteAdmin: boolean; pending: Issuance[] | undefined }
 
+function renderInviteForm(
+  t: SettingsT,
+  organization: boolean,
+  canPickRole: boolean,
+  email: string,
+  inviteRole: MemberRole,
+  isPending: boolean,
+  inviteFeedback: string,
+  linkUrl: string | undefined,
+  onSubmit: () => void,
+  onEmailChange: (value: string) => void,
+  onRoleChange: (value: MemberRole) => void,
+) {
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-xl border bg-card p-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onSubmit()
+      }}
+    >
+      <h2 className="text-sm font-medium">
+        {organization ? t('Invite organization member') : t('Invite member')}
+      </h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <Input
+            type="email"
+            name="inviteEmail"
+            aria-label={organization ? t('Organization member email') : t('Member email')}
+            disabled={isPending}
+            placeholder="teammate@example.com"
+            required
+            maxLength={254}
+            value={email}
+            onChange={(e) => onEmailChange(e.currentTarget.value)}
+          />
+        </div>
+        {canPickRole && (
+          <Picker
+            disabled={isPending}
+            label={organization ? t('Organization invite role') : t('Invite role')}
+            value={inviteRole}
+            items={roleChoices(t)}
+            change={(v) => onRoleChange(v as MemberRole)}
+          >
+            <span>{inviteRole === 'admin' ? t('Admin') : t('Member')}</span>
+            <ChevronDown />
+          </Picker>
+        )}
+        <Button type="submit" variant="primary" disabled={isPending}>
+          <UserPlus />
+          {organization ? t('Send organization invite') : t('Send invite')}
+        </Button>
+      </div>
+      {inviteFeedback && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {inviteFeedback}
+        </p>
+      )}
+      {linkUrl && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2 text-xs"
+        >
+          <span className="truncate">{linkUrl}</span>
+          <CopyButton text={linkUrl} label={t('Copy link', { ns: 'shell' })} />
+        </div>
+      )}
+    </form>
+  )
+}
+
 export function useMemberInvitation(target: Target, queryKey: string[]) {
+  const { t } = useTranslation('settings')
   const client = useQueryClient()
   const organization = 'organizationId' in target
   const [email, setEmail] = useState('')
@@ -37,7 +112,12 @@ export function useMemberInvitation(target: Target, queryKey: string[]) {
         if (outcome.created) setLink({ url: serverLink('/mikka' + outcome.path), issuance: outcome })
         else
           setInviteFeedback(
-            address + (outcome.reason === 'alreadyMember' ? ' 已是组织成员' : ' 已有待处理邀请'),
+            t(
+              outcome.reason === 'alreadyMember'
+                ? '{{email}} is already an organization member'
+                : '{{email}} already has a pending invitation',
+              { email: address },
+            ),
           )
       } else {
         const result = await api.inviteMembers(target.workspaceId, [address], inviteRole, intent)
@@ -47,8 +127,15 @@ export function useMemberInvitation(target: Target, queryKey: string[]) {
         setInviteFeedback(
           (result.outcomes ?? [])
             .filter((o) => !o.created)
-            .map((o) => o.email + (o.reason === 'alreadyMember' ? ' 已是工作区成员' : ' 已有待处理邀请'))
-            .join('；'),
+            .map((o) =>
+              t(
+                o.reason === 'alreadyMember'
+                  ? '{{email}} is already a workspace member'
+                  : '{{email}} already has a pending invitation',
+                { email: o.email },
+              ),
+            )
+            .join(t('; ')),
         )
       }
     },
@@ -69,90 +156,54 @@ export function useMemberInvitation(target: Target, queryKey: string[]) {
   useEffect(() => {
     if (valid === false && !invite.isPending) setLink(undefined)
   }, [valid, invite.isPending])
-  const form = (
-    <form
-      className="flex flex-col gap-3 rounded-xl border bg-card p-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        const addr = email.trim()
-        if (addr && !invite.isPending) invite.mutate(addr)
-      }}
-    >
-      <h2 className="text-sm font-medium">{organization ? '邀请组织成员' : '邀请成员'}</h2>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <Input
-            type="email"
-            name="inviteEmail"
-            aria-label={organization ? '组织成员邮箱' : '成员邮箱'}
-            disabled={invite.isPending}
-            placeholder="teammate@example.com"
-            required
-            maxLength={254}
-            value={email}
-            onChange={(e) => {
-              setEmail(e.currentTarget.value)
-              rotateIntent()
-            }}
-          />
-        </div>
-        {(!organization || target.canInviteAdmin) && (
-          <Picker
-            disabled={invite.isPending}
-            label={organization ? '组织邀请角色' : '邀请角色'}
-            value={inviteRole}
-            items={ROLES}
-            change={(v) => {
-              setInviteRole(v as MemberRole)
-              rotateIntent()
-            }}
-          >
-            <span>{inviteRole === 'admin' ? '管理员' : '成员'}</span>
-            <ChevronDown />
-          </Picker>
-        )}
-        <Button type="submit" variant="primary" disabled={invite.isPending}>
-          <UserPlus />
-          {organization ? '发送组织邀请' : '发送邀请'}
-        </Button>
-      </div>
-      {inviteFeedback && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {inviteFeedback}
-        </p>
-      )}
-      {valid && link && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2 text-xs"
-        >
-          <span className="truncate">{link.url}</span>
-          <CopyButton text={link.url} label="复制链接" />
-        </div>
-      )}
-    </form>
+  const form = renderInviteForm(
+    t,
+    organization,
+    !organization || target.canInviteAdmin,
+    email,
+    inviteRole,
+    invite.isPending,
+    inviteFeedback,
+    valid && link ? link.url : undefined,
+    () => {
+      const addr = email.trim()
+      if (addr && !invite.isPending) invite.mutate(addr)
+    },
+    (value) => {
+      setEmail(value)
+      rotateIntent()
+    },
+    (value) => {
+      setInviteRole(value)
+      rotateIntent()
+    },
   )
   return { form, error: invite.error }
 }
 
 export function renderPendingInvitations(
+  t: SettingsT,
   invitations: Pick<WorkspaceDetail['invitations'][number], 'id' | 'email' | 'role' | 'expiresAt'>[],
   isAdmin: boolean,
   revoke: { isPending: boolean; mutate: (id: string) => void },
 ) {
   if (!invitations.length) return null
   return (
-    <Block title={'待处理邀请 · ' + invitations.length}>
+    <Block title={t('Pending invitations · {{count, number}}', { count: invitations.length })}>
       <CardList>
         {invitations.map((inv) => (
           <Row
             key={inv.id}
             title={inv.email}
-            meta={(inv.role === 'admin' ? '管理员' : '成员') + ' · 有效期至 ' + inv.expiresAt.slice(0, 10)}
+            meta={
+              (inv.role === 'admin' ? t('Admin') : t('Member')) +
+              ' · ' +
+              t('Valid until {{date}}', { date: inv.expiresAt.slice(0, 10) })
+            }
           >
             {isAdmin && (
               <Button disabled={revoke.isPending} onClick={() => revoke.mutate(inv.id)}>
-                撤销邀请
+                {t('Revoke invitation')}
               </Button>
             )}
           </Row>

@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react'
+import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button, Modal, Picker } from '@mikka/ui'
 import { Check, ChevronDown, Copy } from 'lucide-react'
 import { Notice, useIntentKey } from '../controls'
+
+export type SettingsT = UseTranslationResponse<'settings', undefined>['t']
 
 export const agentLabel = (id: string) =>
   id === 'claude_code' ? 'Claude Code' : id === 'codex' ? 'Codex' : id
@@ -87,6 +90,7 @@ export function PickerField({
 }
 
 export function CopyButton({ text, label }: { text: string; label: string }) {
+  const { t } = useTranslation('common')
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -106,10 +110,44 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         }}
       >
         {copied ? <Check /> : <Copy />}
-        {copied ? '已复制' : label}
+        {copied ? t('Copied') : label}
       </Button>
-      {failed && <span className="text-xs text-destructive">复制失败</span>}
+      {failed && <span className="text-xs text-destructive">{t('Copy failed')}</span>}
     </>
+  )
+}
+
+function ConfirmModal({
+  title,
+  message,
+  confirmLabel,
+  error,
+  isPending,
+  onClose,
+  onConfirm,
+}: {
+  title: string
+  message: string
+  confirmLabel: string
+  error: unknown
+  isPending: boolean
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  const { t } = useTranslation('common')
+  return (
+    <Modal title={title} closeLabel={t('Close', { ns: 'shell' })} close={onClose}>
+      <p className="text-sm text-muted-foreground">{message}</p>
+      <Notice error={error} />
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" onClick={onClose}>
+          {t('Cancel')}
+        </Button>
+        <Button variant="primary" disabled={isPending} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
+      </div>
+    </Modal>
   )
 }
 
@@ -123,18 +161,15 @@ export function renderConfirmModal(
   onConfirm: () => void,
 ) {
   return (
-    <Modal title={title} close={onClose}>
-      <p className="text-sm text-muted-foreground">{message}</p>
-      <Notice error={error} />
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={onClose}>
-          取消
-        </Button>
-        <Button variant="primary" disabled={isPending} onClick={onConfirm}>
-          {confirmLabel}
-        </Button>
-      </div>
-    </Modal>
+    <ConfirmModal
+      title={title}
+      message={message}
+      confirmLabel={confirmLabel}
+      error={error}
+      isPending={isPending}
+      onClose={onClose}
+      onConfirm={onConfirm}
+    />
   )
 }
 

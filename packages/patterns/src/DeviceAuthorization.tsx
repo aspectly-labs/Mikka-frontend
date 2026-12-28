@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ApiError, deviceAuthorization } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
@@ -8,7 +9,7 @@ type Account = Parameters<typeof deviceAuthorization.decide>[0]
 type Review = Parameters<typeof deviceAuthorization.decide>[1]
 type Decision = Parameters<typeof deviceAuthorization.decide>[2]
 
-function deviceLabel(device: Review) {
+function deviceLabel(device: Review, unnamed: string) {
   const platform = device.device_platform
   const name =
     platform === 'darwin'
@@ -18,11 +19,7 @@ function deviceLabel(device: Review) {
         : platform === 'win32'
           ? 'Windows'
           : platform
-  return [
-    device.device_name || '未报告名称',
-    name,
-    device.client_version && 'daemon ' + device.client_version,
-  ]
+  return [device.device_name || unnamed, name, device.client_version && 'daemon ' + device.client_version]
     .filter(Boolean)
     .join(' · ')
 }
@@ -42,13 +39,14 @@ export function DeviceReview({
   decide: (decision: Decision) => void
   pending: Decision | null
 }) {
+  const { t } = useTranslation('settings')
   return (
     <>
       <p data-slot="device-request" className="break-all">
-        {deviceLabel(device)}
+        {deviceLabel(device, t('Unnamed device'))}
       </p>
       <p className="text-sm">
-        允许后，这台电脑将连接到你的账号。请只授权你自己发起的请求，不要使用他人发来的验证码。
+        {t('Approving links this device to your account. Approve only your own requests.')}
       </p>
       <p className="break-all text-center font-mono text-xl">{device.user_code}</p>
       {linked && (
@@ -60,14 +58,14 @@ export function DeviceReview({
               onChange={(event) => confirm(event.currentTarget.checked)}
             />
           </span>
-          终端里显示的也是这个验证码
+          {t('Matches code shown in terminal')}
         </label>
       )}
       <Button variant="primary" disabled={!!pending || !confirmed} onClick={() => decide('approve')}>
-        {pending === 'approve' ? '正在批准…' : '允许'}
+        {pending === 'approve' ? t('Approving…') : t('Allow')}
       </Button>
       <Button disabled={!!pending} onClick={() => decide('deny')}>
-        {pending === 'deny' ? '正在拒绝…' : '拒绝'}
+        {pending === 'deny' ? t('Denying…') : t('Deny')}
       </Button>
     </>
   )
@@ -84,6 +82,7 @@ function ReviewRequest({
   linked: boolean
   reset: () => void
 }) {
+  const { t } = useTranslation('settings')
   const [confirmed, confirm] = useState(!linked)
   const intent = useIntentKey()
   const review = useQuery({
@@ -103,25 +102,26 @@ function ReviewRequest({
       return deviceAuthorization.decide(account, review.data, action, confirmed, intent.keyFor(action))
     },
   })
-  if (decision.isSuccess) return <h2>{decision.variables === 'approve' ? '已批准' : '已拒绝'}</h2>
-  if (decision.isError) return <p role="alert">无法确认授权结果，请刷新页面并重新核对账号和设备。</p>
-  if (review.isPending) return <p role="status">正在核对设备…</p>
+  if (decision.isSuccess) return <h2>{decision.variables === 'approve' ? t('Approved') : t('Denied')}</h2>
+  if (decision.isError)
+    return <p role="alert">{t('Authorization unconfirmed. Refresh and verify account.')}</p>
+  if (review.isPending) return <p role="status">{t('Checking device…')}</p>
   if (review.error instanceof ApiError && review.error.status === 403)
-    return <p role="alert">无法确认此账号，请刷新页面。</p>
+    return <p role="alert">{t('Unable to verify this account. Refresh the page.', { ns: 'auth' })}</p>
   if (review.isError && !(review.error instanceof ApiError && review.error.status === 400))
     return (
       <>
-        <p role="alert">连接失败</p>
+        <p role="alert">{t('Connection failed')}</p>
         <Button disabled={review.isFetching} onClick={() => void review.refetch()}>
-          重试
+          {t('Retry', { ns: 'common' })}
         </Button>
       </>
     )
   if (!review.data)
     return (
       <>
-        <p role="alert">验证码无效或已过期</p>
-        <Button onClick={reset}>重新输入</Button>
+        <p role="alert">{t('Code is invalid or expired')}</p>
+        <Button onClick={reset}>{t('Try another code')}</Button>
       </>
     )
   return (
@@ -137,13 +137,14 @@ function ReviewRequest({
 }
 
 export function DeviceAuthorization({ account, search }: { account: Account; search: string }) {
+  const { t } = useTranslation('settings')
   const [link, setLink] = useState(() => deviceAuthorization.linkCode(search))
   const [code, setCode] = useState<string | null>(null)
   const [input, setInput] = useState('')
   return (
     <main className="flex min-h-dvh items-center justify-center p-6">
-      <section aria-label="连接这台电脑" className="flex w-full max-w-84 flex-col gap-4">
-        <h1 className="text-xl font-medium">连接这台电脑</h1>
+      <section aria-label={t('Connect this computer')} className="flex w-full max-w-84 flex-col gap-4">
+        <h1 className="text-xl font-medium">{t('Connect this computer')}</h1>
         <p className="break-all">{account.user.email}</p>
         {code === null && link !== '' ? (
           <form
@@ -158,7 +159,7 @@ export function DeviceAuthorization({ account, search }: { account: Account; sea
               <p className="break-all text-center font-mono text-xl">{link}</p>
             ) : (
               <label>
-                终端验证码
+                {t('Terminal code')}
                 <Input
                   value={input}
                   autoComplete="off"
@@ -166,9 +167,9 @@ export function DeviceAuthorization({ account, search }: { account: Account; sea
                 />
               </label>
             )}
-            <p className="text-sm">继续后，验证码将绑定到此账号。核对设备后，你仍可拒绝连接。</p>
+            <p className="text-sm">{t('Continue to link this code. You can still deny after review.')}</p>
             <Button type="submit" variant="primary">
-              {link ? '核对设备' : '继续'}
+              {link ? t('Review device') : t('Continue', { ns: 'common' })}
             </Button>
           </form>
         ) : (

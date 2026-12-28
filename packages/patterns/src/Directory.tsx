@@ -32,20 +32,23 @@ function DirectoryToolbar({
   onFilter: (next: string) => void
   onNewThread: () => void
 }) {
+  const { t } = useTranslation('planning')
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{pulls ? 'PR' : '线程'}</h1>
+        <h1 className="text-xl font-semibold">
+          {pulls ? t('Pull requests', { ns: 'shell' }) : t('Threads', { ns: 'shell' })}
+        </h1>
         <Button variant="outline" onClick={onNewThread}>
           <Plus aria-hidden="true" />
-          新建线程
+          {t('New thread', { ns: 'shell' })}
         </Button>
       </div>
       <div className="flex flex-wrap gap-2">
         <div className="flex-1 basis-32">
           <Input
-            aria-label="查找线程"
-            placeholder="查找线程"
+            aria-label={t('Find threads')}
+            placeholder={t('Find threads')}
             type="search"
             maxLength={120}
             value={search}
@@ -53,7 +56,7 @@ function DirectoryToolbar({
           />
         </div>
         <Picker
-          label="筛选状态"
+          label={t('Filter status')}
           value={filter}
           change={onFilter}
           items={Object.entries(options).map(([id, label]) => ({ id, label }))}
@@ -78,7 +81,7 @@ function DirectoryToolbar({
 }
 
 export function Directory({ scope, pulls, open }: { scope: string; pulls: boolean; open: OpenView }) {
-  const { t } = useTranslation('shell')
+  const { t } = useTranslation('planning')
   const viewLink = useViewLink()
   const { statusText, state, announce, copy } = useCopyFeedback('link')
   const defaultFilter = pulls ? 'linked' : 'all'
@@ -88,8 +91,8 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
   const organize = useDirectoryMutation(scope, announce)
 
   const options: Record<string, string> = pulls
-    ? { linked: '全部 PR', ...pullState }
-    : { all: t('All statuses'), ...phases() }
+    ? { linked: t('All PRs'), ...pullState }
+    : { all: t('All statuses', { ns: 'shell' }), ...phases() }
   const filters = {
     search: search.trim(),
     state: pulls ? 'all' : filter,
@@ -103,7 +106,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
       data-slot="directory"
       tabIndex={0}
       role="region"
-      aria-label={pulls ? 'PR 列表' : '线程列表'}
+      aria-label={pulls ? t('PR list') : t('Thread list')}
       className="capy-scroll h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4 sm:p-6">
@@ -112,7 +115,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
           search={search}
           filter={filter}
           options={options}
-          countText={list.isSuccess ? `显示 ${rows.length} 条` : ''}
+          countText={list.isSuccess ? t('Showing {{count, number}}', { count: rows.length }) : ''}
           statusText={statusText}
           statusFailed={state === 'failed'}
           onSearch={setSearch}
@@ -121,10 +124,10 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
         />
         <Notice error={organize.error} />
         <Notice error={list.error} retry={list.refetch} />
-        {list.isPending && <p role="status">加载中…</p>}
+        {list.isPending && <p role="status">{t('Loading…')}</p>}
         {list.isSuccess && !rows.length && !list.hasNextPage && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3">
-            <p className="text-muted-foreground">{pulls ? '暂无关联 PR' : '暂无线程'}</p>
+            <p className="text-muted-foreground">{pulls ? t('No linked PRs') : t('No threads')}</p>
             {hasActiveFilter && (
               <Button
                 variant="outline"
@@ -133,7 +136,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
                   setFilter(defaultFilter)
                 }}
               >
-                清除筛选
+                {t('Clear filters')}
               </Button>
             )}
           </div>
@@ -155,7 +158,7 @@ export function Directory({ scope, pulls, open }: { scope: string; pulls: boolea
         )}
         {list.hasNextPage && (
           <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-            加载更多
+            {t('Load more', { ns: 'shell' })}
           </Button>
         )}
       </div>

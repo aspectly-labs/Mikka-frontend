@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ArchivedBot, type Bot, type Environment } from '@mikka/client'
 import { Button } from '@mikka/ui'
@@ -45,6 +46,7 @@ export function BotsPanel({
   environments: Environment[]
   createBot: () => void
 }) {
+  const { t } = useTranslation('settings')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selectedBot = bots.find((b) => b.id === selectedId) ?? null
   const detail = useQuery({
@@ -76,15 +78,17 @@ export function BotsPanel({
   return (
     <section className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">管理工作区 Bot 的模型配置、环境绑定与生命周期</p>
+        <p className="text-xs text-muted-foreground">{t('Manage Bot models, environments, and lifecycle')}</p>
         <Button variant="primary" onClick={createBot}>
           <Plus />
-          新建 Bot
+          {t('New Bot', { ns: 'personal' })}
         </Button>
       </div>
 
       <CardList>
-        {!bots.length && <p className="p-4 text-sm text-muted-foreground">暂无 Bot</p>}
+        {!bots.length && (
+          <p className="p-4 text-sm text-muted-foreground">{t('No Bots yet', { ns: 'personal' })}</p>
+        )}
         {bots.map((b) => {
           const env = environments.find((e) => e.id === b.environmentId)
           return (
@@ -93,28 +97,28 @@ export function BotsPanel({
               title={
                 <span className="inline-flex items-center gap-2">
                   <BotIcon aria-hidden="true" />
-                  <span>{b.name + (b.coordinator ? ' · 默认' : '')}</span>
+                  <span>{b.name + (b.coordinator ? ' · ' + t('Default', { ns: 'personal' }) : '')}</span>
                 </span>
               }
               meta={
-                (env ? env.name : '未绑定环境') +
+                (env ? env.name : t('No environment')) +
                 ' · ' +
-                (b.visibility === 'shared' ? '团队共享' : '仅自己可见')
+                (b.visibility === 'shared' ? t('Shared with team') : t('Private'))
               }
             >
               <Button
                 variant="outline"
-                aria-label={'配置 ' + b.name}
+                aria-label={t('Configure {{name}}', { name: b.name })}
                 onClick={() => setSelectedId(selectedId === b.id ? null : b.id)}
               >
-                {selectedId === b.id ? '收起' : '配置'}
+                {selectedId === b.id ? t('Collapse') : t('Configure')}
               </Button>
             </Row>
           )
         })}
       </CardList>
 
-      {selectedBot && detail.isPending && <p role="status">正在加载 Bot 配置…</p>}
+      {selectedBot && detail.isPending && <p role="status">{t('Loading Bot settings…')}</p>}
       {selectedBot && <Notice error={detail.error} retry={detail.refetch} />}
       {selectedBot && detail.data && (
         <BotEditor
@@ -131,7 +135,13 @@ export function BotsPanel({
       )}
 
       <Notice error={archived.error ?? restore.error} retry={archived.refetch} />
-      {renderArchivedBots(archivedBots, '已归档 Bot', '取消归档', restore.isPending, restore.mutate)}
+      {renderArchivedBots(
+        archivedBots,
+        t('Archived Bots'),
+        t('Unarchive'),
+        restore.isPending,
+        restore.mutate,
+      )}
     </section>
   )
 }

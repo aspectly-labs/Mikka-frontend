@@ -10,7 +10,7 @@ import {
 import { Button, Input } from '@mikka/ui'
 import { ExternalLink, Pause, Play } from 'lucide-react'
 import { Notice } from '../controls'
-import { agentLabel, Block, CardList, CopyButton, Row, StatCard } from './shared'
+import { agentLabel, Block, CardList, CopyButton, Row, StatCard, type SettingsT } from './shared'
 
 export type ModelOrderData = Awaited<ReturnType<typeof api.modelOrder>>
 
@@ -28,46 +28,53 @@ export type SubPollMutation = {
 
 export const providerLabel = (p: SubscriptionProvider) => (p === 'claude' ? 'Claude Max' : 'Codex')
 
-const effortLabel = (id: string) =>
-  id === 'low'
-    ? '低'
-    : id === 'medium'
-      ? '中'
-      : id === 'high'
-        ? '高'
-        : id === 'xhigh'
-          ? '极高'
-          : id === 'max'
-            ? '最高'
-            : id
-
-const SUB_STATE_LABELS: Record<string, string> = {
-  connected: '已连接',
-  pending: '等待授权',
-  refreshing: '刷新中',
-  publication_pending: '同步中',
-  reconnect_required: '需要重新连接',
-  disconnected: '已断开',
+function effortLabel(id: string, t: SettingsT) {
+  if (id === 'low') return t('Low')
+  if (id === 'medium') return t('Medium')
+  if (id === 'high') return t('High')
+  if (id === 'xhigh') return t('Extra high')
+  if (id === 'max') return t('Max')
+  return id
 }
 
-const BLOCK_REASON_LABELS: Record<string, string> = {
-  checking: '检查中',
-  quota: '额度已用尽',
-  expired: '授权已过期',
-  paused: '已暂停',
-  missing: '未连接',
-  removed: '已移除',
-  modelGone: '模型不可用',
-  keyRefused: '密钥被拒绝',
-  balance: '余额不足',
-  providerUnavailable: '服务暂不可用',
-  noDevice: '无在线设备',
-  cloudNotConfigured: '云端未配置',
-  cloudModelsUnknown: '云端模型未就绪',
-  cloudModelNotReported: '云端模型未就绪',
-}
+const SUB_STATE_KEYS = {
+  connected: 'Connected',
+  pending: 'Awaiting authorization',
+  refreshing: 'Refreshing',
+  publication_pending: 'Syncing',
+  reconnect_required: 'Reconnect required',
+  disconnected: 'Disconnected',
+} as const
+
+const BLOCK_REASON_KEYS = {
+  checking: 'Checking',
+  quota: 'Quota exhausted',
+  expired: 'Authorization expired',
+  paused: 'Paused',
+  missing: 'Not connected',
+  removed: 'Removed',
+  modelGone: 'Model unavailable',
+  keyRefused: 'Key rejected',
+  balance: 'Insufficient balance',
+  providerUnavailable: 'Service unavailable',
+  noDevice: 'No online device',
+  cloudNotConfigured: 'Cloud not configured',
+  cloudModelsUnknown: 'Cloud models not ready',
+  cloudModelNotReported: 'Cloud models not ready',
+} as const
+
+const subStateLabel = (state: string, t: SettingsT) =>
+  Object.hasOwn(SUB_STATE_KEYS, state)
+    ? t(SUB_STATE_KEYS[state as keyof typeof SUB_STATE_KEYS])
+    : t('Status error')
+
+const blockReasonLabel = (reason: string, t: SettingsT) =>
+  Object.hasOwn(BLOCK_REASON_KEYS, reason)
+    ? t(BLOCK_REASON_KEYS[reason as keyof typeof BLOCK_REASON_KEYS])
+    : t('Unavailable')
 
 export function renderProviderCards(
+  t: SettingsT,
   providers: SubscriptionsView['providers'],
   workspaceId: string,
   act: SubActMutation,
@@ -82,7 +89,7 @@ export function renderProviderCards(
           <div className="flex flex-col gap-1">
             <span className="font-medium">{providerLabel(provider)}</span>
             <span className="text-xs text-muted-foreground">
-              {available ? '支持连接个人订阅' : '暂不可用'}
+              {available ? t('Personal subscription supported') : t('Unavailable')}
             </span>
           </div>
           <Button
@@ -101,7 +108,7 @@ export function renderProviderCards(
               })
             }
           >
-            连接 {providerLabel(provider)}
+            {t('Connect {{provider}}', { provider: providerLabel(provider) })}
           </Button>
         </div>
       ))}
@@ -110,6 +117,7 @@ export function renderProviderCards(
 }
 
 export function renderAttemptBanner(
+  t: SettingsT,
   provider: SubscriptionProvider,
   attempt: SubscriptionAttempt,
   poll: SubPollMutation,
@@ -122,14 +130,16 @@ export function renderAttemptBanner(
   return (
     <div role="status" className="flex flex-col gap-3 rounded-xl border bg-card p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">完成 {providerLabel(provider)} 授权</span>
+        <span className="font-medium">
+          {t('Authorize {{provider}}', { provider: providerLabel(provider) })}
+        </span>
         <a
           href={attempt.authorizationUrl}
           target="_blank"
           rel="noreferrer"
           className="btn inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-xs font-medium"
         >
-          前往授权
+          {t('Continue to authorize')}
           <ExternalLink />
         </a>
       </div>
@@ -137,9 +147,9 @@ export function renderAttemptBanner(
       {attempt.flow === 'device' ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">设备验证码</span>
+            <span className="text-xs text-muted-foreground">{t('Device code')}</span>
             <code className="rounded-md bg-muted px-2 py-1 text-sm font-semibold">{attempt.userCode}</code>
-            {attempt.userCode && <CopyButton text={attempt.userCode} label="复制验证码" />}
+            {attempt.userCode && <CopyButton text={attempt.userCode} label={t('Copy code')} />}
           </div>
           <Button
             variant="outline"
@@ -149,7 +159,7 @@ export function renderAttemptBanner(
               poll.mutate({ connectionId: attempt.connectionId, state: attempt.state })
             }}
           >
-            检查授权状态
+            {t('Check status')}
           </Button>
         </div>
       ) : (
@@ -173,8 +183,8 @@ export function renderAttemptBanner(
           <div className="min-w-0 flex-1">
             <Input
               name="subscriptionCallback"
-              aria-label="授权回调码或链接"
-              placeholder="粘贴授权完成后返回的授权码或回调链接…"
+              aria-label={t('Authorization code or callback URL')}
+              placeholder={t('Paste auth code or callback URL…')}
               required
               maxLength={8192}
               value={callbackInput}
@@ -182,7 +192,7 @@ export function renderAttemptBanner(
             />
           </div>
           <Button type="submit" variant="primary" disabled={act.isPending}>
-            完成连接
+            {t('Finish connecting')}
           </Button>
         </form>
       )}
@@ -191,6 +201,7 @@ export function renderAttemptBanner(
 }
 
 export function renderConnectionsList(
+  t: SettingsT,
   connections: SubscriptionConnection[],
   act: SubActMutation,
   setConfirmRemove: (connection: SubscriptionConnection) => void,
@@ -204,7 +215,7 @@ export function renderConnectionsList(
           <Row
             key={c.id}
             title={providerLabel(c.provider) + ' · ' + (c.account || c.id.slice(0, 8))}
-            meta={c.paused ? '已暂停' : (SUB_STATE_LABELS[c.state] ?? '状态异常')}
+            meta={c.paused ? t('Paused') : subStateLabel(c.state, t)}
           >
             {needsReconnect && (
               <Button
@@ -223,7 +234,7 @@ export function renderConnectionsList(
                   })
                 }
               >
-                重新连接
+                {t('Reconnect')}
               </Button>
             )}
             {c.state === 'connected' && (
@@ -238,11 +249,11 @@ export function renderConnectionsList(
                 }
               >
                 {c.paused ? <Play /> : <Pause />}
-                {c.paused ? '恢复' : '暂停'}
+                {c.paused ? t('Resume') : t('Pause')}
               </Button>
             )}
             <Button disabled={act.isPending} onClick={() => setConfirmRemove(c)}>
-              断开
+              {t('Disconnect', { ns: 'auth' })}
             </Button>
           </Row>
         )
@@ -251,53 +262,59 @@ export function renderConnectionsList(
   )
 }
 
-export function renderModelRouting(order: {
-  data: ModelOrderData | undefined
-  error: unknown
-  isPending: boolean
-  refetch: () => unknown
-}) {
+export function renderModelRouting(
+  t: SettingsT,
+  order: {
+    data: ModelOrderData | undefined
+    error: unknown
+    isPending: boolean
+    refetch: () => unknown
+  },
+) {
   const data = order.data
   return (
     <div className="flex flex-col gap-4">
       <Notice error={order.error} retry={order.refetch} />
-      {order.isPending && <p role="status">正在加载模型路由…</p>}
+      {order.isPending && <p role="status">{t('Loading model routing…')}</p>}
       {data && (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <StatCard
-              label="运行位置"
+              label={t('Execution location')}
               value={
-                (data.location === 'cloud' ? 'Mikka Cloud' : '本地设备') +
+                (data.location === 'cloud' ? 'Mikka Cloud' : t('Local device')) +
                 ' · ' +
-                (data.cloudReady ? '云端就绪' : '云端未就绪')
+                (data.cloudReady ? t('Cloud ready') : t('Cloud not ready'))
               }
             />
             <StatCard
-              label="默认偏好"
-              value={agentLabel(data.preferredHarness) + ' · 推理强度 ' + effortLabel(data.defaultEffort)}
+              label={t('Defaults')}
+              value={t('{{agent}} · {{effort}} effort', {
+                agent: agentLabel(data.preferredHarness),
+                effort: effortLabel(data.defaultEffort, t),
+              })}
             />
           </div>
-          <Block title="模型路由">
+          <Block title={t('Model routing')}>
             {!data.entries.length ? (
-              <p className="text-muted-foreground">暂无模型条目</p>
+              <p className="text-muted-foreground">{t('No model entries')}</p>
             ) : (
               <CardList>
                 {data.entries.map((e) => (
                   <Row key={e.id} title={e.model} meta={agentLabel(e.harness)}>
                     <span className="rounded-md bg-muted px-2 py-1 text-xs text-foreground">
                       {e.block
-                        ? '受限 · ' + (BLOCK_REASON_LABELS[e.block.reason] ?? '暂不可用')
+                        ? t('Blocked · {{reason}}', { reason: blockReasonLabel(e.block.reason, t) })
                         : data.cloudModels[e.id] === 'ready'
-                          ? '云端可用'
-                          : '已连接'}
+                          ? t('Available on cloud')
+                          : t('Connected')}
                     </span>
                   </Row>
                 ))}
               </CardList>
             )}
           </Block>
-          <Block title={'候选模型 · ' + data.candidates.length}>
+          <Block title={t('Available models · {{count, number}}', { count: data.candidates.length })}>
             <CardList>
               {data.candidates.map((c) => (
                 <Row key={c.model + ':' + c.harness} title={c.name}>

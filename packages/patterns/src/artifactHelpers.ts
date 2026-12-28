@@ -1,3 +1,4 @@
+import { i18n } from '@mikka/i18n'
 import {
   ApiError,
   artifactDownloadUrl,
@@ -9,57 +10,50 @@ import {
   type CreatedArtifactShare,
 } from '@mikka/client'
 
-const ARTIFACT_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-
 const HARNESS_LABELS: Record<string, string> = {
   claude_code: 'Claude Code',
   codex: 'Codex',
 }
 
-const SHARE_VISIBILITY_LABELS: Record<ArtifactShareVisibility, string> = {
-  link: '拿到链接的人可查看',
-  workspace: '仅工作区成员可查看',
-  private: '仅自己可查看',
-}
+const SHARE_VISIBILITY_KEYS = {
+  link: 'Anyone with the link',
+  workspace: 'Workspace members only',
+  private: 'Only me',
+} as const satisfies Record<ArtifactShareVisibility, string>
 
-const SHARE_SOURCE_LABELS: Record<CreatedArtifactShare['source'], string> = {
-  explicit: '本次指定',
-  workspace: '工作区默认',
-  default: '系统默认',
-}
+const SHARE_SOURCE_KEYS = {
+  explicit: 'Set here',
+  workspace: 'Workspace default',
+  default: 'System default',
+} as const satisfies Record<CreatedArtifactShare['source'], string>
 
-const ARTIFACT_ERROR_MESSAGES: Record<string, string> = {
-  artifactVersionConflict:
-    '该产物已更新到新版本，当前编辑未覆盖服务器内容。请先复制保留修改，再点击「加载最新版本」同步。',
-  artifactNotFound: '未找到该产物，可能已被删除或无权访问',
-  artifactNotEditable: '当前产物类型不支持在线编辑',
-  artifactContentTooLarge: '内容超出大小限制，请精简后再保存',
-  artifactContentEmpty: '产物内容不能为空',
-}
+const ARTIFACT_ERROR_KEYS = {
+  artifactVersionConflict: 'Newer version available. Copy edits, then load latest.',
+  artifactNotFound: 'Artifact not found or inaccessible.',
+  artifactNotEditable: 'Cannot edit this artifact inline',
+  artifactContentTooLarge: 'Content too large. Shorten and retry.',
+  artifactContentEmpty: 'Artifact content cannot be empty',
+} as const
 
-export const ARTIFACT_SHARE_VISIBILITY_OPTIONS: { id: ArtifactShareVisibility; label: string }[] = [
-  { id: 'link', label: SHARE_VISIBILITY_LABELS.link },
-  { id: 'workspace', label: SHARE_VISIBILITY_LABELS.workspace },
-  { id: 'private', label: SHARE_VISIBILITY_LABELS.private },
-]
+export const ARTIFACT_SHARE_VISIBILITY_OPTIONS: { id: ArtifactShareVisibility; label: string }[] = (
+  ['link', 'workspace', 'private'] as const
+).map((id) => ({
+  id,
+  get label() {
+    return artifactShareVisibilityLabel(id)
+  },
+}))
 
 export function formatArtifactTitle(title?: string | null): string {
   const trimmed = title?.trim()
-  return trimmed || '未命名产物'
+  return trimmed || i18n.t('Untitled artifact', { ns: 'inspector' })
 }
 
 export function artifactKindLabel(kind: string): string {
   if (kind === 'markdown') return 'Markdown'
   if (kind === 'html') return 'HTML'
   const trimmed = kind.trim()
-  return trimmed || '文档'
+  return trimmed || i18n.t('Document', { ns: 'factory' })
 }
 
 export function sortArtifactVersions(versions: readonly ArtifactVersionInfo[]): ArtifactVersionInfo[] {
@@ -82,7 +76,14 @@ export function parseArtifactVersionSelection(value: string): number | null {
 export function formatArtifactTimestamp(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
-  return ARTIFACT_TIMESTAMP_FORMATTER.format(date)
+  return new Intl.DateTimeFormat(i18n.language, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date)
 }
 
 export function formatArtifactHarness(harness?: string | null): string | null {
@@ -97,14 +98,17 @@ export function formatArtifactVersionAuthor(
   const author = version.authorName.trim()
   const harness = formatArtifactHarness(version.authorHarness)
   if (author && harness && author.toLowerCase() !== harness.toLowerCase()) return author + ' · ' + harness
-  return author || harness || '未知作者'
+  return author || harness || i18n.t('Unknown author', { ns: 'inspector' })
 }
 
 export function formatArtifactVersionOption(
   version: Pick<ArtifactVersionInfo, 'version' | 'authorName' | 'authorHarness'>,
   latestVersion: number,
 ): string {
-  const tag = version.version === latestVersion ? 'v' + version.version + '（最新）' : 'v' + version.version
+  const tag =
+    version.version === latestVersion
+      ? i18n.t('v{{version}} (latest)', { ns: 'inspector', version: version.version })
+      : 'v' + version.version
   return tag + ' · ' + formatArtifactVersionAuthor(version)
 }
 
@@ -140,19 +144,21 @@ export function formatArtifactShareUrl(token: string): string | null {
 }
 
 export function artifactShareVisibilityLabel(visibility: ArtifactShareVisibility): string {
-  return SHARE_VISIBILITY_LABELS[visibility]
+  return i18n.t(SHARE_VISIBILITY_KEYS[visibility], { ns: 'inspector' })
 }
 
 export function artifactShareSourceLabel(source: CreatedArtifactShare['source']): string {
-  return SHARE_SOURCE_LABELS[source]
+  return i18n.t(SHARE_SOURCE_KEYS[source], { ns: 'inspector' })
 }
 
 export function formatArtifactSaveStatus(version: number): string {
-  return '已保存为 v' + version
+  return i18n.t('Saved as v{{version}}', { ns: 'inspector', version })
 }
 
 export function formatArtifactRevokeStatus(revoked: number): string {
-  return revoked > 0 ? '已撤销 ' + revoked + ' 条分享链接' : '已撤销所有分享链接'
+  return revoked > 0
+    ? i18n.t('Revoked {{count, number}} share links', { ns: 'inspector', count: revoked })
+    : i18n.t('Revoked all share links', { ns: 'inspector' })
 }
 
 export function isArtifactVersionConflictError(error: unknown): boolean {
@@ -161,7 +167,9 @@ export function isArtifactVersionConflictError(error: unknown): boolean {
 
 export function formatArtifactError(error: unknown): string | null {
   if (!(error instanceof ApiError) || !error.code) return null
-  return Object.hasOwn(ARTIFACT_ERROR_MESSAGES, error.code) ? ARTIFACT_ERROR_MESSAGES[error.code] : null
+  return Object.hasOwn(ARTIFACT_ERROR_KEYS, error.code)
+    ? i18n.t(ARTIFACT_ERROR_KEYS[error.code as keyof typeof ARTIFACT_ERROR_KEYS], { ns: 'inspector' })
+    : null
 }
 
 export function toArtifactNoticeError(error: unknown): unknown {
@@ -286,7 +294,7 @@ export function artifactDrawerReducer(
         ...state,
         shareNonce: state.shareNonce + 1,
         createdShare: action.share,
-        statusMessage: '已创建新分享链接',
+        statusMessage: i18n.t('Share link created', { ns: 'inspector' }),
       }
     case 'setConfirmRevoke':
       return { ...state, confirmRevoke: action.open }

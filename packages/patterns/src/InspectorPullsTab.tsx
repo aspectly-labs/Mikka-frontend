@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@mikka/i18n'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, isValidHeadSha, type Pull } from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
@@ -8,7 +10,20 @@ import type { PullTarget } from './PullDiffSections'
 
 const PullDetailDrawer = lazy(() => import('./PullDetailDrawer'))
 
-export const pullState = { open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' }
+export const pullState = {
+  get open() {
+    return i18n.t('Open', { ns: 'inspector' })
+  },
+  get draft() {
+    return i18n.t('Draft', { ns: 'inspector' })
+  },
+  get merged() {
+    return i18n.t('Merged', { ns: 'factory' })
+  },
+  get closed() {
+    return i18n.t('Closed', { ns: 'inspector' })
+  },
+}
 
 function InspectorPullRow({
   pull,
@@ -21,6 +36,7 @@ function InspectorPullRow({
   onOpenDetail: (target: PullTarget) => void
   onToggleMerge: (pull: Pull) => void
 }) {
+  const { t } = useTranslation('inspector')
   const displayTitle = pull.title || `${pull.repo} #${pull.number}`
   const canAutoMerge = pull.autoMerge || (pull.state === 'open' && isValidHeadSha(pull.headSha))
   return (
@@ -29,7 +45,7 @@ function InspectorPullRow({
         <div className="min-w-0 flex-1">
           <Button
             variant="row"
-            aria-label={`查看 PR 详情 ${displayTitle}`}
+            aria-label={t('View PR details {{title}}', { title: displayTitle })}
             onClick={() =>
               onOpenDetail({
                 repo: pull.repo,
@@ -60,7 +76,7 @@ function InspectorPullRow({
             target="_blank"
             rel="noopener noreferrer"
             aria-label={pull.title || pull.url}
-            title="在 GitHub 打开"
+            title={t('Open on GitHub')}
           >
             <ExternalLink aria-hidden="true" />
           </a>
@@ -68,7 +84,7 @@ function InspectorPullRow({
       </div>
       {canAutoMerge && (
         <Button variant="outline" disabled={pending} onClick={() => onToggleMerge(pull)}>
-          {pull.autoMerge ? '取消自动合并' : '检查通过后合并'}
+          {pull.autoMerge ? t('Cancel auto-merge') : t('Merge when checks pass')}
         </Button>
       )}
     </article>
@@ -90,6 +106,7 @@ export function InspectorPullsSection({
   pullsPending: boolean
   refetchPulls: () => void
 }) {
+  const { t } = useTranslation('inspector')
   const client = useQueryClient()
   const intents = useIntentKey()
   const pullsKey = [scope, 'pulls', threadId]
@@ -106,20 +123,21 @@ export function InspectorPullsSection({
         const intent = 'merge:' + pull.repo + ':' + pull.number + ':' + String(pull.autoMerge)
         const result = await api.setMerge(threadId, pull, intents.keyFor(intent))
         intents.clear(intent)
-        if (!result?.state || (pull.autoMerge && result.state !== 'cancelled')) return '请核对最新状态'
-        if (result.state === 'cancelled') return '已取消自动合并'
-        if (result.outcome?.outcome === 'failed') return '合并失败'
-        if (result.outcome?.outcome === 'refused') return '合并请求被拒绝'
-        if (result.outcome?.outcome === 'merged') return '已合并'
-        return '已设置自动合并'
+        if (!result?.state || (pull.autoMerge && result.state !== 'cancelled'))
+          return 'Check latest status' as const
+        if (result.state === 'cancelled') return 'Auto-merge cancelled' as const
+        if (result.outcome?.outcome === 'failed') return 'Merge failed' as const
+        if (result.outcome?.outcome === 'refused') return 'Merge request declined' as const
+        if (result.outcome?.outcome === 'merged') return 'Merged' as const
+        return 'Auto-merge enabled' as const
       }
       const intent = 'sync:' + threadId
       const result = await api.syncMerges(threadId, intents.keyFor(intent))
       intents.clear(intent)
-      if (!result) return '未能同步'
-      if (result.some((row) => row.outcome === 'refused')) return '部分合并请求被拒绝'
-      if (result.some((row) => row.outcome === 'failed')) return '部分合并失败'
-      return result.length ? '已同步' : '暂无待同步项'
+      if (!result) return 'Sync failed' as const
+      if (result.some((row) => row.outcome === 'refused')) return 'Some merge requests declined' as const
+      if (result.some((row) => row.outcome === 'failed')) return 'Some merges failed' as const
+      return result.length ? ('Synced' as const) : ('Nothing to sync' as const)
     },
     onSettled: () => client.invalidateQueries({ queryKey: pullsKey }),
   })
@@ -132,12 +150,12 @@ export function InspectorPullsSection({
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-2 pb-1">
         <GitPullRequest aria-hidden="true" />
-        <h3 className="font-medium">拉取请求</h3>
+        <h3 className="font-medium">{t('Pull requests')}</h3>
       </div>
       <Notice error={pullsError} retry={refetchPulls} />
-      {pullsPending && <p role="status">加载中…</p>}
-      {!pullsError && pulls === null && <p>暂时无法读取拉取请求</p>}
-      {!pullsError && pulls?.length === 0 && <p className="text-muted-foreground">暂无拉取请求</p>}
+      {pullsPending && <p role="status">{t('Loading…')}</p>}
+      {!pullsError && pulls === null && <p>{t('Unable to load pull requests')}</p>}
+      {!pullsError && pulls?.length === 0 && <p className="text-muted-foreground">{t('No pull requests')}</p>}
       {!pullsError &&
         pulls?.map((p, i) => (
           <InspectorPullRow
@@ -151,21 +169,24 @@ export function InspectorPullsSection({
       {!pullsError && pulls?.some((p) => p.autoMerge) && (
         <Button disabled={change.isPending} onClick={() => change.mutate(null)}>
           <RefreshCw aria-hidden="true" />
-          同步并尝试合并
+          {t('Sync and merge')}
         </Button>
       )}
       <Notice error={change.error} />
-      {change.isSuccess && <p role="status">{change.data}</p>}
+      {change.isSuccess && (
+        <p role="status">{change.data === 'Merged' ? t('Merged', { ns: 'factory' }) : t(change.data)}</p>
+      )}
       {selectedPull && (
         <Suspense
           fallback={
             <Modal
               side="right"
+              closeLabel={t('Close', { ns: 'shell' })}
               title={selectedPull.title || `${selectedPull.repo} #${selectedPull.number}`}
               close={() => setSelectedPull(null)}
             >
               <p role="status" className="text-xs text-muted-foreground">
-                正在加载 PR 详情…
+                {t('Loading PR details…')}
               </p>
             </Modal>
           }

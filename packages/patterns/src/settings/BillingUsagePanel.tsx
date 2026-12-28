@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import {
   api,
@@ -11,22 +12,31 @@ import {
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { Notice } from '../controls'
-import { Block, CardList, Row, StatCard, useAction } from './shared'
+import { Block, CardList, Row, StatCard, useAction, type SettingsT } from './shared'
 
 const planLabel = (p: string) => (p === 'enterprise' ? 'Enterprise' : p === 'pro' ? 'Pro' : 'Free')
 const usd = (pts: number) => '$' + (pts / 100).toFixed(2)
-const dur = (sec: number) => (sec < 60 ? sec + ' 秒' : Math.round(sec / 60) + ' 分钟')
-const txLabel = (t: string) =>
-  t === 'subscription' ? '套餐额度' : t === 'topup' ? '额度充值' : t === 'refund' ? '退款' : '验证额度'
+const dur = (sec: number, t: SettingsT) =>
+  sec < 60
+    ? t('{{count, number}}s', { count: sec })
+    : t('{{count, number}} min', { count: Math.round(sec / 60) })
+const txLabel = (kind: string, t: SettingsT) =>
+  kind === 'subscription'
+    ? t('Plan credits')
+    : kind === 'topup'
+      ? t('Credit top-up')
+      : kind === 'refund'
+        ? t('Refund')
+        : t('Verification credit')
 
-const ACCOUNT_KIND_LABELS: Record<ExecutionAccountKind, string> = {
-  api_key: 'API 密钥',
-  subscription: '模型订阅',
-  native_login: '原生登录',
-  local_device: '本地设备',
-  e2b: 'E2B 云端沙箱',
-  cloudflare_sponsored: 'Cloudflare 托管环境',
-}
+const ACCOUNT_KIND_KEYS = {
+  api_key: 'API key',
+  subscription: 'Model subscription',
+  native_login: 'Native sign-in',
+  local_device: 'Local device',
+  e2b: 'E2B cloud sandbox',
+  cloudflare_sponsored: 'Cloudflare hosted',
+} as const satisfies Record<ExecutionAccountKind, string>
 
 function recentMonths() {
   const now = new Date()
@@ -36,32 +46,34 @@ function recentMonths() {
   })
 }
 
-function renderBillingSummary(bill: BillingView, cred: CreditBilling) {
+function renderBillingSummary(t: SettingsT, bill: BillingView, cred: CreditBilling) {
   const planSummary =
     bill.entitlementPlan === 'free'
       ? 'Free'
-      : planLabel(bill.entitlementPlan) + (bill.live ? ' · 生效中' : ' · 未续费')
+      : t(bill.live ? '{{plan}} · Active' : '{{plan}} · Not renewing', {
+          plan: planLabel(bill.entitlementPlan),
+        })
+  const planAmount =
+    usd(bill.planPoints ?? 0) + (bill.planPointsLimit ? ' / ' + usd(bill.planPointsLimit) : '')
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <StatCard
-        label="当前方案"
+        label={t('Current plan')}
         value={planSummary}
         sub={
-          '活跃成员 ' +
-          bill.members +
-          ' 人' +
-          (bill.currentPeriodEnd ? ' · 周期截止 ' + bill.currentPeriodEnd.slice(0, 10) : '')
+          t('{{count, number}} active members', { count: bill.members }) +
+          (bill.currentPeriodEnd
+            ? ' · ' + t('Ends {{date}}', { date: bill.currentPeriodEnd.slice(0, 10) })
+            : '')
         }
       />
       <StatCard
-        label="可用额度余额"
+        label={t('Available credits')}
         value={usd(cred.balancePoints)}
         sub={
-          '套餐余量 ' +
-          usd(bill.planPoints ?? 0) +
-          (bill.planPointsLimit ? ' / ' + usd(bill.planPointsLimit) : '') +
-          ' · 充值余额 ' +
-          usd(bill.purchasedPoints)
+          t('Plan {{amount}}', { amount: planAmount }) +
+          ' · ' +
+          t('Top-up {{amount}}', { amount: usd(bill.purchasedPoints) })
         }
       />
     </div>
@@ -69,6 +81,7 @@ function renderBillingSummary(bill: BillingView, cred: CreditBilling) {
 }
 
 function renderMonthlyUsage(
+  t: SettingsT,
   month: string,
   months: { id: string; label: string }[],
   onMonthChange: (next: string) => void,
@@ -78,29 +91,29 @@ function renderMonthlyUsage(
   const use = usage.isSuccess && (!denied || usage.data.scope === 'own') ? usage.data : undefined
   return (
     <Block
-      title={use?.scope === 'own' ? '个人用量明细' : '月度用量明细'}
+      title={use?.scope === 'own' ? t('Personal usage') : t('Monthly usage')}
       action={
-        <Picker label="用量月份" value={month} items={months} change={onMonthChange}>
+        <Picker label={t('Usage month')} value={month} items={months} change={onMonthChange}>
           <span>{month}</span>
           <ChevronDown />
         </Picker>
       }
     >
       <Notice error={usage.error} retry={usage.refetch} />
-      {usage.isPending && <p role="status">正在加载用量明细…</p>}
+      {usage.isPending && <p role="status">{t('Loading usage…')}</p>}
       {use && (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <StatCard label="本月线程数" value={use.totals.threads} />
-            <StatCard label="累计运行时长" value={dur(use.totals.seconds)} />
+            <StatCard label={t('Threads this month')} value={use.totals.threads} />
+            <StatCard label={t('Total runtime')} value={dur(use.totals.seconds, t)} />
           </div>
           {use.bots.length > 0 && (
-            <Block title="按 Bot 统计">
+            <Block title={t('By Bot')}>
               <CardList>
                 {use.bots.map((r) => (
                   <Row key={r.id} title={r.name}>
                     <span className="text-xs text-muted-foreground">
-                      {r.threads} 条线程 · {dur(r.seconds)}
+                      {t('{{count, number}} threads', { count: r.threads })} · {dur(r.seconds, t)}
                     </span>
                   </Row>
                 ))}
@@ -108,16 +121,18 @@ function renderMonthlyUsage(
             </Block>
           )}
           {use.executionAccounts && use.executionAccounts.length > 0 && (
-            <Block title="模型与运行时归属">
+            <Block title={t('Model and runtime attribution')}>
               <CardList>
                 {use.executionAccounts.map((a) => (
                   <Row
                     key={a.id}
-                    title={(a.lane === 'model' ? '模型' : '运行时') + ' · ' + ACCOUNT_KIND_LABELS[a.kind]}
+                    title={
+                      (a.lane === 'model' ? t('Model') : t('Runtime')) + ' · ' + t(ACCOUNT_KIND_KEYS[a.kind])
+                    }
                     meta={a.ownerName}
                   >
                     <span className="text-xs text-muted-foreground">
-                      {a.runs} 次执行 · {dur(a.seconds)}
+                      {t('{{count, number}} executions', { count: a.runs })} · {dur(a.seconds, t)}
                     </span>
                   </Row>
                 ))}
@@ -130,13 +145,13 @@ function renderMonthlyUsage(
   )
 }
 
-function renderCreditTransactions(transactions: CreditBilling['transactions']) {
+function renderCreditTransactions(t: SettingsT, transactions: CreditBilling['transactions']) {
   if (!transactions.length) return null
   return (
-    <Block title="近期额度记录">
+    <Block title={t('Recent credit activity')}>
       <CardList>
         {transactions.map((tx) => (
-          <Row key={tx.id} title={txLabel(tx.type)}>
+          <Row key={tx.id} title={txLabel(tx.type, t)}>
             <span className="text-xs text-muted-foreground">
               {tx.date.slice(0, 10)} · {usd(tx.points)}
             </span>
@@ -150,6 +165,7 @@ function renderCreditTransactions(transactions: CreditBilling['transactions']) {
 type BillingOperation = Parameters<typeof api.billingSession>[1]
 
 function renderOffers(
+  t: SettingsT,
   bill: BillingView,
   prices: Awaited<ReturnType<typeof api.billingCatalog>>,
   busy: boolean,
@@ -161,17 +177,27 @@ function renderOffers(
       : []
   const amounts = prices.creditConversion.topUpAmountsUsd
   return (
-    <Block title="订阅与充值">
-      {!bill.live && !plans.length && <p>暂无可订阅的方案。</p>}
+    <Block title={t('Plans and top-ups')}>
+      {!bill.live && !plans.length && <p>{t('No plans available.')}</p>}
       <CardList>
         {plans.map((plan) => {
           const { stripePriceId, name, seatModel, amountCents, includedCreditCents } = plan
           const offer = prices.activeOffer
-          const unit = seatModel === 'per_seat' ? '每席位' : '每工作区'
-          const rate = `${unit}每月 ${usd(amountCents)}，含 ${usd(includedCreditCents)} 额度`
+          const rate = t(
+            seatModel === 'per_seat'
+              ? '{{amount}}/seat/month, includes {{credit}} credit'
+              : '{{amount}}/workspace/month, includes {{credit}} credit',
+            { amount: usd(amountCents), credit: usd(includedCreditCents) },
+          )
           const intro =
             offer?.planId === plan.id && Date.parse(offer.endsAt) > Date.now()
-              ? ` · 首${offer.introInterval === 'week' ? '周' : '月'} ${usd(offer.introAmountCents)}，含 ${usd(offer.introCreditCents)} 额度`
+              ? ' · ' +
+                t(
+                  offer.introInterval === 'week'
+                    ? 'First week {{amount}}, includes {{credit}} credit'
+                    : 'First month {{amount}}, includes {{credit}} credit',
+                  { amount: usd(offer.introAmountCents), credit: usd(offer.introCreditCents) },
+                )
               : ''
           return (
             stripePriceId && (
@@ -181,14 +207,14 @@ function renderOffers(
                   disabled={busy}
                   onClick={() => select({ action: 'checkout', priceId: stripePriceId })}
                 >
-                  订阅 {name}
+                  {t('Subscribe to {{name}}', { name })}
                 </Button>
               </Row>
             )
           )
         })}
         {amounts.length > 0 && (
-          <Row title="充值额度" meta="充值额度自购买起 12 个月内有效">
+          <Row title={t('Top up credits')} meta={t('Top-ups expire after 12 months')}>
             {amounts.map((amount) => (
               <Button
                 key={amount}
@@ -196,18 +222,19 @@ function renderOffers(
                 disabled={busy}
                 onClick={() => select({ action: 'topup', amount })}
               >
-                充值 USD {amount}
+                {t('Add USD {{amount}}', { amount })}
               </Button>
             ))}
           </Row>
         )}
       </CardList>
-      <p className="text-xs text-muted-foreground">价格以美元计，实际席位、优惠及税费以结算页面为准。</p>
+      <p className="text-xs text-muted-foreground">{t('Prices in USD. Final total shown at checkout.')}</p>
     </Block>
   )
 }
 
 export function BillingUsagePanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
+  const { t } = useTranslation('settings')
   const months = recentMonths()
   const [month, setMonth] = useState(months[0].id)
 
@@ -254,7 +281,10 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
   return (
     <section className="flex flex-col gap-6">
       <CardList>
-        <Row title="按成本透明计费" meta="套餐包含等值可用额度，模型与云端机器均按官方原价结算">
+        <Row
+          title={t('Pass-through pricing')}
+          meta={t('1:1 plan credits. Models and machines billed at list price.')}
+        >
           <Button
             variant="outline"
             disabled={busy}
@@ -263,42 +293,42 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
               payment.reset()
             }}
           >
-            刷新账单
+            {t('Refresh billing')}
           </Button>
           {manage && bill.hasCustomer && (
             <Button variant="outline" disabled={busy} onClick={() => payment.mutate({ action: 'portal' })}>
-              管理账单与发票
+              {t('Manage billing and invoices')}
             </Button>
           )}
         </Row>
       </CardList>
 
-      {denied && <p>账单管理仅限工作区管理员查看</p>}
+      {denied && <p>{t('Billing requires workspace admin access')}</p>}
       <Notice error={!denied && errors.find(Boolean)} />
-      {billing.isPending && <p role="status">正在加载账单与余额…</p>}
-      {account && renderBillingSummary(account.billing, account.credits)}
+      {billing.isPending && <p role="status">{t('Loading billing and balance…')}</p>}
+      {account && renderBillingSummary(t, account.billing, account.credits)}
       {bill &&
         (!bill.configured ? (
-          <p>当前服务器未启用付款。</p>
+          <p>{t('Billing is disabled on this server.')}</p>
         ) : !manage ? (
-          <p>当前账单为只读。</p>
+          <p>{t('Billing is read-only.')}</p>
         ) : !purchase ? (
-          <p>请前往组织的付款工作区订阅或充值。</p>
+          <p>{t('Manage billing in your organization billing workspace.')}</p>
         ) : null)}
-      {prices && bill && renderOffers(bill, prices, busy, payment.mutate)}
+      {prices && bill && renderOffers(t, bill, prices, busy, payment.mutate)}
       {payment.data && showLink && (
         <div
           role="status"
           className="flex items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs"
         >
-          <span>链接已生成</span>
+          <span>{t('Link ready')}</span>
           <a href={payment.data.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
-            {portal ? '打开账单门户' : '前往结算'}
+            {portal ? t('Open billing portal') : t('Continue to checkout')}
           </a>
         </div>
       )}
-      {renderMonthlyUsage(month, months, setMonth, usage, denied)}
-      {account && renderCreditTransactions(account.credits.transactions)}
+      {renderMonthlyUsage(t, month, months, setMonth, usage, denied)}
+      {account && renderCreditTransactions(t, account.credits.transactions)}
     </section>
   )
 }
