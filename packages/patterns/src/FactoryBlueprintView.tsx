@@ -93,9 +93,15 @@ function StageCard({
 }) {
   const { t } = useTranslation('factory')
   const targets = [...new Set(stage.to.map((tr) => tr.to))]
+  const targetSpans = targets.map((to) => (
+    <span key={to} className="inline-flex items-center gap-1">
+      <ArrowRight aria-hidden="true" />
+      <span className="font-mono">{to}</span>
+    </span>
+  ))
   const inner = (
-    <Button variant="ghost" aria-pressed={selected} onClick={onSelect}>
-      <span className="flex flex-col items-start gap-1 py-1 text-left">
+    <Button variant="row" aria-pressed={selected} onClick={onSelect}>
+      <span className="flex flex-col items-start gap-1 py-2 text-left">
         <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
           <span>{blueprintStageName(stage, t)}</span>
           {stage.gate && (
@@ -107,25 +113,31 @@ function StageCard({
             </span>
           )}
         </span>
-        <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          {worker && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5">
-              <Bot aria-hidden="true" />
-              <span>{worker.name}</span>
-            </span>
-          )}
-          <StageCountChips counts={counts} />
-        </span>
-        {targets.length > 0 && (
-          <span className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-            {targets.map((to) => (
-              <span key={to} className="inline-flex items-center gap-1">
-                <ArrowRight aria-hidden="true" />
-                <span className="font-mono">{to}</span>
+        <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-foreground">
+          {worker &&
+            (selected ? (
+              <span className="inline-flex items-center gap-1 rounded-md bg-card px-1.5 py-0.5 text-foreground">
+                <Bot aria-hidden="true" />
+                <span>{worker.name}</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">
+                <Bot aria-hidden="true" />
+                <span>{worker.name}</span>
               </span>
             ))}
-          </span>
-        )}
+          <StageCountChips counts={counts} elevated={selected} />
+        </span>
+        {targets.length > 0 &&
+          (selected ? (
+            <span className="inline-flex flex-wrap items-center gap-1 text-xs text-foreground">
+              {targetSpans}
+            </span>
+          ) : (
+            <span className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+              {targetSpans}
+            </span>
+          ))}
       </span>
     </Button>
   )
@@ -134,7 +146,7 @@ function StageCard({
       data-slot="blueprint-stage-card"
       data-stage-id={stage.id}
       data-selected="true"
-      className="flex flex-col rounded-xl border border-status-working bg-muted p-1 shadow-sm"
+      className="flex flex-col overflow-hidden rounded-xl border border-status-working bg-card shadow-sm"
     >
       {inner}
     </div>
@@ -142,7 +154,7 @@ function StageCard({
     <div
       data-slot="blueprint-stage-card"
       data-stage-id={stage.id}
-      className="flex flex-col rounded-xl border bg-card p-1"
+      className="flex flex-col overflow-hidden rounded-xl border bg-card"
     >
       {inner}
     </div>

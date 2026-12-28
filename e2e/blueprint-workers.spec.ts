@@ -396,9 +396,10 @@ test('Factory Blueprint Visualizer renders Diagram, active highlight, single-row
   const triageTargets = await view.locator('[data-stage-id="triage"]').innerText()
   expect(triageTargets.match(/\bimplement\b/g)).toHaveLength(1)
 
-  // Click Implement stage -> selected card gets data-selected="true"; jump to Review via Inspector
+  // Click Implement stage -> selected card gets data-selected="true" and passes WCAG 2.2 AA contrast in Diagram mode
   await view.locator('[data-stage-id="implement"] button').click()
   await expect(view.locator('[data-stage-id="implement"]')).toHaveAttribute('data-selected', 'true')
+  await assertCleanA11y(page)
   const inspector = view.locator('[data-slot="blueprint-stage-config"]')
   await expect(inspector).toContainText('Implementer')
   await inspector.getByRole('button', { name: 'Review' }).click()

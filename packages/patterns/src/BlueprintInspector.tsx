@@ -72,9 +72,29 @@ export const filterStageRuns = (
   showAll: boolean,
 ) => (showAll ? [...runs] : runs.filter((r) => r.stage === stage.id))
 
-export function StageCountChips({ counts }: { counts?: BlueprintStageCounts }) {
+export function StageCountChips({ counts, elevated }: { counts?: BlueprintStageCounts; elevated?: boolean }) {
   const { t } = useTranslation('factory')
   if (!counts || counts.total <= 0) return null
+  if (elevated)
+    return (
+      <>
+        {counts.active > 0 && (
+          <span className="rounded-full bg-card px-1.5 py-0.5 tabular-nums text-status-working">
+            {t('{{count, number}} active', { count: counts.active })}
+          </span>
+        )}
+        {counts.waiting > 0 && (
+          <span className="rounded-full bg-card px-1.5 py-0.5 tabular-nums text-status-attention">
+            {t('{{count, number}} waiting', { count: counts.waiting })}
+          </span>
+        )}
+        {counts.failed > 0 && (
+          <span className="rounded-full bg-card px-1.5 py-0.5 tabular-nums text-destructive">
+            {t('{{count, number}} failed', { count: counts.failed })}
+          </span>
+        )}
+      </>
+    )
   return (
     <>
       {counts.active > 0 && (
