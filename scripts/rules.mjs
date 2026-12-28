@@ -65,7 +65,7 @@ function rendersKeycap(ast, name, slot) {
 }
 
 const shortcutText =
-  /[⌘⌥⇧]|↑\s*↓|\b(?:Mod|Ctrl|Cmd|Control|Alt|Shift)\s*\+|\b(?:Enter|Esc(?:ape)?|Arrow(?:Left|Right|Up|Down)|F10)\s*(?:$|[·/\p{Script=Han}])/u
+  /[⌘⌥⇧]|↑\s*↓|\/\s*·\s*@|\b(?:Mod|Ctrl|Cmd|Control|Meta|Alt|Shift)\s*\+|\b(?:Enter|Esc(?:ape)?|Arrow(?:Left|Right|Up|Down)|F10)\s*(?:$|[·/\p{Script=Han}])/u
 const shortcutName = /^(?:shortcuts?|messageKeys)$/
 
 // Only inspect values that can reach the JSX output. Nested JSX has its own visitor.
@@ -294,6 +294,7 @@ export function inspect(file, source, registry) {
       keycaps &&
       (ts.isImportDeclaration(node) ||
         ts.isNewExpression(node) ||
+        (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) ||
         (ts.isCallExpression(node) && node.expression.getText() !== 'keys.map'))
     )
       reject(node, 'U01', 'Key caps have no runtime dependencies or behaviors')

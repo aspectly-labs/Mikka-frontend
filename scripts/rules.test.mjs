@@ -60,6 +60,8 @@ test.each([
   ['U03', 'function KbdGroup(){return null}'],
   ['U03', '<Button title="命令面板 (⌘K)"/>'],
   ['U03', '<span>Ctrl+K</span>'],
+  ['U03', '<span>Meta+K</span>'],
+  ['U03', '<span>/ · @</span>'],
   ['U03', "<span>{ready ? 'Ctrl+K' : <em />}</span>"],
   ['U03', '<span>{ready && (active ? <em /> : item.shortcut)}</span>'],
   ['U03', '<Button title={`搜索 ${formatShortcut(binding)}`} />'],
@@ -171,6 +173,7 @@ test.each([
   ['{children}', '<Button />'],
   ['type KeyProps', 'import { useState } from "react"; type KeyProps'],
   ['type KeyProps', 'window.addEventListener("keydown", listen); type KeyProps'],
+  ['type KeyProps', 'window.onkeydown = () => false; type KeyProps'],
 ])('U01 keeps shared key caps presentational when %s becomes %s', (before, after) => {
   expect(
     inspect(keycapFile, keycaps.replace(before, after), registry).some((issue) => issue.includes('U01')),
