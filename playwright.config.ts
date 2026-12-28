@@ -13,5 +13,5 @@ export default defineConfig({
       url: 'http://127.0.0.1:4182',
     },
   ],
-  use: { baseURL, channel: process.env.PLAYWRIGHT_CHANNEL },
+  use: { baseURL, locale: 'zh-CN', channel: process.env.PLAYWRIGHT_CHANNEL },
 })

@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { LanguagePicker } from './Language'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api, ApiError, describeError } from '@mikka/client'
@@ -11,6 +13,7 @@ type Props = {
 }
 
 export default function TwoFactor({ methods, done, back }: Props) {
+  const { t } = useTranslation('auth')
   const totp = methods.includes('totp')
   const [backup, setBackup] = useState(!totp)
   const action = useMutation({
@@ -31,9 +34,9 @@ export default function TwoFactor({ methods, done, back }: Props) {
         <div className="inline-flex items-center justify-center gap-2 text-lg font-semibold">
           <Logo /> Mikka
         </div>
-        <h1 className="text-center text-xl font-medium">双重验证</h1>
+        <h1 className="text-center text-xl font-medium">{t('Two-factor authentication')}</h1>
         {expired ? (
-          <p role="alert">本次验证已失效，请重新登录。</p>
+          <p role="alert">{t('Verification expired. Sign in again.')}</p>
         ) : (
           <form
             className="grid gap-4"
@@ -44,7 +47,7 @@ export default function TwoFactor({ methods, done, back }: Props) {
             }}
           >
             <label className="grid gap-2">
-              {backup ? '一次性备用码' : '验证器中的 6 位验证码'}
+              {backup ? t('One-time backup code') : t('6-digit code from your authenticator')}
               <Input
                 key={backup ? 'backup' : 'totp'}
                 name="code"
@@ -58,14 +61,14 @@ export default function TwoFactor({ methods, done, back }: Props) {
             {action.error && (
               <p role="alert" className="text-destructive">
                 {reason === 'INVALID_BACKUP_CODE'
-                  ? '备用码无效或已使用。'
+                  ? t('This backup code is invalid or has already been used.')
                   : reason === 'INVALID_CODE'
-                    ? '验证码无效，请输入最新验证码。'
+                    ? t('Invalid code. Enter the latest code.')
                     : describeError(action.error)}
               </p>
             )}
             <Button type="submit" variant="primary" disabled={action.isPending}>
-              验证并登录
+              {t('Verify and sign in')}
             </Button>
             {totp && (
               <Button
@@ -75,14 +78,15 @@ export default function TwoFactor({ methods, done, back }: Props) {
                   setBackup(!backup)
                 }}
               >
-                {backup ? '使用验证器' : '使用备用码'}
+                {backup ? t('Use authenticator') : t('Use backup code')}
               </Button>
             )}
           </form>
         )}
         <Button disabled={action.isPending} onClick={back}>
-          返回登录
+          {t('Back to sign-in')}
         </Button>
+        <LanguagePicker />
       </section>
     </main>
   )

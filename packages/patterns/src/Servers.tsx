@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ServerInfo, ServerControls, ServerState } from '@mikka/client'
@@ -6,14 +7,14 @@ import { ConfirmActionModal, Notice } from './controls'
 import { Block, CardList, Field, Row } from './settings/shared'
 
 const refusal = {
-  invalid_address: '请检查服务器地址',
-  https_required: '请使用 HTTPS 地址',
-  unreachable: '无法连接服务器，请检查网络和地址',
-  not_mikka: '此地址不是 Mikka 服务器',
-  server_update_required: '请联系管理员更新服务器',
-  app_update_required: '请更新 Mikka 后再连接',
-  web_disabled: '此服务器未启用网页连接',
-}
+  invalid_address: 'Check the server address.',
+  https_required: 'Use an HTTPS address.',
+  unreachable: 'Unable to connect. Check your network and server address.',
+  not_mikka: 'This is not a Mikka server.',
+  server_update_required: 'Ask an administrator to update the server.',
+  app_update_required: 'Update Mikka before connecting.',
+  web_disabled: 'Web connections are disabled on this server.',
+} as const
 
 function ServerProbe({
   servers,
@@ -24,6 +25,7 @@ function ServerProbe({
   choose: (server: ServerInfo) => void
   pending: boolean
 }) {
+  const { t } = useTranslation('auth')
   const [address, setAddress] = useState('')
   const url = address.trim()
   const probe = useMutation({ mutationFn: () => servers.probe(url) })
@@ -37,7 +39,7 @@ function ServerProbe({
         if (canProbe) probe.mutate()
       }}
     >
-      <Field label="自托管服务器地址">
+      <Field label={t('Self-hosted server address')}>
         <Input
           value={address}
           autoComplete="off"
@@ -51,16 +53,16 @@ function ServerProbe({
         />
       </Field>
       <Notice error={probe.error} />
-      {result && result.status !== 'ok' && <p role="alert">{refusal[result.status]}</p>}
+      {result && result.status !== 'ok' && <p role="alert">{t(refusal[result.status])}</p>}
       {result?.status === 'ok' ? (
         <Row title={result.server.name} meta={result.server.url}>
           <Button variant="primary" disabled={pending} onClick={() => choose(result.server)}>
-            确认使用
+            {t('Use this server')}
           </Button>
         </Row>
       ) : (
         <Button type="submit" variant="outline" disabled={!canProbe}>
-          {probe.isPending ? '正在检查…' : '检查服务器'}
+          {probe.isPending ? t('Checking…') : t('Check server')}
         </Button>
       )}
     </form>
@@ -70,6 +72,7 @@ function ServerProbe({
 type Props = { servers: ServerControls; manage?: boolean; addAccount?: () => void }
 
 export default function Servers({ servers, manage, addAccount }: Props) {
+  const { t } = useTranslation('auth')
   const client = useQueryClient()
   const [dialog, setDialog] = useState<'choose' | ServerInfo>()
   const leaving = dialog !== 'choose' && dialog
@@ -100,21 +103,24 @@ export default function Servers({ servers, manage, addAccount }: Props) {
   const label = (server: ServerInfo) => (server.cloud ? 'Mikka Cloud' : server.name || server.url)
   const edit = (
     <Button variant="outline" onClick={() => setDialog('choose')}>
-      更改服务器
+      {t('Change server')}
     </Button>
   )
   return (
     <>
       <Notice error={state.error} retry={state.refetch} />
       {manage ? (
-        <Block title="服务器" action={edit}>
+        <Block title={t('Servers')} action={edit}>
           <CardList>
             {known.map((server) => (
               <Row key={server.url} title={label(server)} meta={server.url}>
-                {server.url === shown.url && <span>当前服务器</span>}
+                {server.url === shown.url && <span>{t('Current server')}</span>}
                 {!server.readonly && server.accounts > 0 && (
-                  <Button aria-label={'断开 ' + server.url} onClick={() => setDialog(server)}>
-                    断开
+                  <Button
+                    aria-label={t('Disconnect {{server}}', { server: server.url })}
+                    onClick={() => setDialog(server)}
+                  >
+                    {t('Disconnect')}
                   </Button>
                 )}
               </Row>
@@ -127,7 +133,7 @@ export default function Servers({ servers, manage, addAccount }: Props) {
         </Row>
       )}
       {dialog === 'choose' && (
-        <Modal title="选择登录服务器" close={close} dismissible={!change.isPending}>
+        <Modal title={t('Select a sign-in server')} close={close} dismissible={!change.isPending}>
           <div className="grid gap-4">
             <CardList>
               {known.map((server) => (
@@ -143,7 +149,7 @@ export default function Servers({ servers, manage, addAccount }: Props) {
                       </Button>
                     ))}
                     <Button disabled={change.isPending} onClick={() => choose(server)}>
-                      {server.users?.length ? '登录其他账号' : '选择'}
+                      {server.users?.length ? t('Sign in with another account') : t('Select')}
                     </Button>
                   </div>
                 </Row>
@@ -157,10 +163,13 @@ export default function Servers({ servers, manage, addAccount }: Props) {
       {leaving && (
         <ConfirmActionModal
           slot="disconnect-server"
-          title="断开服务器？"
-          description={'将退出 ' + leaving.url + ' 上的全部 ' + leaving.accounts + ' 个账号。'}
-          confirmLabel="确认断开"
-          pendingLabel="正在断开…"
+          title={t('Disconnect server?')}
+          description={t('You will sign out of all {{count, number}} accounts on {{server}}.', {
+            count: leaving.accounts,
+            server: leaving.url,
+          })}
+          confirmLabel={t('Confirm disconnect')}
+          pendingLabel={t('Disconnecting…')}
           isPending={change.isPending}
           banner={<Notice error={change.error} />}
           onCancel={close}

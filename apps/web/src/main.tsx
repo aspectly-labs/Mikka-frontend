@@ -6,6 +6,7 @@ import { createSessionClient } from './session'
 import {
   ApplicationShell,
   ArtifactWindow,
+  LanguageProvider,
   PasswordRecovery,
   SharedArtifact,
   SharedThread,
@@ -79,8 +80,10 @@ declare module '@tanstack/react-router' {
 }
 createRoot(container).render(
   <StrictMode>
-    <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <LanguageProvider>
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </LanguageProvider>
   </StrictMode>,
 )
