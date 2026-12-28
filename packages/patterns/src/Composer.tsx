@@ -1,9 +1,9 @@
 import { useContext, useState, useRef, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { onlineManager } from '@tanstack/react-query'
-import { ImagePicker, MessageInput, Button } from '@mikka/ui'
+import { ImagePicker, KbdGroup, MessageInput, Button } from '@mikka/ui'
 import { ArrowUp, AtSign, ImagePlus, Square, X, Slash, type LucideIcon } from 'lucide-react'
 import type { Bot, Submission, Command, ThreadStart } from '@mikka/client'
-import { messageKeys, SendKeyContext } from './usePersonalPreferences'
+import { messageKeys, SendKeyContext, shortcutHint } from './usePersonalPreferences'
 import { Icon, Logo } from './controls'
 
 export const COMPOSER_WARN_LENGTH = 8000
@@ -92,6 +92,7 @@ function renderComposerToolbar(
   onImageReject: () => void,
   onOpenTrigger: (trigger: '@' | '/') => void,
   onSend: () => void,
+  sendShortcut: string,
 ) {
   return (
     <div className="flex flex-wrap items-center gap-1 pt-1">
@@ -118,7 +119,13 @@ function renderComposerToolbar(
             <Square aria-hidden="true" />
           </Button>
         ) : (
-          <Button aria-label="发送" variant="send" disabled={!ready} onClick={onSend}>
+          <Button
+            aria-label="发送"
+            aria-keyshortcuts={sendShortcut}
+            variant="send"
+            disabled={!ready}
+            onClick={onSend}
+          >
             <ArrowUp aria-hidden="true" />
           </Button>
         )}
@@ -131,7 +138,7 @@ function renderComposerMeta(
   online: boolean,
   working: boolean | undefined,
   charCount: ComposerCharCount | null,
-  [send, newline]: readonly [string, string],
+  [send, newline]: ReturnType<typeof shortcutHint>[],
 ) {
   if (online && working && !charCount) return null
   return (
@@ -144,9 +151,9 @@ function renderComposerMeta(
       {online && !working && (
         <span
           data-slot="composer-shortcut-hint"
-          className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
+          className="hidden sm:flex items-center gap-1 pointer-coarse:hidden text-xs text-muted-foreground"
         >
-          {send} 发送 · {newline} 换行
+          <KbdGroup keys={send.labels} /> 发送 · <KbdGroup keys={newline.labels} /> 换行
         </span>
       )}
       {charCount &&
@@ -265,6 +272,7 @@ export function Composer({
   tools,
 }: ComposerProps) {
   const sendKey = useContext(SendKeyContext)
+  const hints = messageKeys[sendKey].map((binding) => shortcutHint(binding))
   const { image, text, mentions = [] } = draft
   const [imageError, setImageError] = useState('')
   const [reading, setReading] = useState(false)
@@ -337,6 +345,7 @@ export function Composer({
               () => setImageError(IMAGE_ERROR),
               open,
               send,
+              hints[0].aria,
             )
           }
         />
@@ -346,7 +355,7 @@ export function Composer({
           </p>
         )}
       </div>
-      {renderComposerMeta(online, working, getComposerCharCount(text.length), messageKeys[sendKey])}
+      {renderComposerMeta(online, working, getComposerCharCount(text.length), hints)}
       {examples &&
         !working &&
         renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {

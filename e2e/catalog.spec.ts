@@ -22,6 +22,18 @@ for (const width of [390, 1280]) {
     const toggle = page.getByRole('button', { name: '深色模式' })
     const disabled = page.getByRole('button', { name: '不可用' })
     await expect(disabled).toBeDisabled()
+    const keys = page.getByRole('region', { name: '快捷键' })
+    const chord = keys.locator('kbd[data-slot="kbd-group"]')
+    await expect(chord).toHaveAttribute('dir', 'ltr')
+    await expect(chord.locator('kbd[data-slot="kbd"]')).toHaveText(['Shift', 'Enter'])
+    const single = keys.locator(':scope > kbd[data-slot="kbd"]')
+    await expect(single).toHaveText('I')
+    await expect(single).toHaveCSS('width', '20px')
+    await expect(single).toHaveCSS('height', '20px')
+    for (const cap of await keys.locator('kbd').all()) {
+      await expect(cap).toHaveCSS('pointer-events', 'none')
+      await expect(cap).toHaveJSProperty('tabIndex', -1)
+    }
     await page.keyboard.press('Tab')
     await expect(toggle).toBeFocused()
     const color = () => toggle.evaluate((el) => getComputedStyle(el).backgroundColor)

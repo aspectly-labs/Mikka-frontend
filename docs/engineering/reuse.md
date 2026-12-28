@@ -12,6 +12,16 @@ To inspect upstream, inject `SHADCNIO_TOKEN` into the registry command environme
 
 TanStack Router owns navigation and Query caches scoped reads. Zod validates the browser projections, Eve handles Bot delivery, and react-markdown renders text with HTML disabled. Inter uses OFL-1.1. The additional package-specific license entries cover isbot (Unlicense) and json-schema (BSD-3-Clause option).
 
+## Keyboard hints
+
+The [Figma Components page](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt/?node-id=3-4459) places [the 20 × 20 key](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt/?node-id=6-4392) in the [Kbd row](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt/?node-id=6-4390). See also the [command palette](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt/?node-id=10-2120). This change preserves existing hint locations. [New Thread](https://www.figma.com/design/DVpO3mn0OGxORxl6Zp2ROt/?node-id=10-7) has no hint below the composer. Placement belongs to the screen layout review.
+
+The [shadcn.io Kbd documentation](https://www.shadcn.io/ui/kbd) and [UI SDK registry source](https://www.shadcn.io/r/ui-sdk/kbd.json) define two presentation elements with zero runtime or registry dependencies. The free component [terms](https://www.shadcn.io/terms) allow modification and distribution of modifications. Our adapter replaces configurable class merging with static semantic utilities. Narrow keys have a 20 px minimum width, wider labels grow, and chords stay LTR. Use `Kbd` for a label and `KbdGroup` for ordered key labels. A one-key array renders a single cap. Neither takes focus or pointer events.
+
+The existing workspace handler and message input own key events. `shortcutHint` derives caps and ARIA values from the same binding. The SDK formatter returns a combined display string, so we translate physical codes once per key to preserve cap boundaries and distinguish Apple Meta from Control. Controls expose `aria-keyshortcuts` and hide duplicate caps from the accessible name. Standalone hints stay readable. An empty binding suppresses both the hint and shortcut metadata.
+
+U01 checks the exact presentation source, terms, file, slot and exports for this pair. It rejects added dependencies, listeners and focusable props. Interactive controls still require the registered SDK runtime and license. U03 blocks copied slots and inline shortcut text in JSX. The [negative fixtures](../../scripts/rules.test.mjs), [catalog](../../e2e/catalog.spec.ts) and [workspace tests](../../e2e/workspace.spec.ts) cover those boundaries, RTL order, keyboard changes, disabled bindings and rollback.
+
 ## Review queue
 
 | Shared control | Installed UI SDK export to compare | Required evidence |

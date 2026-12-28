@@ -15,7 +15,6 @@ import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { ChevronDown, Laptop, Moon, Sun, RefreshCw, Check, Copy } from 'lucide-react'
 import {
   eventToShortcut,
-  formatShortcut,
   matchesShortcut,
   SHORTCUT_ACTIONS,
   useIntentKey,
@@ -30,7 +29,6 @@ import {
 
 export {
   eventToShortcut,
-  formatShortcut,
   matchesShortcut,
   SHORTCUT_ACTIONS,
   useIntentKey,

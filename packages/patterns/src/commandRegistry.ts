@@ -3,7 +3,6 @@ import {
   buildNavigationAndSettingsCommands,
   buildRecentCommands,
   COMMAND_GROUPS,
-  formatCompactShortcut,
   type CommandGroup,
   type CommandGroupId,
   type CommandIconId,
@@ -14,7 +13,6 @@ import {
 
 export {
   COMMAND_GROUPS,
-  formatCompactShortcut,
   type CommandGroup,
   type CommandGroupId,
   type CommandIconId,

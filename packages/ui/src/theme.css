@@ -1,6 +1,7 @@
 /* shadcn/ui neutral, see ../notices/LICENSE.shadcn.md and the component registry. */
 @import 'tailwindcss';
 @source "./button.tsx";
+@source "./kbd.tsx";
 :root {
   color-scheme: light;
   --background: oklch(1 0 0);

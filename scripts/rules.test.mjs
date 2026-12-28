@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { inspect, checkPackages, checkTheme, checkWorkspaceStyles } from './rules.mjs'
+import { inspect, isKeycap, checkPackages, checkTheme, checkWorkspaceStyles } from './rules.mjs'
 import registry from '../packages/ui/registry.json' with { type: 'json' }
 
 const app = 'apps/catalog/src/example.tsx'
@@ -51,6 +51,37 @@ test.each([
   ['U03', 'import { Button as Local } from "@mikka/ui"; export const Save = Local'],
   ['U03', 'import * as Widgets from "@mikka/ui"'],
   ['U01', '<button>Save</button>'],
+  ['U01', '<kbd>Enter</kbd>'],
+  ['U01', '<kbd data-slot="kbd-group"/>'],
+  ['U03', '<span data-slot="kbd">D</span>'],
+  ['U03', "<span data-slot={'kbd'}>D</span>"],
+  ['U03', '<span data-slot={`kbd-group`}>D</span>'],
+  ['U03', '<span data-slot={ready ? "kbd" : "label"}>D</span>'],
+  ['U03', 'function KbdGroup(){return null}'],
+  ['U03', '<Button title="命令面板 (⌘K)"/>'],
+  ['U03', '<span>Ctrl+K</span>'],
+  ['U03', '<span>Meta+K</span>'],
+  ['U03', '<span>/ · @</span>'],
+  ['U03', "<span>{ready ? 'Ctrl+K' : <em />}</span>"],
+  ['U03', '<span>{ready && (active ? <em /> : item.shortcut)}</span>'],
+  ['U03', '<Button title={`搜索 ${formatShortcut(binding)}`} />'],
+  ['U03', '<span>{shortcutHint(binding).labels.join(" + ")}</span>'],
+  ['U03', '<span>{shortcutHint(binding).aria}</span>'],
+  ['U03', '<span>{item["shortcut"] ?? "未绑定"}</span>'],
+  ['U03', '<span>{["搜索", "Ctrl+K"].join(" ")}</span>'],
+  ['U03', '<span>{"搜索 " + item.shortcut}</span>'],
+  ['U03', '<span>{t("Ctrl+K")}</span>'],
+  ['U03', '<Button label={t(`Ctrl+${key}`)} />'],
+  ['U03', '<span>↑↓ 选择 · Enter 执行 · Esc 关闭</span>'],
+  ['U03', '<code>ArrowLeft / Right</code>'],
+  ['U03', '<code>Delete · Shift+F10</code>'],
+  ['U03', '<span>Cmd/Ctrl+Enter 发送 · Enter 换行</span>'],
+  ['U03', '<span>{messageKeys[sendKey][0]} 发送 · {messageKeys[sendKey][1]} 换行</span>'],
+  ['U03', '<code>{messageKeys[sendKey].join(" / ")}</code>'],
+  ['U03', '<code>{shortcuts["search.open"]}</code>'],
+  ['U03', '<span>{item.shortcut}</span>'],
+  ['U03', '<code>{active ? "请按下按键…" : formatShortcut(binding)}</code>'],
+  ['U03', '<span>{formatCompactShortcut(item.shortcut)}</span>'],
   ['U01', '<input type="file"/>'],
   ['U01', '<div onClick={save}/>'],
   ['U01', '<span role="button"/>'],
@@ -114,4 +145,61 @@ test('rejects a direct SDK dependency even before first import', () => {
       importers: { 'apps/web': { dependencies: { '@ui-sdk/react': { specifier: '1.0.0' } } } },
     })[0],
   ).toContain('U01')
+})
+
+const keycapFile = 'packages/ui/src/kbd.tsx'
+const keycaps = readFileSync(keycapFile, 'utf8')
+test('U01 admits only the two reviewed presentation exports in their shared source', () => {
+  expect(inspect(keycapFile, keycaps, registry)).toEqual([])
+  expect(inspect('packages/ui/src/button.tsx', keycaps, registry)[0]).toContain('U01')
+  expect(isKeycap('Button', { ...registry.Button, kind: 'presentation' })).toBe(false)
+  for (const patch of [
+    { file: 'button.tsx' },
+    { kind: 'other' },
+    { slot: 'kbd-group' },
+    { presentation: 'https://www.shadcn.io/r/ui-sdk/button.json' },
+    { presentationLicense: 'MIT' },
+    { primitive: '@ui-sdk/react/button' },
+  ])
+    expect(isKeycap('Kbd', { ...registry.Kbd, ...patch })).toBe(false)
+})
+test.each([
+  ['data-slot="kbd"', 'data-slot="fake"'],
+  ['data-slot="kbd-group"', 'data-slot="kbd"'],
+  ['dir="ltr"', 'dir="rtl"'],
+  ['<kbd', '<kbd tabIndex={0}'],
+  ['<kbd', '<kbd onKeyDown={log}'],
+  ['<kbd', '<kbd onFocus={log}'],
+  ['{children}', '<Button />'],
+  ['type KeyProps', 'import { useState } from "react"; type KeyProps'],
+  ['type KeyProps', 'window.addEventListener("keydown", listen); type KeyProps'],
+  ['type KeyProps', 'window.onkeydown = () => false; type KeyProps'],
+])('U01 keeps shared key caps presentational when %s becomes %s', (before, after) => {
+  expect(
+    inspect(keycapFile, keycaps.replace(before, after), registry).some((issue) => issue.includes('U01')),
+  ).toBe(true)
+})
+test('U03 allows shared key caps, the actual key event, and ordinary code samples', () => {
+  expect(
+    inspect(
+      app,
+      `
+    import { Kbd, KbdGroup } from '@mikka/ui'
+    const send = event.key === 'Enter'
+    const binding = 'Mod+KeyK'
+    const hint = <span><Kbd>Enter</Kbd> 发送 · <KbdGroup keys={shortcutHint(binding).labels} /> 换行</span>
+    const diff = <code>- const timeout = 5000</code>
+    const input = <Input placeholder="Enter your email" label={'API keys'} />
+    const count = <span>{Object.keys(data).length}</span>
+    const fields = <span>{Object.keys(data).join(", ")}</span>
+    const totals = <span>{stats.keys} {stats.send} {stats.newline} {stats.binding}</span>
+    const counts = <span>{keys} {send} {newline}</span>
+    const sendLabel = <span>{t('send')}</span>
+    const message = <Button title={i18n.t('actions.send')} label={t('keys', { count })} />
+    const ready = <span>{binding ? <Kbd>{binding}</Kbd> : t('shortcuts.disabled')}</span>
+    const optional = <span>{item.shortcut && <Kbd>{item.shortcut}</Kbd>}</span>
+  `,
+      registry,
+    ),
+  ).toEqual([])
 })
