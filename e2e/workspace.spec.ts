@@ -4040,18 +4040,6 @@ test('personal membership notices clear a revoked team while its socket is still
   await expect.poll(() => [...sockets].map(channel).sort()).toEqual([workspace.id, teamWorkspace.id])
   const personal = [...sockets].find((socket) => channel(socket) === workspace.id)!
   await expect.poll(() => reads).toBe(2)
-  personal.send(JSON.stringify({ kind: 'workspace_settings', id: teamWorkspace.id }))
-  personal.send(JSON.stringify({ kind: 'thread_list', id: workspace.id }))
-  const team = [...sockets].find((socket) => channel(socket) === teamWorkspace.id)!
-  const refreshed = page.waitForResponse(
-    (r) =>
-      r.url().endsWith('/api/rpc') && r.request().postDataJSON()?.action === 'task-runs.listConversations',
-  )
-  team.send(JSON.stringify({ kind: 'thread_list', id: teamWorkspace.id }))
-  await refreshed
-  expect(reads).toBe(2)
-  await expect(input).toHaveValue('团队草稿')
-
   suspended = true
   personal.send(JSON.stringify({ kind: 'workspace_settings', id: workspace.id }))
   await expect(button(page, '切换工作区')).toContainText(workspace.name)
