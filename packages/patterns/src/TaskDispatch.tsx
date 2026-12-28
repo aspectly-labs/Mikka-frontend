@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, send, type Bot, type Submission } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
@@ -8,6 +9,7 @@ import { Notice } from './controls'
 import { agents } from './schedule'
 
 export function TaskDispatch(props: StartProps & { bot?: Bot }) {
+  const { t } = useTranslation('threads')
   const { scope, account, bot, editor, environments } = props
   const { draft, update, createEnvironment, open } = editor
   const { pendingDispatch: pending, awaitingReceipt, environmentId } = draft
@@ -19,7 +21,7 @@ export function TaskDispatch(props: StartProps & { bot?: Bot }) {
   const { order, cloud } = useMachineOrder(scope, account.workspace.id)
   const env = environments.find((e) => e.id === environmentId)
   const agent = draft.dispatchAgent ?? 'codex'
-  const auto = { disabled: false, id: 'auto', label: '按工作区设置' }
+  const auto = { disabled: false, id: 'auto', label: t('Workspace default') }
   const machine = draft.machineId === 'cloud' ? cloud : auto
   const submit = useMutation({
     networkMode: 'always',
@@ -69,13 +71,13 @@ export function TaskDispatch(props: StartProps & { bot?: Bot }) {
         update={change}
         welcome={false}
         submit={start}
-        placeholder="描述要派发的任务…"
+        placeholder={t('Describe the task to dispatch…')}
         disabled={locked}
         sendDisabled={!bot || machine.disabled || (!!environmentId && !env)}
         context={
           <>
             <Picker
-              label="执行 Agent"
+              label={t('Execution agent')}
               value={agent}
               disabled={locked}
               items={agents}
@@ -97,25 +99,25 @@ export function TaskDispatch(props: StartProps & { bot?: Bot }) {
         }
         model={env?.repositoryKeys.join(' · ')}
       />
-      {!bot && !pending && <p role="status">等待可用的 Bot</p>}
+      {!bot && !pending && <p role="status">{t('Waiting for an available bot')}</p>}
       <Notice error={order.error} retry={order.refetch} />
       <Notice error={submit.error} />
       {pending && !busy && (
         <div role="status" className="flex flex-wrap items-center gap-2">
-          派发结果待确认
+          {t('Dispatch is unconfirmed.')}
           <Button variant="outline" disabled={!online} onClick={start}>
-            {awaitingReceipt ? '查询回执' : '重试派发'}
+            {awaitingReceipt ? t('Check receipt') : t('Retry dispatch')}
           </Button>
-          <Button onClick={() => change({})}>作为新任务编辑</Button>
+          <Button onClick={() => change({})}>{t('Edit as a new task')}</Button>
         </div>
       )}
       {receipt && (
         <div role="status" className="flex flex-wrap items-center gap-2">
-          已提交{receipt.identifier}
+          {t('Submitted {{identifier}}', { identifier: receipt.identifier })}
           <Button variant="outline" onClick={() => open('bot:' + receipt.dispatch.botId)}>
-            查看 Bot 回复
+            {t('View bot reply')}
           </Button>
-          <Button onClick={() => open('threads')}>查看线程</Button>
+          <Button onClick={() => open('threads')}>{t('View threads')}</Button>
         </div>
       )}
     </div>

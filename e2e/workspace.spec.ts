@@ -801,6 +801,47 @@ test('a workspace without a ready machine can draft but cannot send', async ({ p
   await expect(button(page, '发送')).toBeDisabled()
 })
 
+test.describe('English composer', () => {
+  test.use({ locale: 'en-US', viewport: { width: 390, height: 844 } })
+
+  test('language changes preserve device choices and an offline draft', async ({ page, context }) => {
+    const { actions } = await mockWorkspace(page)
+    await page.goto('/?view=new')
+    const composer = page.locator('[data-slot="composer"]')
+    const input = composer.getByRole('textbox')
+    await expect(input).toHaveAccessibleName('Message')
+    await expect(input).toHaveAttribute('placeholder', 'Ask anything…')
+    await expect(composer.getByLabel('Environment')).toHaveText('Default environment')
+    await composer.getByLabel('Machine').click()
+    await page.getByRole('option', { name: '开发机' }).click()
+    await composer.getByLabel('Device agent').click()
+    await page.getByRole('option', { name: '设备 Codex' }).click()
+    await composer.getByLabel('Choose model').click()
+    await page.getByRole('option', { name: '本地模型' }).click()
+    await expect(composer.getByLabel('Reasoning effort')).toHaveText('medium')
+    await input.fill('Check this change & 保留草稿')
+    await expect(button(page, 'Send')).toBeEnabled()
+    await accessible(page)
+    await context.setOffline(true)
+    const offline = composer.locator('[data-slot="composer-meta"]').getByRole('status')
+    await expect(offline).toHaveText('You’re offline. Send your message when you’re back online.')
+    await expect(button(page, 'Send')).toBeDisabled()
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'language', { value: 'zh-CN' })
+      window.dispatchEvent(new Event('languagechange'))
+    })
+    await expect(input).toHaveAccessibleName('消息')
+    await expect(input).toHaveValue('Check this change & 保留草稿')
+    await expect(composer.getByLabel('执行机器')).toHaveText('开发机')
+    await expect(composer.getByLabel('设备 Agent')).toHaveText('设备 Codex')
+    await expect(composer.getByLabel('选择模型')).toHaveText('本地模型')
+    await expect(offline).toHaveText('当前离线。重新联网后请手动发送。')
+    await context.setOffline(false)
+    await expect(button(page, '发送')).toBeEnabled()
+    expect(actions).not.toContain('agents.startThread')
+  })
+})
+
 test('a draft entered offline needs an explicit send after reconnect', async ({ page, context }) => {
   await mockWorkspace(page)
   const sent: string[] = []
@@ -815,9 +856,7 @@ test('a draft entered offline needs an explicit send after reconnect', async ({ 
   await input.fill('准备校对')
   const send = button(page, '发送')
   const hint = page.locator('[data-slot="composer-shortcut-hint"]')
-  const offline = page
-    .getByRole('status')
-    .filter({ hasText: 'You’re offline. Send your message when you’re back online.' })
+  const offline = page.getByRole('status').filter({ hasText: '当前离线。重新联网后请手动发送。' })
   await expect(send).toBeEnabled()
   await context.setOffline(true)
   await page.waitForFunction(() => !navigator.onLine)

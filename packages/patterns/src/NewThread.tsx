@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError, type ThreadStart } from '@mikka/client'
 import { Button } from '@mikka/ui'
@@ -6,6 +7,7 @@ import { useThreadPickers, type StartProps } from './NewThreadPickers'
 import { Notice } from './controls'
 
 export function NewThread(props: StartProps) {
+  const { t } = useTranslation('threads')
   const { account, scope, editor } = props
   const { draft, update, open } = editor
   const online = useComposerOnline()
@@ -70,7 +72,7 @@ export function NewThread(props: StartProps) {
           update={change}
           welcome={false}
           submit={start}
-          placeholder="描述要完成的工作…"
+          placeholder={t('Ask anything…')}
           disabled={locked}
           sendDisabled={!choices.ready}
           context={choices.context}
@@ -80,15 +82,15 @@ export function NewThread(props: StartProps) {
         <Notice error={launch.error} />
         {draft.pendingStart && !busy && (
           <div role="status" className="flex flex-wrap items-center gap-2">
-            线程创建结果待确认
+            {t('Thread creation is unconfirmed.')}
             <Button disabled={!online} onClick={start}>
-              重试创建
+              {t('Retry creation')}
             </Button>
-            <Button onClick={() => open('threads')}>查看线程</Button>
+            <Button onClick={() => open('threads')}>{t('View threads')}</Button>
           </div>
         )}
         {draft.createdThreadId && (
-          <Button onClick={() => open('thread:' + draft.createdThreadId)}>查看已创建的线程</Button>
+          <Button onClick={() => open('thread:' + draft.createdThreadId)}>{t('Open created thread')}</Button>
         )}
       </div>
     </div>

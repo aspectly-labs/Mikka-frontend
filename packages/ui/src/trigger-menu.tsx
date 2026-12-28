@@ -12,6 +12,7 @@ import {
 type SendKey = 'enter' | 'modEnter'
 type Choice = { value: string; label: string; description?: string }
 export function MessageInput({
+  label,
   text,
   change,
   readOnly,
@@ -24,6 +25,7 @@ export function MessageInput({
   controls,
   inputRef,
 }: {
+  label: string
   inputRef: React.Ref<HTMLTextAreaElement>
   text: string
   change: (text: string) => void
@@ -64,7 +66,7 @@ export function MessageInput({
         <TriggerMenuInput
           ref={inputRef}
           value={text}
-          aria-label="消息"
+          aria-label={label}
           rows={2}
           maxLength={10000}
           readOnly={readOnly}

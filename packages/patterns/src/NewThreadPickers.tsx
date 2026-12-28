@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, threadModels, type Account, type Environment } from '@mikka/client'
 import { Picker } from '@mikka/ui'
@@ -22,6 +23,7 @@ type Choice = { id: string; label: string; disabled?: boolean }
 type Selection = { locked: boolean; change: (patch: Partial<Draft>) => void; draft: Draft }
 
 export function useMachineOrder(scope: string, workspace: string) {
+  const { t } = useTranslation('threads')
   const order = useQuery({
     queryKey: [scope, 'modelOrder'],
     queryFn: ({ signal }) => api.modelOrder(workspace, signal),
@@ -32,7 +34,7 @@ export function useMachineOrder(scope: string, workspace: string) {
     order,
     cloud: {
       id: 'cloud',
-      label: unavailable ? 'Mikka Cloud 不可用' : 'Mikka Cloud',
+      label: unavailable ? t('Mikka Cloud unavailable') : 'Mikka Cloud',
       disabled: !order.isSuccess || unavailable,
     },
   }
@@ -48,12 +50,13 @@ type ExecutionProps = {
 }
 
 export function ExecutionPickers(props: ExecutionProps) {
+  const { t } = useTranslation('threads')
   const { selection, env, machine, machines, environments, create } = props
   const { draft, change, locked } = selection
   return (
     <>
       <Picker
-        label="执行机器"
+        label={t('Machine')}
         value={machine.id}
         items={machines}
         disabled={locked}
@@ -64,13 +67,13 @@ export function ExecutionPickers(props: ExecutionProps) {
         <ChevronDown />
       </Picker>
       <Picker
-        label="环境"
+        label={t('Environment')}
         value={draft.environmentId ?? 'default'}
         disabled={locked}
         items={[
-          { id: 'default', label: '默认环境' },
+          { id: 'default', label: t('Default environment') },
           ...environments.map((e) => ({ id: e.id, label: e.name })),
-          { id: 'create', label: '新建环境' },
+          { id: 'create', label: t('New environment') },
         ]}
         change={(id) =>
           id === 'create'
@@ -79,7 +82,9 @@ export function ExecutionPickers(props: ExecutionProps) {
         }
       >
         <Folder />
-        <span className="truncate">{env?.name ?? (draft.environmentId ? '环境不可用' : '默认环境')}</span>
+        <span className="truncate">
+          {env?.name ?? (draft.environmentId ? t('Environment unavailable') : t('Default environment'))}
+        </span>
         <ChevronDown />
       </Picker>
     </>
@@ -90,27 +95,33 @@ type Models = ReturnType<typeof threadModels>
 type ModelProps = { selection: Selection; models: Models; model?: Models[number] }
 
 function ModelChoices({ selection, models, model }: ModelProps) {
+  const { t } = useTranslation('threads')
   const { draft, change, locked } = selection
   return (
     <>
       <ModelPicker
         value={draft.model?.id ?? 'default'}
-        label={draft.model ? (model?.label ?? '模型不可用') : '默认模型'}
-        items={[{ id: 'default', label: '默认模型' }, ...models]}
+        label={draft.model ? (model?.label ?? t('Model unavailable')) : t('Default model')}
+        items={[{ id: 'default', label: t('Default model') }, ...models]}
         disabled={locked || (!models.length && !draft.model)}
         change={(id) => change({ model: id === 'default' ? undefined : { id } })}
       />
       {model && model.efforts.length > 0 && (
         <Picker
-          label="推理强度"
+          label={t('Reasoning effort')}
           value={draft.model?.effort ?? 'default'}
           disabled={locked}
-          items={[{ id: 'default', label: '默认强度' }, ...model.efforts.map((id) => ({ id, label: id }))]}
+          items={[
+            { id: 'default', label: t('Default effort') },
+            ...model.efforts.map((id) => ({ id, label: id })),
+          ]}
           change={(effort) =>
             change({ model: { id: model.id, effort: effort === 'default' ? undefined : effort } })
           }
         >
-          <span className="truncate">{draft.model?.effort ?? model.defaultEffort ?? '默认强度'}</span>
+          <span className="truncate">
+            {draft.model?.effort ?? model.defaultEffort ?? t('Default effort')}
+          </span>
           <ChevronDown />
         </Picker>
       )}
@@ -119,6 +130,7 @@ function ModelChoices({ selection, models, model }: ModelProps) {
 }
 
 export function useThreadPickers(props: StartProps, locked: boolean, change: Selection['change']) {
+  const { t } = useTranslation('threads')
   const { scope, account, environments, editor } = props
   const { draft, createEnvironment } = editor
   const { order, cloud } = useMachineOrder(scope, account.workspace.id)
@@ -138,7 +150,7 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
       installed.includes(a.harness),
   )
   const agents = [
-    { id: 'default', label: '设备默认 Agent' },
+    { id: 'default', label: t('Device default agent') },
     ...available.map(({ id, name }) => ({ id, label: name })),
   ]
   const agent = agents.find((a) => a.id === (draft.agentId ?? 'default'))
@@ -154,10 +166,10 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
     id: machineId,
     disabled: true,
     label: machineId
-      ? '设备不可用'
+      ? t('Device unavailable')
       : cloud.disabled && order.isSuccess && machines.length === 1 && devices.isSuccess
-        ? '暂无可用机器'
-        : '选择机器',
+        ? t('No machines available')
+        : t('Choose machine'),
   }
   const models = order.data && machineId ? threadModels(order.data, deviceId ? harnesses : undefined) : []
   const model = models.find((m) => m.id === draft.model?.id)
@@ -175,14 +187,14 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
       <>
         {deviceId && (
           <Picker
-            label="设备 Agent"
+            label={t('Device agent')}
             value={draft.agentId ?? 'default'}
             disabled={locked}
             items={agents}
             change={(id) => change({ model: undefined, agentId: id === 'default' ? undefined : id })}
           >
             <Terminal />
-            <span className="truncate">{agent?.label ?? 'Agent 不可用'}</span>
+            <span className="truncate">{agent?.label ?? t('Agent unavailable')}</span>
             <ChevronDown />
           </Picker>
         )}
@@ -197,16 +209,16 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
         {!!env?.repositoryKeys.length && (
           <div className="ml-auto max-w-full">
             <Picker
-              label="仓库"
+              label={t('Repository')}
               value={draft.repositoryKey ?? 'default'}
               disabled={locked}
               items={[
-                { id: 'default', label: '默认仓库' },
+                { id: 'default', label: t('Default repository') },
                 ...env.repositoryKeys.map((id) => ({ id, label: id })),
               ]}
               change={(id) => change({ repositoryKey: id === 'default' ? undefined : id })}
             >
-              <span className="truncate">{draft.repositoryKey ?? '默认仓库'}</span>
+              <span className="truncate">{draft.repositoryKey ?? t('Default repository')}</span>
               <ChevronDown />
             </Picker>
           </div>

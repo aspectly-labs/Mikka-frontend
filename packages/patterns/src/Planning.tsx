@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import type { Bot } from '@mikka/client'
 import { Button } from '@mikka/ui'
@@ -51,6 +52,7 @@ type PlanningProps = StartProps & {
 }
 
 export function Planning({ bots, bot, automation, scope, account, environments, editor }: PlanningProps) {
+  const { t } = useTranslation('threads')
   const [dispatch, setDispatch] = useState(!!editor.draft.text)
   const [create, setCreate] = useState(false)
   return (
@@ -60,16 +62,16 @@ export function Planning({ bots, bot, automation, scope, account, environments, 
     >
       <div className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">{automation ? '自动化' : '任务'}</h1>
+          <h1 className="text-xl font-semibold">{automation ? t('Automations') : t('Tasks')}</h1>
           <div className="flex flex-wrap items-center gap-2">
             {!automation && (
               <Button variant="outline" aria-pressed={dispatch} onClick={() => setDispatch(!dispatch)}>
-                创建并派发
+                {t('Create and dispatch')}
               </Button>
             )}
             <Button variant="outline" onClick={() => setCreate(true)}>
               <Plus aria-hidden="true" />
-              {automation ? '新建自动化' : '新建任务'}
+              {automation ? t('New automation') : t('New task')}
             </Button>
           </div>
         </div>
