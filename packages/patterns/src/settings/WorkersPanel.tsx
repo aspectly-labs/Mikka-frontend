@@ -28,7 +28,7 @@ function WorkerRowList({
         const meta =
           workerSummaryMeta(worker, t) + (worker.enabled ? '' : ' · ' + t('Disabled', { ns: 'personal' }))
         const selected = selectedId === worker.id
-        const action = worker.kind === 'builtin' ? t('View') : t('Configure')
+        const label = selected ? t('Collapse') : worker.kind === 'builtin' ? t('View') : t('Configure')
         return (
           <Row
             key={worker.id}
@@ -42,10 +42,11 @@ function WorkerRowList({
           >
             <Button
               variant="outline"
-              aria-label={action + ' ' + worker.name}
+              aria-pressed={selected}
+              aria-label={label + ' ' + worker.name}
               onClick={() => onToggle(worker.id)}
             >
-              {selected ? t('Collapse') : action}
+              {label}
             </Button>
           </Row>
         )
@@ -64,7 +65,7 @@ export function WorkersPanel({ scope, workspaceId }: { scope: string; workspaceI
     queryFn: ({ signal }) => api.factoryWorkers(workspaceId, signal),
   })
 
-  const workers = (workersQuery.data?.workers ?? []).filter((w) => !w.archivedAt)
+  const workers = workersQuery.data?.workers ?? []
   const builtinWorkers = workers.filter((w) => w.kind === 'builtin')
   const customWorkers = workers.filter((w) => w.kind === 'custom')
   const selectedWorker = selectedId ? (workers.find((w) => w.id === selectedId) ?? null) : null
@@ -75,18 +76,6 @@ export function WorkersPanel({ scope, workspaceId }: { scope: string; workspaceI
 
   return (
     <section data-slot="workers-panel" className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button
-          variant="primary"
-          onClick={() => {
-            setSelectedId(null)
-            setCreating(true)
-          }}
-        >
-          <Plus aria-hidden="true" />
-          {t('New worker')}
-        </Button>
-      </div>
       {workersQuery.isError ? (
         <Notice error={workersQuery.error} retry={workersQuery.refetch} />
       ) : workersQuery.isPending ? (
@@ -98,7 +87,21 @@ export function WorkersPanel({ scope, workspaceId }: { scope: string; workspaceI
           <Block title={t('Core stage workers')}>
             <WorkerRowList workers={builtinWorkers} selectedId={selectedId} onToggle={toggleWorker} />
           </Block>
-          <Block title={t('Custom workers')}>
+          <Block
+            title={t('Custom workers')}
+            action={
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setSelectedId(null)
+                  setCreating(true)
+                }}
+              >
+                <Plus aria-hidden="true" />
+                {t('New worker')}
+              </Button>
+            }
+          >
             <WorkerRowList
               workers={customWorkers}
               selectedId={selectedId}

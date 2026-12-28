@@ -17,30 +17,16 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
     {
       specVersion: '0.2.0',
       id: 'core',
-      name: 'Core Software Factory',
-      description: 'Default dynamic Warp Factory blueprint',
+      name: 'Core Factory',
+      description: 'Unified Warp Factory lifecycle with visited-only stage skipping and human gates.',
       entry: 'research',
       stages: [
         {
           id: 'research',
           name: 'Research',
-          internalStage: 'clarify',
           workerId: 'researcher',
-          gate: null,
-          scopeId: null,
           skippable: true,
-          to: [
-            {
-              to: 'completed',
-              when: 'Simple Q&A answered directly',
-              rule: { outcomeIn: ['answer'] },
-            },
-            {
-              to: 'work',
-              when: 'Code or deliverable work required',
-              rule: { outcomeNotIn: ['answer'] },
-            },
-          ],
+          to: [{ to: 'work', when: 'Context gathered and task is ready to enter work scope' }],
         },
         {
           id: 'triage',
@@ -48,20 +34,29 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
           internalStage: 'clarify',
           workerId: 'triager',
           scopeId: 'work',
+          skippable: true,
           to: [
-            { to: 'spec', when: 'Needs plan before implementation', rule: { needsSpec: true } },
-            { to: 'implement', when: 'Small task ready to implement', rule: { needsSpec: false } },
+            { to: 'implement', when: 'Answer outcome skips specification', rule: { outcomeIn: ['answer'] } },
+            { to: 'implement', when: 'Direct request needs no specification', rule: { needsSpec: false } },
+            { to: 'spec', when: 'Engineering work requires a specification' },
           ],
         },
         {
           id: 'spec',
-          name: 'Plan',
+          name: 'Spec',
           internalStage: 'spec',
           workerId: 'planner',
           gate: 'spec_approval',
           scopeId: 'work',
           skippable: true,
-          to: [{ to: 'implement', when: 'Plan approved' }],
+          to: [
+            {
+              to: 'implement',
+              when: 'Answer outcome skips specification approval',
+              rule: { outcomeIn: ['answer'] },
+            },
+            { to: 'implement', when: 'Specification approved and ready to implement' },
+          ],
         },
         {
           id: 'implement',
@@ -69,7 +64,19 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
           internalStage: 'execute',
           workerId: 'implementer',
           scopeId: 'work',
-          to: [{ to: 'review', when: 'Implementation finished' }],
+          to: [
+            { to: 'completed', when: 'Answer outcome completes directly', rule: { outcomeIn: ['answer'] } },
+            {
+              to: 'handoff',
+              when: 'Repair after an earlier independent review goes straight to handoff',
+              rule: { outcomeNotIn: ['answer'], reviewed: true },
+            },
+            {
+              to: 'review',
+              when: 'Candidate ready for independent review',
+              rule: { outcomeNotIn: ['answer'], reviewed: false },
+            },
+          ],
         },
         {
           id: 'review',
@@ -77,19 +84,23 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
           internalStage: 'review',
           workerId: 'reviewer',
           scopeId: 'work',
+          skippable: true,
           to: [
-            { to: 'handoff', when: 'Independent review passed', rule: { reviewed: true } },
-            { to: 'implement', when: 'Changes requested', rule: { reviewed: false } },
+            { to: 'completed', when: 'Answer outcome terminates', rule: { outcomeIn: ['answer'] } },
+            { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
           ],
         },
         {
           id: 'handoff',
           name: 'Handoff',
           internalStage: 'approval',
-          workerId: null,
+          internalStages: ['approval', 'publish', 'monitor'],
           gate: 'human_review',
-          scopeId: null,
-          to: [{ to: 'completed', when: 'PR merged or deliverable accepted' }],
+          skippable: true,
+          to: [
+            { to: 'completed', when: 'Answer outcome skips human handoff', rule: { outcomeIn: ['answer'] } },
+            { to: 'completed', when: 'Human approved and changes published or accepted' },
+          ],
         },
       ],
       scopes: [
@@ -98,7 +109,7 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
           name: 'Work',
           entry: 'triage',
           stageIds: ['triage', 'spec', 'implement', 'review'],
-          to: [{ to: 'handoff', when: 'Work complete' }],
+          to: [{ to: 'handoff', when: 'Work scope completed' }],
         },
       ],
       gates: [
@@ -139,18 +150,18 @@ const SAMPLE_WORKER = {
   name: 'Security Reviewer',
   description: 'Independent security review pass',
   kind: 'custom' as const,
-  capabilityRole: 'reviewer' as const,
-  stageIds: ['review'],
+  capabilityRole: 'implementer' as const,
+  stageIds: ['implement'],
   conversationMode: 'isolated' as const,
   routing: {
-    harness: 'eve_factory' as const,
-    place: 'cloud' as const,
-    provider: 'anthropic',
-    model: 'claude-sonnet-4-5',
-    effort: 'high' as const,
+    harness: 'inherit' as const,
+    place: 'inherit' as const,
+    provider: null,
+    model: null,
+    effort: null,
   },
   instructions: 'Focus on auth boundaries',
-  skills: [],
+  skills: ['builtin:security-audit'],
   enabled: true,
   version: 3,
   archivedAt: null,
@@ -177,7 +188,7 @@ describe('factory blueprint & workers client contract', () => {
     expect(result.activeBlueprintId).toBe('core')
     expect(result.blueprints[0].specVersion).toBe('0.2.0')
     expect(result.blueprints[0].scopes[0].stageIds).toEqual(['triage', 'spec', 'implement', 'review'])
-    expect(result.blueprints[0].stages[0].to[0].rule).toEqual({ outcomeIn: ['answer'] })
+    expect(result.blueprints[0].stages[1].to[0].rule).toEqual({ outcomeIn: ['answer'] })
     expect(result.humanReviewCount).toBe(2)
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
@@ -185,11 +196,18 @@ describe('factory blueprint & workers client contract', () => {
     expect((init.headers as Record<string, string>)['X-Mikka-Api-Version']).toBe('1')
   })
 
-  it('rejects malformed blueprint & worker payloads at the Zod boundary', () => {
+  it('rejects malformed blueprint, stageRun, and worker payloads at the Zod boundary', () => {
     expect(
       factoryBlueprintsData.safeParse({
         ...SAMPLE_BLUEPRINTS_RESPONSE,
         blueprints: [{ ...SAMPLE_BLUEPRINTS_RESPONSE.blueprints[0], specVersion: '0.1.0' }],
+      }).success,
+    ).toBe(false)
+
+    expect(
+      factoryBlueprintsData.safeParse({
+        ...SAMPLE_BLUEPRINTS_RESPONSE,
+        recentRuns: [{ ...SAMPLE_BLUEPRINTS_RESPONSE.recentRuns[0], status: 'unknown_status' }],
       }).success,
     ).toBe(false)
 
@@ -230,13 +248,14 @@ describe('factory blueprint & workers client contract', () => {
     }
   })
 
-  it('sends retry-stable Idempotency-Key and JSON bodies for worker POST, PATCH, and DELETE', async () => {
+  it('sends content-only POST/PATCH payloads and supports both versioned and bodyless DELETE with Idempotency-Key', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse({ workers: [SAMPLE_WORKER] }))
       .mockResolvedValueOnce(jsonResponse({ worker: SAMPLE_WORKER }, 201))
       .mockResolvedValueOnce(jsonResponse({ worker: { ...SAMPLE_WORKER, version: 4 } }))
       .mockResolvedValueOnce(jsonResponse({ archived: true, workerId: WORKER_ID, worker: SAMPLE_WORKER }))
+      .mockResolvedValueOnce(jsonResponse({ archived: true, workerId: WORKER_ID }))
     vi.stubGlobal('fetch', fetchMock)
 
     const listed = await api.factoryWorkers(WORKSPACE_ID)
@@ -246,9 +265,10 @@ describe('factory blueprint & workers client contract', () => {
       WORKSPACE_ID,
       {
         name: 'Security Reviewer',
-        capabilityRole: 'reviewer',
-        conversationMode: 'isolated',
-        routing: { harness: 'eve_factory', place: 'cloud', provider: 'anthropic' },
+        description: 'Independent security review pass',
+        instructions: 'Focus on auth boundaries',
+        skills: ['builtin:security-audit'],
+        enabled: true,
       },
       'idem-create-1',
     )
@@ -257,12 +277,21 @@ describe('factory blueprint & workers client contract', () => {
     expect(postInit.method).toBe('POST')
     expect((postInit.headers as Record<string, string>)['Idempotency-Key']).toBe('idem-create-1')
 
-    await api.updateFactoryWorker(WORKSPACE_ID, WORKER_ID, { name: 'Sec Rev', version: 3 }, 'idem-patch-1')
+    await api.updateFactoryWorker(
+      WORKSPACE_ID,
+      WORKER_ID,
+      { name: 'Sec Rev', skills: ['builtin:security-audit'], version: 3 },
+      'idem-patch-1',
+    )
     const [patchUrl, patchInit] = fetchMock.mock.calls[2] as [string, RequestInit]
     expect(patchUrl).toBe('/mikka/api/factory/workers/' + WORKER_ID + '?workspaceId=' + WORKSPACE_ID)
     expect(patchInit.method).toBe('PATCH')
     expect((patchInit.headers as Record<string, string>)['Idempotency-Key']).toBe('idem-patch-1')
-    expect(JSON.parse(String(patchInit.body))).toEqual({ name: 'Sec Rev', version: 3 })
+    expect(JSON.parse(String(patchInit.body))).toEqual({
+      name: 'Sec Rev',
+      skills: ['builtin:security-audit'],
+      version: 3,
+    })
 
     const archived = await api.archiveFactoryWorker(WORKSPACE_ID, WORKER_ID, 'idem-del-1', 4)
     expect(archived.archived).toBe(true)
@@ -271,5 +300,11 @@ describe('factory blueprint & workers client contract', () => {
     expect(delInit.method).toBe('DELETE')
     expect((delInit.headers as Record<string, string>)['Idempotency-Key']).toBe('idem-del-1')
     expect(JSON.parse(String(delInit.body))).toEqual({ version: 4 })
+
+    await api.archiveFactoryWorker(WORKSPACE_ID, WORKER_ID, 'idem-del-2')
+    const [, delNoBodyInit] = fetchMock.mock.calls[4] as [string, RequestInit]
+    expect(delNoBodyInit.method).toBe('DELETE')
+    expect(delNoBodyInit.body).toBeUndefined()
+    expect((delNoBodyInit.headers as Record<string, string>)['Idempotency-Key']).toBe('idem-del-2')
   })
 })

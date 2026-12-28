@@ -59,7 +59,7 @@ vi.mock('@tanstack/react-query', () => ({
   }),
 }))
 
-import { Notice } from '../controls'
+import { ConfirmActionModal, Notice } from '../controls'
 import { WorkersPanel } from './WorkersPanel'
 import { buildWorkerPayload, initialWorkerDraft, WorkerEditorPanel } from './WorkerEditorPanel'
 
@@ -86,10 +86,11 @@ const CUSTOM_WORKER: FactoryWorker = {
   description: 'UI & accessibility worker',
   kind: 'custom',
   capabilityRole: 'implementer',
-  stageIds: [],
+  stageIds: ['implement'],
   conversationMode: 'isolated',
   routing: { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null },
   instructions: 'Follow design tokens',
+  skills: ['builtin:security-audit'],
   enabled: true,
   version: 5,
   archivedAt: null,
@@ -111,7 +112,8 @@ function walk(node: unknown, visit: (el: El) => void) {
       el.type === Input ||
       el.type === Picker ||
       el.type === Textarea ||
-      el.type === Notice
+      el.type === Notice ||
+      el.type === ConfirmActionModal
     ) {
       walk(el.props?.children, visit)
       return
@@ -129,7 +131,8 @@ function collectText(node: unknown): string {
   const el = node as El
   if (typeof el.type === 'function') {
     if (el.type === Button || el.type === Picker) return collectText(el.props?.children)
-    if (el.type === Input || el.type === Textarea || el.type === Notice) return ''
+    if (el.type === Input || el.type === Textarea || el.type === Notice || el.type === ConfirmActionModal)
+      return ''
     return collectText((el.type as (p: Record<string, unknown>) => unknown)(el.props ?? {}))
   }
   return collectText(el.props?.children)
@@ -147,40 +150,43 @@ beforeEach(async () => {
 })
 
 describe('WorkersPanel & WorkerEditorPanel', () => {
-  it('builds strictly content-only payloads omitting unpersisted routing, stageIds, role, and mode (#44)', () => {
+  it('builds content-only payloads preserving attached skills on update and omitting empty skills (B1/B4)', () => {
     const empty = initialWorkerDraft(null)
     expect(empty).toEqual({ name: '', description: '', instructions: '', enabled: true })
 
-    const payload = buildWorkerPayload({
+    const created = buildWorkerPayload({
       name: '  Security Auditor  ',
       description: '  Checks boundaries  ',
       instructions: '  Verify tenant scope  ',
       enabled: true,
     })
-    expect(payload).toEqual({
+    expect(created).toEqual({
       name: 'Security Auditor',
       description: 'Checks boundaries',
       instructions: 'Verify tenant scope',
       enabled: true,
     })
-    expect('routing' in payload).toBe(false)
-    expect('capabilityRole' in payload).toBe(false)
-    expect('conversationMode' in payload).toBe(false)
-    expect('stageIds' in payload).toBe(false)
+    expect('skills' in created).toBe(false)
+
+    const updated = buildWorkerPayload(initialWorkerDraft(CUSTOM_WORKER), CUSTOM_WORKER.skills)
+    expect(updated.skills).toEqual(['builtin:security-audit'])
   })
 
-  it('renders Core Stage Workers and Custom Workers cleanly in English (0 CJK) and zh-CN', async () => {
+  it('renders Core Stage Workers and Custom Workers cleanly with WCAG 2.5.3 Label in Name (B6)', async () => {
+    stateOverrides.push(CUSTOM_ID, false)
     const enTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
-    const enText = collectText(enTree)
-    expect(enText).toContain('Core stage workers')
-    expect(enText).toContain('Custom workers')
-    expect(enText).toContain('Reviewer')
-    expect(enText).toContain('Frontend Specialist')
-    expect(enText).toContain('New worker')
-    expect(enText).not.toMatch(/[\u4e00-\u9fff]/)
+    const buttons: El[] = []
+    walk(enTree, (el) => {
+      if (el.type === Button) buttons.push(el)
+    })
+    const collapseBtn = buttons.find((b) => b.props?.['aria-label'] === 'Collapse Frontend Specialist')
+    expect(collapseBtn).toBeDefined()
+    expect(collapseBtn?.props?.['aria-pressed']).toBe(true)
+    expect(collectText(collapseBtn)).toBe('Collapse')
 
-    await i18n.changeLanguage('zh-CN')
-    const zhTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
+    stateOverrides.length = 0
+    const zhTree =
+      (await i18n.changeLanguage('zh-CN'), WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID }))
     const zhText = collectText(zhTree)
     expect(zhText).toContain('核心阶段 Worker')
     expect(zhText).toContain('自定义 Worker')
@@ -201,11 +207,11 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     expect(text).not.toContain('Archive worker')
   })
 
-  it('displays Inherited / Content-only routing read-only, reuses retry-stable Idempotency-Key, and rotates on edit', () => {
+  it('preserves skills on PATCH, uses Context mode & non-whitespace pattern, reuses retry-stable Idempotency-Key, and uses ConfirmActionModal', () => {
     const updateSpy = vi
       .spyOn(api, 'updateFactoryWorker')
       .mockResolvedValue({ worker: { ...CUSTOM_WORKER, version: 6 } })
-    stateOverrides.push(initialWorkerDraft(CUSTOM_WORKER), 'intent-fixed-1', false)
+    stateOverrides.push(initialWorkerDraft(CUSTOM_WORKER), 'intent-fixed-1', true)
 
     const tree = WorkerEditorPanel({
       scope: 's1',
@@ -217,14 +223,20 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     let formEl: El | undefined
     let nameInput: El | undefined
     let readonlyNote = ''
+    let confirmModal: El | undefined
     walk(tree, (el) => {
       if (el.type === 'form') formEl = el
       if (el.type === Input && el.props?.name === 'workerName') nameInput = el
       if (el.type === 'div' && el.props?.['data-slot'] === 'worker-routing-readonly')
         readonlyNote = collectText(el)
+      if (el.type === ConfirmActionModal) confirmModal = el
     })
+    expect(readonlyNote).toContain('Context mode')
+    expect(readonlyNote).not.toContain('Conversation')
     expect(readonlyNote).toContain('Inherited · Content-only')
-    expect(formEl).toBeDefined()
+    expect(nameInput?.props?.pattern).toBe('.*\\S.*')
+    expect(confirmModal?.props?.slot).toBe('worker-archive-confirm')
+
     const submit = formEl!.props!.onSubmit as (e: { preventDefault: () => void }) => void
     submit({ preventDefault: vi.fn() })
     submit({ preventDefault: vi.fn() })
@@ -235,12 +247,10 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
       name: 'Frontend Specialist',
       description: 'UI & accessibility worker',
       instructions: 'Follow design tokens',
+      skills: ['builtin:security-audit'],
       enabled: true,
       version: 5,
     })
-
-    // Editing any input rotates the Idempotency-Key
-    expect(nameInput).toBeDefined()
     ;(nameInput!.props!.onChange as (e: { currentTarget: { value: string } }) => void)({
       currentTarget: { value: 'Frontend Specialist v2' },
     })

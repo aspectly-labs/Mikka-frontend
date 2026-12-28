@@ -94,7 +94,7 @@ export const factoryApi = {
   archiveFactoryWorker: (workspaceId: string, workerId: string, idempotencyKey?: string, version?: number) =>
     rest(fac.factoryWorkerArchiveResponse, workerPath(workspaceId, workerId), {
       method: 'DELETE',
-      body: version !== undefined ? { version } : {},
+      body: version !== undefined ? { version } : undefined,
       idempotencyKey,
     }),
 }

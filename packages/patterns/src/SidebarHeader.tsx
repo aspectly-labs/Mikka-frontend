@@ -192,57 +192,72 @@ export function SidebarFooter({
   pending: number
 }) {
   const { t } = useTranslation('shell')
+  const blueprintPage = pages.find(([id]) => id === 'factory')
+  const footerPages = pages.slice(3).filter(([id]) => id !== 'factory')
+  const BlueprintIcon = blueprintPage?.[2]
   return (
-    <div className="flex flex-wrap items-center justify-between border-t pt-1">
-      <DropdownMenu
-        label={t('Account menu')}
-        title={email}
-        variant="icon"
-        side="top"
-        disabled={busy}
-        items={[
-          { id: 'settings', icon: <Settings />, label: t('Settings'), action: () => open('settings') },
-          { kind: 'separator', id: 'sep-account' },
-          {
-            id: 'logout',
-            icon: <LogOut />,
-            label: t('Sign out', { ns: 'personal' }),
-            destructive: true,
-            action: signOut,
-          },
-        ]}
-      >
-        <span
-          aria-hidden="true"
-          className="grid size-6 shrink-0 place-items-center rounded-full bg-foreground/10 text-xs font-medium"
-        >
-          {email[0]?.toUpperCase()}
-        </span>
-      </DropdownMenu>
-      <Button
-        variant="icon"
-        title={pending ? t('Inbox · {{count, number}} pending', { count: pending }) : t('Inbox')}
-        aria-label={t('Inbox')}
-        aria-current={active === 'inbox' ? 'page' : undefined}
-        onClick={() => open('inbox')}
-      >
-        <Inbox />
-        {pending > 0 && (
-          <span className="absolute top-0 right-0 text-xs text-status-working bg-sidebar">{pending}</span>
-        )}
-      </Button>
-      {pages.slice(3).map(([id, title, Symbol]) => (
+    <div className="flex flex-col gap-1 border-t pt-1">
+      {blueprintPage && BlueprintIcon && (
         <Button
-          key={id}
-          variant="icon"
-          title={t(title)}
-          aria-label={t(title)}
-          aria-current={active === id ? 'page' : undefined}
-          onClick={() => open(id)}
+          variant="row"
+          aria-current={active === 'factory' ? 'page' : undefined}
+          onClick={() => void open('factory')}
         >
-          <Symbol />
+          <BlueprintIcon aria-hidden="true" />
+          <span className="truncate">{t(blueprintPage[1])}</span>
         </Button>
-      ))}
+      )}
+      <div data-slot="sidebar-utility-dock" className="flex items-center justify-between">
+        <DropdownMenu
+          label={t('Account menu')}
+          title={email}
+          variant="icon"
+          side="top"
+          disabled={busy}
+          items={[
+            { id: 'settings', icon: <Settings />, label: t('Settings'), action: () => open('settings') },
+            { kind: 'separator', id: 'sep-account' },
+            {
+              id: 'logout',
+              icon: <LogOut />,
+              label: t('Sign out', { ns: 'personal' }),
+              destructive: true,
+              action: signOut,
+            },
+          ]}
+        >
+          <span
+            aria-hidden="true"
+            className="grid size-6 shrink-0 place-items-center rounded-full bg-foreground/10 text-xs font-medium"
+          >
+            {email[0]?.toUpperCase()}
+          </span>
+        </DropdownMenu>
+        <Button
+          variant="icon"
+          title={pending ? t('Inbox · {{count, number}} pending', { count: pending }) : t('Inbox')}
+          aria-label={t('Inbox')}
+          aria-current={active === 'inbox' ? 'page' : undefined}
+          onClick={() => open('inbox')}
+        >
+          <Inbox />
+          {pending > 0 && (
+            <span className="absolute top-0 right-0 text-xs text-status-working bg-sidebar">{pending}</span>
+          )}
+        </Button>
+        {footerPages.map(([id, title, Symbol]) => (
+          <Button
+            key={id}
+            variant="icon"
+            title={t(title)}
+            aria-label={t(title)}
+            aria-current={active === id ? 'page' : undefined}
+            onClick={() => open(id)}
+          >
+            <Symbol />
+          </Button>
+        ))}
+      </div>
     </div>
   )
 }

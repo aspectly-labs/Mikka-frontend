@@ -60,6 +60,7 @@ import {
   BlueprintInspector,
   filterStageRuns,
   formatTransitionRule,
+  resolveStageWorker,
   resolveTransitionTargetStageId,
 } from './BlueprintInspector'
 import { Notice } from './controls'
@@ -67,6 +68,7 @@ import { Notice } from './controls'
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111'
 const THREAD_ID = '55555555-5555-4555-8555-555555555555'
 const TASK_ID = '33333333-3333-4333-8333-333333333333'
+const ISSUE_ID = '44444444-4444-4444-8444-444444444444'
 const ISO = '2026-12-28T22:30:00.000Z'
 
 const SAMPLE_WORKERS: FactoryWorker[] = [
@@ -74,7 +76,7 @@ const SAMPLE_WORKERS: FactoryWorker[] = [
     id: 'researcher',
     name: 'Researcher',
     kind: 'builtin',
-    capabilityRole: 'classifier',
+    capabilityRole: 'analyst',
     stageIds: ['research'],
     conversationMode: 'isolated',
     routing: { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null },
@@ -102,22 +104,16 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
     {
       specVersion: '0.2.0',
       id: 'core',
-      name: 'Core Software Factory',
-      description: 'Default dynamic Warp Factory blueprint',
+      name: 'Core Factory',
+      description: 'Unified Warp Factory lifecycle with visited-only stage skipping and human gates.',
       entry: 'research',
       stages: [
         {
           id: 'research',
           name: 'Research',
-          internalStage: 'clarify',
           workerId: 'researcher',
-          gate: null,
-          scopeId: null,
           skippable: true,
-          to: [
-            { to: 'completed', when: 'Simple Q&A answered directly', rule: { outcomeIn: ['answer'] } },
-            { to: 'work', when: 'Code work required', rule: { outcomeNotIn: ['answer'] } },
-          ],
+          to: [{ to: 'work', when: 'Context gathered and task is ready to enter work scope' }],
         },
         {
           id: 'triage',
@@ -125,17 +121,25 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
           internalStage: 'clarify',
           workerId: 'triager',
           scopeId: 'work',
-          to: [{ to: 'spec', when: 'Needs plan', rule: { needsSpec: true } }],
+          skippable: true,
+          to: [
+            { to: 'implement', when: 'Answer outcome skips specification', rule: { outcomeIn: ['answer'] } },
+            { to: 'implement', when: 'Direct request needs no specification', rule: { needsSpec: false } },
+            { to: 'spec', when: 'Engineering work requires a specification' },
+          ],
         },
         {
           id: 'spec',
-          name: 'Plan',
+          name: 'Spec',
           internalStage: 'spec',
           workerId: 'planner',
           gate: 'spec_approval',
           scopeId: 'work',
           skippable: true,
-          to: [{ to: 'implement', when: 'Plan approved' }],
+          to: [
+            { to: 'implement', when: 'Answer skips spec approval', rule: { outcomeIn: ['answer'] } },
+            { to: 'implement', when: 'Specification approved and ready to implement' },
+          ],
         },
         {
           id: 'implement',
@@ -143,7 +147,19 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
           internalStage: 'execute',
           workerId: 'implementer',
           scopeId: 'work',
-          to: [{ to: 'review', when: 'Implementation complete' }],
+          to: [
+            { to: 'completed', when: 'Answer outcome completes directly', rule: { outcomeIn: ['answer'] } },
+            {
+              to: 'handoff',
+              when: 'Repair after review goes straight to handoff',
+              rule: { outcomeNotIn: ['answer'], reviewed: true },
+            },
+            {
+              to: 'review',
+              when: 'Candidate ready for independent review',
+              rule: { outcomeNotIn: ['answer'], reviewed: false },
+            },
+          ],
         },
         {
           id: 'review',
@@ -151,16 +167,23 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
           internalStage: 'review',
           workerId: 'reviewer',
           scopeId: 'work',
-          to: [{ to: 'handoff', when: 'Review passed', rule: { reviewed: true } }],
+          skippable: true,
+          to: [
+            { to: 'completed', when: 'Answer outcome terminates', rule: { outcomeIn: ['answer'] } },
+            { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
+          ],
         },
         {
           id: 'handoff',
           name: 'Handoff',
           internalStage: 'approval',
-          workerId: null,
+          internalStages: ['approval', 'publish', 'monitor'],
           gate: 'human_review',
-          scopeId: null,
-          to: [{ to: 'completed', when: 'Accepted by human' }],
+          skippable: true,
+          to: [
+            { to: 'completed', when: 'Answer skips human handoff', rule: { outcomeIn: ['answer'] } },
+            { to: 'completed', when: 'Human approved and changes published or accepted' },
+          ],
         },
       ],
       scopes: [
@@ -169,7 +192,7 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
           name: 'Work',
           entry: 'triage',
           stageIds: ['triage', 'spec', 'implement', 'review'],
-          to: [{ to: 'handoff', when: 'Work complete' }],
+          to: [{ to: 'handoff', when: 'Work scope completed' }],
         },
       ],
       gates: [
@@ -188,7 +211,7 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
   recentRuns: [
     {
       id: TASK_ID,
-      issueId: null,
+      issueId: ISSUE_ID,
       threadId: THREAD_ID,
       title: 'Fix blueprint rendering',
       stage: 'implement',
@@ -200,14 +223,14 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
     },
     {
       id: '66666666-6666-4666-8666-666666666666',
-      issueId: null,
+      issueId: ISSUE_ID,
       threadId: null,
-      title: 'Initial research',
-      stage: 'research',
+      title: 'Triage intake',
+      stage: 'triage',
       internalStage: 'clarify',
       status: 'passed',
       workStatus: 'done',
-      workerId: 'researcher',
+      workerId: 'triager',
       updatedAt: ISO,
     },
   ],
@@ -275,7 +298,7 @@ beforeEach(async () => {
 })
 
 describe('FactoryBlueprintView & BlueprintInspector', () => {
-  it('lays out research -> work scope [triage -> spec -> implement -> review] -> handoff in order', () => {
+  it('lays out research -> work scope [triage -> spec -> implement -> review] -> handoff and filters strictly by stage id', () => {
     const layout = collectBlueprintLayout(SAMPLE_BLUEPRINTS.blueprints[0])
     expect(layout.topNodes.map((n) => (n.kind === 'stage' ? n.stage.id : 'scope:' + n.scope.id))).toEqual([
       'research',
@@ -299,11 +322,21 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
       filterStageRuns(SAMPLE_BLUEPRINTS.recentRuns, layout.stageById.get('implement')!, false),
     ).toHaveLength(1)
     expect(
+      filterStageRuns(SAMPLE_BLUEPRINTS.recentRuns, layout.stageById.get('research')!, false),
+    ).toHaveLength(0)
+    expect(
       filterStageRuns(SAMPLE_BLUEPRINTS.recentRuns, layout.stageById.get('implement')!, true),
     ).toHaveLength(2)
+    const disabledWorker: FactoryWorker = {
+      ...SAMPLE_WORKERS[0],
+      id: 'disabled-custom',
+      stageIds: ['handoff'],
+      enabled: false,
+    }
+    expect(resolveStageWorker(layout.stageById.get('handoff')!, [disabledWorker])).toBeUndefined()
   })
 
-  it('renders Diagram view, stage selection, transitions navigation, worker link, and human review bar in English without CJK', () => {
+  it('renders Diagram view with deduplicated targets, active highlight, transitions jump, worker link, and human review bar', () => {
     const open = vi.fn(async () => {})
     const openWorkers = vi.fn()
     const tree = FactoryBlueprintView({
@@ -314,7 +347,7 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     })
 
     const text = collectText(tree)
-    expect(text).toContain('Core Software Factory')
+    expect(text).toContain('Core Factory')
     expect(text).toContain('v0.2.0')
     expect(text).toContain('Diagram')
     expect(text).toContain('Definition')
@@ -324,15 +357,24 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
 
     const buttons: El[] = []
     let segControl: El | undefined
+    let triageCardText = ''
+    let selectedCardId = ''
     walk(tree, (el) => {
       if (el.type === Button) buttons.push(el)
-      if (el.type === SegmentedControl && el.props?.label === 'Factory blueprint') segControl = el
+      if (el.type === SegmentedControl && el.props?.label === 'Diagram / Definition') segControl = el
+      if (el.type === 'div' && el.props?.['data-stage-id'] === 'triage') triageCardText = collectText(el)
+      if (el.type === 'div' && el.props?.['data-selected'] === 'true')
+        selectedCardId = String(el.props?.['data-stage-id'])
     })
+    expect(selectedCardId).toBe('research')
+    // Triage has 2 rules targeting 'implement' — diagram card deduplicates outgoing target chips
+    expect(triageCardText.match(/\bimplement\b/g)).toHaveLength(1)
+
     expect(segControl).toBeDefined()
     ;(segControl!.props!.onValueChange as (v: string) => void)('definition')
     expect(stateSlots[0].setter).toHaveBeenCalledWith('definition')
 
-    // Transition to 'work' resolves to 'triage' entry stage and updates selection
+    // Outgoing edge to 'work' resolves to 'triage' entry stage and updates selection
     const triageJump = buttons.find(
       (b) => collectText(b).includes('Triage') && b.props?.['aria-pressed'] === undefined,
     )
@@ -393,10 +435,11 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     expect(notice?.props?.retry).toBe(refetch)
   })
 
-  it('opens thread from BlueprintInspector Executions tab and translates cleanly in zh-CN', async () => {
+  it('opens thread or tasks from BlueprintInspector Executions with text status label and translates cleanly in zh-CN', async () => {
     await i18n.changeLanguage('zh-CN')
     const layout = collectBlueprintLayout(SAMPLE_BLUEPRINTS.blueprints[0])
     const open = vi.fn(async () => {})
+    stateOverrides.push('executions', true)
     const tree = BlueprintInspector({
       stage: layout.stageById.get('implement')!,
       scopeName: 'Work',
@@ -414,16 +457,23 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     const text = collectText(tree)
     expect(text).toContain('配置')
     expect(text).toContain('执行记录')
-    expect(text).toContain('配置 Worker')
+    expect(text).toContain('实现')
+    expect(text).toContain('进行中')
+    expect(text).toContain('已通过')
     expect(text).toContain('Fix blueprint rendering')
 
     const buttons: El[] = []
     walk(tree, (el) => {
       if (el.type === Button) buttons.push(el)
     })
-    const execRow = buttons.find((b) => collectText(b).includes('Fix blueprint rendering'))
-    expect(execRow).toBeDefined()
-    ;(execRow!.props!.onClick as () => void)()
+    const threadRow = buttons.find((b) => collectText(b).includes('Fix blueprint rendering'))
+    expect(threadRow).toBeDefined()
+    ;(threadRow!.props!.onClick as () => void)()
     expect(open).toHaveBeenCalledWith('thread:' + THREAD_ID)
+
+    const tasksRow = buttons.find((b) => collectText(b).includes('Triage intake'))
+    expect(tasksRow).toBeDefined()
+    ;(tasksRow!.props!.onClick as () => void)()
+    expect(open).toHaveBeenCalledWith('tasks')
   })
 })

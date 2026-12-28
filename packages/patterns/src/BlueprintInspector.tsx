@@ -53,7 +53,7 @@ export function formatTransitionRule(rule?: BlueprintTransitionRule): string | n
 
 export const resolveStageWorker = (stage: BlueprintStage, workers: readonly FactoryWorker[]) =>
   (stage.workerId ? workers.find((w) => w.id === stage.workerId) : undefined) ??
-  workers.find((w) => w.stageIds.includes(stage.id))
+  workers.find((w) => w.enabled && !w.archivedAt && w.stageIds.includes(stage.id))
 
 export const resolveTransitionTargetStageId = (
   target: string,
@@ -68,17 +68,9 @@ export const resolveTransitionTargetStageId = (
 
 export const filterStageRuns = (
   runs: readonly BlueprintStageRun[],
-  stage: BlueprintStage | null,
+  stage: BlueprintStage,
   showAll: boolean,
-) =>
-  showAll || !stage
-    ? [...runs]
-    : runs.filter(
-        (r) =>
-          r.stage === stage.id ||
-          (Boolean(stage.internalStage) && r.internalStage === stage.internalStage) ||
-          Boolean(stage.internalStages?.includes(r.internalStage ?? '')),
-      )
+) => (showAll ? [...runs] : runs.filter((r) => r.stage === stage.id))
 
 export function StageCountChips({ counts }: { counts?: BlueprintStageCounts }) {
   const { t } = useTranslation('factory')
@@ -104,14 +96,35 @@ export function StageCountChips({ counts }: { counts?: BlueprintStageCounts }) {
   )
 }
 
-function RunDot({ run }: { run: BlueprintStageRun }) {
-  if (run.workStatus === 'blocked' || run.status === 'failed' || run.status === 'cancelled')
-    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
+function RunStatus({ run }: { run: BlueprintStageRun }) {
+  const { t } = useTranslation('factory')
+  if (run.workStatus === 'blocked' || run.status === 'failed' || run.status === 'blocked')
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-destructive">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
+        <span>{run.status === 'failed' ? t('Failed') : t('Blocked')}</span>
+      </span>
+    )
   if (run.workStatus === 'needs_you' || run.workStatus === 'waiting' || run.status === 'waiting')
-    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-attention" />
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-status-attention">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-attention" />
+        <span>{t('Awaiting reply')}</span>
+      </span>
+    )
   if (run.workStatus === 'done' || run.status === 'passed')
-    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-success" />
-  return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-working" />
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-status-success">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-success" />
+        <span>{t('Passed')}</span>
+      </span>
+    )
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-xs text-status-working">
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-working" />
+      <span>{run.status === 'pending' ? t('Pending') : t('In progress')}</span>
+    </span>
+  )
 }
 
 function StageConfigTab({
@@ -125,7 +138,6 @@ function StageConfigTab({
 }) {
   const { t } = useTranslation('factory')
   const { stage } = p
-  if (!stage) return null
   return (
     <div data-slot="blueprint-stage-config" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
@@ -225,7 +237,7 @@ function StageConfigTab({
 }
 
 export type BlueprintInspectorProps = {
-  stage: BlueprintStage | null
+  stage: BlueprintStage
   scopeName?: string
   gate?: BlueprintGate
   stageIds: ReadonlySet<string>
@@ -246,8 +258,9 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
   const [tab, setTab] = useState<'config' | 'executions'>('config')
   const [showAll, setShowAll] = useState(false)
   const runs = filterStageRuns(p.recentRuns, p.stage, showAll)
-  const worker = p.stage ? resolveStageWorker(p.stage, p.workers) : undefined
-  const counts = p.stage ? p.stageCounts[p.stage.id] : undefined
+  const worker = resolveStageWorker(p.stage, p.workers)
+  const counts = p.stageCounts[p.stage.id]
+  const stageTitle = blueprintStageName(p.stage, t)
   const fmt = new Intl.DateTimeFormat(i18n.language, {
     month: 'short',
     day: 'numeric',
@@ -256,11 +269,14 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
   })
 
   return (
-    <aside aria-label={t('Config')} className="capy-scroll h-full border-l bg-sidebar p-4">
+    <aside
+      aria-label={tab === 'config' ? t('Config') : t('Executions')}
+      className="capy-scroll h-full border-l bg-sidebar p-4"
+    >
       <SectionTabs
         value={tab}
         onValueChange={(next) => setTab(next as 'config' | 'executions')}
-        label={t('Config')}
+        label={t('Config') + ' / ' + t('Executions')}
         items={[
           {
             value: 'config',
@@ -273,7 +289,8 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
             badge: runs.length,
             content: (
               <div data-slot="blueprint-stage-executions" className="flex flex-col gap-3">
-                {p.stage && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-foreground">{stageTitle}</span>
                   <SegmentedControl
                     label={t('Executions')}
                     value={showAll ? 'all' : 'stage'}
@@ -283,7 +300,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
                       { value: 'all', label: t('All stages') },
                     ]}
                   />
-                )}
+                </div>
                 {!runs.length ? (
                   <p className="text-xs text-muted-foreground">{t('No executions yet')}</p>
                 ) : (
@@ -292,19 +309,11 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
                       <Button
                         key={run.id}
                         variant="row"
-                        onClick={() =>
-                          void p.onOpenThread(
-                            run.threadId
-                              ? 'thread:' + run.threadId
-                              : run.issueId
-                                ? 'tasks'
-                                : { runId: run.id },
-                          )
-                        }
+                        onClick={() => void p.onOpenThread(run.threadId ? 'thread:' + run.threadId : 'tasks')}
                       >
-                        <RunDot run={run} />
+                        <RunStatus run={run} />
                         <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-                          {run.title?.trim() || run.id.slice(0, 8)}
+                          {run.title.trim() || run.id.slice(0, 8)}
                         </span>
                         <time
                           dateTime={run.updatedAt}

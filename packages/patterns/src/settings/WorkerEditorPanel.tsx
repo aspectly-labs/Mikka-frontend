@@ -4,9 +4,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type FactoryWorker, type FactoryWorkerCreateInput } from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
 import { Archive } from 'lucide-react'
-import { Notice } from '../controls'
+import { ConfirmActionModal, Notice } from '../controls'
 import { workerSummaryMeta } from '../workerMeta'
-import { Field, PickerField, renderConfirmModal, useAction } from './shared'
+import { Field, PickerField, useAction } from './shared'
 
 export type WorkerDraft = {
   name: string
@@ -24,13 +24,14 @@ export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
   }
 }
 
-export function buildWorkerPayload(draft: WorkerDraft): FactoryWorkerCreateInput {
+export function buildWorkerPayload(draft: WorkerDraft, skills?: readonly string[]): FactoryWorkerCreateInput {
   const description = draft.description.trim()
   const instructions = draft.instructions.trim()
   return {
     name: draft.name.trim(),
     ...(description ? { description } : {}),
     ...(instructions ? { instructions } : {}),
+    ...(skills?.length ? { skills: [...skills] } : {}),
     enabled: draft.enabled,
   }
 }
@@ -86,6 +87,7 @@ function WorkerFormFields({
           <Input
             name="workerName"
             required
+            pattern=".*\S.*"
             maxLength={80}
             value={draft.name}
             onChange={(e) => onUpdate({ name: e.currentTarget.value })}
@@ -111,7 +113,7 @@ function WorkerFormFields({
           change={(v) => onUpdate({ enabled: v === 'enabled' })}
         />
         <div data-slot="worker-routing-readonly" className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium">{t('Harness') + ' · ' + t('Conversation mode')}</span>
+          <span className="text-xs font-medium">{t('Harness') + ' · ' + t('Context mode')}</span>
           <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
             {t('Inherited · Content-only') + ' · ' + t('Isolated')}
           </span>
@@ -186,7 +188,7 @@ function CustomWorkerEditor({
       onSubmit={(event) => {
         event.preventDefault()
         if (!draft.name.trim() || save.isPending) return
-        save.mutate(buildWorkerPayload(draft))
+        save.mutate(buildWorkerPayload(draft, worker?.skills))
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
@@ -194,7 +196,7 @@ function CustomWorkerEditor({
         <Button onClick={onDone}>{t('Collapse')}</Button>
       </div>
       <WorkerFormFields draft={draft} onUpdate={update} />
-      <Notice error={save.error ?? archive.error} />
+      <Notice error={save.error} />
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <div>
           {worker && (
@@ -208,17 +210,22 @@ function CustomWorkerEditor({
           {save.isPending ? t('Saving…') : t('Save')}
         </Button>
       </div>
-      {confirmArchive &&
-        worker &&
-        renderConfirmModal(
-          t('Archive worker') + ' · ' + worker.name,
-          t('Archived workers no longer accept new stages.'),
-          t('Archive', { ns: 'shell' }),
-          archive.error,
-          archive.isPending,
-          () => setConfirmArchive(false),
-          () => archive.mutate(undefined),
-        )}
+      {confirmArchive && worker && (
+        <ConfirmActionModal
+          slot="worker-archive-confirm"
+          title={t('Archive worker') + ' · ' + worker.name}
+          description={t('Archived workers no longer accept new stages.')}
+          confirmLabel={t('Archive', { ns: 'shell' })}
+          pendingLabel={t('Saving…')}
+          isPending={archive.isPending}
+          banner={<Notice error={archive.error} />}
+          onCancel={() => {
+            archive.reset()
+            setConfirmArchive(false)
+          }}
+          onConfirm={() => archive.mutate(undefined)}
+        />
+      )}
     </form>
   )
 }

@@ -76,7 +76,6 @@ export type {
   FactoryWorker,
   FactoryWorkerArchiveResponse,
   FactoryWorkerCreateInput,
-  FactoryWorkerRoutingInput,
   FactoryWorkersData,
   FactoryWorkerUpdateInput,
   IssueStatus,

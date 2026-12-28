@@ -76,6 +76,79 @@ export function collectBlueprintLayout(blueprint: FactoryBlueprint): BlueprintLa
   return { allStages: blueprint.stages, stageById, stageScopeName, scopeEntries, gateById, topNodes }
 }
 
+function StageCard({
+  stage,
+  selected,
+  counts,
+  gate,
+  worker,
+  onSelect,
+}: {
+  stage: BlueprintStage
+  selected: boolean
+  counts?: BlueprintStageCounts
+  gate?: BlueprintGate
+  worker?: FactoryWorker
+  onSelect: () => void
+}) {
+  const { t } = useTranslation('factory')
+  const targets = [...new Set(stage.to.map((tr) => tr.to))]
+  const inner = (
+    <Button variant="ghost" aria-pressed={selected} onClick={onSelect}>
+      <span className="flex flex-col items-start gap-1 py-1 text-left">
+        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+          <span>{blueprintStageName(stage, t)}</span>
+          {stage.gate && (
+            <span
+              title={blueprintGateLabel(gate, stage.gate, t)}
+              className="inline-flex items-center text-status-attention"
+            >
+              <ShieldCheck aria-hidden="true" />
+            </span>
+          )}
+        </span>
+        <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          {worker && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5">
+              <Bot aria-hidden="true" />
+              <span>{worker.name}</span>
+            </span>
+          )}
+          <StageCountChips counts={counts} />
+        </span>
+        {targets.length > 0 && (
+          <span className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+            {targets.map((to) => (
+              <span key={to} className="inline-flex items-center gap-1">
+                <ArrowRight aria-hidden="true" />
+                <span className="font-mono">{to}</span>
+              </span>
+            ))}
+          </span>
+        )}
+      </span>
+    </Button>
+  )
+  return selected ? (
+    <div
+      data-slot="blueprint-stage-card"
+      data-stage-id={stage.id}
+      data-selected="true"
+      className="flex flex-col rounded-xl border border-status-working bg-muted p-1 shadow-sm"
+    >
+      {inner}
+    </div>
+  ) : (
+    <div
+      data-slot="blueprint-stage-card"
+      data-stage-id={stage.id}
+      className="flex flex-col rounded-xl border bg-card p-1"
+    >
+      {inner}
+    </div>
+  )
+}
+
 function BlueprintDiagram({
   layout,
   selectedStageId,
@@ -84,65 +157,33 @@ function BlueprintDiagram({
   onSelectStage,
 }: {
   layout: BlueprintLayout
-  selectedStageId: string | null
+  selectedStageId: string
   stageCounts: Record<string, BlueprintStageCounts>
   workers: FactoryWorker[]
   onSelectStage: (id: string) => void
 }) {
   const { t } = useTranslation('factory')
-  const card = (stage: BlueprintStage) => {
-    const worker = resolveStageWorker(stage, workers)
-    const gate = stage.gate ? layout.gateById.get(stage.gate) : undefined
-    return (
-      <div data-slot="blueprint-stage-card" data-stage-id={stage.id}>
-        <Button
-          variant="outline"
-          aria-pressed={selectedStageId === stage.id}
-          onClick={() => onSelectStage(stage.id)}
-        >
-          <span className="flex flex-col items-start gap-1 py-1 text-left">
-            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
-              <span>{blueprintStageName(stage, t)}</span>
-              {stage.gate && (
-                <span
-                  title={blueprintGateLabel(gate, stage.gate, t)}
-                  className="inline-flex items-center text-status-attention"
-                >
-                  <ShieldCheck aria-hidden="true" />
-                </span>
-              )}
-            </span>
-            <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              {worker && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5">
-                  <Bot aria-hidden="true" />
-                  <span>{worker.name}</span>
-                </span>
-              )}
-              <StageCountChips counts={stageCounts[stage.id]} />
-            </span>
-            {stage.to.length > 0 && (
-              <span className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                {stage.to.map((tr, i) => (
-                  <span key={tr.to + ':' + i} className="inline-flex items-center gap-1">
-                    <ArrowRight aria-hidden="true" />
-                    <span className="font-mono">{tr.to}</span>
-                  </span>
-                ))}
-              </span>
-            )}
-          </span>
-        </Button>
-      </div>
-    )
-  }
+  const card = (stage: BlueprintStage) => (
+    <StageCard
+      key={stage.id}
+      stage={stage}
+      selected={selectedStageId === stage.id}
+      counts={stageCounts[stage.id]}
+      gate={stage.gate ? layout.gateById.get(stage.gate) : undefined}
+      worker={resolveStageWorker(stage, workers)}
+      onSelect={() => onSelectStage(stage.id)}
+    />
+  )
   return (
-    <div data-slot="blueprint-diagram" className="mx-auto flex max-w-5xl flex-wrap items-start gap-3">
+    <div data-slot="blueprint-diagram" className="mx-auto flex max-w-5xl flex-col items-start gap-2 pb-4">
       {layout.topNodes.map((node, index) => (
-        <div key={node.kind === 'stage' ? node.stage.id : node.scope.id} className="flex items-start gap-3">
+        <div
+          key={node.kind === 'stage' ? node.stage.id : node.scope.id}
+          className="flex w-full flex-col items-start gap-2"
+        >
           {index > 0 && (
-            <span aria-hidden="true" className="py-3 text-muted-foreground">
-              <ArrowRight />
+            <span aria-hidden="true" className="px-4 text-sm text-muted-foreground">
+              ↓
             </span>
           )}
           {node.kind === 'stage' ? (
@@ -151,7 +192,7 @@ function BlueprintDiagram({
             <section
               data-slot="blueprint-scope"
               aria-label={node.scope.name}
-              className="flex flex-col gap-3 rounded-xl border bg-muted p-4"
+              className="flex w-full flex-col gap-3 rounded-xl border bg-muted p-4"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-foreground">{node.scope.name}</span>
@@ -159,17 +200,8 @@ function BlueprintDiagram({
                   {t('Scope')}
                 </span>
               </div>
-              <div className="flex flex-wrap items-start gap-2">
-                {node.stages.map((stage, sIndex) => (
-                  <div key={stage.id} className="flex items-start gap-2">
-                    {sIndex > 0 && (
-                      <span aria-hidden="true" className="py-3 text-muted-foreground">
-                        <ArrowRight />
-                      </span>
-                    )}
-                    {card(stage)}
-                  </div>
-                ))}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {node.stages.map((stage) => card(stage))}
               </div>
             </section>
           )}
@@ -184,7 +216,7 @@ function BlueprintDefinition({ blueprint }: { blueprint: FactoryBlueprint }) {
   const { state, statusText, copy } = useCopyFeedback('text')
   const copied = state === 'copied'
   return (
-    <div data-slot="blueprint-definition" className="mx-auto max-w-4xl">
+    <div data-slot="blueprint-definition" className="mx-auto max-w-4xl pb-4">
       <div className="code-block">
         <div className="code-block-header">
           <span className="font-mono">{blueprint.id + '.yaml · ' + blueprint.digest.slice(0, 12)}</span>
@@ -247,7 +279,7 @@ function BlueprintHeader({
         )}
       </div>
       <SegmentedControl
-        label={t('Factory blueprint')}
+        label={t('Diagram') + ' / ' + t('Definition')}
         value={mode}
         onValueChange={(next) => onModeChange(next as 'diagram' | 'definition')}
         options={[
@@ -322,11 +354,11 @@ export default function FactoryBlueprintView({
   const blueprint =
     blueprints.find((b) => b.id === (selectedBlueprintId ?? data?.activeBlueprintId)) ?? blueprints[0] ?? null
   const layout = blueprint ? collectBlueprintLayout(blueprint) : null
-  const effectiveStageId =
-    selectedStageId && layout?.stageById.has(selectedStageId)
-      ? selectedStageId
-      : (layout?.stageById.get(blueprint?.entry ?? '')?.id ?? layout?.allStages[0]?.id ?? null)
-  const selectedStage = effectiveStageId && layout ? (layout.stageById.get(effectiveStageId) ?? null) : null
+  const selectedStage =
+    (selectedStageId && layout?.stageById.get(selectedStageId)) ||
+    (blueprint && layout?.stageById.get(blueprint.entry)) ||
+    layout?.allStages[0] ||
+    null
   const stageNames = new Map((layout?.allStages ?? []).map((s) => [s.id, blueprintStageName(s, t)] as const))
   const workers = workersQuery.data?.workers ?? []
 
@@ -352,7 +384,7 @@ export default function FactoryBlueprintView({
             {t('Loading…', { ns: 'common' })}
           </p>
         </div>
-      ) : !blueprint || !layout ? (
+      ) : !blueprint || !layout || !selectedStage ? (
         <div className="flex flex-1 items-center justify-center p-4">
           <p className="text-sm text-muted-foreground">{t('No linked Factory')}</p>
         </div>
@@ -366,8 +398,8 @@ export default function FactoryBlueprintView({
               detail={
                 <BlueprintInspector
                   stage={selectedStage}
-                  scopeName={selectedStage ? layout.stageScopeName.get(selectedStage.id) : undefined}
-                  gate={selectedStage?.gate ? layout.gateById.get(selectedStage.gate) : undefined}
+                  scopeName={layout.stageScopeName.get(selectedStage.id)}
+                  gate={selectedStage.gate ? layout.gateById.get(selectedStage.gate) : undefined}
                   stageIds={new Set(layout.stageById.keys())}
                   stageNames={stageNames}
                   scopeEntries={layout.scopeEntries}
@@ -386,7 +418,7 @@ export default function FactoryBlueprintView({
                 {mode === 'diagram' ? (
                   <BlueprintDiagram
                     layout={layout}
-                    selectedStageId={effectiveStageId}
+                    selectedStageId={selectedStage.id}
                     stageCounts={data?.stageCounts ?? {}}
                     workers={workers}
                     onSelectStage={setSelectedStageId}

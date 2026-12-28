@@ -45,7 +45,14 @@ it('invalidates factoryBlueprints on factory/run events and factoryWorkers on se
   client.setQueryData(['scope', 'factoryWorkers', workspace], { workers: [] })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
 
-  for (const kind of ['factory_task', 'factory_issue', 'run', 'task_run_list']) {
+  for (const kind of [
+    'factory_task',
+    'factory_issue',
+    'run',
+    'task_run_list',
+    'issue_list',
+    'pending_actions',
+  ]) {
     invalidate.mockClear()
     await refreshWorkspaceQueries(client, 'scope', workspace, [{ kind, id: 'item-1' }])
     const bpInvalidated = invalidate.mock.calls.some(

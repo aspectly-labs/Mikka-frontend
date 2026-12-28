@@ -11,7 +11,7 @@ import {
   string,
   type infer as Infer,
 } from 'zod/mini'
-import { userWorkStatus } from './factory-schemas'
+import { factoryTaskStatus, userWorkStatus } from './factory-schemas'
 
 const s = string()
 const b = boolean()
@@ -51,13 +51,13 @@ const blueprint = o({
 const counts = o({ active: n, waiting: n, failed: n, total: n })
 const stageRun = o({
   id: s,
-  issueId: ns,
+  issueId: s,
   threadId: ns,
-  title: ns,
+  title: s,
   stage: s,
-  internalStage: os,
-  status: s,
-  workStatus: opt(userWorkStatus),
+  internalStage: s,
+  status: factoryTaskStatus,
+  workStatus: userWorkStatus,
   workerId: ns,
   updatedAt: s,
 })
@@ -127,24 +127,12 @@ export type FactoryWorkersData = Infer<typeof factoryWorkersData>
 export type FactoryWorkerResponse = Infer<typeof factoryWorkerResponse>
 export type FactoryWorkerArchiveResponse = Infer<typeof factoryWorkerArchiveResponse>
 
-export type FactoryWorkerRoutingInput = {
-  harness: WorkerHarness
-  place?: WorkerPlace
-  provider?: string | null
-  model?: string | null
-  effort?: WorkerEffort | null
-}
-
 export type FactoryWorkerCreateInput = {
   name: string
   description?: string
-  capabilityRole?: WorkerCapabilityRole
-  stageIds?: string[]
-  conversationMode?: WorkerConversationMode
-  routing?: FactoryWorkerRoutingInput
   instructions?: string
   skills?: string[]
   enabled?: boolean
 }
 
-export type FactoryWorkerUpdateInput = Partial<FactoryWorkerCreateInput> & { version?: number }
+export type FactoryWorkerUpdateInput = FactoryWorkerCreateInput & { version?: number }
