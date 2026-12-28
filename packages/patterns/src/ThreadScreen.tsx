@@ -17,8 +17,8 @@ import { MessageRenderer } from './MessageRenderer'
 import { BotChat } from './BotChat'
 import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
 import type { ParsedDiffFile } from './DiffViewer'
-import { FactoryFlowBar, useThreadFactory } from './FactoryFlow'
-import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
+import { FactoryFlowBar, useThreadFactory, WorkerRunTimeline } from './FactoryFlow'
+import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, type WorkerRunStep } from './FactoryProjection'
 import { Notice, useIntentKey, type DiffView } from './controls'
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
@@ -70,6 +70,16 @@ function useWorkThreadData(threadId: string, scope: string) {
     history.error ? undefined : view?.thread,
     'screen',
   )
+  const activity = useQuery({
+    queryKey: [scope, 'factoryActivity', factoryTaskId],
+    queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
+    enabled: !!projection.serverFlow && !!factoryTaskId,
+    retry: false,
+  })
+  const workerRuns = useMemo(
+    () => projectWorkerRuns(activity.error ? null : activity.data),
+    [activity.error, activity.data],
+  )
   async function invalidateFactory() {
     const tasks: Promise<unknown>[] = [
       client.invalidateQueries({ queryKey: key }),
@@ -86,7 +96,7 @@ function useWorkThreadData(threadId: string, scope: string) {
     if (issueId) tasks.push(client.invalidateQueries({ queryKey: [scope, 'taskPresentation', issueId] }))
     await Promise.all(tasks)
   }
-  return [key, history, view, projection, invalidateFactory] as const
+  return [key, history, view, projection, workerRuns, invalidateFactory] as const
 }
 
 function useThreadScroll(rows: ReturnType<typeof threadMessages>) {
@@ -219,11 +229,13 @@ type ThreadMutationsTuple = ReturnType<typeof useWorkThreadMutations>
 
 function renderThreadMessageList(
   t: Translate,
+  scope: string,
   scroll: ThreadScrollTuple,
   mutations: ThreadMutationsTuple,
   view: Detail,
   rows: ReturnType<typeof threadMessages>,
   standaloneDiffs: ParsedDiffFile[],
+  workerRuns: WorkerRunStep[],
   resolvedDiffView: DiffView,
   working: boolean,
 ) {
@@ -271,8 +283,10 @@ function renderThreadMessageList(
           {standaloneDiffs.length > 0 && (
             <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />
           )}
+          {workerRuns.length > 0 && <WorkerRunTimeline scope={scope} runs={workerRuns} />}
           {!rows.length &&
             !standaloneDiffs.length &&
+            !workerRuns.length &&
             !working &&
             !interrupted &&
             thread.status !== 'failed' && <p className="text-muted-foreground">{t('No messages yet')}</p>}
@@ -316,7 +330,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   const { t } = useTranslation('threads')
   const online = useComposerOnline()
   const resolvedDiffView = useDiffView()
-  const [key, history, view, projection, invalidateFactory] = useWorkThreadData(threadId, scope)
+  const [key, history, view, projection, workerRuns, invalidateFactory] = useWorkThreadData(threadId, scope)
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
   const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
   const scroll = useThreadScroll(rows)
@@ -346,7 +360,18 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
         scope={scope}
         onMutated={invalidateFactory}
       />
-      {renderThreadMessageList(t, scroll, mutations, view, rows, standaloneDiffs, resolvedDiffView, working)}
+      {renderThreadMessageList(
+        t,
+        scope,
+        scroll,
+        mutations,
+        view,
+        rows,
+        standaloneDiffs,
+        workerRuns,
+        resolvedDiffView,
+        working,
+      )}
       {thread.ownedByCurrentUser && (thread.replyAvailable || thread.retryAvailable || working) ? (
         <Composer
           online={online}

@@ -1,20 +1,26 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
 import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage } from '@mikka/client'
-import { Check, CircleAlert, ExternalLink, LoaderCircle, X } from 'lucide-react'
+import { Button, Disclosure } from '@mikka/ui'
+import { Bot, Check, CircleAlert, ExternalLink, FileText, LoaderCircle, X } from 'lucide-react'
 import { Notice } from './controls'
 import { FactoryHandoff } from './FactoryHandoffCards'
 import {
   factoryCompletionLabel,
   factoryStageLabel,
+  formatWorkerDuration,
   projectWarpFactory,
   resolveFactoryHandoff,
   resolveStageState,
+  workerStatusLabel,
   type FactoryProjection,
   type FactoryStageState,
+  type WorkerRunStep,
 } from './FactoryProjection'
+import { SemanticPill } from './PlanningBadges'
+import { ArtifactDetailDrawer } from './WorkspaceLink'
 
 function StageIcon({ state }: { state: FactoryStageState }) {
   if (state === 'active')
@@ -235,5 +241,95 @@ export function FactoryFlowBar({
       )}
       {!flowError && handoff && <FactoryHandoff scope={scope} handoff={handoff} onMutated={onMutated} />}
     </section>
+  )
+}
+
+export function WorkerRunTimeline({ scope, runs }: { scope: string; runs: readonly WorkerRunStep[] }) {
+  const { t } = useTranslation('factory')
+  const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
+  if (runs.length === 0) return null
+  const activeStep = runs.find((run) => run.tone === 'working') ?? runs.at(-1)!
+
+  return (
+    <div data-slot="worker-run-timeline" className="trace-panel">
+      <Disclosure
+        trigger={
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <Bot aria-hidden="true" />
+            <span className="truncate">{t('Worker runs · {{count, number}}', { count: runs.length })}</span>
+            <SemanticPill
+              slot="worker-run-summary-status"
+              label={workerStatusLabel(activeStep.status)}
+              tone={activeStep.tone}
+            />
+          </span>
+        }
+      >
+        <ol data-slot="worker-run-steps" className="mt-1.5 ml-2 flex flex-col gap-2 border-l pl-3 text-xs">
+          {runs.map((step) => {
+            const duration = formatWorkerDuration(step.durationMs)
+            const runtime = [step.agentName, step.harness, step.model].filter(Boolean).join(' · ')
+            const chips = step.artifacts.filter((art) => art.artifactId || art.url)
+            return (
+              <li
+                key={step.id}
+                data-slot="worker-run-step"
+                data-stage-id={step.stage}
+                className="flex flex-col gap-1 py-0.5"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-foreground wrap-anywhere">{step.title}</span>
+                  <SemanticPill
+                    slot="worker-run-status"
+                    label={workerStatusLabel(step.status)}
+                    tone={step.tone}
+                  />
+                  {duration && <span className="tabular-nums text-muted-foreground">{duration}</span>}
+                </div>
+                {runtime && <p className="text-muted-foreground">{runtime}</p>}
+                {chips.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {chips.map((art) =>
+                      art.artifactId ? (
+                        <Button
+                          key={art.id}
+                          variant="outline"
+                          onClick={() => setSelectedArtifactId(art.artifactId!)}
+                        >
+                          <FileText aria-hidden="true" />
+                          <span className="truncate">{art.title}</span>
+                        </Button>
+                      ) : (
+                        <a
+                          key={art.id}
+                          href={art.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-variant="outline"
+                          className="btn text-xs"
+                        >
+                          <ExternalLink aria-hidden="true" />
+                          <span className="truncate">{art.title}</span>
+                        </a>
+                      ),
+                    )}
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      </Disclosure>
+      {selectedArtifactId && (
+        <Suspense fallback={null}>
+          <ArtifactDetailDrawer
+            key={selectedArtifactId}
+            scope={scope}
+            artifactId={selectedArtifactId}
+            close={() => setSelectedArtifactId(null)}
+          />
+        </Suspense>
+      )}
+    </div>
   )
 }

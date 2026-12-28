@@ -1130,13 +1130,12 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   await page.screenshot({ path: join(screenshotDir, 'desktop-1440-dark-pr-review-l3.png') })
   await page.keyboard.press('Escape')
 
-  // 5. Mobile 390x844 Dark: PR Detail L3 Drawer (zero horizontal overflow)
+  // 5. Mobile 390x844 Dark: PR Detail L3 Drawer via right-drawer Modal inspector (zero horizontal overflow)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await page
-    .getByRole('navigation', { name: '线程标签' })
-    .getByRole('button', { name: '工具', exact: true })
-    .click()
+  await expect(page.getByRole('navigation', { name: '线程标签' })).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  await expect(page.getByRole('dialog', { name: '线程检查器' })).toBeVisible()
   await page
     .locator('[data-slot="context-panel"]')
     .getByRole('button', { name: /查看 PR 详情/ })
@@ -1146,16 +1145,14 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   await page.screenshot({ path: join(screenshotDir, 'mobile-390-dark-pr-l3.png') })
   await page.keyboard.press('Escape')
 
-  // 6. Mobile 390x844 Light: Artifact Markdown L3 Drawer (zero horizontal overflow)
+  // 6. Mobile 390x844 Light: Artifact Markdown L3 Drawer via right-drawer Modal inspector (zero horizontal overflow)
   await page.goto('/?view=settings&section=appearance')
   await button(page, '浅色').click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await page
-    .getByRole('navigation', { name: '线程标签' })
-    .getByRole('button', { name: '工具', exact: true })
-    .click()
+  await button(page, '线程上下文').click()
   const mobilePanel = page.locator('[data-slot="context-panel"]')
+  await expect(mobilePanel).toBeVisible()
   await mobilePanel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   await mobilePanel.locator('[data-slot="thread-artifacts-list"] button').first().click()
   await expect(page.locator('[data-slot="artifact-markdown-preview"]')).toBeVisible()

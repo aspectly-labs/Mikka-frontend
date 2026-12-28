@@ -2,14 +2,13 @@ import { useTranslation } from 'react-i18next'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Bot, type Chat, type Detail, type Environment } from '@mikka/client'
-import { Button, Input, SectionTabs } from '@mikka/ui'
+import { Button, SectionTabs } from '@mikka/ui'
 import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 import { changedFilesToDiffFiles, extractThreadDiffs } from './diffParsing'
 import { InspectorDiffTab } from './InspectorDiffTab'
 import { ArtifactSummaryList, InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
-import { pages } from './commandRegistryBuilders'
 import { SandboxInspector } from './SandboxInspector'
 
 export {
@@ -37,19 +36,8 @@ export { pullState } from './InspectorPullsTab'
 
 type InspectorTabId = 'overview' | 'diff' | 'files' | 'setup'
 
-function WorkspaceLinks({
-  scope,
-  open,
-  route,
-  pulls,
-}: {
-  scope: string
-  open: OpenView
-  route?: OpenView
-  pulls: boolean
-}) {
+function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView; pulls: boolean }) {
   const { t } = useTranslation('shell')
-  const rowOpen = pulls && route ? route : open
   const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
   const { query: list } = useDirectory(scope, filters)
   const rows = (list.data ?? [])
@@ -75,7 +63,7 @@ function WorkspaceLinks({
       )}
       {list.isSuccess &&
         rows.map((item) => (
-          <ThreadLink key={item.directoryId} item={item} open={rowOpen}>
+          <ThreadLink key={item.directoryId} item={item} open={open}>
             <span className="truncate">
               {pulls ? item.pulls?.find((p) => p.state === 'open')?.title || item.title : item.title}
             </span>
@@ -90,41 +78,14 @@ function WorkspaceLinks({
   )
 }
 
-function Results({ scope, search, open }: { scope: string; search: string; open: OpenView }) {
-  const { t } = useTranslation('shell')
-  const { query: list, rows } = useDirectory(scope, { search, state: 'all', pullState: 'all' })
-  return (
-    <section className="flex flex-col gap-1">
-      <Notice error={list.error} retry={list.refetch} />
-      {list.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
-      {list.isSuccess && !rows.length && !list.hasNextPage && (
-        <p className="px-2 text-xs text-muted-foreground">{t('No threads found')}</p>
-      )}
-      {rows.map((row) => (
-        <ThreadLink key={row.directoryId} item={row} open={open}>
-          <MessagesSquare aria-hidden="true" />
-          <span className="truncate">{row.title || t('Work thread')}</span>
-        </ThreadLink>
-      ))}
-      {list.hasNextPage && (
-        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-          {t('Load more')}
-        </Button>
-      )}
-    </section>
-  )
-}
-
 function BotSummarySection({
   scope,
   open,
-  route,
   env,
   chat,
 }: {
   scope: string
   open: OpenView
-  route: OpenView
   env?: Environment
   chat: { error: unknown; data?: Chat }
 }) {
@@ -133,7 +94,7 @@ function BotSummarySection({
   return (
     <>
       <WorkspaceLinks scope={scope} open={open} pulls={false} />
-      <WorkspaceLinks scope={scope} open={open} route={route} pulls />
+      <WorkspaceLinks scope={scope} open={open} pulls />
       {env && (
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">{t('Environment')}</h3>
@@ -271,26 +232,18 @@ export function ContextPanel({
   bot,
   environments,
   open,
-  route,
-  tabs,
-  summary,
 }: {
   scope: string
   threadId?: string
   bot?: Bot
   environments: Environment[]
   open: OpenView
-  route: OpenView
-  tabs: { id: string; label: string }[]
-  summary: boolean
 }) {
   const { t } = useTranslation('shell')
-  const [term, setTerm] = useState('')
-  const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
   const env = environments.find((e) => e.id === bot?.environmentId)
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
   const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
-  const isThreadInspector = Boolean(summary && threadId && !history.error && history.data)
+  const isThreadInspector = Boolean(threadId && !history.error && history.data)
 
   return (
     <aside
@@ -299,54 +252,9 @@ export function ContextPanel({
       className="workspace-nav capy-scroll h-full overflow-y-auto"
     >
       <div className="flex flex-col gap-4 p-3">
-        <Input
-          type="search"
-          aria-label={t('Find work threads')}
-          placeholder={t('Find work threads')}
-          maxLength={120}
-          value={term}
-          onChange={(event) => setTerm(event.currentTarget.value)}
-        />
-        {matches.length > 0 && (
-          <section className="flex flex-col gap-1">
-            <h3 className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-foreground">
-              {t('Open tabs')}
-            </h3>
-            {matches.map((tab) => (
-              <Button key={tab.id} variant="row" onClick={() => open(tab.id)}>
-                <span className="truncate">{tab.label}</span>
-              </Button>
-            ))}
-          </section>
-        )}
-        {term.trim() ? (
-          <Results scope={scope} search={term.trim()} open={open} />
-        ) : (
-          <>
-            {!isThreadInspector && (
-              <div className="flex items-center flex-wrap gap-1.5">
-                {pages
-                  .filter(([id]) => ['threads', 'pulls', 'environments'].includes(id))
-                  .map(([id, label, Symbol]) => (
-                    <Button
-                      key={id}
-                      variant="outline"
-                      aria-label={t('Open {{page}}', { page: t(label) })}
-                      onClick={() => open(id)}
-                    >
-                      <Symbol aria-hidden="true" />
-                      {t(label)}
-                    </Button>
-                  ))}
-              </div>
-            )}
-            {summary && bot && (
-              <BotSummarySection scope={scope} open={open} route={route} env={env} chat={chat} />
-            )}
-            {isThreadInspector && history.data && threadId && (
-              <ThreadInspectorTabs scope={scope} threadId={threadId} history={history.data} />
-            )}
-          </>
+        {bot && <BotSummarySection scope={scope} open={open} env={env} chat={chat} />}
+        {isThreadInspector && history.data && threadId && (
+          <ThreadInspectorTabs scope={scope} threadId={threadId} history={history.data} />
         )}
       </div>
     </aside>

@@ -133,6 +133,29 @@ describe('summarizeToolTrace', () => {
       count: 1,
       label: 'read_file',
       steps: ['read_file'],
+      groups: [{ name: 'read_file', count: 1, label: 'read_file' }],
+    })
+  })
+
+  it('collapses consecutive identical single-tool calls into tool ×N label and single group', () => {
+    expect(summarizeToolTrace(['read_file', ' read_file ', 'read_file'])).toEqual({
+      count: 3,
+      label: 'read_file ×3',
+      steps: ['read_file', 'read_file', 'read_file'],
+      groups: [{ name: 'read_file', count: 3, label: 'read_file ×3' }],
+    })
+  })
+
+  it('groups consecutive identical tools within multi-tool sequences while preserving non-adjacent occurrences', () => {
+    expect(summarizeToolTrace(['read_file', 'read_file', 'search_code', 'read_file'])).toEqual({
+      count: 4,
+      label: '执行了 4 个步骤',
+      steps: ['read_file', 'read_file', 'search_code', 'read_file'],
+      groups: [
+        { name: 'read_file', count: 2, label: 'read_file ×2' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'read_file', count: 1, label: 'read_file' },
+      ],
     })
   })
 
@@ -141,6 +164,11 @@ describe('summarizeToolTrace', () => {
       count: 3,
       label: '执行了 3 个步骤',
       steps: ['read_file', 'search_code', 'read_file'],
+      groups: [
+        { name: 'read_file', count: 1, label: 'read_file' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'read_file', count: 1, label: 'read_file' },
+      ],
     })
   })
 
@@ -159,6 +187,11 @@ describe('summarizeToolTrace', () => {
       count: 3,
       label: '执行了 3 个步骤',
       steps: ['read_file', 'search_code', 'run_tests'],
+      groups: [
+        { name: 'read_file', count: 1, label: 'read_file' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'run_tests', count: 1, label: 'run_tests' },
+      ],
     })
   })
 
@@ -176,11 +209,16 @@ describe('summarizeToolTrace', () => {
       count: 1,
       label: 'read_file',
       steps: ['read_file'],
+      groups: [{ name: 'read_file', count: 1, label: 'read_file' }],
     })
     expect(summarizeToolTrace(coordinatorRows[1].tools)).toEqual({
       count: 2,
       label: '执行了 2 个步骤',
       steps: ['edit_file', 'run_tests'],
+      groups: [
+        { name: 'edit_file', count: 1, label: 'edit_file' },
+        { name: 'run_tests', count: 1, label: 'run_tests' },
+      ],
     })
   })
 
@@ -190,7 +228,13 @@ describe('summarizeToolTrace', () => {
       count: 3,
       label: 'Ran 3 steps',
       steps: ['read_file', 'search_code', 'run_tests'],
+      groups: [
+        { name: 'read_file', count: 1, label: 'read_file' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'run_tests', count: 1, label: 'run_tests' },
+      ],
     })
+    expect(summarizeToolTrace(['read_file', 'read_file', 'read_file'])?.label).toBe('read_file ×3')
     expect(codeBlockCopyLabel('typescript')).toBe('Copy typescript code')
     expect(codeBlockCopyLabel(null)).toBe('Copy code')
   })

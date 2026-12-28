@@ -53,12 +53,16 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   }
 })
 
-import { FactoryFlowBar, scrollActiveStageIntoView, useThreadFactory } from './FactoryFlow'
+import { FactoryFlowBar, scrollActiveStageIntoView, useThreadFactory, WorkerRunTimeline } from './FactoryFlow'
 import {
   factoryCompletionLabel,
   factoryStageLabel,
+  formatWorkerDuration,
+  isBlockedInboxItem,
   projectWarpFactory,
+  projectWorkerRuns,
   resolveFactoryHandoff,
+  resolveInboxAttentionKind,
   resolveStageState,
 } from './FactoryProjection'
 
@@ -740,5 +744,247 @@ describe('FactoryFlowBar error recovery', () => {
 
     queryOverride.current = null
     vi.unstubAllGlobals()
+  })
+})
+
+describe('projectWorkerRuns & WorkerRunTimeline', () => {
+  it('merges attempts, agents, and artifacts in position order with formatted harnesses, durations, and safe URLs', async () => {
+    const activity: import('@mikka/client').FactoryActivityData = {
+      version: 1,
+      observedAt: '2026-12-28T10:05:30Z',
+      liveWorkspaceId: crypto.randomUUID(),
+      task: {
+        ...makeServerFlow({
+          stage: 'implement',
+          stages: ['triage', 'spec', 'implement'],
+          workStatus: 'working',
+        }),
+        status: 'running',
+        createdAt: '2026-12-28T10:00:00Z',
+        startedAt: '2026-12-28T10:00:00Z',
+        endedAt: null,
+        endedAtSource: null,
+      },
+      timeline: {
+        attempts: [
+          {
+            id: 'att-2',
+            runId: 'run-2',
+            candidateId: null,
+            position: 2,
+            stage: 'implement',
+            role: 'implement',
+            title: null,
+            revisionOf: null,
+            status: 'running',
+            artifactIds: ['art-plan'],
+            plan: null,
+            createdAt: '2026-12-28T10:04:00Z',
+            startedAt: '2026-12-28T10:04:00Z',
+            endedAt: null,
+          },
+          {
+            id: 'att-1',
+            runId: 'run-1',
+            candidateId: null,
+            position: 1,
+            stage: 'spec',
+            role: 'plan',
+            title: 'Draft implementation plan',
+            revisionOf: null,
+            status: 'passed',
+            artifactIds: [],
+            plan: null,
+            createdAt: '2026-12-28T10:00:00Z',
+            startedAt: '2026-12-28T10:00:00Z',
+            endedAt: '2026-12-28T10:00:45Z',
+          },
+        ],
+        computers: [],
+        waits: [],
+      },
+      agents: [
+        {
+          attemptId: 'att-1',
+          runId: 'run-1',
+          candidateId: null,
+          stage: 'spec',
+          role: 'plan',
+          title: null,
+          revisionOf: null,
+          artifactIds: [],
+          plan: null,
+          status: 'passed',
+          createdAt: '2026-12-28T10:00:00Z',
+          startedAt: '2026-12-28T10:00:00Z',
+          endedAt: '2026-12-28T10:00:45Z',
+          agentId: 'ag-1',
+          name: 'Architect',
+          harness: 'claude_code',
+          model: 'claude-sonnet-4-6',
+          machine: null,
+        },
+        {
+          attemptId: 'att-2',
+          runId: 'run-2',
+          candidateId: null,
+          stage: 'implement',
+          role: 'implement',
+          title: null,
+          revisionOf: null,
+          artifactIds: [],
+          plan: null,
+          status: 'running',
+          createdAt: '2026-12-28T10:04:00Z',
+          startedAt: '2026-12-28T10:04:00Z',
+          endedAt: null,
+          agentId: 'ag-2',
+          name: 'Coder',
+          harness: 'codex',
+          model: 'gpt-5.3-codex',
+          machine: null,
+        },
+      ],
+      artifacts: [
+        {
+          id: 'doc-1',
+          artifactId: 'art-plan',
+          kind: 'plan',
+          format: 'markdown',
+          title: 'Architecture Plan',
+          runId: 'run-1',
+          attemptId: 'att-1',
+          candidateId: null,
+          version: 1,
+          size: 512,
+          createdAt: '2026-12-28T10:00:40Z',
+          url: 'https://example.test/artifacts/art-plan',
+          downloadUrl: 'https://example.test/artifacts/art-plan/download',
+        },
+        {
+          id: 'pr-1',
+          kind: 'pull_request',
+          title: 'PR #42',
+          url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42',
+          state: 'open',
+          runId: 'run-2',
+          attemptId: 'att-2',
+          candidateId: null,
+          createdAt: '2026-12-28T10:05:00Z',
+        },
+        {
+          id: 'pr-unsafe',
+          kind: 'pull_request',
+          title: 'Unsafe link',
+          url: 'http://insecure.example/pr',
+          state: 'open',
+          runId: 'run-2',
+          attemptId: 'att-2',
+          candidateId: null,
+          createdAt: '2026-12-28T10:05:10Z',
+        },
+      ],
+      events: [],
+    }
+
+    expect(projectWorkerRuns(null)).toEqual([])
+    const runs = projectWorkerRuns(activity)
+    expect(runs).toHaveLength(2)
+    expect(runs[0]).toMatchObject({
+      id: 'att-1',
+      position: 1,
+      title: 'Draft implementation plan',
+      agentName: 'Architect',
+      harness: 'Claude Code',
+      model: 'claude-sonnet-4-6',
+      status: 'passed',
+      tone: 'success',
+      durationMs: 45_000,
+      artifacts: [{ id: 'doc-1', artifactId: 'art-plan', kind: 'plan', title: 'Architecture Plan' }],
+    })
+    expect(runs[1]).toMatchObject({
+      id: 'att-2',
+      position: 2,
+      title: '实现',
+      agentName: 'Coder',
+      harness: 'Codex',
+      model: 'gpt-5.3-codex',
+      status: 'running',
+      tone: 'working',
+      durationMs: 90_000,
+    })
+    expect(runs[1].artifacts.map((a) => [a.id, a.artifactId, a.url])).toEqual([
+      ['doc-1', 'art-plan', undefined],
+      ['pr-1', undefined, 'https://github.com/aspectly-labs/Mikka-frontend/pull/42'],
+      ['pr-unsafe', undefined, undefined],
+    ])
+
+    expect(formatWorkerDuration(null)).toBeNull()
+    expect(formatWorkerDuration(500)).toBe('<1s')
+    expect(formatWorkerDuration(45_000)).toBe('45s')
+    expect(formatWorkerDuration(90_000)).toBe('1m 30s')
+    expect(formatWorkerDuration(3_720_000)).toBe('1h 2m')
+
+    expect(WorkerRunTimeline({ scope: 'scope', runs: [] })).toBeNull()
+
+    await i18n.changeLanguage('en')
+    const enRuns = projectWorkerRuns(activity)
+    expect(enRuns[1].title).toBe('Implement')
+    const tree = WorkerRunTimeline({ scope: 'scope', runs: enRuns }) as ElementNode
+    const disclosure = tree.props?.children as ElementNode[]
+    const triggerText = collectText(disclosure[0]?.props?.trigger)
+    const bodyText = collectText(disclosure[0]?.props?.children)
+    expect(triggerText).toContain('Worker runs · 2')
+    expect(triggerText).toContain('In progress')
+    expect(bodyText).toContain('Architect · Claude Code · claude-sonnet-4-6')
+    expect(bodyText).toContain('1m 30s')
+    expect(bodyText).toContain('Architecture Plan')
+    expect(bodyText).toContain('PR #42')
+    expect(triggerText + bodyText).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+})
+
+describe('Inbox attention classification helpers', () => {
+  it('classifies hydrated needsYouKind and legacy reasons into attention kinds and blocked bucket', () => {
+    expect(
+      resolveInboxAttentionKind({ needsYouKind: 'spec_review', factoryStage: 'spec', reason: 'review' }),
+    ).toBe('spec_review')
+    expect(
+      resolveInboxAttentionKind({
+        attentionKind: 'answered_question',
+        needsYouKind: null,
+        factoryStage: null,
+        reason: null,
+      }),
+    ).toBe('answered_question')
+    expect(
+      resolveInboxAttentionKind({ needsYouKind: 'answered_question', factoryStage: null, reason: null }),
+    ).toBe('answered_question')
+    expect(
+      resolveInboxAttentionKind({ needsYouKind: undefined, factoryStage: null, reason: 'needsReply' }),
+    ).toBe('question')
+    expect(
+      resolveInboxAttentionKind({ needsYouKind: undefined, factoryStage: 'spec', reason: 'review' }),
+    ).toBe('spec_review')
+    expect(
+      resolveInboxAttentionKind({ needsYouKind: undefined, factoryStage: 'handoff', reason: 'review' }),
+    ).toBe('pr_review')
+    expect(resolveInboxAttentionKind({ needsYouKind: undefined, factoryStage: null, reason: 'quota' })).toBe(
+      'blocked',
+    )
+    expect(resolveInboxAttentionKind({ needsYouKind: undefined, factoryStage: null, reason: 'failed' })).toBe(
+      'failed',
+    )
+    expect(resolveInboxAttentionKind({ needsYouKind: null, factoryStage: null, reason: null })).toBeNull()
+
+    expect(isBlockedInboxItem({ needsYouKind: 'blocked', factoryStage: null, reason: null })).toBe(true)
+    expect(isBlockedInboxItem({ needsYouKind: 'failed', factoryStage: null, reason: null })).toBe(true)
+    expect(isBlockedInboxItem({ needsYouKind: undefined, factoryStage: null, reason: 'offline' })).toBe(true)
+    expect(isBlockedInboxItem({ needsYouKind: 'question', factoryStage: null, reason: 'needsReply' })).toBe(
+      false,
+    )
+    expect(isBlockedInboxItem({ needsYouKind: 'spec_review', factoryStage: 'spec', reason: 'review' })).toBe(
+      false,
+    )
   })
 })

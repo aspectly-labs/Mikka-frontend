@@ -1,5 +1,15 @@
 import * as z from 'zod/mini'
+import { factoryPublicStage } from './factory-schemas'
 import { mutateRpc, rest } from './transport'
+
+const attentionKind = z.enum([
+  'spec_review',
+  'question',
+  'answered_question',
+  'pr_review',
+  'blocked',
+  'failed',
+])
 
 const item = z.object({
   id: z.uuid(),
@@ -7,6 +17,14 @@ const item = z.object({
   title: z.string(),
   source: z.string(),
   runId: z.nullable(z.uuid()),
+  threadId: z.nullish(z.uuid()),
+  botId: z.nullish(z.uuid()),
+  factoryTaskId: z.nullish(z.uuid()),
+  factoryRevision: z.nullish(z.int()),
+  factoryStage: z.nullish(factoryPublicStage),
+  attentionKind: z.nullish(attentionKind),
+  needsYouKind: z.nullish(attentionKind),
+  occurredAt: z.optional(z.string()),
   reason: z.nullable(
     z.enum([
       'needsReply',

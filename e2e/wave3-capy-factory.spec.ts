@@ -969,13 +969,18 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   await expect(panel.locator('[data-slot="inspector-stage-badge"]')).toHaveText('方案')
   await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
 
-  // The thread stays open while the inspector is replaced by search or collapsed.
+  // Single tab bar (no stacked inner tabs, no duplicate search inside ContextPanel) & thread stays open while inspector collapses.
+  await expect(page.getByRole('navigation', { name: '线程标签' })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: '侧栏标签' })).toHaveCount(0)
+  await expect(panel.getByRole('searchbox', { name: '查找工作线程' })).toHaveCount(0)
+  const workerTimeline = page.locator('[data-slot="worker-run-timeline"]')
+  await expect(workerTimeline).toBeVisible()
+  await workerTimeline.locator('[data-slot="collapsible-trigger"]').click()
+  await expect(workerTimeline.locator('[data-slot="worker-run-step"]')).toHaveCount(1)
+  await expect(workerTimeline).toContainText('实现 Capy 检查器与语义 Diff')
+  await workerTimeline.locator('[data-slot="collapsible-trigger"]').click()
+
   const reads = getThreadReads()
-  const search = panel.getByRole('searchbox', { name: '查找工作线程' })
-  await search.fill('Diff')
-  await expect(panel.locator('[data-slot="inspector-overview"]')).toHaveCount(0)
-  await search.fill('')
-  await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
   await button(page, '线程上下文').click()
   await expect(panel).toHaveCount(0)
   await button(page, '线程上下文').click()
