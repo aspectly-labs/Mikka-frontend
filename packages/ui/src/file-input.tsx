@@ -1,11 +1,13 @@
 import { FileInput, FileInputTrigger } from '@ui-sdk/react/file-input'
 import type { ReactNode } from 'react'
 export function ImagePicker({
+  label,
   disabled,
   select,
   reject,
   children,
 }: {
+  label: string
   disabled?: boolean
   select: (file: File) => void
   reject: () => void
@@ -25,7 +27,7 @@ export function ImagePicker({
         if (!details.rejected.length && files[0]) select(files[0])
       }}
     >
-      <FileInputTrigger aria-label="添加图片" title="添加图片" className="btn" data-variant="icon">
+      <FileInputTrigger aria-label={label} title={label} className="btn" data-variant="icon">
         {children}
       </FileInputTrigger>
     </FileInput>

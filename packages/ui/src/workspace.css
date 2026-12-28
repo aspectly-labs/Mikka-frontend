@@ -41,12 +41,11 @@
   .btn[data-variant='icon'] {
     @apply size-9 p-0 text-muted-foreground hover:text-foreground;
   }
-  .btn[data-variant='primary'],
-  .btn[data-variant='send'] {
+  .btn[data-variant='primary'] {
     @apply bg-primary text-primary-foreground hover:bg-primary/80;
   }
   .btn[data-variant='send'] {
-    @apply rounded-full size-9 p-0;
+    @apply size-9 p-0 bg-status-working text-background hover:opacity-80;
   }
   .btn[data-variant='row'] {
     @apply w-full justify-start px-2.5 gap-3 text-left font-normal;
@@ -136,6 +135,12 @@
   @apply size-4;
 }
 @media (pointer: fine) {
+  [data-launch] .btn {
+    @apply min-h-7 py-1;
+  }
+  [data-launch] .btn[data-variant='send'] {
+    @apply size-7;
+  }
   .workspace-nav .btn {
     @apply min-h-8 gap-2 rounded-md;
     font-size: 0.8125rem;
@@ -238,13 +243,6 @@
 .message blockquote {
   @apply pl-3 border-l-2 text-muted-foreground;
 }
-.editor {
-  field-sizing: content;
-}
-.editor:focus {
-  outline: none;
-}
-
 .capy-scroll {
   overflow-y: auto;
   container-type: scroll-state;

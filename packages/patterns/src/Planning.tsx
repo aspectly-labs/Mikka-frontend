@@ -1,8 +1,10 @@
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
-import type { Account, Bot, Environment } from '@mikka/client'
+import type { Bot } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Plus } from 'lucide-react'
-import type { OpenView } from './controls'
+import type { StartProps } from './NewThreadPickers'
+import { TaskDispatch } from './TaskDispatch'
 import { CreateTaskModal, TasksPage } from './TasksPage'
 import { AutomationsPage, CreateAutomationModal } from './AutomationsPage'
 import type { useScheduleActions } from './schedule'
@@ -43,22 +45,15 @@ export {
   TaskPriorityBadge,
 } from './PlanningBadges'
 
-type PlanningProps = {
-  scope: string
-  account: Account
+type PlanningProps = StartProps & {
   bots: Bot[]
-  environments: Environment[]
-  open?: OpenView
+  bot?: Bot
+  automation?: ReturnType<typeof useScheduleActions>
 }
 
-export function Planning({
-  scope,
-  account,
-  bots,
-  environments,
-  automation,
-  open,
-}: PlanningProps & { automation?: ReturnType<typeof useScheduleActions> }) {
+export function Planning({ bots, bot, automation, scope, account, environments, editor }: PlanningProps) {
+  const { t } = useTranslation('threads')
+  const [dispatch, setDispatch] = useState(!!editor.draft.text || !!editor.draft.taskDispatch)
   const [create, setCreate] = useState(false)
   return (
     <div
@@ -67,12 +62,28 @@ export function Planning({
     >
       <div className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">{automation ? '自动化' : '任务'}</h1>
-          <Button variant="outline" onClick={() => setCreate(true)}>
-            <Plus aria-hidden="true" />
-            {automation ? '新建自动化' : '新建任务'}
-          </Button>
+          <h1 className="text-xl font-semibold">{automation ? t('Automations') : t('Tasks')}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            {!automation && (
+              <Button variant="outline" aria-expanded={dispatch} onClick={() => setDispatch(!dispatch)}>
+                {t('Create and dispatch')}
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => setCreate(true)}>
+              <Plus aria-hidden="true" />
+              {automation ? t('New automation') : t('New task')}
+            </Button>
+          </div>
         </div>
+        {!automation && dispatch && (
+          <TaskDispatch
+            scope={scope}
+            account={account}
+            environments={environments}
+            editor={editor}
+            bot={bot}
+          />
+        )}
         {automation ? (
           <AutomationsPage
             scope={scope}
@@ -82,7 +93,7 @@ export function Planning({
             change={automation}
           />
         ) : (
-          <TasksPage scope={scope} workspace={account.workspace.id} open={open} />
+          <TasksPage scope={scope} workspace={account.workspace.id} open={editor.open} />
         )}
         {create &&
           (automation ? (

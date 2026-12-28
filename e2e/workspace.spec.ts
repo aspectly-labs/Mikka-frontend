@@ -300,6 +300,8 @@ async function mockWorkspace(
     }
     const responses: Record<string, unknown> = {
       'desktop.bootstrap': { daemonPackageName: '@company/mikka' },
+      'issues.listWorkspaceTaskPage': { workspaceId: current.id, items: [], next: null, reset: false },
+      'issue-states.getIssueStates': { states: [] },
       'agents.listDevices': [
         {
           id: directoryId,
@@ -773,12 +775,20 @@ for (const location of ['cloud', 'local']) {
     }
     await expect(input).toHaveValue('检查机器选择')
     await expect(button(page, '发送')).toBeEnabled()
-    await page.getByLabel('创建方式').click()
-    await page.getByRole('option', { name: '同时创建任务' }).click()
+    await expect(page.getByLabel('创建方式')).toHaveCount(0)
+    const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+    await nav.getByRole('button', { name: '任务', exact: true }).click()
+    await button(page, '创建并派发').click()
+    await expect(input).toHaveValue('')
+    await input.fill('检查任务机器选择')
     await expect(button(page, '发送')).toBeEnabled()
     await machine.click()
     if (location === 'cloud') await expect(cloud).toBeDisabled()
     else await expect(cloud).toBeEnabled()
+    await page.keyboard.press('Escape')
+    await page.goBack()
+    await expect(input).toHaveValue('检查机器选择')
+    await expect(machine).toHaveText(location === 'cloud' ? '开发机' : 'Mikka Cloud')
   })
 }
 
@@ -792,6 +802,49 @@ test('a workspace without a ready machine can draft but cannot send', async ({ p
   await expect(page.getByLabel('执行机器')).toHaveText('暂无可用机器')
   await page.getByLabel('消息', { exact: true }).fill('稍后发送')
   await expect(button(page, '发送')).toBeDisabled()
+})
+
+test.describe('English composer', () => {
+  test.use({ locale: 'en-US', viewport: { width: 390, height: 844 } })
+
+  test('language changes preserve device choices and an offline draft', async ({ page, context }) => {
+    const { actions } = await mockWorkspace(page)
+    await page.goto('/?view=new')
+    const composer = page.locator('[data-slot="composer"]')
+    const input = composer.getByRole('textbox')
+    await expect(page.getByRole('heading', { level: 1, name: 'New thread' })).toHaveClass('sr-only')
+    await expect(input).toHaveAccessibleName('Message')
+    await expect(input).toHaveAttribute('placeholder', 'Ask anything…')
+    await expect(composer.getByLabel('Environment')).toHaveText('Default environment')
+    await composer.getByLabel('Machine').click()
+    await page.getByRole('option', { name: '开发机' }).click()
+    await composer.getByLabel('Device agent').click()
+    await page.getByRole('option', { name: '设备 Codex' }).click()
+    await composer.getByLabel('Choose model').click()
+    await page.getByRole('option', { name: '本地模型' }).click()
+    await expect(composer.getByLabel('Reasoning effort')).toHaveText('medium')
+    await input.fill('Check this change & 保留草稿')
+    await expect(button(page, 'Send')).toBeEnabled()
+    await accessible(page)
+    await context.setOffline(true)
+    const offline = composer.locator('[data-slot="composer-meta"]').getByRole('status')
+    await expect(offline).toHaveText('You’re offline. Send your message when you’re back online.')
+    await expect(button(page, 'Send')).toBeDisabled()
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'language', { value: 'zh-CN' })
+      window.dispatchEvent(new Event('languagechange'))
+    })
+    await expect(page.getByRole('heading', { level: 1, name: '新建线程' })).toHaveClass('sr-only')
+    await expect(input).toHaveAccessibleName('消息')
+    await expect(input).toHaveValue('Check this change & 保留草稿')
+    await expect(composer.getByLabel('执行机器')).toHaveText('开发机')
+    await expect(composer.getByLabel('设备 Agent')).toHaveText('设备 Codex')
+    await expect(composer.getByLabel('选择模型')).toHaveText('本地模型')
+    await expect(offline).toHaveText('当前离线。重新联网后请手动发送。')
+    await context.setOffline(false)
+    await expect(button(page, '发送')).toBeEnabled()
+    expect(actions).not.toContain('agents.startThread')
+  })
 })
 
 test('a draft entered offline needs an explicit send after reconnect', async ({ page, context }) => {
@@ -808,9 +861,7 @@ test('a draft entered offline needs an explicit send after reconnect', async ({ 
   await input.fill('准备校对')
   const send = button(page, '发送')
   const hint = page.locator('[data-slot="composer-shortcut-hint"]')
-  const offline = page
-    .getByRole('status')
-    .filter({ hasText: 'You’re offline. Send your message when you’re back online.' })
+  const offline = page.getByRole('status').filter({ hasText: '当前离线。重新联网后请手动发送。' })
   await expect(send).toBeEnabled()
   await context.setOffline(true)
   await page.waitForFunction(() => !navigator.onLine)
@@ -824,7 +875,8 @@ test('a draft entered offline needs an explicit send after reconnect', async ({ 
   await refreshed
   expect(sent).toEqual([])
   await expect(offline).toBeHidden()
-  await expect(hint).toBeVisible()
+  await expect(hint).toHaveCount(0)
+  await expect(send).toHaveAttribute('aria-keyshortcuts', 'Enter')
   await expect(input).toBeEditable()
   await expect(input).toHaveValue('核对文档')
   await send.click()
@@ -832,7 +884,7 @@ test('a draft entered offline needs an explicit send after reconnect', async ({ 
   expect(sent).toEqual(['核对文档'])
 })
 
-test('the first standalone create can be rate limited without losing the request', async ({ page }) => {
+test('a new thread can be rate limited without losing the request', async ({ page }) => {
   await mockWorkspace(page)
   const attempts: unknown[] = []
   await page.route('**/mikka/api/rpc', (route) => {
@@ -861,9 +913,10 @@ test('the first standalone create can be rate limited without losing the request
   expect(attempts[1]).toEqual(attempts[0])
 })
 
-test('independent creation retries the same device request and never dispatches a task', async ({ page }) => {
+test('a new thread retries the same device request and never dispatches a task', async ({ page }) => {
   const { actions } = await mockWorkspace(page)
   const attempts: unknown[] = []
+  const keys: string[] = []
   let dispatches = 0
   await page.route('**/mikka/api/agents**', (route) => {
     dispatches++
@@ -873,15 +926,16 @@ test('independent creation retries the same device request and never dispatches 
     const { action, args } = route.request().postDataJSON()
     if (action !== 'agents.startThread') return route.fallback()
     attempts.push(args)
-    if (attempts.length === 1) {
+    keys.push(route.request().headers()['idempotency-key'])
+    if (attempts.length <= 2) {
       expect(args[0].machine).toEqual({ kind: 'cloud' })
       return route.fulfill({
         status: 400,
         json: { version: 1, ok: false, error: { code: 'executionAccountUnavailable' } },
       })
     }
-    if (attempts.length === 2) return route.abort()
-    if (attempts.length === 3) return route.fulfill({ status: 429 })
+    if (attempts.length === 3) return route.abort()
+    if (attempts.length === 4) return route.fulfill({ status: 429 })
     return route.fulfill({ json: { version: 1, ok: true, result: { threadId: id, duplicate: true } } })
   })
   await page.goto('/?view=new')
@@ -889,6 +943,10 @@ test('independent creation retries the same device request and never dispatches 
   await input.fill('  校对文档  ')
   await button(page, '发送').click()
   await expect(page.getByText('执行账号不可用')).toBeVisible()
+  await button(page, '发送').click()
+  await expect.poll(() => attempts.length).toBe(2)
+  await expect(page.getByText('执行账号不可用')).toBeVisible()
+  expect(attempts[1]).toEqual(attempts[0])
   await page.getByLabel('执行机器').click()
   await expect(page.getByRole('option', { name: '离线设备' })).toHaveCount(0)
   await page.getByRole('option', { name: '开发机' }).click()
@@ -904,15 +962,18 @@ test('independent creation retries the same device request and never dispatches 
   await expect(input).not.toBeEditable()
   await button(page, '查看线程').click()
   await expect(page).toHaveURL(/view=threads$/)
-  expect(attempts).toHaveLength(2)
+  expect(attempts).toHaveLength(3)
   await page.goBack()
   await button(page, '重试创建').click()
   await expect(page.getByText('请求过于频繁，请稍后重试')).toBeVisible()
   await expect(input).not.toBeEditable()
   await button(page, '重试创建').click()
   await expect(page.getByText('检查文档内容')).toBeVisible()
-  expect(attempts).toHaveLength(4)
-  expect(attempts[1]).toEqual([
+  expect(attempts).toHaveLength(5)
+  expect(keys[0]).toBeTruthy()
+  expect(keys[2]).not.toBe(keys[0])
+  expect(keys).toEqual([keys[0], keys[0], keys[2], keys[2], keys[2]])
+  expect(attempts[2]).toEqual([
     {
       message: '校对文档',
       expectedOwnerId: user,
@@ -922,11 +983,286 @@ test('independent creation retries the same device request and never dispatches 
       model: { id: 'local-model', effort: 'high' },
     },
   ])
-  expect(attempts[2]).toEqual(attempts[1])
-  expect(attempts[3]).toEqual(attempts[1])
+  expect(attempts[3]).toEqual(attempts[2])
+  expect(attempts[4]).toEqual(attempts[2])
   expect(dispatches).toBe(0)
   expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
 })
+
+test('a new thread sends once without asking for a mode, a Bot or a task', async ({ page }) => {
+  const { actions } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+  const { promise: pending, resolve: complete } = deferred()
+  const starts: Request[] = []
+  const dispatches: Request[] = []
+  await page.route('**/mikka/api/agents**', (route) => {
+    dispatches.push(route.request())
+    return route.abort()
+  })
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'bots.listBotsForWorkspace')
+      return route.fulfill({ json: { version: 1, ok: true, result: [] } })
+    if (action !== 'agents.startThread') return route.fallback()
+    starts.push(route.request())
+    await pending
+    return route.fulfill({ json: { version: 1, ok: true, result: { threadId: id, duplicate: false } } })
+  })
+  await page.goto('/?view=environments')
+  await page
+    .locator('[data-slot="environment-card"]')
+    .filter({ hasText: '生产构建环境' })
+    .getByRole('button', { name: '新建线程', exact: true })
+    .click()
+  const composer = page.locator('[data-slot="composer"]')
+  const input = composer.getByLabel('消息', { exact: true })
+  await expect(input).toBeEditable()
+  await expect(page.getByLabel('创建方式')).toHaveCount(0)
+  await expect(composer.getByText(/独立线程|同时创建任务/)).toHaveCount(0)
+  await expect(composer.locator('[data-slot="composer-shortcut-hint"], .composer-examples')).toHaveCount(0)
+  await expect(composer.getByLabel('环境', { exact: true })).toHaveText('生产构建环境')
+  await composer.getByLabel('仓库').click()
+  await page.getByRole('option', { name: 'aspectly-labs/Mikka-frontend' }).click()
+  await input.fill('  核对构建状态  ')
+  const send = button(page, '发送')
+  await expect(send).toBeEnabled()
+  await expect(send).toHaveAttribute('aria-keyshortcuts', 'Enter')
+  await input.press('Enter')
+  await input.press('Enter')
+  await expect(send).toBeDisabled()
+  await expect(input).not.toBeEditable()
+  await expect.poll(() => starts.length).toBe(1)
+  complete()
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  expect(starts).toHaveLength(1)
+  const requestId = starts[0].headers()['idempotency-key']
+  expect(requestId).toBeTruthy()
+  expect(starts[0].postDataJSON().args).toEqual([
+    {
+      expectedOwnerId: user,
+      expectedWorkspaceId: workspace.id,
+      requestId,
+      message: '核对构建状态',
+      environmentId: '00000000-0000-4000-8000-000000000090',
+      repositoryKey: 'aspectly-labs/Mikka-frontend',
+      machine: { kind: 'cloud' },
+    },
+  ])
+  expect(dispatches).toEqual([])
+  expect(actions).not.toContain('issues.createTaskOnly')
+  expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
+})
+
+test('tasks can be created without dispatch and dispatch requires a Bot', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const creates: Request[] = []
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'bots.listBotsForWorkspace')
+      return route.fulfill({ json: { version: 1, ok: true, result: [] } })
+    if (action !== 'issues.createTaskOnly') return route.fallback()
+    creates.push(route.request())
+    return route.fulfill({
+      json: {
+        version: 1,
+        ok: true,
+        result: { version: 1, taskId: id, identifier: 'TEST-1', dispatch: null },
+      },
+    })
+  })
+  await page.goto('/?view=tasks')
+  await button(page, '创建并派发').click()
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('待确认派发')
+  await expect(page.getByText('等待可用的 Bot')).toBeVisible()
+  await expect(button(page, '发送')).toBeDisabled()
+  await button(page, '新建任务').click()
+  const modal = page.getByRole('dialog', { name: '新建任务' })
+  await modal.getByLabel('标题').fill('先创建记录')
+  await modal.getByRole('button', { name: '创建', exact: true }).click()
+  await expect(modal).toBeHidden()
+  expect(creates).toHaveLength(1)
+  expect(creates[0].postDataJSON().args[0]).toMatchObject({
+    intent: 'create_only',
+    title: '先创建记录',
+    requestId: creates[0].headers()['idempotency-key'],
+  })
+  expect(actions).not.toContain('agents.startThread')
+  expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
+  await expect(input).toHaveValue('待确认派发')
+})
+
+test('a denied dispatch keeps its key only while the input and Bot match', async ({ page }) => {
+  const { actions, sockets } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+  const attempts: Request[] = []
+  await page.route('**/mikka/api/agents**', (route) => {
+    attempts.push(route.request())
+    return route.fulfill({ status: 403, headers: { 'x-request-id': 'denied-task' } })
+  })
+  await page.goto('/?view=tasks')
+  await button(page, '创建并派发').click()
+  await page.getByLabel('执行 Agent').click()
+  await page.getByRole('option', { name: 'Claude Code' }).click()
+  await page.getByLabel('执行机器').click()
+  await page.getByRole('option', { name: 'Mikka Cloud' }).click()
+  await page.getByRole('combobox', { name: '环境', exact: true }).click()
+  await page.getByRole('option', { name: '生产构建环境' }).click()
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('校验发布记录')
+  await button(page, '发送').click()
+  await expect(page.getByRole('alert')).toContainText('denied-task')
+  await expect(input).toBeEditable()
+  await expect(input).toHaveValue('校验发布记录')
+  await button(page, '发送').click()
+  await expect.poll(() => attempts.length).toBe(2)
+  await expect(input).toBeEditable()
+  expect(attempts[1].headers()['idempotency-key']).toBe(attempts[0].headers()['idempotency-key'])
+  await input.fill('校验发布记录和标签')
+  await button(page, '发送').click()
+  await expect(page.getByRole('alert')).toContainText('denied-task')
+  expect(attempts).toHaveLength(3)
+  expect(attempts[0].postDataJSON().clientContext).toMatchObject({
+    botId: bot.id,
+    taskCommand: {
+      intent: 'create_and_dispatch',
+      agent: 'claude_code',
+      description: '校验发布记录',
+      run: { environmentId: '00000000-0000-4000-8000-000000000090' },
+    },
+    taskDestination: { kind: 'cloud' },
+  })
+  expect(attempts[2].headers()['idempotency-key']).not.toBe(attempts[0].headers()['idempotency-key'])
+  await expect(input).toBeEditable()
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'bots.listBotsForWorkspace') return route.fallback()
+    const result = [{ ...bot, id: directoryId, name: '新协调员' }]
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await expect.poll(() => sockets.size).toBeGreaterThan(0)
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'bot_list', id: directoryId, rev: 1 }))
+  await expect(page.getByText('新协调员').first()).toBeVisible()
+  await button(page, '发送').click()
+  await expect.poll(() => attempts.length).toBe(4)
+  expect(attempts[3].postDataJSON().clientContext.botId).toBe(directoryId)
+  expect(attempts[3].headers()['idempotency-key']).not.toBe(attempts[2].headers()['idempotency-key'])
+  expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
+  expect(actions).not.toContain('agents.startThread')
+})
+
+test('a dispatch confirmed while collapsed keeps the original task and Bot across tabs', async ({ page }) => {
+  const { actions } = await mockWorkspace(page)
+  const gate = deferred()
+  const submissions: Request[] = []
+  const lookups: unknown[] = []
+  await page.route('**/mikka/api/agents**', async (route) => {
+    submissions.push(route.request())
+    await gate.promise
+    return route.fulfill({ status: 202, json: { sessionId: id, deliveryId: directoryId } })
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'issues.getDispatchedTaskReceipt') return route.fallback()
+    lookups.push(args)
+    const result = {
+      version: 1,
+      identifier: 'TEST-99',
+      taskId: id,
+      dispatch: { sourceEventId: directoryId, botId: bot.id },
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/?view=tasks')
+  const toggle = button(page, '创建并派发')
+  const input = page.getByLabel('消息', { exact: true })
+  await toggle.click()
+  await input.fill('只派发一次')
+  await button(page, '发送').click()
+  await expect.poll(() => submissions.length).toBe(1)
+  await toggle.click()
+  await expect(input).toBeHidden()
+  await toggle.click()
+  await expect(input).toHaveValue('只派发一次')
+  await expect(input).not.toBeEditable()
+  await expect(button(page, '发送')).toBeDisabled()
+  await toggle.click()
+  await expect(input).toBeHidden()
+  const lists = () => actions.filter((action) => action === 'issues.listWorkspaceTaskPage').length
+  const before = lists()
+  gate.resolve()
+  await expect.poll(lists).toBeGreaterThan(before)
+  await toggle.click()
+  const receipt = page.getByText(/已提交TEST-99/)
+  await expect(receipt).toBeVisible()
+  await expect(input).toBeHidden()
+  await button(page, '查看 Bot 回复').click()
+  await expect(page).toHaveURL('/?view=bot%3A' + bot.id)
+  await page.goBack()
+  await expect(receipt).toBeVisible()
+  await button(page, '派发另一项任务').click()
+  await expect(receipt).toBeHidden()
+  await expect(input).toHaveValue('')
+  await expect(button(page, '发送')).toBeDisabled()
+  expect(submissions).toHaveLength(1)
+  const requestId = submissions[0].headers()['idempotency-key']
+  expect(requestId).toBeTruthy()
+  expect(submissions[0].headers()['x-mikka-submission-id']).toBe(requestId)
+  expect(lookups).toEqual([[{ workspaceId: workspace.id, botId: bot.id, requestId }]])
+})
+
+for (const rejectedReplay of [false, true]) {
+  test(
+    'a lost dispatch response is resolved by receipt ' +
+      (rejectedReplay ? 'after a denied replay' : 'without replay'),
+    async ({ page }) => {
+      await mockWorkspace(page)
+      const sent: Request[] = []
+      await page.route('**/mikka/api/agents**', (route) => {
+        sent.push(route.request())
+        if (sent.length === 1) return route.abort()
+        return route.fulfill({ status: 403, headers: { 'x-request-id': 'replay-denied' } })
+      })
+      let reads = 0
+      await page.route('**/mikka/api/rpc', (route) => {
+        const { action, args } = route.request().postDataJSON()
+        if (action !== 'issues.getDispatchedTaskReceipt') return route.fallback()
+        expect(args).toEqual([
+          { workspaceId: workspace.id, botId: bot.id, requestId: sent[0].headers()['idempotency-key'] },
+        ])
+        reads++
+        if (reads === 1) return route.fulfill({ status: 503, headers: { 'x-request-id': 'read-failed' } })
+        const result =
+          rejectedReplay && reads === 2
+            ? null
+            : {
+                version: 1,
+                identifier: 'TEST-72',
+                taskId: id,
+                dispatch: { sourceEventId: directoryId, botId: bot.id },
+              }
+        return route.fulfill({ json: { version: 1, ok: true, result } })
+      })
+      await page.goto('/?view=tasks')
+      await button(page, '创建并派发').click()
+      const input = page.getByLabel('消息', { exact: true })
+      await input.fill('查询已提交的任务')
+      await button(page, '发送').click()
+      const retry = button(page, '重试派发')
+      await retry.click()
+      await expect(page.getByRole('alert')).toContainText('read-failed')
+      expect(sent).toHaveLength(1)
+      await retry.click()
+      if (rejectedReplay) {
+        await expect(page.getByRole('alert')).toContainText('replay-denied')
+        await expect(input).not.toBeEditable()
+        expect(sent[1].headers()['idempotency-key']).toBe(sent[0].headers()['idempotency-key'])
+        expect(sent[1].postDataJSON()).toEqual(sent[0].postDataJSON())
+        await retry.click()
+      }
+      await expect(page.getByText(/已提交TEST-72/)).toBeVisible()
+      expect(sent).toHaveLength(rejectedReplay ? 2 : 1)
+      expect(reads).toBe(rejectedReplay ? 3 : 2)
+    },
+  )
+}
 
 test('an accepted dispatch keeps its draft until the original receipt is confirmed', async ({ page }) => {
   const { sockets } = await mockWorkspace(page)
@@ -948,9 +1284,11 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
     if (action !== 'issues.getDispatchedTaskReceipt') return route.fallback()
     expect(args).toEqual([{ workspaceId: workspace.id, botId: bot.id, requestId: submissions[0] }])
     reads++
-    if (reads === 2) return route.fulfill({ status: 503 })
+    expect(submissions).toHaveLength(reads === 1 ? 1 : 2)
+    if (reads === 3) return route.fulfill({ status: 503 })
+    if (reads === 4) return route.fulfill({ status: 403, headers: { 'x-request-id': 'denied-receipt' } })
     const result =
-      reads === 1
+      reads <= 2
         ? null
         : {
             version: 1,
@@ -960,11 +1298,9 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
           }
     return route.fulfill({ json: { version: 1, ok: true, result } })
   })
-  await page.goto('/')
+  await page.goto('/?view=tasks')
   const tabs = page.getByRole('navigation', { name: '工作区标签' })
-  await tabs.getByRole('button', { name: '新建标签页' }).click()
-  await page.getByLabel('创建方式').click()
-  await page.getByRole('option', { name: '同时创建任务' }).click()
+  await button(page, '创建并派发').click()
   const input = page.getByLabel('消息', { exact: true })
   await input.fill('核对构建结果')
   await button(page, '发送').click()
@@ -972,7 +1308,9 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await page.context().setOffline(true)
   await expect(button(page, '重试派发')).toBeDisabled()
   await page.context().setOffline(false)
-  await expect(page.getByLabel('创建方式')).toBeDisabled()
+  await expect(page.getByLabel('执行 Agent')).toBeDisabled()
+  await expect(page.getByLabel('执行机器')).toBeDisabled()
+  await expect(page.getByRole('combobox', { name: '环境', exact: true })).toBeDisabled()
   await expect(input).not.toBeEditable()
   await expect.poll(() => sockets.size).toBeGreaterThan(0)
   for (const socket of sockets) socket.send(JSON.stringify({ kind: 'bot_list', id: directoryId, rev: 1 }))
@@ -980,21 +1318,47 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await button(page, '重试派发').click()
   await expect.poll(() => requests.length).toBe(2)
   expect(requests[1]).toEqual(requests[0])
+  expect(requests[0]).toMatchObject({
+    body: {
+      clientContext: {
+        botId: bot.id,
+        taskCommand: {
+          version: 1,
+          intent: 'create_and_dispatch',
+          description: '核对构建结果',
+          agent: 'codex',
+        },
+      },
+    },
+  })
   await expect(button(page, '查询回执')).toBeVisible()
+  await expect(button(page, '作为新任务编辑')).toHaveCount(0)
+  await expect(button(page, '派发另一项任务')).toHaveCount(0)
+  await expect(button(page, '重试派发')).toHaveCount(0)
+  await expect(button(page, '发送')).toBeDisabled()
   await expect(page.getByText(/已提交/)).toHaveCount(0)
   await page
     .getByRole('navigation', { name: '工作区', exact: true })
     .getByRole('button', { name: '收件箱', exact: true })
     .click()
-  await tabs.getByRole('button', { name: '核对构建结果', exact: true }).click({ button: 'middle' })
+  await tabs.getByRole('button', { name: '任务', exact: true }).click({ button: 'middle' })
   await tabs.getByRole('button', { name: '收件箱', exact: true }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: '重新打开关闭的标签页' }).click()
   await button(page, '查询回执').click()
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(input).toHaveValue('核对构建结果')
+  await expect(input).not.toBeEditable()
+  await expect(button(page, '作为新任务编辑')).toHaveCount(0)
+  await expect(button(page, '派发另一项任务')).toHaveCount(0)
+  await button(page, '查询回执').click()
+  await expect(page.getByRole('alert')).toContainText('denied-receipt')
+  await expect(input).not.toBeEditable()
+  await expect(button(page, '重试派发')).toHaveCount(0)
   await button(page, '查询回执').click()
   await expect(page.getByText(/已提交TEST-42/)).toBeVisible()
+  await button(page, '派发另一项任务').click()
   await expect(input).toHaveValue('')
+  expect(reads).toBe(5)
   expect(submissions[0]).toBeTruthy()
   expect(submissions).toEqual([submissions[0], submissions[0]])
 })
@@ -1940,7 +2304,7 @@ test('blocked thread replies keep the draft and only display known command guida
   await expect(page.getByRole('heading', { name: '登录 Mikka' })).toBeVisible()
 })
 
-test('shared workspace opens a standalone thread, reads pulls and changes settings', async ({ page }) => {
+test('shared workspace opens a thread, reads pulls and changes settings', async ({ page }) => {
   const { actions, suggestionMethods, sockets, finishReply } = await mockWorkspace(page)
   await page.goto('/')
   await expect(button(page, '添加图片')).toBeVisible()
@@ -2004,8 +2368,9 @@ test('shared workspace opens a standalone thread, reads pulls and changes settin
   await accessible(page)
   await button(page, '工作区导航').click()
   await button(page, '新建线程').click()
-  await button(page, '分析代码').click()
+  await expect(button(page, '分析代码')).toHaveCount(0)
   const input = page.getByLabel('消息', { exact: true })
+  await input.fill('分析仓库结构')
   await expect(input).toHaveValue(/分析/)
   await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
   await input.press('Shift+Enter')
