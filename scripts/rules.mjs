@@ -66,7 +66,7 @@ function rendersKeycap(ast, name, slot) {
 
 const shortcutText =
   /[⌘⌥⇧]|↑\s*↓|\b(?:Mod|Ctrl|Cmd|Control|Alt|Shift)\s*\+|\b(?:Enter|Esc(?:ape)?|Arrow(?:Left|Right|Up|Down)|F10)\s*(?:$|[·/\p{Script=Han}])/u
-const shortcutName = /^(?:shortcuts?|binding|messageKeys|keys|send|newline)$/
+const shortcutName = /^(?:shortcuts?|messageKeys)$/
 
 // Only inspect values that can reach the JSX output. Nested JSX has its own visitor.
 function rendered(node, match) {

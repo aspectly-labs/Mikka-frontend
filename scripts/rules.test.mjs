@@ -67,16 +67,16 @@ test.each([
   ['U03', '<span>{shortcutHint(binding).aria}</span>'],
   ['U03', '<span>{item["shortcut"] ?? "未绑定"}</span>'],
   ['U03', '<span>{["搜索", "Ctrl+K"].join(" ")}</span>'],
-  ['U03', '<span>{"搜索 " + binding}</span>'],
+  ['U03', '<span>{"搜索 " + item.shortcut}</span>'],
   ['U03', '<span>{t("Ctrl+K")}</span>'],
   ['U03', '<Button label={t(`Ctrl+${key}`)} />'],
   ['U03', '<span>↑↓ 选择 · Enter 执行 · Esc 关闭</span>'],
   ['U03', '<code>ArrowLeft / Right</code>'],
   ['U03', '<code>Delete · Shift+F10</code>'],
   ['U03', '<span>Cmd/Ctrl+Enter 发送 · Enter 换行</span>'],
-  ['U03', '<span>{send} 发送 · {newline} 换行</span>'],
+  ['U03', '<span>{messageKeys[sendKey][0]} 发送 · {messageKeys[sendKey][1]} 换行</span>'],
   ['U03', '<code>{messageKeys[sendKey].join(" / ")}</code>'],
-  ['U03', '<code>{keys}</code>'],
+  ['U03', '<code>{shortcuts["search.open"]}</code>'],
   ['U03', '<span>{item.shortcut}</span>'],
   ['U03', '<code>{active ? "请按下按键…" : formatShortcut(binding)}</code>'],
   ['U03', '<span>{formatCompactShortcut(item.shortcut)}</span>'],
@@ -189,6 +189,8 @@ test('U03 allows shared key caps, the actual key event, and ordinary code sample
     const input = <Input placeholder="Enter your email" label={'API keys'} />
     const count = <span>{Object.keys(data).length}</span>
     const fields = <span>{Object.keys(data).join(", ")}</span>
+    const totals = <span>{stats.keys} {stats.send} {stats.newline} {stats.binding}</span>
+    const counts = <span>{keys} {send} {newline}</span>
     const sendLabel = <span>{t('send')}</span>
     const message = <Button title={i18n.t('actions.send')} label={t('keys', { count })} />
     const ready = <span>{binding ? <Kbd>{binding}</Kbd> : t('shortcuts.disabled')}</span>

@@ -580,6 +580,10 @@ test('retrying a background account check restores drafts only for the same work
   await expect(input).toHaveValue('')
 })
 
+function keyboardPlatform(page: Page, platform: 'Linux x86_64' | 'MacIntel') {
+  return page.addInitScript((value) => Object.defineProperty(navigator, 'platform', { value }), platform)
+}
+
 for (const [preference, key] of [
   ['modEnter', 'Control+Enter'],
   ['modEnter', 'Meta+Enter'],
@@ -587,6 +591,8 @@ for (const [preference, key] of [
   [undefined, 'Enter'],
 ] as const) {
   test(`composer send key: ${preference ?? 'legacy'} via ${key}`, async ({ page }) => {
+    const apple = key === 'Meta+Enter'
+    await keyboardPlatform(page, apple ? 'MacIntel' : 'Linux x86_64')
     const { wave2, actions, finishReply } = await mockWorkspace(page)
     if (preference) wave2.getPersonalValues().sendKey = { value: preference, source: 'personal' }
     await page.goto('/?view=thread%3A' + id)
@@ -595,18 +601,20 @@ for (const [preference, key] of [
     const hint = page.locator('[data-slot="composer-shortcut-hint"]')
     await expect(hint).toBeVisible()
     await expect(hint.locator('[data-slot="kbd"]')).toHaveText(
-      modified ? ['Ctrl', 'Enter', 'Enter'] : ['Enter', 'Shift', 'Enter'],
+      modified ? [apple ? '⌘' : 'Ctrl', 'Enter', 'Enter'] : ['Enter', 'Shift', 'Enter'],
     )
     await expect(hint.locator('[data-slot="kbd-group"]')).toHaveAttribute('dir', 'ltr')
     await expect(hint).toContainText('发送 ·')
     await expect(hint).toContainText('换行')
-    await expect(button(page, '发送')).toHaveAttribute(
-      'aria-keyshortcuts',
-      modified ? 'Control+Enter' : 'Enter',
-    )
+    await expect(button(page, '发送')).toHaveAttribute('aria-keyshortcuts', key)
     await editor.fill('草稿')
     for (const guarded of [{ isComposing: true }, { repeat: true }, { keyCode: 229 }]) {
-      await editor.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, ...guarded })
+      await editor.dispatchEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: modified && !apple,
+        metaKey: apple,
+        ...guarded,
+      })
     }
     await editor.press('Shift+Enter')
     if (modified) await editor.press('Enter')
@@ -2364,6 +2372,7 @@ for (const sync of [true, false]) {
 test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollback, and live Keyboard Shortcuts (incl. Cmd+K everywhere)', async ({
   page,
 }) => {
+  await keyboardPlatform(page, 'Linux x86_64')
   const { wave2 } = await mockWorkspace(page)
   wave2.getPersonalValues().sendKey = { value: 'modEnter', source: 'personal' }
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -2466,6 +2475,7 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
 test('key caps follow live bindings, disabled actions and reset across header, palette and settings', async ({
   page,
 }) => {
+  await keyboardPlatform(page, 'Linux x86_64')
   const { wave2 } = await mockWorkspace(page)
   const values = wave2.getPersonalValues()
   values['keyboardShortcuts.search.open'] = { value: 'Alt+KeyJ', source: 'personal' }
@@ -2517,7 +2527,7 @@ test('key caps follow live bindings, disabled actions and reset across header, p
 })
 
 test('key caps on Apple keyboards expose Meta in ARIA and the command glyph visually', async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }))
+  await keyboardPlatform(page, 'MacIntel')
   const { wave2 } = await mockWorkspace(page)
   wave2.getPersonalValues().sendKey = { value: 'modEnter', source: 'personal' }
   await page.goto('/')
