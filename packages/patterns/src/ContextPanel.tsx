@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Bot, type Chat, type Detail, type Environment } from '@mikka/client'
@@ -8,7 +9,7 @@ import { changedFilesToDiffFiles, extractThreadDiffs } from './diffParsing'
 import { InspectorDiffTab } from './InspectorDiffTab'
 import { ArtifactSummaryList, InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
-import { pages } from './NavigationSidebar'
+import { pages } from './commandRegistryBuilders'
 import { SandboxInspector } from './SandboxInspector'
 
 export {
@@ -272,6 +273,7 @@ export function ContextPanel({
   tabs: { id: string; label: string }[]
   summary: boolean
 }) {
+  const { t } = useTranslation('shell')
   const [term, setTerm] = useState('')
   const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
   const env = environments.find((e) => e.id === bot?.environmentId)
@@ -313,9 +315,14 @@ export function ContextPanel({
                 {pages
                   .filter(([id]) => ['threads', 'pulls', 'environments'].includes(id))
                   .map(([id, label, Symbol]) => (
-                    <Button key={id} variant="outline" aria-label={'打开' + label} onClick={() => open(id)}>
+                    <Button
+                      key={id}
+                      variant="outline"
+                      aria-label={t('Open {{page}}', { page: t(label) })}
+                      onClick={() => open(id)}
+                    >
                       <Symbol aria-hidden="true" />
-                      {label}
+                      {t(label)}
                     </Button>
                   ))}
               </div>

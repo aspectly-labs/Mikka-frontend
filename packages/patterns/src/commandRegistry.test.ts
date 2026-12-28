@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { shortcutHint } from './usePersonalPreferences'
 import {
   commandRegistry,
@@ -7,6 +8,10 @@ import {
   matchCommand,
   type CommandSettingsSectionId,
 } from './commandRegistry'
+
+beforeAll(async () => {
+  await i18n.changeLanguage('zh-CN')
+})
 
 function createFixture(overrides?: { dark?: boolean }) {
   const createThread = vi.fn()

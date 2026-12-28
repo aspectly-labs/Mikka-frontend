@@ -2,12 +2,15 @@ import type { ThreadRow } from '@mikka/client'
 import { DropdownMenu } from '@mikka/ui'
 import { GitPullRequest, MoreHorizontal, Pin } from 'lucide-react'
 import { pullState } from './ContextPanel'
-import { buildThreadMenuItems, Phase, phases, type OrganizeState } from './SidebarThreadList'
+import { phases } from './SidebarHeader'
+import { buildThreadMenuItems, Phase, type OrganizeState } from './SidebarThreadList'
 import { ThreadLink, type OpenView } from './controls'
 
-function StateBadge(props: { pull: true; state: keyof typeof pullState } | { pull?: false; state: string }) {
+function StateBadge(
+  props: { pull: true; state: keyof typeof pullState } | { pull?: false; state: ThreadRow['state'] },
+) {
   const { pull, state } = props
-  const label = pull ? pullState[state] : (phases[state as keyof typeof phases] ?? state)
+  const label = pull ? pullState[state] : phases()[state]
   const slot = pull ? 'pull-state-badge' : 'thread-status-badge'
   if (state === (pull ? 'open' : 'working'))
     return (

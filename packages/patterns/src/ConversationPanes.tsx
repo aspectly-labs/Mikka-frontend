@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import {
   lazy,
   Suspense,
@@ -276,6 +277,7 @@ export function ConversationPanes({
   create,
   onStartThread,
 }: ConversationPanesProps) {
+  const { t } = useTranslation('shell')
   const [key, layout, activate, onToggleContext, onEmptySide, onAdd, onReplace] = useConversationPaneState(
     scope,
     owner,
@@ -326,6 +328,7 @@ export function ConversationPanes({
   return (
     <SplitView
       primary="conversation"
+      resizeLabel={t('Resize details')}
       storageKey={key}
       detail={
         !narrow && visible ? (

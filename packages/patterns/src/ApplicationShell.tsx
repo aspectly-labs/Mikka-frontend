@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react-router'
@@ -13,7 +14,6 @@ import {
   localDeviceSetup,
   onSessionChanged,
   type Account,
-  type ThreadRow,
 } from '@mikka/client'
 import { SplitView } from '@mikka/ui'
 import { SendKeyContext } from './usePersonalPreferences'
@@ -44,6 +44,7 @@ const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Dir
 const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Planning })))
 
 export function ApplicationShell() {
+  const { t } = useTranslation('shell')
   const { pathname } = useLocation()
   const base = useRouter().basepath.replace(/\/$/, '')
   const siteOnly = isSiteLink()
@@ -83,7 +84,7 @@ export function ApplicationShell() {
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">
         <div className="flex max-w-84 flex-col gap-4 rounded-xl border bg-card p-6">
-          <h1 className="text-lg font-semibold">需要更新客户端</h1>
+          <h1 className="text-lg font-semibold">{t('Update required')}</h1>
           <Notice error={upgradeError} />
         </div>
       </main>
@@ -95,7 +96,7 @@ export function ApplicationShell() {
   if (login?.kind === 'invalid')
     return (
       <main role="alert" className="p-6">
-        登录请求无效或邀请已过期。
+        {t('The sign-in request is invalid or the invitation has expired.')}
       </main>
     )
   if (login)
@@ -227,6 +228,7 @@ function WorkspaceConversation({
   drafts: Drafts
   ctrl: WorkspaceController
 }) {
+  const { t } = useTranslation('shell')
   function conversation(key: string) {
     return (
       <ThreadScreen
@@ -244,7 +246,7 @@ function WorkspaceConversation({
   if (ctrl.bots.isPending && !ctrl.threadId)
     return (
       <p role="status" className="m-auto">
-        正在加载 Bot…
+        {t('Loading Bot…')}
       </p>
     )
   if (ctrl.bot || ctrl.threadId)
@@ -386,6 +388,7 @@ function Workspace({
   preferences: PersonalPreferencesController
   signedIn: (user: string) => Promise<void>
 }) {
+  const { t } = useTranslation('shell')
   const ctrl = useWorkspaceController({ scope, account, preferences, drafts, setDrafts, tabState })
   if (ctrl.modal === 'account')
     return (
@@ -397,34 +400,22 @@ function Workspace({
         }}
       />
     )
-  const inConversation = !!(ctrl.bot || ctrl.threadId)
-  const nav = (
-    <NavigationSidebar
-      account={account}
-      scope={scope}
-      bots={ctrl.list}
-      active={ctrl.active.startsWith('new:') ? 'new' : ctrl.active}
-      open={ctrl.select}
-      openInSide={inConversation ? (item: ThreadRow) => void ctrl.openSide(item) : undefined}
-      create={() => ctrl.setModal('bot')}
-      createThread={ctrl.createThread}
-      switchTo={(id, accountId) => ctrl.session.mutate({ id, accountId })}
-      createWorkspace={ctrl.openCreateWorkspace}
-      addAccount={() => ctrl.setModal('account')}
-      signOut={() => ctrl.session.mutate(undefined)}
-      busy={ctrl.session.isPending}
-    />
-  )
+  const expanded = !ctrl.narrow && ctrl.sidebar
+  const nav = <NavigationSidebar scope={scope} account={account} ctrl={ctrl} />
   return (
     <div className="flex h-dvh overflow-hidden bg-sidebar text-sidebar-foreground">
       <SplitView
         primary="workspace"
         storageKey={scope + ':navigation'}
-        navigation={!ctrl.narrow && ctrl.sidebar ? <aside className="h-full p-2">{nav}</aside> : undefined}
+        resizeLabel={t('Resize navigation')}
+        navigation={expanded ? <aside className="h-full p-2">{nav}</aside> : undefined}
       >
-        <main className="min-w-0 flex flex-col h-full bg-background text-foreground">
+        <main className="flex h-full min-w-0 flex-col text-foreground">
           <WorkspaceHeader scope={scope} tabState={tabState} ctrl={ctrl} />
-          <div className="flex-1 min-h-0">
+          <div
+            className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
+            data-new={ctrl.active.split(':')[0] === 'new' || undefined}
+          >
             <SendKeyContext value={preferences.sendKey}>
               <WorkspaceScreen
                 scope={scope}

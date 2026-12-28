@@ -1,11 +1,7 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState } from 'react'
 
 const messageHistory = { current: '' }
-const labels = {
-  text: { copied: '已复制', failed: '复制失败' },
-  link: { copied: '已复制链接', failed: '复制链接失败' },
-}
-
 type Feedback = { state: 'copied' | 'failed' | 'announced'; message: string }
 
 export function formatStatusAnnouncement(message: string, previous: string) {
@@ -13,9 +9,10 @@ export function formatStatusAnnouncement(message: string, previous: string) {
 }
 
 export function useCopyFeedback(
-  kind: keyof typeof labels = 'text',
+  kind: 'text' | 'link' = 'text',
   { duration = 2000, keepFailure = false } = {},
 ) {
+  const { t } = useTranslation('shell')
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [statusText, setStatusText] = useState('')
   // VoiceOver deduplicates consecutive copies even across separate replies and code blocks.
@@ -43,9 +40,15 @@ export function useCopyFeedback(
     if (!text) return
     try {
       await navigator.clipboard.writeText(text)
-      setFeedback({ state: 'copied', message: labels[kind].copied })
+      setFeedback({
+        state: 'copied',
+        message: kind === 'link' ? t('Link copied') : t('Copied', { ns: 'common' }),
+      })
     } catch {
-      setFeedback({ state: 'failed', message: labels[kind].failed })
+      setFeedback({
+        state: 'failed',
+        message: kind === 'link' ? t('Could not copy link') : t('Copy failed', { ns: 'common' }),
+      })
     }
   }
 

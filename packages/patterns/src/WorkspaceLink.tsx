@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { lazy, useEffect } from 'react'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -37,6 +38,7 @@ export function WorkspaceLink({
     gcTime: 0,
   })
   const { mutate, isIdle, error } = useWorkspaceSession(useQueryClient(), { stayOnPage: !slug })
+  const { t } = useTranslation('shell')
   const navigate = useNavigate()
   const resolved = link.isSuccess && !link.isFetching ? link.data?.workspaceId : undefined
   const id = slug ? resolved : (destination?.id ?? undefined)
@@ -51,25 +53,32 @@ export function WorkspaceLink({
   if (!link.error && !error && (opening || (target === 'switch' && (slug || !isIdle))))
     return (
       <main role="status" className="p-6">
-        正在打开工作区…
+        {t('Opening workspace…')}
       </main>
     )
   return (
     <main className="mx-auto flex min-h-dvh max-w-84 flex-col justify-center gap-4 p-6">
       {link.error || error ? (
         <Notice error={link.error ?? error} retry={link.error ? link.refetch : undefined} />
-      ) : id && target === 'switch' ? (
+      ) : id && target === 'switch' && destination ? (
         <>
           <p className="break-all text-sm text-muted-foreground">{account.accounts[0].email}</p>
           <Button variant="primary" onClick={() => mutate({ id })}>
-            切换至 {account.accounts[0].choices.find((choice) => choice.id === id)?.name} {destination?.label}
+            {t('Switch to {{name}} to {{action}}', {
+              name: account.accounts[0].choices.find((choice) => choice.id === id)!.name,
+              action: destination.label,
+            })}
           </Button>
         </>
       ) : (
-        <p role="alert">{target === 'draft' ? '请先处理当前工作区的草稿。' : '当前账号无法打开此工作区。'}</p>
+        <p role="alert">
+          {target === 'draft'
+            ? t('Resolve your drafts in the current workspace first.')
+            : t('This account cannot open this workspace.')}
+        </p>
       )}
       <Link to="/" replace>
-        返回当前工作区
+        {t('Back to current workspace')}
       </Link>
     </main>
   )
@@ -82,11 +91,12 @@ export function LinkedThread({ scope, directoryId }: { scope: string; directoryI
     gcTime: 0,
     retry: false,
   })
+  const { t } = useTranslation('shell')
   const navigate = useNavigate()
   const threadId = target.isSuccess ? target.data : undefined
   useEffect(() => {
     if (threadId) void navigate({ to: '/', search: { view: 'thread:' + threadId }, replace: true })
   }, [navigate, threadId])
   if (target.isError) return <Notice error={target.error} retry={target.refetch} />
-  return <p role="status">正在打开线程…</p>
+  return <p role="status">{t('Opening thread…')}</p>
 }

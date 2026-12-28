@@ -1,8 +1,10 @@
+import { i18n } from '@mikka/i18n'
+import { useTranslation } from 'react-i18next'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Button, DropdownMenu } from '@mikka/ui'
 import { Bot, ChevronDown, MessageSquare, Settings, X, Plus, Search } from 'lucide-react'
 import { Icon, useMedia } from './controls'
-import { pages } from './NavigationSidebar'
+import { pages } from './commandRegistryBuilders'
 
 function symbol(view: string) {
   if (view === 'tools' || view === 'main-tools') return Search
@@ -40,14 +42,25 @@ function buildTabActions(
   onKeep: (remaining: string[], fallback: string) => void,
   onReopen: (id: string) => void,
 ) {
-  const actions = closable ? [{ id: 'close', label: '关闭标签页', action: () => onClose(index) }] : []
+  const t = i18n.getFixedT(null, 'shell')
+  const actions: { id: string; label: string; action: () => void }[] = closable
+    ? [{ id: 'close', label: t('Close tab'), action: () => onClose(index) }]
+    : []
   if (tabs.some((tab) => tab !== id && tab !== anchor))
-    actions.push({ id: 'others', label: '关闭其他标签页', action: () => onKeep([id], id) })
+    actions.push({ id: 'others', label: t('Close other tabs'), action: () => onKeep([id], id) })
   if (tabs.slice(0, index).some((tab) => tab !== anchor))
-    actions.push({ id: 'left', label: '关闭左侧标签页', action: () => onKeep(tabs.slice(index), id) })
+    actions.push({
+      id: 'left',
+      label: t('Close tabs to the left'),
+      action: () => onKeep(tabs.slice(index), id),
+    })
   if (tabs.slice(index + 1).some((tab) => tab !== anchor))
-    actions.push({ id: 'right', label: '关闭右侧标签页', action: () => onKeep(tabs.slice(0, index + 1), id) })
-  if (recent) actions.push({ id: 'reopen', label: '重新打开关闭的标签页', action: () => onReopen(recent) })
+    actions.push({
+      id: 'right',
+      label: t('Close tabs to the right'),
+      action: () => onKeep(tabs.slice(0, index + 1), id),
+    })
+  if (recent) actions.push({ id: 'reopen', label: t('Reopen closed tab'), action: () => onReopen(recent) })
   return actions
 }
 
@@ -133,7 +146,7 @@ function renderTabItem(
           <span className="truncate">{name}</span>
         </Button>
         {closable && size >= 96 && (
-          <Icon label={'关闭 ' + name} action={() => onClose(index)}>
+          <Icon label={i18n.t('Close {{name}}', { ns: 'shell', name })} action={() => onClose(index)}>
             <X aria-hidden="true" />
           </Icon>
         )}
@@ -204,6 +217,7 @@ export function WorkspaceTabBar({
   anchor?: string
   onEmpty?: (id: string) => void
 }) {
+  const { t } = useTranslation('shell')
   const strip = useRef<HTMLElement>(null)
   const refs = useRef(new Map<string, HTMLButtonElement>())
   const dragging = useRef<string | null>(null)
@@ -239,7 +253,7 @@ export function WorkspaceTabBar({
     <nav
       ref={strip}
       data-slot="workspace-tab-bar"
-      aria-label={pane ?? '工作区标签'}
+      aria-label={pane ?? t('Workspace tabs')}
       className="workspace-tabs flex flex-1 min-w-0 items-center gap-1.5"
     >
       {width > 0 &&
@@ -270,12 +284,12 @@ export function WorkspaceTabBar({
             navigate,
           )
         })}
-      <Icon label={pane ? pane + '添加工具' : '新建标签页'} action={add}>
+      <Icon label={pane ? t('Add tools to {{pane}}', { pane }) : t('New tab')} action={add}>
         <Plus aria-hidden="true" />
       </Icon>
       {hidden.length > 0 && (
         <DropdownMenu
-          label={pane ? '更多' + pane : '更多标签页'}
+          label={pane ? t('More {{pane}}', { pane }) : t('More tabs')}
           items={hidden.map((id) => ({ id, label: title(id), action: () => reopen(id) }))}
         >
           <ChevronDown aria-hidden="true" />

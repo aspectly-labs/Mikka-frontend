@@ -1,12 +1,14 @@
-import { Suspense, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { isDesktop } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
-import { Button, Input, KbdGroup, Modal } from '@mikka/ui'
-import { PanelLeft, RefreshCw, Search } from 'lucide-react'
+import { Button, Input, Modal } from '@mikka/ui'
+import { RefreshCw } from 'lucide-react'
 import { CommandPalette } from './CommandPalette'
-import { CreateResource, Icon, Notice, type PersonalPreferencesController } from './controls'
+import { CreateResource, Notice, type PersonalPreferencesController } from './controls'
 import type { TabState, WorkspaceController } from './useWorkspaceController'
-import { shortcutHint } from './usePersonalPreferences'
+import { PaletteTrigger, SidebarToggle } from './SidebarHeader'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
 export function WorkspaceHeader({
@@ -18,42 +20,45 @@ export function WorkspaceHeader({
   tabState: TabState
   ctrl: WorkspaceController
 }) {
-  const binding = ctrl.shortcuts['search.open']
-  const search = binding ? shortcutHint(binding) : undefined
+  const { t } = useTranslation('shell')
+  // Selecting a draft in the strip must keep the tab and its keyboard focus mounted.
+  const [keepTabs, setKeepTabs] = useState(false)
+  const compact =
+    !keepTabs &&
+    !ctrl.narrow &&
+    ctrl.sidebar &&
+    !isDesktop() &&
+    ctrl.active === 'new' &&
+    !tabState.recent &&
+    tabState.tabs.every((id) => id === 'home' || id === 'new')
   return (
     <>
-      <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center bg-sidebar sm:px-1 sm:gap-0.5 border-b">
-        <Icon label="工作区导航" action={ctrl.toggleSidebar}>
-          <PanelLeft />
-        </Icon>
-        <WorkspaceTabBar
-          active={ctrl.active}
-          tabs={tabState.tabs}
-          replace={tabState.replace}
-          recent={tabState.recent}
-          select={ctrl.select}
-          title={ctrl.title}
-          add={() => ctrl.select('new:' + crypto.randomUUID())}
-        />
-        <div className="hidden shrink-0 pointer-coarse:hidden md:flex">
-          <Button
-            variant="ghost"
-            aria-label="命令面板"
-            title="命令面板"
-            aria-keyshortcuts={search?.aria}
-            onClick={() => ctrl.setModal('palette')}
-          >
-            <Search aria-hidden="true" />
-            {search && <KbdGroup keys={search.labels} aria-hidden />}
-          </Button>
-        </div>
-      </header>
+      {!compact && (
+        <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center">
+          {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
+          <WorkspaceTabBar
+            active={ctrl.active}
+            tabs={tabState.tabs}
+            replace={tabState.replace}
+            recent={tabState.recent}
+            select={(view) => {
+              if (view === 'new') setKeepTabs(true)
+              void ctrl.select(view)
+            }}
+            title={ctrl.title}
+            add={() => ctrl.createThread()}
+          />
+          {!ctrl.narrow && !ctrl.sidebar && <PaletteTrigger ctrl={ctrl} />}
+        </header>
+      )}
       {ctrl.connection !== 'connected' && ctrl.connection !== 'connecting' && (
         <div role="status" className="flex justify-center items-center gap-2 text-xs text-muted-foreground">
-          {ctrl.connection === 'offline' ? '连接中断，正在重连' : '实时更新暂不可用'}
+          {ctrl.connection === 'offline'
+            ? t('Connection lost. Reconnecting…')
+            : t('Live updates are unavailable')}
           <Button onClick={() => void ctrl.client.invalidateQueries({ queryKey: [scope] })}>
             <RefreshCw />
-            刷新
+            {t('Refresh')}
           </Button>
         </div>
       )}
@@ -80,12 +85,13 @@ export function WorkspaceModals({
   ctrl: WorkspaceController
   nav: ReactNode
 }) {
+  const { t } = useTranslation('shell')
   const navigate = useNavigate()
   const artifact = tabState.resource?.artifact
   return (
     <>
       {artifact && (
-        <Suspense fallback={<p role="status">正在打开文件…</p>}>
+        <Suspense fallback={<p role="status">{t('Opening file…')}</p>}>
           <ArtifactDetailDrawer
             key={artifact}
             scope={scope}
@@ -112,12 +118,12 @@ export function WorkspaceModals({
         />
       )}
       {ctrl.modal === 'nav' && (
-        <Modal title="工作区导航" side="left" close={ctrl.close}>
+        <Modal closeLabel={t('Close')} title={t('Workspace navigation')} side="left" close={ctrl.close}>
           {nav}
         </Modal>
       )}
       {ctrl.modal === 'workspace' && (
-        <Modal title="创建工作区" close={ctrl.close}>
+        <Modal closeLabel={t('Close')} title={t('Create workspace')} close={ctrl.close}>
           <form
             className="grid gap-4"
             onSubmit={(event) => {
@@ -127,7 +133,7 @@ export function WorkspaceModals({
             }}
           >
             <label className="grid gap-2">
-              工作区名称
+              {t('Workspace name')}
               <Input
                 name="name"
                 required
@@ -141,7 +147,7 @@ export function WorkspaceModals({
             </label>
             <Notice error={ctrl.session.error} />
             <Button variant="primary" type="submit" disabled={ctrl.session.isPending}>
-              创建
+              {t('Create')}
             </Button>
           </form>
         </Modal>

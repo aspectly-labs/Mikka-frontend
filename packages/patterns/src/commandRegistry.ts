@@ -1,3 +1,4 @@
+import { i18n } from '@mikka/i18n'
 import {
   buildActionCommands,
   buildNavigationAndSettingsCommands,
@@ -96,7 +97,7 @@ export function filterCommands(items: readonly CommandItem[], query: string): Co
 export function groupCommands(items: readonly CommandItem[]): CommandGroup[] {
   return COMMAND_GROUPS.map(({ id, label }) => ({
     id,
-    label,
+    label: i18n.t(label, { ns: 'shell' }),
     items: items.filter((item) => item.group === id),
   })).filter((group) => group.items.length > 0)
 }

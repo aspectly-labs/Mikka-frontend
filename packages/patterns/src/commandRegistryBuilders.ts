@@ -1,3 +1,5 @@
+import { Clock3, Folder, GitPullRequest, Inbox, ListTodo, MessagesSquare, SquarePen } from 'lucide-react'
+import { i18n } from '@mikka/i18n'
 import type { Bot, ThreadRow } from '@mikka/client'
 import type { ShortcutAction } from './usePersonalPreferences'
 
@@ -73,12 +75,13 @@ export type CommandRegistryContext = {
 }
 
 export const COMMAND_GROUPS = [
-  { id: 'actions', label: '快捷操作' },
-  { id: 'navigation', label: '导航页面' },
-  { id: 'settings', label: '设置' },
-  { id: 'recent', label: 'Bot 与最近标签页' },
+  { id: 'actions', label: 'Actions' },
+  { id: 'navigation', label: 'Go to' },
+  { id: 'settings', label: 'Settings' },
+  { id: 'recent', label: 'Bots and recent tabs' },
 ] as const
 
+const t = i18n.getFixedT(null, 'shell')
 const GROUP_LABELS = Object.fromEntries(COMMAND_GROUPS.map(({ id, label }) => [id, label]))
 
 function makeCommand(
@@ -91,92 +94,93 @@ function makeCommand(
   subtitle?: string,
   shortcut?: string,
 ): CommandItem {
-  return { id, group, groupLabel: GROUP_LABELS[group], label, subtitle, keywords, shortcut, icon, run }
+  return { id, group, groupLabel: t(GROUP_LABELS[group]), label, subtitle, keywords, shortcut, icon, run }
 }
 
-const SETTINGS_COMMANDS: readonly [CommandSettingsSectionId, string, string, CommandIconId, string][] = [
+const SETTINGS_COMMANDS = [
   [
     'appearance',
-    '外观',
-    '设置 · 个人',
+    'Appearance',
+    'Settings · Personal',
     'appearance',
     'appearance theme dark light font diff split unified color scheme 外观 主题 字体 分栏 统一视图 深色 浅色',
   ],
   [
     'shortcuts',
-    '快捷键',
-    '设置 · 个人',
+    'Keyboard shortcuts',
+    'Settings · Personal',
     'shortcuts',
     'shortcuts keyboard keys hotkey binding 快捷键 键盘 热键',
   ],
   [
     'models',
-    '模型与订阅',
-    '设置 · 计算与模型',
+    'Models and subscriptions',
+    'Settings · Compute and models',
     'models',
     'models subscriptions claude codex max effort routing cloud 模型 订阅 路由',
   ],
   [
     'billing',
-    '账单与用量',
-    '设置 · 账单',
+    'Billing and usage',
+    'Settings · Billing',
     'billing',
     'billing usage credits cost plan invoice 账单 用量 额度 积分 成本',
   ],
   [
     'skills-mcp',
-    '技能与 MCP',
-    '设置 · Agent',
+    'Skills and MCP',
+    'Settings · Agent',
     'skills-mcp',
     'skills mcp plugins tools servers catalog 技能 插件 工具 服务器',
   ],
   [
     'integrations',
-    '集成与连接',
-    '设置 · 外部集成',
+    'Integrations and connections',
+    'Settings · Integrations',
     'integrations',
     'integrations connections github linear slack oauth 外部集成 集成 连接',
   ],
   [
     'members',
-    '工作区成员',
-    '设置 · 工作区',
+    'Workspace members',
+    'Settings · Workspace',
     'members',
     'members roles invite team admin 成员与角色 成员 角色 邀请 管理员',
   ],
-  ['bots', 'Bot 管理', '设置 · Agent', 'bots', 'bots agent profile archive bot 管理 配置档 归档'],
-]
+  ['bots', 'Bots', 'Settings · Agent', 'bots', 'bots agent profile archive bot 管理 配置档 归档'],
+] as const
 
-const NAV_COMMANDS: readonly [
-  'inbox' | 'suggestions' | 'tasks' | 'pulls' | 'threads' | 'automations' | 'environments',
-  string,
-  CommandIconId,
-  string,
-  string?,
-][] = [
-  ['inbox', '收件箱', 'inbox', 'inbox 收件箱 待处理 稍后处理 已完成'],
-  ['suggestions', '今日建议', 'inbox', 'suggestions today 建议 今日'],
-  ['tasks', '任务', 'tasks', 'tasks issues planning todo 任务 规划'],
-  ['pulls', 'PR', 'pulls', 'pr pull pulls github merge 拉取请求 合并', '拉取请求'],
-  ['threads', '线程', 'threads', 'threads directory conversations history 线程 列表 目录', '全部工作线程'],
-  ['automations', '自动化', 'automations', 'automations schedules cron timer 自动化 定时 计划'],
+export const pages = [
+  ['new', 'New thread', SquarePen, 'new thread chat create 新建 线程 开始'],
+  ['inbox', 'Inbox', Inbox, 'inbox 收件箱 待处理 稍后处理 已完成'],
+  ['suggestions', 'Today’s suggestions', Clock3, 'suggestions today 建议 今日'],
+  ['tasks', 'Tasks', ListTodo, 'tasks issues planning todo 任务 规划'],
+  ['pulls', 'Pull requests', GitPullRequest, 'pr pull pulls github merge 拉取请求 合并'],
+  [
+    'threads',
+    'Threads',
+    MessagesSquare,
+    'threads directory conversations history 线程 列表 目录',
+    'All work threads',
+  ],
+  ['automations', 'Automations', Clock3, 'automations schedules cron timer 自动化 定时 计划'],
   [
     'environments',
-    '环境',
-    'environments',
+    'Environments',
+    Folder,
     'environments repos cloud sandbox 环境 仓库 云端',
-    '云端与仓库环境',
+    'Cloud and repository environments',
   ],
-]
+] as const
 
 export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistryContext): CommandItem[] {
   return [
     makeCommand(
       'action:create-thread',
       'actions',
-      '新建线程',
+      t('New thread'),
       'new-thread',
-      'new thread chat create 新建 线程 开始'.split(' '),
+      pages[0][3].split(' '),
       actions.createThread,
       undefined,
       shortcuts?.['task.create'],
@@ -184,7 +188,7 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
     makeCommand(
       'action:toggle-sidebar',
       'actions',
-      '切换侧边栏',
+      t('Toggle sidebar'),
       'sidebar',
       'sidebar nav navigation panel toggle 侧边栏 导航 收起 展开'.split(' '),
       actions.toggleSidebar,
@@ -194,17 +198,17 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
     makeCommand(
       'action:toggle-theme',
       'actions',
-      '切换深色/浅色主题',
+      t('Toggle light and dark mode'),
       'theme',
       'theme dark light mode color 主题 深色 浅色 暗黑 明亮'.split(' '),
       actions.toggleTheme,
-      dark ? '当前：深色' : '当前：浅色',
+      dark ? t('Current theme: dark') : t('Current theme: light'),
       shortcuts?.['theme.toggle'],
     ),
     makeCommand(
       'action:open-settings',
       'actions',
-      '打开设置',
+      i18n.t('Open settings', { ns: 'personal' }),
       'settings',
       'settings preferences config options 设置 偏好 配置'.split(' '),
       actions.openSettings,
@@ -218,16 +222,17 @@ export function buildNavigationAndSettingsCommands(
   actions: CommandRegistryContext['actions'],
 ): CommandItem[] {
   const items: CommandItem[] = []
-  for (const [view, label, icon, keywords, subtitle] of NAV_COMMANDS) {
+  for (const [view, label, , keywords, subtitle] of pages) {
+    if (view === 'new') continue
     items.push(
       makeCommand(
         'nav:' + view,
         'navigation',
-        label,
-        icon,
+        t(label),
+        view === 'suggestions' ? 'inbox' : view,
         keywords.split(' '),
         () => actions.openView(view),
-        subtitle,
+        subtitle ? t(subtitle) : undefined,
       ),
     )
   }
@@ -236,11 +241,13 @@ export function buildNavigationAndSettingsCommands(
       makeCommand(
         'settings:' + section,
         'settings',
-        label,
+        label === 'Integrations and connections' || label === 'Workspace members'
+          ? t(label)
+          : i18n.t(label, { ns: 'personal' }),
         icon,
         keywords.split(' '),
         () => actions.openSettingsSection(section),
-        subtitle,
+        t(subtitle),
       ),
     )
   }
@@ -266,7 +273,7 @@ export function buildRecentCommands({
         'bot',
         ['bot', 'chat', bot.name],
         () => actions.openView(viewId),
-        bot.coordinator ? '主 Bot' : 'Bot',
+        bot.coordinator ? t('Main Bot') : 'Bot',
       ),
     )
   }
@@ -281,7 +288,7 @@ export function buildRecentCommands({
         tab.id.startsWith('thread:') ? 'thread' : 'tab',
         ['tab', 'open', '标签页', tab.label],
         () => actions.openView(tab.id),
-        '已打开标签页',
+        t('Open tab'),
       ),
     )
   }
@@ -296,7 +303,7 @@ export function buildRecentCommands({
 
 export function threadCommand(thread: CommandThreadRef, open: (view: string) => void) {
   const view = 'thread:' + thread.threadId
-  const label = thread.title || '工作线程'
+  const label = thread.title || t('Work thread')
   return makeCommand(
     view,
     'recent',
@@ -304,7 +311,7 @@ export function threadCommand(thread: CommandThreadRef, open: (view: string) => 
     'thread',
     ['thread', '工作线程', label],
     () => open(view),
-    '工作线程',
+    t('Work thread'),
   )
 }
 
@@ -319,6 +326,6 @@ export function taskCommand(
     'tasks',
     [],
     () => open(task.id),
-    task.identifier || '任务',
+    task.identifier || t('Task'),
   )
 }

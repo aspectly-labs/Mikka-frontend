@@ -1,3 +1,5 @@
+import { i18n } from '@mikka/i18n'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
@@ -24,7 +26,7 @@ import {
   type PersonalPreferencesController,
 } from './controls'
 import { useWorkspaceLiveSync } from './liveInvalidation'
-import { pages } from './NavigationSidebar'
+import { pages } from './commandRegistryBuilders'
 import type { useScheduleActions } from './schedule'
 
 export type Drafts = Record<string, Draft>
@@ -60,6 +62,7 @@ function workspaceDestination(workspaceId: unknown, label: string, current: stri
 }
 
 export function useWorkspaceTabs(scope: string, workspace: string) {
+  const { t } = useTranslation('shell')
   const [initial] = useState(() => restore(scope))
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
@@ -70,11 +73,15 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
   const resource = settings || plugin || valid(search.view) ? undefined : linkedResource(search)
   const linkedWorkspace =
     settings && search.section === 'billing'
-      ? workspaceDestination(search.workspace, '查看账单', workspace)
+      ? workspaceDestination(search.workspace, t('view billing'), workspace)
       : app && (integrations || (plugin && search.app === 'slack'))
-        ? workspaceDestination(plugin ? search.workspaceId : search.workspace, '查看 ' + app, workspace)
+        ? workspaceDestination(
+            plugin ? search.workspaceId : search.workspace,
+            t('view {{app}}', { app }),
+            workspace,
+          )
         : resource
-          ? workspaceDestination(search.workspace, '打开链接', workspace)
+          ? workspaceDestination(search.workspace, t('open link'), workspace)
           : undefined
   const navigate = useNavigate()
   const active =
@@ -117,6 +124,7 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
 export type TabState = ReturnType<typeof useWorkspaceTabs>
 
 function useSidebarPreference(scope: string, narrow: boolean, openNav: () => void) {
+  const sidebarButton = useRef<HTMLButtonElement>(null)
   const [sidebar, setSidebar] = useState(() => {
     try {
       return localStorage.getItem(scope + ':sidebar') !== 'closed'
@@ -127,6 +135,8 @@ function useSidebarPreference(scope: string, narrow: boolean, openNav: () => voi
   })
   function toggleSidebar() {
     if (narrow) return openNav()
+    if (document.activeElement === sidebarButton.current)
+      requestAnimationFrame(() => sidebarButton.current?.focus())
     setSidebar(!sidebar)
     try {
       localStorage.setItem(scope + ':sidebar', sidebar ? 'closed' : 'open')
@@ -134,7 +144,7 @@ function useSidebarPreference(scope: string, narrow: boolean, openNav: () => voi
       // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
     }
   }
-  return { sidebar, toggleSidebar }
+  return { sidebar, toggleSidebar, sidebarButton }
 }
 
 type ShortcutHandlers = {
@@ -253,14 +263,16 @@ function resolveViewTitle(
   scope: string,
   client: QueryClient,
 ) {
-  if (view.startsWith('new:')) return drafts[view]?.text.trim().slice(0, 60) || '新建线程'
-  if (view === 'settings') return '设置'
+  const t = i18n.getFixedT(null, 'shell')
+  if (view === 'new' || view.startsWith('new:'))
+    return drafts[view]?.text.trim().slice(0, 60) || t('New thread')
+  if (view === 'settings') return t('Settings')
   const page = pages.find(([key]) => key === view)
-  if (page) return page[1]
-  if (view === 'home') return homeBot?.name ?? 'Bot 聊天'
-  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? 'Bot 聊天'
+  if (page) return t(page[1])
+  if (view === 'home') return homeBot?.name ?? t('Bot chat')
+  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Bot chat')
   const history = client.getQueryState<Detail>([scope, 'thread', view.slice(7)])
-  return (history?.status === 'success' && history.data?.thread.detail.name) || '工作线程'
+  return (history?.status === 'success' && history.data?.thread.detail.name) || t('Work thread')
 }
 
 function useWorkspaceData(scope: string, workspace: string, active: string) {
@@ -311,7 +323,7 @@ export function useWorkspaceController({
   const [connection, connect] = useState<Connection>('connecting')
   const narrow = useMedia('(max-width: 767px)')
   const close = () => setModal(undefined)
-  const { sidebar, toggleSidebar } = useSidebarPreference(scope, narrow, () => setModal('nav'))
+  const navigation = useSidebarPreference(scope, narrow, () => setModal('nav'))
 
   useReportZone(scope)
   useWorkspaceLiveSync(scope, account, client, connect)
@@ -367,12 +379,12 @@ export function useWorkspaceController({
   const title = (view: string) => resolveViewTitle(view, drafts, data.homeBot, data.list, scope, client)
 
   useWorkspaceShortcuts({
-    toggleSidebar,
+    toggleSidebar: navigation.toggleSidebar,
     openSettings: () => void select('settings'),
     createThread,
     select,
     busy: session.isPending,
-    sidebarHidden: modal === 'account' || ((narrow || !sidebar) && modal !== 'nav'),
+    sidebarHidden: modal === 'account' || ((narrow || !navigation.sidebar) && modal !== 'nav'),
     toggleTheme,
     openPalette: () => setModal((prev) => (prev === 'palette' ? undefined : 'palette')),
     modalOpen: Boolean(modal),
@@ -393,8 +405,7 @@ export function useWorkspaceController({
     workspaceIntentKey,
     setWorkspaceIntentKey,
     sideRequest,
-    sidebar,
-    toggleSidebar,
+    ...navigation,
     connection,
     narrow,
     selection,
@@ -405,6 +416,7 @@ export function useWorkspaceController({
     draft: drafts[data.chatKey] ?? SEED_DRAFT,
     edit,
     createThread,
+    startThread: () => (drafts.new || tabState.tabs.includes('new') ? createThread() : select('new')),
     toggleTheme,
     openSettingsSection,
     openCreateWorkspace,

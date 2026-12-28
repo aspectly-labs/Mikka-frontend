@@ -80,6 +80,22 @@ it('only work rows require a persistent identity, never the directory key', () =
   const { items } = directory.parse({ items: [chat, { ...run, threadId }], cursor: null })
   expect(items).toEqual([expect.objectContaining({ directoryId: id, threadId })])
 })
+it('keeps activity and the authorized task summary on work rows', () => {
+  const row = {
+    kind: 'run',
+    id,
+    threadId: crypto.randomUUID(),
+    title: 'Review',
+    state: 'working',
+    unread: false,
+    at: position.at,
+    taskTitle: 'Release',
+  }
+  const { items } = directory.parse({ items: [row], cursor: null })
+  expect(items[0]).toMatchObject({ at: position.at, taskTitle: 'Release' })
+  expect(directory.safeParse({ items: [{ ...row, at: 'yesterday' }], cursor: null }).success).toBe(false)
+  expect(directory.safeParse({ items: [{ ...row, state: 'unknown' }], cursor: null }).success).toBe(false)
+})
 it('requires a bound detail for the requested thread', async () => {
   const unbound = { ...view.thread, threadId: null }
   expect(detail.safeParse({ ...view, thread: unbound }).success).toBe(false)

@@ -1,15 +1,16 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, updateDesktopTray, type Account, type Bot, type ThreadRow } from '@mikka/client'
-import { useDirectory, useIntentKey, useViewLink, type OpenView } from './controls'
-import { pages, renderSidebarFooter, renderSidebarHeader, type StateFilter } from './SidebarHeader'
-import { renderSidebarThreadList, type OrganizeInput } from './SidebarThreadList'
+import { api, updateDesktopTray, type Account } from '@mikka/client'
+import { Notice, useDirectory, useIntentKey, useViewLink } from './controls'
+import { SidebarFooter, SidebarHeader, type StateFilter } from './SidebarHeader'
+import { SidebarThreadList, type OrganizeInput } from './SidebarThreadList'
 import { useCopyFeedback } from './useCopyFeedback'
-
-export { pages }
+import type { WorkspaceController } from './useWorkspaceController'
 
 export function useDirectoryMutation(scope: string, announce?: (message: string) => void) {
   const client = useQueryClient()
+  const { t } = useTranslation('shell')
   const intents = useIntentKey()
   return useMutation({
     mutationFn: ({ directoryId, field, value }: OrganizeInput) =>
@@ -21,7 +22,7 @@ export function useDirectoryMutation(scope: string, announce?: (message: string)
       ),
     onSuccess: (_, { directoryId, field, value }) => {
       intents.clear(field + ':' + directoryId + ':' + String(value))
-      announce?.(field === 'archived' ? '已归档' : value ? '已置顶' : '已取消置顶')
+      announce?.(t(field === 'archived' ? 'Archived' : value ? 'Pinned' : 'Unpinned'))
       return client.invalidateQueries({ queryKey: [scope, 'directory'] })
     },
   })
@@ -30,47 +31,20 @@ export function useDirectoryMutation(scope: string, announce?: (message: string)
 export function NavigationSidebar({
   scope,
   account,
-  bots,
-  active,
-  open,
-  openInSide,
-  create,
-  createThread,
-  switchTo,
-  createWorkspace,
-  addAccount,
-  signOut,
-  busy,
-  searchFocusSeq,
+  ctrl,
 }: {
   scope: string
   account: Account
-  bots: Bot[]
-  active: string
-  open: OpenView
-  openInSide?: (item: ThreadRow) => void
-  create: () => void
-  createThread: (environmentId?: string) => void
-  switchTo: (workspace: string, account: string) => void
-  createWorkspace: () => void
-  addAccount: () => void
-  signOut: () => void
-  busy: boolean
-  searchFocusSeq?: number
+  ctrl: WorkspaceController
 }) {
+  const { t } = useTranslation('shell')
+  const { active, select: open, session, createThread } = ctrl
+  const busy = session.isPending
   const viewLink = useViewLink()
   const [term, setTerm] = useState('')
   const [searching, setSearching] = useState(false)
   const [stateFilter, setStateFilter] = useState<StateFilter>('all')
   const { statusText: copyStatus, copy } = useCopyFeedback('link', { duration: 1500, keepFailure: true })
-  useEffect(() => {
-    if (!searchFocusSeq) return
-    setSearching(true)
-    const timer = setTimeout(() => {
-      document.querySelector<HTMLInputElement>('input[aria-label="搜索线程"]')?.focus()
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [searchFocusSeq])
   const filters =
     term.trim() || stateFilter !== 'all'
       ? { search: term.trim(), state: stateFilter, pullState: 'all' }
@@ -95,44 +69,45 @@ export function NavigationSidebar({
   }, [threads, directory.hasNextPage, filtered, unavailable, waiting, ready])
   const organize = useDirectoryMutation(scope)
   return (
-    <nav aria-label="工作区" className="workspace-nav flex flex-col min-h-0 h-full">
-      {renderSidebarHeader(
-        account,
-        active,
-        busy,
-        searching,
-        stateFilter,
-        () => {
+    <nav
+      aria-label={t('Workspace', { ns: 'personal' })}
+      className="workspace-nav flex flex-col min-h-0 h-full"
+    >
+      <SidebarHeader account={account} ctrl={ctrl} />
+      <SidebarThreadList
+        bots={ctrl.list}
+        environments={ctrl.envs}
+        threads={threads}
+        active={active}
+        searching={searching}
+        term={term}
+        stateFilter={stateFilter}
+        hasFilters={filtered}
+        copyStatus={copyStatus}
+        organize={organize}
+        directory={directory}
+        onTermChange={setTerm}
+        setStateFilter={setStateFilter}
+        toggleSearch={() => {
           setSearching(!searching)
           setTerm('')
-        },
-        setStateFilter,
-        open,
-        switchTo,
-        createWorkspace,
-        addAccount,
-        count.isSuccess ? waiting : 0,
-      )}
-      {renderSidebarThreadList(
-        bots,
-        threads,
-        active,
-        searching,
-        term,
-        stateFilter,
-        Boolean(filters),
-        copyStatus,
-        organize,
-        directory,
-        setTerm,
-        () => setStateFilter('all'),
-        open,
-        openInSide,
-        create,
-        createThread,
-        (view) => copy(viewLink(view)),
-      )}
-      {renderSidebarFooter(account.accounts[0].email, active, busy, open, signOut)}
+        }}
+        open={open}
+        openInSide={ctrl.bot || ctrl.threadId ? (item) => void ctrl.openSide(item) : undefined}
+        create={() => ctrl.setModal('bot')}
+        startThread={ctrl.startThread}
+        createThread={createThread}
+        copyLink={(view) => copy(viewLink(view))}
+      />
+      <Notice error={count.error} retry={count.refetch} />
+      <SidebarFooter
+        email={account.accounts[0].email}
+        active={active}
+        busy={busy}
+        open={open}
+        signOut={() => session.mutate(undefined)}
+        pending={count.isSuccess ? waiting : 0}
+      />
     </nav>
   )
 }
