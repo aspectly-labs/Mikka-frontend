@@ -6,25 +6,24 @@ import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import {
   api,
   selectedWebServer,
-  onDesktopThreadClick,
-  updateDesktopTray,
   type Account,
   type Connection,
   type Detail,
+  type ThreadRow,
 } from '@mikka/client'
 import type { CommandSettingsSectionId } from './commandRegistry'
 import type { Draft } from './Composer'
 import {
   linkId,
   linkedResource,
-  matchesShortcut,
   openView,
-  SHORTCUT_ACTIONS,
   useIntentKey,
   useMedia,
   useReportZone,
+  useViewLink,
   type PersonalPreferencesController,
 } from './controls'
+import { canonicalTabs, dispatchDesktopMenuCommand, useWorkspaceShortcuts } from './desktopMenuCommands'
 import { useWorkspaceLiveSync } from './liveInvalidation'
 import { pages } from './commandRegistryBuilders'
 import type { useScheduleActions } from './schedule'
@@ -147,69 +146,6 @@ function useSidebarPreference(scope: string, narrow: boolean, openNav: () => voi
   return { sidebar, toggleSidebar, sidebarButton }
 }
 
-type ShortcutHandlers = {
-  toggleSidebar: () => void
-  openSettings: () => void
-  createThread: () => void
-  select: (view: string) => Promise<void>
-  busy: boolean
-  sidebarHidden: boolean
-  toggleTheme: () => void
-  openPalette: () => void
-  modalOpen: boolean
-  paletteOpen: boolean
-  shortcuts: PersonalPreferencesController['shortcuts']
-}
-
-function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
-  const ref = useRef(handlers)
-  ref.current = handlers
-  useEffect(() => {
-    // An unmounted sidebar stops observing its queries. Keep navigation, never private rows.
-    if (handlers.sidebarHidden) void updateDesktopTray({ waiting: 0, rows: [], hasMore: true })
-  }, [handlers.sidebarHidden])
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
-      if (document.documentElement.dataset.recordingShortcut === 'true') return
-      const target = event.target as HTMLElement | null
-      const inEditable = Boolean(
-        target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'),
-      )
-      const current = ref.current
-      for (const item of SHORTCUT_ACTIONS) {
-        if (inEditable && !item.editable) continue
-        if (
-          current.modalOpen &&
-          item.action !== 'sidebar.toggle' &&
-          !(current.paletteOpen && item.action === 'search.open')
-        )
-          continue
-        const binding = current.shortcuts[item.action]
-        if (!matchesShortcut(event, binding)) continue
-        event.preventDefault()
-        if (item.action === 'sidebar.toggle') current.toggleSidebar()
-        else if (item.action === 'settings.open') current.openSettings()
-        else if (item.action === 'task.create') current.createThread()
-        else if (item.action === 'theme.toggle') current.toggleTheme()
-        else if (item.action === 'search.open') current.openPalette()
-        return
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    const stop = onDesktopThreadClick((view) => {
-      if (ref.current.busy) return
-      if (view === 'new') ref.current.createThread()
-      else if (valid(view)) void ref.current.select(view)
-    })
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      stop?.()
-      void updateDesktopTray()
-    }
-  }, [])
-}
-
 export function useWorkspaceSession(
   client: QueryClient,
   {
@@ -271,8 +207,20 @@ function resolveViewTitle(
   if (page) return t(page[1])
   if (view === 'home') return homeBot?.name ?? t('Bot chat')
   if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Bot chat')
-  const history = client.getQueryState<Detail>([scope, 'thread', view.slice(7)])
-  return (history?.status === 'success' && history.data?.thread.detail.name) || t('Work thread')
+  const threadId = view.slice(7)
+  const history = client.getQueryState<Detail>([scope, 'thread', threadId])
+  if (history?.status === 'error') return t('Work thread')
+  if (history?.status === 'success' && history.data?.thread.detail.name)
+    return history.data.thread.detail.name
+  for (const [, data] of client.getQueriesData<{ pages?: { items?: ThreadRow[] }[] }>({
+    queryKey: [scope, 'directory'],
+  })) {
+    for (const pageData of data?.pages ?? []) {
+      const match = pageData.items?.find((row) => row.threadId === threadId)
+      if (match?.title) return match.title
+    }
+  }
+  return t('Work thread')
 }
 
 function useWorkspaceData(scope: string, workspace: string, active: string) {
@@ -291,6 +239,7 @@ function useWorkspaceData(scope: string, workspace: string, active: string) {
   const threadId = active.startsWith('thread:') ? active.slice(7) : undefined
   const chatKey = bot ? 'bot:' + bot.id : active
   useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
+  useQuery({ queryKey: [scope, 'directory', undefined], enabled: false, notifyOnChangeProps: ['data'] })
   return { bots, environments, list, envs, homeBot, bot, threadId, chatKey }
 }
 
@@ -303,31 +252,33 @@ type WorkspaceControllerArgs = {
   tabState: TabState
 }
 
-export function useWorkspaceController({
-  scope,
-  account,
-  preferences,
-  drafts,
-  setDrafts,
-  tabState,
-}: WorkspaceControllerArgs) {
-  const client = useQueryClient()
+function copyUrlToClipboard(url: string) {
+  void navigator.clipboard?.writeText(url).catch(() => {
+    // boundary-fallback: clipboard write may be denied when window lacks focus or permission
+  })
+}
+
+function createDraftEditor(setDrafts: SetDrafts) {
+  return (key: string) => (patch: Partial<Draft>, completedId?: string) => {
+    setDrafts((prev) => {
+      const current = prev[key] ?? SEED_DRAFT
+      if (completedId && current.submissionId !== completedId) return prev
+      return { ...prev, [key]: { ...current, ...patch } }
+    })
+  }
+}
+
+function useWorkspaceActions(
+  tabState: TabState,
+  drafts: Drafts,
+  setDrafts: SetDrafts,
+  close: () => void,
+  setSettingsNavSeq: React.Dispatch<React.SetStateAction<number>>,
+  setSideRequest: React.Dispatch<React.SetStateAction<{ seq: number; target: string } | undefined>>,
+) {
   const navigate = useNavigate()
-  const workspace = account.workspace.id
+  const viewLink = useViewLink()
   const { active } = tabState
-  const data = useWorkspaceData(scope, workspace, active)
-  const [modal, setModal] = useState<WorkspaceModal>()
-  const [settingsNavSeq, setSettingsNavSeq] = useState(0)
-  const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
-  const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
-  const [connection, connect] = useState<Connection>('connecting')
-  const narrow = useMedia('(max-width: 767px)')
-  const close = () => setModal(undefined)
-  const navigation = useSidebarPreference(scope, narrow, () => setModal('nav'))
-
-  useReportZone(scope)
-  useWorkspaceLiveSync(scope, account, client, connect)
-
   const selection = useRef(0)
   useLayoutEffect(
     () => () => {
@@ -344,34 +295,88 @@ export function useWorkspaceController({
     close()
     setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
   })
-  const logoutForm = useRef<HTMLFormElement>(null)
-  const session = useWorkspaceSession(client, { close, logoutForm })
-
-  function edit(key: string) {
-    return (patch: Partial<Draft>, completedId?: string) => {
-      setDrafts((prev) => {
-        const current = prev[key] ?? SEED_DRAFT
-        if (completedId && current.submissionId !== completedId) return prev
-        return { ...prev, [key]: { ...current, ...patch } }
-      })
-    }
-  }
-  function createThread(environmentId?: string) {
+  const edit = createDraftEditor(setDrafts)
+  const createThread = (environmentId?: string) => {
     const view = 'new:' + crypto.randomUUID()
     if (environmentId) edit(view)({ environmentId })
     void select(view)
   }
-  function toggleTheme() {
-    const next =
-      preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark'
-    preferences.setTheme(next)
+  const duplicateTab = () => {
+    const view = 'new:' + crypto.randomUUID()
+    if ((active === 'new' || active.startsWith('new:')) && drafts[active])
+      edit(view)({ ...drafts[active], submissionId: undefined })
+    void select(view)
   }
-  function openSettingsSection(section: CommandSettingsSectionId) {
+  const openSettingsTarget = (section: string) => {
     close()
     setSettingsNavSeq((n) => n + 1)
     void navigate({ to: '/', search: { view: 'settings', section } })
   }
-  function openCreateWorkspace() {
+  const menuContext = {
+    tabs: tabState.tabs,
+    active,
+    recent: tabState.recent,
+    select,
+    replace: tabState.replace,
+    createThread,
+    duplicateTab,
+    copyCurrentUrl: () => copyUrlToClipboard(viewLink(active)),
+    openSettings: () => void select('settings'),
+    openDevices: () => openSettingsTarget('computers'),
+    historyBack: () => window.history.back(),
+    historyForward: () => window.history.forward(),
+  }
+  return {
+    selection,
+    select,
+    openSide,
+    edit,
+    createThread,
+    openSettingsSection: (section: CommandSettingsSectionId) => openSettingsTarget(section),
+    menuContext,
+  }
+}
+
+export function useWorkspaceController({
+  scope,
+  account,
+  preferences,
+  drafts,
+  setDrafts,
+  tabState,
+}: WorkspaceControllerArgs) {
+  const client = useQueryClient()
+  const workspace = account.workspace.id
+  const { active } = tabState
+  const data = useWorkspaceData(scope, workspace, active)
+  const visibleTabs = canonicalTabs(tabState, data.homeBot ? 'bot:' + data.homeBot.id : undefined)
+  const [modal, setModal] = useState<WorkspaceModal>()
+  const [settingsNavSeq, setSettingsNavSeq] = useState(0)
+  const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
+  const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
+  const [connection, connect] = useState<Connection>('connecting')
+  const narrow = useMedia('(max-width: 767px)')
+  const close = () => setModal(undefined)
+  const navigation = useSidebarPreference(scope, narrow, () => setModal('nav'))
+
+  useReportZone(scope)
+  useWorkspaceLiveSync(scope, account, client, connect)
+
+  const logoutForm = useRef<HTMLFormElement>(null)
+  const session = useWorkspaceSession(client, { close, logoutForm })
+  const actions = useWorkspaceActions(
+    visibleTabs,
+    drafts,
+    setDrafts,
+    close,
+    setSettingsNavSeq,
+    setSideRequest,
+  )
+  const toggleTheme = () =>
+    preferences.setTheme(
+      preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark',
+    )
+  const openCreateWorkspace = () => {
     session.reset()
     setWorkspaceIntentKey(crypto.randomUUID())
     setModal('workspace')
@@ -380,9 +385,11 @@ export function useWorkspaceController({
 
   useWorkspaceShortcuts({
     toggleSidebar: navigation.toggleSidebar,
-    openSettings: () => void select('settings'),
-    createThread,
-    select,
+    openSettings: actions.menuContext.openSettings,
+    createThread: actions.createThread,
+    select: actions.select,
+    validView: valid,
+    onMenuCommand: (command) => dispatchDesktopMenuCommand(command, actions.menuContext),
     busy: session.isPending,
     sidebarHidden: modal === 'account' || ((narrow || !navigation.sidebar) && modal !== 'nav'),
     toggleTheme,
@@ -398,6 +405,7 @@ export function useWorkspaceController({
     ...data,
     shortcuts: preferences.shortcuts,
     active,
+    visibleTabs,
     modal,
     setModal,
     close,
@@ -408,17 +416,18 @@ export function useWorkspaceController({
     ...navigation,
     connection,
     narrow,
-    selection,
-    select,
-    openSide,
+    selection: actions.selection,
+    select: actions.select,
+    openSide: actions.openSide,
     session,
     logoutForm,
     draft: drafts[data.chatKey] ?? SEED_DRAFT,
-    edit,
-    createThread,
-    startThread: () => (drafts.new || tabState.tabs.includes('new') ? createThread() : select('new')),
+    edit: actions.edit,
+    createThread: actions.createThread,
+    startThread: () =>
+      drafts.new || visibleTabs.tabs.includes('new') ? actions.createThread() : actions.select('new'),
     toggleTheme,
-    openSettingsSection,
+    openSettingsSection: actions.openSettingsSection,
     openCreateWorkspace,
     title,
   }

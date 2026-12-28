@@ -187,3 +187,40 @@ it.each([
   const thread = { ...view.thread, status: 'succeeded', latestRunId, continuation, question }
   expect(detail.parse({ ...view, thread }).thread).toMatchObject({ status, question })
 })
+
+it('parses optional error, retryAvailable, and bounded failureDetails on thread detail', () => {
+  const parsed = detail.parse({
+    ...view,
+    thread: {
+      ...view.thread,
+      status: 'failed',
+      retryAvailable: true,
+      error: 'Provider timeout',
+      failureDetails: {
+        schemaVersion: 1,
+        code: 'provider_timeout',
+        summary: 'Model timed out',
+        category: 'timeout',
+        causes: [],
+      },
+    },
+  }).thread
+  expect(parsed).toMatchObject({
+    status: 'failed',
+    retryAvailable: true,
+    error: 'Provider timeout',
+    failureDetails: { code: 'provider_timeout', summary: 'Model timed out' },
+  })
+  expect(
+    detail.parse({
+      ...view,
+      thread: { ...view.thread, status: 'stopped', error: null, failureDetails: null },
+    }).thread,
+  ).toMatchObject({ status: 'stopped', error: null, failureDetails: null })
+  expect(
+    detail.safeParse({
+      ...view,
+      thread: { ...view.thread, failureDetails: { summary: 123 } },
+    }).success,
+  ).toBe(false)
+})

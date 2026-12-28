@@ -109,6 +109,7 @@ export const chatPoll = z.union([
     ...chatState,
     unchanged: z.literal(true),
     version: chatVersion,
+    factoryFlow: z.optional(factoryTurn),
     metadata: z.object({ artifacts, sources }),
   }),
 ])

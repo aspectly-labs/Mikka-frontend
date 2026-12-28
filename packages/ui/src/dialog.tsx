@@ -14,7 +14,7 @@ export function Modal({
   children,
   close,
   side,
-  closeLabel = '关闭',
+  closeLabel = 'Close',
   dismissible = true,
   alert = false,
 }: {

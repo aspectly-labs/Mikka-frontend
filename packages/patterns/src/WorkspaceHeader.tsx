@@ -13,7 +13,6 @@ import { WorkspaceTabBar } from './WorkspaceTabBar'
 
 export function WorkspaceHeader({
   scope,
-  tabState,
   ctrl,
 }: {
   scope: string
@@ -23,24 +22,25 @@ export function WorkspaceHeader({
   const { t } = useTranslation('shell')
   // Selecting a draft in the strip must keep the tab and its keyboard focus mounted.
   const [keepTabs, setKeepTabs] = useState(false)
+  const { tabs, active, recent, replace } = ctrl.visibleTabs
   const compact =
     !keepTabs &&
     !ctrl.narrow &&
     ctrl.sidebar &&
     !isDesktop() &&
-    ctrl.active === 'new' &&
-    !tabState.recent &&
-    tabState.tabs.every((id) => id === 'home' || id === 'new')
+    active === 'new' &&
+    !recent &&
+    tabs.every((id) => id === 'home' || id === 'new')
   return (
     <>
       {!compact && (
         <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center">
           {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
           <WorkspaceTabBar
-            active={ctrl.active}
-            tabs={tabState.tabs}
-            replace={tabState.replace}
-            recent={tabState.recent}
+            active={active}
+            tabs={tabs}
+            replace={replace}
+            recent={recent}
             select={(view) => {
               if (view === 'new') setKeepTabs(true)
               void ctrl.select(view)
@@ -105,7 +105,7 @@ export function WorkspaceModals({
           workspace={ctrl.workspace}
           scope={scope}
           bots={ctrl.list}
-          tabs={tabState.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
+          tabs={ctrl.visibleTabs.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
           shortcuts={ctrl.shortcuts}
           dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
           close={ctrl.close}

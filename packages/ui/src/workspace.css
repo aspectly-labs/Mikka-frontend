@@ -471,3 +471,17 @@
   [data-slot='segmented-control-item'][data-checked] {
   @apply bg-background;
 }
+[data-desktop-platform='darwin'] aside:has(> .workspace-nav) {
+  padding-top: 2.5rem;
+  -webkit-app-region: drag;
+}
+[data-desktop-platform='darwin'] main > header {
+  -webkit-app-region: drag;
+}
+[data-desktop-platform='darwin'] main > header:has(> .btn) {
+  padding-left: 4.75rem;
+}
+[data-desktop-platform='darwin'] aside > .workspace-nav,
+[data-desktop-platform='darwin'] main > header :is(.btn, .workspace-tab) {
+  -webkit-app-region: no-drag;
+}

@@ -1,4 +1,4 @@
-import { useTranslation } from 'react-i18next'
+import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import {
   lazy,
   Suspense,
@@ -28,6 +28,8 @@ import {
   type PaneLayout,
 } from './paneLayout'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
+
+type Translate = UseTranslationResponse<'shell', undefined>['t']
 
 const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
 
@@ -89,6 +91,7 @@ type ConversationPanesProps = {
 }
 
 function renderPaneStrip(
+  t: Translate,
   place: 'main' | 'side',
   layout: PaneLayout,
   narrow: boolean,
@@ -106,7 +109,7 @@ function renderPaneStrip(
   return (
     <div className="flex items-center min-h-11 shrink-0 px-2 border-b">
       <WorkspaceTabBar
-        pane={place === 'main' ? '线程标签' : '侧栏标签'}
+        pane={place === 'main' ? t('Thread tabs') : t('Side tabs')}
         tabs={merged ? layout.order : ordered(group)}
         active={merged ? selected : group.active}
         anchor={place === 'main' ? 'chat' : undefined}
@@ -118,7 +121,7 @@ function renderPaneStrip(
       />
       {(narrow || !layout.visible || place === 'side') && (
         <span className="contents" data-context-toggle>
-          <Icon label="线程上下文" pressed={layout.visible} action={onToggleContext}>
+          <Icon label={t('Thread context')} pressed={layout.visible} action={onToggleContext}>
             <PanelRight />
           </Icon>
         </span>
@@ -128,6 +131,7 @@ function renderPaneStrip(
 }
 
 function renderPaneResource(
+  t: Translate,
   id: string,
   place: 'main' | 'side',
   scope: string,
@@ -182,7 +186,7 @@ function renderPaneResource(
     <Suspense
       fallback={
         <p role="status" className="p-4 text-muted-foreground">
-          正在加载…
+          {t('Loading…', { ns: 'common' })}
         </p>
       }
     >
@@ -289,10 +293,17 @@ export function ConversationPanes({
   const selectedSide = narrow && visible && focus === 'side'
   const selected = selectedSide ? side.active : main.active
   const name = (id: string) =>
-    id === 'chat' ? '聊天' : id === 'main-tools' ? '主区工具' : id === 'tools' ? '工具' : title(id)
+    id === 'chat'
+      ? t('Chat')
+      : id === 'main-tools'
+        ? t('Main tools')
+        : id === 'tools'
+          ? t('Tools')
+          : title(id)
   const ordered = (group: PaneGroup) => order.filter((tab) => group.tabs.includes(tab))
   const strip = (place: 'main' | 'side') =>
     renderPaneStrip(
+      t,
       place,
       layout,
       narrow,
@@ -307,6 +318,7 @@ export function ConversationPanes({
     )
   const resource = (id: string, place: 'main' | 'side') =>
     renderPaneResource(
+      t,
       id,
       place,
       scope,

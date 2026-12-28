@@ -74,8 +74,11 @@ function walkTree(node: unknown, visit: (el: ElementNode) => void, skipHookCompo
   }
   const el = node as ElementNode
   if (typeof el.type === 'function') {
-    if (skipHookComponents && (el.type as { name?: string }).name === 'FactoryHandoff') {
+    const name = (el.type as { name?: string }).name
+    if (name === 'Button' || (skipHookComponents && name === 'FactoryHandoff')) {
       visit(el)
+      if (name === 'Button' && el.props?.children !== undefined)
+        walkTree(el.props.children, visit, skipHookComponents)
       return
     }
     walkTree(
@@ -97,7 +100,9 @@ function collectText(node: unknown): string {
   if (Array.isArray(node)) return node.map(collectText).join('')
   const el = node as ElementNode
   if (typeof el.type === 'function') {
-    if ((el.type as { name?: string }).name === 'FactoryHandoff') return ''
+    const name = (el.type as { name?: string }).name
+    if (name === 'FactoryHandoff') return ''
+    if (name === 'Button') return collectText(el.props?.children)
     return collectText((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
   }
   return collectText(el.props?.children)
@@ -605,4 +610,46 @@ it('labels only a confirmed reply, never a pending, failed, or cancelled turn', 
     text(makeServerFlow({ stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' })),
   ).not.toMatch(/Replied|Answered|Completed/)
   expect(text(makeServerFlow(answered))).toContain('Replied')
+})
+
+describe('FactoryFlowBar error recovery', () => {
+  it('renders Notice with retry CTA and copyable request ID on factoryFlow errors', async () => {
+    const { ApiError } = await import('@mikka/client')
+    await i18n.changeLanguage('en')
+    const refetchFlow = vi.fn()
+    const error = new ApiError(500, '', 'req_flow_500')
+    const tree = FactoryFlowBar({
+      flow: projectWarpFactory(null),
+      flowError: error,
+      refetchFlow,
+    })
+    const elements: ElementNode[] = []
+    walkTree(tree, (el) => elements.push(el))
+
+    const alert = elements.find((el) => el.props?.role === 'alert')
+    expect(alert).toBeDefined()
+    const text = collectText(tree)
+    expect(text).toContain('Connection failed. Try again.')
+    expect(text).toContain('Retry')
+    expect(text).toContain('ID: req_flow_500')
+    expect(text).not.toContain('Progress unavailable')
+
+    const retryBtn = elements.find((el) => el.props?.onClick === refetchFlow)
+    expect(retryBtn).toBeDefined()
+    ;(retryBtn!.props!.onClick as () => void)()
+    expect(refetchFlow).toHaveBeenCalledTimes(1)
+
+    const deniedTree = FactoryFlowBar({
+      flow: projectWarpFactory(null),
+      flowError: new ApiError(403, '', 'req_flow_403'),
+      refetchFlow,
+    })
+    expect(collectText(deniedTree)).toContain('You do not have access to this workspace.')
+    expect(collectText(deniedTree)).toContain('ID: req_flow_403')
+
+    const cleanTree = FactoryFlowBar({ flow: projectWarpFactory(null), flowError: null, refetchFlow })
+    const cleanElements: ElementNode[] = []
+    walkTree(cleanTree, (el) => cleanElements.push(el))
+    expect(cleanElements.find((el) => el.props?.role === 'alert')).toBeUndefined()
+  })
 })

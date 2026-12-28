@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { threadMessages, type Detail } from '@mikka/client'
 import {
   codeBlockCopyLabel,
@@ -8,6 +9,10 @@ import {
 } from './MessageRenderer'
 import { formatStatusAnnouncement } from './useCopyFeedback'
 import { COMPOSER_MAX_LENGTH, COMPOSER_WARN_LENGTH, getComposerCharCount } from './Composer'
+
+beforeEach(async () => {
+  await i18n.changeLanguage('zh-CN')
+})
 
 function makeWorkThreadDetail(chunks: Detail['chunks']): Detail {
   const id = crypto.randomUUID()
@@ -177,6 +182,17 @@ describe('summarizeToolTrace', () => {
       label: '执行了 2 个步骤',
       steps: ['edit_file', 'run_tests'],
     })
+  })
+
+  it('localizes tool summaries and code block copy labels in English', async () => {
+    await i18n.changeLanguage('en')
+    expect(summarizeToolTrace(['read_file', 'search_code', 'run_tests'])).toEqual({
+      count: 3,
+      label: 'Ran 3 steps',
+      steps: ['read_file', 'search_code', 'run_tests'],
+    })
+    expect(codeBlockCopyLabel('typescript')).toBe('Copy typescript code')
+    expect(codeBlockCopyLabel(null)).toBe('Copy code')
   })
 })
 

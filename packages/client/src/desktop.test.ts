@@ -12,6 +12,7 @@ import {
   watchWorkspace,
   onSessionChanged,
   onDesktopThreadClick,
+  requireDesktopUpdate,
   updateDesktopTray,
 } from './index'
 
@@ -564,4 +565,54 @@ it('uses discovery only for a different sign-in target, including the built-in s
   })
   expect(server.probe).toHaveBeenCalledWith(current.url)
   expect(request).not.toHaveBeenCalled()
+})
+
+it('validates and forwards all DesktopMenuCommand variants and invokes app.requireUpdate only on desktop', async () => {
+  const onMenuCommand = vi.fn<(run: (command: unknown) => void) => () => void>().mockReturnValue(vi.fn())
+  const requireUpdate = vi.fn(async () => {})
+  vi.stubGlobal('location', { protocol: 'https:', host: 'app' })
+  vi.stubGlobal('window', { mikka: { app: { onMenuCommand, requireUpdate } } })
+  expect(requireDesktopUpdate()).toBeUndefined()
+  expect(requireUpdate).not.toHaveBeenCalled()
+
+  vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
+  await requireDesktopUpdate()
+  expect(requireUpdate).toHaveBeenCalledOnce()
+
+  const open = vi.fn()
+  const onCommand = vi.fn()
+  const off = onDesktopThreadClick(open, onCommand)
+  const emit = onMenuCommand.mock.calls[0][0]
+  const validCommands = [
+    { type: 'tab.new' },
+    { type: 'tab.close' },
+    { type: 'tab.closeOthers' },
+    { type: 'tab.reopen' },
+    { type: 'tab.duplicate' },
+    { type: 'tab.copyUrl' },
+    { type: 'tab.next' },
+    { type: 'tab.previous' },
+    { type: 'history.back' },
+    { type: 'history.forward' },
+    { type: 'settings.open' },
+    { type: 'thread.new' },
+    { type: 'computer.add' },
+    { type: 'tab.select', index: 1 },
+    { type: 'tab.select', index: 9 },
+  ]
+  for (const command of validCommands) emit(command)
+  for (const invalid of [
+    null,
+    'tab.new',
+    { type: 'unknown' },
+    { type: 'tab.select', index: 0 },
+    { type: 'tab.select', index: 10 },
+    { type: 'tab.select', index: 1.5 },
+  ])
+    emit(invalid)
+  expect(onCommand.mock.calls.map(([cmd]) => cmd)).toEqual(validCommands)
+  expect(open).not.toHaveBeenCalled()
+  off?.()
+  emit({ type: 'tab.new' })
+  expect(onCommand).toHaveBeenCalledTimes(validCommands.length)
 })

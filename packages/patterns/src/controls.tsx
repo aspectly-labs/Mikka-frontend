@@ -7,6 +7,7 @@ import {
   ApiError,
   describeError,
   isUpgradeRequired,
+  requireDesktopUpdate,
   serverLink,
   type Cursor,
   type Environment,
@@ -99,19 +100,15 @@ export function AppearanceSwitch({
   )
 }
 
-export function Icon({
-  children,
-  label,
-  action,
-  pressed,
-  disabled,
-}: {
+type IconProps = {
   children: ReactNode
   label: string
   action: () => void
   pressed?: boolean
   disabled?: boolean
-}) {
+}
+
+export function Icon({ children, label, action, pressed, disabled }: IconProps) {
   return (
     <Button
       variant="icon"
@@ -126,6 +123,13 @@ export function Icon({
   )
 }
 
+function reloadOrUpdate() {
+  const update = requireDesktopUpdate()
+  if (!update) return window.location.reload()
+  // boundary-fallback: desktop update IPC may reject; reload allows recovery
+  void update.catch(() => window.location.reload())
+}
+
 export function Notice({ error, retry }: { error: unknown; retry?: () => void }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
@@ -137,7 +141,7 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
     <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
       <span>{describeError(error)}</span>
       {upgrade ? (
-        <Button variant="primary" onClick={() => window.location.reload()}>
+        <Button variant="primary" onClick={reloadOrUpdate}>
           <RefreshCw />
           {t('Refresh page')}
         </Button>
@@ -351,6 +355,7 @@ export function ConfirmActionModal(p: {
   return (
     <Modal
       alert
+      closeLabel={t('Close', { ns: 'shell' })}
       title={p.title}
       description={p.description}
       dismissible={!p.isPending}

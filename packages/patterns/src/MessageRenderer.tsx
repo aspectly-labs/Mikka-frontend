@@ -1,3 +1,5 @@
+import { i18n } from '@mikka/i18n'
+import { useTranslation } from 'react-i18next'
 import { lazy, Suspense, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
 import { Link } from '@tanstack/react-router'
@@ -86,16 +88,22 @@ export function summarizeToolTrace(tools: readonly string[]): ToolTraceSummary |
   if (steps.length === 0) return null
   return {
     count: steps.length,
-    label: steps.length === 1 ? steps[0] : `执行了 ${steps.length} 个步骤`,
+    label:
+      steps.length === 1
+        ? steps[0]
+        : i18n.t('Ran {{count, number}} steps', { ns: 'threads', count: steps.length }),
     steps,
   }
 }
 
 export function codeBlockCopyLabel(language: string | null): string {
-  return language ? `复制 ${language} 代码` : '复制代码'
+  return language
+    ? i18n.t('Copy {{language}} code', { ns: 'threads', language })
+    : i18n.t('Copy code', { ns: 'threads' })
 }
 
 function CodeBlockPre({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation('threads')
   const { state, statusText, copy } = useCopyFeedback()
   const codeText = extractCodeBlockText(children)
   const language = detectCodeLanguage(children)
@@ -112,7 +120,7 @@ function CodeBlockPre({ children }: { children?: ReactNode }) {
     >
       <div data-slot="code-block-header" className="code-block-header">
         <span data-slot="code-block-language" className="font-mono">
-          {language ?? '代码'}
+          {language ?? t('Code')}
         </span>
         <span className="copy">
           <span
@@ -132,6 +140,21 @@ function CodeBlockPre({ children }: { children?: ReactNode }) {
   )
 }
 
+function MarkdownTable({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation('threads')
+  return (
+    <div
+      data-slot="markdown-table"
+      tabIndex={0}
+      role="region"
+      aria-label={t('Data table')}
+      className="my-3 overflow-x-auto rounded-lg border"
+    >
+      <table className="w-full border-collapse text-left text-sm">{children}</table>
+    </div>
+  )
+}
+
 const markdownComponents: Components = {
   img: () => null,
   a: ({ href, children }) =>
@@ -143,17 +166,7 @@ const markdownComponents: Components = {
       <span>{children}</span>
     ),
   pre: CodeBlockPre,
-  table: ({ children }) => (
-    <div
-      data-slot="markdown-table"
-      tabIndex={0}
-      role="region"
-      aria-label="数据表格"
-      className="my-3 overflow-x-auto rounded-lg border"
-    >
-      <table className="w-full border-collapse text-left text-sm">{children}</table>
-    </div>
-  ),
+  table: MarkdownTable,
   thead: ({ children }) => <thead className="border-b bg-muted/50 text-xs font-medium">{children}</thead>,
   tbody: ({ children }) => <tbody className="divide-y divide-border">{children}</tbody>,
   tr: ({ children }) => <tr>{children}</tr>,
@@ -178,8 +191,9 @@ function citationLabels(sources: Chat['sources']) {
           (raw, kind, id) => {
             if (!kind) return raw
             const source = sources[id.toLowerCase()]
-            if (kind.toLowerCase() === 'issue') return source?.kind === 'issue' ? source.title : '任务不可用'
-            return source?.kind === 'run' ? source.name : '线程不可用'
+            if (kind.toLowerCase() === 'issue')
+              return source?.kind === 'issue' ? source.title : i18n.t('Task unavailable', { ns: 'threads' })
+            return source?.kind === 'run' ? source.name : i18n.t('Thread unavailable')
           },
         )
       }
@@ -194,11 +208,12 @@ type MessageProps = {
 }
 
 export function MessageRenderer({ item, name, sources }: MessageProps) {
+  const { t } = useTranslation('threads')
   const replyCopy = useCopyFeedback()
 
   if (item.from === 'person')
     return (
-      <div className="message-user ml-auto max-w-5/6 w-fit rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap wrap-anywhere text-base">
+      <div className="message-user ml-auto max-w-5/6 w-fit rounded-2xl bg-muted px-3 py-2 whitespace-pre-wrap wrap-anywhere text-base">
         {!!item.images &&
           (item.id
             ? Array.from({ length: item.images }, (_, i) => (
@@ -206,13 +221,13 @@ export function MessageRenderer({ item, name, sources }: MessageProps) {
                   key={i}
                   loading="lazy"
                   className="mb-2 max-h-56 rounded-lg"
-                  alt={'图片 ' + (i + 1)}
+                  alt={t('Image {{index}}', { index: i + 1 })}
                   src={api.image(item.id!, i)}
                 />
               ))
-            : '图片 × ' + item.images + '\n')}
+            : t('Images × {{count}}', { count: item.images }) + '\n')}
         {item.text}
-        {item.pending && <small> · 排队中</small>}
+        {item.pending && <small>{' · ' + t('Queued')}</small>}
       </div>
     )
   if (item.from === 'event') {
@@ -226,7 +241,7 @@ export function MessageRenderer({ item, name, sources }: MessageProps) {
             {source.title}
           </Link>
         ) : (
-          '任务不可用'
+          t('Task unavailable')
         )
     }
     return text ? <p className="message text-sm text-muted-foreground">{text}</p> : null
@@ -238,7 +253,7 @@ export function MessageRenderer({ item, name, sources }: MessageProps) {
 
   return (
     <article className="min-w-0">
-      <div className="mb-3 flex items-center gap-2 font-semibold">
+      <div className="mb-2 flex items-center gap-2 font-semibold">
         <Logo />
         {name}
       </div>
@@ -279,7 +294,7 @@ export function MessageRenderer({ item, name, sources }: MessageProps) {
       </div>
       {item.stopped && (
         <p role="status" className="text-xs text-muted-foreground">
-          已停止
+          {t('Stopped')}
         </p>
       )}
       {item.text && (
@@ -291,8 +306,8 @@ export function MessageRenderer({ item, name, sources }: MessageProps) {
         >
           <Button
             variant="icon"
-            aria-label="复制回复"
-            title="复制回复"
+            aria-label={t('Copy reply')}
+            title={t('Copy reply')}
             onClick={() => void replyCopy.copy(item.text)}
           >
             {replyCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
