@@ -1,0 +1,150 @@
+import {
+  array as a,
+  boolean,
+  enum as en,
+  literal as lit,
+  nullish as nsh,
+  number,
+  object as o,
+  optional as opt,
+  record,
+  string,
+  type infer as Infer,
+} from 'zod/mini'
+import { userWorkStatus } from './factory-schemas'
+
+const s = string()
+const b = boolean()
+const n = number()
+const os = opt(s)
+const ns = nsh(s)
+const sa = a(s)
+
+const transitionRule = o({ outcomeIn: opt(sa), outcomeNotIn: opt(sa), reviewed: opt(b), needsSpec: opt(b) })
+const transition = o({ to: s, when: s, rule: opt(transitionRule) })
+const stage = o({
+  id: s,
+  name: s,
+  description: os,
+  internalStage: os,
+  internalStages: opt(sa),
+  workerId: ns,
+  gate: ns,
+  scopeId: ns,
+  skippable: opt(b),
+  to: a(transition),
+})
+const scope = o({ id: s, name: s, description: os, entry: s, stageIds: sa, to: a(transition) })
+const gate = o({ id: s, kind: en(['spec_approval', 'human_review']), name: s, description: os, stageId: s })
+const blueprint = o({
+  specVersion: lit('0.2.0'),
+  id: s,
+  name: s,
+  description: os,
+  entry: s,
+  stages: a(stage),
+  scopes: a(scope),
+  gates: a(gate),
+  digest: s,
+  yaml: s,
+})
+const counts = o({ active: n, waiting: n, failed: n, total: n })
+const stageRun = o({
+  id: s,
+  issueId: ns,
+  threadId: ns,
+  title: ns,
+  stage: s,
+  internalStage: os,
+  status: s,
+  workStatus: opt(userWorkStatus),
+  workerId: ns,
+  updatedAt: s,
+})
+
+export const factoryBlueprintsData = o({
+  version: lit(1),
+  specVersion: opt(lit('0.2.0')),
+  activeBlueprintId: s,
+  blueprints: a(blueprint),
+  stageCounts: record(s, counts),
+  recentRuns: a(stageRun),
+  humanReviewCount: n,
+})
+
+const effort = en(['low', 'medium', 'high', 'xhigh', 'max'])
+const harness = en(['inherit', 'claude_code', 'codex', 'eve_factory'])
+const place = en(['inherit', 'cloud', 'device'])
+const role = en(['classifier', 'analyst', 'implementer', 'reviewer'])
+const mode = en(['isolated', 'persistent'])
+const routing = o({ harness, place: opt(place), provider: ns, model: ns, effort: nsh(effort) })
+
+const worker = o({
+  id: s,
+  name: s,
+  description: os,
+  kind: en(['builtin', 'custom']),
+  capabilityRole: role,
+  stageIds: sa,
+  conversationMode: mode,
+  routing,
+  instructions: os,
+  skills: opt(sa),
+  enabled: b,
+  version: opt(n),
+  digest: os,
+  icon: ns,
+  color: ns,
+  createdAt: os,
+  updatedAt: os,
+  archivedAt: ns,
+})
+
+export const factoryWorkersData = o({ workers: a(worker) })
+export const factoryWorkerResponse = o({ worker })
+export const factoryWorkerArchiveResponse = o({ archived: lit(true), workerId: s, worker: opt(worker) })
+
+export type BlueprintGateKind = Infer<typeof gate>['kind']
+export type BlueprintTransitionRule = Infer<typeof transitionRule>
+export type BlueprintTransition = Infer<typeof transition>
+export type BlueprintStage = Infer<typeof stage>
+export type BlueprintScope = Infer<typeof scope>
+export type BlueprintGate = Infer<typeof gate>
+export type FactoryBlueprint = Infer<typeof blueprint>
+export type BlueprintStageCounts = Infer<typeof counts>
+export type BlueprintStageRun = Infer<typeof stageRun>
+export type FactoryBlueprintsData = Infer<typeof factoryBlueprintsData>
+
+export type WorkerKind = Infer<typeof worker>['kind']
+export type WorkerCapabilityRole = Infer<typeof role>
+export type WorkerHarness = Infer<typeof harness>
+export type WorkerPlace = Infer<typeof place>
+export type WorkerConversationMode = Infer<typeof mode>
+export type WorkerEffort = Infer<typeof effort>
+export type WorkerRouting = Infer<typeof routing>
+export type FactoryWorker = Infer<typeof worker>
+export type FactoryWorkersData = Infer<typeof factoryWorkersData>
+export type FactoryWorkerResponse = Infer<typeof factoryWorkerResponse>
+export type FactoryWorkerArchiveResponse = Infer<typeof factoryWorkerArchiveResponse>
+
+export type FactoryWorkerRoutingInput = {
+  harness: WorkerHarness
+  place?: WorkerPlace
+  provider?: string | null
+  model?: string | null
+  effort?: WorkerEffort | null
+}
+
+export type FactoryWorkerCreateInput = {
+  name: string
+  description?: string
+  capabilityRole: WorkerCapabilityRole
+  stageIds?: string[]
+  conversationMode: WorkerConversationMode
+  routing: FactoryWorkerRoutingInput
+  instructions?: string
+  skills?: string[]
+  enabled?: boolean
+}
+
+export type FactoryWorkerUpdateInput = Partial<FactoryWorkerCreateInput> & { version?: number }

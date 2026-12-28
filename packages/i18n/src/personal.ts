@@ -68,6 +68,8 @@ export const personal = {
   'local device agent codex claude': '设备 本机',
   Bots: 'Bot 管理',
   'agent profile model environment archive': '模型 环境 归档 配置',
+  Workers: 'Worker',
+  'workers blueprint stage harness claude codex eve reviewer': '蓝图 阶段 路由 审阅 隔离 持久',
   'Skills and MCP': '技能与 MCP',
   'plugins tools server catalog': '插件 工具 服务器',
   Threads: '线程',

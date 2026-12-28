@@ -122,4 +122,6 @@ export const shell = {
   'Main Bot': '主 Bot',
   'Open tab': '已打开标签页',
   Task: '任务',
+  Blueprint: '工厂蓝图',
+  'Factory blueprint and live stages': '工厂蓝图与实时阶段',
 } as const

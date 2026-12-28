@@ -21,6 +21,7 @@ const SETTINGS_QUERY_KEYS = new Set([
   'skills',
   'mcp',
   'billing',
+  'factoryWorkers',
 ])
 const FACTORY_TASK_KEYS = new Set(['factoryFlow', 'factoryActivity', 'factoryApproval', 'factoryQuestions'])
 const THREAD_RESOURCE_KEYS = new Set([
@@ -140,6 +141,8 @@ function affectsQuery(
       return source === null || source?.kind === 'issue'
     })
   }
+  if (key === 'factoryBlueprints')
+    return events.some((e) => ['factory_task', 'factory_issue', 'run', 'task_run_list'].includes(e.kind))
   if (FACTORY_TASK_KEYS.has(key))
     return events.some(
       (e) => (e.kind === 'factory_task' && (!id || !e.id || e.id === id)) || matchesIssueOrFactoryEvent(e),

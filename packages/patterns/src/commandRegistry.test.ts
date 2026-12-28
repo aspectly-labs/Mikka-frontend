@@ -92,6 +92,7 @@ describe('commandRegistry', () => {
       'nav:threads',
       'nav:automations',
       'nav:environments',
+      'nav:factory',
     ])
 
     expect(groups[2].items.map((i) => i.id)).toEqual([
@@ -103,6 +104,7 @@ describe('commandRegistry', () => {
       'settings:integrations',
       'settings:members',
       'settings:bots',
+      'settings:workers',
     ])
 
     // Deduplicates 'home' (already represented by Coordinator bot) and 'thread:...010' (already open as tab)
@@ -134,6 +136,9 @@ describe('commandRegistry', () => {
     byId.get('nav:pulls')?.run()
     expect(spies.openView).toHaveBeenCalledWith('pulls')
 
+    byId.get('nav:factory')?.run()
+    expect(spies.openView).toHaveBeenCalledWith('factory')
+
     byId.get('settings:appearance')?.run()
     expect(spies.openSettingsSection).toHaveBeenCalledWith('appearance')
 
@@ -142,6 +147,9 @@ describe('commandRegistry', () => {
 
     byId.get('settings:skills-mcp')?.run()
     expect(spies.openSettingsSection).toHaveBeenCalledWith('skills-mcp')
+
+    byId.get('settings:workers')?.run()
+    expect(spies.openSettingsSection).toHaveBeenCalledWith('workers')
 
     byId.get('bot:00000000-0000-4000-8000-000000000001')?.run()
     expect(spies.openView).toHaveBeenCalledWith('home')

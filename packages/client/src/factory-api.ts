@@ -1,7 +1,12 @@
 import * as fac from './factory'
 import { rest, restOrNull, rpc } from './transport'
 
-// Wave 3 — Live Warp Factory, Execution Questions, Thread Files & Thread Machine
+const workerPath = (workspaceId: string, workerId?: string) =>
+  'factory/workers' +
+  (workerId ? '/' + encodeURIComponent(workerId) : '') +
+  '?workspaceId=' +
+  encodeURIComponent(workspaceId)
+
 export const factoryApi = {
   async taskPresentationForIssue(
     workspaceId: string,
@@ -66,5 +71,30 @@ export const factoryApi = {
       body,
       idempotencyKey,
       timeoutMs: 300_000,
+    }),
+  factoryBlueprints: (workspaceId: string, signal?: AbortSignal) =>
+    rest(fac.factoryBlueprintsData, 'factory/blueprints?workspaceId=' + encodeURIComponent(workspaceId), {
+      signal,
+    }),
+  factoryWorkers: (workspaceId: string, signal?: AbortSignal) =>
+    rest(fac.factoryWorkersData, workerPath(workspaceId), { signal }),
+  createFactoryWorker: (workspaceId: string, body: fac.FactoryWorkerCreateInput, idempotencyKey?: string) =>
+    rest(fac.factoryWorkerResponse, workerPath(workspaceId), { body, idempotencyKey }),
+  updateFactoryWorker: (
+    workspaceId: string,
+    workerId: string,
+    body: fac.FactoryWorkerUpdateInput,
+    idempotencyKey?: string,
+  ) =>
+    rest(fac.factoryWorkerResponse, workerPath(workspaceId, workerId), {
+      method: 'PATCH',
+      body,
+      idempotencyKey,
+    }),
+  archiveFactoryWorker: (workspaceId: string, workerId: string, idempotencyKey?: string, version?: number) =>
+    rest(fac.factoryWorkerArchiveResponse, workerPath(workspaceId, workerId), {
+      method: 'DELETE',
+      body: version !== undefined ? { version } : {},
+      idempotencyKey,
     }),
 }
