@@ -161,6 +161,8 @@ it('overrides a failed root run only when continuation matches latestRunId', () 
 
 it.each([
   ['waiting', 'stopped'],
+  ['resuming', 'stopped'],
+  ['waiting', 'cancelled'],
   ['resuming', 'queued'],
   [null, 'cancelled'],
 ])('preserves question %s with the latest continuation status %s', (question, status) => {

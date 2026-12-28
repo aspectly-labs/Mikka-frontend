@@ -157,6 +157,7 @@ describe('projectWarpFactory (fallback projection)', () => {
       const flow = projectWarpFactory(view, [])
       expect(flow.stage).toBe(tools.length ? 'implement' : 'triage')
       expect(flow.needsYou).toBe('已停止')
+      expect(flow.needsYouKind).toBe('stopped')
       expect(flow.outcome).not.toBe('answer')
       expect(flow.stages).not.toContain('completed')
       const text = collectText(FactoryFlowBar({ view, pulls: [], pullsState: 'ready' }))
@@ -165,13 +166,18 @@ describe('projectWarpFactory (fallback projection)', () => {
     }
   })
 
-  it('keeps a pending question actionable and reserves cancellation for confirmed stops', () => {
-    const view = makeDetail('stopped')
-    view.thread.question = 'waiting'
-    expect(projectWarpFactory(view, [])).toMatchObject({ stage: 'handoff', needsYou: '等待回应' })
-    const cancelled = projectWarpFactory(makeDetail('cancelled'), [])
-    expect(cancelled.stages).toEqual(['triage', 'cancelled'])
-    expect(cancelled.needsYou).toBeUndefined()
+  it.each([
+    ['stopped', 'waiting', ['triage', 'handoff'], '等待回应'],
+    ['stopped', 'resuming', ['triage'], '已停止'],
+    ['cancelled', 'waiting', ['triage', 'cancelled'], undefined],
+    ['cancelled', null, ['triage', 'cancelled'], undefined],
+  ] as const)('projects %s with question %s', (status, question, stages, needsYou) => {
+    const view = makeDetail(status)
+    view.thread.question = question
+    const flow = projectWarpFactory(view, [])
+    expect(flow.stages).toEqual(stages)
+    expect(flow.stage).toBe(stages.at(-1))
+    expect(flow.needsYou).toBe(needsYou)
   })
 
   it.each(['succeeded', 'stopped', 'cancelled'])('waits for bound flow after %s', (status) => {
@@ -197,6 +203,7 @@ describe('projectWarpFactory (fallback projection)', () => {
     expect(projectWarpFactory(makeDetail('failed'), [], 'ready')).toMatchObject({
       outcome: 'unknown',
       needsYou: '执行失败',
+      needsYouKind: 'failed',
       skippedStages: [],
     })
   })

@@ -92,7 +92,8 @@ export function scrollActiveStageIntoView(
   }
 }
 
-function StageList({ flow, failed }: { flow: FactoryProjection; failed: boolean }) {
+function StageList({ flow }: { flow: FactoryProjection }) {
+  const failed = flow.needsYouKind === 'failed'
   const listRef = useRef<HTMLOListElement | null>(null)
   const activeStepRef = useRef<HTMLLIElement | null>(null)
   const [scrolledLeft, setScrolledLeft] = useState(false)
@@ -203,7 +204,6 @@ export function FactoryFlowBar({
   onMutated?: () => Promise<void> | void
 }) {
   const flow = projectWarpFactory(view, pulls, pullsState, serverFlow)
-  const failed = flow.needsYou === '执行失败'
   const handoff = resolveFactoryHandoff(serverFlow, flow)
   const showCompletionPill =
     flow.stage === 'completed' && (flow.completion === 'merged' || flow.completion === 'accepted')
@@ -227,7 +227,7 @@ export function FactoryFlowBar({
             </span>
           )}
           {flow.stage ? (
-            <StageList flow={flow} failed={failed} />
+            <StageList flow={flow} />
           ) : (
             <span role="status">{flow.outcome === 'pending' ? '正在加载流程…' : '流程不可用'}</span>
           )}
@@ -245,7 +245,7 @@ export function FactoryFlowBar({
               <ExternalLink aria-hidden="true" />
             </a>
           ) : flow.needsYou ? (
-            failed ? (
+            flow.needsYouKind === 'failed' ? (
               <span
                 role="status"
                 className="shrink-0 whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-1 font-medium text-destructive"
@@ -257,7 +257,7 @@ export function FactoryFlowBar({
                 role="status"
                 className="shrink-0 whitespace-nowrap rounded-md border border-status-attention bg-background px-2 py-1 font-medium text-status-attention"
               >
-                {flow.needsYou !== '已停止' && '需要你 · '}
+                {flow.needsYouKind !== 'stopped' && '需要你 · '}
                 {flow.needsYou}
               </span>
             )
@@ -280,7 +280,6 @@ export function FactoryFlowBar({
 
 export function BotFactoryStrip({ working, failed = false }: BotFactoryInput) {
   const flow = projectBotFactory({ working, failed })
-  const isFailed = flow.needsYou === '执行失败'
 
   return (
     <section
@@ -298,7 +297,7 @@ export function BotFactoryStrip({ working, failed = false }: BotFactoryInput) {
             快速问答
           </span>
         )}
-        <StageList flow={flow} failed={isFailed} />
+        <StageList flow={flow} />
       </div>
       {flow.needsYou && (
         <span

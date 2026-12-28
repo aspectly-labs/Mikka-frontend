@@ -1,10 +1,15 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Detail, type FactoryActivityData, type FactoryPublicStage } from '@mikka/client'
+import { api, type Detail, type FactoryActivityData } from '@mikka/client'
 import { useThreadFactory } from './FactoryFlow'
 import { History } from 'lucide-react'
 import { Notice } from './controls'
-import { factoryStageLabel, projectWarpFactory, stageLabels } from './FactoryProjection'
+import {
+  factoryStageLabel,
+  projectWarpFactory,
+  stageLabels,
+  type FactoryProjection,
+} from './FactoryProjection'
 import { InspectorPullsSection } from './InspectorPullsTab'
 
 const ACTIVITY_STAGE_LABELS: Record<string, string> = {
@@ -47,17 +52,11 @@ function formatActivityTime(iso?: string | null): string {
   return month + '-' + day + ' ' + hour + ':' + minute
 }
 
-function StageBadge({
-  stage,
-  working,
-  needsYou,
-}: {
-  stage: FactoryPublicStage
-  working: boolean
-  needsYou?: string
-}) {
+function StageBadge({ flow }: { flow: FactoryProjection }) {
+  const { stage, working, needsYou, needsYouKind } = flow
+  if (!stage) return null
   const label = factoryStageLabel(stage)
-  if (stage === 'cancelled' || needsYou === '执行失败')
+  if (stage === 'cancelled' || needsYouKind === 'failed')
     return (
       <span
         data-slot="inspector-stage-badge"
@@ -186,7 +185,7 @@ export function InspectorOverviewTab({
       <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
         <h2 className="font-semibold wrap-anywhere">{history.thread.detail.name || '工作线程'}</h2>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {flow.stage && <StageBadge stage={flow.stage} working={flow.working} needsYou={flow.needsYou} />}
+          <StageBadge flow={flow} />
           {flow.needsYou && <span>{flow.needsYou}</span>}
           {flow.toolCount > 0 && <span>工具调用 {flow.toolCount} 次</span>}
         </div>
