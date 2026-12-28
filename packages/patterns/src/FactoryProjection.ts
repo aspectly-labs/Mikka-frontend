@@ -22,7 +22,7 @@ export type FactoryProjection = {
   stages: FactoryStage[]
   skippedStages: FactoryStage[]
   needsYou?: string
-  needsYouKind?: FactoryNeedsYouKind
+  needsYouKind?: FactoryNeedsYouKind | 'stopped'
   completion?: FactoryCompletion
   workStatus?: UserWorkStatus
   reviewVerdict?: ReviewVerdict | null
@@ -199,12 +199,13 @@ function projectFallbackFactoryFlow(
 ): FactoryProjection {
   const status = view.thread.status
   const working = ACTIVE_THREAD_STATUSES.has(status)
-  const waiting = WAITING_THREAD_STATUSES.has(status)
+  const waiting =
+    WAITING_THREAD_STATUSES.has(status) || (status === 'stopped' && view.thread.question === 'waiting')
   const make = (
     outcome: FactoryOutcome,
     stage: FactoryStage,
     stages: FactoryStage[],
-    extra?: Pick<FactoryProjection, 'needsYou' | 'pullUrl'>,
+    extra?: Pick<FactoryProjection, 'needsYou' | 'needsYouKind' | 'pullUrl'>,
   ): FactoryProjection => ({
     outcome,
     stage,
@@ -233,10 +234,12 @@ function projectFallbackFactoryFlow(
   const visited: FactoryStage[] = toolCount ? ['triage', 'implement'] : ['triage']
   const outcome = toolCount ? 'delivery' : 'unknown'
   const current = toolCount ? 'implement' : 'triage'
-  if (status === 'stopped' || status === 'cancelled')
-    return make(outcome, 'cancelled', [...visited, 'cancelled'])
-  if (status === 'failed') return make(outcome, current, visited, { needsYou: '执行失败' })
+  if (status === 'cancelled') return make(outcome, 'cancelled', [...visited, 'cancelled'])
+  if (status === 'failed')
+    return make(outcome, current, visited, { needsYou: '执行失败', needsYouKind: status })
   if (waiting) return make(outcome, 'handoff', [...visited, 'handoff'], { needsYou: '等待回应' })
+  if (status === 'stopped')
+    return make(outcome, current, visited, { needsYou: '已停止', needsYouKind: status })
 
   // Only an explicit success with readable pulls can settle standalone work.
   if (pullsState === 'loading') return make('pending', current, visited)

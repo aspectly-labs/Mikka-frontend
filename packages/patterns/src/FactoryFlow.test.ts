@@ -153,15 +153,35 @@ describe('projectWarpFactory (fallback projection)', () => {
 
   it('keeps stopped standalone work out of completed answers and deliveries', () => {
     for (const tools of [[], ['edit_file']]) {
-      const flow = projectWarpFactory(makeDetail('stopped', tools), [])
-      expect(flow.stage).toBe('cancelled')
+      const view = makeDetail('stopped', tools)
+      const flow = projectWarpFactory(view, [])
+      expect(flow.stage).toBe(tools.length ? 'implement' : 'triage')
+      expect(flow.needsYou).toBe('已停止')
+      expect(flow.needsYouKind).toBe('stopped')
       expect(flow.outcome).not.toBe('answer')
       expect(flow.stages).not.toContain('completed')
+      const text = collectText(FactoryFlowBar({ view, pulls: [], pullsState: 'ready' }))
+      expect(text.match(/已停止/g)).toHaveLength(1)
+      expect(text).not.toMatch(/已取消|需要你/)
     }
   })
 
-  it('waits for the bound flow even when the latest attempt succeeded or has a PR', () => {
-    const view = makeDetail('succeeded')
+  it.each([
+    ['stopped', 'waiting', ['triage', 'handoff'], '等待回应'],
+    ['stopped', 'resuming', ['triage'], '已停止'],
+    ['cancelled', 'waiting', ['triage', 'cancelled'], undefined],
+    ['cancelled', null, ['triage', 'cancelled'], undefined],
+  ] as const)('projects %s with question %s', (status, question, stages, needsYou) => {
+    const view = makeDetail(status)
+    view.thread.question = question
+    const flow = projectWarpFactory(view, [])
+    expect(flow.stages).toEqual(stages)
+    expect(flow.stage).toBe(stages.at(-1))
+    expect(flow.needsYou).toBe(needsYou)
+  })
+
+  it.each(['succeeded', 'stopped', 'cancelled'])('waits for bound flow after %s', (status) => {
+    const view = makeDetail(status)
     view.thread.factoryTaskId = crypto.randomUUID()
     for (const serverFlow of [undefined, null]) {
       for (const pulls of [[], [makePull('merged')], [makePull('open')]]) {
@@ -183,6 +203,7 @@ describe('projectWarpFactory (fallback projection)', () => {
     expect(projectWarpFactory(makeDetail('failed'), [], 'ready')).toMatchObject({
       outcome: 'unknown',
       needsYou: '执行失败',
+      needsYouKind: 'failed',
       skippedStages: [],
     })
   })
