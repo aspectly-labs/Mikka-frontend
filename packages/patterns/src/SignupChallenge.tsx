@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useCallback, useRef, useState } from 'react'
 import { Button } from '@mikka/ui'
 
@@ -10,6 +11,7 @@ type Turnstile = {
 const source = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
 export default function SignupChallenge({ siteKey, onToken }: Props) {
+  const { t } = useTranslation('auth')
   const container = useRef<HTMLDivElement>(null)
   const browser = globalThis.window as Window & { turnstile?: Turnstile }
   const [src, setSrc] = useState<string | null>(source)
@@ -66,9 +68,9 @@ export default function SignupChallenge({ siteKey, onToken }: Props) {
   if (!src)
     return (
       <div role="alert">
-        验证不可用，请重试。
+        {t('Verification unavailable. Try again.')}
         <Button onClick={() => setSrc(browser.turnstile ? source : source + '&retry=' + Date.now())}>
-          重新验证
+          {t('Retry verification')}
         </Button>
       </div>
     )

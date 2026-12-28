@@ -41,11 +41,21 @@ export type ChatFont = 'default' | 'sans' | 'system' | 'readable'
 export type DiffView = 'unified' | 'split'
 
 export const SHORTCUT_ACTIONS = [
-  { action: 'search.open', label: '搜索线程与工作区', defaultBinding: 'Mod+KeyK', editable: true },
-  { action: 'settings.open', label: '打开设置', defaultBinding: 'Mod+Comma', editable: false },
-  { action: 'sidebar.toggle', label: '切换左侧导航栏', defaultBinding: 'Mod+KeyB', editable: true },
-  { action: 'task.create', label: '新建线程', defaultBinding: 'KeyC', editable: false },
-  { action: 'theme.toggle', label: '切换浅色与深色模式', defaultBinding: 'KeyD', editable: false },
+  {
+    action: 'search.open',
+    label: 'Search threads and workspaces',
+    defaultBinding: 'Mod+KeyK',
+    editable: true,
+  },
+  { action: 'settings.open', label: 'Open settings', defaultBinding: 'Mod+Comma', editable: false },
+  { action: 'sidebar.toggle', label: 'Toggle sidebar', defaultBinding: 'Mod+KeyB', editable: true },
+  { action: 'task.create', label: 'New thread', defaultBinding: 'KeyC', editable: false },
+  {
+    action: 'theme.toggle',
+    label: 'Switch between light and dark mode',
+    defaultBinding: 'KeyD',
+    editable: false,
+  },
 ] as const
 
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number]['action']
@@ -147,7 +157,7 @@ export function matchesShortcut(
   )
 }
 
-function readStored<T extends string>(key: string | undefined, allowed: readonly T[], fallback: T): T {
+export function readStored<T extends string>(key: string | undefined, allowed: readonly T[], fallback: T): T {
   if (!key) return fallback
   try {
     const value = localStorage.getItem(key) as T | null
@@ -158,7 +168,7 @@ function readStored<T extends string>(key: string | undefined, allowed: readonly
   return fallback
 }
 
-function writeStored(key: string, value: string) {
+export function writeStored(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
   } catch {

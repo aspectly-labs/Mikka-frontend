@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next'
+import { LanguagePicker } from './Language'
+import { i18n } from '@mikka/i18n'
 import { useLayoutEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -6,11 +9,12 @@ import { Button, Input } from '@mikka/ui'
 import { Logo, usePersonalPreferences } from './controls'
 
 function recoveryMessage(error: unknown) {
+  const t = i18n.getFixedT(null, 'auth')
   if (error instanceof ApiError) {
-    if (error.status === 503) return '密码重置服务暂不可用，请稍后再试。'
-    if (error.status === 403) return '请求未被接受，请从原站点重试。'
+    if (error.status === 503) return t('Password reset is unavailable. Try again later.')
+    if (error.status === 403) return t('Request declined. Try again from the original site.')
     if (error.code === 'PASSWORD_TOO_SHORT' || error.code === 'PASSWORD_TOO_LONG')
-      return '密码长度应为 8 至 128 个字符。'
+      return t('Passwords must have 8 to 128 characters.')
   }
   return describeError(error)
 }
@@ -18,6 +22,7 @@ function recoveryMessage(error: unknown) {
 type Props = { reset?: boolean; verificationFailed?: boolean }
 
 export default function PasswordRecovery({ reset, verificationFailed }: Props) {
+  const { t } = useTranslation('auth')
   usePersonalPreferences()
   const [token] = useState(() => {
     if (!reset) return
@@ -54,20 +59,24 @@ export default function PasswordRecovery({ reset, verificationFailed }: Props) {
           Mikka
         </div>
         <h1 className="text-center text-xl font-medium">
-          {verificationFailed ? '验证邮箱' : reset ? '重置密码' : '找回密码'}
+          {verificationFailed ? t('Verify email') : reset ? t('Reset password') : t('Recover password')}
         </h1>
         {invalid ? (
           <>
-            <p role="alert">{verificationFailed ? '邮箱验证链接无效或已过期。' : '重置链接无效或已过期。'}</p>
+            <p role="alert">
+              {verificationFailed
+                ? t('This email verification link is invalid or expired.')
+                : t('This reset link is invalid or expired.')}
+            </p>
             <Link to="/forgot-password" reloadDocument>
-              {verificationFailed ? '找回密码' : '重新申请重置链接'}
+              {verificationFailed ? t('Recover password') : t('Request another reset link')}
             </Link>
           </>
         ) : action.isSuccess ? (
           <p role="status">
             {reset
-              ? '密码已重置，请使用新密码重新登录。'
-              : '请求已处理。如果该邮箱对应可用账号，请查看收件箱和垃圾邮件。'}
+              ? t('Password reset. Sign in with your new password.')
+              : t('Request received. If an account exists for this email, check your inbox and spam folder.')}
           </p>
         ) : (
           <form
@@ -87,7 +96,9 @@ export default function PasswordRecovery({ reset, verificationFailed }: Props) {
             {reset ? (
               ['newPassword', 'confirmation'].map((name) => (
                 <label key={name} className="grid gap-2">
-                  {name === 'newPassword' ? '新密码（8 至 128 个字符）' : '确认新密码'}
+                  {name === 'newPassword'
+                    ? t('New password (8 to 128 characters)')
+                    : t('Confirm new password')}
                   <Input
                     type="password"
                     autoComplete="new-password"
@@ -101,23 +112,24 @@ export default function PasswordRecovery({ reset, verificationFailed }: Props) {
               ))
             ) : (
               <label className="grid gap-2">
-                邮箱
+                {t('Email')}
                 <Input type="email" autoComplete="email" name="email" required />
               </label>
             )}
             {(mismatch || action.error) && (
               <p role="alert" className="text-destructive">
-                {mismatch ? '两次输入的密码不一致。' : recoveryMessage(action.error)}
+                {mismatch ? t('Passwords do not match.') : recoveryMessage(action.error)}
               </p>
             )}
             <Button type="submit" variant="primary" disabled={action.isPending}>
-              {reset ? '保存新密码' : '申请重置链接'}
+              {reset ? t('Save new password') : t('Request reset link')}
             </Button>
           </form>
         )}
         <Link to="/sign-in" reloadDocument>
-          返回登录
+          {t('Back to sign-in')}
         </Link>
+        <LanguagePicker />
       </section>
     </main>
   )

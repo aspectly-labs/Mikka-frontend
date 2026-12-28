@@ -1,11 +1,9 @@
+import { i18n } from '@mikka/i18n'
 import * as z from 'zod/mini'
 import { ApiError, isUpgradeRequired } from './error'
 import { WORKSPACE_ERROR_MESSAGES } from './workspace-api'
 
 const ERROR_MESSAGES: Record<string, string> = {
-  invitationNotFound: '邀请已失效或不存在',
-  inviteInvalid: '邀请无效，请核对登录邮箱',
-  inviteExpired: '邀请已过期',
   dangerous_passthrough: '此命令不能转发给 Agent，请移除命令后重新发送',
   terminal_only: '此命令仅限终端使用，请在终端中执行',
   host_owned: '此命令由应用处理，请改用普通消息描述需求',
@@ -20,7 +18,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   projectRepositoryDenied: '没有此仓库的访问权限',
   submissionConflict: '提交内容已变更，请核对线程列表',
   scheduleVersionConflict: '自动化已变更，请核对后重试',
-  keyboardShortcutConflict: '快捷键与现有绑定冲突，请更换组合键',
   billingNotConfigured: '当前服务器未启用付款',
   billingPolicyChanged: '付款账户已变更，请刷新账单',
   billingResourcePlanUnavailable: '所选方案已不可用，请刷新账单',
@@ -69,18 +66,27 @@ const ERROR_MESSAGES: Record<string, string> = {
 }
 
 export function describeError(error: unknown) {
-  if (isUpgradeRequired(error)) return '请刷新页面以更新客户端'
+  if (isUpgradeRequired(error)) return i18n.t('Refresh the page to update Mikka.')
   if (error instanceof ApiError) {
+    if (error.code === 'keyboardShortcutConflict')
+      return i18n.t('This shortcut is already in use. Choose another key combination.', { ns: 'personal' })
+    if (error.code === 'invitationNotFound')
+      return i18n.t('This invitation has expired or does not exist.', { ns: 'auth' })
+    if (error.code === 'inviteInvalid')
+      return i18n.t('Invalid invitation. Check your sign-in email.', { ns: 'auth' })
+    if (error.code === 'inviteExpired') return i18n.t('This invitation has expired.', { ns: 'auth' })
     if (error.code && Object.hasOwn(ERROR_MESSAGES, error.code)) return ERROR_MESSAGES[error.code]
     if (error.code === 'workspaceOperationFailed' && error.serverMessage) return error.serverMessage
-    if (error.status === 401) return '登录已过期，请重新登录'
-    if (error.status === 403 && error.code === 'governance_denied') return '没有执行此管理操作的权限'
-    if (error.status === 403) return '没有此工作区的访问权限'
-    if (error.status === 429) return '请求过于频繁，请稍后重试'
-    if (error.status === 422) return '请求内容无法处理，请检查配置'
-    if (error.status === 409) return '操作与当前状态冲突，请核对后重试'
-    if (error.status === 400) return '操作未被接受，请检查输入后重试'
+    if (error.status === 401) return i18n.t('Your session expired. Sign in again.')
+    if (error.status === 403 && error.code === 'governance_denied')
+      return i18n.t('You do not have permission to perform this administrative action.')
+    if (error.status === 403) return i18n.t('You do not have access to this workspace.')
+    if (error.status === 429) return i18n.t('Too many requests. Try again later.')
+    if (error.status === 422) return i18n.t('Unable to process the request. Check your configuration.')
+    if (error.status === 409)
+      return i18n.t('This action conflicts with the current state. Check and try again.')
+    if (error.status === 400) return i18n.t('Request declined. Check your input and try again.')
   }
-  if (error instanceof z.core.$ZodError) return '服务版本不匹配，请刷新页面'
-  return '连接失败，请重试'
+  if (error instanceof z.core.$ZodError) return i18n.t('Service version mismatch. Refresh the page.')
+  return i18n.t('Connection failed. Try again.')
 }

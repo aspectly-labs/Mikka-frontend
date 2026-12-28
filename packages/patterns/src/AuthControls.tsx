@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { LanguagePicker } from './Language'
 import { lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -110,6 +112,7 @@ function useLogin({ done, back, register, provider }: LoginProps, providers: Met
 }
 
 function Credentials({ login }: { login: ReturnType<typeof useLogin> }) {
+  const { t } = useTranslation('auth')
   const { signup, step, pending, needsChallenge, credentials, email, setEmail, edit, change, begin } = login
   const passwordStep = step === 'password'
   const sso = step === 'sso'
@@ -119,17 +122,18 @@ function Credentials({ login }: { login: ReturnType<typeof useLogin> }) {
     <>
       {signup && (
         <label className="grid gap-2">
-          姓名
+          {t('Name')}
           <Input name="name" autoComplete="name" required maxLength={80} onChange={edit} />
         </label>
       )}
       {passwordStep ? (
         <Button disabled={pending} onClick={() => change('email')}>
-          <span className="truncate">{email}</span>更改
+          <span className="truncate">{email}</span>
+          {t('Change')}
         </Button>
       ) : (
         <label className="grid gap-2">
-          {sso ? '工作邮箱' : '邮箱'}
+          {sso ? t('Work email') : t('Email')}
           <Input
             type="email"
             name="email"
@@ -146,7 +150,7 @@ function Credentials({ login }: { login: ReturnType<typeof useLogin> }) {
       )}
       {(signup || passwordStep) && (
         <label className="grid gap-2">
-          密码
+          {t('Password')}
           <Input
             name="password"
             type="password"
@@ -162,28 +166,30 @@ function Credentials({ login }: { login: ReturnType<typeof useLogin> }) {
       {passwordStep &&
         (isDesktop() ? (
           <a href={login.serverUrl + '/forgot-password'} target="_blank" rel="noreferrer">
-            忘记密码？
+            {t('Forgot password?')}
           </a>
         ) : (
-          <Link to="/forgot-password">忘记密码？</Link>
+          <Link to="/forgot-password">{t('Forgot password?')}</Link>
         ))}
       {secondFactor ? (
         <Button disabled={pending} onClick={() => begin('sign-in')}>
-          在浏览器中完成双重验证
+          {t('Complete two-factor authentication in your browser')}
         </Button>
       ) : (
         credentials.isError && (
           <p role="alert" className="text-destructive">
-            {signup ? '请检查邮箱和密码，或直接登录' : '登录失败，请检查邮箱和密码'}
+            {signup
+              ? t('Check your email and password, or sign in instead.')
+              : t('Sign-in failed. Check your email and password.')}
           </p>
         )
       )}
       <Button type="submit" variant="primary" disabled={pending || needsChallenge}>
-        {signup ? '创建账号' : passwordStep ? '登录' : '继续'}
+        {signup ? t('Create account') : passwordStep ? t('Sign in') : t('Continue', { ns: 'common' })}
         <ArrowRight />
       </Button>
       <Button disabled={pending} onClick={() => change(signup || sso ? 'email' : 'signup')}>
-        {sso ? '返回登录' : signup ? '已有账号，去登录' : '注册账号'}
+        {sso ? t('Back to sign-in') : signup ? t('Already have an account? Sign in') : t('Sign up')}
       </Button>
       {login.siteKey && !pending && <SignupChallenge siteKey={login.siteKey} onToken={login.setToken} />}
     </>
@@ -191,6 +197,7 @@ function Credentials({ login }: { login: ReturnType<typeof useLogin> }) {
 }
 
 export function Auth(props: LoginProps) {
+  const { t } = useTranslation('auth')
   const remote = props.siteOnly ? null : selectedWebServer()
   const config = useQuery({
     queryKey: ['signInConfig'],
@@ -205,23 +212,24 @@ export function Auth(props: LoginProps) {
       <main className="mx-auto flex min-h-dvh max-w-84 flex-col justify-center gap-4 p-6">
         {remote && (
           <>
-            <h1 className="text-xl font-medium">登录自托管服务器</h1>
+            <h1 className="text-xl font-medium">{t('Sign in to a self-hosted server')}</h1>
             <Button
               variant="primary"
               disabled={login.isPending}
               onClick={() => login.mutate(api.remoteLogin())}
             >
-              使用浏览器登录
+              {t('Sign in with your browser')}
             </Button>
             <Notice error={login.error} />
           </>
         )}
         {config.error && <Notice error={config.error} retry={config.refetch} />}
         {selector}
-        {props.back && <Button onClick={props.back}>返回当前账号</Button>}
+        <LanguagePicker />
+        {props.back && <Button onClick={props.back}>{t('Back to current account')}</Button>}
       </main>
     )
-  if (config.isPending) return <main role="status">正在打开 Mikka…</main>
+  if (config.isPending) return <main role="status">{t('Opening Mikka…')}</main>
   const providers = config.data
   return <LoginForm loginProps={props} key={providers.serverUrl} providers={providers} selector={selector} />
 }
@@ -229,6 +237,7 @@ export function Auth(props: LoginProps) {
 type FormProps = { loginProps: LoginProps; providers: Methods; selector: ReactNode }
 
 function LoginForm({ loginProps: props, providers, selector }: FormProps) {
+  const { t } = useTranslation('auth')
   const { done, back } = props
   const login = useLogin(props, providers)
   const { credentials, pending, step, signup, begin, change } = login
@@ -237,24 +246,25 @@ function LoginForm({ loginProps: props, providers, selector }: FormProps) {
   const { emailEnabled, githubEnabled, googleEnabled } = providers
   const title =
     step === 'sso'
-      ? '企业单点登录'
+      ? t('Enterprise single sign-on')
       : signup
-        ? '创建 Mikka 账号'
+        ? t('Create a Mikka account')
         : step === 'password'
-          ? '输入密码'
+          ? t('Enter your password')
           : back
-            ? '添加账号'
-            : '登录 Mikka'
+            ? t('Add account')
+            : t('Sign in to Mikka')
   return (
     <main className="flex min-h-dvh flex-col">
-      <header className="flex items-center justify-between px-5 py-5 sm:px-8 sm:py-6 lg:px-10">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-5 sm:px-8 sm:py-6 lg:px-10">
         <div className="inline-flex items-center gap-2 text-lg font-semibold">
           <Logo />
           Mikka
         </div>
+        <LanguagePicker />
         {back && (
           <Button disabled={pending} onClick={back}>
-            返回当前账号
+            {t('Back to current account')}
           </Button>
         )}
       </header>
@@ -271,26 +281,28 @@ function LoginForm({ loginProps: props, providers, selector }: FormProps) {
             {emailEnabled || step === 'sso' ? (
               <Credentials login={login} />
             ) : (
-              <p role="alert">此服务器未启用邮箱登录。</p>
+              <p role="alert">{t('Email sign-in is disabled on this server.')}</p>
             )}
             {step !== 'password' && step !== 'sso' && (
               <>
                 {githubEnabled && (
                   <Button disabled={pending} onClick={() => begin('github')}>
-                    使用 GitHub 登录
+                    {t('Sign in with GitHub')}
                   </Button>
                 )}
                 {googleEnabled && (
                   <Button disabled={pending} onClick={() => begin('google')}>
-                    使用 Google 登录
+                    {t('Sign in with Google')}
                   </Button>
                 )}
                 <Button disabled={pending} onClick={() => change('sso')}>
-                  {isDesktop() ? '在浏览器中登录' : '企业单点登录'}
+                  {isDesktop() ? t('Sign in via browser') : t('Enterprise single sign-on')}
                 </Button>
               </>
             )}
-            {login.external.isError && <p role="alert">无法启动登录，请核对登录方式后重试。</p>}
+            {login.external.isError && (
+              <p role="alert">{t('Unable to start sign-in. Check your sign-in method and try again.')}</p>
+            )}
           </form>
           {!pending && selector}
         </div>
@@ -310,6 +322,7 @@ function AccountConfirmation({
   path: string
   change: () => void
 }) {
+  const { t } = useTranslation('auth')
   const confirm = useMutation({
     mutationFn: async () => {
       const current = await api.handoffSession()
@@ -322,21 +335,22 @@ function AccountConfirmation({
     <main className="flex min-h-dvh items-center justify-center p-6">
       <section className="flex w-full max-w-84 flex-col gap-4">
         <h1 className="text-xl font-medium">
-          {target === 'desktop' ? '登录 Mikka 桌面端' : '连接 Mikka 网页端'}
+          {target === 'desktop' ? t('Sign in to Mikka Desktop') : t('Connect to Mikka Web')}
         </h1>
         <p className="break-all">{account.user.email}</p>
-        {confirm.isError && <p role="alert">无法确认此账号，请刷新页面。</p>}
+        {confirm.isError && <p role="alert">{t('Unable to verify this account. Refresh the page.')}</p>}
         <Button
           data-testid={target + '-continue'}
           variant="primary"
           disabled={confirm.isPending}
           onClick={() => confirm.mutate()}
         >
-          使用此账号继续
+          {t('Continue with this account')}
         </Button>
         <Button disabled={confirm.isPending} onClick={change}>
-          使用其他账号
+          {t('Use another account')}
         </Button>
+        <LanguagePicker />
       </section>
     </main>
   )
@@ -347,11 +361,16 @@ const DeviceAuthorization = lazy(() =>
 )
 const OAuthConsent = lazy(() => import('./OAuthConsent').then((m) => ({ default: m.OAuthConsent })))
 
-export const LOADING_FALLBACK = (
-  <p role="status" className="p-6 text-muted-foreground">
-    正在加载…
-  </p>
-)
+function Loading() {
+  const { t } = useTranslation()
+  return (
+    <p role="status" className="p-6 text-muted-foreground">
+      {t('Loading…')}
+    </p>
+  )
+}
+
+export const LOADING_FALLBACK = <Loading />
 
 type Login = Exclude<ReturnType<typeof browserLogin>, null | { kind: 'invalid' }>
 

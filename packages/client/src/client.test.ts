@@ -1,8 +1,22 @@
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { api, ApiError, describeError, isUpgradeRequired, watchWorkspace, type Chat } from './index'
 import { reconcile } from './core-api'
 import { appendText, pendingTurn, send } from './stream'
 import { modelMenu, switcher } from './contracts'
+
+beforeEach(async () => {
+  await i18n.changeLanguage('zh-CN')
+})
+
+it('localizes API errors at display time and preserves server messages', async () => {
+  const expired = new ApiError(401)
+  expect(describeError(expired)).toBe('登录已过期，请重新登录')
+  await i18n.changeLanguage('en')
+  expect(describeError(expired)).toBe('Your session expired. Sign in again.')
+  expect(describeError(new ApiError(426))).toBe('Refresh the page to update Mikka.')
+  expect(describeError(new ApiError(409, 'workspaceOperationFailed', '', '原始消息'))).toBe('原始消息')
+})
 
 const previous = {
   botId: 'a',

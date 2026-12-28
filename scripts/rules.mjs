@@ -155,6 +155,7 @@ export function inspect(file, source, registry) {
   const inUI = file.startsWith(shared)
   const layer = file.split('/').slice(0, 2).join('/')
   const inClient = layer === 'packages/client'
+  const inI18n = layer === 'packages/i18n'
   const entry = Object.entries(registry).find(([, item]) => shared + item.file === file)
   const record = entry?.[1]
   const keycaps =
@@ -192,7 +193,8 @@ export function inspect(file, source, registry) {
     if (name === '@mikka/ui' || name === '@mikka/ui/theme.css' || name === '@mikka/ui/workspace.css') {
       if (ts.isExportDeclaration(node) || !ts.isImportDeclaration(node))
         reject(node, 'U03', 'Import shared components directly')
-      if (inUI || inClient || layer === 'packages/contracts') reject(node, 'A01', 'Invalid UI dependency')
+      if (inUI || inClient || inI18n || layer === 'packages/contracts')
+        reject(node, 'A01', 'Invalid UI dependency')
       if (ts.isImportDeclaration(node)) {
         const bindings = node.importClause?.namedBindings
         if (bindings && ts.isNamespaceImport(bindings)) reject(node, 'U03', 'Use named imports')
@@ -209,10 +211,12 @@ export function inspect(file, source, registry) {
           if (item.propertyName?.text === 'createElement') factories.add(item.name.text)
         }
       }
-      if (inClient || layer === 'packages/contracts')
-        reject(node, 'A01', 'Client and contracts must be UI independent')
+      if (inClient || inI18n || layer === 'packages/contracts')
+        reject(node, 'A01', 'Client, i18n and contracts must be UI independent')
       return
     }
+    if (inI18n && name === 'i18next') return
+    if (inClient && name === '@mikka/i18n') return
     if (inClient && ['zod', 'zod/mini', 'eve/client'].includes(name)) return
     if (file.endsWith('.test.ts') && name === 'vitest') return
     if (
@@ -220,6 +224,8 @@ export function inspect(file, source, registry) {
       [
         'lucide-react',
         'react-markdown',
+        'react-i18next',
+        '@mikka/i18n',
         '@mikka/client',
         '@tanstack/react-query',
         '@tanstack/react-router',
