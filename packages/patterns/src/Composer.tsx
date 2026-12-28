@@ -149,16 +149,24 @@ function renderComposerMeta(
           {send} 发送 · {newline} 换行
         </span>
       )}
-      {charCount && (
-        <span
-          role={charCount.overLimit ? 'alert' : undefined}
-          data-slot="composer-char-count"
-          data-over={charCount.overLimit || undefined}
-          className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums data-over:font-medium data-over:text-destructive"
-        >
-          {charCount.label}
-        </span>
-      )}
+      {charCount &&
+        (charCount.overLimit ? (
+          <span
+            role="alert"
+            data-slot="composer-char-count"
+            data-over="true"
+            className="ml-auto text-xs font-medium text-destructive tabular-nums"
+          >
+            {charCount.label}
+          </span>
+        ) : (
+          <span
+            data-slot="composer-char-count"
+            className="ml-auto text-xs text-muted-foreground tabular-nums"
+          >
+            {charCount.label}
+          </span>
+        ))}
     </div>
   )
 }
