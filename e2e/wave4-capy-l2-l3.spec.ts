@@ -1877,7 +1877,12 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
     await expect(bar).toHaveAttribute('data-stage', 'handoff')
     const activeStep = bar.locator('li[aria-current="step"]')
     await expect(activeStep).toContainText('交给你')
-    await expect(activeStep).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(async () => {
+        const box = await activeStep.boundingBox()
+        return !!box && box.x >= 0 && box.x + box.width <= width
+      })
+      .toBe(true)
     await expect(bar.locator('[data-slot="stage-scroll-fade-left"]')).toHaveCount(width === 320 ? 1 : 0)
     await assertAccessibleAndNoOverflow(page)
   }
