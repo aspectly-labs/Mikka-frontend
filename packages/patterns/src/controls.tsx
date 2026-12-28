@@ -18,7 +18,6 @@ import type { ThemeMode } from './usePersonalPreferences'
 
 export {
   eventToShortcut,
-  formatShortcut,
   matchesShortcut,
   SHORTCUT_ACTIONS,
   useIntentKey,

@@ -3,12 +3,11 @@ import { LanguagePicker } from '../Language'
 import { lazy, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, isDesktop, serverControls, type Account } from '@mikka/client'
-import { Button, Picker } from '@mikka/ui'
+import { Button, KbdGroup, Picker } from '@mikka/ui'
 import { ChevronDown, Globe, LogOut, UserPlus } from 'lucide-react'
 import {
   AppearanceSwitch,
   eventToShortcut,
-  formatShortcut,
   localZone,
   Notice,
   SHORTCUT_ACTIONS,
@@ -18,7 +17,7 @@ import {
   type PersonalPreferencesController,
   type ShortcutAction,
 } from '../controls'
-import { messageKeys } from '../usePersonalPreferences'
+import { messageKeys, shortcutHint } from '../usePersonalPreferences'
 
 const Servers = lazy(() => import('../Servers'))
 
@@ -36,12 +35,12 @@ const DIFF_OPTIONS = [
 
 const builtinShortcuts = (sendKey: keyof typeof messageKeys) =>
   [
-    [messageKeys[sendKey].join(' / '), 'Send message / New line'],
-    ['/ · @', 'Commands · Mention a Bot'],
-    ['ArrowLeft / Right', 'Switch tabs or submenus'],
-    ['Shift + Arrow', 'Reorder tabs'],
-    ['Delete · Shift+F10', 'Close tab · Context menu'],
-    ['Escape', 'Close a submenu or dialog'],
+    [messageKeys[sendKey], 'Send message / New line', ' / '],
+    [['/', '@'], 'Commands · Mention a Bot', ' · '],
+    [['ArrowLeft', 'ArrowRight'], 'Switch tabs or submenus', ' / '],
+    [['Shift+ArrowLeft', 'Shift+ArrowRight'], 'Reorder tabs', ' / '],
+    [['Delete', 'Shift+F10'], 'Close tab · Context menu', ' · '],
+    [['Escape'], 'Close a submenu or dialog'],
   ] as const
 
 const fontLabel = (id: ChatFont) => FONT_OPTIONS.find(([key]) => key === id)?.[1] ?? 'Default'
@@ -310,9 +309,13 @@ export function ShortcutsPanel({ preferences }: { preferences: PersonalPreferenc
               >
                 <span className="font-medium">{t(label)}</span>
                 <div className="flex flex-wrap items-center gap-2">
-                  <code className="rounded-md bg-muted px-2 py-1 text-xs">
-                    {active ? t('Press a key…') : formatShortcut(binding)}
-                  </code>
+                  {active ? (
+                    <span role="status">{t('Press a key…')}</span>
+                  ) : binding ? (
+                    <KbdGroup keys={shortcutHint(binding).labels} />
+                  ) : (
+                    <span>{t('Disabled')}</span>
+                  )}
                   <Button
                     variant="outline"
                     aria-label={t('Edit {{action}}', { action: t(label) })}
@@ -341,10 +344,14 @@ export function ShortcutsPanel({ preferences }: { preferences: PersonalPreferenc
       <div className="flex flex-col gap-2">
         <h2 className="text-sm font-medium">{t('Built-in navigation shortcuts')}</h2>
         <div className="flex flex-col divide-y rounded-xl border bg-card">
-          {builtinShortcuts(preferences.sendKey).map(([keys, desc]) => (
-            <div key={keys} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
+          {builtinShortcuts(preferences.sendKey).map(([[first, second], desc, separator]) => (
+            <div key={desc} className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-sm">
               <span>{t(desc)}</span>
-              <code className="rounded-md bg-muted px-2 py-1 text-xs">{keys}</code>
+              <span dir="ltr">
+                <KbdGroup keys={shortcutHint(first).labels} />
+                {separator}
+                {second && <KbdGroup keys={shortcutHint(second).labels} />}
+              </span>
             </div>
           ))}
         </div>

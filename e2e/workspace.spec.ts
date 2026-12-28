@@ -656,6 +656,10 @@ test('retrying a background account check restores drafts only for the same work
   await expect(input).toHaveValue('')
 })
 
+function keyboardPlatform(page: Page, platform: 'Linux x86_64' | 'MacIntel') {
+  return page.addInitScript((value) => Object.defineProperty(navigator, 'platform', { value }), platform)
+}
+
 for (const [preference, key] of [
   ['modEnter', 'Control+Enter'],
   ['modEnter', 'Meta+Enter'],
@@ -663,17 +667,30 @@ for (const [preference, key] of [
   [undefined, 'Enter'],
 ] as const) {
   test(`composer send key: ${preference ?? 'legacy'} via ${key}`, async ({ page }) => {
+    const apple = key === 'Meta+Enter'
+    await keyboardPlatform(page, apple ? 'MacIntel' : 'Linux x86_64')
     const { wave2, actions, finishReply } = await mockWorkspace(page)
     if (preference) wave2.getPersonalValues().sendKey = { value: preference, source: 'personal' }
     await page.goto('/?view=thread%3A' + id)
     const editor = page.getByLabel('消息', { exact: true })
     const modified = preference === 'modEnter'
-    await expect(page.locator('[data-slot="composer-shortcut-hint"]')).toHaveText(
-      modified ? 'Cmd/Ctrl+Enter 发送 · Enter 换行' : 'Enter 发送 · Shift+Enter 换行',
+    const hint = page.locator('[data-slot="composer-shortcut-hint"]')
+    await expect(hint).toBeVisible()
+    await expect(hint.locator('[data-slot="kbd"]')).toHaveText(
+      modified ? [apple ? '⌘' : 'Ctrl', 'Enter', 'Enter'] : ['Enter', 'Shift', 'Enter'],
     )
+    await expect(hint.locator('[data-slot="kbd-group"]')).toHaveAttribute('dir', 'ltr')
+    await expect(hint).toContainText('发送 ·')
+    await expect(hint).toContainText('换行')
+    await expect(button(page, '发送')).toHaveAttribute('aria-keyshortcuts', key)
     await editor.fill('草稿')
     for (const guarded of [{ isComposing: true }, { repeat: true }, { keyCode: 229 }]) {
-      await editor.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, ...guarded })
+      await editor.dispatchEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: modified && !apple,
+        metaKey: apple,
+        ...guarded,
+      })
     }
     await editor.press('Shift+Enter')
     if (modified) await editor.press('Enter')
@@ -2431,6 +2448,7 @@ for (const sync of [true, false]) {
 test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollback, and live Keyboard Shortcuts (incl. Cmd+K everywhere)', async ({
   page,
 }) => {
+  await keyboardPlatform(page, 'Linux x86_64')
   const { wave2 } = await mockWorkspace(page)
   wave2.getPersonalValues().sendKey = { value: 'modEnter', source: 'personal' }
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -2486,10 +2504,18 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
 
   // Live Keyboard Shortcut recording, runtime execution, conflict 409 handling, and reset
   await groups.getByRole('button', { name: '快捷键', exact: true }).click()
-  await expect(page.getByText('Cmd/Ctrl+Enter / Enter', { exact: true })).toBeVisible()
+  const messageCaps = page
+    .getByText('发送消息 / 换行', { exact: true })
+    .locator('..')
+    .locator('[data-slot="kbd"]')
+  const themeCaps = page
+    .getByText('切换浅色与深色模式', { exact: true })
+    .locator('..')
+    .locator('[data-slot="kbd"]')
+  await expect(messageCaps).toHaveText(['Ctrl', 'Enter', 'Enter'])
   await page.getByRole('button', { name: '修改切换浅色与深色模式' }).click()
   await page.keyboard.press('Alt+KeyT')
-  await expect(page.getByText('Alt + T')).toBeVisible()
+  await expect(themeCaps).toHaveText(['Alt', 'T'])
 
   // Live runtime shortcut Alt+T toggles dark -> light immediately
   await page.keyboard.press('Alt+KeyT')
@@ -2501,11 +2527,13 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
   await expect(page.getByText('快捷键与现有绑定冲突，请更换组合键')).toBeVisible()
   await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_fix_')
 
+  await expect(themeCaps).toHaveText(['Alt', 'T'])
+
   // Reset restores default key D
   await button(page, '恢复默认快捷键').click()
   await expect(page.getByText('D', { exact: true })).toBeVisible()
-  await expect(page.getByText('Alt + T')).toHaveCount(0)
-  await expect(page.getByText('Cmd/Ctrl+Enter / Enter', { exact: true })).toBeVisible()
+  await expect(themeCaps).toHaveText(['D'])
+  await expect(messageCaps).toHaveText(['Ctrl', 'Enter', 'Enter'])
   await accessible(page)
 
   // Cmd/Ctrl + K opens and focuses the canonical Command Palette from Home view
@@ -2518,6 +2546,78 @@ test('Wave 2: User Preferences (theme/chatFont/diffView), honest failure rollbac
   await expect(paletteSearch).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(paletteSearch).toHaveCount(0)
+})
+
+test('key caps follow live bindings, disabled actions and reset across header, palette and settings', async ({
+  page,
+}) => {
+  await keyboardPlatform(page, 'Linux x86_64')
+  const { wave2 } = await mockWorkspace(page)
+  const values = wave2.getPersonalValues()
+  values['keyboardShortcuts.search.open'] = { value: 'Alt+KeyJ', source: 'personal' }
+  values['keyboardShortcuts.theme.toggle'] = { value: '', source: 'personal' }
+  await page.goto('/?view=settings')
+  const trigger = button(page, '命令面板')
+  const caps = '[data-slot="kbd"]'
+  const group = '[data-slot="kbd-group"]'
+  const palette = page.locator('[data-slot="command-palette"]')
+  await expect(trigger).toHaveAccessibleName('命令面板')
+  await expect(trigger).toHaveAttribute('title', '命令面板')
+  await expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Alt+J')
+  await expect(trigger.locator(group)).toHaveAttribute('aria-hidden', 'true')
+  await expect(trigger.locator(caps)).toHaveText(['Alt', 'J'])
+  await page
+    .getByRole('complementary', { name: '设置分组' })
+    .getByRole('button', { name: '快捷键', exact: true })
+    .click()
+  const change = button(page, '修改搜索线程与工作区')
+  await change.click()
+  await expect(page.getByText('请按下按键…')).toBeVisible()
+  await page.keyboard.press('Control+Shift+KeyL')
+  await expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+L')
+  await expect(trigger.locator(caps)).toHaveText(['Ctrl', 'Shift', 'L'])
+  await page.keyboard.press('Alt+KeyJ')
+  await expect(palette).toHaveCount(0)
+  await page.keyboard.press('Control+Shift+KeyL')
+  await expect(palette).toBeVisible()
+  const theme = palette.locator('[data-command-id="action:toggle-theme"]')
+  await expect(theme.locator(caps)).toHaveCount(0)
+  await expect(theme).not.toHaveAttribute('aria-keyshortcuts')
+  const settings = palette.locator('[data-command-id="action:open-settings"]')
+  await expect(settings).toHaveAttribute('aria-keyshortcuts', 'Control+,')
+  await expect(settings.locator(group)).toHaveAttribute('aria-hidden', 'true')
+  await expect(settings.locator(caps)).toHaveText(['Ctrl', ','])
+  await expect(palette.getByText('选择 ·').locator(caps)).toHaveText(['↑', '↓', 'Enter', 'Esc'])
+  await page.keyboard.press('Escape')
+  await button(page, '禁用搜索线程与工作区').click()
+  await expect(trigger.locator(caps)).toHaveCount(0)
+  await expect(trigger).not.toHaveAttribute('aria-keyshortcuts')
+  await page.keyboard.press('Control+Shift+KeyL')
+  await expect(palette).toHaveCount(0)
+  await trigger.click()
+  await expect(palette).toBeVisible()
+  await page.keyboard.press('Escape')
+  await button(page, '恢复默认快捷键').click()
+  await expect(trigger.locator(caps)).toHaveText(['Ctrl', 'K'])
+  await expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+K')
+})
+
+test('key caps on Apple keyboards expose Meta in ARIA and the command glyph visually', async ({ page }) => {
+  await keyboardPlatform(page, 'MacIntel')
+  const { wave2 } = await mockWorkspace(page)
+  wave2.getPersonalValues().sendKey = { value: 'modEnter', source: 'personal' }
+  await page.goto('/')
+  const trigger = button(page, '命令面板')
+  await expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Meta+K')
+  await expect(trigger.locator('[data-slot="kbd"]')).toHaveText(['⌘', 'K'])
+  await expect(button(page, '发送')).toHaveAttribute('aria-keyshortcuts', 'Meta+Enter')
+  await expect(page.locator('[data-slot="composer-shortcut-hint"] [data-slot="kbd"]')).toHaveText([
+    '⌘',
+    'Enter',
+    'Enter',
+  ])
+  await page.keyboard.press('Meta+KeyK')
+  await expect(page.getByRole('combobox', { name: '搜索命令与页面' })).toBeFocused()
 })
 
 test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, profile filtering, archiving, and confirmed deletion', async ({

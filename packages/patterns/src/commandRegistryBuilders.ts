@@ -1,5 +1,5 @@
 import type { Bot, ThreadRow } from '@mikka/client'
-import { shortcutKeyLabel, type ShortcutAction } from './usePersonalPreferences'
+import type { ShortcutAction } from './usePersonalPreferences'
 
 export type CommandGroupId = (typeof COMMAND_GROUPS)[number]['id']
 
@@ -80,20 +80,6 @@ export const COMMAND_GROUPS = [
 ] as const
 
 const GROUP_LABELS = Object.fromEntries(COMMAND_GROUPS.map(({ id, label }) => [id, label]))
-
-export function formatCompactShortcut(binding?: string): string | undefined {
-  if (!binding) return undefined
-  const parts = binding.split('+').filter(Boolean)
-  if (!parts.length) return undefined
-  return parts
-    .map((part) => {
-      if (part === 'Mod') return '⌘'
-      if (part === 'Alt') return '⌥'
-      if (part === 'Shift') return '⇧'
-      return shortcutKeyLabel(part)
-    })
-    .join('')
-}
 
 function makeCommand(
   id: string,
@@ -193,7 +179,7 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
       'new thread chat create 新建 线程 开始'.split(' '),
       actions.createThread,
       undefined,
-      formatCompactShortcut(shortcuts?.['task.create']),
+      shortcuts?.['task.create'],
     ),
     makeCommand(
       'action:toggle-sidebar',
@@ -203,7 +189,7 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
       'sidebar nav navigation panel toggle 侧边栏 导航 收起 展开'.split(' '),
       actions.toggleSidebar,
       undefined,
-      formatCompactShortcut(shortcuts?.['sidebar.toggle']),
+      shortcuts?.['sidebar.toggle'],
     ),
     makeCommand(
       'action:toggle-theme',
@@ -213,7 +199,7 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
       'theme dark light mode color 主题 深色 浅色 暗黑 明亮'.split(' '),
       actions.toggleTheme,
       dark ? '当前：深色' : '当前：浅色',
-      formatCompactShortcut(shortcuts?.['theme.toggle']),
+      shortcuts?.['theme.toggle'],
     ),
     makeCommand(
       'action:open-settings',
@@ -223,7 +209,7 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
       'settings preferences config options 设置 偏好 配置'.split(' '),
       actions.openSettings,
       undefined,
-      formatCompactShortcut(shortcuts?.['settings.open']),
+      shortcuts?.['settings.open'],
     ),
   ]
 }

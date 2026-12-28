@@ -1,11 +1,12 @@
 import { Suspense, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
-import { Button, Input, Modal } from '@mikka/ui'
+import { Button, Input, KbdGroup, Modal } from '@mikka/ui'
 import { PanelLeft, RefreshCw, Search } from 'lucide-react'
 import { CommandPalette } from './CommandPalette'
 import { CreateResource, Icon, Notice, type PersonalPreferencesController } from './controls'
 import type { TabState, WorkspaceController } from './useWorkspaceController'
+import { shortcutHint } from './usePersonalPreferences'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
 export function WorkspaceHeader({
@@ -17,9 +18,11 @@ export function WorkspaceHeader({
   tabState: TabState
   ctrl: WorkspaceController
 }) {
+  const binding = ctrl.shortcuts['search.open']
+  const search = binding ? shortcutHint(binding) : undefined
   return (
     <>
-      <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center bg-sidebar sm:px-2 sm:gap-1 border-b">
+      <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center bg-sidebar sm:px-1 sm:gap-0.5 border-b">
         <Icon label="工作区导航" action={ctrl.toggleSidebar}>
           <PanelLeft />
         </Icon>
@@ -36,13 +39,12 @@ export function WorkspaceHeader({
           <Button
             variant="ghost"
             aria-label="命令面板"
-            title="命令面板 (⌘K)"
+            title="命令面板"
+            aria-keyshortcuts={search?.aria}
             onClick={() => ctrl.setModal('palette')}
           >
             <Search aria-hidden="true" />
-            <kbd className="rounded border bg-background px-1.5 py-0.5 text-xs font-sans text-foreground">
-              ⌘K
-            </kbd>
+            {search && <KbdGroup keys={search.labels} aria-hidden />}
           </Button>
         </div>
       </header>
@@ -98,7 +100,7 @@ export function WorkspaceModals({
           scope={scope}
           bots={ctrl.list}
           tabs={tabState.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
-          shortcuts={preferences.shortcuts}
+          shortcuts={ctrl.shortcuts}
           dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
           close={ctrl.close}
           createThread={() => ctrl.createThread()}

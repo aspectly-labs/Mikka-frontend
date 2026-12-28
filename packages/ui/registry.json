@@ -141,5 +141,23 @@
     "presentationLicense": "https://www.shadcn.io/terms",
     "adaptation": "Plain multiline textarea with controlled value coercion, after-interaction aria-invalid synchronization, native browser undo/redo, and ref forwarding.",
     "test": "e2e/workspace.spec.ts"
+  },
+  "Kbd": {
+    "kind": "presentation",
+    "file": "kbd.tsx",
+    "slot": "kbd",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/kbd.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Use a non-interactive key cap with shared semantic tokens, LTR text and optional aria-hidden for duplicate labels.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "KbdGroup": {
+    "kind": "presentation",
+    "file": "kbd.tsx",
+    "slot": "kbd-group",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/kbd.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Keep an ordered chord together in an LTR kbd element. Render a single key directly.",
+    "test": "e2e/catalog.spec.ts"
   }
 }

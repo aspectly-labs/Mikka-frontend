@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { defineConfig, loadEnv, normalizePath, type PreviewServer, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
+import privateCatalogFs from '../../scripts/shadcnio/vite-fs.json' with { type: 'json' }
 
 // The isolated account runner opens the public mount without a slash and
 // deliberately refuses redirects when presenting a session.
@@ -75,6 +76,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
+      fs: privateCatalogFs,
       port: 5180,
       strictPort: true,
       allowedHosts: preview ? [new URL(preview).hostname] : [],

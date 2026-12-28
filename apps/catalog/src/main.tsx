@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Button } from '@mikka/ui'
+import { Button, Kbd, KbdGroup } from '@mikka/ui'
 import '@mikka/ui/theme.css'
 
 function Catalog() {
@@ -22,6 +22,10 @@ function Catalog() {
         <Button variant="primary" disabled>
           不可用
         </Button>
+      </section>
+      <section className="flex flex-wrap items-center gap-4" aria-label="快捷键" dir="rtl">
+        <Kbd>I</Kbd>
+        <KbdGroup keys={['Shift', 'Enter']} />
       </section>
     </main>
   )

@@ -1,4 +1,3 @@
-import { i18n } from '@mikka/i18n'
 import { createContext, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, serverLink, type Account, type PersonalSettingsPatch } from '@mikka/client'
@@ -33,7 +32,7 @@ export function useMedia(query: string) {
 
 export const messageKeys = {
   enter: ['Enter', 'Shift+Enter'],
-  modEnter: ['Cmd/Ctrl+Enter', 'Enter'],
+  modEnter: ['Mod+Enter', 'Enter'],
 } as const
 export const SendKeyContext = createContext<keyof typeof messageKeys>('enter')
 
@@ -75,18 +74,21 @@ const CODE_LABELS: Record<string, string> = {
   Backquote: '`',
 }
 
-export function shortcutKeyLabel(code: string) {
-  if (code.startsWith('Key')) return code.slice(3)
-  if (code.startsWith('Digit')) return code.slice(5)
-  return CODE_LABELS[code] ?? code
+const KEY_CAPS: Record<string, string> = {
+  Control: 'Ctrl',
+  Meta: '⌘',
+  ArrowLeft: '←',
+  ArrowRight: '→',
 }
 
-export function formatShortcut(binding: string) {
-  if (!binding) return i18n.t('Disabled', { ns: 'personal' })
-  return binding
-    .split('+')
-    .map((part) => (part === 'Mod' ? 'Cmd/Ctrl' : shortcutKeyLabel(part)))
-    .join(' + ')
+export function shortcutHint(binding: string, platform = navigator.platform) {
+  const keys = binding.split('+').map((code) => {
+    if (code === 'Mod') return /Mac|iPhone|iPad|iPod/.test(platform) ? 'Meta' : 'Control'
+    if (code.startsWith('Key')) return code.slice(3)
+    if (code.startsWith('Digit')) return code.slice(5)
+    return CODE_LABELS[code] ?? code
+  })
+  return { labels: keys.map((key) => KEY_CAPS[key] ?? key), aria: keys.join('+') }
 }
 
 const RESERVED_CODES = new Set([

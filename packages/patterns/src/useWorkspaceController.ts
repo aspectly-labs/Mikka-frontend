@@ -384,6 +384,7 @@ export function useWorkspaceController({
     client,
     workspace,
     ...data,
+    shortcuts: preferences.shortcuts,
     active,
     modal,
     setModal,

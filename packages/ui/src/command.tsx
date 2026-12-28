@@ -36,7 +36,7 @@ function isBlockedCommandEnter(
 type CommandSection = {
   id: string
   label: string
-  items: { id: string; label: string; content: ReactNode }[]
+  items: { id: string; label: string; shortcut?: string; content: ReactNode }[]
 }
 
 function renderCommandSections(sections: CommandSection[], activeId: string | null) {
@@ -55,6 +55,7 @@ function renderCommandSections(sections: CommandSection[], activeId: string | nu
               key={item.id}
               value={item.id}
               label={item.label}
+              aria-keyshortcuts={item.shortcut}
               data-slot="command-item"
               data-command-id={item.id}
               data-active={activeId === item.id ? 'true' : undefined}
