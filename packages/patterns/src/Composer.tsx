@@ -1,8 +1,9 @@
+import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { useContext, useState, useRef, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { onlineManager } from '@tanstack/react-query'
 import { ImagePicker, KbdGroup, MessageInput, Button } from '@mikka/ui'
 import { ArrowUp, AtSign, ImagePlus, Square, X, Slash, type LucideIcon } from 'lucide-react'
-import type { Bot, Submission, Command, ThreadStart } from '@mikka/client'
+import { ApiError, type Bot, type Submission, type Command, type ThreadStart } from '@mikka/client'
 import { messageKeys, SendKeyContext, shortcutHint } from './usePersonalPreferences'
 import { Icon, Logo } from './controls'
 
@@ -28,19 +29,29 @@ export function getComposerCharCount(length: number): ComposerCharCount | null {
 
 type Extras = Pick<Submission, 'image' | 'mentions'>
 type MentionItem = NonNullable<Submission['mentions']>[number]
+export type DispatchRequest = { state: 'draft' | 'pending' | 'accepted'; input: Submission }
 export type Draft = Extras & {
   text: string
   submissionId?: string
-  dispatch?: Submission['dispatch']
-  pendingDispatch?: Submission
-  awaitingReceipt?: boolean
-  withTask?: boolean
+  environmentId?: string
+  dispatchAgent?: NonNullable<Submission['dispatch']>['agent']
+  taskDispatch?: DispatchRequest | { state: 'confirmed'; identifier: string; botId: string }
   machineId?: string
   agentId?: string
   model?: ThreadStart['model']
   repositoryKey?: string
   pendingStart?: ThreadStart
   createdThreadId?: string
+}
+
+// Only a definitive rejection of the initial request allows editing the draft.
+export function submissionRejected(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    ![408, 429].includes(error.status)
+  )
 }
 
 function shiftMentions(text: string, next: string, caret: number, mentions: MentionItem[]): MentionItem[] {
@@ -56,13 +67,15 @@ function shiftMentions(text: string, next: string, caret: number, mentions: Ment
   })
 }
 
-const IMAGE_ERROR = '请选择 1 MB 以内的 PNG、JPEG 或 WebP 图片'
+const IMAGE_ERROR = 'Choose a PNG, JPEG or WebP image up to 1 MB.'
+type ImageError = typeof IMAGE_ERROR | 'Could not read the image.'
+type Translate = UseTranslationResponse<'threads', undefined>['t']
 
 function readImageAttachment(
   blob: File,
   setReading: (value: boolean) => void,
   onLoad: (image: NonNullable<Submission['image']>) => void,
-  onError: (message: string) => void,
+  onError: (message: ImageError) => void,
 ) {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(blob.type) || blob.size > 1024 * 1024) {
     onError(IMAGE_ERROR)
@@ -72,55 +85,63 @@ function readImageAttachment(
   setReading(true)
   reader.onloadend = () => setReading(false)
   reader.onload = () => onLoad({ mediaType: blob.type, data: String(reader.result) })
-  reader.onerror = () => onError('无法读取图片')
+  reader.onerror = () => onError('Could not read the image.')
   reader.readAsDataURL(blob)
 }
 
 function renderComposerToolbar(
-  tools: ReactNode,
-  allowImages: boolean | undefined,
-  hasMentions: boolean,
-  hasCommands: boolean,
-  hasText: boolean,
-  disabled: boolean | undefined,
-  working: boolean | undefined,
+  t: Translate,
+  props: ComposerProps,
   reading: boolean,
   ready: boolean,
-  model: ReactNode,
-  stop: (() => void) | undefined,
   onAttach: (file: File) => void,
   onImageReject: () => void,
   onOpenTrigger: (trigger: '@' | '/') => void,
   onSend: () => void,
   sendShortcut: string,
 ) {
+  const { context, model, working, stop, allowImages, bots, commands, draft } = props
+  const disabled = props.disabled || (working && !props.online)
   return (
     <div className="flex flex-wrap items-center gap-1 pt-1">
-      {tools}
       {allowImages && (
-        <ImagePicker select={onAttach} disabled={disabled || working || reading} reject={onImageReject}>
+        <ImagePicker
+          label={t('Add image')}
+          select={onAttach}
+          disabled={disabled || working || reading}
+          reject={onImageReject}
+        >
           <ImagePlus aria-hidden="true" />
         </ImagePicker>
       )}
-      {hasMentions && (
-        <Icon label="提及 Bot" action={() => onOpenTrigger('@')} disabled={disabled || working}>
+      {!!bots?.length && (
+        <Icon label={t('Mention a bot')} action={() => onOpenTrigger('@')} disabled={disabled || working}>
           <AtSign aria-hidden="true" />
         </Icon>
       )}
-      {hasCommands && (
-        <Icon label="命令" action={() => onOpenTrigger('/')} disabled={disabled || working || hasText}>
+      {!!commands?.length && (
+        <Icon
+          label={t('Commands')}
+          action={() => onOpenTrigger('/')}
+          disabled={disabled || working || !!draft.text}
+        >
           <Slash aria-hidden="true" />
         </Icon>
       )}
       <div className="flex flex-1 min-w-0 items-center gap-1 basis-56">
-        <div className="flex flex-1 min-w-0 justify-end">{model}</div>
+        <div
+          data-launch={!!context || undefined}
+          className="flex min-w-0 flex-1 flex-wrap items-center text-muted-foreground wrap-anywhere justify-end data-launch:justify-start"
+        >
+          {model}
+        </div>
         {working && stop ? (
-          <Button variant="send" aria-label="停止" disabled={disabled} onClick={stop}>
+          <Button variant="send" aria-label={t('Stop')} disabled={disabled} onClick={stop}>
             <Square aria-hidden="true" />
           </Button>
         ) : (
           <Button
-            aria-label="发送"
+            aria-label={t('Send')}
             aria-keyshortcuts={sendShortcut}
             variant="send"
             disabled={!ready}
@@ -135,25 +156,27 @@ function renderComposerToolbar(
 }
 
 function renderComposerMeta(
+  t: Translate,
   online: boolean,
   working: boolean | undefined,
   charCount: ComposerCharCount | null,
-  [send, newline]: ReturnType<typeof shortcutHint>[],
+  hints?: ReturnType<typeof shortcutHint>[],
 ) {
-  if (online && working && !charCount) return null
+  if (online && (working || !hints) && !charCount) return null
   return (
-    <div data-slot="composer-meta" className="flex items-center justify-between gap-2 px-2 *:mt-1.5">
+    <div data-slot="composer-meta" className="flex items-center justify-between gap-2 px-2">
       {!online && (
-        <span role="status" className="text-xs text-muted-foreground">
-          {working ? 'You’re offline.' : 'You’re offline. Send your message when you’re back online.'}
+        <span role="status" className="mt-1.5 text-xs text-muted-foreground">
+          {working ? t('You’re offline.') : t('You’re offline. Send your message when you’re back online.')}
         </span>
       )}
-      {online && !working && (
+      {online && !working && hints && (
         <span
           data-slot="composer-shortcut-hint"
-          className="hidden sm:flex items-center gap-1 pointer-coarse:hidden text-xs text-muted-foreground"
+          className="mt-1.5 hidden sm:flex items-center gap-1 pointer-coarse:hidden text-xs text-muted-foreground"
         >
-          <KbdGroup keys={send.labels} /> 发送 · <KbdGroup keys={newline.labels} /> 换行
+          <KbdGroup keys={hints[0].labels} /> {t('Send')} · <KbdGroup keys={hints[1].labels} />{' '}
+          {t('New line')}
         </span>
       )}
       {charCount &&
@@ -162,14 +185,14 @@ function renderComposerMeta(
             role="alert"
             data-slot="composer-char-count"
             data-over="true"
-            className="ml-auto text-xs font-medium text-destructive tabular-nums"
+            className="mt-1.5 ml-auto shrink-0 text-xs font-medium text-destructive tabular-nums"
           >
             {charCount.label}
           </span>
         ) : (
           <span
             data-slot="composer-char-count"
-            className="ml-auto text-xs text-muted-foreground tabular-nums"
+            className="mt-1.5 ml-auto shrink-0 text-xs text-muted-foreground tabular-nums"
           >
             {charCount.label}
           </span>
@@ -213,15 +236,15 @@ function trimMentionsForSubmit(text: string, mentions: MentionItem[]): MentionIt
     .map((m) => ({ ...m, start: m.start - offset, end: m.end - offset }))
 }
 
-function renderComposerAttachment(data: string, onRemove: () => void) {
+function renderComposerAttachment(t: Translate, data: string, onRemove: () => void) {
   return (
     <div data-slot="composer-attachments" className="flex flex-wrap items-center gap-2 px-1.5 pb-2 pt-0.5">
       <div
         data-slot="composer-attachment"
         className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/50 p-1"
       >
-        <img className="size-12 shrink-0 rounded-md object-cover" src={data} alt="待发送的图片" />
-        <Icon label="移除图片" action={onRemove}>
+        <img className="size-12 shrink-0 rounded-md object-cover" src={data} alt={t('Attached image')} />
+        <Icon label={t('Remove image')} action={onRemove}>
           <X aria-hidden="true" />
         </Icon>
       </div>
@@ -250,31 +273,30 @@ type ComposerProps = {
   examples?: readonly (readonly [string, LucideIcon, string])[]
   allowImages?: boolean
   placeholder?: string
-  tools?: ReactNode
+  context?: ReactNode
 }
 
-export function Composer({
-  online,
-  draft,
-  update,
-  welcome,
-  submit,
-  commands,
-  bots,
-  model,
-  stop,
-  disabled,
-  sendDisabled,
-  working,
-  examples,
-  allowImages,
-  placeholder,
-  tools,
-}: ComposerProps) {
+export function Composer(props: ComposerProps) {
+  const { t } = useTranslation('threads')
+  const {
+    online,
+    draft,
+    update,
+    welcome,
+    submit,
+    commands,
+    bots,
+    disabled,
+    sendDisabled,
+    working,
+    examples,
+    placeholder,
+    context,
+  } = props
   const sendKey = useContext(SendKeyContext)
   const hints = messageKeys[sendKey].map((binding) => shortcutHint(binding))
   const { image, text, mentions = [] } = draft
-  const [imageError, setImageError] = useState('')
+  const [imageError, setImageError] = useState<ImageError>()
   const [reading, setReading] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const actions = useMemo(
@@ -285,7 +307,7 @@ export function Composer({
   const moveMentions = (next: string) =>
     shiftMentions(text, next, input.current?.selectionStart ?? next.length, mentions)
   const attach = (blob: File) => {
-    setImageError('')
+    setImageError(undefined)
     update({ image: undefined })
     readImageAttachment(blob, setReading, (loaded) => update({ image: loaded }), setImageError)
   }
@@ -299,24 +321,31 @@ export function Composer({
     <div
       data-slot="composer"
       data-welcome={welcome || undefined}
-      data-launch={!!tools || undefined}
-      className="mx-auto w-full max-w-4xl px-4 pb-4 pt-2 data-welcome:my-auto data-launch:px-0"
+      data-launch={!!context || undefined}
+      className="mx-auto w-full max-w-4xl px-4 pb-4 pt-2 data-welcome:my-auto data-launch:p-0"
     >
       {welcome && (
         <div className="mb-6 flex items-center justify-center gap-2">
           <Logo />
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">今天要处理什么？</h1>
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+            {t('What would you like to work on today?')}
+          </h1>
         </div>
       )}
-      <div className="rounded-2xl border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/10">
-        {image && !working && renderComposerAttachment(image.data, () => update({ image: undefined }))}
+      {context && <div className="mb-2 flex flex-wrap items-center text-muted-foreground">{context}</div>}
+      <div
+        data-launch={!!context || undefined}
+        className="rounded-2xl data-launch:rounded-lg border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-1 focus-within:ring-ring"
+      >
+        {image && !working && renderComposerAttachment(t, image.data, () => update({ image: undefined }))}
         <MessageInput
+          label={t('Message')}
           inputRef={input}
           sendKey={sendKey}
           text={text}
           change={(next) => update({ text: next, mentions: moveMentions(next) })}
           readOnly={readOnly}
-          placeholder={placeholder ?? '输入消息…'}
+          placeholder={placeholder ?? t('Write a message…')}
           commands={actions}
           mentions={choices}
           send={send}
@@ -330,17 +359,10 @@ export function Composer({
           }
           controls={(open) =>
             renderComposerToolbar(
-              tools,
-              allowImages,
-              Boolean(choices?.length),
-              Boolean(actions?.length),
-              Boolean(text),
-              disabled || (working && !online),
-              working,
+              t,
+              props,
               reading,
               ready,
-              model,
-              stop,
               attach,
               () => setImageError(IMAGE_ERROR),
               open,
@@ -351,11 +373,11 @@ export function Composer({
         />
         {imageError && (
           <p role="alert" className="px-2 pt-1 text-xs text-destructive">
-            {imageError}
+            {t(imageError)}
           </p>
         )}
       </div>
-      {renderComposerMeta(online, working, getComposerCharCount(text.length), hints)}
+      {renderComposerMeta(t, online, working, getComposerCharCount(text.length), context ? undefined : hints)}
       {examples &&
         !working &&
         renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {
