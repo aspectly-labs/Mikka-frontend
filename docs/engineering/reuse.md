@@ -6,6 +6,8 @@ The shared layer owns controls in `packages/ui`. Consumers declare `@mikka/ui` w
 
 The [registry](../../packages/ui/registry.json) maps each adapter to its authenticated [shadcn.io UI SDK source](https://www.shadcn.io/ui/ui-sdk), runtime binding, changes and tests. The [component terms](https://www.shadcn.io/terms) permit commercial use, modification and distribution of modifications. The adapters use React and core UI SDK 0.1.0-beta.19 (Apache-2.0). The [neutral theme](https://github.com/shadcnio/ui/blob/f4d135abd4fea3f5e8fc5a24533633a0518dc4bd/apps/v4/public/r/colors/neutral.json) retains its [MIT notice](../../packages/ui/notices/LICENSE.shadcn.md).
 
+Use the [private UI SDK catalog](../../scripts/shadcnio/README.md) for the full shadcn.io directory. Its separate installation and dependency lock leave the reviewed adapter registry and application imports unchanged.
+
 To inspect upstream, inject `SHADCNIO_TOKEN` into the registry command environment in `packages/ui`. The CLI reads [the registry configuration](../../packages/ui/components.json). Builds use the reviewed local adapters. We use static variants, the SDK portal and Lucide icons, omitting the docs preview frame, variant engine and loading spinner. ImagePicker uses File Upload's single-file input. MessageInput uses Textarea presentation with the SDK TriggerMenu for commands and mentions.
 
 TanStack Router owns navigation and Query caches scoped reads. Zod validates the browser projections, Eve handles Bot delivery, and react-markdown renders text with HTML disabled. Inter uses OFL-1.1. The additional package-specific license entries cover isbot (Unlicense) and json-schema (BSD-3-Clause option).

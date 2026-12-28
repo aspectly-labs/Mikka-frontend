@@ -1,0 +1,23 @@
+{
+  "name": "shadcnio-review",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.3",
+  "dependencies": {
+    "@tanstack/highlight": "1.2.12",
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/react": "0.1.0-beta.26",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.60.0",
+    "maplibre-gl": "6.23.1",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "tailwind-merge": "3.7.3",
+    "tailwindcss": "4.2.2"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3"
+  }
+}
