@@ -366,7 +366,7 @@ test('Factory Blueprint Visualizer renders Diagram, Definition YAML, Inspector, 
   expect(pageErrors).toEqual([])
 })
 
-test('Unified Workers Settings enforces builtin read-only, reviewer isolation, eve_factory cloud-only, and Stripe headers', async ({
+test('Unified Workers Settings enforces builtin read-only, content-only custom writes, and Stripe headers', async ({
   page,
 }) => {
   const { workerRequests, consoleErrors, pageErrors } = await setupWorkspace(page)
@@ -379,27 +379,22 @@ test('Unified Workers Settings enforces builtin read-only, reviewer isolation, e
   await expect(panel.getByRole('heading', { name: 'Custom workers' })).toBeVisible()
   expect(await panel.innerText()).not.toMatch(/[\u4e00-\u9fff]/)
 
-  // Builtin Reviewer opens read-only detail without Save button
+  // Builtin Reviewer opens read-only detail with reviewer isolation notice and without Save button
   await panel.getByRole('button', { name: 'View Reviewer' }).click()
   const builtin = panel.locator('[data-slot="worker-builtin-detail"]')
   await expect(builtin).toContainText('Builtin · Read-only')
   await expect(builtin).toContainText('Isolated for independent review')
   await expect(builtin.getByRole('button', { name: 'Save' })).toHaveCount(0)
 
-  // Create a custom worker and verify reviewer isolation lock & eve_factory cloud-only UI enforcement
+  // Create a custom worker: routing stays read-only Inherited / Content-only and POST sends only content-only fields
   await panel.getByRole('button', { name: 'New worker' }).click()
   const editor = panel.locator('[data-slot="worker-editor"]')
+  await expect(editor.locator('[data-slot="worker-routing-readonly"]')).toContainText(
+    'Inherited · Content-only',
+  )
   await editor.locator('input[name="workerName"]').fill('Security Auditor')
-  await editor.getByRole('combobox', { name: 'Capability role' }).click()
-  await page.getByRole('option', { name: 'Reviewer' }).click()
-  await expect(editor.locator('[data-slot="reviewer-isolation-note"]')).toBeVisible()
-  await expect(editor.getByRole('combobox', { name: 'Conversation mode' })).toBeDisabled()
-  await editor.getByRole('combobox', { name: 'Harness' }).click()
-  await page.getByRole('option', { name: 'Eve Factory' }).click()
-  await expect(editor.locator('[data-slot="eve-cloud-only-note"]')).toBeVisible()
-  await editor.getByRole('combobox', { name: 'Execution place' }).click()
-  await expect(page.getByRole('option', { name: 'Local device' })).toHaveAttribute('aria-disabled', 'true')
-  await page.getByRole('option', { name: 'Cloud' }).click()
+  await editor.locator('input[name="workerDescription"]').fill('Audits boundaries')
+  await editor.locator('textarea[name="workerInstructions"]').fill('Verify tenant isolation')
   await editor.getByRole('button', { name: 'Save' }).click()
 
   await expect(panel.getByText('Security Auditor')).toBeVisible()
@@ -407,11 +402,11 @@ test('Unified Workers Settings enforces builtin read-only, reviewer isolation, e
   expect(workerRequests[0].method).toBe('POST')
   expect(workerRequests[0].headers['x-mikka-api-version']).toBe('1')
   expect(workerRequests[0].headers['idempotency-key']).toBeTruthy()
-  expect(workerRequests[0].body).toMatchObject({
+  expect(workerRequests[0].body).toEqual({
     name: 'Security Auditor',
-    capabilityRole: 'reviewer',
-    conversationMode: 'isolated',
-    routing: { harness: 'eve_factory', place: 'cloud' },
+    description: 'Audits boundaries',
+    instructions: 'Verify tenant isolation',
+    enabled: true,
   })
 
   // Archive custom worker sends DELETE with JSON { version: 1 } body

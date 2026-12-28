@@ -1,200 +1,38 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  api,
-  type FactoryWorker,
-  type FactoryWorkerCreateInput,
-  type WorkerCapabilityRole,
-  type WorkerConversationMode,
-  type WorkerEffort,
-  type WorkerHarness,
-  type WorkerPlace,
-} from '@mikka/client'
+import { api, type FactoryWorker, type FactoryWorkerCreateInput } from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
 import { Archive } from 'lucide-react'
 import { Notice } from '../controls'
-import { WORKER_EFFORT_ENTRIES, WORKER_ROLE_ENTRIES, workerHarnessLabel } from '../workerMeta'
+import { workerSummaryMeta } from '../workerMeta'
 import { Field, PickerField, renderConfirmModal, useAction } from './shared'
 
 export type WorkerDraft = {
   name: string
   description: string
-  capabilityRole: WorkerCapabilityRole
-  conversationMode: WorkerConversationMode
-  harness: WorkerHarness
-  place: WorkerPlace
-  provider: string
-  model: string
-  effort: 'none' | WorkerEffort
   instructions: string
   enabled: boolean
 }
 
-export function applyWorkerDraftPatch(prev: WorkerDraft, patch: Partial<WorkerDraft>): WorkerDraft {
-  const next: WorkerDraft = { ...prev, ...patch }
-  if (next.capabilityRole === 'reviewer') next.conversationMode = 'isolated'
-  if (next.harness === 'eve_factory' && next.place === 'device') next.place = 'cloud'
-  if (next.harness === 'claude_code' || next.harness === 'codex') next.provider = ''
-  return next
-}
-
 export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
-  if (!worker) {
-    return {
-      name: '',
-      description: '',
-      capabilityRole: 'implementer',
-      conversationMode: 'persistent',
-      harness: 'inherit',
-      place: 'inherit',
-      provider: '',
-      model: '',
-      effort: 'none',
-      instructions: '',
-      enabled: true,
-    }
+  return {
+    name: worker?.name ?? '',
+    description: worker?.description ?? '',
+    instructions: worker?.instructions ?? '',
+    enabled: worker?.enabled ?? true,
   }
-  return applyWorkerDraftPatch(
-    {
-      name: worker.name,
-      description: worker.description ?? '',
-      capabilityRole: worker.capabilityRole,
-      conversationMode: worker.conversationMode,
-      harness: worker.routing.harness,
-      place: worker.routing.place ?? 'inherit',
-      provider: worker.routing.provider ?? '',
-      model: worker.routing.model ?? '',
-      effort: worker.routing.effort ?? 'none',
-      instructions: worker.instructions ?? '',
-      enabled: worker.enabled,
-    },
-    {},
-  )
 }
 
 export function buildWorkerPayload(draft: WorkerDraft): FactoryWorkerCreateInput {
-  const conversationMode: WorkerConversationMode =
-    draft.capabilityRole === 'reviewer' ? 'isolated' : draft.conversationMode
-  const place: WorkerPlace =
-    draft.harness === 'eve_factory' && draft.place === 'device' ? 'cloud' : draft.place
-  const nativeCli = draft.harness === 'claude_code' || draft.harness === 'codex'
   const description = draft.description.trim()
   const instructions = draft.instructions.trim()
   return {
     name: draft.name.trim(),
     ...(description ? { description } : {}),
-    capabilityRole: draft.capabilityRole,
-    conversationMode,
-    routing: {
-      harness: draft.harness,
-      place,
-      provider: nativeCli ? null : draft.provider.trim() || null,
-      model: draft.model.trim() || null,
-      effort: draft.effort === 'none' ? null : draft.effort,
-    },
     ...(instructions ? { instructions } : {}),
     enabled: draft.enabled,
   }
-}
-
-const HARNESS_IDS: readonly WorkerHarness[] = ['inherit', 'claude_code', 'codex', 'eve_factory']
-
-function WorkerRoutingFields({
-  draft,
-  onUpdate,
-}: {
-  draft: WorkerDraft
-  onUpdate: (patch: Partial<WorkerDraft>) => void
-}) {
-  const { t } = useTranslation('factory')
-  const isReviewer = draft.capabilityRole === 'reviewer'
-  const isEveFactory = draft.harness === 'eve_factory'
-  const modeItems: { id: string; label: string; disabled?: boolean }[] = [
-    { id: 'isolated', label: t('Isolated') },
-    { id: 'persistent', label: t('Persistent'), disabled: isReviewer },
-  ]
-  const placeItems: { id: string; label: string; disabled?: boolean }[] = [
-    { id: 'inherit', label: t('Workspace default') },
-    { id: 'cloud', label: t('Cloud') },
-    { id: 'device', label: t('Local device'), disabled: isEveFactory },
-  ]
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <PickerField
-          label={t('Capability role')}
-          value={draft.capabilityRole}
-          items={WORKER_ROLE_ENTRIES.map(([id, key]) => ({ id, label: t(key) }))}
-          change={(v) => onUpdate({ capabilityRole: v as WorkerCapabilityRole })}
-        />
-        <PickerField
-          label={t('Conversation mode')}
-          value={isReviewer ? 'isolated' : draft.conversationMode}
-          disabled={isReviewer}
-          items={modeItems}
-          change={(v) => onUpdate({ conversationMode: v as WorkerConversationMode })}
-        />
-        <PickerField
-          label={t('Harness')}
-          value={draft.harness}
-          items={HARNESS_IDS.map((id) => ({ id, label: workerHarnessLabel(id, t) }))}
-          change={(v) => onUpdate({ harness: v as WorkerHarness })}
-        />
-        <PickerField
-          label={t('Execution place')}
-          value={isEveFactory && draft.place === 'device' ? 'cloud' : draft.place}
-          items={placeItems}
-          change={(v) => onUpdate({ place: v as WorkerPlace })}
-        />
-        <PickerField
-          label={t('Effort')}
-          value={draft.effort}
-          items={WORKER_EFFORT_ENTRIES.map(([id, key]) => ({ id, label: t(key) }))}
-          change={(v) => onUpdate({ effort: v as 'none' | WorkerEffort })}
-        />
-        <PickerField
-          label={t('Status')}
-          value={draft.enabled ? 'enabled' : 'disabled'}
-          items={[
-            { id: 'enabled', label: t('Enabled') },
-            { id: 'disabled', label: t('Disabled', { ns: 'personal' }) },
-          ]}
-          change={(v) => onUpdate({ enabled: v === 'enabled' })}
-        />
-      </div>
-      {isReviewer && (
-        <p data-slot="reviewer-isolation-note" className="text-xs text-muted-foreground">
-          {t('Isolated for independent review')}
-        </p>
-      )}
-      {isEveFactory && (
-        <p data-slot="eve-cloud-only-note" className="text-xs text-muted-foreground">
-          {t('Eve Factory') + ' · ' + t('Cloud only')}
-        </p>
-      )}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {isEveFactory && (
-          <Field label={t('Provider')}>
-            <Input
-              name="workerProvider"
-              maxLength={128}
-              value={draft.provider}
-              onChange={(e) => onUpdate({ provider: e.currentTarget.value })}
-            />
-          </Field>
-        )}
-        <Field label={t('Model')}>
-          <Input
-            name="workerModel"
-            maxLength={200}
-            value={draft.model}
-            onChange={(e) => onUpdate({ model: e.currentTarget.value })}
-          />
-        </Field>
-      </div>
-    </div>
-  )
 }
 
 function BuiltinWorkerSummary({ worker, onDone }: { worker: FactoryWorker; onDone: () => void }) {
@@ -211,6 +49,7 @@ function BuiltinWorkerSummary({ worker, onDone }: { worker: FactoryWorker; onDon
         <Button onClick={onDone}>{t('Collapse')}</Button>
       </div>
       {worker.description && <p className="text-sm text-muted-foreground">{worker.description}</p>}
+      <p className="text-xs text-muted-foreground">{workerSummaryMeta(worker, t)}</p>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {worker.stageIds.map((id) => (
           <span key={id} className="rounded-md bg-muted px-2 py-0.5 font-mono">
@@ -232,7 +71,7 @@ function BuiltinWorkerSummary({ worker, onDone }: { worker: FactoryWorker; onDon
   )
 }
 
-function WorkerIdentityFields({
+function WorkerFormFields({
   draft,
   onUpdate,
 }: {
@@ -241,25 +80,53 @@ function WorkerIdentityFields({
 }) {
   const { t } = useTranslation('factory')
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <Field label={t('Name', { ns: 'shell' })}>
-        <Input
-          name="workerName"
-          required
-          maxLength={60}
-          value={draft.name}
-          onChange={(e) => onUpdate({ name: e.currentTarget.value })}
+    <>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label={t('Name', { ns: 'shell' })}>
+          <Input
+            name="workerName"
+            required
+            maxLength={80}
+            value={draft.name}
+            onChange={(e) => onUpdate({ name: e.currentTarget.value })}
+          />
+        </Field>
+        <Field label={t('Description')}>
+          <Input
+            name="workerDescription"
+            maxLength={600}
+            value={draft.description}
+            onChange={(e) => onUpdate({ description: e.currentTarget.value })}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <PickerField
+          label={t('Status')}
+          value={draft.enabled ? 'enabled' : 'disabled'}
+          items={[
+            { id: 'enabled', label: t('Enabled') },
+            { id: 'disabled', label: t('Disabled', { ns: 'personal' }) },
+          ]}
+          change={(v) => onUpdate({ enabled: v === 'enabled' })}
+        />
+        <div data-slot="worker-routing-readonly" className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium">{t('Harness') + ' · ' + t('Conversation mode')}</span>
+          <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+            {t('Inherited · Content-only') + ' · ' + t('Isolated')}
+          </span>
+        </div>
+      </div>
+      <Field label={t('Instructions')}>
+        <Textarea
+          name="workerInstructions"
+          rows={4}
+          maxLength={24000}
+          value={draft.instructions}
+          onChange={(e) => onUpdate({ instructions: e.currentTarget.value })}
         />
       </Field>
-      <Field label={t('Description')}>
-        <Input
-          name="workerDescription"
-          maxLength={200}
-          value={draft.description}
-          onChange={(e) => onUpdate({ description: e.currentTarget.value })}
-        />
-      </Field>
-    </div>
+    </>
   )
 }
 
@@ -307,7 +174,7 @@ function CustomWorkerEditor({
   )
 
   const update = (patch: Partial<WorkerDraft>) => {
-    setDraft((prev) => applyWorkerDraftPatch(prev, patch))
+    setDraft((prev) => ({ ...prev, ...patch }))
     setIntentId(crypto.randomUUID())
     save.reset()
   }
@@ -326,17 +193,7 @@ function CustomWorkerEditor({
         <h3 className="font-semibold">{worker ? t('Configure') + ' · ' + worker.name : t('New worker')}</h3>
         <Button onClick={onDone}>{t('Collapse')}</Button>
       </div>
-      <WorkerIdentityFields draft={draft} onUpdate={update} />
-      <WorkerRoutingFields draft={draft} onUpdate={update} />
-      <Field label={t('Instructions')}>
-        <Textarea
-          name="workerInstructions"
-          rows={4}
-          maxLength={4000}
-          value={draft.instructions}
-          onChange={(e) => update({ instructions: e.currentTarget.value })}
-        />
-      </Field>
+      <WorkerFormFields draft={draft} onUpdate={update} />
       <Notice error={save.error ?? archive.error} />
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <div>

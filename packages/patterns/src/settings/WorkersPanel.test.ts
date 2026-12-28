@@ -7,12 +7,6 @@ type StateSlot = { value: unknown; setter: ReturnType<typeof vi.fn> }
 const stateOverrides: unknown[] = []
 const stateSlots: StateSlot[] = []
 const queryResults = new Map<string, Record<string, unknown>>()
-const mutations: {
-  mutationFn: (arg: unknown) => Promise<unknown>
-  onSuccess?: (res: unknown, arg: unknown) => void
-  mutate: ReturnType<typeof vi.fn>
-  reset: ReturnType<typeof vi.fn>
-}[] = []
 
 vi.mock('react-i18next', () => ({
   useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
@@ -57,29 +51,17 @@ vi.mock('@tanstack/react-query', () => ({
       ...queryResults.get(key),
     }
   },
-  useMutation: (opts: {
-    mutationFn: (arg: unknown) => Promise<unknown>
-    onSuccess?: (res: unknown, arg: unknown) => void
-  }) => {
-    const record = {
-      mutationFn: opts.mutationFn,
-      onSuccess: opts.onSuccess,
-      mutate: vi.fn((arg: unknown) => void opts.mutationFn(arg)),
-      reset: vi.fn(),
-    }
-    mutations.push(record)
-    return { ...record, isPending: false, error: null }
-  },
+  useMutation: (opts: { mutationFn: (arg: unknown) => Promise<unknown> }) => ({
+    mutate: vi.fn((arg: unknown) => void opts.mutationFn(arg)),
+    reset: vi.fn(),
+    isPending: false,
+    error: null,
+  }),
 }))
 
 import { Notice } from '../controls'
 import { WorkersPanel } from './WorkersPanel'
-import {
-  applyWorkerDraftPatch,
-  buildWorkerPayload,
-  initialWorkerDraft,
-  WorkerEditorPanel,
-} from './WorkerEditorPanel'
+import { buildWorkerPayload, initialWorkerDraft, WorkerEditorPanel } from './WorkerEditorPanel'
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111'
 const CUSTOM_ID = '22222222-2222-4222-8222-222222222222'
@@ -104,9 +86,9 @@ const CUSTOM_WORKER: FactoryWorker = {
   description: 'UI & accessibility worker',
   kind: 'custom',
   capabilityRole: 'implementer',
-  stageIds: ['implement'],
-  conversationMode: 'persistent',
-  routing: { harness: 'claude_code', place: 'cloud', provider: null, model: null, effort: 'high' },
+  stageIds: [],
+  conversationMode: 'isolated',
+  routing: { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null },
   instructions: 'Follow design tokens',
   enabled: true,
   version: 5,
@@ -157,7 +139,6 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   stateOverrides.length = 0
   stateSlots.length = 0
-  mutations.length = 0
   queryResults.clear()
   queryResults.set('factoryWorkers', {
     data: { workers: [BUILTIN_REVIEWER, CUSTOM_WORKER] } satisfies FactoryWorkersData,
@@ -166,49 +147,26 @@ beforeEach(async () => {
 })
 
 describe('WorkersPanel & WorkerEditorPanel', () => {
-  it('enforces reviewer isolation and eve_factory cloud-only invariants in draft reducer and payload builder', () => {
-    const base = initialWorkerDraft(null)
-    expect(base.conversationMode).toBe('persistent')
+  it('builds strictly content-only payloads omitting unpersisted routing, stageIds, role, and mode (#44)', () => {
+    const empty = initialWorkerDraft(null)
+    expect(empty).toEqual({ name: '', description: '', instructions: '', enabled: true })
 
-    const asReviewer = applyWorkerDraftPatch(base, { capabilityRole: 'reviewer' })
-    expect(asReviewer.conversationMode).toBe('isolated')
-    expect(applyWorkerDraftPatch(asReviewer, { conversationMode: 'persistent' }).conversationMode).toBe(
-      'isolated',
-    )
-
-    const forgedReviewerPayload = buildWorkerPayload({
-      ...base,
-      name: 'Auditor',
-      capabilityRole: 'reviewer',
-      conversationMode: 'persistent',
+    const payload = buildWorkerPayload({
+      name: '  Security Auditor  ',
+      description: '  Checks boundaries  ',
+      instructions: '  Verify tenant scope  ',
+      enabled: true,
     })
-    expect(forgedReviewerPayload.conversationMode).toBe('isolated')
-
-    const onDevice = applyWorkerDraftPatch(base, { place: 'device' })
-    expect(onDevice.place).toBe('device')
-    const asEve = applyWorkerDraftPatch(onDevice, { harness: 'eve_factory' })
-    expect(asEve.place).toBe('cloud')
-    expect(applyWorkerDraftPatch(asEve, { place: 'device' }).place).toBe('cloud')
-
-    const forgedEvePayload = buildWorkerPayload({
-      ...base,
-      name: 'Cloud Eve',
-      harness: 'eve_factory',
-      place: 'device',
-      provider: 'anthropic',
+    expect(payload).toEqual({
+      name: 'Security Auditor',
+      description: 'Checks boundaries',
+      instructions: 'Verify tenant scope',
+      enabled: true,
     })
-    expect(forgedEvePayload.routing.place).toBe('cloud')
-    expect(forgedEvePayload.routing.provider).toBe('anthropic')
-
-    const switchedToCodex = applyWorkerDraftPatch(
-      { ...base, harness: 'eve_factory', provider: 'anthropic' },
-      { harness: 'codex' },
-    )
-    expect(switchedToCodex.provider).toBe('')
-    expect(
-      buildWorkerPayload({ ...base, name: 'Codex Impl', harness: 'claude_code', provider: 'anthropic' })
-        .routing.provider,
-    ).toBeNull()
+    expect('routing' in payload).toBe(false)
+    expect('capabilityRole' in payload).toBe(false)
+    expect('conversationMode' in payload).toBe(false)
+    expect('stageIds' in payload).toBe(false)
   })
 
   it('renders Core Stage Workers and Custom Workers cleanly in English (0 CJK) and zh-CN', async () => {
@@ -229,7 +187,7 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     expect(zhText).toContain('新建 Worker')
   })
 
-  it('renders builtin workers read-only without Save/Archive buttons', () => {
+  it('renders builtin workers read-only with reviewer isolation notice and without Save/Archive buttons', () => {
     const tree = WorkerEditorPanel({
       scope: 's1',
       workspaceId: WORKSPACE_ID,
@@ -243,7 +201,7 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     expect(text).not.toContain('Archive worker')
   })
 
-  it('reuses retry-stable Idempotency-Key across retries and rotates on edit for custom workers', async () => {
+  it('displays Inherited / Content-only routing read-only, reuses retry-stable Idempotency-Key, and rotates on edit', () => {
     const updateSpy = vi
       .spyOn(api, 'updateFactoryWorker')
       .mockResolvedValue({ worker: { ...CUSTOM_WORKER, version: 6 } })
@@ -256,13 +214,16 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
       onDone: vi.fn(),
     })
 
-    // Retrying submit twice without editing sends the exact same Idempotency-Key and version
     let formEl: El | undefined
     let nameInput: El | undefined
+    let readonlyNote = ''
     walk(tree, (el) => {
       if (el.type === 'form') formEl = el
       if (el.type === Input && el.props?.name === 'workerName') nameInput = el
+      if (el.type === 'div' && el.props?.['data-slot'] === 'worker-routing-readonly')
+        readonlyNote = collectText(el)
     })
+    expect(readonlyNote).toContain('Inherited · Content-only')
     expect(formEl).toBeDefined()
     const submit = formEl!.props!.onSubmit as (e: { preventDefault: () => void }) => void
     submit({ preventDefault: vi.fn() })
@@ -270,7 +231,13 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     expect(updateSpy).toHaveBeenCalledTimes(2)
     expect(updateSpy.mock.calls[0][3]).toBe('intent-fixed-1')
     expect(updateSpy.mock.calls[1][3]).toBe('intent-fixed-1')
-    expect(updateSpy.mock.calls[0][2].version).toBe(5)
+    expect(updateSpy.mock.calls[0][2]).toEqual({
+      name: 'Frontend Specialist',
+      description: 'UI & accessibility worker',
+      instructions: 'Follow design tokens',
+      enabled: true,
+      version: 5,
+    })
 
     // Editing any input rotates the Idempotency-Key
     expect(nameInput).toBeDefined()
@@ -279,36 +246,6 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     })
     expect(stateSlots[1].setter).toHaveBeenCalledTimes(1)
     expect(stateSlots[1].setter.mock.calls[0][0]).not.toBe('intent-fixed-1')
-  })
-
-  it('locks conversationMode picker on reviewer and disables device option on eve_factory', () => {
-    const draft = applyWorkerDraftPatch(initialWorkerDraft(null), {
-      name: 'Cloud Reviewer',
-      capabilityRole: 'reviewer',
-      harness: 'eve_factory',
-      place: 'device',
-    })
-    stateOverrides.push(draft, 'intent-2', false)
-
-    const tree = WorkerEditorPanel({
-      scope: 's1',
-      workspaceId: WORKSPACE_ID,
-      worker: null,
-      onDone: vi.fn(),
-    })
-
-    const pickers: El[] = []
-    walk(tree, (el) => {
-      if (el.type === Picker) pickers.push(el)
-    })
-    const modePicker = pickers.find((p) => p.props?.label === 'Conversation mode')
-    expect(modePicker?.props?.disabled).toBe(true)
-    expect(modePicker?.props?.value).toBe('isolated')
-
-    const placePicker = pickers.find((p) => p.props?.label === 'Execution place')
-    const placeItems = placePicker?.props?.items as { id: string; disabled?: boolean }[]
-    expect(placeItems.find((i) => i.id === 'device')?.disabled).toBe(true)
-    expect(placePicker?.props?.value).toBe('cloud')
   })
 
   it('renders Notice with retry on API error instead of fake empty worker list', () => {

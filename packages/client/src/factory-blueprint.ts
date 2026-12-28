@@ -138,10 +138,10 @@ export type FactoryWorkerRoutingInput = {
 export type FactoryWorkerCreateInput = {
   name: string
   description?: string
-  capabilityRole: WorkerCapabilityRole
+  capabilityRole?: WorkerCapabilityRole
   stageIds?: string[]
-  conversationMode: WorkerConversationMode
-  routing: FactoryWorkerRoutingInput
+  conversationMode?: WorkerConversationMode
+  routing?: FactoryWorkerRoutingInput
   instructions?: string
   skills?: string[]
   enabled?: boolean
