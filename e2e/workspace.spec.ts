@@ -169,6 +169,8 @@ async function mockWorkspace(
     withExtraBot?: boolean
     linearEnabled?: boolean
     threadStatus?: string
+    factoryFlow?: object
+    chunks?: object[]
   },
 ) {
   const team = teamWorkspace
@@ -376,6 +378,7 @@ async function mockWorkspace(
           threadId: id,
           issueId: null,
           factoryTaskId: null,
+          factoryFlow: options?.factoryFlow,
           latestRunId: continuation?.id ?? directoryId,
           continuation,
           detail: { name: '校对文档' },
@@ -385,7 +388,7 @@ async function mockWorkspace(
           replyAvailable: true,
           prompt: options?.prompt ?? '检查文档内容',
         },
-        chunks: [],
+        chunks: options?.chunks ?? [],
         chunksAppend: false,
         chunkCursor: null,
         messages: [],
@@ -2231,34 +2234,49 @@ test('Capy grouped L2/L3 Settings has strictly wired sections, clean search & mo
   await accessible(page)
 })
 
-test('Warp Factory bar shows only evidenced stages (never fabricating review) for PR handoff vs Q&A', async ({
-  page,
-}) => {
-  await mockWorkspace(page)
-  await page.setViewportSize({ width: 1440, height: 900 })
+test('Factory uses only the current turn, even with a read tool and a historical PR', async ({ page }) => {
+  const options = {
+    factoryFlow: { stage: 'triage', stages: ['triage'], workStatus: 'working' } as object,
+    chunks: [
+      {
+        at: { $mikka: 'date', value: '2026-12-25T15:00:05.000Z' },
+        chunk: { type: 'tool-input-start', toolName: 'read_file' },
+      },
+    ],
+  }
+  const { actions } = await mockWorkspace(page, true, undefined, options)
+  await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/?view=thread%3A' + id)
   const bar = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(bar).toHaveAttribute('data-outcome', 'delivery')
-  await expect(bar).toHaveAttribute('data-stage', 'handoff')
-  await expect(bar).toContainText('交给你')
-  await expect(bar.getByRole('link', { name: '查看 PR 并合并' })).toHaveAttribute('data-variant', 'primary')
-  await expect(bar).not.toContainText('方案')
-  await expect(bar).not.toContainText('审阅')
-
-  // Q&A thread (no tools, no PRs) skips spec/implement/review directly from 分诊 -> 完成
-  await page.route('**/mikka/api/rpc', (route) => {
-    if (route.request().postDataJSON().action !== 'agents.listThreadPulls') return route.fallback()
-    return route.fulfill({ json: { version: 1, ok: true, result: [] } })
-  })
+  await expect(bar).toHaveAttribute('data-source', 'server')
+  await expect(bar).toHaveAttribute('data-stage', 'triage')
+  await expect(bar.locator('li')).toHaveCount(1)
+  await expect(bar.getByRole('link')).toHaveCount(0)
+  await expect(bar).not.toContainText('快速问答')
+  options.factoryFlow = {
+    stage: 'completed',
+    stages: ['triage', 'completed'],
+    completion: 'answered',
+    workStatus: 'done',
+  }
   await page.reload()
   await expect(bar).toHaveAttribute('data-outcome', 'answer')
   await expect(bar).toHaveAttribute('data-stage', 'completed')
   await expect(bar).toContainText('快速问答')
-  await expect(bar).toContainText('分诊')
-  await expect(bar).toContainText('完成')
-  await expect(bar).not.toContainText('实现')
-  await expect(bar).not.toContainText('审阅')
+  await expect(bar.locator('li')).toHaveText(['分诊', '→完成'])
+  await expect(bar.getByRole('link')).toHaveCount(0)
+  expect(actions).not.toContain('agents.listThreadPulls')
   await accessible(page)
+  await button(page, '线程上下文').click()
+  await expect(page.getByRole('link', { name: '修订' })).toBeVisible()
+  await expect(bar).toHaveAttribute('data-outcome', 'answer')
+  await expect(bar.getByRole('link')).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  options.factoryFlow = { stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' }
+  await page.reload()
+  await expect(bar).toHaveAttribute('data-stage', 'cancelled')
+  await expect(bar).not.toContainText(/完成|快速问答|实现|审阅/)
+  await expect(bar.getByRole('link')).toHaveCount(0)
 })
 
 test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal enforces scroll containment and :user-invalid validation', async ({

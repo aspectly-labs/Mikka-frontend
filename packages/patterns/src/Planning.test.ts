@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import { beforeAll, describe, expect, it } from 'vitest'
 import type { IssueThread, Schedule, TaskPresentationView } from '@mikka/client'
 import {
   AutomationStatusBadge,
@@ -126,6 +127,9 @@ function makeThread(overrides: Partial<IssueThread> = {}): IssueThread {
   }
 }
 
+beforeAll(async () => {
+  await i18n.changeLanguage('zh-CN')
+})
 describe('Tasks L2 filtering & state resolution', () => {
   it('filters tasks by search query (title & identifier), status category, and priority', () => {
     const tasks = [

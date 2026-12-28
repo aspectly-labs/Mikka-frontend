@@ -61,9 +61,8 @@ function useWorkThreadData(threadId: string, scope: string) {
     queryFn: ({ signal }) => api.thread(threadId, client.getQueryData<Detail>(key), signal),
   })
   const view = history.data
-  const { issueId, factoryTaskId, projection } = useThreadFactory(
+  const { issueId, factoryTaskId, ...projection } = useThreadFactory(
     scope,
-    threadId,
     history.error ? undefined : view?.thread,
     'screen',
   )
@@ -321,9 +320,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <FactoryFlowBar
-        view={view}
-        pulls={projection.pulls}
-        pullsState={projection.pullsState}
+        flow={projection.flow}
         serverFlow={projection.serverFlow}
         scope={scope}
         onMutated={invalidateFactory}

@@ -1,113 +1,56 @@
+import { useTranslation } from 'react-i18next'
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Detail, type FactoryActivityData } from '@mikka/client'
-import { useThreadFactory } from './FactoryFlow'
+import { StagePill, useThreadFactory } from './FactoryFlow'
 import { History } from 'lucide-react'
 import { Notice } from './controls'
-import {
-  factoryStageLabel,
-  projectWarpFactory,
-  stageLabels,
-  type FactoryProjection,
-} from './FactoryProjection'
+import { resolveStageState, stageLabels } from './FactoryProjection'
 import { InspectorPullsSection } from './InspectorPullsTab'
 
-const ACTIVITY_STAGE_LABELS: Record<string, string> = {
+const ACTIVITY_STAGE_LABELS = {
   ...stageLabels,
-  clarify: '澄清',
-  execute: '实现',
-  approval: '验收',
-  publish: '发布',
-  monitor: '监控',
-}
+  clarify: 'Clarify',
+  execute: 'Implement',
+  approval: 'Approval',
+  publish: 'Publish',
+  monitor: 'Monitor',
+} as const
 
-const ACTIVITY_STATUS_LABELS: Record<string, string> = {
-  pending: '等待中',
-  running: '进行中',
-  waiting: '等待回应',
-  passed: '已通过',
-  failed: '失败',
-  blocked: '阻塞',
-  cancelled: '已取消',
-  revoked: '已撤销',
-}
+const ACTIVITY_STATUS_LABELS = {
+  pending: 'Pending',
+  running: 'In progress',
+  waiting: 'Awaiting reply',
+  passed: 'Passed',
+  failed: 'Failed',
+  blocked: 'Blocked',
+  cancelled: 'Cancelled',
+  revoked: 'Revoked',
+} as const
 
-const EVIDENCE_KIND_LABELS: Record<string, string> = {
-  plan: '方案文档',
-  acceptance: '验收报告',
-  document: '文档',
-  image: '截图',
-  video: '录屏',
-  pull_request: '拉取请求',
-}
-
-function formatActivityTime(iso?: string | null): string {
-  if (!iso) return ''
-  const parsed = new Date(iso)
-  if (Number.isNaN(parsed.getTime())) return ''
-  const month = String(parsed.getMonth() + 1).padStart(2, '0')
-  const day = String(parsed.getDate()).padStart(2, '0')
-  const hour = String(parsed.getHours()).padStart(2, '0')
-  const minute = String(parsed.getMinutes()).padStart(2, '0')
-  return month + '-' + day + ' ' + hour + ':' + minute
-}
-
-function StageBadge({ flow }: { flow: FactoryProjection }) {
-  const { stage, working, needsYou, needsYouKind } = flow
-  if (!stage) return null
-  const label = factoryStageLabel(stage)
-  if (stage === 'cancelled' || needsYouKind === 'failed')
-    return (
-      <span
-        data-slot="inspector-stage-badge"
-        className="inline-flex items-center rounded-md border bg-card px-2 py-0.5 text-xs font-medium text-destructive"
-      >
-        {label}
-      </span>
-    )
-  if (needsYou)
-    return (
-      <span
-        data-slot="inspector-stage-badge"
-        className="inline-flex items-center rounded-md border bg-card px-2 py-0.5 text-xs font-medium text-status-attention"
-      >
-        {label}
-      </span>
-    )
-  if (working)
-    return (
-      <span
-        data-slot="inspector-stage-badge"
-        className="inline-flex items-center rounded-md border bg-card px-2 py-0.5 text-xs font-medium text-status-working"
-      >
-        {label}
-      </span>
-    )
-  if (stage === 'completed')
-    return (
-      <span
-        data-slot="inspector-stage-badge"
-        className="inline-flex items-center rounded-md border bg-card px-2 py-0.5 text-xs font-medium text-status-success"
-      >
-        {label}
-      </span>
-    )
-  return (
-    <span
-      data-slot="inspector-stage-badge"
-      className="inline-flex items-center rounded-md border bg-card px-2 py-0.5 text-xs font-medium text-foreground"
-    >
-      {label}
-    </span>
-  )
-}
+const EVIDENCE_KIND_LABELS = {
+  plan: 'Plan document',
+  acceptance: 'Acceptance report',
+  document: 'Document',
+  image: 'Screenshot',
+  video: 'Recording',
+  pull_request: 'Pull request',
+} as const
 
 function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }) {
+  const { t, i18n } = useTranslation('factory')
+  const date = new Intl.DateTimeFormat(i18n.language, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
   const entries = useMemo(() => {
     const records = activity.events.length ? activity.events : activity.timeline.attempts
     return records.map((entry) => {
       if ('evidenceKind' in entry) {
-        const kind = EVIDENCE_KIND_LABELS[entry.evidenceKind] ?? entry.evidenceKind
+        const kindKey = EVIDENCE_KIND_LABELS[entry.evidenceKind as keyof typeof EVIDENCE_KIND_LABELS]
+        const kind = kindKey ? t(kindKey) : entry.evidenceKind
         return {
           id: entry.id,
           title: entry.title ? kind + ' · ' + entry.title : kind,
@@ -115,8 +58,10 @@ function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }
           tone: 'success' as const,
         }
       }
-      const stage = ACTIVITY_STAGE_LABELS[entry.stage] ?? entry.stage
-      const status = ACTIVITY_STATUS_LABELS[entry.status] ?? entry.status
+      const stageKey = ACTIVITY_STAGE_LABELS[entry.stage as keyof typeof ACTIVITY_STAGE_LABELS]
+      const stage = stageKey ? t(stageKey) : entry.stage
+      const statusKey = ACTIVITY_STATUS_LABELS[entry.status as keyof typeof ACTIVITY_STATUS_LABELS]
+      const status = statusKey ? t(statusKey) : entry.status
       return {
         id: entry.id,
         title: stage + ' · ' + (('title' in entry && entry.title) || status),
@@ -131,9 +76,9 @@ function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }
                 : ('working' as const),
       }
     })
-  }, [activity])
+  }, [activity, t])
 
-  if (!entries.length) return <p className="text-xs text-muted-foreground">暂无阶段流转记录</p>
+  if (!entries.length) return <p className="text-xs text-muted-foreground">{t('No stage history yet')}</p>
   return (
     <ol data-slot="factory-activity-timeline" className="flex flex-col gap-2 border-l pl-3">
       {entries.map((entry) => (
@@ -152,7 +97,7 @@ function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }
           </div>
           {entry.at && (
             <time dateTime={entry.at} className="shrink-0 tabular-nums text-muted-foreground">
-              {formatActivityTime(entry.at)}
+              {date.format(new Date(entry.at))}
             </time>
           )}
         </li>
@@ -170,43 +115,59 @@ export function InspectorOverviewTab({
   threadId: string
   history: Detail
 }) {
+  const { t } = useTranslation('factory')
   const owned = history.thread.ownedByCurrentUser
-  const { factoryTaskId, pulls, projection } = useThreadFactory(scope, threadId, history.thread, 'inspector')
+  const { factoryTaskId, serverFlow, flow } = useThreadFactory(scope, history.thread, 'inspector')
+  const pulls = useQuery({
+    queryKey: [scope, 'pulls', threadId],
+    queryFn: ({ signal }) => api.pulls(threadId, signal),
+    enabled: owned,
+    refetchOnMount: false,
+  })
   const activityQuery = useQuery({
     queryKey: [scope, 'factoryActivity', factoryTaskId],
     queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
-    enabled: !!projection.serverFlow,
+    enabled: !!serverFlow,
     retry: false,
   })
-  const flow = projectWarpFactory(history, projection.pulls, projection.pullsState, projection.serverFlow)
+  const toolCount = history.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
 
   return (
     <div data-slot="inspector-overview" className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
-        <h2 className="font-semibold wrap-anywhere">{history.thread.detail.name || '工作线程'}</h2>
+        <h2 className="font-semibold wrap-anywhere">{history.thread.detail.name || t('Thread')}</h2>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <StageBadge flow={flow} />
+          {flow.stage && (
+            <span data-slot="inspector-stage-badge" className="inline-flex">
+              <StagePill
+                stage={flow.stage}
+                current
+                state={resolveStageState(flow.stage, flow)}
+                failed={flow.needsYouKind === 'failed'}
+              />
+            </span>
+          )}
           {flow.needsYou && <span>{flow.needsYou}</span>}
-          {flow.toolCount > 0 && <span>工具调用 {flow.toolCount} 次</span>}
+          {toolCount > 0 && <span>{t('{{count, number}} tool calls', { count: toolCount })}</span>}
         </div>
       </div>
-      {projection.serverFlow && (
+      {serverFlow && (
         <section className="flex flex-col gap-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
             <History aria-hidden="true" />
-            <h3>Warp Factory 动态</h3>
+            <h3>{t('Factory activity')}</h3>
           </div>
           <Notice error={activityQuery.error} retry={activityQuery.refetch} />
           {activityQuery.isPending && (
             <p role="status" className="text-xs text-muted-foreground">
-              正在加载流程记录…
+              {t('Loading activity…')}
             </p>
           )}
           {!activityQuery.error && activityQuery.data && (
             <FactoryActivityTimeline activity={activityQuery.data} />
           )}
           {!activityQuery.error && activityQuery.data === null && (
-            <p className="text-xs text-muted-foreground">暂无流程动态</p>
+            <p className="text-xs text-muted-foreground">{t('No activity yet')}</p>
           )}
         </section>
       )}

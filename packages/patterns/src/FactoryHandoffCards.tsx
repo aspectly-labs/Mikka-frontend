@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, ApiError, type FactoryBinding, type FactoryPendingQuestion } from '@mikka/client'
@@ -13,6 +14,7 @@ function SpecReviewHandoff({
   handoff: Extract<FactoryHandoffAction, { kind: 'spec_review' }>
   onMutated?: () => Promise<void> | void
 }) {
+  const { t } = useTranslation('factory')
   const intents = useIntentKey()
   const intent = 'approve_spec:' + handoff.taskId + ':' + handoff.revision
   const approve = useMutation({
@@ -32,11 +34,11 @@ function SpecReviewHandoff({
   return (
     <div data-slot="factory-handoff" data-handoff-kind="spec_review" className="factory-handoff">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs">
-        <span className="truncate font-medium text-foreground">实现方案已生成，批准后将开始执行</span>
+        <span className="truncate font-medium text-foreground">{t('Approve the plan to start work')}</span>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <Button variant="primary" disabled={approve.isPending} onClick={() => approve.mutate()}>
-          {approve.isPending ? '正在批准…' : '批准方案'}
+          {approve.isPending ? t('Approving…') : t('Approve plan')}
         </Button>
       </div>
       {approve.error && (
@@ -57,6 +59,7 @@ function QuestionHandoff({
   handoff: Extract<FactoryHandoffAction, { kind: 'question' }>
   onMutated?: () => Promise<void> | void
 }) {
+  const { t } = useTranslation('factory')
   const query = useQuery({
     queryKey: [scope, 'factoryQuestions', taskId],
     queryFn: ({ signal }) => api.factoryPendingQuestions(taskId, signal),
@@ -67,7 +70,7 @@ function QuestionHandoff({
     return (
       <div data-slot="factory-handoff" data-handoff-kind="question" className="factory-handoff">
         <span role="status" className="text-xs text-muted-foreground">
-          正在加载待回复问题…
+          {t('Loading questions…')}
         </span>
       </div>
     )
@@ -101,6 +104,7 @@ function QuestionForm({
   question: FactoryPendingQuestion
   onMutated?: () => Promise<void> | void
 }) {
+  const { t } = useTranslation('factory')
   const intents = useIntentKey()
   const [draftAnswer, setDraftAnswer] = useState('')
   const { questionId, reference, options } = question
@@ -151,14 +155,14 @@ function QuestionForm({
                 setDraftAnswer(event.currentTarget.value)
                 if (answer.error) answer.reset()
               }}
-              placeholder="输入回复内容…"
-              aria-label="回复问题"
+              placeholder={t('Write your reply…')}
+              aria-label={t('Answer question')}
               maxLength={4000}
               disabled={answer.isPending}
             />
           </div>
           <Button type="submit" variant="primary" disabled={answer.isPending || !draftAnswer.trim()}>
-            {answer.isPending ? '正在提交…' : '提交回复'}
+            {answer.isPending ? t('Submitting…') : t('Submit reply')}
           </Button>
         </form>
         {answer.error && (
@@ -181,6 +185,7 @@ function ApprovalHandoff({
   handoff: Extract<FactoryHandoffAction, { kind: 'pr_review' }>
   onMutated?: () => Promise<void> | void
 }) {
+  const { t } = useTranslation('factory')
   const intents = useIntentKey()
   const shouldLoadEvidence = !handoff.pullUrl
   const evidence = useQuery({
@@ -207,7 +212,7 @@ function ApprovalHandoff({
     return (
       <div data-slot="factory-handoff" data-handoff-kind="pr_review" className="factory-handoff">
         <span role="status" className="text-xs text-muted-foreground">
-          正在加载验收信息…
+          {t('Loading details…')}
         </span>
       </div>
     )
@@ -222,9 +227,9 @@ function ApprovalHandoff({
       return (
         <div data-slot="factory-handoff" data-handoff-kind="pr_review" className="factory-handoff">
           <span role="status" className="text-xs text-muted-foreground">
-            正在等待发布确认，稍后可刷新查看最新状态
+            {t('Waiting for publication. Refresh to check the latest status.')}
           </span>
-          <Button onClick={() => void evidence.refetch()}>刷新</Button>
+          <Button onClick={() => void evidence.refetch()}>{t('Refresh')}</Button>
         </div>
       )
     }
@@ -241,12 +246,12 @@ function ApprovalHandoff({
 
   const candidateKind = current?.manifest.candidate.kind
   const isDeliverable = handoff.deliverable || candidateKind === 'report' || candidateKind === 'deliverable'
-  const verdictText = handoff.reviewVerdict ? reviewVerdictLabels[handoff.reviewVerdict] : undefined
+  const verdictText = handoff.reviewVerdict ? t(reviewVerdictLabels[handoff.reviewVerdict]) : undefined
   const summaryText = handoff.pullUrl
-    ? 'PR 已就绪，请审阅并合并'
+    ? t('The PR is ready to review and merge')
     : isDeliverable
-      ? '交付物已就绪，请确认验收'
-      : '代码改动已就绪，请确认验收'
+      ? t('The deliverable is ready for acceptance')
+      : t('The changes are ready for acceptance')
 
   return (
     <div data-slot="factory-handoff" data-handoff-kind="pr_review" className="factory-handoff">
@@ -263,13 +268,13 @@ function ApprovalHandoff({
             data-variant="primary"
             className="btn text-xs"
           >
-            查看 PR 并合并
+            {t('Review and merge PR')}
             <ExternalLink aria-hidden="true" />
           </a>
         )}
         {binding && (
           <Button variant="primary" disabled={accept.isPending} onClick={() => accept.mutate(binding)}>
-            {accept.isPending ? '正在确认…' : '确认验收'}
+            {accept.isPending ? t('Accepting…') : t('Accept')}
           </Button>
         )}
       </div>

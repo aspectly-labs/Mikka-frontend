@@ -1,11 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Detail, FactoryFlowData, Pull } from '@mikka/client'
+import { i18n } from '@mikka/i18n'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FactoryFlowData } from '@mikka/client'
 
 const recordedEffects: { fn: () => void; deps: unknown[] | undefined }[] = []
 const recordedSetters: ReturnType<typeof vi.fn>[] = []
 let nextStateOverride: unknown
 let hasStateOverride = false
 
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({ t: i18n.getFixedT('zh-CN', ns), i18n }),
+}))
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>()
   return {
@@ -26,10 +30,8 @@ vi.mock('react', async (importOriginal) => {
 
 import { BotFactoryStrip, FactoryFlowBar, scrollActiveStageIntoView } from './FactoryFlow'
 import {
-  computeSkippedStages,
   factoryCompletionLabel,
   factoryStageLabel,
-  hasSkippedStagesBetween,
   projectBotFactory,
   projectWarpFactory,
   resolveFactoryHandoff,
@@ -41,47 +43,6 @@ beforeEach(() => {
   recordedSetters.length = 0
   hasStateOverride = false
 })
-
-function makeDetail(status: string, tools: string[] = []): Detail {
-  const id = crypto.randomUUID()
-  return {
-    thread: {
-      id,
-      threadId: id,
-      issueId: null,
-      factoryTaskId: null,
-      latestRunId: id,
-      prompt: '帮我确认一下实现方案',
-      status,
-      stopping: false,
-      ownedByCurrentUser: true,
-      replyAvailable: true,
-      detail: { name: '测试线程' },
-    },
-    chunks: tools.map((toolName, i) => ({
-      at: `2026-12-25T00:00:0${i}Z`,
-      chunk: { type: 'tool-input-start', toolName },
-    })),
-    chunksAppend: false,
-    chunkCursor: null,
-    messages: [],
-    historyPage: { chain: id, before: null, count: tools.length, latest: null, append: false },
-  }
-}
-
-function makePull(state: Pull['state']): Pull {
-  return {
-    repo: 'aspectly-labs/Mikka-frontend',
-    number: 15,
-    runId: crypto.randomUUID(),
-    url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/15',
-    title: 'Capy L2/L3 menus',
-    state,
-    headSha: 'a'.repeat(40),
-    autoMerge: false,
-    mergeIntentState: null,
-  }
-}
 
 function makeServerFlow(overrides: Partial<FactoryFlowData> = {}): FactoryFlowData {
   return {
@@ -139,118 +100,57 @@ function collectText(node: unknown): string {
   return collectText(el.props?.children)
 }
 
-describe('projectWarpFactory (fallback projection)', () => {
-  it('converges simple Q&A directly from triage to completed, skipping spec/implement/review/handoff', () => {
-    const flow = projectWarpFactory(makeDetail('succeeded'), [], 'ready')
-    expect(flow.outcome).toBe('answer')
-    expect(flow.stage).toBe('completed')
-    expect(flow.stages).toEqual(['triage', 'completed'])
-    expect(flow.skippedStages).toEqual(['spec', 'implement', 'review', 'handoff'])
-    expect(flow.stages).not.toContain('spec')
-    expect(flow.stages).not.toContain('implement')
-    expect(flow.stages).not.toContain('review')
-  })
-
-  it('keeps stopped standalone work out of completed answers and deliveries', () => {
-    for (const tools of [[], ['edit_file']]) {
-      const view = makeDetail('stopped', tools)
-      const flow = projectWarpFactory(view, [])
-      expect(flow.stage).toBe(tools.length ? 'implement' : 'triage')
-      expect(flow.needsYou).toBe('已停止')
-      expect(flow.needsYouKind).toBe('stopped')
-      expect(flow.outcome).not.toBe('answer')
-      expect(flow.stages).not.toContain('completed')
-      const text = collectText(FactoryFlowBar({ view, pulls: [], pullsState: 'ready' }))
-      expect(text.match(/已停止/g)).toHaveLength(1)
-      expect(text).not.toMatch(/已取消|需要你/)
-    }
-  })
-
-  it.each([
-    ['stopped', 'waiting', ['triage', 'handoff'], '等待回应'],
-    ['stopped', 'resuming', ['triage'], '已停止'],
-    ['cancelled', 'waiting', ['triage', 'cancelled'], undefined],
-    ['cancelled', null, ['triage', 'cancelled'], undefined],
-  ] as const)('projects %s with question %s', (status, question, stages, needsYou) => {
-    const view = makeDetail(status)
-    view.thread.question = question
-    const flow = projectWarpFactory(view, [])
-    expect(flow.stages).toEqual(stages)
-    expect(flow.stage).toBe(stages.at(-1))
-    expect(flow.needsYou).toBe(needsYou)
-  })
-
-  it.each(['succeeded', 'stopped', 'cancelled'])('waits for bound flow after %s', (status) => {
-    const view = makeDetail(status)
-    view.thread.factoryTaskId = crypto.randomUUID()
-    for (const serverFlow of [undefined, null]) {
-      for (const pulls of [[], [makePull('merged')], [makePull('open')]]) {
-        const flow = projectWarpFactory(view, pulls, 'ready', serverFlow)
-        expect(flow.stage).toBeNull()
-        expect(flow.stages).toEqual([])
-        expect(flow.outcome).toBe(serverFlow === undefined ? 'pending' : 'unknown')
-        expect(flow.needsYou).toBeUndefined()
-        expect(flow.pullUrl).toBeUndefined()
-      }
-    }
-  })
-
-  it('never flashes answer while pulls are loading or unavailable on non-owned threads', () => {
-    expect(projectWarpFactory(makeDetail('succeeded'), undefined, 'loading').outcome).toBe('pending')
-    expect(projectWarpFactory(makeDetail('succeeded', ['edit_file']), null).stage).toBe('implement')
-    expect(projectWarpFactory(makeDetail('unknown'), []).stages).not.toContain('completed')
-    expect(projectWarpFactory(makeDetail('succeeded'), null, 'unavailable').outcome).toBe('unknown')
-    expect(projectWarpFactory(makeDetail('failed'), [], 'ready')).toMatchObject({
-      outcome: 'unknown',
-      needsYou: '执行失败',
-      needsYouKind: 'failed',
-      skippedStages: [],
+const answered = {
+  stage: 'completed',
+  stages: ['triage', 'completed'],
+  workStatus: 'done',
+  completion: 'answered',
+} satisfies NonNullable<import('@mikka/client').Detail['thread']['factoryFlow']>
+beforeAll(async () => {
+  await i18n.changeLanguage('zh-CN')
+})
+describe('Factory conversation turns', () => {
+  it('uses the reported stages without fabricating a task or a delivery', () => {
+    expect(projectWarpFactory(answered)).toMatchObject({
+      source: 'server',
+      outcome: 'answer',
+      stage: 'completed',
+      stages: ['triage', 'completed'],
+      working: false,
     })
+    expect(projectWarpFactory({ stage: 'triage', stages: ['triage'], workStatus: 'working' })).toMatchObject({
+      stage: 'triage',
+      outcome: 'pending',
+      working: true,
+    })
+    expect(
+      projectWarpFactory({
+        stage: 'completed',
+        stages: ['triage', 'implement', 'completed'],
+        workStatus: 'done',
+      }),
+    ).toMatchObject({ outcome: 'delivery', working: false })
   })
-
-  it('surfaces handoff and PR CTA without fabricating an unverified review stage', () => {
-    const flow = projectWarpFactory(makeDetail('succeeded', ['edit_file']), [makePull('open')], 'ready')
-    expect(flow.outcome).toBe('delivery')
-    expect(flow.stage).toBe('handoff')
-    expect(flow.stages).toEqual(['triage', 'implement', 'handoff'])
-    expect(flow.skippedStages).toEqual(['spec', 'review'])
-    expect(flow.stages).not.toContain('review')
-    expect(flow.needsYou).toBe('PR 待审')
-    expect(flow.pullUrl).toBe('https://github.com/aspectly-labs/Mikka-frontend/pull/15')
+  it('does not turn a missing status, cancelled turn or a failure into an answer', () => {
+    expect(projectWarpFactory(null)).toMatchObject({ outcome: 'unknown', stage: null, stages: [] })
+    expect(projectWarpFactory(undefined)).toMatchObject({ outcome: 'pending', stage: null, stages: [] })
+    const stopped = projectWarpFactory({
+      stage: 'cancelled',
+      stages: ['triage', 'cancelled'],
+      workStatus: 'done',
+    })
+    expect(stopped).toMatchObject({ stage: 'cancelled', outcome: 'unknown', working: false })
+    expect(stopped.completion).toBeUndefined()
+    const failed = projectWarpFactory({
+      stage: 'triage',
+      stages: ['triage'],
+      workStatus: 'blocked',
+      needsYou: { kind: 'failed', since: '2026-12-25T07:05:00Z' },
+    })
+    expect(failed).toMatchObject({ stage: 'triage', needsYouKind: 'failed', working: false })
+    expect(failed.completion).toBeUndefined()
   })
-
-  it('distinguishes closed-unmerged PRs from merged completion', () => {
-    const closed = projectWarpFactory(makeDetail('succeeded', ['edit_file']), [makePull('closed')], 'ready')
-    expect(closed.stage).toBe('handoff')
-    expect(closed.needsYou).toBe('PR 已关闭')
-    expect(closed.stages).not.toContain('completed')
-
-    const merged = projectWarpFactory(makeDetail('succeeded', ['run_tests']), [makePull('merged')], 'ready')
-    expect(merged.stage).toBe('completed')
-    expect(merged.stages).toEqual(['triage', 'implement', 'handoff', 'completed'])
-    expect(merged.skippedStages).toEqual(['spec', 'review'])
-    expect(merged.needsYou).toBeUndefined()
-  })
-
-  it('treats waiting threads honestly as handoff requiring user response rather than completed Q&A', () => {
-    const waitingQa = projectWarpFactory(makeDetail('waiting'), [], 'ready')
-    expect(waitingQa.stage).toBe('handoff')
-    expect(waitingQa.needsYou).toBe('等待回应')
-    expect(waitingQa.stages).toEqual(['triage', 'handoff'])
-    expect(waitingQa.skippedStages).toEqual(['spec', 'implement', 'review'])
-
-    const waitingDelivery = projectWarpFactory(makeDetail('waiting_input', ['edit_file']), [], 'ready')
-    expect(waitingDelivery.outcome).toBe('delivery')
-    expect(waitingDelivery.stage).toBe('handoff')
-    expect(waitingDelivery.needsYou).toBe('等待回应')
-    expect(waitingDelivery.stages).toEqual(['triage', 'implement', 'handoff'])
-    expect(waitingDelivery.skippedStages).toEqual(['spec', 'review'])
-  })
-
-  it('computes skipped stage connectors and deterministic stage states cleanly', () => {
-    expect(computeSkippedStages(['triage', 'implement', 'completed'])).toEqual(['spec', 'review', 'handoff'])
-    expect(hasSkippedStagesBetween('triage', 'completed')).toBe(true)
-    expect(hasSkippedStagesBetween('handoff', 'completed')).toBe(false)
+  it('distinguishes active, completed, attention and cancelled stages', () => {
     expect(resolveStageState('triage', { stage: 'implement', working: true })).toBe('done')
     expect(resolveStageState('implement', { stage: 'implement', working: true })).toBe('active')
     expect(resolveStageState('handoff', { stage: 'handoff', needsYou: 'PR 待审', working: false })).toBe(
@@ -268,12 +168,11 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       workStatus: 'needs_you',
       needsYou: { kind: 'spec_review', since: '2026-12-25T07:00:00Z' },
     })
-    const flow = projectWarpFactory(makeDetail('succeeded'), [], 'ready', serverFlow)
+    const flow = projectWarpFactory(serverFlow)
     expect(flow.source).toBe('server')
     expect(flow.outcome).toBe('delivery')
     expect(flow.stage).toBe('spec')
     expect(flow.stages).toEqual(['triage', 'spec'])
-    expect(flow.skippedStages).toEqual([])
     expect(flow.needsYou).toBe('方案待审')
     expect(flow.needsYouKind).toBe('spec_review')
     expect(flow.working).toBe(false)
@@ -298,28 +197,26 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
         summary: null,
       },
     })
-    const flow = projectWarpFactory(makeDetail('running', ['edit_file']), [], 'ready', serverFlow)
+    const flow = projectWarpFactory(serverFlow)
     expect(flow.outcome).toBe('delivery')
     expect(flow.stage).toBe('review')
     expect(flow.stages).toEqual(['triage', 'spec', 'implement', 'review'])
-    expect(flow.skippedStages).toEqual([])
     expect(flow.working).toBe(true)
     expect(flow.reviewVerdict).toBe('passed')
     expect(resolveFactoryHandoff(serverFlow, flow)).toBeNull()
   })
 
-  it('projects answered, merged, and accepted completions accurately with skipped stages', () => {
+  it('projects answered, merged, and accepted completions accurately from actual stages', () => {
     const answeredFlow = makeServerFlow({
       stage: 'completed',
       stages: ['triage', 'completed'],
       workStatus: 'done',
       completion: 'answered',
     })
-    const answered = projectWarpFactory(makeDetail('succeeded'), [], 'ready', answeredFlow)
+    const answered = projectWarpFactory(answeredFlow)
     expect(answered.outcome).toBe('answer')
     expect(answered.stage).toBe('completed')
     expect(answered.completion).toBe('answered')
-    expect(answered.skippedStages).toEqual(['spec', 'implement', 'review', 'handoff'])
     expect(factoryCompletionLabel('answered')).toBe('快速问答')
 
     const mergedFlow = makeServerFlow({
@@ -329,11 +226,10 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       completion: 'merged',
       pullRequest: { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/99', state: 'merged' },
     })
-    const merged = projectWarpFactory(makeDetail('succeeded', ['edit_file']), [], 'ready', mergedFlow)
+    const merged = projectWarpFactory(mergedFlow)
     expect(merged.outcome).toBe('delivery')
     expect(merged.stage).toBe('completed')
     expect(merged.completion).toBe('merged')
-    expect(merged.skippedStages).toEqual(['spec'])
     expect(merged.pullUrl).toBeUndefined()
     expect(factoryCompletionLabel('merged')).toBe('已合并')
 
@@ -343,10 +239,9 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       workStatus: 'done',
       completion: 'accepted',
     })
-    const accepted = projectWarpFactory(makeDetail('succeeded'), [], 'ready', acceptedFlow)
+    const accepted = projectWarpFactory(acceptedFlow)
     expect(accepted.outcome).toBe('delivery')
     expect(accepted.completion).toBe('accepted')
-    expect(accepted.skippedStages).toEqual(['review'])
     expect(factoryCompletionLabel('accepted')).toBe('已验收')
   })
 
@@ -357,10 +252,9 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       workStatus: 'needs_you',
       needsYou: { kind: 'question', since: '2026-12-25T07:05:00Z' },
     })
-    const qProj = projectWarpFactory(makeDetail('waiting', ['read_file']), [], 'ready', qFlow)
+    const qProj = projectWarpFactory(qFlow)
     expect(qProj.needsYou).toBe('等待回应')
     expect(qProj.needsYouKind).toBe('question')
-    expect(qProj.skippedStages).toEqual(['spec'])
     expect(resolveFactoryHandoff(qFlow, qProj)).toEqual({
       kind: 'question',
       taskId: qFlow.id,
@@ -379,7 +273,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
         summary: null,
       },
     })
-    const prProj = projectWarpFactory(makeDetail('succeeded', ['edit_file']), [], 'ready', prFlow)
+    const prProj = projectWarpFactory(prFlow)
     expect(prProj.needsYou).toBe('PR 待审')
     expect(prProj.pullUrl).toBe('https://github.com/aspectly-labs/Mikka-frontend/pull/42')
     expect(resolveFactoryHandoff(prFlow, prProj)).toMatchObject({
@@ -409,12 +303,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
         media: [],
       },
     })
-    const delProj = projectWarpFactory(
-      makeDetail('succeeded', ['write_report']),
-      [],
-      'ready',
-      deliverableFlow,
-    )
+    const delProj = projectWarpFactory(deliverableFlow)
     expect(delProj.needsYou).toBe('等待验收')
     expect(delProj.pullUrl).toBeUndefined()
     expect(resolveFactoryHandoff(deliverableFlow, delProj)).toEqual({
@@ -436,12 +325,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       pullRequest: null,
       acceptance: null,
     })
-    const minimalDelProj = projectWarpFactory(
-      makeDetail('succeeded', ['write_report']),
-      [],
-      'ready',
-      realMinimalDeliverableFlow,
-    )
+    const minimalDelProj = projectWarpFactory(realMinimalDeliverableFlow)
     expect(minimalDelProj.needsYou).toBe('等待验收')
     expect(minimalDelProj.pullUrl).toBeUndefined()
     expect(resolveFactoryHandoff(realMinimalDeliverableFlow, minimalDelProj)).toEqual({
@@ -460,7 +344,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       needsYou: { kind: 'pr_review', since: '2026-12-25T07:14:00Z' },
       pullRequest: { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/43', state: 'closed' },
     })
-    const closedPrProj = projectWarpFactory(makeDetail('succeeded', ['edit_file']), [], 'ready', closedPrFlow)
+    const closedPrProj = projectWarpFactory(closedPrFlow)
     expect(closedPrProj.needsYou).toBe('PR 已关闭')
     expect(closedPrProj.pullUrl).toBeUndefined()
     expect(resolveFactoryHandoff(closedPrFlow, closedPrProj)).toBeNull()
@@ -471,7 +355,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       workStatus: 'blocked',
       needsYou: { kind: 'blocked', since: '2026-12-25T07:15:00Z' },
     })
-    const blockedProj = projectWarpFactory(makeDetail('failed'), [], 'ready', blockedFlow)
+    const blockedProj = projectWarpFactory(blockedFlow)
     expect(blockedProj.needsYou).toBe('已阻塞')
     expect(resolveFactoryHandoff(blockedFlow, blockedProj)).toBeNull()
 
@@ -481,23 +365,21 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       workStatus: 'needs_you',
       needsYou: { kind: 'failed', since: '2026-12-25T07:16:00Z' },
     })
-    const failedProj = projectWarpFactory(makeDetail('failed'), [], 'ready', failedFlow)
+    const failedProj = projectWarpFactory(failedFlow)
     expect(failedProj.needsYou).toBe('执行失败')
     expect(resolveFactoryHandoff(failedFlow, failedProj)).toBeNull()
   })
 })
 
 describe('FactoryFlowBar rendering', () => {
-  it('renders visited-only Q&A progression with skipped connector, aria-current="step", and zero fabricated stage labels', () => {
-    const tree = FactoryFlowBar({ view: makeDetail('succeeded'), pulls: [], pullsState: 'ready' })
+  it('renders visited-only Q&A progression with a direct connector, aria-current="step", and zero fabricated stage labels', () => {
+    const tree = FactoryFlowBar({ flow: projectWarpFactory(answered) })
     const elements: ElementNode[] = []
     walkTree(tree, (el) => elements.push(el))
 
     const root = elements.find((el) => el.props?.['data-slot'] === 'factory-flow-bar')
     expect(root?.props?.['data-outcome']).toBe('answer')
     expect(root?.props?.['data-stage']).toBe('completed')
-    expect(root?.props?.['data-skipped-stages']).toBe('spec,implement,review,handoff')
-    expect(root?.props?.['data-skipped-count']).toBe(4)
 
     const list = elements.find((el) => el.type === 'ol')
     expect(list?.props?.tabIndex).toBe(0)
@@ -514,7 +396,7 @@ describe('FactoryFlowBar rendering', () => {
     expect(items[1].props?.['aria-current']).toBe('step')
 
     const connectors = elements.filter((el) => el.props?.['data-stage-connector'] !== undefined)
-    expect(connectors.map((el) => el.props?.['data-stage-connector'])).toEqual(['skipped'])
+    expect(connectors.map((el) => el.props?.['data-stage-connector'])).toEqual(['direct'])
 
     const text = collectText(tree)
     expect(text).toContain('快速问答')
@@ -527,9 +409,11 @@ describe('FactoryFlowBar rendering', () => {
 
   it('marks active running stage as active and merged handoff->completed connector as direct', () => {
     const runningTree = FactoryFlowBar({
-      view: makeDetail('running', ['edit_file']),
-      pulls: [],
-      pullsState: 'ready',
+      flow: projectWarpFactory({
+        stage: 'implement',
+        stages: ['triage', 'implement'],
+        workStatus: 'working',
+      }),
     })
     const runningItems: ElementNode[] = []
     walkTree(runningTree, (el) => {
@@ -541,9 +425,12 @@ describe('FactoryFlowBar rendering', () => {
     ])
 
     const mergedTree = FactoryFlowBar({
-      view: makeDetail('succeeded', ['edit_file']),
-      pulls: [makePull('merged')],
-      pullsState: 'ready',
+      flow: projectWarpFactory({
+        stage: 'completed',
+        stages: ['triage', 'implement', 'handoff', 'completed'],
+        workStatus: 'done',
+        completion: 'merged',
+      }),
     })
     const connectors: unknown[] = []
     walkTree(mergedTree, (el) => {
@@ -551,7 +438,7 @@ describe('FactoryFlowBar rendering', () => {
         connectors.push(el.props['data-stage-connector'])
       }
     })
-    expect(connectors).toEqual(['skipped', 'skipped', 'direct'])
+    expect(connectors).toEqual(['direct', 'direct', 'direct'])
   })
 
   it('renders real backend serverFlow stages, suppresses redundant top-bar needsYou pill when FactoryHandoff is shown, and keeps needsYou pill for non-handoff states', () => {
@@ -562,9 +449,7 @@ describe('FactoryFlowBar rendering', () => {
       needsYou: { kind: 'spec_review', since: '2026-12-25T07:00:00Z' },
     })
     const specTree = FactoryFlowBar({
-      view: makeDetail('succeeded'),
-      pulls: [],
-      pullsState: 'ready',
+      flow: projectWarpFactory(specFlow),
       serverFlow: specFlow,
     })
     const specElements: ElementNode[] = []
@@ -591,9 +476,7 @@ describe('FactoryFlowBar rendering', () => {
       needsYou: { kind: 'blocked', since: '2026-12-25T07:02:00Z' },
     })
     const blockedTree = FactoryFlowBar({
-      view: makeDetail('failed'),
-      pulls: [],
-      pullsState: 'ready',
+      flow: projectWarpFactory(blockedFlow),
       serverFlow: blockedFlow,
     })
     expect(collectText(blockedTree)).toContain('需要你 · 已阻塞')
@@ -605,9 +488,7 @@ describe('FactoryFlowBar rendering', () => {
       completion: 'merged',
     })
     const mergedTree = FactoryFlowBar({
-      view: makeDetail('succeeded'),
-      pulls: [],
-      pullsState: 'ready',
+      flow: projectWarpFactory(mergedFlow),
       serverFlow: mergedFlow,
     })
     const mergedConnectors: unknown[] = []
@@ -616,7 +497,7 @@ describe('FactoryFlowBar rendering', () => {
         mergedConnectors.push(el.props['data-stage-connector'])
       }
     })
-    expect(mergedConnectors).toEqual(['skipped', 'direct', 'direct', 'direct'])
+    expect(mergedConnectors).toEqual(['direct', 'direct', 'direct', 'direct'])
     expect(collectText(mergedTree)).toContain('审阅')
     expect(collectText(mergedTree)).toContain('已合并')
   })
@@ -630,9 +511,7 @@ describe('FactoryFlowBar rendering', () => {
       pullRequest: { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42', state: 'open' },
     })
     const tree = FactoryFlowBar({
-      view: makeDetail('succeeded', ['edit_file']),
-      pulls: [],
-      pullsState: 'ready',
+      flow: projectWarpFactory(handoffFlow),
       serverFlow: handoffFlow,
     })
     const items: ElementNode[] = []
@@ -678,9 +557,7 @@ describe('FactoryFlowBar rendering', () => {
     nextStateOverride = true
     hasStateOverride = true
     const scrolledTree = FactoryFlowBar({
-      view: makeDetail('succeeded', ['edit_file']),
-      pulls: [],
-      pullsState: 'ready',
+      flow: projectWarpFactory(handoffFlow),
       serverFlow: handoffFlow,
     })
     let scrolledFade: ElementNode | undefined
@@ -723,28 +600,26 @@ describe('BotFactoryStrip convergence', () => {
       outcome: 'answer',
       stage: 'completed',
       stages: ['triage', 'completed'],
-      skippedStages: ['spec', 'implement', 'review', 'handoff'],
       completion: 'answered',
       working: false,
     })
   })
 
-  it('renders compact 快速问答 · 分诊 ⋯→ 完成 convergence strip and active/failed variants', () => {
+  it('renders compact 快速问答 · 分诊 → 完成 convergence strip and active/failed variants', () => {
     const completedTree = BotFactoryStrip({ working: false, failed: false })
     const completedElements: ElementNode[] = []
     walkTree(completedTree, (el) => completedElements.push(el))
     const root = completedElements.find((el) => el.props?.['data-slot'] === 'bot-factory-strip')
     expect(root?.props?.['data-outcome']).toBe('answer')
     expect(root?.props?.['data-stage']).toBe('completed')
-    expect(root?.props?.['data-skipped-stages']).toBe('spec,implement,review,handoff')
     const connectors = completedElements
       .filter((el) => el.props?.['data-stage-connector'] !== undefined)
       .map((el) => el.props?.['data-stage-connector'])
-    expect(connectors).toEqual(['skipped'])
+    expect(connectors).toEqual(['direct'])
     const completedText = collectText(completedTree)
     expect(completedText).toContain('快速问答')
     expect(completedText).toContain('分诊')
-    expect(completedText).toContain('⋯→')
+    expect(completedText).toContain('→')
     expect(completedText).toContain('完成')
     expect(completedText).not.toContain('实现')
 

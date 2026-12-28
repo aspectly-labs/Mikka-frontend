@@ -634,6 +634,12 @@ async function mockWave3Workspace(
                 latestRunId: QA_RUN_ID,
                 issueId: null,
                 factoryTaskId: null,
+                factoryFlow: {
+                  stage: 'completed',
+                  stages: ['triage', 'completed'],
+                  workStatus: 'done',
+                  completion: 'answered',
+                },
                 continuation: null,
                 detail: { name: '快速解释 Diff 视图', agentName: 'Coordinator' },
                 ownedByCurrentUser: true,
@@ -879,7 +885,7 @@ test('revoking task access clears the directory entry and tab title until access
 test('thread handoff drops old Factory state on denial, explicit unlink and loss of ownership', async ({
   page,
 }) => {
-  const { threadAccess } = await mockWave3Workspace(page, {
+  const { threadAccess, getLive, getThreadReads } = await mockWave3Workspace(page, {
     initialFlowMode: 'spec_review',
   })
   const bar = page.locator('[data-slot="factory-flow-bar"]')
@@ -889,6 +895,9 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(bar).toHaveAttribute('data-source', 'server')
   await expect(overview).toContainText('方案待审')
+  // A socket-open refresh must finish before we revoke the grant mid-session.
+  await expect.poll(getLive).toBeDefined()
+  await expect.poll(getThreadReads).toBeGreaterThanOrEqual(2)
   const flow = '**/factory/tasks/' + FACTORY_TASK_ID + '/flow'
   await page.route(flow, (route) => route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }))
   await refresh()
@@ -1000,7 +1009,7 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   errors.assertClean()
 })
 
-test('Wave 3 Test 2: Warp Factory Q&A convergence renders 快速问答 + 分诊 ⋯→ 完成 on both BotChat and zero-tool WorkThread', async ({
+test('Wave 3 Test 2: Warp Factory Q&A convergence renders 快速问答 + 分诊 → 完成 on both BotChat and zero-tool WorkThread', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -1032,7 +1041,7 @@ test('Wave 3 Test 2: Warp Factory Q&A convergence renders 快速问答 + 分诊 
   await expect(botStrip).toHaveAttribute('data-stage', 'completed')
   await expect(botStrip).toContainText('快速问答')
   await expect(botStrip).toContainText('分诊')
-  await expect(botStrip.locator('[data-stage-connector="skipped"]')).toHaveText('⋯→')
+  await expect(botStrip.locator('[data-stage-connector="direct"]')).toHaveText('→')
   await expect(botStrip).toContainText('完成')
   await expect(botStrip).not.toContainText('方案')
   await expect(botStrip).not.toContainText('实现')
@@ -1047,7 +1056,7 @@ test('Wave 3 Test 2: Warp Factory Q&A convergence renders 快速问答 + 分诊 
   await expect(threadBar).toHaveAttribute('data-stage', 'completed')
   await expect(threadBar).toContainText('快速问答')
   await expect(threadBar).toContainText('分诊')
-  await expect(threadBar.locator('[data-stage-connector="skipped"]')).toHaveText('⋯→')
+  await expect(threadBar.locator('[data-stage-connector="direct"]')).toHaveText('→')
   await expect(threadBar).toContainText('完成')
   await expect(threadBar).not.toContainText('实现')
   await expect(threadBar).not.toContainText('审阅')
