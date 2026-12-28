@@ -192,6 +192,19 @@ export function canSaveArtifactDraft(
   return nextTitle !== currentTitle.trim() || draftContent !== currentContent
 }
 
+export type ArtifactDrawerStatus =
+  | null
+  | { kind: 'saved'; version: number }
+  | { kind: 'shared' }
+  | { kind: 'revoked'; revoked: number }
+
+export function formatArtifactStatus(status: ArtifactDrawerStatus): string {
+  if (!status) return ''
+  if (status.kind === 'saved') return formatArtifactSaveStatus(status.version)
+  if (status.kind === 'shared') return i18n.t('Share link created', { ns: 'inspector' })
+  return formatArtifactRevokeStatus(status.revoked)
+}
+
 export type ArtifactDrawerUiState = {
   artifactId: string
   requestedVersion: number | null
@@ -204,7 +217,7 @@ export type ArtifactDrawerUiState = {
   visibility: ArtifactShareVisibility
   createdShare: CreatedArtifactShare | null
   confirmRevoke: boolean
-  statusMessage: string
+  status: ArtifactDrawerStatus
   shareNonce: number
   revokeNonce: number
 }
@@ -237,7 +250,7 @@ export function initialArtifactDrawerState(artifactId: string): ArtifactDrawerUi
     visibility: 'link',
     createdShare: null,
     confirmRevoke: false,
-    statusMessage: '',
+    status: null,
     shareNonce: 0,
     revokeNonce: 0,
   }
@@ -259,7 +272,7 @@ export function artifactDrawerReducer(
         editBaseVersion: action.baseVersion,
         editBaseTitle: action.title,
         editBaseContent: action.content,
-        statusMessage: '',
+        status: null,
         draftTitle: action.title,
         draftContent: action.content,
       }
@@ -275,7 +288,7 @@ export function artifactDrawerReducer(
         editing: false,
         editBaseVersion: null,
         requestedVersion: null,
-        statusMessage: formatArtifactSaveStatus(action.version),
+        status: { kind: 'saved', version: action.version },
       }
     case 'reloadLatest':
       return {
@@ -283,18 +296,18 @@ export function artifactDrawerReducer(
         editing: false,
         editBaseVersion: null,
         requestedVersion: null,
-        statusMessage: '',
+        status: null,
       }
     case 'setVisibility':
       return { ...state, visibility: action.visibility }
     case 'startShare':
-      return { ...state, statusMessage: '' }
+      return { ...state, status: null }
     case 'shared':
       return {
         ...state,
         shareNonce: state.shareNonce + 1,
         createdShare: action.share,
-        statusMessage: i18n.t('Share link created', { ns: 'inspector' }),
+        status: { kind: 'shared' },
       }
     case 'setConfirmRevoke':
       return { ...state, confirmRevoke: action.open }
@@ -304,7 +317,7 @@ export function artifactDrawerReducer(
         revokeNonce: state.revokeNonce + 1,
         createdShare: null,
         confirmRevoke: false,
-        statusMessage: formatArtifactRevokeStatus(action.revoked),
+        status: { kind: 'revoked', revoked: action.revoked },
       }
   }
 }

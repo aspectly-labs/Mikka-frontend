@@ -73,6 +73,11 @@ export function PullRefusalBanner({ error, refusedCode }: { error: unknown; refu
   )
 }
 
+export type PullStatusValue =
+  | null
+  | { key: 'Review submitted' | 'Comment posted' | 'PR status updated' }
+  | { raw: string }
+
 export function useRefusableMutation<TArg, TRes extends { kind: string; code?: string }>(opts: {
   intentFor: (arg: TArg) => string
   run: (arg: TArg, idempotencyKey: string) => Promise<TRes>
@@ -82,7 +87,7 @@ export function useRefusableMutation<TArg, TRes extends { kind: string; code?: s
 }) {
   const intents = useIntentKey()
   const [refusal, setRefusal] = useState<string | null>(null)
-  const [status, setStatus] = useState('')
+  const [statusValue, setStatus] = useState<PullStatusValue>(null)
   const mutation = useMutation({
     mutationFn: (arg: TArg) => opts.run(arg, intents.keyFor(opts.intentFor(arg))),
     onSuccess: (res, arg) => {
@@ -101,13 +106,14 @@ export function useRefusableMutation<TArg, TRes extends { kind: string; code?: s
     if (arg !== undefined) intents.clear(opts.intentFor(arg))
     if (mutation.isError) mutation.reset()
     setRefusal(null)
-    setStatus('')
+    setStatus(null)
   }
   const submit = (arg: TArg) => {
     setRefusal(null)
-    setStatus('')
+    setStatus(null)
     mutation.mutate(arg)
   }
+  const status = !statusValue ? '' : 'raw' in statusValue ? statusValue.raw : ti(statusValue.key)
   return { mutation, refusal, setRefusal, status, setStatus, clear, submit }
 }
 
@@ -161,7 +167,7 @@ export function PullReviewForm({ detail, onMutated }: { detail: PullDetail; onMu
     onAccepted: () => {
       setBody('')
       setPinnedHeadSha(null)
-      review.setStatus(t('Review submitted'))
+      review.setStatus({ key: 'Review submitted' })
     },
     onMutated,
   })

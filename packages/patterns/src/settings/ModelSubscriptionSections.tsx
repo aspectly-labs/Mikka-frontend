@@ -53,7 +53,6 @@ const BLOCK_REASON_KEYS = {
   paused: 'Paused',
   missing: 'Not connected',
   removed: 'Removed',
-  modelGone: 'Model unavailable',
   keyRefused: 'Key rejected',
   balance: 'Insufficient balance',
   providerUnavailable: 'Service unavailable',
@@ -69,9 +68,11 @@ const subStateLabel = (state: string, t: SettingsT) =>
     : t('Status error')
 
 const blockReasonLabel = (reason: string, t: SettingsT) =>
-  Object.hasOwn(BLOCK_REASON_KEYS, reason)
-    ? t(BLOCK_REASON_KEYS[reason as keyof typeof BLOCK_REASON_KEYS])
-    : t('Unavailable')
+  reason === 'modelGone'
+    ? t('Model unavailable', { ns: 'threads' })
+    : Object.hasOwn(BLOCK_REASON_KEYS, reason)
+      ? t(BLOCK_REASON_KEYS[reason as keyof typeof BLOCK_REASON_KEYS])
+      : t('Unavailable')
 
 export function renderProviderCards(
   t: SettingsT,

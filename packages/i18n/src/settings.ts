@@ -24,7 +24,6 @@ export const settings = {
   Paused: '已暂停',
   'Not connected': '未连接',
   Removed: '已移除',
-  'Model unavailable': '模型不可用',
   'Key rejected': '密钥被拒绝',
   'Insufficient balance': '余额不足',
   'Service unavailable': '服务暂不可用',
@@ -83,7 +82,7 @@ export const settings = {
   'Authorization started': '已开始授权',
   'Link expired': '链接已失效',
   'GitHub connection failed. Check account and retry.': 'GitHub 连接失败，请检查登录账号后重试。',
-  'Slack auth ready. Finish installing in Slack.': 'Slack 授权会话已就绪，请跳转至 Slack 完成安装',
+  'Slack auth ready. Finish installing in Slack.': 'Slack 授权已就绪，请跳转至 Slack 完成安装',
   'Continue to Slack': '继续完成 Slack 授权',
   'Open Linear authorization': '打开 Linear 授权页',
   'Uninstalling stops workspace Slack messages and alerts.':
@@ -330,7 +329,6 @@ export const settings = {
   'Approving links this device to your account. Approve only your own requests.':
     '允许后，这台电脑将连接到你的账号。请只授权你自己发起的请求，不要使用他人发来的验证码。',
   'Matches code shown in terminal': '终端里显示的也是这个验证码',
-  'Approving…': '正在批准…',
   Allow: '允许',
   'Denying…': '正在拒绝…',
   Deny: '拒绝',
@@ -354,7 +352,6 @@ export const settings = {
   'Keep access while you are offline': '在你离线时继续访问',
   'Allow trusted apps only. Returns to {{destination}}.':
     '仅允许你信任的应用。操作后将返回 {{destination}}。',
-  'Link unavailable or expired.': '分享链接不可用或已过期。',
   'Shared thread · Read-only': '共享线程 · 只读',
   'Untitled thread': '未命名线程',
   'Latest reply excerpt · {{time}}': '最近回复摘录 · {{time}}',

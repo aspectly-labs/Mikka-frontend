@@ -16,6 +16,7 @@ import { Icon, Notice, useIntentKey, usePersonalPreferences } from './controls'
 import {
   artifactDrawerReducer,
   artifactKindLabel,
+  formatArtifactStatus,
   formatArtifactTitle,
   initialArtifactDrawerState,
   resolveSelectedArtifactVersion,
@@ -272,6 +273,7 @@ function ArtifactDetailBody({
 }) {
   const { t } = useTranslation('inspector')
   const { ui, dispatch, actions } = s
+  const statusMessage = formatArtifactStatus(ui.status)
   return (
     <>
       <div data-slot="artifact-meta" className="flex flex-wrap items-center justify-between gap-2">
@@ -296,10 +298,10 @@ function ArtifactDetailBody({
           <RefreshCw aria-hidden="true" />
         </Icon>
       </div>
-      {ui.statusMessage && (
+      {statusMessage && (
         <p role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
           <Check aria-hidden="true" />
-          {ui.statusMessage}
+          {statusMessage}
         </p>
       )}
       <ArtifactVersionSection

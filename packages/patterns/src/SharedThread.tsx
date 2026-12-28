@@ -24,7 +24,7 @@ export default function SharedThread({ token }: { token: string }) {
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
       {error instanceof ApiError && [401, 403, 404, 410].includes(error.status) ? (
-        <p role="alert">{t('Link unavailable or expired.')}</p>
+        <p role="alert">{t('Link unavailable or expired.', { ns: 'inspector' })}</p>
       ) : error ? (
         <Notice error={error} retry={refetch} />
       ) : data ? (

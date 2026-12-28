@@ -102,7 +102,7 @@ function usePullMerge(detail: PullDetail, method: PullMergeMethod | undefined, o
   const intents = useIntentKey()
   const [confirmFailing, setConfirmFailing] = useState<MergeConfirmState | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
-  const [status, setStatus] = useState('')
+  const [merged, setMerged] = useState<{ sha?: string } | null>(null)
   const intentFor = (arg: MergeSubmitArgs) =>
     `merge:${detail.repo}:${detail.number}:${arg.expectedHeadSha}:${method ?? ''}:${String(arg.confirmFailedChecks)}`
 
@@ -128,17 +128,13 @@ function usePullMerge(detail: PullDetail, method: PullMergeMethod | undefined, o
       setConfirmFailing(null)
       if (res.kind === 'refused') return setRefusal(res.code)
       setRefusal(null)
-      setStatus(
-        res.mergeCommitSha
-          ? t('Merged ({{sha}})', { sha: res.mergeCommitSha.slice(0, 7) })
-          : t('Merged', { ns: 'factory' }),
-      )
+      setMerged({ sha: res.mergeCommitSha?.slice(0, 7) })
       onMutated()
     },
   })
   const clear = () => {
     setRefusal(null)
-    setStatus('')
+    setMerged(null)
   }
   const submit = (confirmFailedChecks: boolean, pinnedHeadSha?: string) => {
     clear()
@@ -151,6 +147,11 @@ function usePullMerge(detail: PullDetail, method: PullMergeMethod | undefined, o
     mutation.reset()
     setConfirmFailing(null)
   }
+  const status = !merged
+    ? ''
+    : merged.sha
+      ? t('Merged ({{sha}})', { sha: merged.sha })
+      : t('Merged', { ns: 'factory' })
   return { mutation, confirmFailing, refusal, status, clear, submit, dismissConfirm }
 }
 
@@ -287,7 +288,9 @@ function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated
       ),
     onAccepted: (res) => {
       setConfirmClose(false)
-      lifecycle.setStatus((res.kind === 'updated' && res.message) || t('PR status updated'))
+      lifecycle.setStatus(
+        res.kind === 'updated' && res.message ? { raw: res.message } : { key: 'PR status updated' },
+      )
     },
     onRefused: () => setConfirmClose(false),
     onMutated,

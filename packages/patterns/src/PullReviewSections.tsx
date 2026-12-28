@@ -70,7 +70,7 @@ type TextReplyFormProps = {
   variant: 'outline' | 'primary'
   icon?: ReactNode
   intentKey: string
-  successText?: string
+  successKey?: 'Comment posted'
   onSubmit: (body: string, key: string) => Promise<{ kind: string; code?: string }>
   onCancel?: () => void
   onMutated: () => void
@@ -84,7 +84,7 @@ function PullTextReplyForm(p: TextReplyFormProps) {
     run: p.onSubmit,
     onAccepted: () => {
       setBody('')
-      if (p.successText) action.setStatus(p.successText)
+      if (p.successKey) action.setStatus({ key: p.successKey })
       p.onCancel?.()
     },
     onMutated: p.onMutated,
@@ -334,7 +334,7 @@ export function PullDiscussionAndReviewSection({
         variant="outline"
         icon={<Send aria-hidden="true" />}
         intentKey={`comment:${detail.repo}:${detail.number}`}
-        successText={t('Comment posted')}
+        successKey="Comment posted"
         onSubmit={(body, key) => api.commentOnPull({ repo: detail.repo, number: detail.number, body }, key)}
         onMutated={onMutated}
       />

@@ -62,7 +62,7 @@ export function DeviceReview({
         </label>
       )}
       <Button variant="primary" disabled={!!pending || !confirmed} onClick={() => decide('approve')}>
-        {pending === 'approve' ? t('Approving…') : t('Allow')}
+        {pending === 'approve' ? t('Approving…', { ns: 'factory' }) : t('Allow')}
       </Button>
       <Button disabled={!!pending} onClick={() => decide('deny')}>
         {pending === 'deny' ? t('Denying…') : t('Deny')}

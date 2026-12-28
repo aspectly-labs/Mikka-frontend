@@ -37,6 +37,7 @@ import {
   formatArtifactRevokeStatus,
   formatArtifactSaveStatus,
   formatArtifactShareUrl,
+  formatArtifactStatus,
   formatArtifactTimestamp,
   formatArtifactTitle,
   formatArtifactVersionAuthor,
@@ -282,7 +283,7 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     expect(saved.editing).toBe(false)
     expect(saved.editBaseVersion).toBeNull()
     expect(saved.requestedVersion).toBeNull()
-    expect(saved.statusMessage).toBe('已保存为 v3')
+    expect(formatArtifactStatus(saved.status)).toBe('已保存为 v3')
 
     const switchedVersion = artifactDrawerReducer(state, { type: 'selectVersion', version: 1 })
     expect(switchedVersion.editing).toBe(false)
@@ -291,7 +292,7 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     const reloaded = artifactDrawerReducer(switchedVersion, { type: 'reloadLatest' })
     expect(reloaded.editing).toBe(false)
     expect(reloaded.requestedVersion).toBeNull()
-    expect(reloaded.statusMessage).toBe('')
+    expect(formatArtifactStatus(reloaded.status)).toBe('')
   })
 
   it('handles share visibility selection, one-time link reveal, revoke confirm/delete, and artifact switch', () => {
@@ -304,7 +305,7 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     state = artifactDrawerReducer(state, { type: 'shared', share: SAMPLE_SHARE })
     expect(state.shareNonce).toBe(1)
     expect(state.createdShare).toEqual(SAMPLE_SHARE)
-    expect(state.statusMessage).toBe('已创建新分享链接')
+    expect(formatArtifactStatus(state.status)).toBe('已创建新分享链接')
 
     state = artifactDrawerReducer(state, { type: 'setConfirmRevoke', open: true })
     expect(state.confirmRevoke).toBe(true)
@@ -313,13 +314,13 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     expect(revoked.revokeNonce).toBe(1)
     expect(revoked.createdShare).toBeNull()
     expect(revoked.confirmRevoke).toBe(false)
-    expect(revoked.statusMessage).toBe('已撤销 2 条分享链接')
+    expect(formatArtifactStatus(revoked.status)).toBe('已撤销 2 条分享链接')
 
     const switched = artifactDrawerReducer(state, { type: 'switchArtifact', artifactId: 'art_2' })
     expect(switched.artifactId).toBe('art_2')
     expect(switched.createdShare).toBeNull()
     expect(switched.confirmRevoke).toBe(false)
-    expect(switched.statusMessage).toBe('')
+    expect(formatArtifactStatus(switched.status)).toBe('')
     expect(switched.visibility).toBe('workspace')
   })
 })
@@ -595,7 +596,10 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
       type: 'shared',
       share: SAMPLE_SHARE,
     })
-    expect(sharedState.statusMessage).toBe('Share link created')
+    expect(formatArtifactStatus(sharedState.status)).toBe('Share link created')
+    await i18n.changeLanguage('zh-CN')
+    expect(formatArtifactStatus(sharedState.status)).toBe('已创建新分享链接')
+    await i18n.changeLanguage('en')
 
     const versionTree = ArtifactVersionSection({
       detail: SAMPLE_DETAIL,

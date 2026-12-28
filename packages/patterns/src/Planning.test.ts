@@ -1,6 +1,14 @@
 import { i18n } from '@mikka/i18n'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { IssueThread, Schedule, TaskPresentationView } from '@mikka/client'
+
+// These tests invoke badge components directly outside a React renderer.
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(null, ns ?? null),
+    i18n,
+  }),
+}))
 import {
   AutomationStatusBadge,
   OccurrenceStatusBadge,

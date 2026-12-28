@@ -96,12 +96,12 @@ export function useMemberInvitation(target: Target, queryKey: string[]) {
   const [email, setEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<MemberRole>('member')
   const [link, setLink] = useState<{ url: string; issuance?: Issuance }>()
-  const [inviteFeedback, setInviteFeedback] = useState('')
+  const [inviteNotices, setInviteNotices] = useState<{ org: boolean; reason: string; email: string }[]>([])
   const [intent, setIntent] = useState(() => crypto.randomUUID())
   const rotateIntent = () => {
     setIntent(crypto.randomUUID())
     setLink(undefined)
-    setInviteFeedback('')
+    setInviteNotices([])
   }
   const invite = useMutation({
     // Keep one-time links in this form only, never in the mutation result cache.
@@ -110,32 +110,16 @@ export function useMemberInvitation(target: Target, queryKey: string[]) {
         const result = await api.inviteOrganizationMember(target.organizationId, address, inviteRole, intent)
         const outcome = result.outcomes[0]
         if (outcome.created) setLink({ url: serverLink('/mikka' + outcome.path), issuance: outcome })
-        else
-          setInviteFeedback(
-            t(
-              outcome.reason === 'alreadyMember'
-                ? '{{email}} is already an organization member'
-                : '{{email}} already has a pending invitation',
-              { email: address },
-            ),
-          )
+        else setInviteNotices([{ org: true, reason: outcome.reason, email: address }])
       } else {
         const result = await api.inviteMembers(target.workspaceId, [address], inviteRole, intent)
         const first = result.data[0]
         const path = first && browserLogin(first.path, '')
         if (path?.kind === 'invite' && !path.organization) setLink({ url: serverLink('/mikka' + path.path) })
-        setInviteFeedback(
+        setInviteNotices(
           (result.outcomes ?? [])
             .filter((o) => !o.created)
-            .map((o) =>
-              t(
-                o.reason === 'alreadyMember'
-                  ? '{{email}} is already a workspace member'
-                  : '{{email}} already has a pending invitation',
-                { email: o.email },
-              ),
-            )
-            .join(t('; ')),
+            .map((o) => ({ org: false, reason: o.reason, email: o.email })),
         )
       }
     },
@@ -156,6 +140,18 @@ export function useMemberInvitation(target: Target, queryKey: string[]) {
   useEffect(() => {
     if (valid === false && !invite.isPending) setLink(undefined)
   }, [valid, invite.isPending])
+  const inviteFeedback = inviteNotices
+    .map((o) =>
+      t(
+        o.reason === 'alreadyMember'
+          ? o.org
+            ? '{{email}} is already an organization member'
+            : '{{email}} is already a workspace member'
+          : '{{email}} already has a pending invitation',
+        { email: o.email },
+      ),
+    )
+    .join(t('; '))
   const form = renderInviteForm(
     t,
     organization,

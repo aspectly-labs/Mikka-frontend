@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import type { ReactNode } from 'react'
 import type { AutomationOccurrenceStatus, IssuePriority, Schedule, TaskPresentationView } from '@mikka/client'
 import { ArrowDown, ArrowUp, CircleAlert, Minus } from 'lucide-react'
@@ -91,6 +92,7 @@ export function SemanticPill({
 }
 
 export function TaskPriorityBadge({ priority }: { priority?: IssuePriority | null }) {
+  useTranslation('planning')
   const p = normalizeTaskPriority(priority)
   const tone: SemanticTone =
     p === 'urgent' ? 'destructive' : p === 'high' ? 'attention' : p === 'normal' ? 'neutral' : 'muted'
@@ -115,16 +117,19 @@ export function TaskFactoryStageBadge({
   loading: boolean
   failed: boolean
 }) {
+  useTranslation('factory')
   const info = describeTaskFactoryStage(presentation, loading, failed)
   return <SemanticPill slot="task-factory-stage" label={info.label} tone={info.tone} />
 }
 
 export function AutomationStatusBadge({ status }: { status: Schedule['status'] }) {
+  useTranslation('planning')
   const tone: SemanticTone = status === 'active' ? 'success' : status === 'paused' ? 'attention' : 'muted'
   return <SemanticPill slot="automation-status-badge" label={AUTOMATION_STATUS_LABELS[status]} tone={tone} />
 }
 
 export function OccurrenceStatusBadge({ status }: { status: AutomationOccurrenceStatus }) {
+  useTranslation('planning')
   const meta = occurrenceStatusMeta(status)
   return <SemanticPill slot="occurrence-status-badge" label={meta.label} tone={meta.tone} />
 }

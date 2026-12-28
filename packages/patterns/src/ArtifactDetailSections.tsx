@@ -342,7 +342,7 @@ export function ArtifactShareSection({
           label={t('Share visibility')}
           value={visibility}
           disabled={sharePending || revokePending}
-          items={ARTIFACT_SHARE_VISIBILITY_OPTIONS}
+          items={ARTIFACT_SHARE_VISIBILITY_OPTIONS.map(({ id, label }) => ({ id, label }))}
           change={(next) => onVisibilityChange(next as ArtifactShareVisibility)}
         >
           <span className="truncate">{artifactShareVisibilityLabel(visibility)}</span>

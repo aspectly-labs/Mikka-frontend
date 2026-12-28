@@ -295,7 +295,7 @@ function AutomationHistorySection({ history }: { history: DetailState['history']
     <div data-slot="automation-history" className="flex flex-col gap-2 border-t pt-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h3 className="text-xs font-semibold text-muted-foreground">{t('Run history')}</h3>
+          <h3 className="text-xs font-semibold text-muted-foreground">{t('Execution history')}</h3>
           {history.isSuccess && (
             <span className="text-xs text-muted-foreground">
               {t('{{count, number}} items', { count: occurrences.length })}
@@ -315,18 +315,18 @@ function AutomationHistorySection({ history }: { history: DetailState['history']
       <Notice error={history.error} retry={history.refetch} />
       {history.isPending && (
         <p role="status" className="text-xs text-muted-foreground">
-          {t('Loading run history…')}
+          {t('Loading history…')}
         </p>
       )}
       {history.isSuccess && !occurrences.length && (
-        <p className="text-xs text-muted-foreground">{t('No runs yet')}</p>
+        <p className="text-xs text-muted-foreground">{t('No executions yet')}</p>
       )}
       {occurrences.map((occ) => {
         const duration = formatOccurrenceDuration(occ.started_at, occ.finished_at)
         const dispatched = extractOccurrenceTask(occ.result)
         const meta = [
           duration ? t('Duration {{duration}}', { duration }) : '',
-          occ.attempts > 1 ? t('{{count, number}} attempts', { count: occ.attempts }) : '',
+          occ.attempts > 1 ? t('{{count, number}} retries', { count: occ.attempts }) : '',
         ]
           .filter(Boolean)
           .join(' · ')
