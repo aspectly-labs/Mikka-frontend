@@ -2267,6 +2267,18 @@ test('inbox entries need a persistent thread identity before navigation', async 
   expect(actions.filter((action) => action === 'agents.getIssueThread')).toHaveLength(1)
 })
 
+test('sidebar directory errors remain readable on the workspace surface', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/rpc', (route) =>
+    route.request().postDataJSON().action === 'task-runs.listConversations'
+      ? route.fulfill({ json: { version: 1, ok: true, result: {} } })
+      : route.fallback(),
+  )
+  await page.goto('/')
+  await expect(page.getByText('服务版本不匹配，请刷新页面')).toBeVisible()
+  await accessible(page)
+})
+
 test('blocked thread replies keep the draft and only display known command guidance', async ({ page }) => {
   const session = await mockWorkspace(page)
   await page.goto('/?view=thread%3A' + id)

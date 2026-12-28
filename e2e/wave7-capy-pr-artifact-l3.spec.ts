@@ -844,15 +844,15 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
           result: {
             items: [
               {
+                kind: 'run',
                 id: 'dir-w7-1',
                 title: '实现 PR 与产物 L3 详情抽屉',
                 threadId: THREAD_ID,
-                latestRunId: RUN_ID,
-                state: 'needs_input',
-                updatedAt: ISO,
+                state: 'waiting',
+                unread: false,
+                at: ISO,
                 pinned: false,
-                archived: false,
-                pulls: [{ repo: PR_REPO, number: PR_NUMBER, state: pullDetail.state, url: PR_URL }],
+                pulls: [{ state: pullDetail.state, url: PR_URL }],
               },
             ],
             cursor: null,
