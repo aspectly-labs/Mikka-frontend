@@ -153,15 +153,29 @@ describe('projectWarpFactory (fallback projection)', () => {
 
   it('keeps stopped standalone work out of completed answers and deliveries', () => {
     for (const tools of [[], ['edit_file']]) {
-      const flow = projectWarpFactory(makeDetail('stopped', tools), [])
-      expect(flow.stage).toBe('cancelled')
+      const view = makeDetail('stopped', tools)
+      const flow = projectWarpFactory(view, [])
+      expect(flow.stage).toBe(tools.length ? 'implement' : 'triage')
+      expect(flow.needsYou).toBe('已停止')
       expect(flow.outcome).not.toBe('answer')
       expect(flow.stages).not.toContain('completed')
+      const text = collectText(FactoryFlowBar({ view, pulls: [], pullsState: 'ready' }))
+      expect(text.match(/已停止/g)).toHaveLength(1)
+      expect(text).not.toMatch(/已取消|需要你/)
     }
   })
 
-  it('waits for the bound flow even when the latest attempt succeeded or has a PR', () => {
-    const view = makeDetail('succeeded')
+  it('keeps a pending question actionable and reserves cancellation for confirmed stops', () => {
+    const view = makeDetail('stopped')
+    view.thread.question = 'waiting'
+    expect(projectWarpFactory(view, [])).toMatchObject({ stage: 'handoff', needsYou: '等待回应' })
+    const cancelled = projectWarpFactory(makeDetail('cancelled'), [])
+    expect(cancelled.stages).toEqual(['triage', 'cancelled'])
+    expect(cancelled.needsYou).toBeUndefined()
+  })
+
+  it.each(['succeeded', 'stopped', 'cancelled'])('waits for bound flow after %s', (status) => {
+    const view = makeDetail(status)
     view.thread.factoryTaskId = crypto.randomUUID()
     for (const serverFlow of [undefined, null]) {
       for (const pulls of [[], [makePull('merged')], [makePull('open')]]) {

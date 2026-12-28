@@ -257,7 +257,8 @@ export function FactoryFlowBar({
                 role="status"
                 className="shrink-0 whitespace-nowrap rounded-md border border-status-attention bg-background px-2 py-1 font-medium text-status-attention"
               >
-                需要你 · {flow.needsYou}
+                {flow.needsYou !== '已停止' && '需要你 · '}
+                {flow.needsYou}
               </span>
             )
           ) : (

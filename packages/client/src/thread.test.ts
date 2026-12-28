@@ -158,3 +158,14 @@ it('overrides a failed root run only when continuation matches latestRunId', () 
   })
   expect(parse(id, null).status).toBe('failed')
 })
+
+it.each([
+  ['waiting', 'stopped'],
+  ['resuming', 'queued'],
+  [null, 'cancelled'],
+])('preserves question %s with the latest continuation status %s', (question, status) => {
+  const latestRunId = crypto.randomUUID()
+  const continuation = { id: latestRunId, status, stopping: false }
+  const thread = { ...view.thread, status: 'succeeded', latestRunId, continuation, question }
+  expect(detail.parse({ ...view, thread }).thread).toMatchObject({ status, question })
+})

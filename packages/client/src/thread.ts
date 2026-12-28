@@ -137,6 +137,7 @@ export const detail = z.pipe(
         factoryTaskId: z.nullable(z.uuid()),
         latestRunId: z.string(),
         continuation: z.nullish(z.object({ id: z.string(), status: z.string(), stopping: z.boolean() })),
+        question: z.nullish(z.enum(['waiting', 'resuming'])),
         prompt: z.string(),
         status: z.string(),
         stopping: z.boolean(),
