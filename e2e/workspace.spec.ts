@@ -162,7 +162,11 @@ async function mockWorkspace(
     if (path.endsWith('/ticket')) {
       if (options?.ticketReady) await options.ticketReady
       return route.fulfill({
-        json: { url: gateway, protocol: 'test', expiresAt: Date.now() + 60000 },
+        json: {
+          url: gateway + new URL(request.url()).search,
+          protocol: 'test',
+          expiresAt: Date.now() + 60000,
+        },
       })
     }
     if (await wave2.handleRest(route, path)) return
@@ -891,7 +895,7 @@ test('task list reads only when a live revision is missing from a loaded page', 
     return route.fulfill({ json: { version: 1, ok: true, result } })
   })
   await page.goto('/?view=tasks')
-  await expect.poll(() => sockets.size).toBe(1)
+  await expect.poll(() => sockets.size).toBe(2)
   await button(page, '加载更多').click()
   await expect(page.getByRole('button', { name: /后页/ }).first()).toBeVisible()
   const loaded = reads
@@ -4004,6 +4008,44 @@ test('failed thread retry clears 执行失败 on the same thread without duplica
   await expect(editor).toBeEditable()
   await editor.fill('补充下一步')
   await expect(rpcError).toHaveCount(0)
+})
+
+test('personal membership notices clear a revoked team while its socket is still open', async ({ page }) => {
+  const { sockets } = await mockWorkspace(page, true, undefined, { startInTeam: true })
+  const channel = (socket: import('@playwright/test').WebSocketRoute) =>
+    new URL(socket.url()).searchParams.get('workspace')
+  let suspended = false
+  let reads = 0
+  await page.route('**/mikka/api/workspace/switcher', (route) => {
+    reads++
+    return route.fulfill({
+      json: {
+        currentAccountId: user,
+        workspace: suspended ? workspace : teamWorkspace,
+        accounts: [
+          {
+            id: user,
+            email: 'test@example.test',
+            choices: suspended ? [workspace] : [teamWorkspace, workspace],
+          },
+          { id: 'other', email: 'other@example.test', choices: [{ ...workspace, id: directoryId }] },
+        ],
+      },
+    })
+  })
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('团队草稿')
+  await expect(button(page, '切换工作区')).toContainText(teamWorkspace.name)
+  await expect.poll(() => [...sockets].map(channel).sort()).toEqual([workspace.id, teamWorkspace.id])
+  const personal = [...sockets].find((socket) => channel(socket) === workspace.id)!
+  await expect.poll(() => reads).toBe(2)
+  suspended = true
+  personal.send(JSON.stringify({ kind: 'workspace_settings', id: workspace.id }))
+  await expect(button(page, '切换工作区')).toContainText(workspace.name)
+  await expect(input).toHaveValue('')
+  await expect.poll(() => [...sockets].map(channel)).toEqual([workspace.id])
+  expect(reads).toBe(3)
 })
 
 test('live ticket 403 revocation triggers refresh([]) and clears revoked thread UI cleanly', async ({
