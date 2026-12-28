@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -13,20 +14,7 @@ import {
 } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { ChevronDown, Laptop, Moon, Sun, RefreshCw, Check, Copy } from 'lucide-react'
-import {
-  eventToShortcut,
-  formatShortcut,
-  matchesShortcut,
-  SHORTCUT_ACTIONS,
-  useIntentKey,
-  useMedia,
-  usePersonalPreferences,
-  type ChatFont,
-  type DiffView,
-  type PersonalPreferencesController,
-  type ShortcutAction,
-  type ThemeMode,
-} from './usePersonalPreferences'
+import type { ThemeMode } from './usePersonalPreferences'
 
 export {
   eventToShortcut,
@@ -41,7 +29,7 @@ export {
   type PersonalPreferencesController,
   type ShortcutAction,
   type ThemeMode,
-}
+} from './usePersonalPreferences'
 
 export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -93,13 +81,14 @@ export function AppearanceSwitch({
   setTheme: (next: ThemeMode) => void
   disabled?: boolean
 }) {
+  const { t } = useTranslation('personal')
   return (
     <div className="segmented inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1 text-foreground">
       {(
         [
-          ['system', '系统', Laptop],
-          ['light', '浅色', Sun],
-          ['dark', '深色', Moon],
+          ['system', t('System', { ns: 'common' }), Laptop],
+          ['light', t('Light'), Sun],
+          ['dark', t('Dark'), Moon],
         ] as const
       ).map(([key, label, Symbol]) => (
         <Button key={key} disabled={disabled} aria-pressed={theme === key} onClick={() => setTheme(key)}>
@@ -139,6 +128,7 @@ export function Icon({
 }
 
 export function Notice({ error, retry }: { error: unknown; retry?: () => void }) {
+  const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
   if (!error) return null
@@ -150,20 +140,20 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
       {upgrade ? (
         <Button variant="primary" onClick={() => window.location.reload()}>
           <RefreshCw />
-          刷新页面
+          {t('Refresh page')}
         </Button>
       ) : (
         retry && (
           <Button onClick={retry}>
             <RefreshCw />
-            重试
+            {t('Retry')}
           </Button>
         )
       )}
       {requestId && (
         <Button
           variant="outline"
-          aria-label={copied ? '已复制请求编号' : '复制请求编号'}
+          aria-label={copied ? t('Request ID copied') : t('Copy request ID')}
           onClick={() => {
             setCopyFailed(false)
             navigator.clipboard.writeText(requestId).then(
@@ -176,10 +166,10 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
           }}
         >
           {copied ? <Check /> : <Copy />}
-          <span className="text-xs">{copied ? '已复制' : 'ID: ' + requestId}</span>
+          <span className="text-xs">{copied ? t('Copied') : 'ID: ' + requestId}</span>
         </Button>
       )}
-      {copyFailed && <span className="text-xs">复制失败</span>}
+      {copyFailed && <span className="text-xs">{t('Copy failed')}</span>}
     </div>
   )
 }
@@ -347,6 +337,7 @@ export function ConfirmActionModal(p: {
   onCancel: () => void
   onConfirm: () => void
 }) {
+  const { t } = useTranslation()
   const cancelRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const frameId = requestAnimationFrame(() => cancelRef.current?.focus())
@@ -366,7 +357,7 @@ export function ConfirmActionModal(p: {
         {p.banner}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button ref={cancelRef} variant="outline" disabled={p.isPending} onClick={p.onCancel}>
-            取消
+            {t('Cancel')}
           </Button>
           <Button variant="primary" disabled={p.isPending} onClick={p.onConfirm}>
             {p.isPending ? p.pendingLabel : p.confirmLabel}
@@ -386,6 +377,7 @@ export function Invitation({
   base: string
   email?: string
 }) {
+  const { t } = useTranslation('auth')
   const { organization, token, path } = invite
   const preview = useQuery({
     queryKey: ['invitation', path],
@@ -401,28 +393,34 @@ export function Invitation({
   if (accept.isSuccess)
     return (
       <main className="grid gap-4 p-6">
-        <p role="status">已加入{organization ? '组织' : '工作区'}</p>
-        <Button onClick={() => location.replace(base + back)}>继续</Button>
+        <p role="status">{organization ? t('You joined the organization') : t('You joined the workspace')}</p>
+        <Button onClick={() => location.replace(base + back)}>{t('Continue', { ns: 'common' })}</Button>
       </main>
     )
   if (preview.error) return <Notice error={preview.error} retry={preview.refetch} />
   const data = preview.data
-  if (!data) return <main role="status">正在读取邀请…</main>
+  if (!data) return <main role="status">{t('Loading invitation…')}</main>
   return (
     <main className="flex min-h-dvh items-center justify-center p-6">
       <section className="flex w-full max-w-84 flex-col gap-4">
         <h1 className="text-xl font-medium">
-          加入{'organizationName' in data ? data.organizationName : data.workspaceName}
+          {t('Join {{name}}', {
+            name: 'organizationName' in data ? data.organizationName : data.workspaceName,
+          })}
         </h1>
         <p>
-          {data.inviterName} 邀请你成为{data.role === 'admin' ? '管理员' : '成员'}
+          {data.role === 'admin'
+            ? t('{{name}} invited you to join as an administrator', {
+                name: data.inviterName ?? t('Someone'),
+              })
+            : t('{{name}} invited you to join as a member', { name: data.inviterName ?? t('Someone') })}
         </p>
         {email ? (
           <>
             <p className="break-all">{email}</p>
             <Notice error={accept.error} />
             <Button variant="primary" disabled={accept.isPending} onClick={() => accept.mutate()}>
-              接受邀请
+              {t('Accept invitation')}
             </Button>
           </>
         ) : (
@@ -430,11 +428,11 @@ export function Invitation({
             variant="primary"
             onClick={() => location.assign(base + '/sign-in?next=' + encodeURIComponent(path))}
           >
-            登录后加入
+            {t('Sign in to join')}
           </Button>
         )}
         <Button disabled={accept.isPending} onClick={() => location.replace(base + '/')}>
-          暂不加入
+          {t('Maybe later')}
         </Button>
       </section>
     </main>

@@ -1,8 +1,14 @@
+import { i18n } from '@mikka/i18n'
 import { afterEach, expect, it, vi } from 'vitest'
 import SignupChallenge from './SignupChallenge'
 
 const setSource = vi.fn()
 let failed = false
+// These tests invoke components directly outside a React renderer.
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({ t: i18n.getFixedT('zh-CN', ns), i18n }),
+}))
+
 vi.mock('react', async (load) => ({
   ...(await load<typeof import('react')>()),
   useCallback: (callback: unknown) => callback,
@@ -66,6 +72,7 @@ it('retries a failed load with a new React resource URL', () => {
   failed = true
   const alert = SignupChallenge(props)
   expect(alert?.props.role).toBe('alert')
+  expect(alert?.props.children[0]).toBe('验证不可用，请重试。')
   alert?.props.children[1].props.onClick()
   expect(setSource).toHaveBeenCalledWith(expect.stringContaining(asset.props.src + '&retry='))
 })

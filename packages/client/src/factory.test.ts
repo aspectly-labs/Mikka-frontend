@@ -1,7 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, describeError, isSafeGitHubFileUrl, isUpgradeRequired } from './index'
 import { plainTextToTaskDocument } from './plan'
 import { detail, threadMessages } from './thread'
+
+beforeAll(async () => {
+  await i18n.changeLanguage('zh-CN')
+})
 
 const IDS = {
   workspace: '11111111-1111-4111-8111-111111111111',

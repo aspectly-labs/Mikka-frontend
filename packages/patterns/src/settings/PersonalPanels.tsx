@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { LanguagePicker } from '../Language'
 import { lazy, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, isDesktop, serverControls, type Account } from '@mikka/client'
@@ -20,28 +22,29 @@ import { messageKeys } from '../usePersonalPreferences'
 
 const Servers = lazy(() => import('../Servers'))
 
-const FONT_OPTIONS: readonly [ChatFont, string][] = [
-  ['default', '默认'],
-  ['sans', '无衬线'],
-  ['system', '系统字体'],
-  ['readable', '易读字体'],
-]
+const FONT_OPTIONS = [
+  ['default', 'Default'],
+  ['sans', 'Sans serif'],
+  ['system', 'System font'],
+  ['readable', 'Readable'],
+] as const satisfies readonly [ChatFont, string][]
 
-const DIFF_OPTIONS: readonly [DiffView, string][] = [
-  ['unified', '统一视图'],
-  ['split', '分栏对比'],
-]
+const DIFF_OPTIONS = [
+  ['unified', 'Unified'],
+  ['split', 'Side by side'],
+] as const satisfies readonly [DiffView, string][]
 
-const builtinShortcuts = (sendKey: keyof typeof messageKeys) => [
-  [messageKeys[sendKey].join(' / '), '发送消息 / 换行'],
-  ['/ · @', '命令菜单 · 提及 Bot'],
-  ['ArrowLeft / Right', '切换标签页或子菜单'],
-  ['Shift + Arrow', '调整标签页顺序'],
-  ['Delete · Shift+F10', '关闭标签页 · 上下文菜单'],
-  ['Escape', '逐级关闭子菜单或弹窗'],
-]
+const builtinShortcuts = (sendKey: keyof typeof messageKeys) =>
+  [
+    [messageKeys[sendKey].join(' / '), 'Send message / New line'],
+    ['/ · @', 'Commands · Mention a Bot'],
+    ['ArrowLeft / Right', 'Switch tabs or submenus'],
+    ['Shift + Arrow', 'Reorder tabs'],
+    ['Delete · Shift+F10', 'Close tab · Context menu'],
+    ['Escape', 'Close a submenu or dialog'],
+  ] as const
 
-const fontLabel = (id: ChatFont) => FONT_OPTIONS.find(([key]) => key === id)?.[1] ?? '默认'
+const fontLabel = (id: ChatFont) => FONT_OPTIONS.find(([key]) => key === id)?.[1] ?? 'Default'
 
 export function PreferencesPanel({
   scope,
@@ -52,6 +55,7 @@ export function PreferencesPanel({
   preferences: PersonalPreferencesController
   openAppearance: () => void
 }) {
+  const { t } = useTranslation('personal')
   const intents = useIntentKey()
   const key = [scope, 'zone']
   const client = useQueryClient()
@@ -66,20 +70,24 @@ export function PreferencesPanel({
   })
   const value = zone.data?.source === 'manual' ? (zone.data.timeZone ?? 'auto') : 'auto'
   const zoneItems = [
-    { id: 'auto', label: '自动 · ' + localZone() },
+    { id: 'auto', label: t('Automatic · {{zone}}', { zone: localZone() }) },
     ...Array.from(new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])).map((id) => ({ id, label: id })),
   ]
   return (
     <section className="flex flex-col divide-y">
       <div className="flex flex-wrap items-center justify-between gap-3 py-5">
-        <h2 className="font-medium">外观</h2>
+        <h2 className="font-medium">{t('Appearance')}</h2>
         <AppearanceSwitch theme={preferences.theme} setTheme={preferences.setTheme} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 py-5">
-        <h2 className="font-medium">时区</h2>
+        <h2 className="font-medium">{t('Language', { ns: 'common' })}</h2>
+        <LanguagePicker />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 py-5">
+        <h2 className="font-medium">{t('Time zone')}</h2>
         {zone.data && (
           <Picker
-            label="时区"
+            label={t('Time zone')}
             value={value}
             items={zoneItems}
             disabled={save.isPending}
@@ -92,7 +100,7 @@ export function PreferencesPanel({
         )}
         {zone.isPending && (
           <div role="status" className="h-9 w-40 rounded-lg bg-muted motion-safe:animate-pulse">
-            <span className="sr-only">正在加载时区</span>
+            <span className="sr-only">{t('Loading time zones')}</span>
           </div>
         )}
         <Notice error={zone.error} retry={zone.refetch} />
@@ -100,13 +108,14 @@ export function PreferencesPanel({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 py-5">
         <div className="flex flex-col gap-1">
-          <h2 className="font-medium">消息字体与 Diff</h2>
+          <h2 className="font-medium">{t('Message font and diff view')}</h2>
           <p className="text-xs text-muted-foreground">
-            {fontLabel(preferences.chatFont)} · {preferences.diffView === 'split' ? '分栏对比' : '统一视图'}
+            {t(fontLabel(preferences.chatFont))} ·{' '}
+            {t(preferences.diffView === 'split' ? 'Side by side' : 'Unified')}
           </p>
         </div>
         <Button variant="outline" onClick={openAppearance}>
-          外观设置
+          {t('Appearance settings')}
         </Button>
       </div>
     </section>
@@ -114,19 +123,20 @@ export function PreferencesPanel({
 }
 
 export function AppearancePanel({ preferences }: { preferences: PersonalPreferencesController }) {
+  const { t } = useTranslation('personal')
   return (
     <section className="flex flex-col gap-6">
       <Notice error={preferences.error} retry={preferences.refetch} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-        <h2 className="font-medium">色彩模式</h2>
+        <h2 className="font-medium">{t('Color mode')}</h2>
         <AppearanceSwitch theme={preferences.theme} setTheme={preferences.setTheme} />
       </div>
       <div className="flex flex-col gap-3 border-b pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-medium">聊天消息字体</h2>
+          <h2 className="font-medium">{t('Chat font')}</h2>
           <div
             role="group"
-            aria-label="聊天消息字体"
+            aria-label={t('Chat font')}
             className="segmented inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1 text-foreground"
           >
             {FONT_OPTIONS.map(([id, label]) => (
@@ -135,21 +145,21 @@ export function AppearancePanel({ preferences }: { preferences: PersonalPreferen
                 aria-pressed={preferences.chatFont === id}
                 onClick={() => preferences.setChatFont(id)}
               >
-                {label}
+                {t(label)}
               </Button>
             ))}
           </div>
         </div>
         <div className="message rounded-xl border bg-card p-3 text-sm">
-          预览：所有工作线程与 Bot 消息正文实时应用所选字体
+          {t('This font applies to all thread and Bot messages.')}
         </div>
       </div>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-medium">Diff 视图</h2>
+          <h2 className="font-medium">{t('Diff view')}</h2>
           <div
             role="group"
-            aria-label="Diff 视图"
+            aria-label={t('Diff view')}
             className="segmented inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1 text-foreground"
           >
             {DIFF_OPTIONS.map(([id, label]) => (
@@ -158,7 +168,7 @@ export function AppearancePanel({ preferences }: { preferences: PersonalPreferen
                 aria-pressed={preferences.diffView === id}
                 onClick={() => preferences.setDiffView(id)}
               >
-                {label}
+                {t(label)}
               </Button>
             ))}
           </div>
@@ -166,11 +176,11 @@ export function AppearancePanel({ preferences }: { preferences: PersonalPreferen
         {preferences.diffView === 'split' ? (
           <div data-diff-preview="split" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div className="rounded-lg border bg-card p-3 text-xs">
-              <p className="text-muted-foreground">变更前</p>
+              <p className="text-muted-foreground">{t('Before')}</p>
               <code className="block pt-1">- const timeout = 5000</code>
             </div>
             <div className="rounded-lg border bg-card p-3 text-xs">
-              <p className="text-muted-foreground">变更后</p>
+              <p className="text-muted-foreground">{t('After')}</p>
               <code className="block pt-1">+ const timeout = 30000</code>
             </div>
           </div>
@@ -190,7 +200,7 @@ export function AppearancePanel({ preferences }: { preferences: PersonalPreferen
           disabled={preferences.isPending}
           onClick={() => preferences.resetGroup('appearance')}
         >
-          恢复默认外观
+          {t('Reset appearance')}
         </Button>
       </div>
     </section>
@@ -206,23 +216,25 @@ export function AccountPanel({
   addAccount: () => void
   signOut: () => void
 }) {
+  const { t } = useTranslation('personal')
   const servers = serverControls()
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
         <p className="font-medium wrap-anywhere">{account.accounts[0].email}</p>
         <p className="text-xs text-muted-foreground wrap-anywhere">
-          {account.currentAccountId} · 已关联 {account.accounts.length} 个账号
+          {account.currentAccountId} ·{' '}
+          {t('{{count, number}} linked accounts', { count: account.accounts.length })}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" onClick={addAccount}>
           <UserPlus />
-          添加账号
+          {t('Add account', { ns: 'auth' })}
         </Button>
         <Button onClick={signOut}>
           <LogOut />
-          退出登录
+          {t('Sign out')}
         </Button>
       </div>
       {servers && <Servers servers={servers} manage addAccount={isDesktop() ? addAccount : undefined} />}
@@ -231,8 +243,9 @@ export function AccountPanel({
 }
 
 export function ShortcutsPanel({ preferences }: { preferences: PersonalPreferencesController }) {
+  const { t } = useTranslation('personal')
   const [recording, setRecording] = useState<ShortcutAction | null>(null)
-  const [hint, setHint] = useState('')
+  const [unsupported, setUnsupported] = useState(false)
 
   useEffect(() => {
     if (!recording) {
@@ -245,17 +258,17 @@ export function ShortcutsPanel({ preferences }: { preferences: PersonalPreferenc
       event.stopPropagation()
       if (event.key === 'Escape') {
         setRecording(null)
-        setHint('')
+        setUnsupported(false)
         return
       }
       const next = eventToShortcut(event)
       if (!next) {
-        setHint('不支持该按键，请按字母、数字或组合键')
+        setUnsupported(true)
         return
       }
       preferences.setShortcut(recording, next)
       setRecording(null)
-      setHint('')
+      setUnsupported(false)
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => {
@@ -269,7 +282,7 @@ export function ShortcutsPanel({ preferences }: { preferences: PersonalPreferenc
       <Notice error={preferences.error} retry={preferences.refetch} />
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">自定义全局快捷键</h2>
+          <h2 className="text-sm font-medium">{t('Custom global shortcuts')}</h2>
           <Button
             variant="outline"
             disabled={preferences.isPending}
@@ -278,12 +291,12 @@ export function ShortcutsPanel({ preferences }: { preferences: PersonalPreferenc
               preferences.resetGroup('keyboard_shortcuts')
             }}
           >
-            恢复默认快捷键
+            {t('Reset shortcuts')}
           </Button>
         </div>
-        {hint && (
+        {unsupported && (
           <p role="status" className="text-xs text-destructive">
-            {hint}
+            {t('Unsupported key. Press a letter, number or key combination.')}
           </p>
         )}
         <div className="flex flex-col divide-y rounded-xl border bg-card">
@@ -295,28 +308,28 @@ export function ShortcutsPanel({ preferences }: { preferences: PersonalPreferenc
                 key={action}
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
               >
-                <span className="font-medium">{label}</span>
+                <span className="font-medium">{t(label)}</span>
                 <div className="flex flex-wrap items-center gap-2">
                   <code className="rounded-md bg-muted px-2 py-1 text-xs">
-                    {active ? '请按下按键…' : formatShortcut(binding)}
+                    {active ? t('Press a key…') : formatShortcut(binding)}
                   </code>
                   <Button
                     variant="outline"
-                    aria-label={'修改' + label}
+                    aria-label={t('Edit {{action}}', { action: t(label) })}
                     onClick={() => {
-                      setHint('')
+                      setUnsupported(false)
                       setRecording(active ? null : action)
                     }}
                   >
-                    {active ? '取消' : '修改'}
+                    {active ? t('Cancel', { ns: 'common' }) : t('Edit')}
                   </Button>
                   {binding && (
                     <Button
-                      aria-label={'禁用' + label}
+                      aria-label={t('Disable {{action}}', { action: t(label) })}
                       disabled={preferences.isPending}
                       onClick={() => preferences.setShortcut(action, '')}
                     >
-                      禁用
+                      {t('Disable')}
                     </Button>
                   )}
                 </div>
@@ -326,11 +339,11 @@ export function ShortcutsPanel({ preferences }: { preferences: PersonalPreferenc
         </div>
       </div>
       <div className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium">内置导航键</h2>
+        <h2 className="text-sm font-medium">{t('Built-in navigation shortcuts')}</h2>
         <div className="flex flex-col divide-y rounded-xl border bg-card">
           {builtinShortcuts(preferences.sendKey).map(([keys, desc]) => (
             <div key={keys} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
-              <span>{desc}</span>
+              <span>{t(desc)}</span>
               <code className="rounded-md bg-muted px-2 py-1 text-xs">{keys}</code>
             </div>
           ))}

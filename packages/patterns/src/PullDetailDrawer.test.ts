@@ -1,3 +1,4 @@
+import { i18n } from '@mikka/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   api,
@@ -22,6 +23,11 @@ const mutationRuns: {
   }
   mutate: (arg?: unknown) => Promise<unknown>
 }[] = []
+
+// These tests invoke components directly outside a React renderer.
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({ t: i18n.getFixedT('zh-CN', ns), i18n }),
+}))
 
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>()

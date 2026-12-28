@@ -1,0 +1,14 @@
+{
+  "name": "@mikka/i18n",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc"
+  },
+  "dependencies": {
+    "i18next": "27.2.17"
+  }
+}

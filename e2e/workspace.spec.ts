@@ -23,6 +23,78 @@ async function accessible(page: Page) {
     page.viewportSize()!.width,
   )
 }
+test.describe('English sign-in', () => {
+  test.use({ locale: 'en-US', viewport: { width: 390, height: 844 } })
+
+  test('language updates in place, survives reload and follows the system again', async ({ page }) => {
+    await mockWorkspace(page, false)
+    const path = '/sign-in?next=%2Fsettings'
+    await page.goto(path)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(page.getByRole('heading', { name: 'Sign in to Mikka' })).toBeVisible()
+    await accessible(page)
+    await page.getByLabel('Email').fill('test@example.test')
+    const picker = page.getByLabel('Language', { exact: true })
+    await expect(picker).toContainText('System')
+    await picker.press('Enter')
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+    await expect(page.getByLabel('邮箱')).toHaveValue('test@example.test')
+    await expect(page).toHaveURL(path)
+    await button(page, '继续').click()
+    await page.getByRole('link', { name: '忘记密码？' }).click()
+    await expect(page.getByRole('heading', { name: '找回密码' })).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('语言')).toContainText('简体中文')
+    await page.getByLabel('语言').click()
+    await page.getByRole('option', { name: '系统' }).click()
+    await expect(page.getByRole('heading', { name: 'Recover password' })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'language', { value: 'zh-Hans-SG' })
+      window.dispatchEvent(new Event('languagechange'))
+    })
+    await expect(page.getByRole('heading', { name: '找回密码' })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+  })
+
+  test('an invitation without an inviter name preserves the workspace name', async ({ page }) => {
+    await mockWorkspace(page, false)
+    const token = 'b'.repeat(64)
+    await page.route('**/mikka/api/invitations/' + token, (route) =>
+      route.fulfill({ json: { workspaceName: '测试 & QA', inviterName: null, role: 'member' } }),
+    )
+    await page.goto('/invite/' + token)
+    await expect(page.getByRole('heading', { name: 'Join 测试 & QA' })).toBeVisible()
+    await expect(page.getByText('Someone invited you to join as a member')).toBeVisible()
+  })
+})
+
+test('personal language keeps settings search, route and the current draft', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.goto('/?view=settings')
+  const tabs = page.locator('[data-slot="workspace-tab-bar"]')
+  await tabs.getByRole('button', { name: 'Coordinator', exact: true }).click()
+  const editor = page.locator('[data-slot="composer"]').getByRole('textbox')
+  await editor.fill('保留我的草稿 & notes')
+  await tabs.getByRole('button', { name: '设置', exact: true }).click()
+  const search = page.getByRole('searchbox', { name: '搜索设置' })
+  await search.fill('语言')
+  const url = page.url()
+  await page.getByLabel('语言', { exact: true }).click()
+  await page.getByRole('option', { name: 'English' }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(page.getByRole('searchbox', { name: 'Search settings' })).toHaveValue('语言')
+  await expect(page.getByRole('heading', { name: 'General', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(url)
+  await tabs.getByRole('button', { name: 'Coordinator', exact: true }).click()
+  await expect(editor).toHaveValue('保留我的草稿 & notes')
+  await page.goto('/settings?section=account')
+  await expect(page.getByText(/1 linked account$/)).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+})
+
 test('blocked browser storage allows sign-in and in-memory appearance changes', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', {
@@ -42,6 +114,10 @@ test('blocked browser storage allows sign-in and in-memory appearance changes', 
   await page.goto('/?view=settings')
   await button(page, '深色').click()
   await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.getByLabel('语言', { exact: true }).click()
+  await page.getByRole('option', { name: 'English' }).click()
+  await expect(button(page, 'Dark')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
 })
 
 test('mobile sign-in precedes the workspace and preserves email through registration and retry', async ({

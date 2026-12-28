@@ -115,3 +115,15 @@ test('rejects a direct SDK dependency even before first import', () => {
     })[0],
   ).toContain('U01')
 })
+
+test('language resources are a UI-independent leaf with one React binding in patterns', () => {
+  const imports = (layer, name) =>
+    inspect('packages/' + layer + '/src/example.ts', 'import "' + name + '"', registry)
+  expect(imports('i18n', 'i18next')).toEqual([])
+  expect(imports('patterns', 'react-i18next')).toEqual([])
+  for (const layer of ['client', 'patterns']) expect(imports(layer, '@mikka/i18n')).toEqual([])
+  for (const name of ['react', 'react-i18next', '@mikka/ui', '@mikka/client', '@mikka/patterns'])
+    expect(imports('i18n', name)[0]).toContain('A01')
+  for (const name of ['i18next', 'react-i18next', '@mikka/i18n/private'])
+    expect(imports('client', name)[0]).toContain('A01')
+})
