@@ -1,35 +1,30 @@
+import { i18n } from '@mikka/i18n'
 import type {
   Detail,
   FactoryCompletion,
   FactoryFlowData,
   FactoryNeedsYouKind,
   FactoryPublicStage as FactoryStage,
-  Pull,
   ReviewVerdict,
-  UserWorkStatus,
 } from '@mikka/client'
 
 export type FactoryStageState = 'done' | 'active' | 'attention' | 'cancelled'
 
-const CANONICAL_FACTORY_STAGES = ['triage', 'spec', 'implement', 'review', 'handoff', 'completed'] as const
-
 type FactoryOutcome = 'answer' | 'delivery' | 'pending' | 'unknown'
-export type PullsReadState = 'loading' | 'unavailable' | 'ready'
+export type FactoryProgress = NonNullable<Detail['thread']['factoryFlow']> &
+  Partial<Pick<FactoryFlowData, 'review' | 'acceptance' | 'pullRequest'>>
 
 export type FactoryProjection = {
   outcome: FactoryOutcome
   stage: FactoryStage | null
   stages: FactoryStage[]
-  skippedStages: FactoryStage[]
   needsYou?: string
-  needsYouKind?: FactoryNeedsYouKind | 'stopped'
+  needsYouKind?: FactoryNeedsYouKind
   completion?: FactoryCompletion
-  workStatus?: UserWorkStatus
   reviewVerdict?: ReviewVerdict | null
   pullUrl?: string
-  toolCount: number
   working: boolean
-  source: 'server' | 'fallback'
+  source: 'server' | 'unavailable'
 }
 
 export type FactoryHandoffAction =
@@ -51,55 +46,32 @@ export type FactoryHandoffAction =
       reviewVerdict?: ReviewVerdict | null
     }
 
-export type BotFactoryInput = { working: boolean; failed?: boolean }
+export const stageLabels = {
+  triage: 'Triage',
+  spec: 'Plan',
+  implement: 'Implement',
+  review: 'Review',
+  handoff: 'Handoff',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+} as const satisfies Record<FactoryStage, string>
 
-export const stageLabels: Record<FactoryStage, string> = {
-  triage: '分诊',
-  spec: '方案',
-  implement: '实现',
-  review: '审阅',
-  handoff: '交给你',
-  completed: '完成',
-  cancelled: '已取消',
-}
+const completionLabels = {
+  answered: 'Replied',
+  merged: 'Merged',
+  accepted: 'Accepted',
+} as const satisfies Record<FactoryCompletion, string>
 
-const completionLabels: Record<FactoryCompletion, string> = {
-  answered: '快速问答',
-  merged: '已合并',
-  accepted: '已验收',
-}
+export const reviewVerdictLabels = {
+  passed: 'Automated review passed',
+  changes_requested: 'Automated review requested changes',
+  needs_judgment: 'Automated review needs your input',
+} as const satisfies Record<ReviewVerdict, string>
 
-export const reviewVerdictLabels: Record<ReviewVerdict, string> = {
-  passed: '自动审阅已通过',
-  changes_requested: '自动审阅建议修改',
-  needs_judgment: '自动审阅需要你判断',
-}
-
-export const factoryStageLabel = (stage: FactoryStage): string => stageLabels[stage]
-export const factoryCompletionLabel = (completion: FactoryCompletion): string => completionLabels[completion]
-
-const canonicalIndex = (stage: FactoryStage) =>
-  CANONICAL_FACTORY_STAGES.indexOf(stage as (typeof CANONICAL_FACTORY_STAGES)[number])
-
-export function computeSkippedStages(stages: FactoryStage[]): FactoryStage[] {
-  const visited = new Set(stages)
-  const indices = stages.map(canonicalIndex).filter((idx) => idx >= 0)
-  if (indices.length < 2) return []
-  const start = Math.min(...indices)
-  const end = Math.max(...indices)
-  const skipped: FactoryStage[] = []
-  for (let idx = start + 1; idx < end; idx++) {
-    const candidate = CANONICAL_FACTORY_STAGES[idx]
-    if (!visited.has(candidate)) skipped.push(candidate)
-  }
-  return skipped
-}
-
-export function hasSkippedStagesBetween(from: FactoryStage, to: FactoryStage): boolean {
-  const start = canonicalIndex(from)
-  const end = canonicalIndex(to)
-  return start >= 0 && end >= 0 && end - start > 1
-}
+export const factoryStageLabel = (stage: FactoryStage): string =>
+  i18n.t(stageLabels[stage], { ns: 'factory' })
+export const factoryCompletionLabel = (completion: FactoryCompletion): string =>
+  i18n.t(completionLabels[completion], { ns: 'factory' })
 
 export function resolveStageState(
   stage: FactoryStage,
@@ -116,52 +88,41 @@ export const ACTIVE_THREAD_STATUSES = new Set(['running', 'queued', 'starting', 
 export const WAITING_THREAD_STATUSES = new Set(['waiting', 'waiting_input', 'paused'])
 const pullPattern = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/
 
-function normalizeVisitedStages(serverFlow: FactoryFlowData): FactoryStage[] {
-  const visited: FactoryStage[] = []
-  for (const stage of serverFlow.stages) {
-    if (!visited.includes(stage)) visited.push(stage)
-  }
-  if (!visited.includes(serverFlow.stage)) visited.push(serverFlow.stage)
-  return visited
-}
-
 function needsYouLabel(
   kind: FactoryNeedsYouKind,
   pullUrl: string | undefined,
-  serverFlow: FactoryFlowData,
+  serverFlow: FactoryProgress,
 ): string {
-  if (kind === 'spec_review') return '方案待审'
-  if (kind === 'question') return '等待回应'
-  if (kind === 'blocked') return '已阻塞'
-  if (kind === 'failed') return '执行失败'
-  if (pullUrl) return 'PR 待审'
-  if (serverFlow.pullRequest?.state === 'closed') return 'PR 已关闭'
-  return '等待验收'
+  if (kind === 'spec_review') return i18n.t('Review plan', { ns: 'factory' })
+  if (kind === 'question') return i18n.t('Awaiting reply', { ns: 'factory' })
+  if (kind === 'blocked') return i18n.t('Blocked', { ns: 'factory' })
+  if (kind === 'failed') return i18n.t('Execution failed', { ns: 'factory' })
+  if (pullUrl) return i18n.t('Review PR', { ns: 'factory' })
+  if (serverFlow.pullRequest?.state === 'closed') return i18n.t('PR closed', { ns: 'factory' })
+  return i18n.t('Awaiting acceptance', { ns: 'factory' })
 }
 
-function projectServerFactoryFlow(
-  serverFlow: FactoryFlowData,
-  toolCount: number,
-  openPull: Pull | undefined,
-): FactoryProjection {
-  const stage: FactoryStage = serverFlow.stage
-  const stages = normalizeVisitedStages(serverFlow)
+export function projectWarpFactory(serverFlow: FactoryProgress | null | undefined): FactoryProjection {
+  if (!serverFlow)
+    return {
+      outcome: serverFlow === undefined ? 'pending' : 'unknown',
+      stage: null,
+      stages: [],
+      working: false,
+      source: 'unavailable',
+    }
+  const { stage, stages } = serverFlow
   const terminal = stage === 'completed' || stage === 'cancelled'
   const completion: FactoryCompletion | undefined =
     stage === 'completed' ? (serverFlow.completion ?? undefined) : undefined
   const needsYouKind: FactoryNeedsYouKind | undefined = terminal
     ? undefined
     : (serverFlow.needsYou?.kind ?? undefined)
-  const serverPullOpen =
-    serverFlow.pullRequest &&
-    serverFlow.pullRequest.state !== 'closed' &&
-    serverFlow.pullRequest.state !== 'merged' &&
-    pullPattern.test(serverFlow.pullRequest.url)
-      ? serverFlow.pullRequest.url
+  const pr = serverFlow.pullRequest
+  const pullUrl =
+    !terminal && pr && (pr.state === 'open' || pr.state === 'draft') && pullPattern.test(pr.url)
+      ? pr.url
       : undefined
-  const fallbackOpenPull =
-    !serverFlow.pullRequest && openPull && pullPattern.test(openPull.url) ? openPull.url : undefined
-  const pullUrl = !terminal ? (serverPullOpen ?? fallbackOpenPull) : undefined
   const needsYou = needsYouKind ? needsYouLabel(needsYouKind, pullUrl, serverFlow) : undefined
   const hasDeliveryEvidence =
     Boolean(serverFlow.pullRequest || serverFlow.acceptance || serverFlow.review) ||
@@ -177,101 +138,14 @@ function projectServerFactoryFlow(
     outcome,
     stage,
     stages,
-    skippedStages: computeSkippedStages(stages),
     ...(needsYou ? { needsYou } : {}),
     ...(needsYouKind ? { needsYouKind } : {}),
     ...(completion ? { completion } : {}),
-    workStatus: serverFlow.workStatus,
     ...(serverFlow.review ? { reviewVerdict: serverFlow.review.verdict } : {}),
     ...(pullUrl ? { pullUrl } : {}),
-    toolCount,
     working: !terminal && !needsYouKind && serverFlow.workStatus === 'working',
     source: 'server',
   }
-}
-
-function projectFallbackFactoryFlow(
-  view: Detail,
-  list: Pull[],
-  openPull: Pull | undefined,
-  toolCount: number,
-  pullsState: PullsReadState,
-): FactoryProjection {
-  const status = view.thread.status
-  const working = ACTIVE_THREAD_STATUSES.has(status)
-  const waiting =
-    WAITING_THREAD_STATUSES.has(status) || (status === 'stopped' && view.thread.question === 'waiting')
-  const make = (
-    outcome: FactoryOutcome,
-    stage: FactoryStage,
-    stages: FactoryStage[],
-    extra?: Pick<FactoryProjection, 'needsYou' | 'needsYouKind' | 'pullUrl'>,
-  ): FactoryProjection => ({
-    outcome,
-    stage,
-    stages,
-    skippedStages: computeSkippedStages(stages),
-    toolCount,
-    working,
-    source: 'fallback',
-    ...extra,
-  })
-
-  if (list.length > 0) {
-    if (list.every((p) => p.state === 'merged')) {
-      return make('delivery', 'completed', ['triage', 'implement', 'handoff', 'completed'])
-    }
-    if (openPull) {
-      return make('delivery', 'handoff', ['triage', 'implement', 'handoff'], {
-        needsYou: 'PR 待审',
-        pullUrl: pullPattern.test(openPull.url) ? openPull.url : undefined,
-      })
-    }
-    // Closed without merging is not completed per Warp Factory rule 5.
-    return make('delivery', 'handoff', ['triage', 'implement', 'handoff'], { needsYou: 'PR 已关闭' })
-  }
-
-  const visited: FactoryStage[] = toolCount ? ['triage', 'implement'] : ['triage']
-  const outcome = toolCount ? 'delivery' : 'unknown'
-  const current = toolCount ? 'implement' : 'triage'
-  if (status === 'cancelled') return make(outcome, 'cancelled', [...visited, 'cancelled'])
-  if (status === 'failed')
-    return make(outcome, current, visited, { needsYou: '执行失败', needsYouKind: status })
-  if (waiting) return make(outcome, 'handoff', [...visited, 'handoff'], { needsYou: '等待回应' })
-  if (status === 'stopped')
-    return make(outcome, current, visited, { needsYou: '已停止', needsYouKind: status })
-
-  // Only an explicit success with readable pulls can settle standalone work.
-  if (pullsState === 'loading') return make('pending', current, visited)
-  if (pullsState === 'unavailable') return make(outcome, current, visited)
-  if (!working && status !== 'succeeded' && status !== 'completed') return make(outcome, current, visited)
-  const result = toolCount ? 'delivery' : 'answer'
-  return working ? make(result, current, visited) : make(result, 'completed', [...visited, 'completed'])
-}
-
-export function projectWarpFactory(
-  view: Detail,
-  pulls?: Pull[] | null,
-  pullsState: PullsReadState = pulls === undefined ? 'loading' : pulls === null ? 'unavailable' : 'ready',
-  serverFlow?: FactoryFlowData | null,
-): FactoryProjection {
-  const toolCount = view.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
-  const list = pulls ?? []
-  const openPull = list.find((p) => p.state === 'open' || p.state === 'draft')
-  if (serverFlow) return projectServerFactoryFlow(serverFlow, toolCount, openPull)
-  // A successful attempt or an older PR cannot establish the bound task's outcome.
-  if (view.thread.factoryTaskId) {
-    return {
-      outcome: serverFlow === undefined ? 'pending' : 'unknown',
-      stage: null,
-      stages: [],
-      skippedStages: [],
-      toolCount,
-      working: false,
-      source: 'fallback',
-    }
-  }
-  return projectFallbackFactoryFlow(view, list, openPull, toolCount, pullsState)
 }
 
 export function resolveFactoryHandoff(
@@ -300,38 +174,4 @@ export function resolveFactoryHandoff(
     }
   }
   return null
-}
-
-export function projectBotFactory({ working, failed = false }: BotFactoryInput): FactoryProjection {
-  const base = { toolCount: 0, source: 'fallback' as const }
-  if (failed && !working)
-    return {
-      ...base,
-      outcome: 'unknown',
-      stage: 'triage',
-      stages: ['triage'],
-      skippedStages: [],
-      needsYou: '执行失败',
-      needsYouKind: 'failed',
-      working: false,
-    }
-  if (working)
-    return {
-      ...base,
-      outcome: 'answer',
-      stage: 'triage',
-      stages: ['triage'],
-      skippedStages: [],
-      working: true,
-    }
-  const stages: FactoryStage[] = ['triage', 'completed']
-  return {
-    ...base,
-    outcome: 'answer',
-    stage: 'completed',
-    stages,
-    skippedStages: computeSkippedStages(stages),
-    completion: 'answered',
-    working: false,
-  }
 }

@@ -1,3 +1,4 @@
+import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query'
 import {
@@ -16,13 +17,20 @@ import { ArrowDown, LoaderCircle, ListTodo, MessagesSquare, GitPullRequest } fro
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
-import { BotFactoryStrip } from './FactoryFlow'
+import { FactoryFlowBar } from './FactoryFlow'
+import { projectWarpFactory } from './FactoryProjection'
 import { Icon, Notice, useIntentKey } from './controls'
 
+type Translate = UseTranslationResponse<'threads', undefined>['t']
+
 const examples = [
-  ['梳理待办', ListTodo, '帮我梳理工作区里未完成的任务，按优先级列出下一步。'],
-  ['跟进线程', MessagesSquare, '汇总最近的工作线程，指出哪些需要我回应。'],
-  ['汇总 PR', GitPullRequest, '汇总当前开放的 PR，列出待处理的评审意见和失败的检查。'],
+  [
+    'Prioritize tasks',
+    ListTodo,
+    'List the next steps for unfinished tasks in this workspace, in priority order.',
+  ],
+  ['Catch up', MessagesSquare, 'Summarize recent threads and flag any that need my reply.'],
+  ['Review open PRs', GitPullRequest, 'Summarize open PRs, unresolved review comments, and failed checks.'],
 ] as const
 
 function useBotChatQueries(scope: string, botId: string) {
@@ -154,6 +162,7 @@ type TurnTuple = ReturnType<typeof useBotChatTurn>
 type ScrollTuple = ReturnType<typeof useBotChatScroll>
 
 function renderBotMessageLog(
+  t: Translate,
   scroll: ScrollTuple,
   queries: QueriesTuple,
   botName: string,
@@ -171,7 +180,7 @@ function renderBotMessageLog(
       ref={log}
       tabIndex={0}
       role="region"
-      aria-label="聊天消息"
+      aria-label={t('Chat messages')}
       className="capy-scroll flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       onScroll={(event) => {
         const el = event.currentTarget
@@ -187,7 +196,7 @@ function renderBotMessageLog(
               void older.fetchNextPage()
             }}
           >
-            加载更早的消息
+            {t('Load earlier messages')}
           </Button>
         )}
         <Notice error={older.error} />
@@ -215,7 +224,7 @@ function renderBotMessageLog(
         {working && (
           <div role="status" className="flex items-center gap-2 text-muted-foreground">
             <LoaderCircle />
-            处理中
+            {t('Working…')}
           </div>
         )}
       </div>
@@ -224,6 +233,7 @@ function renderBotMessageLog(
 }
 
 function renderBotChatNotices(
+  t: Translate,
   chat: Chat,
   working: boolean,
   queries: QueriesTuple,
@@ -237,15 +247,15 @@ function renderBotChatNotices(
     <div className="mx-auto w-full max-w-4xl px-5">
       {chat.error && !working && (
         <div role="alert" className="text-destructive">
-          回复中断
+          {t('Reply interrupted')}
           <Button disabled={!online || !chat.enabled} onClick={() => retry.mutate()}>
-            重新生成
+            {t('Regenerate')}
           </Button>
-          {retry.data?.queued === false && '暂时无法重新生成'}
+          {retry.data?.queued === false && t('Unable to regenerate right now')}
         </div>
       )}
       <Notice error={retry.error} />
-      {!chat.enabled && <p role="alert">此 Bot 暂时无法发送消息</p>}
+      {!chat.enabled && <p role="alert">{t('This bot cannot send messages right now.')}</p>}
       <Notice error={history.error} retry={history.refetch} />
       {(!chat.error || failed) && (
         <Notice
@@ -273,6 +283,7 @@ export function BotChat({
   draft: Draft
   update: (patch: Partial<Draft>, completedId?: string) => void
 }) {
+  const { t } = useTranslation('threads')
   const online = useComposerOnline()
   const [pinned, pin] = useState(true)
   const queries = useBotChatQueries(scope, bot.id)
@@ -285,7 +296,7 @@ export function BotChat({
       <Notice error={history.error} retry={history.refetch} />
     ) : (
       <p className="m-auto text-muted-foreground" role="status">
-        正在加载聊天…
+        {t('Loading chat…')}
       </p>
     )
   const visible = pending && pendingTurn(chat.items, pending.id, reply)
@@ -293,21 +304,27 @@ export function BotChat({
   const empty = !chat.items.length && !working && !chat.error
   return (
     <div className="flex flex-col min-h-0 flex-1 overflow-auto">
-      {!empty && <BotFactoryStrip working={working} failed={Boolean(chat.error)} />}
-      {!empty && renderBotMessageLog(scroll, queries, bot.name, chat, visible, pending, working, pin)}
+      {chat.factoryFlow && !visible?.showPerson && !retry.isPending && (
+        <FactoryFlowBar flow={projectWarpFactory(chat.factoryFlow)} />
+      )}
+      {!empty && renderBotMessageLog(t, scroll, queries, bot.name, chat, visible, pending, working, pin)}
       {!pinned && (
         <div className="mx-auto">
-          <Icon label="回到底部" action={() => pin(true)}>
+          <Icon label={t('Scroll to bottom')} action={() => pin(true)}>
             <ArrowDown />
           </Icon>
         </div>
       )}
-      {renderBotChatNotices(chat, working, queries, turnState, draft.text, online)}
+      {renderBotChatNotices(t, chat, working, queries, turnState, draft.text, online)}
       <Composer
         online={online}
         allowImages
-        placeholder={empty ? '描述任务，或用 @ 提及 Bot' : '给 ' + bot.name + ' 发消息'}
-        examples={empty ? examples : undefined}
+        placeholder={
+          empty ? t('Describe a task or mention a bot with @') : t('Message {{name}}', { name: bot.name })
+        }
+        examples={
+          empty ? examples.map(([label, icon, prompt]) => [t(label), icon, t(prompt)] as const) : undefined
+        }
         welcome={empty}
         bots={bots}
         commands={commands.data?.commands}

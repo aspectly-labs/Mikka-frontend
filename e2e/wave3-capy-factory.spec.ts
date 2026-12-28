@@ -117,6 +117,13 @@ type MutationCapture = {
   body: unknown
 }
 
+const replied = {
+  stage: 'completed',
+  stages: ['triage', 'completed'],
+  workStatus: 'done',
+  completion: 'answered',
+}
+
 type MachineScenario = 'ready' | 'error_then_no_setup_then_ready'
 
 async function mockWave3Workspace(
@@ -125,6 +132,7 @@ async function mockWave3Workspace(
     initialFlowMode?: 'spec_review' | 'handoff_pr' | 'question' | 'deliverable_handoff'
     failFirstSpecApprove?: boolean
     machineScenario?: MachineScenario
+    botFlow?: typeof replied | { stage: 'triage'; stages: ['triage']; workStatus: 'working' }
     botItems?: {
       position: number
       from: 'person' | 'coordinator'
@@ -634,6 +642,7 @@ async function mockWave3Workspace(
                 latestRunId: QA_RUN_ID,
                 issueId: null,
                 factoryTaskId: null,
+                factoryFlow: replied,
                 continuation: null,
                 detail: { name: '快速解释 Diff 视图', agentName: 'Coordinator' },
                 ownedByCurrentUser: true,
@@ -750,7 +759,8 @@ async function mockWave3Workspace(
         chat: {
           botId: BOT.id,
           items: options?.botItems ?? [],
-          working: false,
+          factoryFlow: options?.botFlow,
+          working: options?.botFlow?.workStatus === 'working',
           enabled: true,
           error: null,
           sources: {},
@@ -825,7 +835,7 @@ test('an unbound Thread follows its issue’s Factory changes without a second l
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(bar).toBeVisible()
   await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
-  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect(bar).toHaveAttribute('data-source', 'unavailable')
   await expect.poll(getLive).toBeDefined()
   await expect.poll(getThreadReads).toBe(2)
   const reads = getThreadReads()
@@ -879,7 +889,7 @@ test('revoking task access clears the directory entry and tab title until access
 test('thread handoff drops old Factory state on denial, explicit unlink and loss of ownership', async ({
   page,
 }) => {
-  const { threadAccess } = await mockWave3Workspace(page, {
+  const { threadAccess, getLive, getThreadReads } = await mockWave3Workspace(page, {
     initialFlowMode: 'spec_review',
   })
   const bar = page.locator('[data-slot="factory-flow-bar"]')
@@ -889,11 +899,14 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(bar).toHaveAttribute('data-source', 'server')
   await expect(overview).toContainText('方案待审')
+  // A socket-open refresh must finish before we revoke the grant mid-session.
+  await expect.poll(getLive).toBeDefined()
+  await expect.poll(getThreadReads).toBeGreaterThanOrEqual(2)
   const flow = '**/factory/tasks/' + FACTORY_TASK_ID + '/flow'
   await page.route(flow, (route) => route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }))
   await refresh()
-  await expect(bar).toHaveAttribute('data-source', 'fallback')
-  await expect(bar).not.toContainText(/完成|快速问答|查看 PR 并合并/)
+  await expect(bar).toHaveAttribute('data-source', 'unavailable')
+  await expect(bar).not.toContainText(/完成|已回复|查看 PR 并合并/)
   await expect(overview.locator('[data-slot="inspector-stage-badge"]')).toHaveCount(0)
   await expect(overview.locator('[data-slot="factory-activity-timeline"]')).toHaveCount(0)
   await page.unroute(flow)
@@ -904,7 +917,7 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
     route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),
   )
   await refresh()
-  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect(bar).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   await page.unroute(factory)
   await refresh()
@@ -912,7 +925,7 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   threadAccess.factoryTaskId = null
   threadAccess.issueId = null
   await refresh()
-  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect(bar).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   threadAccess.issueId = ISSUE_ID
   threadAccess.factoryTaskId = FACTORY_TASK_ID
@@ -921,7 +934,7 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   threadAccess.ownedByCurrentUser = false
   await refresh()
   await expect(page.getByText('此线程当前只读')).toBeVisible()
-  await expect(bar).toHaveAttribute('data-source', 'fallback')
+  await expect(bar).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
 })
@@ -1000,11 +1013,25 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   errors.assertClean()
 })
 
-test('Wave 3 Test 2: Warp Factory Q&A convergence renders 快速问答 + 分诊 ⋯→ 完成 on both BotChat and zero-tool WorkThread', async ({
+test('Factory does not label a working Bot as having replied', async ({ page }) => {
+  await mockWave3Workspace(page, {
+    botFlow: { stage: 'triage', stages: ['triage'], workStatus: 'working' },
+    botItems: [{ position: 0, from: 'person', text: 'How can I switch themes?', tools: [], createdAt: ISO }],
+  })
+  await page.goto('/')
+  const flow = page.locator('[data-slot="factory-flow-bar"]')
+  await expect(flow).toHaveAttribute('data-outcome', 'pending')
+  await expect(flow.locator('[aria-current="step"]')).toHaveAttribute('data-stage-state', 'active')
+  await expect(flow.locator('[data-stage-id]')).toHaveCount(1)
+  await expect(flow).not.toContainText(/已回复|完成|Replied|Answered|Completed/)
+})
+
+test('Wave 3 Test 2: Warp Factory Q&A convergence renders 已回复 + 分诊 → 完成 on both BotChat and zero-tool WorkThread', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
   await mockWave3Workspace(page, {
+    botFlow: replied,
     botItems: [
       {
         position: 0,
@@ -1026,13 +1053,14 @@ test('Wave 3 Test 2: Warp Factory Q&A convergence renders 快速问答 + 分诊 
 
   // Part A: BotChat convergence strip
   await page.goto('/')
-  const botStrip = page.locator('[data-slot="bot-factory-strip"]')
+  const botStrip = page.locator('[data-slot="factory-flow-bar"]')
   await expect(botStrip).toBeVisible()
+  await expect(botStrip).toHaveAttribute('data-source', 'server')
   await expect(botStrip).toHaveAttribute('data-outcome', 'answer')
   await expect(botStrip).toHaveAttribute('data-stage', 'completed')
-  await expect(botStrip).toContainText('快速问答')
+  await expect(botStrip).toContainText('已回复')
   await expect(botStrip).toContainText('分诊')
-  await expect(botStrip.locator('[data-stage-connector="skipped"]')).toHaveText('⋯→')
+  await expect(botStrip.locator('[data-stage-connector="direct"]')).toHaveText('→')
   await expect(botStrip).toContainText('完成')
   await expect(botStrip).not.toContainText('方案')
   await expect(botStrip).not.toContainText('实现')
@@ -1045,9 +1073,9 @@ test('Wave 3 Test 2: Warp Factory Q&A convergence renders 快速问答 + 分诊 
   await expect(threadBar).toBeVisible()
   await expect(threadBar).toHaveAttribute('data-outcome', 'answer')
   await expect(threadBar).toHaveAttribute('data-stage', 'completed')
-  await expect(threadBar).toContainText('快速问答')
+  await expect(threadBar).toContainText('已回复')
   await expect(threadBar).toContainText('分诊')
-  await expect(threadBar.locator('[data-stage-connector="skipped"]')).toHaveText('⋯→')
+  await expect(threadBar.locator('[data-stage-connector="direct"]')).toHaveText('→')
   await expect(threadBar).toContainText('完成')
   await expect(threadBar).not.toContainText('实现')
   await expect(threadBar).not.toContainText('审阅')
@@ -1097,6 +1125,8 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
   // Part A: BotChat multi-tool Disclosure trace (click + Enter/Space keyboard toggle)
   const trace = page.locator('[data-slot="tool-trace"]')
   await expect(trace).toBeVisible()
+  // Neither text nor tool calls establish Factory completion.
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
   const trigger = trace.locator('[data-slot="collapsible-trigger"]')
   await expect(trigger).toContainText('执行了 3 个步骤')
   await expect(trace.locator('[data-slot="tool-trace-steps"]')).not.toBeVisible()
@@ -1475,6 +1505,7 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
     initialFlowMode: 'handoff_pr',
     threadHasDiff: true,
     threadTools: ['read_file', 'grep_search', 'run_tests'],
+    botFlow: replied,
     botItems: [
       {
         position: 0,
@@ -1548,7 +1579,7 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
   // 4. Desktop 1440x900 Dark: BotChat with Warp Factory convergence strip + expanded Tool Trace + Code Copy block
   await page.goto('/?view=home')
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await expect(page.locator('[data-slot="bot-factory-strip"]')).toBeVisible()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toBeVisible()
   const traceTrigger = page.locator('[data-slot="tool-trace"] [data-slot="collapsible-trigger"]')
   await traceTrigger.click()
   await expect(page.locator('[data-slot="tool-trace-steps"]')).toBeVisible()

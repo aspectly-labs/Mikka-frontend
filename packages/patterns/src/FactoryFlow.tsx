@@ -1,21 +1,18 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
-import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage, Pull } from '@mikka/client'
+import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage } from '@mikka/client'
 import { Check, CircleAlert, ExternalLink, LoaderCircle, X } from 'lucide-react'
 import { FactoryHandoff } from './FactoryHandoffCards'
 import {
   factoryCompletionLabel,
   factoryStageLabel,
-  hasSkippedStagesBetween,
-  projectBotFactory,
   projectWarpFactory,
   resolveFactoryHandoff,
   resolveStageState,
-  type BotFactoryInput,
   type FactoryProjection,
   type FactoryStageState,
-  type PullsReadState,
 } from './FactoryProjection'
 
 function StageIcon({ state }: { state: FactoryStageState }) {
@@ -30,7 +27,7 @@ function StageIcon({ state }: { state: FactoryStageState }) {
   return <Check aria-hidden="true" />
 }
 
-function StagePill({
+export function StagePill({
   stage,
   current,
   state,
@@ -47,41 +44,16 @@ function StagePill({
       {factoryStageLabel(stage)}
     </>
   )
-  if (current && state === 'attention' && failed)
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-1 font-medium text-destructive">
-        {body}
-      </span>
-    )
-  if (current && state === 'attention')
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-status-attention bg-background px-2 py-1 font-medium text-status-attention">
-        {body}
-      </span>
-    )
-  if (current && state === 'active')
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-status-working bg-background px-2 py-1 font-medium text-status-working">
-        {body}
-      </span>
-    )
-  if (current && stage === 'completed')
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-status-success bg-background px-2 py-1 font-medium text-status-success">
-        {body}
-      </span>
-    )
-  if (current)
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-muted px-2 py-1 font-medium text-foreground">
-        {body}
-      </span>
-    )
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2 py-1 text-muted-foreground">
-      {body}
-    </span>
-  )
+  if (!current) return <span className="inline-flex items-center gap-1 text-muted-foreground">{body}</span>
+  if (state === 'cancelled' || (state === 'attention' && failed))
+    return <span className="inline-flex items-center gap-1 text-destructive">{body}</span>
+  if (state === 'attention')
+    return <span className="inline-flex items-center gap-1 text-status-attention">{body}</span>
+  if (state === 'active')
+    return <span className="inline-flex items-center gap-1 text-status-working">{body}</span>
+  if (stage === 'completed')
+    return <span className="inline-flex items-center gap-1 text-status-success">{body}</span>
+  return <span className="inline-flex items-center gap-1 text-foreground">{body}</span>
 }
 
 export function scrollActiveStageIntoView(
@@ -93,6 +65,7 @@ export function scrollActiveStageIntoView(
 }
 
 function StageList({ flow }: { flow: FactoryProjection }) {
+  const { t } = useTranslation('factory')
   const failed = flow.needsYouKind === 'failed'
   const listRef = useRef<HTMLOListElement | null>(null)
   const activeStepRef = useRef<HTMLLIElement | null>(null)
@@ -110,14 +83,13 @@ function StageList({ flow }: { flow: FactoryProjection }) {
       <ol
         ref={listRef}
         tabIndex={0}
-        aria-label="已执行阶段"
+        aria-label={t('Visited stages')}
         onScroll={(event) => setScrolledLeft(event.currentTarget.scrollLeft > 2)}
         className="flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {flow.stages.map((stage, index) => {
           const current = stage === flow.stage
           const state = resolveStageState(stage, flow)
-          const skippedBetween = index > 0 && hasSkippedStagesBetween(flow.stages[index - 1], stage)
           return (
             <li
               key={stage}
@@ -130,10 +102,10 @@ function StageList({ flow }: { flow: FactoryProjection }) {
               {index > 0 && (
                 <span
                   aria-hidden="true"
-                  data-stage-connector={skippedBetween ? 'skipped' : 'direct'}
+                  data-stage-connector="direct"
                   className="shrink-0 text-muted-foreground"
                 >
-                  {skippedBetween ? '⋯→' : '→'}
+                  →
                 </span>
               )}
               <StagePill stage={stage} current={current} state={state} failed={failed} />
@@ -156,80 +128,62 @@ function StageList({ flow }: { flow: FactoryProjection }) {
 // without reloading them on every switch between search, tabs and overview.
 export function useThreadFactory(
   scope: string,
-  threadId: string,
   thread: Detail['thread'] | undefined,
   mode: 'screen' | 'inspector',
 ) {
-  const owned = thread?.ownedByCurrentUser
-  const enabled = mode === 'screen' && !!owned
-  const pulls = useQuery({
-    queryKey: [scope, 'pulls', threadId],
-    queryFn: ({ signal }) => api.pulls(threadId, signal),
-    enabled,
-  })
+  useTranslation('factory')
   const factoryTaskId = thread?.factoryTaskId
-  const flow = useQuery({
+  const task = useQuery({
     queryKey: [scope, 'factoryFlow', factoryTaskId],
     queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
-    enabled: enabled && !!factoryTaskId,
+    enabled: mode === 'screen' && !!thread?.ownedByCurrentUser && !!factoryTaskId,
     retry: false,
   })
-  const pullsState: PullsReadState =
-    !owned || pulls.error || pulls.data === null ? 'unavailable' : pulls.isPending ? 'loading' : 'ready'
+  const serverFlow = factoryTaskId && thread.ownedByCurrentUser && !task.error ? task.data : null
   return {
     issueId: thread?.issueId,
     factoryTaskId,
-    pulls,
-    projection: {
-      pulls: owned && !pulls.error ? pulls.data : null,
-      pullsState,
-      serverFlow: owned && !flow.error ? flow.data : null,
-    },
+    serverFlow,
+    flow: projectWarpFactory(factoryTaskId ? serverFlow : (thread?.factoryFlow ?? null)),
   }
 }
 
 export function FactoryFlowBar({
-  view,
-  pulls,
-  pullsState,
+  flow,
   serverFlow,
   scope = 'factory',
   onMutated,
 }: {
-  view: Detail
-  pulls?: Pull[] | null
-  pullsState: PullsReadState
+  flow: FactoryProjection
   serverFlow?: FactoryFlowData | null
   scope?: string
   onMutated?: () => Promise<void> | void
 }) {
-  const flow = projectWarpFactory(view, pulls, pullsState, serverFlow)
+  const { t } = useTranslation('factory')
   const handoff = resolveFactoryHandoff(serverFlow, flow)
   const showCompletionPill =
     flow.stage === 'completed' && (flow.completion === 'merged' || flow.completion === 'accepted')
 
   return (
     <section
-      aria-label="Warp Factory 流程"
+      aria-label={t('Factory progress')}
       data-slot="factory-flow-bar"
       data-outcome={flow.outcome}
       data-stage={flow.stage}
       data-source={flow.source}
-      data-skipped-stages={flow.skippedStages.length ? flow.skippedStages.join(',') : undefined}
-      data-skipped-count={flow.skippedStages.length}
-      className="flex flex-col gap-2 border-b bg-sidebar px-4 py-2 text-xs"
+      className="flex flex-col gap-2 px-4 py-2 text-xs"
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {flow.outcome === 'answer' && (
-            <span className="shrink-0 whitespace-nowrap rounded-md border bg-background px-2 py-1 font-medium text-foreground">
-              快速问答
-            </span>
+            <span className="shrink-0 text-muted-foreground">{factoryCompletionLabel('answered')}</span>
           )}
           {flow.stage ? (
             <StageList flow={flow} />
           ) : (
-            <span role="status">{flow.outcome === 'pending' ? '正在加载流程…' : '流程不可用'}</span>
+            <span role="status">
+              {flow.outcome === 'pending' ? t('Loading progress…') : t('Progress unavailable')}
+            </span>
           )}
         </div>
         {!handoff &&
@@ -241,26 +195,13 @@ export function FactoryFlowBar({
               data-variant="primary"
               className="btn shrink-0 text-xs"
             >
-              查看 PR 并合并
+              {t('Review and merge PR')}
               <ExternalLink aria-hidden="true" />
             </a>
           ) : flow.needsYou ? (
-            flow.needsYouKind === 'failed' ? (
-              <span
-                role="status"
-                className="shrink-0 whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-1 font-medium text-destructive"
-              >
-                需要你 · {flow.needsYou}
-              </span>
-            ) : (
-              <span
-                role="status"
-                className="shrink-0 whitespace-nowrap rounded-md border border-status-attention bg-background px-2 py-1 font-medium text-status-attention"
-              >
-                {flow.needsYouKind !== 'stopped' && '需要你 · '}
-                {flow.needsYou}
-              </span>
-            )
+            <span role="status" className="shrink-0 text-foreground">
+              {t('Needs you · {{reason}}', { reason: flow.needsYou })}
+            </span>
           ) : (
             showCompletionPill &&
             flow.completion && (
@@ -274,39 +215,6 @@ export function FactoryFlowBar({
           ))}
       </div>
       {handoff && <FactoryHandoff scope={scope} handoff={handoff} onMutated={onMutated} />}
-    </section>
-  )
-}
-
-export function BotFactoryStrip({ working, failed = false }: BotFactoryInput) {
-  const flow = projectBotFactory({ working, failed })
-
-  return (
-    <section
-      aria-label="Warp Factory 流程"
-      data-slot="bot-factory-strip"
-      data-outcome={flow.outcome}
-      data-stage={flow.stage}
-      data-skipped-stages={flow.skippedStages.length ? flow.skippedStages.join(',') : undefined}
-      data-skipped-count={flow.skippedStages.length}
-      className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b bg-sidebar px-4 py-1.5 text-xs"
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        {flow.outcome === 'answer' && (
-          <span className="shrink-0 whitespace-nowrap rounded-md border bg-background px-2 py-0.5 font-medium text-foreground">
-            快速问答
-          </span>
-        )}
-        <StageList flow={flow} />
-      </div>
-      {flow.needsYou && (
-        <span
-          role="status"
-          className="shrink-0 whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-0.5 font-medium text-destructive"
-        >
-          需要你 · {flow.needsYou}
-        </span>
-      )}
     </section>
   )
 }
