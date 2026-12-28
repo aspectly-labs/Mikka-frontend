@@ -280,7 +280,6 @@ function useWorkspaceActions(
   setDrafts: SetDrafts,
   close: () => void,
   setSettingsNavSeq: React.Dispatch<React.SetStateAction<number>>,
-  setSideRequest: React.Dispatch<React.SetStateAction<{ seq: number; target: string } | undefined>>,
 ) {
   const navigate = useNavigate()
   const router = useRouter()
@@ -296,10 +295,6 @@ function useWorkspaceActions(
   const select = openView(selection, (view) => {
     close()
     void navigate({ to: '/', search: { view } })
-  })
-  const openSide = openView(selection, (view) => {
-    close()
-    setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
   })
   const edit = createDraftEditor(setDrafts)
   const createThread = (environmentId?: string) => {
@@ -333,9 +328,7 @@ function useWorkspaceActions(
     historyForward: () => window.history.forward(),
   }
   return {
-    selection,
     select,
-    openSide,
     edit,
     createThread,
     openSettingsSection: (section: CommandSettingsSectionId) => openSettingsTarget(section),
@@ -358,7 +351,6 @@ export function useWorkspaceController({
   const [modal, setModal] = useState<WorkspaceModal>()
   const [settingsNavSeq, setSettingsNavSeq] = useState(0)
   const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
-  const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
   const [connection, connect] = useState<Connection>('connecting')
   const narrow = useMedia('(max-width: 767px)')
   const close = () => setModal(undefined)
@@ -369,7 +361,7 @@ export function useWorkspaceController({
 
   const logoutForm = useRef<HTMLFormElement>(null)
   const session = useWorkspaceSession(client, { close, logoutForm })
-  const actions = useWorkspaceActions(tabState, drafts, setDrafts, close, setSettingsNavSeq, setSideRequest)
+  const actions = useWorkspaceActions(tabState, drafts, setDrafts, close, setSettingsNavSeq)
   const toggleTheme = () =>
     preferences.setTheme(
       preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark',
@@ -412,13 +404,10 @@ export function useWorkspaceController({
     settingsNavSeq,
     workspaceIntentKey,
     setWorkspaceIntentKey,
-    sideRequest,
     ...navigation,
     connection,
     narrow,
-    selection: actions.selection,
     select: actions.select,
-    openSide: actions.openSide,
     session,
     logoutForm,
     draft: drafts[data.chatKey] ?? SEED_DRAFT,

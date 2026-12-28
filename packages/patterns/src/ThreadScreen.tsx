@@ -80,6 +80,7 @@ function useWorkThreadData(threadId: string, scope: string) {
     () => projectWorkerRuns(activity.error ? null : activity.data),
     [activity.error, activity.data],
   )
+  const refetchActivity = () => void activity.refetch()
   async function invalidateFactory() {
     const tasks: Promise<unknown>[] = [
       client.invalidateQueries({ queryKey: key }),
@@ -96,7 +97,16 @@ function useWorkThreadData(threadId: string, scope: string) {
     if (issueId) tasks.push(client.invalidateQueries({ queryKey: [scope, 'taskPresentation', issueId] }))
     await Promise.all(tasks)
   }
-  return [key, history, view, projection, workerRuns, invalidateFactory] as const
+  return [
+    key,
+    history,
+    view,
+    projection,
+    workerRuns,
+    activity.error,
+    refetchActivity,
+    invalidateFactory,
+  ] as const
 }
 
 function useThreadScroll(rows: ReturnType<typeof threadMessages>) {
@@ -236,6 +246,8 @@ function renderThreadMessageList(
   rows: ReturnType<typeof threadMessages>,
   standaloneDiffs: ParsedDiffFile[],
   workerRuns: WorkerRunStep[],
+  activityError: unknown,
+  refetchActivity: () => void,
   resolvedDiffView: DiffView,
   working: boolean,
 ) {
@@ -283,10 +295,15 @@ function renderThreadMessageList(
           {standaloneDiffs.length > 0 && (
             <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />
           )}
-          {workerRuns.length > 0 && <WorkerRunTimeline scope={scope} runs={workerRuns} />}
+          {activityError ? (
+            <Notice error={activityError} retry={refetchActivity} />
+          ) : (
+            workerRuns.length > 0 && <WorkerRunTimeline scope={scope} runs={workerRuns} />
+          )}
           {!rows.length &&
             !standaloneDiffs.length &&
             !workerRuns.length &&
+            !activityError &&
             !working &&
             !interrupted &&
             thread.status !== 'failed' && <p className="text-muted-foreground">{t('No messages yet')}</p>}
@@ -330,7 +347,8 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   const { t } = useTranslation('threads')
   const online = useComposerOnline()
   const resolvedDiffView = useDiffView()
-  const [key, history, view, projection, workerRuns, invalidateFactory] = useWorkThreadData(threadId, scope)
+  const [key, history, view, projection, workerRuns, activityError, refetchActivity, invalidateFactory] =
+    useWorkThreadData(threadId, scope)
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
   const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
   const scroll = useThreadScroll(rows)
@@ -369,6 +387,8 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
         rows,
         standaloneDiffs,
         workerRuns,
+        activityError,
+        refetchActivity,
         resolvedDiffView,
         working,
       )}

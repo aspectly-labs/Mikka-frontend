@@ -12,7 +12,6 @@ import {
   Copy,
   LoaderCircle,
   MoreHorizontal,
-  PanelRight,
   Pin,
   Plus,
   SquarePen,
@@ -41,7 +40,7 @@ export function buildThreadMenuItems(
   item: ThreadRow,
   organize: OrganizeState,
   copyLink: (view: string) => void,
-  sidebar?: { open: OpenView; openInSide?: (item: ThreadRow) => void },
+  sidebar = false,
 ): MenuItems {
   const t = i18n.getFixedT(null, 'shell')
   const copy = {
@@ -58,22 +57,6 @@ export function buildThreadMenuItems(
     action: () => organize.mutate({ directoryId: item.directoryId, field: 'pinned', value: !item.pinned }),
   }
   const items: MenuItems = sidebar ? [copy, pin] : [pin, copy]
-  if (sidebar)
-    items.unshift({
-      kind: 'submenu',
-      id: 'open-mode',
-      icon: <PanelRight />,
-      label: t('Open in'),
-      items: [
-        { id: 'open-main', label: t('Main pane'), action: () => void sidebar.open(item) },
-        {
-          id: 'open-side',
-          label: t('Side pane'),
-          disabled: !sidebar.openInSide,
-          action: () => sidebar.openInSide?.(item),
-        },
-      ],
-    })
   return [
     ...items,
     { kind: 'separator', id: 'sep-archive' },
@@ -173,7 +156,6 @@ type SidebarListProps = {
   setStateFilter: (next: StateFilter) => void
   toggleSearch: () => void
   open: OpenView
-  openInSide?: (item: ThreadRow) => void
   create: () => void
   startThread: () => void
   createThread: (environmentId?: string) => void
@@ -244,7 +226,6 @@ export function SidebarThreadList(props: SidebarListProps) {
     setStateFilter,
     toggleSearch,
     open,
-    openInSide,
     copyLink,
   } = props
   const time = useActivityTime()
@@ -259,7 +240,7 @@ export function SidebarThreadList(props: SidebarListProps) {
       <SidebarRow
         key={item.directoryId}
         label={t('More thread actions')}
-        items={buildThreadMenuItems(item, organize, copyLink, { open, openInSide })}
+        items={buildThreadMenuItems(item, organize, copyLink, true)}
       >
         <ThreadLink
           item={item}

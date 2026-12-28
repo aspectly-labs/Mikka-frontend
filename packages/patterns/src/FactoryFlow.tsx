@@ -256,7 +256,7 @@ export function WorkerRunTimeline({ scope, runs }: { scope: string; runs: readon
         trigger={
           <span className="inline-flex min-w-0 items-center gap-2">
             <Bot aria-hidden="true" />
-            <span className="truncate">{t('Worker runs · {{count, number}}', { count: runs.length })}</span>
+            <span className="truncate">{t('Work steps · {{count, number}}', { count: runs.length })}</span>
             <SemanticPill
               slot="worker-run-summary-status"
               label={workerStatusLabel(activeStep.status)}

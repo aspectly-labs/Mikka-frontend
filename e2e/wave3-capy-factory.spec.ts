@@ -1018,6 +1018,39 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   errors.assertClean()
 })
 
+test('ThreadScreen surfaces factoryActivity HTTP 503 via Notice with Request ID and Retry CTA even when inspector is collapsed', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page, { allowHttpStatuses: [503] })
+  await mockWave3Workspace(page, { initialFlowMode: 'spec_review' })
+  let failActivity = true
+  let activityAttempts = 0
+  await page.route('**/factory/tasks/' + FACTORY_TASK_ID + '/activity', (route) => {
+    activityAttempts++
+    if (failActivity) {
+      return route.fulfill({
+        status: 503,
+        headers: { 'X-Request-Id': 'req_activity_503' },
+        json: { error: { code: 'internal' } },
+      })
+    }
+    return route.fallback()
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_activity_503')
+  await expect(page.getByText('暂无消息')).toHaveCount(0)
+  const beforeRetry = activityAttempts
+  failActivity = false
+  await button(page, '重试').click()
+  const timeline = page.locator('[data-slot="worker-run-timeline"]')
+  await expect(timeline).toBeVisible()
+  await expect(timeline).toContainText('工作步骤 · 1')
+  expect(activityAttempts).toBeGreaterThan(beforeRetry)
+  errors.assertClean()
+})
+
 test('Factory does not label a working Bot as having replied', async ({ page }) => {
   await mockWave3Workspace(page, {
     botFlow: { stage: 'triage', stages: ['triage'], workStatus: 'working' },

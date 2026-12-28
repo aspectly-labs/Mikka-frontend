@@ -263,18 +263,12 @@ function WorkspaceConversation({
         key={ctrl.chatKey}
         owner={ctrl.chatKey}
         scope={scope}
-        workspaceId={ctrl.workspace}
         bot={ctrl.bot}
         threadId={ctrl.threadId}
         environments={ctrl.envs}
         narrow={ctrl.narrow}
-        selection={ctrl.selection}
-        sideRequest={ctrl.sideRequest}
         open={ctrl.select}
         conversation={conversation}
-        title={ctrl.title}
-        create={() => ctrl.setModal('environment')}
-        onStartThread={(environmentId) => ctrl.createThread(environmentId)}
       />
     )
   return conversation(ctrl.chatKey)

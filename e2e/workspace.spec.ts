@@ -1939,8 +1939,10 @@ test('single workspace tab bar eliminates stacked inner tabs, persists desktop i
   await expect.poll(width).toBeCloseTo(480, -1)
   await accessible(page)
 
-  // Narrow mobile viewport (<768px) starts with inspector closed and opens it in a right-drawer Modal
+  // Narrow mobile viewport (<768px) starts with inspector closed, keeps ThreadScreen mounted, and opens inspector in a right-drawer Modal
+  await editor.fill('跨断点草稿')
   await page.setViewportSize({ width: 390, height: 844 })
+  await expect(editor).toHaveValue('跨断点草稿')
   await expect(page.getByRole('dialog', { name: '线程检查器' })).toHaveCount(0)
   await button(page, '线程上下文').click()
   const mobileDrawer = page.getByRole('dialog', { name: '线程检查器' })
@@ -1949,6 +1951,8 @@ test('single workspace tab bar eliminates stacked inner tabs, persists desktop i
   await accessible(page)
   await page.keyboard.press('Escape')
   await expect(mobileDrawer).toHaveCount(0)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(editor).toHaveValue('跨断点草稿')
 })
 
 test('a PR row in the Bot overview opens the full thread view with merge controls', async ({ page }) => {
@@ -2319,11 +2323,12 @@ test('L2/L3 menus support MenuRadioGroup header filter, keyboard traversal, one-
   await button(page, '清除').click()
   await expect(page.getByText('状态筛选：等待回应')).toHaveCount(0)
 
-  // Hover row reveals thread ⋯ trigger -> L2 menu has uniform leading icon slot alignment (no context leak, no dead Move-to-Bot)
+  // Hover row reveals thread ⋯ trigger -> L2 menu has uniform leading icon slot alignment (no context leak, no dead Open in / Side pane / Move-to-Bot)
   await threadRow.hover()
   const moreThread = threadRow.getByRole('button', { name: '更多线程操作' })
   await moreThread.click()
-  await expect(page.getByRole('menuitem', { name: '打开方式' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '打开方式' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: '侧边分栏打开' })).toHaveCount(0)
   await expect(page.getByRole('menuitem', { name: '复制链接' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '置顶线程' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '按状态筛选' })).toHaveCount(0)
@@ -2338,19 +2343,7 @@ test('L2/L3 menus support MenuRadioGroup header filter, keyboard traversal, one-
     }),
   )
   expect(new Set(labelXs).size).toBe(1)
-
-  // Keyboard ArrowRight opens L3 submenu "打开方式", Escape closes only L3 leaving L2 open
-  const openMode = page.getByRole('menuitem', { name: '打开方式' })
-  await openMode.focus()
-  await page.keyboard.press('ArrowRight')
-  const openSide = page.getByRole('menuitem', { name: '侧边分栏打开' })
-  await expect(openSide).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(openSide).toHaveCount(0)
-  await expect(openMode).toBeVisible()
-  await page.keyboard.press('ArrowRight')
-  await page.getByRole('menuitem', { name: '主视图打开' }).click()
-  await expect(page.getByRole('navigation', { name: '工作区标签' }).getByText('校对文档')).toBeVisible()
 
   // Retry of a failed pin mutation reuses the EXACT same Idempotency-Key
   await threadRow.hover()
@@ -2371,24 +2364,20 @@ test('L2/L3 menus support MenuRadioGroup header filter, keyboard traversal, one-
   expect(orgCalls[1].idempotencyKey).toBe(orgCalls[0].idempotencyKey)
   await accessible(page)
 
-  // Mandatory 390x844 mobile viewport bounding-box assertion for L2 -> L3 submenu (zero off-screen clipping)
+  // Mandatory 390x844 mobile viewport bounding-box assertion for thread ⋯ menu (zero off-screen clipping)
   await page.setViewportSize({ width: 390, height: 844 })
   await button(page, '工作区导航').click()
   const mobileNav = page.getByRole('navigation', { name: '工作区', exact: true })
   const mobileRow = mobileNav.locator('.nav-row').last()
   await mobileRow.hover()
   await mobileRow.getByRole('button', { name: '更多线程操作' }).click()
-  const mobileOpenMode = page.getByRole('menuitem', { name: '打开方式' })
-  await expect(mobileOpenMode).toBeVisible()
-  await mobileOpenMode.click()
-  const mobileSub = page.getByRole('menu', { name: '打开方式' })
-  await expect(mobileSub).toBeVisible()
-  const box = await mobileSub.boundingBox()
+  const mobileMenu = page.locator('[data-slot="menu-content"]')
+  await expect(mobileMenu).toBeVisible()
+  const box = await mobileMenu.boundingBox()
   expect(box).not.toBeNull()
   expect(box!.width).toBeGreaterThan(0)
   expect(box!.x).toBeGreaterThanOrEqual(0)
   expect(box!.x + box!.width).toBeLessThanOrEqual(390)
-  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await accessible(page)
@@ -4331,8 +4320,9 @@ test('attention-first inbox supports Waiting on you sub-filter, Active/Blocked b
   await expect(page.locator('[data-slot="inbox-item"]')).toHaveCount(3)
   expect(questionFetches).toBe(0)
 
-  // Sub-filter Picker inside Waiting on you
+  // Sub-filter Picker inside Waiting on you excludes answered_question (never emitted on tab=pending)
   await page.getByLabel('按处理类型筛选').click()
+  await expect(page.getByRole('option', { name: '已回复问题' })).toHaveCount(0)
   await page.getByRole('option', { name: '方案待审' }).click()
   await expect(page.locator('[data-slot="inbox-item"]')).toHaveCount(1)
   await expect(page.getByText('Architecture plan ready')).toBeVisible()

@@ -748,7 +748,7 @@ describe('FactoryFlowBar error recovery', () => {
 })
 
 describe('projectWorkerRuns & WorkerRunTimeline', () => {
-  it('merges attempts, agents, and artifacts in position order with formatted harnesses, durations, and safe URLs', async () => {
+  it('merges attempts, agents, and artifacts in position order with formatted harnesses, durations, and strict URL validation', async () => {
     const activity: import('@mikka/client').FactoryActivityData = {
       version: 1,
       observedAt: '2026-12-28T10:05:30Z',
@@ -777,7 +777,7 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
             title: null,
             revisionOf: null,
             status: 'running',
-            artifactIds: ['art-plan'],
+            artifactIds: ['doc-1'],
             plan: null,
             createdAt: '2026-12-28T10:04:00Z',
             startedAt: '2026-12-28T10:04:00Z',
@@ -873,15 +873,30 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
           createdAt: '2026-12-28T10:05:00Z',
         },
         {
-          id: 'pr-unsafe',
+          id: 'pr-non-github',
           kind: 'pull_request',
-          title: 'Unsafe link',
-          url: 'http://insecure.example/pr',
+          title: 'Spoofed PR link',
+          url: 'https://evil.example/not-a-pr',
           state: 'open',
           runId: 'run-2',
           attemptId: 'att-2',
           candidateId: null,
           createdAt: '2026-12-28T10:05:10Z',
+        },
+        {
+          id: 'img-cred',
+          captureId: 'cap-1',
+          kind: 'image',
+          contentType: 'image/png',
+          source: 'browser',
+          title: 'Credentialed screenshot',
+          size: 128,
+          durationMs: null,
+          createdAt: '2026-12-28T10:05:15Z',
+          runId: 'run-2',
+          attemptId: 'att-2',
+          url: 'https://user:secret@example.test/shot.png',
+          posterUrl: null,
         },
       ],
       events: [],
@@ -916,7 +931,8 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
     expect(runs[1].artifacts.map((a) => [a.id, a.artifactId, a.url])).toEqual([
       ['doc-1', 'art-plan', undefined],
       ['pr-1', undefined, 'https://github.com/aspectly-labs/Mikka-frontend/pull/42'],
-      ['pr-unsafe', undefined, undefined],
+      ['pr-non-github', undefined, undefined],
+      ['img-cred', undefined, undefined],
     ])
 
     expect(formatWorkerDuration(null)).toBeNull()
@@ -934,7 +950,8 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
     const disclosure = tree.props?.children as ElementNode[]
     const triggerText = collectText(disclosure[0]?.props?.trigger)
     const bodyText = collectText(disclosure[0]?.props?.children)
-    expect(triggerText).toContain('Worker runs · 2')
+    expect(triggerText).toContain('Work steps · 2')
+    expect(triggerText).not.toContain('Worker runs')
     expect(triggerText).toContain('In progress')
     expect(bodyText).toContain('Architect · Claude Code · claude-sonnet-4-6')
     expect(bodyText).toContain('1m 30s')
@@ -945,7 +962,7 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
 })
 
 describe('Inbox attention classification helpers', () => {
-  it('classifies hydrated needsYouKind and legacy reasons into attention kinds and blocked bucket', () => {
+  it('classifies hydrated attentionKind/needsYouKind and legacy reasons matching Phase 1B contract', () => {
     expect(
       resolveInboxAttentionKind({ needsYouKind: 'spec_review', factoryStage: 'spec', reason: 'review' }),
     ).toBe('spec_review')
@@ -958,10 +975,10 @@ describe('Inbox attention classification helpers', () => {
       }),
     ).toBe('answered_question')
     expect(
-      resolveInboxAttentionKind({ needsYouKind: 'answered_question', factoryStage: null, reason: null }),
-    ).toBe('answered_question')
-    expect(
       resolveInboxAttentionKind({ needsYouKind: undefined, factoryStage: null, reason: 'needsReply' }),
+    ).toBe('question')
+    expect(
+      resolveInboxAttentionKind({ needsYouKind: undefined, factoryStage: null, reason: 'confirm' }),
     ).toBe('question')
     expect(
       resolveInboxAttentionKind({ needsYouKind: undefined, factoryStage: 'spec', reason: 'review' }),

@@ -81,5 +81,5 @@ export const factory = {
   'Quick reply': '快速回复',
   'No active threads': '暂无执行中的线程',
   Fix: '修复',
-  'Worker runs · {{count, number}}': '工作步骤 · {{count, number}}',
+  'Work steps · {{count, number}}': '工作步骤 · {{count, number}}',
 } as const

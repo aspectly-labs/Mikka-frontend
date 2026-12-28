@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Bot, Environment } from '@mikka/client'
 import { Modal, SplitView } from '@mikka/ui'
@@ -19,21 +19,13 @@ function readInspectorPreference(storageKey: string): boolean {
 
 type ConversationPanesProps = {
   scope: string
-  workspaceId: string
   owner: string
   bot?: Bot
   threadId?: string
   environments: Environment[]
   narrow: boolean
-  selection: RefObject<number>
-  sideRequest?: { seq: number; target: string }
-  inspectorOpen?: boolean
-  onToggleInspector?: () => void
   conversation: (key: string) => ReactNode
   open: OpenView
-  title: (view: string) => string
-  create: () => void
-  onStartThread?: (environmentId: string) => void
 }
 
 export function ConversationPanes({
@@ -43,8 +35,6 @@ export function ConversationPanes({
   threadId,
   environments,
   narrow,
-  inspectorOpen,
-  onToggleInspector,
   conversation,
   open,
 }: ConversationPanesProps) {
@@ -52,13 +42,9 @@ export function ConversationPanes({
   const storageKey = scope + ':inspector'
   const [desktopOpen, setDesktopOpen] = useState(() => readInspectorPreference(storageKey))
   const [mobileOpen, setMobileOpen] = useState(false)
-  const openInspector = inspectorOpen ?? (narrow ? mobileOpen : desktopOpen)
+  const openInspector = narrow ? mobileOpen : desktopOpen
 
   function toggleInspector() {
-    if (onToggleInspector) {
-      onToggleInspector()
-      return
-    }
     if (narrow) {
       setMobileOpen((prev) => !prev)
       return
@@ -72,56 +58,40 @@ export function ConversationPanes({
     }
   }
 
-  function closeMobileInspector() {
-    if (onToggleInspector) {
-      if (openInspector) onToggleInspector()
-      return
-    }
-    setMobileOpen(false)
-  }
-
   const panel = (
     <ContextPanel scope={scope} bot={bot} threadId={threadId} environments={environments} open={open} />
   )
   const content = (
     <div className="flex h-full min-h-0 flex-col">
-      {!onToggleInspector && (
-        <div className="flex shrink-0 items-center justify-end px-2 py-1" data-context-toggle>
-          <Icon label={t('Thread context')} pressed={openInspector} action={toggleInspector}>
-            <PanelRight aria-hidden="true" />
-          </Icon>
-        </div>
-      )}
+      <div className="flex shrink-0 items-center justify-end px-2 py-1" data-context-toggle>
+        <Icon label={t('Thread context')} pressed={openInspector} action={toggleInspector}>
+          <PanelRight aria-hidden="true" />
+        </Icon>
+      </div>
       <div className="flex min-h-0 flex-1 flex-col">{conversation(owner)}</div>
     </div>
   )
 
-  if (narrow) {
-    return (
-      <>
-        {content}
-        {openInspector && (
-          <Modal
-            side="right"
-            title={t('Thread inspector')}
-            closeLabel={t('Close')}
-            close={closeMobileInspector}
-          >
-            {panel}
-          </Modal>
-        )}
-      </>
-    )
-  }
-
   return (
-    <SplitView
-      primary="conversation"
-      resizeLabel={t('Resize details')}
-      storageKey={scope + ':inspector:width'}
-      detail={openInspector ? panel : undefined}
-    >
-      {content}
-    </SplitView>
+    <>
+      <SplitView
+        primary="conversation"
+        resizeLabel={t('Resize details')}
+        storageKey={scope + ':inspector:width'}
+        detail={!narrow && openInspector ? panel : undefined}
+      >
+        {content}
+      </SplitView>
+      {narrow && openInspector && (
+        <Modal
+          side="right"
+          title={t('Thread inspector')}
+          closeLabel={t('Close')}
+          close={() => setMobileOpen(false)}
+        >
+          {panel}
+        </Modal>
+      )}
+    </>
   )
 }

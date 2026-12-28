@@ -113,9 +113,13 @@ describe('inboxApi schema & strict query contract', () => {
     }
     for (const bad of [
       { ...base, threadId: 'not-a-uuid' },
+      { ...base, attentionKind: 'unknown_kind' },
       { ...base, needsYouKind: 'unknown_kind' },
+      { ...base, needsYouKind: 'answered_question' },
       { ...base, factoryStage: 'nonexistent' },
       { ...base, factoryRevision: 1.5 },
+      { ...base, factoryRevision: 0 },
+      { ...base, factoryRevision: -2 },
     ]) {
       vi.stubGlobal(
         'fetch',

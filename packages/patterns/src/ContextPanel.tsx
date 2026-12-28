@@ -256,6 +256,16 @@ export function ContextPanel({
         {isThreadInspector && history.data && threadId && (
           <ThreadInspectorTabs scope={scope} threadId={threadId} history={history.data} />
         )}
+        {threadId &&
+          !bot &&
+          !isThreadInspector &&
+          (history.error ? (
+            <p className="text-xs text-muted-foreground">{t('Thread unavailable', { ns: 'common' })}</p>
+          ) : (
+            <p role="status" className="text-xs text-muted-foreground">
+              {t('Loading…', { ns: 'common' })}
+            </p>
+          ))}
       </div>
     </aside>
   )

@@ -93,7 +93,6 @@ export function NavigationSidebar({
           setTerm('')
         }}
         open={open}
-        openInSide={ctrl.bot || ctrl.threadId ? (item) => void ctrl.openSide(item) : undefined}
         create={() => ctrl.setModal('bot')}
         startThread={ctrl.startThread}
         createThread={createThread}

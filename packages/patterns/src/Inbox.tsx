@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type InboxCommand, type InboxItem, type InboxTab } from '@mikka/client'
+import { api, ApiError, type InboxCommand, type InboxItem, type InboxTab } from '@mikka/client'
 import { Button, Disclosure, Picker, SegmentedControl } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { localZone, Notice, useDirectory, useIntentKey, type OpenView } from './controls'
 import { FactoryHandoff } from './FactoryHandoffCards'
 import {
   factoryStageLabel,
+  formatInboxTime,
   INBOX_ATTENTION_BADGE,
-  INBOX_ATTENTION_KINDS,
+  INBOX_PENDING_ATTENTION_KINDS,
   INBOX_SPECIFIC_BLOCK_REASONS,
   isBlockedInboxItem,
   resolveInboxAttentionKind,
@@ -21,16 +22,7 @@ import { useTaskStates } from './TasksPage'
 
 type InboxBucket = 'waiting' | 'active' | 'blocked' | 'done' | 'snoozed'
 
-function formatInboxTime(iso: string, language: string): string {
-  const parsed = Date.parse(iso)
-  if (Number.isNaN(parsed)) return iso
-  return new Intl.DateTimeFormat(language, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(parsed)
-}
+const NON_RETRYABLE_STATUSES = new Set([403, 404, 409, 422])
 
 const BUCKETS = [
   { value: 'waiting', label: 'Waiting on you', ns: 'factory' },
@@ -95,15 +87,14 @@ export default function Inbox({ scope, workspace, open, suggestions }: Props & {
 function ActiveQueue({ scope, open }: { scope: string; open: OpenView }) {
   const { t, i18n } = useTranslation(['shell', 'factory'])
   const { query: list, rows } = useDirectory(scope, { search: '', state: 'working', pullState: 'all' })
-  const activeRows = rows.filter((row) => row.state === 'working')
   return (
     <>
       <Notice error={list.error} retry={list.refetch} />
       {list.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
-      {list.isSuccess && activeRows.length === 0 && !list.hasNextPage && (
+      {list.isSuccess && rows.length === 0 && !list.hasNextPage && (
         <p className="text-muted-foreground">{t('No active threads', { ns: 'factory' })}</p>
       )}
-      {activeRows.map((row) => (
+      {rows.map((row) => (
         <article
           key={row.directoryId}
           data-slot="inbox-active-item"
@@ -151,13 +142,16 @@ function InboxItemCard(p: {
       ? t(INBOX_SPECIFIC_BLOCK_REASONS[item.reason as keyof typeof INBOX_SPECIFIC_BLOCK_REASONS])
       : undefined
   const specTask =
+    item.actions.includes('open') &&
     item.factoryTaskId &&
     item.factoryRevision &&
-    item.factoryRevision > 0 &&
     item.needsYouKind === 'spec_review'
       ? { taskId: item.factoryTaskId, revision: item.factoryRevision }
       : null
-  const questionTaskId = item.factoryTaskId && item.needsYouKind === 'question' ? item.factoryTaskId : null
+  const questionTaskId =
+    item.actions.includes('reply') && item.factoryTaskId && item.needsYouKind === 'question'
+      ? item.factoryTaskId
+      : null
   const at = item.completion?.at ?? item.occurredAt
 
   return (
@@ -236,7 +230,9 @@ function useInboxMutations(
   const invalidateFactory = (taskId: string, includeQuestions = false) =>
     Promise.all([
       client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
+      client.invalidateQueries({ queryKey: [scope, 'directory'] }),
       client.invalidateQueries({ queryKey: [scope, 'factoryFlow', taskId] }),
+      client.invalidateQueries({ queryKey: [scope, 'factoryActivity', taskId] }),
       ...(includeQuestions
         ? [client.invalidateQueries({ queryKey: [scope, 'factoryQuestions', taskId] })]
         : []),
@@ -260,19 +256,22 @@ function useInboxMutations(
       const key = intents.keyFor('approve_spec:' + taskId + ':' + revision)
       return api.factoryApproveSpec(taskId, { binding: { taskId, revision }, eventId: key }, key)
     },
-    onSuccess: async (_, { taskId, revision }) => {
-      intents.clear('approve_spec:' + taskId + ':' + revision)
+    onSettled: async (_, error, { taskId, revision }) => {
+      if (!error) intents.clear('approve_spec:' + taskId + ':' + revision)
       await invalidateFactory(taskId)
     },
   })
 
   function act(item: InboxItem, action: InboxItem['actions'][number]) {
+    approvePlan.reset()
     if (action === 'reply' || action === 'open') {
+      update.reset()
       if (item.threadId) return thread.mutate({ threadId: item.threadId })
       if (action === 'open' && item.type === 'task') return selectTask(item.id)
       if (item.runId) thread.mutate({ runId: item.runId })
       return
     }
+    thread.reset()
     if (action !== 'snooze') return update.mutate({ id: item.id, type: item.type, action })
     const { isError, variables: prev } = update
     const now = Date.now()
@@ -287,11 +286,18 @@ function useInboxMutations(
     update.mutate({ id: item.id, type: item.type, action, until })
   }
 
+  function submitApprovePlan(taskId: string, revision: number) {
+    thread.reset()
+    update.reset()
+    approvePlan.mutate({ taskId, revision })
+  }
+
   return {
     thread,
     update,
     approvePlan,
     act,
+    submitApprovePlan,
     onQuestionAnswered: (taskId: string) => invalidateFactory(taskId, true).then(() => undefined),
   }
 }
@@ -308,7 +314,7 @@ function Queue({ scope, workspace, open, bucket }: Props & { bucket: Exclude<Inb
     queryFn: ({ signal, pageParam }) => api.inbox(workspace, apiTab, pageParam, signal),
     getNextPageParam: (page) => page.nextCursor,
   })
-  const { thread, update, approvePlan, act, onQuestionAnswered } = useInboxMutations(
+  const { thread, update, approvePlan, act, submitApprovePlan, onQuestionAnswered } = useInboxMutations(
     scope,
     workspace,
     open,
@@ -327,6 +333,12 @@ function Queue({ scope, workspace, open, bucket }: Props & { bucket: Exclude<Inb
       ? t('All', { ns: 'factory' })
       : t(INBOX_ATTENTION_BADGE[kindFilter].label, { ns: 'factory' })
   const busy = update.isPending || thread.isPending || approvePlan.isPending
+  const approveRetry =
+    approvePlan.error && approvePlan.variables
+      ? approvePlan.error instanceof ApiError && NON_RETRYABLE_STATUSES.has(approvePlan.error.status)
+        ? list.refetch
+        : () => submitApprovePlan(approvePlan.variables.taskId, approvePlan.variables.revision)
+      : undefined
 
   return (
     <>
@@ -337,7 +349,7 @@ function Queue({ scope, workspace, open, bucket }: Props & { bucket: Exclude<Inb
             value={kindFilter}
             items={[
               { id: 'all', label: t('All', { ns: 'factory' }) },
-              ...INBOX_ATTENTION_KINDS.map((id) => ({
+              ...INBOX_PENDING_ATTENTION_KINDS.map((id) => ({
                 id,
                 label: t(INBOX_ATTENTION_BADGE[id].label, { ns: 'factory' }),
               })),
@@ -350,16 +362,11 @@ function Queue({ scope, workspace, open, bucket }: Props & { bucket: Exclude<Inb
         </div>
       )}
       <Notice error={list.error} retry={list.refetch} />
-      <Notice
-        error={approvePlan.error ?? update.error ?? thread.error}
-        retry={
-          approvePlan.error && approvePlan.variables
-            ? () => approvePlan.mutate(approvePlan.variables)
-            : undefined
-        }
-      />
+      <Notice error={approvePlan.error ?? update.error ?? thread.error} retry={approveRetry} />
       {list.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
-      {list.isSuccess && items.length === 0 && <p className="text-muted-foreground">{t('No items')}</p>}
+      {list.isSuccess && items.length === 0 && !list.hasNextPage && (
+        <p className="text-muted-foreground">{t('No items')}</p>
+      )}
       {list.isSuccess &&
         items.map((item) => (
           <InboxItemCard
@@ -369,7 +376,7 @@ function Queue({ scope, workspace, open, bucket }: Props & { bucket: Exclude<Inb
             busy={busy}
             approvingTaskId={approvePlan.isPending ? (approvePlan.variables?.taskId ?? null) : null}
             onAction={act}
-            onApprovePlan={(taskId, revision) => approvePlan.mutate({ taskId, revision })}
+            onApprovePlan={submitApprovePlan}
             onQuestionAnswered={onQuestionAnswered}
           />
         ))}
