@@ -88,29 +88,134 @@ describe('dispatchDesktopMenuCommand', () => {
   })
 })
 
-describe('canonicalTabs', () => {
-  it('deduplicates bot:<coordinatorId> into the home tab without rewriting its active URL on reorder', async () => {
-    const { canonicalTabs } = await import('./desktopMenuCommands')
-    const replace = vi.fn(async (_remaining: string[], _next: string) => {})
-    const homeBotView = 'bot:00000000-0000-4000-8000-000000000001'
-    const base = {
-      tabs: ['home', 'new', 'thread:a', homeBotView],
-      active: homeBotView,
-      recent: homeBotView,
-      replace,
-      settingsSection: undefined,
-      linkedWorkspace: undefined,
-      resource: undefined,
-    }
-    const result = canonicalTabs(base, homeBotView)
-    expect(result.tabs).toEqual(['home', 'new', 'thread:a'])
-    expect(result.active).toBe('home')
-    expect(result.recent).toBeUndefined()
+describe('alias-aware workspace tab state (order / closed / recent)', () => {
+  const homeBotView = 'bot:00000000-0000-4000-8000-000000000001'
 
-    await result.replace(['new', 'home', 'thread:a'], 'home')
-    expect(replace).toHaveBeenLastCalledWith(['new', homeBotView, 'thread:a'], homeBotView)
+  it('preserves real closed/recent history when home and bot:<coordinatorId> coexist across close and reorder', async () => {
+    const { applyWorkspaceTabReplace, projectWorkspaceTabs } = await import('./desktopMenuCommands')
 
-    await result.replace(['new', 'thread:a'], 'new')
-    expect(replace).toHaveBeenLastCalledWith(['new', 'thread:a'], 'new')
+    // Start with home, thread:a, thread:b; close thread:b first.
+    let order = ['home', 'thread:a', 'thread:b']
+    let closed: string[] = []
+    const step1 = applyWorkspaceTabReplace(
+      order,
+      closed,
+      ['home', 'thread:a'],
+      'thread:a',
+      'thread:b',
+      homeBotView,
+    )
+    order = step1.order
+    closed = step1.closed
+    expect(order).toEqual(['home', 'thread:a'])
+    expect(closed).toEqual(['thread:b'])
+
+    // Open explicit URL /?view=bot:<coordinatorId> while home is already open.
+    const proj1 = projectWorkspaceTabs(order, homeBotView, closed, homeBotView)
+    expect(proj1).toEqual({
+      tabs: ['home', 'thread:a'],
+      active: 'home',
+      recent: 'thread:b',
+      needsSync: false,
+    })
+
+    // Drag-reorder tabs while on /?view=bot:<coordinatorId>: closed/recent stay intact, URL does not rewrite.
+    const reorder = applyWorkspaceTabReplace(
+      proj1.tabs,
+      closed,
+      ['thread:a', 'home'],
+      'home',
+      homeBotView,
+      homeBotView,
+    )
+    order = reorder.order
+    closed = reorder.closed
+    expect(reorder.shouldNavigate).toBe(false)
+    expect(closed).toEqual(['thread:b'])
+    expect(projectWorkspaceTabs(order, homeBotView, closed, homeBotView).recent).toBe('thread:b')
+
+    // Close sibling thread:a while on /?view=bot:<coordinatorId>: records thread:a, never home or homeBotView.
+    const closeSibling = applyWorkspaceTabReplace(order, closed, ['home'], 'home', homeBotView, homeBotView)
+    order = closeSibling.order
+    closed = closeSibling.closed
+    expect(closeSibling.shouldNavigate).toBe(false)
+    expect(closed).toEqual(['thread:a', 'thread:b'])
+    expect(projectWorkspaceTabs(order, homeBotView, closed, homeBotView).recent).toBe('thread:a')
+
+    // Cold reload before bots loaded: order had both home and homeBotView; once bots resolve, dedupe without corrupting closed.
+    const coldProj = projectWorkspaceTabs(
+      ['home', homeBotView, 'thread:c'],
+      homeBotView,
+      ['thread:b'],
+      homeBotView,
+    )
+    expect(coldProj).toEqual({
+      tabs: ['home', 'thread:c'],
+      active: 'home',
+      recent: 'thread:b',
+      needsSync: true,
+    })
+
+    // Closing home while active on /?view=bot:<coordinatorId> navigates away and records canonical 'home' in closed.
+    const closeHome = applyWorkspaceTabReplace(
+      coldProj.tabs,
+      ['thread:b'],
+      ['thread:c'],
+      'thread:c',
+      homeBotView,
+      homeBotView,
+    )
+    expect(closeHome).toEqual({
+      order: ['thread:c'],
+      closed: ['home', 'thread:b'],
+      next: 'thread:c',
+      shouldNavigate: true,
+    })
+    expect(projectWorkspaceTabs(closeHome.order, 'thread:c', closeHome.closed, homeBotView).recent).toBe(
+      'home',
+    )
+  })
+})
+
+describe('reloadOrUpdate (HTTP 426 CTA)', () => {
+  it('reloads on web, reloads on Electron resolve-visible and reject, and stays quiet when Electron hides the window', async () => {
+    const { reloadOrUpdate } = await import('./controls')
+    const reload = vi.fn()
+    vi.stubGlobal('location', { protocol: 'https:', host: 'app', reload })
+    vi.stubGlobal('window', { location: { reload } })
+    vi.stubGlobal('document', { hidden: false })
+
+    // 1. Web: reloads directly without desktop bridge.
+    reloadOrUpdate()
+    expect(reload).toHaveBeenCalledTimes(1)
+
+    // 2. Electron resolve while window remains visible (dev build or hosted API upgrade): reloads.
+    const requireUpdate = vi.fn<() => Promise<void>>().mockResolvedValueOnce(undefined)
+    vi.stubGlobal('location', { protocol: 'mikka:', host: 'app', reload })
+    vi.stubGlobal('window', { location: { reload }, mikka: { app: { requireUpdate } } })
+    reloadOrUpdate()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(requireUpdate).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(2)
+
+    // 3. Electron resolve after main hides the window to show the native update gate: does NOT reload.
+    requireUpdate.mockImplementationOnce(async () => {
+      vi.stubGlobal('document', { hidden: true })
+    })
+    reloadOrUpdate()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(reload).toHaveBeenCalledTimes(2)
+
+    // 4. Electron reject: falls back to page reload even if hidden state changes.
+    vi.stubGlobal('document', { hidden: false })
+    requireUpdate.mockRejectedValueOnce(new Error('ipc failed'))
+    reloadOrUpdate()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(reload).toHaveBeenCalledTimes(3)
+
+    vi.unstubAllGlobals()
   })
 })

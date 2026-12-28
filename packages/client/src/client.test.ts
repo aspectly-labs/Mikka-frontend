@@ -563,7 +563,7 @@ describe('Stripe client contract', () => {
     expect(cleared.factoryFlow).toBeUndefined()
   })
 
-  it('sends the active i18n language on billing topup checkout requests', async () => {
+  it('narrows billing topup checkout locale to en or zh-CN', async () => {
     const ws = crypto.randomUUID()
     const request = vi.fn(async (_url: string, _init?: RequestInit) =>
       Response.json({ url: 'https://checkout.stripe.com/c/pay/test' }),
@@ -571,10 +571,14 @@ describe('Stripe client contract', () => {
     vi.stubGlobal('fetch', request)
     await i18n.changeLanguage('en')
     await api.billingSession(ws, { action: 'topup', amount: 25 }, 'topup-en')
-    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toMatchObject({
-      action: 'topup',
-      amount: 25,
-      locale: 'en',
-    })
+    await i18n.changeLanguage('zh-CN')
+    await api.billingSession(ws, { action: 'topup', amount: 25 }, 'topup-zh')
+    await i18n.changeLanguage('fr')
+    await api.billingSession(ws, { action: 'topup', amount: 25 }, 'topup-fr')
+    expect(request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).locale)).toEqual([
+      'en',
+      'zh-CN',
+      'en',
+    ])
   })
 })

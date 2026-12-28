@@ -150,7 +150,11 @@ export const detail = z.pipe(
         retryAvailable: z.optional(z.boolean()),
         error: z.nullish(z.string()),
         failureDetails: z.nullish(
-          z.object({ summary: z.optional(z.string()), code: z.optional(z.string()) }),
+          z.object({
+            code: z.optional(z.string()),
+            detail: z.optional(z.string()),
+            providerMessage: z.optional(z.string()),
+          }),
         ),
         detail: z.object({
           name: z.nullish(z.string()),

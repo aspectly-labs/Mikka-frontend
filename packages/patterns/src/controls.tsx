@@ -123,11 +123,16 @@ export function Icon({ children, label, action, pressed, disabled }: IconProps) 
   )
 }
 
-function reloadOrUpdate() {
+export function reloadOrUpdate() {
   const update = requireDesktopUpdate()
   if (!update) return window.location.reload()
-  // boundary-fallback: desktop update IPC may reject; reload allows recovery
-  void update.catch(() => window.location.reload())
+  // boundary-fallback: desktop update IPC may resolve without opening the native gate or reject
+  void update.then(
+    () => {
+      if (!document.hidden) window.location.reload()
+    },
+    () => window.location.reload(),
+  )
 }
 
 export function Notice({ error, retry }: { error: unknown; retry?: () => void }) {
@@ -227,21 +232,16 @@ export function useDirectory(scope: string, filters?: Parameters<typeof api.dire
   return { query, rows: query.isSuccess ? query.data : noThreads }
 }
 
-export function ThreadLink({
-  item,
-  open,
-  active,
-  title,
-  label,
-  children,
-}: {
+type ThreadLinkProps = {
   item: ThreadRow
   open: OpenView
   active?: string
   label?: string
   title?: string
   children: ReactNode
-}) {
+}
+
+export function ThreadLink({ item, open, active, title, label, children }: ThreadLinkProps) {
   return (
     <Button
       variant="row"

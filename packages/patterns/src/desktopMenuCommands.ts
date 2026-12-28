@@ -17,28 +17,49 @@ export type DesktopMenuContext = {
   historyForward: () => void
 }
 
-export function canonicalTabs<
-  T extends {
-    tabs: string[]
-    active: string
-    recent?: string
-    replace: (remaining: string[], next: string) => Promise<void>
-  },
->(tabState: T, homeBotView?: string): T {
-  if (!homeBotView) return tabState
-  const map = (id: string) => (id === homeBotView ? 'home' : id)
-  const tabs = [...new Set(tabState.tabs.map(map))]
-  const active = map(tabState.active)
-  const mappedRecent = tabState.recent ? map(tabState.recent) : undefined
-  const recent = mappedRecent && !tabs.includes(mappedRecent) ? mappedRecent : undefined
-  const replace = (remaining: string[], next: string) => {
-    const keepHomeUrl = next === 'home' && tabState.active === homeBotView
-    return tabState.replace(
-      keepHomeUrl ? remaining.map((id) => (id === 'home' ? homeBotView : id)) : remaining,
-      keepHomeUrl ? homeBotView : next,
-    )
+export function canonicalView(id: string, homeBotView?: string) {
+  return homeBotView && id === homeBotView ? 'home' : id
+}
+
+export function projectWorkspaceTabs(
+  order: readonly string[],
+  rawActive: string,
+  closed: readonly string[],
+  homeBotView?: string,
+) {
+  const active = canonicalView(rawActive, homeBotView)
+  const normalizedOrder = [...new Set(order.map((id) => canonicalView(id, homeBotView)))]
+  const tabs = normalizedOrder.includes(active) ? normalizedOrder : [...normalizedOrder, active]
+  const normalizedClosed = [...new Set(closed.map((id) => canonicalView(id, homeBotView)))]
+  const recent = normalizedClosed.find((id) => !tabs.includes(id))
+  const needsSync =
+    normalizedOrder.length !== order.length ||
+    normalizedOrder.some((id, index) => id !== order[index]) ||
+    !normalizedOrder.includes(active)
+  return { tabs, active, recent, needsSync }
+}
+
+export function applyWorkspaceTabReplace(
+  tabs: readonly string[],
+  closed: readonly string[],
+  remaining: readonly string[],
+  next: string,
+  rawActive: string,
+  homeBotView?: string,
+) {
+  const nextCanonical = canonicalView(next, homeBotView)
+  const remainingCanonical = [...new Set(remaining.map((id) => canonicalView(id, homeBotView)))]
+  const removed = tabs.filter((id) => !remainingCanonical.includes(id))
+  const nextClosed = removed.length
+    ? [...new Set([...removed, ...closed.map((id) => canonicalView(id, homeBotView))])]
+    : [...closed]
+  const shouldNavigate = canonicalView(rawActive, homeBotView) !== nextCanonical
+  return {
+    order: remainingCanonical,
+    closed: nextClosed,
+    next: nextCanonical,
+    shouldNavigate,
   }
-  return { ...tabState, tabs, active, recent, replace }
 }
 
 export function dispatchDesktopMenuCommand(command: DesktopMenuCommand, ctx: DesktopMenuContext) {
@@ -151,7 +172,7 @@ export function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
         else if (ref.current.validView(view)) void ref.current.select(view)
       },
       (command) => {
-        if (!ref.current.busy) ref.current.onMenuCommand(command)
+        if (!ref.current.busy && !ref.current.modalOpen) ref.current.onMenuCommand(command)
       },
     )
     return () => {

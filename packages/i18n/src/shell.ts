@@ -150,7 +150,7 @@ export const shell = {
   'Move to pending': '移回待处理',
   Dismiss: '忽略',
   'Undo dismiss': '撤销忽略',
-  'Delegate to bot': '交给助手',
+  'Delegate to bot': '交给 Bot',
   'Needs reply': '等待回复',
   'Needs confirmation': '等待确认',
   'Needs review': '等待审阅',

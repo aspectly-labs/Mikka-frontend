@@ -169,7 +169,7 @@ type ThreadInspectorTabsProps = {
 }
 
 function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsProps) {
-  const { t } = useTranslation('shell')
+  const { t, i18n } = useTranslation('shell')
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('overview')
   const [prevThreadId, setPrevThreadId] = useState(threadId)
   if (threadId !== prevThreadId) {
@@ -190,12 +190,17 @@ function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsPr
     enabled: owned && inspectorTab === 'diff',
     retry: false,
   })
-  const threadDiffs = useMemo(() => extractThreadDiffs(history), [history])
-  const checkpointDiffs = useMemo(
-    () =>
-      changesQuery.data?.state === 'ready' ? changedFilesToDiffFiles(changesQuery.data.changes.files) : [],
-    [changesQuery.data],
-  )
+  const language = i18n.language
+  const threadDiffs = useMemo(() => {
+    void language
+    return extractThreadDiffs(history)
+  }, [history, language])
+  const checkpointDiffs = useMemo(() => {
+    void language
+    return changesQuery.data?.state === 'ready'
+      ? changedFilesToDiffFiles(changesQuery.data.changes.files)
+      : []
+  }, [changesQuery.data, language])
   const diffBadge =
     owned && changesQuery.data?.state === 'ready'
       ? changesQuery.data.changes.files.length

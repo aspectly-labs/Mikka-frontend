@@ -251,7 +251,9 @@ export const settingsApi = {
       body: {
         accountWorkspaceId: workspaceId,
         ...operation,
-        ...(operation.action === 'topup' ? { locale: i18n.language } : {}),
+        ...(operation.action === 'topup'
+          ? { locale: i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en' }
+          : {}),
       },
       idempotencyKey,
     })

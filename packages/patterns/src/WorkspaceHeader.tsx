@@ -11,18 +11,11 @@ import type { TabState, WorkspaceController } from './useWorkspaceController'
 import { PaletteTrigger, SidebarToggle } from './SidebarHeader'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 
-export function WorkspaceHeader({
-  scope,
-  ctrl,
-}: {
-  scope: string
-  tabState: TabState
-  ctrl: WorkspaceController
-}) {
+export function WorkspaceHeader({ scope, ctrl }: { scope: string; ctrl: WorkspaceController }) {
   const { t } = useTranslation('shell')
   // Selecting a draft in the strip must keep the tab and its keyboard focus mounted.
   const [keepTabs, setKeepTabs] = useState(false)
-  const { tabs, active, recent, replace } = ctrl.visibleTabs
+  const { tabs, active, recent, replace } = ctrl
   const compact =
     !keepTabs &&
     !ctrl.narrow &&
@@ -105,7 +98,7 @@ export function WorkspaceModals({
           workspace={ctrl.workspace}
           scope={scope}
           bots={ctrl.list}
-          tabs={ctrl.visibleTabs.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
+          tabs={ctrl.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
           shortcuts={ctrl.shortcuts}
           dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
           close={ctrl.close}

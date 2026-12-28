@@ -234,8 +234,8 @@ function renderThreadMessageList(
     historyPage: { before },
   } = view
   const agentName = thread.detail.agentName ?? 'Mikka'
-  const interrupted = !working && (thread.status === 'stopped' || thread.status === 'cancelled')
-  const failureSummary = thread.failureDetails?.summary?.trim() || thread.error?.trim() || null
+  const interrupted = thread.status === 'stopped' || thread.status === 'cancelled'
+  const failureSummary = thread.failureDetails?.providerMessage?.trim() || thread.error?.trim() || null
   return (
     <div className="relative flex flex-1 flex-col min-h-0">
       <div

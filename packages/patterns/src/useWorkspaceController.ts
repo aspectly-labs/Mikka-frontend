@@ -2,11 +2,13 @@ import { i18n } from '@mikka/i18n'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
+import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import {
   api,
   selectedWebServer,
+  serverLink,
   type Account,
+  type Bot,
   type Connection,
   type Detail,
   type ThreadRow,
@@ -20,10 +22,14 @@ import {
   useIntentKey,
   useMedia,
   useReportZone,
-  useViewLink,
   type PersonalPreferencesController,
 } from './controls'
-import { canonicalTabs, dispatchDesktopMenuCommand, useWorkspaceShortcuts } from './desktopMenuCommands'
+import {
+  applyWorkspaceTabReplace,
+  dispatchDesktopMenuCommand,
+  projectWorkspaceTabs,
+  useWorkspaceShortcuts,
+} from './desktopMenuCommands'
 import { useWorkspaceLiveSync } from './liveInvalidation'
 import { pages } from './commandRegistryBuilders'
 import type { useScheduleActions } from './schedule'
@@ -65,6 +71,9 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
   const [initial] = useState(() => restore(scope))
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
+  const bots = useQuery<Bot[]>({ queryKey: [scope, 'bots'], enabled: false })
+  const homeBot = bots.error ? undefined : (bots.data?.find((b) => b.coordinator) ?? bots.data?.[0])
+  const homeBotView = homeBot ? 'bot:' + homeBot.id : undefined
   const settings = pathname.endsWith('/settings')
   const app = search.app === 'slack' ? 'Slack' : search.app === 'github' ? 'GitHub' : undefined
   const plugin = search.section === 'plugins' && !!app
@@ -83,31 +92,28 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
           ? workspaceDestination(search.workspace, t('open link'), workspace)
           : undefined
   const navigate = useNavigate()
-  const active =
+  const rawActive =
     plugin || settings ? 'settings' : valid(search.view) ? search.view : (resource?.view ?? initial.active)
   const [order, setOrder] = useState(initial.tabs)
   const [closed, setClosed] = useState<string[]>([])
-  const tabs = order.includes(active) ? order : [...order, active]
-  const recent = closed.find((id) => !tabs.includes(id))
+  const { tabs, active, recent, needsSync } = projectWorkspaceTabs(order, rawActive, closed, homeBotView)
   useEffect(() => {
     if (linkedWorkspace !== undefined) return
-    if (!order.includes(active)) {
-      setOrder([...order, active])
+    if (needsSync) {
+      setOrder(tabs)
       return
     }
     try {
-      localStorage.setItem(scope, JSON.stringify({ active, tabs: order }))
+      localStorage.setItem(scope, JSON.stringify({ active, tabs }))
     } catch {
       // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
     }
-  }, [active, order, scope, linkedWorkspace])
+  }, [active, tabs, needsSync, scope, linkedWorkspace])
   async function replace(remaining: string[], next: string) {
-    if (active !== next) await navigate({ to: '/', search: { view: next }, replace: true })
-    const removed = tabs.filter((id) => !remaining.includes(id))
-    if (removed.length) {
-      setClosed((previous) => [...new Set([...removed, ...previous])])
-    }
-    setOrder(remaining)
+    const result = applyWorkspaceTabReplace(tabs, closed, remaining, next, rawActive, homeBotView)
+    if (result.shouldNavigate) await navigate({ to: '/', search: { view: result.next }, replace: true })
+    setClosed(result.closed)
+    setOrder(result.order)
   }
   return {
     tabs,
@@ -277,7 +283,7 @@ function useWorkspaceActions(
   setSideRequest: React.Dispatch<React.SetStateAction<{ seq: number; target: string } | undefined>>,
 ) {
   const navigate = useNavigate()
-  const viewLink = useViewLink()
+  const router = useRouter()
   const { active } = tabState
   const selection = useRef(0)
   useLayoutEffect(
@@ -320,7 +326,7 @@ function useWorkspaceActions(
     replace: tabState.replace,
     createThread,
     duplicateTab,
-    copyCurrentUrl: () => copyUrlToClipboard(viewLink(active)),
+    copyCurrentUrl: () => copyUrlToClipboard(serverLink(router.state.location.publicHref)),
     openSettings: () => void select('settings'),
     openDevices: () => openSettingsTarget('computers'),
     historyBack: () => window.history.back(),
@@ -347,9 +353,8 @@ export function useWorkspaceController({
 }: WorkspaceControllerArgs) {
   const client = useQueryClient()
   const workspace = account.workspace.id
-  const { active } = tabState
+  const { active, tabs, recent, replace } = tabState
   const data = useWorkspaceData(scope, workspace, active)
-  const visibleTabs = canonicalTabs(tabState, data.homeBot ? 'bot:' + data.homeBot.id : undefined)
   const [modal, setModal] = useState<WorkspaceModal>()
   const [settingsNavSeq, setSettingsNavSeq] = useState(0)
   const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
@@ -364,14 +369,7 @@ export function useWorkspaceController({
 
   const logoutForm = useRef<HTMLFormElement>(null)
   const session = useWorkspaceSession(client, { close, logoutForm })
-  const actions = useWorkspaceActions(
-    visibleTabs,
-    drafts,
-    setDrafts,
-    close,
-    setSettingsNavSeq,
-    setSideRequest,
-  )
+  const actions = useWorkspaceActions(tabState, drafts, setDrafts, close, setSettingsNavSeq, setSideRequest)
   const toggleTheme = () =>
     preferences.setTheme(
       preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark',
@@ -405,7 +403,9 @@ export function useWorkspaceController({
     ...data,
     shortcuts: preferences.shortcuts,
     active,
-    visibleTabs,
+    tabs,
+    recent,
+    replace,
     modal,
     setModal,
     close,
@@ -424,8 +424,7 @@ export function useWorkspaceController({
     draft: drafts[data.chatKey] ?? SEED_DRAFT,
     edit: actions.edit,
     createThread: actions.createThread,
-    startThread: () =>
-      drafts.new || visibleTabs.tabs.includes('new') ? actions.createThread() : actions.select('new'),
+    startThread: () => (drafts.new || tabs.includes('new') ? actions.createThread() : actions.select('new')),
     toggleTheme,
     openSettingsSection: actions.openSettingsSection,
     openCreateWorkspace,

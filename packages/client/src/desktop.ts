@@ -71,7 +71,7 @@ type Preload = {
   }
   bundled: Host
   ssh: { autoLocal(): Promise<unknown> }
-  notifications?: {
+  notifications: {
     onClick(listener: (href: string) => void): () => void
     consumePendingClick(): Promise<string | null>
   }
@@ -194,28 +194,30 @@ export function onDesktopThreadClick(
   onCommand?: (command: DesktopMenuCommand) => void,
 ) {
   const host = preload()
-  if (!host?.notifications && !host?.app?.onMenuCommand) return
+  if (!host?.notifications) return
   let active = true
+  let stopMenu: (() => void) | undefined
   const visit = (href: string | null) => {
     if (!active || !href?.startsWith('/?')) return
     const view = new URLSearchParams(href.slice(2)).get('view')
     if (view === 'inbox' || view === 'threads' || view?.startsWith('thread:')) open(view)
   }
-  const unsubscribe = host.notifications?.onClick(visit)
-  const stopMenu = host.app?.onMenuCommand?.((raw) => {
-    if (!active) return
-    const parsed = desktopMenuCommand.safeParse(raw)
-    if (!parsed.success) return
-    if (onCommand) onCommand(parsed.data)
-    else if (parsed.data.type === 'thread.new') open('new')
-  })
-  // A StrictMode probe may detach before consuming a cold-start click.
+  const unsubscribe = host.notifications.onClick(visit)
+  // A StrictMode probe may detach before consuming a cold-start click or pending menu command.
   queueMicrotask(() => {
-    if (active) void host.notifications?.consumePendingClick().then(visit)
+    if (!active) return
+    void host.notifications.consumePendingClick().then(visit)
+    if (onCommand) {
+      stopMenu = host.app?.onMenuCommand?.((raw) => {
+        if (!active) return
+        const parsed = desktopMenuCommand.safeParse(raw)
+        if (parsed.success) onCommand(parsed.data)
+      })
+    }
   })
   return () => {
     active = false
-    unsubscribe?.()
+    unsubscribe()
     stopMenu?.()
   }
 }

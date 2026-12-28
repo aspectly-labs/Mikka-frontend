@@ -223,7 +223,9 @@ function renderBotMessageLog(
         )}
         {working && (
           <div role="status" className="flex items-center gap-2 text-muted-foreground">
-            <LoaderCircle />
+            <span className="inline-flex animate-spin">
+              <LoaderCircle aria-hidden="true" />
+            </span>
             {t('Working…')}
           </div>
         )}

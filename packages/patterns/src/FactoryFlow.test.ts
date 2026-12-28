@@ -31,7 +31,29 @@ vi.mock('react', async (importOriginal) => {
   }
 })
 
-import { FactoryFlowBar, scrollActiveStageIntoView } from './FactoryFlow'
+const queryOverride: {
+  current: { data?: unknown; error?: unknown; refetch: ReturnType<typeof vi.fn> } | null
+} = {
+  current: null,
+}
+const lastQueryOptions: {
+  current: { queryFn?: (ctx: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean } | null
+} = {
+  current: null,
+}
+
+vi.mock('@tanstack/react-query', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-query')>()
+  return {
+    ...actual,
+    useQuery: (opts: { queryFn?: (ctx: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean }) => {
+      lastQueryOptions.current = opts
+      return queryOverride.current ?? { data: undefined, error: null, refetch: vi.fn() }
+    },
+  }
+})
+
+import { FactoryFlowBar, scrollActiveStageIntoView, useThreadFactory } from './FactoryFlow'
 import {
   factoryCompletionLabel,
   factoryStageLabel,
@@ -651,5 +673,72 @@ describe('FactoryFlowBar error recovery', () => {
     const cleanElements: ElementNode[] = []
     walkTree(cleanTree, (el) => cleanElements.push(el))
     expect(cleanElements.find((el) => el.props?.role === 'alert')).toBeUndefined()
+  })
+
+  it('useThreadFactory keeps HTTP 404 clean (null, no error) and surfaces 500/401 via flowError with working refetchFlow', async () => {
+    const { ApiError } = await import('@mikka/client')
+    const taskId = crypto.randomUUID()
+    const thread = {
+      id: crypto.randomUUID(),
+      threadId: crypto.randomUUID(),
+      issueId: crypto.randomUUID(),
+      factoryTaskId: taskId,
+      latestRunId: crypto.randomUUID(),
+      prompt: 'test',
+      status: 'running',
+      stopping: false,
+      ownedByCurrentUser: true,
+      replyAvailable: true,
+      detail: { name: 'Work' },
+    }
+
+    // 1. Exercise real api.factoryFlow queryFn on HTTP 404 -> returns null (no thrown error).
+    const refetch404 = vi.fn()
+    queryOverride.current = { data: null, error: null, refetch: refetch404 }
+    const res404 = useThreadFactory('scope', thread, 'screen')
+    expect(lastQueryOptions.current?.enabled).toBe(true)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    )
+    await expect(
+      lastQueryOptions.current!.queryFn!({ signal: new AbortController().signal }),
+    ).resolves.toBeNull()
+    expect(res404.flowError).toBeNull()
+    expect(res404.serverFlow).toBeNull()
+    expect(res404.flow.source).toBe('unavailable')
+
+    // 2. Exercise real api.factoryFlow queryFn on HTTP 500 and 401 -> throws ApiError, hook exposes flowError and nulls serverFlow.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 500, headers: { 'x-request-id': 'req_500' } })),
+    )
+    const err500 = await lastQueryOptions.current!.queryFn!({ signal: new AbortController().signal }).catch(
+      (e) => e,
+    )
+    expect(err500).toBeInstanceOf(ApiError)
+    const refetch500 = vi.fn()
+    queryOverride.current = { data: makeServerFlow(), error: err500, refetch: refetch500 }
+    const res500 = useThreadFactory('scope', thread, 'screen')
+    expect(res500.flowError).toBe(err500)
+    expect(res500.serverFlow).toBeNull()
+    res500.refetchFlow()
+    expect(refetch500).toHaveBeenCalledTimes(1)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 401 })),
+    )
+    const err401 = await lastQueryOptions.current!.queryFn!({ signal: new AbortController().signal }).catch(
+      (e) => e,
+    )
+    expect(err401).toBeInstanceOf(ApiError)
+    queryOverride.current = { data: undefined, error: err401, refetch: vi.fn() }
+    const res401 = useThreadFactory('scope', thread, 'screen')
+    expect(res401.flowError).toBe(err401)
+    expect(res401.serverFlow).toBeNull()
+
+    queryOverride.current = null
+    vi.unstubAllGlobals()
   })
 })
