@@ -1,7 +1,7 @@
 # ADR 0002: Capy-first Figma blueprint, Warp Factory flow, Modern Web Guidance, and Stripe frontend standards
 
 - Date: 2026-12-25
-- Status: Accepted (Product Owner Alex, 2026-12-25)
+- Status: Superseded in part by [ADR 0003](0003-one-factory-bot-flat-threads-blueprint.md) (Capy 2-level sidebar `Bot -> Thread` work tree and `bot_home` vs. `WorkThread` primary entry split retired in favor of One Factory = One Bot switcher + flat `Pinned` / `Recents` + unified Thread; UI SDK, shadcn.io, semantic tokens, Modern Web Guidance, grouped L2/L3 Settings, flat `WorkspaceTabBar`, right rail, Warp Factory visited-only progression, and Stripe frontend standards remain in force)
 - Scope: `aspectly-labs/Mikka-frontend` (sole active frontend; `mikka-hosted-ui` and `MikkaUI` retired)
 - Supersedes in part: [ADR 0001](0001-greenfield-ui-stack.md) item 5 (LobeHub-first UX hierarchy)
 
