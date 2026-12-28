@@ -128,43 +128,34 @@ function renderComposerToolbar(
 }
 
 function renderComposerMeta(
-  hideShortcut: boolean,
+  online: boolean,
+  working: boolean | undefined,
   charCount: ComposerCharCount | null,
   [send, newline]: readonly [string, string],
 ) {
-  if (hideShortcut && !charCount) return null
-  const hint = (
-    <span
-      data-slot="composer-shortcut-hint"
-      className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
-    >
-      {send} 发送 · {newline} 换行
-    </span>
-  )
-  if (!charCount) {
-    return (
-      <div
-        data-slot="composer-meta"
-        className="mt-1.5 hidden sm:flex pointer-coarse:hidden items-center justify-between gap-2 px-2"
-      >
-        {hint}
-      </div>
-    )
-  }
+  if (online && working && !charCount) return null
   return (
-    <div data-slot="composer-meta" className="mt-1.5 flex items-center justify-between gap-2 px-2">
-      {!hideShortcut && hint}
-      {charCount.overLimit ? (
-        <span
-          role="alert"
-          data-slot="composer-char-count"
-          data-over="true"
-          className="ml-auto text-xs font-medium text-destructive tabular-nums"
-        >
-          {charCount.label}
+    <div data-slot="composer-meta" className="flex items-center justify-between gap-2 px-2 *:mt-1.5">
+      {!online && (
+        <span role="status" className="text-xs text-muted-foreground">
+          {working ? 'You’re offline.' : 'You’re offline. Send your message when you’re back online.'}
         </span>
-      ) : (
-        <span data-slot="composer-char-count" className="ml-auto text-xs text-muted-foreground tabular-nums">
+      )}
+      {online && !working && (
+        <span
+          data-slot="composer-shortcut-hint"
+          className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
+        >
+          {send} 发送 · {newline} 换行
+        </span>
+      )}
+      {charCount && (
+        <span
+          role={charCount.overLimit ? 'alert' : undefined}
+          data-slot="composer-char-count"
+          data-over={charCount.overLimit || undefined}
+          className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums data-over:font-medium data-over:text-destructive"
+        >
           {charCount.label}
         </span>
       )}
@@ -347,7 +338,7 @@ export function Composer({
           </p>
         )}
       </div>
-      {renderComposerMeta(working || !online, getComposerCharCount(text.length), messageKeys[sendKey])}
+      {renderComposerMeta(online, working, getComposerCharCount(text.length), messageKeys[sendKey])}
       {examples &&
         !working &&
         renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {
