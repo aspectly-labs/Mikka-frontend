@@ -12,7 +12,7 @@ import {
 } from '@mikka/client'
 import { Picker } from '@mikka/ui'
 import { ChevronDown, CodeXml, GitPullRequest, Terminal, FlaskConical } from 'lucide-react'
-import { Composer, type Draft } from './Composer'
+import { Composer, useComposerOnline, type Draft } from './Composer'
 import { ModelPicker } from './ModelPicker'
 import {
   renderNewThreadPickers,
@@ -132,6 +132,7 @@ function useNewThreadActions(
   const pendingDispatch = draft.pendingDispatch
   const locked = busy || !!pendingDispatch || !!draft.pendingStart
   const launch = useMutation({
+    networkMode: 'always',
     mutationKey: key,
     mutationFn: ({ input }: { input: ThreadStart; replay: boolean }) => api.startThread(input),
     onSuccess: ({ threadId }, { input }) => {
@@ -154,6 +155,7 @@ function useNewThreadActions(
     },
   })
   const submit = useMutation({
+    networkMode: 'always',
     mutationKey: key,
     mutationFn: async (input: Submission) => {
       if (!draft.awaitingReceipt) {
@@ -273,6 +275,7 @@ export function NewThread({
   create: () => void
   open: (view: string) => void
 }) {
+  const online = useComposerOnline()
   const opts = useNewThreadOptions(scope, account, draft, environments)
   const actions = useNewThreadActions(scope, account, bot, draft, opts, update, open)
   const [dispatch, env, withTask, , local, , , , , agent, , , , model, , , machineUnavailable] = opts
@@ -283,6 +286,7 @@ export function NewThread({
         <h1 className="text-xl font-semibold">新建线程</h1>
         {renderNewThreadPickers(opts, draft, environments, locked, create, change)}
         <Composer
+          online={online}
           draft={draft}
           update={change}
           welcome={false}
@@ -314,7 +318,7 @@ export function NewThread({
           }
           model={renderModelControl(opts, draft, locked, change)}
         />
-        {renderNewThreadStatus(opts, actions, draft, Boolean(bot), open)}
+        {renderNewThreadStatus(opts, actions, draft, Boolean(bot), open, online)}
       </div>
     </div>
   )

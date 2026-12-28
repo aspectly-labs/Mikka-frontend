@@ -166,6 +166,7 @@ export function renderNewThreadStatus(
   draft: Draft,
   hasBot: boolean,
   open: (view: string) => void,
+  online: boolean,
 ) {
   const [, , withTask, , local, order, devices, deviceAgents] = opts
   const [busy, pendingDispatch, , launch, submit, change, start] = actions
@@ -178,7 +179,10 @@ export function renderNewThreadStatus(
       <Notice error={launch.error} />
       {draft.pendingStart && !busy && (
         <div role="status" className="flex flex-wrap items-center gap-2 py-5">
-          线程创建结果待确认<Button onClick={start}>重试创建</Button>
+          线程创建结果待确认
+          <Button disabled={!online} onClick={start}>
+            重试创建
+          </Button>
           <Button onClick={() => open('threads')}>查看线程</Button>
         </div>
       )}
@@ -189,7 +193,7 @@ export function renderNewThreadStatus(
       {pendingDispatch && !busy && (
         <div role="status" className="flex flex-wrap items-center gap-2 py-5">
           派发结果待确认
-          <Button variant="outline" onClick={start}>
+          <Button variant="outline" disabled={!online} onClick={start}>
             {draft.awaitingReceipt ? '查询回执' : '重试派发'}
           </Button>
           <Button onClick={() => change({})}>作为新任务编辑</Button>
