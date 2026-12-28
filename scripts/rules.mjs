@@ -33,6 +33,52 @@ const patternOwners = new Set([
   'commandRegistry',
 ])
 
+function exportedControl(ast, name) {
+  return ast.statements.find(
+    (statement) =>
+      ts.isFunctionDeclaration(statement) &&
+      statement.name?.text === name &&
+      statement.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword),
+  )
+}
+
+// Kbd is the only reviewed registry source with no interaction primitive.
+export function isKeycap(name, item) {
+  return (
+    item?.kind === 'presentation' &&
+    item.file === 'kbd.tsx' &&
+    ((name === 'Kbd' && item.slot === 'kbd') || (name === 'KbdGroup' && item.slot === 'kbd-group')) &&
+    item.presentation === 'https://www.shadcn.io/r/ui-sdk/kbd.json' &&
+    item.presentationLicense === 'https://www.shadcn.io/terms' &&
+    !['primitive', 'primitiveExport', 'license', 'version'].some((key) => Object.hasOwn(item, key))
+  )
+}
+
+function rendersKeycap(ast, name, slot) {
+  const last = exportedControl(ast, name)?.body?.statements.at(-1)
+  if (!last || !ts.isReturnStatement(last) || !last.expression) return false
+  const element = ts.skipOuterExpressions(last.expression)
+  if (!ts.isJsxElement(element) || element.openingElement.tagName.getText() !== 'kbd') return false
+  const attribute = (key) =>
+    element.openingElement.attributes.properties.find((prop) => prop.name?.getText() === key)?.initializer
+  return attribute('data-slot')?.text === slot && attribute('dir')?.text === 'ltr'
+}
+
+const shortcutText =
+  /[⌘⌥⇧]|↑\s*↓|\b(?:Mod|Ctrl|Cmd|Control|Alt|Shift)\s*\+|\b(?:Enter|Esc(?:ape)?|Arrow(?:Left|Right|Up|Down)|F10)\s*(?:$|[·/\p{Script=Han}])/u
+const shortcutValue =
+  /\b(?:format(?:Compact)?Shortcut|shortcutHint|shortcuts?|binding|messageKeys|keys|send|newline)\b/
+
+function plainShortcut(node) {
+  const attr = ts.isJsxAttribute(node.parent) ? node.parent.name.getText() : undefined
+  if (attr && !['title', 'aria-label', 'label', 'placeholder', 'description'].includes(attr)) return false
+  if (ts.isJsxText(node) || (attr && ts.isStringLiteral(node))) return shortcutText.test(node.text)
+  if (!ts.isJsxExpression(node) || !node.expression) return false
+  if (ts.isStringLiteralLike(node.expression)) return shortcutText.test(node.expression.text)
+  const text = node.expression.getText()
+  return !text.includes('<') && (shortcutText.test(text) || shortcutValue.test(text))
+}
+
 // Resolve local JSX bindings without loading the dependency tree. A same-named
 // function parameter must not count as rendering the imported SDK primitive.
 function rendersPrimitive(ast, name, record) {
@@ -40,12 +86,7 @@ function rendersPrimitive(ast, name, record) {
   const host = ts.createCompilerHost(options)
   host.getSourceFile = (file) => (file === ast.fileName ? ast : undefined)
   const checker = ts.createProgram([ast.fileName], options, host).getTypeChecker()
-  const control = ast.statements.find(
-    (statement) =>
-      ts.isFunctionDeclaration(statement) &&
-      statement.name?.text === name &&
-      statement.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword),
-  )
+  const control = exportedControl(ast, name)
   function usesImport(node) {
     if (ts.isFunctionLike(node)) return false
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -78,6 +119,8 @@ export function inspect(file, source, registry) {
   const inClient = layer === 'packages/client'
   const entry = Object.entries(registry).find(([, item]) => shared + item.file === file)
   const record = entry?.[1]
+  const keycaps =
+    file === shared + 'kbd.tsx' && ['Kbd', 'KbdGroup'].every((name) => isKeycap(name, registry[name]))
   const components = new Set(Object.keys(registry))
   const uiImports = new Set()
   const factories = new Set(['createElement', 'jsx', 'jsxs'])
@@ -162,14 +205,20 @@ export function inspect(file, source, registry) {
     const name = node.tagName.getText()
     const native = /^[a-z]/.test(name)
     const control = !native && !inUI
+    if (keycaps && !['kbd', 'Kbd'].includes(name)) reject(node, 'U01', 'Key caps only render kbd elements')
+    if (name === 'kbd' && !keycaps) reject(node, 'U01', 'Use Kbd or KbdGroup from @mikka/ui')
     if (nativeControls.has(name)) reject(node, 'U01', 'Compose a shared control')
     for (const attr of node.attributes.properties) {
       if (ts.isJsxSpreadAttribute(attr)) {
-        if (native || control) reject(attr, 'U02', 'Pass explicit props')
+        if (native || control || keycaps) reject(attr, 'U02', 'Pass explicit props')
         continue
       }
       const key = attr.name.getText()
       const value = attr.initializer
+      if (keycaps && !['className', 'dir', 'data-slot', 'aria-hidden', 'key'].includes(key))
+        reject(attr, 'U01', 'Keep key caps non-interactive')
+      if (!keycaps && key === 'data-slot' && /^kbd(?:-group)?$/.test(value?.text))
+        reject(attr, 'U03', 'Use shared key caps')
       if (key === 'dangerouslySetInnerHTML') reject(attr, 'S01', 'Unsafe HTML')
       if (
         native &&
@@ -193,6 +242,18 @@ export function inspect(file, source, registry) {
     }
   }
   function visit(node) {
+    if (
+      keycaps &&
+      (ts.isImportDeclaration(node) ||
+        ts.isNewExpression(node) ||
+        (ts.isCallExpression(node) && node.expression.getText() !== 'keys.map'))
+    )
+      reject(node, 'U01', 'Key caps have no runtime dependencies or behaviors')
+    if (!keycaps && (ts.isJsxText(node) || ts.isJsxExpression(node) || ts.isStringLiteral(node))) {
+      const parent = node.parent
+      const inCap = ts.isJsxElement(parent) && parent.openingElement.tagName.getText() === 'Kbd'
+      if (!inCap && plainShortcut(node)) reject(node, 'U03', 'Render shortcut hints with Kbd or KbdGroup')
+    }
     if (ts.isExportDeclaration(node) && node.moduleSpecifier) checkImport(node, node.moduleSpecifier)
     if (ts.isExportSpecifier(node) && uiImports.has((node.propertyName ?? node.name).text))
       reject(node, 'U03', 'Import shared components directly')
@@ -270,7 +331,10 @@ export function inspect(file, source, registry) {
     if (ts.isImportDeclaration(statement)) checkImport(statement, statement.moduleSpecifier)
   }
   ts.forEachChild(ast, visit)
-  if (entry && !rendersPrimitive(ast, entry[0], record))
+  if (keycaps) {
+    for (const name of ['Kbd', 'KbdGroup'])
+      if (!rendersKeycap(ast, name, registry[name].slot)) reject(ast, 'U01', 'Render the registered ' + name)
+  } else if (entry && !rendersPrimitive(ast, entry[0], record))
     reject(ast, 'U01', 'Render the registered UI SDK import')
   return issues
 }

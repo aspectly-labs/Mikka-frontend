@@ -10,6 +10,7 @@ type ButtonProps = Pick<
   | 'aria-pressed'
   | 'aria-label'
   | 'aria-current'
+  | 'aria-keyshortcuts'
   | 'title'
   | 'onKeyDown'
   | 'ref'

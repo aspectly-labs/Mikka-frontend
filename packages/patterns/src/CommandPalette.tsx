@@ -3,7 +3,8 @@ import { api } from '@mikka/client'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { usePlanningSelection } from './schedule'
 import { taskCommand, threadCommand } from './commandRegistryBuilders'
-import { Button, CommandMenu, Modal } from '@mikka/ui'
+import { shortcutHint } from './usePersonalPreferences'
+import { Button, CommandMenu, Kbd, KbdGroup, Modal } from '@mikka/ui'
 import {
   AppWindow,
   Bot,
@@ -70,24 +71,28 @@ function toMenuSections(sections: { id: string; label: string; items: CommandIte
   return sections.map((section) => ({
     id: section.id,
     label: section.label,
-    items: section.items.map((item) => ({
-      id: item.id,
-      label: item.label,
-      content: (
-        <>
-          <CommandIcon id={item.icon} />
-          <span className="min-w-0 flex-1 truncate">{item.label}</span>
-          {item.subtitle && (
-            <span className="shrink-0 text-xs text-secondary-foreground">{item.subtitle}</span>
-          )}
-          {item.shortcut && (
-            <kbd className="hidden shrink-0 rounded border bg-background px-1.5 py-0.5 text-xs font-sans text-foreground pointer-coarse:hidden sm:inline-flex">
-              {item.shortcut}
-            </kbd>
-          )}
-        </>
-      ),
-    })),
+    items: section.items.map((item) => {
+      const shortcut = item.shortcut ? shortcutHint(item.shortcut) : undefined
+      return {
+        shortcut: shortcut?.aria,
+        id: item.id,
+        label: item.label,
+        content: (
+          <>
+            <CommandIcon id={item.icon} />
+            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.subtitle && (
+              <span className="shrink-0 text-xs text-secondary-foreground">{item.subtitle}</span>
+            )}
+            {shortcut && (
+              <span className="hidden shrink-0 pointer-coarse:hidden sm:flex">
+                <KbdGroup keys={shortcut.labels} aria-hidden />
+              </span>
+            )}
+          </>
+        ),
+      }
+    }),
   }))
 }
 
@@ -211,7 +216,9 @@ export function CommandPalette({
             ),
           )}
         <div className="hidden items-center justify-between border-t pt-2 text-xs text-muted-foreground sm:flex">
-          <span>↑↓ 选择 · Enter 执行 · Esc 关闭</span>
+          <span>
+            <Kbd>↑</Kbd> <Kbd>↓</Kbd> 选择 · <Kbd>Enter</Kbd> 执行 · <Kbd>Esc</Kbd> 关闭
+          </span>
           <span>{filtered.length} 项</span>
         </div>
       </div>

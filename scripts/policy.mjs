@@ -2,7 +2,7 @@ import { globSync, readFileSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { strict as assert } from 'node:assert'
 import { parse } from 'yaml'
-import { inspect, checkPackages, checkTheme, checkWorkspaceStyles } from './rules.mjs'
+import { inspect, isKeycap, checkPackages, checkTheme, checkWorkspaceStyles } from './rules.mjs'
 
 const read = (file) => readFileSync(file, 'utf8')
 const registry = JSON.parse(read('packages/ui/registry.json'))
@@ -47,14 +47,20 @@ for (const license of Object.keys(licenses)) {
     errors.push('S02 review license ' + license)
 }
 assert(read('packages/ui/notices/LICENSE.shadcn.md').includes('Copyright (c) 2023 shadcn'))
+for (const name of ['Kbd', 'KbdGroup']) assert(isKeycap(name, registry[name]), 'U01 missing ' + name)
 for (const [name, item] of Object.entries(registry)) {
   assert(existsSync('packages/ui/src/' + item.file), name + ' missing source')
-  const dependency = item.primitive.split('/').slice(0, 2).join('/')
-  assert.equal(ui.dependencies[dependency], item.version, name + ' primitive version drift')
-  assert(
-    licenses[item.license]?.some((p) => p.name === dependency && p.versions.includes(item.version)),
-    name + ' license drift',
-  )
+  if (item.kind === 'presentation' || item.file === 'kbd.tsx') {
+    assert(isKeycap(name, item), name + ' unapproved presentation source')
+  } else {
+    assert(item.primitive.startsWith('@ui-sdk/react/'), name + ' missing SDK primitive')
+    const dependency = item.primitive.split('/').slice(0, 2).join('/')
+    assert.equal(ui.dependencies[dependency], item.version, name + ' primitive version drift')
+    assert(
+      licenses[item.license]?.some((p) => p.name === dependency && p.versions.includes(item.version)),
+      name + ' license drift',
+    )
+  }
   assert(
     (reviewed.has(item.presentationLicense) ||
       (item.presentationLicense === 'https://www.shadcn.io/terms' &&

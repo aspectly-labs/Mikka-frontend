@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
+import { shortcutHint } from './usePersonalPreferences'
 import {
   commandRegistry,
   filterCommands,
-  formatCompactShortcut,
   groupCommands,
   matchCommand,
   type CommandSettingsSectionId,
@@ -172,16 +172,26 @@ describe('commandRegistry', () => {
     expect(matchCommand(appearance, '外观')).toBeGreaterThan(matchCommand(appearance, 'diff'))
   })
 
-  it('formats compact shortcut badges cleanly and adapts theme action label to dark mode', () => {
-    expect(formatCompactShortcut('Mod+KeyK')).toBe('⌘K')
-    expect(formatCompactShortcut('Mod+KeyB')).toBe('⌘B')
-    expect(formatCompactShortcut('Mod+Comma')).toBe('⌘,')
-    expect(formatCompactShortcut('Mod+Slash')).toBe('⌘/')
-    expect(formatCompactShortcut('Alt+Shift+Digit2')).toBe('⌥⇧2')
-    expect(formatCompactShortcut('KeyD')).toBe('D')
-    expect(formatCompactShortcut('')).toBeUndefined()
-    expect(formatCompactShortcut(undefined)).toBeUndefined()
+  it.each([
+    ['Mod+KeyK', 'MacIntel', ['⌘', 'K'], 'Meta+K'],
+    ['Mod+KeyK', 'Linux x86_64', ['Ctrl', 'K'], 'Control+K'],
+    ['Mod+KeyB', 'Win32', ['Ctrl', 'B'], 'Control+B'],
+    ['Mod+Comma', 'MacIntel', ['⌘', ','], 'Meta+,'],
+    ['Mod+Slash', 'Linux x86_64', ['Ctrl', '/'], 'Control+/'],
+    ['Alt+Shift+Digit2', 'Win32', ['Alt', 'Shift', '2'], 'Alt+Shift+2'],
+    ['KeyD', 'MacIntel', ['D'], 'D'],
+    ['Mod+Enter', 'iPad', ['⌘', 'Enter'], 'Meta+Enter'],
+    ['Shift+F10', 'Linux', ['Shift', 'F10'], 'Shift+F10'],
+  ] as const)(
+    'formats %s on %s as key caps and a matching ARIA shortcut',
+    (binding, platform, labels, aria) => {
+      expect(shortcutHint(binding, platform)).toEqual({ labels, aria })
+    },
+  )
 
+  it('retains physical bindings and adapts the theme action label to dark mode', () => {
+    const actions = createFixture().items.filter((item) => item.group === 'actions')
+    expect(actions.map((item) => item.shortcut)).toEqual(['KeyC', 'Mod+KeyB', 'KeyD', 'Mod+Comma'])
     const lightThemeItem = createFixture({ dark: false }).items.find((i) => i.id === 'action:toggle-theme')
     const darkThemeItem = createFixture({ dark: true }).items.find((i) => i.id === 'action:toggle-theme')
     expect(lightThemeItem?.subtitle).toBe('当前：浅色')
