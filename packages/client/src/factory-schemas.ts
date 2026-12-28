@@ -9,6 +9,7 @@ import {
   number,
   object as o,
   optional as opt,
+  pick,
   positive,
   record,
   string,
@@ -237,6 +238,13 @@ export const factoryFlowData = o({
   review: nsh(factoryFlowReview),
   acceptance: nsh(factoryFlowAcceptance),
   pullRequest: nsh(factoryFlowPullRequest),
+})
+export const factoryTurn = pick(factoryFlowData, {
+  stage: true,
+  stages: true,
+  needsYou: true,
+  completion: true,
+  workStatus: true,
 })
 export type FactoryFlowData = Infer<typeof factoryFlowData>
 

@@ -1,4 +1,5 @@
 import * as z from 'zod/mini'
+import { factoryTurn } from './factory-schemas'
 
 // Public projections at Mikka 3ba09f6. Strip unconsumed fields at the network boundary.
 export const revisions = z.optional(z.record(z.string(), z.number()))
@@ -90,6 +91,7 @@ export const chatPage = z.object({
 })
 const chat = z.object({
   ...chatPage.shape,
+  factoryFlow: z.optional(factoryTurn),
   ...chatState,
   version: z.optional(chatVersion),
   metadataRefresh: z.optional(z.boolean()),

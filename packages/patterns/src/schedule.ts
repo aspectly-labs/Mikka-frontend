@@ -1,3 +1,4 @@
+import { i18n } from '@mikka/i18n'
 import { useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -96,16 +97,16 @@ export const AUTOMATION_STATUS_FILTER_OPTIONS: { value: AutomationStatusFilter; 
   { value: 'paused', label: '已暂停' },
 ]
 
-const NEEDS_ACTION_LABELS: Record<NonNullable<TaskPresentationView['needsAction']>, string> = {
-  spec_review: '方案待审',
-  question: '等待回应',
-  pr_review: 'PR 待审',
-  blocked: '已阻塞',
-  failed: '执行失败',
-  dependency: '等待依赖',
-  flagged: '待确认',
-  quota: '额度受限',
-}
+const NEEDS_ACTION_LABELS = {
+  spec_review: 'Review plan',
+  question: 'Awaiting reply',
+  pr_review: 'Review PR',
+  blocked: 'Blocked',
+  failed: 'Execution failed',
+  dependency: 'Waiting on a dependency',
+  flagged: 'Awaiting confirmation',
+  quota: 'Quota reached',
+} as const
 
 export function normalizeTaskPriority(priority?: IssuePriority | null): IssuePriority {
   return priority ?? 'normal'
@@ -132,14 +133,20 @@ export function describeTaskFactoryStage(
   loading: boolean,
   failed: boolean,
 ): { label: string; tone: SemanticTone; linked: boolean } {
-  if (loading) return { label: '工厂状态加载中…', tone: 'muted', linked: false }
-  if (failed) return { label: '暂未获取工厂状态', tone: 'muted', linked: false }
+  if (loading)
+    return { label: i18n.t('Loading Factory status…', { ns: 'factory' }), tone: 'muted', linked: false }
+  if (failed)
+    return { label: i18n.t('Factory status unavailable', { ns: 'factory' }), tone: 'muted', linked: false }
   if (!presentation || !presentation.factoryStage)
-    return { label: '未关联工厂', tone: 'muted', linked: false }
+    return { label: i18n.t('No linked Factory', { ns: 'factory' }), tone: 'muted', linked: false }
   const base = factoryStageLabel(presentation.factoryStage)
   if (presentation.needsAction) {
     const tone: SemanticTone = presentation.needsAction === 'failed' ? 'destructive' : 'attention'
-    return { label: base + ' · ' + NEEDS_ACTION_LABELS[presentation.needsAction], tone, linked: true }
+    return {
+      label: base + ' · ' + i18n.t(NEEDS_ACTION_LABELS[presentation.needsAction], { ns: 'factory' }),
+      tone,
+      linked: true,
+    }
   }
   if (presentation.factoryStage === 'completed') {
     const suffix = presentation.completion ? ' · ' + factoryCompletionLabel(presentation.completion) : ''
@@ -147,7 +154,11 @@ export function describeTaskFactoryStage(
   }
   if (presentation.factoryStage === 'cancelled') return { label: base, tone: 'muted', linked: true }
   if (presentation.workStatus === 'working' || presentation.state === 'running') {
-    return { label: base + '中', tone: 'working', linked: true }
+    return {
+      label: i18n.t('{{stage}} in progress', { stage: base, ns: 'factory' }),
+      tone: 'working',
+      linked: true,
+    }
   }
   return { label: base, tone: 'neutral', linked: true }
 }
