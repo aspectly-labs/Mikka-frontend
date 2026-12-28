@@ -45,7 +45,7 @@
     @apply bg-primary text-primary-foreground hover:bg-primary/80;
   }
   .btn[data-variant='send'] {
-    @apply rounded-lg size-9 p-0 bg-status-working text-background hover:opacity-80;
+    @apply size-9 p-0 bg-status-working text-background hover:opacity-80;
   }
   .btn[data-variant='row'] {
     @apply w-full justify-start px-2.5 gap-3 text-left font-normal;

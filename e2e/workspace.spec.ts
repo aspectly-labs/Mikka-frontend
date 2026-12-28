@@ -1088,8 +1088,8 @@ test('tasks can be created without dispatch and dispatch requires a Bot', async 
   await expect(input).toHaveValue('待确认派发')
 })
 
-test('a denied task dispatch keeps the original intent until the user edits it', async ({ page }) => {
-  const { actions } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+test('a denied dispatch keeps its key only while the input and Bot match', async ({ page }) => {
+  const { actions, sockets } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
   const attempts: Request[] = []
   await page.route('**/mikka/api/agents**', (route) => {
     attempts.push(route.request())
@@ -1128,6 +1128,19 @@ test('a denied task dispatch keeps the original intent until the user edits it',
     taskDestination: { kind: 'cloud' },
   })
   expect(attempts[2].headers()['idempotency-key']).not.toBe(attempts[0].headers()['idempotency-key'])
+  await expect(input).toBeEditable()
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'bots.listBotsForWorkspace') return route.fallback()
+    const result = [{ ...bot, id: directoryId, name: '新协调员' }]
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await expect.poll(() => sockets.size).toBeGreaterThan(0)
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'bot_list', id: directoryId, rev: 1 }))
+  await expect(page.getByText('新协调员').first()).toBeVisible()
+  await button(page, '发送').click()
+  await expect.poll(() => attempts.length).toBe(4)
+  expect(attempts[3].postDataJSON().clientContext.botId).toBe(directoryId)
+  expect(attempts[3].headers()['idempotency-key']).not.toBe(attempts[2].headers()['idempotency-key'])
   expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
   expect(actions).not.toContain('agents.startThread')
 })
@@ -1192,6 +1205,62 @@ test('a dispatch confirmed while collapsed keeps the original task and Bot acros
   expect(lookups).toEqual([[{ workspaceId: workspace.id, botId: bot.id, requestId }]])
 })
 
+for (const rejectedReplay of [false, true]) {
+  test(
+    'a lost dispatch response is resolved by receipt ' +
+      (rejectedReplay ? 'after a denied replay' : 'without replay'),
+    async ({ page }) => {
+      await mockWorkspace(page)
+      const sent: Request[] = []
+      await page.route('**/mikka/api/agents**', (route) => {
+        sent.push(route.request())
+        if (sent.length === 1) return route.abort()
+        return route.fulfill({ status: 403, headers: { 'x-request-id': 'replay-denied' } })
+      })
+      let reads = 0
+      await page.route('**/mikka/api/rpc', (route) => {
+        const { action, args } = route.request().postDataJSON()
+        if (action !== 'issues.getDispatchedTaskReceipt') return route.fallback()
+        expect(args).toEqual([
+          { workspaceId: workspace.id, botId: bot.id, requestId: sent[0].headers()['idempotency-key'] },
+        ])
+        reads++
+        if (reads === 1) return route.fulfill({ status: 503, headers: { 'x-request-id': 'read-failed' } })
+        const result =
+          rejectedReplay && reads === 2
+            ? null
+            : {
+                version: 1,
+                identifier: 'TEST-72',
+                taskId: id,
+                dispatch: { sourceEventId: directoryId, botId: bot.id },
+              }
+        return route.fulfill({ json: { version: 1, ok: true, result } })
+      })
+      await page.goto('/?view=tasks')
+      await button(page, '创建并派发').click()
+      const input = page.getByLabel('消息', { exact: true })
+      await input.fill('查询已提交的任务')
+      await button(page, '发送').click()
+      const retry = button(page, '重试派发')
+      await retry.click()
+      await expect(page.getByRole('alert')).toContainText('read-failed')
+      expect(sent).toHaveLength(1)
+      await retry.click()
+      if (rejectedReplay) {
+        await expect(page.getByRole('alert')).toContainText('replay-denied')
+        await expect(input).not.toBeEditable()
+        expect(sent[1].headers()['idempotency-key']).toBe(sent[0].headers()['idempotency-key'])
+        expect(sent[1].postDataJSON()).toEqual(sent[0].postDataJSON())
+        await retry.click()
+      }
+      await expect(page.getByText(/已提交TEST-72/)).toBeVisible()
+      expect(sent).toHaveLength(rejectedReplay ? 2 : 1)
+      expect(reads).toBe(rejectedReplay ? 3 : 2)
+    },
+  )
+}
+
 test('an accepted dispatch keeps its draft until the original receipt is confirmed', async ({ page }) => {
   const { sockets } = await mockWorkspace(page)
   const submissions: string[] = []
@@ -1212,10 +1281,11 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
     if (action !== 'issues.getDispatchedTaskReceipt') return route.fallback()
     expect(args).toEqual([{ workspaceId: workspace.id, botId: bot.id, requestId: submissions[0] }])
     reads++
-    if (reads === 2) return route.fulfill({ status: 503 })
-    if (reads === 3) return route.fulfill({ status: 403, headers: { 'x-request-id': 'denied-receipt' } })
+    expect(submissions).toHaveLength(reads === 1 ? 1 : 2)
+    if (reads === 3) return route.fulfill({ status: 503 })
+    if (reads === 4) return route.fulfill({ status: 403, headers: { 'x-request-id': 'denied-receipt' } })
     const result =
-      reads === 1
+      reads <= 2
         ? null
         : {
             version: 1,
@@ -1285,7 +1355,7 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   await expect(page.getByText(/已提交TEST-42/)).toBeVisible()
   await button(page, '派发另一项任务').click()
   await expect(input).toHaveValue('')
-  expect(reads).toBe(4)
+  expect(reads).toBe(5)
   expect(submissions[0]).toBeTruthy()
   expect(submissions).toEqual([submissions[0], submissions[0]])
 })

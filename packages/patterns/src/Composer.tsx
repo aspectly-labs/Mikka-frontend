@@ -29,13 +29,13 @@ export function getComposerCharCount(length: number): ComposerCharCount | null {
 
 type Extras = Pick<Submission, 'image' | 'mentions'>
 type MentionItem = NonNullable<Submission['mentions']>[number]
-export type PendingDispatch = { state: 'pending' | 'accepted'; input: Submission }
+export type DispatchRequest = { state: 'draft' | 'pending' | 'accepted'; input: Submission }
 export type Draft = Extras & {
   text: string
   submissionId?: string
   environmentId?: string
   dispatchAgent?: NonNullable<Submission['dispatch']>['agent']
-  taskDispatch?: PendingDispatch | { state: 'confirmed'; identifier: string; botId: string }
+  taskDispatch?: DispatchRequest | { state: 'confirmed'; identifier: string; botId: string }
   machineId?: string
   agentId?: string
   model?: ThreadStart['model']
@@ -129,13 +129,12 @@ function renderComposerToolbar(
         </Icon>
       )}
       <div className="flex flex-1 min-w-0 items-center gap-1 basis-56">
-        {context ? (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center text-muted-foreground wrap-anywhere">
-            {model}
-          </div>
-        ) : (
-          <div className="flex flex-1 min-w-0 justify-end">{model}</div>
-        )}
+        <div
+          data-launch={!!context || undefined}
+          className="flex min-w-0 flex-1 flex-wrap items-center text-muted-foreground wrap-anywhere justify-end data-launch:justify-start"
+        >
+          {model}
+        </div>
         {working && stop ? (
           <Button variant="send" aria-label={t('Stop')} disabled={disabled} onClick={stop}>
             <Square aria-hidden="true" />
@@ -165,16 +164,16 @@ function renderComposerMeta(
 ) {
   if (online && (working || !hints) && !charCount) return null
   return (
-    <div data-slot="composer-meta" className="flex items-center justify-between gap-2 px-2 *:mt-1.5">
+    <div data-slot="composer-meta" className="flex items-center justify-between gap-2 px-2">
       {!online && (
-        <span role="status" className="text-xs text-muted-foreground">
+        <span role="status" className="mt-1.5 text-xs text-muted-foreground">
           {working ? t('You’re offline.') : t('You’re offline. Send your message when you’re back online.')}
         </span>
       )}
       {online && !working && hints && (
         <span
           data-slot="composer-shortcut-hint"
-          className="hidden sm:flex items-center gap-1 pointer-coarse:hidden text-xs text-muted-foreground"
+          className="mt-1.5 hidden sm:flex items-center gap-1 pointer-coarse:hidden text-xs text-muted-foreground"
         >
           <KbdGroup keys={hints[0].labels} /> {t('Send')} · <KbdGroup keys={hints[1].labels} />{' '}
           {t('New line')}
@@ -186,14 +185,14 @@ function renderComposerMeta(
             role="alert"
             data-slot="composer-char-count"
             data-over="true"
-            className="ml-auto shrink-0 text-xs font-medium text-destructive tabular-nums"
+            className="mt-1.5 ml-auto shrink-0 text-xs font-medium text-destructive tabular-nums"
           >
             {charCount.label}
           </span>
         ) : (
           <span
             data-slot="composer-char-count"
-            className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums"
+            className="mt-1.5 ml-auto shrink-0 text-xs text-muted-foreground tabular-nums"
           >
             {charCount.label}
           </span>
