@@ -54,9 +54,22 @@ test.each([
   ['U01', '<kbd>Enter</kbd>'],
   ['U01', '<kbd data-slot="kbd-group"/>'],
   ['U03', '<span data-slot="kbd">D</span>'],
+  ['U03', "<span data-slot={'kbd'}>D</span>"],
+  ['U03', '<span data-slot={`kbd-group`}>D</span>'],
+  ['U03', '<span data-slot={ready ? "kbd" : "label"}>D</span>'],
   ['U03', 'function KbdGroup(){return null}'],
   ['U03', '<Button title="命令面板 (⌘K)"/>'],
   ['U03', '<span>Ctrl+K</span>'],
+  ['U03', "<span>{ready ? 'Ctrl+K' : <em />}</span>"],
+  ['U03', '<span>{ready && (active ? <em /> : item.shortcut)}</span>'],
+  ['U03', '<Button title={`搜索 ${formatShortcut(binding)}`} />'],
+  ['U03', '<span>{shortcutHint(binding).labels.join(" + ")}</span>'],
+  ['U03', '<span>{shortcutHint(binding).aria}</span>'],
+  ['U03', '<span>{item["shortcut"] ?? "未绑定"}</span>'],
+  ['U03', '<span>{["搜索", "Ctrl+K"].join(" ")}</span>'],
+  ['U03', '<span>{"搜索 " + binding}</span>'],
+  ['U03', '<span>{t("Ctrl+K")}</span>'],
+  ['U03', '<Button label={t(`Ctrl+${key}`)} />'],
   ['U03', '<span>↑↓ 选择 · Enter 执行 · Esc 关闭</span>'],
   ['U03', '<code>ArrowLeft / Right</code>'],
   ['U03', '<code>Delete · Shift+F10</code>'],
@@ -174,6 +187,12 @@ test('U03 allows shared key caps, the actual key event, and ordinary code sample
     const hint = <span><Kbd>Enter</Kbd> 发送 · <KbdGroup keys={shortcutHint(binding).labels} /> 换行</span>
     const diff = <code>- const timeout = 5000</code>
     const input = <Input placeholder="Enter your email" label={'API keys'} />
+    const count = <span>{Object.keys(data).length}</span>
+    const fields = <span>{Object.keys(data).join(", ")}</span>
+    const sendLabel = <span>{t('send')}</span>
+    const message = <Button title={i18n.t('actions.send')} label={t('keys', { count })} />
+    const ready = <span>{binding ? <Kbd>{binding}</Kbd> : t('shortcuts.disabled')}</span>
+    const optional = <span>{item.shortcut && <Kbd>{item.shortcut}</Kbd>}</span>
   `,
       registry,
     ),

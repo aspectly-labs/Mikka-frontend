@@ -22,7 +22,7 @@ export function WorkspaceHeader({
   const search = binding ? shortcutHint(binding) : undefined
   return (
     <>
-      <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center bg-sidebar sm:px-2 sm:gap-1 border-b">
+      <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center bg-sidebar sm:px-1 sm:gap-0.5 border-b">
         <Icon label="工作区导航" action={ctrl.toggleSidebar}>
           <PanelLeft />
         </Icon>

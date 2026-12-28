@@ -66,17 +66,55 @@ function rendersKeycap(ast, name, slot) {
 
 const shortcutText =
   /[⌘⌥⇧]|↑\s*↓|\b(?:Mod|Ctrl|Cmd|Control|Alt|Shift)\s*\+|\b(?:Enter|Esc(?:ape)?|Arrow(?:Left|Right|Up|Down)|F10)\s*(?:$|[·/\p{Script=Han}])/u
-const shortcutValue =
-  /\b(?:format(?:Compact)?Shortcut|shortcutHint|shortcuts?|binding|messageKeys|keys|send|newline)\b/
+const shortcutName = /^(?:shortcuts?|binding|messageKeys|keys|send|newline)$/
 
-function plainShortcut(node) {
-  const attr = ts.isJsxAttribute(node.parent) ? node.parent.name.getText() : undefined
-  if (attr && !['title', 'aria-label', 'label', 'placeholder', 'description'].includes(attr)) return false
-  if (ts.isJsxText(node) || (attr && ts.isStringLiteral(node))) return shortcutText.test(node.text)
-  if (!ts.isJsxExpression(node) || !node.expression) return false
-  if (ts.isStringLiteralLike(node.expression)) return shortcutText.test(node.expression.text)
-  const text = node.expression.getText()
-  return !text.includes('<') && (shortcutText.test(text) || shortcutValue.test(text))
+// Only inspect values that can reach the JSX output. Nested JSX has its own visitor.
+function rendered(node, match) {
+  if (!node) return false
+  if (ts.isJsxExpression(node)) return rendered(node.expression, match)
+  const value = ts.skipOuterExpressions(node)
+  if (ts.isConditionalExpression(value))
+    return rendered(value.whenTrue, match) || rendered(value.whenFalse, match)
+  if (ts.isBinaryExpression(value)) {
+    const op = value.operatorToken.kind
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken) return rendered(value.right, match)
+    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken)
+      return rendered(value.left, match) || rendered(value.right, match)
+  }
+  return match(value)
+}
+
+function shortcutValue(value) {
+  const shortcut = (node) => rendered(node, shortcutValue)
+  if (ts.isStringLiteralLike(value)) return shortcutText.test(value.text)
+  if (ts.isIdentifier(value)) return shortcutName.test(value.text)
+  if (ts.isPropertyAccessExpression(value))
+    return (
+      shortcutName.test(value.name.text) ||
+      (['labels', 'aria'].includes(value.name.text) && shortcut(value.expression))
+    )
+  if (ts.isElementAccessExpression(value))
+    return (
+      shortcut(value.expression) ||
+      (ts.isStringLiteralLike(value.argumentExpression) && shortcutName.test(value.argumentExpression.text))
+    )
+  if (ts.isCallExpression(value)) {
+    const callee = value.expression
+    if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'join')
+      return shortcut(callee.expression)
+    if (/^(?:format(?:Compact)?Shortcut|shortcutHint)$/.test(callee.name?.text ?? callee.text)) return true
+    return value.arguments.some(
+      (arg) => (ts.isStringLiteralLike(arg) || ts.isTemplateExpression(arg)) && shortcut(arg),
+    )
+  }
+  if (ts.isTemplateExpression(value))
+    return (
+      shortcutText.test(value.head.text) ||
+      value.templateSpans.some((span) => shortcut(span.expression) || shortcutText.test(span.literal.text))
+    )
+  if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken)
+    return shortcut(value.left) || shortcut(value.right)
+  return ts.isArrayLiteralExpression(value) && value.elements.some(shortcut)
 }
 
 // Resolve local JSX bindings without loading the dependency tree. A same-named
@@ -217,8 +255,18 @@ export function inspect(file, source, registry) {
       const value = attr.initializer
       if (keycaps && !['className', 'dir', 'data-slot', 'aria-hidden', 'key'].includes(key))
         reject(attr, 'U01', 'Keep key caps non-interactive')
-      if (!keycaps && key === 'data-slot' && /^kbd(?:-group)?$/.test(value?.text))
+      if (
+        !keycaps &&
+        key === 'data-slot' &&
+        rendered(value, (slot) => ts.isStringLiteralLike(slot) && /^kbd(?:-group)?$/.test(slot.text))
+      )
         reject(attr, 'U03', 'Use shared key caps')
+      if (
+        !keycaps &&
+        ['title', 'aria-label', 'label', 'placeholder', 'description'].includes(key) &&
+        rendered(value, shortcutValue)
+      )
+        reject(attr, 'U03', 'Render shortcut hints with Kbd or KbdGroup')
       if (key === 'dangerouslySetInnerHTML') reject(attr, 'S01', 'Unsafe HTML')
       if (
         native &&
@@ -249,10 +297,11 @@ export function inspect(file, source, registry) {
         (ts.isCallExpression(node) && node.expression.getText() !== 'keys.map'))
     )
       reject(node, 'U01', 'Key caps have no runtime dependencies or behaviors')
-    if (!keycaps && (ts.isJsxText(node) || ts.isJsxExpression(node) || ts.isStringLiteral(node))) {
+    if (!keycaps && (ts.isJsxText(node) || ts.isJsxExpression(node)) && !ts.isJsxAttribute(node.parent)) {
       const parent = node.parent
       const inCap = ts.isJsxElement(parent) && parent.openingElement.tagName.getText() === 'Kbd'
-      if (!inCap && plainShortcut(node)) reject(node, 'U03', 'Render shortcut hints with Kbd or KbdGroup')
+      if (!inCap && (ts.isJsxText(node) ? shortcutText.test(node.text) : rendered(node, shortcutValue)))
+        reject(node, 'U03', 'Render shortcut hints with Kbd or KbdGroup')
     }
     if (ts.isExportDeclaration(node) && node.moduleSpecifier) checkImport(node, node.moduleSpecifier)
     if (ts.isExportSpecifier(node) && uiImports.has((node.propertyName ?? node.name).text))
