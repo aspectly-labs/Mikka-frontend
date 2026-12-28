@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type IssuePriority, type TaskCursor } from '@mikka/client'
@@ -66,6 +67,7 @@ export function CreateTaskModal({
   bots: Bot[]
   close: () => void
 }) {
+  const { t } = useTranslation('threads')
   const client = useQueryClient()
   const [title, setTitle] = useState('')
   const [bot, setBot] = useState('none')
@@ -80,7 +82,7 @@ export function CreateTaskModal({
     create.reset()
   }
   return (
-    <Modal title="新建任务" close={close}>
+    <Modal title={t('New task')} close={close}>
       <form
         className="grid gap-4"
         onSubmit={(event) => {
@@ -89,7 +91,7 @@ export function CreateTaskModal({
         }}
       >
         <label className="grid gap-1.5">
-          标题
+          {t('Title')}
           <Input
             value={title}
             disabled={create.isPending}
@@ -99,21 +101,24 @@ export function CreateTaskModal({
           />
         </label>
         <div className="flex items-center justify-between gap-3">
-          交给 Bot
+          {t('Assign to bot')}
           <Picker
-            label="交给 Bot"
+            label={t('Assign to bot')}
             disabled={create.isPending}
             value={bot}
-            items={[{ id: 'none', label: '不指派' }, ...bots.map((b) => ({ id: b.id, label: b.name }))]}
+            items={[
+              { id: 'none', label: t('Unassigned') },
+              ...bots.map((b) => ({ id: b.id, label: b.name })),
+            ]}
             change={(id) => edit(id, setBot)}
           >
-            <span className="truncate">{bots.find((b) => b.id === bot)?.name ?? '不指派'}</span>
+            <span className="truncate">{bots.find((b) => b.id === bot)?.name ?? t('Unassigned')}</span>
             <ChevronDown aria-hidden="true" />
           </Picker>
         </div>
         <Notice error={create.error} />
         <Button variant="primary" type="submit" disabled={create.isPending || !title.trim()}>
-          {create.isPending ? '正在创建…' : '创建'}
+          {create.isPending ? t('Creating…') : t('Create')}
         </Button>
       </form>
     </Modal>

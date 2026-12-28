@@ -357,7 +357,7 @@ export function useWorkspaceController({
   }
   function createThread(environmentId?: string) {
     const view = 'new:' + crypto.randomUUID()
-    if (environmentId) edit(view)({ dispatch: { agent: 'codex', cloud: false, environmentId } })
+    if (environmentId) edit(view)({ environmentId })
     void select(view)
   }
   function toggleTheme() {

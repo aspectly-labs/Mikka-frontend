@@ -312,31 +312,26 @@ function WorkspaceScreen({
         />
       </Suspense>
     )
+  const editor = {
+    draft: ctrl.draft,
+    update: ctrl.edit(ctrl.chatKey),
+    createEnvironment: () => ctrl.setModal('environment'),
+    open: ctrl.select,
+  }
   if (active === 'new' || active.startsWith('new:'))
-    return (
-      <NewThread
-        key={active}
-        account={account}
-        scope={scope}
-        bot={ctrl.homeBot}
-        environments={ctrl.envs}
-        draft={ctrl.draft}
-        update={ctrl.edit(ctrl.chatKey)}
-        create={() => ctrl.setModal('environment')}
-        open={ctrl.select}
-      />
-    )
+    return <NewThread key={active} account={account} scope={scope} environments={ctrl.envs} editor={editor} />
   if (active === 'tasks' || active === 'automations')
     return (
       <Suspense fallback={LOADING_FALLBACK}>
         <Planning
           key={active}
           account={account}
-          bots={ctrl.list}
-          environments={ctrl.envs}
           scope={scope}
+          environments={ctrl.envs}
+          editor={editor}
+          bots={ctrl.list}
+          bot={ctrl.homeBot}
           automation={active === 'automations' ? scheduleActions : undefined}
-          open={ctrl.select}
         />
       </Suspense>
     )

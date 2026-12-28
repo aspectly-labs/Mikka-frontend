@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, LoaderCircle } from 'lucide-react'
 import { Button, Picker } from '@mikka/ui'
@@ -16,8 +17,9 @@ export function ModelPicker({
   disabled: boolean
   change: (id: string) => void
 }) {
+  const { t } = useTranslation('threads')
   return (
-    <Picker label="选择模型" value={value} items={items} disabled={disabled} change={change}>
+    <Picker label={t('Choose model')} value={value} items={items} disabled={disabled} change={change}>
       <span className="truncate">{label}</span>
       <ChevronDown />
     </Picker>
@@ -35,6 +37,7 @@ export function BotModelPicker({
   scope: string
   disabled: boolean
 }) {
+  const { t } = useTranslation('threads')
   const client = useQueryClient()
   const intents = useIntentKey()
   const queryKey = [scope, 'models', bot.id]
@@ -55,11 +58,11 @@ export function BotModelPicker({
           void models.refetch()
         }}
       >
-        重新加载模型
+        {t('Reload models')}
       </Button>
     )
   const data = models.data
-  if (!data) return <LoaderCircle aria-label="正在加载模型" />
+  if (!data) return <LoaderCircle aria-label={t('Loading models…')} />
   const selected = 'name' in data.current ? data.current : null
   const items = data.groups.flatMap((group) =>
     group.options.map((option) => ({
@@ -71,7 +74,7 @@ export function BotModelPicker({
   return (
     <div className="min-w-0 max-w-full">
       <ModelPicker
-        label={selected?.name ?? '未选择模型'}
+        label={selected?.name ?? t('No model selected')}
         value={selected?.entryId ?? data.current.id}
         items={items}
         disabled={disabled || !items.length || pick.isPending}
