@@ -24,7 +24,7 @@ export type FactoryProjection = {
   reviewVerdict?: ReviewVerdict | null
   pullUrl?: string
   working: boolean
-  source: 'server' | 'fallback'
+  source: 'server' | 'unavailable'
 }
 
 export type FactoryHandoffAction =
@@ -46,8 +46,6 @@ export type FactoryHandoffAction =
       reviewVerdict?: ReviewVerdict | null
     }
 
-export type BotFactoryInput = { working: boolean; failed?: boolean }
-
 export const stageLabels = {
   triage: 'Triage',
   spec: 'Plan',
@@ -59,7 +57,7 @@ export const stageLabels = {
 } as const satisfies Record<FactoryStage, string>
 
 const completionLabels = {
-  answered: 'Answered',
+  answered: 'Replied',
   merged: 'Merged',
   accepted: 'Accepted',
 } as const satisfies Record<FactoryCompletion, string>
@@ -111,7 +109,7 @@ export function projectWarpFactory(serverFlow: FactoryProgress | null | undefine
       stage: null,
       stages: [],
       working: false,
-      source: 'fallback',
+      source: 'unavailable',
     }
   const { stage, stages } = serverFlow
   const terminal = stage === 'completed' || stage === 'cancelled'
@@ -176,35 +174,4 @@ export function resolveFactoryHandoff(
     }
   }
   return null
-}
-
-export function projectBotFactory({ working, failed = false }: BotFactoryInput): FactoryProjection {
-  const base = { source: 'fallback' as const }
-  if (failed && !working)
-    return {
-      ...base,
-      outcome: 'unknown',
-      stage: 'triage',
-      stages: ['triage'],
-      needsYou: i18n.t('Execution failed', { ns: 'factory' }),
-      needsYouKind: 'failed',
-      working: false,
-    }
-  if (working)
-    return {
-      ...base,
-      outcome: 'answer',
-      stage: 'triage',
-      stages: ['triage'],
-      working: true,
-    }
-  const stages: FactoryStage[] = ['triage', 'completed']
-  return {
-    ...base,
-    outcome: 'answer',
-    stage: 'completed',
-    stages,
-    completion: 'answered',
-    working: false,
-  }
 }

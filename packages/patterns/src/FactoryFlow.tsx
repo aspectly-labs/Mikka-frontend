@@ -8,11 +8,9 @@ import { FactoryHandoff } from './FactoryHandoffCards'
 import {
   factoryCompletionLabel,
   factoryStageLabel,
-  projectBotFactory,
   projectWarpFactory,
   resolveFactoryHandoff,
   resolveStageState,
-  type BotFactoryInput,
   type FactoryProjection,
   type FactoryStageState,
 } from './FactoryProjection'
@@ -178,7 +176,7 @@ export function FactoryFlowBar({
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {flow.outcome === 'answer' && (
-            <span className="shrink-0 text-muted-foreground">{t('Answered')}</span>
+            <span className="shrink-0 text-muted-foreground">{factoryCompletionLabel('answered')}</span>
           )}
           {flow.stage ? (
             <StageList flow={flow} />
@@ -217,38 +215,6 @@ export function FactoryFlowBar({
           ))}
       </div>
       {handoff && <FactoryHandoff scope={scope} handoff={handoff} onMutated={onMutated} />}
-    </section>
-  )
-}
-
-export function BotFactoryStrip({ working, failed = false }: BotFactoryInput) {
-  const { t } = useTranslation('factory')
-  const flow = projectBotFactory({ working, failed })
-
-  return (
-    <section
-      aria-label={t('Factory progress')}
-      data-slot="bot-factory-strip"
-      data-outcome={flow.outcome}
-      data-stage={flow.stage}
-      className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b bg-sidebar px-4 py-1.5 text-xs"
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        {flow.outcome === 'answer' && (
-          <span className="shrink-0 whitespace-nowrap rounded-md border bg-background px-2 py-0.5 font-medium text-foreground">
-            {t('Answered')}
-          </span>
-        )}
-        <StageList flow={flow} />
-      </div>
-      {flow.needsYou && (
-        <span
-          role="status"
-          className="shrink-0 whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-0.5 font-medium text-destructive"
-        >
-          {t('Needs you · {{reason}}', { reason: flow.needsYou })}
-        </span>
-      )}
     </section>
   )
 }

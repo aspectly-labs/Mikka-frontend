@@ -6,7 +6,7 @@ export const factory = {
   Handoff: '交给你',
   Completed: '完成',
   Cancelled: '已取消',
-  Answered: '快速问答',
+  Replied: '已回复',
   Merged: '已合并',
   Accepted: '已验收',
   'Automated review passed': '自动审阅已通过',

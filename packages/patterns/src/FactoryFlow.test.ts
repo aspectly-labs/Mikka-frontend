@@ -1,5 +1,5 @@
 import { i18n } from '@mikka/i18n'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FactoryFlowData } from '@mikka/client'
 
 const recordedEffects: { fn: () => void; deps: unknown[] | undefined }[] = []
@@ -8,7 +8,10 @@ let nextStateOverride: unknown
 let hasStateOverride = false
 
 vi.mock('react-i18next', () => ({
-  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({ t: i18n.getFixedT('zh-CN', ns), i18n }),
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(i18n.language, ns),
+    i18n,
+  }),
 }))
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>()
@@ -28,17 +31,17 @@ vi.mock('react', async (importOriginal) => {
   }
 })
 
-import { BotFactoryStrip, FactoryFlowBar, scrollActiveStageIntoView } from './FactoryFlow'
+import { FactoryFlowBar, scrollActiveStageIntoView } from './FactoryFlow'
 import {
   factoryCompletionLabel,
   factoryStageLabel,
-  projectBotFactory,
   projectWarpFactory,
   resolveFactoryHandoff,
   resolveStageState,
 } from './FactoryProjection'
 
-beforeEach(() => {
+beforeEach(async () => {
+  await i18n.changeLanguage('zh-CN')
   recordedEffects.length = 0
   recordedSetters.length = 0
   hasStateOverride = false
@@ -106,9 +109,6 @@ const answered = {
   workStatus: 'done',
   completion: 'answered',
 } satisfies NonNullable<import('@mikka/client').Detail['thread']['factoryFlow']>
-beforeAll(async () => {
-  await i18n.changeLanguage('zh-CN')
-})
 describe('Factory conversation turns', () => {
   it('uses the reported stages without fabricating a task or a delivery', () => {
     expect(projectWarpFactory(answered)).toMatchObject({
@@ -217,7 +217,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     expect(answered.outcome).toBe('answer')
     expect(answered.stage).toBe('completed')
     expect(answered.completion).toBe('answered')
-    expect(factoryCompletionLabel('answered')).toBe('快速问答')
+    expect(factoryCompletionLabel('answered')).toBe('已回复')
 
     const mergedFlow = makeServerFlow({
       stage: 'completed',
@@ -399,7 +399,7 @@ describe('FactoryFlowBar rendering', () => {
     expect(connectors.map((el) => el.props?.['data-stage-connector'])).toEqual(['direct'])
 
     const text = collectText(tree)
-    expect(text).toContain('快速问答')
+    expect(text).toContain('已回复')
     expect(text).toContain('分诊')
     expect(text).toContain('完成')
     expect(text).not.toContain('方案')
@@ -580,66 +580,29 @@ describe('FactoryFlowBar rendering', () => {
   })
 })
 
-describe('BotFactoryStrip convergence', () => {
-  it('maps working, failed, and completed Bot chats onto Warp Factory stages honestly', () => {
-    expect(projectBotFactory({ working: true })).toMatchObject({
-      outcome: 'answer',
-      stage: 'triage',
-      stages: ['triage'],
-      working: true,
-    })
-    expect(projectBotFactory({ working: false, failed: true })).toMatchObject({
-      outcome: 'unknown',
-      stage: 'triage',
-      stages: ['triage'],
-      needsYou: '执行失败',
-      needsYouKind: 'failed',
-      working: false,
-    })
-    expect(projectBotFactory({ working: false, failed: false })).toMatchObject({
-      outcome: 'answer',
-      stage: 'completed',
-      stages: ['triage', 'completed'],
-      completion: 'answered',
-      working: false,
-    })
+it('labels only a confirmed reply, never a pending, failed, or cancelled turn', async () => {
+  await i18n.changeLanguage('en')
+  const running = makeServerFlow()
+  const failed = makeServerFlow({
+    workStatus: 'blocked',
+    needsYou: { kind: 'failed', since: '2026-12-25T07:05:00Z' },
   })
-
-  it('renders compact 快速问答 · 分诊 → 完成 convergence strip and active/failed variants', () => {
-    const completedTree = BotFactoryStrip({ working: false, failed: false })
-    const completedElements: ElementNode[] = []
-    walkTree(completedTree, (el) => completedElements.push(el))
-    const root = completedElements.find((el) => el.props?.['data-slot'] === 'bot-factory-strip')
-    expect(root?.props?.['data-outcome']).toBe('answer')
-    expect(root?.props?.['data-stage']).toBe('completed')
-    const connectors = completedElements
-      .filter((el) => el.props?.['data-stage-connector'] !== undefined)
-      .map((el) => el.props?.['data-stage-connector'])
-    expect(connectors).toEqual(['direct'])
-    const completedText = collectText(completedTree)
-    expect(completedText).toContain('快速问答')
-    expect(completedText).toContain('分诊')
-    expect(completedText).toContain('→')
-    expect(completedText).toContain('完成')
-    expect(completedText).not.toContain('实现')
-
-    const activeTree = BotFactoryStrip({ working: true, failed: false })
-    const activeItems: ElementNode[] = []
-    walkTree(activeTree, (el) => {
-      if (el.type === 'li') activeItems.push(el)
+  for (const [server, state] of [
+    [running, 'active'],
+    [failed, 'attention'],
+  ] as const) {
+    const tree = FactoryFlowBar({ flow: projectWarpFactory(server) })
+    const steps: unknown[] = []
+    walkTree(tree, (el) => {
+      if (el.type === 'li') steps.push([el.props?.['data-stage-id'], el.props?.['data-stage-state']])
     })
-    expect(activeItems.map((el) => [el.props?.['data-stage-id'], el.props?.['data-stage-state']])).toEqual([
-      ['triage', 'active'],
-    ])
-
-    const failedTree = BotFactoryStrip({ working: false, failed: true })
-    const failedItems: ElementNode[] = []
-    walkTree(failedTree, (el) => {
-      if (el.type === 'li') failedItems.push(el)
-    })
-    expect(failedItems.map((el) => [el.props?.['data-stage-id'], el.props?.['data-stage-state']])).toEqual([
-      ['triage', 'attention'],
-    ])
-    expect(collectText(failedTree)).toContain('需要你 · 执行失败')
-  })
+    expect(steps).toEqual([['triage', state]])
+    expect(collectText(tree)).not.toMatch(/Replied|Answered|Completed/)
+  }
+  const text = (server: typeof running) => collectText(FactoryFlowBar({ flow: projectWarpFactory(server) }))
+  expect(text(failed)).toContain('Needs you · Execution failed')
+  expect(
+    text(makeServerFlow({ stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' })),
+  ).not.toMatch(/Replied|Answered|Completed/)
+  expect(text(makeServerFlow(answered))).toContain('Replied')
 })

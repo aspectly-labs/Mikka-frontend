@@ -1,6 +1,6 @@
 import * as z from 'zod/mini'
 import { revisions, type Message } from './contracts'
-import { factoryFlowData } from './factory-schemas'
+import { factoryTurn } from './factory-schemas'
 import { ApiError } from './error'
 
 const directoryEntry = z.object({
@@ -136,15 +136,7 @@ export const detail = z.pipe(
         threadId: z.uuid(),
         issueId: z.nullable(z.uuid()),
         factoryTaskId: z.nullable(z.uuid()),
-        factoryFlow: z.optional(
-          z.pick(factoryFlowData, {
-            stage: true,
-            stages: true,
-            needsYou: true,
-            completion: true,
-            workStatus: true,
-          }),
-        ),
+        factoryFlow: z.optional(factoryTurn),
         latestRunId: z.string(),
         continuation: z.nullish(z.object({ id: z.string(), status: z.string(), stopping: z.boolean() })),
         question: z.nullish(z.enum(['waiting', 'resuming'])),

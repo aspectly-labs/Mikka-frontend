@@ -2617,7 +2617,7 @@ test('Factory uses only the current turn, even with a read tool and a historical
   await expect(bar).toHaveAttribute('data-stage', 'triage')
   await expect(bar.locator('li')).toHaveCount(1)
   await expect(bar.getByRole('link')).toHaveCount(0)
-  await expect(bar).not.toContainText('快速问答')
+  await expect(bar).not.toContainText('已回复')
   options.factoryFlow = {
     stage: 'completed',
     stages: ['triage', 'completed'],
@@ -2627,7 +2627,7 @@ test('Factory uses only the current turn, even with a read tool and a historical
   await page.reload()
   await expect(bar).toHaveAttribute('data-outcome', 'answer')
   await expect(bar).toHaveAttribute('data-stage', 'completed')
-  await expect(bar).toContainText('快速问答')
+  await expect(bar).toContainText('已回复')
   await expect(bar.locator('li')).toHaveText(['分诊', '→完成'])
   await expect(bar.getByRole('link')).toHaveCount(0)
   expect(actions).not.toContain('agents.listThreadPulls')
@@ -2640,7 +2640,7 @@ test('Factory uses only the current turn, even with a read tool and a historical
   options.factoryFlow = { stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' }
   await page.reload()
   await expect(bar).toHaveAttribute('data-stage', 'cancelled')
-  await expect(bar).not.toContainText(/完成|快速问答|实现|审阅/)
+  await expect(bar).not.toContainText(/完成|已回复|实现|审阅/)
   await expect(bar.getByRole('link')).toHaveCount(0)
 })
 

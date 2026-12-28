@@ -1,4 +1,23 @@
 export const threads = {
+  'Prioritize tasks': '梳理待办',
+  'List the next steps for unfinished tasks in this workspace, in priority order.':
+    '帮我梳理工作区里未完成的任务，按优先级列出下一步。',
+  'Catch up': '跟进线程',
+  'Summarize recent threads and flag any that need my reply.': '汇总最近的工作线程，指出哪些需要我回应。',
+  'Review open PRs': '汇总 PR',
+  'Summarize open PRs, unresolved review comments, and failed checks.':
+    '汇总当前开放的 PR，列出待处理的评审意见和失败的检查。',
+  'Chat messages': '聊天消息',
+  'Load earlier messages': '加载更早的消息',
+  'Working…': '处理中',
+  'Reply interrupted': '回复中断',
+  Regenerate: '重新生成',
+  'Unable to regenerate right now': '暂时无法重新生成',
+  'This bot cannot send messages right now.': '此 Bot 暂时无法发送消息',
+  'Loading chat…': '正在加载聊天…',
+  'Scroll to bottom': '回到底部',
+  'Describe a task or mention a bot with @': '描述任务，或用 @ 提及 Bot',
+  'Message {{name}}': '给 {{name}} 发消息',
   'New thread': '新建线程',
   'Ask anything…': '说说你想问什么或做什么…',
   'Thread creation is unconfirmed.': '线程创建结果待确认',
