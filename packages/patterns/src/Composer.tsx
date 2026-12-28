@@ -1,4 +1,5 @@
-import { useContext, useState, useRef, useMemo, type ReactNode } from 'react'
+import { useContext, useState, useRef, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { onlineManager } from '@tanstack/react-query'
 import { ImagePicker, MessageInput, Button } from '@mikka/ui'
 import { ArrowUp, AtSign, ImagePlus, Square, X, Slash, type LucideIcon } from 'lucide-react'
 import type { Bot, Submission, Command, ThreadStart } from '@mikka/client'
@@ -127,46 +128,45 @@ function renderComposerToolbar(
 }
 
 function renderComposerMeta(
+  online: boolean,
   working: boolean | undefined,
   charCount: ComposerCharCount | null,
   [send, newline]: readonly [string, string],
 ) {
-  if (working && !charCount) return null
-  const hint = (
-    <span
-      data-slot="composer-shortcut-hint"
-      className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
-    >
-      {send} 发送 · {newline} 换行
-    </span>
-  )
-  if (!charCount) {
-    return (
-      <div
-        data-slot="composer-meta"
-        className="mt-1.5 hidden sm:flex pointer-coarse:hidden items-center justify-between gap-2 px-2"
-      >
-        {hint}
-      </div>
-    )
-  }
+  if (online && working && !charCount) return null
   return (
-    <div data-slot="composer-meta" className="mt-1.5 flex items-center justify-between gap-2 px-2">
-      {!working && hint}
-      {charCount.overLimit ? (
-        <span
-          role="alert"
-          data-slot="composer-char-count"
-          data-over="true"
-          className="ml-auto text-xs font-medium text-destructive tabular-nums"
-        >
-          {charCount.label}
-        </span>
-      ) : (
-        <span data-slot="composer-char-count" className="ml-auto text-xs text-muted-foreground tabular-nums">
-          {charCount.label}
+    <div data-slot="composer-meta" className="flex items-center justify-between gap-2 px-2 *:mt-1.5">
+      {!online && (
+        <span role="status" className="text-xs text-muted-foreground">
+          {working ? 'You’re offline.' : 'You’re offline. Send your message when you’re back online.'}
         </span>
       )}
+      {online && !working && (
+        <span
+          data-slot="composer-shortcut-hint"
+          className="hidden sm:inline pointer-coarse:hidden text-xs text-muted-foreground"
+        >
+          {send} 发送 · {newline} 换行
+        </span>
+      )}
+      {charCount &&
+        (charCount.overLimit ? (
+          <span
+            role="alert"
+            data-slot="composer-char-count"
+            data-over="true"
+            className="ml-auto text-xs font-medium text-destructive tabular-nums"
+          >
+            {charCount.label}
+          </span>
+        ) : (
+          <span
+            data-slot="composer-char-count"
+            className="ml-auto text-xs text-muted-foreground tabular-nums"
+          >
+            {charCount.label}
+          </span>
+        ))}
     </div>
   )
 }
@@ -222,7 +222,13 @@ function renderComposerAttachment(data: string, onRemove: () => void) {
   )
 }
 
+// Gate user actions here. Their mutations use 'always' to prevent queued sends on reconnect.
+export function useComposerOnline() {
+  return useSyncExternalStore(onlineManager.subscribe, () => onlineManager.isOnline())
+}
+
 type ComposerProps = {
+  online: boolean
   draft: Draft
   update: (patch: Partial<Draft>) => void
   welcome: boolean
@@ -241,6 +247,7 @@ type ComposerProps = {
 }
 
 export function Composer({
+  online,
   draft,
   update,
   welcome,
@@ -274,8 +281,9 @@ export function Composer({
     update({ image: undefined })
     readImageAttachment(blob, setReading, (loaded) => update({ image: loaded }), setImageError)
   }
+  const readOnly = disabled || working
   const ready =
-    !disabled && !sendDisabled && !working && !reading && !!text.trim() && text.length <= COMPOSER_MAX_LENGTH
+    online && !readOnly && !sendDisabled && !reading && !!text.trim() && text.length <= COMPOSER_MAX_LENGTH
   const send = () => {
     if (ready) submit({ image, mentions: trimMentionsForSubmit(text, mentions) })
   }
@@ -299,7 +307,7 @@ export function Composer({
           sendKey={sendKey}
           text={text}
           change={(next) => update({ text: next, mentions: moveMentions(next) })}
-          readOnly={disabled || working}
+          readOnly={readOnly}
           placeholder={placeholder ?? '输入消息…'}
           commands={actions}
           mentions={choices}
@@ -319,7 +327,7 @@ export function Composer({
               Boolean(choices?.length),
               Boolean(actions?.length),
               Boolean(text),
-              disabled,
+              disabled || (working && !online),
               working,
               reading,
               ready,
@@ -338,7 +346,7 @@ export function Composer({
           </p>
         )}
       </div>
-      {renderComposerMeta(working, getComposerCharCount(text.length), messageKeys[sendKey])}
+      {renderComposerMeta(online, working, getComposerCharCount(text.length), messageKeys[sendKey])}
       {examples &&
         !working &&
         renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {
