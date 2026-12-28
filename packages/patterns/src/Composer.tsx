@@ -128,11 +128,11 @@ function renderComposerToolbar(
 }
 
 function renderComposerMeta(
-  working: boolean | undefined,
+  hideShortcut: boolean,
   charCount: ComposerCharCount | null,
   [send, newline]: readonly [string, string],
 ) {
-  if (working && !charCount) return null
+  if (hideShortcut && !charCount) return null
   const hint = (
     <span
       data-slot="composer-shortcut-hint"
@@ -153,7 +153,7 @@ function renderComposerMeta(
   }
   return (
     <div data-slot="composer-meta" className="mt-1.5 flex items-center justify-between gap-2 px-2">
-      {!working && hint}
+      {!hideShortcut && hint}
       {charCount.overLimit ? (
         <span
           role="alert"
@@ -347,7 +347,7 @@ export function Composer({
           </p>
         )}
       </div>
-      {renderComposerMeta(working, getComposerCharCount(text.length), messageKeys[sendKey])}
+      {renderComposerMeta(working || !online, getComposerCharCount(text.length), messageKeys[sendKey])}
       {examples &&
         !working &&
         renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {
