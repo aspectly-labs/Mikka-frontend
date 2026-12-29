@@ -18,7 +18,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/button.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Keep default, outline, ghost and icon sizing. Map variants through data attributes and shared CSS. Omit loading, spinner and click motion.",
+    "adaptation": "Map primary, outline (hairline card shadow), ghost, destructive, icon, send and row variants through data attributes and shared CSS with reduced-motion-gated active press scale.",
     "test": "e2e/catalog.spec.ts"
   },
   "Modal": {
@@ -117,7 +117,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/segmented-control.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Controlled radio-group segmented switcher with accessible aria-label, sliding SegmentedControlIndicator, and coarse-pointer 44px touch targets.",
+    "adaptation": "Controlled radio-group segmented switcher with constant font-medium typography, hairline-shadow sliding SegmentedControlIndicator, press feedback, and coarse-pointer 44px touch targets.",
     "test": "e2e/workspace.spec.ts"
   },
   "CommandMenu": {
@@ -158,6 +158,116 @@
     "presentation": "https://www.shadcn.io/r/ui-sdk/kbd.json",
     "presentationLicense": "https://www.shadcn.io/terms",
     "adaptation": "Keep an ordered chord together in an LTR kbd element. Render a single key directly.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "Switch": {
+    "file": "switch.tsx",
+    "primitive": "@ui-sdk/react/switch",
+    "primitiveExport": "Switch",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/switch.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Accessible switch with 32x20/26x16 track proportions, first-line label/description alignment, keyboard-only focus ring, reduced-motion-gated slide and press-stretch thumb, and coarse-pointer sizing.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "Tooltip": {
+    "file": "tooltip.tsx",
+    "primitive": "@ui-sdk/react/tooltip",
+    "primitiveExport": "Tooltip",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/tooltip.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Inverted semantic tooltip with hover delay, instant keyboard focus, direct trigger prop merging, and optional KbdGroup shortcut chord.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "TooltipProvider": {
+    "file": "tooltip.tsx",
+    "primitive": "@ui-sdk/react/tooltip",
+    "primitiveExport": "Tooltip",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/tooltip.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Shared delay and closeDelay context provider for @ui-sdk/react/tooltip instances, which already coordinate grouping natively.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "Toaster": {
+    "file": "toast.tsx",
+    "primitive": "@ui-sdk/react/toast",
+    "primitiveExport": "ToastRegion",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/toast.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Calm bottom-center toast region with default/success/error tones, optional action button for Undo flows, swipe/auto-dismiss, close button, and live announcements.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "ToastProvider": {
+    "file": "toast.tsx",
+    "primitive": "@ui-sdk/react/toast",
+    "primitiveExport": "ToastRegion",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/toast.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Scoped @ui-sdk/react/toast queue provider with automatic cleanup on unmount.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "useToast": {
+    "file": "toast.tsx",
+    "primitive": "@ui-sdk/react/toast",
+    "primitiveExport": "createToaster",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/toast.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Hook exposing notify, success, error, and dismiss helpers bound to the active @ui-sdk/react/toast queue.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "Popover": {
+    "file": "popover.tsx",
+    "primitive": "@ui-sdk/react/popover",
+    "primitiveExport": "Popover",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/popover.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Floating hairline-elevated popover card attached to trigger with directional scale+fade entrance, viewport collision flipping, tightly grouped header/description, Escape/outside dismissal, and focus restoration.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "TreeView": {
+    "file": "tree.tsx",
+    "primitive": "@ui-sdk/react/tree",
+    "primitiveExport": "Tree",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/tree.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "WAI-ARIA keyboard-navigable single-select nested tree with animated expand chevrons, vertical indent guides, and custom leading icon and trailing badge slots.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "Meter": {
+    "file": "meter.tsx",
+    "primitive": "@ui-sdk/react/meter",
+    "primitiveExport": "Meter",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/meter.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Semantic usage meter backed by @ui-sdk/react/meter with data-tone semantic fills, sm/md sizing, and zero inline JSX styles.",
+    "test": "e2e/catalog.spec.ts"
+  },
+  "ProgressBar": {
+    "file": "progress.tsx",
+    "primitive": "@ui-sdk/react/progress",
+    "primitiveExport": "Progress",
+    "version": "0.1.0-beta.19",
+    "license": "Apache-2.0",
+    "presentation": "https://www.shadcn.io/r/ui-sdk/progress.json",
+    "presentationLicense": "https://www.shadcn.io/terms",
+    "adaptation": "Determinate and indeterminate progress bar backed by @ui-sdk/react/progress with data-tone semantic fills and reduced-motion-safe indeterminate sweep.",
     "test": "e2e/catalog.spec.ts"
   }
 }
