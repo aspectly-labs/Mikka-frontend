@@ -88,15 +88,11 @@ export function DelayedLoading({
   fallback: ReactNode
   children?: ReactNode
 }) {
-  const [elapsed, setElapsed] = useState(loading && delayMs <= 0)
+  const [elapsed, setElapsed] = useState(false)
 
   useEffect(() => {
-    if (!loading) {
+    if (!loading || delayMs <= 0) {
       setElapsed(false)
-      return
-    }
-    if (delayMs <= 0) {
-      setElapsed(true)
       return
     }
     const timer = setTimeout(() => setElapsed(true), delayMs)

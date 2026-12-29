@@ -27,7 +27,7 @@ export function SegmentedControl({
     >
       <SegmentedControlIndicator
         data-slot="segmented-control-indicator"
-        className="pointer-events-none rounded-md bg-background shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none"
+        className="pointer-events-none rounded-md bg-background shadow-sm"
       />
       {options.map((option) => (
         <SegmentedControlItem

@@ -72,14 +72,30 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
   const compact = page.getByRole('switch', { name: '紧凑模式' })
   await expect(compact).toHaveAttribute('data-size', 'sm')
   await expect(compact).toHaveAttribute('aria-checked', 'false')
+  const compactField = page.locator('[data-slot="switch-field"][data-align="start"]')
+  await expect(compactField).toHaveCSS('flex-direction', 'row-reverse')
+  await expect(compactField).toHaveCSS('justify-content', 'flex-end')
 
-  // Tooltip: single button element (no nested interactive), keyboard focus opens immediately with KbdGroup, Escape closes
+  // Tooltip: single button element (no nested interactive), keyboard focus opens immediately with inverted KbdGroup, Escape closes
+  const standaloneKbdBg = await page
+    .getByRole('region', { name: '快捷键' })
+    .locator('kbd[data-slot="kbd"]')
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor)
   const tooltipTrigger = page.getByRole('button', { name: '快捷操作' })
   expect(await tooltipTrigger.locator('button').count()).toBe(0)
   await tooltipTrigger.focus()
   const tooltip = page.getByRole('tooltip')
   await expect(tooltip).toBeVisible()
-  await expect(tooltip.locator('kbd[data-slot="kbd"]')).toHaveText(['⌘', 'K'])
+  const tooltipKbds = tooltip.locator('kbd[data-slot="kbd"]')
+  await expect(tooltipKbds).toHaveText(['⌘', 'K'])
+  const tooltipColor = await tooltip.evaluate((el) => getComputedStyle(el).color)
+  const tooltipKbdStyle = await tooltipKbds.first().evaluate((el) => ({
+    bg: getComputedStyle(el).backgroundColor,
+    color: getComputedStyle(el).color,
+  }))
+  expect(tooltipKbdStyle.bg).not.toBe(standaloneKbdBg)
+  expect(tooltipKbdStyle.color).toBe(tooltipColor)
   await page.keyboard.press('Escape')
   await expect(tooltip).toBeHidden()
   await expect(tooltipTrigger).toBeFocused()
@@ -94,17 +110,24 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
   await expect(popover).toBeHidden()
   await expect(popoverTrigger).toBeFocused()
 
-  // Toast: trigger success toast with Undo action, then error toast with close button
+  // Toast: trigger success toast with Undo action, then error toast with semantic destructive border and close button
   await page.getByRole('button', { name: '归档线程' }).click()
   const toastRegion = page.getByRole('region', { name: '通知', exact: true })
   await expect(toastRegion).toBeVisible()
   await expect(toastRegion).toContainText('已归档线程')
+  const successToastBorder = await toastRegion
+    .locator('[data-slot="toast"][data-type="success"]')
+    .evaluate((el) => getComputedStyle(el).borderTopColor)
   await toastRegion.getByRole('button', { name: '撤销' }).click()
   await expect(page.locator('[data-slot="toast-demo-status"]')).toHaveText('已撤销')
 
   await page.getByRole('button', { name: '错误提示' }).click()
   const errorToast = toastRegion.locator('[data-slot="toast"][data-type="error"]')
   await expect(errorToast).toBeVisible()
+  const errorToastBorder = await errorToast.evaluate((el) => getComputedStyle(el).borderTopColor)
+  const defaultBorderColor = await tooltipTrigger.evaluate((el) => getComputedStyle(el).borderTopColor)
+  expect(errorToastBorder).not.toBe(defaultBorderColor)
+  expect(errorToastBorder).not.toBe(successToastBorder)
   await errorToast.getByRole('button', { name: '关闭' }).click()
   await expect(errorToast).toBeHidden()
 

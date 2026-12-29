@@ -157,7 +157,7 @@ function Catalog() {
     <TooltipProvider>
       <ToastProvider>
         <CatalogContent />
-        <Toaster />
+        <Toaster label="通知" closeLabel="关闭" />
       </ToastProvider>
     </TooltipProvider>
   )

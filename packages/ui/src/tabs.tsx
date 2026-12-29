@@ -49,7 +49,7 @@ export function SectionTabs({
         ))}
         <TabsIndicator
           data-slot="tabs-indicator"
-          className="pointer-events-none rounded-full bg-foreground transition-transform duration-200 ease-out motion-reduce:transition-none"
+          className="pointer-events-none rounded-full bg-foreground"
         />
       </TabsList>
       {items.map((item) => (

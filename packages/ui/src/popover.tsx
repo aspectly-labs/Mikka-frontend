@@ -13,6 +13,7 @@ export function Popover({
   triggerLabel,
   triggerVariant = 'outline',
   title,
+  contentLabel,
   description,
   children,
   open,
@@ -31,6 +32,7 @@ export function Popover({
   triggerLabel?: string
   triggerVariant?: 'primary' | 'icon' | 'ghost' | 'outline' | 'row'
   title?: string
+  contentLabel?: string
   description?: string
   children: ReactNode
   open?: boolean
@@ -45,6 +47,9 @@ export function Popover({
   closeLabel?: string
   disabled?: boolean
 }) {
+  const dialogLabel = title
+    ? undefined
+    : (contentLabel ?? triggerLabel ?? (typeof trigger === 'string' ? trigger : undefined))
   return (
     <Primitive
       open={open}
@@ -64,6 +69,7 @@ export function Popover({
       </PopoverTrigger>
       <PopoverContent
         data-slot="popover-content"
+        aria-label={dialogLabel}
         side={side}
         align={align}
         sideOffset={sideOffset}

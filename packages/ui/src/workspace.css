@@ -431,8 +431,13 @@
 [data-slot='tabs-indicator'],
 [data-slot='segmented-control-indicator'] {
   position: absolute;
-  @apply transition-transform duration-200 ease-out motion-reduce:transition-none;
-  transition-property: transform, width, height;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot='tabs-indicator'],
+  [data-slot='segmented-control-indicator'] {
+    transition: 200ms ease-out;
+    transition-property: transform, width, height;
+  }
 }
 [data-slot='tabs-indicator'] {
   bottom: 0;

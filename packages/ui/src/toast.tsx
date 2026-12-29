@@ -71,8 +71,8 @@ export function Toaster({
   side = 'bottom',
   align = 'center',
   maxVisible = 3,
-  label = '通知',
-  closeLabel = '关闭',
+  label = 'Notifications',
+  closeLabel = 'Close',
   shortcut = 'F6',
 }: {
   side?: 'top' | 'bottom'
@@ -97,7 +97,7 @@ export function Toaster({
       {(item) => (
         <Toast
           data-slot="toast"
-          className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-popover px-3.5 py-2.5 text-sm text-popover-foreground shadow-lg outline-none"
+          className="flex w-full items-center gap-2.5 rounded-xl bg-popover px-3.5 py-2.5 text-sm text-popover-foreground shadow-lg outline-none"
         >
           <span aria-hidden="true" data-slot="toast-dot" className="size-2 shrink-0 rounded-full" />
           <div data-slot="toast-body" className="flex min-w-0 flex-1 flex-col gap-0.5">

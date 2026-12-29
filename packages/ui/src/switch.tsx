@@ -63,7 +63,7 @@ export function Switch({
       data-slot="switch-field"
       data-align={align}
       data-disabled={disabled ? '' : undefined}
-      className="flex min-w-0 cursor-pointer items-center justify-between gap-3 select-none data-disabled:cursor-not-allowed data-disabled:opacity-60 pointer-coarse:min-h-11"
+      className="flex min-w-0 cursor-pointer items-center gap-3 select-none data-disabled:cursor-not-allowed data-disabled:opacity-60 pointer-coarse:min-h-11"
     >
       <span data-slot="switch-copy" className="flex min-w-0 flex-1 flex-col gap-0.5">
         {label && (
