@@ -89,7 +89,7 @@ vi.mock('@mikka/ui', () => ({
 }))
 
 import { AgentSteeringBar } from './AgentSteeringBar'
-import { CodeBlock } from './CodeBlock'
+import { CodeBlock, tokenizeCodeLines } from './CodeBlock'
 import {
   clampDecisionIndex,
   DecisionCard,
@@ -99,6 +99,7 @@ import {
 } from './DecisionCard'
 import { MessageActions } from './MessageActions'
 import { MessageRenderer } from './MessageRenderer'
+import { AgentBrandMark, resolveProviderBrand } from './ProviderMark'
 import { formatThinkingDuration, ThinkingLoader, ThinkingState } from './ThinkingLoader'
 import {
   computeGroupDurationMs,
@@ -545,6 +546,99 @@ describe('CodeBlock & MessageActions', () => {
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'thinking-state')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'tool-trace')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'message-actions')).toHaveLength(1)
+    expect(findAll(tree, (el) => el.props?.['data-slot'] === 'provider-mark')).toHaveLength(0)
+    expect(findAll(tree, (el) => el.props?.['data-slot'] === 'logo')).toHaveLength(1)
+  })
+
+  it('highlights TS/JS, JSON, Bash, and Python tokens in CodeBlock and leaves unknown languages plain', () => {
+    const tsTree = renderRoot(() =>
+      CodeBlock({
+        code: '// sync\nexport function run(n = 42) {\n  return "ok" && true\n}',
+        language: 'ts',
+      }),
+    )
+    const tokens = findAll(tsTree, (el) => el.props?.className === 'code-tok').map((el) => [
+      el.props?.['data-token'],
+      collectText(el),
+    ])
+    expect(tokens).toEqual([
+      ['com', '// sync'],
+      ['kw', 'export'],
+      ['kw', 'function'],
+      ['fn', 'run'],
+      ['num', '42'],
+      ['kw', 'return'],
+      ['str', '"ok"'],
+      ['lit', 'true'],
+    ])
+
+    const jsonLines = tokenizeCodeLines('{"port": 8080, "ok": true, "env": "prod"}', 'json')
+    expect(jsonLines[0].filter(([kind]) => kind !== null)).toEqual([
+      ['key', '"port"'],
+      ['num', '8080'],
+      ['key', '"ok"'],
+      ['lit', 'true'],
+      ['key', '"env"'],
+      ['str', '"prod"'],
+    ])
+
+    const bashLines = tokenizeCodeLines('# deploy\nexport TAG="$APP_ENV"\npnpm verify', 'bash')
+    expect(bashLines.flat().filter(([kind]) => kind !== null)).toEqual([
+      ['com', '# deploy'],
+      ['kw', 'export'],
+      ['str', '"$APP_ENV"'],
+      ['fn', 'pnpm'],
+    ])
+    const bashVar = tokenizeCodeLines('echo $HOME', 'sh')
+    expect(bashVar[0].filter(([kind]) => kind !== null)).toEqual([
+      ['fn', 'echo'],
+      ['var', '$HOME'],
+    ])
+
+    const pyLines = tokenizeCodeLines('@cache\ndef calc(self):\n  return None', 'python')
+    expect(pyLines.flat().filter(([kind]) => kind !== null)).toEqual([
+      ['fn', '@cache'],
+      ['kw', 'def'],
+      ['fn', 'calc'],
+      ['lit', 'self'],
+      ['kw', 'return'],
+      ['lit', 'None'],
+    ])
+
+    const unknownLines = tokenizeCodeLines('alpha\nbeta', 'txt')
+    expect(unknownLines).toEqual([[[null, 'alpha']], [[null, 'beta']]])
+  })
+
+  it('renders provider brand SVGs for Codex, Claude, and Gemini and reserves Mikka Logo for bots', () => {
+    expect(resolveProviderBrand('Codex')).toBe('openai')
+    expect(resolveProviderBrand('OpenAI GPT-5')).toBe('openai')
+    expect(resolveProviderBrand('Claude Code')).toBe('claude')
+    expect(resolveProviderBrand('Anthropic')).toBe('claude')
+    expect(resolveProviderBrand('Gemini 2.5 Pro')).toBe('gemini')
+    expect(resolveProviderBrand('Google')).toBe('gemini')
+    expect(resolveProviderBrand('Mikka')).toBe('mikka')
+    expect(resolveProviderBrand('Foreman')).toBe('mikka')
+
+    for (const [speaker, expected] of [
+      ['Codex', 'openai'],
+      ['Claude Code', 'claude'],
+      ['Gemini', 'gemini'],
+    ] as const) {
+      const rendered = renderRoot(() =>
+        MessageRenderer({
+          name: speaker,
+          item: { from: 'coordinator', text: 'Done.', tools: [] },
+        }),
+      )
+      const marks = findAll(rendered, (el) => el.props?.['data-slot'] === 'provider-mark')
+      expect(marks).toHaveLength(1)
+      expect(marks[0].props?.['data-provider']).toBe(expected)
+      expect(findAll(rendered, (el) => el.props?.['data-slot'] === 'logo')).toHaveLength(0)
+    }
+
+    const mikkaMark = renderRoot(() => AgentBrandMark({ name: 'Foreman' }))
+    expect(findAll(mikkaMark, (el) => el.props?.['data-slot'] === 'logo')).toHaveLength(1)
+    expect(findAll(mikkaMark, (el) => el.props?.['data-slot'] === 'provider-mark')).toHaveLength(0)
   })
 })
 

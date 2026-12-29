@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@mikka/ui'
@@ -16,6 +16,150 @@ type ElementLike = {
       }
     }
   }
+}
+
+export type CodeTokenKind = 'kw' | 'str' | 'com' | 'num' | 'lit' | 'fn' | 'key' | 'var'
+export type CodeToken = readonly [CodeTokenKind | null, string]
+
+type GrammarFamily = 'js' | 'json' | 'bash' | 'python'
+
+const LANGUAGE_FAMILIES: Record<string, GrammarFamily> = {
+  ts: 'js',
+  tsx: 'js',
+  typescript: 'js',
+  js: 'js',
+  jsx: 'js',
+  javascript: 'js',
+  mjs: 'js',
+  cjs: 'js',
+  json: 'json',
+  jsonc: 'json',
+  bash: 'bash',
+  sh: 'bash',
+  shell: 'bash',
+  zsh: 'bash',
+  console: 'bash',
+  python: 'python',
+  py: 'python',
+}
+
+const EOF_GUARD = '(?![\\s\\S])'
+const BLOCK_COMMENT = `\\/\\*[\\s\\S]*?(?:\\*\\/|${EOF_GUARD})`
+
+const GRAMMAR_SPECS: Record<GrammarFamily, ReadonlyArray<readonly [CodeTokenKind, string]>> = {
+  js: [
+    ['com', `\\/\\/[^\\n]*|${BLOCK_COMMENT}`],
+    ['str', `"(?:[^"\\\\\\n]|\\\\.)*"?|'(?:[^'\\\\\\n]|\\\\.)*'?|\`(?:[^\`\\\\]|\\\\[\\s\\S])*\`?`],
+    ['num', `\\b0[xXbBoO][\\da-fA-F_]+n?\\b|\\b\\d[\\d_]*(?:\\.\\d+)?(?:[eE][+-]?\\d+)?n?\\b`],
+    ['lit', `\\b(?:true|false|null|undefined|NaN|Infinity)\\b`],
+    [
+      'kw',
+      `\\b(?:abstract|as|async|await|break|case|catch|class|const|continue|debugger|declare|default|delete|do|else|enum|export|extends|finally|for|from|function|if|implements|import|in|instanceof|interface|keyof|let|new|of|private|protected|public|readonly|return|satisfies|static|super|switch|this|throw|try|type|typeof|var|void|while|with|yield)\\b`,
+    ],
+    ['fn', `(?<![\\w$])[A-Za-z_$][\\w$]*(?=\\s*\\()`],
+  ],
+  json: [
+    ['com', `\\/\\/[^\\n]*|${BLOCK_COMMENT}`],
+    ['key', `"(?:[^"\\\\\\n]|\\\\.)*"(?=\\s*:)`],
+    ['str', `"(?:[^"\\\\\\n]|\\\\.)*"?`],
+    ['num', `-?\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b`],
+    ['lit', `\\b(?:true|false|null)\\b`],
+  ],
+  bash: [
+    ['com', `(?<![^\\s;|&(])#[^\\n]*`],
+    ['str', `"(?:[^"\\\\]|\\\\[\\s\\S])*"?|'[^']*'?`],
+    ['var', `\\$\\{[^}\\n]*\\}?|\\$[A-Za-z_]\\w*|\\$[0-9@#?*$!-]`],
+    [
+      'kw',
+      `\\b(?:if|then|else|elif|fi|for|in|do|done|while|until|case|esac|function|return|export|local|readonly|unset|exit)\\b`,
+    ],
+    ['fn', `(?<=^[ \\t]*|[|;&(][ \\t]*)[A-Za-z_.\\/~][\\w.\\/~+-]*(?![\\w=])`],
+  ],
+  python: [
+    ['com', `#[^\\n]*`],
+    [
+      'str',
+      `(?:\\b[rRbBuUfF]{1,2})?(?:"""[\\s\\S]*?(?:"""|${EOF_GUARD})|'''[\\s\\S]*?(?:'''|${EOF_GUARD})|"(?:[^"\\\\\\n]|\\\\.)*"?|'(?:[^'\\\\\\n]|\\\\.)*'?)`,
+    ],
+    ['fn', `@[A-Za-z_][\\w.]*`],
+    ['num', `\\b0[xXoObB][\\da-fA-F_]+\\b|\\b\\d[\\d_]*(?:\\.\\d+)?(?:[eE][+-]?\\d+)?j?\\b`],
+    ['lit', `\\b(?:True|False|None|self|cls)\\b`],
+    [
+      'kw',
+      `\\b(?:and|as|assert|async|await|break|case|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|match|nonlocal|not|or|pass|raise|return|try|while|with|yield)\\b`,
+    ],
+    ['fn', `\\b[A-Za-z_]\\w*(?=\\s*\\()`],
+  ],
+}
+
+type CompiledGrammar = {
+  pattern: RegExp
+  kinds: readonly CodeTokenKind[]
+}
+
+const grammarCache = new Map<GrammarFamily, CompiledGrammar>()
+
+function getCompiledGrammar(family: GrammarFamily): CompiledGrammar {
+  const cached = grammarCache.get(family)
+  if (cached) return cached
+  const specs = GRAMMAR_SPECS[family]
+  const compiled: CompiledGrammar = {
+    pattern: new RegExp(specs.map(([, source]) => `(${source})`).join('|'), 'gm'),
+    kinds: specs.map(([kind]) => kind),
+  }
+  grammarCache.set(family, compiled)
+  return compiled
+}
+
+function resolveGrammarFamily(language: string | null | undefined): GrammarFamily | null {
+  if (!language) return null
+  return LANGUAGE_FAMILIES[language.trim().toLowerCase()] ?? null
+}
+
+function inferLanguageFromFilename(filename: string | undefined): string | null {
+  if (!filename) return null
+  const ext = filename.split('.').pop()?.trim().toLowerCase()
+  return ext && ext in LANGUAGE_FAMILIES ? ext : null
+}
+
+function scanTokens(source: string, family: GrammarFamily): CodeToken[] {
+  const { pattern, kinds } = getCompiledGrammar(family)
+  pattern.lastIndex = 0
+  const tokens: CodeToken[] = []
+  let cursor = 0
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(source)) !== null) {
+    if (!match[0]) {
+      pattern.lastIndex += 1
+      continue
+    }
+    if (match.index > cursor) tokens.push([null, source.slice(cursor, match.index)])
+    const groupIndex = match.findIndex((value, idx) => idx > 0 && value !== undefined)
+    tokens.push([kinds[groupIndex - 1] ?? null, match[0]])
+    cursor = match.index + match[0].length
+  }
+  if (cursor < source.length) tokens.push([null, source.slice(cursor)])
+  return tokens
+}
+
+function splitTokensIntoLines(tokens: readonly CodeToken[]): CodeToken[][] {
+  const lines: CodeToken[][] = [[]]
+  for (const [kind, text] of tokens) {
+    const segments = text.split('\n')
+    for (let i = 0; i < segments.length; i += 1) {
+      if (i > 0) lines.push([])
+      if (segments[i]) lines[lines.length - 1].push([kind, segments[i]])
+    }
+  }
+  return lines
+}
+
+export function tokenizeCodeLines(text: string, language: string | null): CodeToken[][] {
+  if (!text) return []
+  const normalized = text.replace(/\r\n?/g, '\n')
+  const family = resolveGrammarFamily(language)
+  if (!family) return normalized.split('\n').map((line) => (line ? [[null, line]] : []))
+  return splitTokensIntoLines(scanTokens(normalized, family))
 }
 
 function collectRawText(node: unknown): string {
@@ -79,6 +223,19 @@ export function splitCodeLines(text: string): string[] {
   return text.split(/\r?\n/)
 }
 
+function renderLineTokens(tokens: readonly CodeToken[]) {
+  if (tokens.length === 0) return ''
+  return tokens.map(([kind, text], idx) =>
+    kind ? (
+      <span key={idx} className="code-tok" data-token={kind}>
+        {text}
+      </span>
+    ) : (
+      text
+    ),
+  )
+}
+
 export type CodeBlockProps = {
   code?: string
   children?: ReactNode
@@ -93,13 +250,17 @@ export function CodeBlock({ code, children, language, filename, showLineNumbers 
   const codeText = code !== undefined ? code.replace(/\r?\n$/, '') : extractCodeBlockText(children)
   const resolvedLanguage =
     language !== undefined ? language?.trim().toLowerCase() || null : detectCodeLanguage(children)
+  const syntaxLanguage = resolvedLanguage ?? inferLanguageFromFilename(filename)
   const copyLabel = resolvedLanguage
     ? t('Copy {{language}} code', { language: resolvedLanguage })
     : t('Copy code')
   const copied = state === 'copied'
   const failed = state === 'failed'
-  const lines = splitCodeLines(codeText)
-  const renderNumberedLines = showLineNumbers && lines.length > 0
+  const tokenizedLines = useMemo(
+    () => tokenizeCodeLines(codeText, syntaxLanguage),
+    [codeText, syntaxLanguage],
+  )
+  const hasLines = tokenizedLines.length > 0
 
   return (
     <div
@@ -144,14 +305,22 @@ export function CodeBlock({ code, children, language, filename, showLineNumbers 
         </span>
       </div>
       <pre data-slot="code-block-scroll" tabIndex={0} className="capy-scroll-x">
-        {renderNumberedLines ? (
+        {hasLines && showLineNumbers ? (
           <code data-slot="code-block-lines" className="code-block-lines">
-            {lines.map((line, index) => (
+            {tokenizedLines.map((lineTokens, index) => (
               <span key={index} data-slot="code-line" className="code-line">
                 <span aria-hidden="true" data-slot="code-line-number" className="code-line-number">
                   {index + 1}
                 </span>
-                <span className="code-line-content">{line}</span>
+                <span className="code-line-content">{renderLineTokens(lineTokens)}</span>
+              </span>
+            ))}
+          </code>
+        ) : hasLines ? (
+          <code data-slot="code-block-lines" className="code-block-plain">
+            {tokenizedLines.map((lineTokens, index) => (
+              <span key={index} data-slot="code-line" className="code-line-plain">
+                {renderLineTokens(lineTokens)}
               </span>
             ))}
           </code>

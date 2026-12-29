@@ -10,6 +10,7 @@ export const SharedArtifact = lazy(() =>
 export { ApplicationShell } from './ApplicationShell'
 export { LanguageProvider } from './Language'
 export { CodeBlock, type CodeBlockProps } from './CodeBlock'
+export { AgentBrandMark, type AgentBrandMarkProps, type ProviderBrand } from './ProviderMark'
 export { MessageActions, type MessageActionsProps } from './MessageActions'
 export {
   ThinkingLoader,

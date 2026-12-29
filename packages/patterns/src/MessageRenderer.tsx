@@ -4,8 +4,8 @@ import type { Components } from 'react-markdown'
 import { Link } from '@tanstack/react-router'
 import { api, type Chat, type Message } from '@mikka/client'
 import { CodeBlock } from './CodeBlock'
-import { Logo } from './controls'
 import { MessageActions } from './MessageActions'
+import { AgentBrandMark } from './ProviderMark'
 import { ThinkingState, type ThinkingPhase, type ThinkingStep } from './ThinkingLoader'
 import { normalizeToolCalls, ToolCallGroup, type ToolCallItem } from './ToolCallCard'
 
@@ -177,7 +177,7 @@ export function MessageRenderer({
   return (
     <article data-slot="message-turn" className="message-turn min-w-0">
       <div className="mb-3 flex items-center gap-2 font-semibold">
-        <Logo />
+        <AgentBrandMark name={name} />
         {name}
       </div>
       {item.thinking && (

@@ -29,8 +29,18 @@
   }
 }
 @layer components {
-  .brand {
+  .brand,
+  .provider-mark {
     @apply inline-flex size-7 shrink-0 items-center justify-center text-foreground;
+  }
+  .provider-mark svg {
+    @apply size-5;
+  }
+  .provider-mark[data-provider='claude'] {
+    @apply text-brand-claude;
+  }
+  .provider-mark[data-provider='gemini'] {
+    @apply text-brand-gemini;
   }
   .btn {
     @apply inline-flex shrink-0 items-center justify-center gap-2 min-w-0 max-w-full min-h-9 px-3 rounded-lg font-medium cursor-pointer hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground;
@@ -488,7 +498,7 @@
 .code-block pre code {
   @apply bg-transparent text-xs;
 }
-.code-block pre code:not(.code-block-lines) {
+.code-block pre > .code-block-plain code {
   @apply p-0;
 }
 .trace-panel {
@@ -575,6 +585,35 @@
 .code-line-content {
   white-space: pre;
   min-height: 1.5rem;
+}
+.code-line-plain {
+  display: block;
+  white-space: pre;
+  min-height: 1.5rem;
+}
+.code-tok[data-token='com'] {
+  @apply text-code-com;
+}
+.code-tok[data-token='str'] {
+  @apply text-code-str;
+}
+.code-tok[data-token='kw'] {
+  @apply text-code-kw;
+}
+.code-tok[data-token='num'] {
+  @apply text-code-num;
+}
+.code-tok[data-token='lit'] {
+  @apply text-code-lit;
+}
+.code-tok[data-token='fn'] {
+  @apply text-code-fn;
+}
+.code-tok[data-token='key'] {
+  @apply text-code-key;
+}
+.code-tok[data-token='var'] {
+  @apply text-code-var;
 }
 
 .message-actions {
