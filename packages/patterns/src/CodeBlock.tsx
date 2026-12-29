@@ -23,25 +23,25 @@ export type CodeToken = readonly [CodeTokenKind | null, string]
 
 type GrammarFamily = 'js' | 'json' | 'bash' | 'python'
 
-const LANGUAGE_FAMILIES: Record<string, GrammarFamily> = {
-  ts: 'js',
-  tsx: 'js',
-  typescript: 'js',
-  js: 'js',
-  jsx: 'js',
-  javascript: 'js',
-  mjs: 'js',
-  cjs: 'js',
-  json: 'json',
-  jsonc: 'json',
-  bash: 'bash',
-  sh: 'bash',
-  shell: 'bash',
-  zsh: 'bash',
-  console: 'bash',
-  python: 'python',
-  py: 'python',
-}
+const LANGUAGE_FAMILIES = new Map<string, GrammarFamily>([
+  ['ts', 'js'],
+  ['tsx', 'js'],
+  ['typescript', 'js'],
+  ['js', 'js'],
+  ['jsx', 'js'],
+  ['javascript', 'js'],
+  ['mjs', 'js'],
+  ['cjs', 'js'],
+  ['json', 'json'],
+  ['jsonc', 'json'],
+  ['bash', 'bash'],
+  ['sh', 'bash'],
+  ['shell', 'bash'],
+  ['zsh', 'bash'],
+  ['console', 'bash'],
+  ['python', 'python'],
+  ['py', 'python'],
+])
 
 const EOF_GUARD = '(?![\\s\\S])'
 const BLOCK_COMMENT = `\\/\\*[\\s\\S]*?(?:\\*\\/|${EOF_GUARD})`
@@ -113,13 +113,19 @@ function getCompiledGrammar(family: GrammarFamily): CompiledGrammar {
 
 function resolveGrammarFamily(language: string | null | undefined): GrammarFamily | null {
   if (!language) return null
-  return LANGUAGE_FAMILIES[language.trim().toLowerCase()] ?? null
+  return LANGUAGE_FAMILIES.get(language.trim().toLowerCase()) ?? null
 }
 
 function inferLanguageFromFilename(filename: string | undefined): string | null {
   if (!filename) return null
-  const ext = filename.split('.').pop()?.trim().toLowerCase()
-  return ext && ext in LANGUAGE_FAMILIES ? ext : null
+  const base = filename.split('/').pop() ?? ''
+  const dot = base.lastIndexOf('.')
+  if (dot <= 0) return null
+  const ext = base
+    .slice(dot + 1)
+    .trim()
+    .toLowerCase()
+  return LANGUAGE_FAMILIES.has(ext) ? ext : null
 }
 
 function scanTokens(source: string, family: GrammarFamily): CodeToken[] {

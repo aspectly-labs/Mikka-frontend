@@ -607,6 +607,16 @@ describe('CodeBlock & MessageActions', () => {
 
     const unknownLines = tokenizeCodeLines('alpha\nbeta', 'txt')
     expect(unknownLines).toEqual([[[null, 'alpha']], [[null, 'beta']]])
+    expect(tokenizeCodeLines('x', 'constructor')).toEqual([[[null, 'x']]])
+    expect(tokenizeCodeLines('x', '__proto__')).toEqual([[[null, 'x']]])
+
+    const protoFilenameTree = renderRoot(() =>
+      CodeBlock({ code: 'const x = 1', filename: 'foo.constructor' }),
+    )
+    expect(findAll(protoFilenameTree, (el) => el.props?.className === 'code-tok')).toHaveLength(0)
+
+    const noExtFilenameTree = renderRoot(() => CodeBlock({ code: 'const x = 1', filename: 'ts' }))
+    expect(findAll(noExtFilenameTree, (el) => el.props?.className === 'code-tok')).toHaveLength(0)
   })
 
   it('renders provider brand SVGs for Codex, Claude, and Gemini and reserves Mikka Logo for bots', () => {
