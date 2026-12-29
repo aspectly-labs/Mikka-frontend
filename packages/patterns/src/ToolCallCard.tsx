@@ -1,161 +1,54 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, Check, CheckCircle2, Copy, LoaderCircle, RotateCcw, Wrench } from 'lucide-react'
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  FileText,
+  Globe,
+  LoaderCircle,
+  RotateCcw,
+  Search,
+  Terminal,
+  Wrench,
+} from 'lucide-react'
 import { Button, Disclosure } from '@mikka/ui'
 import { toEpochMs } from './ThinkingLoader'
+import {
+  computeGroupDurationMs,
+  computeToolDurationMs,
+  formatToolDuration,
+  formatToolPayload,
+  hasToolDetail,
+  summarizeToolGroup,
+  tokenizeJsonLine,
+  type ToolCallItem,
+  type ToolCallStatus,
+} from './toolCallHelpers'
 import { useCopyFeedback } from './useCopyFeedback'
 
-export type ToolCallStatus = 'running' | 'completed' | 'error'
-
-export type ToolCallItem = {
-  id: string
-  name: string
-  summary?: string
-  status: ToolCallStatus
-  startedAt?: number | string
-  completedAt?: number | string
-  durationMs?: number
-  args?: unknown
-  output?: unknown
-  error?: string
-}
-
-export type JsonTokenKind = 'key' | 'string' | 'number' | 'keyword' | 'plain'
-export type JsonToken = { kind: JsonTokenKind; text: string }
-
-const JSON_TOKEN_PATTERN =
-  /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
-
-export function formatToolDuration(ms: number): string {
-  const safe = Math.max(0, ms)
-  if (safe < 1000) return `${Math.round(safe)}ms`
-  if (safe < 59_950) return `${(safe / 1000).toFixed(1)}s`
-  const totalSeconds = Math.round(safe / 1000)
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`
-}
-
-export function computeToolDurationMs(
-  item: Pick<ToolCallItem, 'durationMs' | 'startedAt' | 'completedAt' | 'status'>,
-  now = Date.now(),
-): number | undefined {
-  if (item.durationMs !== undefined && Number.isFinite(item.durationMs)) return Math.max(0, item.durationMs)
-  const start = toEpochMs(item.startedAt)
-  if (start === undefined) return undefined
-  const end = item.status === 'running' ? now : toEpochMs(item.completedAt)
-  if (end === undefined) return undefined
-  return Math.max(0, end - start)
-}
-
-export function computeGroupDurationMs(items: readonly ToolCallItem[], now = Date.now()): number | undefined {
-  let minStart = Infinity
-  let maxEnd = -Infinity
-  let summed = 0
-  let hasDuration = false
-  for (const item of items) {
-    const start = toEpochMs(item.startedAt)
-    const end = item.status === 'running' ? now : toEpochMs(item.completedAt)
-    if (start !== undefined && end !== undefined) {
-      if (start < minStart) minStart = start
-      if (end > maxEnd) maxEnd = end
-    }
-    if (item.durationMs !== undefined && Number.isFinite(item.durationMs)) {
-      summed += Math.max(0, item.durationMs)
-      hasDuration = true
-    }
-  }
-  if (Number.isFinite(minStart) && Number.isFinite(maxEnd) && maxEnd >= minStart) return maxEnd - minStart
-  return hasDuration ? summed : undefined
-}
-
-export function formatToolPayload(value: unknown): string {
-  if (typeof value === 'string') return value
-  if (value === undefined) return ''
-  try {
-    return JSON.stringify(value, null, 2) ?? String(value)
-  } catch {
-    // boundary-fallback: arbitrary tool payloads may contain circular references or BigInt values
-    return String(value)
-  }
-}
-
-export function tokenizeJsonLine(line: string): JsonToken[] {
-  const tokens: JsonToken[] = []
-  let lastIndex = 0
-  for (const match of line.matchAll(JSON_TOKEN_PATTERN)) {
-    const index = match.index ?? 0
-    if (index > lastIndex) tokens.push({ kind: 'plain', text: line.slice(lastIndex, index) })
-    const [full, quoted, colon, keyword] = match
-    if (quoted !== undefined) {
-      if (colon) {
-        tokens.push({ kind: 'key', text: quoted })
-        tokens.push({ kind: 'plain', text: colon })
-      } else {
-        tokens.push({ kind: 'string', text: quoted })
-      }
-    } else if (keyword !== undefined) {
-      tokens.push({ kind: 'keyword', text: keyword })
-    } else {
-      tokens.push({ kind: 'number', text: full })
-    }
-    lastIndex = index + full.length
-  }
-  if (lastIndex < line.length) tokens.push({ kind: 'plain', text: line.slice(lastIndex) })
-  return tokens
-}
-
-export function hasToolDetail(item: ToolCallItem): boolean {
-  return item.args !== undefined || item.output !== undefined || Boolean(item.error)
-}
-
-export function normalizeToolCalls(tools: readonly (string | ToolCallItem)[]): ToolCallItem[] {
-  const result: ToolCallItem[] = []
-  for (let index = 0; index < tools.length; index++) {
-    const entry = tools[index]
-    if (typeof entry === 'string') {
-      const name = entry.trim()
-      if (name) result.push({ id: `tool-${index}-${name}`, name, status: 'completed' })
-    } else if (entry.name.trim()) {
-      result.push(entry)
-    }
-  }
-  return result
-}
-
-export type ToolGroupSummary = {
-  count: number
-  runningCount: number
-  errorCount: number
-  isRunning: boolean
-  hasError: boolean
-  singleName: string | null
-}
-
-export function summarizeToolGroup(items: readonly ToolCallItem[]): ToolGroupSummary | null {
-  if (items.length === 0) return null
-  let runningCount = 0
-  let errorCount = 0
-  for (const item of items) {
-    if (item.status === 'running') runningCount++
-    else if (item.status === 'error') errorCount++
-  }
-  return {
-    count: items.length,
-    runningCount,
-    errorCount,
-    isRunning: runningCount > 0,
-    hasError: errorCount > 0,
-    singleName: items.length === 1 ? items[0].name : null,
-  }
-}
+export {
+  computeGroupDurationMs,
+  computeToolDurationMs,
+  formatToolDuration,
+  formatToolPayload,
+  hasToolDetail,
+  normalizeToolCalls,
+  summarizeToolGroup,
+  tokenizeJsonLine,
+  type JsonToken,
+  type JsonTokenKind,
+  type ToolCallItem,
+  type ToolCallStatus,
+  type ToolGroupSummary,
+} from './toolCallHelpers'
 
 function ToolStatusIcon({ status }: { status: ToolCallStatus }) {
   if (status === 'running') {
     return (
       <span
         data-slot="tool-status-icon"
-        className="thinking-spinner inline-flex shrink-0 items-center text-status-working"
+        className="thinking-spinner inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground"
       >
         <LoaderCircle aria-hidden="true" />
       </span>
@@ -163,14 +56,41 @@ function ToolStatusIcon({ status }: { status: ToolCallStatus }) {
   }
   if (status === 'error') {
     return (
-      <span data-slot="tool-status-icon" className="inline-flex shrink-0 items-center text-destructive">
+      <span
+        data-slot="tool-status-icon"
+        className="inline-flex size-3.5 shrink-0 items-center justify-center text-destructive"
+      >
         <AlertCircle aria-hidden="true" />
       </span>
     )
   }
   return (
-    <span data-slot="tool-status-icon" className="inline-flex shrink-0 items-center text-status-success">
-      <CheckCircle2 aria-hidden="true" />
+    <span
+      data-slot="tool-status-icon"
+      className="inline-flex size-3.5 shrink-0 items-center justify-center text-status-success"
+    >
+      <Check aria-hidden="true" />
+    </span>
+  )
+}
+
+function ToolKindIcon({ name }: { name: string }) {
+  const lower = name.toLowerCase()
+  const Icon = /(search|grep|find|glob|query)/.test(lower)
+    ? Search
+    : /(shell|exec|bash|cmd|run|test|pnpm|npm)/.test(lower)
+      ? Terminal
+      : /(web|fetch|http|url|browse)/.test(lower)
+        ? Globe
+        : /(read|write|edit|file|patch|view)/.test(lower)
+          ? FileText
+          : Wrench
+  return (
+    <span
+      aria-hidden="true"
+      className="tool-kind-icon inline-flex shrink-0 items-center text-muted-foreground"
+    >
+      <Icon aria-hidden="true" />
     </span>
   )
 }
@@ -199,9 +119,9 @@ function PayloadBlock({
       data-error={isError ? '' : undefined}
       data-copied={copied ? '' : undefined}
       data-failed={failed ? '' : undefined}
-      className="tool-payload copyable rounded-lg border bg-muted/40"
+      className="tool-payload copyable overflow-hidden rounded-lg border border-border/75 bg-muted/35"
     >
-      <div className="tool-payload-header flex items-center justify-between gap-2 border-b px-2.5 py-1 text-xs text-muted-foreground">
+      <div className="tool-payload-header flex items-center justify-between gap-2 border-b border-border/60 bg-card/70 px-2.5 py-1 text-xs text-muted-foreground">
         <span data-error={isError ? '' : undefined} className="font-medium data-error:text-destructive">
           {label}
         </span>
@@ -219,7 +139,13 @@ function PayloadBlock({
             title={copyLabel}
             onClick={() => void copy(formatted)}
           >
-            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            {copied ? (
+              <span className="inline-flex items-center text-status-success">
+                <Check aria-hidden="true" />
+              </span>
+            ) : (
+              <Copy aria-hidden="true" />
+            )}
           </Button>
         </span>
       </div>
@@ -261,9 +187,10 @@ export function ToolCallCard({ item, defaultOpen, onRetry, now }: ToolCallCardPr
   const detail = hasToolDetail(item)
 
   const rowHeader = (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
+    <span data-status={item.status} className="tool-row-header flex min-w-0 flex-1 items-center gap-2">
       <ToolStatusIcon status={item.status} />
-      <span data-slot="tool-call-name" className="shrink-0 font-mono text-foreground">
+      <ToolKindIcon name={item.name} />
+      <span data-slot="tool-call-name" className="tool-row-name shrink-0 font-mono text-xs text-foreground">
         {item.name}
       </span>
       {item.summary && (
@@ -272,7 +199,10 @@ export function ToolCallCard({ item, defaultOpen, onRetry, now }: ToolCallCardPr
         </span>
       )}
       {durationLabel && (
-        <span data-slot="tool-call-duration" className="ml-auto shrink-0 tabular-nums text-muted-foreground">
+        <span
+          data-slot="tool-call-duration"
+          className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground"
+        >
           {durationLabel}
         </span>
       )}
@@ -284,7 +214,7 @@ export function ToolCallCard({ item, defaultOpen, onRetry, now }: ToolCallCardPr
       <div
         data-slot="tool-call-row"
         data-status={item.status}
-        className="flex min-w-0 items-center justify-between gap-2 py-0.5 text-xs"
+        className="tool-row flex min-w-0 items-center justify-between gap-2 px-1.5"
       >
         {rowHeader}
         {item.status === 'error' && onRetry && (
@@ -300,7 +230,7 @@ export function ToolCallCard({ item, defaultOpen, onRetry, now }: ToolCallCardPr
   return (
     <div data-slot="tool-call-card" data-status={item.status} className="tool-call-card min-w-0">
       <Disclosure defaultOpen={defaultOpen ?? item.status === 'error'} trigger={rowHeader}>
-        <div data-slot="tool-call-details" className="mt-1.5 flex flex-col gap-2 pl-5 pb-1">
+        <div data-slot="tool-call-details" className="mt-1.5 flex flex-col gap-2 pl-5 pb-1.5">
           {item.args !== undefined && (
             <PayloadBlock label={t('Arguments')} copyLabel={t('Copy arguments')} value={item.args} />
           )}
@@ -386,12 +316,10 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
           })
         : t('Ran {{count, number}} tools', { count: summary.count })
 
+  const groupStatus: ToolCallStatus = isRunning ? 'running' : hasError ? 'error' : 'completed'
+
   return (
-    <div
-      data-slot="tool-trace"
-      data-state={isRunning ? 'running' : hasError ? 'error' : 'completed'}
-      className="trace-panel tool-call-group my-2"
-    >
+    <div data-slot="tool-trace" data-state={groupStatus} className="tool-call-group my-1.5">
       <Disclosure
         open={open}
         onOpenChange={(next) => {
@@ -399,33 +327,25 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
           setOpen(next)
         }}
         trigger={
-          <span className="inline-flex min-w-0 items-center gap-2">
-            {isRunning ? (
-              <span className="thinking-spinner inline-flex shrink-0 items-center text-status-working">
-                <LoaderCircle aria-hidden="true" />
-              </span>
-            ) : hasError ? (
-              <span className="inline-flex shrink-0 items-center text-destructive">
-                <AlertCircle aria-hidden="true" />
-              </span>
-            ) : (
-              <Wrench aria-hidden="true" />
-            )}
-            <span data-slot="tool-group-heading" className="truncate">
+          <span className="tool-group-head inline-flex min-w-0 items-center gap-2">
+            <ToolStatusIcon status={groupStatus} />
+            <span
+              data-slot="tool-group-heading"
+              data-shimmer={isRunning ? '' : undefined}
+              data-text={isRunning ? heading : undefined}
+              className="thinking-label truncate font-normal"
+            >
               {heading}
             </span>
             {hasError && (
               <span data-slot="tool-group-errors" className="shrink-0 text-destructive">
-                {t('{{count, number}} tool calls failed', { count: summary.errorCount })}
+                · {t('{{count, number}} tool calls failed', { count: summary.errorCount })}
               </span>
             )}
           </span>
         }
       >
-        <ol
-          data-slot="tool-trace-steps"
-          className="mt-1.5 ml-2 flex flex-col gap-1 border-l pl-3 text-xs text-muted-foreground"
-        >
+        <ol data-slot="tool-trace-steps" className="tool-trace-steps flex flex-col">
           {items.map((item) => (
             <li key={item.id} data-slot="tool-trace-step" className="min-w-0">
               <ToolCallCard item={item} onRetry={onRetry} now={isRunning ? now : undefined} />

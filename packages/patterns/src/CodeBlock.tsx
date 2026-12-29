@@ -109,10 +109,15 @@ export function CodeBlock({ code, children, language, filename, showLineNumbers 
       className="copyable code-block my-3"
     >
       <div data-slot="code-block-header" className="code-block-header">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
           {filename && (
             <span data-slot="code-block-filename" className="truncate font-mono font-medium text-foreground">
               {filename}
+            </span>
+          )}
+          {filename && (
+            <span aria-hidden="true" className="text-muted-foreground">
+              ·
             </span>
           )}
           <span data-slot="code-block-language" className="code-block-lang shrink-0 font-mono">
@@ -128,7 +133,13 @@ export function CodeBlock({ code, children, language, filename, showLineNumbers 
             {statusText}
           </span>
           <Button variant="icon" aria-label={copyLabel} title={copyLabel} onClick={() => void copy(codeText)}>
-            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            {copied ? (
+              <span className="inline-flex items-center text-status-success">
+                <Check aria-hidden="true" />
+              </span>
+            ) : (
+              <Copy aria-hidden="true" />
+            )}
           </Button>
         </span>
       </div>

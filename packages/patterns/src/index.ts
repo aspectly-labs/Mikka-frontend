@@ -16,6 +16,7 @@ export {
   ThinkingState,
   type ThinkingLoaderProps,
   type ThinkingPhase,
+  type ThinkingSource,
   type ThinkingStateProps,
   type ThinkingStep,
   type ThinkingStepKind,

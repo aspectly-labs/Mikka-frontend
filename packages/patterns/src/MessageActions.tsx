@@ -34,7 +34,7 @@ export function MessageActions({ text, onRetry, retryDisabled, linkUrl }: Messag
       data-slot="message-actions"
       data-copied={copied ? '' : undefined}
       data-failed={failed ? '' : undefined}
-      className="message-actions mt-1 flex items-center gap-1"
+      className="message-actions mt-1.5 flex items-center gap-0.5"
     >
       {text && (
         <Button
@@ -46,7 +46,13 @@ export function MessageActions({ text, onRetry, retryDisabled, linkUrl }: Messag
             void textCopy.copy(text)
           }}
         >
-          {textCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {textCopied ? (
+            <span className="inline-flex items-center text-status-success">
+              <Check aria-hidden="true" />
+            </span>
+          ) : (
+            <Copy aria-hidden="true" />
+          )}
         </Button>
       )}
       {onRetry && (
@@ -70,13 +76,19 @@ export function MessageActions({ text, onRetry, retryDisabled, linkUrl }: Messag
             void linkCopy.copy(linkUrl)
           }}
         >
-          {linkCopied ? <Check aria-hidden="true" /> : <Link2 aria-hidden="true" />}
+          {linkCopied ? (
+            <span className="inline-flex items-center text-status-success">
+              <Check aria-hidden="true" />
+            </span>
+          ) : (
+            <Link2 aria-hidden="true" />
+          )}
         </Button>
       )}
       <span
         role="status"
         data-failed={failed ? '' : undefined}
-        className="text-xs text-muted-foreground data-failed:text-destructive"
+        className="ml-1 text-xs text-muted-foreground data-failed:text-destructive"
       >
         {active.statusText}
       </span>

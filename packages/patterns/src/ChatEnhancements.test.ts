@@ -402,6 +402,52 @@ describe('ThinkingLoader & ThinkingState', () => {
     expect(disc.props?.__open).toBe(false)
     expect(collectText(foldedTree)).toContain('Worked for 12s')
   })
+
+  it('renders 3x3 pixel mark, safe source chips with +N more overflow toggle, and settled Finished thinking row', () => {
+    const unsafeHref = ['java', 'script:alert(1)'].join('')
+    const sources = [
+      { label: 'Docs', href: 'https://mikka.dev/docs' },
+      { label: 'Unsafe', href: unsafeHref },
+      { label: 'Reference', href: 'https://mikka.dev/reference' },
+      { label: 'Guide' },
+      { label: 'Changelog', href: 'https://mikka.dev/changelog' },
+      { label: 'Extra 1', href: 'https://mikka.dev/extra-1' },
+      { label: 'Extra 2', href: 'https://mikka.dev/extra-2' },
+    ]
+    const steps = [{ id: 'search-1', kind: 'search' as const, label: 'Searched docs', sources }]
+    const workingTree = renderRoot(() => ThinkingState({ working: true, steps }))
+    const mark = findAll(workingTree, (el) => el.props?.['data-slot'] === 'thinking-spinner')[0]
+    expect(findAll(mark, (el) => el.props?.className === 'thinking-pixel')).toHaveLength(9)
+    expect(findAll(workingTree, (el) => el.props?.['data-slot'] === 'thinking-source')).toHaveLength(5)
+    const unsafeChip = findAll(
+      workingTree,
+      (el) => el.props?.['data-slot'] === 'thinking-source' && collectText(el) === 'Unsafe',
+    )[0]
+    expect(unsafeChip.type).toBe('span')
+    expect(unsafeChip.props?.href).toBeUndefined()
+    const safeChip = findAll(
+      workingTree,
+      (el) => el.props?.['data-slot'] === 'thinking-source' && collectText(el) === 'Docs',
+    )[0]
+    expect(safeChip.type).toBe('a')
+    expect(safeChip.props?.rel).toBe('noopener noreferrer')
+
+    const moreBtn = findAll(
+      workingTree,
+      (el) => el.type === 'mock-button' && collectText(el) === '+2 more',
+    )[0]
+    callHandler(moreBtn, 'onClick')
+    const expandedTree = renderRoot(() => ThinkingState({ working: true, steps }))
+    expect(findAll(expandedTree, (el) => el.props?.['data-slot'] === 'thinking-source')).toHaveLength(7)
+
+    resetHooks()
+    const doneExpanded = renderRoot(() =>
+      ThinkingState({ working: false, defaultOpen: true, durationMs: 74000, steps }),
+    )
+    expect(collectText(doneExpanded)).toContain('Worked for 1m 14s')
+    expect(findAll(doneExpanded, (el) => el.props?.['data-slot'] === 'thinking-done-step')).toHaveLength(1)
+    expect(collectText(doneExpanded)).toContain('Finished thinking')
+  })
 })
 
 describe('CodeBlock & MessageActions', () => {
@@ -735,6 +781,35 @@ describe('DecisionCard', () => {
       options: [{ id: 'staging', label: 'Staging', description: 'Verify before release' }],
       allowCustomReply: true,
     })
+  })
+
+  it('defaults highlight to recommended option with smooth pros/cons reveal, roves with arrows, and sends selected option from single-row footer', () => {
+    const onSelectOption = vi.fn()
+    const onSubmitCustomReply = vi.fn()
+    const props = { questions, onSelectOption, onSubmitCustomReply }
+
+    const tree1 = renderRoot(() => DecisionCard(props))
+    const optionWrappers = findAll(tree1, (el) => el.props?.['data-slot'] === 'decision-option')
+    expect(optionWrappers[0].props?.['data-selected']).toBe('')
+    expect(optionWrappers[1].props?.['data-selected']).toBeUndefined()
+    const prosCons = findAll(tree1, (el) => el.props?.['data-slot'] === 'decision-pros-cons')[0]
+    expect(prosCons.props?.['data-open']).toBe('')
+
+    const firstBtn = findAll(
+      tree1,
+      (el) => el.type === 'mock-button' && el.props?.['aria-keyshortcuts'] === '1',
+    )[0]
+    callHandler(firstBtn, 'onKeyDown', { key: 'ArrowDown', preventDefault: () => {} })
+
+    const tree2 = renderRoot(() => DecisionCard(props))
+    const movedWrappers = findAll(tree2, (el) => el.props?.['data-slot'] === 'decision-option')
+    expect(movedWrappers[0].props?.['data-selected']).toBeUndefined()
+    expect(movedWrappers[1].props?.['data-selected']).toBe('')
+
+    const form = findAll(tree2, (el) => el.props?.['data-slot'] === 'decision-custom-form')[0]
+    callHandler(form, 'onSubmit', { preventDefault: () => {} })
+    expect(onSelectOption).toHaveBeenCalledWith(questions[0], questions[0].options[1])
+    expect(onSubmitCustomReply).not.toHaveBeenCalled()
   })
 })
 

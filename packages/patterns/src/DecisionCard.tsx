@@ -1,11 +1,9 @@
-import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronLeft, ChevronRight, Clock, Send, Sparkles } from 'lucide-react'
-import { Button, Disclosure, Input, Kbd } from '@mikka/ui'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { Button, Input, Kbd } from '@mikka/ui'
 import {
-  clampDecisionIndex,
   DECISION_KIND_KEYS,
-  useDecisionKeyboard,
+  useDecisionState,
   type DecisionOption,
   type DecisionPrompt,
 } from './decisionHelpers'
@@ -20,87 +18,153 @@ export {
   type DecisionShortcutAction,
 } from './decisionHelpers'
 
+function DecisionOptionProsCons({
+  pros,
+  cons,
+  open,
+}: {
+  pros?: readonly string[]
+  cons?: readonly string[]
+  open: boolean
+}) {
+  const { t } = useTranslation('threads')
+  const proItems = pros ?? []
+  const conItems = cons ?? []
+  if (proItems.length === 0 && conItems.length === 0) return null
+
+  return (
+    <span data-slot="decision-pros-cons" data-open={open ? '' : undefined} className="decision-opt-more">
+      <span className="decision-opt-more-inner">
+        {proItems.map((entry, idx) => (
+          <span key={`pro-${idx}`} data-sign="pro" className="decision-opt-line">
+            <span aria-hidden="true" className="decision-opt-sign">
+              +
+            </span>
+            <span className="sr-only">{t('Pro')}: </span>
+            <span className="min-w-0 whitespace-normal wrap-anywhere">{entry}</span>
+          </span>
+        ))}
+        {conItems.map((entry, idx) => (
+          <span key={`con-${idx}`} data-sign="con" className="decision-opt-line">
+            <span aria-hidden="true" className="decision-opt-sign">
+              –
+            </span>
+            <span className="sr-only">{t('Con')}: </span>
+            <span className="min-w-0 whitespace-normal wrap-anywhere">{entry}</span>
+          </span>
+        ))}
+      </span>
+    </span>
+  )
+}
+
 function DecisionOptionRow({
   option,
   index,
+  selected,
   disabled,
   onSelect,
+  onMove,
 }: {
   option: DecisionOption
   index: number
+  selected: boolean
   disabled?: boolean
   onSelect: () => void
+  onMove: (key: string) => boolean
 }) {
   const { t } = useTranslation('threads')
   const hasKeycap = index < 5
-  const hasProsCons = Boolean(option.pros?.length || option.cons?.length)
+
   return (
     <div
       data-slot="decision-option"
+      data-selected={selected ? '' : undefined}
       data-recommended={option.recommended ? '' : undefined}
-      className="decision-option flex flex-col gap-1"
+      className="decision-opt"
     >
       <Button
-        variant="outline"
+        variant="ghost"
         disabled={disabled}
+        aria-pressed={selected}
         aria-keyshortcuts={hasKeycap ? String(index + 1) : undefined}
+        onKeyDown={(event) => {
+          if (onMove(event.key)) event.preventDefault()
+        }}
         onClick={onSelect}
       >
-        {hasKeycap && <Kbd aria-hidden>{String(index + 1)}</Kbd>}
-        <span className="flex min-w-0 flex-1 flex-col text-left">
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span className="font-medium text-foreground whitespace-normal wrap-anywhere">
-              {option.label}
+        <span className="decision-opt-grid">
+          <span className="decision-opt-num" aria-hidden="true">
+            {hasKeycap ? <Kbd aria-hidden>{String(index + 1)}</Kbd> : <span>{index + 1}</span>}
+          </span>
+          <span className="decision-opt-body">
+            <span className="decision-opt-head">
+              <span className="decision-opt-title whitespace-normal wrap-anywhere">{option.label}</span>
+              {option.recommended && (
+                <span data-slot="decision-recommended" className="decision-rec-badge shrink-0">
+                  {t('Recommended')}
+                </span>
+              )}
             </span>
-            {option.recommended && (
-              <span
-                data-slot="decision-recommended"
-                className="inline-flex shrink-0 items-center rounded-full bg-status-working/10 px-2 py-0.5 text-xs font-medium text-status-working"
-              >
-                {t('Recommended')}
+            {option.description && (
+              <span className="decision-opt-summary whitespace-normal wrap-anywhere">
+                {option.description}
               </span>
             )}
+            <DecisionOptionProsCons pros={option.pros} cons={option.cons} open={selected} />
           </span>
-          {option.description && (
-            <span className="text-xs font-normal text-muted-foreground whitespace-normal wrap-anywhere">
-              {option.description}
-            </span>
-          )}
         </span>
       </Button>
-      {hasProsCons && (
-        <div data-slot="decision-pros-cons" className="decision-pros-cons pl-2">
-          <Disclosure trigger={<span>{t('Pros & cons')}</span>}>
-            <div className="mt-1 flex flex-col gap-1.5 border-l pl-3 pb-1 text-xs">
-              {Boolean(option.pros?.length) && (
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-medium text-diff-add-fg">{t('Pros')}</span>
-                  <ul className="flex flex-col gap-0.5 text-muted-foreground">
-                    {option.pros?.map((entry, idx) => (
-                      <li key={idx} className="wrap-anywhere">
-                        + {entry}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {Boolean(option.cons?.length) && (
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-medium text-diff-remove-fg">{t('Cons')}</span>
-                  <ul className="flex flex-col gap-0.5 text-muted-foreground">
-                    {option.cons?.map((entry, idx) => (
-                      <li key={idx} className="wrap-anywhere">
-                        - {entry}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          </Disclosure>
+    </div>
+  )
+}
+
+function DecisionPromptBody({
+  question,
+  activeOptionId,
+  disabled,
+  onSelect,
+  onMove,
+}: {
+  question: DecisionPrompt
+  activeOptionId?: string
+  disabled?: boolean
+  onSelect: (option: DecisionOption) => void
+  onMove: (index: number, key: string) => boolean
+}) {
+  return (
+    <>
+      <div className="flex flex-col gap-0.5 px-1">
+        <p data-slot="decision-title" className="text-sm font-medium leading-5 text-foreground wrap-anywhere">
+          {question.title}
+        </p>
+        {question.prompt && question.prompt !== question.title && (
+          <p data-slot="decision-prompt" className="text-xs leading-5 text-muted-foreground wrap-anywhere">
+            {question.prompt}
+          </p>
+        )}
+      </div>
+      {question.options.length > 0 && (
+        <div
+          data-slot="decision-options"
+          role="group"
+          aria-label={question.title}
+          className="decision-options flex flex-col gap-0.5"
+        >
+          {question.options.map((option, index) => (
+            <DecisionOptionRow
+              key={option.id}
+              option={option}
+              index={index}
+              selected={activeOptionId === option.id}
+              disabled={disabled}
+              onMove={(key) => onMove(index, key)}
+              onSelect={() => onSelect(option)}
+            />
+          ))}
         </div>
       )}
-    </div>
+    </>
   )
 }
 
@@ -124,21 +188,21 @@ function DecisionCollapsedBar({
       aria-label={kindLabel}
       data-slot="decision-card"
       data-collapsed=""
-      className="decision-card mx-auto w-full max-w-4xl px-4 pb-1"
+      className="decision-card mx-auto w-full max-w-4xl px-4 pb-2"
     >
-      <div className="flex items-center justify-between gap-2 rounded-xl border border-input bg-card px-3 py-2 text-xs shadow-sm">
+      <div className="decision-collapsed flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-card px-3.5 py-1.5 text-xs shadow-xs">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex shrink-0 items-center text-status-attention">
-            <Clock aria-hidden="true" />
-          </span>
-          <span className="shrink-0 font-medium text-foreground">
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-attention" />
+          <span className="shrink-0 font-medium tabular-nums text-foreground">
             {t('{{count, number}} decisions waiting', { count })}
           </span>
           <span className="min-w-0 truncate text-muted-foreground">{title}</span>
         </div>
-        <Button variant="outline" disabled={disabled} onClick={onResume}>
-          {t('Resume')}
-        </Button>
+        <span className="decision-collapsed-action shrink-0">
+          <Button variant="ghost" disabled={disabled} onClick={onResume}>
+            {t('Resume')}
+          </Button>
+        </span>
       </div>
     </div>
   )
@@ -151,7 +215,6 @@ function DecisionHeader({
   disabled,
   onPrev,
   onNext,
-  onDefer,
 }: {
   kindLabel: string
   safeIndex: number
@@ -159,48 +222,38 @@ function DecisionHeader({
   disabled?: boolean
   onPrev: () => void
   onNext: () => void
-  onDefer: () => void
 }) {
   const { t } = useTranslation('threads')
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-2 text-xs">
-        <span className="inline-flex shrink-0 items-center text-status-working">
-          <Sparkles aria-hidden="true" />
-        </span>
-        <span data-slot="decision-kind" className="font-medium text-foreground">
-          {kindLabel}
-        </span>
-        {count > 1 && (
-          <div data-slot="decision-pager" className="decision-pager inline-flex items-center gap-1">
-            <Button
-              variant="icon"
-              aria-label={t('Previous question')}
-              title={t('Previous question')}
-              disabled={disabled}
-              onClick={onPrev}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-            <span data-slot="decision-pager-count" className="tabular-nums text-muted-foreground">
-              {t('{{current, number}} of {{total, number}}', { current: safeIndex + 1, total: count })}
-            </span>
-            <Button
-              variant="icon"
-              aria-label={t('Next question')}
-              title={t('Next question')}
-              disabled={disabled}
-              onClick={onNext}
-            >
-              <ChevronRight aria-hidden="true" />
-            </Button>
-          </div>
-        )}
-      </div>
-      <Button variant="ghost" disabled={disabled} onClick={onDefer}>
-        <span>{t('Later')}</span>
-        <Kbd aria-hidden>Esc</Kbd>
-      </Button>
+    <div className="flex items-center justify-between gap-2 px-1">
+      <span data-slot="decision-kind" className="decision-kind-badge">
+        {kindLabel}
+      </span>
+      {count > 1 && (
+        <div data-slot="decision-pager" className="decision-pager inline-flex items-center gap-1">
+          <Button
+            variant="icon"
+            aria-label={t('Previous question')}
+            title={t('Previous question')}
+            disabled={disabled}
+            onClick={onPrev}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </Button>
+          <span data-slot="decision-pager-count" className="text-xs tabular-nums text-muted-foreground">
+            {t('{{current, number}} of {{total, number}}', { current: safeIndex + 1, total: count })}
+          </span>
+          <Button
+            variant="icon"
+            aria-label={t('Next question')}
+            title={t('Next question')}
+            disabled={disabled}
+            onClick={onNext}
+          >
+            <ChevronRight aria-hidden="true" />
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -208,52 +261,68 @@ function DecisionHeader({
 function DecisionFooter({
   allowCustom,
   draft,
+  hasSelectedOption,
   disabled,
   maxKeycap,
   showPager,
   onChange,
-  onSubmit,
+  onDefer,
+  onSubmitCustom,
+  onSubmitSelected,
 }: {
   allowCustom: boolean
   draft: string
+  hasSelectedOption: boolean
   disabled?: boolean
   maxKeycap: number
   showPager: boolean
   onChange: (value: string) => void
-  onSubmit: (trimmed: string) => void
+  onDefer: () => void
+  onSubmitCustom: (trimmed: string) => void
+  onSubmitSelected: () => void
 }) {
   const { t } = useTranslation('threads')
+  const trimmed = draft.trim()
+  const canSend = Boolean((allowCustom && trimmed) || hasSelectedOption)
+
   return (
-    <>
-      {allowCustom && (
-        <form
-          data-slot="decision-custom-form"
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            const trimmed = draft.trim()
-            if (trimmed && !disabled) onSubmit(trimmed)
-          }}
-        >
-          <div className="min-w-0 flex-1">
+    <div className="flex flex-col gap-1.5 pt-1">
+      <form
+        data-slot="decision-custom-form"
+        className="decision-foot flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (disabled) return
+          if (allowCustom && trimmed) onSubmitCustom(trimmed)
+          else if (hasSelectedOption) onSubmitSelected()
+        }}
+      >
+        {allowCustom && (
+          <div className="decision-reply min-w-0 flex-1">
             <Input
               value={draft}
               onChange={(event) => onChange(event.currentTarget.value)}
-              placeholder={t('Write a custom reply…')}
+              placeholder={t('Or tell it something else…')}
               aria-label={t('Custom reply')}
               maxLength={4000}
               disabled={disabled}
             />
           </div>
-          <Button type="submit" variant="primary" disabled={disabled || !draft.trim()}>
-            <Send aria-hidden="true" />
-            {t('Send')}
+        )}
+        <div className="decision-foot-actions ml-auto flex shrink-0 items-center gap-1.5">
+          <Button variant="ghost" aria-keyshortcuts="Escape" disabled={disabled} onClick={onDefer}>
+            <span>{t('Later')}</span>
           </Button>
-        </form>
-      )}
+          {(allowCustom || hasSelectedOption) && (
+            <Button type="submit" variant="primary" disabled={disabled || !canSend}>
+              <span>{t('Send')}</span>
+            </Button>
+          )}
+        </div>
+      </form>
       <div
         data-slot="decision-shortcuts"
-        className="hidden sm:flex flex-wrap items-center gap-2 pointer-coarse:hidden text-xs text-muted-foreground"
+        className="decision-shortcuts hidden sm:flex flex-wrap items-center gap-3 px-1 pointer-coarse:hidden text-xs text-muted-foreground"
       >
         {maxKeycap > 0 && (
           <span className="inline-flex items-center gap-1">
@@ -279,45 +348,7 @@ function DecisionFooter({
           </span>
         )}
       </div>
-    </>
-  )
-}
-
-function DecisionPromptBody({
-  question,
-  disabled,
-  onSelect,
-}: {
-  question: DecisionPrompt
-  disabled?: boolean
-  onSelect: (option: DecisionOption) => void
-}) {
-  return (
-    <>
-      <div className="flex flex-col gap-1">
-        <p data-slot="decision-title" className="text-sm font-medium text-foreground wrap-anywhere">
-          {question.title}
-        </p>
-        {question.prompt && question.prompt !== question.title && (
-          <p data-slot="decision-prompt" className="text-xs leading-5 text-muted-foreground wrap-anywhere">
-            {question.prompt}
-          </p>
-        )}
-      </div>
-      {question.options.length > 0 && (
-        <div data-slot="decision-options" className="flex flex-col gap-2">
-          {question.options.map((option, index) => (
-            <DecisionOptionRow
-              key={option.id}
-              option={option}
-              index={index}
-              disabled={disabled}
-              onSelect={() => onSelect(option)}
-            />
-          ))}
-        </div>
-      )}
-    </>
+    </div>
   )
 }
 
@@ -334,109 +365,68 @@ export type DecisionCardProps = {
   onDefer?: (question: DecisionPrompt) => void
 }
 
-export function DecisionCard({
-  questions,
-  activeIndex,
-  onActiveIndexChange,
-  collapsed: controlledCollapsed,
-  defaultCollapsed = false,
-  onCollapsedChange,
-  disabled,
-  onSelectOption,
-  onSubmitCustomReply,
-  onDefer,
-}: DecisionCardProps) {
+export function DecisionCard(props: DecisionCardProps) {
   const { t } = useTranslation('threads')
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [internalIndex, setInternalIndex] = useState(0)
-  const [internalCollapsed, setInternalCollapsed] = useState(defaultCollapsed)
-  const [customDraft, setCustomDraft] = useState('')
-  const count = questions.length
-  const safeIndex = clampDecisionIndex(activeIndex ?? internalIndex, count)
-  const current = count > 0 ? questions[safeIndex] : undefined
-  const currentId = current?.id ?? null
-  const [prevQuestionId, setPrevQuestionId] = useState<string | null>(currentId)
-
-  if (currentId !== prevQuestionId) {
-    setPrevQuestionId(currentId)
-    setCustomDraft('')
-    if (prevQuestionId === null && currentId !== null) setInternalCollapsed(defaultCollapsed)
-  }
-
-  const isCollapsed = controlledCollapsed ?? internalCollapsed
-  const setIndex = (next: number) => {
-    const clamped = clampDecisionIndex(next, count)
-    setInternalIndex(clamped)
-    onActiveIndexChange?.(clamped)
-    setCustomDraft('')
-  }
-  const setCollapsed = (next: boolean) => {
-    setInternalCollapsed(next)
-    onCollapsedChange?.(next)
-  }
-  const deferCurrent = () => {
-    setCollapsed(true)
-    if (current) onDefer?.(current)
-  }
-  const prevQuestion = () => setIndex(safeIndex === 0 ? count - 1 : safeIndex - 1)
-  const nextQuestion = () => setIndex((safeIndex + 1) % count)
-
-  useDecisionKeyboard(Boolean(current && !isCollapsed && !disabled), containerRef, {
-    current,
-    count,
-    onSelectOption,
-    onDefer: deferCurrent,
-    onPrev: prevQuestion,
-    onNext: nextQuestion,
-  })
+  const { disabled, onSelectOption, onSubmitCustomReply } = props
+  const state = useDecisionState(props)
+  const { current, count, safeIndex, activeOption } = state
 
   if (!current) return null
   const kindLabel = t(DECISION_KIND_KEYS[current.kind ?? 'option'])
-  if (isCollapsed) {
+  if (state.isCollapsed) {
     return (
       <DecisionCollapsedBar
         kindLabel={kindLabel}
         count={count}
         title={current.title}
         disabled={disabled}
-        onResume={() => setCollapsed(false)}
+        onResume={() => state.setCollapsed(false)}
       />
     )
   }
 
   return (
     <div
-      ref={containerRef}
+      ref={state.containerRef}
       role="region"
       aria-label={kindLabel}
       data-slot="decision-card"
-      className="decision-card mx-auto w-full max-w-4xl px-4 pb-1"
+      className="decision-card mx-auto w-full max-w-4xl px-4 pb-2"
     >
-      <div className="flex flex-col gap-3 rounded-2xl border border-input bg-card p-3.5 shadow-sm">
+      <div className="decision-surface flex flex-col gap-2.5 rounded-2xl border border-border/80 bg-card p-3 shadow-sm">
         <DecisionHeader
           kindLabel={kindLabel}
           safeIndex={safeIndex}
           count={count}
           disabled={disabled}
-          onPrev={prevQuestion}
-          onNext={nextQuestion}
-          onDefer={deferCurrent}
+          onPrev={state.prevQuestion}
+          onNext={state.nextQuestion}
         />
         <DecisionPromptBody
           question={current}
+          activeOptionId={activeOption?.id}
           disabled={disabled}
-          onSelect={(option) => onSelectOption(current, option)}
+          onMove={state.moveOption}
+          onSelect={(option) => {
+            state.setSelectedOptionId(option.id)
+            onSelectOption(current, option)
+          }}
         />
         <DecisionFooter
           allowCustom={Boolean(current.allowCustomReply !== false && onSubmitCustomReply)}
-          draft={customDraft}
+          draft={state.customDraft}
+          hasSelectedOption={Boolean(activeOption)}
           disabled={disabled}
           maxKeycap={Math.min(5, current.options.length)}
           showPager={count > 1}
-          onChange={setCustomDraft}
-          onSubmit={(trimmed) => {
+          onChange={state.setCustomDraft}
+          onDefer={state.deferCurrent}
+          onSubmitCustom={(trimmed) => {
             onSubmitCustomReply?.(current, trimmed)
-            setCustomDraft('')
+            state.setCustomDraft('')
+          }}
+          onSubmitSelected={() => {
+            if (activeOption) onSelectOption(current, activeOption)
           }}
         />
       </div>
