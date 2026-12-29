@@ -5,27 +5,41 @@ import { FileCode2 } from 'lucide-react'
 import { Notice } from './controls'
 import { FileStatusBadge, type ParsedDiffFile } from './DiffViewer'
 import { DiffViewSection } from './InspectorDiffTab'
-import { CodeViewer } from './WorkAreaViewers'
-import { detectLanguageFromPath, extractCodeFromDiffFile, type WorkAreaTab } from './workAreaModel'
+import { CodeViewer, ImageViewer } from './WorkAreaViewers'
+import { extractCodeExcerpts, type WorkAreaTab } from './workAreaModel'
 
-export function WorkAreaFilePreview({
+export default function WorkAreaFilePreview({
   tab,
   diffFile,
   changesLoading,
   changesError,
+  tooLarge,
   refetchChanges,
   onOpenDiffTab,
 }: {
-  tab: Extract<WorkAreaTab, { kind: 'file' }>
+  tab: Exclude<WorkAreaTab, { kind: 'artifact' }>
   diffFile?: ParsedDiffFile
-  changesLoading?: boolean
-  changesError?: unknown
-  refetchChanges?: () => void
-  onOpenDiffTab?: () => void
+  changesLoading: boolean
+  changesError: unknown
+  tooLarge: boolean
+  refetchChanges: () => void
+  onOpenDiffTab: () => void
 }) {
   const { t } = useTranslation('inspector')
   const [mode, setMode] = useState<'diff' | 'code'>('diff')
-  const extractedCode = diffFile ? extractCodeFromDiffFile(diffFile) : null
+  if (tab.kind === 'image') {
+    return (
+      <ImageViewer
+        title={tab.title}
+        src={tab.src}
+        alt={tab.alt}
+        contentType={tab.contentType}
+        size={tab.size}
+        createdAt={tab.createdAt}
+      />
+    )
+  }
+  const excerpts = diffFile ? extractCodeExcerpts(diffFile) : []
 
   return (
     <div data-slot="work-area-file-preview" className="flex flex-col gap-3">
@@ -37,14 +51,14 @@ export function WorkAreaFilePreview({
           </code>
           {tab.status && <FileStatusBadge status={tab.status} />}
         </div>
-        {diffFile && extractedCode && (
+        {excerpts.length > 0 && (
           <SegmentedControl
             label={t('File view')}
             value={mode}
             onValueChange={(next) => setMode(next === 'code' ? 'code' : 'diff')}
             options={[
               { value: 'diff', label: t('Diff') },
-              { value: 'code', label: t('Code') },
+              { value: 'code', label: t('Code excerpts') },
             ]}
           />
         )}
@@ -56,8 +70,8 @@ export function WorkAreaFilePreview({
         </p>
       )}
       {diffFile ? (
-        mode === 'code' && extractedCode ? (
-          <CodeViewer title={tab.path} content={extractedCode} language={detectLanguageFromPath(tab.path)} />
+        mode === 'code' && excerpts.length > 0 ? (
+          <CodeViewer title={tab.path} content={excerpts} />
         ) : (
           <DiffViewSection files={[diffFile]} source="checkpoint" />
         )
@@ -65,12 +79,10 @@ export function WorkAreaFilePreview({
         !changesLoading &&
         !changesError && (
           <div className="flex flex-col items-center gap-2 rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-            <p>{t('No text diff available for this file')}</p>
-            {onOpenDiffTab && (
-              <Button variant="outline" onClick={onOpenDiffTab}>
-                {t('View in Diff tab')}
-              </Button>
-            )}
+            <p>{tooLarge ? t('Diff too large. View in PR.') : t('No text diff available for this file')}</p>
+            <Button variant="outline" onClick={onOpenDiffTab}>
+              {t('View in Diff tab')}
+            </Button>
           </div>
         )
       )}

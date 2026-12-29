@@ -280,10 +280,14 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     const cancelled = artifactDrawerReducer(state, { type: 'cancelEdit' })
     expect(cancelled.editing).toBe(false)
     expect(cancelled.editBaseVersion).toBeNull()
+    expect(cancelled.draftTitle).toBe('')
+    expect(cancelled.draftContent).toBe('')
 
     const saved = artifactDrawerReducer(state, { type: 'saved', version: 3 })
     expect(saved.editing).toBe(false)
     expect(saved.editBaseVersion).toBeNull()
+    expect(saved.editBaseContent).toBe('')
+    expect(saved.draftContent).toBe('')
     expect(saved.requestedVersion).toBeNull()
     expect(formatArtifactStatus(saved.status)).toBe('已保存为 v3')
 
@@ -295,6 +299,31 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     expect(reloaded.editing).toBe(false)
     expect(reloaded.requestedVersion).toBeNull()
     expect(formatArtifactStatus(reloaded.status)).toBe('')
+  })
+
+  it('keeps edit fields and the original version on tab changes, discarding one-time links and revoke prompts', () => {
+    const editing = artifactDrawerReducer(initialArtifactDrawerState('art_1'), {
+      type: 'startEdit',
+      title: 'Plan',
+      content: 'Original',
+      baseVersion: 2,
+    })
+    const changed = artifactDrawerReducer(editing, { type: 'setDraftContent', content: 'Local' })
+    const shared = artifactDrawerReducer(changed, { type: 'shared', share: SAMPLE_SHARE })
+    const hidden = artifactDrawerReducer({ ...shared, confirmRevoke: true }, { type: 'hideTab' })
+    expect(hidden).toMatchObject({
+      editing: true,
+      editBaseVersion: 2,
+      editBaseTitle: 'Plan',
+      editBaseContent: 'Original',
+      draftTitle: 'Plan',
+      draftContent: 'Local',
+      createdShare: null,
+      confirmRevoke: false,
+      status: null,
+    })
+    const lostAccess = artifactDrawerReducer(hidden, { type: 'switchArtifact', artifactId: 'art_1' })
+    expect(lostAccess).toEqual(initialArtifactDrawerState('art_1'))
   })
 
   it('handles share visibility selection, one-time link reveal, revoke confirm/delete, and artifact switch', () => {

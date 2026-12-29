@@ -208,6 +208,12 @@ export function toArtifactNoticeError(error: unknown): unknown {
   return error
 }
 
+export function isArtifactEditable(
+  detail: Pick<ArtifactDetail, 'kind' | 'engine' | 'acceptanceTaskId'>,
+): boolean {
+  return detail.kind === 'markdown' && detail.engine !== 'open_artifact' && !detail.acceptanceTaskId
+}
+
 export function canSaveArtifactDraft(
   currentTitle: string,
   currentContent: string,
@@ -256,6 +262,7 @@ export type ArtifactDrawerUiAction =
   | { type: 'setDraftTitle'; title: string }
   | { type: 'setDraftContent'; content: string }
   | { type: 'cancelEdit' }
+  | { type: 'hideTab' }
   | { type: 'saved'; version: number }
   | { type: 'reloadLatest' }
   | { type: 'setVisibility'; visibility: ArtifactShareVisibility }
@@ -264,16 +271,20 @@ export type ArtifactDrawerUiAction =
   | { type: 'setConfirmRevoke'; open: boolean }
   | { type: 'revoked'; revoked: number }
 
+const emptyEdit = {
+  editing: false,
+  editBaseVersion: null,
+  editBaseTitle: '',
+  editBaseContent: '',
+  draftTitle: '',
+  draftContent: '',
+}
+
 export function initialArtifactDrawerState(artifactId: string): ArtifactDrawerUiState {
   return {
     artifactId,
     requestedVersion: null,
-    editing: false,
-    editBaseVersion: null,
-    editBaseTitle: '',
-    editBaseContent: '',
-    draftTitle: '',
-    draftContent: '',
+    ...emptyEdit,
     visibility: 'link',
     createdShare: null,
     confirmRevoke: false,
@@ -290,8 +301,10 @@ export function artifactDrawerReducer(
   switch (action.type) {
     case 'switchArtifact':
       return { ...initialArtifactDrawerState(action.artifactId), visibility: state.visibility }
+    case 'hideTab':
+      return { ...state, createdShare: null, confirmRevoke: false, status: null }
     case 'selectVersion':
-      return { ...state, editing: false, editBaseVersion: null, requestedVersion: action.version }
+      return { ...state, ...emptyEdit, requestedVersion: action.version }
     case 'startEdit':
       return {
         ...state,
@@ -308,20 +321,18 @@ export function artifactDrawerReducer(
     case 'setDraftContent':
       return { ...state, draftContent: action.content }
     case 'cancelEdit':
-      return { ...state, editing: false, editBaseVersion: null }
+      return { ...state, ...emptyEdit }
     case 'saved':
       return {
         ...state,
-        editing: false,
-        editBaseVersion: null,
+        ...emptyEdit,
         requestedVersion: null,
         status: { kind: 'saved', version: action.version },
       }
     case 'reloadLatest':
       return {
         ...state,
-        editing: false,
-        editBaseVersion: null,
+        ...emptyEdit,
         requestedVersion: null,
         status: null,
       }

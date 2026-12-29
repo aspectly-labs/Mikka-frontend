@@ -50,7 +50,7 @@ async function assertAccessibleAndNoOverflow(page: Page) {
 
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: 'Team WS', kind: 'team' }
 
-async function mockWorkAreaWorkspace(page: Page) {
+async function mockWorkAreaWorkspace(page: Page, changesState: 'none' | 'tooLarge' | 'ready' = 'ready') {
   const wave2 = createWave2FixtureState({
     userId: USER_ID,
     personalWorkspace: WORKSPACE,
@@ -100,7 +100,10 @@ async function mockWorkAreaWorkspace(page: Page) {
             },
           ],
         },
-        text: '# Ingest Design\n\nStreaming pipeline handles backpressure cleanly.',
+        texts: new Map([
+          [1, '# Original design'],
+          [2, '# Ingest Design\n\nStreaming pipeline handles backpressure cleanly.'],
+        ]),
       },
     ],
     [
@@ -128,15 +131,33 @@ async function mockWorkAreaWorkspace(page: Page) {
             },
           ],
         },
-        text: [
-          'Service,Region,Latency (ms),P99 (ms),Cost',
-          'api,"San Francisco, CA",42.5,112.4,$12.40',
-          'edge,"New York, US",9.25,24.8,$3.10',
-          'worker,"Tokyo, JP",118,284.0,$28.00',
-        ].join('\n'),
+        texts: new Map([
+          [
+            1,
+            [
+              'Service,Region,Latency (ms),P99 (ms),Cost',
+              'api,"San Francisco, CA",42.5,112.4,$12.40',
+              'edge,"New York, US",9.25,24.8,$3.10',
+              'worker,"Tokyo, JP",118,284.0,$28.00',
+            ].join('\n'),
+          ],
+        ]),
       },
     ],
   ])
+
+  const flow = {
+    version: 2,
+    id: FACTORY_TASK_ID,
+    issueId: TASK_ID,
+    threadId: THREAD_ID,
+    botId: BOT.id,
+    revision: 1,
+    stage: 'completed',
+    stages: ['triage', 'implement', 'handoff', 'completed'],
+    completion: 'accepted',
+    workStatus: 'done',
+  }
 
   const checkpointChanges = {
     state: 'ready' as const,
@@ -168,6 +189,12 @@ async function mockWorkAreaWorkspace(page: Page) {
               kind: 'line' as const,
               line: { kind: 'context' as const, old: 3, new: 3, text: '}' },
             },
+            { kind: 'unchanged' as const, count: 11 },
+            {
+              kind: 'line' as const,
+              line: { kind: 'added' as const, old: null, new: 15, text: 'export const version = 2' },
+            },
+            { kind: 'unchanged' as const, count: 3 },
           ],
         },
       ],
@@ -207,25 +234,7 @@ async function mockWorkAreaWorkspace(page: Page) {
       })
     }
     if (path.endsWith(`/factory/tasks/${FACTORY_TASK_ID}/flow`) && method === 'GET') {
-      return route.fulfill({
-        json: {
-          factoryTaskId: FACTORY_TASK_ID,
-          workspaceId: WORKSPACE.id,
-          threadId: THREAD_ID,
-          issueId: TASK_ID,
-          title: 'Multi-tab WorkArea',
-          stage: 'completed',
-          userWorkStatus: 'completed',
-          outcome: 'change',
-          intent: 'code',
-          profileId: 'default',
-          revision: 1,
-          updatedAt: ISO,
-          handoff: null,
-          acceptance: null,
-          pullRequest: null,
-        },
-      })
+      return route.fulfill({ json: flow })
     }
     if (path.endsWith(`/factory/tasks/${FACTORY_TASK_ID}/activity`) && method === 'GET') {
       return route.fulfill({
@@ -234,22 +243,8 @@ async function mockWorkAreaWorkspace(page: Page) {
           observedAt: ISO,
           liveWorkspaceId: WORKSPACE.id,
           task: {
-            factoryTaskId: FACTORY_TASK_ID,
-            workspaceId: WORKSPACE.id,
-            threadId: THREAD_ID,
-            issueId: TASK_ID,
-            title: 'Multi-tab WorkArea',
-            stage: 'completed',
-            userWorkStatus: 'completed',
-            outcome: 'change',
-            intent: 'code',
-            profileId: 'default',
-            revision: 1,
-            updatedAt: ISO,
-            handoff: null,
-            acceptance: null,
-            pullRequest: null,
-            status: 'completed',
+            ...flow,
+            status: 'passed',
             createdAt: ISO,
             startedAt: ISO,
             endedAt: ISO,
@@ -298,10 +293,46 @@ async function mockWorkAreaWorkspace(page: Page) {
     }
     if (action === 'artifacts.getArtifactText') {
       const entry = artifacts.get(String(args[0]))
-      return route.fulfill({ json: { version: 1, ok: true, result: entry?.text ?? null } })
+      const text = entry?.texts.get(Number(args[1])) ?? null
+      return route.fulfill({ json: { version: 1, ok: true, result: text } })
+    }
+    if (action === 'artifacts.saveArtifactVersion') {
+      const [id, input] = args as [string, { expectedVersion: number; title: string; content: string }]
+      const entry = artifacts.get(id)!
+      if (input.expectedVersion !== entry.detail.latestVersion) {
+        return route.fulfill({
+          status: 409,
+          json: {
+            version: 1,
+            ok: false,
+            error: { code: 'artifactVersionConflict', message: 'stale expectedVersion' },
+          },
+        })
+      }
+      entry.detail.title = input.title
+      const version = ++entry.detail.latestVersion
+      entry.texts.set(version, input.content)
+      entry.detail.versions.push({ ...entry.detail.versions[0], version })
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: {
+            artifactId: id,
+            version,
+            title: input.title,
+            kind: entry.detail.kind,
+            authorName: 'Test user',
+            authorHarness: null,
+            createdAt: ISO,
+            artifact: entry.detail,
+          },
+        },
+      })
     }
     if (action === 'agents.getThreadChanges') {
-      return route.fulfill({ json: { version: 1, ok: true, result: checkpointChanges } })
+      const result = changesState === 'ready' ? checkpointChanges : { state: changesState }
+      return route.fulfill({ json: { version: 1, ok: true, result } })
     }
     if (action === 'agents.listThreadPulls') {
       return route.fulfill({ json: { version: 1, ok: true, result: [] } })
@@ -318,7 +349,7 @@ async function mockWorkAreaWorkspace(page: Page) {
               issueId: TASK_ID,
               factoryTaskId: FACTORY_TASK_ID,
               latestRunId: RUN_ID,
-              status: 'waiting',
+              status: 'succeeded',
               stopping: false,
               ownedByCurrentUser: true,
               replyAvailable: true,
@@ -328,7 +359,13 @@ async function mockWorkAreaWorkspace(page: Page) {
             chunks: [
               {
                 at: { $mikka: 'date', value: ISO },
-                chunk: { type: 'text', text: 'Ready to inspect artifacts and changed files.' },
+                chunk: {
+                  type: 'text',
+                  text:
+                    changesState === 'ready'
+                      ? 'Ready to inspect artifacts and changed files.'
+                      : '--- a/packages/patterns/src/ContextPanel.tsx\n+++ b/packages/patterns/src/ContextPanel.tsx\n@@ -1 +1 @@\n-before\n+fromMessage()',
+                },
               },
             ],
             chunksAppend: false,
@@ -351,7 +388,9 @@ async function mockWorkAreaWorkspace(page: Page) {
                 id: 'dir-wa-1',
                 title: 'Multi-tab WorkArea',
                 threadId: THREAD_ID,
-                state: 'waiting',
+                botId: BOT.id,
+                state: 'idle',
+                workStatus: 'done',
                 unread: false,
                 at: ISO,
                 pinned: false,
@@ -388,18 +427,24 @@ async function mockWorkAreaWorkspace(page: Page) {
     }
     return route.fulfill({ json: { version: 1, ok: true, result: responses[action] } })
   })
+  return artifacts
 }
 
-test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, FileTreeView Tree/List + Diff/Code, single Open in drawer, and WCAG 2.2 AA', async ({
+async function openThreadFiles(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await page.getByRole('button', { name: '线程上下文', exact: true }).click()
+  const panel = page.locator('[data-slot="context-panel"]')
+  await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
+  return panel
+}
+
+test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, FileTreeView Tree/List + diff excerpts, single Open in drawer, and WCAG 2.2 AA', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
   await mockWorkAreaWorkspace(page)
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/?view=thread%3A' + THREAD_ID)
-
-  const panel = page.locator('[data-slot="context-panel"]')
-  await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
+  const panel = await openThreadFiles(page)
 
   // FileTreeView nested folders default + Tree/List SegmentedControl toggle
   const filesList = panel.locator('[data-slot="thread-files-list"]')
@@ -410,15 +455,20 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   await panel.getByText('树形', { exact: true }).click()
   await expect(filesList.locator('[data-slot="file-tree-folder"]').first()).toBeVisible()
 
-  // Click a changed file -> opens in-place file tab with Diff | Code viewer toggle
+  // Click a changed file -> opens in-place file tab with Diff | Code excerpts toggle
   await filesList.getByRole('button', { name: /ContextPanel\.tsx/ }).click()
   const workAreaTabs = panel.locator('[data-slot="work-area-tabs"]')
   await expect(workAreaTabs).toBeVisible()
   await expect(workAreaTabs.locator('[data-slot="work-area-tab"]')).toHaveCount(2)
   await expect(panel.locator('[data-slot="work-area-file-preview"]')).toBeVisible()
-  await panel.getByText('代码', { exact: true }).click()
+  await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveAttribute('data-diff-source', 'checkpoint')
+  await panel.getByText('代码片段', { exact: true }).click()
   await expect(panel.locator('[data-slot="work-area-code-viewer"]')).toBeVisible()
   await expect(panel.locator('[data-slot="work-area-code-lang"]')).toHaveText('tsx')
+  await expect(panel.locator('.work-area-code-ln')).toHaveText(['1', '2', '3', '15'])
+  await expect(panel.locator('[data-slot="work-area-code-gap"]')).toHaveText(['已省略 11 行', '已省略 3 行'])
+  await expect(panel.getByRole('button', { name: '复制内容' })).toHaveCount(0)
+  await expect(panel).not.toContainText('oldPanel()')
   await assertAccessibleAndNoOverflow(page)
 
   // Return to Inspector via tab button, check kind badges (Markdown vs CSV), open ingest-design.md -> single unified header & single "Open in drawer" button
@@ -524,7 +574,7 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
     clientWidth: el.clientWidth,
   }))
   expect(dims.scrollWidth).toBeGreaterThan(dims.clientWidth)
-  await expect(tableShell).toHaveAttribute('data-more-end', 'true')
+  await expect(tableShell).toHaveAttribute('data-more-end')
   await expect(tableShell).not.toHaveAttribute('data-more-start')
   await expect
     .poll(() =>
@@ -547,7 +597,7 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   await tableWrap.evaluate((el) => {
     el.scrollLeft = el.scrollWidth
   })
-  await expect(tableShell).toHaveAttribute('data-more-start', 'true')
+  await expect(tableShell).toHaveAttribute('data-more-start')
   await expect(tableShell).not.toHaveAttribute('data-more-end')
   await expect
     .poll(() =>
@@ -596,7 +646,7 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   await expect(panel.locator('[data-slot="thread-files-list"]')).toBeVisible()
 
   // Bot chat view right-rail Environment card renders human-readable owner/repo (no raw v2/github/ leak)
-  await page.goto('/?view=home')
+  await page.goto('/?view=bot%3A' + BOT.id)
   await expect(panel).toContainText('WorkArea Env')
   await expect(panel).toContainText('aspectly-labs/Mikka-frontend')
   await expect(panel).not.toContainText('v2/github/')
@@ -604,10 +654,8 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   // Mobile 390x844 overflow & WCAG check on CSV WorkArea tab
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page
-    .getByRole('navigation', { name: '线程标签' })
-    .getByRole('button', { name: '工具', exact: true })
-    .click()
+  await page.getByRole('button', { name: '线程上下文', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '线程检查器' })).toBeVisible()
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   await panel.locator('[data-slot="thread-artifacts-list"] button').nth(1).click()
   await expect(csvViewer).toBeVisible()
@@ -615,3 +663,102 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
 
   errors.assertClean()
 })
+
+test('Work Area keeps independent edits and sends the original base version after tab switches', async ({
+  page,
+}) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const panel = await openThreadFiles(page)
+  const files = panel.locator('[data-slot="thread-artifacts-list"]')
+  const tabs = panel.locator('[data-slot="work-area-tabs"]')
+  const editor = panel.locator('[data-slot="artifact-editor"]')
+  const title = editor.getByLabel('标题')
+  const content = editor.getByLabel('Markdown 内容')
+  await files.getByRole('button', { name: /ingest-design/ }).click()
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await title.fill('plan.md')
+  await content.fill('# Important local edits')
+  await tabs.getByRole('button', { name: '检查器', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  await files.getByRole('button', { name: /load-test/ }).click()
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await expect(content).toHaveValue(/^Service,Region/)
+  await content.fill('Service,Region\napi,Osaka')
+  const document = artifacts.get(DOC_ID)!
+  document.detail.latestVersion = 3
+  document.detail.versions.push({ ...document.detail.versions[0], version: 3 })
+  document.texts.set(3, '# New server version')
+  await tabs.getByRole('button', { name: 'ingest-design.md', exact: true }).click()
+  await expect(title).toHaveValue('plan.md')
+  await expect(content).toHaveValue('# Important local edits')
+  await expect(editor).toContainText('编辑并保存为 v3')
+  await expect(panel.locator('[data-slot="artifact-meta"]')).toContainText('v2')
+  await tabs.getByRole('button', { name: 'load-test.csv', exact: true }).click()
+  await expect(content).toHaveValue('Service,Region\napi,Osaka')
+  await editor.getByRole('button', { name: '保存新版本' }).click()
+  await expect(panel.locator('[data-slot="work-area-csv-viewer"]')).toContainText('Osaka')
+  await tabs.getByRole('button', { name: 'ingest-design.md', exact: true }).click()
+  const saving = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/rpc') && request.postDataJSON().action === 'artifacts.saveArtifactVersion',
+  )
+  await editor.getByRole('button', { name: '保存新版本' }).click()
+  expect((await saving).postDataJSON().args).toEqual([
+    DOC_ID,
+    {
+      expectedVersion: 2,
+      title: 'plan.md',
+      content: '# Important local edits',
+    },
+  ])
+  await expect(editor.getByRole('button', { name: '加载最新版本' })).toBeVisible()
+  await expect(content).toHaveValue('# Important local edits')
+  await editor.getByRole('button', { name: '加载最新版本' }).click()
+  await expect(panel.locator('[data-slot="artifact-markdown-preview"]')).toContainText('New server version')
+})
+
+test('Work Area drops a draft when the artifact is no longer accessible', async ({ page }) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const panel = await openThreadFiles(page)
+  await panel.getByRole('button', { name: /ingest-design/ }).click()
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await panel.getByLabel('Markdown 内容').fill('# private draft')
+  const tabs = panel.locator('[data-slot="work-area-tabs"]')
+  const inspector = tabs.getByRole('button', { name: '检查器', exact: true })
+  const documentTab = tabs.getByRole('button', { name: 'ingest-design.md', exact: true })
+  await inspector.click()
+  const document = artifacts.get(DOC_ID)!
+  artifacts.delete(DOC_ID)
+  await documentTab.click()
+  await expect(panel).toContainText('未找到该产物')
+  await expect(panel.locator('[data-slot="artifact-editor"]')).toHaveCount(0)
+  artifacts.set(DOC_ID, document)
+  await inspector.click()
+  await documentTab.click()
+  await expect(panel.locator('[data-slot="artifact-markdown-preview"]')).toContainText('Ingest Design')
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await expect(panel.getByLabel('Markdown 内容')).toHaveValue(document.texts.get(2)!)
+})
+
+for (const state of ['none', 'tooLarge'] as const) {
+  test(`Work Area respects ${state} checkpoint results for files mentioned in the transcript`, async ({
+    page,
+  }) => {
+    await mockWorkAreaWorkspace(page, state)
+    const panel = await openThreadFiles(page)
+    await panel.getByRole('button', { name: /ContextPanel\.tsx/ }).click()
+    await expect(panel).toContainText(state === 'tooLarge' ? '代码变更过大' : '此文件暂无可预览的文本变更')
+    await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveCount(0)
+    await expect(panel).not.toContainText('fromMessage()')
+    await panel.getByRole('button', { name: '在变更标签页查看' }).click()
+    if (state === 'tooLarge') {
+      await expect(panel.locator('[data-slot="diff-too-large"]')).toBeVisible()
+      await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveCount(0)
+    } else {
+      await expect(panel).toContainText('当前检查点暂无变更')
+      await expect(panel).toContainText('消息中的变更片段')
+      await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveAttribute('data-diff-source', 'prose')
+      await expect(panel).toContainText('fromMessage()')
+    }
+  })
+}

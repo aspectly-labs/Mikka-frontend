@@ -1,4 +1,5 @@
 import { i18n } from '@mikka/i18n'
+import { ApiError } from '@mikka/client'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Button, Disclosure } from '@mikka/ui'
 
@@ -28,7 +29,7 @@ import {
   artifactTabId,
   buildFileTree,
   detectLanguageFromPath,
-  extractCodeFromDiffFile,
+  extractCodeExcerpts,
   fileBaseName,
   fileTabId,
   formatByteSize,
@@ -36,6 +37,7 @@ import {
   imageTabId,
   inferArtifactPreviewKind,
   initialWorkAreaState,
+  isWorkAreaAccessDenied,
   resolveFileTreeFocusIndex,
   safeWorkAreaDownloadUrl,
   safeWorkAreaImageUrl,
@@ -45,6 +47,7 @@ import {
   type WorkAreaTab,
 } from './workAreaModel'
 import { formatArtifactVersionSubtitle } from './artifactHelpers'
+import { changedFileToDiffFile, parseUnifiedDiff } from './diffParsing'
 import {
   detectNumericColumns,
   filterAndSortTabularRows,
@@ -105,6 +108,13 @@ describe('Multi-tab WorkArea state reducer', () => {
     title: 'ContextPanel.tsx',
     status: 'modified',
   }
+
+  it('distinguishes a denied or missing resource from a transient error or version conflict', () => {
+    for (const status of [401, 403, 404]) expect(isWorkAreaAccessDenied(new ApiError(status))).toBe(true)
+    for (const error of [new ApiError(503), new ApiError(409), new Error('Offline'), null]) {
+      expect(isWorkAreaAccessDenied(error)).toBe(false)
+    }
+  })
 
   it('opens tabs, deduplicates without duplicating entries, and updates metadata on reopen', () => {
     let state = initialWorkAreaState('scope:thread_1')
@@ -428,7 +438,7 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
     expect(formatByteSize(-1)).toBeNull()
   })
 
-  it('infers preview kinds strictly (markdown never misclassified as image) and extracts diff code', () => {
+  it('infers preview kinds strictly (markdown never misclassified as image) and detects source languages', () => {
     expect(inferArtifactPreviewKind('ingest-design.md', 'markdown')).toBe('document')
     expect(inferArtifactPreviewKind('load-test.csv', 'markdown')).toBe('csv')
     expect(inferArtifactPreviewKind('metrics.tsv', 'markdown')).toBe('csv')
@@ -443,28 +453,62 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
     expect(detectLanguageFromPath('Dockerfile')).toBe('dockerfile')
     expect(detectLanguageFromPath('README.md')).toBe('markdown')
     expect(detectLanguageFromPath('no-extension')).toBeNull()
+  })
 
+  it('shows checkpoint omissions and new line numbers without offering to copy a reconstructed file', () => {
+    const file = changedFileToDiffFile({
+      path: 'src/index.ts',
+      status: 'modified',
+      previousPath: null,
+      binary: false,
+      additions: 2,
+      deletions: 1,
+      blocks: [
+        { kind: 'unchanged', count: 5 },
+        { kind: 'line', line: { kind: 'context', old: 6, new: 6, text: 'const a = 1' } },
+        { kind: 'line', line: { kind: 'removed', old: 7, new: null, text: 'const b = 2' } },
+        { kind: 'line', line: { kind: 'added', old: null, new: 7, text: 'const b = 3' } },
+        { kind: 'unchanged', count: 12 },
+        { kind: 'line', line: { kind: 'added', old: null, new: 20, text: 'return b' } },
+        { kind: 'unchanged', count: 4 },
+      ],
+    })
+    const rows = extractCodeExcerpts(file)
+    expect(rows).toEqual([
+      { omitted: 5 },
+      { newLine: 6, text: 'const a = 1' },
+      { newLine: 7, text: 'const b = 3' },
+      { omitted: 12 },
+      { newLine: 20, text: 'return b' },
+      { omitted: 4 },
+    ])
+    const viewer = WorkAreaViewers.CodeViewer({ title: file.path, content: rows })
+    const nodes: ElementNode[] = []
+    walkElements(viewer, (node) => nodes.push(node))
+    expect(nodes.find((node) => node.type === ViewerHeader)?.props?.copyText).toBeUndefined()
+    expect(nodes.filter((node) => node.props?.className === 'work-area-code-ln').map(collectText)).toEqual([
+      '6',
+      '7',
+      '20',
+    ])
     expect(
-      extractCodeFromDiffFile({
-        path: 'src/index.ts',
-        additions: 1,
-        deletions: 1,
-        hunks: [
-          {
-            header: '@@ -1,2 +1,2 @@',
-            lines: [
-              { kind: 'context', text: 'const a = 1' },
-              { kind: 'remove', text: 'const b = 2' },
-              { kind: 'add', text: 'const b = 3' },
-            ],
-          },
-        ],
-      }),
-    ).toBe('const a = 1\nconst b = 3')
+      nodes.filter((node) => node.props?.['data-slot'] === 'work-area-code-gap').map(collectText),
+    ).toEqual(['Lines omitted (5)', 'Lines omitted (12)', 'Lines omitted (4)'])
+    expect(extractCodeExcerpts({ ...file, binary: true })).toEqual([])
+    expect(extractCodeExcerpts({ ...file, status: 'deleted' })).toEqual([])
+    expect(extractCodeExcerpts({ ...file, hunks: [{ header: '', unchangedBefore: 10, lines: [] }] })).toEqual(
+      [],
+    )
+  })
 
-    expect(
-      extractCodeFromDiffFile({ path: 'logo.png', binary: true, additions: 0, deletions: 0, hunks: [] }),
-    ).toBeNull()
+  it('preserves gaps between hunks even when the only evidence is their original line numbers', () => {
+    const [file] = parseUnifiedDiff('@@ -4 +4 @@\n-first\n+next\n@@ -15 +15 @@\n-second\n+last')
+    expect(extractCodeExcerpts(file)).toEqual([
+      { omitted: 3 },
+      { newLine: 4, text: 'next' },
+      { omitted: 10 },
+      { newLine: 15, text: 'last' },
+    ])
   })
 
   it('renders DocumentViewer with ArtifactMarkdownReader and CodeViewer with line numbers and language badge', () => {
@@ -489,6 +533,9 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
         (n) => n.props?.['data-slot'] === 'work-area-code-lang' && collectText(n) === 'typescript',
       ),
     ).toBe(true)
+    expect(codeNodes.find((node) => node.type === ViewerHeader)?.props?.copyText).toBe(
+      'export const x = 1\nexport const y = 2',
+    )
     const lineNumbers = codeNodes.filter((n) => n.props?.className === 'work-area-code-ln')
     expect(lineNumbers.map((n) => collectText(n))).toEqual(['1', '2'])
   })

@@ -1,7 +1,11 @@
-import type { ThreadFileStatus, ThreadFilesData } from '@mikka/client'
+import { ApiError, type ThreadFileStatus, type ThreadFilesData } from '@mikka/client'
 import type { ParsedDiffFile } from './DiffViewer'
 
 export type WorkAreaFileEntry = ThreadFilesData['files'][number]
+
+export function isWorkAreaAccessDenied(error: unknown): boolean {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status)
+}
 
 export const INSPECTOR_TAB_ID = 'inspector'
 
@@ -310,15 +314,27 @@ export function formatByteSize(bytes: number | null | undefined): string | null 
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function extractCodeFromDiffFile(file: ParsedDiffFile): string | null {
-  if (file.binary || file.hunks.length === 0) return null
-  const lines: string[] = []
+export type CodeExcerptRow = { newLine?: number; text: string } | { omitted: number }
+
+export function extractCodeExcerpts(file: ParsedDiffFile): CodeExcerptRow[] {
+  if (file.binary || file.status === 'deleted') return []
+  const rows: CodeExcerptRow[] = []
+  let nextLine = 1
   for (const hunk of file.hunks) {
-    for (const line of hunk.lines) {
-      if (line.kind === 'context' || line.kind === 'add') lines.push(line.text)
+    if (hunk.unchangedBefore) {
+      rows.push({ omitted: hunk.unchangedBefore })
+      nextLine += hunk.unchangedBefore
     }
+    for (const line of hunk.lines) {
+      if (line.kind !== 'context' && line.kind !== 'add') continue
+      if (line.newLine !== undefined && line.newLine > nextLine)
+        rows.push({ omitted: line.newLine - nextLine })
+      rows.push({ newLine: line.newLine, text: line.text })
+      nextLine = (line.newLine ?? nextLine) + 1
+    }
+    if (hunk.unchangedAfter) rows.push({ omitted: hunk.unchangedAfter })
   }
-  return lines.length > 0 ? lines.join('\n') : null
+  return rows.some((row) => 'text' in row) ? rows : []
 }
 
 export function truncateMiddle(label: string, max = 30): string {

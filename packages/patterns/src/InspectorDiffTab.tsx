@@ -71,9 +71,15 @@ export function InspectorDiffTab({
   return (
     <div data-slot="inspector-diff" className="flex flex-col gap-3">
       {owned && <Notice error={changesError} retry={refetchChanges} />}
-      {owned && !changesError && changesData?.state === 'ready' ? (
+      {owned && changesLoading && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('Loading changes…')}
+        </p>
+      )}
+      {owned && !changesError && changesData?.state === 'ready' && (
         <DiffViewSection files={checkpointDiffs} source="checkpoint" />
-      ) : owned && !changesError && changesData?.state === 'tooLarge' ? (
+      )}
+      {owned && !changesError && changesData?.state === 'tooLarge' && (
         <div
           data-slot="diff-too-large"
           role="status"
@@ -82,25 +88,24 @@ export function InspectorDiffTab({
           <p className="font-medium">{t('Diff too large. View in PR.')}</p>
           <p className="text-muted-foreground">{t('Checkpoint too large. Open the PR in Overview.')}</p>
         </div>
-      ) : (
+      )}
+      {(!owned || (!changesError && changesData?.state === 'none')) && (
         <>
-          {owned && changesLoading && (
-            <p role="status" className="text-xs text-muted-foreground">
-              {t('Loading changes…')}
-            </p>
+          {(owned || threadDiffs.length === 0) && (
+            <div
+              data-slot="diff-empty"
+              className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
+            >
+              {owned ? t('No checkpoint changes') : t('No code changes in this thread')}
+            </div>
           )}
-          {threadDiffs.length > 0 ? (
-            <DiffViewSection files={threadDiffs} source="prose" />
-          ) : (
-            !(owned && changesLoading) &&
-            !(owned && changesError) && (
-              <div
-                data-slot="diff-empty"
-                className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
-              >
-                {t('No code changes in this thread')}
-              </div>
-            )
+          {threadDiffs.length > 0 && (
+            <>
+              <h3 className="text-xs font-medium text-muted-foreground">
+                {t('Diff snippets from messages')}
+              </h3>
+              <DiffViewSection files={threadDiffs} source="prose" />
+            </>
           )}
         </>
       )}

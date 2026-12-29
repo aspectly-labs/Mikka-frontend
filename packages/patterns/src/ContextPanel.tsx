@@ -10,6 +10,7 @@ import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import { ArtifactSummaryList, type ArtifactListRow } from './InspectorFilesTab'
 import { WorkerStepPane } from './WorkerStepPane'
 import { ThreadInspectorTabs } from './ThreadInspectorTabs'
+import { isWorkAreaAccessDenied } from './workAreaModel'
 import {
   INSPECTOR_TAB_ID,
   WorkAreaTabs,
@@ -151,6 +152,35 @@ function BotSummarySection({
   )
 }
 
+function WorkAreaArtifacts({
+  scope,
+  tabs,
+  active,
+}: {
+  scope: string
+  tabs: WorkAreaTab[]
+  active: WorkAreaTab | null
+}) {
+  const { t } = useTranslation('inspector')
+  return tabs.map(
+    (tab) =>
+      tab.kind === 'artifact' && (
+        <Suspense
+          key={tab.id}
+          fallback={
+            tab === active && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {t('Loading…')}
+              </p>
+            )
+          }
+        >
+          <WorkAreaArtifactPane scope={scope} tab={tab} active={tab === active} />
+        </Suspense>
+      ),
+  )
+}
+
 export function ContextPanel({
   scope,
   threadId,
@@ -175,8 +205,16 @@ export function ContextPanel({
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
   const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
   const isThreadInspector = Boolean(threadId && !history.error && history.data)
+  const source = threadId ? history : chat
+  const denied = isWorkAreaAccessDenied(source.error)
 
-  const [workArea, dispatchWorkArea] = useWorkAreaState(scope + ':' + (threadId ?? bot?.id ?? ''))
+  const [workArea, dispatchWorkArea] = useWorkAreaState(
+    JSON.stringify(
+      threadId
+        ? [scope, 'thread', threadId, denied, history.data?.thread.ownedByCurrentUser]
+        : [scope, 'bot', bot?.id, denied],
+    ),
+  )
   const activeWorkAreaTab =
     workArea.activeId === INSPECTOR_TAB_ID
       ? null
@@ -185,33 +223,30 @@ export function ContextPanel({
   const openArtifactRow = (artifact: ArtifactListRow) => openWorkAreaTab(artifactToWorkAreaTab(artifact))
   const openFileRow = (file: WorkAreaFileEntry) => openWorkAreaTab(fileToWorkAreaTab(file))
 
-  const showingStep = Boolean(isThreadInspector && history.data && selectedWorkerStepId && onCloseWorkerStep)
-  if (showingStep && history.data && selectedWorkerStepId && onCloseWorkerStep) {
-    return (
-      <aside
-        aria-label={t('Context')}
-        data-slot="context-panel"
-        className="flex h-full min-h-0 flex-col bg-background"
-      >
-        <WorkerStepPane
-          key={selectedWorkerStepId}
-          scope={scope}
-          history={history.data}
-          stepId={selectedWorkerStepId}
-          onBack={onCloseWorkerStep}
-        />
-      </aside>
-    )
-  }
+  const step =
+    isThreadInspector && history.data && selectedWorkerStepId && onCloseWorkerStep ? (
+      <WorkerStepPane
+        key={selectedWorkerStepId}
+        scope={scope}
+        history={history.data}
+        stepId={selectedWorkerStepId}
+        onBack={onCloseWorkerStep}
+      />
+    ) : null
 
   return (
     <aside
       aria-label={t('Context')}
       data-slot="context-panel"
-      className="workspace-nav capy-scroll h-full overflow-y-auto"
+      className={
+        step
+          ? 'flex h-full min-h-0 flex-col bg-background'
+          : 'workspace-nav capy-scroll h-full overflow-y-auto'
+      }
     >
-      <div className="flex flex-col gap-4 p-3">
-        {workArea.tabs.length > 0 && (
+      {step}
+      <div className={step ? 'hidden' : 'flex flex-col gap-4 p-3'}>
+        {!step && workArea.tabs.length > 0 && (
           <WorkAreaTabs
             tabs={workArea.tabs}
             activeId={workArea.activeId}
@@ -221,29 +256,23 @@ export function ContextPanel({
             onCloseAll={() => dispatchWorkArea({ type: 'closeAll' })}
           />
         )}
-        {bot &&
-          !isThreadInspector &&
-          (activeWorkAreaTab ? (
-            <Suspense
-              fallback={
-                <p role="status" className="text-xs text-muted-foreground">
-                  {t('Loading…', { ns: 'inspector' })}
-                </p>
-              }
-            >
-              <WorkAreaArtifactPane scope={scope} tab={activeWorkAreaTab} />
-            </Suspense>
-          ) : (
-            <BotSummarySection
-              botId={bot.id}
-              scope={scope}
-              open={open}
-              env={env}
-              chat={chat}
-              onSelectArtifact={openArtifactRow}
-            />
-          ))}
-        {isThreadInspector && history.data && threadId && (
+        <WorkAreaArtifacts
+          key={workArea.resetKey}
+          scope={scope}
+          tabs={workArea.tabs}
+          active={step || !source.isSuccess ? null : activeWorkAreaTab}
+        />
+        {bot && !threadId && !activeWorkAreaTab && (
+          <BotSummarySection
+            botId={bot.id}
+            scope={scope}
+            open={open}
+            env={env}
+            chat={chat}
+            onSelectArtifact={openArtifactRow}
+          />
+        )}
+        {!step && isThreadInspector && history.data && threadId && (
           <ThreadInspectorTabs
             scope={scope}
             threadId={threadId}

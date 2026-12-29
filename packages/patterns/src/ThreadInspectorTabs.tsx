@@ -10,7 +10,7 @@ import { InspectorOverviewTab } from './InspectorOverviewTab'
 import { SandboxInspector } from './SandboxInspector'
 import type { WorkAreaFileEntry, WorkAreaTab } from './workAreaModel'
 
-const WorkAreaArtifactPane = lazy(() => import('./WorkAreaArtifactPane'))
+const WorkAreaPreview = lazy(() => import('./WorkAreaFilePreview'))
 
 type InspectorTabId = 'overview' | 'diff' | 'files' | 'setup'
 
@@ -44,22 +44,19 @@ function useThreadInspectorData(
   const changesQuery = useQuery({
     queryKey: [scope, 'threadChanges', threadId],
     queryFn: ({ signal }) => api.threadChanges(threadId, signal),
-    enabled: owned && (inspectorTab === 'diff' || activeWorkAreaTab?.kind === 'file'),
+    enabled: owned && ((!activeWorkAreaTab && inspectorTab === 'diff') || activeWorkAreaTab?.kind === 'file'),
     retry: false,
   })
   const { i18n } = useTranslation()
   const threadDiffs = useMemo(() => extractThreadDiffs(history), [history, i18n.language])
   const checkpointDiffs = useMemo(
     () =>
-      changesQuery.data?.state === 'ready' ? changedFilesToDiffFiles(changesQuery.data.changes.files) : [],
-    [changesQuery.data, i18n.language],
+      owned && !changesQuery.error && changesQuery.data?.state === 'ready'
+        ? changedFilesToDiffFiles(changesQuery.data.changes.files)
+        : [],
+    [owned, changesQuery.error, changesQuery.data, i18n.language],
   )
-  const diffBadge =
-    owned && changesQuery.data?.state === 'ready'
-      ? changesQuery.data.changes.files.length
-      : owned && changesQuery.data?.state === 'tooLarge'
-        ? undefined
-        : threadDiffs.length
+  const diffBadge = owned ? checkpointDiffs.length || undefined : threadDiffs.length
   return { owned, latestRunId, filesQuery, changesQuery, threadDiffs, checkpointDiffs, diffBadge }
 }
 
@@ -190,6 +187,7 @@ export function ThreadInspectorTabs({
     onOpenArtifact,
     onOpenFile,
   })
+  if (activeWorkAreaTab?.kind === 'artifact') return null
   if (activeWorkAreaTab) {
     return (
       <Suspense
@@ -199,10 +197,15 @@ export function ThreadInspectorTabs({
           </p>
         }
       >
-        <WorkAreaArtifactPane
-          scope={scope}
+        <WorkAreaPreview
+          key={activeWorkAreaTab.id}
           tab={activeWorkAreaTab}
-          diffFiles={data.checkpointDiffs.length > 0 ? data.checkpointDiffs : data.threadDiffs}
+          diffFile={
+            activeWorkAreaTab.kind === 'file'
+              ? data.checkpointDiffs.find((file) => file.path === activeWorkAreaTab.path)
+              : undefined
+          }
+          tooLarge={data.owned && data.changesQuery.data?.state === 'tooLarge'}
           changesLoading={data.owned && data.changesQuery.isLoading}
           changesError={data.owned ? data.changesQuery.error : undefined}
           refetchChanges={() => void data.changesQuery.refetch()}

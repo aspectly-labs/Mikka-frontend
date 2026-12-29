@@ -6,7 +6,12 @@ import { formatArtifactTimestamp } from './artifactHelpers'
 import { CsvTableViewer } from './WorkAreaCsvViewer'
 import { FileTreeView } from './WorkAreaFileTree'
 import { ViewerHeader } from './WorkAreaViewerHeader'
-import { detectLanguageFromPath, formatByteSize, safeWorkAreaImageUrl } from './workAreaModel'
+import {
+  detectLanguageFromPath,
+  formatByteSize,
+  safeWorkAreaImageUrl,
+  type CodeExcerptRow,
+} from './workAreaModel'
 
 export { CsvTableViewer } from './WorkAreaCsvViewer'
 export { FileTreeView } from './WorkAreaFileTree'
@@ -58,7 +63,7 @@ export function CodeViewer({
   actions,
 }: {
   title: string
-  content: string
+  content: string | CodeExcerptRow[]
   language?: string | null
   subtitle?: ReactNode
   meta?: ReactNode
@@ -66,7 +71,13 @@ export function CodeViewer({
   actions?: ReactNode
 }) {
   const { t } = useTranslation('inspector')
-  const lines = content ? content.replace(/\r\n/g, '\n').split('\n') : ['']
+  const lines: CodeExcerptRow[] =
+    typeof content === 'string'
+      ? content
+          .replace(/\r\n/g, '\n')
+          .split('\n')
+          .map((text, index) => ({ newLine: index + 1, text }))
+      : content
   const langLabel = language ?? detectLanguageFromPath(title) ?? t('Plain text')
   return (
     <section
@@ -87,12 +98,14 @@ export function CodeViewer({
               {langLabel}
             </span>
             <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
-              {t('{{count, number}} lines', { count: lines.length })}
+              {typeof content === 'string'
+                ? t('{{count, number}} lines', { count: lines.length })
+                : t('Only lines from the diff are shown.')}
             </span>
             {meta}
           </>
         }
-        copyText={content}
+        copyText={typeof content === 'string' ? content : undefined}
         downloadUrl={downloadUrl}
         actions={actions}
       />
@@ -105,16 +118,24 @@ export function CodeViewer({
       >
         <table className="work-area-code-table">
           <tbody>
-            {lines.map((line, idx) => (
-              <tr key={idx}>
-                <td aria-hidden="true" className="work-area-code-ln">
-                  {idx + 1}
-                </td>
-                <td className="work-area-code-text">
-                  <code>{line || ' '}</code>
-                </td>
-              </tr>
-            ))}
+            {lines.map((line, idx) =>
+              'omitted' in line ? (
+                <tr key={idx} data-slot="work-area-code-gap">
+                  <td colSpan={2} className="bg-muted px-3 py-1 text-center text-xs text-muted-foreground">
+                    {t('Lines omitted ({{count, number}})', { count: line.omitted })}
+                  </td>
+                </tr>
+              ) : (
+                <tr key={idx}>
+                  <td aria-hidden="true" className="work-area-code-ln">
+                    {line.newLine}
+                  </td>
+                  <td className="work-area-code-text">
+                    <code>{line.text || ' '}</code>
+                  </td>
+                </tr>
+              ),
+            )}
           </tbody>
         </table>
       </div>

@@ -19,6 +19,7 @@ import {
   formatArtifactStatus,
   formatArtifactTitle,
   initialArtifactDrawerState,
+  isArtifactEditable,
   resolveSelectedArtifactVersion,
   safeArtifactDownloadUrl,
   safeArtifactFrameUrl,
@@ -113,30 +114,39 @@ function useArtifactDrawerActions(
   return { save, share, revoke }
 }
 
-export function useArtifactDetailState(scope: string, artifactId: string) {
+export function useArtifactEditor(scope: string, artifactId: string) {
   const [ui, dispatch] = useReducer(artifactDrawerReducer, artifactId, initialArtifactDrawerState)
   if (ui.artifactId !== artifactId) dispatch({ type: 'switchArtifact', artifactId })
-
-  const detailQuery = useQuery({
-    queryKey: [scope, 'artifact', artifactId],
-    queryFn: ({ signal }) => api.getArtifact(artifactId, signal),
-    retry: false,
-  })
-  const detail = detailQuery.data ?? null
-  const selectedVersion = detail ? resolveSelectedArtifactVersion(detail, ui.requestedVersion) : null
-  const isLatest = detail !== null && selectedVersion === detail.latestVersion
-
-  const textQuery = useQuery({
-    queryKey: [scope, 'artifactText', artifactId, selectedVersion],
-    queryFn: ({ signal }) => api.getArtifactText(artifactId, selectedVersion!, signal),
-    enabled: Boolean(detail && detail.kind === 'markdown' && selectedVersion !== null),
-    retry: false,
-  })
 
   const actions = useArtifactDrawerActions(scope, artifactId, {
     onSaved: (version) => dispatch({ type: 'saved', version }),
     onShared: (share) => dispatch({ type: 'shared', share }),
     onRevoked: (revoked) => dispatch({ type: 'revoked', revoked }),
+  })
+
+  return { ui, dispatch, actions }
+}
+
+export function useArtifactDetailState(scope: string, editor: ReturnType<typeof useArtifactEditor>) {
+  const { ui, dispatch, actions } = editor
+  const { artifactId, editBaseVersion, requestedVersion } = ui
+  const detailQuery = useQuery({
+    queryKey: [scope, 'artifact', artifactId],
+    queryFn: ({ signal }) => api.getArtifact(artifactId, signal),
+    retry: false,
+  })
+  const detail = detailQuery.isSuccess && detailQuery.isFetchedAfterMount ? detailQuery.data : null
+  const selectedVersion = detail
+    ? resolveSelectedArtifactVersion(detail, editBaseVersion ?? requestedVersion)
+    : null
+  const isLatest = detail !== null && selectedVersion === detail.latestVersion
+
+  const textQuery = useQuery({
+    queryKey: [scope, 'artifactText', artifactId, selectedVersion],
+    queryFn: ({ signal }) => api.getArtifactText(artifactId, selectedVersion!, signal),
+    gcTime: 0,
+    enabled: Boolean(detail && detail.kind === 'markdown' && selectedVersion !== null),
+    retry: false,
   })
 
   const reloadLatest = () => {
@@ -146,15 +156,77 @@ export function useArtifactDetailState(scope: string, artifactId: string) {
     void textQuery.refetch()
   }
 
-  return { ui, dispatch, detailQuery, textQuery, detail, selectedVersion, isLatest, actions, reloadLatest }
+  const text = textQuery.isSuccess && textQuery.isFetchedAfterMount ? textQuery.data : undefined
+  return { ...editor, detailQuery, textQuery, text, detail, selectedVersion, isLatest, reloadLatest }
 }
 
 export type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
 
-export function isArtifactEditable(
-  detail: Pick<ArtifactDetail, 'kind' | 'engine' | 'acceptanceTaskId'>,
-): boolean {
-  return detail.kind === 'markdown' && detail.engine !== 'open_artifact' && !detail.acceptanceTaskId
+export function ArtifactEditTrigger({ s, detail }: { s: ArtifactDetailState; detail: ArtifactDetail }) {
+  const { t } = useTranslation('inspector')
+  const { ui, dispatch, text, actions, isLatest } = s
+  if (ui.editing || !isArtifactEditable(detail) || typeof text !== 'string') return null
+  return (
+    <Button
+      variant="outline"
+      onClick={() => {
+        actions.save.reset()
+        if (isLatest)
+          dispatch({
+            type: 'startEdit',
+            title: detail.title,
+            content: text,
+            baseVersion: detail.latestVersion,
+          })
+        else dispatch({ type: 'selectVersion', version: null })
+      }}
+    >
+      {isLatest && <Pencil aria-hidden="true" />}
+      {isLatest ? t('Edit') : t('Switch to latest to edit')}
+    </Button>
+  )
+}
+
+export function ArtifactEditorBinding({
+  s,
+  editBaseVersion,
+}: {
+  s: ArtifactDetailState
+  editBaseVersion: number
+}) {
+  const { ui, dispatch, actions } = s
+  return (
+    <ArtifactMarkdownEditor
+      baseTitle={ui.editBaseTitle}
+      baseContent={ui.editBaseContent}
+      draftTitle={ui.draftTitle}
+      draftContent={ui.draftContent}
+      baseVersion={editBaseVersion}
+      saving={actions.save.isPending}
+      error={actions.save.error}
+      onTitleChange={(title) => {
+        actions.save.reset()
+        dispatch({ type: 'setDraftTitle', title })
+      }}
+      onContentChange={(content) => {
+        actions.save.reset()
+        dispatch({ type: 'setDraftContent', content })
+      }}
+      onCancel={() => {
+        actions.save.reset()
+        dispatch({ type: 'cancelEdit' })
+      }}
+      onSave={() =>
+        actions.save.mutate({
+          artifactId: ui.artifactId,
+          title: ui.draftTitle,
+          content: ui.draftContent,
+          expectedVersion: editBaseVersion,
+        })
+      }
+      onReloadLatest={s.reloadLatest}
+    />
+  )
 }
 
 function ArtifactMarkdownBody({
@@ -167,97 +239,36 @@ function ArtifactMarkdownBody({
   selectedVersion: number
 }) {
   const { t } = useTranslation('inspector')
-  const { ui, dispatch, textQuery, actions } = s
-  const text = textQuery.data
+  const { ui, textQuery, text } = s
   const downloadUrl = safeArtifactDownloadUrl(detail.id, selectedVersion)
   const editable = isArtifactEditable(detail)
-  const editBaseVersion = ui.editBaseVersion ?? detail.latestVersion
   return (
     <section data-slot="artifact-markdown-section" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-muted-foreground">{t('Document content')}</h3>
         {!ui.editing && (
           <div className="flex flex-wrap items-center gap-2">
-            {editable &&
-              (s.isLatest ? (
-                <Button
-                  variant="outline"
-                  disabled={textQuery.isPending || Boolean(textQuery.error)}
-                  onClick={() => {
-                    actions.save.reset()
-                    dispatch({
-                      type: 'startEdit',
-                      title: detail.title,
-                      content: text ?? '',
-                      baseVersion: detail.latestVersion,
-                    })
-                  }}
-                >
-                  <Pencil aria-hidden="true" />
-                  {t('Edit')}
-                </Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    actions.save.reset()
-                    dispatch({ type: 'selectVersion', version: null })
-                  }}
-                >
-                  {t('Switch to latest to edit')}
-                </Button>
-              ))}
+            <ArtifactEditTrigger s={s} detail={detail} />
             {downloadUrl && artifactAction(downloadUrl, 'download', connectedAssets())}
           </div>
         )}
       </div>
-      {ui.editing ? (
-        <ArtifactMarkdownEditor
-          baseTitle={ui.editBaseTitle}
-          baseContent={ui.editBaseContent}
-          draftTitle={ui.draftTitle}
-          draftContent={ui.draftContent}
-          baseVersion={editBaseVersion}
-          saving={actions.save.isPending}
-          error={actions.save.error}
-          onTitleChange={(title) => {
-            actions.save.reset()
-            dispatch({ type: 'setDraftTitle', title })
-          }}
-          onContentChange={(content) => {
-            actions.save.reset()
-            dispatch({ type: 'setDraftContent', content })
-          }}
-          onCancel={() => {
-            actions.save.reset()
-            dispatch({ type: 'cancelEdit' })
-          }}
-          onSave={() =>
-            actions.save.mutate({
-              artifactId: detail.id,
-              title: ui.draftTitle,
-              content: ui.draftContent,
-              expectedVersion: editBaseVersion,
-            })
-          }
-          onReloadLatest={s.reloadLatest}
-        />
+      {ui.editBaseVersion !== null && editable && typeof text === 'string' ? (
+        <ArtifactEditorBinding s={s} editBaseVersion={ui.editBaseVersion} />
       ) : (
         <>
           <Notice error={toArtifactNoticeError(textQuery.error)} retry={() => void textQuery.refetch()} />
-          {textQuery.isPending && (
+          {!textQuery.error && text === undefined && (
             <p role="status" className="text-xs text-muted-foreground">
               {t('Loading document…')}
             </p>
           )}
-          {!textQuery.error && !textQuery.isPending && text === null && (
+          {text === null && (
             <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
               {t('No document content available')}
             </p>
           )}
-          {!textQuery.error && !textQuery.isPending && typeof text === 'string' && (
-            <ArtifactMarkdownReader content={text} />
-          )}
+          {typeof text === 'string' && <ArtifactMarkdownReader content={text} />}
         </>
       )}
     </section>
@@ -369,7 +380,8 @@ function ArtifactDetailBody({
 
 export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetailDrawerProps) {
   const { t } = useTranslation('inspector')
-  const s = useArtifactDetailState(scope, artifactId)
+  const editor = useArtifactEditor(scope, artifactId)
+  const s = useArtifactDetailState(scope, editor)
   return (
     <Modal
       side="right"
@@ -382,12 +394,12 @@ export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetai
           error={toArtifactNoticeError(s.detailQuery.error)}
           retry={() => void s.detailQuery.refetch()}
         />
-        {s.detailQuery.isPending && (
+        {(s.detailQuery.isPending || (!s.detailQuery.isFetchedAfterMount && s.detailQuery.isFetching)) && (
           <p role="status" className="text-xs text-muted-foreground">
             {t('Loading artifact…')}
           </p>
         )}
-        {s.detailQuery.isSuccess && s.detail === null && (
+        {s.detailQuery.isSuccess && s.detailQuery.data === null && (
           <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
             {t('Artifact not found or inaccessible.')}
           </p>
