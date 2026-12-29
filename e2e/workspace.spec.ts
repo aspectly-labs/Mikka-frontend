@@ -2443,7 +2443,9 @@ test('Capy grouped L2/L3 Settings has strictly wired sections, clean search & mo
   // Real Models & Subscriptions (formatted harness labels, zero raw snake_case), Devices, Workspace
   await search.fill('')
   await groups.getByRole('button', { name: '模型与订阅', exact: true }).click()
-  await expect(page.getByText('Mikka Cloud · 云端就绪')).toBeVisible()
+  await expect(page.getByText('Mikka Cloud', { exact: true })).toBeVisible()
+  await expect(page.getByText('云端就绪', { exact: true })).toBeVisible()
+  await expect(page.getByText('默认 Agent', { exact: true })).toBeVisible()
   await expect(page.getByText('cloud-model', { exact: true })).toBeVisible()
   await expect(page.getByText('Claude Code').first()).toBeVisible()
   await expect(page.getByText('claude_code')).toHaveCount(0)
@@ -2954,11 +2956,13 @@ test('Wave 2: Model Subscriptions OAuth (Codex device + Claude callback), GitHub
   await expect(page.getByRole('heading', { name: '外部集成', exact: true })).toBeVisible()
   await expect(page.getByText('aspectly-dev · 2 个仓库')).toBeVisible()
   await expect(page.getByText('Aspectly Labs · 监听 2 个频道')).toBeVisible()
-  await expect(page.getByText('当前环境未启用 Linear 同步')).toBeVisible()
+  await expect(page.getByText('通过 OAuth 同步议题与状态更新')).toBeVisible()
   await expect(button(page, '连接 Linear')).toBeDisabled()
+  await expect(button(page, '连接 Linear')).toHaveAttribute('title', '当前环境未启用 Linear 同步')
 
   // GitHub reconnect returns to the workspace that started the flow
-  await button(page, '断开 GitHub').click()
+  await button(page, 'GitHub 操作').click()
+  await page.getByRole('menuitem', { name: '断开 GitHub', exact: true }).click()
   const ghConnect = page.getByRole('link', { name: '连接 GitHub' })
   await expect(ghConnect).toHaveAttribute(
     'href',
@@ -2967,7 +2971,8 @@ test('Wave 2: Model Subscriptions OAuth (Codex device + Claude callback), GitHub
   )
 
   // Slack uninstall requires confirmation Modal; reconnect returns connect link without leaking raw 43-char token in DOM
-  await button(page, '卸载工作区 Slack').click()
+  await button(page, 'Slack 操作').click()
+  await page.getByRole('menuitem', { name: '卸载', exact: true }).click()
   await expect(page.getByRole('heading', { name: '卸载工作区 Slack' })).toBeVisible()
   await button(page, '确认卸载').click()
   await button(page, '连接 Slack').click()
@@ -3035,7 +3040,7 @@ test('Wave 2: Model Subscriptions OAuth (Codex device + Claude callback), GitHub
   await expect(page.getByText('$31.00')).toBeVisible()
   await expect(page.getByText('Pro · 生效中')).toBeVisible()
   await expect(page.getByText('18', { exact: true })).toBeVisible()
-  await expect(page.getByText('模型 · 模型订阅')).toBeVisible()
+  await expect(page.getByText('已连接订阅', { exact: true })).toBeVisible()
   await expect(page.getByText('运行时 · E2B 云端沙箱')).toBeVisible()
   await expect(page.getByText(/claude_subscription|api_key|native_login/)).toHaveCount(0)
   await expect(page.getByText(/邀请返利|推荐计划|referral/i)).toHaveCount(0)
@@ -3707,7 +3712,7 @@ test('Slack workspace links require an explicit switch and preserve the callback
   expect(reads).toEqual([])
   expect(JSON.parse(await page.evaluate((key) => localStorage.getItem(key)!, scope)).active).toBe('home')
   await choose.click()
-  await expect(button(page, '卸载工作区 Slack')).toBeVisible()
+  await expect(button(page, 'Slack 操作')).toBeVisible()
   await expect(page).toHaveURL(path)
   expect(reads).toEqual(['GET ' + target])
   expect(actions.filter((action) => action === 'workspace.switchWorkspace')).toHaveLength(1)
@@ -3728,7 +3733,7 @@ test('Slack does not open a missing workspace or trust a success flag alone', as
   for (const value of [crypto.randomUUID(), workspace.id + '&workspace=' + workspace.id]) {
     await page.goto(path + value)
     await expect(page.getByText('当前账号无法打开此工作区。')).toBeVisible()
-    await expect(button(page, '卸载工作区 Slack')).toHaveCount(0)
+    await expect(button(page, 'Slack 操作')).toHaveCount(0)
   }
   expect(actions).not.toContain('workspace.switchWorkspace')
   await page.route('**/api/integrations/slack?*', (route) =>
@@ -3755,7 +3760,7 @@ test('GitHub and Slack handoffs use the selected installation and its mount', as
     return route.fulfill({ status: 204 })
   })
   await page.goto('/settings?section=integrations')
-  await expect(button(page, '断开 GitHub')).toBeVisible()
+  await expect(button(page, 'GitHub 操作')).toBeVisible()
   await page.evaluate((server) => {
     Reflect.set(
       window,
@@ -3763,14 +3768,16 @@ test('GitHub and Slack handoffs use the selected installation and its mount', as
       Object.assign(() => true, { getSnapshot: () => ({ version: 2, account: { server } }) }),
     )
   }, server)
-  await button(page, '卸载工作区 Slack').click()
+  await button(page, 'Slack 操作').click()
+  await page.getByRole('menuitem', { name: '卸载', exact: true }).click()
   await button(page, '确认卸载').click()
   await button(page, '连接 Slack').click()
   await expect(page.getByRole('link', { name: '继续完成 Slack 授权' })).toHaveAttribute(
     'href',
     server + '/api/integrations/slack/connect?intent=' + 'S'.repeat(43) + '&settings=integrations',
   )
-  await button(page, '断开 GitHub').click()
+  await button(page, 'GitHub 操作').click()
+  await page.getByRole('menuitem', { name: '断开 GitHub', exact: true }).click()
   await button(page, '连接 GitHub').click()
   await expect.poll(() => starts).toEqual([server + '/api/integrations/github/connect?intent=' + githubToken])
 })

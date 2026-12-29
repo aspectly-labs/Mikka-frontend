@@ -11,15 +11,15 @@ import {
 import { Button } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
 import { Notice } from '../controls'
+import { renderCredentialBoundaries, renderModelRouting } from './ModelRoutingSection'
 import {
   providerLabel,
   renderAttemptBanner,
   renderConnectionsList,
-  renderModelRouting,
   renderProviderCards,
   type SubPollMutation,
 } from './ModelSubscriptionSections'
-import { Block, renderConfirmModal, useAction } from './shared'
+import { Block, renderConfirmModal, SettingsSkeleton, StatusPill, useAction } from './shared'
 
 type ActiveAttempt = {
   provider: SubscriptionProvider
@@ -162,19 +162,27 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
   const activeAttempt = resolveActiveAttempt(attempt, subs.data?.connections)
   useDeviceAttemptPolling(activeAttempt, pollStopped, setAttempt, poll)
 
+  const connections = subs.data?.connections ?? []
+
   return (
     <section className="flex flex-col gap-6">
       <Block
         title={t('Connected subscriptions')}
         action={
-          <Button variant="outline" onClick={() => void subs.refetch()}>
-            <RefreshCw />
-            {t('Refresh status')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill tone="working">{t('Personal')}</StatusPill>
+            <Button variant="outline" onClick={() => void subs.refetch()}>
+              <RefreshCw />
+              {t('Refresh status')}
+            </Button>
+          </div>
         }
       >
+        <p className="text-xs text-muted-foreground">
+          {t('Serves your own threads only · $0 model charge on Mikka balance')}
+        </p>
         <Notice error={subs.error ?? act.error} retry={subs.refetch} />
-        {subs.isPending && <p role="status">{t('Loading subscriptions…')}</p>}
+        {subs.isPending && <SettingsSkeleton label={t('Loading subscriptions')} variant="rows" count={2} />}
         {subs.data && !subs.data.enabled && (
           <p className="rounded-xl border bg-card p-4 text-xs text-muted-foreground">
             {t('Subscription hosting is disabled')}
@@ -182,7 +190,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
         )}
         {subs.data?.enabled && (
           <>
-            {renderProviderCards(t, subs.data.providers, workspaceId, act)}
+            {renderProviderCards(t, subs.data.providers, connections, workspaceId, act)}
             {activeAttempt &&
               renderAttemptBanner(
                 t,
@@ -194,7 +202,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
                 setCallbackInput,
                 setPollStopped,
               )}
-            {renderConnectionsList(t, subs.data.connections, act, setConfirmRemove)}
+            {renderConnectionsList(t, connections, act, setConfirmRemove)}
           </>
         )}
       </Block>
@@ -214,7 +222,8 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
             }),
         )}
 
-      {renderModelRouting(t, order)}
+      {renderCredentialBoundaries(t)}
+      {renderModelRouting(t, order, connections)}
     </section>
   )
 }

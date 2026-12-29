@@ -214,14 +214,15 @@ export function SkillsMcpPanel({
     catalogSearch.trim(),
     activeBot?.id,
   )
+  const mutations = useSkillsMcpMutations(
+    workspaceId,
+    activeBot?.id,
+    keys,
+    () => setConfirmRemoveMcp(null),
+    () => setInstructionsDraft(null),
+  )
   const [toggleSkill, installSkill, removeSkill, toggleMcp, toggleWsMcp, removeMcp, bindEnvMcp, saveInst] =
-    useSkillsMcpMutations(
-      workspaceId,
-      activeBot?.id,
-      keys,
-      () => setConfirmRemoveMcp(null),
-      () => setInstructionsDraft(null),
-    )
+    mutations
 
   const personalServers = personalMcp.data?.servers ?? []
   const { filteredSkills, filteredMcp, filteredWsMcp, installedKeys } = filterSkillsAndMcp(
@@ -233,32 +234,28 @@ export function SkillsMcpPanel({
   const hydratedEnvByServer = new Map((mcpConns.data?.servers ?? []).map((s) => [s.id, s.environmentIds]))
   const activeBotEnv = environments.find((e) => e.id === activeBot?.environmentId)
   const currentInstructions = instructionsDraft ?? botInst.data?.instructions ?? ''
+  const panelError = [skills, personalMcp, mcpConns, wsMcp, ...mutations].find((item) => item.error)?.error
 
   return (
     <section className="flex flex-col gap-6">
       {renderSkillsMcpToolbar(t, query, setQuery, () => setShowAddMcp(true))}
       <Notice
-        error={
-          skills.error ??
-          personalMcp.error ??
-          mcpConns.error ??
-          wsMcp.error ??
-          toggleSkill.error ??
-          installSkill.error ??
-          removeSkill.error ??
-          toggleMcp.error ??
-          toggleWsMcp.error ??
-          removeMcp.error ??
-          bindEnvMcp.error ??
-          saveInst.error
-        }
+        error={panelError}
         retry={() => {
           void skills.refetch()
           void personalMcp.refetch()
           void mcpConns.refetch()
         }}
       />
-      {renderInstalledSkills(t, filteredSkills, skills.isPending, toggleSkill, removeSkill)}
+      {renderInstalledSkills(
+        t,
+        filteredSkills,
+        skills.isPending,
+        Boolean(query.trim()),
+        () => setQuery(''),
+        toggleSkill,
+        removeSkill,
+      )}
       {renderSkillsCatalog(t, catalogSearch, setCatalogSearch, catalog, installedKeys, installSkill)}
       {renderMcpServers(
         t,
@@ -269,6 +266,7 @@ export function SkillsMcpPanel({
         toggleWsMcp,
         removeMcp.isPending,
         setConfirmRemoveMcp,
+        () => setShowAddMcp(true),
       )}
       {activeBot &&
         renderBotMcpInstructions(

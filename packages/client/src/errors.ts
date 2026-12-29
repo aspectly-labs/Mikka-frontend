@@ -75,6 +75,8 @@ export function describeError(error: unknown) {
     if (error.code === 'inviteInvalid')
       return i18n.t('Invalid invitation. Check your sign-in email.', { ns: 'auth' })
     if (error.code === 'inviteExpired') return i18n.t('This invitation has expired.', { ns: 'auth' })
+    if (error.code === 'billingOverageCapRequired')
+      return i18n.t('Enter a monthly overage cap above $0.', { ns: 'settings' })
     if (error.code && Object.hasOwn(ERROR_MESSAGES, error.code))
       return i18n.t(ERROR_MESSAGES[error.code as keyof typeof ERROR_MESSAGES])
     if (error.code === 'workspaceOperationFailed' && error.serverMessage) return error.serverMessage

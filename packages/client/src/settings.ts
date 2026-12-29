@@ -209,6 +209,32 @@ export const slackActionResult = o({ ok: opt(lit(true)), intent: opt(str) })
 export const linearStatus = o({ enabled: bool, state: str })
 export type LinearStatus = Infer<typeof linearStatus>
 
+export const overagePolicy = o({
+  enabled: bool,
+  monthlyCapPoints: nul(num),
+  spentOveragePoints: num,
+  remainingOveragePoints: nul(num),
+  revision: num,
+})
+export type OveragePolicy = Infer<typeof overagePolicy>
+
+const billingCategoryTotals = o({
+  receipts: num,
+  costMicroUsd: num,
+  activeSeconds: opt(num),
+})
+const billingDailyPoint = o({ date: str, costMicroUsd: num, reservedMicroUsd: num, unknownCalls: num })
+const billingUsageSummary = o({
+  month: str,
+  costMicroUsd: num,
+  reservedMicroUsd: num,
+  unknownCalls: num,
+  categories: opt(o({ byCategory: o({ model: billingCategoryTotals, machine: billingCategoryTotals }) })),
+  daily: opt(a(billingDailyPoint)),
+})
+export type BillingUsageSummary = Infer<typeof billingUsageSummary>
+export type BillingDailyPoint = Infer<typeof billingDailyPoint>
+
 const billingView = o({
   configured: bool,
   resourceCheckoutAvailable: bool,
@@ -225,6 +251,7 @@ const billingView = o({
   planPoints: nul(num),
   planPointsLimit: nul(num),
   purchasedPoints: num,
+  overage: opt(overagePolicy),
 })
 export type BillingView = Infer<typeof billingView>
 
@@ -251,6 +278,8 @@ export const billingManagement = (workspaceId: string) =>
     credits: creditBilling,
     canManagePayments: bool,
     canPurchasePlatform: bool,
+    canManageRecharge: opt(bool),
+    usage: opt(billingUsageSummary),
   })
 
 export const billingCatalog = o({

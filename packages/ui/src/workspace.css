@@ -2477,3 +2477,408 @@
     transform: rotate(360deg);
   }
 }
+
+.settings-sticky-scope {
+  overflow-anchor: none;
+}
+.settings-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  container-type: scroll-state;
+  container-name: settings-filter;
+}
+.settings-sticky-bar {
+  @apply flex flex-col gap-2.5 bg-background/95 py-2 backdrop-blur-sm;
+  transition: opacity 0.15s;
+}
+@container settings-filter scroll-state(stuck: top) {
+  .settings-sticky-bar {
+    @apply border-b shadow-xs;
+  }
+}
+.settings-pill {
+  @apply inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium bg-muted text-muted-foreground;
+}
+.settings-pill[data-tone='success'] {
+  @apply bg-status-success/10 text-status-success border-status-success/30;
+}
+.settings-pill[data-tone='working'],
+.settings-pill[data-tone='calm'] {
+  @apply bg-status-working/10 text-status-working border-status-working/30;
+}
+.settings-pill[data-tone='attention'] {
+  @apply bg-status-attention/10 text-status-attention border-status-attention/30;
+}
+.settings-pill[data-tone='over'],
+.settings-pill[data-tone='destructive'] {
+  @apply bg-destructive/10 text-destructive border-destructive/30;
+}
+.settings-dot {
+  @apply inline-block size-1.5 shrink-0 rounded-full bg-muted-foreground;
+}
+.settings-dot[data-tone='success'] {
+  @apply bg-status-success;
+}
+.settings-dot[data-tone='working'],
+.settings-dot[data-tone='calm'] {
+  @apply bg-status-working;
+}
+.settings-dot[data-tone='attention'] {
+  @apply bg-status-attention;
+}
+.settings-dot[data-tone='over'],
+.settings-dot[data-tone='destructive'] {
+  @apply bg-destructive;
+}
+.settings-tile {
+  @apply flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted text-foreground;
+}
+.settings-tile[data-tone='working'] {
+  @apply bg-status-working/10 text-status-working border-status-working/25;
+}
+.settings-tile[data-tone='success'] {
+  @apply bg-status-success/10 text-status-success border-status-success/25;
+}
+.settings-tile[data-tone='attention'] {
+  @apply bg-status-attention/10 text-status-attention border-status-attention/25;
+}
+.settings-tile svg.lucide {
+  @apply size-4;
+}
+.settings-skeleton-bar {
+  @apply block rounded-md bg-muted;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settings-skeleton-bar {
+    animation: settings-skeleton-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes settings-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.billing-hero[data-tone='attention'] {
+  @apply border-status-attention/40;
+}
+.billing-hero[data-tone='over'] {
+  @apply border-destructive/40;
+}
+.billing-status[data-tone='attention'] {
+  @apply text-status-attention;
+}
+.billing-status[data-tone='over'] {
+  @apply text-destructive;
+}
+.billing-status svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.billing-curve-svg {
+  @apply block w-full overflow-visible text-status-working;
+  height: 168px;
+}
+.billing-daily-svg {
+  @apply block w-full overflow-visible text-status-working;
+  height: 56px;
+}
+[data-slot='billing-spend-curve'][data-tone='attention'] .billing-curve-svg,
+[data-slot='billing-daily-bars'][data-tone='attention'] .billing-daily-svg {
+  @apply text-status-attention;
+}
+[data-slot='billing-spend-curve'][data-tone='over'] .billing-curve-svg,
+[data-slot='billing-daily-bars'][data-tone='over'] .billing-daily-svg {
+  @apply text-destructive;
+}
+.billing-curve-grid {
+  @apply stroke-border;
+  stroke-width: 1;
+}
+.billing-curve-cap {
+  @apply stroke-muted-foreground;
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  opacity: 0.65;
+}
+.billing-curve-label,
+.billing-curve-tick {
+  @apply fill-muted-foreground;
+  font-size: 11px;
+}
+.billing-curve-actual {
+  @apply stroke-current fill-none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.billing-curve-projected {
+  @apply stroke-current fill-none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 4 4;
+  opacity: 0.42;
+}
+.billing-curve-today {
+  @apply fill-current stroke-card;
+  stroke-width: 2;
+}
+.billing-curve-pulse {
+  @apply fill-current;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .billing-curve-pulse {
+    animation: billing-pulse 2.2s ease-out infinite;
+  }
+}
+@keyframes billing-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.4;
+  }
+  70%,
+  100% {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+}
+.billing-curve-cursor {
+  @apply stroke-muted-foreground;
+  stroke-width: 1;
+  opacity: 0.55;
+}
+.billing-curve-hover-dot {
+  @apply fill-card stroke-current;
+  stroke-width: 2;
+}
+.billing-curve-tip-box {
+  @apply fill-card stroke-border;
+  stroke-width: 1;
+}
+.billing-curve-tip-title {
+  @apply fill-foreground;
+  font-size: 11px;
+  font-weight: 500;
+}
+.billing-curve-tip-sub {
+  @apply fill-muted-foreground;
+  font-size: 10.5px;
+}
+.billing-curve-hit {
+  @apply fill-transparent;
+}
+.billing-daily-bar {
+  @apply fill-current;
+  opacity: 0.72;
+  transition: opacity 140ms ease;
+}
+.billing-daily-bar[data-zero='true'] {
+  opacity: 0.22;
+}
+.billing-daily-bar[data-future='true'] {
+  @apply fill-muted;
+  opacity: 1;
+}
+.billing-daily-bar[data-active='true'],
+.billing-daily-bar[data-today='true'] {
+  opacity: 1;
+}
+.billing-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.billing-stat-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 16px 14px;
+}
+.billing-stat-cell:nth-child(even) {
+  @apply border-l border-border;
+}
+.billing-stat-cell:nth-child(n + 3) {
+  @apply border-t border-border;
+}
+.billing-stat-cell dd {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 40rem) {
+  .billing-stats-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .billing-stat-cell:nth-child(n + 3) {
+    @apply border-t-0;
+  }
+  .billing-stat-cell + .billing-stat-cell {
+    @apply border-l border-border;
+  }
+}
+.billing-stack-track {
+  @apply fill-muted;
+}
+.billing-stack-seg[data-kind='model'] {
+  @apply fill-status-working;
+}
+.billing-stack-seg[data-kind='machine'] {
+  @apply fill-status-attention;
+}
+.billing-stack-seg[data-kind='subscription'] {
+  @apply fill-status-success;
+}
+.billing-swatch {
+  @apply inline-block size-2 shrink-0 rounded-xs bg-foreground/35;
+}
+.billing-swatch[data-tone='working'] {
+  @apply bg-status-working;
+}
+.billing-swatch[data-tone='attention'] {
+  @apply bg-status-attention;
+}
+.billing-swatch[data-tone='success'] {
+  @apply bg-status-success;
+}
+.billing-bot-fill {
+  @apply fill-foreground/35;
+}
+.billing-bot-fill[data-tone='working'] {
+  @apply fill-status-working;
+}
+.billing-bot-fill[data-tone='attention'] {
+  @apply fill-status-attention;
+}
+.billing-bot-fill[data-tone='success'] {
+  @apply fill-status-success;
+}
+.billing-bot-name {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+@media (min-width: 40rem) {
+  .billing-bot-name {
+    flex: 0 0 9.5rem;
+  }
+}
+.billing-bot-share {
+  min-width: 2.25rem;
+}
+.integrations-section-title {
+  @apply text-foreground;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+}
+.integration-row {
+  @apply flex items-center gap-3 rounded-xl hover:bg-muted/60;
+  min-height: 58px;
+  margin-inline: -8px;
+  padding: 6px 8px;
+  transition: background-color 140ms ease;
+}
+.integration-logo {
+  @apply grid shrink-0 place-items-center rounded-lg border bg-card text-foreground shadow-2xs;
+  width: 30px;
+  height: 30px;
+}
+.integration-logo[data-tone='neutral'] {
+  @apply text-muted-foreground;
+}
+.integration-logo svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.integration-toggle .btn[data-variant='icon'],
+.integration-toggle-link,
+.integration-connected {
+  @apply inline-flex shrink-0 items-center justify-center rounded-lg border bg-card text-muted-foreground shadow-2xs;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0;
+}
+.integration-toggle .btn[data-variant='icon'],
+.integration-toggle-link {
+  @apply hover:bg-card hover:text-foreground;
+}
+.integration-connected {
+  @apply border-transparent bg-primary text-primary-foreground shadow-none;
+}
+.integration-menu .btn[data-variant='icon'] {
+  @apply rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0;
+}
+.integration-toggle svg.lucide,
+.integration-toggle-link svg.lucide,
+.integration-connected svg.lucide,
+.integration-menu svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.billing-day-nav .btn[data-variant='icon'] {
+  @apply rounded-md text-muted-foreground hover:bg-muted hover:text-foreground;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+.billing-day-nav svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+@media (pointer: coarse) {
+  .integration-toggle .btn[data-variant='icon'],
+  .integration-toggle-link,
+  .integration-menu .btn[data-variant='icon'],
+  .billing-day-nav .btn[data-variant='icon'] {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+.models-provider-card [data-slot='collapsible-trigger'] {
+  @apply rounded-xl text-sm font-medium text-foreground hover:bg-muted/40;
+  min-height: 56px;
+  padding: 8px 14px;
+}
+.models-provider-tile {
+  @apply grid shrink-0 place-items-center rounded-lg border bg-card text-foreground shadow-2xs;
+  width: 28px;
+  height: 28px;
+}
+.models-provider-tile svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.models-row[data-off='true'] .models-row-label > span {
+  @apply text-muted-foreground;
+}
+.settings-table {
+  @apply w-full border-collapse text-left text-xs;
+}
+.settings-table th {
+  @apply border-b bg-muted/50 px-3 py-2 font-medium text-muted-foreground;
+}
+.settings-table td {
+  @apply border-b px-3 py-2.5 text-foreground;
+}
+.settings-table tbody tr:last-child td {
+  @apply border-b-0;
+}

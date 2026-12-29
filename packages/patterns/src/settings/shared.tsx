@@ -30,8 +30,121 @@ export function StatCard({ label, value, sub }: { label: string; value: ReactNod
   return (
     <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="text-lg font-semibold">{value}</span>
+      <span className="text-lg font-semibold tabular-nums">{value}</span>
       {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+    </div>
+  )
+}
+
+export type Tone = 'neutral' | 'success' | 'working' | 'calm' | 'attention' | 'over' | 'destructive'
+
+export function StatusPill({
+  tone = 'neutral',
+  dot,
+  children,
+}: {
+  tone?: Tone
+  dot?: boolean
+  children: ReactNode
+}) {
+  return (
+    <span data-slot="status-pill" data-tone={tone} className="settings-pill">
+      {dot && <span aria-hidden="true" data-tone={tone} className="settings-dot" />}
+      <span>{children}</span>
+    </span>
+  )
+}
+
+export function IconTile({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
+  return (
+    <span aria-hidden="true" data-slot="icon-tile" data-tone={tone} className="settings-tile">
+      {children}
+    </span>
+  )
+}
+
+export function SettingsSkeleton({
+  label,
+  variant = 'cards',
+  count = 2,
+}: {
+  label: string
+  variant?: 'hero' | 'cards' | 'rows'
+  count?: number
+}) {
+  const slots = Array.from({ length: count }, (_, idx) => idx)
+  return (
+    <div data-slot="settings-skeleton" className="flex flex-col gap-3">
+      <span role="status" className="sr-only">
+        {label}
+      </span>
+      {variant === 'hero' ? (
+        <div
+          aria-busy="true"
+          aria-hidden="true"
+          className="flex flex-col gap-4 rounded-xl border bg-card p-5"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="settings-skeleton-bar h-7 w-48" />
+            <span className="settings-skeleton-bar h-5 w-20" />
+          </div>
+          <span className="settings-skeleton-bar h-4 w-64" />
+          <span className="settings-skeleton-bar h-32 w-full" />
+        </div>
+      ) : variant === 'cards' ? (
+        <div aria-busy="true" aria-hidden="true" className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {slots.map((slot) => (
+            <div key={slot} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+              <div className="flex items-center gap-3">
+                <span className="settings-skeleton-bar size-9 shrink-0" />
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <span className="settings-skeleton-bar h-4 w-28" />
+                  <span className="settings-skeleton-bar h-3 w-40" />
+                </div>
+              </div>
+              <span className="settings-skeleton-bar h-3 w-full" />
+              <div className="flex justify-end border-t pt-3">
+                <span className="settings-skeleton-bar h-8 w-24" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div aria-busy="true" aria-hidden="true" className="flex flex-col divide-y rounded-xl border bg-card">
+          {slots.map((slot) => (
+            <div key={slot} className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="flex flex-col gap-1.5">
+                <span className="settings-skeleton-bar h-4 w-36" />
+                <span className="settings-skeleton-bar h-3 w-52" />
+              </div>
+              <span className="settings-skeleton-bar h-7 w-20" />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function EmptyStateCard({
+  icon,
+  title,
+  action,
+}: {
+  icon: ReactNode
+  title: string
+  action?: ReactNode
+}) {
+  return (
+    <div
+      data-slot="empty-state"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        <IconTile>{icon}</IconTile>
+        <p className="text-xs text-muted-foreground">{title}</p>
+      </div>
+      {action}
     </div>
   )
 }
