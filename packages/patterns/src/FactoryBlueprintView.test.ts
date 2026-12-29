@@ -85,7 +85,12 @@ vi.mock('@xyflow/react', () => ({
 
 import FactoryBlueprintView, { collectBlueprintLayout } from './FactoryBlueprintView'
 import { buildBlueprintGraph, buildStageRunTiles, collectBlueprintTransitions } from './BlueprintLayout'
-import { filterStageRuns, resolveStageWorker, resolveTransitionTargetStageId } from './blueprintMeta'
+import {
+  filterStageRuns,
+  resolveStageWorker,
+  resolveTransitionTargetStageId,
+  summarizeBlueprintEdgeLabel,
+} from './blueprintMeta'
 import { BlueprintInspector } from './BlueprintInspector'
 import { Notice } from './controls'
 
@@ -332,7 +337,7 @@ beforeEach(async () => {
 })
 
 describe('BlueprintLayout two-lane Open Factory DAG & side-channel routing', () => {
-  it('branches Start into parallel Research Q&A lane and main Work Scope spine with non-colliding bypass/rework channels', () => {
+  it('honors real sideStage.to without fabricating Research -> Completed, supports back-edges & answer-branching blueprints, and separates bypass/rework channels', () => {
     const bp = SAMPLE_BLUEPRINTS.blueprints[0]
     const layout = collectBlueprintLayout(bp)
     const graph = buildBlueprintGraph({
@@ -341,7 +346,6 @@ describe('BlueprintLayout two-lane Open Factory DAG & side-channel routing', () 
       stageCounts: SAMPLE_BLUEPRINTS.stageCounts,
       resolveWorker: (stage) => resolveStageWorker(stage, SAMPLE_WORKERS),
       startLabel: 'Start',
-      startSubtitle: 'Orchestrated by Foreman',
       completedLabel: 'Completed',
       edgeLabel: (e) => (e.kind === 'bypass' ? e.targetId : undefined),
       onSelectStage: vi.fn(),
@@ -366,13 +370,14 @@ describe('BlueprintLayout two-lane Open Factory DAG & side-channel routing', () 
     }
     expect(graph.nodes.at(-1)?.id).toBe('completed')
 
-    // Parallel Q&A branch routes Start -> Research -> Completed cleanly
+    // Core Factory research.to = [{ to: 'work' }] emits start->research & real research->triage (NO fabricated research->completed!)
     const branches = graph.edges.filter((e) => e.data?.kind === 'branch')
-    expect(branches.map((e) => e.id)).toEqual(['start->research', 'research->completed'])
+    expect(branches.map((e) => e.id)).toEqual(['start->research', 'research->triage'])
     expect(branches[0].sourceHandle).toBe('left-out')
     expect(branches[0].targetHandle).toBe('top')
-    expect(branches[1].sourceHandle).toBe('bottom')
+    expect(branches[1].sourceHandle).toBe('right-out')
     expect(branches[1].targetHandle).toBe('left-in')
+    expect(graph.edges.some((e) => e.id === 'research->completed')).toBe(false)
 
     // Main spine connects Start -> Triage -> Plan -> Implement -> Review -> Handoff -> Completed
     const spine = graph.edges.filter((e) => e.data?.kind === 'spine')
@@ -396,30 +401,58 @@ describe('BlueprintLayout two-lane Open Factory DAG & side-channel routing', () 
     expect(impToDone.animated).toBe(true)
     expect(graph.edges.find((e) => e.id === 'start->triage')?.style?.opacity).toBe(0.35)
 
-    // Backward rework loopback routes along the left channel with dashed attention stroke
-    const reworkBp: FactoryBlueprint = {
+    // Arbitrary OFS v0.2.0 blueprint with explicit research -> completed, back-edge triage -> research, and rework loop
+    const customBp: FactoryBlueprint = {
       ...bp,
       stages: bp.stages.map((s) =>
-        s.id === 'review' ? { ...s, to: [{ to: 'implement', when: 'Changes requested' }, ...s.to] } : s,
+        s.id === 'research'
+          ? {
+              ...s,
+              to: [
+                {
+                  to: 'completed',
+                  when: 'Direct answer finishes immediately',
+                  rule: { outcomeIn: ['answer'] },
+                },
+                ...s.to,
+              ],
+            }
+          : s.id === 'triage'
+            ? { ...s, to: [...s.to, { to: 'research', when: 'Needs deeper context' }] }
+            : s.id === 'review'
+              ? { ...s, to: [{ to: 'implement', when: 'Changes requested' }, ...s.to] }
+              : s,
       ),
     }
-    const reworkGraph = buildBlueprintGraph({
-      layout: collectBlueprintLayout(reworkBp),
+    const customGraph = buildBlueprintGraph({
+      layout: collectBlueprintLayout(customBp),
       selectedStageId: null,
       stageCounts: {},
       resolveWorker: () => undefined,
       startLabel: 'Start',
-      startSubtitle: 'Orchestrated by Foreman',
       completedLabel: 'Completed',
       edgeLabel: (e) => (e.kind === 'rework' ? 'Rework' : undefined),
       onSelectStage: vi.fn(),
     })
-    const loop = reworkGraph.edges.find((e) => e.id === 'review->implement')
+    expect(customGraph.edges.find((e) => e.id === 'research->completed')?.sourceHandle).toBe('bottom')
+    expect(customGraph.edges.find((e) => e.id === 'research->completed')?.targetHandle).toBe('left-in')
+    expect(customGraph.edges.find((e) => e.id === 'triage->research')?.data?.kind).toBe('branch')
+    const loop = customGraph.edges.find((e) => e.id === 'review->implement')
     expect(loop?.data?.kind).toBe('rework')
     expect(loop?.sourceHandle).toBe('left-out')
     expect(loop?.targetHandle).toBe('left-in')
     expect(loop?.label).toBe('Rework')
     expect(loop?.style?.strokeDasharray).toBe('6 4')
+
+    // Non-redundant scope.to fallback appears in collectBlueprintTransitions when inner stages don't target it
+    const fallbackScopeBp: FactoryBlueprint = {
+      ...bp,
+      stages: bp.stages.map((s) =>
+        s.scopeId === 'work' ? { ...s, to: s.to.filter((tr) => tr.to !== 'handoff') } : s,
+      ),
+    }
+    const fallbackTransitions = collectBlueprintTransitions(collectBlueprintLayout(fallbackScopeBp))
+    expect(fallbackTransitions.some((e) => e.id === 'review->handoff')).toBe(true)
 
     // Live run tiles order by urgency (failed -> waiting -> active -> done) and cap with overflow
     expect(buildStageRunTiles({ active: 2, waiting: 1, failed: 1, total: 5 })).toEqual({
@@ -456,6 +489,28 @@ describe('BlueprintLayout two-lane Open Factory DAG & side-channel routing', () 
       enabled: false,
     }
     expect(resolveStageWorker(layout.stageById.get('handoff')!, [disabledWorker])).toBeUndefined()
+    const t = i18n.getFixedT('en', 'factory')
+    // Core Factory research has no answer/completed target -> start->research omits 'Q&A'
+    expect(
+      summarizeBlueprintEdgeLabel(
+        { kind: 'branch', sourceId: 'start', targetId: 'research', transitions: [] },
+        layout.stageById,
+        t,
+      ),
+    ).toBeUndefined()
+    // Answer-branching research -> start->research emits 'Q&A'
+    const qaStages = new Map(layout.stageById)
+    qaStages.set('research', {
+      ...layout.stageById.get('research')!,
+      to: [{ to: 'completed', when: 'Answer directly', rule: { outcomeIn: ['answer'] } }],
+    })
+    expect(
+      summarizeBlueprintEdgeLabel(
+        { kind: 'branch', sourceId: 'start', targetId: 'research', transitions: [] },
+        qaStages,
+        t,
+      ),
+    ).toBe('Q&A')
   })
 })
 
@@ -474,7 +529,7 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     expect(text).toContain('Core Factory')
     expect(text).toContain('v0.2.0')
     expect(text).toContain('Start')
-    expect(text).toContain('Orchestrated by Foreman')
+    expect(text).not.toContain('Foreman')
     expect(text).toContain('Navigation map')
     expect(text).toContain('4 nested stages')
     expect(text).toContain('Overview')
@@ -483,6 +538,11 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     expect(text).toContain('4 runs')
     expect(text).toContain('0 runs')
     expect(text).toContain('2 require human review')
+    // Overview orders default non-answer reasons before answer-skip reasons
+    const approvedIdx = text.indexOf('Specification approved and ready to implement')
+    const skipIdx = text.indexOf('Answer skips spec approval')
+    expect(approvedIdx).toBeGreaterThan(-1)
+    expect(skipIdx).toBeGreaterThan(approvedIdx)
     expect(text).not.toMatch(/[\u4e00-\u9fff]/)
 
     const buttons: El[] = []
@@ -551,13 +611,11 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     expect(stageConfigText).toContain('Execute the requested change or produce the answer.')
     expect(stageConfigText).toContain('Completed')
     expect(stageConfigText).toContain('Human gates')
-    expect(stageConfigText).toContain('Nested stages')
-    // Zero raw internal engine predicates leaked in primary Inspector cards
+    expect(stageConfigText).not.toContain('Nested stages')
     expect(stageConfigText).not.toContain('outcome=')
     expect(stageConfigText).not.toContain('reviewed=')
 
-    // Scoped stage shows ← Work back button returning cleanly to Overview
-    const backBtn = buttons.find((b) => collectText(b).trim() === 'Work')
+    const backBtn = buttons.find((b) => collectText(b).trim() === 'Overview')
     expect(backBtn).toBeDefined()
     ;(backBtn!.props!.onClick as () => void)()
     expect(stateSlots[2].setter).toHaveBeenCalledWith(null)

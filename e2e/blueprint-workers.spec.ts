@@ -393,7 +393,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   // Start entry node, parallel Research lane beside Work scope, terminal Completed node, live run tiles, and review bar
   const entry = flow.locator('[data-slot="blueprint-entry-node"]')
   await expect(entry).toContainText('Start')
-  await expect(entry).toContainText('Orchestrated by Foreman')
+  expect(await entry.innerText()).not.toContain('Foreman')
   const scope = flow.locator('[data-slot="blueprint-scope"]')
   await expect(scope).toBeVisible()
   await expect(scope).toContainText('Work')
@@ -443,7 +443,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(flow.locator('[data-stage-id="handoff"]')).toHaveAttribute('data-selected', 'true')
   await expect(view.locator('[data-slot="blueprint-stage-details"]')).toBeVisible()
 
-  // Click ← Overview back button on top-level Handoff to return to Overview
+  // Click ← Overview back button on Handoff to return to Overview
   await view
     .locator('[data-slot="blueprint-stage-details"]')
     .getByRole('button', { name: 'Overview' })
@@ -459,8 +459,11 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(inspector).toContainText('Codex · Persistent')
   await expect(inspector).toContainText('Completed')
   await expect(inspector).toContainText('Human gates')
-  await expect(inspector).toContainText('Nested stages')
+  expect(await inspector.innerText()).not.toContain('Nested stages')
   expect(await inspector.innerText()).not.toMatch(/outcome=|reviewed=|needsSpec=/)
+  await expect(
+    view.locator('[data-slot="blueprint-stage-details"]').getByRole('button', { name: 'Overview' }),
+  ).toBeVisible()
   await inspector.getByRole('button', { name: 'Review' }).click()
   await expect(flow.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
   await expect(inspector).toContainText('reviewer')

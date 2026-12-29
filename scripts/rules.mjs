@@ -229,7 +229,7 @@ export function inspect(file, source, registry) {
         '@mikka/client',
         '@tanstack/react-query',
         '@tanstack/react-router',
-        // ADR 0003: approved specialist Blueprint graph canvas
+        // ADR 0003 (PR #60): approved specialist Blueprint graph canvas
         '@xyflow/react',
         '@xyflow/react/dist/style.css',
       ].includes(name)

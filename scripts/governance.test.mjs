@@ -76,3 +76,44 @@ test('R03 rejects oversized production assets even when split across chunks', ()
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+test('R03 enforces lazy FactoryBlueprintView JS/CSS budgets independently of core web budgets', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'mikka-budget-bp-'))
+  const catalogDist = join(cwd, 'apps/catalog/dist')
+  const webDist = join(cwd, 'apps/web/dist')
+  const check = () => execFileSync(process.execPath, [resolve('scripts/budget.mjs')], { cwd, stdio: 'pipe' })
+  try {
+    for (const output of [catalogDist, webDist]) {
+      mkdirSync(output, { recursive: true })
+      writeFileSync(join(output, 'index.css'), 'body {}')
+      writeFileSync(join(output, 'index.js'), 'export {}')
+    }
+    // Valid lazy Blueprint chunks pass without inflating core budgets
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), 'export const ok = 1;')
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.css'), '.react-flow { display: block; }')
+    expect(check).not.toThrow()
+
+    // Oversized lazy Blueprint CSS fails closed (> 3700 gzip bytes) while core CSS is tiny
+    const bigCss = Array.from({ length: 1600 }, (_, i) => `.bp-rule-${i}{margin:${i}px;}`).join('\n')
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.css'), bigCss)
+    expect(check).toThrow(/blueprint css budget exceeded/)
+
+    // Restore valid Blueprint CSS; verify oversized lazy Blueprint JS fails closed (> 98000 gzip bytes)
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.css'), '.react-flow { display: block; }')
+    const bigJs = Array.from(
+      { length: 24000 },
+      (_, i) => `export const stage_${i}_val = "${i.toString(36)}_${(i * 2654435761) >>> 0}";`,
+    ).join('\n')
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), bigJs)
+    expect(check).toThrow(/blueprint js budget exceeded/)
+
+    // Restore valid Blueprint JS; verify core web CSS still fails independently when > 10500 gzip bytes
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), 'export const ok = 1;')
+    const coreCssChunk = Array.from({ length: 2400 }, (_, i) => '.style' + i + '{}').join('\n')
+    writeFileSync(join(webDist, 'extra.css'), coreCssChunk)
+    writeFileSync(join(webDist, 'second.css'), coreCssChunk)
+    expect(check).toThrow(/css budget exceeded/)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

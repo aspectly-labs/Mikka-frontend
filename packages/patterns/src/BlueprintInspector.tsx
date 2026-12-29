@@ -92,6 +92,13 @@ function RunsList(p: {
   )
 }
 
+function orderTransitionReasons(transitions: readonly BlueprintTransitionSummary['transitions'][number][]) {
+  const isAnswerOnly = (tr: BlueprintTransitionSummary['transitions'][number]) =>
+    tr.rule?.outcomeIn?.length === 1 && tr.rule.outcomeIn[0] === 'answer'
+  const sorted = [...transitions].sort((a, b) => Number(isAnswerOnly(a)) - Number(isAnswerOnly(b)))
+  return [...new Set(sorted.map((tr) => tr.when.trim()).filter(Boolean))]
+}
+
 function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
   const { t } = useTranslation('factory')
   const stageRow = (stage: BlueprintStage) => {
@@ -174,6 +181,7 @@ function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
               edge.targetId === 'completed'
                 ? t('Completed')
                 : (p.stageNames.get(edge.targetId) ?? edge.targetId)
+            const reasons = orderTransitionReasons(edge.transitions)
             return (
               <li key={edge.id} className="flex flex-col gap-1 rounded-lg border bg-card p-2.5 text-xs">
                 <div className="flex items-center gap-1.5 font-medium text-foreground">
@@ -181,9 +189,11 @@ function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
                   <ArrowRight aria-hidden="true" />
                   <span className="truncate">{toLabel}</span>
                 </div>
-                {edge.transitions[0]?.when && (
-                  <p className="text-muted-foreground wrap-anywhere">{edge.transitions[0].when}</p>
-                )}
+                {reasons.map((when, idx) => (
+                  <p key={idx} className="text-muted-foreground wrap-anywhere">
+                    {when}
+                  </p>
+                ))}
               </li>
             )
           })}
@@ -249,36 +259,32 @@ function StageConfigTab({
           <h3 className="text-xs font-medium text-muted-foreground">{t('Transitions')}</h3>
           <span className="text-xs tabular-nums text-muted-foreground">{stage.to.length}</span>
         </div>
-        {!stage.to.length ? (
-          <p className="text-xs text-muted-foreground">{t('No outgoing transitions')}</p>
-        ) : (
-          <ol className="flex flex-col gap-2">
-            {stage.to.map((tr, idx) => {
-              const targetId = resolveTransitionTargetStageId(tr.to, stageIds, p.layout.scopeEntries)
-              const label =
-                tr.to === 'completed' ? t('Completed') : (p.stageNames.get(targetId ?? tr.to) ?? tr.to)
-              return (
-                <li
-                  key={tr.to + ':' + idx}
-                  className="flex flex-col items-start gap-1.5 rounded-lg border bg-card p-3 text-xs"
-                >
-                  {targetId ? (
-                    <Button variant="outline" onClick={() => p.onSelectStage(targetId)}>
-                      <ArrowRight aria-hidden="true" />
-                      {label}
-                    </Button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-md border bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
-                      <ArrowRight aria-hidden="true" />
-                      {label}
-                    </span>
-                  )}
-                  <p className="text-muted-foreground wrap-anywhere">{tr.when}</p>
-                </li>
-              )
-            })}
-          </ol>
-        )}
+        <ol className="flex flex-col gap-2">
+          {stage.to.map((tr, idx) => {
+            const targetId = resolveTransitionTargetStageId(tr.to, stageIds, p.layout.scopeEntries)
+            const label =
+              tr.to === 'completed' ? t('Completed') : (p.stageNames.get(targetId ?? tr.to) ?? tr.to)
+            return (
+              <li
+                key={tr.to + ':' + idx}
+                className="flex flex-col items-start gap-1.5 rounded-lg border bg-card p-3 text-xs"
+              >
+                {targetId ? (
+                  <Button variant="outline" onClick={() => p.onSelectStage(targetId)}>
+                    <ArrowRight aria-hidden="true" />
+                    {label}
+                  </Button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-md border bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
+                    <ArrowRight aria-hidden="true" />
+                    {label}
+                  </span>
+                )}
+                <p className="text-muted-foreground wrap-anywhere">{tr.when}</p>
+              </li>
+            )
+          })}
+        </ol>
       </div>
 
       <div className="flex flex-col gap-2 border-t pt-3">
@@ -295,10 +301,6 @@ function StageConfigTab({
             {gate?.description && <p className="text-muted-foreground">{gate.description}</p>}
           </div>
         )}
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <h3 className="text-xs font-medium text-muted-foreground">{t('Nested stages')}</h3>
-          <span className="text-xs tabular-nums text-muted-foreground">0</span>
-        </div>
       </div>
     </div>
   )
@@ -359,7 +361,6 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
 
   const runs = filterStageRuns(p.recentRuns, p.stage, showAll)
   const worker = resolveStageWorker(p.stage, p.workers)
-  const scopeName = p.layout.stageScopeName.get(p.stage.id)
   const stageTitle = blueprintStageName(p.stage, t)
 
   return (
@@ -371,7 +372,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
       <div className="flex flex-col items-start gap-1">
         <Button variant="ghost" onClick={() => p.onSelectStage(null)}>
           <ArrowLeft aria-hidden="true" />
-          {scopeName ?? t('Overview')}
+          {t('Overview')}
         </Button>
         <h2 className="px-2 text-base font-semibold text-foreground">{stageTitle}</h2>
       </div>

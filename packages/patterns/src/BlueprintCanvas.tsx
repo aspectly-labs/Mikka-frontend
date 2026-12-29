@@ -31,12 +31,16 @@ import {
   Workflow,
   Wrench,
 } from 'lucide-react'
-import { blueprintGateLabel, blueprintStageName, resolveStageWorker } from './blueprintMeta'
+import {
+  blueprintGateLabel,
+  blueprintStageName,
+  resolveStageWorker,
+  summarizeBlueprintEdgeLabel,
+} from './blueprintMeta'
 import {
   buildBlueprintGraph,
   type BlueprintLayout,
   type BlueprintNode,
-  type BlueprintTransitionSummary,
   type StageTileStatus,
 } from './BlueprintLayout'
 
@@ -102,13 +106,10 @@ function EntryNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'entry' }>
       <StageHandles used={data.usedHandles} />
       <div
         data-slot="blueprint-entry-node"
-        className="flex h-full w-full flex-col items-center justify-center rounded-xl border bg-card px-3 py-1.5 shadow-sm"
+        className="flex h-full w-full items-center justify-center gap-1.5 rounded-full border bg-card px-3 text-xs font-semibold text-foreground shadow-sm"
       >
-        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <Play aria-hidden="true" />
-          <span>{data.label}</span>
-        </div>
-        <span className="text-xs text-muted-foreground">{data.subtitle}</span>
+        <Play aria-hidden="true" />
+        <span>{data.label}</span>
       </div>
     </>
   )
@@ -246,16 +247,6 @@ const NODE_TYPES: NodeTypes = {
   terminal: TerminalNode,
 }
 
-function summarizeEdgeLabel(edge: BlueprintTransitionSummary, t: (key: never) => string): string | undefined {
-  if (edge.kind === 'rework') return t('Rework' as never)
-  if (edge.kind === 'branch' && edge.sourceId === 'start') return t('Q&A' as never)
-  if (edge.kind !== 'bypass') return undefined
-  if (edge.targetId === 'completed') return t('Direct answer' as never)
-  if (edge.transitions.some((tr) => tr.rule?.needsSpec === false)) return t('Skip plan' as never)
-  if (edge.transitions.some((tr) => tr.rule?.reviewed === true)) return t('After review' as never)
-  return undefined
-}
-
 function buildNavMapItems(
   layout: BlueprintLayout,
   stageCounts: Record<string, BlueprintStageCounts>,
@@ -350,9 +341,8 @@ function BlueprintCanvasInner({
         stageCounts,
         resolveWorker: (stage) => resolveStageWorker(stage, workers),
         startLabel: t('Start'),
-        startSubtitle: t('Orchestrated by Foreman'),
         completedLabel: t('Completed'),
-        edgeLabel: (edge) => summarizeEdgeLabel(edge, t),
+        edgeLabel: (edge) => summarizeBlueprintEdgeLabel(edge, layout.stageById, t),
         onSelectStage: (id) => onSelectStage(id),
       }),
     [layout, selectedStageId, stageCounts, workers, t, onSelectStage],

@@ -2,7 +2,7 @@ import { globSync, readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { strict as assert } from 'node:assert'
 
-// ADR 0003: FactoryBlueprintView is React.lazy-loaded and bundles the approved
+// ADR 0003 (PR #60): FactoryBlueprintView is React.lazy-loaded and bundles the approved
 // @xyflow/react specialist Blueprint canvas (MIT) in its own lazy chunk so the
 // main entry chunk (index-*.js) grows by 0 B and core web budgets stay unchanged.
 const LAZY_BLUEPRINT_CHUNK = /(?:^|\/)FactoryBlueprintView-[^/]+\.(?:js|css)$/

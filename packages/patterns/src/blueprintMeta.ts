@@ -47,3 +47,21 @@ export const filterStageRuns = (
   stage: BlueprintStage,
   showAll: boolean,
 ) => (showAll ? [...runs] : runs.filter((r) => r.stage === stage.id))
+
+export function summarizeBlueprintEdgeLabel(
+  edge: { kind: string; sourceId: string; targetId: string; transitions: BlueprintStage['to'] },
+  stageById: ReadonlyMap<string, BlueprintStage>,
+  t: (key: never) => string,
+): string | undefined {
+  if (edge.kind === 'rework') return t('Rework' as never)
+  if (edge.kind === 'branch' && edge.sourceId === 'start') {
+    const stage = stageById.get(edge.targetId)
+    const hasAnswer = stage?.to.some((tr) => tr.to === 'completed' || tr.rule?.outcomeIn?.includes('answer'))
+    return hasAnswer ? t('Q&A' as never) : undefined
+  }
+  if (edge.kind !== 'bypass') return undefined
+  if (edge.targetId === 'completed') return t('Direct answer' as never)
+  if (edge.transitions.some((tr) => tr.rule?.needsSpec === false)) return t('Skip plan' as never)
+  if (edge.transitions.some((tr) => tr.rule?.reviewed === true)) return t('After review' as never)
+  return undefined
+}

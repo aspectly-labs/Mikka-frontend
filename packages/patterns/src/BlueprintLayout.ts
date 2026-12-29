@@ -26,7 +26,7 @@ export type StageTileStatus = 'failed' | 'waiting' | 'active' | 'done'
 export type BlueprintEdgeKind = 'spine' | 'branch' | 'bypass' | 'rework'
 export type StageRunTiles = { tiles: StageTileStatus[]; overflow: number; total: number }
 
-export type EntryNodeData = { label: string; subtitle: string; usedHandles: string[] }
+export type EntryNodeData = { label: string; usedHandles: string[] }
 export type StageNodeData = {
   stage: BlueprintStage
   selected: boolean
@@ -75,10 +75,13 @@ const SCOPE_W = STAGE_NODE_W + SCOPE_PAD_X * 2
 const SCOPE_TOP = 50
 const SCOPE_BOTTOM = 24
 const GROUP_GAP_Y = 44
-const ENTRY_W = 228
-const ENTRY_H = 52
+const ENTRY_W = 148
+const ENTRY_H = 42
 const TERM_W = 192
 const TERM_H = 42
+
+const resolveTarget = (to: string, scopeEntries: ReadonlyMap<string, string>) =>
+  to === 'completed' ? 'completed' : (scopeEntries.get(to) ?? to)
 
 const sized = (width: number, height: number, zIndex: number, interactive = false) => ({
   ariaRole: 'group' as const,
@@ -173,6 +176,24 @@ function assignLanes(edges: RawEdge[]): Map<string, number> {
   return laneById
 }
 
+function appendScopeFallbacks(
+  topNodes: readonly BlueprintTopNode[],
+  scopeEntries: ReadonlyMap<string, string>,
+  add: (sourceId: string, targetId: string, tr: BlueprintTransition) => void,
+) {
+  for (const top of topNodes) {
+    if (top.kind !== 'scope' || !top.stages.length) continue
+    const lastStage = top.stages[top.stages.length - 1]
+    const innerTargets = new Set(
+      top.stages.flatMap((s) => s.to.map((tr) => resolveTarget(tr.to, scopeEntries))),
+    )
+    for (const tr of top.scope.to) {
+      const targetId = resolveTarget(tr.to, scopeEntries)
+      if (!innerTargets.has(targetId)) add(lastStage.id, targetId, tr)
+    }
+  }
+}
+
 function collectRawGraphEdges(layout: BlueprintLayout): {
   sideStage: BlueprintStage | null
   mainTopNodes: BlueprintTopNode[]
@@ -181,19 +202,20 @@ function collectRawGraphEdges(layout: BlueprintLayout): {
 } {
   const { sideStage, mainTopNodes } = detectSideBranch(layout)
   const mainStages = mainTopNodes.flatMap((n) => (n.kind === 'stage' ? [n.stage] : n.stages))
-  const hasTerminal = layout.allStages.some((s) => s.to.some((tr) => tr.to === 'completed')) || !!sideStage
+  const hasTerminal =
+    layout.allStages.some((s) => s.to.some((tr) => tr.to === 'completed')) ||
+    layout.topNodes.some((n) => n.kind === 'scope' && n.scope.to.some((tr) => tr.to === 'completed'))
   const rankById = new Map<string, number>([['start', 0]])
   mainStages.forEach((stage, i) => rankById.set(stage.id, i + 1))
   if (hasTerminal) rankById.set('completed', mainStages.length + 1)
+  const validIds = new Set<string>([...rankById.keys(), ...(sideStage ? [sideStage.id] : [])])
 
-  const resolveTarget = (to: string) =>
-    to === 'completed' ? 'completed' : (layout.scopeEntries.get(to) ?? to)
   const edgeMap = new Map<
     string,
     { sourceId: string; targetId: string; transitions: BlueprintTransition[] }
   >()
   const add = (sourceId: string, targetId: string, tr: BlueprintTransition) => {
-    if (sourceId === targetId) return
+    if (sourceId === targetId || !validIds.has(sourceId) || !validIds.has(targetId)) return
     const key = sourceId + '->' + targetId
     const existing = edgeMap.get(key)
     if (existing) existing.transitions.push(tr)
@@ -203,24 +225,12 @@ function collectRawGraphEdges(layout: BlueprintLayout): {
   if (mainStages[0]) add('start', mainStages[0].id, { to: mainStages[0].id, when: '' })
   if (sideStage) {
     add('start', sideStage.id, { to: sideStage.id, when: '' })
-    add(sideStage.id, 'completed', { to: 'completed', when: '' })
+    for (const tr of sideStage.to) add(sideStage.id, resolveTarget(tr.to, layout.scopeEntries), tr)
   }
-
   for (const stage of mainStages) {
-    for (const tr of stage.to) {
-      const targetId = resolveTarget(tr.to)
-      if (rankById.has(targetId)) add(stage.id, targetId, tr)
-    }
+    for (const tr of stage.to) add(stage.id, resolveTarget(tr.to, layout.scopeEntries), tr)
   }
-  for (const top of mainTopNodes) {
-    if (top.kind !== 'scope' || !top.stages.length) continue
-    const lastStage = top.stages[top.stages.length - 1]
-    const innerTargets = new Set(top.stages.flatMap((s) => s.to.map((tr) => resolveTarget(tr.to))))
-    for (const tr of top.scope.to) {
-      const targetId = resolveTarget(tr.to)
-      if (rankById.has(targetId) && !innerTargets.has(targetId)) add(lastStage.id, targetId, tr)
-    }
-  }
+  appendScopeFallbacks(mainTopNodes, layout.scopeEntries, add)
 
   const rawEdges = [...edgeMap.entries()].map(([id, item]) => {
     if (sideStage && (item.sourceId === sideStage.id || item.targetId === sideStage.id)) {
@@ -241,20 +251,19 @@ function collectRawGraphEdges(layout: BlueprintLayout): {
   return { sideStage, mainTopNodes, rawEdges, hasTerminal }
 }
 
-const resolveTarget = (to: string, scopeEntries: ReadonlyMap<string, string>) =>
-  to === 'completed' ? 'completed' : (scopeEntries.get(to) ?? to)
-
 export function collectBlueprintTransitions(layout: BlueprintLayout): BlueprintTransitionSummary[] {
   const map = new Map<string, { sourceId: string; targetId: string; transitions: BlueprintTransition[] }>()
-  for (const stage of layout.allStages) {
-    for (const tr of stage.to) {
-      const targetId = resolveTarget(tr.to, layout.scopeEntries)
-      const key = stage.id + '->' + targetId
-      const existing = map.get(key)
-      if (existing) existing.transitions.push(tr)
-      else map.set(key, { sourceId: stage.id, targetId, transitions: [tr] })
-    }
+  const add = (sourceId: string, targetId: string, tr: BlueprintTransition) => {
+    if (sourceId === targetId) return
+    const key = sourceId + '->' + targetId
+    const existing = map.get(key)
+    if (existing) existing.transitions.push(tr)
+    else map.set(key, { sourceId, targetId, transitions: [tr] })
   }
+  for (const stage of layout.allStages) {
+    for (const tr of stage.to) add(stage.id, resolveTarget(tr.to, layout.scopeEntries), tr)
+  }
+  appendScopeFallbacks(layout.topNodes, layout.scopeEntries, add)
   return [...map.entries()].map(([id, item]) => ({ ...item, id, kind: 'spine' }))
 }
 
@@ -264,26 +273,30 @@ export type BuildBlueprintGraphOptions = {
   stageCounts: Record<string, BlueprintStageCounts>
   resolveWorker: (stage: BlueprintStage) => FactoryWorker | undefined
   startLabel: string
-  startSubtitle: string
   completedLabel: string
   edgeLabel: (edge: BlueprintTransitionSummary) => string | undefined
   onSelectStage: (stageId: string) => void
 }
 
-function edgeRouting(raw: RawEdge, lane: number): [string, string, SmoothStepPathOptions] {
+function edgeRouting(
+  raw: RawEdge,
+  sideId: string | null,
+  lane: number,
+): [string, string, SmoothStepPathOptions] {
   if (raw.kind === 'spine') return ['bottom', 'top', { borderRadius: 8 }]
-  if (raw.kind === 'branch')
-    return [
-      raw.sourceId === 'start' ? 'left-out' : 'bottom',
-      raw.targetId === 'completed' ? 'left-in' : 'top',
-      { offset: 28, borderRadius: 14 },
-    ]
+  if (raw.kind === 'branch') {
+    if (raw.sourceId === 'start') return ['left-out', 'top', { offset: 28, borderRadius: 14 }]
+    if (raw.targetId === 'completed') return ['bottom', 'left-in', { offset: 28, borderRadius: 14 }]
+    if (raw.sourceId === sideId) return ['right-out', 'left-in', { offset: 24, borderRadius: 10 }]
+    return ['left-out', 'bottom', { offset: 32, borderRadius: 14 }]
+  }
   if (raw.kind === 'rework') return ['left-out', 'left-in', { offset: 32 + lane * 26, borderRadius: 14 }]
   return ['right-out', 'right-in', { offset: 64 + lane * 76, borderRadius: 14 }]
 }
 
 function buildEdges(
   rawEdges: RawEdge[],
+  sideId: string | null,
   selectedStageId: string | null,
   edgeLabel: BuildBlueprintGraphOptions['edgeLabel'],
 ) {
@@ -295,7 +308,7 @@ function buildEdges(
 
   const edges: BlueprintEdge[] = rawEdges.map((raw) => {
     const lane = raw.kind === 'bypass' ? (bypassLanes.get(raw.id) ?? 0) : (reworkLanes.get(raw.id) ?? 0)
-    const [sourceHandle, targetHandle, pathOptions] = edgeRouting(raw, lane)
+    const [sourceHandle, targetHandle, pathOptions] = edgeRouting(raw, sideId, lane)
     mark(raw.sourceId, sourceHandle)
     mark(raw.targetId, targetHandle)
     const connected =
@@ -341,10 +354,9 @@ function buildEdges(
 }
 
 export function buildBlueprintGraph(opts: BuildBlueprintGraphOptions): BlueprintGraph {
-  const { layout, selectedStageId, stageCounts, resolveWorker, startLabel, startSubtitle, completedLabel } =
-    opts
+  const { layout, selectedStageId, stageCounts, resolveWorker, startLabel, completedLabel } = opts
   const { sideStage, mainTopNodes, rawEdges, hasTerminal } = collectRawGraphEdges(layout)
-  const { edges, usedHandles } = buildEdges(rawEdges, selectedStageId, opts.edgeLabel)
+  const { edges, usedHandles } = buildEdges(rawEdges, sideStage?.id ?? null, selectedStageId, opts.edgeLabel)
   const scopeX = sideStage ? SIDE_STAGE_W + LANE_GAP : 0
   const centerX = scopeX + SCOPE_W / 2
   const nodes: BlueprintNode[] = [
@@ -353,11 +365,7 @@ export function buildBlueprintGraph(opts: BuildBlueprintGraphOptions): Blueprint
       type: 'entry',
       position: { x: centerX - ENTRY_W / 2, y: 0 },
       ...sized(ENTRY_W, ENTRY_H, 20),
-      data: {
-        label: startLabel,
-        subtitle: startSubtitle,
-        usedHandles: [...(usedHandles.get('start') ?? [])],
-      },
+      data: { label: startLabel, usedHandles: [...(usedHandles.get('start') ?? [])] },
     },
   ]
 
@@ -427,6 +435,5 @@ export function buildBlueprintGraph(opts: BuildBlueprintGraphOptions): Blueprint
       data: { label: completedLabel, usedHandles: [...(usedHandles.get('completed') ?? [])] },
     })
   }
-  const transitions = collectBlueprintTransitions(layout)
-  return { nodes, edges, transitions }
+  return { nodes, edges, transitions: collectBlueprintTransitions(layout) }
 }
