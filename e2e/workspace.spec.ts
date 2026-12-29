@@ -1363,6 +1363,43 @@ test('an accepted dispatch keeps its draft until the original receipt is confirm
   expect(submissions).toEqual([submissions[0], submissions[0]])
 })
 
+test('the sidebar and default thread directory share one live refresh', async ({ page }) => {
+  const { promise: ticketReady, resolve: connect } = deferred()
+  const { sockets } = await mockWorkspace(page, true, undefined, { ticketReady })
+  const sidebar = page.getByRole('navigation', { name: '工作区', exact: true })
+  const directory = page.locator('[data-slot="directory"]')
+  let reads = 0
+  let title = '文档草稿'
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'task-runs.listConversations') return route.fallback()
+    reads++
+    const row = { kind: 'run', id: directoryId, threadId: id, botId: bot.id, state: 'idle', unread: false }
+    const items = [{ ...row, title: args[0].search === '发布' ? '发布说明' : title }]
+    return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
+  })
+  async function expectBoth() {
+    await expect(sidebar.getByText(title, { exact: true })).toBeVisible()
+    await expect(directory.getByText(title, { exact: true })).toBeVisible()
+  }
+  await page.goto('/?view=threads')
+  await expectBoth()
+  title = '文档初审'
+  connect()
+  await expect.poll(() => sockets.size).toBe(1)
+  await expectBoth()
+
+  const before = reads
+  title = '文档终审'
+  for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread_list', id: workspace.id, rev: 1 }))
+  await expectBoth()
+  expect(reads - before).toBe(1)
+
+  await directory.getByRole('searchbox').fill('发布')
+  await expect(directory.getByText('发布说明')).toBeVisible()
+  await expect(sidebar.getByText(title)).toBeVisible()
+})
+
 test('task list reads only when a live revision is missing from a loaded page', async ({ page }) => {
   const { sockets } = await mockWorkspace(page, true, undefined, { startInTeam: true })
   const team = teamWorkspace.id
