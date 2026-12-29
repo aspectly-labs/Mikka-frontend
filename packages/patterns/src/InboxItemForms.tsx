@@ -1,111 +1,239 @@
-import { useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { api, ApiError, type Account, type FactoryBinding, type FactoryPendingQuestion } from '@mikka/client'
+import { useMutation } from '@tanstack/react-query'
+import { api, type Account, type FactoryPendingQuestion } from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
-import {
-  CircleAlert,
-  CircleCheck,
-  FileText,
-  GitPullRequest,
-  Inbox as InboxIcon,
-  MessageCircleQuestion,
-} from 'lucide-react'
 import { Notice, useIntentKey } from './controls'
-import type { InboxAttentionKind } from './FactoryProjection'
+import { formatQuestionAnswerSubmission } from './FactoryProjection'
 
-export function InboxKindGlyph({ kind }: { kind: InboxAttentionKind | null }) {
-  if (kind === 'spec_review')
-    return (
-      <span aria-hidden="true" className="inline-flex shrink-0 text-status-attention">
-        <FileText />
-      </span>
-    )
-  if (kind === 'pr_review')
-    return (
-      <span aria-hidden="true" className="inline-flex shrink-0 text-status-success">
-        <GitPullRequest />
-      </span>
-    )
-  if (kind === 'question')
-    return (
-      <span aria-hidden="true" className="inline-flex shrink-0 text-status-working">
-        <MessageCircleQuestion />
-      </span>
-    )
-  if (kind === 'answered_question')
-    return (
-      <span aria-hidden="true" className="inline-flex shrink-0 text-status-success">
-        <CircleCheck />
-      </span>
-    )
-  if (kind === 'failed')
-    return (
-      <span aria-hidden="true" className="inline-flex shrink-0 text-destructive">
-        <CircleAlert />
-      </span>
-    )
-  if (kind === 'blocked')
-    return (
-      <span aria-hidden="true" className="inline-flex shrink-0 text-status-attention">
-        <CircleAlert />
-      </span>
-    )
+export type QuestionKeyboardHandle = {
+  pickIndex: (index: number) => boolean
+  submit: () => void
+}
+
+function FactoryQuestionOptions({
+  options,
+  selectedValue,
+  disabled,
+  onSelect,
+}: {
+  options: FactoryPendingQuestion['options']
+  selectedValue: string
+  disabled: boolean
+  onSelect: (value: string) => void
+}) {
+  const { t } = useTranslation('factory')
   return (
-    <span aria-hidden="true" className="inline-flex shrink-0 text-muted-foreground">
-      <InboxIcon />
-    </span>
+    <div data-slot="inbox-options" role="group" aria-label={t('Answer question')} className="inbox-options">
+      {options.map((opt, index) => {
+        const isSelected = selectedValue === opt.value
+        const pros = (opt.pros ?? []).slice(0, 2)
+        const cons = (opt.cons ?? []).slice(0, 2)
+        const hasDetails = pros.length > 0 || cons.length > 0
+        return (
+          <Button
+            key={opt.value}
+            variant="row"
+            aria-pressed={isSelected}
+            aria-keyshortcuts={index < 9 ? String(index + 1) : undefined}
+            disabled={disabled}
+            onClick={() => onSelect(opt.value)}
+          >
+            <span className="inbox-opt-grid">
+              <span aria-hidden="true" className="inbox-opt-num">
+                {index + 1}
+              </span>
+              <span className="inbox-opt-body">
+                <span className="inbox-opt-head">
+                  <span className="inbox-opt-title" dir="auto">
+                    {opt.label}
+                  </span>
+                  {opt.recommended && (
+                    <span className="inbox-pill" data-tone="recommended">
+                      {t('Recommended')}
+                    </span>
+                  )}
+                </span>
+                {opt.description && (
+                  <span className="inbox-opt-desc" dir="auto">
+                    {opt.description}
+                  </span>
+                )}
+                {hasDetails && (
+                  <span
+                    className="inbox-opt-more"
+                    data-open={isSelected || undefined}
+                    aria-hidden={!isSelected}
+                  >
+                    <span className="inbox-opt-more-inner">
+                      {pros.map((line) => (
+                        <span key={'p:' + line} className="inbox-opt-line">
+                          <span aria-hidden="true" className="inbox-opt-sign">
+                            +
+                          </span>
+                          <span className="sr-only">{t('Pro:')} </span>
+                          <span dir="auto">{line}</span>
+                        </span>
+                      ))}
+                      {cons.map((line) => (
+                        <span key={'c:' + line} className="inbox-opt-line">
+                          <span aria-hidden="true" className="inbox-opt-sign">
+                            –
+                          </span>
+                          <span className="sr-only">{t('Con:')} </span>
+                          <span dir="auto">{line}</span>
+                        </span>
+                      ))}
+                    </span>
+                  </span>
+                )}
+              </span>
+            </span>
+          </Button>
+        )
+      })}
+    </div>
+  )
+}
+
+function FreeAnswerTextarea({
+  replyRef,
+  draft,
+  disabled,
+  onChange,
+  onSubmitShortcut,
+}: {
+  replyRef: RefObject<HTMLTextAreaElement | null>
+  draft: string
+  disabled: boolean
+  onChange: (next: string) => void
+  onSubmitShortcut: () => void
+}) {
+  const { t } = useTranslation('factory')
+  return (
+    <Textarea
+      ref={replyRef}
+      rows={3}
+      value={draft}
+      onChange={(event) => onChange(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault()
+          onSubmitShortcut()
+        }
+      }}
+      placeholder={t('Write your answer…')}
+      aria-label={t('Answer question')}
+      maxLength={4000}
+      disabled={disabled}
+    />
+  )
+}
+
+function QuestionFooterBar({
+  hasOptions,
+  draft,
+  submission,
+  pending,
+  noteContainerRef,
+  secondaryActions,
+  onDraftChange,
+}: {
+  hasOptions: boolean
+  draft: string
+  submission: string
+  pending: boolean
+  noteContainerRef: RefObject<HTMLDivElement | null>
+  secondaryActions: ReactNode
+  onDraftChange: (next: string) => void
+}) {
+  const { t } = useTranslation(['factory', 'threads'])
+  return (
+    <div className="inbox-foot">
+      {hasOptions && (
+        <div ref={noteContainerRef} className="inbox-reply-box">
+          <Input
+            value={draft}
+            onChange={(event) => onDraftChange(event.currentTarget.value)}
+            placeholder={t('Or tell it something else…')}
+            aria-label={t('Or tell it something else…')}
+            maxLength={4000}
+            disabled={pending}
+          />
+        </div>
+      )}
+      <div className="inbox-foot-actions">
+        {secondaryActions}
+        <Button type="submit" variant="primary" aria-keyshortcuts="Enter" disabled={pending || !submission}>
+          {pending ? t('Submitting…') : t('Send', { ns: 'threads' })}
+        </Button>
+      </div>
+    </div>
   )
 }
 
 export function FactoryQuestionDecision({
-  scope,
   taskId,
+  loading,
+  error,
+  question,
+  retryLoad,
   replyRef,
+  noteContainerRef,
+  questionControlRef,
   secondaryActions,
   onAnswered,
 }: {
-  scope: string
   taskId: string
+  loading: boolean
+  error: unknown
+  question: FactoryPendingQuestion | null
+  retryLoad: () => void
   replyRef: RefObject<HTMLTextAreaElement | null>
+  noteContainerRef: RefObject<HTMLDivElement | null>
+  questionControlRef: RefObject<QuestionKeyboardHandle | null>
   secondaryActions: ReactNode
-  onAnswered: (taskId: string) => Promise<void>
+  onAnswered: (taskId: string, label?: string) => Promise<void>
 }) {
-  const { t } = useTranslation(['factory', 'threads'])
-  const query = useQuery({
-    queryKey: [scope, 'factoryQuestions', taskId],
-    queryFn: ({ signal }) => api.factoryPendingQuestions(taskId, signal),
-    retry: false,
-  })
-  if (query.isPending) {
+  const { t } = useTranslation('factory')
+  if (loading) {
     return (
-      <div className="flex flex-col gap-3">
+      <div className="inbox-answer flex flex-col gap-3">
         <p role="status" className="text-xs text-muted-foreground">
           {t('Loading questions…')}
         </p>
-        <div className="flex flex-wrap items-center gap-2">{secondaryActions}</div>
+        <div className="inbox-foot">
+          <div className="inbox-foot-actions">{secondaryActions}</div>
+        </div>
       </div>
     )
   }
-  if (query.error) {
+  if (error) {
     return (
-      <div className="flex flex-col gap-3">
-        <Notice error={query.error} retry={query.refetch} />
-        <div className="flex flex-wrap items-center gap-2">{secondaryActions}</div>
+      <div className="inbox-answer flex flex-col gap-3">
+        <Notice error={error} retry={retryLoad} />
+        <div className="inbox-foot">
+          <div className="inbox-foot-actions">{secondaryActions}</div>
+        </div>
       </div>
     )
   }
-  const question = query.data?.questions.find((q) => q.status === 'waiting_user' || q.status === 'open')
   if (!question?.question) {
-    return <div className="flex flex-wrap items-center gap-2">{secondaryActions}</div>
+    return (
+      <div className="inbox-foot">
+        <div className="inbox-foot-actions">{secondaryActions}</div>
+      </div>
+    )
   }
   return (
     <FactoryQuestionReplyForm
       key={question.reference.questionId + ':' + question.reference.questionRevision}
       question={question}
       replyRef={replyRef}
+      noteContainerRef={noteContainerRef}
+      questionControlRef={questionControlRef}
       secondaryActions={secondaryActions}
-      onAnswered={() => onAnswered(taskId)}
+      onAnswered={(label) => onAnswered(taskId, label)}
     />
   )
 }
@@ -113,94 +241,109 @@ export function FactoryQuestionDecision({
 function FactoryQuestionReplyForm({
   question,
   replyRef,
+  noteContainerRef,
+  questionControlRef,
   secondaryActions,
   onAnswered,
 }: {
   question: FactoryPendingQuestion
   replyRef: RefObject<HTMLTextAreaElement | null>
+  noteContainerRef: RefObject<HTMLDivElement | null>
+  questionControlRef: RefObject<QuestionKeyboardHandle | null>
   secondaryActions: ReactNode
-  onAnswered: () => Promise<void>
+  onAnswered: (label: string) => Promise<void>
 }) {
-  const { t } = useTranslation(['factory', 'threads'])
   const intents = useIntentKey()
-  const [draft, setDraft] = useState('')
   const { questionId, reference, options } = question
+  const hasOptions = options.length > 0
+  const [selectedOption, setSelectedOption] = useState<string>(
+    () => options.find((opt) => opt.recommended)?.value ?? options[0]?.value ?? '',
+  )
+  const [draft, setDraft] = useState('')
   const intent = 'answer:' + questionId + ':' + reference.questionRevision + ':'
   const answer = useMutation({
     mutationFn: (text: string) =>
-      api.factoryAnswerQuestion(questionId, {
-        reference,
-        answerId: intents.keyFor(intent + text),
-        text,
-      }),
+      api.factoryAnswerQuestion(questionId, { reference, answerId: intents.keyFor(intent + text), text }),
     onSuccess: async (_, text) => {
       intents.clear(intent + text)
       setDraft('')
-      await onAnswered()
+      await onAnswered(text)
     },
   })
 
-  function submitDraft() {
-    const trimmed = draft.trim()
-    if (!trimmed || answer.isPending) return
-    answer.mutate(trimmed)
+  const chosenOption = hasOptions ? options.find((opt) => opt.value === selectedOption) : undefined
+  const submission = formatQuestionAnswerSubmission(chosenOption?.label, draft)
+  const submitAnswer = () => {
+    if (submission && !answer.isPending) answer.mutate(submission)
   }
 
+  useEffect(() => {
+    questionControlRef.current = {
+      pickIndex(index: number) {
+        const target = options[index]
+        if (!target || answer.isPending) return false
+        setSelectedOption(target.value)
+        if (answer.error) answer.reset()
+        return true
+      },
+      submit: submitAnswer,
+    }
+    return () => {
+      questionControlRef.current = null
+    }
+  })
+
   return (
-    <div data-slot="inbox-question-panel" className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-        <p className="text-sm text-foreground wrap-anywhere">{question.question}</p>
-        {options.length > 0 && (
-          <div className="capy-scroll flex max-h-48 flex-wrap items-start gap-2 overflow-y-auto overscroll-contain">
-            {options.map((opt) => (
-              <Button
-                key={opt.value}
-                variant="outline"
-                disabled={answer.isPending}
-                onClick={() => answer.mutate(opt.label)}
-              >
-                <span className="whitespace-normal wrap-anywhere">{opt.label}</span>
-              </Button>
-            ))}
-          </div>
-        )}
-      </div>
+    <div data-slot="inbox-question-panel" className="inbox-answer">
       <form
-        className="flex flex-col gap-3"
+        className="flex flex-col"
         onSubmit={(event) => {
           event.preventDefault()
-          submitDraft()
+          submitAnswer()
         }}
       >
-        <Textarea
-          ref={replyRef}
-          rows={3}
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.currentTarget.value)
+        {hasOptions ? (
+          <FactoryQuestionOptions
+            options={options}
+            selectedValue={selectedOption}
+            disabled={answer.isPending}
+            onSelect={(value) => {
+              setSelectedOption(value)
+              if (answer.error) answer.reset()
+            }}
+          />
+        ) : (
+          <FreeAnswerTextarea
+            replyRef={replyRef}
+            draft={draft}
+            disabled={answer.isPending}
+            onChange={(next) => {
+              setDraft(next)
+              if (answer.error) answer.reset()
+            }}
+            onSubmitShortcut={submitAnswer}
+          />
+        )}
+        <QuestionFooterBar
+          hasOptions={hasOptions}
+          draft={draft}
+          submission={submission}
+          pending={answer.isPending}
+          noteContainerRef={noteContainerRef}
+          secondaryActions={secondaryActions}
+          onDraftChange={(next) => {
+            setDraft(next)
             if (answer.error) answer.reset()
           }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault()
-              submitDraft()
-            }
-          }}
-          placeholder={t('Write your reply…')}
-          aria-label={t('Answer question')}
-          maxLength={4000}
-          disabled={answer.isPending}
         />
-        <Notice
-          error={answer.error}
-          retry={answer.variables ? () => answer.mutate(answer.variables) : undefined}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">{secondaryActions}</div>
-          <Button type="submit" variant="primary" disabled={answer.isPending || !draft.trim()}>
-            {answer.isPending ? t('Submitting…') : t('Send', { ns: 'threads' })}
-          </Button>
-        </div>
+        {answer.error && (
+          <div className="mt-3">
+            <Notice
+              error={answer.error}
+              retry={answer.variables ? () => answer.mutate(answer.variables) : undefined}
+            />
+          </div>
+        )}
       </form>
     </div>
   )
@@ -217,7 +360,7 @@ export function ThreadReplyDecision({
   account: Account
   replyRef: RefObject<HTMLTextAreaElement | null>
   secondaryActions: ReactNode
-  onReplied: () => Promise<void>
+  onReplied: (label?: string) => Promise<void>
 }) {
   const { t } = useTranslation(['factory', 'threads'])
   const [draft, setDraft] = useState('')
@@ -225,10 +368,10 @@ export function ThreadReplyDecision({
   const reply = useMutation({
     mutationFn: ({ text, requestId }: { text: string; requestId: string }) =>
       api.replyToThread(threadId, account, text, requestId),
-    onSuccess: async () => {
+    onSuccess: async (_, { text }) => {
       setDraft('')
       setSubmissionId(undefined)
-      await onReplied()
+      await onReplied(text)
     },
   })
 
@@ -243,159 +386,37 @@ export function ThreadReplyDecision({
   return (
     <form
       data-slot="inbox-thread-reply"
-      className="flex flex-col gap-3"
+      className="inbox-answer flex flex-col"
       onSubmit={(event) => {
         event.preventDefault()
         submitDraft()
       }}
     >
-      <Textarea
-        ref={replyRef}
-        rows={3}
-        value={draft}
-        onChange={(event) => {
-          setDraft(event.currentTarget.value)
+      <FreeAnswerTextarea
+        replyRef={replyRef}
+        draft={draft}
+        disabled={reply.isPending}
+        onChange={(next) => {
+          setDraft(next)
           setSubmissionId(undefined)
           if (reply.error) reply.reset()
         }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault()
-            submitDraft()
-          }
-        }}
-        placeholder={t('Write your reply…')}
-        aria-label={t('Answer question')}
-        maxLength={4000}
-        disabled={reply.isPending}
+        onSubmitShortcut={submitDraft}
       />
-      <Notice error={reply.error} retry={reply.variables ? () => reply.mutate(reply.variables) : undefined} />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">{secondaryActions}</div>
-        <Button type="submit" variant="primary" disabled={reply.isPending || !draft.trim()}>
-          {reply.isPending ? t('Submitting…') : t('Send', { ns: 'threads' })}
-        </Button>
+      <div className="inbox-foot">
+        <div className="inbox-foot-actions">
+          {secondaryActions}
+          <Button type="submit" variant="primary" disabled={reply.isPending || !draft.trim()}>
+            {reply.isPending ? t('Submitting…') : t('Send', { ns: 'threads' })}
+          </Button>
+        </div>
       </div>
-    </form>
-  )
-}
-
-export function DeliverableAcceptButton({
-  scope,
-  taskId,
-  revision,
-  busy,
-  onAccepted,
-}: {
-  scope: string
-  taskId: string
-  revision: number
-  busy: boolean
-  onAccepted: (taskId: string) => Promise<void>
-}) {
-  const { t } = useTranslation('factory')
-  const intents = useIntentKey()
-  const evidence = useQuery({
-    queryKey: [scope, 'factoryApproval', taskId, revision],
-    queryFn: ({ signal }) => api.factoryApprovalEvidence(taskId, signal),
-    retry: false,
-  })
-  const accept = useMutation({
-    mutationFn: (binding: FactoryBinding) => {
-      const intent = 'accept:' + taskId + ':' + binding.revision
-      const key = intents.keyFor(intent)
-      return api.factorySubmitApproval(taskId, 'accept', { binding, eventId: key }, key)
-    },
-    onSuccess: async (_, binding) => {
-      intents.clear('accept:' + taskId + ':' + binding.revision)
-      await onAccepted(taskId)
-    },
-  })
-  if (evidence.error) {
-    if (
-      evidence.error instanceof ApiError &&
-      evidence.error.status === 409 &&
-      evidence.error.code === 'factoryTransition'
-    )
-      return null
-    return <Notice error={evidence.error} retry={() => void evidence.refetch()} />
-  }
-  const binding = evidence.data?.binding
-  if (!binding) return null
-  return (
-    <>
-      <Button variant="primary" disabled={busy || accept.isPending} onClick={() => accept.mutate(binding)}>
-        {accept.isPending ? t('Accepting…') : t('Accept')}
-      </Button>
-      {accept.error && (
-        <Notice
-          error={accept.error}
-          retry={accept.variables ? () => accept.mutate(accept.variables) : undefined}
-        />
-      )}
-    </>
-  )
-}
-
-export function SpecNoteField({
-  threadId,
-  account,
-  noteContainerRef,
-  busy,
-  onNoteSent,
-}: {
-  threadId: string
-  account: Account
-  noteContainerRef: RefObject<HTMLDivElement | null>
-  busy: boolean
-  onNoteSent: () => Promise<void>
-}) {
-  const { t } = useTranslation('factory')
-  const [note, setNote] = useState('')
-  const [submissionId, setSubmissionId] = useState<string>()
-  const send = useMutation({
-    mutationFn: ({ text, requestId }: { text: string; requestId: string }) =>
-      api.replyToThread(threadId, account, text, requestId),
-    onSuccess: async () => {
-      setNote('')
-      setSubmissionId(undefined)
-      await onNoteSent()
-    },
-  })
-  return (
-    <form
-      className="flex flex-wrap items-center gap-2"
-      onSubmit={(event) => {
-        event.preventDefault()
-        const trimmed = note.trim()
-        if (!trimmed || send.isPending) return
-        const requestId = submissionId ?? crypto.randomUUID()
-        setSubmissionId(requestId)
-        send.mutate({ text: trimmed, requestId })
-      }}
-    >
-      <div ref={noteContainerRef} className="min-w-0 flex-1">
-        <Input
-          value={note}
-          onChange={(event) => {
-            setNote(event.currentTarget.value)
-            setSubmissionId(undefined)
-            if (send.error) send.reset()
-          }}
-          placeholder={t('Add a note…')}
-          aria-label={t('Add a note…')}
-          maxLength={2000}
-          disabled={busy || send.isPending}
-        />
-      </div>
-      {note.trim() && (
-        <Button type="submit" variant="outline" disabled={busy || send.isPending}>
-          {send.isPending ? t('Submitting…') : t('Send note')}
-        </Button>
-      )}
-      {send.error && (
-        <div className="w-full">
-          <Notice error={send.error} retry={send.variables ? () => send.mutate(send.variables) : undefined} />
+      {reply.error && (
+        <div className="mt-3">
+          <Notice
+            error={reply.error}
+            retry={reply.variables ? () => reply.mutate(reply.variables) : undefined}
+          />
         </div>
       )}
     </form>

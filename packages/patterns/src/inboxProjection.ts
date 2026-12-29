@@ -1,5 +1,5 @@
 import { i18n } from '@mikka/i18n'
-import type { InboxItem } from '@mikka/client'
+import type { FactoryReviewSummary, InboxItem, ReviewCheckCounts } from '@mikka/client'
 
 export type InboxAttentionKind = NonNullable<InboxItem['attentionKind']>
 export type InboxAttentionFilter = 'all' | 'snoozed' | InboxAttentionKind
@@ -55,6 +55,117 @@ export function formatRelativeInboxTime(iso: string, language: string, nowMs = D
   const days = Math.floor(hours / 24)
   if (days < 7) return isZh ? days + '天前' : days + 'd'
   return new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(parsed)
+}
+
+export function formatLongRelativeInboxTime(iso: string, language: string, nowMs = Date.now()): string {
+  const parsed = Date.parse(iso)
+  if (Number.isNaN(parsed)) return iso
+  const mins = Math.max(0, Math.round((nowMs - parsed) / 60_000))
+  if (mins < 1) return i18n.t('Just now', { ns: 'factory', lng: language })
+  const rtf = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
+  if (mins < 60) return rtf.format(-mins, 'minute')
+  const hours = Math.round(mins / 60)
+  if (hours < 24) return rtf.format(-hours, 'hour')
+  return rtf.format(-Math.round(hours / 24), 'day')
+}
+
+export function formatShortInboxDate(iso: string, language: string, nowMs = Date.now()): string {
+  const parsed = Date.parse(iso)
+  if (Number.isNaN(parsed)) return iso
+  const d = new Date(parsed)
+  const now = new Date(nowMs)
+  const startOfDay = (value: Date) =>
+    new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime()
+  const dayDiff = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000)
+  if (dayDiff === 0) return i18n.t('Today', { ns: 'factory', lng: language })
+  if (dayDiff === 1) return i18n.t('Yesterday', { ns: 'factory', lng: language })
+  return new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(parsed)
+}
+
+export function formatInboxChangesFact(
+  summary: Pick<FactoryReviewSummary, 'changedFiles' | 'additions' | 'deletions'> | null | undefined,
+  language: string,
+): string | null {
+  if (!summary) return null
+  const parts: string[] = []
+  if (typeof summary.changedFiles === 'number') {
+    parts.push(
+      i18n.t('{{count, number}} files', { ns: 'factory', lng: language, count: summary.changedFiles }),
+    )
+  }
+  if (typeof summary.additions === 'number' || typeof summary.deletions === 'number') {
+    const adds = summary.additions ?? 0
+    const dels = summary.deletions ?? 0
+    parts.push('+' + adds + ' / -' + dels)
+  }
+  return parts.length ? parts.join(' · ') : null
+}
+
+export function formatInboxChecksFact(
+  checks: ReviewCheckCounts | null | undefined,
+  language: string,
+): string | null {
+  if (!checks) return null
+  const parts: string[] = []
+  if (checks.failed > 0)
+    parts.push(i18n.t('{{count, number}} failed', { ns: 'factory', lng: language, count: checks.failed }))
+  if (checks.passed > 0)
+    parts.push(i18n.t('{{count, number}} passed', { ns: 'factory', lng: language, count: checks.passed }))
+  if (checks.pending > 0)
+    parts.push(i18n.t('{{count, number}} pending', { ns: 'factory', lng: language, count: checks.pending }))
+  return parts.length ? parts.join(' · ') : null
+}
+
+export function formatQuestionAnswerSubmission(optionLabel: string | undefined, customText: string): string {
+  const option = optionLabel?.trim() || ''
+  const extra = customText.trim()
+  if (option && extra) return option + ' – ' + extra
+  return option || extra
+}
+
+export function middleTruncate(label: string, max = 28): string {
+  if (label.length <= max) return label
+  const tail = Math.min(11, Math.floor(max / 2.5))
+  return label.slice(0, max - tail - 1).trimEnd() + '…' + label.slice(-tail)
+}
+
+export function parseCsvPreview(text: string, delimiter = ',', maxRows = 40): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let inQuotes = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"'
+        i++
+      } else if (ch === '"') {
+        inQuotes = false
+      } else {
+        cell += ch
+      }
+      continue
+    }
+    if (ch === '"') {
+      inQuotes = true
+    } else if (ch === delimiter) {
+      row.push(cell)
+      cell = ''
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++
+      row.push(cell)
+      cell = ''
+      if (row.some((value) => value.trim() !== '')) rows.push(row)
+      row = []
+      if (rows.length >= maxRows) return rows
+    } else {
+      cell += ch
+    }
+  }
+  row.push(cell)
+  if (row.some((value) => value.trim() !== '')) rows.push(row)
+  return rows
 }
 
 export function resolveInboxAttentionKind(

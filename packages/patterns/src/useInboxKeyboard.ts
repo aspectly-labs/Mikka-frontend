@@ -17,6 +17,23 @@ function isInteractiveArrowContainer(target: EventTarget | null): boolean {
   )
 }
 
+function isInteractiveControl(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLButtonElement ||
+    target instanceof HTMLAnchorElement ||
+    (target instanceof HTMLElement &&
+      Boolean(target.closest('[role="radiogroup"], [role="combobox"], [role="tab"]')))
+  )
+}
+
+function hasOpenOverlay(): boolean {
+  return Boolean(
+    document.querySelector(
+      'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+    ),
+  )
+}
+
 export function useInboxKeyboard(opts: {
   items: InboxItem[]
   selectedItem: InboxItem | null
@@ -29,20 +46,16 @@ export function useInboxKeyboard(opts: {
   onSelectKey: (key: string) => void
   onBackMobile: () => void
   onSnooze: (item: InboxItem) => void
+  onPickOption?: (index: number) => boolean
   onPrimary: (item: InboxItem) => void
 }) {
   const latest = useRef(opts)
   latest.current = opts
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (document.documentElement.dataset.recordingShortcut === 'true') return
-      if (
-        document.querySelector(
-          'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
-        )
-      )
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.isComposing)
         return
+      if (document.documentElement.dataset.recordingShortcut === 'true' || hasOpenOverlay()) return
       const cur = latest.current
       if (isEditableTarget(event.target)) {
         if (event.key === 'Escape' && event.target instanceof HTMLElement) {
@@ -61,9 +74,7 @@ export function useInboxKeyboard(opts: {
       const index = cur.selectedItem
         ? cur.items.findIndex((entry) => inboxItemKey(entry) === inboxItemKey(cur.selectedItem!))
         : -1
-      if (key === 'ArrowDown' || key === 'ArrowUp') {
-        if (isInteractiveArrowContainer(event.target)) return
-      }
+      if ((key === 'ArrowDown' || key === 'ArrowUp') && isInteractiveArrowContainer(event.target)) return
       if (key === 'j' || key === 'J' || key === 'ArrowDown') {
         event.preventDefault()
         const next = cur.items[Math.min(cur.items.length - 1, Math.max(0, index + 1))]
@@ -78,6 +89,15 @@ export function useInboxKeyboard(opts: {
       }
       const active = cur.selectedItem
       if (!active || cur.busy) return
+      if (
+        cur.tab === 'open' &&
+        /^[1-9]$/.test(key) &&
+        (!cur.narrow || cur.mobileDetail) &&
+        cur.onPickOption?.(Number(key) - 1)
+      ) {
+        event.preventDefault()
+        return
+      }
       if ((key === 'l' || key === 'L') && cur.tab === 'open' && active.actions.includes('snooze')) {
         event.preventDefault()
         cur.onSnooze(active)
@@ -91,14 +111,7 @@ export function useInboxKeyboard(opts: {
         }
         return
       }
-      if (key === 'Enter') {
-        const target = event.target
-        if (
-          target instanceof HTMLButtonElement ||
-          target instanceof HTMLAnchorElement ||
-          (target instanceof HTMLElement && target.closest('[role="radiogroup"], [role="combobox"]'))
-        )
-          return
+      if (key === 'Enter' && !isInteractiveControl(event.target)) {
         event.preventDefault()
         cur.onPrimary(active)
       }

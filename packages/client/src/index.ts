@@ -39,6 +39,7 @@ export {
 } from './artifacts-api'
 export type {
   ArtifactDetail,
+  ArtifactListItem,
   ArtifactShareVisibility,
   ArtifactVersionInfo,
   CreatedArtifactShare,
@@ -65,7 +66,9 @@ export type {
   FactoryNeedsYouKind,
   FactoryPendingQuestion,
   FactoryPublicStage,
+  FactoryReviewSummary,
   IssueStatus,
+  ReviewCheckCounts,
   ReviewVerdict,
   TaskPresentationView,
   ThreadFileStatus,

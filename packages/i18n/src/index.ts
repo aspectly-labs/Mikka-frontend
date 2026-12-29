@@ -25,7 +25,10 @@ void i18n.init({
   interpolation: { escapeValue: false },
   resources: {
     en: {
-      factory: { '{{count, number}} tool calls_one': '{{count, number}} tool call' },
+      factory: {
+        '{{count, number}} tool calls_one': '{{count, number}} tool call',
+        '{{count, number}} files_one': '{{count, number}} file',
+      },
       personal: { '{{count, number}} linked accounts_one': '{{count, number}} linked account' },
       auth: {
         'You will sign out of all {{count, number}} accounts on {{server}}._one':

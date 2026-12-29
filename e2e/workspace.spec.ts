@@ -411,6 +411,7 @@ async function mockWorkspace(
         },
       ],
       'agents.setThreadPullMergeWhenReady': auto ? { state: 'armed', outcome: null } : null,
+      'artifacts.listRunArtifacts': [],
     }
     return route.fulfill({ json: { version: 1, ok: true, result: responses[action] } })
   })
@@ -4148,10 +4149,12 @@ test('inbox reuses the reminder deadline after a lost response and clears rows a
   expect(posts[1]).toEqual(posts[0])
 })
 
-test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Approve plan, direct question reply, Done reopen, and English i18n', async ({
+test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done toggle, J/K & 1-2 keyboard nav, inline Approve plan, option decision reply, Done reopen, and English i18n', async ({
   page,
 }) => {
-  const { actions } = await mockWorkspace(page)
+  const { actions } = await mockWorkspace(page, true, undefined, {
+    prompt: 'Verify deployment checklist and select rollout branch.',
+  })
   const specTaskId = '00000000-0000-4000-8000-000000000081'
   const questionTaskId = '00000000-0000-4000-8000-000000000082'
   const questionId = '00000000-0000-4000-8000-000000000083'
@@ -4161,11 +4164,69 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   const originRunId = '00000000-0000-4000-8000-000000000086'
   const approveKeys: string[] = []
   const answerKeys: string[] = []
+  const answerTexts: string[] = []
   const reopenCalls: unknown[] = []
   let questionFetches = 0
   let specApproved = false
   let questionAnswered = false
   let doneReopened = false
+
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const body = route.request().postDataJSON() as { action?: string; args?: unknown[] } | null
+    if (body?.action === 'artifacts.listRunArtifacts') {
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: [
+            {
+              id: 'art-rollout-1',
+              kind: 'markdown',
+              title: 'rollout-plan.md',
+              latestVersion: 1,
+              runId: directoryId,
+              issueId: null,
+              botId: null,
+              authorName: 'Coordinator',
+              issueKey: null,
+              updatedAt: '2026-12-28T10:00:00Z',
+            },
+          ],
+        },
+      })
+    }
+    if (body?.action === 'artifacts.getArtifact') {
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: {
+            id: 'art-rollout-1',
+            kind: 'markdown',
+            title: 'rollout-plan.md',
+            latestVersion: 1,
+            runId: directoryId,
+            issueId: null,
+            versions: [
+              {
+                version: 1,
+                authorName: 'Coordinator',
+                authorColor: null,
+                authorShape: null,
+                createdAt: '2026-12-28T10:00:00Z',
+              },
+            ],
+          },
+        },
+      })
+    }
+    if (body?.action === 'artifacts.getArtifactText') {
+      return route.fulfill({
+        json: { version: 1, ok: true, result: '# Rollout Plan\n\nShip staged canary before full cutover.' },
+      })
+    }
+    return route.fallback()
+  })
 
   let failFirstFlowRead = true
   await page.route('**/mikka/api/factory/tasks/' + specTaskId + '/flow', async (route) => {
@@ -4232,10 +4293,26 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
                 runId: originRunId,
                 status: 'waiting_user',
                 type: 'decision',
-                originalText: 'Choose target branch?',
+                originalText: 'Choose target branch for release candidate.',
                 question: 'Choose target branch?',
                 header: 'Branch',
-                options: [{ label: 'main', description: 'Main branch', value: 'main' }],
+                options: [
+                  {
+                    label: 'main',
+                    description: 'Main branch',
+                    value: 'main',
+                    recommended: true,
+                    pros: ['Zero extra branch'],
+                    cons: ['Immediate rollout'],
+                  },
+                  {
+                    label: 'release',
+                    description: 'Release branch',
+                    value: 'release',
+                    pros: ['Extra soak time'],
+                    cons: ['Manual cherry-pick'],
+                  },
+                ],
                 multiSelect: false,
                 reference: {
                   questionId,
@@ -4258,6 +4335,7 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   await page.route('**/mikka/api/factory/questions/' + questionId, (route) => {
     const req = route.request()
     answerKeys.push(req.headers()['idempotency-key'])
+    answerTexts.push(String((req.postDataJSON() as { text?: string }).text ?? ''))
     expect(req.headers()['x-mikka-api-version']).toBe('1')
     questionAnswered = true
     return route.fulfill({
@@ -4365,6 +4443,7 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   await page.goto('/?view=inbox')
   const listPane = page.locator('[data-slot="inbox-list-pane"]')
   const detailPane = page.locator('[data-slot="inbox-detail"]')
+  const threadPane = page.locator('[data-slot="inbox-thread-panel"]')
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(3)
   await expect(listPane.locator('[data-slot="inbox-open-count"]')).toHaveText('3')
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
@@ -4380,6 +4459,17 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
   expect(questionFetches).toBe(0)
 
+  // Pane 3 renders Thread goal, Steps, Artifacts chip, and inline artifact viewer tab
+  await expect(threadPane).toBeVisible()
+  await expect(threadPane).toContainText('Verify deployment checklist and select rollout branch.')
+  await expect(threadPane.locator('[data-slot="inbox-thread-steps"]')).toContainText('需要你')
+  await threadPane.getByRole('button', { name: 'rollout-plan.md' }).click()
+  await expect(threadPane.locator('[data-slot="inbox-artifact-viewer"]')).toContainText(
+    'Ship staged canary before full cutover.',
+  )
+  await threadPane.getByRole('button', { name: '关闭 rollout-plan.md' }).click()
+  await expect(threadPane.locator('[data-slot="inbox-thread-summary"]')).toBeVisible()
+
   // B3: ArrowDown/ArrowUp inside focused radiogroup controls the Open/Done toggle instead of hijacking list selection
   const openRadio = listPane.getByRole('radio', { name: '待处理' })
   const doneRadio = listPane.getByRole('radio', { name: '已处理' })
@@ -4392,11 +4482,15 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
   await listPane.getByRole('heading', { name: '收件箱' }).click()
 
-  // Keyboard J/K moves calmly between rows without leaving Inbox
+  // Keyboard J/K moves calmly between rows without leaving Inbox; factory question promotes question text as heading
   await page.keyboard.press('j')
-  await expect(detailPane.getByRole('heading', { name: 'Clarification needed' })).toBeVisible()
   await expect.poll(() => questionFetches).toBe(1)
-  await expect(detailPane.getByText('Choose target branch?')).toBeVisible()
+  await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
+  await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('推荐')
+  await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('Zero extra branch')
+  await page.keyboard.press('2')
+  await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('Extra soak time')
+  await page.keyboard.press('1')
   await page.keyboard.press('k')
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
 
@@ -4407,7 +4501,7 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
     'ID: req_inbox_spec_503',
   )
   await page.keyboard.press('j')
-  await expect(detailPane.getByRole('heading', { name: 'Clarification needed' })).toBeVisible()
+  await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
   await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
   await page.keyboard.press('k')
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
@@ -4425,13 +4519,14 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   expect(approveKeys[1]).toBe(approveKeys[0])
   await expect(detailPane.locator('[data-slot="inbox-confirmation"]')).toContainText('已批准')
 
-  // Reset sub-filter to All -> first remaining item (Clarification needed) is selected & answered inline
+  // Reset sub-filter to All -> first remaining item (Clarification needed) is selected & answered via Send
   await listPane.getByLabel('按处理类型筛选').click()
   await page.getByRole('option', { name: '全部' }).click()
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(2)
-  await expect(detailPane.getByText('Choose target branch?')).toBeVisible()
-  await detailPane.getByRole('button', { name: 'main', exact: true }).click()
+  await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
+  await detailPane.getByRole('button', { name: '发送', exact: true }).click()
   await expect.poll(() => answerKeys.length).toBe(1)
+  expect(answerTexts).toEqual(['main'])
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(1)
   await expect(detailPane.getByRole('heading', { name: 'Quota paused worker' })).toBeVisible()
 
@@ -4441,7 +4536,7 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   await detailPane.getByRole('button', { name: '重新打开', exact: true }).click()
   await expect.poll(() => reopenCalls.length).toBe(1)
 
-  // Switch to English and verify zero leaked CJK in Inbox controls
+  // Switch to English and verify zero leaked CJK across all 3 Inbox panes
   await page.goto('/?view=settings')
   await page.getByLabel('语言', { exact: true }).click()
   await page.getByRole('option', { name: 'English' }).click()
@@ -4455,7 +4550,7 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
 
   // Direct jump via threadId skips agents.findThreadIssue RPC
   await detailPane.getByRole('button', { name: 'Open thread', exact: true }).click()
-  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await expect(page.getByText('Verify deployment checklist and select rollout branch.')).toBeVisible()
   expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
   expect(actions).not.toContain('agents.findThreadIssue')
 })

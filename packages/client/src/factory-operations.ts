@@ -220,7 +220,16 @@ export const factoryPendingQuestion = o({
   originalText: str,
   question: str,
   header: str,
-  options: a(o({ label: str, description: str, value: str })),
+  options: a(
+    o({
+      label: str,
+      description: str,
+      value: str,
+      recommended: opt(bool),
+      pros: opt(a(str)),
+      cons: opt(a(str)),
+    }),
+  ),
   multiSelect: bool,
   reference: factoryQuestionReference,
   createdAt: opt(str),

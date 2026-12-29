@@ -757,6 +757,61 @@ describe('Warp Factory questions', () => {
     ).rejects.toMatchObject({ status: 403, code: 'originRejected' })
     expect(send.mock.calls[0][1]?.headers).toMatchObject({ 'Idempotency-Key': 'idem-answer-1' })
   })
+
+  it('parses optional recommended, pros, and cons on question options and rejects malformed types', async () => {
+    const enriched = {
+      ...pending,
+      options: [
+        {
+          label: 'Kafka',
+          description: 'Durable log',
+          value: 'kafka',
+          recommended: true,
+          pros: ['Built-in replay', 'Handles bursts'],
+          cons: ['One more cluster'],
+        },
+        { label: 'SQS', description: 'Managed queue', value: 'sqs' },
+      ],
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ questions: [enriched] }))
+        .mockResolvedValueOnce(
+          Response.json({
+            questions: [
+              {
+                ...pending,
+                options: [{ label: 'Bad', description: '', value: 'bad', recommended: 'yes' }],
+              },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            questions: [
+              {
+                ...pending,
+                options: [{ label: 'Bad', description: '', value: 'bad', pros: [42] }],
+              },
+            ],
+          }),
+        ),
+    )
+    const parsed = await api.factoryPendingQuestions(IDS.task)
+    expect(parsed?.questions[0].options[0]).toEqual({
+      label: 'Kafka',
+      description: 'Durable log',
+      value: 'kafka',
+      recommended: true,
+      pros: ['Built-in replay', 'Handles bursts'],
+      cons: ['One more cluster'],
+    })
+    expect(parsed?.questions[0].options[1].recommended).toBeUndefined()
+    await expect(api.factoryPendingQuestions(IDS.task)).rejects.toThrow()
+    await expect(api.factoryPendingQuestions(IDS.task)).rejects.toThrow()
+  })
 })
 
 describe('Thread Files & Thread Machine', () => {

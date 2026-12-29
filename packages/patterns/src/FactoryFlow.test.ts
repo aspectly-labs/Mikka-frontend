@@ -58,9 +58,16 @@ import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from 
 import {
   factoryCompletionLabel,
   factoryStageLabel,
+  formatInboxChangesFact,
+  formatInboxChecksFact,
+  formatLongRelativeInboxTime,
+  formatQuestionAnswerSubmission,
   formatRelativeInboxTime,
+  formatShortInboxDate,
   formatWorkerDuration,
   inboxItemKey,
+  middleTruncate,
+  parseCsvPreview,
   projectBotDispatchedWork,
   projectWarpFactory,
   projectWorkerRuns,
@@ -72,6 +79,8 @@ import {
   workerDisplayName,
   workerSlug,
 } from './FactoryProjection'
+import { InboxKindGlyph } from './InboxDetailViews'
+import { ProgressRing } from './InboxThreadPanel'
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -1650,5 +1659,86 @@ describe('projectBotDispatchedWork', () => {
         factoryFlow: { stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' },
       }),
     ).toBeNull()
+  })
+})
+
+describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
+  it('renders role-specific icon inside ThreadStatusStrip instead of hardcoded Code2', async () => {
+    await i18n.changeLanguage('en')
+    const { Search } = await import('lucide-react')
+    const reviewStep = {
+      id: 'att-rev-icon',
+      position: 2,
+      runId: 'run-2',
+      stage: 'review' as const,
+      role: 'review' as const,
+      title: 'Review PR',
+      agentName: null,
+      harness: 'Claude Code',
+      model: 'claude-sonnet-4-6',
+      status: 'running',
+      tone: 'working' as const,
+      startedAt: '2026-12-28T10:00:00Z',
+      endedAt: null,
+      durationMs: 20_000,
+      artifacts: [],
+    }
+    const tree = ThreadStatusStrip({
+      stage: 'review',
+      stopping: false,
+      activeStep: reviewStep,
+      onSelectStep: vi.fn(),
+    }) as ElementNode
+    const foundIcons: unknown[] = []
+    const scan = (node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const child of node) scan(child)
+        return
+      }
+      const el = node as ElementNode
+      if (el.type === Search) foundIcons.push(el.type)
+      if (el.props?.children !== undefined) scan(el.props.children)
+    }
+    scan(tree)
+    expect(foundIcons).toContain(Search)
+  })
+
+  it('formats long relative time, short dates, review changes/checks facts, answer submissions, middle truncation, CSV preview, ProgressRing, and InboxKindGlyph', async () => {
+    const base = Date.parse('2026-12-28T12:00:00Z')
+    await i18n.changeLanguage('en')
+    expect(formatLongRelativeInboxTime('2026-12-28T11:59:50Z', 'en', base)).toBe('Just now')
+    expect(formatLongRelativeInboxTime('2026-12-28T11:56:00Z', 'en', base)).toBe('4 minutes ago')
+    expect(formatShortInboxDate('2026-12-28T09:00:00Z', 'en', base)).toBe('Today')
+    expect(formatShortInboxDate('2026-12-27T09:00:00Z', 'en', base)).toBe('Yesterday')
+    expect(formatInboxChangesFact({ changedFiles: 1, additions: 12, deletions: 4 }, 'en')).toBe(
+      '1 file · +12 / -4',
+    )
+    expect(formatInboxChangesFact({ changedFiles: 5, additions: 120, deletions: 18 }, 'en')).toBe(
+      '5 files · +120 / -18',
+    )
+    expect(formatInboxChecksFact({ passed: 4, failed: 1, pending: 0, skipped: 0 }, 'en')).toBe(
+      '1 failed · 4 passed',
+    )
+    expect(formatQuestionAnswerSubmission('Kafka', '')).toBe('Kafka')
+    expect(formatQuestionAnswerSubmission('Kafka', 'only for ingest')).toBe('Kafka – only for ingest')
+    expect(formatQuestionAnswerSubmission(undefined, 'Use Redis')).toBe('Use Redis')
+    expect(middleTruncate('short.md', 28)).toBe('short.md')
+    expect(middleTruncate('very-long-architecture-load-test-results.csv', 24)).toContain('…')
+    expect(parseCsvPreview('name,rps\n"Kafka, prod",20000\nSQS,5000\n')).toEqual([
+      ['name', 'rps'],
+      ['Kafka, prod', '20000'],
+      ['SQS', '5000'],
+    ])
+
+    const ring = ProgressRing({ value: 0.5 }) as ElementNode
+    expect(ring.type).toBe('svg')
+    expect(ring.props?.viewBox).toBe('0 0 14 14')
+
+    const { Check, Split } = await import('lucide-react')
+    const qGlyph = InboxKindGlyph({ kind: 'question' }) as ElementNode
+    expect((qGlyph.props?.children as ElementNode | undefined)?.type).toBe(Split)
+    const doneGlyph = InboxKindGlyph({ kind: 'answered_question' }) as ElementNode
+    expect((doneGlyph.props?.children as ElementNode | undefined)?.type).toBe(Check)
   })
 })

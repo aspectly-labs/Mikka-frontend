@@ -361,7 +361,7 @@ export function ThreadStatusStrip({
             aria-hidden="true"
             className="inline-flex size-4 shrink-0 items-center justify-center rounded bg-muted text-status-working"
           >
-            <Code2 />
+            {roleIcon(activeStep.role, activeStep.stage)}
           </span>
           <span className="truncate font-medium">{workerName}</span>
           <ChevronRight aria-hidden="true" />
