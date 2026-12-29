@@ -5,6 +5,7 @@ import {
   api,
   type ArtifactListItem,
   type Detail,
+  type FactoryApprovalEvidence,
   type FactoryFlowData,
   type FactoryPublicStage,
   type InboxItem,
@@ -22,9 +23,17 @@ import {
   formatShortInboxDate,
   middleTruncate,
   projectWarpFactory,
+  resolveDeliverableBinding,
+  resolveFactoryHandoff,
+  resolveInboxAttentionKind,
   resolveStageState,
 } from './FactoryProjection'
-import { ArtifactFileIcon, InlineArtifactViewer, ThreadPanelTabBar } from './InboxArtifactViewer'
+import {
+  ArtifactFileIcon,
+  InlineArtifactViewer,
+  ThreadPanelTabBar,
+  type InboxArtifact,
+} from './InboxArtifactViewer'
 
 type ThreadStep = {
   stage: FactoryPublicStage
@@ -143,16 +152,52 @@ function ThreadStepsSection({ steps }: { steps: ThreadStep[] }) {
   )
 }
 
+export function inboxReviewArtifacts(
+  artifacts: ArtifactListItem[],
+  item: InboxItem | null,
+  flow: FactoryFlowData | null | undefined,
+  approval: FactoryApprovalEvidence | null,
+  reportLabel: string,
+): InboxArtifact[] {
+  if (!item || resolveInboxAttentionKind(item) !== 'pr_review') return artifacts
+  const report = flow?.acceptance
+  // A report may belong to a different producer than the current thread. Never
+  // offer its mutable latest version through the ordinary thread list.
+  const thread = artifacts.filter((art) => art.id !== report?.artifactId && !art.acceptanceTaskId)
+  const handoff = resolveFactoryHandoff(flow, item)
+  if (
+    !report ||
+    handoff?.kind !== 'pr_review' ||
+    (!handoff.pullUrl && !resolveDeliverableBinding(handoff, approval))
+  )
+    return thread
+  return [
+    {
+      id: report.artifactId,
+      title: reportLabel + ' · v' + report.version,
+      kind: 'markdown',
+      review: {
+        taskId: handoff.taskId,
+        issueId: handoff.issueId,
+        runId: report.runId,
+        candidateId: report.candidateId,
+        version: report.version,
+      },
+    },
+    ...thread,
+  ]
+}
+
 function ThreadArtifactsSection({
   artifacts,
   error,
   onRetry,
   onOpenArtifact,
 }: {
-  artifacts: ArtifactListItem[]
+  artifacts: InboxArtifact[]
   error: unknown
   onRetry: () => void
-  onOpenArtifact: (art: ArtifactListItem) => void
+  onOpenArtifact: (art: InboxArtifact) => void
 }) {
   const { t } = useTranslation('shell')
   if (!artifacts.length && !error) return null
@@ -186,10 +231,10 @@ function ThreadSummaryTab(p: {
   threadError: unknown
   retryThread: () => void
   flowData: FactoryFlowData | null | undefined
-  artifacts: ArtifactListItem[]
+  artifacts: InboxArtifact[]
   artifactsError: unknown
   retryArtifacts: () => void
-  onOpenArtifact: (art: ArtifactListItem) => void
+  onOpenArtifact: (art: InboxArtifact) => void
   onOpenThread: (item: InboxItem) => void
 }) {
   const { t } = useTranslation('factory')
@@ -257,6 +302,7 @@ export function InboxThreadPanel(p: {
   threadError: unknown
   retryThread: () => void
   flowData: FactoryFlowData | null | undefined
+  approval: FactoryApprovalEvidence | null
   inline?: boolean
   onClosePanel?: () => void
   onOpenThread: (item: InboxItem) => void
@@ -271,7 +317,15 @@ export function InboxThreadPanel(p: {
     enabled: Boolean(p.runId),
     retry: false,
   })
-  const artifacts = artifactsQuery.isSuccess && artifactsQuery.isFetchedAfterMount ? artifactsQuery.data : []
+  const threadArtifacts =
+    artifactsQuery.isSuccess && artifactsQuery.isFetchedAfterMount ? artifactsQuery.data : []
+  const artifacts = inboxReviewArtifacts(
+    threadArtifacts,
+    p.tab === 'open' ? p.item : null,
+    p.flowData,
+    p.approval,
+    t('Acceptance report'),
+  )
   const byId = new Map(artifacts.map((art) => [art.id, art]))
   const openTabs = openIds.flatMap((id) => byId.get(id) ?? [])
   const activeArtifact = openTabs.find((art) => art.id === activeTabId) ?? null
@@ -308,7 +362,10 @@ export function InboxThreadPanel(p: {
           </div>
         ) : activeArtifact ? (
           <InlineArtifactViewer
-            key={JSON.stringify([activeArtifact.id, activeArtifact.latestVersion])}
+            key={JSON.stringify([
+              activeArtifact.id,
+              'review' in activeArtifact ? activeArtifact.review : activeArtifact.latestVersion,
+            ])}
             scope={p.scope}
             artifact={activeArtifact}
           />

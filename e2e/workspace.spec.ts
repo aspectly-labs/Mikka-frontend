@@ -6354,20 +6354,7 @@ test.describe('Inbox decisions', () => {
     expect(posts[2].key).not.toEqual(posts[0].key)
   })
 
-  test('only bound deliverable evidence permits acceptance and a merge in progress is never acceptance', async ({
-    page,
-  }) => {
-    const report = {
-      ...task('04', 'Evidence report'),
-      factoryStage: 'handoff',
-      attentionKind: 'pr_review',
-      needsYouKind: 'pr_review',
-    }
-    let refresh!: () => void
-    const detail = await setup(page, [report], (notify) => {
-      refresh = notify
-    })
-    await mockInboxArtifacts(page)
+  function approvalEvidence(report: ReturnType<typeof task>) {
     const binding = {
       taskId: report.factoryTaskId,
       issueId: report.id,
@@ -6375,7 +6362,7 @@ test.describe('Inbox decisions', () => {
       candidateId: crypto.randomUUID(),
       revision: 2,
     }
-    const evidence = {
+    return {
       binding,
       evidenceDigest: 'a'.repeat(64),
       evidence: [],
@@ -6390,6 +6377,137 @@ test.describe('Inbox decisions', () => {
         artifacts: [],
       },
     }
+  }
+
+  test('Inbox pins a repaired acceptance report to the reviewed version and keeps other thread artifacts separate', async ({
+    page,
+  }) => {
+    const report = {
+      ...task('21', 'Review delivery'),
+      factoryStage: 'handoff',
+      attentionKind: 'pr_review',
+      needsYouKind: 'pr_review',
+    }
+    let refresh!: () => void
+    const detail = await setup(page, [report], (notify) => {
+      refresh = notify
+    })
+    const state = await mockInboxArtifacts(page)
+    const evidence = approvalEvidence(report)
+    const acceptance = {
+      runId: crypto.randomUUID(),
+      artifactId: crypto.randomUUID(),
+      candidateId: evidence.binding.candidateId,
+      version: 2,
+      counts: {},
+      media: [],
+    }
+    const document = {
+      ...state.items[0],
+      id: acceptance.artifactId,
+      title: 'Newer candidate.md',
+      latestVersion: 3,
+      acceptanceTaskId: report.factoryTaskId,
+    }
+    // Repairs reuse the original producer's artifact while changing the flow's producer.
+    state.items.push(document)
+    await page.route('**/mikka/api/factory/tasks/' + report.factoryTaskId + '/flow', (route) =>
+      route.fulfill({
+        json: {
+          version: 2,
+          id: report.factoryTaskId,
+          issueId: report.id,
+          threadId: report.threadId,
+          botId: bot.id,
+          revision: report.factoryRevision,
+          stage: report.factoryStage,
+          stages: ['triage', 'handoff'],
+          needsYou: { kind: report.attentionKind, since: now },
+          workStatus: report.workStatus,
+          review: null,
+          acceptance,
+          pullRequest: null,
+        },
+      }),
+    )
+    await page.route('**/mikka/api/factory/tasks/' + report.factoryTaskId + '/approval', (route) =>
+      route.fulfill({
+        json: {
+          ...evidence,
+          manifest: { ...evidence.manifest, candidate: { ...evidence.manifest.candidate, kind: 'report' } },
+        },
+      }),
+    )
+    let versions = [1, 2, 3]
+    const reads: number[] = []
+    await page.route('**/mikka/api/rpc', (route) => {
+      const { action, args } = route.request().postDataJSON()
+      if (args?.[0] !== document.id) return route.fallback()
+      if (action === 'artifacts.getArtifactText') reads.push(args[1])
+      if (action !== 'artifacts.getArtifact') return route.fallback()
+      const result = {
+        ...document,
+        issueId: report.id,
+        versions: versions.map((version) => ({
+          version,
+          createdAt: now,
+          authorName: bot.name,
+          authorColor: null,
+          authorShape: null,
+        })),
+      }
+      return route.fulfill({ json: { version: 1, ok: true, result } })
+    })
+    await page.goto('/?view=inbox')
+    const accept = detail.getByRole('button', { name: 'Accept', exact: true })
+    await expect(accept).toBeEnabled()
+    const panel = page.locator('[data-slot="inbox-thread-panel"]')
+    const viewer = panel.locator('[data-slot="inbox-artifact-viewer"]')
+    const chip = panel.getByRole('button', { name: 'Acceptance report · v2', exact: true })
+    await expect(chip).toBeVisible()
+    await expect(panel).not.toContainText(document.title)
+    await panel.getByRole('button', { name: 'original.md', exact: true }).click()
+    await expect(viewer).toContainText('Evidence for original v1')
+    await panel.getByRole('button', { name: report.title, exact: true }).click()
+    await chip.click()
+    const reviewed = 'Evidence for ' + document.id + ' v2'
+    await expect(viewer).toContainText(reviewed)
+    await expect(viewer).not.toContainText(document.title)
+    versions = [1, 3]
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await expect(viewer).toContainText('The version for review is unavailable.')
+    await expect(viewer).not.toContainText(reviewed)
+    versions = [1, 2, 3]
+    await viewer.getByRole('button', { name: 'Retry' }).click()
+    await expect(viewer).toContainText(reviewed)
+    expect(new Set(reads)).toEqual(new Set([2]))
+    evidence.binding.candidateId = crypto.randomUUID()
+    evidence.manifest.candidateId = evidence.binding.candidateId
+    refresh()
+    await expect(detail.getByText('Review unavailable')).toBeVisible()
+    await expect(accept).toHaveCount(0)
+    await expect(viewer).toHaveCount(0)
+    await expect(chip).toHaveCount(0)
+    await expect(panel).not.toContainText(document.title)
+    await expect(panel.getByRole('button', { name: 'original.md', exact: true })).toBeVisible()
+  })
+
+  test('only bound deliverable evidence permits acceptance and a merge in progress is never acceptance', async ({
+    page,
+  }) => {
+    const report = {
+      ...task('04', 'Evidence report'),
+      factoryStage: 'handoff',
+      attentionKind: 'pr_review',
+      needsYouKind: 'pr_review',
+    }
+    let refresh!: () => void
+    const detail = await setup(page, [report], (notify) => {
+      refresh = notify
+    })
+    await mockInboxArtifacts(page)
+    const evidence = approvalEvidence(report)
+    const { binding } = evidence
     let kind: string | undefined
     const writes: string[] = []
     await page.route('**/mikka/api/factory/tasks/' + report.factoryTaskId + '/approval', async (route) => {

@@ -28,6 +28,15 @@ const CODE_EXTENSIONS = new Set([
 const SHEET_EXTENSIONS = new Set(['csv', 'tsv', 'xls', 'xlsx'])
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'])
 
+export type InboxArtifact =
+  | ArtifactListItem
+  | {
+      id: string
+      title: string
+      kind: 'markdown'
+      review: { taskId: string; issueId: string; runId: string; candidateId: string; version: number }
+    }
+
 function fileExtension(name: string): string {
   const dot = name.lastIndexOf('.')
   return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
@@ -72,7 +81,7 @@ export function ThreadPanelTabBar({
   onClosePanel,
 }: {
   threadTitle: string
-  openTabs: ArtifactListItem[]
+  openTabs: InboxArtifact[]
   activeTabId: string
   onSelectTab: (id: string) => void
   onCloseTab: (id: string) => void
@@ -171,7 +180,23 @@ function ArtifactCsvTable({ title, rows }: { title: string; rows: string[][] }) 
   )
 }
 
-export function InlineArtifactViewer({ scope, artifact }: { scope: string; artifact: ArtifactListItem }) {
+function previewVersion(artifact: InboxArtifact, detail: ArtifactDetail) {
+  if (!('review' in artifact)) return { version: detail.latestVersion, createdAt: artifact.updatedAt }
+  const { taskId, issueId, runId, version } = artifact.review
+  // Factory repairs append versions to the same task's report. The artifact's
+  // creator stays on the first producer, while the flow identifies this version's producer.
+  const repaired = version > 1 && detail.acceptanceTaskId === taskId
+  if (
+    detail.id !== artifact.id ||
+    (detail.issueId && detail.issueId !== issueId) ||
+    (detail.acceptanceTaskId && detail.acceptanceTaskId !== taskId) ||
+    (detail.runId !== runId && !repaired)
+  )
+    return null
+  return detail.versions.find((entry) => entry.version === version) ?? null
+}
+
+export function InlineArtifactViewer({ scope, artifact }: { scope: string; artifact: InboxArtifact }) {
   const { t, i18n } = useTranslation(['factory', 'inspector', 'common'])
   const detailQuery = useQuery({
     queryKey: [scope, 'artifact', artifact.id],
@@ -179,7 +204,8 @@ export function InlineArtifactViewer({ scope, artifact }: { scope: string; artif
     retry: false,
   })
   const detail = detailQuery.isSuccess && detailQuery.isFetchedAfterMount ? detailQuery.data : undefined
-  const version = detail?.kind === 'markdown' ? detail.latestVersion : null
+  const preview = detail && previewVersion(artifact, detail)
+  const version = detail?.kind === 'markdown' ? (preview?.version ?? null) : null
   const textQuery = useQuery({
     queryKey: [scope, 'artifactText', artifact.id, version],
     queryFn: ({ signal }) => api.getArtifactText(artifact.id, version!, signal),
@@ -193,27 +219,35 @@ export function InlineArtifactViewer({ scope, artifact }: { scope: string; artif
   let body
   if (read.error) {
     body = <Notice error={toArtifactNoticeError(read.error)} retry={retry} />
-  } else if (detail === null || (version !== null && text === null)) {
+  } else if (preview === null || (version !== null && text === null)) {
     body = (
       <div className="flex flex-wrap items-center gap-2">
         <p role="status" className="text-xs text-muted-foreground">
           {detail === null
             ? t('Artifact not found or inaccessible.', { ns: 'inspector' })
-            : t('No preview available.')}
+            : preview === null
+              ? t('The version for review is unavailable.')
+              : t('No preview available.')}
         </p>
         <Button disabled={read.isFetching} onClick={retry}>
           {t('Retry', { ns: 'common' })}
         </Button>
       </div>
     )
-  } else if (!detail || (version !== null && text === undefined)) {
+  } else if (!detail || !preview || (version !== null && text === undefined)) {
     body = (
       <p role="status" className="text-xs text-muted-foreground">
         {t('Loading artifact…')}
       </p>
     )
   } else {
-    body = renderArtifact(detail, text, formatShortInboxDate(artifact.updatedAt, i18n.language))
+    body = renderArtifact(
+      detail,
+      text,
+      'review' in artifact ? t('Acceptance report') : detail.title,
+      preview.version,
+      formatShortInboxDate(preview.createdAt, i18n.language),
+    )
   }
   return (
     <div data-slot="inbox-artifact-viewer" className="flex flex-col">
@@ -222,8 +256,13 @@ export function InlineArtifactViewer({ scope, artifact }: { scope: string; artif
   )
 }
 
-function renderArtifact(detail: ArtifactDetail, text: string | null | undefined, updatedAt: string) {
-  const { title: artifactTitle, latestVersion: version } = detail
+function renderArtifact(
+  detail: ArtifactDetail,
+  text: string | null | undefined,
+  artifactTitle: string,
+  version: number,
+  updatedAt: string,
+) {
   const ext = fileExtension(artifactTitle)
   const isSheet = SHEET_EXTENSIONS.has(ext)
   const isCode = CODE_EXTENSIONS.has(ext)
@@ -246,7 +285,7 @@ function renderArtifact(detail: ArtifactDetail, text: string | null | undefined,
       </header>
       {detail.kind === 'html' && (
         <ArtifactHtmlPreview
-          title={detail.title}
+          title={artifactTitle}
           frameUrl={safeArtifactFrameUrl(detail.id, version)}
           downloadUrl={safeArtifactDownloadUrl(detail.id, version)}
         />

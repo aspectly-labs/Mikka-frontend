@@ -64,6 +64,7 @@ function InboxThreadPanelSlot({
       threadError={threadQuery.error}
       retryThread={() => void threadQuery.refetch()}
       flowData={flow}
+      approval={approval.isSuccess ? approval.data : null}
       inline={!c.compactPanel}
       onClosePanel={c.compactPanel ? undefined : c.closePanel}
       onOpenThread={(item) => {

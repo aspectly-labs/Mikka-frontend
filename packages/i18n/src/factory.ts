@@ -154,6 +154,7 @@ export const factory = {
   '{{count, number}} failed': '{{count, number}} 项失败',
   '{{count, number}} pending': '{{count, number}} 项进行中',
   'No preview available.': '暂无可预览内容。',
+  'The version for review is unavailable.': '暂时无法查看待审阅的版本。',
   'Loading artifact…': '正在加载产物…',
   Answered: '已回答',
   'Just now': '刚刚',

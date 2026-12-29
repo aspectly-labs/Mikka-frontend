@@ -3,9 +3,12 @@ import { i18n } from '@mikka/i18n'
 import { Button } from '@mikka/ui'
 import {
   ApiError,
+  artifactDownloadUrl,
+  artifactFrameUrl,
   type Account,
   type ArtifactDetail,
   type ArtifactListItem,
+  type FactoryFlowData,
   type InboxItem,
 } from '@mikka/client'
 
@@ -19,6 +22,7 @@ type QueryMockResult = {
 }
 
 const queryStates = new Map<string, QueryMockResult>()
+const reads = new Map<string, { queryKey: readonly unknown[]; enabled?: boolean }>()
 
 vi.mock('react-i18next', () => ({
   useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
@@ -33,6 +37,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
     ...actual,
     useQuery: (opts: { queryKey: readonly unknown[]; enabled?: boolean }) => {
       const key = String(opts.queryKey[1] ?? '')
+      reads.set(key, opts)
       const hit = queryStates.get(key)
       if (hit) return { isFetchedAfterMount: true, isSuccess: !hit.isPending && !hit.error, ...hit }
       // Mirror TanStack Query v5 disabled-query state: isPending is true while isLoading is false
@@ -46,9 +51,10 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 
 import { Notice } from './controls'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
-import { inboxCompletionLabel, resolveInboxAttentionKind } from './inboxProjection'
-import { InlineArtifactViewer } from './InboxArtifactViewer'
+import { formatShortInboxDate, inboxCompletionLabel, resolveInboxAttentionKind } from './inboxProjection'
+import { InlineArtifactViewer, type InboxArtifact } from './InboxArtifactViewer'
 import { InboxDetailPane } from './InboxDetailPane'
+import { inboxReviewArtifacts } from './InboxThreadPanel'
 
 type ElementNode = {
   type: unknown
@@ -170,6 +176,144 @@ function baseDetailProps(
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   queryStates.clear()
+  reads.clear()
+})
+
+describe('Inbox acceptance report', () => {
+  const review = { taskId: 'task', issueId: 'issue', candidateId: 'candidate', runId: 'producer', version: 2 }
+  const artifact = {
+    id: 'report',
+    title: 'Acceptance report · v2',
+    kind: 'markdown',
+    review,
+  } satisfies InboxArtifact
+  const detail: ArtifactDetail = {
+    ...HTML_DETAIL,
+    id: artifact.id,
+    kind: 'markdown',
+    title: 'Newer candidate.md',
+    latestVersion: 3,
+    acceptanceTaskId: review.taskId,
+    issueId: review.issueId,
+    runId: 'first-producer',
+    versions: [1, 2, 3].map((version) => ({
+      ...HTML_DETAIL.versions[0],
+      version,
+      createdAt: '2025-01-0' + version + 'T12:00:00Z',
+    })),
+  }
+  const state = { isPending: false, isLoading: false, refetch: vi.fn() }
+
+  it('offers a PR report outside the thread list only while the current review matches', () => {
+    const item: InboxItem = {
+      id: review.issueId,
+      type: 'task',
+      title: 'Review changes',
+      source: 'agent',
+      runId: 'reviewer',
+      factoryTaskId: review.taskId,
+      factoryRevision: 2,
+      factoryStage: 'handoff',
+      attentionKind: 'pr_review',
+      reason: 'review',
+      snoozedUntil: null,
+      actions: ['open'],
+    }
+    const flow: FactoryFlowData = {
+      version: 2,
+      id: review.taskId,
+      issueId: review.issueId,
+      revision: 2,
+      stage: 'handoff',
+      stages: ['triage', 'handoff'],
+      needsYou: { kind: 'pr_review', since: HTML_ARTIFACT.updatedAt },
+      workStatus: 'needs_you',
+      pullRequest: { url: 'https://github.com/example/repo/pull/31', state: 'open' },
+      review: {
+        currentCandidateReviewed: true,
+        verdict: 'passed',
+        candidateId: review.candidateId,
+        summary: null,
+      },
+      acceptance: {
+        artifactId: artifact.id,
+        runId: review.runId,
+        candidateId: review.candidateId,
+        version: review.version,
+        counts: {},
+        media: [],
+      },
+    }
+    const other = { ...HTML_ARTIFACT, runId: item.runId }
+    const listedReport = { ...other, id: artifact.id, acceptanceTaskId: review.taskId }
+    const list = (data: FactoryFlowData | null, artifacts: ArtifactListItem[]) =>
+      inboxReviewArtifacts(artifacts, item, data, null, 'Acceptance report')
+    expect(list(flow, [other])).toEqual([artifact, other])
+    expect(list(flow, [other, listedReport])).toEqual([artifact, other])
+    const mismatch = { ...flow, review: { ...flow.review!, candidateId: 'previous' } }
+    expect(list(mismatch, [other, listedReport])).toEqual([other])
+    expect(list(null, [other, listedReport])).toEqual([other])
+    expect(list({ ...flow, pullRequest: null }, [other, listedReport])).toEqual([other])
+  })
+
+  it('shows the reviewed version and its own date after a repair, even if a newer version exists', () => {
+    queryStates.set('artifact', { ...state, data: detail })
+    queryStates.set('artifactText', { ...state, data: 'Reviewed content' })
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact })
+    expect(reads.get('artifactText')).toMatchObject({
+      queryKey: ['ws-1', 'artifactText', 'report', 2],
+      enabled: true,
+    })
+    expect(collectText(tree)).toContain(
+      'Acceptance reportv2 · ' + formatShortInboxDate(detail.versions[1].createdAt, 'en'),
+    )
+    expect(collectText(tree)).toContain('Reviewed content')
+    expect(collectText(tree)).not.toContain('Newer candidate')
+  })
+
+  it('uses the reviewed version for HTML frame and download URLs too', () => {
+    queryStates.set('artifact', { ...state, data: { ...detail, kind: 'html' } })
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact })
+    const frames: ElementNode[] = []
+    expandAndWalk(tree, (el) => {
+      if (el.type === ArtifactHtmlPreview) frames.push(el)
+    })
+    expect(frames).toHaveLength(1)
+    expect(frames[0].props).toMatchObject({
+      frameUrl: artifactFrameUrl(artifact.id, review.version),
+      downloadUrl: artifactDownloadUrl(artifact.id, review.version),
+    })
+    expect(reads.get('artifactText')?.enabled).toBe(false)
+  })
+
+  it.each([
+    ['missing version', { versions: [detail.versions[2]] }],
+    ['different artifact', { id: 'foreign' }],
+    ['different issue', { issueId: 'foreign' }],
+    ['different task', { acceptanceTaskId: 'foreign' }],
+    ['unrelated producer', { acceptanceTaskId: null }],
+  ] as const)('never substitutes a newer preview for a %s', (_, change) => {
+    const retry = vi.fn()
+    queryStates.set('artifact', { ...state, data: { ...detail, ...change }, refetch: retry })
+    queryStates.set('artifactText', { ...state, data: 'Stale cached text' })
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact })
+    expect(reads.get('artifactText')?.enabled).toBe(false)
+    expect(collectText(tree)).toContain('The version for review is unavailable.')
+    expect(collectText(tree)).not.toContain('Stale cached text')
+    expandAndWalk(tree, (el) => {
+      if (el.type === Button && collectText(el) === 'Retry' && typeof el.props?.onClick === 'function')
+        el.props.onClick()
+    })
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
+  it('requires the first report version to come from its original producer', () => {
+    queryStates.set('artifact', { ...state, data: detail })
+    const first = { ...artifact, review: { ...review, version: 1 } }
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact: first })
+    expect(collectText(tree)).toContain('The version for review is unavailable.')
+    expect(reads.get('artifactText')?.enabled).toBe(false)
+  })
 })
 
 describe('Inbox error and loading boundaries (B1 / B2)', () => {
