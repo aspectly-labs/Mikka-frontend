@@ -9,15 +9,16 @@
     "check": "tsc"
   },
   "dependencies": {
-    "@mikka/ui": "workspace:*",
     "@mikka/client": "workspace:*",
-    "lucide-react": "1.60.0",
-    "react-markdown": "10.1.0",
+    "@mikka/i18n": "workspace:*",
+    "@mikka/ui": "workspace:*",
     "@tanstack/react-query": "5.90.21",
     "@tanstack/react-router": "1.159.5",
-    "@mikka/i18n": "workspace:*",
+    "@xyflow/react": "13.1.0",
+    "i18next": "27.2.17",
+    "lucide-react": "1.60.0",
     "react-i18next": "18.0.5",
-    "i18next": "27.2.17"
+    "react-markdown": "10.1.0"
   },
   "peerDependencies": {
     "react": "^19.2.0",

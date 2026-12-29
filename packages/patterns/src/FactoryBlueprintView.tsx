@@ -1,227 +1,17 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import {
-  api,
-  type BlueprintGate,
-  type BlueprintScope,
-  type BlueprintStage,
-  type BlueprintStageCounts,
-  type FactoryBlueprint,
-  type FactoryWorker,
-} from '@mikka/client'
+import { api, type FactoryBlueprint } from '@mikka/client'
 import { Button, Picker, SegmentedControl, SplitView } from '@mikka/ui'
-import { ArrowRight, Bot, Check, ChevronDown, Copy, ShieldCheck, Workflow } from 'lucide-react'
-import {
-  BlueprintInspector,
-  blueprintGateLabel,
-  blueprintStageName,
-  resolveStageWorker,
-  StageCountChips,
-} from './BlueprintInspector'
+import { Check, ChevronDown, Copy, Workflow } from 'lucide-react'
+import { BlueprintCanvas } from './BlueprintCanvas'
+import { BlueprintInspector } from './BlueprintInspector'
+import { collectBlueprintLayout, collectBlueprintTransitions } from './BlueprintLayout'
+import { blueprintStageName } from './blueprintMeta'
 import { Notice, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
 
-export type BlueprintTopNode =
-  | { kind: 'stage'; stage: BlueprintStage }
-  | { kind: 'scope'; scope: BlueprintScope; stages: BlueprintStage[] }
-
-export type BlueprintLayout = {
-  allStages: BlueprintStage[]
-  stageById: Map<string, BlueprintStage>
-  stageScopeName: Map<string, string>
-  scopeEntries: Map<string, string>
-  gateById: Map<string, BlueprintGate>
-  topNodes: BlueprintTopNode[]
-}
-
-export function collectBlueprintLayout(blueprint: FactoryBlueprint): BlueprintLayout {
-  const stageById = new Map(blueprint.stages.map((s) => [s.id, s]))
-  const gateById = new Map(blueprint.gates.map((g) => [g.id, g]))
-  const scopeById = new Map(blueprint.scopes.map((sc) => [sc.id, sc]))
-  const scopeEntries = new Map(blueprint.scopes.map((sc) => [sc.id, sc.entry]))
-  const stageScopeName = new Map<string, string>()
-  const scopeStagesMap = new Map<string, BlueprintStage[]>()
-  for (const scope of blueprint.scopes) {
-    const nested = scope.stageIds.map((id) => stageById.get(id)).filter((s): s is BlueprintStage => !!s)
-    for (const s of nested) stageScopeName.set(s.id, scope.name)
-    scopeStagesMap.set(scope.id, nested)
-  }
-
-  const topNodes: BlueprintTopNode[] = []
-  const visited = new Set<string>()
-  const queue = [blueprint.entry]
-  const pushTop = (id: string) => {
-    if (!id || id === 'completed' || visited.has(id)) return
-    const scope = scopeById.get(id)
-    if (scope) {
-      visited.add(id)
-      const stages = scopeStagesMap.get(id) ?? []
-      topNodes.push({ kind: 'scope', scope, stages })
-      for (const tr of scope.to) queue.push(tr.to)
-      for (const s of stages) for (const tr of s.to) if (!stageScopeName.has(tr.to)) queue.push(tr.to)
-      return
-    }
-    const stage = stageById.get(id)
-    if (stage && !stageScopeName.has(stage.id)) {
-      visited.add(id)
-      topNodes.push({ kind: 'stage', stage })
-      for (const tr of stage.to) queue.push(tr.to)
-    }
-  }
-  while (queue.length) pushTop(queue.shift()!)
-  for (const stage of blueprint.stages) if (!stageScopeName.has(stage.id)) pushTop(stage.id)
-  for (const scope of blueprint.scopes) pushTop(scope.id)
-
-  return { allStages: blueprint.stages, stageById, stageScopeName, scopeEntries, gateById, topNodes }
-}
-
-function StageCard({
-  stage,
-  selected,
-  counts,
-  gate,
-  worker,
-  onSelect,
-}: {
-  stage: BlueprintStage
-  selected: boolean
-  counts?: BlueprintStageCounts
-  gate?: BlueprintGate
-  worker?: FactoryWorker
-  onSelect: () => void
-}) {
-  const { t } = useTranslation('factory')
-  const targets = [...new Set(stage.to.map((tr) => tr.to))]
-  const targetSpans = targets.map((to) => (
-    <span key={to} className="inline-flex items-center gap-1">
-      <ArrowRight aria-hidden="true" />
-      <span className="font-mono">{to}</span>
-    </span>
-  ))
-  const inner = (
-    <Button variant="row" aria-pressed={selected} onClick={onSelect}>
-      <span className="flex flex-col items-start gap-1 py-2 text-left">
-        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
-          <span>{blueprintStageName(stage, t)}</span>
-          {stage.gate && (
-            <span
-              title={blueprintGateLabel(gate, stage.gate, t)}
-              className="inline-flex items-center text-status-attention"
-            >
-              <ShieldCheck aria-hidden="true" />
-            </span>
-          )}
-        </span>
-        <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-foreground">
-          {worker &&
-            (selected ? (
-              <span className="inline-flex items-center gap-1 rounded-md bg-card px-1.5 py-0.5 text-foreground">
-                <Bot aria-hidden="true" />
-                <span>{worker.name}</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">
-                <Bot aria-hidden="true" />
-                <span>{worker.name}</span>
-              </span>
-            ))}
-          <StageCountChips counts={counts} elevated={selected} />
-        </span>
-        {targets.length > 0 &&
-          (selected ? (
-            <span className="inline-flex flex-wrap items-center gap-1 text-xs text-foreground">
-              {targetSpans}
-            </span>
-          ) : (
-            <span className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-              {targetSpans}
-            </span>
-          ))}
-      </span>
-    </Button>
-  )
-  return selected ? (
-    <div
-      data-slot="blueprint-stage-card"
-      data-stage-id={stage.id}
-      data-selected="true"
-      className="flex flex-col overflow-hidden rounded-xl border border-status-working bg-card shadow-sm"
-    >
-      {inner}
-    </div>
-  ) : (
-    <div
-      data-slot="blueprint-stage-card"
-      data-stage-id={stage.id}
-      className="flex flex-col overflow-hidden rounded-xl border bg-card"
-    >
-      {inner}
-    </div>
-  )
-}
-
-function BlueprintDiagram({
-  layout,
-  selectedStageId,
-  stageCounts,
-  workers,
-  onSelectStage,
-}: {
-  layout: BlueprintLayout
-  selectedStageId: string
-  stageCounts: Record<string, BlueprintStageCounts>
-  workers: FactoryWorker[]
-  onSelectStage: (id: string) => void
-}) {
-  const { t } = useTranslation('factory')
-  const card = (stage: BlueprintStage) => (
-    <StageCard
-      key={stage.id}
-      stage={stage}
-      selected={selectedStageId === stage.id}
-      counts={stageCounts[stage.id]}
-      gate={stage.gate ? layout.gateById.get(stage.gate) : undefined}
-      worker={resolveStageWorker(stage, workers)}
-      onSelect={() => onSelectStage(stage.id)}
-    />
-  )
-  return (
-    <div data-slot="blueprint-diagram" className="mx-auto flex max-w-5xl flex-col items-start gap-2 pb-4">
-      {layout.topNodes.map((node, index) => (
-        <div
-          key={node.kind === 'stage' ? node.stage.id : node.scope.id}
-          className="flex w-full flex-col items-start gap-2"
-        >
-          {index > 0 && (
-            <span aria-hidden="true" className="px-4 text-sm text-muted-foreground">
-              ↓
-            </span>
-          )}
-          {node.kind === 'stage' ? (
-            card(node.stage)
-          ) : (
-            <section
-              data-slot="blueprint-scope"
-              aria-label={node.scope.name}
-              className="flex w-full flex-col gap-3 rounded-xl border bg-muted p-4"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-foreground">{node.scope.name}</span>
-                <span className="rounded-md bg-card px-2 py-0.5 font-mono text-xs text-muted-foreground">
-                  {t('Scope')}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {node.stages.map((stage) => card(stage))}
-              </div>
-            </section>
-          )}
-        </div>
-      ))}
-    </div>
-  )
-}
+export { collectBlueprintLayout, type BlueprintLayout, type BlueprintTopNode } from './BlueprintLayout'
 
 function BlueprintDefinition({ blueprint }: { blueprint: FactoryBlueprint }) {
   const { t } = useTranslation('factory')
@@ -303,13 +93,18 @@ function BlueprintHeader({
   )
 }
 
-function HumanReviewBar({ count, onOpenInbox }: { count: number; onOpenInbox: () => void }) {
+function HumanReviewBar({
+  count,
+  onOpenInbox,
+  floating,
+}: {
+  count: number
+  onOpenInbox: () => void
+  floating?: boolean
+}) {
   const { t } = useTranslation('factory')
-  return (
-    <footer
-      data-slot="blueprint-human-review-bar"
-      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-2"
-    >
+  const content = (
+    <>
       <div className="flex items-center gap-2">
         {count > 0 ? (
           <>
@@ -330,6 +125,21 @@ function HumanReviewBar({ count, onOpenInbox }: { count: number; onOpenInbox: ()
       <Button variant={count > 0 ? 'primary' : 'outline'} onClick={onOpenInbox}>
         {t('Open Inbox')}
       </Button>
+    </>
+  )
+  return floating ? (
+    <div
+      data-slot="blueprint-human-review-bar"
+      className="flex flex-wrap items-center gap-2.5 rounded-xl border bg-card px-2.5 py-1.5 shadow-sm"
+    >
+      {content}
+    </div>
+  ) : (
+    <footer
+      data-slot="blueprint-human-review-bar"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-2"
+    >
+      {content}
     </footer>
   )
 }
@@ -339,6 +149,39 @@ export type FactoryBlueprintViewProps = {
   workspaceId: string
   open: OpenView
   openWorkers: () => void
+}
+
+function BlueprintStatusPane({
+  isError,
+  isPending,
+  error,
+  retry,
+}: {
+  isError: boolean
+  isPending: boolean
+  error: unknown
+  retry: () => void
+}) {
+  const { t } = useTranslation('factory')
+  if (isError)
+    return (
+      <div className="p-4">
+        <Notice error={error} retry={retry} />
+      </div>
+    )
+  if (isPending)
+    return (
+      <div className="flex flex-1 items-center justify-center p-4">
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('Loading…', { ns: 'common' })}
+        </p>
+      </div>
+    )
+  return (
+    <div className="flex flex-1 items-center justify-center p-4">
+      <p className="text-sm text-muted-foreground">{t('No linked Factory')}</p>
+    </div>
+  )
 }
 
 export default function FactoryBlueprintView({
@@ -351,6 +194,12 @@ export default function FactoryBlueprintView({
   const [mode, setMode] = useState<'diagram' | 'definition'>('diagram')
   const [selectedBlueprintId, setSelectedBlueprintId] = useState<string | null>(null)
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null)
+  const [fitRequest, setFitRequest] = useState(0)
+
+  const handleInspectorSelect = (stageId: string | null) => {
+    setSelectedStageId(stageId)
+    if (stageId === null) setFitRequest((n) => n + 1)
+  }
 
   const blueprintsQuery = useQuery({
     queryKey: [scope, 'factoryBlueprints', workspaceId],
@@ -365,14 +214,15 @@ export default function FactoryBlueprintView({
   const blueprints = data?.blueprints ?? []
   const blueprint =
     blueprints.find((b) => b.id === (selectedBlueprintId ?? data?.activeBlueprintId)) ?? blueprints[0] ?? null
-  const layout = blueprint ? collectBlueprintLayout(blueprint) : null
-  const selectedStage =
-    (selectedStageId && layout?.stageById.get(selectedStageId)) ||
-    (blueprint && layout?.stageById.get(blueprint.entry)) ||
-    layout?.allStages[0] ||
-    null
-  const stageNames = new Map((layout?.allStages ?? []).map((s) => [s.id, blueprintStageName(s, t)] as const))
+  const layout = useMemo(() => (blueprint ? collectBlueprintLayout(blueprint) : null), [blueprint])
+  const selectedStage = selectedStageId && layout ? (layout.stageById.get(selectedStageId) ?? null) : null
+  const stageNames = useMemo(
+    () => new Map((layout?.allStages ?? []).map((s) => [s.id, blueprintStageName(s, t)] as const)),
+    [layout, t],
+  )
+  const transitions = useMemo(() => (layout ? collectBlueprintTransitions(layout) : []), [layout])
   const workers = workersQuery.data?.workers ?? []
+  const reviewCount = data?.humanReviewCount ?? 0
 
   return (
     <div data-slot="factory-blueprint-view" className="flex h-full min-h-0 flex-col bg-background">
@@ -386,20 +236,13 @@ export default function FactoryBlueprintView({
         }}
         onModeChange={setMode}
       />
-      {blueprintsQuery.isError ? (
-        <div className="p-4">
-          <Notice error={blueprintsQuery.error} retry={blueprintsQuery.refetch} />
-        </div>
-      ) : blueprintsQuery.isPending ? (
-        <div className="flex flex-1 items-center justify-center p-4">
-          <p role="status" className="text-sm text-muted-foreground">
-            {t('Loading…', { ns: 'common' })}
-          </p>
-        </div>
-      ) : !blueprint || !layout || !selectedStage ? (
-        <div className="flex flex-1 items-center justify-center p-4">
-          <p className="text-sm text-muted-foreground">{t('No linked Factory')}</p>
-        </div>
+      {blueprintsQuery.isError || blueprintsQuery.isPending || !blueprint || !layout ? (
+        <BlueprintStatusPane
+          isError={blueprintsQuery.isError}
+          isPending={blueprintsQuery.isPending}
+          error={blueprintsQuery.error}
+          retry={blueprintsQuery.refetch}
+        />
       ) : (
         <>
           <div className="min-h-0 flex-1 overflow-hidden">
@@ -409,39 +252,45 @@ export default function FactoryBlueprintView({
               resizeLabel={t('Resize details', { ns: 'shell' })}
               detail={
                 <BlueprintInspector
+                  blueprint={blueprint}
+                  layout={layout}
+                  transitions={transitions}
                   stage={selectedStage}
-                  scopeName={layout.stageScopeName.get(selectedStage.id)}
-                  gate={selectedStage.gate ? layout.gateById.get(selectedStage.gate) : undefined}
-                  stageIds={new Set(layout.stageById.keys())}
                   stageNames={stageNames}
-                  scopeEntries={layout.scopeEntries}
                   stageCounts={data?.stageCounts ?? {}}
                   recentRuns={data?.recentRuns ?? []}
                   workers={workers}
                   workersError={workersQuery.error}
                   onRetryWorkers={workersQuery.refetch}
-                  onSelectStage={setSelectedStageId}
+                  onSelectStage={handleInspectorSelect}
                   onOpenThread={open}
                   onOpenWorkers={openWorkers}
                 />
               }
             >
-              <div className="capy-scroll h-full p-4">
-                {mode === 'diagram' ? (
-                  <BlueprintDiagram
-                    layout={layout}
-                    selectedStageId={selectedStage.id}
-                    stageCounts={data?.stageCounts ?? {}}
-                    workers={workers}
-                    onSelectStage={setSelectedStageId}
-                  />
-                ) : (
+              {mode === 'diagram' ? (
+                <BlueprintCanvas
+                  blueprintId={blueprint.id}
+                  layout={layout}
+                  selectedStageId={selectedStage?.id ?? null}
+                  stageCounts={data?.stageCounts ?? {}}
+                  workers={workers}
+                  fitRequest={fitRequest}
+                  reviewBanner={
+                    <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} floating />
+                  }
+                  onSelectStage={setSelectedStageId}
+                />
+              ) : (
+                <div className="capy-scroll h-full p-4">
                   <BlueprintDefinition blueprint={blueprint} />
-                )}
-              </div>
+                </div>
+              )}
             </SplitView>
           </div>
-          <HumanReviewBar count={data?.humanReviewCount ?? 0} onOpenInbox={() => void open('inbox')} />
+          {mode === 'definition' && (
+            <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} />
+          )}
         </>
       )}
     </div>

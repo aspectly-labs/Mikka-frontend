@@ -2,16 +2,20 @@ import { i18n } from '@mikka/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
+  type FactoryBlueprint,
   type FactoryBlueprintsData,
   type FactoryWorker,
   type FactoryWorkersData,
 } from '@mikka/client'
-import { Button, SectionTabs, SegmentedControl, SplitView } from '@mikka/ui'
+import { Button, DropdownMenu, SectionTabs, SegmentedControl, SplitView } from '@mikka/ui'
 
 type StateSlot = { value: unknown; setter: ReturnType<typeof vi.fn> }
 const stateOverrides: unknown[] = []
 const stateSlots: StateSlot[] = []
 const queryResults = new Map<string, Record<string, unknown>>()
+const rfZoomIn = vi.fn()
+const rfZoomOut = vi.fn()
+const rfFitView = vi.fn()
 
 vi.mock('react-i18next', () => ({
   useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
@@ -55,14 +59,34 @@ vi.mock('@tanstack/react-query', () => ({
   },
 }))
 
+vi.mock('@xyflow/react/dist/style.css', () => ({}))
+vi.mock('@xyflow/react', () => ({
+  MarkerType: { ArrowClosed: 'arrowclosed' },
+  Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
+  BackgroundVariant: { Dots: 'dots' },
+  Handle: () => null,
+  Background: () => null,
+  Panel: ({ children }: { children?: unknown }) => children ?? null,
+  ReactFlowProvider: ({ children }: { children?: unknown }) => children ?? null,
+  useReactFlow: () => ({ fitView: rfFitView, zoomIn: rfZoomIn, zoomOut: rfZoomOut }),
+  ReactFlow: ({
+    nodes,
+    nodeTypes,
+    children,
+  }: {
+    nodes: { id: string; type?: string; data: unknown }[]
+    nodeTypes: Record<string, (props: { id: string; data: unknown }) => unknown>
+    children?: unknown
+  }) => [
+    ...nodes.map((n) => (n.type && nodeTypes[n.type] ? nodeTypes[n.type]({ id: n.id, data: n.data }) : null)),
+    children,
+  ],
+}))
+
 import FactoryBlueprintView, { collectBlueprintLayout } from './FactoryBlueprintView'
-import {
-  BlueprintInspector,
-  filterStageRuns,
-  formatTransitionRule,
-  resolveStageWorker,
-  resolveTransitionTargetStageId,
-} from './BlueprintInspector'
+import { buildBlueprintGraph, buildStageRunTiles, collectBlueprintTransitions } from './BlueprintLayout'
+import { filterStageRuns, resolveStageWorker, resolveTransitionTargetStageId } from './blueprintMeta'
+import { BlueprintInspector } from './BlueprintInspector'
 import { Notice } from './controls'
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111'
@@ -111,6 +135,7 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
         {
           id: 'research',
           name: 'Research',
+          description: 'Gather repository and workspace context for fast Q&A.',
           workerId: 'researcher',
           skippable: true,
           to: [{ to: 'work', when: 'Context gathered and task is ready to enter work scope' }],
@@ -144,6 +169,7 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
         {
           id: 'implement',
           name: 'Implement',
+          description: 'Execute the requested change or produce the answer.',
           internalStage: 'execute',
           workerId: 'implementer',
           scopeId: 'work',
@@ -258,7 +284,12 @@ function walk(node: unknown, visit: (el: El) => void) {
       for (const item of items) walk(item.content, visit)
       return
     }
-    if (el.type === Button || el.type === SegmentedControl || el.type === Notice) {
+    if (
+      el.type === Button ||
+      el.type === SegmentedControl ||
+      el.type === DropdownMenu ||
+      el.type === Notice
+    ) {
       walk(el.props?.children, visit)
       return
     }
@@ -281,7 +312,7 @@ function collectText(node: unknown): string {
         .join(' ')
     if (el.type === SegmentedControl)
       return ((el.props?.options as { label: string }[]) ?? []).map((o) => o.label).join(' ')
-    if (el.type === Button) return collectText(el.props?.children)
+    if (el.type === Button || el.type === DropdownMenu) return collectText(el.props?.children)
     if (el.type === Notice) return ''
     return collectText((el.type as (p: Record<string, unknown>) => unknown)(el.props ?? {}))
   }
@@ -292,32 +323,123 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   stateOverrides.length = 0
   stateSlots.length = 0
+  rfZoomIn.mockClear()
+  rfZoomOut.mockClear()
+  rfFitView.mockClear()
   queryResults.clear()
   queryResults.set('factoryBlueprints', { data: SAMPLE_BLUEPRINTS })
   queryResults.set('factoryWorkers', { data: { workers: SAMPLE_WORKERS } satisfies FactoryWorkersData })
 })
 
-describe('FactoryBlueprintView & BlueprintInspector', () => {
-  it('lays out research -> work scope [triage -> spec -> implement -> review] -> handoff and filters strictly by stage id', () => {
+describe('BlueprintLayout two-lane Open Factory DAG & side-channel routing', () => {
+  it('branches Start into parallel Research Q&A lane and main Work Scope spine with non-colliding bypass/rework channels', () => {
+    const bp = SAMPLE_BLUEPRINTS.blueprints[0]
+    const layout = collectBlueprintLayout(bp)
+    const graph = buildBlueprintGraph({
+      layout,
+      selectedStageId: 'implement',
+      stageCounts: SAMPLE_BLUEPRINTS.stageCounts,
+      resolveWorker: (stage) => resolveStageWorker(stage, SAMPLE_WORKERS),
+      startLabel: 'Start',
+      startSubtitle: 'Orchestrated by Foreman',
+      completedLabel: 'Completed',
+      edgeLabel: (e) => (e.kind === 'bypass' ? e.targetId : undefined),
+      onSelectStage: vi.fn(),
+    })
+
+    // Start entry node sits at top; Research sits in left parallel lane beside Work scope
+    const startNode = graph.nodes.find((n) => n.id === 'start')!
+    const researchNode = graph.nodes.find((n) => n.id === 'research')!
+    const scopeNode = graph.nodes.find((n) => n.id === 'scope:work')!
+    expect(startNode.position.y).toBe(0)
+    expect(researchNode.position.x).toBeLessThan(scopeNode.position.x)
+    expect(researchNode.parentId).toBeUndefined()
+
+    // Parent scope appears before nested stage children descending vertically
+    const scopeIdx = graph.nodes.findIndex((n) => n.id === 'scope:work')
+    const triageIdx = graph.nodes.findIndex((n) => n.id === 'triage')
+    expect(triageIdx).toBeGreaterThan(scopeIdx)
+    const nested = graph.nodes.filter((n) => n.parentId === 'scope:work')
+    expect(nested.map((n) => n.id)).toEqual(['triage', 'spec', 'implement', 'review'])
+    for (let i = 1; i < nested.length; i++) {
+      expect(nested[i].position.y).toBeGreaterThan(nested[i - 1].position.y)
+    }
+    expect(graph.nodes.at(-1)?.id).toBe('completed')
+
+    // Parallel Q&A branch routes Start -> Research -> Completed cleanly
+    const branches = graph.edges.filter((e) => e.data?.kind === 'branch')
+    expect(branches.map((e) => e.id)).toEqual(['start->research', 'research->completed'])
+    expect(branches[0].sourceHandle).toBe('left-out')
+    expect(branches[0].targetHandle).toBe('top')
+    expect(branches[1].sourceHandle).toBe('bottom')
+    expect(branches[1].targetHandle).toBe('left-in')
+
+    // Main spine connects Start -> Triage -> Plan -> Implement -> Review -> Handoff -> Completed
+    const spine = graph.edges.filter((e) => e.data?.kind === 'spine')
+    expect(spine.map((e) => e.id)).toEqual([
+      'start->triage',
+      'triage->spec',
+      'spec->implement',
+      'implement->review',
+      'review->handoff',
+      'handoff->completed',
+    ])
+
+    // Overlapping right-channel bypass edges get wide non-colliding horizontal offsets (>= 70px apart)
+    const impToDone = graph.edges.find((e) => e.id === 'implement->completed')!
+    const impToHandoff = graph.edges.find((e) => e.id === 'implement->handoff')!
+    expect(impToDone.sourceHandle).toBe('right-out')
+    expect(impToDone.targetHandle).toBe('right-in')
+    expect(
+      Math.abs((impToDone.pathOptions?.offset ?? 0) - (impToHandoff.pathOptions?.offset ?? 0)),
+    ).toBeGreaterThanOrEqual(70)
+    expect(impToDone.animated).toBe(true)
+    expect(graph.edges.find((e) => e.id === 'start->triage')?.style?.opacity).toBe(0.35)
+
+    // Backward rework loopback routes along the left channel with dashed attention stroke
+    const reworkBp: FactoryBlueprint = {
+      ...bp,
+      stages: bp.stages.map((s) =>
+        s.id === 'review' ? { ...s, to: [{ to: 'implement', when: 'Changes requested' }, ...s.to] } : s,
+      ),
+    }
+    const reworkGraph = buildBlueprintGraph({
+      layout: collectBlueprintLayout(reworkBp),
+      selectedStageId: null,
+      stageCounts: {},
+      resolveWorker: () => undefined,
+      startLabel: 'Start',
+      startSubtitle: 'Orchestrated by Foreman',
+      completedLabel: 'Completed',
+      edgeLabel: (e) => (e.kind === 'rework' ? 'Rework' : undefined),
+      onSelectStage: vi.fn(),
+    })
+    const loop = reworkGraph.edges.find((e) => e.id === 'review->implement')
+    expect(loop?.data?.kind).toBe('rework')
+    expect(loop?.sourceHandle).toBe('left-out')
+    expect(loop?.targetHandle).toBe('left-in')
+    expect(loop?.label).toBe('Rework')
+    expect(loop?.style?.strokeDasharray).toBe('6 4')
+
+    // Live run tiles order by urgency (failed -> waiting -> active -> done) and cap with overflow
+    expect(buildStageRunTiles({ active: 2, waiting: 1, failed: 1, total: 5 })).toEqual({
+      tiles: ['failed', 'waiting', 'active', 'active', 'done'],
+      overflow: 0,
+      total: 5,
+    })
+    expect(buildStageRunTiles({ active: 5, waiting: 3, failed: 2, total: 12 })).toEqual({
+      tiles: ['failed', 'failed', 'waiting', 'waiting', 'waiting', 'active', 'active', 'active'],
+      overflow: 4,
+      total: 12,
+    })
+    expect(buildStageRunTiles({ active: 0, waiting: 0, failed: 0, total: 0 }).tiles).toEqual([])
+  })
+
+  it('resolves scope entry targets, filters stage runs strictly, and skips disabled workers', () => {
     const layout = collectBlueprintLayout(SAMPLE_BLUEPRINTS.blueprints[0])
-    expect(layout.topNodes.map((n) => (n.kind === 'stage' ? n.stage.id : 'scope:' + n.scope.id))).toEqual([
-      'research',
-      'scope:work',
-      'handoff',
-    ])
-    const workScope = layout.topNodes[1]
-    expect(workScope.kind === 'scope' && workScope.stages.map((s) => s.id)).toEqual([
-      'triage',
-      'spec',
-      'implement',
-      'review',
-    ])
     expect(
       resolveTransitionTargetStageId('work', new Set(layout.stageById.keys()), layout.scopeEntries),
     ).toBe('triage')
-    expect(formatTransitionRule({ outcomeIn: ['answer'], needsSpec: true })).toBe(
-      'outcome=answer · needsSpec=true',
-    )
     expect(
       filterStageRuns(SAMPLE_BLUEPRINTS.recentRuns, layout.stageById.get('implement')!, false),
     ).toHaveLength(1)
@@ -335,8 +457,10 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     }
     expect(resolveStageWorker(layout.stageById.get('handoff')!, [disabledWorker])).toBeUndefined()
   })
+})
 
-  it('renders Diagram view with deduplicated targets, active highlight, transitions jump, worker link, and human review bar', () => {
+describe('FactoryBlueprintView & BlueprintInspector', () => {
+  it('renders Start entry, clean stage cards without builtin worker duplication, Overview inspector, nav map, zoom controls, and review bar', () => {
     const open = vi.fn(async () => {})
     const openWorkers = vi.fn()
     const tree = FactoryBlueprintView({
@@ -349,57 +473,98 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     const text = collectText(tree)
     expect(text).toContain('Core Factory')
     expect(text).toContain('v0.2.0')
-    expect(text).toContain('Diagram')
-    expect(text).toContain('Definition')
+    expect(text).toContain('Start')
+    expect(text).toContain('Orchestrated by Foreman')
+    expect(text).toContain('Navigation map')
+    expect(text).toContain('4 nested stages')
+    expect(text).toContain('Overview')
+    expect(text).toContain('Stages')
+    expect(text).toContain('Transitions')
+    expect(text).toContain('4 runs')
+    expect(text).toContain('0 runs')
     expect(text).toContain('2 require human review')
-    expect(text).toContain('Researcher')
     expect(text).not.toMatch(/[\u4e00-\u9fff]/)
 
     const buttons: El[] = []
+    const tiles: string[] = []
     let segControl: El | undefined
-    let triageCardText = ''
-    let selectedCardId = ''
+    let hasOverviewSlot = false
+    let implementCardText = ''
     walk(tree, (el) => {
       if (el.type === Button) buttons.push(el)
       if (el.type === SegmentedControl && el.props?.label === 'Diagram / Definition') segControl = el
-      if (el.type === 'div' && el.props?.['data-stage-id'] === 'triage') triageCardText = collectText(el)
-      if (el.type === 'div' && el.props?.['data-selected'] === 'true')
-        selectedCardId = String(el.props?.['data-stage-id'])
+      if (el.props?.['data-slot'] === 'blueprint-overview') hasOverviewSlot = true
+      if (el.props?.['data-tile-status']) tiles.push(String(el.props['data-tile-status']))
+      if (el.type === 'div' && el.props?.['data-stage-id'] === 'implement')
+        implementCardText = collectText(el)
     })
-    expect(selectedCardId).toBe('research')
-    // Triage has 2 rules targeting 'implement' — diagram card deduplicates outgoing target chips
-    expect(triageCardText.match(/\bimplement\b/g)).toHaveLength(1)
-
-    expect(segControl).toBeDefined()
+    expect(hasOverviewSlot).toBe(true)
+    expect(implementCardText).not.toContain('Implementer')
+    expect(tiles).toContain('failed')
+    expect(tiles).toContain('waiting')
+    expect(tiles).toContain('active')
     ;(segControl!.props!.onValueChange as (v: string) => void)('definition')
     expect(stateSlots[0].setter).toHaveBeenCalledWith('definition')
 
-    // Outgoing edge to 'work' resolves to 'triage' entry stage and updates selection
-    const triageJump = buttons.find(
-      (b) => collectText(b).includes('Triage') && b.props?.['aria-pressed'] === undefined,
+    const implementBtn = buttons.find(
+      (b) => collectText(b).includes('Implement') && b.props?.['aria-pressed'] === false,
     )
-    expect(triageJump).toBeDefined()
-    ;(triageJump!.props!.onClick as () => void)()
-    expect(stateSlots[2].setter).toHaveBeenCalledWith('triage')
-
-    // Configure workers jumps to Settings -> Workers
-    const cfgWorkers = buttons.find((b) => collectText(b).includes('Configure workers'))
-    expect(cfgWorkers).toBeDefined()
-    ;(cfgWorkers!.props!.onClick as () => void)()
+    ;(implementBtn!.props!.onClick as () => void)()
+    expect(stateSlots[2].setter).toHaveBeenCalledWith('implement')
+    ;(buttons.find((b) => b.props?.['aria-label'] === 'Zoom in')!.props!.onClick as () => void)()
+    ;(buttons.find((b) => b.props?.['aria-label'] === 'Zoom out')!.props!.onClick as () => void)()
+    ;(buttons.find((b) => b.props?.['aria-label'] === 'Fit graph')!.props!.onClick as () => void)()
+    expect(rfZoomIn).toHaveBeenCalledTimes(1)
+    expect(rfZoomOut).toHaveBeenCalledTimes(1)
+    expect(rfFitView).toHaveBeenCalledTimes(1)
+    ;(buttons.find((b) => collectText(b).includes('Configure workers'))!.props!.onClick as () => void)()
     expect(openWorkers).toHaveBeenCalledTimes(1)
-
-    // Bottom human-review CTA jumps to Inbox
     const openInbox = buttons.find((b) => collectText(b).includes('Open Inbox'))
-    expect(openInbox).toBeDefined()
     expect(openInbox!.props?.variant).toBe('primary')
     ;(openInbox!.props!.onClick as () => void)()
     expect(open).toHaveBeenCalledWith('inbox')
   })
 
-  it('switches to Definition YAML view with code-block and shows All clear when humanReviewCount is 0', () => {
-    queryResults.set('factoryBlueprints', {
-      data: { ...SAMPLE_BLUEPRINTS, humanReviewCount: 0 },
+  it('renders clean Open Factory Stage details with ← Work back button, inline Worker row, Prompt, natural-language Transitions without raw predicates, and Human gates / Nested stages', () => {
+    stateOverrides.push('diagram', null, 'implement')
+    const tree = FactoryBlueprintView({
+      scope: 's1',
+      workspaceId: WORKSPACE_ID,
+      open: vi.fn(async () => {}),
+      openWorkers: vi.fn(),
     })
+
+    const buttons: El[] = []
+    let stageConfigText = ''
+    let selectedCardId = ''
+    walk(tree, (el) => {
+      if (el.type === Button) buttons.push(el)
+      if (el.props?.['data-slot'] === 'blueprint-stage-config') stageConfigText = collectText(el)
+      if (el.type === 'div' && el.props?.['data-selected'] === 'true')
+        selectedCardId = String(el.props?.['data-stage-id'])
+    })
+    expect(selectedCardId).toBe('implement')
+    expect(stageConfigText).toContain('Worker')
+    expect(stageConfigText).toContain('implementer')
+    expect(stageConfigText).toContain('Codex · Persistent')
+    expect(stageConfigText).toContain('Prompt')
+    expect(stageConfigText).toContain('Execute the requested change or produce the answer.')
+    expect(stageConfigText).toContain('Completed')
+    expect(stageConfigText).toContain('Human gates')
+    expect(stageConfigText).toContain('Nested stages')
+    // Zero raw internal engine predicates leaked in primary Inspector cards
+    expect(stageConfigText).not.toContain('outcome=')
+    expect(stageConfigText).not.toContain('reviewed=')
+
+    // Scoped stage shows ← Work back button returning cleanly to Overview
+    const backBtn = buttons.find((b) => collectText(b).trim() === 'Work')
+    expect(backBtn).toBeDefined()
+    ;(backBtn!.props!.onClick as () => void)()
+    expect(stateSlots[2].setter).toHaveBeenCalledWith(null)
+  })
+
+  it('switches to Definition YAML view with code-block and shows All clear when humanReviewCount is 0', () => {
+    queryResults.set('factoryBlueprints', { data: { ...SAMPLE_BLUEPRINTS, humanReviewCount: 0 } })
     stateOverrides.push('definition')
     const tree = FactoryBlueprintView({
       scope: 's1',
@@ -435,17 +600,18 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     expect(notice?.props?.retry).toBe(refetch)
   })
 
-  it('opens thread or tasks from BlueprintInspector Executions with text status label and translates cleanly in zh-CN', async () => {
+  it('opens thread or tasks from BlueprintInspector Runs tab and translates cleanly in zh-CN', async () => {
     await i18n.changeLanguage('zh-CN')
-    const layout = collectBlueprintLayout(SAMPLE_BLUEPRINTS.blueprints[0])
+    const bp = SAMPLE_BLUEPRINTS.blueprints[0]
+    const layout = collectBlueprintLayout(bp)
     const open = vi.fn(async () => {})
-    stateOverrides.push('executions', true)
+    stateOverrides.push('overview', 'runs', true)
     const tree = BlueprintInspector({
+      blueprint: bp,
+      layout,
+      transitions: collectBlueprintTransitions(layout),
       stage: layout.stageById.get('implement')!,
-      scopeName: 'Work',
-      stageIds: new Set(layout.stageById.keys()),
       stageNames: new Map(layout.allStages.map((s) => [s.id, s.name])),
-      scopeEntries: layout.scopeEntries,
       stageCounts: SAMPLE_BLUEPRINTS.stageCounts,
       recentRuns: SAMPLE_BLUEPRINTS.recentRuns,
       workers: SAMPLE_WORKERS,
@@ -456,7 +622,7 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
 
     const text = collectText(tree)
     expect(text).toContain('配置')
-    expect(text).toContain('执行记录')
+    expect(text).toContain('运行')
     expect(text).toContain('实现')
     expect(text).toContain('进行中')
     expect(text).toContain('已通过')
@@ -466,14 +632,9 @@ describe('FactoryBlueprintView & BlueprintInspector', () => {
     walk(tree, (el) => {
       if (el.type === Button) buttons.push(el)
     })
-    const threadRow = buttons.find((b) => collectText(b).includes('Fix blueprint rendering'))
-    expect(threadRow).toBeDefined()
-    ;(threadRow!.props!.onClick as () => void)()
+    ;(buttons.find((b) => collectText(b).includes('Fix blueprint rendering'))!.props!.onClick as () => void)()
     expect(open).toHaveBeenCalledWith('thread:' + THREAD_ID)
-
-    const tasksRow = buttons.find((b) => collectText(b).includes('Triage intake'))
-    expect(tasksRow).toBeDefined()
-    ;(tasksRow!.props!.onClick as () => void)()
+    ;(buttons.find((b) => collectText(b).includes('Triage intake'))!.props!.onClick as () => void)()
     expect(open).toHaveBeenCalledWith('tasks')
   })
 })

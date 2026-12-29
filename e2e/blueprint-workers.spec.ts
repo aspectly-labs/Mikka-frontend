@@ -358,15 +358,14 @@ async function assertCleanA11y(page: Page) {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze()
-  const serious = violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
-  expect(serious).toEqual([])
+  expect(violations).toEqual([])
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
   )
   expect(overflow).toBe(true)
 }
 
-test('Factory Blueprint Visualizer renders Diagram, active highlight, single-row sidebar dock, Definition YAML, and Inspector cleanly', async ({
+test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Navigation map, zoom controls, Overview/Stage details, Definition YAML, and passes WCAG 2.2 AA in Light & Dark modes', async ({
   page,
 }) => {
   const { consoleErrors, pageErrors } = await setupWorkspace(page)
@@ -375,9 +374,39 @@ test('Factory Blueprint Visualizer renders Diagram, active highlight, single-row
 
   const view = page.locator('[data-slot="factory-blueprint-view"]')
   await expect(view).toBeVisible()
-  await expect(view.getByText('Core Factory')).toBeVisible()
-  await expect(view.getByText('v0.2.0')).toBeVisible()
-  await expect(view.locator('[data-slot="blueprint-scope"]')).toBeVisible()
+  await expect(view.getByText('Core Factory').first()).toBeVisible()
+  await expect(view.getByText('v0.2.0').first()).toBeVisible()
+
+  // React Flow canvas mounts with connected SVG edge paths and non-zero bounding boxes
+  const flow = view.locator('.react-flow')
+  await expect(flow).toBeVisible()
+  const edgePaths = flow.locator('.react-flow__edge-path')
+  await expect.poll(() => edgePaths.count()).toBeGreaterThanOrEqual(6)
+  const edgeBoxes = await edgePaths.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return { w: r.width, h: r.height }
+    }),
+  )
+  expect(edgeBoxes.every((b) => b.w > 0 || b.h > 0)).toBe(true)
+
+  // Start entry node, parallel Research lane beside Work scope, terminal Completed node, live run tiles, and review bar
+  const entry = flow.locator('[data-slot="blueprint-entry-node"]')
+  await expect(entry).toContainText('Start')
+  await expect(entry).toContainText('Orchestrated by Foreman')
+  const scope = flow.locator('[data-slot="blueprint-scope"]')
+  await expect(scope).toBeVisible()
+  await expect(scope).toContainText('Work')
+  await expect(scope).toContainText('4 nested stages')
+  const researchBox = await flow.locator('[data-stage-id="research"]').boundingBox()
+  const scopeBox = await scope.boundingBox()
+  expect(researchBox && scopeBox && researchBox.x + researchBox.width < scopeBox.x).toBe(true)
+  await expect(flow.locator('[data-slot="blueprint-terminal-node"]')).toContainText('Completed')
+  await expect(
+    flow.locator('[data-stage-id="implement"] [data-slot="blueprint-run-tiles"] [data-tile-status="active"]'),
+  ).toHaveCount(2)
+  // Stage cards omit duplicate builtin worker names
+  expect(await flow.locator('[data-stage-id="implement"]').innerText()).not.toContain('Implementer')
   await expect(view.locator('[data-slot="blueprint-human-review-bar"]')).toContainText(
     '2 require human review',
   )
@@ -392,27 +421,62 @@ test('Factory Blueprint Visualizer renders Diagram, active highlight, single-row
   // English mode: zero CJK characters leaked inside the Blueprint view
   expect(await view.innerText()).not.toMatch(/[\u4e00-\u9fff]/)
 
-  // Triage has 2 rules targeting 'implement' — diagram card deduplicates target chips
-  const triageTargets = await view.locator('[data-stage-id="triage"]').innerText()
-  expect(triageTargets.match(/\bimplement\b/g)).toHaveLength(1)
+  // Default Inspector shows Overview (Stages + Transitions) before any stage is selected
+  const overview = view.locator('[data-slot="blueprint-overview"]')
+  await expect(overview).toBeVisible()
+  await expect(overview).toContainText('Stages')
+  await expect(overview).toContainText('Transitions')
+  await assertCleanA11y(page)
 
-  // Click Implement stage -> selected card gets data-selected="true" and passes WCAG 2.2 AA contrast in Diagram mode
-  await view.locator('[data-stage-id="implement"] button').click()
-  await expect(view.locator('[data-stage-id="implement"]')).toHaveAttribute('data-selected', 'true')
+  // Zoom controls adjust viewport transform cleanly
+  const viewportEl = flow.locator('.react-flow__viewport')
+  const beforeZoom = await viewportEl.getAttribute('style')
+  const zoomControls = flow.locator('[data-slot="blueprint-zoom-controls"]')
+  await zoomControls.getByRole('button', { name: 'Zoom in' }).click()
+  await expect.poll(() => viewportEl.getAttribute('style')).not.toBe(beforeZoom)
+  await zoomControls.getByRole('button', { name: 'Zoom out' }).click()
+  await zoomControls.getByRole('button', { name: 'Fit graph' }).click()
+
+  // Navigation map opens and jumps cleanly to Handoff stage
+  await flow.locator('[data-slot="blueprint-nav-map"] button').click()
+  await page.getByRole('menuitem', { name: /Handoff/ }).click()
+  await expect(flow.locator('[data-stage-id="handoff"]')).toHaveAttribute('data-selected', 'true')
+  await expect(view.locator('[data-slot="blueprint-stage-details"]')).toBeVisible()
+
+  // Click ← Overview back button on top-level Handoff to return to Overview
+  await view
+    .locator('[data-slot="blueprint-stage-details"]')
+    .getByRole('button', { name: 'Overview' })
+    .click()
+  await expect(overview).toBeVisible()
+
+  // Click Implement stage -> selected card gets data-selected="true" and Inspector shows Open Factory Stage details
+  await flow.locator('[data-stage-id="implement"] button').click()
+  await expect(flow.locator('[data-stage-id="implement"]')).toHaveAttribute('data-selected', 'true')
   await assertCleanA11y(page)
   const inspector = view.locator('[data-slot="blueprint-stage-config"]')
-  await expect(inspector).toContainText('Implementer')
+  await expect(inspector).toContainText('implementer')
+  await expect(inspector).toContainText('Codex · Persistent')
+  await expect(inspector).toContainText('Completed')
+  await expect(inspector).toContainText('Human gates')
+  await expect(inspector).toContainText('Nested stages')
+  expect(await inspector.innerText()).not.toMatch(/outcome=|reviewed=|needsSpec=/)
   await inspector.getByRole('button', { name: 'Review' }).click()
-  await expect(view.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
-  await expect(inspector).toContainText('Reviewer')
+  await expect(flow.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
+  await expect(inspector).toContainText('reviewer')
 
-  // Switch back to Implement and check Executions tab shows stage title + non-color status text
-  await view.locator('[data-stage-id="implement"] button').click()
-  await view.getByRole('tab', { name: /Executions/ }).click()
+  // Switch back to Implement and check Runs tab shows stage title + non-color status text
+  await flow.locator('[data-stage-id="implement"] button').click()
+  await view.getByRole('tab', { name: /Runs/ }).click()
   const execs = view.locator('[data-slot="blueprint-stage-executions"]')
   await expect(execs).toContainText('Implement')
   await expect(execs).toContainText('In progress')
   await expect(execs).toContainText('Implement blueprint diagram')
+
+  // Dark mode WCAG 2.2 AA check on Diagram
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await assertCleanA11y(page)
+  await page.evaluate(() => document.documentElement.classList.remove('dark'))
 
   // Switch to Definition YAML mode
   await view.getByRole('radio', { name: 'Definition' }).click()

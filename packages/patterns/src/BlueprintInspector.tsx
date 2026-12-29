@@ -1,318 +1,400 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
-  BlueprintGate,
   BlueprintStage,
   BlueprintStageCounts,
   BlueprintStageRun,
-  BlueprintTransitionRule,
+  FactoryBlueprint,
   FactoryWorker,
 } from '@mikka/client'
 import { Button, SectionTabs, SegmentedControl } from '@mikka/ui'
-import { ArrowRight, Bot, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bot, ShieldCheck } from 'lucide-react'
+import {
+  blueprintGateLabel,
+  blueprintStageName,
+  filterStageRuns,
+  resolveStageWorker,
+  resolveTransitionTargetStageId,
+} from './blueprintMeta'
+import type { BlueprintLayout, BlueprintTransitionSummary } from './BlueprintLayout'
 import { Notice, type OpenView } from './controls'
-import { workerSummaryMeta } from './workerMeta'
-
-const STAGE_KEYS = {
-  research: 'Research',
-  triage: 'Triage',
-  spec: 'Plan',
-  implement: 'Implement',
-  review: 'Review',
-  handoff: 'Handoff',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-} as const
-
-export const blueprintStageName = (stage: Pick<BlueprintStage, 'id' | 'name'>, t: (key: never) => string) => {
-  const key = STAGE_KEYS[stage.id as keyof typeof STAGE_KEYS]
-  return key ? t(key as never) : stage.name
-}
-
-export const blueprintGateLabel = (
-  gate: BlueprintGate | undefined,
-  gateId: string,
-  t: (key: never) => string,
-) =>
-  gate?.kind === 'spec_approval'
-    ? t('Spec approval' as never)
-    : gate?.kind === 'human_review'
-      ? t('Human review' as never)
-      : gate?.name || gateId
-
-export function formatTransitionRule(rule?: BlueprintTransitionRule): string | null {
-  if (!rule) return null
-  const parts = [
-    rule.outcomeIn?.length && 'outcome=' + rule.outcomeIn.join('|'),
-    rule.outcomeNotIn?.length && 'outcome!=' + rule.outcomeNotIn.join('|'),
-    rule.needsSpec !== undefined && 'needsSpec=' + String(rule.needsSpec),
-    rule.reviewed !== undefined && 'reviewed=' + String(rule.reviewed),
-  ].filter((x): x is string => Boolean(x))
-  return parts.length ? parts.join(' · ') : null
-}
-
-export const resolveStageWorker = (stage: BlueprintStage, workers: readonly FactoryWorker[]) =>
-  (stage.workerId ? workers.find((w) => w.id === stage.workerId) : undefined) ??
-  workers.find((w) => w.enabled && !w.archivedAt && w.stageIds.includes(stage.id))
-
-export const resolveTransitionTargetStageId = (
-  target: string,
-  stageIds: ReadonlySet<string>,
-  scopeEntries: ReadonlyMap<string, string>,
-) =>
-  stageIds.has(target)
-    ? target
-    : stageIds.has(scopeEntries.get(target) ?? '')
-      ? scopeEntries.get(target)!
-      : null
-
-export const filterStageRuns = (
-  runs: readonly BlueprintStageRun[],
-  stage: BlueprintStage,
-  showAll: boolean,
-) => (showAll ? [...runs] : runs.filter((r) => r.stage === stage.id))
-
-export function StageCountChips({ counts, elevated }: { counts?: BlueprintStageCounts; elevated?: boolean }) {
-  const { t } = useTranslation('factory')
-  if (!counts || counts.total <= 0) return null
-  if (elevated)
-    return (
-      <>
-        {counts.active > 0 && (
-          <span className="rounded-full bg-card px-1.5 py-0.5 tabular-nums text-status-working">
-            {t('{{count, number}} active', { count: counts.active })}
-          </span>
-        )}
-        {counts.waiting > 0 && (
-          <span className="rounded-full bg-card px-1.5 py-0.5 tabular-nums text-status-attention">
-            {t('{{count, number}} waiting', { count: counts.waiting })}
-          </span>
-        )}
-        {counts.failed > 0 && (
-          <span className="rounded-full bg-card px-1.5 py-0.5 tabular-nums text-destructive">
-            {t('{{count, number}} failed', { count: counts.failed })}
-          </span>
-        )}
-      </>
-    )
-  return (
-    <>
-      {counts.active > 0 && (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 tabular-nums text-status-working">
-          {t('{{count, number}} active', { count: counts.active })}
-        </span>
-      )}
-      {counts.waiting > 0 && (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 tabular-nums text-status-attention">
-          {t('{{count, number}} waiting', { count: counts.waiting })}
-        </span>
-      )}
-      {counts.failed > 0 && (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 tabular-nums text-destructive">
-          {t('{{count, number}} failed', { count: counts.failed })}
-        </span>
-      )}
-    </>
-  )
-}
+import { workerHarnessLabel } from './workerMeta'
 
 function RunStatus({ run }: { run: BlueprintStageRun }) {
   const { t } = useTranslation('factory')
-  if (run.workStatus === 'blocked' || run.status === 'failed' || run.status === 'blocked')
-    return (
+  const badge = (kind: 'bad' | 'wait' | 'ok' | 'work', label: string) =>
+    kind === 'bad' ? (
       <span className="inline-flex shrink-0 items-center gap-1 text-xs text-destructive">
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
-        <span>{run.status === 'failed' ? t('Failed') : t('Blocked')}</span>
+        <span>{label}</span>
       </span>
-    )
-  if (run.workStatus === 'needs_you' || run.workStatus === 'waiting' || run.status === 'waiting')
-    return (
+    ) : kind === 'wait' ? (
       <span className="inline-flex shrink-0 items-center gap-1 text-xs text-status-attention">
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-attention" />
-        <span>{t('Awaiting reply')}</span>
+        <span>{label}</span>
       </span>
-    )
-  if (run.workStatus === 'done' || run.status === 'passed')
-    return (
+    ) : kind === 'ok' ? (
       <span className="inline-flex shrink-0 items-center gap-1 text-xs text-status-success">
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-success" />
-        <span>{t('Passed')}</span>
+        <span>{label}</span>
+      </span>
+    ) : (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-status-working">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-working" />
+        <span>{label}</span>
       </span>
     )
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 text-xs text-status-working">
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-working" />
-      <span>{run.status === 'pending' ? t('Pending') : t('In progress')}</span>
-    </span>
-  )
+  if (run.workStatus === 'blocked' || run.status === 'failed' || run.status === 'blocked')
+    return badge('bad', run.status === 'failed' ? t('Failed') : t('Blocked'))
+  if (run.workStatus === 'needs_you' || run.workStatus === 'waiting' || run.status === 'waiting')
+    return badge('wait', t('Awaiting reply'))
+  if (run.workStatus === 'done' || run.status === 'passed') return badge('ok', t('Passed'))
+  return badge('work', run.status === 'pending' ? t('Pending') : t('In progress'))
 }
 
-function StageConfigTab({
-  p,
-  counts,
-  worker,
-}: {
-  p: BlueprintInspectorProps
-  counts?: BlueprintStageCounts
-  worker?: FactoryWorker
-}) {
-  const { t } = useTranslation('factory')
-  const { stage } = p
-  return (
-    <div data-slot="blueprint-stage-config" className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold text-foreground">{blueprintStageName(stage, t)}</h2>
-          <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
-            {stage.id}
-          </span>
-          {p.scopeName && (
-            <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              {t('Scope') + ' · ' + p.scopeName}
-            </span>
-          )}
-          {stage.skippable && (
-            <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              {t('Skippable')}
-            </span>
-          )}
-        </div>
-        {stage.description && <p className="text-xs text-muted-foreground">{stage.description}</p>}
-        {stage.gate && (
-          <div className="inline-flex items-center gap-1.5 text-xs text-status-attention">
-            <ShieldCheck aria-hidden="true" />
-            <span>{t('Gate') + ' · ' + blueprintGateLabel(p.gate, stage.gate, t)}</span>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <StageCountChips counts={counts} />
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2 rounded-xl border bg-card p-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted-foreground">{t('Assigned worker')}</span>
-          <Button variant="outline" onClick={p.onOpenWorkers}>
-            {t('Configure workers')}
-          </Button>
-        </div>
-        {p.workersError ? (
-          <Notice error={p.workersError} retry={p.onRetryWorkers} />
-        ) : worker ? (
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-              <Bot aria-hidden="true" />
-              <span className="truncate">{worker.name}</span>
-            </div>
-            <span className="text-xs text-muted-foreground">{workerSummaryMeta(worker, t)}</span>
-          </div>
-        ) : (
-          <span className="text-xs text-muted-foreground">{stage.workerId ?? '—'}</span>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-medium text-muted-foreground">{t('Transitions')}</h3>
-        {!stage.to.length ? (
-          <p className="text-xs text-muted-foreground">{t('No outgoing transitions')}</p>
-        ) : (
-          <ol className="flex flex-col gap-2">
-            {stage.to.map((tr, idx) => {
-              const targetId = resolveTransitionTargetStageId(tr.to, p.stageIds, p.scopeEntries)
-              const label =
-                tr.to === 'completed' ? t('Completed') : (p.stageNames.get(targetId ?? tr.to) ?? tr.to)
-              const ruleText = formatTransitionRule(tr.rule)
-              return (
-                <li
-                  key={tr.to + ':' + idx}
-                  className="flex flex-col gap-1.5 rounded-lg border bg-card p-3 text-xs"
-                >
-                  <p className="text-foreground wrap-anywhere">{tr.when}</p>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {ruleText && (
-                      <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-                        {ruleText}
-                      </span>
-                    )}
-                    {targetId ? (
-                      <Button variant="outline" onClick={() => p.onSelectStage(targetId)}>
-                        <ArrowRight aria-hidden="true" />
-                        {label}
-                      </Button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                        <ArrowRight aria-hidden="true" />
-                        {label}
-                      </span>
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ol>
-        )}
-      </div>
-    </div>
-  )
-}
-
-export type BlueprintInspectorProps = {
-  stage: BlueprintStage
-  scopeName?: string
-  gate?: BlueprintGate
-  stageIds: ReadonlySet<string>
+function RunsList(p: {
+  runs: readonly BlueprintStageRun[]
   stageNames: ReadonlyMap<string, string>
-  scopeEntries: ReadonlyMap<string, string>
-  stageCounts: Record<string, BlueprintStageCounts>
-  recentRuns: BlueprintStageRun[]
-  workers: FactoryWorker[]
-  workersError?: unknown
-  onRetryWorkers?: () => void
-  onSelectStage: (stageId: string) => void
+  showStage: boolean
   onOpenThread: OpenView
-  onOpenWorkers: () => void
-}
-
-export function BlueprintInspector(p: BlueprintInspectorProps) {
+}) {
   const { t, i18n } = useTranslation('factory')
-  const [tab, setTab] = useState<'config' | 'executions'>('config')
-  const [showAll, setShowAll] = useState(false)
-  const runs = filterStageRuns(p.recentRuns, p.stage, showAll)
-  const worker = resolveStageWorker(p.stage, p.workers)
-  const counts = p.stageCounts[p.stage.id]
-  const stageTitle = blueprintStageName(p.stage, t)
+  if (!p.runs.length) return <p className="text-xs text-muted-foreground">{t('No executions yet')}</p>
   const fmt = new Intl.DateTimeFormat(i18n.language, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   })
+  return (
+    <div data-slot="blueprint-runs-list" className="flex flex-col divide-y rounded-xl border bg-card">
+      {p.runs.map((run) => (
+        <Button
+          key={run.id}
+          variant="row"
+          onClick={() => void p.onOpenThread(run.threadId ? 'thread:' + run.threadId : 'tasks')}
+        >
+          <RunStatus run={run} />
+          <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+            {run.title.trim() || run.id.slice(0, 8)}
+          </span>
+          {p.showStage && (
+            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+              {p.stageNames.get(run.stage) ?? run.stage}
+            </span>
+          )}
+          <time dateTime={run.updatedAt} className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {fmt.format(new Date(run.updatedAt))}
+          </time>
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
+  const { t } = useTranslation('factory')
+  const stageRow = (stage: BlueprintStage) => {
+    const total = p.stageCounts[stage.id]?.total ?? 0
+    return (
+      <Button key={stage.id} variant="row" onClick={() => p.onSelectStage(stage.id)}>
+        <span className="flex w-full min-w-0 items-center justify-between gap-2 py-0.5">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
+            <span className="truncate">{blueprintStageName(stage, t)}</span>
+            {stage.gate && (
+              <span className="inline-flex shrink-0 items-center text-status-attention">
+                <ShieldCheck aria-hidden="true" />
+              </span>
+            )}
+          </span>
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {t('{{count, number}} runs', { count: total })}
+          </span>
+        </span>
+      </Button>
+    )
+  }
+
+  return (
+    <div data-slot="blueprint-overview" className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate text-sm font-semibold text-foreground">{p.blueprint.name}</h2>
+            <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
+              {'v' + p.blueprint.specVersion}
+            </span>
+          </div>
+          <Button variant="ghost" onClick={p.onOpenWorkers}>
+            {t('Configure workers')}
+          </Button>
+        </div>
+        {p.blueprint.description && (
+          <p className="text-xs text-muted-foreground">{p.blueprint.description}</p>
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Stages')}</h3>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {t('{{count, number}} stages', { count: p.layout.allStages.length })}
+          </span>
+        </div>
+        <div className="flex flex-col gap-2">
+          {p.layout.topNodes.map((top) =>
+            top.kind === 'stage' ? (
+              <div key={top.stage.id} className="overflow-hidden rounded-xl border bg-card">
+                {stageRow(top.stage)}
+              </div>
+            ) : (
+              <div key={top.scope.id} className="flex flex-col gap-1 rounded-xl border bg-muted/50 p-2">
+                <div className="flex items-center justify-between gap-2 px-1.5 py-0.5">
+                  <span className="text-xs font-semibold text-foreground">{top.scope.name}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {t('{{count, number}} nested stages', { count: top.stages.length })}
+                  </span>
+                </div>
+                <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
+                  {top.stages.map(stageRow)}
+                </div>
+              </div>
+            ),
+          )}
+        </div>
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Transitions')}</h3>
+          <span className="text-xs tabular-nums text-muted-foreground">{p.transitions.length}</span>
+        </div>
+        <ol className="flex flex-col gap-1.5">
+          {p.transitions.map((edge) => {
+            const fromLabel = p.stageNames.get(edge.sourceId) ?? edge.sourceId
+            const toLabel =
+              edge.targetId === 'completed'
+                ? t('Completed')
+                : (p.stageNames.get(edge.targetId) ?? edge.targetId)
+            return (
+              <li key={edge.id} className="flex flex-col gap-1 rounded-lg border bg-card p-2.5 text-xs">
+                <div className="flex items-center gap-1.5 font-medium text-foreground">
+                  <span className="truncate">{fromLabel}</span>
+                  <ArrowRight aria-hidden="true" />
+                  <span className="truncate">{toLabel}</span>
+                </div>
+                {edge.transitions[0]?.when && (
+                  <p className="text-muted-foreground wrap-anywhere">{edge.transitions[0].when}</p>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    </div>
+  )
+}
+
+function StageConfigTab({
+  p,
+  stage,
+  worker,
+}: {
+  p: BlueprintInspectorProps
+  stage: BlueprintStage
+  worker?: FactoryWorker
+}) {
+  const { t } = useTranslation('factory')
+  const gate = stage.gate ? p.layout.gateById.get(stage.gate) : undefined
+  const stageIds = new Set(p.layout.stageById.keys())
+  const routingMeta = worker
+    ? [
+        workerHarnessLabel(worker.routing.harness, t),
+        t(worker.conversationMode === 'persistent' ? 'Persistent' : 'Isolated'),
+      ].join(' · ')
+    : null
+  const workerTag = worker?.kind === 'custom' ? worker.name : (worker?.id ?? stage.workerId ?? '—')
+
+  return (
+    <div data-slot="blueprint-stage-config" className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1 border-b pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">{t('Worker')}</span>
+            <span className="inline-flex min-w-0 items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
+              <Bot aria-hidden="true" />
+              <span className="truncate">{workerTag}</span>
+            </span>
+          </div>
+          <Button variant="ghost" onClick={p.onOpenWorkers}>
+            {t('Configure')}
+          </Button>
+        </div>
+        {p.workersError ? (
+          <Notice error={p.workersError} retry={p.onRetryWorkers} />
+        ) : (
+          routingMeta && <span className="text-xs text-muted-foreground">{routingMeta}</span>
+        )}
+      </div>
+
+      {stage.description && (
+        <div className="flex flex-col gap-1.5">
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Prompt')}</h3>
+          <p className="rounded-lg border bg-card p-3 text-xs leading-5 text-foreground wrap-anywhere">
+            {stage.description}
+          </p>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Transitions')}</h3>
+          <span className="text-xs tabular-nums text-muted-foreground">{stage.to.length}</span>
+        </div>
+        {!stage.to.length ? (
+          <p className="text-xs text-muted-foreground">{t('No outgoing transitions')}</p>
+        ) : (
+          <ol className="flex flex-col gap-2">
+            {stage.to.map((tr, idx) => {
+              const targetId = resolveTransitionTargetStageId(tr.to, stageIds, p.layout.scopeEntries)
+              const label =
+                tr.to === 'completed' ? t('Completed') : (p.stageNames.get(targetId ?? tr.to) ?? tr.to)
+              return (
+                <li
+                  key={tr.to + ':' + idx}
+                  className="flex flex-col items-start gap-1.5 rounded-lg border bg-card p-3 text-xs"
+                >
+                  {targetId ? (
+                    <Button variant="outline" onClick={() => p.onSelectStage(targetId)}>
+                      <ArrowRight aria-hidden="true" />
+                      {label}
+                    </Button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-md border bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
+                      <ArrowRight aria-hidden="true" />
+                      {label}
+                    </span>
+                  )}
+                  <p className="text-muted-foreground wrap-anywhere">{tr.when}</p>
+                </li>
+              )
+            })}
+          </ol>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2 border-t pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Human gates')}</h3>
+          <span className="text-xs tabular-nums text-muted-foreground">{stage.gate ? 1 : 0}</span>
+        </div>
+        {stage.gate && (
+          <div className="flex flex-col gap-1 rounded-lg border bg-card p-2.5 text-xs">
+            <div className="inline-flex items-center gap-1.5 font-medium text-status-attention">
+              <ShieldCheck aria-hidden="true" />
+              <span>{blueprintGateLabel(gate, stage.gate, t)}</span>
+            </div>
+            {gate?.description && <p className="text-muted-foreground">{gate.description}</p>}
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Nested stages')}</h3>
+          <span className="text-xs tabular-nums text-muted-foreground">0</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export type BlueprintInspectorProps = {
+  blueprint: FactoryBlueprint
+  layout: BlueprintLayout
+  transitions: BlueprintTransitionSummary[]
+  stage: BlueprintStage | null
+  stageNames: ReadonlyMap<string, string>
+  stageCounts: Record<string, BlueprintStageCounts>
+  recentRuns: BlueprintStageRun[]
+  workers: FactoryWorker[]
+  workersError?: unknown
+  onRetryWorkers?: () => void
+  onSelectStage: (stageId: string | null) => void
+  onOpenThread: OpenView
+  onOpenWorkers: () => void
+}
+
+export function BlueprintInspector(p: BlueprintInspectorProps) {
+  const { t } = useTranslation('factory')
+  const [overviewTab, setOverviewTab] = useState<'overview' | 'runs'>('overview')
+  const [stageTab, setStageTab] = useState<'config' | 'runs'>('config')
+  const [showAll, setShowAll] = useState(false)
+
+  if (!p.stage) {
+    return (
+      <aside
+        aria-label={overviewTab === 'overview' ? t('Overview') : t('Runs')}
+        className="capy-scroll h-full border-l bg-sidebar p-4"
+      >
+        <SectionTabs
+          value={overviewTab}
+          onValueChange={(next) => setOverviewTab(next as 'overview' | 'runs')}
+          label={t('Overview') + ' / ' + t('Runs')}
+          items={[
+            { value: 'overview', label: t('Overview'), content: <BlueprintOverviewTab p={p} /> },
+            {
+              value: 'runs',
+              label: t('Runs'),
+              badge: p.recentRuns.length,
+              content: (
+                <RunsList
+                  runs={p.recentRuns}
+                  stageNames={p.stageNames}
+                  showStage
+                  onOpenThread={p.onOpenThread}
+                />
+              ),
+            },
+          ]}
+        />
+      </aside>
+    )
+  }
+
+  const runs = filterStageRuns(p.recentRuns, p.stage, showAll)
+  const worker = resolveStageWorker(p.stage, p.workers)
+  const scopeName = p.layout.stageScopeName.get(p.stage.id)
+  const stageTitle = blueprintStageName(p.stage, t)
 
   return (
     <aside
-      aria-label={tab === 'config' ? t('Config') : t('Executions')}
-      className="capy-scroll h-full border-l bg-sidebar p-4"
+      aria-label={t('Stage details')}
+      data-slot="blueprint-stage-details"
+      className="capy-scroll flex h-full flex-col gap-3 border-l bg-sidebar p-4"
     >
+      <div className="flex flex-col items-start gap-1">
+        <Button variant="ghost" onClick={() => p.onSelectStage(null)}>
+          <ArrowLeft aria-hidden="true" />
+          {scopeName ?? t('Overview')}
+        </Button>
+        <h2 className="px-2 text-base font-semibold text-foreground">{stageTitle}</h2>
+      </div>
       <SectionTabs
-        value={tab}
-        onValueChange={(next) => setTab(next as 'config' | 'executions')}
-        label={t('Config') + ' / ' + t('Executions')}
+        value={stageTab}
+        onValueChange={(next) => setStageTab(next as 'config' | 'runs')}
+        label={t('Config') + ' / ' + t('Runs')}
         items={[
           {
             value: 'config',
             label: t('Config'),
-            content: <StageConfigTab p={p} counts={counts} worker={worker} />,
+            content: <StageConfigTab p={p} stage={p.stage} worker={worker} />,
           },
           {
-            value: 'executions',
-            label: t('Executions'),
+            value: 'runs',
+            label: t('Runs'),
             badge: runs.length,
             content: (
               <div data-slot="blueprint-stage-executions" className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-foreground">{stageTitle}</span>
                   <SegmentedControl
-                    label={t('Executions')}
+                    label={t('Runs')}
                     value={showAll ? 'all' : 'stage'}
                     onValueChange={(v) => setShowAll(v === 'all')}
                     options={[
@@ -321,30 +403,12 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
                     ]}
                   />
                 </div>
-                {!runs.length ? (
-                  <p className="text-xs text-muted-foreground">{t('No executions yet')}</p>
-                ) : (
-                  <div className="flex flex-col divide-y rounded-xl border bg-card">
-                    {runs.map((run) => (
-                      <Button
-                        key={run.id}
-                        variant="row"
-                        onClick={() => void p.onOpenThread(run.threadId ? 'thread:' + run.threadId : 'tasks')}
-                      >
-                        <RunStatus run={run} />
-                        <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-                          {run.title.trim() || run.id.slice(0, 8)}
-                        </span>
-                        <time
-                          dateTime={run.updatedAt}
-                          className="shrink-0 text-xs tabular-nums text-muted-foreground"
-                        >
-                          {fmt.format(new Date(run.updatedAt))}
-                        </time>
-                      </Button>
-                    ))}
-                  </div>
-                )}
+                <RunsList
+                  runs={runs}
+                  stageNames={p.stageNames}
+                  showStage={showAll}
+                  onOpenThread={p.onOpenThread}
+                />
               </div>
             ),
           },

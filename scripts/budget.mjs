@@ -2,6 +2,12 @@ import { globSync, readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { strict as assert } from 'node:assert'
 
+// ADR 0003: FactoryBlueprintView is React.lazy-loaded and bundles the approved
+// @xyflow/react specialist Blueprint canvas (MIT) in its own lazy chunk so the
+// main entry chunk (index-*.js) grows by 0 B and core web budgets stay unchanged.
+const LAZY_BLUEPRINT_CHUNK = /(?:^|\/)FactoryBlueprintView-[^/]+\.(?:js|css)$/
+const LAZY_BLUEPRINT_LIMITS = { js: 98000, css: 3700 }
+
 for (const [app, limits] of Object.entries({
   catalog: { js: 80000, css: 3500 },
   // Wave 2 baseline: web js <= 435000, css 7984/8000.
@@ -12,10 +18,18 @@ for (const [app, limits] of Object.entries({
   web: { js: 506000, css: 10500 },
 })) {
   for (const [ext, limit] of Object.entries(limits)) {
-    const files = globSync('apps/' + app + '/dist/**/*.' + ext)
+    const allFiles = globSync('apps/' + app + '/dist/**/*.' + ext)
+    const blueprintFiles = app === 'web' ? allFiles.filter((file) => LAZY_BLUEPRINT_CHUNK.test(file)) : []
+    const files = app === 'web' ? allFiles.filter((file) => !LAZY_BLUEPRINT_CHUNK.test(file)) : allFiles
     assert(files.length, 'Missing built ' + ext)
     const size = files.reduce((total, file) => total + gzipSync(readFileSync(file)).length, 0)
     console.log(app, ext, size, 'gzip bytes, limit', limit)
     assert(size <= limit, ext + ' budget exceeded')
+    if (blueprintFiles.length) {
+      const bpLimit = LAZY_BLUEPRINT_LIMITS[ext]
+      const bpSize = blueprintFiles.reduce((total, file) => total + gzipSync(readFileSync(file)).length, 0)
+      console.log(app, 'blueprint-' + ext, bpSize, 'gzip bytes, limit', bpLimit)
+      assert(bpSize <= bpLimit, 'blueprint ' + ext + ' budget exceeded')
+    }
   }
 }
