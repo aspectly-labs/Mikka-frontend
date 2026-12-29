@@ -219,23 +219,28 @@ function ScopeGroupNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'scop
       </Button>
     </div>
   )
-  return data.selected ? (
-    <div
-      data-slot="blueprint-scope"
-      data-scope-id={data.scope.id}
-      data-selected="true"
-      className="flex h-full w-full flex-col justify-between rounded-xl border border-status-working bg-card p-2 shadow-sm"
-    >
-      {header}
-    </div>
-  ) : (
-    <div
-      data-slot="blueprint-scope"
-      data-scope-id={data.scope.id}
-      className="flex h-full w-full flex-col justify-between rounded-xl border bg-card p-2 shadow-sm"
-    >
-      {header}
-    </div>
+  return (
+    <>
+      <StageHandles used={data.usedHandles} />
+      {data.selected ? (
+        <div
+          data-slot="blueprint-scope"
+          data-scope-id={data.scope.id}
+          data-selected="true"
+          className="flex h-full w-full flex-col justify-between rounded-xl border border-status-working bg-card p-2 shadow-sm"
+        >
+          {header}
+        </div>
+      ) : (
+        <div
+          data-slot="blueprint-scope"
+          data-scope-id={data.scope.id}
+          className="flex h-full w-full flex-col justify-between rounded-xl border bg-card p-2 shadow-sm"
+        >
+          {header}
+        </div>
+      )}
+    </>
   )
 }
 

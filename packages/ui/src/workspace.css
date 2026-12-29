@@ -442,7 +442,8 @@
   height: 2px;
 }
 [data-slot='tabs-indicator']:not([data-visible]),
-[data-slot='segmented-control-indicator']:not([data-visible]) {
+[data-slot='segmented-control-indicator']:not([data-visible]),
+.react-flow .react-flow__handle {
   opacity: 0;
 }
 [data-slot='tabs-indicator'][data-activation-direction='none'],

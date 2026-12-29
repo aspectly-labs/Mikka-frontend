@@ -441,6 +441,26 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(scope).toBeVisible()
   await expect(scope).toContainText('Work')
   await expect(scope).toContainText('4 nested stages')
+  const startWorkEdge = flow.locator('[data-id="start->scope:work"] .react-flow__edge-path')
+  await expect(startWorkEdge).toBeAttached()
+  const [startWorkBox, scopeHeaderBox, scopeFrameBox] = await Promise.all([
+    startWorkEdge.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return { y: r.top, height: r.height, bottom: r.bottom }
+    }),
+    scope.locator('button').boundingBox(),
+    scope.boundingBox(),
+  ])
+  expect(startWorkBox.height).toBeGreaterThan(10)
+  expect(scopeHeaderBox).not.toBeNull()
+  expect(scopeFrameBox).not.toBeNull()
+  expect(startWorkBox.bottom).toBeLessThanOrEqual(scopeFrameBox!.y + 2)
+  expect(startWorkBox.bottom).toBeLessThan(scopeHeaderBox!.y)
+  const handleOpacities = await flow
+    .locator('.react-flow__handle')
+    .evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity))
+  expect(handleOpacities.length).toBeGreaterThan(0)
+  expect(handleOpacities.every((o) => o === '0')).toBe(true)
   await expect(flow.locator('[data-slot="blueprint-terminal-node"]')).toContainText('Completed')
   await expect(flow.locator('[data-stage-id="triage"]')).toContainText('0 threads')
   await expect(flow.locator('[data-stage-id="spec"]')).toContainText('1 thread')

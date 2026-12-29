@@ -389,17 +389,19 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     // Single vertical spine centered at x=0 for scope:work
     const scopeNode = graph.nodes.find((n) => n.id === 'scope:work')!
     expect(scopeNode.position.x).toBe(0)
+    expect(scopeNode.type === 'scopeGroup' ? scopeNode.data.usedHandles : []).toEqual(['top'])
     const nested = graph.nodes.filter((n) => n.parentId === 'scope:work')
     expect(nested.map((n) => n.id)).toEqual(['triage', 'spec', 'implement', 'review'])
+    expect(nested[0].type === 'stage' ? nested[0].data.usedHandles : []).not.toContain('top')
     for (let i = 1; i < nested.length; i++) {
       expect(nested[i].position.y).toBeGreaterThan(nested[i - 1].position.y)
     }
     expect(graph.nodes[0].id).toBe('start')
     expect(graph.nodes.at(-1)?.id).toBe('completed')
 
-    // Spine, rework left rail, and separated right bypass channels
+    // Spine terminates cleanly on Work frame edge (start->scope:work), plus rework left rail & right bypass channels
     expect(graph.edges.filter((e) => e.data?.kind === 'spine').map((e) => e.id)).toEqual([
-      'start->triage',
+      'start->scope:work',
       'triage->spec',
       'spec->implement',
       'implement->review',
@@ -489,6 +491,7 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       edgeLabel: (e) => summarizeBlueprintEdgeLabel(e, layout.stageById, i18n.getFixedT('en', 'factory')),
       onSelect: vi.fn(),
     })
+    expect(scopeGraph.edges.find((e) => e.id === 'start->scope:work')?.data?.connected).toBe(true)
     expect(scopeGraph.edges.find((e) => e.id === 'triage->spec')?.data?.connected).toBe(true)
     expect(scopeGraph.edges.find((e) => e.id === 'handoff->completed')?.style?.opacity).toBe(0.35)
     expect(scopeGraph.edges.find((e) => e.id === 'triage->completed')?.label).toBeUndefined()
@@ -497,7 +500,7 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     expect(scopeGraph.edges.find((e) => e.id === 'review->implement')?.label).toBe('Rework')
   })
 
-  it('supports arbitrary OFS v0.2.0 blueprints with skippable pre-scope stages honestly without fabricating edges', () => {
+  it('supports arbitrary OFS v0.2.0 blueprints with skippable & non-skippable pre-scope stages with canvas/Overview parity', () => {
     const bp = SAMPLE_BLUEPRINTS.blueprints[0]
     const withPreStage: FactoryBlueprint = {
       ...bp,
@@ -527,7 +530,77 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       'start->research',
       'research->triage',
     ])
+    expect(graph.edges.some((e) => e.id === 'start->scope:work')).toBe(true)
+    expect(graph.edges.some((e) => e.id === 'start->triage')).toBe(false)
     expect(graph.edges.some((e) => e.id === 'research->completed')).toBe(false)
+    // Overview Transitions match canvas top-level edges 1-to-1 (both Start -> Research and Start -> Work)
+    expect(collectOverviewTransitions(layout).map((e) => e.id)).toEqual([
+      'start->research',
+      'start->work',
+      'research->work',
+      'work->handoff',
+      'work->completed',
+      'handoff->completed',
+    ])
+
+    // BlueprintInspector Overview renders clickable Start -> Work row alongside Start -> Research
+    const onSelect = vi.fn()
+    const overviewTree = BlueprintInspector({
+      layout,
+      selection: { kind: 'overview' },
+      stageNames: new Map(layout.allStages.map((s) => [s.id, s.name])),
+      recentRuns: [],
+      workers: [],
+      onSelect,
+      onOpenThread: vi.fn(async () => {}),
+      onOpenWorkers: vi.fn(),
+    })
+    const transitionRows: { label: string; onClick?: () => void }[] = []
+    let overviewTransEl: El | undefined
+    walk(overviewTree, (el) => {
+      if (el.props?.['data-slot'] === 'blueprint-overview-transitions') overviewTransEl = el
+    })
+    const norm = (node: unknown) => collectText(node).replace(/\s+/g, ' ').trim()
+    walk(overviewTransEl, (el) => {
+      if (el.type === Button && el.props?.variant === 'row')
+        transitionRows.push({ label: norm(el), onClick: el.props.onClick as () => void })
+    })
+    expect(transitionRows.map((r) => r.label)).toEqual([
+      'Start → Research',
+      'Start → Work',
+      'Research → Work',
+      'Work → Handoff',
+    ])
+    transitionRows.find((r) => r.label === 'Start → Work')!.onClick!()
+    expect(onSelect).toHaveBeenCalledWith({ kind: 'scope', scopeId: 'work' })
+
+    // Non-skippable pre-scope stage keeps Start -> Research only and terminates Research -> Work on scope frame edge
+    const requiredPreStage: FactoryBlueprint = {
+      ...withPreStage,
+      stages: withPreStage.stages.map((s) => (s.id === 'research' ? { ...s, skippable: false } : s)),
+    }
+    const reqLayout = collectBlueprintLayout(requiredPreStage)
+    const reqGraph = buildBlueprintGraph({
+      layout: reqLayout,
+      selection: { kind: 'overview' },
+      stageCounts: {},
+      resolveWorker: () => undefined,
+      startLabel: 'Start',
+      completedLabel: 'Completed',
+      edgeLabel: (e) => summarizeBlueprintEdgeLabel(e, reqLayout.stageById, i18n.getFixedT('en', 'factory')),
+      onSelect: vi.fn(),
+    })
+    expect(reqGraph.edges.some((e) => e.id === 'start->research')).toBe(true)
+    expect(reqGraph.edges.some((e) => e.id === 'start->scope:work')).toBe(false)
+    expect(reqGraph.edges.some((e) => e.id === 'research->scope:work')).toBe(true)
+    expect(collectOverviewTransitions(reqLayout).map((e) => e.id)).toEqual([
+      'start->research',
+      'research->work',
+      'work->handoff',
+      'work->completed',
+      'handoff->completed',
+    ])
+
     expect(
       summarizeBlueprintEdgeLabel(
         { kind: 'branch', sourceId: 'start', targetId: 'research', transitions: [] },

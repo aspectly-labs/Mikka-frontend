@@ -10,6 +10,7 @@ import type {
 } from '@mikka/client'
 import {
   appendScopeFallbacks,
+  detectSideBranch,
   resolveBlueprintTarget,
   type BlueprintEdgeKind,
   type BlueprintLayout,
@@ -43,6 +44,7 @@ export type ScopeGroupNodeData = {
   scope: BlueprintScope
   stageCount: number
   selected: boolean
+  usedHandles: string[]
   onSelect: (scopeId: string) => void
 }
 export type TerminalNodeData = { label: string; usedHandles: string[] }
@@ -157,14 +159,6 @@ export function buildStageRunTiles(counts?: BlueprintStageCounts, maxTiles = 8):
 
 type RawEdge = BlueprintTransitionSummary & { span: number; lo: number; hi: number }
 
-function detectSideBranch(layout: BlueprintLayout) {
-  const [first, second] = layout.topNodes
-  if (first?.kind === 'stage' && second?.kind === 'scope' && first.stage.skippable) {
-    return { sideStage: first.stage, mainTopNodes: layout.topNodes.slice(1) }
-  }
-  return { sideStage: null, mainTopNodes: layout.topNodes }
-}
-
 function assignLanes(edges: RawEdge[]): Map<string, number> {
   const lanes: [number, number][][] = []
   const laneById = new Map<string, number>()
@@ -183,6 +177,15 @@ function collectRawGraphEdges(layout: BlueprintLayout) {
   const rankById = new Map<string, number>([['start', 0]])
   mainStages.forEach((stage, i) => rankById.set(stage.id, i + 1))
   if (layout.hasTerminal) rankById.set('completed', mainStages.length + 1)
+  const scopeNodeByTarget = new Map<string, string>()
+  for (const top of mainTopNodes) {
+    if (top.kind !== 'scope') continue
+    const scopeNodeId = 'scope:' + top.scope.id
+    const entryStageId = top.stages[0]?.id ?? top.scope.entry
+    rankById.set(scopeNodeId, rankById.get(entryStageId) ?? 1)
+    scopeNodeByTarget.set(top.scope.id, scopeNodeId)
+    scopeNodeByTarget.set(entryStageId, scopeNodeId)
+  }
   const validIds = new Set<string>([...rankById.keys(), ...(sideStage ? [sideStage.id] : [])])
 
   const edgeMap = new Map<
@@ -196,13 +199,26 @@ function collectRawGraphEdges(layout: BlueprintLayout) {
     if (existing) existing.transitions.push(tr)
     else edgeMap.set(key, { sourceId, targetId, transitions: [tr] })
   }
-  if (mainStages[0]) add('start', mainStages[0].id, { to: mainStages[0].id, when: '' })
+  const firstMain = mainTopNodes[0]
+  if (firstMain) {
+    const startTargetId = firstMain.kind === 'scope' ? 'scope:' + firstMain.scope.id : firstMain.stage.id
+    add('start', startTargetId, { to: startTargetId, when: '' })
+  }
   if (sideStage) {
     add('start', sideStage.id, { to: sideStage.id, when: '' })
     for (const tr of sideStage.to) add(sideStage.id, resolveBlueprintTarget(tr.to, layout.scopeEntries), tr)
   }
   for (const stage of mainStages) {
-    for (const tr of stage.to) add(stage.id, resolveBlueprintTarget(tr.to, layout.scopeEntries), tr)
+    const sRank = rankById.get(stage.id)!
+    const inScope = layout.stageScopeId.has(stage.id)
+    for (const tr of stage.to) {
+      const resolved = resolveBlueprintTarget(tr.to, layout.scopeEntries)
+      const scopeTarget = !inScope
+        ? (scopeNodeByTarget.get(tr.to) ?? scopeNodeByTarget.get(resolved))
+        : undefined
+      const targetId = scopeTarget && rankById.get(scopeTarget) === sRank + 1 ? scopeTarget : resolved
+      add(stage.id, targetId, tr)
+    }
   }
   appendScopeFallbacks(mainTopNodes, layout.scopeEntries, add)
 
@@ -241,7 +257,7 @@ function edgeRouting(
   sideId: string | null,
   lane: number,
 ): [string, string, SmoothStepPathOptions] {
-  if (raw.kind === 'spine') return ['bottom', 'top', { borderRadius: 8 }]
+  if (raw.kind === 'spine') return ['bottom', 'top', { offset: 12, borderRadius: 8 }]
   if (raw.kind === 'branch') {
     if (raw.sourceId === 'start') return ['left-out', 'top', { offset: 28, borderRadius: 14 }]
     if (raw.targetId === 'completed') return ['bottom', 'left-in', { offset: 28, borderRadius: 14 }]
@@ -265,7 +281,9 @@ function buildEdges(
   const mark = (id: string, h: string) =>
     usedHandles.set(id, (usedHandles.get(id) ?? new Set<string>()).add(h))
   const scopeStages =
-    selection.kind === 'scope' ? new Set(layout.scopeById.get(selection.scopeId)?.stageIds ?? []) : null
+    selection.kind === 'scope'
+      ? new Set(['scope:' + selection.scopeId, ...(layout.scopeById.get(selection.scopeId)?.stageIds ?? [])])
+      : null
 
   const edges: BlueprintEdge[] = rawEdges.map((raw) => {
     const lane = raw.kind === 'bypass' ? (bypassLanes.get(raw.id) ?? 0) : (reworkLanes.get(raw.id) ?? 0)
@@ -386,6 +404,7 @@ export function buildBlueprintGraph(opts: BuildBlueprintGraphOptions): Blueprint
         scope: top.scope,
         stageCount: top.stages.length,
         selected: selection.kind === 'scope' && selection.scopeId === top.scope.id,
+        usedHandles: [...(usedHandles.get(scopeNodeId) ?? [])],
         onSelect: (scopeId) => onSelect({ kind: 'scope', scopeId }),
       },
     })

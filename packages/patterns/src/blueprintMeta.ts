@@ -145,6 +145,14 @@ export function appendScopeFallbacks(
   }
 }
 
+export function detectSideBranch(layout: BlueprintLayout) {
+  const [first, second] = layout.topNodes
+  if (first?.kind === 'stage' && second?.kind === 'scope' && first.stage.skippable) {
+    return { sideStage: first.stage, mainTopNodes: layout.topNodes.slice(1) }
+  }
+  return { sideStage: null, mainTopNodes: layout.topNodes }
+}
+
 export function collectOverviewTransitions(layout: BlueprintLayout): BlueprintTransitionSummary[] {
   const ownerOf = (id: string) =>
     id === 'completed' ? 'completed' : layout.scopeById.has(id) ? id : (layout.stageScopeId.get(id) ?? id)
@@ -156,9 +164,11 @@ export function collectOverviewTransitions(layout: BlueprintLayout): BlueprintTr
     if (existing) existing.transitions.push(tr)
     else map.set(key, { sourceId, targetId, transitions: [tr] })
   }
-  const firstTop = layout.topNodes[0]
-  if (firstTop) {
-    const firstId = firstTop.kind === 'scope' ? firstTop.scope.id : firstTop.stage.id
+  const { sideStage, mainTopNodes } = detectSideBranch(layout)
+  if (sideStage) add('start', sideStage.id, { to: sideStage.id, when: '' })
+  const firstMain = mainTopNodes[0]
+  if (firstMain) {
+    const firstId = firstMain.kind === 'scope' ? firstMain.scope.id : firstMain.stage.id
     add('start', firstId, { to: firstId, when: '' })
   }
   for (const top of layout.topNodes) {
