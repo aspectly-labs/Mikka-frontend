@@ -5250,6 +5250,63 @@ test('live ticket 403 revocation triggers refresh([]) and clears revoked thread 
 
 test.describe('Workspace shell', () => {
   test.use({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+
+  test('a 390px directory keeps the thread title and all four pull requests accessible', async ({ page }) => {
+    await mockWorkspace(page)
+    const title = 'Publish release notes'
+    const pulls = ['open', 'draft', 'closed', 'merged'].map((state, index) => ({
+      url: 'https://github.com/example/docs/pull/' + (1001 + index) + (index === 3 ? '/' : ''),
+      title: 'Release change ' + (index + 1),
+      state,
+    }))
+    const item = {
+      kind: 'run',
+      id: directoryId,
+      threadId: id,
+      botId: bot.id,
+      title,
+      state: 'idle',
+      pinned: true,
+      unread: true,
+      at: '2026-12-28T10:00:00Z',
+      pulls,
+    }
+    await page.route('**/mikka/api/rpc', (route) => {
+      if (route.request().postDataJSON().action !== 'task-runs.listConversations') return route.fallback()
+      return route.fulfill({ json: { version: 1, ok: true, result: { items: [item], cursor: null } } })
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/?view=threads')
+    const directory = page.locator('[data-slot="directory"]')
+    const row = directory.locator('[data-slot="directory-row"]')
+    const heading = row.getByText(title, { exact: true })
+    await expect(heading).toBeVisible()
+    const bounds = await heading.boundingBox()
+    expect(bounds!.width).toBeGreaterThan(110)
+    await row
+      .getByRole('button', { name: /Publish release notes/ })
+      .first()
+      .focus()
+    for (const [index, pull] of pulls.entries()) {
+      const label = 'PR #' + (1001 + index)
+      const link = row.getByRole('link', { name: new RegExp(label + '.*' + pull.title) })
+      await page.keyboard.press('Tab')
+      await expect(link).toBeFocused()
+      await expect(link).toHaveAttribute('href', pull.url)
+      await expect(link).toBeInViewport({ ratio: 1 })
+      expect((await link.boundingBox())!.y).toBeGreaterThanOrEqual(bounds!.y + bounds!.height)
+      expect(
+        await link.getByText(label, { exact: true }).evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true)
+    }
+    expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(await directory.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await row
+      .getByRole('button', { name: /Publish release notes/ })
+      .first()
+      .click()
+    await expect(page).toHaveURL(new RegExp('view=thread%3A' + id))
+  })
   test('a fresh web draft keeps Warp single-line sidebar, icon rail, Threads activity and keyboard focus across locale changes', async ({
     page,
   }) => {

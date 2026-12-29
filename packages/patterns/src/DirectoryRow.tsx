@@ -10,10 +10,6 @@ import { ThreadLink, type OpenView } from './controls'
 export type PullState = keyof ReturnType<typeof pullStateLabels>
 export type PullFilter = 'linked' | PullState
 
-function pullNumber(url: string) {
-  return /\/pull\/(\d+)\/?$/.exec(url)?.[1]
-}
-
 function WorkStatusBadge({ state }: { state: UserWorkStatus }) {
   const label = workStatusLabels()[state]
   return (
@@ -75,27 +71,30 @@ function DirectoryBadges({ pulls, botName }: { pulls: NonNullable<ThreadRow['pul
     )
   }
   return (
-    <div data-slot="directory-badges" className="flex shrink-0 items-center gap-1.5">
+    <div
+      data-slot="directory-badges"
+      className="order-last flex w-full min-w-0 flex-wrap items-center gap-1.5 pb-2 pl-8 sm:order-none sm:w-auto sm:max-w-1/2 sm:justify-end sm:pb-0 sm:pl-0"
+    >
       {pulls.map((p) => {
-        const num = pullNumber(p.url)
+        const num = /\/pull\/(\d+)\/?$/.exec(p.url)![1]
         const pullLabel = pullLabels[p.state]
         return (
           <a
             key={p.url}
             data-slot="directory-pull"
             data-state={p.state}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted"
+            className="inline-flex min-h-6 min-w-0 max-w-full items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted"
             href={p.url}
             target="_blank"
             rel="noopener noreferrer"
             title={p.title ? `${p.title} (${pullLabel})` : pullLabel}
           >
             <PullStateIcon state={p.state} />
-            <span className="whitespace-nowrap tabular-nums">{num ? `PR #${num}` : p.title || p.url}</span>
+            <span className="truncate tabular-nums">PR #{num}</span>
             <span data-slot="pull-state-badge" data-state={p.state} className="sr-only">
               {pullLabel}
             </span>
-            {num && p.title && <span className="sr-only">{p.title}</span>}
+            {p.title && <span className="sr-only">{p.title}</span>}
           </a>
         )
       })}
@@ -163,20 +162,16 @@ export function DirectoryRow({
   const { t } = useTranslation('shell')
   const title = item.title || t('Work thread')
   const visiblePulls =
-    item.pulls?.filter(
-      (p) =>
-        p.url.startsWith('https://github.com/') &&
-        (!pulls || pullFilter === 'linked' || p.state === pullFilter),
-    ) ?? []
+    item.pulls?.filter((p) => !pulls || pullFilter === 'linked' || p.state === pullFilter) ?? []
 
   return (
     <div
       data-slot="directory-row"
       data-pinned={item.pinned ? 'true' : undefined}
-      className="directory-row flex min-h-11 min-w-0 items-center gap-2"
+      className="directory-row flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"
     >
       <div className="min-w-0 flex-1">
-        <ThreadLink item={item} open={open}>
+        <ThreadLink item={item} open={open} title={title}>
           <WorkStatusBadge state={item.workStatus} />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
         </ThreadLink>
