@@ -2067,10 +2067,13 @@ test('single workspace tab bar eliminates stacked inner tabs, persists desktop i
   await expect
     .poll(() => nav.evaluate((el) => el.parentElement!.getBoundingClientRect().width))
     .toBeCloseTo(240, 0)
-  await expect.poll(width).toBeCloseTo(435, -1)
   const handle = page.getByRole('separator', { name: '调整详情宽度' })
+  const available = await handle.evaluate(
+    (el) => el.parentElement!.clientWidth - el.getBoundingClientRect().width,
+  )
+  await expect.poll(width).toBeCloseTo(available * 0.38, 0)
   await handle.press('ArrowLeft')
-  await expect.poll(width).toBeCloseTo(480, -1)
+  await expect.poll(width).toBeCloseTo(available * 0.4, 0)
 
   // Keyboard toggle keeps focus on the inspector toggle and persists open/closed across reload
   const toggle = button(page, '线程上下文')
@@ -2083,7 +2086,7 @@ test('single workspace tab bar eliminates stacked inner tabs, persists desktop i
   await expect(panel).toHaveCount(0)
   await button(page, '线程上下文').click()
   await expect(panel).toBeVisible()
-  await expect.poll(width).toBeCloseTo(480, -1)
+  await expect.poll(width).toBeCloseTo(available * 0.4, 0)
   await accessible(page)
 
   // Narrow mobile viewport (<768px) starts with inspector closed, keeps ThreadScreen mounted, and opens inspector in a right-drawer Modal
@@ -2112,7 +2115,7 @@ test('a PR row in the Bot overview opens the full thread view with merge control
       title: '校对文档',
       threadId: id,
       id: directoryId,
-      botId: null,
+      botId: bot.id,
       state: 'idle',
       unread: false,
       pulls: [{ url: 'https://github.com/example/docs/pull/42', title: '修订草稿', state: 'open' }],
@@ -2129,7 +2132,13 @@ test('a PR row in the Bot overview opens the full thread view with merge control
     'aria-current',
     'page',
   )
-  await expect(page.getByRole('heading', { name: 'PR', exact: true })).toBeVisible()
+  const directory = page.locator('[data-slot="directory"]')
+  await expect(directory.getByRole('heading', { name: '线程', exact: true })).toBeVisible()
+  await expect(directory.getByRole('button', { name: 'PR', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(directory.getByRole('searchbox', { name: '搜索 PR' })).toBeVisible()
   expect(new URL(page.url()).searchParams.get('view')).toBe('pulls')
   await coordinator.click()
   await context.getByRole('button', { name: '修订草稿' }).click()
@@ -4555,7 +4564,10 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
       return route.fulfill({ json: { changed: true } })
     }
     const params = new URL(req.url()).searchParams
-    expect([...params.keys()].every((k) => ['workspaceId', 'tab', 'cursor', 'count'].includes(k))).toBe(true)
+    expect(
+      [...params.keys()].every((k) => ['workspaceId', 'botId', 'tab', 'cursor', 'count'].includes(k)),
+    ).toBe(true)
+    if (params.has('botId')) expect(params.get('botId')).toBe(bot.id)
     const pendingItems = [
       ...(!specApproved
         ? [
@@ -5675,7 +5687,7 @@ test.describe('Workspace shell', () => {
     await expect(directory.getByRole('heading', { level: 1, name: 'Threads', exact: true })).toBeVisible()
     await expect(directory.getByRole('searchbox', { name: 'Search threads' })).toBeFocused()
     await expect(directory.locator('[data-slot="directory-factory-scope"]')).toHaveText('发布检查 Bot')
-    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 3')
+    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('3')
     await expect(directory.locator('[data-slot="directory-bot-badge"]')).toHaveCount(0)
     await expect(directory.locator('time').first()).toBeVisible()
     const pullBox = await directory.locator('[data-slot="directory-pull"]').first().boundingBox()
@@ -5699,21 +5711,21 @@ test.describe('Workspace shell', () => {
     await needsYouPill.click()
     await expect(needsYouPill).toHaveAttribute('aria-pressed', 'true')
     await expect(allPill).toHaveAttribute('aria-pressed', 'false')
-    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 1')
+    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('1')
     await expect(directory.locator('[data-slot="thread-status-badge"]')).toHaveText('Needs you')
     await expect(directory.getByRole('button', { name: 'Clear', exact: true })).toBeVisible()
 
     // Reset via toolbar Clear [x] button, then toggle Pull requests pill: filters PRs, reveals PR state sub-pills, preserves Factory scope, spawns zero extra workspace tab
     await directory.getByRole('button', { name: 'Clear', exact: true }).click()
     await expect(allPill).toHaveAttribute('aria-pressed', 'true')
-    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 3')
+    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('3')
 
     await pullsPill.click()
     await expect(pullsPill).toHaveAttribute('aria-pressed', 'true')
     await expect(directory.locator('[data-slot="directory-factory-scope"]')).toHaveText('发布检查 Bot')
     await expect(workspaceTabs.getByRole('button', { name: 'Pull requests', exact: true })).toHaveCount(0)
     await expect(directory.getByRole('searchbox', { name: 'Search pull requests' })).toBeVisible()
-    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 1')
+    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('1')
     await expect(directory.getByRole('link', { name: /PR #65.*Flat factory sidebar/ })).toBeVisible()
     await expect(directory.locator('[data-slot="pull-state-badge"]')).toHaveText('Open')
     await directory.getByRole('button', { name: 'Merged', exact: true }).click()
@@ -5725,7 +5737,7 @@ test.describe('Workspace shell', () => {
     await allPill.click()
     await expect(allPill).toHaveAttribute('aria-pressed', 'true')
     await expect(pullsPill).toHaveAttribute('aria-pressed', 'false')
-    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 3')
+    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('3')
 
     // Navigating away to Automations and back to Threads must NOT hijack focus onto searchbox (V2-B4)
     await nav.getByRole('button', { name: 'Automations', exact: true }).click()

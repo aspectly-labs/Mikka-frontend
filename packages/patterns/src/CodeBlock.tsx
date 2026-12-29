@@ -315,9 +315,12 @@ export function CodeBlock({ code, children, language, filename, showLineNumbers 
           <code data-slot="code-block-lines" className="code-block-lines">
             {tokenizedLines.map((lineTokens, index) => (
               <span key={index} data-slot="code-line" className="code-line">
-                <span aria-hidden="true" data-slot="code-line-number" className="code-line-number">
-                  {index + 1}
-                </span>
+                <span
+                  aria-hidden="true"
+                  data-slot="code-line-number"
+                  className="code-line-number"
+                  data-number={index + 1}
+                />
                 <span className="code-line-content">{renderLineTokens(lineTokens)}</span>
               </span>
             ))}

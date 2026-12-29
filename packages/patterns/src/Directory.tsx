@@ -290,7 +290,7 @@ export function Directory({
   onClearFactory,
   onNewThread,
 }: DirectoryProps) {
-  const { t } = useTranslation('shell')
+  const { t, i18n } = useTranslation('shell')
   const viewLink = useViewLink()
   const time = useActivityTime()
   const searchWrapRef = useRef<HTMLDivElement>(null)
@@ -322,7 +322,13 @@ export function Directory({
           pullsOnly={view.pullsOnly}
           search={view.search}
           searchWrapRef={searchWrapRef}
-          countText={list.isSuccess ? t('Showing {{count, number}}', { count: visibleRows.length }) : ''}
+          countText={
+            !list.isSuccess
+              ? ''
+              : list.hasNextPage
+                ? t('Showing {{count, number}}', { count: visibleRows.length })
+                : visibleRows.length.toLocaleString(i18n.language)
+          }
           statusText={statusText}
           statusFailed={state === 'failed'}
           onSearch={view.setSearch}

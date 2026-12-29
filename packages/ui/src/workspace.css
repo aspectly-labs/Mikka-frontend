@@ -1770,6 +1770,9 @@
 .code-line-number {
   @apply select-none tabular-nums text-right text-muted-foreground opacity-45;
 }
+.code-line-number::before {
+  content: attr(data-number);
+}
 .code-line-content {
   white-space: pre;
   min-height: 1.5rem;

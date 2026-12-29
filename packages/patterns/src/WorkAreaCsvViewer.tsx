@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { TableViewport } from './TableViewport'
 import { useTranslation } from 'react-i18next'
 import { Button, Input } from '@mikka/ui'
 import { ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet, Search, X } from 'lucide-react'
@@ -10,35 +11,6 @@ import {
   parseTabularData,
   type TabularSort,
 } from './workAreaTabular'
-
-function useTableHorizontalOverflow(
-  wrapRef: RefObject<HTMLDivElement | null>,
-  colCount: number,
-  rowCount: number,
-) {
-  const [overflow, setOverflow] = useState({ start: false, end: false })
-
-  useEffect(() => {
-    const el = wrapRef.current
-    if (!el) return
-    const measure = () => {
-      const offset = Math.abs(el.scrollLeft)
-      const start = offset > 1
-      const end = el.scrollWidth - el.clientWidth - offset > 1
-      setOverflow((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
-    }
-    measure()
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
-    observer?.observe(el)
-    el.addEventListener('scroll', measure, { passive: true })
-    return () => {
-      observer?.disconnect()
-      el.removeEventListener('scroll', measure)
-    }
-  }, [wrapRef, colCount, rowCount])
-
-  return overflow
-}
 
 function CsvDataTable({
   title,
@@ -56,83 +28,67 @@ function CsvDataTable({
   onToggleSort: (column: number) => void
 }) {
   const { t } = useTranslation('inspector')
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const overflow = useTableHorizontalOverflow(wrapRef, headers.length, rows.length)
   return (
-    <div
-      data-slot="work-area-table-shell"
-      data-more-start={overflow.start || undefined}
-      data-more-end={overflow.end || undefined}
-      className="work-area-table-shell relative bg-card"
-    >
-      <div
-        ref={wrapRef}
-        data-slot="work-area-table-wrap"
-        role="region"
-        tabIndex={0}
-        aria-label={title}
-        className="work-area-table-wrap capy-scroll capy-scroll-x bg-card"
-      >
-        <table className="work-area-table">
-          <caption className="sr-only">{title}</caption>
-          <thead>
-            <tr>
-              {headers.map((header, colIdx) => {
-                const active = sort?.column === colIdx
-                const ariaSort = active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined
-                return (
-                  <th
-                    key={colIdx}
-                    scope="col"
-                    aria-sort={ariaSort}
-                    data-numeric={numericColumns[colIdx] ? 'true' : undefined}
-                  >
-                    <Button variant="ghost" title={t('Sortable')} onClick={() => onToggleSort(colIdx)}>
-                      <span className="truncate">{header || String(colIdx + 1)}</span>
-                      {active ? (
-                        sort.direction === 'asc' ? (
-                          <ArrowUp aria-hidden="true" />
-                        ) : (
-                          <ArrowDown aria-hidden="true" />
-                        )
+    <TableViewport title={title}>
+      <table className="work-area-table">
+        <caption className="sr-only">{title}</caption>
+        <thead>
+          <tr>
+            {headers.map((header, colIdx) => {
+              const active = sort?.column === colIdx
+              const ariaSort = active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined
+              return (
+                <th
+                  key={colIdx}
+                  scope="col"
+                  aria-sort={ariaSort}
+                  data-numeric={numericColumns[colIdx] ? 'true' : undefined}
+                >
+                  <Button variant="ghost" title={t('Sortable')} onClick={() => onToggleSort(colIdx)}>
+                    <span className="truncate">{header || String(colIdx + 1)}</span>
+                    {active ? (
+                      sort.direction === 'asc' ? (
+                        <ArrowUp aria-hidden="true" />
                       ) : (
-                        <ArrowUpDown aria-hidden="true" />
-                      )}
-                    </Button>
-                  </th>
-                )
-              })}
+                        <ArrowDown aria-hidden="true" />
+                      )
+                    ) : (
+                      <ArrowUpDown aria-hidden="true" />
+                    )}
+                  </Button>
+                </th>
+              )
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={headers.length} className="p-4 text-center text-muted-foreground">
+                {t('No matching rows')}
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={headers.length} className="p-4 text-center text-muted-foreground">
-                  {t('No matching rows')}
-                </td>
+          ) : (
+            rows.map((row, rowIdx) => (
+              <tr key={rowIdx}>
+                {headers.map((_, colIdx) => {
+                  const value = row[colIdx] ?? ''
+                  return (
+                    <td
+                      key={colIdx}
+                      data-numeric={numericColumns[colIdx] ? 'true' : undefined}
+                      title={value.length > 48 ? value : undefined}
+                    >
+                      {value}
+                    </td>
+                  )
+                })}
               </tr>
-            ) : (
-              rows.map((row, rowIdx) => (
-                <tr key={rowIdx}>
-                  {headers.map((_, colIdx) => {
-                    const value = row[colIdx] ?? ''
-                    return (
-                      <td
-                        key={colIdx}
-                        data-numeric={numericColumns[colIdx] ? 'true' : undefined}
-                        title={value.length > 48 ? value : undefined}
-                      >
-                        {value}
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+            ))
+          )}
+        </tbody>
+      </table>
+    </TableViewport>
   )
 }
 

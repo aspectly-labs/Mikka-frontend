@@ -680,7 +680,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(text).toContain('1 thread')
     expect(text).toContain('4 threads')
     expect(text).toContain('Threads')
-    expect(text).toContain('2 require human review')
+    expect(text).toContain('Needs you · 2')
     expect(text).not.toMatch(/\bruns?\b/i)
     expect(text).not.toMatch(/[\u4e00-\u9fff]/)
 
@@ -896,7 +896,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
       openWorkers: vi.fn(),
     })
     expect(collectText(defTree)).toContain('core.yaml')
-    expect(collectText(defTree)).toContain('No human review pending')
+    expect(collectText(defTree)).toContain('No requests for your input')
 
     stateOverrides.length = 0
     const err = new ApiError(500, 'internal_error', 'req-err-1')

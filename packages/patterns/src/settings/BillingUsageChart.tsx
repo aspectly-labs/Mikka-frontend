@@ -16,24 +16,36 @@ import {
 } from './billingMath'
 import type { SettingsT } from './shared'
 
+// The cumulative curve rises left to right. Put the label above earlier
+// points or below later points and clear the span it actually covers.
+export function spendTipBounds(point: SpendCurvePoint, points: SpendCurvePoint[]) {
+  const width = 148
+  const height = 38
+  const gap = 12
+  const above = point.y > CHART_TOP + CHART_HEIGHT / 2
+  const left = point.x + width + gap > CHART_RIGHT || (above && point.x - gap - width >= CHART_LEFT)
+  const x = roundCoord(left ? point.x - gap - width : point.x + gap)
+  const covered = points.filter((p) => p.x >= x && p.x <= x + width).map((p) => p.y)
+  const y = above ? Math.min(point.y, ...covered) - height - gap : Math.max(point.y, ...covered) + gap
+  return { x, y: roundCoord(Math.max(CHART_TOP, Math.min(CHART_BOTTOM - height, y))), width, height }
+}
+
 function SpendHoverTooltip({
+  points,
   point,
   month,
   hasDailySeries,
   locale,
   t,
 }: {
+  points: SpendCurvePoint[]
   point: SpendCurvePoint
   month: string
   hasDailySeries: boolean
   locale: string
   t: SettingsT
 }) {
-  const tipW = 148
-  const tipH = 38
-  const flip = point.x > CHART_RIGHT - (tipW + 16)
-  const tipX = roundCoord(flip ? point.x - tipW - 10 : point.x + 10)
-  const tipY = roundCoord(Math.min(Math.max(point.y - tipH / 2, CHART_TOP), CHART_BOTTOM - tipH - 4))
+  const { x: tipX, y: tipY, width: tipW, height: tipH } = spendTipBounds(point, points)
   const dateLabel = formatShortMonthDay(month, point.day, locale)
   const valueLabel = point.projected
     ? t('Projected · {{amount}}', { amount: formatUsdCents(point.points) })
@@ -142,6 +154,7 @@ export function BillingSpendCurve({
         })}
         {activePoint && (
           <SpendHoverTooltip
+            points={model.points}
             point={activePoint}
             month={model.month}
             hasDailySeries={model.hasDailySeries}

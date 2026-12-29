@@ -140,14 +140,14 @@ function HumanReviewBar({
           <>
             <span aria-hidden="true" className="size-2 shrink-0 bg-status-attention" />
             <span role="status" className="text-sm font-medium text-foreground">
-              {t('{{count, number}} require human review', { count })}
+              {t('Needs you · {{count, number}}', { count })}
             </span>
           </>
         ) : (
           <>
             <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-status-success" />
             <span role="status" className="text-xs text-muted-foreground">
-              {t('No human review pending')}
+              {t('No requests for your input')}
             </span>
           </>
         )}

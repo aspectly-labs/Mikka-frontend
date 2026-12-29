@@ -32,7 +32,7 @@ import {
 } from './billingMath'
 import { Button, DropdownMenu } from '@mikka/ui'
 import { BotUsageList, UsageBreakdownBar } from './BillingBreakdownCards'
-import { BillingDailyBars } from './BillingUsageChart'
+import { BillingDailyBars, spendTipBounds } from './BillingUsageChart'
 import { formatAttributionTitle, formatSpendStatusText } from './BillingUsagePanel'
 import { IntegrationCard, renderGitHubCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
 import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
@@ -187,6 +187,14 @@ describe('Billing spend curve & projection math', () => {
       expect(pt.x).toBeLessThanOrEqual(CHART_RIGHT)
       expect(pt.y).toBeGreaterThanOrEqual(CHART_TOP)
       expect(pt.y).toBeLessThanOrEqual(CHART_BOTTOM)
+      const tip = spendTipBounds(pt, model.points)
+      expect(tip.x).toBeGreaterThanOrEqual(CHART_LEFT)
+      expect(tip.x + tip.width).toBeLessThanOrEqual(CHART_RIGHT)
+      expect(tip.y).toBeGreaterThanOrEqual(CHART_TOP)
+      expect(tip.y + tip.height).toBeLessThanOrEqual(CHART_BOTTOM)
+      for (const p of model.points.filter((p) => p.x >= tip.x && p.x <= tip.x + tip.width)) {
+        expect(p.y < tip.y || p.y > tip.y + tip.height).toBe(true)
+      }
     }
     expect(model.hasDailySeries).toBe(false)
     expect(model.maxDailyPoints).toBe(0)

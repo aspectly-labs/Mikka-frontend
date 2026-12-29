@@ -234,7 +234,7 @@ describe('Inbox error and loading boundaries (B1 / B2)', () => {
       }
       const el = node as ElementNode
       if (el.props?.['data-slot'] === 'inbox-csv-preview') regions.push(el)
-      if (typeof el.type === 'function' && (el.type as { name?: string }).name === 'ArtifactCsvTable') {
+      if (typeof el.type === 'function' && ['ArtifactCsvTable', 'TableViewport'].includes(el.type.name)) {
         walk((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
         return
       }

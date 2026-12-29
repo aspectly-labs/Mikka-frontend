@@ -69,7 +69,7 @@ function renderTabItem(
   name: string,
   current: boolean,
   size: number,
-  touch: boolean,
+  showIcons: boolean,
   closable: boolean,
   recent: string | undefined,
   dragOver: string | null,
@@ -137,7 +137,7 @@ function renderTabItem(
           title={size < 130 ? name : undefined}
           onClick={() => onSelect(id)}
         >
-          {size >= (touch ? 180 : 130) && <Symbol aria-hidden="true" />}
+          {showIcons && <Symbol aria-hidden="true" />}
           <span className="truncate">{name}</span>
         </Button>
         {closable && size >= 96 && (
@@ -214,6 +214,7 @@ export function WorkspaceTabBar({
   const width = useElementWidth(strip)
   const touch = useMedia('(pointer: coarse)')
   const { visible, hidden, selected, other } = layout(tabs, active, width, touch)
+  const showIcons = (visible.length === 1 ? selected : other) >= (touch ? 180 : 130)
   const focus = (id: string) => requestAnimationFrame(() => refs.current.get(id)?.focus())
   function keep(remaining: string[], fallback: string) {
     const next = remaining.includes(active) ? active : fallback
@@ -254,7 +255,7 @@ export function WorkspaceTabBar({
             title(id),
             current,
             current ? selected : other,
-            touch,
+            showIcons,
             tabs.length > 1,
             recent,
             dragOver,

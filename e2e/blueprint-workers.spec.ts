@@ -481,9 +481,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   ).toHaveCount(2)
   // Stage cards omit duplicate builtin worker names
   expect(await flow.locator('[data-stage-id="implement"]').innerText()).not.toContain('Implementer')
-  await expect(view.locator('[data-slot="blueprint-human-review-bar"]')).toContainText(
-    '2 require human review',
-  )
+  await expect(view.locator('[data-slot="blueprint-human-review-bar"]')).toContainText('Needs you · 2')
 
   // Compact icon-only Navigation map button with generous breathing room before Start at 1440x900 & 1280x800
   const navMapTrigger = flow.locator('[data-slot="blueprint-nav-map"] button')

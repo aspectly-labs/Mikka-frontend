@@ -1942,7 +1942,7 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
     'aria-pressed',
     'false',
   )
-  await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('显示 3 条')
+  await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('3')
   await expect(directory.locator('[data-slot="directory-row"]')).toHaveCount(3)
   await expect(directory.locator('[data-slot="thread-status-badge"]').first()).toHaveText('需要你')
   await expect(directory.locator('[data-slot="pull-state-badge"]').first()).toHaveText('开放中')
@@ -1974,7 +1974,7 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
   await page.getByRole('menuitem', { name: '归档', exact: true }).click()
   await expect(directory.locator('[data-slot="directory-status"]')).toHaveText(/^已归档\u00A0?$/)
   await expect(directory.locator('[data-slot="directory-row"]')).toHaveCount(2)
-  await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('显示 2 条')
+  await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('2')
 
   const orgMutations = session.mutations.filter((m) => m.action === 'task-runs.setConversationOrganization')
   expect(orgMutations).toHaveLength(2)

@@ -6,6 +6,7 @@ import { FileCode2, FileText, Image as ImageIcon, ListChecks, PanelRightClose, T
 import { safeArtifactDownloadUrl, safeArtifactFrameUrl } from './artifactHelpers'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import { Notice } from './controls'
+import { TableViewport } from './TableViewport'
 import { formatShortInboxDate, parseCsvPreview } from './FactoryProjection'
 import { SafeMarkdown } from './MessageRenderer'
 
@@ -143,13 +144,7 @@ export function ThreadPanelTabBar({
 
 function ArtifactCsvTable({ title, rows }: { title: string; rows: string[][] }) {
   return (
-    <div
-      tabIndex={0}
-      role="region"
-      aria-label={title}
-      data-slot="inbox-csv-preview"
-      className="capy-scroll-x overflow-x-auto rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-    >
+    <TableViewport title={title} preview>
       <table className="min-w-full shrink-0 border-collapse text-left text-xs">
         <thead className="border-b bg-muted/50 font-medium text-muted-foreground">
           <tr>
@@ -172,7 +167,7 @@ function ArtifactCsvTable({ title, rows }: { title: string; rows: string[][] }) 
           ))}
         </tbody>
       </table>
-    </div>
+    </TableViewport>
   )
 }
 

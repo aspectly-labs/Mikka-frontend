@@ -465,7 +465,9 @@ describe('CodeBlock & MessageActions', () => {
     expect(collectText(findAll(tree1, (el) => el.props?.['data-slot'] === 'code-block-language')[0])).toBe(
       'ts',
     )
-    expect(findAll(tree1, (el) => el.props?.['data-slot'] === 'code-line-number')).toHaveLength(2)
+    const numbers = findAll(tree1, (el) => el.props?.['data-slot'] === 'code-line-number')
+    expect(numbers.map((node) => node.props?.['data-number'])).toEqual([1, 2])
+    expect(numbers.map(collectText)).toEqual(['', ''])
     const scrollers = findAll(tree1, (el) => el.props?.['data-slot'] === 'code-block-scroll')
     expect(scrollers).toHaveLength(1)
     expect(scrollers[0].type).toBe('pre')
