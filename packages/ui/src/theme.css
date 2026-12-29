@@ -53,8 +53,8 @@
   --surface-subtle: oklch(0 0 0 / 2.5%);
   --surface-wash: oklch(0 0 0 / 4.5%);
   --surface-fill: oklch(0 0 0 / 6.5%);
-  --switch-off: oklch(0 0 0 / 13%);
-  --switch-off-hover: oklch(0 0 0 / 19%);
+  --switch-off: oklch(0.62 0 0);
+  --switch-off-hover: oklch(0.54 0 0);
   --switch-on-hover: oklch(0.27 0 0);
   --switch-thumb: var(--background);
   --destructive-soft: oklch(0.505 0.213 27.518 / 8%);
@@ -119,10 +119,10 @@
   --surface-subtle: oklch(1 0 0 / 3%);
   --surface-wash: oklch(1 0 0 / 6%);
   --surface-fill: oklch(1 0 0 / 9%);
-  --switch-off: oklch(1 0 0 / 16%);
-  --switch-off-hover: oklch(1 0 0 / 23%);
+  --switch-off: oklch(0.55 0 0);
+  --switch-off-hover: oklch(0.61 0 0);
   --switch-on-hover: oklch(0.84 0 0);
-  --switch-thumb: oklch(0.92 0 0);
+  --switch-thumb: var(--foreground);
   --destructive-soft: oklch(0.704 0.191 22.216 / 14%);
   --destructive-soft-hover: oklch(0.704 0.191 22.216 / 20%);
   --skeleton-sheen: oklch(1 0 0 / 7%);
@@ -186,6 +186,8 @@
 }
 @layer components {
   .btn {
+    display: inline-flex;
+    align-items: center;
     flex-shrink: 0;
     justify-content: center;
     gap: 0.375rem;
