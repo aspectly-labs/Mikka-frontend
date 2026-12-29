@@ -48,3 +48,17 @@ export {
   type DecisionPrompt,
 } from './DecisionCard'
 export { AgentSteeringBar, type AgentSteeringBarProps, type QueuedSteeringItem } from './AgentSteeringBar'
+export { RunningNowPill, type RunningNowPillProps, type RunningThreadItem } from './RunningNowPill'
+export {
+  AgentLanesTrail,
+  type AgentLaneRole,
+  type AgentLaneStatus,
+  type AgentLaneWorker,
+  type AgentLanesTrailProps,
+} from './AgentLanesTrail'
+export {
+  AwaySummaryCard,
+  type AwaySummaryBucket,
+  type AwaySummaryCardProps,
+  type AwaySummaryItem,
+} from './AwaySummaryCard'

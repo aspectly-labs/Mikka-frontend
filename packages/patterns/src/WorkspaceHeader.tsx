@@ -62,7 +62,7 @@ export function WorkspaceConversation({
   return conversation(ctrl.chatKey)
 }
 
-export function WorkspaceHeader({ scope, ctrl }: { scope: string; ctrl: WorkspaceController }) {
+export function WorkspaceHeader({ scope, ctrl, trailing }: { scope: string; ctrl: WorkspaceController; trailing?: ReactNode }) {
   const { t } = useTranslation('shell')
   // Selecting a draft in the strip must keep the tab and its keyboard focus mounted.
   const [keepTabs, setKeepTabs] = useState(false)
@@ -77,8 +77,8 @@ export function WorkspaceHeader({ scope, ctrl }: { scope: string; ctrl: Workspac
     tabs.every((id) => id === 'home' || id === 'new')
   return (
     <>
-      {!compact && (
-        <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center">
+      {!compact ? (
+        <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1 pr-2">
           {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
           <WorkspaceTabBar
             active={active}
@@ -92,7 +92,12 @@ export function WorkspaceHeader({ scope, ctrl }: { scope: string; ctrl: Workspac
             title={ctrl.title}
             add={() => ctrl.createThread()}
           />
+          {trailing}
         </header>
+      ) : (
+        trailing && (
+          <div className="flex shrink-0 items-center justify-end px-2 pt-2 empty:hidden">{trailing}</div>
+        )
       )}
       {ctrl.connection !== 'connected' && ctrl.connection !== 'connecting' && (
         <div role="status" className="flex justify-center items-center gap-2 text-xs text-muted-foreground">

@@ -35,6 +35,7 @@ import {
 } from './useWorkspaceController'
 import { DesktopOffline } from './DesktopOffline'
 import { LinkedThread, WorkspaceLink } from './WorkspaceLink'
+import { WorkspaceRunningNowPill } from './RunningNowPill'
 import { WorkspaceConversation, WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
@@ -390,6 +391,14 @@ function Workspace({
   const expanded = !ctrl.narrow && ctrl.sidebar
   const rail = <FactoryIconRail account={account} ctrl={ctrl} />
   const nav = <NavigationSidebar scope={scope} account={account} ctrl={ctrl} />
+  const runningNow = (
+    <WorkspaceRunningNowPill
+      scope={scope}
+      activeThreadId={ctrl.threadId}
+      onOpenThread={(id) => void ctrl.select('thread:' + id)}
+      onOpenInbox={() => void ctrl.select('inbox')}
+    />
+  )
   const drawerNav = (
     <div className="flex min-h-0 flex-1 gap-2">
       {rail}
@@ -407,7 +416,7 @@ function Workspace({
           navigation={expanded ? <aside className="h-full p-2">{nav}</aside> : undefined}
         >
           <main className="flex h-full min-w-0 flex-col text-foreground">
-            <WorkspaceHeader scope={scope} ctrl={ctrl} />
+            <WorkspaceHeader scope={scope} ctrl={ctrl} trailing={runningNow} />
             <div
               className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
               data-new={ctrl.active.split(':')[0] === 'new' || undefined}

@@ -2262,3 +2262,218 @@
     @apply min-h-0 h-6 rounded-md px-2 text-xs text-muted-foreground hover:text-foreground;
   }
 }
+
+.mikka-progress-ring {
+  @apply shrink-0 text-muted-foreground;
+}
+.mikka-progress-ring[data-tone='working'] {
+  @apply text-status-working;
+}
+.mikka-progress-ring[data-tone='attention'] {
+  @apply text-status-attention;
+}
+.mikka-progress-ring[data-tone='success'] {
+  @apply text-status-success;
+}
+.mikka-progress-ring[data-tone='blocked'] {
+  @apply text-destructive;
+}
+.mikka-needs-pill {
+  @apply inline-flex shrink-0 items-center rounded-sm border border-status-attention/25 bg-status-attention/6 px-1.5 py-0.5 text-xs font-medium leading-4 text-status-attention whitespace-nowrap;
+}
+
+.popup:has([data-slot='running-now-item']) {
+  @apply rounded-xl border border-border bg-popover p-1.5 shadow-md;
+  min-width: min(20rem, calc(100vw - 1rem));
+  max-width: min(25rem, calc(100vw - 1rem));
+}
+.popup:has([data-slot='running-now-item']) svg.lucide {
+  @apply size-3.5;
+}
+.choice:has([data-slot='running-now-item']) {
+  @apply items-start gap-2.5 rounded-lg px-2 py-1.5 break-normal;
+}
+.choice:has([data-slot='running-now-item'][data-current='true']) {
+  @apply bg-muted/60;
+}
+.running-now-pill .btn {
+  @apply rounded-full border border-border bg-card px-2.5 text-xs gap-1.5 shadow-xs hover:bg-muted/80;
+}
+.running-now-pill[data-state='working'] .btn[data-variant='outline'] {
+  @apply border-status-working/30;
+}
+.running-now-pill[data-state='needs_you'] .btn[data-variant='outline'] {
+  @apply border-status-attention/35;
+}
+.running-now-dot {
+  @apply relative size-2 shrink-0 rounded-full bg-status-working;
+}
+.running-now-dot[data-state='working']::after {
+  content: '';
+  @apply absolute inset-0 rounded-full border border-status-working opacity-0 pointer-events-none;
+}
+.running-now-dot[data-state='needs_you'] {
+  @apply bg-status-attention ring-2 ring-status-attention/20;
+}
+
+.running-now-pill svg.lucide,
+.agent-lanes svg.lucide,
+.away-summary svg.lucide {
+  @apply size-3.5;
+}
+.agent-lanes [data-slot='collapsible-trigger'] {
+  @apply px-2.5 py-2 rounded-xl;
+}
+.agent-lane-wave-handoff svg.lucide {
+  @apply size-3;
+}
+.agent-lane-list:not([data-parallel='true']) {
+  @apply divide-y divide-border/60;
+}
+.agent-lane-list[data-parallel='true'] {
+  @apply grid grid-cols-1 sm:grid-cols-2 gap-1.5;
+}
+.agent-lane .btn[data-variant='row'] {
+  @apply flex-wrap items-center gap-2 rounded-md px-2 py-1.5 whitespace-normal hover:bg-card/80;
+}
+.agent-lane-list[data-parallel='true'] .agent-lane .btn[data-variant='row'],
+.agent-lane-list[data-parallel='true'] .agent-lane-static {
+  @apply rounded-lg border border-border/70 bg-card px-2.5 py-1.5;
+}
+.agent-lane-list[data-parallel='true'] .agent-lane .btn[data-variant='row']:hover {
+  @apply bg-muted/60;
+}
+.agent-lane .btn[data-variant='row'][aria-pressed='true'] {
+  @apply bg-card shadow-xs ring-1 ring-status-working/40 text-foreground;
+}
+.agent-lane[data-status='completed'] [data-slot='agent-lane-name'],
+.agent-lane[data-status='queued'] [data-slot='agent-lane-name'] {
+  @apply text-muted-foreground;
+}
+.agent-role-badge {
+  @apply inline-flex shrink-0 items-center rounded-sm bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground;
+}
+.agent-lane-check-circle {
+  @apply inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-status-working text-background;
+}
+.agent-lane-check-circle svg.lucide {
+  @apply size-2.5;
+  stroke-width: 2.75;
+}
+.agent-lane-dot {
+  @apply size-1.5 rounded-full bg-muted-foreground;
+}
+.agent-lane-dot[data-status='working'] {
+  @apply bg-status-working;
+}
+.agent-lane-dot[data-status='completed'] {
+  @apply bg-status-working;
+}
+.agent-lane-dot[data-status='needs_you'] {
+  @apply bg-status-attention;
+}
+.agent-lane-dot[data-status='blocked'] {
+  @apply bg-destructive;
+}
+.agent-lane-status {
+  @apply inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground;
+}
+.agent-lane-status[data-status='working'] {
+  @apply text-status-working;
+}
+.agent-lane-status[data-status='completed'] {
+  @apply text-status-working;
+}
+.agent-lane-status[data-status='needs_you'] {
+  @apply text-status-attention;
+}
+.agent-lane-status[data-status='blocked'] {
+  @apply text-destructive;
+}
+
+.away-summary [data-slot='collapsible-header'] {
+  @apply px-1 py-1;
+}
+.away-summary [data-slot='collapsible-trigger'] {
+  @apply px-2 py-1.5 rounded-lg;
+}
+.away-summary .btn[data-variant='row'] {
+  @apply gap-2.5 rounded-md px-2 py-1.5 text-xs hover:bg-muted/70;
+}
+.away-summary-chevron {
+  opacity: 0.6;
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+.away-summary-row:hover .away-summary-chevron {
+  opacity: 1;
+  transform: translateX(1px);
+}
+.away-summary .btn[data-variant='ghost'],
+.away-summary .btn[data-variant='outline'] {
+  @apply gap-1.5 rounded-md px-2 py-1 text-xs;
+}
+.away-summary .btn[data-variant='ghost'] {
+  @apply text-muted-foreground hover:text-foreground;
+}
+.away-summary .btn[data-variant='outline'] {
+  @apply border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground;
+}
+
+@media (pointer: fine) {
+  .running-now-pill .btn {
+    @apply min-h-7 py-1;
+  }
+  .agent-lane .btn[data-variant='row'] {
+    @apply min-h-0;
+  }
+  .away-summary .btn[data-variant='row'] {
+    @apply min-h-8;
+  }
+  .away-summary .btn[data-variant='icon'] {
+    @apply size-7 min-h-7 rounded-md;
+  }
+  .away-summary .btn[data-variant='ghost'],
+  .away-summary .btn[data-variant='outline'] {
+    @apply min-h-7;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .running-now-dot[data-state='working']::after {
+    animation: mikka-pulse-ring 2s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  }
+  .agent-lane-dot[data-status='working'] {
+    animation: mikka-pulse-dot 2s ease-in-out infinite;
+  }
+  .mikka-progress-ring[data-mode='spinning'] {
+    animation: mikka-lane-spin 900ms linear infinite;
+  }
+}
+@keyframes mikka-pulse-ring {
+  0% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+@keyframes mikka-pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+@keyframes mikka-lane-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -31,6 +31,7 @@ void i18n.init({
         '{{count, number}} require human review_one': '{{count, number}} requires human review',
         '{{count, number}} threads_one': '{{count, number}} thread',
         '{{count, number}} nested stages_one': '{{count, number}} nested stage',
+        '{{count, number}} workers_one': '{{count, number}} worker',
       },
       personal: { '{{count, number}} linked accounts_one': '{{count, number}} linked account' },
       auth: {
