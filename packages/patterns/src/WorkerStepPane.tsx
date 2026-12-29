@@ -26,7 +26,7 @@ import {
   type WorkerRunTone,
   type WorkerStepDetail,
 } from './FactoryProjection'
-import { summarizeToolTrace } from './MessageRenderer'
+import { SafeMarkdown, summarizeToolTrace } from './MessageRenderer'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 
 function EventToneDot({ tone }: { tone: WorkerRunTone }) {
@@ -287,12 +287,9 @@ function StepTranscriptBody({
       )}
 
       {step.summaryText && (
-        <p
-          data-slot="worker-step-summary"
-          className="text-sm leading-6 text-foreground whitespace-pre-wrap wrap-anywhere"
-        >
-          {step.summaryText}
-        </p>
+        <div data-slot="worker-step-summary" className="message min-w-0 text-sm leading-6 text-foreground">
+          <SafeMarkdown>{step.summaryText}</SafeMarkdown>
+        </div>
       )}
       {step.reviewVerdict && (
         <p data-slot="worker-step-verdict" className="text-sm text-foreground">

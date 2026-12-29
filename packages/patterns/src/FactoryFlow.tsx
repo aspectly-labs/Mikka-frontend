@@ -179,7 +179,7 @@ export function FactoryFlowBar({
       data-outcome={flow.outcome}
       data-stage={flow.stage}
       data-source={flow.source}
-      className="flex flex-col gap-2 px-4 py-2 text-xs"
+      className="flex shrink-0 flex-col gap-2 border-b border-border px-4 py-2 text-xs"
     >
       {flowError ? (
         <Notice error={flowError} retry={refetchFlow} />

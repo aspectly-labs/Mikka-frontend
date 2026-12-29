@@ -142,9 +142,11 @@ async function mockWave3Workspace(
       createdAt: string
     }[]
     threadStatus?: string
+    attemptStatus?: 'running' | 'passed'
     activityAgents?: unknown[]
     activityArtifacts?: unknown[]
     threadHasDiff?: boolean
+    threadText?: string
     threadTools?: string[]
   },
 ) {
@@ -295,11 +297,13 @@ async function mockWave3Workspace(
       at: { $mikka: 'date', value: '2026-12-25T15:00:09.000Z' },
       chunk: {
         type: 'text',
-        text: options?.threadHasDiff
-          ? '已完成 Tabbed Right Rail Inspector 与语义 Diff 令牌改造，变更如下：\n\n```diff\n' +
-            SAMPLE_DIFF +
-            '\n```'
-          : '已生成实现方案，批准后将进入自动实现与审阅流程。',
+        text:
+          options?.threadText ??
+          (options?.threadHasDiff
+            ? '已完成 Tabbed Right Rail Inspector 与语义 Diff 令牌改造，变更如下：\n\n```diff\n' +
+              SAMPLE_DIFF +
+              '\n```'
+            : '已生成实现方案，批准后将进入自动实现与审阅流程。'),
       },
     },
   ]
@@ -459,14 +463,16 @@ async function mockWave3Workspace(
 
     // Live Warp Factory Activity Timeline
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/activity') && method === 'GET') {
+      const attemptStatus = options?.attemptStatus ?? (threadStatus === 'running' ? 'running' : 'passed')
+      const attemptRunning = attemptStatus === 'running'
       return route.fulfill({
         json: {
           version: 1,
-          observedAt: ISO,
+          observedAt: attemptRunning ? '2026-12-25T15:02:15.000Z' : ISO,
           liveWorkspaceId: WORKSPACE.id,
           task: {
             ...flowState,
-            status: 'waiting',
+            status: attemptRunning ? 'running' : 'waiting',
             createdAt: ISO,
             startedAt: ISO,
             endedAt: null,
@@ -483,12 +489,12 @@ async function mockWave3Workspace(
                 role: 'implement',
                 title: '实现 Capy 检查器与语义 Diff',
                 revisionOf: null,
-                status: 'passed',
+                status: attemptStatus,
                 artifactIds: [],
                 plan: null,
                 createdAt: ISO,
                 startedAt: ISO,
-                endedAt: ISO,
+                endedAt: attemptRunning ? null : '2026-12-25T15:02:15.000Z',
               },
             ],
             computers: [],
@@ -1731,10 +1737,17 @@ test('Work thread live steer composer stays editable while running with docked s
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  // FactoryFlowBar has a hairline bottom border separating pinned stage progress from scrolled messages
+  const flowBarBorder = await page
+    .locator('[data-slot="factory-flow-bar"]')
+    .evaluate((el) => getComputedStyle(el).borderBottomWidth)
+  expect(flowBarBorder).toBe('1px')
+
   // Docked live status strip appears directly above the Steer composer with clickable active worker chip
   const statusStrip = page.locator('[data-slot="thread-status-strip"]')
   await expect(statusStrip).toBeVisible()
   await expect(statusStrip).toContainText('方案')
+  await expect(statusStrip).toContainText('2m 15s')
   await statusStrip.getByRole('button', { name: /查看工作单元/ }).click()
   await expect(page.locator('[data-slot="worker-step-pane"]')).toBeVisible()
   await page
@@ -1775,6 +1788,19 @@ test('Work thread live steer composer stays editable while running with docked s
   await expect(editor).toHaveAttribute('placeholder', '输入消息…')
   await expect(button(page, '发送')).toBeVisible()
   await expect(statusStrip).toHaveCount(0)
+
+  // When a running thread only has a completed step, status strip never misattributes completed duration/chip
+  await page.context().unroute('**/mikka/api/**')
+  await mockWave3Workspace(page, {
+    initialFlowMode: 'spec_review',
+    threadStatus: 'running',
+    attemptStatus: 'passed',
+  })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await expect(page.locator('[data-slot="worker-stage-summary"]')).toContainText('已完成，用时 2m 15s')
+  await expect(statusStrip).toBeVisible()
+  await expect(statusStrip).not.toContainText('2m 15s')
+  await expect(statusStrip.getByRole('button', { name: /查看工作单元/ })).toHaveCount(0)
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
 })
@@ -1784,9 +1810,17 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
 }) => {
   const errors = attachErrorTracking(page)
   const ART_ID = '00000000-0000-4000-8000-000000000099'
+  const workerMarkdown = [
+    'Updated `src/webhooks/retryQueue.ts` (`0.00%` errors) — see [docs](https://example.test/guide) and [blocked](javascript:alert(1)). <script>window.__xss=1</script>',
+    '',
+    '```ts',
+    SAMPLE_CODE_BODY,
+    '```',
+  ].join('\n')
   await mockWave3Workspace(page, {
     initialFlowMode: 'handoff_pr',
     threadTools: ['read_file', 'run_tests', 'run_tests'],
+    threadText: workerMarkdown,
     activityAgents: [
       {
         attemptId: ATTEMPT_ID,
@@ -1872,6 +1906,16 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
   await expect(pane.locator('[data-slot="worker-step-runtime"]')).toContainText(
     'Coder · Claude Code · claude-opus-4-5 · Mikka Cloud',
   )
+  const summary = pane.locator('[data-slot="worker-step-summary"]')
+  await expect(summary).toBeVisible()
+  await expect(summary.locator('code', { hasText: 'src/webhooks/retryQueue.ts' })).toBeVisible()
+  await expect(summary.locator('[data-slot="code-block"]')).toBeVisible()
+  await expect(summary.locator('[data-slot="code-block-language"]')).toHaveText('ts')
+  await expect(summary).not.toContainText('```ts')
+  await expect(summary.locator('script')).toHaveCount(0)
+  const summaryLinks = summary.locator('a')
+  await expect(summaryLinks).toHaveCount(1)
+  await expect(summaryLinks.first()).toHaveAttribute('href', 'https://example.test/guide')
   await pane.locator('[data-slot="worker-step-tools"] [data-slot="collapsible-trigger"]').click()
   await expect(pane.locator('[data-slot="worker-step-tools"]')).toContainText('run_tests ×2')
   await expect(pane.locator('[data-slot="worker-step-artifacts"]')).toContainText('实现方案文档')

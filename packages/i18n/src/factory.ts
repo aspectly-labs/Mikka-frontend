@@ -94,7 +94,6 @@ export const factory = {
   Stage: '阶段',
   Reason: '原因',
   'Completed at': '完成时间',
-  'Plan summary': '方案概要',
   PR: 'PR',
   'Add a note…': '补充说明…',
   'Send note': '发送说明',

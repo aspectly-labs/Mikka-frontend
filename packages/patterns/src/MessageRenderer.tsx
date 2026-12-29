@@ -219,6 +219,20 @@ function citationLabels(sources: Chat['sources']) {
     }
 }
 
+export function SafeMarkdown({ children, sources }: { children: string; sources?: Chat['sources'] }) {
+  return (
+    <Suspense fallback={sources ? null : children}>
+      <Markdown
+        skipHtml
+        components={markdownComponents}
+        rehypePlugins={sources ? [citationLabels(sources)] : undefined}
+      >
+        {children}
+      </Markdown>
+    </Suspense>
+  )
+}
+
 type MessageProps = {
   sources?: Chat['sources']
   item: Pick<Message, 'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped'>
@@ -300,15 +314,7 @@ export function MessageRenderer({ item, name, sources }: MessageProps) {
         </div>
       )}
       <div className="message">
-        <Suspense fallback={sources ? null : item.text}>
-          <Markdown
-            skipHtml
-            components={markdownComponents}
-            rehypePlugins={sources ? [citationLabels(sources)] : undefined}
-          >
-            {item.text}
-          </Markdown>
-        </Suspense>
+        <SafeMarkdown sources={sources}>{item.text}</SafeMarkdown>
       </div>
       {item.stopped && (
         <p role="status" className="text-xs text-muted-foreground">

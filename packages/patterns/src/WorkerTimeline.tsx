@@ -300,6 +300,22 @@ export function WorkerRunTimeline({
   )
 }
 
+export function resolveActiveThreadStatus(
+  stage: FactoryStage | null,
+  workerRuns: readonly WorkerRunStep[],
+): { stage: FactoryStage | null; activeStep: WorkerRunStep | null } {
+  const liveStage = stage && stage !== 'completed' && stage !== 'cancelled' ? stage : null
+  let activeStep: WorkerRunStep | null = null
+  let latestForStage: WorkerRunStep | null = null
+  for (const run of workerRuns) {
+    if (run.tone === 'working') activeStep = run
+    if (liveStage && run.stage === liveStage) latestForStage = run
+  }
+  if (activeStep) return { stage: liveStage ?? activeStep.stage, activeStep }
+  if (!liveStage || latestForStage?.tone === 'success') return { stage: null, activeStep: null }
+  return { stage: liveStage, activeStep: null }
+}
+
 export function ThreadStatusStrip({
   stage,
   stopping,

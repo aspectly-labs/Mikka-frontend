@@ -54,7 +54,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 })
 
 import { FactoryFlowBar, scrollActiveStageIntoView, useThreadFactory } from './FactoryFlow'
-import { ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
+import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
 import {
   factoryCompletionLabel,
   factoryStageLabel,
@@ -421,6 +421,8 @@ describe('FactoryFlowBar rendering', () => {
     const root = elements.find((el) => el.props?.['data-slot'] === 'factory-flow-bar')
     expect(root?.props?.['data-outcome']).toBe('answer')
     expect(root?.props?.['data-stage']).toBe('completed')
+    expect(String(root?.props?.className)).toContain('border-b')
+    expect(String(root?.props?.className)).toContain('border-border')
 
     const list = elements.find((el) => el.type === 'ol')
     expect(list?.props?.tabIndex).toBe(0)
@@ -1109,6 +1111,82 @@ describe('Inbox attention classification helpers', () => {
     expect(buttons).toHaveLength(1)
     ;(buttons[0].props!.onClick as () => void)()
     expect(onSelectStep).toHaveBeenCalledWith('att-run')
+  })
+
+  it('never projects completed steps or completed stages as active in-progress status in ThreadStatusStrip', async () => {
+    await i18n.changeLanguage('en')
+    const passedImplement = {
+      id: 'att-done',
+      position: 1,
+      runId: 'run-1',
+      stage: 'implement' as const,
+      role: 'implement' as const,
+      title: 'Implement retry queue',
+      agentName: null,
+      harness: 'Claude Code',
+      model: 'claude-opus-4-5',
+      status: 'passed',
+      tone: 'success' as const,
+      startedAt: '2026-12-28T10:00:00Z',
+      endedAt: '2026-12-28T10:02:14Z',
+      durationMs: 134_000,
+      artifacts: [],
+    }
+    const runningReview = {
+      ...passedImplement,
+      id: 'att-rev',
+      position: 2,
+      stage: 'review' as const,
+      role: 'review' as const,
+      status: 'running',
+      tone: 'working' as const,
+      endedAt: null,
+      durationMs: 30_000,
+    }
+
+    // Same stage already completed: suppress contradictory "Implement in progress · 2m 14s elapsed"
+    const sameStageDone = resolveActiveThreadStatus('implement', [passedImplement])
+    expect(sameStageDone).toEqual({ stage: null, activeStep: null })
+    const genericStrip = ThreadStatusStrip({
+      stage: sameStageDone.stage,
+      stopping: false,
+      activeStep: sameStageDone.activeStep,
+      onSelectStep: vi.fn(),
+    }) as ElementNode
+    expect(collectText(genericStrip)).toContain('Working…')
+    expect(collectText(genericStrip)).not.toContain('Implement in progress')
+    expect(collectText(genericStrip)).not.toContain('2m 14s')
+    expect(collectText(genericStrip)).not.toContain('Implementer')
+
+    // Next stage active without a started worker yet: show stage without stealing prior step duration/chip
+    const nextStagePending = resolveActiveThreadStatus('review', [passedImplement])
+    expect(nextStagePending).toEqual({ stage: 'review', activeStep: null })
+    const reviewStrip = ThreadStatusStrip({
+      stage: nextStagePending.stage,
+      stopping: false,
+      activeStep: nextStagePending.activeStep,
+      onSelectStep: vi.fn(),
+    }) as ElementNode
+    expect(collectText(reviewStrip)).toContain('Review in progress')
+    expect(collectText(reviewStrip)).not.toContain('2m 14s')
+    expect(collectText(reviewStrip)).not.toContain('Implementer')
+
+    // Terminal flow stage while thread is finishing never says "Completed in progress"
+    expect(resolveActiveThreadStatus('completed', [passedImplement])).toEqual({
+      stage: null,
+      activeStep: null,
+    })
+    expect(resolveActiveThreadStatus('cancelled', [])).toEqual({ stage: null, activeStep: null })
+
+    // Genuine running worker attaches its elapsed duration and clickable chip
+    expect(resolveActiveThreadStatus('review', [passedImplement, runningReview])).toEqual({
+      stage: 'review',
+      activeStep: runningReview,
+    })
+    expect(resolveActiveThreadStatus(null, [passedImplement, runningReview])).toEqual({
+      stage: 'review',
+      activeStep: runningReview,
+    })
   })
 })
 

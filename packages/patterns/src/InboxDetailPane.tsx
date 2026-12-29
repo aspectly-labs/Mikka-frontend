@@ -144,22 +144,18 @@ function InboxFactsCard({
   tab,
   stageLabel,
   reviewVerdict,
-  hasSpecTask,
   pullUrl,
 }: {
   item: InboxItem
   tab: 'open' | 'done'
   stageLabel: string | null
   reviewVerdict: string | null
-  hasSpecTask: boolean
   pullUrl?: string
 }) {
   const { t, i18n } = useTranslation(['shell', 'factory'])
   const specificReason = inboxBlockReasonLabel(item.reason)
   const completedAt = tab === 'done' && item.completion?.at ? item.completion.at : null
-  const hasAnyFact = Boolean(
-    stageLabel || specificReason || reviewVerdict || completedAt || hasSpecTask || pullUrl,
-  )
+  const hasAnyFact = Boolean(stageLabel || specificReason || reviewVerdict || completedAt || pullUrl)
   if (!hasAnyFact) return null
   return (
     <div data-slot="inbox-facts" className="flex flex-col gap-2.5 rounded-xl border bg-card p-4">
@@ -170,12 +166,6 @@ function InboxFactsCard({
         <FactRow
           label={t('Completed at', { ns: 'factory' })}
           value={formatInboxTime(completedAt, i18n.language)}
-        />
-      )}
-      {hasSpecTask && (
-        <FactRow
-          label={t('Plan summary', { ns: 'factory' })}
-          value={t('Approve the plan to start work', { ns: 'factory' })}
         />
       )}
       {pullUrl && (
@@ -284,7 +274,6 @@ function InboxItemDecisionBody(
           tab={tab}
           stageLabel={stageLabel}
           reviewVerdict={reviewVerdict}
-          hasSpecTask={Boolean(specTask)}
           pullUrl={pullUrl}
         />
       )}

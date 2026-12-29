@@ -4368,6 +4368,10 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(3)
   await expect(listPane.locator('[data-slot="inbox-open-count"]')).toHaveText('3')
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
+  await expect(detailPane.locator('[data-slot="inbox-facts"]')).not.toContainText('方案概要')
+  await expect(detailPane.locator('[data-slot="inbox-facts"]')).not.toContainText(
+    '实现方案已生成，批准后将开始执行',
+  )
   // B1: factoryFlow 503 surfaces copyable Request ID + Retry CTA instead of swallowing
   await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toContainText(
     'ID: req_inbox_flow_503',

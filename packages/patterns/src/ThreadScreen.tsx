@@ -19,7 +19,7 @@ import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDif
 import { useConversationPane } from './ConversationPanes'
 import type { ParsedDiffFile } from './DiffViewer'
 import { FactoryFlowBar, useThreadFactory } from './FactoryFlow'
-import { ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
+import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
 import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, type WorkerRunStep } from './FactoryProjection'
 import { Notice, useIntentKey, type DiffView } from './controls'
 
@@ -383,7 +383,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   const canSteer = thread.replyAvailable
   const showComposer =
     thread.ownedByCurrentUser && (thread.replyAvailable || thread.retryAvailable || working)
-  const activeWorkerStep = workerRuns.find((run) => run.tone === 'working') ?? workerRuns.at(-1) ?? null
+  const activeStatus = resolveActiveThreadStatus(projection.flow.stage, workerRuns)
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <FactoryFlowBar
@@ -425,9 +425,9 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
           dock={
             working ? (
               <ThreadStatusStrip
-                stage={projection.flow.stage}
+                stage={activeStatus.stage}
                 stopping={thread.stopping}
-                activeStep={activeWorkerStep}
+                activeStep={activeStatus.activeStep}
                 onSelectStep={selectWorkerStep}
               />
             ) : undefined
