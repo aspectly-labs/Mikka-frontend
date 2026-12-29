@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { api, type BlueprintStageRun, type FactoryBlueprint, type FactoryWorker } from '@mikka/client'
+import {
+  api,
+  type BlueprintStageCounts,
+  type BlueprintStageRun,
+  type FactoryBlueprint,
+  type FactoryWorker,
+} from '@mikka/client'
 import { Button, Picker, SegmentedControl } from '@mikka/ui'
 import { Check, ChevronDown, Code2, Copy, PanelRightOpen, Workflow } from 'lucide-react'
 import { BlueprintCanvas } from './BlueprintCanvas'
@@ -13,7 +19,7 @@ import { useCopyFeedback } from './useCopyFeedback'
 
 export { collectBlueprintLayout, type BlueprintLayout, type BlueprintTopNode } from './BlueprintLayout'
 
-const NARROW_QUERY = '(max-width: 767px)'
+const NARROW_QUERY = '(max-width: 960px)'
 const isNarrowViewport = () => typeof matchMedia === 'function' && matchMedia(NARROW_QUERY).matches
 
 function BlueprintDefinition({ blueprint }: { blueprint: FactoryBlueprint }) {
@@ -147,7 +153,7 @@ function HumanReviewBar({
           <>
             <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-status-success" />
             <span role="status" className="text-xs text-muted-foreground">
-              {t('All clear')}
+              {t('No human review pending')}
             </span>
           </>
         )}
@@ -177,6 +183,7 @@ function HumanReviewBar({
 export type FactoryBlueprintViewProps = {
   scope: string
   workspaceId: string
+  botId?: string
   open: OpenView
   openWorkers: () => void
 }
@@ -220,6 +227,7 @@ function BlueprintInspectorSlot({
   layout,
   selection,
   stageNames,
+  stageCounts,
   recentRuns,
   workers,
   workersError,
@@ -234,6 +242,7 @@ function BlueprintInspectorSlot({
   layout: BlueprintLayout
   selection: BlueprintSelection
   stageNames: ReadonlyMap<string, string>
+  stageCounts: Record<string, BlueprintStageCounts>
   recentRuns: BlueprintStageRun[]
   workers: FactoryWorker[]
   workersError?: unknown
@@ -243,12 +252,31 @@ function BlueprintInspectorSlot({
   onOpenThread: OpenView
   onOpenWorkers: () => void
 }) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  const lastSelection = useRef(selection)
+  useEffect(() => {
+    const previous = lastSelection.current
+    lastSelection.current = selection
+    if (!open || (previous === selection && !narrow)) return
+    const panel = panelRef.current
+    if (previous.kind === 'transition' && selection.kind !== 'transition') {
+      const source = Array.from(panel?.querySelectorAll<HTMLElement>('[data-route-id]') ?? []).find(el => el.dataset.routeId === previous.routeId)
+      if (source) {
+        source.focus({ preventScroll: true })
+        source.scrollIntoView({ block: 'nearest' })
+        return
+      }
+    }
+    panel?.querySelector('aside')?.scrollTo({ top: 0 })
+    panel?.focus({ preventScroll: true })
+  }, [selection, open, narrow])
   if (!open) return null
   const panel = (
     <BlueprintInspector
       layout={layout}
       selection={selection}
       stageNames={stageNames}
+      stageCounts={stageCounts}
       recentRuns={recentRuns}
       workers={workers}
       workersError={workersError}
@@ -259,15 +287,29 @@ function BlueprintInspectorSlot({
       onOpenWorkers={onOpenWorkers}
     />
   )
-  return narrow ? (
+  return (
     <div
-      data-slot="blueprint-inspector-overlay"
-      className="absolute inset-0 z-40 flex flex-col bg-muted/50 p-3"
+      ref={panelRef}
+      tabIndex={-1}
+      data-slot={narrow ? 'blueprint-inspector-overlay' : 'blueprint-inspector'}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return
+        e.stopPropagation()
+        if (selection.kind === 'transition') onSelect(selection.origin ?? { kind: 'overview' })
+        else if (selection.kind === 'overview') onCollapse()
+        else {
+          const scopeId = selection.kind === 'stage' && layout.stageById.get(selection.stageId)?.scopeId
+          onSelect(scopeId ? { kind:'scope',scopeId } : { kind:'overview' })
+        }
+      }}
+      className={
+        narrow
+          ? 'absolute inset-0 z-40 flex flex-col bg-muted/50 p-3'
+          : 'flex min-h-0 w-full max-w-84 shrink-0 flex-col p-3'
+      }
     >
       {panel}
     </div>
-  ) : (
-    <div className="flex min-h-0 w-full max-w-84 shrink-0 flex-col p-3">{panel}</div>
   )
 }
 
@@ -289,6 +331,7 @@ function useNarrowBlueprint(setInspectorOpen: (open: boolean) => void) {
 export default function FactoryBlueprintView({
   scope,
   workspaceId,
+  botId,
   open,
   openWorkers,
 }: FactoryBlueprintViewProps) {
@@ -311,8 +354,8 @@ export default function FactoryBlueprintView({
   }
 
   const blueprintsQuery = useQuery({
-    queryKey: [scope, 'factoryBlueprints', workspaceId],
-    queryFn: ({ signal }) => api.factoryBlueprints(workspaceId, signal),
+    queryKey: [scope, 'factoryBlueprints', workspaceId, botId],
+    queryFn: ({ signal }) => api.factoryBlueprints(workspaceId, signal, botId),
   })
   const workersQuery = useQuery({
     queryKey: [scope, 'factoryWorkers', workspaceId],
@@ -328,7 +371,9 @@ export default function FactoryBlueprintView({
     () => new Map((layout?.allStages ?? []).map((s) => [s.id, blueprintStageName(s, t)] as const)),
     [layout, t],
   )
-  const workers = workersQuery.data?.workers ?? []
+  const workers = workersQuery.isError ? [] : (workersQuery.data?.workers ?? [])
+  const current = blueprint?.id === data?.activeBlueprintId
+  const stageCounts = current ? (data?.stageCounts ?? {}) : {}
   const reviewCount = data?.humanReviewCount ?? 0
   const modeBar = (
     <BlueprintModeBar
@@ -359,13 +404,16 @@ export default function FactoryBlueprintView({
       ) : (
         <>
           <div className="relative flex min-h-0 flex-1 overflow-hidden bg-muted/50">
-            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <div
+              inert={narrow && inspectorOpen}
+              className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+            >
               {mode === 'diagram' ? (
                 <BlueprintCanvas
                   blueprintId={blueprint.id}
                   layout={layout}
                   selection={selection}
-                  stageCounts={data?.stageCounts ?? {}}
+                  stageCounts={stageCounts}
                   workers={workers}
                   fitRequest={fitRequest}
                   topRightOverlay={modeBar}
@@ -387,7 +435,8 @@ export default function FactoryBlueprintView({
               layout={layout}
               selection={selection}
               stageNames={stageNames}
-              recentRuns={data?.recentRuns ?? []}
+              stageCounts={stageCounts}
+              recentRuns={current ? (data?.recentRuns ?? []) : []}
               workers={workers}
               workersError={workersQuery.error}
               onRetryWorkers={workersQuery.refetch}

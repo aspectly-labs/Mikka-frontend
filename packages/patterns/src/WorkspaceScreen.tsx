@@ -1,0 +1,171 @@
+import { lazy, Suspense } from 'react'
+import type { Account } from '@mikka/client'
+import { LOADING_FALLBACK } from './AuthControls'
+import type { PersonalPreferencesController } from './controls'
+import { EnvironmentList } from './EnvironmentList'
+import { NewThread } from './NewThread'
+import type { Drafts, ScheduleActions, TabState, WorkspaceController } from './useWorkspaceController'
+import { LinkedThread } from './WorkspaceLink'
+import { WorkspaceConversation } from './WorkspaceHeader'
+
+const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
+const Inbox = lazy(() => import('./Inbox'))
+const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
+const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Planning })))
+const FactoryBlueprintView = lazy(() => import('./FactoryBlueprintView'))
+
+type ShellWorkspaceProps = {
+  scope: string
+  account: Account
+  drafts: Drafts
+  ctrl: WorkspaceController
+}
+
+function WorkspaceSettings({
+  scope,
+  account,
+  ctrl,
+  preferences,
+  tabState,
+}: Omit<ShellWorkspaceProps, 'drafts'> & {
+  preferences: PersonalPreferencesController
+  tabState: TabState
+}) {
+  return (
+    <Suspense fallback={LOADING_FALLBACK}>
+      <Settings
+        key={(tabState.settingsSection ?? 'default') + ':' + ctrl.settingsNavSeq}
+        account={account}
+        scope={scope}
+        preferences={preferences}
+        initialSection={tabState.settingsSection}
+        bots={ctrl.list}
+        environments={ctrl.envs}
+        create={() => ctrl.setModal('environment')}
+        createBot={() => ctrl.setModal('bot')}
+        switchTo={(id, accountId) => ctrl.session.mutate({ id, accountId })}
+        createWorkspace={ctrl.openCreateWorkspace}
+        addAccount={() => ctrl.setModal('account')}
+        signOut={() => ctrl.session.mutate(undefined)}
+      />
+    </Suspense>
+  )
+}
+
+export function WorkspaceScreen({
+  scope,
+  account,
+  preferences,
+  drafts,
+  scheduleActions,
+  tabState,
+  ctrl,
+}: ShellWorkspaceProps & {
+  preferences: PersonalPreferencesController
+  scheduleActions: ScheduleActions
+  tabState: TabState
+}) {
+  const { active } = ctrl
+  if (tabState.resource?.directoryId)
+    return <LinkedThread scope={scope} directoryId={tabState.resource.directoryId} />
+  if (active === 'settings')
+    return (
+      <WorkspaceSettings
+        scope={scope}
+        account={account}
+        ctrl={ctrl}
+        preferences={preferences}
+        tabState={tabState}
+      />
+    )
+  const editor = {
+    draft: ctrl.draft,
+    update: ctrl.edit(ctrl.chatKey),
+    createEnvironment: () => ctrl.setModal('environment'),
+    open: ctrl.select,
+  }
+  if (active === 'new' || active.startsWith('new:'))
+    return (
+      <NewThread
+        key={active}
+        account={account}
+        scope={scope}
+        environments={ctrl.envs}
+        activeFactory={ctrl.activeFactoryBot}
+        editor={editor}
+      />
+    )
+  if (active === 'tasks' || active === 'automations')
+    return (
+      <Suspense fallback={LOADING_FALLBACK}>
+        <Planning
+          key={active}
+          account={account}
+          scope={scope}
+          environments={ctrl.envs}
+          editor={editor}
+          bots={ctrl.list}
+          bot={ctrl.homeBot}
+          automation={active === 'automations' ? scheduleActions : undefined}
+        />
+      </Suspense>
+    )
+  if (active === 'threads' || active === 'pulls')
+    return (
+      <Suspense fallback={LOADING_FALLBACK}>
+        <Directory
+          scope={scope}
+          pulls={active === 'pulls'}
+          open={ctrl.select}
+          activeFactory={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryBot}
+          bots={ctrl.list}
+          focusSearchSeq={ctrl.threadsSearchFocusSeq}
+          onSearchFocused={ctrl.clearThreadsSearchFocus}
+          ready={!ctrl.factoryResolving}
+          onClearFactory={ctrl.activeFactoryId === 'all' ? undefined : () => ctrl.setActiveFactoryId('all')}
+          onNewThread={ctrl.startThread}
+        />
+      </Suspense>
+    )
+  if (active === 'environments')
+    return (
+      <div className="capy-scroll h-full">
+        <div className="mx-auto max-w-3xl px-6">
+          <EnvironmentList
+            environments={ctrl.envs}
+            create={() => ctrl.setModal('environment')}
+            scope={scope}
+            workspaceId={account.workspace.id}
+            onStartThread={(environmentId) => ctrl.createThread(environmentId)}
+          />
+        </div>
+      </div>
+    )
+  if (active === 'inbox' || active === 'suggestions')
+    return (
+      <Suspense fallback={LOADING_FALLBACK}>
+        <Inbox
+          scope={scope}
+          workspace={ctrl.workspace}
+          account={account}
+          open={ctrl.select}
+          suggestions={active === 'suggestions'}
+        />
+      </Suspense>
+    )
+  if ((active === 'factory' || active === 'inbox') && ctrl.factoryResolving) return LOADING_FALLBACK
+  if (active === 'factory')
+    return (
+      <Suspense fallback={LOADING_FALLBACK}>
+        <FactoryBlueprintView
+          key={ctrl.activeFactoryId}
+          botId={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryId}
+          scope={scope}
+          workspaceId={ctrl.workspace}
+          open={ctrl.select}
+          openWorkers={() => ctrl.openSettingsSection('workers')}
+        />
+      </Suspense>
+    )
+  return <WorkspaceConversation scope={scope} account={account} drafts={drafts} ctrl={ctrl} />
+}

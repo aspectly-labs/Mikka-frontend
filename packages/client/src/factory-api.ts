@@ -72,10 +72,11 @@ export const factoryApi = {
       idempotencyKey,
       timeoutMs: 300_000,
     }),
-  factoryBlueprints: (workspaceId: string, signal?: AbortSignal) =>
-    rest(fac.factoryBlueprintsData, 'factory/blueprints?workspaceId=' + encodeURIComponent(workspaceId), {
-      signal,
-    }),
+  factoryBlueprints: (workspaceId: string, signal?: AbortSignal, botId?: string) => {
+    const query = new URLSearchParams({ workspaceId })
+    if (botId) query.set('botId', botId)
+    return rest(fac.factoryBlueprintsData, 'factory/blueprints?' + query, { signal })
+  },
   factoryWorkers: (workspaceId: string, signal?: AbortSignal) =>
     rest(fac.factoryWorkersData, workerPath(workspaceId), { signal }),
   createFactoryWorker: (workspaceId: string, body: fac.FactoryWorkerCreateInput, idempotencyKey?: string) =>

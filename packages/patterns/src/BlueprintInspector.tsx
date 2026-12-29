@@ -1,17 +1,22 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { BlueprintScope, BlueprintStage, BlueprintStageRun, FactoryWorker } from '@mikka/client'
+import type {
+  BlueprintStageCounts,
+  BlueprintScope,
+  BlueprintStage,
+  BlueprintStageRun,
+  FactoryWorker,
+} from '@mikka/client'
 import { Button, SectionTabs, SegmentedControl } from '@mikka/ui'
-import { ArrowUpRight, Bot, Box, Check, Code2, PanelRightClose, Play, ShieldCheck } from 'lucide-react'
+import { ArrowUpRight, Box, Check, PanelRightClose, Play, Settings2, ShieldCheck } from 'lucide-react'
+import { WorkerMark } from './WorkerMark'
+import { TransitionList, BlueprintTransitionDetail } from './BlueprintTransitions'
 import type { BlueprintSelection } from './BlueprintLayout'
 import {
   blueprintGateLabel,
   blueprintStageName,
-  collectOverviewTransitions,
   collectScopeTransitions,
   filterStageRuns,
-  groupStageTransitions,
-  orderTransitionReasons,
   resolveStageWorker,
   type BlueprintLayout,
 } from './blueprintMeta'
@@ -20,25 +25,17 @@ import {
   BlueprintRunsList,
   BlueprintStageBadge,
   BlueprintStageRow,
-  BlueprintTransitionRow,
 } from './BlueprintRuns'
 import { Notice, type OpenView } from './controls'
 import { workerHarnessLabel } from './workerMeta'
 
 function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
   const { t } = useTranslation('factory')
-  const topTransitions = collectOverviewTransitions(p.layout)
-  const labelFor = (id: string) => {
-    if (id === 'start') return t('Start')
-    if (id === 'completed') return t('Completed')
-    return p.layout.scopeById.get(id)?.name ?? p.stageNames.get(id) ?? id
-  }
-  const selectTarget = (id: string) => {
-    if (p.layout.scopeById.has(id)) return () => p.onSelect({ kind: 'scope', scopeId: id })
-    if (p.layout.stageById.has(id)) return () => p.onSelect({ kind: 'stage', stageId: id })
-    return undefined
-  }
   const selectStage = (stageId: string) => p.onSelect({ kind: 'stage', stageId })
+  const assigned = p.layout.allStages.flatMap((stage) => {
+    const worker = resolveStageWorker(stage, p.workers)
+    return worker ? [{ worker, stage }] : []
+  })
   const treeCount = p.layout.allStages.length + p.layout.scopeById.size + 1 + (p.layout.hasTerminal ? 1 : 0)
 
   return (
@@ -55,21 +52,35 @@ function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
           </div>
           {p.layout.topNodes.map((top) =>
             top.kind === 'stage' ? (
-              <BlueprintStageRow key={top.stage.id} stage={top.stage} onSelect={selectStage} />
+              <BlueprintStageRow
+                worker={resolveStageWorker(top.stage, p.workers)}
+                working={!!p.stageCounts?.[top.stage.id]?.active}
+                key={top.stage.id}
+                stage={top.stage}
+                onSelect={selectStage}
+              />
             ) : (
               <div key={top.scope.id} className="flex flex-col gap-0.5">
                 <Button variant="row" onClick={() => p.onSelect({ kind: 'scope', scopeId: top.scope.id })}>
                   <span className="flex w-full min-w-0 items-center justify-between gap-2 text-xs font-medium text-foreground">
                     <span className="inline-flex min-w-0 items-center gap-2">
                       <Box aria-hidden="true" />
-                      <span className="truncate">{top.scope.name}</span>
+                      <span className="truncate">
+                        {top.scope.name === 'Work' ? t('Work') : top.scope.name}
+                      </span>
                     </span>
                     <ArrowUpRight aria-hidden="true" />
                   </span>
                 </Button>
                 <div className="flex flex-col gap-0.5 pl-5">
                   {top.stages.map((stage) => (
-                    <BlueprintStageRow key={stage.id} stage={stage} onSelect={selectStage} />
+                    <BlueprintStageRow
+                      worker={resolveStageWorker(stage, p.workers)}
+                      working={!!p.stageCounts?.[stage.id]?.active}
+                      key={stage.id}
+                      stage={stage}
+                      onSelect={selectStage}
+                    />
                   ))}
                 </div>
               </div>
@@ -84,30 +95,26 @@ function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
         </div>
       </div>
 
-      <div className="flex flex-col gap-1 border-t pt-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-medium text-muted-foreground">{t('Transitions')}</h3>
-          <span className="text-xs tabular-nums text-muted-foreground">{topTransitions.length}</span>
-        </div>
-        <ol data-slot="blueprint-overview-transitions" className="flex flex-col gap-0.5">
-          {topTransitions.map((edge) => {
-            const reasons = orderTransitionReasons(edge.transitions)
-            return (
-              <BlueprintTransitionRow
-                key={edge.id}
-                fromLabel={labelFor(edge.sourceId)}
-                toLabel={labelFor(edge.targetId)}
-                title={reasons.length ? reasons.join(' · ') : undefined}
-                onSelect={selectTarget(edge.targetId)}
-              />
-            )
-          })}
-        </ol>
-      </div>
-
       <div className="border-t pt-3">
+        <TransitionList slot="blueprint-overview-transitions" p={p} routes={p.layout.routes} />
+      </div>
+      <div className="flex flex-col gap-1 border-t pt-3">
+        <h3 className="text-xs font-medium text-muted-foreground">{t('Workers')}</h3>
+        {p.workersError ? (
+          <Notice error={p.workersError} retry={p.onRetryWorkers} />
+        ) : (
+          assigned.map(({ worker, stage }) => (
+            <Button key={stage.id} variant="row" onClick={() => selectStage(stage.id)}>
+              <WorkerMark worker={worker} working={!!p.stageCounts?.[stage.id]?.active} />
+              <span className="truncate text-xs">{worker.name}</span>
+              <span className="ml-auto truncate text-xs text-muted-foreground">
+                {blueprintStageName(stage, t)}
+              </span>
+            </Button>
+          ))
+        )}
         <Button variant="ghost" onClick={p.onOpenWorkers}>
-          <Bot aria-hidden="true" />
+          <Settings2 aria-hidden="true" />
           {t('Configure workers')}
         </Button>
       </div>
@@ -129,7 +136,9 @@ function ScopeConfigTab({
   const selectStage = (stageId: string) => p.onSelect({ kind: 'stage', stageId })
   return (
     <div data-slot="blueprint-scope-config" className="flex flex-col gap-4">
-      {scope.description && <p className="text-xs leading-5 text-muted-foreground">{scope.description}</p>}
+      {scope.description && (
+        <p className="text-xs leading-5 text-muted-foreground">{t(scope.description as never) as string}</p>
+      )}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">{t('Nested stages')}</h3>
@@ -137,36 +146,19 @@ function ScopeConfigTab({
         </div>
         <div className="flex flex-col gap-0.5">
           {stages.map((stage) => (
-            <BlueprintStageRow key={stage.id} stage={stage} onSelect={selectStage} />
+            <BlueprintStageRow
+              worker={resolveStageWorker(stage, p.workers)}
+              working={!!p.stageCounts?.[stage.id]?.active}
+              key={stage.id}
+              stage={stage}
+              onSelect={selectStage}
+            />
           ))}
         </div>
       </div>
 
-      <div className="flex flex-col gap-1 border-t pt-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-medium text-muted-foreground">{t('Transitions')}</h3>
-          <span className="text-xs tabular-nums text-muted-foreground">{transitions.length}</span>
-        </div>
-        <ol data-slot="blueprint-scope-transitions" className="flex flex-col gap-0.5">
-          {transitions.map((edge) => {
-            const fromLabel = p.stageNames.get(edge.sourceId) ?? edge.sourceId
-            const toLabel =
-              edge.targetId === 'completed'
-                ? t('Completed')
-                : (p.stageNames.get(edge.targetId) ?? edge.targetId)
-            const reasons = orderTransitionReasons(edge.transitions)
-            const targetStage = p.layout.stageById.has(edge.targetId) ? edge.targetId : null
-            return (
-              <BlueprintTransitionRow
-                key={edge.id}
-                fromLabel={fromLabel}
-                toLabel={toLabel}
-                title={reasons.length ? reasons.join(' · ') : undefined}
-                onSelect={targetStage ? () => selectStage(targetStage) : undefined}
-              />
-            )
-          })}
-        </ol>
+      <div className="border-t pt-3">
+        <TransitionList slot="blueprint-scope-transitions" p={p} routes={transitions} />
       </div>
     </div>
   )
@@ -183,72 +175,48 @@ function StageConfigTab({
 }) {
   const { t } = useTranslation('factory')
   const gate = stage.gate ? p.layout.gateById.get(stage.gate) : undefined
-  const groups = groupStageTransitions(stage, new Set(p.layout.stageById.keys()), p.layout.scopeEntries)
-  const stageName = blueprintStageName(stage, t)
+  const transitions = p.layout.routes.filter((route) => route.sourceId === stage.id)
   const routingMeta = worker
     ? [
         workerHarnessLabel(worker.routing.harness, t),
         t(worker.conversationMode === 'persistent' ? 'Persistent' : 'Isolated'),
       ].join(' · ')
     : null
-  const workerTag = worker?.kind === 'custom' ? worker.name : (worker?.id ?? stage.workerId ?? '—')
+  const workerTag = worker?.name ?? stage.workerId
 
   return (
     <div data-slot="blueprint-stage-config" className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-medium text-muted-foreground">{t('Worker')}</h3>
-          <Button variant="ghost" onClick={p.onOpenWorkers}>
-            <span className="text-xs font-medium text-muted-foreground">{t('Configure')}</span>
-          </Button>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-foreground">
-          <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
-            <span className="inline-flex shrink-0 items-center text-status-working">
-              {stage.id === 'implement' ? <Code2 aria-hidden="true" /> : <Bot aria-hidden="true" />}
+      {workerTag && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-medium text-muted-foreground">{t('Worker')}</h3>
+            <Button variant="ghost" onClick={p.onOpenWorkers}>
+              <span className="text-xs font-medium text-muted-foreground">{t('Configure')}</span>
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-foreground">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
+              <WorkerMark worker={worker} role={stage.id} working={!!p.stageCounts?.[stage.id]?.active} />
+              <span className="truncate">{workerTag}</span>
             </span>
-            <span className="truncate">{workerTag}</span>
-          </span>
-          {!p.workersError && routingMeta && (
-            <span className="text-xs text-muted-foreground">{routingMeta}</span>
-          )}
-        </div>
-        {p.workersError ? <Notice error={p.workersError} retry={p.onRetryWorkers} /> : null}
-      </div>
-
-      {stage.description && (
-        <div className="flex flex-col gap-1">
-          <h3 className="text-xs font-medium text-muted-foreground">{t('Prompt')}</h3>
-          <p className="text-xs leading-5 text-foreground wrap-anywhere">{stage.description}</p>
+            {!p.workersError && routingMeta && (
+              <span className="text-xs text-muted-foreground">{routingMeta}</span>
+            )}
+          </div>
+          {p.workersError ? <Notice error={p.workersError} retry={p.onRetryWorkers} /> : null}
         </div>
       )}
 
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-medium text-muted-foreground">{t('Transitions')}</h3>
-          <span className="text-xs tabular-nums text-muted-foreground">{groups.length}</span>
+      {stage.description && (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Description')}</h3>
+          <p className="text-xs leading-5 text-foreground wrap-anywhere">
+            {t(stage.description as never) as string}
+          </p>
         </div>
-        <ol data-slot="blueprint-stage-transitions" className="flex flex-col gap-0.5">
-          {groups.map((group) => {
-            const label =
-              group.rawTo === 'completed'
-                ? t('Completed')
-                : (p.stageNames.get(group.targetId ?? group.rawTo) ?? group.rawTo)
-            const reasons = orderTransitionReasons(group.transitions)
-            return (
-              <BlueprintTransitionRow
-                key={group.key}
-                fromLabel={stageName}
-                toLabel={label}
-                title={reasons.length ? reasons.join(' · ') : undefined}
-                onSelect={
-                  group.targetId ? () => p.onSelect({ kind: 'stage', stageId: group.targetId! }) : undefined
-                }
-              />
-            )
-          })}
-        </ol>
-      </div>
+      )}
+
+      <TransitionList slot="blueprint-stage-transitions" p={p} routes={transitions} />
 
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
@@ -261,7 +229,9 @@ function StageConfigTab({
               <ShieldCheck aria-hidden="true" />
               <span>{blueprintGateLabel(gate, stage.gate, t)}</span>
             </div>
-            {gate?.description && <p className="text-muted-foreground">{gate.description}</p>}
+            {gate?.description && (
+              <p className="text-muted-foreground">{t(gate.description as never) as string}</p>
+            )}
           </div>
         )}
       </div>
@@ -270,6 +240,7 @@ function StageConfigTab({
 }
 
 function StageThreadsTab({
+  workers,
   stageTitle,
   runs,
   stageNames,
@@ -278,6 +249,7 @@ function StageThreadsTab({
   onOpenThread,
 }: {
   stageTitle: string
+  workers: FactoryWorker[]
   runs: readonly BlueprintStageRun[]
   stageNames: ReadonlyMap<string, string>
   showAll: boolean
@@ -300,6 +272,7 @@ function StageThreadsTab({
         />
       </div>
       <BlueprintRunsList
+        workers={workers}
         runs={runs}
         stageNames={stageNames}
         showStage={showAll}
@@ -314,6 +287,7 @@ export type BlueprintInspectorProps = {
   selection: BlueprintSelection
   stageNames: ReadonlyMap<string, string>
   recentRuns: BlueprintStageRun[]
+  stageCounts?: Record<string, BlueprintStageCounts>
   workers: FactoryWorker[]
   workersError?: unknown
   onRetryWorkers?: () => void
@@ -329,6 +303,12 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
   const [detailTab, setDetailTab] = useState<'config' | 'runs'>('config')
   const [showAll, setShowAll] = useState(false)
 
+  if (p.selection.kind === 'transition') {
+    const { routeId } = p.selection
+    const route = p.layout.routes.find((r) => r.id === routeId)
+    if (route) return <BlueprintTransitionDetail p={p} route={route} />
+  }
+
   if (p.selection.kind === 'scope') {
     const scope = p.layout.scopeById.get(p.selection.scopeId)
     if (scope) {
@@ -343,7 +323,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
           ariaLabel={t('Scope details')}
           backLabel={t('Overview')}
           badge={<BlueprintStageBadge stageId="scope" />}
-          title={scope.name}
+          title={scope.name === 'Work' ? t('Work') : scope.name}
           onBack={() => p.onSelect({ kind: 'overview' })}
           onCollapse={p.onCollapse}
           tab={detailTab}
@@ -352,6 +332,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
           runsBadge={runs.length}
           runsContent={
             <BlueprintRunsList
+              workers={p.workers}
               runs={runs}
               stageNames={p.stageNames}
               showStage
@@ -374,8 +355,16 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
         <BlueprintDetailShell
           slot="blueprint-stage-details"
           ariaLabel={t('Stage details')}
-          backLabel={parentScope ? parentScope.name : t('Overview')}
-          badge={<BlueprintStageBadge stageId={stage.id} />}
+          backLabel={
+            parentScope ? (parentScope.name === 'Work' ? t('Work') : parentScope.name) : t('Overview')
+          }
+          badge={
+            <BlueprintStageBadge
+              stageId={stage.id}
+              worker={resolveStageWorker(stage, p.workers)}
+              working={!!p.stageCounts?.[stage.id]?.active}
+            />
+          }
           title={stageTitle}
           onBack={() =>
             p.onSelect(parentScope ? { kind: 'scope', scopeId: parentScope.id } : { kind: 'overview' })
@@ -387,6 +376,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
           runsBadge={runs.length}
           runsContent={
             <StageThreadsTab
+              workers={p.workers}
               stageTitle={stageTitle}
               runs={runs}
               stageNames={p.stageNames}
@@ -431,6 +421,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
             badge: p.recentRuns.length,
             content: (
               <BlueprintRunsList
+                workers={p.workers}
                 runs={p.recentRuns}
                 stageNames={p.stageNames}
                 showStage

@@ -3,6 +3,7 @@ import {
   boolean,
   enum as en,
   literal as lit,
+  nullable,
   nullish as nsh,
   number,
   object as o,
@@ -27,6 +28,7 @@ const transitionRule = o({
   needsSpec: opt(b),
   repair: opt(b),
   directAnswer: opt(b),
+  directDelivery: opt(b),
 })
 const transition = o({ to: s, when: s, rule: opt(transitionRule) })
 const stage = o({
@@ -58,7 +60,7 @@ const blueprint = o({
 const counts = o({ active: n, waiting: n, failed: n, total: n })
 const stageRun = o({
   id: s,
-  issueId: s,
+  issueId: nullable(s),
   threadId: ns,
   title: s,
   stage: s,
@@ -86,6 +88,12 @@ const role = en(['classifier', 'analyst', 'implementer', 'reviewer'])
 const mode = en(['isolated', 'persistent'])
 const routing = o({ harness, place: opt(place), provider: ns, model: ns, effort: nsh(effort) })
 
+const workerIcon = en(['square', 'chevrons', 'lens', 'lines', 'check', 'stairs', 'diamond', 'arrow'])
+const workerColor = en(['blue', 'teal', 'emerald', 'violet', 'pink'])
+export type WorkerIcon = Infer<typeof workerIcon>
+export type WorkerColor = Infer<typeof workerColor>
+export type WorkerMarkInput = { icon?: WorkerIcon | null; color?: WorkerColor | null }
+
 const worker = o({
   id: s,
   name: s,
@@ -100,8 +108,8 @@ const worker = o({
   enabled: b,
   version: opt(n),
   digest: os,
-  icon: ns,
-  color: ns,
+  icon: nsh(workerIcon),
+  color: nsh(workerColor),
   createdAt: os,
   updatedAt: os,
   archivedAt: ns,
@@ -140,6 +148,7 @@ export type FactoryWorkerCreateInput = {
   instructions?: string
   skills?: string[]
   enabled?: boolean
+  mark?: WorkerMarkInput
 }
 
 export type FactoryWorkerUpdateInput = FactoryWorkerCreateInput & { version?: number }

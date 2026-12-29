@@ -66,11 +66,6 @@
   --thumb-shadow: 0 1px 2px oklch(0 0 0 / 18%), 0 0 0 0.5px oklch(0 0 0 / 4%);
   --hairline-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 8%);
   --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
-  --brand-claude: oklch(0.62 0.14 38);
-  --brand-gemini: oklch(0.56 0.13 288);
-  --code-str: oklch(0.49 0.11 178);
-  --code-kw: oklch(0.48 0.19 302);
-  --code-num: oklch(0.5 0.13 58);
   --mikka-chat-font: 'Inter Variable', 'PingFang SC', system-ui, sans-serif;
 }
 :root[data-chat-font='sans'] {
@@ -136,13 +131,13 @@
   --popover-shadow: 0 0 0 0.5px oklch(1 0 0 / 14%), 0 12px 32px -8px oklch(0 0 0 / 60%);
   --thumb-shadow: 0 1px 2px oklch(0 0 0 / 35%), 0 0 0 0.5px oklch(0 0 0 / 12%);
   --hairline-shadow: inset 0 0 0 0.5px oklch(1 0 0 / 10%);
-  --brand-claude: oklch(0.73 0.13 40);
-  --brand-gemini: oklch(0.75 0.12 288);
-  --code-str: oklch(0.76 0.11 178);
-  --code-kw: oklch(0.78 0.12 302);
-  --code-num: oklch(0.77 0.13 58);
 }
 @theme inline {
+  --brand-gemini: light-dark(oklch(0.56 0.13 288), oklch(0.75 0.12 288));
+  --brand-claude: light-dark(oklch(0.62 0.14 38), oklch(0.73 0.13 40));
+  --code-num: light-dark(oklch(0.5 0.13 58), oklch(0.77 0.13 58));
+  --code-kw: light-dark(oklch(0.48 0.19 302), oklch(0.78 0.12 302));
+  --code-str: light-dark(oklch(0.49 0.11 178), oklch(0.76 0.11 178));
   --color-*: initial;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -175,6 +170,11 @@
   --color-diff-remove-bg: var(--diff-remove-bg);
   --color-diff-remove-fg: var(--diff-remove-fg);
   --color-status-working: var(--status-working);
+  --color-worker-blue: var(--status-working);
+  --color-worker-teal: var(--code-str);
+  --color-worker-emerald: var(--status-success);
+  --color-worker-violet: var(--code-kw);
+  --color-worker-pink: light-dark(oklch(0.49 0.17 353), oklch(0.77 0.14 353));
   --color-status-attention: var(--status-attention);
   --color-status-success: var(--status-success);
   --color-scrollbar-thumb: var(--scrollbar-thumb);

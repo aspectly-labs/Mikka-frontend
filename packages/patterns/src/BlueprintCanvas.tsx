@@ -15,18 +15,7 @@ import {
 } from '@xyflow/react'
 import type { BlueprintStageCounts, FactoryWorker } from '@mikka/client'
 import { Button, DropdownMenu } from '@mikka/ui'
-import {
-  ArrowUpRight,
-  Bot,
-  Box,
-  Check,
-  MapIcon,
-  Maximize2,
-  Minus,
-  Play,
-  Plus,
-  ShieldCheck,
-} from 'lucide-react'
+import { ArrowUpRight, Box, Check, MapIcon, Maximize2, Minus, Play, Plus, ShieldCheck } from 'lucide-react'
 import {
   blueprintGateLabel,
   blueprintStageName,
@@ -36,6 +25,7 @@ import {
 } from './blueprintMeta'
 import {
   buildBlueprintGraph,
+  nodeId,
   type BlueprintLayout,
   type BlueprintNode,
   type BlueprintSelection,
@@ -50,6 +40,7 @@ const FIT_VIEW_OPTIONS = {
 
 const HANDLE_SPECS: readonly [string, 'source' | 'target', Position][] = [
   ['top', 'target', Position.Top],
+  ['entry-out', 'source', Position.Bottom],
   ['bottom', 'source', Position.Bottom],
   ['right-out', 'source', Position.Right],
   ['right-in', 'target', Position.Right],
@@ -113,7 +104,7 @@ function StageNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'stage' }>
       <span className="flex w-full min-w-0 flex-col items-start gap-1.5 py-2 text-left">
         <span className="flex w-full min-w-0 items-center justify-between gap-2">
           <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold text-foreground">
-            <BlueprintStageIcon stageId={stage.id} />
+            <BlueprintStageIcon stageId={stage.id} worker={worker} working={!!data.counts?.active} />
             <span className="truncate">{blueprintStageName(stage, t)}</span>
             {gateText && (
               <span title={gateText} className="inline-flex shrink-0 items-center text-status-attention">
@@ -132,12 +123,10 @@ function StageNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'stage' }>
             {customWorker &&
               (selected ? (
                 <span className="inline-flex min-w-0 items-center gap-1 rounded-md bg-card px-1.5 py-0.5 text-foreground">
-                  <Bot aria-hidden="true" />
                   <span className="truncate">{customWorker.name}</span>
                 </span>
               ) : (
                 <span className="inline-flex min-w-0 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">
-                  <Bot aria-hidden="true" />
                   <span className="truncate">{customWorker.name}</span>
                 </span>
               ))}
@@ -203,7 +192,9 @@ function ScopeGroupNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'scop
         <span className="flex w-full min-w-0 items-center justify-between gap-2">
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Box aria-hidden="true" />
-            <span className="truncate text-xs font-semibold text-foreground">{data.scope.name}</span>
+            <span className="truncate text-xs font-semibold text-foreground">
+              {data.scope.name === 'Work' ? t('Work') : data.scope.name}
+            </span>
             {data.selected ? (
               <span className="shrink-0 text-xs text-foreground">
                 {'· ' + t('{{count, number}} nested stages', { count: data.stageCount })}
@@ -323,6 +314,8 @@ function BlueprintCanvasInner({
 }: BlueprintCanvasProps) {
   const { t } = useTranslation('factory')
   const { fitView, zoomIn, zoomOut } = useReactFlow()
+  const motion = () =>
+    typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200
 
   const graph = useMemo(
     () =>
@@ -340,8 +333,16 @@ function BlueprintCanvasInner({
   )
 
   useEffect(() => {
-    void fitView(fitRequest ? { ...FIT_VIEW_OPTIONS, duration: 200 } : FIT_VIEW_OPTIONS)
+    void fitView(fitRequest ? { ...FIT_VIEW_OPTIONS, duration: motion() } : FIT_VIEW_OPTIONS)
   }, [blueprintId, fitRequest, fitView])
+
+  const routeId = selection.kind === 'transition' ? selection.routeId : null
+  useEffect(() => {
+    const route = layout.routes.find(r => r.id === routeId)
+    if (!route) return
+    const nodes = [route.sourceId, route.targetId].map(id=>({id:nodeId(id,layout)}))
+    void fitView({...FIT_VIEW_OPTIONS, nodes, duration: motion(), maxZoom:1.1})
+  }, [layout, routeId, fitView])
 
   const navItems = useMemo(
     () =>
@@ -351,15 +352,20 @@ function BlueprintCanvasInner({
         t,
         () => {
           onSelect({ kind: 'overview' })
-          void fitView({ ...FIT_VIEW_OPTIONS, duration: 200 })
+          void fitView({ ...FIT_VIEW_OPTIONS, duration: motion() })
         },
         (scopeId) => {
           onSelect({ kind: 'scope', scopeId })
-          void fitView({ nodes: [{ id: 'scope:' + scopeId }], duration: 200, padding: 0.25, maxZoom: 1.1 })
+          void fitView({
+            nodes: [{ id: 'scope:' + scopeId }],
+            duration: motion(),
+            padding: 0.25,
+            maxZoom: 1.1,
+          })
         },
         (stageId) => {
           onSelect({ kind: 'stage', stageId })
-          void fitView({ nodes: [{ id: stageId }], duration: 200, padding: 1.1, maxZoom: 1.15 })
+          void fitView({ nodes: [{ id: stageId }], duration: motion(), padding: 1.1, maxZoom: 1.15 })
         },
       ),
     [layout, stageCounts, t, onSelect, fitView],
@@ -383,6 +389,10 @@ function BlueprintCanvasInner({
         edgesFocusable={false}
         elementsSelectable={false}
         proOptions={PRO_OPTIONS}
+        onEdgeClick={(_, edge) => {
+          const id = edge.data?.routeIds[0]
+          if (id) onSelect({ kind: 'transition', routeId:id, origin: selection.kind === 'transition' ? selection.origin : selection })
+        }}
         onPaneClick={() => onSelect({ kind: 'overview' })}
         aria-label={t('Blueprint diagram')}
       >
@@ -409,9 +419,9 @@ function BlueprintCanvasInner({
         <Panel position="bottom-left">{reviewBanner}</Panel>
         <Panel position="bottom-right">
           <ZoomToolbar
-            onZoomOut={() => void zoomOut({ duration: 200 })}
-            onZoomIn={() => void zoomIn({ duration: 200 })}
-            onFit={() => void fitView({ ...FIT_VIEW_OPTIONS, duration: 200 })}
+            onZoomOut={() => void zoomOut({ duration: motion() })}
+            onZoomIn={() => void zoomIn({ duration: motion() })}
+            onFit={() => void fitView({ ...FIT_VIEW_OPTIONS, duration: motion() })}
           />
         </Panel>
       </ReactFlow>

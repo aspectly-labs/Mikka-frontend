@@ -3,75 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type FactoryWorker } from '@mikka/client'
 import { Button, DropdownMenu, Input } from '@mikka/ui'
-import {
-  Bot as BotIcon,
-  Code2,
-  FileDiff,
-  FileText,
-  ListFilter,
-  MoreVertical,
-  Plus,
-  Search,
-} from 'lucide-react'
+import { MoreVertical, Plus, Search } from 'lucide-react'
+import { WorkerMark } from '../WorkerMark'
 import { Notice } from '../controls'
 import { workerRoleLabel, workerSummaryMeta } from '../workerMeta'
 import { WorkerEditorPanel } from './WorkerEditorPanel'
-
-function WorkerIconBadge({ worker }: { worker: FactoryWorker }) {
-  if (worker.kind === 'custom')
-    return (
-      <span
-        data-slot="worker-icon-badge"
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-diff-add-bg text-diff-add-fg"
-      >
-        <BotIcon aria-hidden="true" />
-      </span>
-    )
-  if (worker.id === 'planner' || worker.stageIds.includes('spec'))
-    return (
-      <span
-        data-slot="worker-icon-badge"
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-status-attention"
-      >
-        <FileText aria-hidden="true" />
-      </span>
-    )
-  if (worker.capabilityRole === 'implementer')
-    return (
-      <span
-        data-slot="worker-icon-badge"
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-status-working/10 text-status-working"
-      >
-        <Code2 aria-hidden="true" />
-      </span>
-    )
-  if (worker.capabilityRole === 'reviewer')
-    return (
-      <span
-        data-slot="worker-icon-badge"
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-diff-remove-bg text-diff-remove-fg"
-      >
-        <FileDiff aria-hidden="true" />
-      </span>
-    )
-  if (worker.capabilityRole === 'classifier')
-    return (
-      <span
-        data-slot="worker-icon-badge"
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
-      >
-        <ListFilter aria-hidden="true" />
-      </span>
-    )
-  return (
-    <span
-      data-slot="worker-icon-badge"
-      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
-    >
-      <Search aria-hidden="true" />
-    </span>
-  )
-}
 
 function WorkerCard({
   worker,
@@ -103,7 +39,12 @@ function WorkerCard({
         >
           <span className="flex w-full min-w-0 flex-col items-start justify-between gap-3 px-1.5 py-3 text-left">
             <span className="flex w-full min-w-0 flex-col gap-3">
-              <WorkerIconBadge worker={worker} />
+              <span
+                data-slot="worker-icon-badge"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted"
+              >
+                <WorkerMark worker={worker} size="lg" preview={worker.enabled} />
+              </span>
               <span className="flex w-full min-w-0 flex-col gap-1">
                 <span className="truncate text-sm font-semibold text-foreground">{worker.name}</span>
                 <span className="line-clamp-2 whitespace-normal text-xs leading-5 text-muted-foreground">

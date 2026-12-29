@@ -312,6 +312,40 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     expect(stateSlots[1].setter.mock.calls[0][0]).not.toBe('intent-fixed-1')
   })
 
+  it('clears edited text and saves the selected worker mark without changing skills', () => {
+    const update = vi.spyOn(api, 'updateFactoryWorker').mockResolvedValue({ worker: CUSTOM_WORKER })
+    const mark = { icon: 'stairs', color: 'teal' } as const
+    stateOverrides.push(
+      { ...initialWorkerDraft(CUSTOM_WORKER), description: '  ', instructions: '', mark },
+      'edit-mark',
+      false,
+    )
+    const tree = WorkerEditorPanel({
+      scope: 's1',
+      workspaceId: WORKSPACE_ID,
+      worker: CUSTOM_WORKER,
+      onDone: vi.fn(),
+    })
+    walk(tree, (el) => {
+      if (el.type === 'form')
+        (el.props!.onSubmit as (event: { preventDefault: () => void }) => void)({ preventDefault: vi.fn() })
+    })
+    expect(update).toHaveBeenCalledWith(
+      WORKSPACE_ID,
+      CUSTOM_ID,
+      {
+        name: CUSTOM_WORKER.name,
+        mark,
+        description: '',
+        instructions: '',
+        enabled: true,
+        skills: CUSTOM_WORKER.skills,
+        version: 5,
+      },
+      'edit-mark',
+    )
+  })
+
   it('renders Notice with retry on API error instead of fake empty worker list', () => {
     const err = new ApiError(503, 'service_unavailable', 'req-w-1')
     const refetch = vi.fn()

@@ -3249,3 +3249,57 @@
     @apply size-11;
   }
 }
+
+.react-flow .react-flow__handle[data-handleid='entry-out'] {
+  top: 44px;
+  bottom: auto;
+  transform: translateX(-50%);
+}
+.react-flow .react-flow__edge:hover .react-flow__edge-path {
+  stroke-width: 2.5;
+}
+.react-flow .react-flow__edge {
+  cursor: pointer;
+}
+
+/* Bands brighten across the same shape. Selecting a stage never starts a worker. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot='worker-mark'][data-motion='working'] path,
+  :is(.btn:hover, .btn:focus-visible, [data-highlighted])
+    [data-slot='worker-mark'][data-motion='preview']
+    path {
+    animation-name: worker-shimmer;
+    animation-duration: 1.8s;
+    animation-iteration-count: infinite;
+    animation-timing-function: ease-in-out;
+  }
+  [data-slot='worker-mark'] path:nth-child(2) {
+    animation-delay: 95ms;
+  }
+  [data-slot='worker-mark'] path:nth-child(3) {
+    animation-delay: 190ms;
+  }
+  [data-slot='worker-mark'] path:nth-child(4) {
+    animation-delay: 285ms;
+  }
+  [data-slot='worker-mark'] path:nth-child(5) {
+    animation-delay: 380ms;
+  }
+  [data-slot='worker-mark'] path:nth-child(6) {
+    animation-delay: 475ms;
+  }
+  [data-slot='worker-mark'] path:nth-child(7) {
+    animation-delay: 570ms;
+  }
+}
+
+@keyframes worker-shimmer {
+  0%,
+  65%,
+  100% {
+    opacity: 1;
+  }
+  25% {
+    opacity: 0.26;
+  }
+}

@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, type FactoryWorker, type FactoryWorkerCreateInput } from '@mikka/client'
+import { api, type FactoryWorker, type FactoryWorkerCreateInput, type WorkerMarkInput } from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
 import { Archive } from 'lucide-react'
 import { ConfirmActionModal, Notice } from '../controls'
+import { WorkerMark } from '../WorkerMark'
+import { WorkerMarkFields } from './WorkerMarkFields'
 import { workerSummaryMeta } from '../workerMeta'
 import { Field, PickerField, useAction } from './shared'
 
@@ -13,6 +15,7 @@ export type WorkerDraft = {
   description: string
   instructions: string
   enabled: boolean
+  mark?: WorkerMarkInput
 }
 
 export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
@@ -21,6 +24,7 @@ export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
     description: worker?.description ?? '',
     instructions: worker?.instructions ?? '',
     enabled: worker?.enabled ?? true,
+    ...(worker?.icon || worker?.color ? { mark: { icon: worker.icon, color: worker.color } } : {}),
   }
 }
 
@@ -33,6 +37,7 @@ export function buildWorkerPayload(draft: WorkerDraft, skills?: readonly string[
     ...(instructions ? { instructions } : {}),
     ...(skills?.length ? { skills: [...skills] } : {}),
     enabled: draft.enabled,
+    ...(draft.mark ? { mark: draft.mark } : {}),
   }
 }
 
@@ -42,6 +47,7 @@ function BuiltinWorkerSummary({ worker, onDone }: { worker: FactoryWorker; onDon
     <div data-slot="worker-builtin-detail" className="flex flex-col gap-3 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
         <div className="flex flex-wrap items-center gap-2">
+          <WorkerMark worker={worker} size="md" />
           <h3 className="font-semibold">{worker.name}</h3>
           <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
             {t('Builtin') + ' · ' + t('Read-only')}
@@ -119,6 +125,7 @@ function WorkerFormFields({
           </span>
         </div>
       </div>
+      <WorkerMarkFields mark={draft.mark} onChange={(mark) => onUpdate({ mark })} />
       <Field label={t('Instructions')}>
         <Textarea
           name="workerInstructions"
@@ -135,7 +142,7 @@ function WorkerFormFields({
 function CustomWorkerEditor({
   scope,
   workspaceId,
-  worker,
+  worker: currentWorker,
   onDone,
 }: {
   scope: string
@@ -145,6 +152,8 @@ function CustomWorkerEditor({
 }) {
   const { t } = useTranslation('factory')
   const client = useQueryClient()
+  // The editor is keyed by identity. Never adopt a newer version under an unsaved draft.
+  const worker = useRef(currentWorker).current
   const [draft, setDraft] = useState<WorkerDraft>(() => initialWorkerDraft(worker))
   const [intentId, setIntentId] = useState(() => crypto.randomUUID())
   const [confirmArchive, setConfirmArchive] = useState(false)
@@ -156,7 +165,12 @@ function CustomWorkerEditor({
   const save = useMutation({
     mutationFn: (payload: FactoryWorkerCreateInput) =>
       worker
-        ? api.updateFactoryWorker(workspaceId, worker.id, { ...payload, version: worker.version }, intentId)
+        ? api.updateFactoryWorker(
+            workspaceId,
+            worker.id,
+            { description: '', instructions: '', ...payload, version: worker.version },
+            intentId,
+          )
         : api.createFactoryWorker(workspaceId, payload, intentId),
     onSuccess: async () => {
       await Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey })))
@@ -187,7 +201,7 @@ function CustomWorkerEditor({
       className="flex flex-col gap-4 rounded-xl border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!draft.name.trim() || save.isPending) return
+        if (!draft.name.trim() || save.isPending || archive.isPending) return
         save.mutate(buildWorkerPayload(draft, worker?.skills))
       }}
     >
@@ -195,18 +209,24 @@ function CustomWorkerEditor({
         <h3 className="font-semibold">{worker ? t('Configure') + ' · ' + worker.name : t('New worker')}</h3>
         <Button onClick={onDone}>{t('Collapse')}</Button>
       </div>
-      <WorkerFormFields draft={draft} onUpdate={update} />
+      <fieldset disabled={save.isPending || archive.isPending} className="flex min-w-0 flex-col gap-4">
+        <WorkerFormFields draft={draft} onUpdate={update} />
+      </fieldset>
       <Notice error={save.error} />
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <div>
           {worker && (
-            <Button variant="outline" disabled={archive.isPending} onClick={() => setConfirmArchive(true)}>
+            <Button
+              variant="outline"
+              disabled={archive.isPending || save.isPending}
+              onClick={() => setConfirmArchive(true)}
+            >
               <Archive aria-hidden="true" />
               {t('Archive worker')}
             </Button>
           )}
         </div>
-        <Button type="submit" variant="primary" disabled={save.isPending}>
+        <Button type="submit" variant="primary" disabled={save.isPending || archive.isPending}>
           {save.isPending ? t('Saving…') : t('Save')}
         </Button>
       </div>
@@ -240,6 +260,7 @@ export function WorkerEditorPanel(props: {
     return <BuiltinWorkerSummary worker={props.worker} onDone={props.onDone} />
   return (
     <CustomWorkerEditor
+      key={`${props.scope}:${props.workspaceId}:${props.worker?.id ?? 'new'}`}
       scope={props.scope}
       workspaceId={props.workspaceId}
       worker={props.worker}
