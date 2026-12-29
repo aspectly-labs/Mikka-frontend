@@ -61,7 +61,7 @@ test('R03 rejects oversized production assets even when split across chunks', ()
     expect(check).not.toThrow()
     writeFileSync(
       join(cwd, 'apps/web/dist/extra.css'),
-      Array.from({ length: 4200 }, (_, i) => '.style' + i + '{}').join('\n'),
+      Array.from({ length: 6500 }, (_, i) => '.style' + i + '{}').join('\n'),
     )
     expect(check).not.toThrow()
     writeFileSync(join(cwd, 'apps/web/dist/second.css'), readFileSync(join(cwd, 'apps/web/dist/extra.css')))

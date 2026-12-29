@@ -44,7 +44,7 @@
   --diff-remove-bg: oklch(0.962 0.018 22);
   --diff-remove-fg: oklch(0.47 0.135 22);
   --status-working: oklch(0.49 0.125 255);
-  --status-attention: oklch(0.53 0.105 68);
+  --status-attention: oklch(0.45 0.115 62);
   --status-success: oklch(0.45 0.1 152);
   --scrollbar-thumb: oklch(0.6 0 0);
   --scrollbar-track: oklch(0.97 0 0);
@@ -204,7 +204,7 @@
     color: var(--secondary-foreground);
   }
   .btn:hover:not(:disabled),
-  .btn:is([aria-expanded='true'], [data-open]) {
+  .btn:where(:not([data-variant='row'])):is([aria-expanded='true'], [data-open]) {
     background-color: var(--surface-wash);
     color: var(--foreground);
   }

@@ -43,7 +43,7 @@ function TreeNodes({ items }: { items: readonly TreeNode[] }) {
           >
             <TreeItemLabel
               data-slot="tree-label"
-              className="flex min-h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-foreground select-none hover:bg-muted data-selected:bg-accent data-selected:font-medium data-selected:text-accent-foreground data-disabled:cursor-not-allowed data-disabled:opacity-50 pointer-coarse:min-h-11"
+              className="flex min-h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-foreground select-none hover:bg-muted data-selected:bg-accent data-selected:font-medium data-selected:text-accent-foreground data-disabled:cursor-not-allowed data-disabled:opacity-50 pointer-coarse:min-h-11"
             >
               {item.children ? (
                 <TreeItemIndicator
@@ -81,7 +81,7 @@ function TreeNodes({ items }: { items: readonly TreeNode[] }) {
               {item.badge !== undefined && (
                 <span
                   data-slot="tree-badge"
-                  className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground"
+                  className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground"
                 >
                   {item.badge}
                 </span>

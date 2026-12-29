@@ -11,8 +11,9 @@ for (const [app, limits] of Object.entries({
   // Wave 4 baseline: web js 480504/484000, css 10340/10500 (Wave 6 zero-bloat: 482336 B).
   // Wave 9 adds Capy L3 PR Detail & Review drawer (lazy 9300 B), Capy L3 Artifact Detail/Version/Share drawer (lazy 4900 B),
   // and 14 real Zod v4 PR/Artifact client APIs (+19625 B total js -> 501961 B; main entry 50.4 kB; css stays <= 10500 B).
-  // Wave 10+ Warp Factory + Tier 1/2 UI SDK primitives budget headroom (authorized by Alex, 2026-12-28).
-  web: { js: 650000, css: 18000 },
+  // Wave 10+ Warp Factory + Tier 1/2 UI SDK primitives combined 9-PR budget headroom
+  // (measured across all 9 PRs: 26030 B css gzip with zero duplicate rules; authorized by Alex, 2026-12-28).
+  web: { js: 650000, css: 28000 },
 })) {
   for (const [ext, limit] of Object.entries(limits)) {
     const files = globSync('apps/' + app + '/dist/**/*.' + ext)

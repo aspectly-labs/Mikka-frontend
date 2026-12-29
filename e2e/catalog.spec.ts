@@ -19,10 +19,11 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')
-    const toggle = page.getByRole('button', { name: '深色模式' })
-    const disabled = page.getByRole('button', { name: '不可用' })
+    await expect(page.locator('body')).not.toContainText(/[\u4e00-\u9fff]/)
+    const toggle = page.getByRole('button', { name: 'Dark mode' })
+    const disabled = page.getByRole('button', { name: 'Disabled' })
     await expect(disabled).toBeDisabled()
-    const keys = page.getByRole('region', { name: '快捷键' })
+    const keys = page.getByRole('region', { name: 'Keyboard shortcuts' })
     const chord = keys.locator('kbd[data-slot="kbd-group"]')
     await expect(chord).toHaveAttribute('dir', 'ltr')
     await expect(chord.locator('kbd[data-slot="kbd"]')).toHaveText(['Shift', 'Enter'])
@@ -60,7 +61,7 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
   await page.goto('/')
 
   // Switch: click and Space toggle, aria-describedby wired, exact 32x20 & 26x16 track geometry
-  const autoArchive = page.getByRole('switch', { name: '自动归档' })
+  const autoArchive = page.getByRole('switch', { name: 'Auto-archive' })
   await expect(autoArchive).toHaveAttribute('aria-checked', 'true')
   await expect(autoArchive).toHaveAttribute('aria-describedby', /.+/)
   await expect(autoArchive).toHaveCSS('width', '32px')
@@ -71,7 +72,7 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
   await page.keyboard.press('Space')
   await expect(autoArchive).toHaveAttribute('aria-checked', 'true')
 
-  const compact = page.getByRole('switch', { name: '紧凑模式' })
+  const compact = page.getByRole('switch', { name: 'Compact mode' })
   await expect(compact).toHaveAttribute('data-size', 'sm')
   await expect(compact).toHaveAttribute('aria-checked', 'false')
   await expect(compact).toHaveCSS('width', '26px')
@@ -83,11 +84,11 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
 
   // Tooltip: single button element (no nested interactive), keyboard focus opens immediately with inverted KbdGroup, Escape closes
   const standaloneKbdBg = await page
-    .getByRole('region', { name: '快捷键' })
+    .getByRole('region', { name: 'Keyboard shortcuts' })
     .locator('kbd[data-slot="kbd"]')
     .first()
     .evaluate((el) => getComputedStyle(el).backgroundColor)
-  const tooltipTrigger = page.getByRole('button', { name: '快捷操作' })
+  const tooltipTrigger = page.getByRole('button', { name: 'Quick actions' })
   expect(await tooltipTrigger.locator('button').count()).toBe(0)
   await tooltipTrigger.focus()
   const tooltip = page.getByRole('tooltip')
@@ -106,38 +107,38 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
   await expect(tooltipTrigger).toBeFocused()
 
   // Popover: click opens floating card, Escape closes and restores focus to trigger
-  const popoverTrigger = page.getByRole('button', { name: '筛选条件' })
+  const popoverTrigger = page.getByRole('button', { name: 'Filter options' })
   await popoverTrigger.click()
-  const popover = page.getByRole('dialog', { name: '环境筛选' })
+  const popover = page.getByRole('dialog', { name: 'Environment scope' })
   await expect(popover).toBeVisible()
-  await expect(popover).toContainText('当前范围：全部线程')
+  await expect(popover).toContainText('Scope: All threads')
   await page.keyboard.press('Escape')
   await expect(popover).toBeHidden()
   await expect(popoverTrigger).toBeFocused()
 
   // Toast: trigger success toast with Undo action, then error toast with semantic destructive border and close button
-  await page.getByRole('button', { name: '归档线程' }).click()
-  const toastRegion = page.getByRole('region', { name: '通知', exact: true })
+  await page.getByRole('button', { name: 'Archive thread' }).click()
+  const toastRegion = page.getByRole('region', { name: 'Notifications', exact: true })
   await expect(toastRegion).toBeVisible()
-  await expect(toastRegion).toContainText('已归档线程')
+  await expect(toastRegion).toContainText('Thread archived')
   const successToastBorder = await toastRegion
     .locator('[data-slot="toast"][data-type="success"]')
     .evaluate((el) => getComputedStyle(el).borderTopColor)
-  await toastRegion.getByRole('button', { name: '撤销' }).click()
-  await expect(page.locator('[data-slot="toast-demo-status"]')).toHaveText('已撤销')
+  await toastRegion.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('[data-slot="toast-demo-status"]')).toHaveText('Restored')
 
-  await page.getByRole('button', { name: '错误提示' }).click()
+  await page.getByRole('button', { name: 'Error toast' }).click()
   const errorToast = toastRegion.locator('[data-slot="toast"][data-type="error"]')
   await expect(errorToast).toBeVisible()
   const errorToastBorder = await errorToast.evaluate((el) => getComputedStyle(el).borderTopColor)
   const defaultBorderColor = await tooltipTrigger.evaluate((el) => getComputedStyle(el).borderTopColor)
   expect(errorToastBorder).not.toBe(defaultBorderColor)
   expect(errorToastBorder).not.toBe(successToastBorder)
-  await errorToast.getByRole('button', { name: '关闭' }).click()
+  await errorToast.getByRole('button', { name: 'Close' }).click()
   await expect(errorToast).toBeHidden()
 
   // TreeView: keyboard navigation, expand/collapse, and single selection
-  const tree = page.getByRole('tree', { name: '工作区文件' })
+  const tree = page.getByRole('tree', { name: 'Workspace files' })
   const srcBranch = tree.getByRole('treeitem', { name: /src/ })
   await expect(srcBranch).toHaveAttribute('aria-expanded', 'true')
   const uiBranch = tree.getByRole('treeitem', { name: 'ui' })
@@ -154,13 +155,13 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
   await expect(uiBranch).toHaveAttribute('aria-expanded', 'false')
 
   // Meter & ProgressBar: semantic roles, aria-valuenow updates, and indeterminate state
-  const meter = page.getByRole('meter', { name: '存储用量' })
+  const meter = page.getByRole('meter', { name: 'Included credit' })
   await expect(meter).toHaveAttribute('aria-valuenow', '68')
-  const progressBar = page.getByRole('progressbar', { name: '构建进度' })
+  const progressBar = page.getByRole('progressbar', { name: 'Build progress' })
   await expect(progressBar).toHaveAttribute('aria-valuenow', '40')
-  await page.getByRole('button', { name: '推进进度' }).click()
+  await page.getByRole('button', { name: 'Advance progress' }).click()
   await expect(progressBar).toHaveAttribute('aria-valuenow', '70')
-  const indeterminate = page.getByRole('progressbar', { name: '同步中' })
+  const indeterminate = page.getByRole('progressbar', { name: 'Syncing' })
   await expect(indeterminate).toHaveAttribute('data-indeterminate', '')
   await expect(indeterminate).not.toHaveAttribute('aria-valuenow', /.+/)
 
@@ -168,4 +169,65 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze()
   expect(results.violations.map((v) => v.id)).toEqual([])
+})
+
+test('row disclosures stay transparent when expanded and status-attention tinted pills pass WCAG 2.2 AA in light and dark themes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+
+  // Verify row variant excludes expanded wash fill while ghost gets wash and outline preserves card fill
+  const styles = await page.evaluate(() => {
+    const host = document.createElement('div')
+    host.id = 'theme-regression-probe'
+    host.style.display = 'flex'
+    host.style.gap = '12px'
+    host.style.padding = '12px'
+    const mk = (variant: string, expanded: boolean) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'btn'
+      b.dataset.slot = 'button'
+      b.dataset.variant = variant
+      if (expanded) b.setAttribute('aria-expanded', 'true')
+      b.textContent = variant
+      host.appendChild(b)
+      return b
+    }
+    const rowOpen = mk('row', true)
+    const ghostOpen = mk('ghost', true)
+    const outlineOpen = mk('outline', true)
+    const outlineClosed = mk('outline', false)
+    const pill = document.createElement('span')
+    pill.textContent = 'Respond'
+    pill.style.display = 'inline-flex'
+    pill.style.padding = '2px 8px'
+    pill.style.fontSize = '12px'
+    pill.style.fontWeight = '500'
+    pill.style.backgroundColor = 'color-mix(in oklab, var(--status-attention) 15%, transparent)'
+    pill.style.color = 'var(--status-attention)'
+    host.appendChild(pill)
+    document.querySelector('main')?.appendChild(host)
+    return {
+      rowOpenBg: getComputedStyle(rowOpen).backgroundColor,
+      ghostOpenBg: getComputedStyle(ghostOpen).backgroundColor,
+      outlineOpenBg: getComputedStyle(outlineOpen).backgroundColor,
+      outlineClosedBg: getComputedStyle(outlineClosed).backgroundColor,
+    }
+  })
+
+  expect(styles.rowOpenBg).toBe('rgba(0, 0, 0, 0)')
+  expect(styles.ghostOpenBg).not.toBe('rgba(0, 0, 0, 0)')
+  expect(styles.outlineOpenBg).toBe(styles.outlineClosedBg)
+
+  const toggle = page.getByRole('button', { name: 'Dark mode' })
+  for (const dark of [false, true]) {
+    const results = await new AxeBuilder({ page })
+      .include('#theme-regression-probe')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+      .analyze()
+    expect(results.violations.map((v) => v.id)).toEqual([])
+    if (!dark) await toggle.click()
+  }
 })

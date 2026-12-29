@@ -38,29 +38,29 @@ function ToastDemo() {
   const toast = useToast()
   const [status, setStatus] = useState('')
   return (
-    <section className="flex flex-wrap items-center gap-3" aria-label="通知演示">
+    <section className="flex flex-wrap items-center gap-3" aria-label="Toast notifications">
       <Button
         variant="outline"
         onClick={() => {
           setStatus('')
           toast.notify({
-            title: '已归档线程',
-            description: '可随时撤销此操作',
+            title: 'Thread archived',
+            description: 'Restore anytime',
             tone: 'success',
-            actionLabel: '撤销',
-            onAction: () => setStatus('已撤销'),
+            actionLabel: 'Undo',
+            onAction: () => setStatus('Restored'),
           })
         }}
       >
-        归档线程
+        Archive thread
       </Button>
       <Button
         variant="outline"
         onClick={() => {
-          toast.error('保存失败', { description: '请稍后重试' })
+          toast.error('Save failed', { description: 'Try again later' })
         }}
       >
-        错误提示
+        Error toast
       </Button>
       {status && (
         <span data-slot="toast-demo-status" className="text-xs text-muted-foreground">
@@ -80,8 +80,8 @@ function CatalogContent() {
 
   return (
     <main className="mx-auto grid max-w-xl gap-6 p-6">
-      <h1 className="text-lg font-semibold">共享组件</h1>
-      <section className="flex flex-wrap items-center gap-3" aria-label="按钮">
+      <h1 className="text-lg font-semibold">Shared primitives</h1>
+      <section className="flex flex-wrap items-center gap-3" aria-label="Buttons">
         <Button
           variant="primary"
           aria-pressed={dark}
@@ -90,52 +90,57 @@ function CatalogContent() {
             setDark(!dark)
           }}
         >
-          深色模式
+          Dark mode
         </Button>
         <Button variant="primary" disabled>
-          不可用
+          Disabled
         </Button>
-        <Button variant="ghost">次要操作</Button>
-        <Button variant="destructive">删除</Button>
+        <Button variant="ghost">Ghost</Button>
+        <Button variant="destructive">Delete</Button>
       </section>
-      <section className="flex flex-wrap items-center gap-4" aria-label="快捷键" dir="rtl">
+      <section className="flex flex-wrap items-center gap-4" aria-label="Keyboard shortcuts" dir="rtl">
         <Kbd>I</Kbd>
         <KbdGroup keys={['Shift', 'Enter']} />
       </section>
-      <section className="flex flex-col gap-3" aria-label="开关">
+      <section className="flex flex-col gap-3" aria-label="Switches">
         <Switch
-          label="自动归档"
-          description="完成后自动整理线程"
+          label="Auto-archive"
+          description="Move finished threads out of the active list"
           checked={autoArchive}
           onCheckedChange={setAutoArchive}
         />
-        <Switch label="紧凑模式" align="start" size="sm" checked={compact} onCheckedChange={setCompact} />
+        <Switch label="Compact mode" align="start" size="sm" checked={compact} onCheckedChange={setCompact} />
       </section>
-      <section className="flex flex-wrap items-center gap-3" aria-label="提示与浮层">
-        <Tooltip content="命令面板" shortcut={['⌘', 'K']}>
-          <Button variant="outline">快捷操作</Button>
+      <section className="flex flex-wrap items-center gap-3" aria-label="Tooltip and popover">
+        <Tooltip content="Command palette" shortcut={['⌘', 'K']}>
+          <Button variant="outline">Quick actions</Button>
         </Tooltip>
-        <Popover trigger="筛选条件" title="环境筛选" description="选择展示范围" closeLabel="关闭">
-          <p className="text-xs text-muted-foreground">当前范围：全部线程</p>
+        <Popover
+          trigger="Filter options"
+          title="Environment scope"
+          description="Choose which threads appear"
+          closeLabel="Close"
+        >
+          <p className="text-xs text-muted-foreground">Scope: All threads</p>
         </Popover>
       </section>
       <ToastDemo />
-      <section className="flex flex-col gap-2" aria-label="文件树">
+      <section className="flex flex-col gap-2" aria-label="File tree">
         <TreeView
-          label="工作区文件"
+          label="Workspace files"
           items={FILE_TREE}
           defaultExpanded={['src']}
           value={selectedFile}
           onValueChange={setSelectedFile}
         />
         <p data-slot="tree-selection" className="text-xs text-muted-foreground">
-          {selectedFile ?? '未选择'}
+          {selectedFile ?? 'None'}
         </p>
       </section>
-      <section className="flex flex-col gap-3" aria-label="用量与进度">
-        <Meter label="存储用量" value={68} showValue tone="working" />
+      <section className="flex flex-col gap-3" aria-label="Usage and progress">
+        <Meter label="Included credit" value={68} showValue tone="working" />
         <ProgressBar
-          label="构建进度"
+          label="Build progress"
           value={progress}
           showValue
           tone={progress >= 100 ? 'success' : 'working'}
@@ -145,10 +150,10 @@ function CatalogContent() {
             variant="outline"
             onClick={() => setProgress((current) => (current >= 100 ? 40 : Math.min(100, current + 30)))}
           >
-            推进进度
+            Advance progress
           </Button>
         </div>
-        <ProgressBar label="同步中" value={null} tone="default" />
+        <ProgressBar label="Syncing" value={null} tone="default" />
       </section>
     </main>
   )
@@ -159,7 +164,7 @@ function Catalog() {
     <TooltipProvider>
       <ToastProvider>
         <CatalogContent />
-        <Toaster label="通知" closeLabel="关闭" />
+        <Toaster label="Notifications" closeLabel="Close" />
       </ToastProvider>
     </TooltipProvider>
   )
