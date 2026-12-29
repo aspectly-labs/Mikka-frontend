@@ -23,7 +23,7 @@ export function BlueprintStageIcon({ stageId, worker, working, large }: StageGly
         <UserCheck aria-hidden="true" />
       </span>
     )
-  if (!worker && !['triage', 'spec', 'implement', 'review', 'verify'].includes(stageId))
+  if (!worker && !['triage', 'spec', 'implement', 'review'].includes(stageId))
     return <Workflow aria-hidden="true" />
   return <WorkerMark worker={worker} role={stageId} working={working} size={large ? 'lg' : 'sm'} />
 }

@@ -1,3 +1,4 @@
+import { coreBlueprint } from './fixtures/core-blueprint'
 import { i18n } from '@mikka/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -128,155 +129,7 @@ const SAMPLE_WORKERS: FactoryWorker[] = [
 ]
 
 const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
-  version: 1,
-  specVersion: '0.2.0',
-  activeBlueprintId: 'core',
-  blueprints: [
-    {
-      specVersion: '0.2.0',
-      id: 'core',
-      name: 'Core Factory',
-      description: 'Unified Warp Factory lifecycle with visited-only stage skipping and human gates.',
-      entry: 'work',
-      stages: [
-        {
-          id: 'triage',
-          name: 'Triage',
-          description:
-            'Clarify missing information or permissions, or answer straightforward questions directly.',
-          internalStage: 'clarify',
-          workerId: 'triager',
-          scopeId: 'work',
-          skippable: true,
-          to: [
-            {
-              to: 'completed',
-              when: 'Question answered directly without code changes',
-              rule: { outcomeIn: ['answer'], directAnswer: true },
-            },
-            { to: 'implement', when: 'Answer outcome skips planning', rule: { outcomeIn: ['answer'] } },
-            {
-              to: 'implement',
-              when: 'Direct request needs no plan',
-              rule: { outcomeNotIn: ['answer'], needsSpec: false },
-            },
-            { to: 'spec', when: 'Engineering work requires a plan' },
-          ],
-        },
-        {
-          id: 'spec',
-          name: 'Plan',
-          description: 'Author a concrete plan and acceptance criteria.',
-          internalStage: 'spec',
-          workerId: 'planner',
-          gate: 'spec_approval',
-          scopeId: 'work',
-          skippable: true,
-          to: [
-            {
-              to: 'implement',
-              when: 'Answer outcome skips specification approval',
-              rule: { outcomeIn: ['answer'] },
-            },
-            { to: 'implement', when: 'Specification approved and ready to implement' },
-          ],
-        },
-        {
-          id: 'implement',
-          name: 'Implement',
-          description: 'Execute the requested change or produce the answer.',
-          internalStage: 'execute',
-          workerId: 'implementer',
-          scopeId: 'work',
-          to: [
-            {
-              to: 'completed',
-              when: 'Answer outcome completes directly without review or handoff',
-              rule: { outcomeIn: ['answer'] },
-            },
-            {
-              to: 'completed',
-              when: 'A direct thread delivered its result without an approval request',
-              rule: { outcomeIn: ['deliverable'], directDelivery: true },
-            },
-            {
-              to: 'handoff',
-              when: 'Repair after an earlier independent review goes straight to handoff',
-              rule: { outcomeNotIn: ['answer'], reviewed: true },
-            },
-            {
-              to: 'review',
-              when: 'Candidate ready for independent review',
-              rule: { outcomeNotIn: ['answer'], reviewed: false },
-            },
-          ],
-        },
-        {
-          id: 'review',
-          name: 'Review',
-          description: 'Independently verify acceptance criteria on the immutable candidate.',
-          internalStage: 'review',
-          workerId: 'reviewer',
-          scopeId: 'work',
-          skippable: true,
-          to: [
-            {
-              to: 'completed',
-              when: 'Answer outcome terminates without handoff',
-              rule: { outcomeIn: ['answer'] },
-            },
-            {
-              to: 'implement',
-              when: 'Independent review requested changes',
-              rule: { repair: true },
-            },
-            { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
-          ],
-        },
-        {
-          id: 'handoff',
-          name: 'Handoff',
-          description: 'Human review, approval, and publication or acceptance of the candidate.',
-          internalStage: 'approval',
-          internalStages: ['approval', 'publish', 'monitor'],
-          gate: 'human_review',
-          skippable: true,
-          to: [
-            { to: 'completed', when: 'Answer outcome skips human handoff', rule: { outcomeIn: ['answer'] } },
-            { to: 'completed', when: 'Human approved and changes published or accepted' },
-          ],
-        },
-      ],
-      scopes: [
-        {
-          id: 'work',
-          name: 'Work',
-          description: 'Iterative triage, planning, implementation, and independent review loop.',
-          entry: 'triage',
-          stageIds: ['triage', 'spec', 'implement', 'review'],
-          to: [
-            {
-              to: 'completed',
-              when: 'Question answered directly without human handoff',
-              rule: { outcomeIn: ['answer'] },
-            },
-            {
-              to: 'completed',
-              when: 'A direct thread delivered its result without an approval request',
-              rule: { outcomeIn: ['deliverable'], directDelivery: true },
-            },
-            { to: 'handoff', when: 'Work scope completed with a candidate for human review' },
-          ],
-        },
-      ],
-      gates: [
-        { id: 'spec_approval', kind: 'spec_approval', name: 'Spec approval', stageId: 'spec' },
-        { id: 'human_review', kind: 'human_review', name: 'Human review', stageId: 'handoff' },
-      ],
-      digest: 'a'.repeat(64),
-      yaml: 'specVersion: 0.2.0\nid: core\nentry: work\n',
-    },
-  ],
+  blueprint: coreBlueprint,
   stageCounts: {
     triage: { active: 0, waiting: 0, failed: 0, total: 0 },
     spec: { active: 0, waiting: 1, failed: 0, total: 1 },
@@ -310,7 +163,7 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
       updatedAt: ISO,
     },
   ],
-  humanReviewCount: 2,
+  needsYouCount: 2,
 }
 
 type El = { type: unknown; props?: Record<string, unknown> }
@@ -402,7 +255,7 @@ describe('stage worker bindings', () => {
     expect(workerRoutingMeta(SAMPLE_WORKERS[0]!, translate)).toBe('Workspace default · Isolated')
   })
   it('respects an explicit, active worker ID even when another worker advertises the stage', () => {
-    const stage = SAMPLE_BLUEPRINTS.blueprints[0]!.stages[0]!
+    const stage = SAMPLE_BLUEPRINTS.blueprint!.stages[0]!
     const [worker] = SAMPLE_WORKERS
     expect(resolveStageWorker(stage, SAMPLE_WORKERS)).toBe(worker)
     expect(resolveStageWorker({ ...stage, workerId: 'missing' }, SAMPLE_WORKERS)).toBeUndefined()
@@ -414,7 +267,7 @@ describe('stage worker bindings', () => {
 
 describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OFS v0.2.0 support', () => {
   it('lays out single-spine Start -> Work [Triage..Review] -> Handoff -> Completed with non-overlapping channels and 3-level edge collectors', () => {
-    const bp = SAMPLE_BLUEPRINTS.blueprints[0]
+    const bp = SAMPLE_BLUEPRINTS.blueprint
     const layout = collectBlueprintLayout(bp)
     const graph = buildBlueprintGraph({
       layout,
@@ -458,23 +311,24 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
 
     const triageToImp = graph.edges.find((e) => e.id === 'triage->implement')!
     const impToHandoff = graph.edges.find((e) => e.id === 'implement->handoff')!
-    const revToDone = graph.edges.find((e) => e.id === 'review->completed')!
+    const ownerChanges = graph.edges.find((e) => e.id === 'handoff->implement')!
     const impToDone = graph.edges.find((e) => e.id === 'implement->completed')!
     const triageToDone = graph.edges.find((e) => e.id === 'triage->completed')!
     expect(triageToImp.label).toBe('Skip plan')
     expect(impToHandoff.label).toBeUndefined()
     expect(impToDone.label).toBeUndefined()
-    expect(revToDone.label).toBeUndefined()
+    expect(ownerChanges.data?.kind).toBe('rework')
+    expect(ownerChanges.label).toBe('Revise')
+    expect(graph.edges.some((e) => e.id === 'review->completed')).toBe(false)
     expect(triageToDone.sourceHandle).toBe('right-out')
-    // All 4 right bypass lanes clear Work container right border (48px) and stay >= 40px apart
+    // All 3 right bypass lanes clear Work container right border (48px) and stay >= 40px apart
     const offsets = [
       impToHandoff.pathOptions?.offset ?? 0,
-      revToDone.pathOptions?.offset ?? 0,
       impToDone.pathOptions?.offset ?? 0,
       triageToDone.pathOptions?.offset ?? 0,
     ].sort((a, b) => a - b)
     expect(offsets[0]).toBeGreaterThanOrEqual(84)
-    expect(new Set(offsets).size).toBe(4)
+    expect(new Set(offsets).size).toBe(3)
     for (let i = 1; i < offsets.length; i++) expect(offsets[i] - offsets[i - 1]).toBeGreaterThanOrEqual(40)
 
     // Direct answer label is scoped strictly to Triage -> Completed (or rule.directAnswer === true)
@@ -515,19 +369,17 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       'triage:2',
       'triage:3',
       'spec:0',
-      'spec:1',
       'implement:0',
       'implement:1',
       'implement:2',
       'implement:3',
       'review:0',
       'review:1',
-      'review:2',
       'handoff:0',
       'handoff:1',
     ])
     const work = collectScopeTransitions(layout, 'work')
-    expect(work).toHaveLength(17)
+    expect(work).toHaveLength(15)
     expect(work.find((route) => route.id === 'implement:1')?.condition?.rule?.directDelivery).toBe(true)
     expect(triageToImp.data?.routeIds).toEqual(['triage:1', 'triage:2'])
     const selected = buildBlueprintGraph({
@@ -582,7 +434,7 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
   })
 
   it('supports arbitrary OFS v0.2.0 blueprints with skippable & non-skippable pre-scope stages with canvas/Overview parity', () => {
-    const bp = SAMPLE_BLUEPRINTS.blueprints[0]
+    const bp = SAMPLE_BLUEPRINTS.blueprint
     const withPreStage: FactoryBlueprint = {
       ...bp,
       entry: 'research',
@@ -685,7 +537,7 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       total: 5,
     })
     expect(buildStageRunTiles({ active: 5, waiting: 3, failed: 2, total: 12 }).overflow).toBe(4)
-    const layout = collectBlueprintLayout(SAMPLE_BLUEPRINTS.blueprints[0])
+    const layout = collectBlueprintLayout(SAMPLE_BLUEPRINTS.blueprint)
     expect(layout.routes.find((r) => r.id === 'start:work')?.targetId).toBe('triage')
     expect(
       filterStageRuns(SAMPLE_BLUEPRINTS.recentRuns, layout.stageById.get('implement')!, false),
@@ -709,7 +561,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
 
     const text = collectText(tree)
     expect(text).toContain('Core Factory')
-    expect(text).toContain('v0.2.0')
+    expect(text).not.toContain('v0.2.0')
     expect(text).toContain('Start')
     expect(text).not.toContain('Foreman')
     expect(text).toContain('4 nested stages')
@@ -761,14 +613,14 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     // Clicking Work in tree drills into Level 2 Scope details
     const workScopeBtn = buttons.find((b) => collectText(b).trim() === 'Work')
     ;(workScopeBtn!.props!.onClick as () => void)()
-    expect(stateSlots[2].setter).toHaveBeenCalledWith({ kind: 'scope', scopeId: 'work' })
+    expect(stateSlots[1].setter).toHaveBeenCalledWith({ kind: 'scope', scopeId: 'work' })
 
     // Clicking Implement card drills into Level 3 Stage details
     const implementBtn = buttons.find(
       (b) => collectText(b).includes('Implement') && b.props?.['aria-pressed'] === false,
     )
     ;(implementBtn!.props!.onClick as () => void)()
-    expect(stateSlots[2].setter).toHaveBeenCalledWith({ kind: 'stage', stageId: 'implement' })
+    expect(stateSlots[1].setter).toHaveBeenCalledWith({ kind: 'stage', stageId: 'implement' })
     ;(buttons.find((b) => b.props?.['aria-label'] === 'Zoom in')!.props!.onClick as () => void)()
     ;(buttons.find((b) => b.props?.['aria-label'] === 'Zoom out')!.props!.onClick as () => void)()
     ;(buttons.find((b) => b.props?.['aria-label'] === 'Fit graph')!.props!.onClick as () => void)()
@@ -782,7 +634,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
   })
 
   it('renders Level 2 Scope details with ← Overview, badge, Nested stages (4), and ordered Work conditions with separate controls', () => {
-    stateOverrides.push('diagram', null, { kind: 'scope', scopeId: 'work' })
+    stateOverrides.push('diagram', { kind: 'scope', scopeId: 'work' })
     const tree = FactoryBlueprintView({
       scope: 's1',
       workspaceId: WORKSPACE_ID,
@@ -813,26 +665,23 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     walk(scopeTransitionsEl, (el) => {
       if (typeof el.props?.title === 'string') transitionTitles.push(el.props.title)
     })
-    expect(transitionTitles).toHaveLength(17)
-    expect(transitionTitles.slice(8, 10)).toEqual([
-      'Answer outcome skips specification approval',
-      'Specification approved and ready to implement',
-    ])
+    expect(transitionTitles).toHaveLength(15)
+    expect(transitionTitles[8]).toBe('Specification approved and ready to implement')
     expect(transitionTitles[0]).toBe('Question answered directly without human handoff')
 
     const backBtn = buttons.find((b) => collectText(b).trim() === 'Overview')
     ;(backBtn!.props!.onClick as () => void)()
-    expect(stateSlots[2].setter).toHaveBeenCalledWith({ kind: 'overview' })
+    expect(stateSlots[1].setter).toHaveBeenCalledWith({ kind: 'overview' })
 
     // Collapse toggle collapses the floating right inspector card
     const hideBtn = buttons.find((b) => b.props?.['aria-label'] === 'Hide details')
     expect(hideBtn).toBeDefined()
     ;(hideBtn!.props!.onClick as () => void)()
-    expect(stateSlots[4].setter).toHaveBeenCalledWith(false)
+    expect(stateSlots[3].setter).toHaveBeenCalledWith(false)
   })
 
   it('renders Level 3 Stage details with colored badge, separately navigable direct and fallback conditions, ← Work back nav, and ← Overview for top-level Handoff', () => {
-    stateOverrides.push('diagram', null, { kind: 'stage', stageId: 'triage' })
+    stateOverrides.push('diagram', { kind: 'stage', stageId: 'triage' })
     const triageTree = FactoryBlueprintView({
       scope: 's1',
       workspaceId: WORKSPACE_ID,
@@ -848,12 +697,12 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
       if (el.type === Button && el.props?.variant === 'row') rules.push(el)
     })
     expect(rules.map((el) => el.props?.title)).toEqual(
-      SAMPLE_BLUEPRINTS.blueprints[0].stages[0].to.map((edge) => edge.when),
+      SAMPLE_BLUEPRINTS.blueprint.stages[0].to.map((edge) => edge.when),
     )
     expect(collectText(rules[0])).toContain('Completed')
     expect(collectText(rules[2])).toContain('Direct request needs no plan')
     ;(rules[2].props!.onClick as () => void)()
-    expect(stateSlots[2].setter).toHaveBeenCalledWith({
+    expect(stateSlots[1].setter).toHaveBeenCalledWith({
       kind: 'transition',
       routeId: 'triage:2',
       origin: { kind: 'stage', stageId: 'triage' },
@@ -861,7 +710,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
 
     stateOverrides.length = 0
     stateSlots.length = 0
-    stateOverrides.push('diagram', null, { kind: 'stage', stageId: 'implement' })
+    stateOverrides.push('diagram', { kind: 'stage', stageId: 'implement' })
     const scopedTree = FactoryBlueprintView({
       scope: 's1',
       workspaceId: WORKSPACE_ID,
@@ -895,17 +744,17 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(stageConfigText).not.toContain('reviewed=')
     const stageTransText = collectText(stageTransitionsEl)
     expect(stageTransText.indexOf('Completed')).toBeLessThan(stageTransText.indexOf('Review'))
-    expect(stageTransText).toContain('A direct thread delivered its result without an approval request')
+    expect(stageTransText).toContain('Requested files delivered directly in the thread')
 
     const workBack = scopedBtns.find((b) => collectText(b).trim() === 'Work')
     expect(workBack).toBeDefined()
     ;(workBack!.props!.onClick as () => void)()
-    expect(stateSlots[2].setter).toHaveBeenCalledWith({ kind: 'scope', scopeId: 'work' })
+    expect(stateSlots[1].setter).toHaveBeenCalledWith({ kind: 'scope', scopeId: 'work' })
 
     // Top-level Handoff returns directly to Overview
     stateOverrides.length = 0
     stateSlots.length = 0
-    stateOverrides.push('diagram', null, { kind: 'stage', stageId: 'handoff' })
+    stateOverrides.push('diagram', { kind: 'stage', stageId: 'handoff' })
     const topTree = FactoryBlueprintView({
       scope: 's1',
       workspaceId: WORKSPACE_ID,
@@ -919,11 +768,11 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     const overviewBack = topBtns.find((b) => collectText(b).trim() === 'Overview')
     expect(overviewBack).toBeDefined()
     ;(overviewBack!.props!.onClick as () => void)()
-    expect(stateSlots[2].setter).toHaveBeenCalledWith({ kind: 'overview' })
+    expect(stateSlots[1].setter).toHaveBeenCalledWith({ kind: 'overview' })
   })
 
   it('switches to Definition YAML view and renders real Notice error on API 500', () => {
-    queryResults.set('factoryBlueprints', { data: { ...SAMPLE_BLUEPRINTS, humanReviewCount: 0 } })
+    queryResults.set('factoryBlueprints', { data: { ...SAMPLE_BLUEPRINTS, needsYouCount: 0 } })
     stateOverrides.push('definition')
     const defTree = FactoryBlueprintView({
       scope: 's1',
@@ -955,7 +804,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     stateOverrides.length = 0
     stateSlots.length = 0
     queryResults.set('factoryBlueprints', { data: SAMPLE_BLUEPRINTS })
-    stateOverrides.push('diagram', null, { kind: 'overview' }, 0, true, true)
+    stateOverrides.push('diagram', { kind: 'overview' }, 0, true, true)
     const narrowTree = FactoryBlueprintView({
       scope: 's1',
       workspaceId: WORKSPACE_ID,
@@ -970,7 +819,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
   })
 
   it('only opens a verified thread link from BlueprintInspector Threads tab, renders empty Threads copy, and translates cleanly in zh-CN', async () => {
-    const bp = SAMPLE_BLUEPRINTS.blueprints[0]
+    const bp = SAMPLE_BLUEPRINTS.blueprint
     const layout = collectBlueprintLayout(bp)
     const open = vi.fn(async () => {})
 

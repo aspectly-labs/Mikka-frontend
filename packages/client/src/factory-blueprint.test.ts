@@ -10,126 +10,121 @@ const THREAD_ID = '55555555-5555-4555-8555-555555555555'
 const ISO = '2026-12-28T22:30:00.000Z'
 
 const SAMPLE_BLUEPRINTS_RESPONSE = {
-  version: 1,
-  specVersion: '0.2.0',
-  activeBlueprintId: 'core',
-  blueprints: [
-    {
-      specVersion: '0.2.0',
-      id: 'core',
-      name: 'Core Factory',
-      description: 'Unified Warp Factory lifecycle with visited-only stage skipping and human gates.',
-      entry: 'research',
-      stages: [
-        {
-          id: 'research',
-          name: 'Research',
-          workerId: 'researcher',
-          skippable: true,
-          to: [{ to: 'work', when: 'Context gathered and task is ready to enter work scope' }],
-        },
-        {
-          id: 'triage',
-          name: 'Triage',
-          internalStage: 'clarify',
-          workerId: 'triager',
-          scopeId: 'work',
-          skippable: true,
-          to: [
-            {
-              to: 'completed',
-              when: 'Question answered directly without code changes',
-              rule: { outcomeIn: ['answer'], directAnswer: true },
-            },
-            { to: 'implement', when: 'Answer outcome skips specification', rule: { outcomeIn: ['answer'] } },
-            { to: 'implement', when: 'Direct request needs no specification', rule: { needsSpec: false } },
-            { to: 'spec', when: 'Engineering work requires a specification' },
-          ],
-        },
-        {
-          id: 'spec',
-          name: 'Spec',
-          internalStage: 'spec',
-          workerId: 'planner',
-          gate: 'spec_approval',
-          scopeId: 'work',
-          skippable: true,
-          to: [
-            {
-              to: 'implement',
-              when: 'Answer outcome skips specification approval',
-              rule: { outcomeIn: ['answer'] },
-            },
-            { to: 'implement', when: 'Specification approved and ready to implement' },
-          ],
-        },
-        {
-          id: 'implement',
-          name: 'Implement',
-          internalStage: 'execute',
-          workerId: 'implementer',
-          scopeId: 'work',
-          to: [
-            { to: 'completed', when: 'Answer outcome completes directly', rule: { outcomeIn: ['answer'] } },
-            {
-              to: 'handoff',
-              when: 'Repair after an earlier independent review goes straight to handoff',
-              rule: { outcomeNotIn: ['answer'], reviewed: true },
-            },
-            {
-              to: 'review',
-              when: 'Candidate ready for independent review',
-              rule: { outcomeNotIn: ['answer'], reviewed: false },
-            },
-          ],
-        },
-        {
-          id: 'review',
-          name: 'Review',
-          internalStage: 'review',
-          workerId: 'reviewer',
-          scopeId: 'work',
-          skippable: true,
-          to: [
-            { to: 'completed', when: 'Answer outcome terminates', rule: { outcomeIn: ['answer'] } },
-            {
-              to: 'implement',
-              when: 'Independent review requested changes',
-              rule: { repair: true },
-            },
-            { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
-          ],
-        },
-        {
-          id: 'handoff',
-          name: 'Handoff',
-          internalStage: 'approval',
-          internalStages: ['approval', 'publish', 'monitor'],
-          gate: 'human_review',
-          skippable: true,
-          to: [
-            { to: 'completed', when: 'Answer outcome skips human handoff', rule: { outcomeIn: ['answer'] } },
-            { to: 'completed', when: 'Human approved and changes published or accepted' },
-          ],
-        },
-      ],
-      scopes: [
-        {
-          id: 'work',
-          name: 'Work',
-          entry: 'triage',
-          stageIds: ['triage', 'spec', 'implement', 'review'],
-          to: [{ to: 'handoff', when: 'Work scope completed' }],
-        },
-      ],
-      gates: [
-        { id: 'spec_approval', kind: 'spec_approval', name: 'Spec approval', stageId: 'spec' },
-        { id: 'human_review', kind: 'human_review', name: 'Human review', stageId: 'handoff' },
-      ],
-      digest: 'a'.repeat(64),
-      yaml: 'specVersion: 0.2.0\nid: core\nentry: research\n',
-    },
-  ],
+  blueprint: {
+    specVersion: '0.2.0',
+    id: 'core',
+    name: 'Core Factory',
+    description: 'Unified Warp Factory lifecycle with visited-only stage skipping and human gates.',
+    entry: 'research',
+    stages: [
+      {
+        id: 'research',
+        name: 'Research',
+        workerId: 'researcher',
+        skippable: true,
+        to: [{ to: 'work', when: 'Context gathered and task is ready to enter work scope' }],
+      },
+      {
+        id: 'triage',
+        name: 'Triage',
+        internalStage: 'clarify',
+        workerId: 'triager',
+        scopeId: 'work',
+        skippable: true,
+        to: [
+          {
+            to: 'completed',
+            when: 'Question answered directly without code changes',
+            rule: { outcomeIn: ['answer'], directAnswer: true },
+          },
+          { to: 'implement', when: 'Answer outcome skips specification', rule: { outcomeIn: ['answer'] } },
+          { to: 'implement', when: 'Direct request needs no specification', rule: { needsSpec: false } },
+          { to: 'spec', when: 'Engineering work requires a specification' },
+        ],
+      },
+      {
+        id: 'spec',
+        name: 'Spec',
+        internalStage: 'spec',
+        workerId: 'planner',
+        gate: 'spec_approval',
+        scopeId: 'work',
+        skippable: true,
+        to: [
+          {
+            to: 'implement',
+            when: 'Answer outcome skips specification approval',
+            rule: { outcomeIn: ['answer'] },
+          },
+          { to: 'implement', when: 'Specification approved and ready to implement' },
+        ],
+      },
+      {
+        id: 'implement',
+        name: 'Implement',
+        internalStage: 'execute',
+        workerId: 'implementer',
+        scopeId: 'work',
+        to: [
+          { to: 'completed', when: 'Answer outcome completes directly', rule: { outcomeIn: ['answer'] } },
+          {
+            to: 'handoff',
+            when: 'Repair after an earlier independent review goes straight to handoff',
+            rule: { outcomeNotIn: ['answer'], reviewed: true },
+          },
+          {
+            to: 'review',
+            when: 'Candidate ready for independent review',
+            rule: { outcomeNotIn: ['answer'], reviewed: false },
+          },
+        ],
+      },
+      {
+        id: 'review',
+        name: 'Review',
+        internalStage: 'review',
+        workerId: 'reviewer',
+        scopeId: 'work',
+        skippable: true,
+        to: [
+          { to: 'completed', when: 'Answer outcome terminates', rule: { outcomeIn: ['answer'] } },
+          {
+            to: 'implement',
+            when: 'Independent review requested changes',
+            rule: { repair: true },
+          },
+          { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
+        ],
+      },
+      {
+        id: 'handoff',
+        name: 'Handoff',
+        internalStage: 'approval',
+        internalStages: ['approval', 'publish', 'monitor'],
+        gate: 'human_review',
+        skippable: true,
+        to: [
+          { to: 'completed', when: 'Answer outcome skips human handoff', rule: { outcomeIn: ['answer'] } },
+          { to: 'completed', when: 'Human approved and changes published or accepted' },
+        ],
+      },
+    ],
+    scopes: [
+      {
+        id: 'work',
+        name: 'Work',
+        entry: 'triage',
+        stageIds: ['triage', 'spec', 'implement', 'review'],
+        to: [{ to: 'handoff', when: 'Work scope completed' }],
+      },
+    ],
+    gates: [
+      { id: 'spec_approval', kind: 'spec_approval', name: 'Spec approval', stageId: 'spec' },
+      { id: 'human_review', kind: 'human_review', name: 'Human review', stageId: 'handoff' },
+    ],
+    digest: 'a'.repeat(64),
+    yaml: 'specVersion: 0.2.0\nid: core\nentry: research\n',
+  },
   stageCounts: {
     research: { active: 1, waiting: 0, failed: 0, total: 1 },
     triage: { active: 0, waiting: 0, failed: 0, total: 0 },
@@ -152,7 +147,7 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
       updatedAt: ISO,
     },
   ],
-  humanReviewCount: 2,
+  needsYouCount: 2,
 }
 
 const SAMPLE_WORKER = {
@@ -195,15 +190,15 @@ describe('factory blueprint & workers client contract', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const result = await api.factoryBlueprints(WORKSPACE_ID)
-    expect(result.activeBlueprintId).toBe('core')
-    expect(result.blueprints[0].specVersion).toBe('0.2.0')
-    expect(result.blueprints[0].scopes[0].stageIds).toEqual(['triage', 'spec', 'implement', 'review'])
-    expect(result.blueprints[0].stages[1].to[0].rule).toEqual({
+    expect(result.blueprint.id).toBe('core')
+    expect(result.blueprint.specVersion).toBe('0.2.0')
+    expect(result.blueprint.scopes[0].stageIds).toEqual(['triage', 'spec', 'implement', 'review'])
+    expect(result.blueprint.stages[1].to[0].rule).toEqual({
       outcomeIn: ['answer'],
       directAnswer: true,
     })
-    expect(result.blueprints[0].stages[4].to[1].rule).toEqual({ repair: true })
-    expect(result.humanReviewCount).toBe(2)
+    expect(result.blueprint.stages[4].to[1].rule).toEqual({ repair: true })
+    expect(result.needsYouCount).toBe(2)
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('/mikka/api/factory/blueprints?workspaceId=' + WORKSPACE_ID)
@@ -214,7 +209,7 @@ describe('factory blueprint & workers client contract', () => {
     expect(
       factoryBlueprintsData.safeParse({
         ...SAMPLE_BLUEPRINTS_RESPONSE,
-        blueprints: [{ ...SAMPLE_BLUEPRINTS_RESPONSE.blueprints[0], specVersion: '0.1.0' }],
+        blueprint: { ...SAMPLE_BLUEPRINTS_RESPONSE.blueprint, specVersion: '0.1.0' },
       }).success,
     ).toBe(false)
 

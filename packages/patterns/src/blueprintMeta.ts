@@ -128,7 +128,7 @@ export function summarizeBlueprintEdgeLabel(
   stageById: ReadonlyMap<string, BlueprintStage>,
   t: (key: never) => string,
 ): string | undefined {
-  if (edge.kind === 'rework') return t('Rework' as never)
+  if (edge.kind === 'rework') return t((edge.sourceId === 'handoff' ? 'Revise' : 'Rework') as never)
   if (edge.kind === 'branch' && edge.sourceId === 'start') {
     const stage = stageById.get(edge.targetId)
     const hasAnswer = stage?.to.some((tr) => tr.rule?.directAnswer)

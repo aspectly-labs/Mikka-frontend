@@ -1,3 +1,4 @@
+import { coreBlueprint } from '../packages/patterns/src/fixtures/core-blueprint'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
@@ -16,161 +17,13 @@ const NEW_CUSTOM_ID = '00000000-0000-4000-8000-000000000099'
 const ISO = '2026-12-28T22:30:00.000Z'
 
 const SAMPLE_BLUEPRINTS = {
-  version: 1,
-  specVersion: '0.2.0',
-  activeBlueprintId: 'core',
-  blueprints: [
-    {
-      specVersion: '0.2.0',
-      id: 'core',
-      name: 'Core Factory',
-      description: 'Unified Warp Factory lifecycle with visited-only stage skipping and human gates.',
-      entry: 'work',
-      stages: [
-        {
-          id: 'triage',
-          name: 'Triage',
-          description:
-            'Clarify missing information or permissions, or answer straightforward questions directly.',
-          internalStage: 'clarify',
-          workerId: 'triager',
-          scopeId: 'work',
-          skippable: true,
-          to: [
-            {
-              to: 'completed',
-              when: 'Question answered directly without code changes',
-              rule: { outcomeIn: ['answer'], directAnswer: true },
-            },
-            { to: 'implement', when: 'Answer outcome skips planning', rule: { outcomeIn: ['answer'] } },
-            {
-              to: 'implement',
-              when: 'Direct request needs no plan',
-              rule: { outcomeNotIn: ['answer'], needsSpec: false },
-            },
-            { to: 'spec', when: 'Engineering work requires a plan' },
-          ],
-        },
-        {
-          id: 'spec',
-          name: 'Plan',
-          description: 'Author a concrete plan and acceptance criteria.',
-          internalStage: 'spec',
-          workerId: 'planner',
-          gate: 'spec_approval',
-          scopeId: 'work',
-          skippable: true,
-          to: [
-            {
-              to: 'implement',
-              when: 'Answer outcome skips specification approval',
-              rule: { outcomeIn: ['answer'] },
-            },
-            { to: 'implement', when: 'Specification approved and ready to implement' },
-          ],
-        },
-        {
-          id: 'implement',
-          name: 'Implement',
-          description: 'Execute the requested change or produce the answer.',
-          internalStage: 'execute',
-          workerId: 'implementer',
-          scopeId: 'work',
-          to: [
-            {
-              to: 'completed',
-              when: 'Answer outcome completes directly without review or handoff',
-              rule: { outcomeIn: ['answer'] },
-            },
-            {
-              to: 'completed',
-              when: 'A direct thread delivered its result without an approval request',
-              rule: { outcomeIn: ['deliverable'], directDelivery: true },
-            },
-            {
-              to: 'handoff',
-              when: 'Repair after an earlier independent review goes straight to handoff',
-              rule: { outcomeNotIn: ['answer'], reviewed: true },
-            },
-            {
-              to: 'review',
-              when: 'Candidate ready for independent review',
-              rule: { outcomeNotIn: ['answer'], reviewed: false },
-            },
-          ],
-        },
-        {
-          id: 'review',
-          name: 'Review',
-          description: 'Independently verify acceptance criteria on the immutable candidate.',
-          internalStage: 'review',
-          workerId: 'reviewer',
-          scopeId: 'work',
-          skippable: true,
-          to: [
-            {
-              to: 'completed',
-              when: 'Answer outcome terminates without handoff',
-              rule: { outcomeIn: ['answer'] },
-            },
-            {
-              to: 'implement',
-              when: 'Independent review requested changes',
-              rule: { repair: true },
-            },
-            { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
-          ],
-        },
-        {
-          id: 'handoff',
-          name: 'Handoff',
-          description: 'Human review, approval, and publication or acceptance of the candidate.',
-          internalStage: 'approval',
-          internalStages: ['approval', 'publish', 'monitor'],
-          gate: 'human_review',
-          skippable: true,
-          to: [
-            { to: 'completed', when: 'Answer outcome skips human handoff', rule: { outcomeIn: ['answer'] } },
-            { to: 'completed', when: 'Human approved and changes published or accepted' },
-          ],
-        },
-      ],
-      scopes: [
-        {
-          id: 'work',
-          name: 'Work',
-          description: 'Iterative triage, planning, implementation, and independent review loop.',
-          entry: 'triage',
-          stageIds: ['triage', 'spec', 'implement', 'review'],
-          to: [
-            {
-              to: 'completed',
-              when: 'Question answered directly without human handoff',
-              rule: { outcomeIn: ['answer'] },
-            },
-            {
-              to: 'completed',
-              when: 'A direct thread delivered its result without an approval request',
-              rule: { outcomeIn: ['deliverable'], directDelivery: true },
-            },
-            { to: 'handoff', when: 'Work scope completed with a candidate for human review' },
-          ],
-        },
-      ],
-      gates: [
-        { id: 'spec_approval', kind: 'spec_approval', name: 'Spec approval', stageId: 'spec' },
-        { id: 'human_review', kind: 'human_review', name: 'Human review', stageId: 'handoff' },
-      ],
-      digest: 'a'.repeat(64),
-      yaml: 'specVersion: 0.2.0\nid: core\nname: Core Factory\nentry: work\n',
-    },
-  ],
+  blueprint: coreBlueprint,
   stageCounts: {
     triage: { active: 0, waiting: 0, failed: 0, total: 0 },
     spec: { active: 0, waiting: 1, failed: 0, total: 1 },
-    implement: { active: 2, waiting: 1, failed: 1, total: 4 },
-    review: { active: 1, waiting: 0, failed: 0, total: 1 },
-    handoff: { active: 0, waiting: 2, failed: 0, total: 2 },
+    implement: { active: 1, waiting: 0, failed: 0, total: 1 },
+    review: { active: 0, waiting: 0, failed: 0, total: 0 },
+    handoff: { active: 0, waiting: 0, failed: 0, total: 0 },
   },
   recentRuns: [
     {
@@ -185,8 +38,20 @@ const SAMPLE_BLUEPRINTS = {
       workerId: 'implementer',
       updatedAt: ISO,
     },
+    {
+      id: '00000000-0000-4000-8000-000000000026',
+      issueId: '00000000-0000-4000-8000-000000000025',
+      threadId: '00000000-0000-4000-8000-000000000024',
+      title: 'Plan the import preview',
+      stage: 'spec',
+      internalStage: 'spec',
+      status: 'passed',
+      workStatus: 'needs_you',
+      workerId: 'planner',
+      updatedAt: ISO,
+    },
   ],
-  humanReviewCount: 2,
+  needsYouCount: 1,
 }
 
 type MockWorker = {
@@ -460,7 +325,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   const view = page.locator('[data-slot="factory-blueprint-view"]')
   await expect(view).toBeVisible()
   await expect(view.getByText('Core Factory').first()).toBeVisible()
-  await expect(view.getByText('v0.2.0').first()).toBeVisible()
+  await expect(view.getByText('v0.2.0')).toHaveCount(0)
 
   // React Flow canvas mounts with connected SVG edge paths and non-zero bounding boxes
   const flow = view.locator('.react-flow')
@@ -506,14 +371,14 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(flow.locator('[data-slot="blueprint-terminal-node"]')).toContainText('Completed')
   await expect(flow.locator('[data-stage-id="triage"]')).toContainText('0 threads')
   await expect(flow.locator('[data-stage-id="spec"]')).toContainText('1 thread')
-  await expect(flow.locator('[data-stage-id="implement"]')).toContainText('4 threads')
-  await expect(flow.locator('[data-stage-id="handoff"]')).toContainText('2 threads')
+  await expect(flow.locator('[data-stage-id="implement"]')).toContainText('1 thread')
+  await expect(flow.locator('[data-stage-id="handoff"]')).toContainText('0 threads')
   await expect(
     flow.locator('[data-stage-id="implement"] [data-slot="blueprint-run-tiles"] [data-tile-status="active"]'),
-  ).toHaveCount(2)
+  ).toHaveCount(1)
   // Stage cards omit duplicate builtin worker names
   expect(await flow.locator('[data-stage-id="implement"]').innerText()).not.toContain('Implementer')
-  await expect(view.locator('[data-slot="blueprint-human-review-bar"]')).toContainText('Needs you · 2')
+  await expect(view.locator('[data-slot="blueprint-human-review-bar"]')).toContainText('Needs you · 1')
 
   // Compact icon-only Navigation map button with generous breathing room before Start at 1440x900 & 1280x800
   const navMapTrigger = flow.locator('[data-slot="blueprint-nav-map"] button')
@@ -572,9 +437,9 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(overviewTransText).toContain('Work')
   expect(overviewTransText).toContain('Handoff')
   expect(overviewTransText).toContain('Triage')
-  await expect(overviewTransitions.getByRole('button')).toHaveCount(20)
+  await expect(overviewTransitions.getByRole('button')).toHaveCount(18)
   await expect(overviewTransitions.locator('[data-route-id="work:1"]')).toContainText(
-    'A direct thread delivered',
+    'Requested files delivered',
   )
   await expect(overviewTransitions.locator('[data-route-id="work:2"]')).toContainText('Work scope completed')
   await assertCleanA11y(page)
@@ -787,18 +652,21 @@ test('Blueprint preserves rule priority, selected Bot, keyboard return and activ
   await page.keyboard.press('Escape')
   await expect(routes.locator('[data-route-id="implement:3"]')).toBeFocused()
   await view.locator('[data-stage-id="review"] button').click()
-  await routes.locator('[data-route-id="review:1"]').click()
+  await routes.locator('[data-route-id="review:0"]').click()
   await expect(detail).toContainText('Changes requested')
   await expect(detail.getByRole('heading', { name: 'Review → Implement' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(routes.locator('[data-route-id="review:1"]')).toBeFocused()
+  await expect(routes.locator('[data-route-id="review:0"]')).toBeFocused()
   await page.setViewportSize({ width: 390, height: 844 })
   await view.getByRole('button', { name: 'Show details' }).click()
-  await routes.locator('[data-route-id="review:2"]').click()
+  await routes.locator('[data-route-id="review:1"]').click()
   await expect(detail).toContainText('If no earlier rule matches')
   await expect(detail.getByRole('button', { name: 'Handoff', exact: true })).toBeInViewport()
   await detail.getByRole('button', { name: 'Handoff', exact: true }).click()
   await expect(view.locator('[data-slot="blueprint-stage-config"]')).toContainText('Human review')
+  await routes.locator('[data-route-id="handoff:0"]').click()
+  await expect(detail.getByRole('heading', { name: 'Handoff → Implement' })).toBeVisible()
+  await expect(detail).toContainText('Owner requested changes')
   await expect(view.locator('[data-slot="blueprint-inspector-overlay"]')).toBeVisible()
   await assertCleanA11y(page)
 })

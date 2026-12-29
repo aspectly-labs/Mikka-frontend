@@ -3,8 +3,8 @@ import { ReactFlowProvider } from '@xyflow/react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type FactoryBlueprint } from '@mikka/client'
-import { Button, Picker, SegmentedControl } from '@mikka/ui'
-import { Check, ChevronDown, Code2, Copy, PanelRightOpen, Workflow } from 'lucide-react'
+import { Button, SegmentedControl } from '@mikka/ui'
+import { Check, Code2, Copy, PanelRightOpen, Workflow } from 'lucide-react'
 import { BlueprintCanvas } from './BlueprintCanvas'
 import { BlueprintInspectorSlot } from './BlueprintInspectorSlot'
 import {
@@ -50,40 +50,14 @@ function BlueprintDefinition({ blueprint }: { blueprint: FactoryBlueprint }) {
   )
 }
 
-function BlueprintHeader({
-  blueprint,
-  blueprints,
-  onSelectBlueprint,
-}: {
-  blueprint: FactoryBlueprint | null
-  blueprints: FactoryBlueprint[]
-  onSelectBlueprint: (id: string) => void
-}) {
+function BlueprintHeader({ blueprint }: { blueprint: FactoryBlueprint | null }) {
   const { t } = useTranslation('factory')
   return (
-    <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b bg-card px-4 py-2">
-      <div className="flex min-w-0 items-center gap-2">
-        <Workflow aria-hidden="true" />
-        <h1 className="truncate text-sm font-semibold text-foreground">
-          {blueprint?.name ?? t('Factory blueprint')}
-        </h1>
-        {blueprint && (
-          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
-            {'v' + blueprint.specVersion}
-          </span>
-        )}
-      </div>
-      {blueprints.length > 1 && blueprint && (
-        <Picker
-          label={t('Factory blueprint')}
-          value={blueprint.id}
-          items={blueprints.map((b) => ({ id: b.id, label: b.name }))}
-          change={onSelectBlueprint}
-        >
-          <span className="truncate">{blueprint.name}</span>
-          <ChevronDown />
-        </Picker>
-      )}
+    <header className="flex min-w-0 shrink-0 items-center gap-2 border-b bg-card px-4 py-2">
+      <Workflow aria-hidden="true" />
+      <h1 className="truncate text-sm font-semibold text-foreground">
+        {blueprint?.name ?? t('Factory blueprint')}
+      </h1>
     </header>
   )
 }
@@ -135,7 +109,7 @@ function BlueprintModeBar({
   )
 }
 
-function HumanReviewBar({
+function NeedsYouBar({
   count,
   onOpenInbox,
   floating,
@@ -261,7 +235,6 @@ function useBlueprintSelection(previous?: BlueprintSelection) {
 
   return {
     selection,
-    setSelection,
     fitRequest,
     inspectorOpen,
     setInspectorOpen,
@@ -271,10 +244,7 @@ function useBlueprintSelection(previous?: BlueprintSelection) {
   }
 }
 
-function useBlueprintData(
-  { scope, workspaceId, botId }: FactoryBlueprintViewProps,
-  selectedBlueprintId: string | null,
-) {
+function useBlueprintData({ scope, workspaceId, botId }: FactoryBlueprintViewProps) {
   const { t } = useTranslation('factory')
   const blueprintsQuery = useQuery({
     queryKey: [scope, 'factoryBlueprints', workspaceId, botId],
@@ -286,40 +256,33 @@ function useBlueprintData(
   })
 
   const data = blueprintsQuery.data
-  const blueprints = data?.blueprints ?? []
-  const blueprint =
-    blueprints.find((b) => b.id === (selectedBlueprintId ?? data?.activeBlueprintId)) ?? blueprints[0] ?? null
+  const blueprint = data?.blueprint ?? null
   const layout = useMemo(() => (blueprint ? collectBlueprintLayout(blueprint) : null), [blueprint])
   const stageNames = useMemo(
     () => new Map((layout?.allStages ?? []).map((s) => [s.id, blueprintStageName(s, t)] as const)),
     [layout, t],
   )
   const workers = workersQuery.isError ? [] : (workersQuery.data?.workers ?? [])
-  const current = blueprint?.id === data?.activeBlueprintId
-  const stageCounts = current ? (data?.stageCounts ?? {}) : {}
-  const reviewCount = current ? (data?.humanReviewCount ?? 0) : 0
+  const stageCounts = data?.stageCounts ?? {}
+  const needsYouCount = data?.needsYouCount ?? 0
   return {
     blueprintsQuery,
     workersQuery,
     data,
-    blueprints,
     blueprint,
     layout,
     stageNames,
     workers,
-    current,
     stageCounts,
-    reviewCount,
+    needsYouCount,
   }
 }
 
 export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
   const { open, openWorkers } = props
   const [mode, setMode] = useState<'diagram' | 'definition'>('diagram')
-  const [selectedBlueprintId, setSelectedBlueprintId] = useState<string | null>(null)
   const {
     selection,
-    setSelection,
     fitRequest,
     inspectorOpen,
     setInspectorOpen,
@@ -331,15 +294,13 @@ export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
     blueprintsQuery,
     workersQuery,
     data,
-    blueprints,
     blueprint,
     layout,
     stageNames,
     workers,
-    current,
     stageCounts,
-    reviewCount,
-  } = useBlueprintData(props, selectedBlueprintId)
+    needsYouCount,
+  } = useBlueprintData(props)
   const modeBar = (
     <BlueprintModeBar
       mode={mode}
@@ -351,14 +312,7 @@ export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
 
   return (
     <div data-slot="factory-blueprint-view" className="flex h-full min-h-0 flex-col bg-background">
-      <BlueprintHeader
-        blueprint={blueprint}
-        blueprints={blueprints}
-        onSelectBlueprint={(id) => {
-          setSelectedBlueprintId(id)
-          setSelection({ kind: 'overview' })
-        }}
-      />
+      <BlueprintHeader blueprint={blueprint} />
       {blueprintsQuery.isError || blueprintsQuery.isPending || !blueprint || !layout ? (
         <BlueprintStatusPane
           isError={blueprintsQuery.isError}
@@ -384,7 +338,7 @@ export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
                     fitRequest={fitRequest}
                     topRightOverlay={modeBar}
                     reviewBanner={
-                      <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} floating />
+                      <NeedsYouBar count={needsYouCount} onOpenInbox={() => void open('inbox')} floating />
                     }
                     onSelect={handleCanvasSelect}
                   />
@@ -403,7 +357,7 @@ export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
               selection={selection}
               stageNames={stageNames}
               stageCounts={stageCounts}
-              recentRuns={current ? (data?.recentRuns ?? []) : []}
+              recentRuns={data?.recentRuns ?? []}
               workers={workers}
               workersError={workersQuery.error}
               onRetryWorkers={workersQuery.refetch}
@@ -415,7 +369,7 @@ export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
             />
           </div>
           {mode === 'definition' && (
-            <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} />
+            <NeedsYouBar count={needsYouCount} onOpenInbox={() => void open('inbox')} />
           )}
         </>
       )}

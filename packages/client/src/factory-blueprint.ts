@@ -73,13 +73,10 @@ const stageRun = o({
 })
 
 export const factoryBlueprintsData = o({
-  version: lit(1),
-  specVersion: opt(lit('0.2.0')),
-  activeBlueprintId: s,
-  blueprints: a(blueprint),
+  blueprint,
   stageCounts: record(s, counts),
   recentRuns: a(stageRun),
-  humanReviewCount: n,
+  needsYouCount: n,
 })
 
 const effort = en(['low', 'medium', 'high', 'xhigh', 'max'])

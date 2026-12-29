@@ -41,7 +41,6 @@ export function workerMarkForRole(role?: string | null): { icon: WorkerIcon; col
       return { icon: 'chevrons', color: 'emerald' }
     case 'review':
     case 'reviewer':
-    case 'verify':
       return { icon: 'check', color: 'pink' }
     case 'fixer':
     case 'repair':
