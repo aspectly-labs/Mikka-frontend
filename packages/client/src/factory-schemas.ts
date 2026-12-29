@@ -2,7 +2,6 @@ import {
   array as a,
   boolean,
   enum as en,
-  extend,
   int,
   literal as lit,
   nullable as nul,
@@ -60,7 +59,7 @@ export const factoryNeedsYou = o({
 })
 export type FactoryNeedsYou = Infer<typeof factoryNeedsYou>
 
-export const factoryCompletion = en(['merged', 'accepted', 'answered'])
+export const factoryCompletion = en(['merged', 'accepted', 'answered', 'delivered'])
 export type FactoryCompletion = Infer<typeof factoryCompletion>
 
 export const userWorkStatus = en(['working', 'waiting', 'needs_you', 'done', 'blocked', 'archived'])
@@ -225,6 +224,7 @@ export type FactoryFlowAcceptance = Infer<typeof factoryFlowAcceptance>
 export const factoryFlowPullRequest = o({
   url: str,
   state: str,
+  mergeIssue: opt(en(['different_head', 'unverified_head'])),
 })
 export type FactoryFlowPullRequest = Infer<typeof factoryFlowPullRequest>
 
@@ -241,24 +241,17 @@ export const factoryFlowData = o({
   completion: nsh(factoryCompletion),
   workStatus: userWorkStatus,
   review: nsh(factoryFlowReview),
+  approvalTarget: opt(o({ candidateId: uuid, attemptId: uuid })),
   acceptance: nsh(factoryFlowAcceptance),
   pullRequest: nsh(factoryFlowPullRequest),
 })
-export const factoryTurn = extend(
-  pick(factoryFlowData, {
-    stage: true,
-    stages: true,
-    needsYou: true,
-    completion: true,
-    workStatus: true,
-  }),
-  {
-    taskId: nsh(uuid),
-    threadId: nsh(uuid),
-    issueId: nsh(uuid),
-    issueTitle: nsh(str),
-  },
-)
+export const factoryTurn = pick(factoryFlowData, {
+  stage: true,
+  stages: true,
+  needsYou: true,
+  completion: true,
+  workStatus: true,
+})
 export type FactoryFlowData = Infer<typeof factoryFlowData>
 
 export type FactorySpecApprovalInput = {

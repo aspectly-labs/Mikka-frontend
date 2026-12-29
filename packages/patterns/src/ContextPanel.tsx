@@ -36,7 +36,6 @@ const WorkAreaArtifactPane = lazy(() => import('./WorkAreaArtifactPane'))
 export {
   DiffViewPresentation,
   threadFileStatusLabel,
-  toSplitDiffRows,
   type DiffHunk,
   type DiffLine,
   type DiffLineKind,
@@ -47,10 +46,8 @@ export { formatUptime, resolveSandboxLifecycleAction, threadMachineStateLabel } 
 export {
   changedFilesToDiffFiles,
   changedFileToDiffFile,
-  extractStandaloneDiffChunks,
-  extractThreadDiffs,
+  toSplitDiffRows,
   parseUnifiedDiff,
-  splitTextAndDiffs,
 } from './diffParsing'
 export { DiffViewSection, observeDiffView, readDocumentDiffView, useDiffView } from './InspectorDiffTab'
 export { summarizeThreadGitStatus, type ThreadGitStatusSummary } from './InspectorFilesTab'

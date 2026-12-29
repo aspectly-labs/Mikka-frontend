@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Components } from 'react-markdown'
+import { SafeMarkdown } from './MessageRenderer'
 import {
   serverLink,
   type ArtifactDetail,
@@ -21,25 +21,12 @@ import {
   formatArtifactVersionAuthor,
   formatArtifactVersionOption,
   isArtifactVersionConflictError,
-  isSafeArtifactMarkdownHref,
   parseArtifactVersionSelection,
   sortArtifactVersions,
   toArtifactNoticeError,
 } from './artifactHelpers'
 
-const Markdown = lazy(() => import('react-markdown'))
-
-export const artifactMarkdownComponents: Components = {
-  img: () => null,
-  a: ({ href, children }) =>
-    isSafeArtifactMarkdownHref(href) ? (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    ) : (
-      <span>{children}</span>
-    ),
-}
+export { markdownLinks as artifactMarkdownComponents } from './ai-elements/links'
 
 export function renderArtifactVersionPicker({
   detail,
@@ -130,11 +117,7 @@ export function ArtifactMarkdownReader({ content }: { content: string }) {
       data-slot="artifact-markdown-preview"
       className="message rounded-lg border bg-card p-3 text-sm leading-6 wrap-anywhere"
     >
-      <Suspense fallback={<pre className="whitespace-pre-wrap text-xs text-muted-foreground">{content}</pre>}>
-        <Markdown skipHtml components={artifactMarkdownComponents}>
-          {content}
-        </Markdown>
-      </Suspense>
+      <SafeMarkdown>{content}</SafeMarkdown>
     </div>
   )
 }

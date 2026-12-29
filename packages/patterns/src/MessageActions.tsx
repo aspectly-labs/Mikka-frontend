@@ -34,7 +34,7 @@ export function MessageActions({ text, onRetry, retryDisabled, linkUrl }: Messag
       data-slot="message-actions"
       data-copied={copied ? '' : undefined}
       data-failed={failed ? '' : undefined}
-      className="message-actions mt-1.5 flex items-center gap-0.5"
+      className="message-actions flex items-center gap-0.5"
     >
       {text && (
         <Button

@@ -138,6 +138,13 @@ export function summarizeBlueprintEdgeLabel(
   if (edge.targetId === 'completed' && edge.transitions.some((tr) => tr.rule?.directAnswer === true)) {
     return t('Direct answer' as never)
   }
+  if (edge.transitions.length === 1) {
+    const rule = edge.transitions[0].rule
+    if (rule?.directDelivery) return t('Direct delivery' as never)
+    if (rule?.outcomeIn?.includes('answer'))
+      return t((edge.targetId === 'completed' ? 'Answer' : 'Research') as never)
+    if (rule?.reviewed && edge.targetId === 'handoff') return t('Human review' as never)
+  }
   if (edge.transitions.some((tr) => tr.rule?.needsSpec === false)) return t('Skip plan' as never)
   return undefined
 }

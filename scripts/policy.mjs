@@ -39,6 +39,7 @@ const licenses = JSON.parse(
 const reviewed = new Set(['MIT', 'Apache-2.0', 'BSD-3-Clause', 'BlueOak-1.0.0', 'ISC', 'MPL-2.0'])
 for (const license of Object.keys(licenses)) {
   const reviewedPackages = {
+    'BSD-2-Clause': 'entities',
     'OFL-1.1': '@fontsource-variable/inter',
     Unlicense: 'isbot',
     '(AFL-2.1 OR BSD-3-Clause)': 'json-schema',

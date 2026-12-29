@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, LoaderCircle } from 'lucide-react'
@@ -5,6 +6,15 @@ import { Button, Picker } from '@mikka/ui'
 import { api, type Bot } from '@mikka/client'
 import { Notice, useIntentKey } from './controls'
 import { AgentBrandMark, modelBrand, type ProviderBrand } from './ProviderMark'
+
+export function ModelSettingsLink() {
+  const { t } = useTranslation('threads')
+  return (
+    <Link to="/" search={{ view: 'settings', section: 'models' }}>
+      <span className="font-medium underline underline-offset-4">{t('Open model settings')}</span>
+    </Link>
+  )
+}
 
 export function ModelPicker({
   value,

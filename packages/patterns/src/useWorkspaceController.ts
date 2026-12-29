@@ -1,9 +1,10 @@
+import { useWorkspaceData } from './useWorkspaceData'
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import { api, serverLink, type Account, type Bot, type Connection, type Detail } from '@mikka/client'
+import { api, serverLink, type Account, type Bot, type Connection } from '@mikka/client'
 import type { CommandSettingsSectionId } from './commandRegistry'
 import type { Draft } from './Composer'
 import {
@@ -36,7 +37,7 @@ import type { useScheduleActions } from './schedule'
 export type Drafts = Record<string, Draft>
 export type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 export type ScheduleActions = ReturnType<typeof useScheduleActions>
-type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'palette'
+type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'factoryName' | 'environment' | 'nav' | 'palette'
 
 export const SEED_DRAFT: Draft = { text: '' }
 
@@ -176,25 +177,6 @@ export function useWorkspaceSession(
       return refresh()
     },
   })
-}
-
-function useWorkspaceData(scope: string, workspace: string, active: string) {
-  const bots = useQuery({
-    queryKey: [scope, 'bots'],
-    queryFn: ({ signal }) => api.bots(workspace, signal),
-  })
-  const environments = useQuery({
-    queryKey: [scope, 'environments'],
-    queryFn: ({ signal }) => api.environments(workspace, signal),
-  })
-  const list = bots.error ? [] : (bots.data ?? [])
-  const envs = environments.error ? [] : (environments.data?.environments ?? [])
-  const homeBot = list.find((b) => b.coordinator) ?? list[0]
-  const bot = active === 'home' ? homeBot : list.find((b) => 'bot:' + b.id === active)
-  const threadId = active.startsWith('thread:') ? active.slice(7) : undefined
-  const chatKey = bot ? 'bot:' + bot.id : active
-  useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
-  return { bots, environments, list, envs, homeBot, bot, threadId, chatKey }
 }
 
 type WorkspaceControllerArgs = {
@@ -349,8 +331,17 @@ export function useWorkspaceController({
   const client = useQueryClient()
   const workspace = account.workspace.id
   const { active, tabs, recent, replace } = tabState
-  const data = useWorkspaceData(scope, workspace, active)
-  const factory = useActiveFactory(scope, data.list, data.bots.isPending, active, data.homeBot)
+  const data = useWorkspaceData(scope, account, active, tabs)
+  const draft = drafts[data.chatKey] ?? SEED_DRAFT
+  const boundFactory = data.threadId ? data.threadFactoryId : (draft.pendingStart?.botId ?? draft.factoryId)
+  const factory = useActiveFactory(
+    scope,
+    data.factories,
+    data.bots.isPending,
+    active,
+    data.homeFactory,
+    boundFactory,
+  )
   const directoryFilters = factoryDirectoryFilters(
     factory.activeFactoryId === 'all' ? undefined : factory.activeFactoryId,
   )
@@ -390,7 +381,8 @@ export function useWorkspaceController({
     setWorkspaceIntentKey(crypto.randomUUID())
     setModal('workspace')
   }
-  const title = (view: string) => resolveViewTitle(view, drafts, data.homeBot, data.list, scope, client)
+  const title = (view: string) =>
+    resolveViewTitle(view, drafts, data.homeFactory, data.factories, scope, client, data.threadTitles)
 
   useWorkspaceShortcuts({
     toggleSidebar: navigation.toggleSidebar,
@@ -435,7 +427,7 @@ export function useWorkspaceController({
     openAll: actions.openAll,
     session,
     logoutForm,
-    draft: drafts[data.chatKey] ?? SEED_DRAFT,
+    draft,
     edit: actions.edit,
     createThread: actions.createThread,
     ...factoryNav,

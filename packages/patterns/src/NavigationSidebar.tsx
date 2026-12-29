@@ -55,8 +55,11 @@ export function NavigationSidebar({
     enabled: !ctrl.factoryResolving,
   })
   const { query: directory, rows: threads } = useDirectory(scope, filters, !ctrl.factoryResolving)
-  const visibleThreads =
-    stateFilter === 'all' ? threads : threads.filter((item) => item.workStatus === stateFilter)
+  const visibleThreads = ctrl.factoryResolving
+    ? []
+    : stateFilter === 'all'
+      ? threads
+      : threads.filter((item) => item.workStatus === stateFilter)
   const filtered = Boolean(filters)
   const waiting = count.data?.count ?? 0
   const unavailable = busy || count.isError || directory.isError
@@ -76,7 +79,7 @@ export function NavigationSidebar({
       aria-label={t('Workspace', { ns: 'personal' })}
       className="workspace-nav flex flex-col min-h-0 h-full"
     >
-      <SidebarHeader ctrl={ctrl} pending={count.isSuccess ? waiting : 0} />
+      <SidebarHeader ctrl={ctrl} pending={!ctrl.factoryResolving && count.isSuccess ? waiting : 0} />
       <SidebarThreadList
         threads={visibleThreads}
         active={active}

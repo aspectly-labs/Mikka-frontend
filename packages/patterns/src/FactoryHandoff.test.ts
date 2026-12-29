@@ -9,6 +9,7 @@ import {
   currentFactoryQuestions,
   projectWarpFactory,
   resolveDeliverableBinding,
+  resolveMergeTarget,
   resolveFactoryHandoff,
 } from './FactoryProjection'
 
@@ -116,6 +117,43 @@ describe.each([
     }
   })
 
+  it('matches a published head, its current attempt and its candidate before offering a merge', () => {
+    const url = 'https://github.com/owner/repo/pull/81'
+    const sha = '3'.repeat(40)
+    const approvalTarget = { attemptId: binding.attemptId, candidateId }
+    const current = { ...review, approvalTarget, pullRequest: { url, state: 'open' } }
+    const decision = resolveFactoryHandoff(current, source)
+    if (decision?.kind !== 'pr_review') throw new Error('Expected a pending review')
+    const candidate = { ...evidence.manifest.candidate, kind: 'repository' as const, sha }
+    const manifest = { ...evidence.manifest, candidate }
+    const mergeTarget = { url, sha, status: 'ready' as const }
+    const proof = { ...evidence, mergeTarget, manifest }
+    expect(resolveMergeTarget(decision, proof)).toEqual({
+      binding,
+      target: { ...mergeTarget, label: 'owner/repo#81' },
+    })
+    expect(resolveDeliverableBinding(decision, proof)).toBeNull()
+    for (const patch of [
+      { headSha: 'd'.repeat(40) },
+      { attemptId: crypto.randomUUID() },
+      { candidateId: null },
+      { draft: true },
+      { pullUrl: null },
+    ]) {
+      expect(resolveMergeTarget({ ...decision, ...patch }, proof)).toBeNull()
+    }
+    for (const change of [
+      { binding: { ...binding, candidateId: crypto.randomUUID() } },
+      { mergeTarget: { ...mergeTarget, url: url + '2' } },
+      { mergeTarget: { ...mergeTarget, sha: 'd'.repeat(40) } },
+      { mergeTarget: undefined },
+      { manifest: { ...manifest, candidate: { ...candidate, kind: 'report' as const } } },
+      { manifest: { ...manifest, candidate: { ...candidate, repository: 'other/team' } } },
+    ]) {
+      expect(resolveMergeTarget(decision, { ...proof, ...change })).toBeNull()
+    }
+  })
+
   it('binds evidence and current review to the exact task, issue, revision and candidate', () => {
     const changed = crypto.randomUUID()
     for (const patch of [
@@ -192,6 +230,28 @@ describe.each([
     }
   })
 })
+
+it.each(['different_head', 'unverified_head'] as const)(
+  'lets the user inspect a merged PR with %s without approving it',
+  (mergeIssue) => {
+    const url = 'https://github.com/example/project/pull/81'
+    const flow: FactoryFlowData = {
+      ...review,
+      workStatus: 'blocked',
+      needsYou: { kind: 'blocked', since: '2026-12-28T15:00:00Z' },
+      pullRequest: { url, state: 'merged', mergeIssue },
+    }
+    const ui = projectWarpFactory(flow)
+    expect(ui.mergeIssue).toEqual({ kind: mergeIssue, url })
+    expect(ui.pullUrl).toBeUndefined()
+    expect(ui.completion).toBeUndefined()
+    expect(resolveFactoryHandoff(flow, thread)).toBeNull()
+    expect(resolveFactoryHandoff(flow, row)).toBeNull()
+    const unsafe = { ...flow, pullRequest: { ...flow.pullRequest!, url: 'https://example.test/pull/81' } }
+    expect(projectWarpFactory(unsafe).mergeIssue?.url).toBeUndefined()
+    expect(projectWarpFactory({ ...flow, stage: 'cancelled' }).mergeIssue).toBeUndefined()
+  },
+)
 
 it('checks Inbox grants and revision separately from Thread ownership', () => {
   for (const update of [

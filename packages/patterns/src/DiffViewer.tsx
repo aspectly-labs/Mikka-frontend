@@ -1,31 +1,13 @@
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
-import type { ChangedFile, ThreadFileStatus } from '@mikka/client'
+import type { ThreadFileStatus } from '@mikka/client'
 import { Disclosure, SegmentedControl } from '@mikka/ui'
 import { ExternalLink, FileDiff } from 'lucide-react'
 import type { DiffView } from './controls'
 import { AgentBrandMark } from './ProviderMark'
 
-export type DiffLineKind = 'context' | 'add' | 'remove' | 'meta'
-export type DiffLine = { kind: DiffLineKind; text: string; oldLine?: number; newLine?: number }
-export type DiffHunk = {
-  header: string
-  lines: DiffLine[]
-  unchangedBefore?: number
-  unchangedAfter?: number
-}
-export type ParsedDiffFile = {
-  path: string
-  previousPath?: string | null
-  status?: ChangedFile['status']
-  binary?: boolean
-  url?: string
-  additions: number
-  deletions: number
-  hunks: DiffHunk[]
-}
-export type SplitDiffRow = { left: DiffLine | null; right: DiffLine | null }
-
+import { toSplitDiffRows, type DiffLine, type DiffHunk, type ParsedDiffFile } from './diffParsing'
+export type { DiffLineKind, DiffLine, DiffHunk, ParsedDiffFile, SplitDiffRow } from './diffParsing'
 const THREAD_FILE_STATUS_KEYS = {
   added: 'Added',
   modified: 'Modified',
@@ -36,31 +18,6 @@ const THREAD_FILE_STATUS_KEYS = {
 
 export const threadFileStatusLabel = (status: ThreadFileStatus): string =>
   i18n.t(THREAD_FILE_STATUS_KEYS[status], { ns: 'inspector' })
-
-export function toSplitDiffRows(lines: DiffLine[]): SplitDiffRow[] {
-  const rows: SplitDiffRow[] = []
-  let index = 0
-  while (index < lines.length) {
-    const line = lines[index]
-    if (line.kind === 'context') {
-      rows.push({ left: line, right: line })
-      index++
-      continue
-    }
-    if (line.kind === 'meta') {
-      rows.push({ left: line, right: null })
-      index++
-      continue
-    }
-    const removals: DiffLine[] = []
-    while (index < lines.length && lines[index].kind === 'remove') removals.push(lines[index++])
-    const additions: DiffLine[] = []
-    while (index < lines.length && lines[index].kind === 'add') additions.push(lines[index++])
-    const count = Math.max(removals.length, additions.length)
-    for (let i = 0; i < count; i++) rows.push({ left: removals[i] ?? null, right: additions[i] ?? null })
-  }
-  return rows
-}
 
 export function FileStatusBadge({ status, slot }: { status: ThreadFileStatus; slot?: string }) {
   const { t } = useTranslation('inspector')
@@ -303,7 +260,74 @@ function SplitHunk({ hunk }: { hunk: DiffHunk }) {
   )
 }
 
-function DiffFileCard({ file, layout }: { file: ParsedDiffFile; layout: DiffView }) {
+export function DiffFileContent({ file, layout }: { file: ParsedDiffFile; layout: DiffView }) {
+  const { t } = useTranslation('inspector')
+  return (
+    <>
+      {' '}
+      {(file.previousPath || file.url) && (
+        <div
+          data-slot="diff-file-meta"
+          className="flex flex-wrap items-center justify-between gap-2 border-t bg-sidebar px-3 py-1.5 text-xs text-muted-foreground"
+        >
+          {file.previousPath ? (
+            <span data-slot="diff-file-rename" className="min-w-0 truncate">
+              {t('Renamed from')} <code className="text-foreground">{file.previousPath}</code>
+            </span>
+          ) : (
+            <span aria-hidden="true" />
+          )}
+          {file.url && (
+            <a
+              data-slot="diff-file-github-link"
+              href={file.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground hover:underline"
+            >
+              <AgentBrandMark brand="github" />
+              <span>{t('View on GitHub')}</span>
+              <ExternalLink aria-hidden="true" />
+            </a>
+          )}
+        </div>
+      )}
+      {file.binary ? (
+        <div
+          data-slot="diff-binary-notice"
+          className="border-t bg-sidebar px-3 py-2 text-xs text-muted-foreground"
+        >
+          {t('No line diff for binary files')}
+        </div>
+      ) : file.hunks.length === 0 ? (
+        <div
+          data-slot="diff-rename-notice"
+          className="border-t bg-sidebar px-3 py-2 text-xs text-muted-foreground"
+        >
+          {file.status === 'renamed' ? t('Renamed with no changes') : t('No text changes in this file')}
+        </div>
+      ) : (
+        file.hunks.map((hunk, hunkIdx) =>
+          layout === 'split' ? (
+            <SplitHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} />
+          ) : (
+            <UnifiedHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} />
+          ),
+        )
+      )}
+    </>
+  )
+}
+
+export function DiffFileCard({
+  file,
+  layout,
+  defaultOpen = true,
+}: {
+  file: ParsedDiffFile
+  layout: DiffView
+  defaultOpen?: boolean
+}) {
   const { t } = useTranslation('inspector')
   return (
     <article
@@ -312,7 +336,7 @@ function DiffFileCard({ file, layout }: { file: ParsedDiffFile; layout: DiffView
       className="flex flex-col overflow-hidden rounded-lg border bg-card text-xs"
     >
       <Disclosure
-        defaultOpen
+        defaultOpen={defaultOpen}
         trigger={
           <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
             <span className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -331,63 +355,14 @@ function DiffFileCard({ file, layout }: { file: ParsedDiffFile; layout: DiffView
             </span>
             {!file.binary && (
               <span className="inline-flex shrink-0 items-center gap-1 font-medium tabular-nums">
-                <span className="text-diff-add-fg">+{file.additions}</span>{' '}
-                <span className="text-diff-remove-fg">-{file.deletions}</span>
+                {!!file.additions && <span className="text-diff-add-fg">+{file.additions}</span>}{' '}
+                {!!file.deletions && <span className="text-diff-remove-fg">-{file.deletions}</span>}
               </span>
             )}
           </span>
         }
       >
-        {(file.previousPath || file.url) && (
-          <div
-            data-slot="diff-file-meta"
-            className="flex flex-wrap items-center justify-between gap-2 border-t bg-sidebar px-3 py-1.5 text-xs text-muted-foreground"
-          >
-            {file.previousPath ? (
-              <span data-slot="diff-file-rename" className="min-w-0 truncate">
-                {t('Renamed from')} <code className="text-foreground">{file.previousPath}</code>
-              </span>
-            ) : (
-              <span aria-hidden="true" />
-            )}
-            {file.url && (
-              <a
-                data-slot="diff-file-github-link"
-                href={file.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground hover:underline"
-              >
-                <AgentBrandMark brand="github" />
-                <span>{t('View on GitHub')}</span>
-                <ExternalLink aria-hidden="true" />
-              </a>
-            )}
-          </div>
-        )}
-        {file.binary ? (
-          <div
-            data-slot="diff-binary-notice"
-            className="border-t bg-sidebar px-3 py-2 text-xs text-muted-foreground"
-          >
-            {t('No line diff for binary files')}
-          </div>
-        ) : file.hunks.length === 0 ? (
-          <div
-            data-slot="diff-rename-notice"
-            className="border-t bg-sidebar px-3 py-2 text-xs text-muted-foreground"
-          >
-            {file.status === 'renamed' ? t('Renamed with no changes') : t('No text changes in this file')}
-          </div>
-        ) : (
-          file.hunks.map((hunk, hunkIdx) =>
-            layout === 'split' ? (
-              <SplitHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} />
-            ) : (
-              <UnifiedHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} />
-            ),
-          )
-        )}
+        <DiffFileContent file={file} layout={layout} />
       </Disclosure>
     </article>
   )
@@ -402,7 +377,7 @@ export function DiffViewPresentation({
   files: ParsedDiffFile[]
   layout: DiffView
   onLayoutChange?: (next: DiffView) => void
-  source?: 'checkpoint' | 'prose'
+  source?: 'checkpoint' | 'discussion'
 }) {
   const { t } = useTranslation('inspector')
   if (!files.length) return null
@@ -421,8 +396,8 @@ export function DiffViewPresentation({
           <FileDiff aria-hidden="true" />
           <h3 className="text-xs font-medium text-foreground">{t('Code changes')}</h3>
           <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums">
-            <span className="text-diff-add-fg">+{totalAdd}</span>{' '}
-            <span className="text-diff-remove-fg">-{totalDel}</span>
+            {!!totalAdd && <span className="text-diff-add-fg">+{totalAdd}</span>}{' '}
+            {!!totalDel && <span className="text-diff-remove-fg">-{totalDel}</span>}
           </span>
         </div>
         <SegmentedControl

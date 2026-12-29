@@ -81,7 +81,7 @@ export function BotsPanel({
         <p className="text-xs text-muted-foreground">{t('Manage Bot models, environments, and lifecycle')}</p>
         <Button variant="primary" onClick={createBot}>
           <Plus />
-          {t('New Bot', { ns: 'personal' })}
+          {t('New factory', { ns: 'shell' })}
         </Button>
       </div>
 

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { api } from './index'
-import { detail, directory, mergeHistory, prepend, threadMessages, type Position } from './thread'
+import { detail, directory, mergeHistory, prepend, type Position } from './thread'
+import { threadMessages } from './thread-messages'
 
 const id = crypto.randomUUID()
 const position: Position = { id, runId: id, seq: -1, lane: 0, at: '2026-12-01T08:00:00.123456Z' }
@@ -29,23 +30,53 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('groups deltas by AI SDK part without using another part as Markdown indentation', () => {
+  const render = (...chunks: (typeof view.chunks)[number]['chunk'][]) =>
+    threadMessages({ ...view, chunks: chunks.map((chunk) => ({ at: position.at, chunk })) }).at(-1)
+  const empty = { type: 'text-delta', id: id + ':empty', delta: '\n\t\u00a0\u3000' }
+  const result = { type: 'text', id: id + ':result', text: 'Inspected' }
+  expect(render(empty, result)?.text).toBe('Inspected')
+  const start = { ...empty, delta: '    ' }
+  const end = { ...start, delta: 'return value' }
+  expect(render(start, end)?.text).toBe('    return value')
+  expect(render(start, result, end)?.parts).toEqual([
+    { type: 'text', text: '    return value', state: 'streaming' },
+    { type: 'text', text: 'Inspected', state: 'done' },
+  ])
+  expect(render(end, { type: 'text-end', id: end.id })?.parts).toBeUndefined()
+  expect(render({ ...empty, id: result.id, delta: 'Insp' }, result)?.text).toBe('Inspected')
+  expect(render({ ...end, id: crypto.randomUUID() + ':older' })?.parts).toBeUndefined()
+})
+
 it('renders report-only answers and deliveries at their own position in paged history', () => {
-  const delivery = { fileCount: 8, files: ['notes.txt', 'docs/review.md'] }
+  const delivery = {
+    turnRunId: id,
+    state: 'ready',
+    additions: 6,
+    deletions: 3,
+    fileCount: 8,
+    files: ['notes.txt', 'docs/review.md'],
+  }
   const receipt = (text: string) => ({
     at: { $mikka: 'date', value: position.at },
     chunk: { type: 'text', text, id: id + ':result' },
   })
   const render = (chunks: unknown[]) => threadMessages(detail.parse({ ...view, chunks })).slice(1)
-  expect(render([receipt('Answer')])).toEqual([{ from: 'coordinator', text: 'Answer', tools: [] }])
+  expect(() => render([{ ...receipt('Saved'), delivery: { ...delivery, turnRunId: '' } }])).toThrow()
+  expect(render([receipt('Answer')])).toEqual([
+    { id: id + ':result', from: 'coordinator', text: 'Answer', tools: [] },
+  ])
   expect(render([receipt(' '), { ...receipt(''), delivery }])).toEqual([
-    { from: 'coordinator', text: ' ', tools: [], delivery },
+    { id: id + ':result', from: 'coordinator', text: '', tools: [], delivery },
   ])
   expect(render([{ ...receipt('Saved'), delivery }])).toEqual([
-    { from: 'coordinator', text: 'Saved', tools: [], delivery },
+    { id: id + ':result', from: 'coordinator', text: 'Saved', tools: [], delivery },
   ])
   expect(render([{ ...receipt(''), chunk: { type: 'text', text: '', delivery } }])).toEqual([])
   expect(render([receipt('  ')])).toEqual([])
-  expect(() => render([{ ...receipt('Saved'), delivery: { fileCount: -1, files: [] } }])).toThrow()
+  expect(() =>
+    render([{ ...receipt('Saved'), delivery: { ...delivery, fileCount: -1, files: [] } }]),
+  ).toThrow()
 })
 
 it('keeps the executor separate from the thread title, bot and optional profile name', () => {
@@ -262,30 +293,17 @@ it('acknowledges only the run and exact server watermark and manual-unread revis
   }
 })
 
-it('overrides a failed root run only when continuation matches latestRunId', () => {
-  const retryRunId = crypto.randomUUID()
-  const parse = (
-    latestRunId: string,
-    continuation: { id: string; status: string; stopping: boolean } | null,
-  ) =>
-    detail.parse({
-      ...view,
-      thread: { ...view.thread, status: 'failed', stopping: false, latestRunId, continuation },
-    }).thread
-
-  expect(parse(retryRunId, { id: retryRunId, status: 'running', stopping: true })).toMatchObject({
+it('reads the live status and the stop request from the same thread detail', () => {
+  const latestRunId = crypto.randomUUID()
+  const stopRequestedAt = { $mikka: 'date', value: '2026-12-17T01:00:00.000Z' }
+  const thread = { ...view.thread, latestRunId, status: 'running', stopping: true, stopRequestedAt }
+  expect(detail.parse({ ...view, thread }).thread).toMatchObject({
+    latestRunId,
     status: 'running',
     stopping: true,
+    stopRequestedAt: stopRequestedAt.value,
   })
-  expect(parse(retryRunId, { id: retryRunId, status: 'succeeded', stopping: false })).toMatchObject({
-    status: 'succeeded',
-    stopping: false,
-  })
-  expect(parse(retryRunId, { id: crypto.randomUUID(), status: 'succeeded', stopping: true })).toMatchObject({
-    status: 'failed',
-    stopping: false,
-  })
-  expect(parse(id, null).status).toBe('failed')
+  expect(detail.safeParse({ ...view, thread: { ...thread, stopRequestedAt: true } }).success).toBe(false)
 })
 
 it.each([
@@ -296,8 +314,7 @@ it.each([
   [null, 'cancelled'],
 ])('preserves question %s with the latest continuation status %s', (question, status) => {
   const latestRunId = crypto.randomUUID()
-  const continuation = { id: latestRunId, status, stopping: false }
-  const thread = { ...view.thread, status: 'succeeded', latestRunId, continuation, question }
+  const thread = { ...view.thread, status, latestRunId, question }
   expect(detail.parse({ ...view, thread }).thread).toMatchObject({ status, question })
 })
 

@@ -34,7 +34,7 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
         to: [
           {
             to: 'completed',
-            when: 'Question answered directly without code changes',
+            when: 'If the question can be answered immediately',
             rule: { outcomeIn: ['answer'], directAnswer: true },
           },
           { to: 'implement', when: 'Answer outcome skips specification', rule: { outcomeIn: ['answer'] } },
@@ -56,7 +56,7 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
             when: 'Answer outcome skips specification approval',
             rule: { outcomeIn: ['answer'] },
           },
-          { to: 'implement', when: 'Specification approved and ready to implement' },
+          { to: 'implement', when: 'Once the owner approves the plan' },
         ],
       },
       {
@@ -69,12 +69,12 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
           { to: 'completed', when: 'Answer outcome completes directly', rule: { outcomeIn: ['answer'] } },
           {
             to: 'handoff',
-            when: 'Repair after an earlier independent review goes straight to handoff',
+            when: 'If this task has already had its independent review',
             rule: { outcomeNotIn: ['answer'], reviewed: true },
           },
           {
             to: 'review',
-            when: 'Candidate ready for independent review',
+            when: 'If the candidate needs its first independent review',
             rule: { outcomeNotIn: ['answer'], reviewed: false },
           },
         ],
@@ -90,17 +90,17 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
           { to: 'completed', when: 'Answer outcome terminates', rule: { outcomeIn: ['answer'] } },
           {
             to: 'implement',
-            when: 'Independent review requested changes',
+            when: 'If the reviewer requests changes',
             rule: { repair: true },
           },
-          { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
+          { to: 'handoff', when: 'When the review is ready for the owner' },
         ],
       },
       {
         id: 'handoff',
         name: 'Handoff',
         internalStage: 'approval',
-        internalStages: ['approval', 'publish', 'monitor'],
+        internalStages: ['approval', 'publish'],
         gate: 'human_review',
         skippable: true,
         to: [
@@ -115,7 +115,7 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
         name: 'Work',
         entry: 'triage',
         stageIds: ['triage', 'spec', 'implement', 'review'],
-        to: [{ to: 'handoff', when: 'Work scope completed' }],
+        to: [{ to: 'handoff', when: 'candidate needs a decision' }],
       },
     ],
     gates: [

@@ -226,7 +226,7 @@ function ArtifactDetailBody({
         </p>
       )}
       {s.recorded ? (
-        <p className="text-xs text-muted-foreground">{t('Version recorded by this step')}</p>
+        <p className="text-xs text-muted-foreground">{t('Recorded version')}</p>
       ) : (
         <ArtifactVersionSection
           detail={detail}

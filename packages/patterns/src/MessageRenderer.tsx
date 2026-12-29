@@ -1,18 +1,22 @@
 import { i18n } from '@mikka/i18n'
-import { lazy, Suspense, useMemo, type ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Components } from 'react-markdown'
+import type { ResponseProps } from './ai-elements/response'
+import { Message as ChatMessage, MessageContent, MessageHeader, MessageFooter } from './ai-elements/message'
+import { Bubble, BubbleContent } from './ai-elements/bubble'
 import { Link } from '@tanstack/react-router'
-import { api, type Chat, type Message, type ReportedDelivery } from '@mikka/client'
-import { CodeBlock } from './CodeBlock'
+import {
+  api,
+  type Chat,
+  type Detail,
+  type Message,
+  type MessageTextPart,
+  type ReportedDelivery,
+} from '@mikka/client'
 import { MessageActions } from './MessageActions'
 import { AgentBrandMark, type ProviderBrand } from './ProviderMark'
 import { ThinkingState, type ThinkingPhase, type ThinkingStep } from './ThinkingLoader'
 import { normalizeToolCalls, ToolCallGroup, type ToolCallItem } from './ToolCallCard'
-
-export { codeBlockCopyLabel, detectCodeLanguage, extractCodeBlockText } from './CodeBlock'
-
-const Markdown = lazy(() => import('react-markdown'))
 
 export type ToolTraceGroup = {
   name: string
@@ -51,85 +55,17 @@ export function summarizeToolTrace(tools: readonly string[]): ToolTraceSummary |
   }
 }
 
-export function isSafeMarkdownHref(href: string | undefined): boolean {
-  return /^https?:\/\//.test(href ?? '')
-}
+const MessageResponse = lazy(() => import('./ai-elements/response'))
+const loadingResponse = (
+  <span aria-busy="true" className="block h-4 w-40 max-w-full rounded bg-muted motion-safe:animate-pulse" />
+)
 
-export function createMarkdownComponents(tableLabel: string): Components {
-  return {
-    img: () => null,
-    a: ({ href, children }) =>
-      isSafeMarkdownHref(href) ? (
-        <a href={href} target="_blank" rel="noopener noreferrer">
-          {children}
-        </a>
-      ) : (
-        <span>{children}</span>
-      ),
-    pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-    table: ({ children }) => (
-      <div
-        data-slot="markdown-table"
-        tabIndex={0}
-        role="region"
-        aria-label={tableLabel}
-        className="my-3 overflow-x-auto rounded-lg border"
-      >
-        <table className="w-full border-collapse text-left text-sm">{children}</table>
-      </div>
-    ),
-    thead: ({ children }) => <thead className="border-b bg-muted/50 text-xs font-medium">{children}</thead>,
-    tbody: ({ children }) => <tbody className="divide-y divide-border">{children}</tbody>,
-    tr: ({ children }) => <tr>{children}</tr>,
-    th: ({ children }) => (
-      <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold text-foreground">
-        {children}
-      </th>
-    ),
-    td: ({ children }) => <td className="px-3 py-2 align-top text-foreground">{children}</td>,
-  }
-}
-
-type MarkdownNode = { type: string; tagName?: string; value?: string; children?: MarkdownNode[] }
-
-// Substitute text after Markdown parsing so source titles cannot introduce markup.
-function citationLabels(sources: Chat['sources'], taskUnavailable: string, threadUnavailable: string) {
-  return () =>
-    function visit(node: MarkdownNode) {
-      if (node.tagName === 'a' || node.tagName === 'code' || node.tagName === 'pre') return
-      if (node.type === 'text' && node.value) {
-        node.value = node.value.replace(
-          /https?:\/\/[^\s]+|\[\[(issue|run):([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\]\]/gi,
-          (raw, kind, id) => {
-            if (!kind) return raw
-            const source = sources[id.toLowerCase()]
-            if (kind.toLowerCase() === 'issue')
-              return source?.kind === 'issue' ? source.title : taskUnavailable
-            return source?.kind === 'run' ? source.name : threadUnavailable
-          },
-        )
-      }
-      node.children?.forEach(visit)
-    }
-}
-
-export function SafeMarkdown({ children, sources }: { children: string; sources?: Chat['sources'] }) {
-  const { t } = useTranslation('threads')
-  const tableLabel = t('Data table')
-  const markdownComponents = useMemo(() => createMarkdownComponents(tableLabel), [tableLabel])
-
-  const taskUnavailable = t('Task unavailable')
-  const threadUnavailable = t('Thread unavailable')
-
+export function SafeMarkdown(props: ResponseProps) {
   return (
-    <Suspense fallback={sources ? null : children}>
-      <Markdown
-        skipHtml
-        components={markdownComponents}
-        rehypePlugins={sources ? [citationLabels(sources, taskUnavailable, threadUnavailable)] : undefined}
-      >
-        {children}
-      </Markdown>
+    <Suspense fallback={loadingResponse}>
+      <MessageResponse sources={props.sources} streaming={props.streaming}>
+        {props.children}
+      </MessageResponse>
     </Suspense>
   )
 }
@@ -149,8 +85,10 @@ export type MessageItem = Pick<
   'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped'
 > & {
   toolCalls?: readonly ToolCallItem[]
+  parts?: readonly MessageTextPart[]
   thinking?: MessageThinkingPart
   delivery?: ReportedDelivery
+  documents?: Detail['chunks'][number]['documents']
 }
 
 type MessageProps = {
@@ -158,42 +96,20 @@ type MessageProps = {
   item: MessageItem
   name: string
   brand?: ProviderBrand
+  showIdentity?: boolean
+  attachment?: ReactNode
   onRetry?: () => void
   retryDisabled?: boolean
   linkUrl?: string
   onRetryTool?: (item: ToolCallItem) => void
 }
 
-function DeliverySummary({ delivery }: { delivery: ReportedDelivery }) {
-  const { t } = useTranslation('threads')
-  const { fileCount, files } = delivery
-  return (
-    <div data-slot="direct-delivery" className="mt-2 flex flex-col gap-1 border-l-2 pl-3 text-sm">
-      <span className="font-medium">
-        {fileCount === 0
-          ? t('Delivered')
-          : fileCount === 1
-            ? t('1 file changed')
-            : t('{{count, number}} files changed', { count: fileCount })}
-      </span>
-      {files.map((path, i) => (
-        <code dir="auto" key={i} className="text-xs text-muted-foreground wrap-anywhere">
-          {path}
-        </code>
-      ))}
-      {fileCount > files.length && (
-        <span className="text-xs text-muted-foreground">
-          {t('and {{count, number}} more', { count: fileCount - files.length })}
-        </span>
-      )}
-    </div>
-  )
-}
-
 export function MessageRenderer({
   item,
   name,
   brand = 'mikka',
+  showIdentity = false,
+  attachment,
   sources,
   onRetry,
   retryDisabled,
@@ -203,22 +119,28 @@ export function MessageRenderer({
   const { t } = useTranslation('threads')
   if (item.from === 'person') {
     return (
-      <div className="message-user ml-auto max-w-5/6 w-fit rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap wrap-anywhere text-base">
-        {!!item.images &&
-          (item.id
-            ? Array.from({ length: item.images }, (_, i) => (
-                <img
-                  key={i}
-                  loading="lazy"
-                  className="mb-2 max-h-56 rounded-lg"
-                  alt={t('Image {{index}}', { index: i + 1 })}
-                  src={api.image(item.id!, i)}
-                />
-              ))
-            : t('Images × {{count, number}}', { count: item.images }) + '\n')}
-        {item.text}
-        {item.pending && <small> · {t('Queued')}</small>}
-      </div>
+      <ChatMessage align="end">
+        <MessageContent>
+          <Bubble align="end" variant="muted">
+            <BubbleContent>
+              {!!item.images &&
+                (item.id
+                  ? Array.from({ length: item.images }, (_, i) => (
+                      <img
+                        key={i}
+                        loading="lazy"
+                        className="mb-2 max-h-56 rounded-lg"
+                        alt={t('Image {{index}}', { index: i + 1 })}
+                        src={api.image(item.id!, i)}
+                      />
+                    ))
+                  : t('Images × {{count, number}}', { count: item.images }) + '\n')}
+              {item.text}
+              {item.pending && <small> · {t('Queued')}</small>}
+            </BubbleContent>
+          </Bubble>
+        </MessageContent>
+      </ChatMessage>
     )
   }
 
@@ -241,35 +163,60 @@ export function MessageRenderer({
 
   const toolItems = item.toolCalls?.length ? item.toolCalls : normalizeToolCalls(item.tools)
   return (
-    <article data-slot="message-turn" className="message-turn min-w-0">
-      <div className="mb-3 flex items-center gap-2 font-semibold">
-        <AgentBrandMark brand={brand} size="md" />
-        {name}
-      </div>
-      {item.thinking && (
-        <ThinkingState
-          working={item.thinking.active}
-          phase={item.thinking.phase}
-          label={item.thinking.label}
-          startedAt={item.thinking.startedAt}
-          durationMs={item.thinking.durationMs}
-          steps={item.thinking.steps}
-          reasoning={item.thinking.reasoning}
-        />
-      )}
-      {toolItems.length > 0 && <ToolCallGroup items={toolItems} onRetry={onRetryTool} />}
-      <div className="message">
-        <SafeMarkdown sources={sources}>{item.text}</SafeMarkdown>
-      </div>
-      {item.delivery && <DeliverySummary delivery={item.delivery} />}
-      {item.stopped && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {t('Stopped')}
-        </p>
-      )}
-      {(item.text || onRetry || linkUrl) && (
-        <MessageActions text={item.text} onRetry={onRetry} retryDisabled={retryDisabled} linkUrl={linkUrl} />
-      )}
+    <article data-slot="message-turn" aria-label={name} className="message-turn min-w-0">
+      <ChatMessage>
+        <MessageContent>
+          {showIdentity && (
+            <MessageHeader>
+              {brand !== 'neutral' && <AgentBrandMark brand={brand} />}
+              {name}
+            </MessageHeader>
+          )}
+          {item.thinking && (
+            <ThinkingState
+              working={item.thinking.active}
+              phase={item.thinking.phase}
+              label={item.thinking.label}
+              startedAt={item.thinking.startedAt}
+              durationMs={item.thinking.durationMs}
+              steps={item.thinking.steps}
+              reasoning={item.thinking.reasoning}
+            />
+          )}
+          {toolItems.length > 0 && <ToolCallGroup items={toolItems} onRetry={onRetryTool} />}
+          <Suspense fallback={loadingResponse}>
+            {!!item.text && (
+              <div className="message flex min-w-0 flex-col gap-3">
+                {item.parts?.length ? (
+                  item.parts.map((part, index) => (
+                    <MessageResponse key={index} sources={sources} streaming={part.state === 'streaming'}>
+                      {part.text}
+                    </MessageResponse>
+                  ))
+                ) : (
+                  <MessageResponse sources={sources}>{item.text}</MessageResponse>
+                )}
+              </div>
+            )}
+            {attachment}
+            {item.stopped && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {t('Stopped')}
+              </p>
+            )}
+            {(item.text || onRetry || linkUrl) && (
+              <MessageFooter>
+                <MessageActions
+                  text={item.text}
+                  onRetry={onRetry}
+                  retryDisabled={retryDisabled}
+                  linkUrl={linkUrl}
+                />
+              </MessageFooter>
+            )}
+          </Suspense>
+        </MessageContent>
+      </ChatMessage>
     </article>
   )
 }

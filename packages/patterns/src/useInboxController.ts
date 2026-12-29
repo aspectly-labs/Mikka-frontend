@@ -11,7 +11,7 @@ import {
   resolveFactoryHandoff,
   type InboxAttentionFilter,
 } from './FactoryProjection'
-import { decisionNeedsRefresh, type DecisionScope } from './FactoryHandoffCards'
+import { decisionNeedsRefresh, reviewResults, type ReviewResult, type DecisionScope } from './factoryDecision'
 import type { InboxConfirmation } from './InboxDetailViews'
 import type { QuestionKeyboardHandle } from './InboxItemForms'
 import type { MasterTab } from './InboxListPane'
@@ -112,8 +112,8 @@ function useInboxMutations(
       update.reset()
       thread.reset()
     },
-    async onReviewed(taskId: string, receipt?: 'approved' | 'accepted') {
-      if (receipt) confirm(receipt === 'approved' ? t('Approved') : t('Accepted'))
+    async onReviewed(taskId: string, receipt?: ReviewResult) {
+      if (receipt) confirm(t(reviewResults[receipt]))
       await refreshInbox(taskId)
     },
     async onQuestionAnswered(taskId: string, detail?: string) {
@@ -209,8 +209,7 @@ function useSelectedInboxContext(scope: string, item: InboxItem | null) {
     enabled: false,
     retry: false,
   })
-  const approval =
-    handoff?.kind === 'pr_review' && !handoff.pullUrl && approvalQuery.isSuccess ? approvalQuery.data : null
+  const approval = handoff?.kind === 'pr_review' && approvalQuery.isSuccess ? approvalQuery.data : null
   const questionsQuery = useQuery({
     queryKey: [scope, 'factoryQuestions', item?.factoryTaskId, item?.factoryRevision],
     queryFn: ({ signal }) => api.factoryPendingQuestions(item!.factoryTaskId!, signal),
@@ -247,6 +246,7 @@ function inboxDecisionKey(
     item.needsYouKind,
     activeQuestion?.reference,
     approval?.binding,
+    approval?.mergeTarget,
     resolveInboxAttentionKind(item),
     item.actions,
   ])

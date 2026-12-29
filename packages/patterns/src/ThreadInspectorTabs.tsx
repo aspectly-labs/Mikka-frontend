@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Detail } from '@mikka/client'
 import { SectionTabs } from '@mikka/ui'
-import { changedFilesToDiffFiles, extractThreadDiffs } from './diffParsing'
+import { changedFilesToDiffFiles } from './diffParsing'
 import { InspectorDiffTab } from './InspectorDiffTab'
 import { InspectorFilesTab, ThreadGitStatusSection, type ArtifactListRow } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
@@ -42,13 +42,12 @@ function useThreadInspectorData(
     retry: false,
   })
   const changesQuery = useQuery({
-    queryKey: [scope, 'threadChanges', threadId],
+    queryKey: [scope, 'threadChanges', threadId, latestRunId, history.thread.status],
     queryFn: ({ signal }) => api.threadChanges(threadId, signal),
     enabled: owned && ((!activeWorkAreaTab && inspectorTab === 'diff') || activeWorkAreaTab?.kind === 'file'),
     retry: false,
   })
   const { i18n } = useTranslation()
-  const threadDiffs = useMemo(() => extractThreadDiffs(history), [history, i18n.language])
   const checkpointDiffs = useMemo(
     () =>
       owned && !changesQuery.error && changesQuery.data?.state === 'ready'
@@ -56,8 +55,8 @@ function useThreadInspectorData(
         : [],
     [owned, changesQuery.error, changesQuery.data, i18n.language],
   )
-  const diffBadge = owned ? checkpointDiffs.length || undefined : threadDiffs.length
-  return { owned, latestRunId, filesQuery, changesQuery, threadDiffs, checkpointDiffs, diffBadge }
+  const diffBadge = checkpointDiffs.length || undefined
+  return { owned, latestRunId, filesQuery, changesQuery, checkpointDiffs, diffBadge }
 }
 
 function useInspectorTabItems({
@@ -82,7 +81,7 @@ function useInspectorTabItems({
   onOpenFile: (file: WorkAreaFileEntry) => void
 }) {
   const { t } = useTranslation('shell')
-  const { owned, latestRunId, filesQuery, changesQuery, threadDiffs, checkpointDiffs, diffBadge } = data
+  const { owned, latestRunId, filesQuery, changesQuery, checkpointDiffs, diffBadge } = data
   return [
     {
       value: 'overview',
@@ -109,7 +108,6 @@ function useInspectorTabItems({
           changesLoading={changesQuery.isLoading}
           refetchChanges={() => void changesQuery.refetch()}
           checkpointDiffs={checkpointDiffs}
-          threadDiffs={threadDiffs}
         />
       ),
     },

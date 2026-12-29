@@ -657,7 +657,7 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
     )
     expect(
       hunkNodes.some(
-        (el) => el.props?.['data-slot'] === 'diff-viewer' && el.props?.['data-diff-source'] === 'prose',
+        (el) => el.props?.['data-slot'] === 'diff-viewer' && el.props?.['data-diff-source'] === 'discussion',
       ),
     ).toBe(true)
 

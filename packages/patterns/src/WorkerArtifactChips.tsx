@@ -18,7 +18,7 @@ export function WorkerArtifactChips({
 }: {
   scope: string
   items: readonly WorkerRunArtifact[]
-  slot: 'worker-step-artifacts' | 'worker-step-pulls' | 'worker-timeline-artifacts'
+  slot: 'worker-step-artifacts' | 'worker-step-pulls' | 'worker-timeline-artifacts' | 'turn-documents'
 }) {
   const [selection, setSelection] = useState<string | null>(null)
   if (!items.length) return null

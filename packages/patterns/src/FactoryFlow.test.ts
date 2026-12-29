@@ -186,7 +186,16 @@ describe('Factory conversation turns', () => {
         stages: ['triage', 'implement', 'completed'],
         workStatus: 'done',
       }),
-    ).toMatchObject({ outcome: 'delivery', working: false })
+    ).toMatchObject({ outcome: 'unknown', working: false })
+    const researched = { ...answered, stages: ['triage', 'implement', 'completed'] } satisfies NonNullable<
+      import('@mikka/client').Detail['thread']['factoryFlow']
+    >
+    expect(projectWarpFactory(researched).outcome).toBe('answer')
+    expect(projectWarpFactory({ ...researched, completion: 'delivered' })).toMatchObject({
+      outcome: 'delivery',
+      completion: 'delivered',
+      working: false,
+    })
   })
   it('does not turn a missing status, cancelled turn or a failure into an answer', () => {
     expect(projectWarpFactory(null)).toMatchObject({ outcome: 'unknown', stage: null, stages: [] })
@@ -227,7 +236,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     })
     const flow = projectWarpFactory(serverFlow)
     expect(flow.source).toBe('server')
-    expect(flow.outcome).toBe('delivery')
+    expect(flow.outcome).toBe('pending')
     expect(flow.stage).toBe('spec')
     expect(flow.stages).toEqual(['triage', 'spec'])
     expect(flow.needsYou).toBe('方案待审')
@@ -256,7 +265,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       },
     })
     const flow = projectWarpFactory(serverFlow)
-    expect(flow.outcome).toBe('delivery')
+    expect(flow.outcome).toBe('pending')
     expect(flow.stage).toBe('review')
     expect(flow.stages).toEqual(['triage', 'spec', 'implement', 'review'])
     expect(flow.working).toBe(true)
@@ -495,7 +504,7 @@ describe('ThreadHeader rendering & useThreadFactory', () => {
       pullRequest: { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42', state: 'open' },
     })
     const tree = ThreadHeader({
-      workspaceName: 'Acme Engineering',
+      contextName: 'Acme Engineering',
       threadName: 'Fix reconnect listener timing',
       flow: projectWarpFactory(handoffFlow),
       trailing: marker,
@@ -505,7 +514,7 @@ describe('ThreadHeader rendering & useThreadFactory', () => {
 
     const root = elements.find((el) => el.props?.['data-slot'] === 'thread-header')
     expect(root?.type).toBe('header')
-    expect(root?.props?.['data-outcome']).toBe('delivery')
+    expect(root?.props?.['data-outcome']).toBe('pending')
     expect(root?.props?.['data-stage']).toBe('handoff')
     expect(root?.props?.['data-source']).toBe('server')
     expect(String(root?.props?.className)).toContain('h-11')
@@ -525,7 +534,7 @@ describe('ThreadHeader rendering & useThreadFactory', () => {
     expect(elements.filter((el) => el.props?.['data-slot'] === 'inline-toggle')).toHaveLength(1)
 
     const noPrTree = ThreadHeader({
-      workspaceName: 'Acme Engineering',
+      contextName: 'Acme Engineering',
       threadName: 'Quick question',
       flow: projectWarpFactory(answered),
       trailing: marker,
@@ -1457,162 +1466,43 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
 })
 
 describe('projectBotDispatchedWork', () => {
-  const baseChat = (): import('@mikka/client').Chat => ({
-    botId: crypto.randomUUID(),
-    enabled: true,
-    working: false,
-    error: null,
-    items: [],
-    sources: {},
-    artifacts: {},
-  })
-
-  it('suppresses card for pure Q&A answered turns without dispatched thread identity', async () => {
+  const runId = crypto.randomUUID()
+  const otherId = crypto.randomUUID()
+  const reply = {
+    position: 12,
+    from: 'coordinator' as const,
+    createdAt: '2026-12-25T00:00:00Z',
+    text: 'Working',
+    tools: ['dispatch_run'],
+    threads: [runId, otherId, runId],
+  }
+  const sources = {
+    [runId]: { kind: 'run' as const, name: 'Check code', status: 'running', harness: 'codex' },
+    [otherId]: { kind: 'run' as const, name: 'Review', status: 'waiting_input', harness: 'claude_code' },
+  }
+  it('keeps concurrent work under its reply and never transfers it to later answers', async () => {
     await i18n.changeLanguage('en')
-    const qa = { ...baseChat(), factoryFlow: answered }
-    expect(projectBotDispatchedWork(qa)).toEqual([])
-    expect(projectBotDispatchedWork(baseChat())).toEqual([])
-  })
-
-  it('projects thread jump card when factoryFlow carries threadId and issueTitle', async () => {
-    await i18n.changeLanguage('en')
-    const threadId = crypto.randomUUID()
-    const taskId = crypto.randomUUID()
-    const [card] = projectBotDispatchedWork({
-      ...baseChat(),
-      factoryFlow: {
-        stage: 'implement',
-        stages: ['triage', 'spec', 'implement'],
-        workStatus: 'working',
-        taskId,
-        threadId,
-        issueTitle: 'Add live steer composer',
-      },
-    })
-    expect(card).toEqual({
-      title: 'Add live steer composer',
-      statusLabel: 'In progress',
-      statusTone: 'working',
-      target: { kind: 'thread', threadId },
-    })
-  })
-
-  it('only exposes authorized jumps and tracks each dispatched thread independently of the Bot reply', async () => {
-    await i18n.changeLanguage('en')
-    expect(
-      projectBotDispatchedWork({
-        ...baseChat(),
-        factoryFlow: {
-          stage: 'spec',
-          stages: ['triage', 'spec'],
-          workStatus: 'needs_you',
-          taskId: crypto.randomUUID(),
-        },
-      }),
-    ).toEqual([])
-    const runId = crypto.randomUUID()
-    const revokedId = crypto.randomUUID()
-    const second = crypto.randomUUID()
-    const fromRunSource = projectBotDispatchedWork({
-      ...baseChat(),
-      items: [
-        {
-          position: 1,
-          from: 'coordinator',
-          text: 'Dispatched thread',
-          tools: ['dispatch_run'],
-          threads: [revokedId, runId, second, runId],
-          createdAt: '2026-12-28T10:00:00Z',
-        },
-      ],
-      sources: {
-        [revokedId]: null,
-        [runId]: { kind: 'run', name: 'Ship sub-worker pane', status: 'running', harness: 'codex' },
-        [second]: { kind: 'run', name: 'Review the plan', status: 'waiting_input' },
-      },
-      factoryFlow: answered,
-    })
-    expect(fromRunSource).toMatchObject([
-      {
-        title: 'Ship sub-worker pane',
-        target: { kind: 'run', runId },
-        statusTone: 'working',
-        harness: 'codex',
-      },
-      { title: 'Review the plan', target: { kind: 'run', runId: second }, statusTone: 'attention' },
+    expect(projectBotDispatchedWork(reply, sources)).toMatchObject([
+      { runId, title: 'Check code', harness: 'codex', statusTone: 'working' },
+      { runId: otherId, title: 'Review', harness: 'claude_code', statusTone: 'attention' },
     ])
-
-    const revokedOnly = projectBotDispatchedWork({
-      ...baseChat(),
-      items: [
-        {
-          position: 1,
-          from: 'coordinator',
-          text: `[[run:${revokedId}]]`,
-          tools: [],
-          threads: [revokedId],
-          createdAt: '2026-12-28T10:00:00Z',
-        },
-      ],
-      sources: { [revokedId]: null },
-      factoryFlow: {
-        stage: 'implement',
-        stages: ['triage', 'implement'],
-        workStatus: 'working',
-      },
-    })
-    expect(revokedOnly).toEqual([])
+    expect(
+      projectBotDispatchedWork({ ...reply, threads: [], text: 'See [[run:' + runId + ']]' }, sources),
+    ).toEqual([])
+    expect(projectBotDispatchedWork({ ...reply, from: 'person' }, sources)).toEqual([])
   })
-
-  it('never leaks an older turn dispatch or issue citation into a newer pure Q&A turn (working or cancelled)', async () => {
-    await i18n.changeLanguage('en')
-    const oldRunId = crypto.randomUUID()
-    const oldIssueId = crypto.randomUUID()
-    const priorHistoryChat = {
-      ...baseChat(),
-      items: [
-        {
-          position: 1,
-          from: 'person' as const,
-          text: 'Ship PR #42',
-          tools: [],
-          createdAt: '2026-12-28T09:00:00Z',
-        },
-        {
-          position: 2,
-          from: 'coordinator' as const,
-          text: `Dispatched [[issue:${oldIssueId}]] and [[run:${oldRunId}]]`,
-          tools: ['dispatch_run'],
-          threads: [oldRunId],
-          createdAt: '2026-12-28T09:01:00Z',
-        },
-        {
-          position: 3,
-          from: 'person' as const,
-          text: 'What shortcut switches dark mode?',
-          tools: [],
-          createdAt: '2026-12-28T10:00:00Z',
-        },
-      ],
-      sources: {
-        [oldRunId]: { kind: 'run' as const, name: 'Old dispatched run' },
-        [oldIssueId]: { kind: 'issue' as const, title: 'Old cited task' },
-      },
-    }
-
+  it('only offers work that can still be opened', () => {
+    expect(projectBotDispatchedWork(reply, {})).toEqual([])
     expect(
-      projectBotDispatchedWork({
-        ...priorHistoryChat,
-        factoryFlow: { stage: 'triage', stages: ['triage'], workStatus: 'working' },
-      }),
+      projectBotDispatchedWork(reply, { [runId]: null, [otherId]: { kind: 'issue', title: 'unrelated' } }),
     ).toEqual([])
-
+    expect(projectBotDispatchedWork(reply, { ...sources, [runId]: null })).toMatchObject([{ runId: otherId }])
     expect(
-      projectBotDispatchedWork({
-        ...priorHistoryChat,
-        factoryFlow: { stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' },
-      }),
-    ).toEqual([])
+      projectBotDispatchedWork(
+        { ...reply, threads: [runId] },
+        { ...sources, [runId]: { ...sources[runId], status: 'failed' } },
+      ),
+    ).toMatchObject([{ runId, statusTone: 'destructive' }])
   })
 })
 

@@ -238,7 +238,7 @@ export function CreateResource({
 }) {
   const { t } = useTranslation('shell')
   const isBot = kind === 'bot'
-  const title = isBot ? t('New Bot', { ns: 'personal' }) : t('New workspace environment')
+  const title = isBot ? t('New factory') : t('New workspace environment')
   const [environment, setEnvironment] = useState(environments[0]?.id)
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
   const create = useMutation({
@@ -264,7 +264,7 @@ export function CreateResource({
             name="name"
             required
             pattern=".*\S.*"
-            maxLength={isBot ? 40 : 120}
+            maxLength={isBot ? 60 : 120}
             disabled={create.isPending}
             onChange={() => {
               setIntentKey(crypto.randomUUID())

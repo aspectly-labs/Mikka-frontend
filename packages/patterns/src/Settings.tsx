@@ -99,7 +99,7 @@ function renderThreadsPanel(bots: Bot[], openBots: () => void, createBot: () => 
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
-        <h2 className="font-medium">{t('Warp Factory thread flow')}</h2>
+        <h2 className="font-medium">{t('How threads work')}</h2>
         <p className="text-muted-foreground">
           {t(
             'Threads show only the stages they reach, from triage through planning, implementation, review, handoff and completion.',
@@ -121,7 +121,7 @@ function renderThreadsPanel(bots: Bot[], openBots: () => void, createBot: () => 
           </Button>
           <Button variant="outline" onClick={createBot}>
             <Plus />
-            {t('New Bot')}
+            {t('New factory', { ns: 'shell' })}
           </Button>
         </div>
       </div>

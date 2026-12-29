@@ -30,7 +30,7 @@ it('carries the selected harness through model deduplication, never a credential
     defaultEffort: 'high',
     location: 'cloud',
     cloudReady: true,
-    readyDeviceIds: [],
+    threadDevices: [],
     entries: candidates.map((c) => ({ ...c, id: c.harness, block: null })),
     cloudModels: { claude_code: 'ready', codex: 'ready' },
     candidates,

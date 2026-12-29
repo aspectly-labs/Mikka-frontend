@@ -171,7 +171,7 @@ function assignLanes(edges: RawEdge[]): Map<string, number> {
   const lanes: [number, number][][] = []
   const laneById = new Map<string, number>()
   for (const edge of [...edges].sort((a, b) => a.span - b.span || a.lo - b.lo)) {
-    let lane = lanes.findIndex((slot) => slot.every(([a, b]) => edge.hi <= a || edge.lo >= b))
+    let lane = lanes.findIndex((slot) => slot.every(([a, b]) => edge.hi < a || edge.lo > b))
     if (lane === -1) lane = lanes.push([]) - 1
     lanes[lane].push([edge.lo, edge.hi])
     laneById.set(edge.id, lane)
@@ -261,7 +261,7 @@ function edgeRouting(
     return ['left-out', 'bottom', { offset: 32, borderRadius: 14 }]
   }
   if (raw.kind === 'rework') return ['left-out', 'left-in', { offset: 32 + lane * 26, borderRadius: 14 }]
-  return ['right-out', 'right-in', { offset: 84 + lane * 40, borderRadius: 14 }]
+  return ['right-out', 'right-in', { offset: 98 + lane * 40, borderRadius: 14 }]
 }
 
 function buildEdges(
@@ -304,6 +304,10 @@ function buildEdges(
             ? 'var(--muted-foreground)'
             : 'var(--ring)'
     const focusedRoute = selection.kind === 'transition'
+    const condition =
+      focusedRoute && connected
+        ? layout.routes.find((route) => route.id === selection.routeId)?.condition
+        : undefined
     const showLabel = (!focusedRoute && raw.kind === 'rework') || (selection.kind !== 'scope' && connected)
     return {
       id: raw.id,
@@ -317,11 +321,11 @@ function buildEdges(
       focusable: false,
       selectable: false,
       zIndex: connected ? 25 : primary ? 12 : 10,
-      label: showLabel ? edgeLabel(raw) : undefined,
+      label: showLabel ? edgeLabel(condition ? { ...raw, transitions: [condition] } : raw) : undefined,
       labelBgPadding: [4, 2],
       labelBgBorderRadius: 4,
       labelBgStyle: { fill: 'var(--card)', stroke: 'var(--border)', strokeWidth: 0.75 },
-      labelStyle: { fill: 'var(--muted-foreground)', fontSize: 10, fontWeight: 500 },
+      labelStyle: { fill: 'var(--foreground)', fontSize: focusedRoute ? 13 : 12, fontWeight: 500 },
       // Opposite routes can share a side handle. An incoming arrow at the
       // start of the focused path would make it look bidirectional.
       markerEnd:

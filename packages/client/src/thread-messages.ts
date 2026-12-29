@@ -1,0 +1,127 @@
+import type { TextUIPart } from 'ai'
+import type { Message } from './contracts'
+import type { Detail, ReportedDelivery } from './thread'
+
+type Call = {
+  id: string
+  name: string
+  status: 'recorded' | 'running' | 'completed' | 'error'
+  startedAt: string
+  completedAt?: string
+}
+export type MessageTextPart = TextUIPart
+type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id'> & {
+  toolCalls?: Call[]
+  delivery?: ReportedDelivery
+  documents?: Detail['chunks'][number]['documents']
+  parts?: TextUIPart[]
+}
+
+// Only the host-scoped call id joins inputs to results. Never carry raw tool
+// arguments, output or hidden reasoning into a message or its detail pane.
+function collectCall(calls: Map<string, Call>, event: Detail['chunks'][number], liveRun?: string) {
+  const { type, toolName, toolCallId, preliminary } = event.chunk
+  const failed = type === 'tool-output-error' || type === 'tool-input-error' || type === 'tool-output-denied'
+  const complete = type === 'tool-output-available' && !preliminary
+  const existing = toolCallId ? calls.get(toolCallId) : undefined
+  let call = existing
+  if (
+    !call &&
+    toolName?.trim() &&
+    ['tool-input-start', 'tool-input-available', 'tool-input-error'].includes(type)
+  ) {
+    const id = toolCallId || 'recorded-' + calls.size
+    const live = liveRun && toolCallId?.startsWith(liveRun + ':')
+    call = { id, name: toolName.trim(), startedAt: event.at, status: live ? 'running' : 'recorded' }
+    calls.set(id, call)
+  }
+  if (call && (failed || complete) && !call.completedAt) {
+    call.status = failed ? 'error' : 'completed'
+    call.completedAt = event.at
+  }
+  return existing ? undefined : call
+}
+
+function runOf(id?: string) {
+  const colon = id?.indexOf(':')
+  return colon && colon > 0 ? id?.slice(0, colon) : undefined
+}
+
+export function threadMessages(view: Detail) {
+  const calls = new Map<string, Call>()
+  const liveRun =
+    !view.thread.stopping && view.thread.status === 'running' ? view.thread.latestRunId : undefined
+  const rows: Item[] = []
+  // IDs are scoped by the host to a run. A new part starts its own Markdown
+  // document. Leading whitespace may be intentional code within the same part.
+  const blocks = new Map<Item, Map<string | undefined, TextUIPart>>()
+  function textBlock(row: Item, event: Detail['chunks'][number]) {
+    const { type, id, text, delta } = event.chunk
+    const parts = blocks.get(row) ?? new Map<string | undefined, TextUIPart>()
+    blocks.set(row, parts)
+    const partId = type === 'text' && !id ? '#' + parts.size : id
+    const current = parts.get(partId)
+    const streaming = type === 'text-delta' && liveRun && id?.startsWith(liveRun + ':')
+    parts.set(partId, {
+      type: 'text',
+      text: type === 'text' && id && text ? text : (current?.text ?? '') + (delta ?? text ?? ''),
+      state: streaming ? 'streaming' : 'done',
+    })
+  }
+  if (view.thread.prompt)
+    rows.push({ id: view.thread.threadId, from: 'person', text: view.thread.prompt, tools: [] })
+  const events = [...view.messages, ...view.chunks].sort((a, b) => a.at.localeCompare(b.at))
+  for (const event of events) {
+    if ('mine' in event) {
+      rows.push({
+        id: event.id,
+        from: event.mine ? 'person' : 'event',
+        text: event.mine ? event.text : event.author + ' · ' + event.text,
+        tools: [],
+      })
+      continue
+    }
+    const { type, delta, text } = event.chunk
+    const call = type.startsWith('tool-') ? collectCall(calls, event, liveRun) : undefined
+    const content = type === 'text-delta' ? delta : type === 'text' ? text : undefined
+    if (type === 'text-end') {
+      const last = rows.at(-1)
+      const part = last && blocks.get(last)?.get(event.chunk.id)
+      if (part) part.state = 'done'
+    }
+    if (call || content || event.delivery || event.documents?.length) {
+      // A CLI can announce text, run tools and then submit a result. They
+      // share a reply until a person, another run or a final receipt intervenes.
+      let last = rows.at(-1)
+      const id = event.chunk.id ?? call?.id
+      const run = runOf(id) ?? event.delivery?.turnRunId
+      const prior = runOf(last?.id)
+      if (
+        last?.from !== 'coordinator' ||
+        last.delivery ||
+        last.documents ||
+        (run && prior && run !== prior)
+      ) {
+        last = { id, from: 'coordinator', text: '', tools: [] }
+        rows.push(last)
+      }
+      if (call) {
+        last.tools.push(call.name)
+        const tools = (last.toolCalls ??= [])
+        tools.push(call)
+      }
+      if (content) textBlock(last, event)
+      if (event.delivery) last.delivery = event.delivery
+      if (event.documents?.length) last.documents = event.documents
+    }
+  }
+  for (const [row, parts] of blocks) {
+    const visible = [...parts.values()].filter((part) => part.text.trim())
+    row.text = visible.map((part) => part.text).join('\n\n')
+    if (visible.length > 1 || visible[0]?.state === 'streaming') row.parts = visible
+  }
+  return rows.filter(
+    (row) =>
+      row.from !== 'coordinator' || row.text.trim() || row.tools.length || row.delivery || row.documents,
+  )
+}

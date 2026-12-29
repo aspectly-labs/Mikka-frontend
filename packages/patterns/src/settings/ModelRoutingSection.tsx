@@ -87,6 +87,7 @@ const BLOCK_REASON_KEYS = {
   keyRefused: 'Key rejected',
   balance: 'Insufficient balance',
   providerUnavailable: 'Service unavailable',
+  gatewayNotConfigured: 'Model gateway not configured',
   noDevice: 'No online device',
   cloudNotConfigured: 'Cloud not configured',
   cloudModelsUnknown: 'Cloud models not ready',

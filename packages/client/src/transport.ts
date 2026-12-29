@@ -109,7 +109,7 @@ const rpcFailure = z.object({
   error: z.union([z.string(), z.object({ code: z.string(), requestId: z.optional(z.string()) })]),
 })
 
-export async function rest<T>(schema: z.ZodMiniType<T>, path: string, options?: RestOptions) {
+export async function rest<T>(schema: { parse(data: unknown): T }, path: string, options?: RestOptions) {
   const { data, requestId } = await request(path, options)
   const failed = restFailure.safeParse(data)
   if (failed.success) throw new ApiError(400, failed.data.code ?? failed.data.error ?? '', requestId)

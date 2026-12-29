@@ -89,7 +89,6 @@ vi.mock('@mikka/ui', () => ({
 }))
 
 import { AgentSteeringBar } from './AgentSteeringBar'
-import { CodeBlock, tokenizeCodeLines } from './CodeBlock'
 import {
   clampDecisionIndex,
   DecisionCard,
@@ -461,50 +460,7 @@ describe('ThinkingLoader & ThinkingState', () => {
   })
 })
 
-describe('CodeBlock & MessageActions', () => {
-  it('renders filename, language badge, line numbers, single focusable <pre> scroller, and copies clean raw code', async () => {
-    const copied: string[] = []
-    mockClipboard(async (text) => {
-      copied.push(text)
-    })
-    const code = 'const a = 1\nconst b = 2\n'
-    const tree1 = renderRoot(() => CodeBlock({ code, language: 'ts', filename: 'src/math.ts' }))
-    expect(collectText(findAll(tree1, (el) => el.props?.['data-slot'] === 'code-block-filename')[0])).toBe(
-      'src/math.ts',
-    )
-    expect(collectText(findAll(tree1, (el) => el.props?.['data-slot'] === 'code-block-language')[0])).toBe(
-      'ts',
-    )
-    const numbers = findAll(tree1, (el) => el.props?.['data-slot'] === 'code-line-number')
-    expect(numbers.map((node) => node.props?.['data-number'])).toEqual([1, 2])
-    expect(numbers.map(collectText)).toEqual(['', ''])
-    const scrollers = findAll(tree1, (el) => el.props?.['data-slot'] === 'code-block-scroll')
-    expect(scrollers).toHaveLength(1)
-    expect(scrollers[0].type).toBe('pre')
-    expect(scrollers[0].props?.tabIndex).toBe(0)
-    expect(String(scrollers[0].props?.className)).toContain('capy-scroll-x')
-
-    const plainTree = renderRoot(() =>
-      CodeBlock({ children: 'const longLine = true', language: 'ts', showLineNumbers: false }),
-    )
-    const plainScroller = findAll(plainTree, (el) => el.props?.['data-slot'] === 'code-block-scroll')[0]
-    expect(String(plainScroller.props?.className)).toContain('capy-scroll-x')
-    expect(findAll(plainScroller, (el) => el.props?.className === 'code-block-plain')).toHaveLength(1)
-
-    const copyBtn = findAll(
-      tree1,
-      (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Copy ts code',
-    )[0]
-    await callHandler(copyBtn, 'onClick')
-    expect(copied).toEqual(['const a = 1\nconst b = 2'])
-
-    const tree2 = renderRoot(() => CodeBlock({ code, language: 'ts', filename: 'src/math.ts' }))
-    const block = findAll(tree2, (el) => el.props?.['data-slot'] === 'code-block')[0]
-    expect(block.props?.['data-copied']).toBe('')
-    const status = findAll(tree2, (el) => el.props?.role === 'status')[0]
-    expect(collectText(status)).toBe('Copied')
-  })
-
+describe('MessageActions', () => {
   it('surfaces clipboard failure cleanly on MessageActions and wires Retry and Copy link', async () => {
     mockClipboard(async () => {
       throw new Error('denied')
@@ -559,76 +515,7 @@ describe('CodeBlock & MessageActions', () => {
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'tool-trace')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'message-actions')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'provider-mark')).toHaveLength(0)
-    expect(findAll(tree, (el) => el.props?.['data-slot'] === 'logo')).toHaveLength(1)
-  })
-
-  it('highlights TS/JS, JSON, Bash, and Python tokens in CodeBlock and leaves unknown languages plain', () => {
-    const tsTree = renderRoot(() =>
-      CodeBlock({
-        code: '// sync\nexport function run(n = 42) {\n  return "ok" && true\n}',
-        language: 'ts',
-      }),
-    )
-    const tokens = findAll(tsTree, (el) => el.props?.className === 'code-tok').map((el) => [
-      el.props?.['data-token'],
-      collectText(el),
-    ])
-    expect(tokens).toEqual([
-      ['com', '// sync'],
-      ['kw', 'export'],
-      ['kw', 'function'],
-      ['fn', 'run'],
-      ['num', '42'],
-      ['kw', 'return'],
-      ['str', '"ok"'],
-      ['lit', 'true'],
-    ])
-
-    const jsonLines = tokenizeCodeLines('{"port": 8080, "ok": true, "env": "prod"}', 'json')
-    expect(jsonLines[0].filter(([kind]) => kind !== null)).toEqual([
-      ['key', '"port"'],
-      ['num', '8080'],
-      ['key', '"ok"'],
-      ['lit', 'true'],
-      ['key', '"env"'],
-      ['str', '"prod"'],
-    ])
-
-    const bashLines = tokenizeCodeLines('# deploy\nexport TAG="$APP_ENV"\npnpm verify', 'bash')
-    expect(bashLines.flat().filter(([kind]) => kind !== null)).toEqual([
-      ['com', '# deploy'],
-      ['kw', 'export'],
-      ['str', '"$APP_ENV"'],
-      ['fn', 'pnpm'],
-    ])
-    const bashVar = tokenizeCodeLines('echo $HOME', 'sh')
-    expect(bashVar[0].filter(([kind]) => kind !== null)).toEqual([
-      ['fn', 'echo'],
-      ['var', '$HOME'],
-    ])
-
-    const pyLines = tokenizeCodeLines('@cache\ndef calc(self):\n  return None', 'python')
-    expect(pyLines.flat().filter(([kind]) => kind !== null)).toEqual([
-      ['fn', '@cache'],
-      ['kw', 'def'],
-      ['fn', 'calc'],
-      ['lit', 'self'],
-      ['kw', 'return'],
-      ['lit', 'None'],
-    ])
-
-    const unknownLines = tokenizeCodeLines('alpha\nbeta', 'txt')
-    expect(unknownLines).toEqual([[[null, 'alpha']], [[null, 'beta']]])
-    expect(tokenizeCodeLines('x', 'constructor')).toEqual([[[null, 'x']]])
-    expect(tokenizeCodeLines('x', '__proto__')).toEqual([[[null, 'x']]])
-
-    const protoFilenameTree = renderRoot(() =>
-      CodeBlock({ code: 'const x = 1', filename: 'foo.constructor' }),
-    )
-    expect(findAll(protoFilenameTree, (el) => el.props?.className === 'code-tok')).toHaveLength(0)
-
-    const noExtFilenameTree = renderRoot(() => CodeBlock({ code: 'const x = 1', filename: 'ts' }))
-    expect(findAll(noExtFilenameTree, (el) => el.props?.className === 'code-tok')).toHaveLength(0)
+    expect(findAll(tree, (el) => el.props?.['data-slot'] === 'message-header')).toHaveLength(0)
   })
 
   it('takes the speaker mark only from the explicit harness, even if the display name disagrees', () => {
@@ -640,8 +527,14 @@ describe('CodeBlock & MessageActions', () => {
       ['custom-codex', 'Gemini 2.5 Pro', 'neutral'],
       ['__proto__', 'Cursor', 'neutral'],
     ] as const) {
-      const rendered = renderRoot(() => MessageRenderer({ name, brand: harnessBrand(harness), item }))
+      const rendered = renderRoot(() =>
+        MessageRenderer({ name, brand: harnessBrand(harness), showIdentity: true, item }),
+      )
       const marks = findAll(rendered, (el) => el.props?.['data-slot'] === 'provider-mark')
+      if (expected === 'neutral') {
+        expect(marks).toHaveLength(0)
+        continue
+      }
       expect(marks).toHaveLength(1)
       expect(marks[0].props?.['data-provider']).toBe(expected)
       expect(marks[0].props?.['aria-hidden']).toBe('true')
@@ -649,7 +542,8 @@ describe('CodeBlock & MessageActions', () => {
     }
     for (const name of ['Foreman', 'Claude Code', 'Codex', 'Anthropic', 'OpenAI GPT-5', 'Google', 'Gemini']) {
       const bot = renderRoot(() => MessageRenderer({ name, item }))
-      expect(findAll(bot, (el) => el.props?.['data-slot'] === 'logo')).toHaveLength(1)
+      expect(findAll(bot, (el) => el.props?.['data-slot'] === 'message-header')).toHaveLength(0)
+      expect(findAll(bot, (el) => el.props?.['aria-label'] === name)).toHaveLength(1)
       expect(findAll(bot, (el) => el.props?.['data-slot'] === 'provider-mark')).toHaveLength(0)
     }
   })

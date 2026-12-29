@@ -2,10 +2,10 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, threadModels, type Account, type Bot, type Environment } from '@mikka/client'
 import { Picker } from '@mikka/ui'
-import { ChevronDown, Cloud, Folder, Monitor, Terminal } from 'lucide-react'
+import { ChevronDown, Cloud, Folder, Monitor } from 'lucide-react'
 import type { Draft } from './Composer'
 import { Notice, type OpenView } from './controls'
-import { ModelPicker } from './ModelPicker'
+import { ModelPicker, ModelSettingsLink } from './ModelPicker'
 import { AgentBrandMark, harnessBrand, providerBrand } from './ProviderMark'
 
 export type StartProps = {
@@ -139,70 +139,72 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
   const { scope, account, environments, editor } = props
   const { draft, createEnvironment } = editor
   const { order, cloud } = useMachineOrder(scope, account.workspace.id)
-  const devices = useQuery({ queryKey: [scope, 'devices'], queryFn: ({ signal }) => api.devices(signal) })
+  const devices = order.data?.threadDevices ?? []
   const deviceId = draft.machineId !== 'cloud' ? draft.machineId : undefined
   const deviceAgents = useQuery({
     queryKey: [scope, 'devices', 'agents'],
     queryFn: ({ signal }) => api.deviceAgents(signal),
     enabled: !!deviceId,
   })
-  const device = devices.data?.find((d) => d.id === deviceId)
-  const installed = device?.harnesses.filter((h) => h.installed).map((h) => h.harness) ?? []
+  const device = devices.find((d) => d.id === deviceId)
+  const installed = new Set<string>(device?.harnesses)
   const available = (deviceAgents.data ?? []).filter(
-    (a) =>
-      a.deviceId === deviceId &&
-      ['codex', 'claude_code'].includes(a.harness) &&
-      installed.includes(a.harness),
+    (a) => a.deviceId === deviceId && installed.has(a.harness),
   )
-  const agents = [
-    { id: 'default', label: t('Device default agent'), icon: <Terminal aria-hidden="true" /> },
-    ...available.map(({ id, name, harness }) => ({
-      id,
-      label: name,
-      icon: <AgentBrandMark brand={harnessBrand(harness)} />,
-    })),
-  ]
-  const agent = agents.find((a) => a.id === (draft.agentId ?? 'default'))
-  const harnesses = available.filter((a) => !draft.agentId || a.id === draft.agentId).map((a) => a.harness)
-  const machines: Choice[] = [
-    cloud,
-    ...(devices.data ?? [])
-      .filter((item) => item.enabled && order.data?.readyDeviceIds.includes(item.id))
-      .map((item) => ({ id: item.id, label: item.name })),
-  ]
+  const agent = draft.agentId
+    ? available.find((a) => a.id === draft.agentId)
+    : (available.find((a) => a.harness === order.data?.preferredHarness) ?? available[0])
+  const agents = available.map(({ id, name, harness }) => ({
+    id,
+    label: name,
+    icon: <AgentBrandMark brand={harnessBrand(harness)} />,
+  }))
+  const gatewayMissing =
+    !!order.data?.entries.length &&
+    order.data.entries.every((entry) => entry.block?.reason === 'gatewayNotConfigured')
+  const machines: Choice[] = [cloud, ...devices.map(({ id, name }) => ({ id, label: name }))]
   const machineId = draft.machineId ?? (order.data?.cloudReady ? 'cloud' : '')
   const machine = machines.find((item) => item.id === machineId) ?? {
     id: machineId,
     disabled: true,
     label: machineId
       ? t('Device unavailable')
-      : cloud.disabled && order.isSuccess && machines.length === 1 && devices.isSuccess
+      : cloud.disabled && order.isSuccess && machines.length === 1
         ? t('No machines available')
         : t('Choose machine'),
   }
-  const models = order.data && machineId ? threadModels(order.data, deviceId ? harnesses : undefined) : []
+  const models =
+    order.data && machineId
+      ? threadModels(order.data, deviceId ? (agent ? [agent.harness] : []) : undefined)
+      : []
   const model = models.find((m) => m.id === draft.model?.id)
   const env = environments.find((e) => e.id === draft.environmentId)
+  const repoMissing = !!draft.repositoryKey && !env?.repositoryKeys.includes(draft.repositoryKey)
   const selection = { draft, locked, change }
   return {
     deviceId,
+    agentId: agent?.id,
     ready:
       order.isSuccess &&
       !machine.disabled &&
-      !!agent &&
+      !gatewayMissing &&
+      (!deviceId || (!!agent && deviceAgents.isSuccess)) &&
       (!draft.model || !!model) &&
-      (!draft.environmentId || !!env),
+      (!draft.environmentId || !!env) &&
+      !repoMissing,
     context: (
       <>
         {deviceId && (
           <Picker
             label={t('Device agent')}
-            value={draft.agentId ?? 'default'}
-            disabled={locked}
+            value={agent?.id ?? ''}
+            disabled={locked || !agents.length}
             items={agents}
-            change={(id) => change({ model: undefined, agentId: id === 'default' ? undefined : id })}
+            change={(agentId) => change({ model: undefined, agentId })}
           >
-            <span className="truncate">{agent?.label ?? t('Agent unavailable')}</span>
+            <span className="truncate">
+              {agent?.name ?? t(deviceAgents.isPending ? 'Loading agents…' : 'Agent unavailable')}
+            </span>
             <ChevronDown />
           </Picker>
         )}
@@ -214,7 +216,7 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
           machine={machine}
           machines={machines}
         />
-        {!!env?.repositoryKeys.length && (
+        {env && (env.repositoryKeys.length > 0 || repoMissing) && (
           <div className="ml-auto max-w-full">
             <Picker
               label={t('Repository')}
@@ -226,7 +228,9 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
               ]}
               change={(id) => change({ repositoryKey: id === 'default' ? undefined : id })}
             >
-              <span className="truncate">{draft.repositoryKey ?? t('Default repository')}</span>
+              <span className="truncate">
+                {repoMissing ? t('Repository unavailable') : (draft.repositoryKey ?? t('Default repository'))}
+              </span>
               <ChevronDown />
             </Picker>
           </div>
@@ -236,7 +240,13 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
     model: <ModelChoices selection={selection} models={models} model={model} />,
     notices: (
       <>
-        <Notice error={devices.error} retry={devices.refetch} />
+        {gatewayMissing && (
+          <p role="status" className="text-muted-foreground text-xs">
+            {t('The model gateway is not configured. Choose a subscription or contact your administrator.')}{' '}
+            <ModelSettingsLink />
+          </p>
+        )}
+        {repoMissing && env && <p role="status">{t('Choose another repository before sending.')}</p>}
         <Notice error={order.error} retry={order.refetch} />
         {deviceId && <Notice error={deviceAgents.error} retry={deviceAgents.refetch} />}
       </>

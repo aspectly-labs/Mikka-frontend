@@ -424,7 +424,7 @@ export function PullDiffSection(p: {
       ) : hunkDiffs.length > 0 ? (
         <div className="flex flex-col gap-2">
           <p className="text-xs text-muted-foreground">{t('Hunks from inline discussions')}</p>
-          <DiffViewSection files={hunkDiffs} source="prose" />
+          <DiffViewSection files={hunkDiffs} source="discussion" />
         </div>
       ) : (
         !(p.threadId && (q.isLoading || q.error)) && (

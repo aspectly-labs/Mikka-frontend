@@ -1,5 +1,6 @@
+import { factoryName } from './factoryIdentity'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query'
 import { WorkspaceAwaySummaryCard } from './AwaySummaryCard'
 import {
@@ -14,15 +15,15 @@ import {
   type Submission,
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { ArrowDown, ChevronRight, LoaderCircle, ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
+import { ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { BotModelPicker } from './ModelPicker'
+import { Conversation, ConversationItem, ScrollToLatest, useMessageScroller } from './ai-elements/chat'
+import { WorkerMark } from './WorkerMark'
 import { MessageRenderer } from './MessageRenderer'
-import { projectBotDispatchedWork, type BotDispatchedWork } from './FactoryProjection'
-import { AgentBrandMark, harnessBrand } from './ProviderMark'
-import { SemanticPill } from './PlanningBadges'
-import { Icon, Notice, useIntentKey, type OpenView } from './controls'
+import { BotReplyAttachments } from './BotReplyAttachments'
+import { Notice, useIntentKey, type OpenView } from './controls'
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
 
@@ -52,10 +53,14 @@ function useBotChatQueries(scope: string, botId: string) {
     enabled: false,
     queryFn: async ({ pageParam, signal }) => {
       const held = client.getQueryState<Chat>(queryKey)
-      const { sources, ...page } = await api.older(botId, pageParam, signal)
+      const { sources, artifacts, ...page } = await api.older(botId, pageParam, signal)
       // Include older sources in future access checks, never over a newer poll or denial.
       if (!signal.aborted && held?.data && held === client.getQueryState(queryKey))
-        client.setQueryData(queryKey, { ...held.data, sources: { ...sources, ...held.data.sources } })
+        client.setQueryData(queryKey, {
+          ...held.data,
+          sources: { ...sources, ...held.data.sources },
+          artifacts: { ...artifacts, ...held.data.artifacts },
+        })
       return page
     },
     getNextPageParam: (page) => page.historyBefore ?? undefined,
@@ -72,8 +77,8 @@ function useBotChatTurn(
   queryKey: string[],
   refetchHistory: () => Promise<unknown>,
   update: (patch: Partial<Draft>, completedId?: string) => void,
-  onPin: (pinned: boolean) => void,
 ) {
+  const { scrollToEnd } = useMessageScroller()
   const client = useQueryClient()
   const intents = useIntentKey()
   const [reply, setReply] = useState('')
@@ -113,7 +118,7 @@ function useBotChatTurn(
   function submit(input: Submission) {
     if (turn.isPending || controller.current) return
     setFailed(undefined)
-    onPin(true)
+    scrollToEnd()
     setAdmitting(true)
     update({ submissionId: input.id })
     setPending(input)
@@ -140,100 +145,81 @@ function useBotChatTurn(
   return [reply, pending, failed, setFailed, admitting, turn, submit, stop, retry] as const
 }
 
-function useBotChatScroll(
-  reply: string,
-  chat: Chat | undefined,
-  pending: Submission | undefined,
-  pinned: boolean,
-  olderData: unknown,
-) {
-  const log = useRef<HTMLDivElement>(null)
-  const anchor = useRef<number>(0)
-  useLayoutEffect(() => {
-    const element = log.current
-    if (!element) return
-    if (anchor.current) {
-      element.scrollTop = element.scrollHeight - anchor.current
-      anchor.current = 0
-    } else if (pinned) element.scrollTop = element.scrollHeight
-  }, [reply, chat, pending, pinned, olderData])
-  return [log, anchor] as const
-}
-
 type QueriesTuple = ReturnType<typeof useBotChatQueries>
 type TurnTuple = ReturnType<typeof useBotChatTurn>
-type ScrollTuple = ReturnType<typeof useBotChatScroll>
-
 function renderBotMessageLog(
   t: Translate,
-  scroll: ScrollTuple,
   queries: QueriesTuple,
   botName: string,
   chat: Chat,
   visible: ReturnType<typeof pendingTurn> | undefined,
   pending: Submission | undefined,
   working: boolean,
-  onPin: (pinned: boolean) => void,
+  open?: OpenView,
 ) {
-  const [log, anchor] = scroll
   const [, , , before, older] = queries
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
   return (
-    <div
-      ref={log}
-      tabIndex={0}
-      role="region"
-      aria-label={t('Chat messages')}
-      className="capy-scroll flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      onScroll={(event) => {
-        const el = event.currentTarget
-        onPin(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
-      }}
-    >
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 pb-6">
-        {!!before && (!older.data || older.hasNextPage) && (
-          <Button
-            disabled={older.isFetching}
-            onClick={() => {
-              if (log.current) anchor.current = log.current.scrollHeight - log.current.scrollTop
-              void older.fetchNextPage()
-            }}
-          >
+    <Conversation label={t('Chat messages')} streaming={!!visible?.reply}>
+      {!!before && (!older.data || older.hasNextPage) && (
+        <ConversationItem messageId="older">
+          <Button disabled={older.isFetching} onClick={() => void older.fetchNextPage()}>
             {t('Load earlier messages')}
           </Button>
-        )}
-        <Notice error={older.error} />
-        {[...previous, ...(visible?.items ?? chat.items)].map((item) => (
-          <MessageRenderer
-            name={botName}
-            sources={chat.sources}
-            key={item.id ?? item.submissionId ?? item.position}
-            item={item}
-          />
-        ))}
-        {pending && visible?.showPerson && (
+        </ConversationItem>
+      )}
+      {!!older.error && (
+        <ConversationItem messageId="error">
+          <Notice error={older.error} />
+        </ConversationItem>
+      )}
+      {[...previous, ...(visible?.items ?? chat.items)].map((item) => {
+        const id = String(item.id ?? item.submissionId ?? item.position)
+        return (
+          <ConversationItem key={id} messageId={id} scrollAnchor={item.from === 'person'}>
+            <MessageRenderer
+              name={botName}
+              sources={chat.sources}
+              item={item}
+              attachment={
+                item.from === 'coordinator' && <BotReplyAttachments item={item} chat={chat} open={open} />
+              }
+            />
+          </ConversationItem>
+        )
+      })}
+      {pending && visible?.showPerson && (
+        <ConversationItem messageId={pending.id} scrollAnchor>
           <MessageRenderer
             name={botName}
             item={{ from: 'person', text: pending.text, tools: [], images: pending.image ? 1 : 0 }}
           />
-        )}
-        {visible?.reply && (
+        </ConversationItem>
+      )}
+      {visible?.reply ? (
+        <ConversationItem messageId="stream">
           <MessageRenderer
             name={botName}
             sources={chat.sources}
-            item={{ from: 'coordinator', text: visible.reply, tools: [] }}
+            item={{
+              from: 'coordinator',
+              text: visible.reply,
+              tools: [],
+              parts: [{ type: 'text', text: visible.reply, state: 'streaming' }],
+            }}
           />
-        )}
-        {working && (
-          <div role="status" className="flex items-center gap-2 text-muted-foreground">
-            <span className="inline-flex animate-spin">
-              <LoaderCircle aria-hidden="true" />
-            </span>
-            {t('Working…')}
-          </div>
-        )}
-      </div>
-    </div>
+        </ConversationItem>
+      ) : (
+        working && (
+          <ConversationItem messageId="working">
+            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <WorkerMark working />
+              {t('Working…')}
+            </div>
+          </ConversationItem>
+        )
+      )}
+    </Conversation>
   )
 }
 
@@ -249,7 +235,7 @@ function renderBotChatNotices(
   const [, history] = queries
   const [, , failed, , , turn, submit, stop, retry] = turnState
   return (
-    <div className="mx-auto w-full max-w-4xl px-5">
+    <div className="mx-auto w-full max-w-3xl px-5">
       {chat.error && !working && (
         <div role="alert" className="text-destructive">
           {t('Reply interrupted')}
@@ -273,46 +259,6 @@ function renderBotChatNotices(
   )
 }
 
-function DispatchedWorkCard({ work, open }: { work: BotDispatchedWork; open?: OpenView }) {
-  const { t } = useTranslation('factory')
-  const jump = useMutation({
-    mutationFn: ({ nav, target }: { nav: OpenView; target: BotDispatchedWork['target'] }) => {
-      if (target.kind === 'thread') return nav({ threadId: target.threadId })
-      return nav({ runId: target.runId })
-    },
-  })
-  const actionLabel = t('Open thread')
-  return (
-    <div className="flex flex-col gap-1 px-4 pt-2">
-      <section
-        aria-label={t('Dispatched thread')}
-        data-slot="bot-dispatched-work"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs"
-      >
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          {work.harness && <AgentBrandMark brand={harnessBrand(work.harness)} />}
-          <span className="font-medium text-foreground wrap-anywhere">{work.title}</span>
-          <SemanticPill slot="bot-dispatched-status" label={work.statusLabel} tone={work.statusTone} />
-        </div>
-        {open && (
-          <Button
-            variant="outline"
-            disabled={jump.isPending}
-            onClick={() => jump.mutate({ nav: open, target: work.target })}
-          >
-            <span>{actionLabel}</span>
-            <ChevronRight aria-hidden="true" />
-          </Button>
-        )}
-      </section>
-      <Notice
-        error={jump.error}
-        retry={open ? () => jump.mutate({ nav: open, target: work.target }) : undefined}
-      />
-    </div>
-  )
-}
-
 function BotHeader({ name }: { name: string }) {
   return (
     <header
@@ -322,7 +268,10 @@ function BotHeader({ name }: { name: string }) {
       <span className="min-w-0 truncate text-sm font-medium text-foreground" dir="auto">
         {name}
       </span>
-      <InspectorToggleButton />
+      <div className="flex shrink-0 items-center gap-1.5">
+        <ScrollToLatest />
+        <InspectorToggleButton />
+      </div>
     </header>
   )
 }
@@ -348,13 +297,11 @@ export function BotChat({
   const pane = useConversationPane()
   const open = openProp ?? pane.open
   const online = useComposerOnline()
-  const [pinned, pin] = useState(true)
   const queries = useBotChatQueries(scope, bot.id)
-  const [queryKey, history, chat, , older, commands] = queries
-  const turnState = useBotChatTurn(bot.id, queryKey, history.refetch, update, pin)
+  const [queryKey, history, chat, , , commands] = queries
+  const turnState = useBotChatTurn(bot.id, queryKey, history.refetch, update)
   const [reply, pending, failed, setFailed, admitting, turn, submit, stop, retry] = turnState
-  const scroll = useBotChatScroll(reply, chat, pending, pinned, older.data)
-  const header = <BotHeader name={bot.name} />
+  const header = <BotHeader name={factoryName(bot, account.workspace.name)} />
   if (!chat)
     return (
       <div className="flex flex-1 flex-col min-h-0">
@@ -371,7 +318,6 @@ export function BotChat({
   const visible = pending && pendingTurn(chat.items, pending.id, reply)
   const working = turn.isPending || chat.working || retry.isPending
   const empty = !chat.items.length && !working && !chat.error
-  const dispatched = visible?.showPerson || retry.isPending ? [] : projectBotDispatchedWork(chat)
   return (
     <div className="flex flex-col min-h-0 flex-1">
       {header}
@@ -384,21 +330,7 @@ export function BotChat({
             onOpenInbox={() => void open('inbox')}
           />
         )}
-        {dispatched.map((work) => (
-          <DispatchedWorkCard
-            key={work.target.kind === 'thread' ? work.target.threadId : work.target.runId}
-            work={work}
-            open={open}
-          />
-        ))}
-        {!empty && renderBotMessageLog(t, scroll, queries, bot.name, chat, visible, pending, working, pin)}
-        {!pinned && (
-          <div className="mx-auto">
-            <Icon label={t('Scroll to bottom')} action={() => pin(true)}>
-              <ArrowDown />
-            </Icon>
-          </div>
-        )}
+        {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, pending, working, open)}
         {renderBotChatNotices(t, chat, working, queries, turnState, draft.text, online)}
         <Composer
           online={online}

@@ -35,7 +35,7 @@ export function DiffViewSection({
 }: {
   files: ParsedDiffFile[]
   diffView?: DiffView
-  source?: 'checkpoint' | 'prose'
+  source?: 'checkpoint' | 'discussion'
 }) {
   const baseLayout = useDiffView(diffView)
   const [localLayout, setLocalLayout] = useState<DiffView | null>(null)
@@ -57,7 +57,6 @@ export function InspectorDiffTab({
   changesLoading,
   refetchChanges,
   checkpointDiffs,
-  threadDiffs,
 }: {
   owned: boolean
   changesData: ThreadChangesResult | undefined
@@ -65,7 +64,6 @@ export function InspectorDiffTab({
   changesLoading: boolean
   refetchChanges: () => void
   checkpointDiffs: ParsedDiffFile[]
-  threadDiffs: ParsedDiffFile[]
 }) {
   const { t } = useTranslation('inspector')
   return (
@@ -85,29 +83,16 @@ export function InspectorDiffTab({
           role="status"
           className="flex flex-col gap-1.5 rounded-lg border bg-card p-4 text-xs text-foreground"
         >
-          <p className="font-medium">{t('Diff too large. View in PR.')}</p>
-          <p className="text-muted-foreground">{t('Checkpoint too large. Open the PR in Overview.')}</p>
+          {t('These changes are too large to preview.', { ns: 'threads' })}
         </div>
       )}
       {(!owned || (!changesError && changesData?.state === 'none')) && (
-        <>
-          {(owned || threadDiffs.length === 0) && (
-            <div
-              data-slot="diff-empty"
-              className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
-            >
-              {owned ? t('No checkpoint changes') : t('No code changes in this thread')}
-            </div>
-          )}
-          {threadDiffs.length > 0 && (
-            <>
-              <h3 className="text-xs font-medium text-muted-foreground">
-                {t('Diff snippets from messages')}
-              </h3>
-              <DiffViewSection files={threadDiffs} source="prose" />
-            </>
-          )}
-        </>
+        <div
+          data-slot="diff-empty"
+          className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
+        >
+          {owned ? t('No checkpoint changes') : t('Only the thread owner can view workspace changes.')}
+        </div>
       )}
     </div>
   )

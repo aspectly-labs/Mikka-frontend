@@ -278,6 +278,19 @@ describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory ->
     )
   })
 
+  it('keeps deep links and drafts in the owning Factory regardless of the last selected chat', async () => {
+    const { resolveActiveFactory } = await import('./desktopMenuCommands')
+    const resolve = (view: string, owner?: string | null) =>
+      resolveActiveFactory(coordinator.id, [coordinator, release], false, coordinator, view, owner)
+    expect(resolve('thread:issue').factoryResolving).toBe(true)
+    expect(resolve('thread:issue', release.id).activeFactoryBot).toBe(release)
+    expect(resolve('thread:issue', null).activeFactoryId).toBe('all')
+    expect(resolve('thread:issue', 'unavailable').activeFactoryId).toBe('all')
+    expect(resolve('new:note', release.id).activeFactoryBot).toBe(release)
+    expect(resolve('new', null).activeFactoryId).toBe('all')
+    expect(resolve('new').activeFactoryBot).toBe(coordinator)
+  })
+
   it('defaults to primary Factory Bot Chat when bots exist and Inbox on Home or zero bots', async () => {
     const { resolveActiveFactory, resolveDefaultView } = await import('./desktopMenuCommands')
 

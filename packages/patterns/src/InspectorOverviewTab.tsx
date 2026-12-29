@@ -19,7 +19,6 @@ const ACTIVITY_STAGE_LABELS = {
   execute: 'Implement',
   approval: 'Approval',
   publish: 'Publish',
-  monitor: 'Monitor',
 } as const
 
 const ACTIVITY_STATUS_LABELS = {

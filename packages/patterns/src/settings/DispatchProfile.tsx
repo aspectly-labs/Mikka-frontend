@@ -84,7 +84,7 @@ export function FactoryDispatchDefault({ scope, workspaceId, factory, workers, l
             {t('New tasks from {{name}}', { name: bot.data.name })}
           </h2>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            {t('Bot Chat uses this worker when a new task has no worker specified.')}
+            {t('Factory chat uses this worker when a new task has no worker specified.')}
           </p>
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">

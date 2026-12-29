@@ -5,12 +5,8 @@ import { Button, DropdownMenu, Input } from '@mikka/ui'
 import { Ellipsis } from 'lucide-react'
 import { Notice } from './controls'
 import { preventRepeatedEnter } from './decisionHelpers'
-import {
-  FactoryReviewControl,
-  type DecisionScope,
-  type OnReviewed,
-  type ReviewHandoff,
-} from './FactoryHandoffCards'
+import { FactoryReviewControl } from './FactoryReviewControl'
+import { type DecisionScope, type OnReviewed, type ReviewHandoff } from './factoryDecision'
 import { useInboxThreadReply } from './useInboxThreadReply'
 import { resolveInboxPrimaryAction } from './inboxProjection'
 
@@ -150,7 +146,7 @@ export function InboxActionBar(p: {
             </Button>
           )}
           {p.handoff ? (
-            <div hidden={hasNote}>
+            <div hidden={hasNote} className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               <FactoryReviewControl
                 decision={p.decision}
                 handoff={p.handoff}

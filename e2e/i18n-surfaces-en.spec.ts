@@ -33,7 +33,7 @@ async function mockEnglishWorkspace(page: Page) {
   const userId = '00000000-0000-4000-8000-000000000001'
   const personal = { id: '00000000-0000-4000-8000-000000000002', name: 'Personal Space', kind: 'personal' }
   const team = { id: '00000000-0000-4000-8000-000000000006', name: 'Engineering Team', kind: 'team' }
-  const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+  const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
   const env = {
     id: '00000000-0000-4000-8000-000000000090',
     name: 'Production Build',
@@ -134,7 +134,7 @@ async function mockEnglishWorkspace(page: Page) {
           defaultEffort: 'medium',
           location: 'cloud',
           cloudReady: true,
-          readyDeviceIds: [deviceId],
+          threadDevices: [{ id: deviceId, name: 'Build Mac', harnesses: ['codex'] }],
           entries: [{ id: 'cloud', model: 'cloud-model', ...claudeRoute, block: null }],
           cloudModels: { cloud: 'ready' },
           candidates: [{ model: 'cloud-model', name: 'Cloud Model', ...claudeRoute }],

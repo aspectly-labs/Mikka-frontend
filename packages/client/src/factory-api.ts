@@ -43,11 +43,15 @@ export const factoryApi = {
     operation: Op,
     input: fac.FactoryApprovalInput<Op>,
     idempotencyKey?: string,
-  ) =>
-    rest(fac.factoryApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/approval', {
-      body: { operation, input },
-      idempotencyKey: idempotencyKey ?? input.eventId,
-    }),
+  ): Promise<fac.FactoryApprovalResult<Op>> =>
+    rest<fac.FactoryApprovalResult<Op>>(
+      fac.factoryApprovalResults[operation],
+      'factory/tasks/' + encodeURIComponent(taskId) + '/approval',
+      {
+        body: { operation, input },
+        idempotencyKey: idempotencyKey ?? input.eventId,
+      },
+    ),
   factoryPendingQuestions: (taskId: string, signal?: AbortSignal) =>
     restOrNull(fac.factoryPendingQuestions, 'factory/questions?taskId=' + encodeURIComponent(taskId), {
       signal,

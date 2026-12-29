@@ -1,5 +1,5 @@
 import * as z from 'zod/mini'
-import { revisions, type Message } from './contracts'
+import { revisions } from './contracts'
 import {
   attentionKind,
   factoryNeedsYouKind,
@@ -143,16 +143,33 @@ const entry = z.object({
   author: z.string(),
   systemEvent: z.optional(z.unknown()),
 })
-const reportedDelivery = z.object({
-  fileCount: z.int().check(z.nonnegative()),
-  files: z.array(z.string()).check(z.maxLength(5)),
-})
+const deliveredFiles = {
+  turnRunId: z.uuid(),
+  fileCount: z.int().check(z.positive()),
+  files: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(5)),
+}
+const reportedDelivery = z
+  .discriminatedUnion('state', [
+    z.object({
+      ...deliveredFiles,
+      state: z.literal('ready'),
+      additions: z.int().check(z.nonnegative()),
+      deletions: z.int().check(z.nonnegative()),
+    }),
+    z.object({ ...deliveredFiles, state: z.enum(['reported', 'tooLarge']) }),
+  ])
+  .check(
+    z.refine(({ files, fileCount }) => files.length <= fileCount && files.length === new Set(files).size),
+  )
 export type ReportedDelivery = z.infer<typeof reportedDelivery>
 const rows = {
   chunks: z.array(
     z.object({
       at: date,
       delivery: z.optional(reportedDelivery),
+      documents: z.optional(
+        z.array(z.object({ id: z.uuid(), title: z.string(), version: z.int().check(z.positive()) })),
+      ),
       chunk: z.object({
         type: z.string(),
         delta: z.optional(z.string()),
@@ -184,77 +201,67 @@ const receipt = z.object({
   unread: z.boolean(),
 })
 export type ReadReceipt = z.infer<typeof receipt>
-export const detail = z.pipe(
-  z
-    .object({
-      ...rows,
-      readReceipts: z.optional(z.array(receipt)),
-      chunksAppend: z.boolean(),
-      chunkCursor: z.nullable(
+export const detail = z
+  .object({
+    ...rows,
+    readReceipts: z.optional(z.array(receipt)),
+    chunksAppend: z.boolean(),
+    chunkCursor: z.nullable(
+      z.object({
+        chain: z.string(),
+        runId: z.nullable(z.string()),
+        seq: z.int(),
+        runs: z.int(),
+        count: z.int(),
+      }),
+    ),
+    messageUpdates: z.optional(z.array(entry)),
+    thread: z.object({
+      id: z.string(),
+      threadId: z.uuid(),
+      issueId: z.nullable(z.uuid()),
+      factoryTaskId: z.nullable(z.uuid()),
+      factoryFlow: z.optional(factoryTurn),
+      latestRunId: z.string(),
+      stopRequestedAt: z.nullish(date),
+      question: z.nullish(z.enum(['waiting', 'resuming'])),
+      prompt: z.string(),
+      status: z.string(),
+      stopping: z.boolean(),
+      ownedByCurrentUser: z.boolean(),
+      replyAvailable: z.boolean(),
+      retryAvailable: z.optional(z.boolean()),
+      error: z.nullish(z.string()),
+      failureDetails: z.nullish(
         z.object({
-          chain: z.string(),
-          runId: z.nullable(z.string()),
-          seq: z.int(),
-          runs: z.int(),
-          count: z.int(),
+          code: z.optional(z.string()),
+          detail: z.optional(z.string()),
+          providerMessage: z.optional(z.string()),
         }),
       ),
-      messageUpdates: z.optional(z.array(entry)),
-      thread: z.object({
-        id: z.string(),
-        threadId: z.uuid(),
-        issueId: z.nullable(z.uuid()),
-        factoryTaskId: z.nullable(z.uuid()),
-        factoryFlow: z.optional(factoryTurn),
-        latestRunId: z.string(),
-        continuation: z.nullish(z.object({ id: z.string(), status: z.string(), stopping: z.boolean() })),
-        question: z.nullish(z.enum(['waiting', 'resuming'])),
-        prompt: z.string(),
-        status: z.string(),
-        stopping: z.boolean(),
-        ownedByCurrentUser: z.boolean(),
-        replyAvailable: z.boolean(),
-        retryAvailable: z.optional(z.boolean()),
-        error: z.nullish(z.string()),
-        failureDetails: z.nullish(
-          z.object({
-            code: z.optional(z.string()),
-            detail: z.optional(z.string()),
-            providerMessage: z.optional(z.string()),
-          }),
-        ),
-        detail: z.object({
-          name: z.nullish(z.string()),
-          agentName: z.nullish(z.string()),
-          harness: z.nullish(z.string()),
-          profile: z.nullish(z.object({ id: z.string(), name: z.string() })),
-          botId: z.nullish(z.string()),
-        }),
+      detail: z.object({
+        name: z.nullish(z.string()),
+        agentName: z.nullish(z.string()),
+        harness: z.nullish(z.string()),
+        profile: z.nullish(z.object({ id: z.string(), name: z.string() })),
+        botId: z.nullish(z.string()),
       }),
-      promptOmitted: z.optional(z.boolean()),
-      live: z.optional(
-        z.object({
-          runs: z.array(z.object({ id: z.string(), workspaceId: z.nullable(z.string()) })),
-          revisions,
-        }),
-      ),
-      historyPage: z.object({
-        ...cursor,
-        count: z.int().check(z.nonnegative()),
-        latest: z.nullable(position),
-        append: z.boolean(),
+    }),
+    promptOmitted: z.optional(z.boolean()),
+    live: z.optional(
+      z.object({
+        runs: z.array(z.object({ id: z.string(), workspaceId: z.nullable(z.string()) })),
+        revisions,
       }),
-    })
-    .check(z.refine(withinPage)),
-  z.transform((page) => {
-    const { continuation, ...thread } = page.thread
-    if (continuation?.id === thread.latestRunId) {
-      thread.status = continuation.status
-      thread.stopping = continuation.stopping
-    }
-    return { ...page, thread }
-  }),
-)
+    ),
+    historyPage: z.object({
+      ...cursor,
+      count: z.int().check(z.nonnegative()),
+      latest: z.nullable(position),
+      append: z.boolean(),
+    }),
+  })
+  .check(z.refine(withinPage))
 export type Detail = z.infer<typeof detail>
 export function mergeHistory(previous: Detail | undefined, next: Detail): Detail {
   if (!next.historyPage.append) return next
@@ -317,79 +324,3 @@ export const outcome = z.object({
 export const intent = z.nullable(
   z.object({ state: z.nullable(z.enum(['armed', 'cancelled'])), outcome: z.nullable(outcome) }),
 )
-
-type Call = {
-  id: string
-  name: string
-  status: 'recorded' | 'running' | 'completed' | 'error'
-  startedAt: string
-  completedAt?: string
-}
-type Item = Pick<Message, 'from' | 'text' | 'tools'> & { toolCalls?: Call[]; delivery?: ReportedDelivery }
-
-// Only the host-scoped call id joins inputs to results. Never carry raw tool
-// arguments, output or hidden reasoning into a message or its detail pane.
-function collectCall(
-  calls: Map<string, Call>,
-  rows: Item[],
-  event: Detail['chunks'][number],
-  liveRun?: string,
-) {
-  const { type, toolName, toolCallId, preliminary } = event.chunk
-  const failed = type === 'tool-output-error' || type === 'tool-input-error' || type === 'tool-output-denied'
-  const complete = type === 'tool-output-available' && !preliminary
-  let call = toolCallId ? calls.get(toolCallId) : undefined
-  if (
-    !call &&
-    toolName?.trim() &&
-    ['tool-input-start', 'tool-input-available', 'tool-input-error'].includes(type)
-  ) {
-    const id = toolCallId || 'recorded-' + calls.size
-    const live = liveRun && toolCallId?.startsWith(liveRun + ':')
-    call = { id, name: toolName.trim(), startedAt: event.at, status: live ? 'running' : 'recorded' }
-    calls.set(id, call)
-    const last = rows.at(-1)
-    if (last?.from === 'coordinator' && !last.text) {
-      last.tools.push(call.name)
-      ;(last.toolCalls ??= []).push(call)
-    } else rows.push({ from: 'coordinator', text: '', tools: [call.name], toolCalls: [call] })
-  }
-  if (call && (failed || complete) && !call.completedAt) {
-    call.status = failed ? 'error' : 'completed'
-    call.completedAt = event.at
-  }
-}
-
-export function threadMessages(view: Detail) {
-  const calls = new Map<string, Call>()
-  const liveRun =
-    !view.thread.stopping && view.thread.status === 'running' ? view.thread.latestRunId : undefined
-  const rows: Item[] = []
-  if (view.thread.prompt) rows.push({ from: 'person', text: view.thread.prompt, tools: [] })
-  const events = [...view.messages, ...view.chunks].sort((a, b) => a.at.localeCompare(b.at))
-  for (const event of events) {
-    if ('mine' in event) {
-      rows.push({
-        from: event.mine ? 'person' : 'event',
-        text: event.mine ? event.text : event.author + ' · ' + event.text,
-        tools: [],
-      })
-      continue
-    }
-    const { type, delta, text } = event.chunk
-    if (type.startsWith('tool-')) collectCall(calls, rows, event, liveRun)
-    const content = type === 'text-delta' ? delta : type === 'text' ? text : undefined
-    if (content || event.delivery) {
-      let last = rows.at(-1)
-      if (last?.from !== 'coordinator' || last.delivery) {
-        last = { from: 'coordinator', text: '', tools: [] }
-        rows.push(last)
-      }
-      last.text += content ?? ''
-      if (event.delivery) last.delivery = event.delivery
-    }
-  }
-  return rows.filter(
-    (row) => row.from !== 'coordinator' || row.text.trim() || row.tools.length || row.delivery,
-  )
-}

@@ -27,6 +27,8 @@ export type Account = z.infer<typeof switcher>
 export const bot = z.object({
   id: z.uuid(),
   name: z.string(),
+  // Null inherits the workspace name. The agent keeps its own independent name.
+  factoryName: z.nullish(z.string()),
   coordinator: z.optional(z.boolean()),
   environmentId: z.nullish(z.uuid()),
   visibility: z.optional(z.enum(['shared', 'private'])),
@@ -64,6 +66,7 @@ export const message = z.object({
   line: z.optional(z.object({ kind: z.string(), issueId: z.nullable(z.string()) })),
   tools: z.array(z.string()),
   threads: z.optional(z.array(z.uuid())),
+  artifacts: z.optional(z.array(z.uuid())),
   createdAt: z.string(),
   pending: z.optional(z.boolean()),
   stopped: z.optional(z.literal(true)),
@@ -86,6 +89,7 @@ const sources = z.record(
     z.object({
       kind: z.literal('run'),
       name: z.string(),
+      issue: z.nullish(z.object({ id: z.uuid() })),
       status: z.nullish(z.string()),
       outcome: z.nullish(z.string()),
       harness: z.nullish(z.string()),
@@ -95,6 +99,7 @@ const sources = z.record(
 export const chatPage = z.object({
   items: z.array(message),
   sources,
+  artifacts: z.optional(artifacts),
   historyBefore: z.nullish(z.number()),
 })
 const chat = z.object({
@@ -191,7 +196,9 @@ export const modelOrder = z.object({
     }),
   ),
   cloudModels: z.record(z.string(), z.string()),
-  readyDeviceIds: z.array(z.string()),
+  threadDevices: z.array(
+    z.object({ id: z.uuid(), name: z.string(), harnesses: z.array(z.enum(['codex', 'claude_code'])) }),
+  ),
 })
 export type Models = z.infer<typeof modelMenu>
 export type ThreadModel = {

@@ -6,7 +6,7 @@ test.use({ baseURL: process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182' })
 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: 'WorkArea WS', kind: 'personal' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const TASK_ID = '00000000-0000-4000-8000-000000000041'
@@ -818,7 +818,7 @@ for (const previous of ['collapsed', 'draft', 'step']) {
     }
     await page
       .getByRole('navigation', { name: '工作区', exact: true })
-      .getByRole('button', { name: 'Bot 聊天', exact: true })
+      .getByRole('button', { name: '对话', exact: true })
       .click()
     const pull = panel.getByRole('button', { name: 'Review ingest changes' })
     await expect(pull).toBeVisible()
@@ -1317,7 +1317,7 @@ for (const state of ['none', 'tooLarge'] as const) {
     await mockWorkAreaWorkspace(page, state)
     const panel = await openThreadFiles(page)
     await panel.getByRole('button', { name: /ContextPanel\.tsx/ }).click()
-    await expect(panel).toContainText(state === 'tooLarge' ? '代码变更过大' : '此文件暂无可预览的文本变更')
+    await expect(panel).toContainText(state === 'tooLarge' ? '这次改动过大' : '此文件暂无可预览的文本变更')
     await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveCount(0)
     await expect(panel).not.toContainText('fromMessage()')
     await panel.getByRole('button', { name: '在变更标签页查看' }).click()
@@ -1326,9 +1326,8 @@ for (const state of ['none', 'tooLarge'] as const) {
       await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveCount(0)
     } else {
       await expect(panel).toContainText('当前检查点暂无变更')
-      await expect(panel).toContainText('消息中的变更片段')
-      await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveAttribute('data-diff-source', 'prose')
-      await expect(panel).toContainText('fromMessage()')
+      await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveCount(0)
+      await expect(panel).not.toContainText('fromMessage()')
     }
   })
 }

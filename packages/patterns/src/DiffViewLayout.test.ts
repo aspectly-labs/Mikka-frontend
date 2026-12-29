@@ -1,6 +1,12 @@
 import { i18n } from '@mikka/i18n'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { isSafeGitHubFileUrl, type ChangedFile, type Detail, type ThreadGitStatus } from '@mikka/client'
+import {
+  isSafeGitHubFileUrl,
+  type ChangedFile,
+  threadMessages,
+  type Detail,
+  type ThreadGitStatus,
+} from '@mikka/client'
 import { Disclosure, SegmentedControl } from '@mikka/ui'
 
 // These tests invoke components directly outside a React renderer.
@@ -15,14 +21,11 @@ import {
   changedFilesToDiffFiles,
   changedFileToDiffFile,
   DiffViewPresentation,
-  extractStandaloneDiffChunks,
-  extractThreadDiffs,
   formatUptime,
   observeDiffView,
   parseUnifiedDiff,
   readDocumentDiffView,
   resolveSandboxLifecycleAction,
-  splitTextAndDiffs,
   summarizeThreadGitStatus,
   threadFileStatusLabel,
   threadMachineStateLabel,
@@ -166,28 +169,15 @@ describe('unified and split diff parsing', () => {
     expect(rows[3].right?.newLine).toBe(13)
   })
 
-  it('extracts fenced diff blocks and standalone diff chunks without fabricating diffs for plain threads', () => {
-    const md = '已完成超时更新：\n\n```diff\n' + SAMPLE_DIFF + '\n```\n\n请审阅。'
-    const split = splitTextAndDiffs(md)
-    expect(split.prose).toBe('已完成超时更新：\n\n请审阅。')
-    expect(split.diffs).toHaveLength(1)
-    expect(split.diffs[0].path).toBe('packages/client/src/timeout.ts')
-
-    const withFenced = makeDetailWithChunks([
-      { at: '2026-12-25T00:00:01Z', chunk: { type: 'text-delta', delta: md } },
-    ])
-    expect(extractThreadDiffs(withFenced)).toHaveLength(1)
-
-    const withStandalone = makeDetailWithChunks([
+  it('keeps Markdown suggestions in the message without reporting a workspace write', () => {
+    const text = '示例补丁\n\n```diff\n' + SAMPLE_DIFF + '\n```'
+    const view = makeDetailWithChunks([
+      { at: '2026-12-25T00:00:01Z', chunk: { type: 'text', text } },
       { at: '2026-12-25T00:00:02Z', chunk: { type: 'diff', text: SAMPLE_DIFF } },
     ])
-    expect(extractStandaloneDiffChunks(withStandalone)).toHaveLength(1)
-    expect(extractThreadDiffs(withStandalone)).toHaveLength(1)
-
-    const plain = makeDetailWithChunks([
-      { at: '2026-12-25T00:00:03Z', chunk: { type: 'text', text: '这是普通问答回复，没有代码变更。' } },
-    ])
-    expect(extractThreadDiffs(plain)).toEqual([])
+    const reply = threadMessages(view).at(-1)
+    expect(reply?.text).toBe(text)
+    expect(reply?.delivery).toBeUndefined()
   })
 })
 

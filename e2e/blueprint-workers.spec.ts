@@ -8,7 +8,7 @@ test.use({ baseURL: process.env.E2E_WEB_URL || 'http://127.0.0.1:4182', locale: 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: 'Aspectly Labs', kind: 'personal' }
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: 'Platform Team', kind: 'team' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const TASK_ID = '00000000-0000-4000-8000-000000000022'
 const ISSUE_ID = '00000000-0000-4000-8000-000000000021'
@@ -70,6 +70,8 @@ const SAMPLE_BLUEPRINTS = {
 }
 
 type MockWorker = {
+  icon?: string
+  color?: string
   id: string
   name: string
   description: string
@@ -153,6 +155,8 @@ function initialWorkers(): MockWorker[] {
       id: EXISTING_CUSTOM_ID,
       name: 'Docs Helper',
       description: 'Maintains API docs',
+      icon: 'lines',
+      color: 'teal',
       kind: 'custom',
       capabilityRole: 'implementer',
       stageIds: ['implement'],
@@ -454,9 +458,11 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(overviewTransText).toContain('Triage')
   await expect(overviewTransitions.getByRole('button')).toHaveCount(18)
   await expect(overviewTransitions.locator('[data-route-id="work:1"]')).toContainText(
-    'Requested files delivered',
+    'files can be delivered',
   )
-  await expect(overviewTransitions.locator('[data-route-id="work:2"]')).toContainText('Work scope completed')
+  await expect(overviewTransitions.locator('[data-route-id="work:2"]')).toContainText(
+    'candidate needs a decision',
+  )
   await assertCleanA11y(page)
 
   // Zoom controls adjust viewport transform cleanly
@@ -488,7 +494,9 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
     'Plan → Implement',
   )
   await expect(
-    scopeDetails.locator('[data-slot="blueprint-scope-transitions"] button[title*="Specification approved"]'),
+    scopeDetails.locator(
+      '[data-slot="blueprint-scope-transitions"] button[title*="owner approves the plan"]',
+    ),
   ).toHaveCount(1)
   expect(await flow.locator('.react-flow__edgelabel-renderer').innerText()).not.toContain('Direct answer')
   await expect(scopeDetails.getByRole('tab', { name: /Threads/ })).toBeVisible()
@@ -680,6 +688,7 @@ test('Blueprint preserves rule priority, selected Bot, keyboard return and activ
   const routes = view.locator('[data-slot="blueprint-stage-transitions"]')
   const direct = routes.locator('[data-route-id="implement:1"]')
   await direct.press('Enter')
+  await expect(view.locator('.react-flow__edge-textwrapper', { hasText: 'Direct delivery' })).toBeVisible()
   const detail = view.getByRole('complementary', { name: 'Transition details' })
   await expect(detail.locator('[data-slot="blueprint-conditions"]')).toContainText('Direct delivery')
   const priority = detail.locator('[data-slot="blueprint-priority"]')
@@ -709,8 +718,9 @@ test('Blueprint preserves rule priority, selected Bot, keyboard return and activ
   await detail.getByRole('button', { name: 'Handoff', exact: true }).click()
   await expect(view.locator('[data-slot="blueprint-stage-config"]')).toContainText('Human review')
   await routes.locator('[data-route-id="handoff:0"]').click()
+  await expect(view.locator('.react-flow__edge-textwrapper', { hasText: 'Revise' })).toBeVisible()
   await expect(detail.getByRole('heading', { name: 'Handoff → Implement' })).toBeVisible()
-  await expect(detail).toContainText('Owner requested changes')
+  await expect(detail).toContainText('owner requests changes')
   await expect(view.locator('[data-slot="blueprint-inspector-overlay"]')).toBeVisible()
   await assertCleanA11y(page)
 })
@@ -738,7 +748,7 @@ test('Configure workers changes only the selected factory default for new Bot Ch
   await page.goto('/?view=factory')
   await page.getByRole('button', { name: 'Configure workers' }).click()
   const section = page.locator('[data-slot="dispatch-default"]')
-  await expect(section).toContainText('New tasks from Coordinator')
+  await expect(section).toContainText('New tasks from '+WORKSPACE.name)
   const picker = section.getByRole('combobox', { name: 'Default worker' })
   const save = section.getByRole('button', { name: 'Save default' })
   const choose = async (label: string, expected: string | null) => {
@@ -866,6 +876,10 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   await searchInput.fill('Docs')
   await expect(cards).toHaveCount(1)
   await expect(cards.first()).toContainText('Docs Helper')
+  await expect(cards.first().locator('[data-slot="worker-mark"]').first()).toHaveAttribute(
+    'data-icon',
+    'lines',
+  )
   await searchInput.fill('does-not-exist')
   await expect(panel).toContainText('No matching workers')
   await panel.getByRole('button', { name: 'Clear search' }).click()
@@ -897,11 +911,16 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   expect(patchReq?.body).toEqual({
     name: 'Docs Helper',
     description: 'Maintains docs & guides',
+    mark: { icon: 'lines', color: 'teal' },
     instructions: 'Keep docs concise.',
     skills: ['official:security-review'],
     enabled: true,
     version: 2,
   })
+
+  const savedMark = cards.filter({ hasText: 'Docs Helper' }).locator('[data-slot="worker-mark"]')
+  await expect(savedMark).toHaveAttribute('data-icon', 'lines')
+  await expect(savedMark).toHaveAttribute('data-color', 'teal')
 
   // Create a custom worker sends strictly content-only fields + Stripe headers
   await panel.getByRole('button', { name: 'New worker' }).click()

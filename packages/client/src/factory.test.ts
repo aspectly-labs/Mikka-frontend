@@ -2,7 +2,8 @@ import { i18n } from '@mikka/i18n'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, describeError, isSafeGitHubFileUrl, isUpgradeRequired } from './index'
 import { plainTextToTaskDocument } from './plan'
-import { detail, threadMessages } from './thread'
+import { detail } from './thread'
+import { threadMessages } from './thread-messages'
 
 beforeAll(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -102,8 +103,8 @@ describe('thread detail factory identity upgrade', () => {
     expect(JSON.stringify(view.chunks)).not.toContain('private')
     const trace = () =>
       threadMessages(view)
-        .at(-1)
-        ?.toolCalls?.map(({ name, status }) => [name, status])
+        .flatMap((row) => row.toolCalls ?? [])
+        .map(({ name, status }) => [name, status])
     expect(trace()).toEqual([
       ['old', 'recorded'],
       ['read', 'running'],
@@ -115,7 +116,7 @@ describe('thread detail factory identity upgrade', () => {
     expect(trace()?.[1]).toEqual(['read', 'recorded'])
   })
 
-  it('coalesces consecutive tool-input-start chunks into one coordinator trace row until text or another turn', () => {
+  it('keeps all tools and commentary under one reply until a new user turn', () => {
     const view = detail.parse({
       ...makeDetail({ issueId: null, factoryTaskId: null }),
       chunks: [
@@ -160,8 +161,7 @@ describe('thread detail factory identity upgrade', () => {
     })
     expect(threadMessages(view).map(({ from, text, tools }) => ({ from, text, tools }))).toEqual([
       { from: 'person', text: 'implement feature', tools: [] },
-      { from: 'coordinator', text: 'Patched files.', tools: ['read', 'grep', 'edit'] },
-      { from: 'coordinator', text: '', tools: ['bash', 'vitest'] },
+      { from: 'coordinator', text: 'Patched files.', tools: ['read', 'grep', 'edit', 'bash', 'vitest'] },
       { from: 'person', text: 'check lint too', tools: [] },
     ])
   })
@@ -630,7 +630,26 @@ describe('Warp Factory approval evidence & submission', () => {
     expect(await api.factoryApprovalEvidence(IDS.task)).toBeNull()
   })
 
-  it('submits accept (200 accepted & 202 merging), reject, and propagates X-Request-Id on 409', async () => {
+  it('refuses a GitHub receipt for delivery acceptance and the inverse', async () => {
+    const responses = [
+      {
+        status: 'merging',
+        mergeId: IDS.publication,
+        pullRequestUrl: 'https://github.com/example/project/pull/42',
+      },
+      { status: 'accepted', acceptanceId: IDS.approval, binding: BINDING },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(responses.shift())),
+    )
+    for (const op of ['accept', 'merge'] as const)
+      await expect(
+        api.factorySubmitApproval(IDS.task, op, { binding: BINDING, eventId: IDS.event }),
+      ).rejects.toThrow()
+  })
+
+  it('keeps delivery acceptance and PR merge separate and propagates X-Request-Id on rejection', async () => {
     const calls: { url: string; headers: Record<string, string>; body?: string }[] = []
     vi.stubGlobal(
       'fetch',
@@ -676,11 +695,12 @@ describe('Warp Factory approval evidence & submission', () => {
 
     const merging = await api.factorySubmitApproval(
       IDS.task,
-      'accept',
+      'merge',
       { binding: BINDING, eventId: IDS.event },
-      'idem-accept-2',
+      'idem-merge',
     )
     expect(merging).toMatchObject({ status: 'merging', mergeId: IDS.publication })
+    expect(calls.slice(0, 2).map((call) => JSON.parse(call.body!).operation)).toEqual(['accept', 'merge'])
 
     let caught: unknown
     try {

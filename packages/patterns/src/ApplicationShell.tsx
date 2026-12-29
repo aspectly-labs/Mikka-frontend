@@ -299,6 +299,7 @@ function Workspace({
         </SplitView>
       </div>
       <WorkspaceModals
+        account={account}
         scope={scope}
         preferences={preferences}
         tabState={tabState}

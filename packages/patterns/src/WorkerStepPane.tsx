@@ -162,7 +162,7 @@ function StepTranscriptBody({
   const { t } = useTranslation(['factory', 'threads'])
   const toolTrace = useMemo(() => summarizeToolTrace(step.toolNames), [step.toolNames])
   const duration = formatWorkerDuration(step.durationMs)
-  const runtime = [step.agentName, step.harness, step.model, step.machineName].filter(Boolean).join(' · ')
+  const runtime = [step.agentName, step.harness, step.model, step.machineName].filter(Boolean)
   const hasTraceSection = Boolean(toolTrace || step.events.length > 0 || step.waits.length > 0)
   const traceTriggerLabel = !duration && toolTrace ? toolTrace.label : workerTraceLabel(step)
   const hasSummaryBody = Boolean(
@@ -179,12 +179,19 @@ function StepTranscriptBody({
         <div className="rounded-xl bg-muted px-3 py-2.5 text-sm text-foreground wrap-anywhere">
           {step.title}
         </div>
-        {(runtime || step.startedAt) && (
-          <div className="flex items-center justify-between gap-2 px-1.5 text-xs text-muted-foreground">
-            {runtime && (
+        {(runtime.length > 0 || step.startedAt) && (
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1.5 text-xs text-muted-foreground">
+            {runtime.length > 0 && (
               <span data-slot="worker-step-runtime" className="flex min-w-0 items-start gap-1.5">
                 {step.harnessId && <AgentBrandMark brand={harnessBrand(step.harnessId)} />}
-                <span className="wrap-anywhere">{runtime}</span>
+                <span className="min-w-0 wrap-anywhere">
+                  {runtime.map((part, i) => (
+                    <span key={i} className="inline-block max-w-full">
+                      {i > 0 ? ' · ' : ''}
+                      {part}
+                    </span>
+                  ))}
+                </span>
               </span>
             )}
             {step.startedAt && (
@@ -193,7 +200,7 @@ function StepTranscriptBody({
                 title={formatInboxTime(step.startedAt, language)}
                 className="ml-auto shrink-0 tabular-nums"
               >
-                {'· ' + formatRelativeInboxTime(step.startedAt, language)}
+                {formatRelativeInboxTime(step.startedAt, language)}
               </time>
             )}
           </div>

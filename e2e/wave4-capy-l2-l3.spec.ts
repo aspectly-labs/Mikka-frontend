@@ -10,7 +10,7 @@ test.use({ baseURL: WEB_URL })
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const DIR_2_ID = '00000000-0000-4000-8000-000000000014'
@@ -1289,7 +1289,7 @@ async function mockWave4Workspace(
         defaultEffort: 'medium',
         location: 'cloud',
         cloudReady: true,
-        readyDeviceIds: [RUN_ID],
+        threadDevices: [{ id: RUN_ID, name: '开发机', harnesses: ['codex'] }],
         entries: [{ id: 'cloud', model: 'cloud-model', ...claudeRoute, block: null }],
         cloudModels: { cloud: 'ready' },
         candidates: [{ model: 'cloud-model', name: '云端模型', ...claudeRoute }],
@@ -1453,7 +1453,7 @@ test('Wave 4 Test 1: Real Git Checkpoint Diff + Sandbox latestRunId (pause/resum
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /变更/ }).click()
   const tooLarge = panel.locator('[data-slot="diff-too-large"]')
   await expect(tooLarge).toBeVisible()
-  await expect(tooLarge).toContainText('代码变更过大，请在 PR 中查看完整 Diff')
+  await expect(tooLarge).toContainText('这次改动过大，无法预览。')
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
 })
@@ -1926,7 +1926,7 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
     return { height: rect.height, lineHeight, text: span.textContent?.trim() ?? '' }
   })
   expect(labelMetrics).not.toBeNull()
-  expect(labelMetrics!.text).toBe('Coordinator')
+  expect(labelMetrics!.text).toBe(WORKSPACE.name)
   expect(labelMetrics!.height, 'Sidebar context header title must stay on a single line').toBeLessThanOrEqual(
     labelMetrics!.lineHeight * 1.4,
   )

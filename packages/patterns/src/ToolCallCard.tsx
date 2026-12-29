@@ -13,6 +13,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { Button, Disclosure } from '@mikka/ui'
+import { Trace, TraceLine, TraceTitle, TraceDescription, TraceIcon } from './ai-elements/trace'
 import { toEpochMs } from './ThinkingLoader'
 import {
   computeGroupDurationMs,
@@ -81,6 +82,39 @@ function ToolStatusIcon({ status }: { status: ToolCallStatus }) {
       <Check aria-hidden="true" />
     </span>
   )
+}
+
+function toolLabel(name: string, t: ReturnType<typeof useTranslation<'threads'>>['t']) {
+  switch (name.toLowerCase()) {
+    case 'read_file':
+    case 'read':
+      return t('Read file')
+    case 'write_file':
+    case 'write':
+      return t('Write file')
+    case 'edit_file':
+    case 'edit':
+    case 'apply_patch':
+      return t('Edit file')
+    case 'grep_search':
+    case 'search_code':
+    case 'grep':
+      return t('Search code')
+    case 'run_tests':
+      return t('Run tests')
+    case 'exec_command':
+    case 'bash':
+    case 'shell':
+      return t('Run command')
+    case 'list_files':
+    case 'list_dir':
+    case 'glob':
+      return t('List files')
+    case 'web_search':
+      return t('Search the web')
+    default:
+      return name
+  }
 }
 
 function ToolKindIcon({ name }: { name: string }) {
@@ -192,30 +226,32 @@ export type ToolCallCardProps = {
 export function ToolCallCard({ item, defaultOpen, onRetry, now }: ToolCallCardProps) {
   const { t } = useTranslation('threads')
   const durationMs = computeToolDurationMs(item, now)
-  const durationLabel = durationMs !== undefined ? formatToolDuration(durationMs) : undefined
+  const durationLabel = durationMs && durationMs > 0 ? formatToolDuration(durationMs) : undefined
   const detail = hasToolDetail(item)
 
   const rowHeader = (
-    <span data-status={item.status} className="tool-row-header flex min-w-0 flex-1 items-center gap-2">
-      <ToolStatusIcon status={item.status} />
-      <ToolKindIcon name={item.name} />
-      <span data-slot="tool-call-name" className="tool-row-name shrink-0 font-mono text-xs text-foreground">
-        {item.name}
-      </span>
+    <TraceLine status={item.status === 'running' || item.status === 'error' ? item.status : undefined}>
+      <TraceIcon>
+        {item.status === 'recorded' ? (
+          <ToolKindIcon name={item.name} />
+        ) : (
+          <ToolStatusIcon status={item.status} />
+        )}
+      </TraceIcon>
+      <TraceTitle title={item.name}>
+        <span data-slot="tool-call-name">{toolLabel(item.name, t)}</span>
+      </TraceTitle>
       {item.summary && (
         <span data-slot="tool-call-summary" className="min-w-0 truncate text-muted-foreground">
           {item.summary}
         </span>
       )}
       {durationLabel && (
-        <span
-          data-slot="tool-call-duration"
-          className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground"
-        >
-          {durationLabel}
-        </span>
+        <TraceDescription>
+          <span data-slot="tool-call-duration">{durationLabel}</span>
+        </TraceDescription>
       )}
-    </span>
+    </TraceLine>
   )
 
   if (!detail) {
@@ -301,13 +337,17 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
   if (!summary) return null
 
   const resolvedDuration = durationMs ?? computeGroupDurationMs(items, now)
-  const formattedDuration = resolvedDuration !== undefined ? formatToolDuration(resolvedDuration) : undefined
-  const isPlainSingle =
-    summary.count === 1 &&
-    !isRunning &&
-    !hasError &&
-    formattedDuration === undefined &&
-    !hasToolDetail(items[0])
+  const formattedDuration =
+    resolvedDuration && resolvedDuration > 0 ? formatToolDuration(resolvedDuration) : undefined
+  if (summary.count === 1 && !hasToolDetail(items[0])) {
+    return (
+      <div data-slot="tool-trace" data-state={items[0].status} className="tool-call-group">
+        <Trace>
+          <ToolCallCard item={items[0]} onRetry={onRetry} now={isRunning ? now : undefined} />
+        </Trace>
+      </div>
+    )
+  }
 
   const recorded = items.some((item) => item.status === 'recorded')
   const heading = isRunning
@@ -317,16 +357,14 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
           duration: formattedDuration,
         })
       : t('Tools running · {{count, number}}', { count: summary.runningCount })
-    : isPlainSingle && summary.singleName
-      ? summary.singleName
-      : recorded
-        ? t('Tool calls · {{count, number}}', { count: summary.count })
-        : formattedDuration
-          ? t('Tools run · {{count, number}} · {{duration}}', {
-              count: summary.count,
-              duration: formattedDuration,
-            })
-          : t('Tools run · {{count, number}}', { count: summary.count })
+    : recorded
+      ? t('Tool calls · {{count, number}}', { count: summary.count })
+      : formattedDuration
+        ? t('Tools run · {{count, number}} · {{duration}}', {
+            count: summary.count,
+            duration: formattedDuration,
+          })
+        : t('Tools run · {{count, number}}', { count: summary.count })
 
   const groupStatus: ToolCallStatus = isRunning
     ? 'running'
@@ -337,7 +375,7 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
         : 'completed'
 
   return (
-    <div data-slot="tool-trace" data-state={groupStatus} className="tool-call-group my-1.5">
+    <div data-slot="tool-trace" data-state={groupStatus} className="tool-call-group">
       <Disclosure
         open={open}
         onOpenChange={(next) => {
@@ -345,7 +383,7 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
           setOpen(next)
         }}
         trigger={
-          <span className="tool-group-head inline-flex min-w-0 items-center gap-2">
+          <TraceLine status={isRunning ? 'running' : hasError ? 'error' : undefined}>
             <ToolStatusIcon status={groupStatus} />
             <span
               data-slot="tool-group-heading"
@@ -360,16 +398,18 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
                 · {t('{{count, number}} tool calls failed', { count: summary.errorCount })}
               </span>
             )}
-          </span>
+          </TraceLine>
         }
       >
-        <ol data-slot="tool-trace-steps" className="tool-trace-steps flex flex-col">
-          {items.map((item) => (
-            <li key={item.id} data-slot="tool-trace-step" className="min-w-0">
-              <ToolCallCard item={item} onRetry={onRetry} now={isRunning ? now : undefined} />
-            </li>
-          ))}
-        </ol>
+        <Trace>
+          <ol data-slot="tool-trace-steps" className="tool-trace-steps flex flex-col">
+            {items.map((item) => (
+              <li key={item.id} data-slot="tool-trace-step" className="min-w-0">
+                <ToolCallCard item={item} onRetry={onRetry} now={isRunning ? now : undefined} />
+              </li>
+            ))}
+          </ol>
+        </Trace>
       </Disclosure>
     </div>
   )

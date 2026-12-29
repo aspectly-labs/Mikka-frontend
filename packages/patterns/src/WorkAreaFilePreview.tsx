@@ -79,7 +79,11 @@ export default function WorkAreaFilePreview({
         !changesLoading &&
         !changesError && (
           <div className="flex flex-col items-center gap-2 rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-            <p>{tooLarge ? t('Diff too large. View in PR.') : t('No text diff available for this file')}</p>
+            <p>
+              {tooLarge
+                ? t('These changes are too large to preview.', { ns: 'threads' })
+                : t('No text diff available for this file')}
+            </p>
             <Button variant="outline" onClick={onOpenDiffTab}>
               {t('View in Diff tab')}
             </Button>

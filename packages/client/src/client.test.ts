@@ -568,10 +568,9 @@ describe('Stripe client contract', () => {
     expect(cleared.factoryFlow).toBeUndefined()
   })
 
-  it('parses optional factoryFlow dispatched thread identity and message threads while rejecting malformed UUIDs', async () => {
+  it('requires valid identifiers on replies with dispatched work and documents', async () => {
     const botId = crypto.randomUUID()
-    const taskId = crypto.randomUUID()
-    const threadId = crypto.randomUUID()
+    const artifactId = crypto.randomUUID()
     const issueId = crypto.randomUUID()
     const runId = crypto.randomUUID()
     const validChat = {
@@ -584,19 +583,16 @@ describe('Stripe client contract', () => {
           text: `Dispatched [[run:${runId}]]`,
           tools: ['dispatch_run'],
           threads: [runId],
+          artifacts: [artifactId],
           line: { kind: 'runReport', issueId },
           createdAt: '2026-12-28T00:00:00Z',
         },
       ],
-      sources: { [runId]: { kind: 'run' as const, name: 'Refactor checkout' } },
+      sources: { [runId]: { kind: 'run' as const, name: 'Refactor checkout', issue: { id: issueId } } },
       factoryFlow: {
         stage: 'implement' as const,
         stages: ['triage' as const, 'implement' as const],
         workStatus: 'working' as const,
-        taskId,
-        threadId,
-        issueId,
-        issueTitle: 'Refactor checkout',
       },
     }
     const request = vi
@@ -607,7 +603,7 @@ describe('Stripe client contract', () => {
           version: 1,
           ok: true,
           result: {
-            chat: { ...validChat, factoryFlow: { ...validChat.factoryFlow, threadId: 'not-a-uuid' } },
+            chat: { ...validChat, items: [{ ...validChat.items[0], threads: ['not-a-uuid'] }] },
           },
         }),
       )
@@ -616,6 +612,8 @@ describe('Stripe client contract', () => {
     const loaded = await api.history(botId)
     expect(loaded.factoryFlow).toEqual(validChat.factoryFlow)
     expect(loaded.items[0].threads).toEqual([runId])
+    expect(loaded.items[0].artifacts).toEqual([artifactId])
+    expect(loaded.sources).toEqual(validChat.sources)
     await expect(api.history(botId)).rejects.toThrow()
   })
 

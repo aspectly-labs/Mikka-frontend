@@ -66,7 +66,10 @@ export function WorkerMark({
   preview?: boolean
   size?: 'sm' | 'md' | 'lg'
 }) {
-  const identity = workerMarkForRole(worker?.capabilityRole ?? role)
+  const identity =
+    worker?.kind === 'custom'
+      ? ({ icon: 'lens', color: 'blue' } as const)
+      : workerMarkForRole(worker?.capabilityRole ?? role)
   const icon = mark?.icon ?? worker?.icon ?? identity.icon
   const color = mark?.color ?? worker?.color ?? identity.color
   return (

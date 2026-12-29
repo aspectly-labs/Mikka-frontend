@@ -84,11 +84,10 @@ export const personal = {
   'Settings section': '设置分区',
   'No matching settings': '未找到匹配设置',
   'Clear search': '清除搜索',
-  'Warp Factory thread flow': 'Warp Factory 线程流',
+  'How threads work': '线程如何推进',
   'Threads show only the stages they reach, from triage through planning, implementation, review, handoff and completion.':
     '每条线程均按实际进展呈现分诊 → 方案 → 实现 → 审阅 → 交给你 → 完成，未经过阶段自动跳过',
   'Manage Bots': '管理 Bot',
-  'New Bot': '新建 Bot',
   'Workspace Bots · {{count, number}}': '工作区 Bot · {{count, number}}',
   'No Bots yet': '暂无 Bot',
 } as const

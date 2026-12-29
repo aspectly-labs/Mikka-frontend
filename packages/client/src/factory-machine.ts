@@ -174,7 +174,7 @@ export const factoryActivityData = o({
     createdAt: nul(str),
     startedAt: nul(str),
     endedAt: nul(str),
-    endedAtSource: nul(en(['cancelled', 'accepted', 'answered', 'merged'])),
+    endedAtSource: nul(en(['cancelled', 'accepted', 'answered', 'merged', 'delivered'])),
   }),
   timeline: o({
     attempts: a(factoryActivityAttempt),

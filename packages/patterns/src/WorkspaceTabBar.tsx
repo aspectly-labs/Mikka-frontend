@@ -2,14 +2,14 @@ import { i18n } from '@mikka/i18n'
 import { useTranslation } from 'react-i18next'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Button, DropdownMenu } from '@mikka/ui'
-import { Bot, ChevronDown, MessageSquare, Settings, X, Plus } from 'lucide-react'
+import { MessageCircle, ChevronDown, MessageSquare, Settings, X, Plus } from 'lucide-react'
 import { Icon, useMedia } from './controls'
 import { pages } from './commandRegistryBuilders'
 
 function symbol(view: string) {
   if (view === 'settings') return Settings
   if (view.startsWith('thread:')) return MessageSquare
-  return pages.find(([key]) => key === view.split(':')[0])?.[2] ?? Bot
+  return pages.find(([key]) => key === view.split(':')[0])?.[2] ?? MessageCircle
 }
 
 // Each slot includes the gap before the next tab or the add button.

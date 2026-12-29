@@ -10,7 +10,7 @@ test.use({ baseURL: WEB_URL })
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const QA_THREAD_ID = '00000000-0000-4000-8000-000000000014'
@@ -28,20 +28,39 @@ const SHA = 'a'.repeat(40)
 const DIGEST = 'b'.repeat(64)
 const ZONE = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
 
-const SAMPLE_DIFF = [
-  'diff --git a/packages/ui/src/tabs.tsx b/packages/ui/src/tabs.tsx',
-  '--- a/packages/ui/src/tabs.tsx',
-  '+++ b/packages/ui/src/tabs.tsx',
-  '@@ -12,6 +12,7 @@ export function SectionTabs({',
-  '   label,',
-  '   items,',
-  ' }: Props) {',
-  '-  const active = value',
-  '+  const active = value || items[0]?.value',
-  '+  const hasBadges = items.some((item) => item.badge)',
-  '   return <Tabs value={active}>{items.length}</Tabs>',
-  ' }',
-].join('\n')
+const SAMPLE_CHANGES = {
+  state: 'ready',
+  changes: {
+    files: [
+      {
+        path: 'packages/ui/src/tabs.tsx',
+        previousPath: null,
+        status: 'modified',
+        binary: false,
+        additions: 2,
+        deletions: 1,
+        blocks: [
+          { kind: 'line', line: { kind: 'removed', old: 12, new: null, text: 'const active = value' } },
+          {
+            kind: 'line',
+            line: { kind: 'added', old: null, new: 12, text: 'const active = value || items[0]?.value' },
+          },
+          {
+            kind: 'line',
+            line: {
+              kind: 'added',
+              old: null,
+              new: 13,
+              text: 'const hasBadges = items.some((item) => item.badge)',
+            },
+          },
+        ],
+      },
+    ],
+    additions: 2,
+    deletions: 1,
+  },
+}
 
 const SAMPLE_CODE_BODY = [
   'export function computeWarpScore(stages: readonly string[]): number {',
@@ -136,12 +155,14 @@ async function mockWave3Workspace(
     machineScenario?: MachineScenario
     botFlow?: Record<string, unknown>
     botSources?: Record<string, unknown>
+    botArtifacts?: Record<string, unknown>
     botItems?: {
       position: number
       from: 'person' | 'coordinator'
       text: string
       tools: string[]
       threads?: string[]
+      artifacts?: string[]
       createdAt: string
     }[]
     threadStatus?: string
@@ -150,6 +171,7 @@ async function mockWave3Workspace(
     activityArtifacts?: unknown[]
     threadHasDiff?: boolean
     threadText?: string
+    documents?: { id: string; title: string; version: number }[]
     threadTools?: string[]
     toolResults?: { type: string; toolCallId: string; preliminary?: boolean }[]
   },
@@ -163,7 +185,7 @@ async function mockWave3Workspace(
     getCurrentWorkspace: () => current,
   })
 
-  // Real backend GET /api/factory/tasks/:taskId/flow NEVER sends spec/candidate/question/approval fields
+  // The flow identifies the pending candidate. Its review evidence is a separate read.
   const flowMode = options?.initialFlowMode ?? 'spec_review'
   let flowState: Record<string, unknown> =
     flowMode === 'handoff_pr'
@@ -315,15 +337,14 @@ async function mockWave3Workspace(
     })),
     {
       at: { $mikka: 'date', value: '2026-12-25T15:00:09.000Z' },
+      documents: options?.documents,
       chunk: {
         type: 'text',
         id: RUN_ID + ':text',
         text:
           options?.threadText ??
           (options?.threadHasDiff
-            ? '已完成 Tabbed Right Rail Inspector 与语义 Diff 令牌改造，变更如下：\n\n```diff\n' +
-              SAMPLE_DIFF +
-              '\n```'
+            ? '已更新选项卡，未指定当前项时会默认选中第一项。'
             : '已生成实现方案，批准后将进入自动实现与审阅流程。'),
       },
     },
@@ -805,13 +826,13 @@ async function mockWave3Workspace(
         defaultEffort: 'medium',
         location: 'cloud',
         cloudReady: true,
-        readyDeviceIds: [RUN_ID],
+        threadDevices: [{ id: RUN_ID, name: '开发机', harnesses: ['codex'] }],
         entries: [{ id: 'cloud', model: 'cloud-model', ...claudeRoute, block: null }],
         cloudModels: { cloud: 'ready' },
         candidates: [{ model: 'cloud-model', name: '云端模型', ...claudeRoute }],
       },
       'agents.listAgents': [{ id: BOT.id, name: '设备 Codex', deviceId: RUN_ID, harness: 'codex' }],
-      'agents.getThreadChanges': { state: 'none' },
+      'agents.getThreadChanges': options?.threadHasDiff ? SAMPLE_CHANGES : { state: 'none' },
       'agents.getThreadGitStatus': null,
       'agents.getThreadMachineDetail': null,
       'preferences.reportTimeZone': ZONE,
@@ -828,7 +849,7 @@ async function mockWave3Workspace(
           enabled: true,
           error: null,
           sources: options?.botSources ?? {},
-          artifacts: {},
+          artifacts: options?.botArtifacts ?? {},
         },
       },
       'coordinator.getBotCommands': {
@@ -1084,7 +1105,7 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
   await expect(header).toHaveAttribute('data-source', 'server')
   await expect(header).toHaveAttribute('data-stage', 'spec')
-  await expect(header).toHaveAttribute('data-outcome', 'delivery')
+  await expect(header).toHaveAttribute('data-outcome', 'pending')
   expect(unexpectedLookups).toEqual([])
 
   // Right panel stays closed by default on Thread open; toggling opens Inspector Overview synced to live serverFlow
@@ -1234,86 +1255,171 @@ test('Wave 3 Test 2: Minimal 44px headers render cleanly without top stage-stepp
   errors.assertClean()
 })
 
-test('report-only file delivery stays visible through the next blocked turn without an acceptance action', async ({
-  page,
-}) => {
-  const errors = attachErrorTracking(page)
-  await mockWave3Workspace(page)
-  await page.setViewportSize({ width: 390, height: 844 })
-  const at = (seconds: number) => ({ $mikka: 'date', value: '2026-12-25T15:00:0' + seconds + '.000Z' })
-  let blocked = false
-  await page.route('**/mikka/api/rpc', async (route) => {
-    const { action, args } = route.request().postDataJSON()
-    if (action !== 'agents.getIssueThread' || args[1] !== QA_THREAD_ID) return route.fallback()
-    const factoryFlow = blocked
-      ? {
-          stage: 'triage',
-          stages: ['triage'],
-          workStatus: 'blocked',
-          needsYou: { kind: 'blocked', since: at(3).value },
+for (const state of ['reported', 'ready', 'tooLarge'] as const)
+  test(`report-only file delivery (${state}) stays visible through the next blocked turn without an acceptance action`, async ({
+    page,
+  }) => {
+    const errors = attachErrorTracking(page)
+    await mockWave3Workspace(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const at = (seconds: number) => ({ $mikka: 'date', value: '2026-12-25T15:00:0' + seconds + '.000Z' })
+    let blocked = false
+    const opened: string[][] = []
+    await page.route('**/mikka/api/rpc', async (route) => {
+      const { action, args } = route.request().postDataJSON()
+      if (action === 'agents.getThreadTurnChanges') {
+        opened.push(args)
+        const file = {
+          path: 'notes.txt',
+          previousPath: null,
+          status: 'added',
+          binary: false,
+          additions: 1,
+          deletions: 0,
+          blocks: [
+            { kind: 'line', line: { kind: 'added', old: null, new: 1, text: 'First reply saved here' } },
+          ],
         }
-      : { stage: 'completed', stages: ['triage', 'implement', 'completed'], workStatus: 'done' }
-    const thread = {
-      id: QA_RUN_ID,
-      threadId: QA_THREAD_ID,
-      latestRunId: blocked ? RUN_ID : QA_RUN_ID,
-      issueId: null,
-      factoryTaskId: QA_TASK_ID,
-      factoryFlow,
-      continuation: null,
-      detail: { name: '整理笔记', harness: 'codex' },
-      ownedByCurrentUser: true,
-      status: 'succeeded',
-      stopping: false,
-      replyAvailable: true,
-      prompt: '导出笔记',
-    }
-    const messages = blocked ? [{ id: EVENT_ID, at: at(2), mine: true, text: '继续', author: 'Alex' }] : []
-    const chunks = [
-      {
-        at: at(1),
-        chunk: { type: 'text', text: '已导出笔记。' },
-        delivery: { fileCount: 2, files: ['notes.txt', '[draft](https://example.test)'] },
-      },
-    ]
-    return route.fulfill({
-      json: {
-        version: 1,
-        ok: true,
-        result: {
-          thread,
-          chunks,
-          messages,
-          chunksAppend: false,
-          chunkCursor: null,
-          historyPage: {
-            count: 1 + messages.length,
-            latest: null,
-            before: null,
-            append: false,
-            chain: QA_THREAD_ID,
+        return route.fulfill({
+          json: {
+            version: 1,
+            ok: true,
+            result: {
+              state: 'ready',
+              changes: {
+                files: [
+                  file,
+                  {
+                    ...file,
+                    path: '[draft](https://example.test)',
+                    blocks: [
+                      { kind: 'line', line: { kind: 'added', old: null, new: 1, text: 'Other file' } },
+                    ],
+                  },
+                ],
+                additions: 2,
+                deletions: 0,
+              },
+            },
+          },
+        })
+      }
+      if (action !== 'agents.getIssueThread' || args[1] !== QA_THREAD_ID) return route.fallback()
+      const factoryFlow = blocked
+        ? {
+            stage: 'triage',
+            stages: ['triage'],
+            workStatus: 'blocked',
+            needsYou: { kind: 'blocked', since: at(3).value },
+          }
+        : {
+            stage: 'completed',
+            stages: ['triage', 'implement', 'completed'],
+            completion: 'delivered',
+            workStatus: 'done',
+          }
+      const thread = {
+        id: QA_RUN_ID,
+        threadId: QA_THREAD_ID,
+        latestRunId: blocked ? RUN_ID : QA_RUN_ID,
+        issueId: null,
+        factoryTaskId: QA_TASK_ID,
+        factoryFlow,
+        continuation: null,
+        detail: { name: '整理笔记', harness: 'codex' },
+        ownedByCurrentUser: true,
+        status: 'succeeded',
+        stopping: false,
+        replyAvailable: true,
+        prompt: '导出笔记',
+      }
+      const messages = blocked ? [{ id: EVENT_ID, at: at(2), mine: true, text: '继续', author: 'Alex' }] : []
+      const chunks = [
+        { at: at(1), chunk: { type: 'text-delta', id: QA_RUN_ID + ':empty', delta: '\n\t\u00a0\u3000' } },
+        {
+          at: at(1),
+          chunk: { type: 'text', id: QA_RUN_ID + ':result', text: '已导出笔记。' },
+          delivery: {
+            turnRunId: QA_RUN_ID,
+            state,
+            ...(state === 'ready' ? { additions: 2, deletions: 0 } : {}),
+            fileCount: 2,
+            files: ['notes.txt', '[draft](https://example.test)'],
           },
         },
-      },
+      ]
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: {
+            thread,
+            chunks,
+            messages,
+            chunksAppend: false,
+            chunkCursor: null,
+            historyPage: {
+              count: 1 + messages.length,
+              latest: null,
+              before: null,
+              append: false,
+              chain: QA_THREAD_ID,
+            },
+          },
+        },
+      })
     })
+    const delivery = page.locator('[data-slot="turn-changes"]')
+    const marker = page.locator('[data-slot="thread-blocked"]')
+    await page.goto('/?view=thread%3A' + QA_THREAD_ID)
+    await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-outcome', 'delivery')
+    await expect(marker).toHaveCount(0)
+    await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
+    const readOnly = async () => {
+      await expect(delivery).toContainText('notes.txt')
+      await expect(delivery).toContainText('[draft](https://example.test)')
+      await expect(delivery.getByRole('link')).toHaveCount(0)
+      await expect(delivery.getByRole('button')).toHaveCount(0)
+      if (state === 'tooLarge') await expect(delivery).toContainText('这次改动过大，无法预览。')
+      expect(opened).toHaveLength(0)
+    }
+    if (state !== 'ready') await readOnly()
+    else await expect(delivery).toContainText('+2')
+    blocked = true
+    await page.reload()
+    await expect(marker).toBeVisible()
+    await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-outcome', 'unknown')
+    await expect(delivery).toHaveCount(1)
+    await expect(
+      page.locator('[data-slot="message-content"] p').filter({ hasText: '已导出笔记。' }),
+    ).toHaveCount(1)
+    await expect(page.locator('[data-streamdown="code-block"]')).toHaveCount(0)
+    expect(opened).toHaveLength(0)
+    if (state !== 'ready') {
+      await readOnly()
+      await assertAccessibleAndNoOverflow(page)
+      errors.assertClean()
+      return
+    }
+    const saved = delivery
+    const summary = saved.getByRole('button', { name: /2 个文件/ })
+    await summary.press('Enter')
+    await saved.getByRole('button', { name: /notes\.txt/ }).click()
+    await expect(saved.getByText('notes.txt', { exact: true })).toHaveCount(1)
+    await expect(saved).not.toContainText('代码变更')
+    await expect(saved).toContainText('First reply saved here')
+    await expect(saved.getByText(/First reply saved here/).first()).toBeInViewport()
+    await expect(page.locator('[data-slot="message-turn"]').filter({ has: saved })).toContainText(
+      '已导出笔记。',
+    )
+    expect(opened).toEqual([[null, QA_THREAD_ID, QA_RUN_ID]])
+    await assertAccessibleAndNoOverflow(page)
+    await summary.click()
+    await expect(saved).not.toContainText('First reply saved here')
+    await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
+    await assertAccessibleAndNoOverflow(page)
+    errors.assertClean()
   })
-  const delivery = page.locator('[data-slot="direct-delivery"]')
-  const marker = page.locator('[data-slot="thread-blocked"]')
-  await page.goto('/?view=thread%3A' + QA_THREAD_ID)
-  await expect(delivery).toContainText('已修改 2 个文件')
-  await expect(delivery).toContainText('[draft](https://example.test)')
-  await expect(delivery.getByRole('link')).toHaveCount(0)
-  await expect(marker).toHaveCount(0)
-  await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
-  blocked = true
-  await page.reload()
-  await expect(marker).toBeVisible()
-  await expect(delivery).toHaveCount(1)
-  await expect(page.getByText('已导出笔记。', { exact: true })).toHaveCount(1)
-  await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
-  await assertAccessibleAndNoOverflow(page)
-  errors.assertClean()
-})
 
 test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH BotChat & WorkThread and code block copy uses external role=status without disabling button', async ({
   page,
@@ -1367,9 +1473,9 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
   await trigger.click()
   await expect(trace.locator('[data-slot="tool-trace-steps"]')).toBeVisible()
   await expect(trace.locator('[data-slot="tool-trace-step"]')).toHaveCount(3)
-  await expect(trace).toContainText('read_file')
-  await expect(trace).toContainText('grep_search')
-  await expect(trace).toContainText('run_tests')
+  await expect(trace).toContainText('读取文件')
+  await expect(trace).toContainText('搜索代码')
+  await expect(trace).toContainText('运行测试')
 
   await trigger.focus()
   await page.keyboard.press('Enter')
@@ -1380,7 +1486,7 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
   // Fenced code block: language badge + language-aware copy button + external role="status" + never disabled
   const codeBlock = page.locator('[data-slot="code-block"]')
   await expect(codeBlock).toBeVisible()
-  await expect(codeBlock.locator('[data-slot="code-block-language"]')).toHaveText('ts')
+  await expect(codeBlock.locator('[data-streamdown="code-block-header"]')).toHaveText('ts')
 
   const copyBtn = codeBlock.getByRole('button', { name: '复制 ts 代码', exact: true })
   const liveStatus = codeBlock.locator('[role="status"]')
@@ -1428,9 +1534,9 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
   await expect(threadTrigger).toContainText('工具调用 · 3')
   await threadTrigger.click()
   await expect(threadTraces.locator('[data-slot="tool-trace-step"]')).toHaveCount(3)
-  await expect(threadTraces).toContainText('read_file')
-  await expect(threadTraces).toContainText('grep_search')
-  await expect(threadTraces).toContainText('run_tests')
+  await expect(threadTraces).toContainText('读取文件')
+  await expect(threadTraces).toContainText('搜索代码')
+  await expect(threadTraces).toContainText('运行测试')
 
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
@@ -1661,6 +1767,59 @@ test('a replacement question clears the draft and a missing pending list cannot 
   await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
 })
 
+test('PR review confirms a specific head, then checks an uncertain merge without a second write', async ({ page }) => {
+  const { flowState } = await mockWave3Workspace(page, { initialFlowMode: 'handoff_pr' })
+  const url = 'https://github.com/aspectly-labs/Mikka-frontend/pull/42'
+  const binding = {
+    taskId: FACTORY_TASK_ID, issueId: ISSUE_ID, revision:4,
+    candidateId:CANDIDATE_ID, attemptId:ATTEMPT_ID,
+  }
+  flowState.approvalTarget = {candidateId:CANDIDATE_ID,attemptId:ATTEMPT_ID}
+  const mergeId = crypto.randomUUID()
+  const ops:string[]=[]
+  let state: 'ready' | 'merging' = 'ready'
+  await page.route('**/factory/tasks/' + FACTORY_TASK_ID + '/approval', async route=>{
+    const request = route.request()
+    if(request.method()==='GET') return route.fulfill({json:{
+      binding, evidenceDigest:DIGEST, mergeTarget:{url,sha:SHA,status:state}, evidence:[],
+      manifest:{candidateId:CANDIDATE_ID,candidate:{sha:SHA,repository:'aspectly-labs/Mikka-frontend',environment:'cloud',scope:'workspace'},artifacts:[]}
+    }})
+    const {operation,input}=request.postDataJSON()
+    expect(input).toEqual({binding,eventId:request.headers()['idempotency-key']})
+    ops.push(operation)
+    if(operation==='merge'){
+      state='merging'
+      return route.fulfill({status:202,json:{status:'merging',mergeId,pullRequestUrl:url}})
+    }
+    expect(operation).toBe('check_merge')
+    Object.assign(flowState,{revision:7,stage:'completed',workStatus:'done',completion:'merged',needsYou:undefined,pullRequest:{url,state:'merged'}})
+    return route.fulfill({json:{status:'merged',mergeId,pullRequestUrl:url,binding:{...binding,revision:7}}})
+  })
+  await page.goto('/?view=thread%3A'+THREAD_ID)
+  const card=page.locator('[data-handoff-kind="pr_review"]')
+  const merge=card.getByRole('button',{name:'合并 PR'})
+  await expect(merge).toBeEnabled()
+  await expect(card.getByRole('button',{name:'确认验收'})).toHaveCount(0)
+  await merge.click()
+  const dialog=page.getByRole('dialog',{name:/确认合并/})
+  await expect(dialog).toContainText('aspectly-labs/Mikka-frontend#42')
+  await expect(dialog).toContainText(SHA)
+  await expect(dialog.getByRole('button',{name:'取消'})).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  expect(ops).toEqual([])
+  await merge.click()
+  await dialog.getByRole('button',{name:'确认合并',exact:true}).click()
+  await expect(card.getByText('正在等待 GitHub 确认合并结果')).toBeVisible()
+  await expect(merge).toHaveCount(0)
+  await expect(card.getByRole('button',{name:'要求修改'})).toHaveCount(0)
+  await page.reload()
+  await card.getByRole('button',{name:'检查合并结果'}).click()
+  await expect(card).toHaveCount(0)
+  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-outcome','delivery')
+  expect(ops).toEqual(['merge','check_merge'])
+})
+
 test('a PR handoff without an approval binding cannot reuse cached deliverable evidence', async ({
   page,
 }) => {
@@ -1784,17 +1943,14 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
     ],
   })
 
-  // 1. Desktop 1440x900 Light: WorkThread + minimal ThreadHeader + Diff Split + Right Rail Inspector
+  // 1. Desktop 1440x900 Light: WorkThread + minimal ThreadHeader + Right Rail Inspector
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
   const header = page.locator('[data-slot="thread-header"]')
   await expect(header).toHaveAttribute('data-source', 'server')
   await expect(header).toHaveAttribute('data-stage', 'handoff')
 
-  const threadDiff = page.locator('[data-slot="thread-screen"] [data-slot="diff-viewer"]')
-  await threadDiff.getByText('分栏对比', { exact: true }).click()
-  await expect(threadDiff).toHaveAttribute('data-diff-layout', 'split')
-
+  await expect(page.locator('[data-slot="thread-screen"] [data-slot="diff-viewer"]')).toHaveCount(0)
   await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await expect(panel.locator('[data-slot="factory-activity-timeline"]')).toBeVisible()
@@ -1822,13 +1978,11 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
   await expect(page.locator('html')).toHaveClass(/dark/)
   await assertAccessibleAndNoOverflow(page)
 
-  // 3. Desktop 1440x900 Dark: WorkThread + minimal ThreadHeader + Diff Split + Right Rail Inspector
+  // 3. Desktop 1440x900 Dark: WorkThread + minimal ThreadHeader + Right Rail Inspector
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
-  const darkThreadDiff = page.locator('[data-slot="thread-screen"] [data-slot="diff-viewer"]')
-  await darkThreadDiff.getByText('分栏对比', { exact: true }).click()
-  await expect(darkThreadDiff).toHaveAttribute('data-diff-layout', 'split')
+  await expect(page.locator('[data-slot="thread-screen"] [data-slot="diff-viewer"]')).toHaveCount(0)
   await expect(
     page.locator('[data-slot="context-panel"] [data-slot="factory-activity-timeline"]'),
   ).toBeVisible()
@@ -1989,6 +2143,7 @@ test('Timeline, step drawer and Overview show the recorded version or an explici
   const id = '00000000-0000-4000-8000-000000000099'
   await mockWave3Workspace(page, {
     initialFlowMode: 'handoff_pr',
+    documents: [{ id, title: '当时的报告', version: 2 }],
     activityArtifacts: [
       {
         id: 'doc-step',
@@ -2039,6 +2194,13 @@ test('Timeline, step drawer and Overview show the recorded version or an explici
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  const document = page.locator('[data-slot="message-turn"] [data-slot="turn-documents"]')
+  await expect(document.getByRole('button')).toHaveCount(1)
+  await document.getByRole('button', { name: /当时的报告.*v2/ }).click()
+  await expect(page.getByRole('dialog')).toContainText('v2 evidence')
+  await expect(page.getByRole('dialog')).not.toContainText('新版标题')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   const disclosure = page.locator('[data-slot="worker-worked-disclosure"]').first()
   await disclosure.locator('[data-slot="collapsible-trigger"]').click()
   await disclosure.getByRole('button', { name: /当时的报告.*v2/ }).click()
@@ -2066,7 +2228,7 @@ test('Timeline, step drawer and Overview show the recorded version or an explici
   await expect(detail.getByRole('button', { name: /编辑|分享|切换版本/ })).toHaveCount(0)
   present = false
   await detail.getByRole('button', { name: '刷新产物', exact: true }).click()
-  await expect(detail).toContainText('这一步记录的文档版本暂时不可用。')
+  await expect(detail).toContainText('记录的文档版本暂时不可用。')
   await expect(detail).not.toContainText('v2 evidence')
   expect(reads.length).toBeGreaterThan(2)
   expect(new Set(reads)).toEqual(new Set([2]))
@@ -2181,7 +2343,7 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
   await expect(summary).toBeVisible()
   await expect(summary.locator('code', { hasText: 'src/webhooks/retryQueue.ts' })).toBeVisible()
   await expect(summary.locator('[data-slot="code-block"]')).toBeVisible()
-  await expect(summary.locator('[data-slot="code-block-language"]')).toHaveText('ts')
+  await expect(summary.locator('[data-streamdown="code-block-header"]')).toHaveText('ts')
   await expect(summary).not.toContainText('```ts')
   await expect(summary.locator('script')).toHaveCount(0)
   const summaryLinks = summary.locator('a')
@@ -2193,7 +2355,7 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
   const prLink = pane.locator('[data-slot="worker-step-pulls"] a')
   await expect(prLink).toHaveCount(1)
   await expect(prLink.locator('img[data-provider="github"]')).toBeVisible()
-  await expect(page.locator('[data-slot="message-turn"] img[data-provider="codex"]').first()).toBeVisible()
+  await expect(page.locator('[data-slot="thread-header"] img[data-provider="codex"]').first()).toBeVisible()
   await expect(pane.locator('img[data-provider="claude_code"]')).toBeVisible()
   await expect(prLink).toHaveClass(/\bborder\b/)
   await expect(prLink).toHaveAttribute('href', 'https://github.com/aspectly-labs/Mikka-frontend/pull/64')
@@ -2238,26 +2400,46 @@ test('Bot Chat opens authorized dispatches after a reply and suppresses unlinked
   page,
 }) => {
   const errors = attachErrorTracking(page)
-  const dispatchedFlow = {
-    stage: 'implement',
-    stages: ['triage', 'spec', 'implement'],
-    workStatus: 'working',
-    taskId: FACTORY_TASK_ID,
-    threadId: THREAD_ID,
-    issueTitle: '实现实时引导与步骤检查',
-  }
+  const documentId = '00000000-0000-4000-8000-000000000099'
   await mockWave3Workspace(page, {
-    botFlow: dispatchedFlow,
+    botFlow: replied,
     botItems: [
       { position: 0, from: 'person', text: '帮我实现实时引导和步骤检查', tools: [], createdAt: ISO },
-      { position: 1, from: 'coordinator', text: '已派发工作线程开始执行。', tools: [], createdAt: ISO },
+      {
+        position: 1,
+        from: 'coordinator',
+        text: '实时引导的实现已经开始。',
+        tools: ['dispatch_run'],
+        threads: [RUN_ID],
+        artifacts: [documentId, documentId, QA_RUN_ID],
+        createdAt: ISO,
+      },
+      { position: 2, from: 'person', text: '目标用户是谁？', tools: [], createdAt: ISO },
+      { position: 3, from: 'coordinator', text: '第一次使用工作区的用户。', tools: [], createdAt: ISO },
     ],
+    botSources: {
+      [RUN_ID]: { kind: 'run', name: '实现实时引导与步骤检查', status: 'running', harness: 'codex' },
+    },
+    botArtifacts: {
+      [documentId]: { id: documentId, title: '交互方案.md', kind: 'markdown', latestVersion: 1 },
+    },
   })
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   const card = page.getByRole('region', { name: '已派发线程', exact: true })
   await expect(card).toBeVisible()
+  const dispatchedReply = page
+    .locator('[data-slot="message-turn"]')
+    .filter({ hasText: '实时引导的实现已经开始。' })
+  await expect(dispatchedReply.getByRole('region', { name: '已派发线程' })).toHaveCount(1)
+  await expect(dispatchedReply.locator('[data-slot="bot-reply-documents"] button')).toHaveCount(1)
+  await expect(dispatchedReply.locator('[data-slot="bot-reply-documents"]')).toContainText('交互方案')
+  const later = page.locator('[data-slot="message-turn"]').filter({ hasText: '第一次使用工作区的用户。' })
+  await expect(later).toBeVisible()
+  await expect(
+    later.locator('[data-slot="bot-reply-documents"], [data-slot="bot-dispatched-work"]'),
+  ).toHaveCount(0)
   await expect(card).toHaveAttribute('data-slot', 'bot-dispatched-work')
   await expect(card).toContainText('实现实时引导与步骤检查')
   await expect(card).not.toContainText('工作项')

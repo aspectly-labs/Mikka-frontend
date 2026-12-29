@@ -7,6 +7,8 @@ import { Modal, SplitView } from '@mikka/ui'
 import { PanelRight } from 'lucide-react'
 import { ContextPanel, useContextPanelState, WorkAreaArtifacts } from './ContextPanel'
 import { Icon, type OpenView } from './controls'
+import { artifactToWorkAreaTab } from './WorkAreaTabs'
+import type { ArtifactListRow } from './InspectorFilesTab'
 import { INSPECTOR_TAB_ID, type WorkAreaTab } from './workAreaModel'
 
 type ConversationPaneContextValue = {
@@ -15,6 +17,7 @@ type ConversationPaneContextValue = {
   selectWorkerStep: (stepId: string | null) => void
   inspectorOpen?: boolean
   toggleInspector?: () => void
+  openArtifact?: (artifact: ArtifactListRow) => void
 }
 
 const ConversationPaneContext = createContext<ConversationPaneContextValue>({
@@ -135,6 +138,13 @@ export function ConversationPanes(p: ConversationPanesProps) {
       state.dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })
     }
   }
+  function openArtifact(artifact: ArtifactListRow) {
+    setSelectedWorkerStepId(null)
+    setOpenedForStep(false)
+    if (narrow) setMobileOpen(true)
+    else setDesktopOpen(true)
+    state.dispatchWorkArea({ type: 'open', tab: artifactToWorkAreaTab(artifact) })
+  }
   const { tabs } = state.workArea
   useLayoutEffect(() => trackEdits(owner, tabs), [owner, tabs, trackEdits])
   useLayoutEffect(() => () => trackEdits(owner, []), [owner, trackEdits])
@@ -156,7 +166,14 @@ export function ConversationPanes(p: ConversationPanesProps) {
 
   return (
     <ConversationPaneContext
-      value={{ open, selectedWorkerStepId, selectWorkerStep, inspectorOpen: openInspector, toggleInspector }}
+      value={{
+        open,
+        openArtifact,
+        selectedWorkerStepId,
+        selectWorkerStep,
+        inspectorOpen: openInspector,
+        toggleInspector,
+      }}
     >
       <WorkAreaArtifacts key={state.workArea.resetKey} scope={scope} state={state} active={active} />
       {active && (

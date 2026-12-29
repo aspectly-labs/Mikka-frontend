@@ -83,7 +83,6 @@ const activityStageLabels = {
   execute: 'Implement',
   approval: 'Approval',
   publish: 'Publish',
-  monitor: 'Monitor',
 } as const
 
 const workerRoleLabels = {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api, ApiError, type Account } from '@mikka/client'
-import type { DecisionScope } from './FactoryHandoffCards'
+import type { DecisionScope } from './factoryDecision'
 
 export function useInboxThreadReply(
   { intents, mutationKey }: DecisionScope,

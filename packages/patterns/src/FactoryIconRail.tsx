@@ -72,15 +72,15 @@ export function FactoryIconRail({ account, ctrl }: { account: Account; ctrl: Wor
           variant="icon"
           aria-label={t('Home')}
           title={t('Home')}
-          aria-pressed={ctrl.activeFactoryId === 'all'}
+          aria-pressed={!ctrl.factoryResolving && ctrl.activeFactoryId === 'all'}
           onClick={ctrl.selectHome}
         >
           <Home aria-hidden="true" />
         </Button>
-        {ctrl.list.map((bot) => {
+        {ctrl.factories.map((bot) => {
           const envName = ctrl.envs.find((e) => e.id === bot.environmentId)?.name
           const label = envName ? `${bot.name} · ${envName}` : bot.name
-          const monogram = ([...bot.name.trim()][0] ?? 'B').toUpperCase()
+          const monogram = ([...bot.name.trim()][0] ?? 'F').toUpperCase()
           return (
             <Button
               key={bot.id}

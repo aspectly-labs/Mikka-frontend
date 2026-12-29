@@ -35,6 +35,7 @@ export function resolveViewTitle(
   list: { id: string; name: string }[],
   scope: string,
   client: QueryClient,
+  threadTitles?: Record<string, string>,
 ) {
   const t = i18n.getFixedT(null, 'shell')
   if (view === 'new' || view.startsWith('new:'))
@@ -42,13 +43,14 @@ export function resolveViewTitle(
   if (view === 'settings') return t('Settings')
   const page = pages.find(([key]) => key === view)
   if (page) return t(page[1])
-  if (view === 'home') return homeBot?.name ?? t('Bot chat')
-  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Bot chat')
+  if (view === 'home') return homeBot?.name ?? t('Factory chat')
+  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Factory chat')
   const threadId = view.slice(7)
   const history = client.getQueryState<Detail>([scope, 'thread', threadId])
   if (history?.status === 'error') return t('Work thread')
   if (history?.status === 'success' && history.data?.thread.detail.name)
     return history.data.thread.detail.name
+  if (threadTitles) return threadTitles[threadId] || t('Work thread')
   for (const [, data] of client.getQueriesData<{ pages?: { items?: ThreadRow[] }[] }>({
     queryKey: [scope, 'directory'],
   })) {
@@ -132,7 +134,19 @@ export function resolveActiveFactory(
   pending: boolean,
   homeBot?: Bot,
   view?: string,
+  boundFactory?: string | null,
 ) {
+  if (
+    view?.startsWith('thread:') ||
+    ((view === 'new' || view?.startsWith('new:')) && boundFactory !== undefined)
+  ) {
+    const bot = list.find((entry) => entry.id === boundFactory)
+    return {
+      activeFactoryId: bot?.id ?? 'all',
+      activeFactoryBot: bot,
+      factoryResolving: boundFactory === undefined || (boundFactory !== null && pending),
+    }
+  }
   const chatId = view === 'home' ? homeBot?.id : view?.startsWith('bot:') ? view.slice(4) : undefined
   if (chatId || (pending && view === 'home')) {
     const bot = list.find((entry) => entry.id === chatId)
@@ -193,12 +207,23 @@ export function projectSessionTabs({
   return { ...projected, defaultLand, defaultView, rawActive, homeBotView, canPersist }
 }
 
-export function useActiveFactory(scope: string, list: Bot[], pending: boolean, view: string, homeBot?: Bot) {
+export function useActiveFactory(
+  scope: string,
+  list: Bot[],
+  pending: boolean,
+  view: string,
+  homeBot?: Bot,
+  boundFactory?: string | null,
+) {
   const [stored, setStored] = useState<string | null>(() => readStorage(scope + ':factory'))
   const entry = useLocation({ select: (location) => (location.state as { factoryId?: string }).factoryId })
-  const resolved = resolveActiveFactory(entry ?? stored, list, pending, homeBot, view)
-  const chat = view === 'home' || view.startsWith('bot:')
-  const selected = chat ? resolved.activeFactoryBot?.id : entry
+  const resolved = resolveActiveFactory(entry ?? stored, list, pending, homeBot, view, boundFactory)
+  const scoped =
+    view === 'home' ||
+    view.startsWith('bot:') ||
+    view.startsWith('thread:') ||
+    ((view === 'new' || view.startsWith('new:')) && boundFactory !== undefined)
+  const selected = scoped ? resolved.activeFactoryBot?.id : entry
   useEffect(() => {
     if (!selected || (selected !== 'home' && selected !== resolved.activeFactoryId)) return
     setStored(selected)

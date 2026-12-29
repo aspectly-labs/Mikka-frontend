@@ -1,52 +1,19 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, prepend, threadMessages, type Account, type Detail, type Position } from '@mikka/client'
 import type { Draft } from './Composer'
-import { extractStandaloneDiffChunks } from './ContextPanel'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
 import { useIntentKey } from './controls'
 
-function useThreadScroll(rows: ReturnType<typeof threadMessages>) {
-  const pin = useRef(true)
-  const [pinned, setPinned] = useState(true)
-  const jumping = useRef(false)
-  const lastScrollTop = useRef(0)
-  const log = useRef<HTMLDivElement>(null)
-  const anchor = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    if (!log.current) return
-    if (anchor.current !== null) {
-      log.current.scrollTop = log.current.scrollHeight - anchor.current
-      anchor.current = null
-    } else if (pin.current) log.current.scrollTop = log.current.scrollHeight
-  }, [rows])
-  const onScroll = (el: HTMLDivElement) => {
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-    if (el.scrollTop < lastScrollTop.current) jumping.current = false
-    lastScrollTop.current = el.scrollTop
-    if (atBottom) jumping.current = false
-    if (!jumping.current) {
-      pin.current = atBottom
-      setPinned(atBottom)
-    }
-  }
-  const jumpToBottom = () => {
-    jumping.current = true
-    pin.current = true
-    const el = log.current
-    if (el) {
-      if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-      else el.scrollTop = el.scrollHeight
-    }
-  }
-  return [log, anchor, pin, pinned, setPinned, onScroll, jumpToBottom] as const
-}
+import { useMessageScroller, useMessageScrollerScrollable } from './ai-elements/chat'
 
-type ThreadScrollTuple = ReturnType<typeof useThreadScroll>
-
-function useThreadRead(scope: string, receipts: Detail['readReceipts'], scroll: ThreadScrollTuple) {
-  const [log, , , pinned] = scroll
+function useThreadRead(
+  scope: string,
+  receipts: Detail['readReceipts'],
+  log: React.RefObject<HTMLDivElement | null>,
+) {
+  const { end } = useMessageScrollerScrollable()
   const client = useQueryClient()
   const unread = useMemo(() => receipts?.filter((r) => r.unread) ?? [], [receipts])
   const { mutate, data: acknowledged } = useMutation({
@@ -59,7 +26,7 @@ function useThreadRead(scope: string, receipts: Detail['readReceipts'], scroll: 
       if (!signal.aborted) return client.invalidateQueries({ queryKey: [scope, 'directory'] })
     },
   })
-  const pending = pinned && unread !== acknowledged ? unread : undefined
+  const pending = !end && unread !== acknowledged ? unread : undefined
   useEffect(() => {
     if (!pending?.length) return
     const controller = new AbortController()
@@ -92,7 +59,6 @@ export function useWorkThread(
   })
   const view = history.data
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
-  const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
   const { issueId, factoryTaskId, ...projection } = useThreadFactory(
     scope,
     history.error ? undefined : view?.thread,
@@ -121,14 +87,10 @@ export function useWorkThread(
     await Promise.all(tasks)
   }
 
-  const scroll = useThreadScroll(rows)
-  useThreadRead(
-    scope,
-    history.isFetchedAfterMount && history.isSuccess ? view?.readReceipts : undefined,
-    scroll,
-  )
+  const log = useRef<HTMLDivElement>(null)
+  const { scrollToEnd } = useMessageScroller()
+  useThreadRead(scope, history.isFetchedAfterMount && history.isSuccess ? view?.readReceipts : undefined, log)
 
-  const [log, anchor, pin, , setPinned] = scroll
   const older = useMutation({
     mutationFn: (before: Position) => api.olderThread(threadId, before),
     onSuccess: (page, before) => {
@@ -136,7 +98,6 @@ export function useWorkThread(
       if (current?.status !== 'success' || current.fetchStatus !== 'idle') return
       const next = prepend(current.data!, page, before)
       if (next === current.data) return
-      if (log.current) anchor.current = log.current.scrollHeight - log.current.scrollTop
       client.setQueryData(key, next)
     },
   })
@@ -149,8 +110,7 @@ export function useWorkThread(
       api.replyToThread(threadId, account, text, requestId),
     onSuccess: async (_, { requestId }) => {
       update({ text: '', submissionId: undefined }, requestId)
-      pin.current = true
-      setPinned(true)
+      scrollToEnd()
       await invalidateFactory()
     },
   })
@@ -176,14 +136,13 @@ export function useWorkThread(
     history,
     view,
     rows,
-    standaloneDiffs,
     projection,
     handoff,
     workerRuns,
     activityError: activity.error,
     refetchActivity,
     invalidateFactory,
-    scroll,
+    log,
     mutations: [older, sending, reply, stop, submitReply] as const,
   }
 }

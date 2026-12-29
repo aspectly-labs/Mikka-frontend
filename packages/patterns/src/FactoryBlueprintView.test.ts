@@ -317,20 +317,21 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     const impToDone = graph.edges.find((e) => e.id === 'implement->completed')!
     const triageToDone = graph.edges.find((e) => e.id === 'triage->completed')!
     expect(triageToImp.label).toBe('Skip plan')
-    expect(impToHandoff.label).toBeUndefined()
+    expect(impToHandoff.label).toBe('Human review')
     expect(impToDone.label).toBeUndefined()
     expect(ownerChanges.data?.kind).toBe('rework')
     expect(ownerChanges.label).toBe('Revise')
     expect(graph.edges.some((e) => e.id === 'review->completed')).toBe(false)
     expect(triageToDone.sourceHandle).toBe('right-out')
-    // All 3 right bypass lanes clear Work container right border (48px) and stay >= 40px apart
+    // All 4 right bypass lanes clear Work container right border (48px) and stay >= 40px apart
     const offsets = [
+      triageToImp.pathOptions?.offset ?? 0,
       impToHandoff.pathOptions?.offset ?? 0,
       impToDone.pathOptions?.offset ?? 0,
       triageToDone.pathOptions?.offset ?? 0,
     ].sort((a, b) => a - b)
     expect(offsets[0]).toBeGreaterThanOrEqual(84)
-    expect(new Set(offsets).size).toBe(3)
+    expect(new Set(offsets).size).toBe(4)
     for (let i = 1; i < offsets.length; i++) expect(offsets[i] - offsets[i - 1]).toBeGreaterThanOrEqual(40)
 
     // Direct answer label is scoped strictly to Triage -> Completed (or rule.directAnswer === true)
@@ -606,7 +607,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(overviewTransitionsText).toContain('Handoff')
     expect(overviewTransitionsText).toContain('Triage')
     expect(overviewTransitionsText).toContain('Implement')
-    expect(overviewTransitionsText).toContain('Question answered directly without code changes')
+    expect(overviewTransitionsText).toContain('If the question can be answered immediately')
     expect(implementCardText).toContain('4 threads')
     expect(implementCardText).not.toContain('Implementer')
     expect(specCardText).toContain('1 thread')
@@ -668,8 +669,8 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
       if (typeof el.props?.title === 'string') transitionTitles.push(el.props.title)
     })
     expect(transitionTitles).toHaveLength(15)
-    expect(transitionTitles[8]).toBe('Specification approved and ready to implement')
-    expect(transitionTitles[0]).toBe('Question answered directly without human handoff')
+    expect(transitionTitles[8]).toBe('Once the owner approves the plan')
+    expect(transitionTitles[0]).toBe('If the answer needs no approval')
 
     const backBtn = buttons.find((b) => collectText(b).trim() === 'Overview')
     ;(backBtn!.props!.onClick as () => void)()
@@ -702,7 +703,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
       SAMPLE_BLUEPRINTS.blueprint.stages[0].to.map((edge) => edge.when),
     )
     expect(collectText(rules[0])).toContain('Completed')
-    expect(collectText(rules[2])).toContain('Direct request needs no plan')
+    expect(collectText(rules[2])).toContain('If the work can start without a plan')
     ;(rules[2].props!.onClick as () => void)()
     expect(stateSlots[1].setter).toHaveBeenCalledWith({
       kind: 'transition',
@@ -746,7 +747,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(stageConfigText).not.toContain('reviewed=')
     const stageTransText = collectText(stageTransitionsEl)
     expect(stageTransText.indexOf('Completed')).toBeLessThan(stageTransText.indexOf('Review'))
-    expect(stageTransText).toContain('Requested files delivered directly in the thread')
+    expect(stageTransText).toContain('If the files can be delivered directly in the thread')
 
     const workBack = scopedBtns.find((b) => collectText(b).trim() === 'Work')
     expect(workBack).toBeDefined()

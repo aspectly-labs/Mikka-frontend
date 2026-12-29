@@ -142,7 +142,14 @@ function useWorkspacePage({
         scope={scope}
         environments={ctrl.envs}
         activeFactory={ctrl.activeFactoryBot}
-        factories={ctrl.list}
+        onCreated={(threadId) => {
+          const next = 'thread:' + threadId
+          void tabState.replace(
+            tabState.tabs.map((tab) => (tab === active ? next : tab)),
+            next,
+          )
+        }}
+        factories={ctrl.factories}
         createFactory={() => ctrl.setModal('bot')}
         editor={editor}
       />
@@ -170,7 +177,7 @@ function useWorkspacePage({
           pulls={active === 'pulls'}
           open={ctrl.select}
           activeFactory={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryBot}
-          bots={ctrl.list}
+          bots={ctrl.factories}
           focusSearchSeq={ctrl.threadsSearchFocusSeq}
           onSearchFocused={ctrl.clearThreadsSearchFocus}
           ready={!ctrl.factoryResolving}

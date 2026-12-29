@@ -65,6 +65,10 @@ const ERROR_MESSAGES = {
   ...WORKSPACE_ERROR_MESSAGES,
 } as const
 
+export function isContractMismatch(error: unknown) {
+  return error instanceof z.core.$ZodError
+}
+
 export function describeError(error: unknown) {
   if (isUpgradeRequired(error)) return i18n.t('Refresh the page to update Mikka.')
   if (error instanceof ApiError) {
@@ -90,6 +94,6 @@ export function describeError(error: unknown) {
       return i18n.t('This action conflicts with the current state. Check and try again.')
     if (error.status === 400) return i18n.t('Request declined. Check your input and try again.')
   }
-  if (error instanceof z.core.$ZodError) return i18n.t('Service version mismatch. Refresh the page.')
+  if (isContractMismatch(error)) return i18n.t('Service version mismatch. Refresh the page.')
   return i18n.t('Connection failed. Try again.')
 }

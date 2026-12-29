@@ -77,13 +77,18 @@ function covers(live: TaskPage['live'], event: WorkspaceLiveEvent) {
 function affectsChat(chat: Chat | undefined, events: readonly WorkspaceLiveEvent[]) {
   return events.some((e) => {
     if (e.kind === 'bot_chat' || e.kind === 'coordinator_session') return true
-    if (e.kind === 'run') {
+    if (e.kind === 'run' || e.kind === 'thread') {
       const source = chat?.sources[e.id]
       return source === null || source?.kind === 'run'
     }
-    if (e.kind === 'factory_task') return chat?.factoryFlow?.taskId === e.id
-    if (e.kind === 'thread') return chat?.factoryFlow?.threadId === e.id
-    if (e.kind === 'factory_issue') return chat?.factoryFlow?.issueId === e.id
+    if (e.kind === 'factory_issue' && chat) {
+      const source = chat.sources[e.id]
+      return (
+        source === null ||
+        source?.kind === 'issue' ||
+        Object.values(chat.sources).some((s) => s?.kind === 'run' && s.issue?.id === e.id)
+      )
+    }
     if (e.kind === 'artifact') return chat?.artifacts[e.id]?.id === e.id
     if (!['issue_document', 'issue_members', 'issue_relations'].includes(e.kind)) return false
     const source = chat?.sources[e.id]
@@ -143,6 +148,10 @@ function affectsQuery(
     )
   if (SETTINGS_QUERY_KEYS.has(key))
     return events.some((e) => ['device_list', 'workspace_settings', 'owner_settings'].includes(e.kind))
+  if (key === 'threadTitles')
+    return events.some((event) =>
+      ['thread_list', 'thread', 'issue_document', 'workspace_settings'].includes(event.kind),
+    )
   if (key === 'directory') {
     const rows = client.getQueryData<Directory>(queryKey)
     const open = client.getQueriesData<Detail>({ queryKey: [scope, 'thread'], type: 'active' })

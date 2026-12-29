@@ -12,6 +12,7 @@ import {
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Check, ExternalLink, ListChecks } from 'lucide-react'
+import { MergeIssueNotice } from './FactoryFlow'
 import { WorkerMark } from './WorkerMark'
 import { Notice } from './controls'
 import {
@@ -274,6 +275,7 @@ function ThreadSummaryTab(p: {
         </p>
       )}
       <ThreadProperties item={p.item} isDone={isDone} statusLabel={statusLabel} startedAt={startedAt} />
+      <MergeIssueNotice flow={flow} />
       <ThreadStepsSection steps={steps} />
       <ThreadArtifactsSection
         artifacts={p.artifacts}

@@ -12,7 +12,7 @@ import type {
   InboxItem,
   ReviewVerdict,
 } from '@mikka/client'
-import { factoryStageLabel, PULL_URL_PATTERN, type WorkerRunTone } from './workerStepProjection'
+import { PULL_URL_PATTERN, type WorkerRunTone } from './workerStepProjection'
 
 export * from './inboxProjection'
 export * from './workerStepProjection'
@@ -31,6 +31,7 @@ export type FactoryProjection = {
   completion?: FactoryCompletion
   reviewVerdict?: ReviewVerdict | null
   pullUrl?: string
+  mergeIssue?: { kind: 'different_head' | 'unverified_head'; url?: string }
   working: boolean
   source: 'server' | 'unavailable'
 }
@@ -49,6 +50,8 @@ export type FactoryHandoffAction = ReviewTarget &
         kind: 'pr_review'
         reviewVerdict?: ReviewVerdict | null
         candidateId: string | null
+        attemptId?: string
+        headSha?: string | null
         pullUrl: string | null
         draft: boolean
       }
@@ -56,6 +59,7 @@ export type FactoryHandoffAction = ReviewTarget &
 
 const completionLabels = {
   answered: 'Replied',
+  delivered: 'Delivered',
   merged: 'Merged',
   accepted: 'Accepted',
 } as const satisfies Record<FactoryCompletion, string>
@@ -114,20 +118,23 @@ export function projectWarpFactory(serverFlow: FactoryProgress | null | undefine
     ? undefined
     : (serverFlow.needsYou?.kind ?? undefined)
   const pr = serverFlow.pullRequest
+  const validUrl = pr && PULL_URL_PATTERN.test(pr.url) ? pr.url : undefined
+  const mergeIssue =
+    !terminal && pr?.state === 'merged' && pr.mergeIssue ? { kind: pr.mergeIssue, url: validUrl } : undefined
   const pullUrl =
-    !terminal && pr && (pr.state === 'open' || pr.state === 'draft') && PULL_URL_PATTERN.test(pr.url)
-      ? pr.url
-      : undefined
+    !terminal && !pr?.mergeIssue && (pr?.state === 'open' || pr?.state === 'draft') ? validUrl : undefined
   const needsYou = needsYouKind ? needsYouLabel(needsYouKind, pullUrl, serverFlow) : undefined
-  const hasDeliveryEvidence =
-    Boolean(serverFlow.pullRequest || serverFlow.acceptance || serverFlow.review) ||
-    stages.some((s) => s === 'spec' || s === 'implement' || s === 'review' || s === 'handoff')
-
   let outcome: FactoryOutcome = 'unknown'
   if (completion === 'answered') outcome = 'answer'
-  else if (completion === 'merged' || completion === 'accepted' || hasDeliveryEvidence) outcome = 'delivery'
-  else if (stage === 'cancelled') outcome = 'unknown'
-  else if (serverFlow.workStatus === 'working' || serverFlow.workStatus === 'waiting') outcome = 'pending'
+  else if (completion === 'merged' || completion === 'accepted' || completion === 'delivered')
+    outcome = 'delivery'
+  else if (
+    !terminal &&
+    (serverFlow.workStatus === 'working' ||
+      serverFlow.workStatus === 'waiting' ||
+      serverFlow.workStatus === 'needs_you')
+  )
+    outcome = 'pending'
 
   return {
     outcome,
@@ -142,6 +149,7 @@ export function projectWarpFactory(serverFlow: FactoryProgress | null | undefine
       ? { reviewVerdict: serverFlow.review.verdict }
       : {}),
     ...(pullUrl ? { pullUrl } : {}),
+    ...(mergeIssue ? { mergeIssue } : {}),
     working: !terminal && !needsYouKind && serverFlow.workStatus === 'working',
     source: 'server',
   }
@@ -231,12 +239,17 @@ export function resolveFactoryHandoff(
   if (!pullUrl && (flow.pullRequest !== null || flow.review?.summary)) return null
   const reviewedId = flow.review?.currentCandidateReviewed ? flow.review.candidateId : null
   if (flow.review?.currentCandidateReviewed && !reviewedId) return null
-  if (reviewedId && flow.acceptance && reviewedId !== flow.acceptance.candidateId) return null
+  const candidates = [reviewedId, flow.acceptance?.candidateId, flow.approvalTarget?.candidateId].filter(
+    Boolean,
+  )
+  if (new Set(candidates).size > 1) return null
   return {
     ...target,
     kind,
     reviewVerdict,
-    candidateId: reviewedId ?? flow.acceptance?.candidateId ?? null,
+    candidateId: flow.approvalTarget?.candidateId ?? reviewedId ?? flow.acceptance?.candidateId ?? null,
+    ...(flow.approvalTarget ? { attemptId: flow.approvalTarget.attemptId } : {}),
+    ...(pullUrl ? { headSha: flow.review?.summary?.headSha ?? null } : {}),
     pullUrl: pullUrl ?? null,
     draft: flow.pullRequest?.state === 'draft',
   }
@@ -250,24 +263,65 @@ function matchesReviewTarget(binding: FactoryBinding, target: ReviewTarget) {
   )
 }
 
-// The same POST operation can merge repository code. Only explicit non-code
-// candidate kinds in the current evidence manifest authorize a plain Accept.
-export function resolveDeliverableBinding(
+function currentEvidenceBinding(
   handoff: Extract<FactoryHandoffAction, { kind: 'pr_review' }>,
   evidence: FactoryApprovalEvidence | null | undefined,
 ) {
-  if (handoff.pullUrl || !evidence) return null
+  if (!evidence) return null
   const { binding, manifest } = evidence
   if (
     !matchesReviewTarget(binding, handoff) ||
+    (handoff.attemptId !== undefined && binding.attemptId !== handoff.attemptId) ||
+    !binding.candidateId ||
     binding.candidateId !== manifest.candidateId ||
     manifest.artifacts.some((entry) => entry.candidateId !== binding.candidateId) ||
     evidence.evidence.some((entry) => entry.candidateId !== binding.candidateId) ||
     (handoff.candidateId !== null && binding.candidateId !== handoff.candidateId)
   )
     return null
-  const { kind } = manifest.candidate
-  return kind === 'report' || kind === 'deliverable' ? binding : null
+  return { ...binding, candidateId: binding.candidateId }
+}
+
+// An acceptance applies only to an explicitly reviewable report or file.
+export function resolveDeliverableBinding(
+  handoff: Extract<FactoryHandoffAction, { kind: 'pr_review' }>,
+  evidence: FactoryApprovalEvidence | null | undefined,
+) {
+  if (handoff.pullUrl || !evidence || evidence.mergeTarget) return null
+  const { kind } = evidence.manifest.candidate
+  return kind === 'report' || kind === 'deliverable' ? currentEvidenceBinding(handoff, evidence) : null
+}
+
+export function resolveMergeTarget(
+  handoff: Extract<FactoryHandoffAction, { kind: 'pr_review' }>,
+  evidence: FactoryApprovalEvidence | null,
+) {
+  if (!evidence) return null
+  const { mergeTarget: target, manifest } = evidence
+  if (!target || !handoff.pullUrl || handoff.draft || !handoff.candidateId) return null
+  const binding = currentEvidenceBinding(handoff, evidence)
+  const repository = manifest.candidate.repository
+    .trim()
+    .replace(/^https:\/\/github\.com\//i, '')
+    .replace(/\/$/, '')
+    .replace(/\.git$/i, '')
+  const path = target.url.split('/')
+  const repo = path.slice(3, 5).join('/')
+  if (
+    !binding ||
+    (manifest.candidate.kind !== undefined && manifest.candidate.kind !== 'repository') ||
+    target.url !== handoff.pullUrl ||
+    !PULL_URL_PATTERN.test(target.url) ||
+    repo.toLowerCase() !== repository.toLowerCase() ||
+    !/^[0-9a-f]{40}$/.test(target.sha) ||
+    target.sha !== manifest.candidate.sha ||
+    (handoff.headSha && handoff.headSha !== target.sha) ||
+    [...manifest.artifacts, ...evidence.evidence].some(
+      (entry) => entry.sha !== null && entry.sha !== target.sha,
+    )
+  )
+    return null
+  return { binding, target: { ...target, label: repo + '#' + path[6] } }
 }
 
 export function currentFactoryQuestions(questions: FactoryPendingQuestion[], target: ReviewTarget) {
@@ -285,7 +339,7 @@ export type BotDispatchedWork = {
   title: string
   statusLabel: string
   statusTone: WorkerRunTone
-  target: { kind: 'thread'; threadId: string } | { kind: 'run'; runId: string }
+  runId: string
   harness?: string | null
 }
 
@@ -311,50 +365,25 @@ function dispatchedStatus(
   return { statusLabel: t('Dispatched thread'), statusTone: 'neutral' }
 }
 
-export function projectBotDispatchedWork(chat: Chat): BotDispatchedWork[] {
-  // A Bot reply can finish while several of its dispatched threads continue.
-  // Use only server-identified dispatches in this turn, never prose citations.
+// A dispatch belongs to the reply that initiated it. A citation alone is not a dispatch.
+export function projectBotDispatchedWork(
+  item: Chat['items'][number],
+  sources: Chat['sources'],
+): BotDispatchedWork[] {
+  if (item.from !== 'coordinator') return []
   const works: BotDispatchedWork[] = []
   const ids = new Set<string>()
-  for (const item of chat.items.slice(chat.items.findLastIndex((item) => item.from === 'person') + 1)) {
-    if (item.from !== 'coordinator') continue
-    for (const id of item.threads ?? []) {
-      const runId = id.toLowerCase()
-      const src = chat.sources[id] ?? chat.sources[runId]
-      if (src?.kind !== 'run' || ids.has(runId)) continue
-      ids.add(runId)
-      works.push({
-        title: src.name.trim() || i18n.t('Work thread', { ns: 'shell' }),
-        harness: src.harness,
-        target: { kind: 'run', runId },
-        ...dispatchedStatus(src.status, src.outcome),
-      })
-    }
+  for (const id of item.threads ?? []) {
+    const runId = id.toLowerCase()
+    const src = sources[runId] ?? sources[id]
+    if (src?.kind !== 'run' || ids.has(runId)) continue
+    ids.add(runId)
+    works.push({
+      title: src.name.trim() || i18n.t('Work thread', { ns: 'shell' }),
+      harness: src.harness,
+      runId,
+      ...dispatchedStatus(src.status, src.outcome),
+    })
   }
-  if (works.length) return works
-  const turn = chat.factoryFlow
-  const threadId = turn?.threadId?.trim()
-  if (!turn || !threadId) return []
-  const flow = projectWarpFactory(turn)
-  if (!flow.stage) return []
-  const title = turn.issueTitle?.trim() || i18n.t('Work thread', { ns: 'shell' })
-  let statusLabel: string
-  let statusTone: WorkerRunTone
-  if (flow.needsYou) {
-    statusLabel = flow.needsYou
-    statusTone = flow.needsYouKind === 'failed' ? 'destructive' : 'attention'
-  } else if (flow.completion) {
-    statusLabel = factoryCompletionLabel(flow.completion)
-    statusTone = 'success'
-  } else if (flow.stage === 'cancelled') {
-    statusLabel = factoryStageLabel('cancelled')
-    statusTone = 'muted'
-  } else if (flow.working) {
-    statusLabel = i18n.t('In progress', { ns: 'factory' })
-    statusTone = 'working'
-  } else {
-    statusLabel = factoryStageLabel(flow.stage)
-    statusTone = 'neutral'
-  }
-  return [{ title, statusLabel, statusTone, target: { kind: 'thread', threadId } }]
+  return works
 }

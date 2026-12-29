@@ -28,6 +28,18 @@ const instructionsPath = (workspaceId: string, environmentId: string) =>
   '/instructions'
 
 export const workspaceApi = {
+  async threadTitles(ids: string[], signal?: AbortSignal) {
+    const labels = z.array(z.object({ threadId: z.uuid(), title: z.string() }))
+    const titles = new Map<string, string>()
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = ids.slice(i, i + 100)
+      const result = await rpc(labels, 'task-runs.readThreadTitles', [batch], signal)
+      for (const row of result) if (batch.includes(row.threadId)) titles.set(row.threadId, row.title)
+    }
+    return Object.fromEntries(titles)
+  },
+  threadTurnChanges: (threadId: string, turnRunId: string, signal?: AbortSignal) =>
+    rpc(ws.threadChangesResult, 'agents.getThreadTurnChanges', [null, threadId, turnRunId], signal),
   threadChanges: (threadId: string, signal?: AbortSignal) =>
     rpc(ws.threadChangesResult, 'agents.getThreadChanges', [null, threadId], signal),
   threadMachineDetail: (runId: string, signal?: AbortSignal) =>

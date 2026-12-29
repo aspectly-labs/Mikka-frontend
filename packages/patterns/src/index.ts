@@ -18,7 +18,6 @@ export {
   computeProgressFraction,
   type FeedbackTone,
 } from './FeedbackPatterns'
-export { CodeBlock, type CodeBlockProps } from './CodeBlock'
 export { AgentBrandMark, type AgentBrandMarkProps, type ProviderBrand } from './ProviderMark'
 export { MessageActions, type MessageActionsProps } from './MessageActions'
 export {

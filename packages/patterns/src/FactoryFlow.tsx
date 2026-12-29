@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
 import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage } from '@mikka/client'
 import { WorkerMark } from './WorkerMark'
-import { AgentBrandMark } from './ProviderMark'
+import { AgentBrandMark, agentLabel, type ProviderBrand } from './ProviderMark'
 import { Check, ChevronRight, CircleAlert, Clock, ExternalLink, X } from 'lucide-react'
 import {
   factoryStageLabel,
@@ -12,6 +12,33 @@ import {
   type FactoryProjection,
   type FactoryStageState,
 } from './FactoryProjection'
+
+export function MergeIssueNotice({ flow }: { flow: FactoryProjection }) {
+  const { t } = useTranslation('factory')
+  const issue = flow.mergeIssue
+  if (!issue) return null
+  return (
+    <div role="status" data-slot="merge-issue" className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-status-attention">
+        {issue.kind === 'different_head'
+          ? t('GitHub merged a different commit from the one reviewed.')
+          : t('The PR was merged, but GitHub did not confirm which commit was included.')}
+      </span>
+      {issue.url && (
+        <a
+          href={issue.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-xs underline underline-offset-4"
+        >
+          <AgentBrandMark brand="github" />
+          {t('View merged PR')}
+          <ExternalLink aria-hidden="true" />
+        </a>
+      )}
+    </div>
+  )
+}
 
 function StageIcon({ state, stage }: { state: FactoryStageState; stage: FactoryStage }) {
   if (state === 'active' && stage !== 'handoff') return <WorkerMark role={stage} working />
@@ -117,19 +144,21 @@ export function useFactoryActivity(scope: string, flow: FactoryFlowData | null) 
 }
 
 export function ThreadHeader({
-  workspaceName,
+  contextName,
   threadName,
+  executor,
   flow,
   trailing,
 }: {
-  workspaceName?: string | null
+  contextName?: string | null
   threadName?: string | null
+  executor?: ProviderBrand
   flow: FactoryProjection
   trailing?: ReactNode
 }) {
   const { t } = useTranslation(['factory', 'shell'])
   const title = threadName?.trim() || t('Thread')
-  const workspace = workspaceName?.trim()
+  const context = contextName?.trim()
   return (
     <header
       data-slot="thread-header"
@@ -142,10 +171,14 @@ export function ThreadHeader({
         aria-label={t('Threads', { ns: 'shell' })}
         className="flex min-w-0 flex-1 items-center gap-1.5 text-sm"
       >
-        {workspace && (
+        {context && (
           <>
-            <span className="hidden shrink-0 text-muted-foreground sm:inline" dir="auto">
-              {workspace}
+            <span
+              className="hidden max-w-1/3 truncate text-muted-foreground sm:inline"
+              title={context}
+              dir="auto"
+            >
+              {context}
             </span>
             <span aria-hidden="true" className="hidden shrink-0 text-muted-foreground sm:inline-flex">
               <ChevronRight />
@@ -156,6 +189,11 @@ export function ThreadHeader({
         <span aria-hidden="true" className="inline-flex shrink-0 text-muted-foreground">
           <ChevronRight />
         </span>
+        {executor && executor !== 'neutral' && (
+          <span className="inline-flex shrink-0" title={agentLabel(executor)}>
+            <AgentBrandMark brand={executor} />
+          </span>
+        )}
         <span className="min-w-0 truncate font-medium text-foreground" dir="auto" title={title}>
           {title}
         </span>

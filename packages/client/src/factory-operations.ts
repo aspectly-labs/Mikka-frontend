@@ -65,6 +65,7 @@ export type FactoryEvidenceArtifact = Infer<typeof factoryEvidenceArtifact>
 export const factoryApprovalEvidence = o({
   binding: factoryBinding,
   evidenceDigest: str,
+  mergeTarget: opt(o({ url: str, sha: str, status: en(['ready', 'merging']) })),
   manifest: o({
     candidateId: uuid,
     candidate: o({
@@ -96,25 +97,21 @@ export const factoryApprovalEvidence = o({
 })
 export type FactoryApprovalEvidence = Infer<typeof factoryApprovalEvidence>
 
-export type FactoryPublicationAction = 'deploy_preview' | 'deploy_production' | 'merge' | 'activate_skill'
-
-export type FactoryApprovalOperation = 'accept' | 'approve' | 'reject' | 'revoke' | 'publish' | 'reconcile'
+type CandidateDecision = { binding: FactoryBinding; eventId: string }
+type SkillDecision = {
+  binding: FactoryRevisionBinding
+  eventId: string
+  action: 'activate_skill'
+  target: 'mikka-builtin:run-report'
+  targetEnvironment: 'preview' | 'production'
+}
 
 export type FactoryApprovalInputMap = {
-  accept: {
-    binding: FactoryBinding
-    eventId: string
-  }
-  approve: {
-    binding: FactoryRevisionBinding
-    eventId: string
+  accept: CandidateDecision
+  merge: CandidateDecision
+  check_merge: CandidateDecision
+  approve: SkillDecision & {
     candidate: { sha: string; repository: string; environment: string; scope: string }
-    action: FactoryPublicationAction
-    target: string
-    targetEnvironment: string
-    expiresAt?: string
-    evidenceDigest?: string
-    evidenceReadId?: string
   }
   reject: {
     binding: FactoryRevisionBinding
@@ -123,37 +120,17 @@ export type FactoryApprovalInputMap = {
     note?: string
     failedEvidence?: string[]
   }
-  revoke: {
-    binding: FactoryRevisionBinding
-    eventId: string
-    approvalId: string
-  }
-  publish: {
-    binding: FactoryRevisionBinding
-    eventId: string
-    approvalId: string
-    action: FactoryPublicationAction
-    target: string
-    targetEnvironment: string
-  }
-  reconcile: {
-    binding: FactoryRevisionBinding
-    eventId: string
-    approvalId: string
-    publicationId: string
-    action: FactoryPublicationAction
-    target: string
-    targetEnvironment: string
-  }
+  reconcile: SkillDecision & { approvalId: string; publicationId: string }
 }
 
+export type FactoryApprovalOperation = keyof FactoryApprovalInputMap
 export type FactoryApprovalInput<Op extends FactoryApprovalOperation = FactoryApprovalOperation> =
   FactoryApprovalInputMap[Op]
 
 const publicationAdapterReceipt = o({
   reference: str,
   verifiedTarget: o({
-    kind: en(['local-artifact', 'preview-deployment', 'production-deployment', 'merge', 'skill-activation']),
+    kind: lit('skill-activation'),
     operationId: str,
     target: str,
     environment: str,
@@ -164,26 +141,33 @@ const publicationAdapterReceipt = o({
   }),
 })
 
-export const factoryApprovalResult = union([
-  o({ status: lit('accepted'), acceptanceId: uuid, binding: factoryBinding }),
+const activationResult = o({
+  publicationId: uuid,
+  binding: factoryBinding,
+  receipt: publicationAdapterReceipt,
+})
+
+const mergeReceipt = union([
   o({ status: lit('merged'), mergeId: uuid, pullRequestUrl: str, binding: factoryBinding }),
   o({ status: lit('merging'), mergeId: uuid, pullRequestUrl: str }),
-  o({ rejectionId: uuid, binding: factoryBinding, repairBudgetExhausted: opt(bool) }),
-  o({ approvalId: uuid, revoked: bool }),
-  o({
-    publicationId: uuid,
-    binding: factoryBinding,
-    receipt: publicationAdapterReceipt,
-    approvalId: opt(uuid),
-  }),
-  o({
-    publicationId: uuid,
-    status: en(['pending', 'uncertain', 'failed']),
-    nextOperation: nul(lit('reconcile')),
-    error: opt(str),
-  }),
 ])
-export type FactoryApprovalResult = Infer<typeof factoryApprovalResult>
+
+const approvalSchemas = {
+  accept: o({ status: lit('accepted'), acceptanceId: uuid, binding: factoryBinding }),
+  merge: mergeReceipt,
+  check_merge: mergeReceipt,
+  reject: o({ rejectionId: uuid, binding: factoryBinding, repairBudgetExhausted: opt(bool) }),
+  approve: extend(activationResult, { approvalId: uuid }),
+  reconcile: activationResult,
+} satisfies Record<FactoryApprovalOperation, unknown>
+
+export type FactoryApprovalResult<Op extends FactoryApprovalOperation = FactoryApprovalOperation> = Infer<
+  (typeof approvalSchemas)[Op]
+>
+
+export const factoryApprovalResults: {
+  [Op in FactoryApprovalOperation]: { parse(input: unknown): FactoryApprovalResult<Op> }
+} = approvalSchemas
 
 // 5. Execution Questions (`POST /api/factory/questions/:questionId` & `GET /api/factory/questions`)
 export const factoryQuestionKind = en(['context', 'decision', 'external'])

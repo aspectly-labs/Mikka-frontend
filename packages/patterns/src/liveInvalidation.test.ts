@@ -44,15 +44,13 @@ it('refreshes linked Bot Chat dispatches without requiring another chat message'
   const other = ['scope', 'chat', 'bot-b']
   client.setQueryData(other, { sources: {}, artifacts: {} })
   for (const [kind, id] of [
-    ['factory_task', 'task'],
     ['factory_issue', 'issue'],
     ['run', 'execution'],
     ['thread', 'thread'],
   ] as const) {
     client.setQueryData(key, {
-      sources: { execution: { kind: 'run' } },
+      sources: { execution: { kind: 'run', issue: { id: 'issue' } }, thread: { kind: 'run' } },
       artifacts: {},
-      factoryFlow: { taskId: 'task', issueId: 'issue', threadId: 'thread' },
     })
     await refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind, id }])
     expect(client.getQueryState(key)?.isInvalidated).toBe(true)

@@ -133,7 +133,6 @@ export type {
 } from './settings'
 export {
   prepend,
-  threadMessages,
   type Detail,
   type Position,
   type Cursor,
@@ -141,10 +140,11 @@ export {
   type ThreadRow,
   type ReportedDelivery,
 } from './thread'
+export { threadMessages, type MessageTextPart } from './thread-messages'
 export type * from './contracts'
 export { send, follow, pendingTurn, type Submission } from './stream'
 export { ApiError, isUpgradeRequired } from './error'
-export { describeError } from './errors'
+export { describeError, isContractMismatch } from './errors'
 export { watchWorkspace, type Connection } from './live'
 export { isValidHeadSha, threadModels } from './core-api'
 

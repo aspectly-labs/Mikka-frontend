@@ -27,10 +27,14 @@ export function factoryForEnvironment(factories: Bot[], environmentId?: string, 
   return matches.length === 1 ? matches[0] : matches.find((f) => f.id === preferred)
 }
 
-type NewThreadProps = StartProps & { factories: Bot[]; createFactory: () => void }
+type NewThreadProps = StartProps & {
+  factories: Bot[]
+  createFactory: () => void
+  onCreated: (threadId: string) => void
+}
 
 function useNewThreadDraft(props: NewThreadProps) {
-  const { scope, editor, activeFactory, environments } = props
+  const { scope, editor, activeFactory } = props
   const { draft, update } = editor
   const target = draftTarget(draft, activeFactory)
   const factory = target.botId
@@ -40,15 +44,8 @@ function useNewThreadDraft(props: NewThreadProps) {
   const effectiveEnvId =
     target.environmentId ?? (target.botId ? undefined : (factory?.environmentId ?? undefined))
   const stale = !!target.botId && (!factory || (factory.environmentId ?? undefined) !== effectiveEnvId)
-  const effectiveEnv = environments.find((env) => env.id === effectiveEnvId)
-  const effectiveRepoKey =
-    draft.repositoryKey && effectiveEnv?.repositoryKeys.includes(draft.repositoryKey)
-      ? draft.repositoryKey
-      : undefined
   const effectiveDraft: Draft =
-    effectiveEnvId === draft.environmentId && effectiveRepoKey === draft.repositoryKey
-      ? draft
-      : { ...draft, environmentId: effectiveEnvId, repositoryKey: effectiveRepoKey }
+    effectiveEnvId === draft.environmentId ? draft : { ...draft, environmentId: effectiveEnvId }
   const online = useComposerOnline()
   const client = useQueryClient()
   const mutationKey = [scope, 'startThread']
@@ -94,7 +91,6 @@ function useNewThreadDraft(props: NewThreadProps) {
     factory,
     botId,
     effectiveEnvId,
-    effectiveRepoKey,
     stale,
     change,
     client,
@@ -115,7 +111,6 @@ export function NewThread(props: NewThreadProps) {
     factory,
     botId,
     effectiveEnvId,
-    effectiveRepoKey,
     stale,
     change,
     client,
@@ -137,15 +132,15 @@ export function NewThread(props: NewThreadProps) {
       botId,
       environmentId: effectiveEnvId,
       machine: choices.deviceId
-        ? { kind: 'device', deviceId: choices.deviceId, agentId: draft.agentId }
+        ? { kind: 'device', deviceId: choices.deviceId, agentId: choices.agentId }
         : { kind: 'cloud' },
-      repositoryKey: effectiveRepoKey,
+      repositoryKey: draft.repositoryKey,
       model: draft.model,
     }
     update({ submissionId: input.requestId, pendingStart: input })
     launch.mutate(
       { input, replay: !!draft.pendingStart },
-      { onSuccess: ({ threadId }) => open('thread:' + threadId) },
+      { onSuccess: ({ threadId }) => props.onCreated(threadId) },
     )
   }
   return (
@@ -188,7 +183,7 @@ export function NewThread(props: NewThreadProps) {
           <div className="flex flex-wrap items-center justify-center gap-x-2 text-xs text-muted-foreground">
             <span>{t('Answers and files appear directly in this thread.')}</span>
             <Button variant="ghost" onClick={() => open('bot:' + factory.id)}>
-              {t('Start a PR task in Bot Chat')}
+              {t('Start a PR task in Factory chat')}
             </Button>
           </div>
         )}

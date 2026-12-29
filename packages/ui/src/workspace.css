@@ -1,6 +1,10 @@
 @import './theme.css';
 @source './';
 @source '../../patterns/src';
+@source not '../../patterns/src/**/*.test.ts';
+@source not '../../patterns/src/**/*.test.tsx';
+@source not './**/*.test.tsx';
+@source '../../patterns/node_modules/streamdown/dist/*.js';
 @layer base {
   * {
     @apply border-border;
@@ -319,44 +323,55 @@
   }
 }
 
+[data-slot='message-scroller'] {
+  @apply relative flex flex-1 flex-col min-h-0;
+}
+[data-slot='message-viewport'] {
+  @apply min-h-0 flex-1 overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset;
+}
+[data-slot='message-viewport'][data-pending-scroll] {
+  visibility: hidden;
+}
+[data-slot='message-list'] > [data-message-id] + [data-message-id] {
+  @apply mt-4;
+}
+[data-slot='message-list'] > [data-message-id]:empty {
+  display: none;
+}
+/* AI Elements registry selectors (MIT, notices/LICENSE.shadcn.md). */
+[data-slot='message'][data-align='end'] {
+  @apply flex-row-reverse;
+}
+[data-slot='bubble'] {
+  max-width: 80%;
+}
+[data-slot='bubble'][data-align='end'],
+[data-slot='bubble'][data-align='end'] > [data-slot='bubble-content'] {
+  @apply self-end;
+}
+[data-slot='bubble'][data-variant='muted'] > [data-slot='bubble-content'] {
+  @apply bg-muted;
+}
+[data-slot='trace-line'][data-status='error'] {
+  @apply text-destructive;
+}
+[data-slot='trace-line'][data-status='pending'] {
+  @apply opacity-60;
+}
+[data-slot='trace-icon'] svg {
+  @apply pointer-events-none size-4;
+}
 .message,
 .message-user {
   font-family: var(--mikka-chat-font);
 }
 @layer components {
   .message {
-    @apply leading-7 text-base wrap-anywhere;
+    @apply text-sm leading-6 wrap-anywhere;
   }
 }
 .settings-shell[data-narrow] {
   @apply flex-col;
-}
-.message :is(ul, ol) {
-  @apply list-outside pl-6;
-}
-.message ul {
-  @apply list-disc;
-}
-.message ol {
-  @apply list-decimal;
-}
-.message a {
-  @apply underline text-primary;
-}
-.message :is(h1, h2, h3, h4) {
-  @apply font-semibold text-lg;
-}
-.message > * + * {
-  @apply mt-3;
-}
-.message pre {
-  @apply rounded-xl bg-muted overflow-auto p-4;
-}
-.message code {
-  @apply bg-muted rounded-sm px-1 text-sm;
-}
-.message blockquote {
-  @apply pl-3 border-l-2 text-muted-foreground;
 }
 .capy-scroll,
 .capy-scroll-x {
@@ -496,14 +511,6 @@
   }
 }
 
-.thread-scroll-bottom .btn {
-  @apply size-8 min-h-8 rounded-full border border-border bg-background p-0 text-muted-foreground shadow-sm hover:text-foreground;
-}
-@media (pointer: coarse) {
-  .thread-scroll-bottom .btn {
-    @apply size-11 min-h-11;
-  }
-}
 [data-slot='thread-header'] nav svg.lucide,
 .thread-header-pr svg.lucide {
   @apply size-3.5;
@@ -520,10 +527,10 @@
 .copyable {
   position: relative;
 }
-.copyable:not(.code-block, .tool-payload) {
+.copyable:not(.tool-payload) {
   @apply flex items-start gap-2;
 }
-.copyable:not(.code-block, .tool-payload) > .copy {
+.copyable:not(.tool-payload) > .copy {
   flex: none;
   order: 1;
 }
@@ -531,10 +538,10 @@
   @apply inline-flex items-center gap-1.5;
 }
 @media (hover: hover) {
-  .copyable:not(.code-block, .tool-payload) {
+  .copyable:not(.tool-payload) {
     display: block;
   }
-  .copyable:not(.code-block, .tool-payload) > .copy {
+  .copyable:not(.tool-payload) > .copy {
     position: absolute;
     inset-block-start: 0.5rem;
     inset-inline-end: 0.5rem;
@@ -550,40 +557,8 @@
   }
 }
 
-.code-block {
-  @apply overflow-hidden rounded-xl border border-border/75 bg-muted/40;
-}
-.code-block-header {
-  @apply flex items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-3 py-1 text-xs text-muted-foreground;
-  min-height: 2rem;
-}
-@media (hover: hover) {
-  .code-block .copy [data-slot='button'] {
-    opacity: 0.65;
-  }
-}
-@media (pointer: fine) {
-  .code-block-header .btn[data-variant='icon'] {
-    @apply min-h-0 size-7 rounded-md;
-  }
-  .code-block-header .btn[data-variant='icon'] svg {
-    @apply size-3.5;
-  }
-}
-.code-block pre {
-  @apply m-0 overflow-x-auto overflow-y-hidden rounded-none bg-transparent p-0 text-xs leading-6;
-}
-.code-block pre > :is(code, .code-block-plain) {
-  @apply px-3 py-3;
-}
-.code-block pre code {
-  @apply bg-transparent text-xs;
-}
-.code-block pre > .code-block-plain code {
-  @apply p-0;
-}
-.trace-panel {
-  @apply rounded-lg border bg-card px-2.5 py-1.5 text-xs text-muted-foreground;
+[data-streamdown='code-block-actions'] .btn[data-variant='icon'] {
+  @apply size-7 min-h-0;
 }
 .factory-handoff,
 [data-slot='factory-handoff'] {
@@ -1298,7 +1273,10 @@
 }
 .inbox-foot-actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
   align-items: center;
   gap: 0.375rem;
   margin-left: auto;
@@ -1754,73 +1732,8 @@
   -webkit-app-region: no-drag;
 }
 
-.code-block-lang {
-  @apply text-xs text-muted-foreground;
-}
-.code-block-plain {
-  display: block;
-  min-width: max-content;
-}
-.code-block-lines {
-  display: flex;
-  flex-direction: column;
-  min-width: max-content;
-}
-.code-line {
-  display: grid;
-  grid-template-columns: 2rem 1fr;
-  gap: 1rem;
-}
-.code-line-number {
-  @apply select-none tabular-nums text-right text-muted-foreground opacity-45;
-}
-.code-line-number::before {
-  content: attr(data-number);
-}
-.code-line-content {
-  white-space: pre;
-  min-height: 1.5rem;
-}
-.code-line-plain {
-  display: block;
-  white-space: pre;
-  min-height: 1.5rem;
-}
-.code-tok[data-token='com'] {
-  @apply text-code-com;
-}
-.code-tok[data-token='str'] {
-  @apply text-code-str;
-}
-.code-tok[data-token='kw'] {
-  @apply text-code-kw;
-}
-.code-tok[data-token='num'] {
-  @apply text-code-num;
-}
-.code-tok[data-token='lit'] {
-  @apply text-code-lit;
-}
-.code-tok[data-token='fn'] {
-  @apply text-code-fn;
-}
-.code-tok[data-token='key'] {
-  @apply text-code-key;
-}
-.code-tok[data-token='var'] {
-  @apply text-code-var;
-}
-
 .message-actions {
-  margin-left: -0.375rem;
-}
-@media (hover: hover) {
-  .message-turn:not(:hover):not(:focus-within) .message-actions:not([data-copied]):not([data-failed]) {
-    opacity: 0;
-  }
-  .message-actions {
-    transition: opacity 150ms ease;
-  }
+  @apply -ml-1.5 text-muted-foreground;
 }
 @media (pointer: fine) {
   .message-actions .btn[data-variant='icon'],
@@ -2102,9 +2015,6 @@
 }
 .tool-kind-icon {
   opacity: 0.65;
-}
-.tool-row-header[data-status='completed'] .tool-row-name {
-  @apply text-foreground/90;
 }
 .json-token[data-token='key'] {
   @apply font-medium text-foreground;

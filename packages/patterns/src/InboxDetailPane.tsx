@@ -12,7 +12,7 @@ import {
   resolveFactoryHandoff,
   reviewVerdictLabels,
 } from './FactoryProjection'
-import type { DecisionScope, OnReviewed } from './FactoryHandoffCards'
+import type { DecisionScope, OnReviewed } from './factoryDecision'
 import { InboxActionBar, InboxSecondaryControls } from './InboxActions'
 import {
   InboxDetailHeader,

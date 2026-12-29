@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { Suspense, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { isDesktop, type Account, type Bot } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
@@ -13,6 +13,8 @@ import { SEED_DRAFT, type Drafts, type TabState, type WorkspaceController } from
 import { SidebarToggle } from './SidebarHeader'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
 import { isWorkAreaAccessDenied } from './workAreaModel'
+
+const RenameFactory = lazy(() => import('./RenameFactory'))
 
 export function WorkspaceConversation({
   visible,
@@ -150,6 +152,7 @@ export function WorkspaceHeader({
 }
 
 export function WorkspaceModals({
+  account,
   scope,
   preferences,
   tabState,
@@ -161,6 +164,7 @@ export function WorkspaceModals({
   tabState: TabState
   ctrl: WorkspaceController
   nav: ReactNode
+  account: Account
 }) {
   const { t } = useTranslation('shell')
   const navigate = useNavigate()
@@ -181,7 +185,7 @@ export function WorkspaceModals({
         <CommandPalette
           workspace={ctrl.workspace}
           scope={scope}
-          bots={ctrl.list}
+          bots={ctrl.factories}
           tabs={ctrl.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
           shortcuts={ctrl.shortcuts}
           dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
@@ -199,6 +203,17 @@ export function WorkspaceModals({
         <Modal closeLabel={t('Close')} title={t('Workspace navigation')} side="left" close={ctrl.close}>
           {nav}
         </Modal>
+      )}
+      {ctrl.modal === 'factoryName' && ctrl.activeFactoryBot && (
+        <Suspense fallback={null}>
+          <RenameFactory
+            key={ctrl.activeFactoryBot.id}
+            scope={scope}
+            workspace={account.workspace}
+            factory={ctrl.activeFactoryBot}
+            close={ctrl.close}
+          />
+        </Suspense>
       )}
       {ctrl.modal === 'workspace' && (
         <Modal closeLabel={t('Close')} title={t('Create workspace')} close={ctrl.close}>

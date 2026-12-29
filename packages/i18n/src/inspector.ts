@@ -1,14 +1,10 @@
 export const inspector = {
-  'The recorded document version is unavailable.': '这一步记录的文档版本暂时不可用。',
-  'Version recorded by this step': '该步骤当时使用的版本',
-  'Diff too large. View in PR.': '代码变更过大，请在 PR 中查看完整 Diff',
-  'Checkpoint too large. Open the PR in Overview.':
-    '当前检查点超出单页预览上限，可在「总览」标签页打开关联 PR 查看。',
+  'The recorded document version is unavailable.': '记录的文档版本暂时不可用。',
+  'Recorded version': '当时的版本',
   'Loading changes…': '正在读取代码变更…',
-  'No code changes in this thread': '当前线程暂无代码变更',
+  'Only the thread owner can view workspace changes.': '只有线程所有者可以查看工作区变更。',
   'Diff snippet': '变更片段',
   'No checkpoint changes': '当前检查点暂无变更',
-  'Diff snippets from messages': '消息中的变更片段',
   'Code excerpts': '代码片段',
   'Only lines from the diff are shown.': '仅显示变更中包含的代码行',
   'Lines omitted ({{count, number}})': '已省略 {{count, number}} 行',

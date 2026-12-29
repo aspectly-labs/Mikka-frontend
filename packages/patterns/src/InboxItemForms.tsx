@@ -5,7 +5,8 @@ import type { Account, FactoryPendingQuestion } from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
 import { Notice } from './controls'
 import { preventRepeatedEnter, selectAnswer, selectedAnswerText } from './decisionHelpers'
-import { useFactoryAnswer, type DecisionScope } from './FactoryHandoffCards'
+import { useFactoryAnswer } from './FactoryHandoffCards'
+import type { DecisionScope } from './factoryDecision'
 import { formatQuestionAnswerSubmission } from './FactoryProjection'
 
 export type QuestionKeyboardHandle = {

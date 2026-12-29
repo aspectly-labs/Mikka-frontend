@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { UserWorkStatus } from '@mikka/client'
 import { Button, DropdownMenu, KbdGroup } from '@mikka/ui'
-import { Bot as BotIcon, ChevronDown, Command, Inbox, PanelLeft, Plus, Search } from 'lucide-react'
+import { MessageCircle, ChevronDown, Command, Inbox, PanelLeft, Pencil, Plus, Search } from 'lucide-react'
 import { Icon } from './controls'
 import { shortcutHint } from './usePersonalPreferences'
 import type { WorkspaceController } from './useWorkspaceController'
@@ -37,7 +37,7 @@ function factoryItems(ctrl: WorkspaceController): MenuItems {
           },
           items: [
             { id: 'all', label: t('Home') },
-            ...ctrl.list.map((bot) => {
+            ...ctrl.factories.map((bot) => {
               const envName = ctrl.envs.find((e) => e.id === bot.environmentId)?.name
               return {
                 id: bot.id,
@@ -56,6 +56,16 @@ function factoryItems(ctrl: WorkspaceController): MenuItems {
       ],
     },
     { kind: 'separator', id: 'sep-factory' },
+    ...(ctrl.activeFactoryBot
+      ? [
+          {
+            id: 'rename-factory',
+            icon: <Pencil />,
+            label: t('Rename factory'),
+            action: () => ctrl.setModal('factoryName'),
+          },
+        ]
+      : []),
     { id: 'new-factory', icon: <Plus />, label: t('New factory'), action: () => ctrl.setModal('bot') },
   ]
 }
@@ -147,7 +157,9 @@ function InboxNavRow({ ctrl, pending }: { ctrl: WorkspaceController; pending: nu
 export function SidebarHeader({ ctrl, pending }: { ctrl: WorkspaceController; pending: number }) {
   const { t } = useTranslation('shell')
   const factoryBot = ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryBot
-  const activeContextLabel = factoryBot ? factoryBot.name : t('Home')
+  const activeContextLabel = ctrl.factoryResolving
+    ? t('Loading…', { ns: 'common' })
+    : (factoryBot?.name ?? t('Home'))
   const isBotChatActive =
     !!factoryBot &&
     (ctrl.active === 'bot:' + factoryBot.id || (ctrl.active === 'home' && factoryBot.id === ctrl.homeBot?.id))
@@ -178,8 +190,8 @@ export function SidebarHeader({ ctrl, pending }: { ctrl: WorkspaceController; pe
             aria-current={isBotChatActive ? 'page' : undefined}
             onClick={() => void ctrl.select('bot:' + factoryBot.id)}
           >
-            <BotIcon aria-hidden="true" />
-            <span className="truncate">{t('Bot Chat')}</span>
+            <MessageCircle aria-hidden="true" />
+            <span className="truncate">{t('Factory chat')}</span>
           </Button>
         )}
         <InboxNavRow ctrl={ctrl} pending={pending} />

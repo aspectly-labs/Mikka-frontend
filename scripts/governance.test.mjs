@@ -57,6 +57,7 @@ test('R03 rejects oversized production assets even when split across chunks', ()
       mkdirSync(output, { recursive: true })
       writeFileSync(join(output, 'index.css'), 'body {}')
       writeFileSync(join(output, 'index.js'), 'export {}')
+      writeFileSync(join(output, 'index.html'), '<script type="module" src="/index.js"></script>')
     }
     expect(check).not.toThrow()
     writeFileSync(
@@ -77,6 +78,21 @@ test('R03 rejects oversized production assets even when split across chunks', ()
     expect(check).not.toThrow()
     writeFileSync(join(dist, 'two.js'), data)
     expect(check).toThrow(/js budget exceeded/)
+    rmSync(join(dist, 'two.js'))
+
+    const web = join(cwd, 'apps/web/dist')
+    const entry = '<script type="module" src="/index.js"></script>'
+    const parts = Array.from({ length: 5 }, (_, i) => 'part-' + i + '.js')
+    for (const file of parts) writeFileSync(join(web, file), data)
+    expect(check).not.toThrow()
+    writeFileSync(
+      join(web, 'index.html'),
+      entry + parts.map((file) => '<link rel="modulepreload" href="/' + file + '">').join(''),
+    )
+    expect(check).toThrow(/startup js budget exceeded/)
+    writeFileSync(join(web, 'index.html'), entry)
+    for (const i of [1, 2, 3, 4]) writeFileSync(join(web, 'response-' + i + '.js'), data)
+    expect(check).toThrow(/js budget exceeded/)
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }
@@ -92,6 +108,7 @@ test('R03 enforces lazy FactoryBlueprintView JS/CSS budgets independently of cor
       mkdirSync(output, { recursive: true })
       writeFileSync(join(output, 'index.css'), 'body {}')
       writeFileSync(join(output, 'index.js'), 'export {}')
+      writeFileSync(join(output, 'index.html'), '<script type="module" src="/index.js"></script>')
     }
     // Valid lazy Blueprint chunks pass without inflating core budgets
     writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), 'export const ok = 1;')
@@ -112,7 +129,7 @@ test('R03 enforces lazy FactoryBlueprintView JS/CSS budgets independently of cor
     writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), bigJs)
     expect(check).toThrow(/blueprint js budget exceeded/)
 
-    // Restore valid Blueprint JS and exceed the combined core web CSS limit (28,000 gzip bytes).
+    // Restore valid Blueprint JS and exceed the combined core web CSS limit (29,000 gzip bytes).
     writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), 'export const ok = 1;')
     const coreCssChunk = Array.from({ length: 7600 }, (_, i) => '.style' + i + '{}').join('\n')
     writeFileSync(join(webDist, 'extra.css'), coreCssChunk)

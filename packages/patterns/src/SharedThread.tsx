@@ -48,6 +48,7 @@ export default function SharedThread({ token }: { token: string }) {
             <section className="border-t pt-5">
               <MessageRenderer
                 item={{ from: 'coordinator', text: data.lastReply, tools: [] }}
+                showIdentity
                 name={
                   data.lastReplyAt
                     ? t('Latest reply excerpt · {{time}}', {

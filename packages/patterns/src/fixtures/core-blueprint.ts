@@ -20,7 +20,7 @@ export const coreBlueprint: FactoryBlueprint = {
       to: [
         {
           to: 'completed',
-          when: 'Question answered directly without code changes',
+          when: 'If the question can be answered immediately',
           rule: {
             outcomeIn: ['answer'],
             directAnswer: true,
@@ -28,14 +28,14 @@ export const coreBlueprint: FactoryBlueprint = {
         },
         {
           to: 'implement',
-          when: 'Answer needs research or a tool',
+          when: 'If the answer needs research or a tool',
           rule: {
             outcomeIn: ['answer'],
           },
         },
         {
           to: 'implement',
-          when: 'Direct request needs no plan',
+          when: 'If the work can start without a plan',
           rule: {
             outcomeNotIn: ['answer'],
             needsSpec: false,
@@ -43,7 +43,7 @@ export const coreBlueprint: FactoryBlueprint = {
         },
         {
           to: 'spec',
-          when: 'Engineering work requires a plan',
+          when: 'If the work requires a plan',
         },
       ],
     },
@@ -59,7 +59,7 @@ export const coreBlueprint: FactoryBlueprint = {
       to: [
         {
           to: 'implement',
-          when: 'Specification approved and ready to implement',
+          when: 'Once the owner approves the plan',
         },
       ],
     },
@@ -73,14 +73,14 @@ export const coreBlueprint: FactoryBlueprint = {
       to: [
         {
           to: 'completed',
-          when: 'Answer is ready to send',
+          when: 'When the answer is ready to send',
           rule: {
             outcomeIn: ['answer'],
           },
         },
         {
           to: 'completed',
-          when: 'Requested files delivered directly in the thread',
+          when: 'If the files can be delivered directly in the thread',
           rule: {
             outcomeIn: ['deliverable'],
             directDelivery: true,
@@ -88,7 +88,7 @@ export const coreBlueprint: FactoryBlueprint = {
         },
         {
           to: 'handoff',
-          when: 'Repair after an earlier independent review goes straight to handoff',
+          when: 'If this task has already had its independent review',
           rule: {
             outcomeNotIn: ['answer'],
             reviewed: true,
@@ -96,7 +96,7 @@ export const coreBlueprint: FactoryBlueprint = {
         },
         {
           to: 'review',
-          when: 'Candidate ready for independent review',
+          when: 'If the candidate needs its first independent review',
           rule: {
             outcomeNotIn: ['answer'],
             reviewed: false,
@@ -115,14 +115,14 @@ export const coreBlueprint: FactoryBlueprint = {
       to: [
         {
           to: 'implement',
-          when: 'Independent review requested changes',
+          when: 'If the reviewer requests changes',
           rule: {
             repair: true,
           },
         },
         {
           to: 'handoff',
-          when: 'Independent review completed and ready for human handoff',
+          when: 'When the review is ready for the owner',
         },
       ],
     },
@@ -131,20 +131,20 @@ export const coreBlueprint: FactoryBlueprint = {
       name: 'Handoff',
       description: 'Human review, approval, and publication or acceptance of the candidate.',
       internalStage: 'approval',
-      internalStages: ['approval', 'publish', 'monitor'],
+      internalStages: ['approval', 'publish'],
       gate: 'human_review',
       skippable: true,
       to: [
         {
           to: 'implement',
-          when: 'Owner requested changes to the candidate',
+          when: 'If the owner requests changes',
           rule: {
             repair: true,
           },
         },
         {
           to: 'completed',
-          when: 'Report accepted or changes published',
+          when: 'When the owner accepts the delivery or merges the changes',
         },
       ],
     },
@@ -159,14 +159,14 @@ export const coreBlueprint: FactoryBlueprint = {
       to: [
         {
           to: 'completed',
-          when: 'Question answered directly without human handoff',
+          when: 'If the answer needs no approval',
           rule: {
             outcomeIn: ['answer'],
           },
         },
         {
           to: 'completed',
-          when: 'Requested files delivered directly in the thread',
+          when: 'If the files can be delivered directly in the thread',
           rule: {
             outcomeIn: ['deliverable'],
             directDelivery: true,
@@ -174,7 +174,7 @@ export const coreBlueprint: FactoryBlueprint = {
         },
         {
           to: 'handoff',
-          when: 'Work scope completed with a candidate for human review',
+          when: 'If the candidate needs a decision from the owner',
         },
       ],
     },
@@ -195,6 +195,6 @@ export const coreBlueprint: FactoryBlueprint = {
       stageId: 'handoff',
     },
   ],
-  digest: '705071c6e9b98cd01858dc1e4e5c1eed0f230d1f3db86634d696b53117e3d416',
-  yaml: 'specVersion: 0.2.0\nid: core\nname: Core Factory\ndescription: Answer questions, deliver files, or prepare a reviewed change for approval.\nentry: work\nstages:\n  - id: triage\n    name: Triage\n    description: Clarify missing information or permissions, or answer straightforward questions directly.\n    internalStage: clarify\n    workerId: triager\n    scopeId: work\n    skippable: true\n    to:\n      - to: completed\n        when: Question answered directly without code changes\n        rule:\n          outcomeIn:\n            - answer\n          directAnswer: true\n      - to: implement\n        when: Answer needs research or a tool\n        rule:\n          outcomeIn:\n            - answer\n      - to: implement\n        when: Direct request needs no plan\n        rule:\n          outcomeNotIn:\n            - answer\n          needsSpec: false\n      - to: spec\n        when: Engineering work requires a plan\n  - id: spec\n    name: Plan\n    description: Author a concrete plan and acceptance criteria.\n    internalStage: spec\n    workerId: planner\n    gate: spec_approval\n    scopeId: work\n    skippable: true\n    to:\n      - to: implement\n        when: Specification approved and ready to implement\n  - id: implement\n    name: Implement\n    description: Execute the requested change or produce the answer.\n    internalStage: execute\n    workerId: implementer\n    scopeId: work\n    to:\n      - to: completed\n        when: Answer is ready to send\n        rule:\n          outcomeIn:\n            - answer\n      - to: completed\n        when: Requested files delivered directly in the thread\n        rule:\n          outcomeIn:\n            - deliverable\n          directDelivery: true\n      - to: handoff\n        when: Repair after an earlier independent review goes straight to handoff\n        rule:\n          outcomeNotIn:\n            - answer\n          reviewed: true\n      - to: review\n        when: Candidate ready for independent review\n        rule:\n          outcomeNotIn:\n            - answer\n          reviewed: false\n  - id: review\n    name: Review\n    description: Independently verify acceptance criteria on the immutable candidate.\n    internalStage: review\n    workerId: reviewer\n    scopeId: work\n    skippable: true\n    to:\n      - to: implement\n        when: Independent review requested changes\n        rule:\n          repair: true\n      - to: handoff\n        when: Independent review completed and ready for human handoff\n  - id: handoff\n    name: Handoff\n    description: Human review, approval, and publication or acceptance of the candidate.\n    internalStage: approval\n    internalStages:\n      - approval\n      - publish\n      - monitor\n    gate: human_review\n    skippable: true\n    to:\n      - to: implement\n        when: Owner requested changes to the candidate\n        rule:\n          repair: true\n      - to: completed\n        when: Report accepted or changes published\nscopes:\n  - id: work\n    name: Work\n    description: Iterative triage, planning, implementation, and independent review loop.\n    entry: triage\n    stageIds:\n      - triage\n      - spec\n      - implement\n      - review\n    to:\n      - to: completed\n        when: Question answered directly without human handoff\n        rule:\n          outcomeIn:\n            - answer\n      - to: completed\n        when: Requested files delivered directly in the thread\n        rule:\n          outcomeIn:\n            - deliverable\n          directDelivery: true\n      - to: handoff\n        when: Work scope completed with a candidate for human review\ngates:\n  - id: spec_approval\n    kind: spec_approval\n    name: Spec approval\n    description: Human approval required before implementation starts.\n    stageId: spec\n  - id: human_review\n    kind: human_review\n    name: Human review\n    description: Human review and approval required before publication or merge.\n    stageId: handoff\n',
+  digest: 'f463255261590ebbadeaa79af061058c1f3133a4d92a0ba23a04e01857f913b2',
+  yaml: 'specVersion: 0.2.0\nid: core\nname: Core Factory\ndescription: Answer questions, deliver files, or prepare a reviewed change for approval.\nentry: work\nstages:\n  - id: triage\n    name: Triage\n    description: Clarify missing information or permissions, or answer straightforward questions directly.\n    internalStage: clarify\n    workerId: triager\n    scopeId: work\n    skippable: true\n    to:\n      - to: completed\n        when: If the question can be answered immediately\n        rule:\n          outcomeIn:\n            - answer\n          directAnswer: true\n      - to: implement\n        when: If the answer needs research or a tool\n        rule:\n          outcomeIn:\n            - answer\n      - to: implement\n        when: If the work can start without a plan\n        rule:\n          outcomeNotIn:\n            - answer\n          needsSpec: false\n      - to: spec\n        when: If the work requires a plan\n  - id: spec\n    name: Plan\n    description: Author a concrete plan and acceptance criteria.\n    internalStage: spec\n    workerId: planner\n    gate: spec_approval\n    scopeId: work\n    skippable: true\n    to:\n      - to: implement\n        when: Once the owner approves the plan\n  - id: implement\n    name: Implement\n    description: Execute the requested change or produce the answer.\n    internalStage: execute\n    workerId: implementer\n    scopeId: work\n    to:\n      - to: completed\n        when: When the answer is ready to send\n        rule:\n          outcomeIn:\n            - answer\n      - to: completed\n        when: If the files can be delivered directly in the thread\n        rule:\n          outcomeIn:\n            - deliverable\n          directDelivery: true\n      - to: handoff\n        when: If this task has already had its independent review\n        rule:\n          outcomeNotIn:\n            - answer\n          reviewed: true\n      - to: review\n        when: If the candidate needs its first independent review\n        rule:\n          outcomeNotIn:\n            - answer\n          reviewed: false\n  - id: review\n    name: Review\n    description: Independently verify acceptance criteria on the immutable candidate.\n    internalStage: review\n    workerId: reviewer\n    scopeId: work\n    skippable: true\n    to:\n      - to: implement\n        when: If the reviewer requests changes\n        rule:\n          repair: true\n      - to: handoff\n        when: When the review is ready for the owner\n  - id: handoff\n    name: Handoff\n    description: Human review, approval, and publication or acceptance of the candidate.\n    internalStage: approval\n    internalStages:\n      - approval\n      - publish\n    gate: human_review\n    skippable: true\n    to:\n      - to: implement\n        when: If the owner requests changes\n        rule:\n          repair: true\n      - to: completed\n        when: When the owner accepts the delivery or merges the changes\nscopes:\n  - id: work\n    name: Work\n    description: Iterative triage, planning, implementation, and independent review loop.\n    entry: triage\n    stageIds:\n      - triage\n      - spec\n      - implement\n      - review\n    to:\n      - to: completed\n        when: If the answer needs no approval\n        rule:\n          outcomeIn:\n            - answer\n      - to: completed\n        when: If the files can be delivered directly in the thread\n        rule:\n          outcomeIn:\n            - deliverable\n          directDelivery: true\n      - to: handoff\n        when: If the candidate needs a decision from the owner\ngates:\n  - id: spec_approval\n    kind: spec_approval\n    name: Spec approval\n    description: Human approval required before implementation starts.\n    stageId: spec\n  - id: human_review\n    kind: human_review\n    name: Human review\n    description: Human review and approval required before publication or merge.\n    stageId: handoff\n',
 }

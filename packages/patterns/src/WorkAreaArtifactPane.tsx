@@ -283,7 +283,7 @@ function WorkAreaArtifactBody({
   const versionPicker =
     s.recorded || (detail && detail.versions.length <= 1 && !hasRichViewer) ? (
       <span
-        title={s.recorded ? t('Version recorded by this step') : undefined}
+        title={s.recorded ? t('Recorded version') : undefined}
         className="rounded-md border bg-card px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground"
       >
         v{selectedVersion}

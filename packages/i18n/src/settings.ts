@@ -29,6 +29,7 @@ export const settings = {
   'Key rejected': '密钥被拒绝',
   'Insufficient balance': '余额不足',
   'Service unavailable': '服务暂不可用',
+  'Model gateway not configured': '模型网关未配置',
   'No online device': '无在线设备',
   'Cloud not configured': '云端未配置',
   'Cloud models not ready': '云端模型未就绪',

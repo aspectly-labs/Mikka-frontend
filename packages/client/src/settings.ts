@@ -36,6 +36,7 @@ export type BotEffort = Infer<typeof botEffort>
 
 export const botDetail = o({
   id: uuid,
+  factoryName: nsh(str),
   name: str,
   color: opt(str),
   shape: opt(str),
@@ -51,6 +52,7 @@ export const botDetail = o({
 export type BotDetail = Infer<typeof botDetail>
 
 export type BotUpdate = {
+  factoryName?: string | null
   name?: string
   publicRole?: string
   alias?: string | null
