@@ -9,3 +9,12 @@ export const SharedArtifact = lazy(() =>
 )
 export { ApplicationShell } from './ApplicationShell'
 export { LanguageProvider } from './Language'
+export { WorkAreaTabs } from './WorkAreaTabs'
+export {
+  CodeViewer,
+  CsvTableViewer,
+  DocumentViewer,
+  FileTreeView,
+  ImageViewer,
+  WorkAreaViewers,
+} from './WorkAreaViewers'

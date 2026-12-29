@@ -471,3 +471,116 @@
   [data-slot='segmented-control-item'][data-checked] {
   @apply bg-background;
 }
+
+.work-area-tab {
+  @apply flex items-center rounded-md text-muted-foreground hover:bg-foreground/5;
+  max-width: 12rem;
+}
+.work-area-tab[data-active] {
+  @apply border bg-card text-foreground shadow-sm;
+}
+.work-area-tab .btn:first-child {
+  @apply min-h-7 bg-transparent px-2 text-xs gap-1.5 justify-start;
+}
+.work-area-tab .btn[data-variant='icon'] {
+  @apply min-h-0 size-6 mr-0.5 rounded-sm hover:bg-foreground/10;
+}
+.work-area-tab .btn[data-variant='icon'] svg {
+  @apply size-3.5;
+}
+.work-area-tab-label {
+  max-width: 8rem;
+}
+@media (pointer: coarse) {
+  .work-area-tab .btn:first-child,
+  .work-area-table th .btn,
+  .work-area-tree .btn[data-variant='row'] {
+    @apply min-h-11;
+  }
+  .work-area-tab .btn[data-variant='icon'] {
+    @apply size-11;
+  }
+}
+
+.work-area-table-wrap {
+  max-height: 24rem;
+  overflow: auto;
+}
+.work-area-table {
+  @apply w-full text-left text-xs;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.work-area-table thead {
+  @apply bg-muted;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+.work-area-table th {
+  @apply border-b border-r last:border-r-0 p-0 font-medium text-muted-foreground;
+}
+.work-area-table th .btn {
+  @apply min-h-8 w-full justify-between rounded-none px-2.5 py-1.5 text-xs font-semibold text-foreground;
+}
+.work-area-table th[data-numeric='true'] .btn {
+  @apply justify-end;
+}
+.work-area-table td {
+  @apply border-b border-r last:border-r-0 px-2.5 py-1.5 align-top text-foreground whitespace-nowrap;
+}
+.work-area-table td[data-numeric='true'] {
+  @apply text-right tabular-nums;
+}
+.work-area-table tbody tr:last-child td {
+  @apply border-b-0;
+}
+
+.work-area-code-body {
+  max-height: 28rem;
+}
+.work-area-code-table {
+  @apply w-full font-mono text-xs leading-6;
+  border-collapse: collapse;
+}
+.work-area-code-ln {
+  @apply select-none border-r bg-muted/40 px-2.5 text-right align-top tabular-nums text-muted-foreground;
+  width: 1%;
+  white-space: nowrap;
+}
+.work-area-code-text {
+  @apply px-3 align-top text-foreground;
+  white-space: pre;
+}
+
+.work-area-tree .btn[data-variant='row'] {
+  @apply min-h-7 px-2 py-1 gap-1.5 text-xs;
+}
+.work-area-tree-branch {
+  @apply ml-2.5 flex flex-col gap-0.5 border-l pl-2;
+}
+.work-area-tree-status {
+  @apply shrink-0 rounded px-1.5 py-0.5 font-mono text-xs font-medium;
+}
+.work-area-tree-status[data-status='added'] {
+  @apply bg-diff-add-bg text-diff-add-fg;
+}
+.work-area-tree-status[data-status='deleted'] {
+  @apply bg-diff-remove-bg text-diff-remove-fg;
+}
+.work-area-tree-status[data-status='modified'] {
+  @apply bg-muted text-foreground;
+}
+.work-area-tree-status[data-status='renamed'] {
+  @apply border bg-background text-status-working;
+}
+.work-area-tree-status[data-status='untracked'] {
+  @apply border bg-background text-status-attention;
+}
+
+.work-area-image {
+  @apply mx-auto block rounded-md;
+  max-height: 24rem;
+  max-width: 100%;
+  object-fit: contain;
+}

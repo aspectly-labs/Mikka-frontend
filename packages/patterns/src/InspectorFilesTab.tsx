@@ -8,7 +8,8 @@ import { Code2, FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { artifactKindLabel, formatArtifactTitle } from './artifactHelpers'
 import { Icon, Notice } from './controls'
-import { FileStatusBadge } from './DiffViewer'
+import { ChangedFilesView } from './WorkAreaFileTree'
+import type { WorkAreaFileEntry } from './workAreaModel'
 
 export type ArtifactListRow = {
   id: string
@@ -50,11 +51,13 @@ export function ArtifactSummaryList({
   resetKey,
   items,
   slot,
+  onSelectArtifact,
 }: {
   scope: string
   resetKey: string
   items: readonly ArtifactListRow[]
   slot: string
+  onSelectArtifact?: (artifact: ArtifactListRow) => void
 }) {
   const [prevKey, setPrevKey] = useState(resetKey)
   const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
@@ -62,10 +65,18 @@ export function ArtifactSummaryList({
     setPrevKey(resetKey)
     setSelectedArtifactId(null)
   }
+  const handleSelect = (id: string) => {
+    if (onSelectArtifact) {
+      const found = items.find((item) => item.id === id)
+      if (found) onSelectArtifact(found)
+      return
+    }
+    setSelectedArtifactId(id)
+  }
   return (
     <>
-      <ArtifactSummaryRows items={items} slot={slot} onSelect={setSelectedArtifactId} />
-      {selectedArtifactId && (
+      <ArtifactSummaryRows items={items} slot={slot} onSelect={handleSelect} />
+      {!onSelectArtifact && selectedArtifactId && (
         <Suspense fallback={null}>
           <ArtifactDetailDrawer
             key={selectedArtifactId}
@@ -278,10 +289,12 @@ function ThreadArtifactsSection({
   scope,
   runId,
   enabled,
+  onSelectArtifact,
 }: {
   scope: string
   runId: string
   enabled: boolean
+  onSelectArtifact?: (artifact: ArtifactListRow) => void
 }) {
   const { t } = useTranslation('inspector')
   const artifactsQuery = useQuery({
@@ -323,7 +336,13 @@ function ThreadArtifactsSection({
         </p>
       )}
       {!artifactsQuery.error && items.length > 0 && (
-        <ArtifactSummaryList scope={scope} resetKey={runId} items={items} slot="thread-artifacts-list" />
+        <ArtifactSummaryList
+          scope={scope}
+          resetKey={runId}
+          items={items}
+          slot="thread-artifacts-list"
+          onSelectArtifact={onSelectArtifact}
+        />
       )}
     </section>
   )
@@ -339,6 +358,9 @@ export function InspectorFilesTab({
   isPending,
   isFetching,
   refetch,
+  activeFilePath,
+  onSelectFile,
+  onSelectArtifact,
 }: {
   scope: string
   owned: boolean
@@ -349,6 +371,9 @@ export function InspectorFilesTab({
   isPending: boolean
   isFetching: boolean
   refetch: () => void
+  activeFilePath?: string | null
+  onSelectFile?: (file: WorkAreaFileEntry) => void
+  onSelectArtifact?: (artifact: ArtifactListRow) => void
 }) {
   const { t } = useTranslation('inspector')
   return (
@@ -398,24 +423,19 @@ export function InspectorFilesTab({
               </p>
             )}
             {!error && data && data.files.length > 0 && (
-              <ul data-slot="thread-files-list" className="flex flex-col divide-y rounded-lg border bg-card">
-                {data.files.map((file, idx) => (
-                  <li
-                    key={file.path + ':' + file.status + ':' + idx}
-                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                  >
-                    <code className="min-w-0 flex-1 truncate text-foreground" title={file.path}>
-                      {file.path}
-                    </code>
-                    <FileStatusBadge status={file.status} />
-                  </li>
-                ))}
-              </ul>
+              <ChangedFilesView files={data.files} activePath={activeFilePath} onSelectFile={onSelectFile} />
             )}
           </>
         )}
       </section>
-      {owned && latestRunId && <ThreadArtifactsSection scope={scope} runId={latestRunId} enabled={active} />}
+      {owned && latestRunId && (
+        <ThreadArtifactsSection
+          scope={scope}
+          runId={latestRunId}
+          enabled={active}
+          onSelectArtifact={onSelectArtifact}
+        />
+      )}
     </div>
   )
 }

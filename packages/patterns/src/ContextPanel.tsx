@@ -1,16 +1,26 @@
 import { useTranslation } from 'react-i18next'
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Bot, type Chat, type Detail, type Environment } from '@mikka/client'
-import { Button, Input, SectionTabs } from '@mikka/ui'
+import type { Bot, Chat, Detail, Environment } from '@mikka/client'
+import { Button, Input } from '@mikka/ui'
 import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
-import { changedFilesToDiffFiles, extractThreadDiffs } from './diffParsing'
-import { InspectorDiffTab } from './InspectorDiffTab'
-import { ArtifactSummaryList, InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
-import { InspectorOverviewTab } from './InspectorOverviewTab'
+import { ArtifactSummaryList, type ArtifactListRow } from './InspectorFilesTab'
 import { pages } from './commandRegistryBuilders'
-import { SandboxInspector } from './SandboxInspector'
+import { ThreadInspectorTabs } from './ThreadInspectorTabs'
+import {
+  INSPECTOR_TAB_ID,
+  WorkAreaTabs,
+  artifactToWorkAreaTab,
+  fileToWorkAreaTab,
+  useWorkAreaState,
+  type WorkAreaAction,
+  type WorkAreaFileEntry,
+  type WorkAreaState,
+  type WorkAreaTab,
+} from './WorkAreaTabs'
+
+const WorkAreaArtifactPane = lazy(() => import('./WorkAreaArtifactPane'))
 
 export {
   DiffViewPresentation,
@@ -34,8 +44,6 @@ export {
 export { DiffViewSection, observeDiffView, readDocumentDiffView, useDiffView } from './InspectorDiffTab'
 export { summarizeThreadGitStatus, type ThreadGitStatusSummary } from './InspectorFilesTab'
 export { pullState } from './InspectorPullsTab'
-
-type InspectorTabId = 'overview' | 'diff' | 'files' | 'setup'
 
 function WorkspaceLinks({
   scope,
@@ -117,12 +125,14 @@ function BotSummarySection({
   route,
   env,
   chat,
+  onSelectArtifact,
 }: {
   scope: string
   open: OpenView
   route: OpenView
   env?: Environment
   chat: { error: unknown; data?: Chat }
+  onSelectArtifact: (artifact: ArtifactListRow) => void
 }) {
   const artifacts = !chat.error && chat.data ? Object.values(chat.data.artifacts) : []
   return (
@@ -150,6 +160,7 @@ function BotSummarySection({
             resetKey={scope + ':' + (chat.data?.botId ?? '')}
             items={artifacts}
             slot="bot-artifacts-list"
+            onSelectArtifact={onSelectArtifact}
           />
         </section>
       )}
@@ -157,100 +168,106 @@ function BotSummarySection({
   )
 }
 
-type ThreadInspectorTabsProps = {
+function ContextPanelSurface({
+  scope,
+  threadId,
+  bot,
+  env,
+  chat,
+  history,
+  summary,
+  open,
+  route,
+  workArea,
+  dispatchWorkArea,
+}: {
   scope: string
-  threadId: string
-  history: Detail
-}
+  threadId?: string
+  bot?: Bot
+  env?: Environment
+  chat: { error: unknown; data?: Chat }
+  history: { error: unknown; data?: Detail }
+  summary: boolean
+  open: OpenView
+  route: OpenView
+  workArea: WorkAreaState
+  dispatchWorkArea: (action: WorkAreaAction) => void
+}) {
+  const { t } = useTranslation('shell')
+  const isThreadInspector = Boolean(summary && threadId && !history.error && history.data)
+  const activeWorkAreaTab =
+    workArea.activeId === INSPECTOR_TAB_ID
+      ? null
+      : (workArea.tabs.find((tab) => tab.id === workArea.activeId) ?? null)
+  const openWorkAreaTab = (tab: WorkAreaTab) => dispatchWorkArea({ type: 'open', tab })
+  const openArtifactRow = (artifact: ArtifactListRow) => openWorkAreaTab(artifactToWorkAreaTab(artifact))
+  const openFileRow = (file: WorkAreaFileEntry) => openWorkAreaTab(fileToWorkAreaTab(file))
 
-function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsProps) {
-  const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('overview')
-  const [prevThreadId, setPrevThreadId] = useState(threadId)
-  if (threadId !== prevThreadId) {
-    setPrevThreadId(threadId)
-    setInspectorTab('overview')
-  }
-  const owned = Boolean(history.thread.ownedByCurrentUser)
-  const latestRunId = history.thread.latestRunId
-  const filesQuery = useQuery({
-    queryKey: [scope, 'threadFiles', latestRunId],
-    queryFn: ({ signal }) => api.threadFiles(latestRunId, signal),
-    enabled: owned && Boolean(latestRunId) && inspectorTab === 'files',
-    retry: false,
-  })
-  const changesQuery = useQuery({
-    queryKey: [scope, 'threadChanges', threadId],
-    queryFn: ({ signal }) => api.threadChanges(threadId, signal),
-    enabled: owned && inspectorTab === 'diff',
-    retry: false,
-  })
-  const threadDiffs = useMemo(() => extractThreadDiffs(history), [history])
-  const checkpointDiffs = useMemo(
-    () =>
-      changesQuery.data?.state === 'ready' ? changedFilesToDiffFiles(changesQuery.data.changes.files) : [],
-    [changesQuery.data],
-  )
-  const diffBadge =
-    owned && changesQuery.data?.state === 'ready'
-      ? changesQuery.data.changes.files.length
-      : owned && changesQuery.data?.state === 'tooLarge'
-        ? undefined
-        : threadDiffs.length
-
-  const overview = <InspectorOverviewTab scope={scope} threadId={threadId} history={history} />
-  const diff = (
-    <InspectorDiffTab
-      owned={owned}
-      changesData={changesQuery.data}
-      changesError={changesQuery.error}
-      changesLoading={changesQuery.isLoading}
-      refetchChanges={() => void changesQuery.refetch()}
-      checkpointDiffs={checkpointDiffs}
-      threadDiffs={threadDiffs}
-    />
-  )
-  const files = (
-    <InspectorFilesTab
-      scope={scope}
-      owned={owned}
-      latestRunId={latestRunId}
-      active={inspectorTab === 'files'}
-      data={filesQuery.data}
-      error={filesQuery.error}
-      isPending={filesQuery.isPending}
-      isFetching={filesQuery.isFetching}
-      refetch={() => void filesQuery.refetch()}
-    />
-  )
-  const setup = (
-    <SandboxInspector
-      scope={scope}
-      threadId={threadId}
-      latestRunId={latestRunId}
-      owned={owned}
-      active={inspectorTab === 'setup'}
-      footer={
-        <ThreadGitStatusSection
-          scope={scope}
-          runId={latestRunId}
-          enabled={owned && inspectorTab === 'setup'}
-        />
-      }
-    />
-  )
   return (
-    <SectionTabs
-      label="线程检查器"
-      activation="manual"
-      value={inspectorTab}
-      onValueChange={(next) => setInspectorTab(next as InspectorTabId)}
-      items={[
-        { value: 'overview', label: '总览', content: overview },
-        { value: 'diff', label: '变更', badge: diffBadge, content: diff },
-        { value: 'files', label: '文件', badge: filesQuery.data?.files.length, content: files },
-        { value: 'setup', label: '沙箱', content: setup },
-      ]}
-    />
+    <>
+      {!isThreadInspector && (
+        <div className="flex items-center flex-wrap gap-1.5">
+          {pages
+            .filter(([id]) => ['threads', 'pulls', 'environments'].includes(id))
+            .map(([id, label, Symbol]) => (
+              <Button
+                key={id}
+                variant="outline"
+                aria-label={t('Open {{page}}', { page: t(label) })}
+                onClick={() => open(id)}
+              >
+                <Symbol aria-hidden="true" />
+                {t(label)}
+              </Button>
+            ))}
+        </div>
+      )}
+      {workArea.tabs.length > 0 && (
+        <WorkAreaTabs
+          tabs={workArea.tabs}
+          activeId={workArea.activeId}
+          onSelect={(id) => dispatchWorkArea({ type: 'select', id })}
+          onClose={(id) => dispatchWorkArea({ type: 'close', id })}
+          onCloseOthers={(id) => dispatchWorkArea({ type: 'closeOthers', id })}
+          onCloseAll={() => dispatchWorkArea({ type: 'closeAll' })}
+        />
+      )}
+      {summary &&
+        bot &&
+        !isThreadInspector &&
+        (activeWorkAreaTab ? (
+          <Suspense
+            fallback={
+              <p role="status" className="text-xs text-muted-foreground">
+                {t('Loading…', { ns: 'inspector' })}
+              </p>
+            }
+          >
+            <WorkAreaArtifactPane scope={scope} tab={activeWorkAreaTab} />
+          </Suspense>
+        ) : (
+          <BotSummarySection
+            scope={scope}
+            open={open}
+            route={route}
+            env={env}
+            chat={chat}
+            onSelectArtifact={openArtifactRow}
+          />
+        ))}
+      {isThreadInspector && history.data && threadId && (
+        <ThreadInspectorTabs
+          scope={scope}
+          threadId={threadId}
+          history={history.data}
+          activeWorkAreaTab={activeWorkAreaTab}
+          onReturnToInspector={() => dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })}
+          onOpenWorkAreaTab={openWorkAreaTab}
+          onOpenArtifact={openArtifactRow}
+          onOpenFile={openFileRow}
+        />
+      )}
+    </>
   )
 }
 
@@ -263,6 +280,7 @@ export function ContextPanel({
   route,
   tabs,
   summary,
+  workAreaRequest,
 }: {
   scope: string
   threadId?: string
@@ -272,14 +290,15 @@ export function ContextPanel({
   route: OpenView
   tabs: { id: string; label: string }[]
   summary: boolean
+  workAreaRequest?: { seq: number; tab: WorkAreaTab }
 }) {
-  const { t } = useTranslation('shell')
   const [term, setTerm] = useState('')
+  const workAreaKey = scope + ':' + (threadId ?? bot?.id ?? '')
+  const [workArea, dispatchWorkArea] = useWorkAreaState(workAreaKey, workAreaRequest)
   const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
   const env = environments.find((e) => e.id === bot?.environmentId)
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
   const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
-  const isThreadInspector = Boolean(summary && threadId && !history.error && history.data)
 
   return (
     <aside
@@ -309,31 +328,19 @@ export function ContextPanel({
         {term.trim() ? (
           <Results scope={scope} search={term.trim()} open={open} />
         ) : (
-          <>
-            {!isThreadInspector && (
-              <div className="flex items-center flex-wrap gap-1.5">
-                {pages
-                  .filter(([id]) => ['threads', 'pulls', 'environments'].includes(id))
-                  .map(([id, label, Symbol]) => (
-                    <Button
-                      key={id}
-                      variant="outline"
-                      aria-label={t('Open {{page}}', { page: t(label) })}
-                      onClick={() => open(id)}
-                    >
-                      <Symbol aria-hidden="true" />
-                      {t(label)}
-                    </Button>
-                  ))}
-              </div>
-            )}
-            {summary && bot && (
-              <BotSummarySection scope={scope} open={open} route={route} env={env} chat={chat} />
-            )}
-            {isThreadInspector && history.data && threadId && (
-              <ThreadInspectorTabs scope={scope} threadId={threadId} history={history.data} />
-            )}
-          </>
+          <ContextPanelSurface
+            scope={scope}
+            threadId={threadId}
+            bot={bot}
+            env={env}
+            chat={chat}
+            history={history}
+            summary={summary}
+            open={open}
+            route={route}
+            workArea={workArea}
+            dispatchWorkArea={dispatchWorkArea}
+          />
         )}
       </div>
     </aside>

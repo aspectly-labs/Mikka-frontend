@@ -1,0 +1,452 @@
+import { i18n } from '@mikka/i18n'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Button, Disclosure } from '@mikka/ui'
+
+// Unit tests inspect pure models and element trees directly in Node without a DOM.
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(null, ns ?? null),
+    i18n,
+  }),
+}))
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+})
+
+afterAll(async () => {
+  await i18n.changeLanguage('en')
+})
+
+import {
+  INSPECTOR_TAB_ID,
+  artifactTabId,
+  buildFileTree,
+  detectLanguageFromPath,
+  detectNumericColumns,
+  extractCodeFromDiffFile,
+  fileBaseName,
+  fileTabId,
+  filterAndSortTabularRows,
+  formatByteSize,
+  hasNestedPaths,
+  imageTabId,
+  inferArtifactPreviewKind,
+  initialWorkAreaState,
+  parseNumericValue,
+  parseTabularData,
+  safeWorkAreaImageUrl,
+  workAreaReducer,
+  type FileTreeFolderNode,
+  type WorkAreaTab,
+} from './workAreaModel'
+import { artifactToWorkAreaTab, fileToWorkAreaTab } from './WorkAreaTabs'
+import { ImageViewer, WorkAreaViewers } from './WorkAreaViewers'
+
+type ElementNode = {
+  type: unknown
+  props?: Record<string, unknown>
+}
+
+function walkElements(node: unknown, visit: (el: ElementNode) => void) {
+  if (!node || typeof node !== 'object') return
+  if (Array.isArray(node)) {
+    for (const child of node) walkElements(child, visit)
+    return
+  }
+  const el = node as ElementNode
+  visit(el)
+  if (el.props?.actions !== undefined) walkElements(el.props.actions, visit)
+  if (el.props?.meta !== undefined) walkElements(el.props.meta, visit)
+  if (el.props?.children !== undefined) walkElements(el.props.children, visit)
+}
+
+function collectText(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (!node || typeof node !== 'object') return ''
+  if (Array.isArray(node)) return node.map(collectText).join('')
+  const el = node as ElementNode
+  return collectText(el.props?.children)
+}
+
+describe('Multi-tab WorkArea state reducer', () => {
+  const docTab: WorkAreaTab = {
+    id: artifactTabId('art_1'),
+    kind: 'artifact',
+    artifactId: 'art_1',
+    title: 'ingest-design.md',
+    artifactKind: 'markdown',
+    latestVersion: 2,
+  }
+  const csvTab: WorkAreaTab = {
+    id: artifactTabId('art_2'),
+    kind: 'artifact',
+    artifactId: 'art_2',
+    title: 'load-test.csv',
+    artifactKind: 'markdown',
+    latestVersion: 1,
+  }
+  const fileTab: WorkAreaTab = {
+    id: fileTabId('packages/patterns/src/ContextPanel.tsx'),
+    kind: 'file',
+    path: 'packages/patterns/src/ContextPanel.tsx',
+    title: 'ContextPanel.tsx',
+    status: 'modified',
+  }
+
+  it('opens tabs, deduplicates without duplicating entries, and updates metadata on reopen', () => {
+    let state = initialWorkAreaState('scope:thread_1')
+    expect(state.activeId).toBe(INSPECTOR_TAB_ID)
+    expect(state.tabs).toEqual([])
+
+    state = workAreaReducer(state, { type: 'open', tab: docTab })
+    state = workAreaReducer(state, { type: 'open', tab: csvTab })
+    expect(state.tabs.map((t) => t.id)).toEqual([docTab.id, csvTab.id])
+    expect(state.activeId).toBe(csvTab.id)
+
+    // Re-opening an already-open tab focuses it in place and updates version metadata without reordering.
+    state = workAreaReducer(state, {
+      type: 'open',
+      tab: { ...docTab, latestVersion: 3 },
+    })
+    expect(state.tabs).toHaveLength(2)
+    expect(state.tabs.map((t) => t.id)).toEqual([docTab.id, csvTab.id])
+    expect(state.activeId).toBe(docTab.id)
+    expect(state.tabs[0].kind === 'artifact' && state.tabs[0].latestVersion).toBe(3)
+  })
+
+  it('closes active and inactive tabs and falls back to adjacent tab or inspector', () => {
+    let state = initialWorkAreaState('scope:thread_1')
+    state = workAreaReducer(state, { type: 'open', tab: docTab })
+    state = workAreaReducer(state, { type: 'open', tab: csvTab })
+    state = workAreaReducer(state, { type: 'open', tab: fileTab })
+    expect(state.activeId).toBe(fileTab.id)
+
+    // Closing an inactive tab preserves the active tab.
+    state = workAreaReducer(state, { type: 'close', id: docTab.id })
+    expect(state.tabs.map((t) => t.id)).toEqual([csvTab.id, fileTab.id])
+    expect(state.activeId).toBe(fileTab.id)
+
+    // Closing the last active tab falls back to the previous neighbor.
+    state = workAreaReducer(state, { type: 'close', id: fileTab.id })
+    expect(state.tabs.map((t) => t.id)).toEqual([csvTab.id])
+    expect(state.activeId).toBe(csvTab.id)
+
+    // Closing the final remaining tab falls back to the pinned Inspector tab.
+    state = workAreaReducer(state, { type: 'close', id: csvTab.id })
+    expect(state.tabs).toEqual([])
+    expect(state.activeId).toBe(INSPECTOR_TAB_ID)
+
+    // Pinned Inspector tab cannot be closed; selecting unknown tab is a no-op.
+    expect(workAreaReducer(state, { type: 'close', id: INSPECTOR_TAB_ID })).toBe(state)
+    expect(workAreaReducer(state, { type: 'select', id: 'artifact:missing' })).toBe(state)
+  })
+
+  it('supports closeOthers, closeAll, reset, and tab builder helpers', () => {
+    let state = initialWorkAreaState('scope:t1')
+    state = workAreaReducer(state, {
+      type: 'open',
+      tab: artifactToWorkAreaTab({ id: 'a1', title: '   ', kind: 'markdown', latestVersion: 1 }),
+    })
+    state = workAreaReducer(state, {
+      type: 'open',
+      tab: fileToWorkAreaTab({ path: 'src/app/worker.ts', status: 'added' }),
+    })
+    expect(state.tabs[0].title).toBe('Untitled artifact')
+    expect(state.tabs[1].title).toBe('worker.ts')
+
+    const onlyFile = workAreaReducer(state, { type: 'closeOthers', id: fileTabId('src/app/worker.ts') })
+    expect(onlyFile.tabs).toHaveLength(1)
+    expect(onlyFile.activeId).toBe(fileTabId('src/app/worker.ts'))
+
+    const cleared = workAreaReducer(state, { type: 'closeAll' })
+    expect(cleared.tabs).toEqual([])
+    expect(cleared.activeId).toBe(INSPECTOR_TAB_ID)
+
+    const reset = workAreaReducer(state, { type: 'reset', resetKey: 'scope:t2' })
+    expect(reset.resetKey).toBe('scope:t2')
+    expect(reset.tabs).toEqual([])
+    expect(reset.activeId).toBe(INSPECTOR_TAB_ID)
+    expect(imageTabId('cap_9')).toBe('image:cap_9')
+    expect(fileBaseName('a/b/c.csv')).toBe('c.csv')
+  })
+})
+
+describe('CSV / TSV parsing, numeric detection, filtering, and sorting', () => {
+  it('parses quoted commas, escaped quotes, CRLF, BOM, and empty trailing cells', () => {
+    const csv = [
+      '\uFEFFService,Region,"Latency, p95 (ms)",Notes',
+      'api,"San Francisco, CA",42.5,"Uses ""fast"" path"',
+      'worker,"Tokyo, JP",118,',
+      'edge,"New York, US",9.25,"Edge\ncache"',
+    ].join('\r\n')
+
+    const parsed = parseTabularData(csv)
+    expect(parsed.delimiter).toBe(',')
+    expect(parsed.headers).toEqual(['Service', 'Region', 'Latency, p95 (ms)', 'Notes'])
+    expect(parsed.rows).toEqual([
+      ['api', 'San Francisco, CA', '42.5', 'Uses "fast" path'],
+      ['worker', 'Tokyo, JP', '118', ''],
+      ['edge', 'New York, US', '9.25', 'Edge\ncache'],
+    ])
+  })
+
+  it('auto-detects TSV, detects numeric columns, filters, and sorts numerically with empty cells last', () => {
+    const tsv = [
+      'Endpoint\tRequests\tError Rate\tCost',
+      '/v1/chat\t1,200\t0.5%\t$12.40',
+      '/v1/auth\t95\t\t$2.10',
+      '/v1/sync\t14,500\t1.25%\t$104.00',
+    ].join('\n')
+    const parsed = parseTabularData(tsv)
+    expect(parsed.delimiter).toBe('\t')
+
+    const numeric = detectNumericColumns(parsed.headers, parsed.rows)
+    expect(numeric).toEqual([false, true, true, true])
+    expect(parseNumericValue('1,200')).toBe(1200)
+    expect(parseNumericValue('$12.40')).toBe(12.4)
+    expect(parseNumericValue('0.5%')).toBe(0.5)
+    expect(parseNumericValue('n/a')).toBeNull()
+
+    // Ascending numeric sort on Requests: 95 < 1,200 < 14,500
+    const ascRequests = filterAndSortTabularRows(parsed.rows, '', { column: 1, direction: 'asc' }, numeric)
+    expect(ascRequests.map((r) => r[0])).toEqual(['/v1/auth', '/v1/chat', '/v1/sync'])
+
+    // Descending numeric sort on Error Rate keeps empty cells at the bottom
+    const descError = filterAndSortTabularRows(parsed.rows, '', { column: 2, direction: 'desc' }, numeric)
+    expect(descError.map((r) => r[0])).toEqual(['/v1/sync', '/v1/chat', '/v1/auth'])
+
+    // Case-insensitive search filtering
+    const filtered = filterAndSortTabularRows(parsed.rows, 'SYNC', null, numeric)
+    expect(filtered).toHaveLength(1)
+    expect(filtered[0][0]).toBe('/v1/sync')
+  })
+})
+
+describe('Hierarchical FileTree builder and FileTreeView component', () => {
+  const sampleFiles = [
+    { path: 'packages/patterns/src/ContextPanel.tsx', status: 'modified' as const },
+    { path: 'packages/patterns/src/legacy-diff.ts', status: 'deleted' as const },
+    { path: 'packages/ui/src/tabs.tsx', status: 'added' as const },
+    { path: 'README.md', status: 'modified' as const },
+  ]
+
+  it('builds a compacted folder-first tree with accurate file counts', () => {
+    expect(hasNestedPaths(sampleFiles)).toBe(true)
+    expect(hasNestedPaths([{ path: 'README.md' }])).toBe(false)
+
+    const tree = buildFileTree(sampleFiles)
+    expect(tree.map((n) => `${n.kind}:${n.name}`)).toEqual(['folder:packages', 'file:README.md'])
+    const packagesFolder = tree[0] as FileTreeFolderNode
+    expect(packagesFolder.fileCount).toBe(3)
+    expect(packagesFolder.children.map((n) => `${n.kind}:${n.name}`)).toEqual([
+      'folder:patterns/src',
+      'folder:ui/src',
+    ])
+    const patternsFolder = packagesFolder.children[0] as FileTreeFolderNode
+    expect(patternsFolder.fileCount).toBe(2)
+    expect(patternsFolder.children.map((n) => n.name)).toEqual(['ContextPanel.tsx', 'legacy-diff.ts'])
+
+    const uncompacted = buildFileTree([{ path: 'a/b/c.ts', status: 'added' }], { compactFolders: false })
+    expect(uncompacted[0].kind).toBe('folder')
+    expect(uncompacted[0].name).toBe('a')
+  })
+
+  it('renders Disclosure folders and accessible Button rows with compact status codes and click selection', () => {
+    const onSelectFile = vi.fn()
+    const treeEl = WorkAreaViewers.FileTreeView({
+      files: sampleFiles,
+      slot: 'thread-files-list',
+      activePath: 'packages/ui/src/tabs.tsx',
+      onSelectFile,
+    })
+
+    // Walk top-level FileTreeView -> FileTreeBranch -> evaluate nested function components cleanly
+    const disclosures: ElementNode[] = []
+    const buttons: ElementNode[] = []
+    function renderWalk(node: unknown) {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const item of node) renderWalk(item)
+        return
+      }
+      const el = node as ElementNode
+      if (el.type === Disclosure) disclosures.push(el)
+      if (el.type === Button) buttons.push(el)
+      if (typeof el.type === 'function' && el.type !== Button && el.type !== Disclosure) {
+        renderWalk((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
+        return
+      }
+      if (el.props?.trigger) renderWalk(el.props.trigger)
+      if (el.props?.children !== undefined) renderWalk(el.props.children)
+    }
+    renderWalk(treeEl)
+
+    expect(disclosures.length).toBeGreaterThanOrEqual(3)
+    expect(buttons).toHaveLength(4)
+
+    const tabsButton = buttons.find((b) => b.props?.title === 'packages/ui/src/tabs.tsx')
+    expect(tabsButton).toBeDefined()
+    expect(tabsButton?.props?.['aria-current']).toBe('page')
+    expect(collectText(tabsButton)).toContain('packages/ui/src/tabs.tsx')
+    expect(collectText(tabsButton)).toContain('Added')
+    expect(collectText(tabsButton)).toContain('A')
+
+    const onClick = tabsButton?.props?.onClick
+    expect(typeof onClick).toBe('function')
+    if (typeof onClick === 'function') onClick()
+    expect(onSelectFile).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'packages/ui/src/tabs.tsx', status: 'added' }),
+    )
+  })
+})
+
+describe('Safe URL guards, preview kind inference, and ImageViewer XSS protection', () => {
+  it('blocks unsafe schemes and traversal in safeWorkAreaImageUrl while allowing safe URLs', () => {
+    const jsScheme = ['java', 'script:alert(1)'].join('')
+    const mixedJs = ['  Java', 'Script:void(0)'].join('')
+    const safeApiPath = '/mikka/' + 'api/captures/cap_123/image'
+
+    expect(safeWorkAreaImageUrl(safeApiPath)).toBe(safeApiPath)
+    expect(safeWorkAreaImageUrl('https://cdn.example.com/screens/home.png')).toBe(
+      'https://cdn.example.com/screens/home.png',
+    )
+    expect(safeWorkAreaImageUrl('http://localhost:5180/preview.png')).toBe(
+      'http://localhost:5180/preview.png',
+    )
+
+    expect(safeWorkAreaImageUrl(jsScheme)).toBeNull()
+    expect(safeWorkAreaImageUrl(mixedJs)).toBeNull()
+    expect(safeWorkAreaImageUrl('data:image/svg+xml,<svg onload=alert(1)>')).toBeNull()
+    expect(safeWorkAreaImageUrl('vbscript:msgbox(1)')).toBeNull()
+    expect(safeWorkAreaImageUrl('blob:https://example.com/123')).toBeNull()
+    expect(safeWorkAreaImageUrl('file:///etc/passwd')).toBeNull()
+    expect(safeWorkAreaImageUrl('//evil.example/tracker.png')).toBeNull()
+    expect(safeWorkAreaImageUrl('/mikka/../secret.png')).toBeNull()
+    expect(safeWorkAreaImageUrl('/other/path.png')).toBeNull()
+    expect(safeWorkAreaImageUrl('https://user:pass@example.com/img.png')).toBeNull()
+    expect(safeWorkAreaImageUrl('http://remote.example/insecure.png')).toBeNull()
+    expect(safeWorkAreaImageUrl('')).toBeNull()
+    expect(safeWorkAreaImageUrl(null)).toBeNull()
+  })
+
+  it('renders an alert without img/a when ImageViewer receives an unsafe URL, and a framed figure for safe URLs', () => {
+    const blocked = ImageViewer({
+      title: 'Exploit',
+      src: ['java', 'script:alert(1)'].join(''),
+    }) as ElementNode
+    expect(blocked.props?.role).toBe('alert')
+    const blockedNodes: ElementNode[] = []
+    walkElements(blocked, (el) => blockedNodes.push(el))
+    expect(blockedNodes.some((n) => n.type === 'img' || n.type === 'a')).toBe(false)
+    expect(collectText(blocked)).toContain('blocked')
+
+    const safePath = '/mikka/' + 'api/captures/cap_1/image'
+    const valid = ImageViewer({
+      title: 'desktop-preview.png',
+      src: safePath,
+      contentType: 'image/png',
+      size: 43520,
+      createdAt: '2026-12-28T10:00:00.000Z',
+    })
+    const imgs: ElementNode[] = []
+    const anchors: ElementNode[] = []
+    walkElements(valid, (el) => {
+      if (el.type === 'img') imgs.push(el)
+      if (el.type === 'a') anchors.push(el)
+    })
+    expect(imgs).toHaveLength(1)
+    expect(imgs[0].props?.src).toBe(safePath)
+    expect(imgs[0].props?.alt).toBe('desktop-preview.png')
+    expect(anchors.some((a) => a.props?.href === safePath && a.props?.rel === 'noopener noreferrer')).toBe(
+      true,
+    )
+    expect(collectText(valid)).toContain('42.5 KB')
+    expect(collectText(valid)).toContain('image/png')
+    expect(formatByteSize(512)).toBe('512 B')
+    expect(formatByteSize(2 * 1024 * 1024)).toBe('2.0 MB')
+    expect(formatByteSize(-1)).toBeNull()
+  })
+
+  it('infers preview kinds, code languages, and extracts post-change code from diff files', () => {
+    expect(inferArtifactPreviewKind('ingest-design.md', 'markdown')).toBe('document')
+    expect(inferArtifactPreviewKind('load-test.csv', 'markdown')).toBe('csv')
+    expect(inferArtifactPreviewKind('metrics.tsv', 'markdown')).toBe('csv')
+    expect(inferArtifactPreviewKind('worker.ts', 'markdown')).toBe('code')
+    expect(inferArtifactPreviewKind('schema.json', 'markdown')).toBe('code')
+    expect(inferArtifactPreviewKind('dashboard', 'html')).toBe('html')
+    expect(inferArtifactPreviewKind('diagram.png', 'markdown')).toBe('image')
+
+    expect(detectLanguageFromPath('packages/patterns/src/ContextPanel.tsx')).toBe('tsx')
+    expect(detectLanguageFromPath('Dockerfile')).toBe('dockerfile')
+    expect(detectLanguageFromPath('README.md')).toBe('markdown')
+    expect(detectLanguageFromPath('no-extension')).toBeNull()
+
+    expect(
+      extractCodeFromDiffFile({
+        path: 'src/index.ts',
+        additions: 1,
+        deletions: 1,
+        hunks: [
+          {
+            header: '@@ -1,2 +1,2 @@',
+            lines: [
+              { kind: 'context', text: 'const a = 1' },
+              { kind: 'remove', text: 'const b = 2' },
+              { kind: 'add', text: 'const b = 3' },
+            ],
+          },
+        ],
+      }),
+    ).toBe('const a = 1\nconst b = 3')
+
+    expect(
+      extractCodeFromDiffFile({ path: 'logo.png', binary: true, additions: 0, deletions: 0, hunks: [] }),
+    ).toBeNull()
+  })
+
+  it('renders DocumentViewer with ArtifactMarkdownReader and CodeViewer with line numbers and language badge', () => {
+    const docTree = WorkAreaViewers.DocumentViewer({
+      title: 'ingest-design.md',
+      content: '# Design\n\nDetails here.',
+      kindLabel: 'Markdown',
+      updatedAt: '2026-12-28T10:00:00.000Z',
+    })
+    const docNodes: ElementNode[] = []
+    walkElements(docTree, (el) => docNodes.push(el))
+    expect(docNodes.some((n) => n.props?.['data-slot'] === 'work-area-document-viewer')).toBe(true)
+    expect(docNodes.some((n) => n.props?.content === '# Design\n\nDetails here.')).toBe(true)
+
+    const codeTree = WorkAreaViewers.CodeViewer({
+      title: 'packages/patterns/src/worker.ts',
+      content: 'export const x = 1\nexport const y = 2',
+    })
+    const codeNodes: ElementNode[] = []
+    walkElements(codeTree, (el) => codeNodes.push(el))
+    expect(codeNodes.some((n) => n.props?.['data-slot'] === 'work-area-code-viewer')).toBe(true)
+    expect(
+      codeNodes.some(
+        (n) => n.props?.['data-slot'] === 'work-area-code-lang' && collectText(n) === 'typescript',
+      ),
+    ).toBe(true)
+    const lineNumbers = codeNodes.filter((n) => n.props?.className === 'work-area-code-ln')
+    expect(lineNumbers.map((n) => collectText(n))).toEqual(['1', '2'])
+  })
+
+  it('exposes all 5 rich viewers on WorkAreaViewers and translates status labels in zh-CN', async () => {
+    expect(Object.keys(WorkAreaViewers).sort()).toEqual([
+      'CodeViewer',
+      'CsvTableViewer',
+      'DocumentViewer',
+      'FileTreeView',
+      'ImageViewer',
+    ])
+
+    await i18n.changeLanguage('zh-CN')
+    const blockedZh = ImageViewer({
+      title: 'Blocked',
+      src: ['java', 'script:void(0)'].join(''),
+    })
+    expect(collectText(blockedZh)).toContain('已被拦截')
+  })
+})

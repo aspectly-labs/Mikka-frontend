@@ -113,7 +113,7 @@ function useArtifactDrawerActions(
   return { save, share, revoke }
 }
 
-function useArtifactDetailState(scope: string, artifactId: string) {
+export function useArtifactDetailState(scope: string, artifactId: string) {
   const [ui, dispatch] = useReducer(artifactDrawerReducer, artifactId, initialArtifactDrawerState)
   if (ui.artifactId !== artifactId) dispatch({ type: 'switchArtifact', artifactId })
 
@@ -149,9 +149,11 @@ function useArtifactDetailState(scope: string, artifactId: string) {
   return { ui, dispatch, detailQuery, textQuery, detail, selectedVersion, isLatest, actions, reloadLatest }
 }
 
-type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
+export type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
 
-function isArtifactEditable(detail: Pick<ArtifactDetail, 'kind' | 'engine' | 'acceptanceTaskId'>): boolean {
+export function isArtifactEditable(
+  detail: Pick<ArtifactDetail, 'kind' | 'engine' | 'acceptanceTaskId'>,
+): boolean {
   return detail.kind === 'markdown' && detail.engine !== 'open_artifact' && !detail.acceptanceTaskId
 }
 
