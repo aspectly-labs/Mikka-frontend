@@ -16,22 +16,10 @@ const LEGACY_WORK_STATUS: Record<'working' | 'waiting' | 'idle' | 'failed', User
   idle: 'done',
 }
 
-const WORK_STATUS_TO_STATE: Record<
-  Exclude<UserWorkStatus, 'archived'>,
-  'working' | 'waiting' | 'idle' | 'failed'
-> = {
-  working: 'working',
-  waiting: 'waiting',
-  needs_you: 'waiting',
-  done: 'idle',
-  blocked: 'failed',
-}
-
 export type DirectoryFilters = {
   search?: string
   state?: string
   workStatus?: UserWorkStatus | 'all'
-  archived?: boolean
   botId?: string
   pullState?: string
 }
@@ -94,7 +82,8 @@ export type DirectoryPage = z.infer<typeof directory>
 export type ThreadRow = DirectoryPage['items'][number]
 export type Cursor = DirectoryPage['cursor']
 
-// Backend directoryInput is z.strictObject: map workStatus to supported fields without sending unknown keys.
+// Backend directoryInput is z.strictObject and SQL state does not partition UserWorkStatus:
+// map only workStatus === 'archived' to archived:true and leave non-archived workStatus filtering client-side.
 export function directoryQuery(cursor: Cursor, filters?: DirectoryFilters) {
   const input: Record<string, unknown> = {}
   if (filters) {
@@ -102,10 +91,7 @@ export function directoryQuery(cursor: Cursor, filters?: DirectoryFilters) {
     if (filters.pullState !== undefined) input.pullState = filters.pullState
     if (filters.botId) input.botId = filters.botId
     if (filters.state !== undefined) input.state = filters.state
-    if (filters.archived !== undefined) input.archived = filters.archived
     if (filters.workStatus === 'archived') input.archived = true
-    else if (filters.workStatus && filters.workStatus !== 'all')
-      input.state = WORK_STATUS_TO_STATE[filters.workStatus]
   }
   if (cursor) input.cursor = cursor
   return input

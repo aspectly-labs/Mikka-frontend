@@ -48,15 +48,16 @@ export function useSidebarPreference(scope: string, narrow: boolean, openNav: ()
   return { sidebar, toggleSidebar, sidebarButton }
 }
 
-export function useActiveFactory(scope: string, list: Bot[], homeBot?: Bot) {
+export function useActiveFactory(scope: string, list: Bot[], pending: boolean, homeBot?: Bot) {
   const [stored, setStored] = useState(() => readStorage(scope + ':factory') || 'all')
+  const factoryResolving = stored !== 'all' && pending
   const activeFactoryId = stored !== 'all' && list.some((b) => b.id === stored) ? stored : 'all'
   const activeFactoryBot = list.find((b) => b.id === activeFactoryId) ?? homeBot
   const setActiveFactoryId = (next: string) => {
     setStored(next)
     writeStorage(scope + ':factory', next === 'all' ? null : next)
   }
-  return { activeFactoryId, activeFactoryBot, setActiveFactoryId }
+  return { activeFactoryId, activeFactoryBot, factoryResolving, setActiveFactoryId }
 }
 
 export function canonicalView(id: string, homeBotView?: string) {

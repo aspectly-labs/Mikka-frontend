@@ -281,9 +281,9 @@ function useWorkspaceActions(
     setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
   })
   const edit = createDraftEditor(setDrafts)
-  const createThread = (environmentId?: string) => {
+  const createThread = (environmentId?: string | null) => {
     const view = 'new:' + crypto.randomUUID()
-    const targetEnv = environmentId ?? defaultEnvironmentId
+    const targetEnv = environmentId === undefined ? defaultEnvironmentId : (environmentId ?? undefined)
     if (targetEnv) edit(view)({ environmentId: targetEnv })
     void select(view)
   }
@@ -335,7 +335,7 @@ export function useWorkspaceController({
   const workspace = account.workspace.id
   const { active, tabs, recent, replace } = tabState
   const data = useWorkspaceData(scope, workspace, active)
-  const factory = useActiveFactory(scope, data.list, data.homeBot)
+  const factory = useActiveFactory(scope, data.list, data.bots.isPending, data.homeBot)
   const [modal, setModal] = useState<WorkspaceModal>()
   const [settingsNavSeq, setSettingsNavSeq] = useState(0)
   const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
@@ -365,16 +365,18 @@ export function useWorkspaceController({
     factoryEnvId,
   )
   const hasNewDraft = Boolean(drafts.new?.text || drafts.new?.image || drafts.new?.pendingStart)
-  const startThread = () => (hasNewDraft ? actions.createThread() : actions.select('new'))
+  const startThread = () => {
+    if (hasNewDraft) return actions.createThread()
+    if (drafts.new?.createdThreadId) actions.edit('new')({ createdThreadId: undefined })
+    return actions.select('new')
+  }
   const selectFactory = (botId: string, environmentId?: string | null) => {
     factory.setActiveFactoryId(botId)
     const candidate = environmentId ?? data.list.find((b) => b.id === botId)?.environmentId ?? undefined
     const envId = candidate && data.envs.some((env) => env.id === candidate) ? candidate : undefined
-    if (hasNewDraft) {
-      actions.createThread(envId)
-      return
-    }
-    if (drafts.new?.environmentId) actions.edit('new')({ environmentId: undefined, repositoryKey: undefined })
+    if (hasNewDraft) return actions.createThread(envId ?? null)
+    if (drafts.new?.environmentId || drafts.new?.repositoryKey || drafts.new?.createdThreadId)
+      actions.edit('new')({ environmentId: undefined, repositoryKey: undefined, createdThreadId: undefined })
     void actions.select('new')
   }
   const toggleTheme = () =>

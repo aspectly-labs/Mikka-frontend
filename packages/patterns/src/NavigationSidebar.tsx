@@ -50,31 +50,34 @@ export function NavigationSidebar({
   const hasFilters = Boolean(term.trim()) || stateFilter !== 'all'
   const botId = ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryId
   const filters =
-    hasFilters || botId
-      ? { search: term.trim(), workStatus: stateFilter, botId, pullState: 'all' }
+    term.trim() || stateFilter === 'archived' || botId
+      ? {
+          search: term.trim(),
+          ...(stateFilter === 'archived' ? { workStatus: stateFilter } : {}),
+          botId,
+          pullState: 'all',
+        }
       : undefined
   const count = useQuery({
     queryKey: [scope, 'inbox', 'count'],
     queryFn: ({ signal }) => api.inboxCount(account.workspace.id, signal),
   })
-  const { query: directory, rows: threads } = useDirectory(scope, filters)
+  const { query: directory, rows: threads } = useDirectory(scope, filters, !ctrl.factoryResolving)
   const visibleThreads =
-    stateFilter === 'waiting' || stateFilter === 'needs_you'
-      ? threads.filter((item) => item.workStatus === stateFilter)
-      : threads
+    stateFilter === 'all' ? threads : threads.filter((item) => item.workStatus === stateFilter)
   const filtered = Boolean(filters)
   const waiting = count.data?.count ?? 0
   const unavailable = busy || count.isError || directory.isError
-  const ready = directory.isFetchedAfterMount && count.isFetchedAfterMount
+  const ready = !ctrl.factoryResolving && directory.isFetchedAfterMount && count.isFetchedAfterMount
   useEffect(() => {
     if (unavailable) void updateDesktopTray()
     else
       void updateDesktopTray({
         waiting: ready ? waiting : 0,
-        rows: !ready ? null : filtered ? [] : visibleThreads,
+        rows: !ready ? null : filtered ? [] : threads,
         hasMore: filtered || directory.hasNextPage,
       })
-  }, [visibleThreads, directory.hasNextPage, filtered, unavailable, waiting, ready])
+  }, [threads, directory.hasNextPage, filtered, unavailable, waiting, ready])
   const organize = useDirectoryMutation(scope)
   return (
     <nav

@@ -211,9 +211,7 @@ export function SidebarHeader(props: SidebarProps & { pending: number }) {
   const { t } = useTranslation('shell')
   const { account, ctrl, pending } = props
   const activeFactoryLabel =
-    ctrl.activeFactoryId === 'all'
-      ? t('All factories')
-      : (ctrl.list.find((bot) => bot.id === ctrl.activeFactoryId)?.name ?? t('All factories'))
+    ctrl.activeFactoryId === 'all' || !ctrl.activeFactoryBot ? t('All factories') : ctrl.activeFactoryBot.name
   return (
     <>
       <div className="flex items-center min-h-11">
@@ -233,7 +231,7 @@ export function SidebarHeader(props: SidebarProps & { pending: number }) {
       </div>
       <div className="mt-1">
         <DropdownMenu
-          label={t('Switch factory')}
+          label={`${t('Switch factory')}: ${activeFactoryLabel}`}
           title={activeFactoryLabel}
           disabled={ctrl.session.isPending}
           items={factoryItems(ctrl)}
@@ -255,7 +253,7 @@ export function SidebarHeader(props: SidebarProps & { pending: number }) {
         <Button
           variant="row"
           title={pending ? t('Inbox · {{count, number}} pending', { count: pending }) : t('Inbox')}
-          aria-label={t('Inbox')}
+          aria-label={pending ? t('Inbox · {{count, number}} pending', { count: pending }) : undefined}
           aria-current={ctrl.active === 'inbox' ? 'page' : undefined}
           onClick={() => void ctrl.select('inbox')}
         >
@@ -264,7 +262,7 @@ export function SidebarHeader(props: SidebarProps & { pending: number }) {
           {pending > 0 && (
             <span
               data-slot="inbox-count-pill"
-              className="ml-auto shrink-0 rounded-full bg-muted px-1.5 text-xs font-medium tabular-nums text-foreground"
+              className="ml-auto shrink-0 rounded-full bg-foreground/10 px-1.5 text-xs font-medium tabular-nums text-foreground"
             >
               {pending}
             </span>
@@ -303,7 +301,7 @@ export function SidebarFooter({
   return (
     <div className="flex items-center border-t pt-1">
       <DropdownMenu
-        label={t('Account menu')}
+        label={`${t('Account menu')}: ${email}`}
         title={email}
         variant="row"
         side="top"

@@ -13,7 +13,7 @@ beforeAll(async () => {
   await i18n.changeLanguage('zh-CN')
 })
 
-function createFixture(overrides?: { dark?: boolean; omitSelectFactory?: boolean }) {
+function createFixture(overrides?: { dark?: boolean }) {
   const createThread = vi.fn()
   const toggleSidebar = vi.fn()
   const toggleTheme = vi.fn()
@@ -29,7 +29,7 @@ function createFixture(overrides?: { dark?: boolean; omitSelectFactory?: boolean
       toggleTheme,
       openSettings,
       openView,
-      ...(overrides?.omitSelectFactory ? {} : { selectFactory }),
+      selectFactory,
       openSettingsSection,
     },
     shortcuts: {
@@ -75,7 +75,7 @@ function createFixture(overrides?: { dark?: boolean; omitSelectFactory?: boolean
 }
 
 describe('commandRegistry', () => {
-  it('assembles all 4 canonical Capy command groups with deduplicated bots, tabs, and threads', () => {
+  it('assembles all 4 canonical Capy command groups with factories, open tabs, and deduplicated threads', () => {
     const { items } = createFixture()
     const groups = groupCommands(items)
     expect(groups.map((g) => g.id)).toEqual(['actions', 'navigation', 'settings', 'recent'])
@@ -108,10 +108,11 @@ describe('commandRegistry', () => {
       'settings:bots',
     ])
 
-    // Deduplicates 'home' (already represented by Coordinator bot) and 'thread:...010' (already open as tab)
+    // Keeps open deep-linked tab:home alongside factory items and deduplicates 'thread:...010' (already open as tab)
     expect(groups[3].items.map((i) => i.id)).toEqual([
       'bot:00000000-0000-4000-8000-000000000001',
       'bot:00000000-0000-4000-8000-000000000002',
+      'tab:home',
       'tab:thread:00000000-0000-4000-8000-000000000010',
       'tab:new:00000000-0000-4000-8000-000000000011',
       'thread:00000000-0000-4000-8000-000000000012',
@@ -152,9 +153,8 @@ describe('commandRegistry', () => {
     byId.get('bot:00000000-0000-4000-8000-000000000002')?.run()
     expect(spies.selectFactory).toHaveBeenLastCalledWith('00000000-0000-4000-8000-000000000002')
 
-    const fallback = createFixture({ omitSelectFactory: true })
-    fallback.items.find((item) => item.id === 'bot:00000000-0000-4000-8000-000000000001')?.run()
-    expect(fallback.spies.openView).toHaveBeenCalledWith('new')
+    byId.get('tab:home')?.run()
+    expect(spies.openView).toHaveBeenLastCalledWith('home')
 
     byId.get('thread:00000000-0000-4000-8000-000000000012')?.run()
     expect(spies.openView).toHaveBeenLastCalledWith('thread:00000000-0000-4000-8000-000000000012')

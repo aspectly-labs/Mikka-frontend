@@ -108,10 +108,20 @@ it('parses canonical 6-state workStatus at the boundary and prefers server workS
       { ...base, state: 'idle', workStatus: 'archived' },
       {
         ...base,
-        state: 'waiting',
+        state: 'working',
         workStatus: 'waiting',
+      },
+      {
+        ...base,
+        state: 'idle',
+        workStatus: 'needs_you',
         needsYouKind: 'spec_review',
         factoryStage: 'spec',
+      },
+      {
+        ...base,
+        state: 'waiting',
+        workStatus: 'blocked',
       },
     ],
     cursor: null,
@@ -123,8 +133,10 @@ it('parses canonical 6-state workStatus at the boundary and prefers server workS
     'done',
     'archived',
     'waiting',
+    'needs_you',
+    'blocked',
   ])
-  expect(items[5]).toMatchObject({ needsYouKind: 'spec_review', factoryStage: 'spec' })
+  expect(items[6]).toMatchObject({ needsYouKind: 'spec_review', factoryStage: 'spec' })
 })
 it('requires a bound detail for the requested thread', async () => {
   const unbound = { ...view.thread, threadId: null }
@@ -148,7 +160,7 @@ it('round trips the independent directory cursor through a filtered empty page',
     }),
   )
 })
-it('maps canonical workStatus and botId filters onto strict directory RPC fields without sending unknown keys', async () => {
+it('maps only archived workStatus to strict RPC archived:true while preserving explicit state forwarding', async () => {
   const botId = crypto.randomUUID()
   const threadId = crypto.randomUUID()
   const send = vi.fn(async (_url: string, _init?: RequestInit) =>
@@ -165,14 +177,16 @@ it('maps canonical workStatus and botId filters onto strict directory RPC fields
 
   await api.directory(null, undefined, { search: 'fix', workStatus: 'needs_you', botId, pullState: 'all' })
   expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([
-    { search: 'fix', pullState: 'all', botId, state: 'waiting' },
+    { search: 'fix', pullState: 'all', botId },
   ])
 
-  await api.directory(null, undefined, { workStatus: 'blocked' })
-  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{ state: 'failed' }])
+  await api.directory(null, undefined, { workStatus: 'waiting' })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{}])
 
-  await api.directory(null, undefined, { workStatus: 'done' })
-  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{ state: 'idle' }])
+  await api.directory(null, undefined, { state: 'waiting', pullState: 'all' })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([
+    { pullState: 'all', state: 'waiting' },
+  ])
 
   const archived = await api.directory(null, undefined, { workStatus: 'archived', botId })
   expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{ botId, archived: true }])
