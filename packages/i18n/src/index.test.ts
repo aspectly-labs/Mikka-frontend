@@ -33,4 +33,11 @@ it('formats plurals and numbers and leaves React in charge of escaping user text
       lng: 'zh-CN',
     }),
   ).toBe('将退出 <A & B> 上的全部 2 个账号。')
+  expect(i18n.t('{{count, number}} linked repos', { ns: 'planning', count: 1, lng: 'en' })).toBe(
+    '1 linked repo',
+  )
+  expect(i18n.t('{{count, number}} files', { ns: 'inspector', count: 1, lng: 'en' })).toBe('1 file')
+  expect(i18n.t('{{count, number}} repositories', { ns: 'settings', count: 1, lng: 'en' })).toBe(
+    '1 repository',
+  )
 })

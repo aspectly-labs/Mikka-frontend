@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -108,6 +109,7 @@ function resolveActiveAttempt(
 }
 
 export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
+  const { t } = useTranslation('settings')
   const client = useQueryClient()
   const [attempt, setAttempt] = useState<ActiveAttempt | null>(null)
   const [pollStopped, setPollStopped] = useState(false)
@@ -163,26 +165,27 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
   return (
     <section className="flex flex-col gap-6">
       <Block
-        title="已连接模型订阅"
+        title={t('Connected subscriptions')}
         action={
           <Button variant="outline" onClick={() => void subs.refetch()}>
             <RefreshCw />
-            刷新状态
+            {t('Refresh status')}
           </Button>
         }
       >
         <Notice error={subs.error ?? act.error} retry={subs.refetch} />
-        {subs.isPending && <p role="status">正在加载订阅连接…</p>}
+        {subs.isPending && <p role="status">{t('Loading subscriptions…')}</p>}
         {subs.data && !subs.data.enabled && (
           <p className="rounded-xl border bg-card p-4 text-xs text-muted-foreground">
-            当前环境未启用模型订阅托管服务
+            {t('Subscription hosting is disabled')}
           </p>
         )}
         {subs.data?.enabled && (
           <>
-            {renderProviderCards(subs.data.providers, workspaceId, act)}
+            {renderProviderCards(t, subs.data.providers, workspaceId, act)}
             {activeAttempt &&
               renderAttemptBanner(
+                t,
                 activeAttempt.provider,
                 activeAttempt.data,
                 poll,
@@ -191,16 +194,16 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
                 setCallbackInput,
                 setPollStopped,
               )}
-            {renderConnectionsList(subs.data.connections, act, setConfirmRemove)}
+            {renderConnectionsList(t, subs.data.connections, act, setConfirmRemove)}
           </>
         )}
       </Block>
 
       {confirmRemove &&
         renderConfirmModal(
-          '断开 ' + providerLabel(confirmRemove.provider),
-          '断开后将停止使用此订阅执行的运行任务并清除连接记录',
-          '确认断开',
+          t('Disconnect {{server}}', { ns: 'auth', server: providerLabel(confirmRemove.provider) }),
+          t('Disconnecting stops active tasks on this subscription.'),
+          t('Confirm disconnect', { ns: 'auth' }),
           act.error,
           act.isPending,
           () => setConfirmRemove(null),
@@ -211,7 +214,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
             }),
         )}
 
-      {renderModelRouting(order)}
+      {renderModelRouting(t, order)}
     </section>
   )
 }

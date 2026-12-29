@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import type { Environment } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
@@ -49,6 +50,7 @@ function EnvironmentCard({
   onStartThread?: (environmentId: string) => void
   onConfigure: () => void
 }) {
+  const { t } = useTranslation('planning')
   return (
     <article
       data-slot="environment-card"
@@ -66,8 +68,8 @@ function EnvironmentCard({
             <h3 className="text-sm font-semibold text-foreground wrap-anywhere">{env.name}</h3>
             <p className="text-xs text-muted-foreground">
               {env.repositoryKeys.length
-                ? '已绑定 ' + env.repositoryKeys.length + ' 个仓库'
-                : '未绑定代码仓库'}
+                ? t('{{count, number}} linked repos', { count: env.repositoryKeys.length })
+                : t('No linked repositories')}
             </p>
           </div>
         </div>
@@ -75,16 +77,16 @@ function EnvironmentCard({
           {onStartThread && (
             <Button
               variant="outline"
-              title={'在 ' + env.name + ' 中新建线程'}
+              title={t('New thread in {{name}}', { name: env.name })}
               onClick={() => onStartThread(env.id)}
             >
               <Plus aria-hidden="true" />
-              新建线程
+              {t('New thread', { ns: 'shell' })}
             </Button>
           )}
-          <Button variant="outline" title={'配置 ' + env.name} onClick={onConfigure}>
+          <Button variant="outline" title={t('Configure {{name}}', { name: env.name })} onClick={onConfigure}>
             <SlidersHorizontal aria-hidden="true" />
-            配置
+            {t('Configure')}
           </Button>
         </div>
       </div>
@@ -118,6 +120,7 @@ export function EnvironmentList({
   workspaceId: string
   onStartThread?: (environmentId: string) => void
 }) {
+  const { t } = useTranslation('planning')
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const visible = filterEnvironments(environments, search)
@@ -128,20 +131,20 @@ export function EnvironmentList({
     <section data-slot="environment-list" className="flex flex-col gap-4 py-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="text-xl font-semibold text-foreground">工作区环境</h2>
+          <h2 className="text-xl font-semibold text-foreground">{t('Workspace environments')}</h2>
           <StatusPill slot="environment-count" tone="muted" label={String(environments.length)} />
         </div>
         <Button variant="outline" onClick={create}>
           <Plus aria-hidden="true" />
-          新建环境
+          {t('New environment', { ns: 'threads' })}
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1 basis-48">
           <Input
             type="search"
-            aria-label="搜索环境"
-            placeholder="搜索环境名称或关联仓库…"
+            aria-label={t('Search environments')}
+            placeholder={t('Search environments or repos…')}
             maxLength={120}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
@@ -149,23 +152,28 @@ export function EnvironmentList({
         </div>
         {hasFilter && (
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-            显示 {visible.length} / {environments.length}
+            {t('Showing {{shown, number}} / {{total, number}}', {
+              shown: visible.length,
+              total: environments.length,
+            })}
           </span>
         )}
       </div>
       {!environments.length ? (
         <div data-slot="environment-empty" className="flex flex-col gap-1 rounded-xl border bg-card p-4">
-          <p className="text-sm font-medium text-foreground">暂无环境</p>
-          <p className="text-xs text-muted-foreground">创建工作区环境以绑定代码仓库、共享指令与云端快照。</p>
+          <p className="text-sm font-medium text-foreground">{t('No environments')}</p>
+          <p className="text-xs text-muted-foreground">
+            {t('Create an environment for repos, instructions, and snapshots.')}
+          </p>
         </div>
       ) : !visible.length ? (
         <div
           data-slot="environment-empty"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
         >
-          <p className="text-sm text-muted-foreground">未找到匹配的环境</p>
+          <p className="text-sm text-muted-foreground">{t('No matching environments')}</p>
           <Button variant="outline" onClick={() => setSearch('')}>
-            清除筛选
+            {t('Clear filters')}
           </Button>
         </div>
       ) : (

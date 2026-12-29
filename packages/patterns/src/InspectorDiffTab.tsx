@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ThreadChangesResult } from '@mikka/client'
 import { Notice, type DiffView } from './controls'
 import { DiffViewPresentation, type ParsedDiffFile } from './DiffViewer'
@@ -66,6 +67,7 @@ export function InspectorDiffTab({
   checkpointDiffs: ParsedDiffFile[]
   threadDiffs: ParsedDiffFile[]
 }) {
+  const { t } = useTranslation('inspector')
   return (
     <div data-slot="inspector-diff" className="flex flex-col gap-3">
       {owned && <Notice error={changesError} retry={refetchChanges} />}
@@ -77,16 +79,14 @@ export function InspectorDiffTab({
           role="status"
           className="flex flex-col gap-1.5 rounded-lg border bg-card p-4 text-xs text-foreground"
         >
-          <p className="font-medium">代码变更过大，请在 PR 中查看完整 Diff</p>
-          <p className="text-muted-foreground">
-            当前检查点超出单页预览上限，可在「总览」标签页打开关联 PR 查看。
-          </p>
+          <p className="font-medium">{t('Diff too large. View in PR.')}</p>
+          <p className="text-muted-foreground">{t('Checkpoint too large. Open the PR in Overview.')}</p>
         </div>
       ) : (
         <>
           {owned && changesLoading && (
             <p role="status" className="text-xs text-muted-foreground">
-              正在读取代码变更…
+              {t('Loading changes…')}
             </p>
           )}
           {threadDiffs.length > 0 ? (
@@ -98,7 +98,7 @@ export function InspectorDiffTab({
                 data-slot="diff-empty"
                 className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
               >
-                当前线程暂无代码变更
+                {t('No code changes in this thread')}
               </div>
             )
           )}

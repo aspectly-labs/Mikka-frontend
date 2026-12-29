@@ -1,6 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isSafeGitHubFileUrl, type ChangedFile, type Detail, type ThreadGitStatus } from '@mikka/client'
 import { Disclosure, SegmentedControl } from '@mikka/ui'
+
+// These tests invoke components directly outside a React renderer.
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(null, ns ?? null),
+    i18n,
+  }),
+}))
+
 import {
   changedFilesToDiffFiles,
   changedFileToDiffFile,
@@ -113,8 +123,16 @@ function collectText(node: unknown): string {
 
 const originalMutationObserver = globalThis.MutationObserver
 
+beforeEach(async () => {
+  await i18n.changeLanguage('zh-CN')
+})
+
 afterEach(() => {
   globalThis.MutationObserver = originalMutationObserver
+})
+
+afterAll(async () => {
+  await i18n.changeLanguage('en')
 })
 
 describe('unified and split diff parsing', () => {
@@ -694,6 +712,67 @@ describe('sandbox lifecycle and thread Git status helpers', () => {
       behind: null,
       upstreamLabel: null,
       offlineReasonLabel: '沙箱未运行，显示已保留快照信息',
+    })
+  })
+
+  it('localizes diff presentation, uptime, statuses, and Git status helpers in English', async () => {
+    await i18n.changeLanguage('en')
+
+    expect(formatUptime(0)).toBe('0s')
+    expect(formatUptime(45)).toBe('45s')
+    expect(formatUptime(180)).toBe('3m')
+    expect(formatUptime(3660)).toBe('1h 1m')
+    expect(threadFileStatusLabel('added')).toBe('Added')
+    expect(threadFileStatusLabel('renamed')).toBe('Renamed')
+    expect(threadMachineStateLabel('running')).toBe('Running')
+    expect(threadMachineStateLabel('paused')).toBe('Paused')
+
+    const parsedFallback = parseUnifiedDiff('@@ -1,1 +1,1 @@\n-old\n+new')
+    expect(parsedFallback[0]?.path).toBe('Diff snippet')
+
+    const files = changedFilesToDiffFiles(SAMPLE_CHECKPOINT_FILES)
+    const splitTree = DiffViewPresentation({ files, layout: 'split', source: 'checkpoint' })
+    const text = collectText(splitTree)
+    expect(text).toContain('Unified')
+    expect(text).toContain('Side by side')
+    expect(text).toContain('Before')
+    expect(text).toContain('After')
+    expect(text).toContain('12 unchanged lines')
+    expect(text).toContain('Binary file')
+    expect(text).toContain('No line diff for binary files')
+    expect(text).toContain('Renamed from packages/patterns/src/LegacyHelper.ts')
+    expect(text).toContain('Renamed with no changes')
+    expect(text).toContain('View on GitHub')
+
+    const sha = 'a'.repeat(40)
+    const detached: ThreadGitStatus = {
+      ok: true,
+      kind: 'git_status',
+      observedAt: '2026-12-25T16:05:00Z',
+      availability: 'online',
+      commitSha: sha,
+      branch: { headSha: sha, baseSha: sha, branch: null, detached: true, upstream: null },
+      entries: [],
+      truncated: false,
+    }
+    expect(summarizeThreadGitStatus(detached)?.branchLabel).toBe('Detached HEAD')
+
+    const offline: ThreadGitStatus = {
+      ok: true,
+      kind: 'git_status',
+      observedAt: '2026-12-25T16:10:00Z',
+      availability: 'offline',
+      frozen: true,
+      reason: 'machine_unavailable',
+      source: 'checkpoint',
+      branch: null,
+      commitSha: sha,
+      baseSha: null,
+      pullRequest: null,
+    }
+    expect(summarizeThreadGitStatus(offline)).toMatchObject({
+      branchLabel: 'Unknown branch',
+      offlineReasonLabel: 'Sandbox stopped. Showing snapshot.',
     })
   })
 })

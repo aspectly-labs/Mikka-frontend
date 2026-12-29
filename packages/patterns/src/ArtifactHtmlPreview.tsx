@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@mikka/i18n'
 import { useQuery } from '@tanstack/react-query'
 import { artifactWindowLink, connectedAssets, isDesktop } from '@mikka/client'
 import { Button } from '@mikka/ui'
@@ -10,6 +12,7 @@ type Assets = NonNullable<ReturnType<typeof connectedAssets>>
 type Action = 'download' | 'frame'
 
 function ConnectedAction({ assets, path, kind }: { assets: Assets; path: string; kind: Action }) {
+  useTranslation('inspector')
   const [error, setError] = useState<unknown>()
   return (
     <>
@@ -31,12 +34,12 @@ function actionLabel(kind: Action) {
   return kind === 'download' ? (
     <>
       <Download aria-hidden="true" />
-      下载
+      {i18n.t('Download', { ns: 'inspector' })}
     </>
   ) : (
     <>
       <ExternalLink aria-hidden="true" />
-      新窗口打开
+      {i18n.t('Open in new window', { ns: 'inspector' })}
     </>
   )
 }
@@ -90,12 +93,17 @@ function artifactFrame(title: string, source: { src: string } | { srcDoc: string
 }
 
 export function ArtifactWindow({ artifactId, version }: { artifactId: string; version: string }) {
+  const { t } = useTranslation('inspector')
   const path =
     isDesktop() &&
     document.documentElement.dataset.desktopWindow === 'artifact' &&
     String(Number(version)) === version &&
     safeArtifactFrameUrl(artifactId, Number(version))
-  return path ? artifactFrame('HTML 产物预览', { src: path }, true) : <p role="alert">无法打开预览</p>
+  return path ? (
+    artifactFrame(t('HTML artifact preview'), { src: path }, true)
+  ) : (
+    <p role="alert">{t('Unable to open preview')}</p>
+  )
 }
 
 export function ArtifactHtmlPreview({
@@ -109,16 +117,17 @@ export function ArtifactHtmlPreview({
   frameUrl: string | null
   downloadUrl: string | null
 }) {
+  const { t } = useTranslation('inspector')
   if (!frameUrl) {
     return (
       <p role="alert" className="rounded-lg border bg-card p-3 text-xs text-destructive">
-        无法生成安全的预览地址，请刷新后重试
+        {t('Preview URL unavailable. Refresh to retry.')}
       </p>
     )
   }
   const external = artifactWindowLink(frameUrl, shared)
   const assets = shared ? null : connectedAssets()
-  const label = title || 'HTML 产物预览'
+  const label = title || t('HTML artifact preview')
   return (
     <div data-slot="artifact-html-preview" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-end gap-2">

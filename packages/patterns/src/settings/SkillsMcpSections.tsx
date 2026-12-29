@@ -9,7 +9,7 @@ import type {
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown, Search, Wrench } from 'lucide-react'
 import { Notice } from '../controls'
-import { Block, CardList, Field, Row } from './shared'
+import { Block, CardList, Field, Row, type SettingsT } from './shared'
 
 type MutationLike<T> = { isPending: boolean; mutate: (arg: T) => void }
 type QueryLike<T> = {
@@ -21,16 +21,19 @@ type QueryLike<T> = {
 }
 
 export function renderInstalledSkills(
+  t: SettingsT,
   skills: InstalledSkill[],
   isPending: boolean,
   toggleSkill: MutationLike<{ id: string; enabled: boolean }>,
   removeSkill: MutationLike<string>,
 ) {
   return (
-    <Block title={'已安装技能 · ' + skills.length}>
-      {isPending && <p role="status">正在加载技能…</p>}
+    <Block title={t('Installed skills · {{count, number}}', { count: skills.length })}>
+      {isPending && <p role="status">{t('Loading skills…')}</p>}
       <CardList>
-        {!isPending && !skills.length && <p className="p-4 text-xs text-muted-foreground">暂无匹配技能</p>}
+        {!isPending && !skills.length && (
+          <p className="p-4 text-xs text-muted-foreground">{t('No matching skills')}</p>
+        )}
         {skills.map((skill) => (
           <Row key={skill.id} title={skill.name} meta={skill.source + ' · ' + skill.slug}>
             <Button
@@ -39,10 +42,10 @@ export function renderInstalledSkills(
               disabled={toggleSkill.isPending}
               onClick={() => toggleSkill.mutate({ id: skill.id, enabled: !skill.enabled })}
             >
-              {skill.enabled ? '已启用' : '已停用'}
+              {skill.enabled ? t('Enabled') : t('Disabled')}
             </Button>
             <Button disabled={removeSkill.isPending} onClick={() => removeSkill.mutate(skill.id)}>
-              移除
+              {t('Remove')}
             </Button>
           </Row>
         ))}
@@ -52,6 +55,7 @@ export function renderInstalledSkills(
 }
 
 export function renderSkillsCatalog(
+  t: SettingsT,
   catalogSearch: string,
   onCatalogSearch: (value: string) => void,
   catalog: QueryLike<{ data: SkillSearchResult[] }>,
@@ -61,14 +65,14 @@ export function renderSkillsCatalog(
   const items = catalog.data?.data
   return (
     <Block
-      title="技能目录"
+      title={t('Skills catalog')}
       action={
         <div className="flex items-center gap-2">
           <Search aria-hidden="true" />
           <Input
             type="search"
-            aria-label="搜索技能目录"
-            placeholder="输入 2 个以上字符检索目录…"
+            aria-label={t('Search skills catalog')}
+            placeholder={t('Type 2+ chars to search…')}
             maxLength={80}
             value={catalogSearch}
             onChange={(e) => onCatalogSearch(e.currentTarget.value)}
@@ -77,20 +81,26 @@ export function renderSkillsCatalog(
       }
     >
       <Notice error={catalog.error} retry={catalog.refetch} />
-      {catalog.isPending && <p role="status">正在检索技能目录…</p>}
+      {catalog.isPending && <p role="status">{t('Searching skills catalog…')}</p>}
       {items && (
         <CardList>
-          {!items.length && <p className="p-4 text-xs text-muted-foreground">未找到匹配的目录技能</p>}
+          {!items.length && (
+            <p className="p-4 text-xs text-muted-foreground">{t('No matching skills in catalog')}</p>
+          )}
           {items.slice(0, 6).map((item) => {
             const installed = installedKeys.has(item.source + '/' + item.slug)
             return (
-              <Row key={item.id} title={item.name} meta={item.source + ' · ' + item.installs + ' 次安装'}>
+              <Row
+                key={item.id}
+                title={item.name}
+                meta={item.source + ' · ' + t('{{count, number}} installs', { count: item.installs })}
+              >
                 <Button
                   variant="outline"
                   disabled={installed || installSkill.isPending}
                   onClick={() => installSkill.mutate({ source: item.source, slug: item.slug })}
                 >
-                  {installed ? '已安装' : '安装'}
+                  {installed ? t('Installed') : t('Install')}
                 </Button>
               </Row>
             )
@@ -102,6 +112,7 @@ export function renderSkillsCatalog(
 }
 
 export function renderMcpServers(
+  t: SettingsT,
   personalPending: boolean,
   personalServers: McpServer[],
   workspaceServers: WorkspaceMcpServer[],
@@ -111,10 +122,14 @@ export function renderMcpServers(
   onRequestRemove: (target: { id: string; name: string }) => void,
 ) {
   return (
-    <Block title={'MCP 服务器 · ' + (personalServers.length + workspaceServers.length)}>
+    <Block
+      title={t('MCP servers · {{count, number}}', {
+        count: personalServers.length + workspaceServers.length,
+      })}
+    >
       <CardList>
         {!personalPending && !personalServers.length && !workspaceServers.length && (
-          <p className="p-4 text-xs text-muted-foreground">暂无 MCP 服务器</p>
+          <p className="p-4 text-xs text-muted-foreground">{t('No MCP servers')}</p>
         )}
         {workspaceServers.map((srv) => (
           <Row
@@ -122,10 +137,10 @@ export function renderMcpServers(
             title={
               <span className="inline-flex items-center gap-2">
                 <Wrench aria-hidden="true" />
-                <span>{srv.name + ' · 工作区'}</span>
+                <span>{srv.name + ' · ' + t('Workspace', { ns: 'personal' })}</span>
               </span>
             }
-            meta={srv.url + ' · ' + srv.toolCount + ' 个工具'}
+            meta={srv.url + ' · ' + t('{{count, number}} tools', { count: srv.toolCount })}
           >
             <Button
               variant="outline"
@@ -135,7 +150,7 @@ export function renderMcpServers(
                 toggleWsMcp.mutate({ id: srv.id, enabled: !srv.enabled, revision: srv.revision })
               }
             >
-              {srv.enabled ? '已启用' : '已停用'}
+              {srv.enabled ? t('Enabled') : t('Disabled')}
             </Button>
           </Row>
         ))}
@@ -148,7 +163,7 @@ export function renderMcpServers(
                 <span>{srv.name}</span>
               </span>
             }
-            meta={(srv.url ?? '本地命令') + ' · ' + srv.transport.toUpperCase()}
+            meta={(srv.url ?? t('Local command')) + ' · ' + srv.transport.toUpperCase()}
           >
             <Button
               variant="outline"
@@ -156,10 +171,10 @@ export function renderMcpServers(
               disabled={toggleMcp.isPending}
               onClick={() => toggleMcp.mutate({ id: srv.id, enabled: !srv.enabled, revision: srv.revision })}
             >
-              {srv.enabled ? '已启用' : '已停用'}
+              {srv.enabled ? t('Enabled') : t('Disabled')}
             </Button>
             <Button disabled={removePending} onClick={() => onRequestRemove({ id: srv.id, name: srv.name })}>
-              删除
+              {t('Delete')}
             </Button>
           </Row>
         ))}
@@ -169,6 +184,7 @@ export function renderMcpServers(
 }
 
 function renderBotEnvMcpBindings(
+  t: SettingsT,
   activeBotEnv: Environment,
   environments: Environment[],
   personalServers: McpServer[],
@@ -181,11 +197,13 @@ function renderBotEnvMcpBindings(
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-muted-foreground">
-        当前环境：{activeBotEnv.name} · 勾选分配给此 Bot 环境的个人 MCP
+        {t('Environment: {{name}} · Select personal MCP servers', {
+          name: activeBotEnv.name,
+        })}
       </p>
       {mcpConnsPending ? (
         <p role="status" className="text-xs text-muted-foreground">
-          正在读取环境绑定…
+          {t('Loading environment bindings…')}
         </p>
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -205,12 +223,12 @@ function renderBotEnvMcpBindings(
                 disabled={!ready || bindEnvMcp.isPending}
                 onClick={() => bindEnvMcp.mutate({ serverId: srv.id, environmentIds: nextIds })}
               >
-                {srv.name + ' · ' + (bound ? '已分配' : '未分配')}
+                {srv.name + ' · ' + (bound ? t('Assigned') : t('Unassigned'))}
               </Button>
             )
           })}
           {!personalServers.length && (
-            <span className="text-xs text-muted-foreground">请先添加个人 MCP 服务器</span>
+            <span className="text-xs text-muted-foreground">{t('Add a personal MCP server first')}</span>
           )}
         </div>
       )}
@@ -219,6 +237,7 @@ function renderBotEnvMcpBindings(
 }
 
 export function renderBotMcpInstructions(
+  t: SettingsT,
   bots: Bot[],
   activeBot: Bot,
   activeBotEnv: Environment | undefined,
@@ -236,9 +255,9 @@ export function renderBotMcpInstructions(
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">按 Bot 分配 MCP 与专属指令</h2>
+        <h2 className="text-sm font-medium">{t('MCP bindings and Bot instructions')}</h2>
         <Picker
-          label="选择 Bot"
+          label={t('Select Bot')}
           value={activeBot.id}
           items={bots.map((b) => ({ id: b.id, label: b.name }))}
           change={onSelectBot}
@@ -249,6 +268,7 @@ export function renderBotMcpInstructions(
       </div>
       {activeBotEnv ? (
         renderBotEnvMcpBindings(
+          t,
           activeBotEnv,
           environments,
           personalServers,
@@ -258,7 +278,9 @@ export function renderBotMcpInstructions(
           bindEnvMcp,
         )
       ) : (
-        <p className="text-xs text-muted-foreground">该 Bot 尚未绑定云端环境，绑定环境后可按环境分配 MCP</p>
+        <p className="text-xs text-muted-foreground">
+          {t('Bind a cloud environment to assign MCP servers.')}
+        </p>
       )}
       <form
         className="flex flex-col gap-2 pt-2 border-t"
@@ -267,18 +289,18 @@ export function renderBotMcpInstructions(
           if (!saveInst.isPending) saveInst.mutate(currentInstructions)
         }}
       >
-        <Field label="Bot 专属指令">
+        <Field label={t('Bot instructions')}>
           <Input
             name="botInstructions"
             maxLength={2000}
-            placeholder="例如：优先使用已启用的安全审计技能与代码检查规范"
+            placeholder={t('e.g. prioritize security audit skills and checks')}
             value={currentInstructions}
             onChange={(e) => onInstructionsChange(e.currentTarget.value)}
           />
         </Field>
         <div className="flex justify-end">
           <Button type="submit" variant="outline" disabled={saveInst.isPending}>
-            保存指令
+            {t('Save instructions')}
           </Button>
         </div>
       </form>

@@ -1,16 +1,10 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, apiScopes } from '@mikka/client'
 import { Button, Input, Modal } from '@mikka/ui'
 import { Notice, useIntentKey } from '../controls'
-import { Block, CardList, Field, PickerField, Row } from './shared'
-
-const lifetimes = [
-  { id: '30', label: '30 天' },
-  { id: '90', label: '90 天' },
-  { id: '365', label: '365 天' },
-  { id: 'never', label: '永不过期' },
-]
+import { Block, CardList, Field, PickerField, Row, type SettingsT } from './shared'
 
 type Selection = 'create' | { id: string; name: string; hint: string }
 
@@ -21,7 +15,75 @@ type TokenDialogProps = {
   refresh: () => void
 }
 
+type ApiScope = (typeof apiScopes)[number]
+
+function renderCreateTokenFields(
+  t: SettingsT,
+  language: string,
+  name: string,
+  setName: (value: string) => void,
+  days: string,
+  setDays: (value: string) => void,
+  expiresAt: string | null,
+  scopes: ApiScope[],
+  setScopes: (next: ApiScope[]) => void,
+  disabled: boolean,
+) {
+  const lifetimes = [
+    { id: '30', label: t('30 days') },
+    { id: '90', label: t('90 days') },
+    { id: '365', label: t('365 days') },
+    { id: 'never', label: t('Never expires') },
+  ]
+  return (
+    <>
+      <Field label={t('Name', { ns: 'shell' })}>
+        <Input
+          maxLength={64}
+          disabled={disabled}
+          value={name}
+          onChange={(e) => setName(e.currentTarget.value)}
+        />
+      </Field>
+      <PickerField
+        label={t('Expiration')}
+        value={days}
+        items={lifetimes}
+        change={setDays}
+        disabled={disabled}
+      />
+      <p>
+        {expiresAt
+          ? t('Expires {{date}}', { date: new Date(expiresAt).toLocaleString(language) })
+          : t('Leaked non-expiring tokens stay active until revoked.')}
+      </p>
+      <Block title={t('Select needed scopes only')}>
+        <div className="grid grid-cols-2 gap-2">
+          {apiScopes.map((scope) => (
+            <label key={scope} className="flex items-center gap-2 text-sm">
+              <span className="w-5 shrink-0">
+                <Input
+                  type="checkbox"
+                  disabled={disabled}
+                  checked={scopes.includes(scope)}
+                  onChange={(e) =>
+                    setScopes(
+                      e.currentTarget.checked ? [...scopes, scope] : scopes.filter((s) => s !== scope),
+                    )
+                  }
+                />
+              </span>
+              {scope}
+            </label>
+          ))}
+        </div>
+      </Block>
+    </>
+  )
+}
+
 function TokenDialog({ selection, workspaceId, close, refresh }: TokenDialogProps) {
+  const { t, i18n } = useTranslation('settings')
   const [name, setName] = useState('')
   const [scopes, setScopes] = useState(() => apiScopes.filter((scope) => scope.endsWith(':read')))
   const [start] = useState(Date.now)
@@ -50,86 +112,60 @@ function TokenDialog({ selection, workspaceId, close, refresh }: TokenDialogProp
   if (token)
     return (
       <Modal
-        title="个人访问令牌已创建"
-        description="请立即复制并妥善保存，关闭后将无法再次查看。"
+        title={t('Personal access token created')}
+        description={t('Copy now. You won’t see this token again.')}
+        closeLabel={t('Close', { ns: 'shell' })}
         close={close}
       >
-        <Field label="令牌">
+        <Field label={t('Token')}>
           <Input readOnly autoComplete="off" value={token} onFocus={(e) => e.currentTarget.select()} />
         </Field>
         <Button variant="primary" onClick={close}>
-          完成
+          {t('Done')}
         </Button>
       </Modal>
     )
   const create = selection === 'create'
   return (
     <Modal
-      title={create ? '新建个人访问令牌' : '撤销个人访问令牌'}
+      title={create ? t('New personal access token') : t('Revoke personal access token')}
       alert={!create}
       dismissible={!change.isPending}
+      closeLabel={t('Close', { ns: 'shell' })}
       close={close}
     >
       {create ? (
-        <>
-          <Field label="名称">
-            <Input
-              maxLength={64}
-              disabled={change.isPending}
-              value={name}
-              onChange={(e) => setName(e.currentTarget.value)}
-            />
-          </Field>
-          <PickerField
-            label="有效期"
-            value={days}
-            items={lifetimes}
-            change={setDays}
-            disabled={change.isPending}
-          />
-          <p>
-            {expiresAt
-              ? new Date(expiresAt).toLocaleString() + ' 过期'
-              : '永不过期的令牌一旦泄露，其他人可持续使用，直到你手动撤销。'}
-          </p>
-          <Block title="仅选择所需权限（read 读取，write 写入）">
-            <div className="grid grid-cols-2 gap-2">
-              {apiScopes.map((scope) => (
-                <label key={scope} className="flex items-center gap-2 text-sm">
-                  <span className="w-5 shrink-0">
-                    <Input
-                      type="checkbox"
-                      disabled={change.isPending}
-                      checked={scopes.includes(scope)}
-                      onChange={(e) =>
-                        setScopes(
-                          e.currentTarget.checked ? [...scopes, scope] : scopes.filter((s) => s !== scope),
-                        )
-                      }
-                    />
-                  </span>
-                  {scope}
-                </label>
-              ))}
-            </div>
-          </Block>
-        </>
+        renderCreateTokenFields(
+          t,
+          i18n.language,
+          name,
+          setName,
+          days,
+          setDays,
+          expiresAt,
+          scopes,
+          setScopes,
+          change.isPending,
+        )
       ) : (
         <p className="wrap-anywhere">
-          撤销「{selection.name}」(mkp_…{selection.hint}) 后，使用此令牌的应用将立即失去访问权限。
+          {t('Revoke "{{name}}" (mkp_…{{hint}})? Apps lose access immediately.', {
+            name: selection.name,
+            hint: selection.hint,
+          })}
         </p>
       )}
       <Notice error={change.error} />
       <div className="flex justify-end gap-2">
         <Button variant="outline" disabled={change.isPending} onClick={close}>
-          取消
+          {t('Cancel', { ns: 'common' })}
         </Button>
         <Button
           variant="primary"
           disabled={change.isPending || (create && (!name.trim() || !scopes.length))}
           onClick={() => change.mutate()}
         >
-          {create ? '新建' : '撤销'}
+          {create ? t('New') : t('Revoke')}
         </Button>
       </div>
     </Modal>
@@ -137,6 +173,7 @@ function TokenDialog({ selection, workspaceId, close, refresh }: TokenDialogProp
 }
 
 export function AccessTokensPanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
+  const { t, i18n } = useTranslation('settings')
   const [selection, select] = useState<Selection>()
   const tokens = useQuery({
     queryKey: [scope, 'access-tokens'],
@@ -144,17 +181,17 @@ export function AccessTokensPanel({ scope, workspaceId }: { scope: string; works
     gcTime: 0,
   })
   if (tokens.error) return <Notice error={tokens.error} retry={() => void tokens.refetch()} />
-  if (!tokens.data) return <p>正在加载令牌…</p>
+  if (!tokens.data) return <p>{t('Loading tokens…')}</p>
   return (
     <Block
-      title="个人访问令牌"
+      title={t('Personal access tokens')}
       action={
         <Button variant="outline" onClick={() => select('create')}>
-          新建
+          {t('New')}
         </Button>
       }
     >
-      <p>令牌以你的身份访问当前工作区的 API。</p>
+      <p>{t('Tokens access workspace API as you.')}</p>
       {tokens.data.length ? (
         <CardList>
           {tokens.data.map((row) => (
@@ -164,25 +201,30 @@ export function AccessTokensPanel({ scope, workspaceId }: { scope: string; works
               meta={
                 <>
                   mkp_…{row.hint} ·{' '}
-                  {row.lastUsedAt ? '上次使用 ' + new Date(row.lastUsedAt).toLocaleString() : '从未使用'} ·{' '}
+                  {row.lastUsedAt
+                    ? t('Last used {{date}}', {
+                        date: new Date(row.lastUsedAt).toLocaleString(i18n.language),
+                      })
+                    : t('Never used')}{' '}
+                  ·{' '}
                   {row.expired
-                    ? '已过期'
+                    ? t('Expired')
                     : row.expiresAt
-                      ? new Date(row.expiresAt).toLocaleString() + ' 过期'
-                      : '永不过期'}
+                      ? t('Expires {{date}}', { date: new Date(row.expiresAt).toLocaleString(i18n.language) })
+                      : t('Never expires')}
                   <br />
-                  {row.legacy ? '旧版令牌，仅限旧版 API' : row.scopes.join(' · ')}
+                  {row.legacy ? t('Legacy token, legacy API only') : row.scopes.join(' · ')}
                 </>
               }
             >
               <Button variant="outline" onClick={() => select(row)}>
-                撤销
+                {t('Revoke')}
               </Button>
             </Row>
           ))}
         </CardList>
       ) : (
-        <p>还没有令牌。</p>
+        <p>{t('No tokens yet.')}</p>
       )}
       {selection && (
         <TokenDialog

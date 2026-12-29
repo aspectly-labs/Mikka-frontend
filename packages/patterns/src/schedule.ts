@@ -41,6 +41,7 @@ export const agents = [
 
 export type AutomationStatusFilter = 'all' | 'active' | 'paused'
 export type SemanticTone = 'working' | 'attention' | 'success' | 'destructive' | 'neutral' | 'muted'
+export type StateOption = { id: string; label: string; status: IssueStatus; default: boolean }
 
 export type TaskListRow = {
   id: string
@@ -53,48 +54,51 @@ export type TaskListRow = {
   canSteer: boolean
 }
 
-export type StateOption = {
-  id: string
-  label: string
-  status: IssueStatus
-  default: boolean
+const pt = i18n.getFixedT(null, 'planning')
+
+function localizedRecord<K extends string>(entries: Record<K, () => string>) {
+  const out = {} as Record<K, string>
+  for (const [k, get] of Object.entries(entries) as [K, () => string][])
+    Object.defineProperty(out, k, { enumerable: true, get })
+  return out
 }
 
-export const TASK_STATUS_LABELS: Record<IssueStatus, string> = {
-  backlog: '待规划',
-  todo: '待办',
-  doing: '进行中',
-  review: '待审查',
-  done: '已完成',
-  canceled: '已取消',
-  duplicate: '重复',
-}
+export const localizedOption = <K extends string, V extends string>(k: K, v: V, get: () => string) =>
+  Object.defineProperty({ [k]: v } as Record<K, V> & { label: string }, 'label', { enumerable: true, get })
 
-export const TASK_PRIORITY_LABELS: Record<IssuePriority, string> = {
-  urgent: '紧急',
-  high: '高',
-  normal: '中',
-  low: '低',
-}
+export const TASK_STATUS_LABELS: Record<IssueStatus, string> = localizedRecord({
+  backlog: () => pt('Backlog'),
+  todo: () => pt('To do'),
+  doing: () => i18n.t('In progress', { ns: 'factory' }),
+  review: () => pt('In review'),
+  done: () => pt('Done'),
+  canceled: () => i18n.t('Cancelled', { ns: 'factory' }),
+  duplicate: () => pt('Duplicate'),
+})
 
-export const TASK_PRIORITY_ITEMS: { id: IssuePriority; label: string }[] = [
-  { id: 'urgent', label: '紧急' },
-  { id: 'high', label: '高' },
-  { id: 'normal', label: '中' },
-  { id: 'low', label: '低' },
-]
+export const TASK_PRIORITY_LABELS: Record<IssuePriority, string> = localizedRecord({
+  urgent: () => pt('Urgent'),
+  high: () => pt('High'),
+  normal: () => pt('Normal'),
+  low: () => pt('Low'),
+})
 
-export const AUTOMATION_STATUS_LABELS: Record<Schedule['status'], string> = {
-  active: '已启用',
-  paused: '已暂停',
-  cancelled: '已取消',
-  completed: '已完成',
-}
+const PRIORITIES = ['urgent', 'high', 'normal', 'low'] as const
+export const TASK_PRIORITY_ITEMS: { id: IssuePriority; label: string }[] = PRIORITIES.map((id) =>
+  localizedOption('id', id, () => TASK_PRIORITY_LABELS[id]),
+)
+
+export const AUTOMATION_STATUS_LABELS: Record<Schedule['status'], string> = localizedRecord({
+  active: () => pt('Active'),
+  paused: () => pt('Paused'),
+  cancelled: () => i18n.t('Cancelled', { ns: 'factory' }),
+  completed: () => pt('Done'),
+})
 
 export const AUTOMATION_STATUS_FILTER_OPTIONS: { value: AutomationStatusFilter; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: 'active', label: '已启用' },
-  { value: 'paused', label: '已暂停' },
+  localizedOption('value', 'all', () => pt('All')),
+  localizedOption('value', 'active', () => pt('Active')),
+  localizedOption('value', 'paused', () => pt('Paused')),
 ]
 
 const NEEDS_ACTION_LABELS = {
@@ -171,26 +175,26 @@ export function summarizeIssueThread(thread: IssueThread): {
 } {
   const effectiveStatus = thread.continuation?.status ?? thread.status
   const title = thread.ownedByCurrentUser
-    ? thread.detail?.name?.trim() || '工作线程'
+    ? thread.detail?.name?.trim() || i18n.t('Work thread', { ns: 'shell' })
     : thread.ownerName
-      ? thread.ownerName + ' 的线程'
-      : '协作成员的线程'
+      ? pt("{{name}}'s thread", { name: thread.ownerName })
+      : pt("Teammate's thread")
   let statusLabel = effectiveStatus
   let tone: SemanticTone = 'neutral'
   if (thread.question === 'waiting' || WAITING_THREAD_STATUSES.has(effectiveStatus)) {
-    statusLabel = '等待回应'
+    statusLabel = i18n.t('Waiting for a reply', { ns: 'shell' })
     tone = 'attention'
   } else if (ACTIVE_THREAD_STATUSES.has(effectiveStatus)) {
-    statusLabel = '执行中'
+    statusLabel = i18n.t('Working', { ns: 'shell' })
     tone = 'working'
   } else if (effectiveStatus === 'failed') {
-    statusLabel = '失败'
+    statusLabel = i18n.t('Failed', { ns: 'shell' })
     tone = 'destructive'
   } else if (effectiveStatus === 'succeeded') {
-    statusLabel = '已完成'
+    statusLabel = pt('Done')
     tone = 'success'
   } else if (effectiveStatus === 'cancelled') {
-    statusLabel = '已取消'
+    statusLabel = i18n.t('Cancelled', { ns: 'factory' })
     tone = 'muted'
   }
   const view = thread.ownedByCurrentUser && thread.threadId ? 'thread:' + thread.threadId : null
@@ -212,7 +216,7 @@ export function formatShortTimestamp(iso: string | null | undefined): string {
   if (!iso) return ''
   const parsed = Date.parse(iso)
   if (Number.isNaN(parsed)) return iso
-  return new Date(parsed).toLocaleString('zh-CN', {
+  return new Date(parsed).toLocaleString(i18n.language, {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -223,18 +227,21 @@ export function formatShortTimestamp(iso: string | null | undefined): string {
 
 export function formatAutomationTiming(definition: Schedule['definition']): string {
   const timing = definition.timing
-  if (timing.kind === 'manual') return '手动运行'
-  if (timing.kind === 'daily') return timing.time ? '每天 ' + timing.time : '每天运行'
-  if (timing.kind === 'cron') return timing.expression ? 'Cron · ' + timing.expression : 'Cron 定时'
-  if (timing.kind === 'interval') return timing.minutes ? '每 ' + timing.minutes + ' 分钟' : '周期运行'
-  if (timing.kind === 'once') return timing.at ? '单次 · ' + formatShortTimestamp(timing.at) : '单次定时'
+  if (timing.kind === 'manual') return pt('Manual')
+  if (timing.kind === 'daily') return timing.time ? pt('Daily {{time}}', { time: timing.time }) : pt('Daily')
+  if (timing.kind === 'cron') return timing.expression ? 'Cron · ' + timing.expression : pt('Cron schedule')
+  if (timing.kind === 'interval')
+    return timing.minutes ? pt('Every {{count, number}} min', { count: timing.minutes }) : pt('Interval')
+  if (timing.kind === 'once')
+    return timing.at ? pt('Once · {{time}}', { time: formatShortTimestamp(timing.at) }) : pt('Once')
   return timing.kind
 }
 
 export function automationRowSubtitle(item: Schedule): string {
   const base = AUTOMATION_STATUS_LABELS[item.status]
-  if (item.status === 'active' && item.next_at) return base + ' · 下次 ' + formatShortTimestamp(item.next_at)
-  if (item.definition.timing.kind === 'manual') return base + ' · 手动运行'
+  if (item.status === 'active' && item.next_at)
+    return pt('{{status}} · Next {{time}}', { status: base, time: formatShortTimestamp(item.next_at) })
+  if (item.definition.timing.kind === 'manual') return base + ' · ' + pt('Manual')
   return base + ' · ' + formatAutomationTiming(item.definition)
 }
 
@@ -259,11 +266,14 @@ export function occurrenceStatusMeta(status: AutomationOccurrenceStatus): {
   label: string
   tone: SemanticTone
 } {
-  if (status === 'running') return { label: '运行中', tone: 'working' }
-  if (status === 'pending') return { label: '排队中', tone: 'attention' }
-  if (status === 'succeeded') return { label: '成功', tone: 'success' }
-  if (status === 'failed') return { label: '失败', tone: 'destructive' }
-  return { label: status === 'skipped' ? '已跳过' : '已取消', tone: 'muted' }
+  if (status === 'running') return { label: pt('Running'), tone: 'working' }
+  if (status === 'pending') return { label: pt('Queued'), tone: 'attention' }
+  if (status === 'succeeded') return { label: pt('Succeeded'), tone: 'success' }
+  if (status === 'failed') return { label: i18n.t('Failed', { ns: 'shell' }), tone: 'destructive' }
+  return {
+    label: status === 'skipped' ? pt('Skipped') : i18n.t('Cancelled', { ns: 'factory' }),
+    tone: 'muted',
+  }
 }
 
 export function buildAutomationUpdateDefinition(
@@ -324,10 +334,12 @@ export function formatOccurrenceDuration(startedAt: string | null, finishedAt: s
   const endMs = Date.parse(finishedAt)
   if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return null
   const seconds = Math.round((endMs - startMs) / 1000)
-  if (seconds < 60) return seconds + ' 秒'
+  if (seconds < 60) return pt('{{count, number}}s', { count: seconds })
   const minutes = Math.floor(seconds / 60)
   const remSeconds = seconds % 60
-  return remSeconds ? minutes + ' 分 ' + remSeconds + ' 秒' : minutes + ' 分钟'
+  return remSeconds
+    ? pt('{{minutes, number}}m {{seconds, number}}s', { minutes, seconds: remSeconds })
+    : pt('{{count, number}}m', { count: minutes })
 }
 
 // The server checks the current version before looking up a run by schedule
@@ -389,58 +401,47 @@ export function useScheduleActions(scope: string, workspace: string) {
   return { ...change, run }
 }
 
-export function useAutomationDetailActions(scope: string, workspace: string, scheduleId: string) {
+export function useAutomationDetailActions(scope: string, workspace: string, id: string) {
   const client = useQueryClient()
   const intents = useIntentKey()
+  const detailKey = [scope, 'automationDetail', id]
+  const key = (op: string, v: string | number) => `${op}:${id}:${v}`
   const refresh = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: [scope, 'schedules'] }),
-      client.invalidateQueries({ queryKey: [scope, 'automationDetail', scheduleId] }),
+      client.invalidateQueries({ queryKey: detailKey }),
     ])
 
   const update = useMutation({
     mutationFn: ({ version, definition }: { version: number; definition: AutomationDefinitionInput }) =>
       api.updateAutomation(
         workspace,
-        { scheduleId, version, definition },
-        intents.keyFor('update:' + scheduleId + ':' + version + ':' + JSON.stringify(definition)),
+        { scheduleId: id, version, definition },
+        intents.keyFor(key('update', version + ':' + JSON.stringify(definition))),
       ),
     onSuccess: (result, { version, definition }) => {
-      intents.clear('update:' + scheduleId + ':' + version + ':' + JSON.stringify(definition))
-      client.setQueryData([scope, 'automationDetail', scheduleId], { automation: result.schedule })
+      intents.clear(key('update', version + ':' + JSON.stringify(definition)))
+      client.setQueryData(detailKey, { automation: result.schedule })
     },
     onSettled: refresh,
   })
 
   const pin = useMutation({
     mutationFn: (pinned: boolean) =>
-      api.pinAutomation(
-        workspace,
-        scheduleId,
-        pinned,
-        intents.keyFor('pin:' + scheduleId + ':' + String(pinned)),
-      ),
-    onSuccess: (_, pinned) => intents.clear('pin:' + scheduleId + ':' + String(pinned)),
+      api.pinAutomation(workspace, id, pinned, intents.keyFor(key('pin', String(pinned)))),
+    onSuccess: (_, pinned) => intents.clear(key('pin', String(pinned))),
     onSettled: refresh,
   })
 
   const remove = useMutation({
     mutationFn: (version: number) =>
-      api.deleteAutomation(
-        workspace,
-        scheduleId,
-        version,
-        intents.keyFor('delete:' + scheduleId + ':' + version),
-      ),
+      api.deleteAutomation(workspace, id, version, intents.keyFor(key('delete', version))),
     onSuccess: (_, version) => {
-      intents.clear('delete:' + scheduleId + ':' + version)
-      client.setQueryData([scope, 'automationDetail', scheduleId], { automation: null })
+      intents.clear(key('delete', version))
+      client.setQueryData(detailKey, { automation: null })
     },
     onSettled: () =>
-      Promise.all([
-        refresh(),
-        client.invalidateQueries({ queryKey: [scope, 'automationHistory', scheduleId] }),
-      ]),
+      Promise.all([refresh(), client.invalidateQueries({ queryKey: [scope, 'automationHistory', id] })]),
   })
 
   return { update, pin, remove }

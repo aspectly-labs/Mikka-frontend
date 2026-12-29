@@ -1,5 +1,6 @@
 import { ArtifactHtmlPreview, artifactAction } from './ArtifactHtmlPreview'
 import { useEffect, useReducer, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -15,6 +16,7 @@ import { Icon, Notice, useIntentKey, usePersonalPreferences } from './controls'
 import {
   artifactDrawerReducer,
   artifactKindLabel,
+  formatArtifactStatus,
   formatArtifactTitle,
   initialArtifactDrawerState,
   resolveSelectedArtifactVersion,
@@ -162,6 +164,7 @@ function ArtifactMarkdownBody({
   detail: ArtifactDetail
   selectedVersion: number
 }) {
+  const { t } = useTranslation('inspector')
   const { ui, dispatch, textQuery, actions } = s
   const text = textQuery.data
   const downloadUrl = safeArtifactDownloadUrl(detail.id, selectedVersion)
@@ -170,7 +173,7 @@ function ArtifactMarkdownBody({
   return (
     <section data-slot="artifact-markdown-section" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-muted-foreground">文档内容</h3>
+        <h3 className="text-xs font-semibold text-muted-foreground">{t('Document content')}</h3>
         {!ui.editing && (
           <div className="flex flex-wrap items-center gap-2">
             {editable &&
@@ -189,7 +192,7 @@ function ArtifactMarkdownBody({
                   }}
                 >
                   <Pencil aria-hidden="true" />
-                  编辑
+                  {t('Edit')}
                 </Button>
               ) : (
                 <Button
@@ -199,7 +202,7 @@ function ArtifactMarkdownBody({
                     dispatch({ type: 'selectVersion', version: null })
                   }}
                 >
-                  切换至最新版编辑
+                  {t('Switch to latest to edit')}
                 </Button>
               ))}
             {downloadUrl && artifactAction(downloadUrl, 'download', connectedAssets())}
@@ -242,12 +245,12 @@ function ArtifactMarkdownBody({
           <Notice error={toArtifactNoticeError(textQuery.error)} retry={() => void textQuery.refetch()} />
           {textQuery.isPending && (
             <p role="status" className="text-xs text-muted-foreground">
-              正在加载文档内容…
+              {t('Loading document…')}
             </p>
           )}
           {!textQuery.error && !textQuery.isPending && text === null && (
             <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-              暂无可显示的文档内容
+              {t('No document content available')}
             </p>
           )}
           {!textQuery.error && !textQuery.isPending && typeof text === 'string' && (
@@ -268,7 +271,9 @@ function ArtifactDetailBody({
   detail: ArtifactDetail
   selectedVersion: number
 }) {
+  const { t } = useTranslation('inspector')
   const { ui, dispatch, actions } = s
+  const statusMessage = formatArtifactStatus(ui.status)
   return (
     <>
       <div data-slot="artifact-meta" className="flex flex-wrap items-center justify-between gap-2">
@@ -286,17 +291,17 @@ function ArtifactDetailBody({
           )}
         </div>
         <Icon
-          label="刷新产物"
+          label={t('Refresh artifact')}
           action={s.reloadLatest}
           disabled={s.detailQuery.isFetching || s.textQuery.isFetching}
         >
           <RefreshCw aria-hidden="true" />
         </Icon>
       </div>
-      {ui.statusMessage && (
+      {statusMessage && (
         <p role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
           <Check aria-hidden="true" />
-          {ui.statusMessage}
+          {statusMessage}
         </p>
       )}
       <ArtifactVersionSection
@@ -351,9 +356,15 @@ function ArtifactDetailBody({
 }
 
 export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetailDrawerProps) {
+  const { t } = useTranslation('inspector')
   const s = useArtifactDetailState(scope, artifactId)
   return (
-    <Modal side="right" title={s.detail ? formatArtifactTitle(s.detail.title) : '产物详情'} close={close}>
+    <Modal
+      side="right"
+      closeLabel={t('Close', { ns: 'shell' })}
+      title={s.detail ? formatArtifactTitle(s.detail.title) : t('Artifact details')}
+      close={close}
+    >
       <div data-slot="artifact-detail" className="flex flex-col gap-4 wrap-anywhere">
         <Notice
           error={toArtifactNoticeError(s.detailQuery.error)}
@@ -361,12 +372,12 @@ export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetai
         />
         {s.detailQuery.isPending && (
           <p role="status" className="text-xs text-muted-foreground">
-            正在加载产物详情…
+            {t('Loading artifact…')}
           </p>
         )}
         {s.detailQuery.isSuccess && s.detail === null && (
           <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-            未找到该产物，可能已被删除或无权访问
+            {t('Artifact not found or inaccessible.')}
           </p>
         )}
         {s.detail && s.selectedVersion !== null && (
@@ -378,6 +389,7 @@ export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetai
 }
 
 export function SharedArtifact({ token }: { token: string }) {
+  const { t } = useTranslation('inspector')
   usePersonalPreferences()
   const { data, error, refetch } = useQuery({
     queryKey: ['sharedArtifact', token],
@@ -388,7 +400,7 @@ export function SharedArtifact({ token }: { token: string }) {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-4 p-6">
       {error instanceof ApiError && error.status === 404 ? (
-        <p role="alert">分享链接不可用或已过期。</p>
+        <p role="alert">{t('Link unavailable or expired.')}</p>
       ) : error ? (
         <Notice error={error} retry={refetch} />
       ) : data ? (
@@ -403,7 +415,7 @@ export function SharedArtifact({ token }: { token: string }) {
           )}
         </>
       ) : (
-        <p role="status">正在加载…</p>
+        <p role="status">{t('Loading…', { ns: 'common' })}</p>
       )}
     </main>
   )

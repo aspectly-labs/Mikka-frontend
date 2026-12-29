@@ -1,3 +1,4 @@
+import { i18n } from '@mikka/i18n'
 import { threadMessages, type ChangedFile, type Detail } from '@mikka/client'
 import type { DiffHunk, DiffLine, ParsedDiffFile } from './DiffViewer'
 
@@ -71,7 +72,10 @@ export function changedFilesToDiffFiles(files: readonly ChangedFile[]): ParsedDi
   return files.map(changedFileToDiffFile)
 }
 
-export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): ParsedDiffFile[] {
+export function parseUnifiedDiff(
+  raw: string,
+  fallbackPath: string = i18n.t('Diff snippet', { ns: 'inspector' }),
+): ParsedDiffFile[] {
   const normalized = raw.replace(/\r\n/g, '\n').trim()
   if (!normalized) return []
   const rawLines = normalized.split('\n')

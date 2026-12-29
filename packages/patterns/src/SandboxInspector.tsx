@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@mikka/i18n'
 import {
   api,
   type ThreadMachineData,
@@ -10,39 +12,50 @@ import { Button } from '@mikka/ui'
 import { Pause, Play, RefreshCw, Server, Zap } from 'lucide-react'
 import { Icon, Notice, useIntentKey } from './controls'
 
-const MACHINE_STATE_LABELS: Record<ThreadMachineState, string> = {
-  online: '在线',
-  offline: '离线',
-  starting: '启动中',
-  running: '运行中',
-  paused: '已暂停',
-  restore: '恢复中',
-  ended: '已结束',
-  error: '异常',
-}
-const MACHINE_KIND_LABELS = { cloud: '云端沙箱', laptop: '本地设备', server: '服务器' } as const
-const SNAPSHOT_STATE_LABELS: Record<string, string> = {
-  ready: '已就绪',
-  available: '已就绪',
-  saved: '已保存',
-  capturing: '快照中',
-  pending: '等待中',
-  failed: '快照失败',
-  none: '无快照',
+const ti = i18n.getFixedT(null, 'inspector')
+
+const MACHINE_STATE_KEYS = {
+  online: 'Online',
+  offline: 'Offline',
+  starting: 'Starting',
+  running: 'Running',
+  paused: 'Paused',
+  restore: 'Restoring',
+  ended: 'Ended',
+  error: 'Error',
+} as const satisfies Record<ThreadMachineState, string>
+
+const MACHINE_KIND_KEYS = { cloud: 'Cloud sandbox', laptop: 'Local device', server: 'Server' } as const
+const SNAPSHOT_STATE_KEYS = {
+  ready: 'Ready',
+  available: 'Ready',
+  saved: 'Saved',
+  capturing: 'Capturing',
+  failed: 'Snapshot failed',
+  none: 'No snapshot',
+} as const
+
+function snapshotStateLabel(state?: string | null): string {
+  if (!state) return ti('No snapshot')
+  if (state === 'pending') return i18n.t('Pending', { ns: 'factory' })
+  return Object.hasOwn(SNAPSHOT_STATE_KEYS, state)
+    ? ti(SNAPSHOT_STATE_KEYS[state as keyof typeof SNAPSHOT_STATE_KEYS])
+    : state
 }
 
 export function threadMachineStateLabel(state: ThreadMachineState): string {
-  return MACHINE_STATE_LABELS[state]
+  return ti(MACHINE_STATE_KEYS[state])
 }
 
 export function formatUptime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '0 秒'
+  if (!Number.isFinite(seconds) || seconds <= 0) return ti('{{seconds}}s', { seconds: 0 })
   const total = Math.floor(seconds)
   const hours = Math.floor(total / 3600)
   const minutes = Math.floor((total % 3600) / 60)
-  if (hours > 0) return minutes > 0 ? hours + ' 小时 ' + minutes + ' 分钟' : hours + ' 小时'
-  if (minutes > 0) return minutes + ' 分钟'
-  return (total % 60) + ' 秒'
+  if (hours > 0)
+    return minutes > 0 ? ti('{{hours}}h {{minutes}}m', { hours, minutes }) : ti('{{hours}}h', { hours })
+  if (minutes > 0) return ti('{{minutes}}m', { minutes })
+  return ti('{{seconds}}s', { seconds: total % 60 })
 }
 
 export function resolveSandboxLifecycleAction(
@@ -54,7 +67,8 @@ export function resolveSandboxLifecycleAction(
 }
 
 function MachineStateBadge({ state }: { state: ThreadMachineState }) {
-  const label = threadMachineStateLabel(state)
+  const { t } = useTranslation('inspector')
+  const label = t(MACHINE_STATE_KEYS[state])
   if (state === 'running' || state === 'online')
     return (
       <span className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-status-success">
@@ -86,7 +100,31 @@ function MachineStateBadge({ state }: { state: ThreadMachineState }) {
   )
 }
 
+function formatSandboxStatus(
+  lifecycle: { isSuccess: boolean; data?: { action: ThreadMachineLifecycleAction; result: unknown } },
+  keepAwakeToggle: { isSuccess: boolean; data?: { next: boolean; ok: unknown } },
+  rerun: { isSuccess: boolean; data?: { exitCode?: number } | object },
+): string | null {
+  if (lifecycle.isSuccess && lifecycle.data) {
+    if (!lifecycle.data.result) return ti('Unable to update sandbox status')
+    return ti(lifecycle.data.action === 'pause' ? 'Sandbox paused' : 'Sandbox resumed')
+  }
+  if (keepAwakeToggle.isSuccess && keepAwakeToggle.data) {
+    if (keepAwakeToggle.data.ok !== true) return ti('Keep awake unsupported')
+    return ti(keepAwakeToggle.data.next ? 'Keep awake enabled' : 'Keep awake disabled')
+  }
+  if (rerun.isSuccess && rerun.data) {
+    if ('exitCode' in rerun.data && typeof rerun.data.exitCode === 'number')
+      return rerun.data.exitCode === 0
+        ? ti('Setup rerun succeeded')
+        : ti('Setup exited with code {{code}}', { code: rerun.data.exitCode })
+    return ti('Environment setup update submitted')
+  }
+  return null
+}
+
 function useSandbox(scope: string, threadId: string, latestRunId: string, enabled: boolean) {
+  useTranslation('inspector')
   const client = useQueryClient()
   const intents = useIntentKey()
   const machineKey = [scope, 'threadMachine', latestRunId]
@@ -162,26 +200,6 @@ function useSandbox(scope: string, threadId: string, latestRunId: string, enable
     resetKeepAwake()
   }, [threadId, latestRunId, resetRerun, resetLifecycle, resetKeepAwake])
 
-  const statusMessage = lifecycle.isSuccess
-    ? !lifecycle.data.result
-      ? '未能更新沙箱状态'
-      : lifecycle.data.action === 'pause'
-        ? '沙箱已暂停'
-        : '沙箱已恢复'
-    : keepAwakeToggle.isSuccess
-      ? keepAwakeToggle.data.ok !== true
-        ? '当前沙箱暂不支持保持唤醒'
-        : keepAwakeToggle.data.next
-          ? '已开启保持唤醒'
-          : '已关闭保持唤醒'
-      : rerun.isSuccess
-        ? 'exitCode' in rerun.data
-          ? rerun.data.exitCode === 0
-            ? '配置重新运行成功'
-            : '配置运行结束（退出码 ' + rerun.data.exitCode + '）'
-          : '已提交环境配置更新'
-        : null
-
   return {
     machineQuery,
     machineDetailQuery,
@@ -195,24 +213,21 @@ function useSandbox(scope: string, threadId: string, latestRunId: string, enable
       rerun,
       lifecycle,
       keepAwakeToggle,
-      statusMessage,
+      statusMessage: formatSandboxStatus(lifecycle, keepAwakeToggle, rerun),
     },
   }
 }
 
 type SandboxActions = ReturnType<typeof useSandbox>['actions']
-
-function ThreadMachineControls({
-  machine,
-  runId,
-  detailPending,
-  actions,
-}: {
+type MachineCardProps = {
   machine: ThreadMachineData
   runId: string
   detailPending: boolean
   actions: SandboxActions
-}) {
+}
+
+function ThreadMachineControls({ machine, runId, detailPending, actions }: MachineCardProps) {
+  const { t } = useTranslation('inspector')
   const { keepAwake, rerun, lifecycle, keepAwakeToggle, statusMessage } = actions
   const hasSetupCommand = Boolean(machine.setup?.command?.trim())
   const lifecycleAction = resolveSandboxLifecycleAction(machine.state)
@@ -236,11 +251,11 @@ function ThreadMachineControls({
             {lifecycleAction === 'pause' ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
             {lifecycle.isPending
               ? lifecycleAction === 'pause'
-                ? '正在暂停沙箱…'
-                : '正在恢复沙箱…'
+                ? t('Pausing sandbox…')
+                : t('Resuming sandbox…')
               : lifecycleAction === 'pause'
-                ? '暂停沙箱'
-                : '恢复沙箱'}
+                ? t('Pause sandbox')
+                : t('Resume sandbox')}
           </Button>
         )}
         <Button
@@ -260,7 +275,7 @@ function ThreadMachineControls({
           }}
         >
           <Zap aria-hidden="true" />
-          {keepAwakeToggle.isPending ? '正在更新…' : '保持唤醒'}
+          {keepAwakeToggle.isPending ? t('Updating…') : t('Keep awake')}
         </Button>
       </div>
       <Button
@@ -273,13 +288,13 @@ function ThreadMachineControls({
         }}
       >
         <RefreshCw aria-hidden="true" />
-        {rerun.isPending ? '正在重新运行配置…' : '重新运行配置'}
+        {rerun.isPending ? t('Rerunning setup…') : t('Rerun setup')}
       </Button>
       {!hasSetupCommand ? (
-        <p className="text-xs text-muted-foreground">当前环境未配置初始化脚本</p>
+        <p className="text-xs text-muted-foreground">{t('No setup script configured')}</p>
       ) : (
         machine.state !== 'running' && (
-          <p className="text-xs text-muted-foreground">仅运行中的云端环境支持重新运行配置</p>
+          <p className="text-xs text-muted-foreground">{t('Start sandbox to rerun setup')}</p>
         )
       )}
       <Notice error={lifecycle.error} />
@@ -294,52 +309,39 @@ function ThreadMachineControls({
   )
 }
 
-function ThreadMachineCard({
-  machine,
-  runId,
-  detailPending,
-  actions,
-}: {
-  machine: ThreadMachineData
-  runId: string
-  detailPending: boolean
-  actions: SandboxActions
-}) {
+function ThreadMachineCard({ machine, runId, detailPending, actions }: MachineCardProps) {
+  const { t } = useTranslation('inspector')
   return (
     <div data-slot="thread-machine-card" className="flex flex-col gap-3 rounded-lg border bg-card p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-sm font-medium text-foreground">
-          {machine.environment?.name || MACHINE_KIND_LABELS[machine.kind]}
+          {machine.environment?.name || t(MACHINE_KIND_KEYS[machine.kind])}
         </span>
         <MachineStateBadge state={machine.state} />
       </div>
       <dl className="grid grid-cols-2 gap-2 text-xs">
         <div className="flex flex-col gap-0.5">
-          <dt className="text-muted-foreground">沙箱 ID</dt>
+          <dt className="text-muted-foreground">{t('Sandbox ID')}</dt>
           <dd className="truncate font-mono text-foreground">{machine.sandboxId || '—'}</dd>
         </div>
         <div className="flex flex-col gap-0.5">
-          <dt className="text-muted-foreground">运行时长</dt>
+          <dt className="text-muted-foreground">{t('Uptime')}</dt>
           <dd className="tabular-nums text-foreground">{formatUptime(machine.uptimeSeconds)}</dd>
         </div>
         <div className="flex flex-col gap-0.5">
-          <dt className="text-muted-foreground">快照状态</dt>
-          <dd className="text-foreground">
-            {machine.snapshot?.state
-              ? (SNAPSHOT_STATE_LABELS[machine.snapshot.state] ?? machine.snapshot.state)
-              : '无快照'}
-          </dd>
+          <dt className="text-muted-foreground">{t('Snapshot')}</dt>
+          <dd className="text-foreground">{snapshotStateLabel(machine.snapshot?.state)}</dd>
         </div>
         <div className="flex flex-col gap-0.5">
-          <dt className="text-muted-foreground">环境类型</dt>
+          <dt className="text-muted-foreground">{t('Environment type')}</dt>
           <dd className="truncate text-foreground">
-            {machine.templateKind || MACHINE_KIND_LABELS[machine.kind]}
+            {machine.templateKind || t(MACHINE_KIND_KEYS[machine.kind])}
           </dd>
         </div>
       </dl>
       {machine.setup?.command && (
         <div className="flex flex-col gap-1 border-t pt-2 text-xs">
-          <span className="text-muted-foreground">配置脚本</span>
+          <span className="text-muted-foreground">{t('Setup script')}</span>
           <code className="block truncate rounded bg-muted px-2 py-1 text-foreground">
             {machine.setup.command}
           </code>
@@ -370,6 +372,7 @@ export function SandboxInspector({
   active: boolean
   footer?: ReactNode
 }) {
+  const { t } = useTranslation('inspector')
   const { machineQuery, machineDetailQuery, actions, refresh } = useSandbox(
     scope,
     threadId,
@@ -381,11 +384,11 @@ export function SandboxInspector({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
           <Server aria-hidden="true" />
-          <h3>运行环境</h3>
+          <h3>{t('Runtime environment')}</h3>
         </div>
         {owned && latestRunId && (
           <Icon
-            label="刷新环境状态"
+            label={t('Refresh environment status')}
             action={refresh}
             disabled={machineQuery.isFetching || machineDetailQuery.isFetching}
           >
@@ -395,7 +398,7 @@ export function SandboxInspector({
       </div>
       {!owned ? (
         <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-          非本人线程，暂不支持查看云端环境
+          {t('Cloud environment is owner-only')}
         </p>
       ) : (
         <>
@@ -405,7 +408,7 @@ export function SandboxInspector({
           )}
           {machineQuery.isPending && (
             <p role="status" className="text-xs text-muted-foreground">
-              正在读取环境状态…
+              {t('Loading environment status…')}
             </p>
           )}
           {!machineQuery.error && machineQuery.data === null && (
@@ -413,7 +416,7 @@ export function SandboxInspector({
               data-slot="thread-machine-empty"
               className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
             >
-              此线程未挂载云端环境
+              {t('No cloud environment attached')}
             </div>
           )}
           {!machineQuery.error && machineQuery.data && latestRunId && (

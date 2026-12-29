@@ -1,6 +1,19 @@
-import { expect, it, vi } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { Button, Input } from '@mikka/ui'
+
+let lang: 'zh-CN' | 'en' = 'zh-CN'
+
+// These tests invoke DeviceReview directly outside a React renderer.
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({ t: i18n.getFixedT(lang, ns), i18n }),
+}))
+
 import { DeviceReview } from './DeviceAuthorization'
+
+beforeEach(() => {
+  lang = 'zh-CN'
+})
 
 function controls(linked: boolean, confirmed: boolean, pending: 'approve' | 'deny' | null = null) {
   const decide = vi.fn()
@@ -28,7 +41,7 @@ function controls(linked: boolean, confirmed: boolean, pending: 'approve' | 'den
   expect(approve.type).toBe(Button)
   expect(deny.type).toBe(Button)
   expect(decide).not.toHaveBeenCalled()
-  return { checkbox: label && label.props.children[0].props.children, approve, deny, decide, confirm }
+  return { checkbox: label && label.props.children[0].props.children, label, approve, deny, decide, confirm }
 }
 
 it('requires matching the linked code while allowing immediate rejection', () => {
@@ -57,4 +70,36 @@ it.each(['approve', 'deny'] as const)('locks both actions while awaiting %s', (a
   expect(checkbox.props.disabled).toBe(true)
   expect(approve.props.disabled).toBe(true)
   expect(deny.props.disabled).toBe(true)
+})
+
+it('renders localized copy in both zh-CN and English', () => {
+  const zh = controls(true, true)
+  expect(zh.label.props.children[1]).toBe('终端里显示的也是这个验证码')
+  expect(zh.approve.props.children).toBe('允许')
+  expect(zh.deny.props.children).toBe('拒绝')
+
+  lang = 'en'
+  const en = controls(true, true, 'approve')
+  expect(en.label.props.children[1]).toBe('Matches code shown in terminal')
+  expect(en.approve.props.children).toBe('Approving…')
+  expect(en.deny.props.children).toBe('Deny')
+
+  const unnamed = DeviceReview({
+    device: {
+      client_id: 'mikka-daemon',
+      user_code: 'WXYZ-1234',
+      status: 'pending',
+      device_name: '',
+      device_platform: 'darwin',
+      device_arch: 'arm64',
+      client_version: null,
+      expires_at: null,
+    },
+    linked: false,
+    confirmed: true,
+    pending: null,
+    decide: vi.fn(),
+    confirm: vi.fn(),
+  })
+  expect(unnamed.props.children[0].props.children).toBe('Unnamed device · macOS')
 })

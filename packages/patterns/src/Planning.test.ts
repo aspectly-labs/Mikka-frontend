@@ -1,6 +1,14 @@
 import { i18n } from '@mikka/i18n'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { IssueThread, Schedule, TaskPresentationView } from '@mikka/client'
+
+// These tests invoke badge components directly outside a React renderer.
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(null, ns ?? null),
+    i18n,
+  }),
+}))
 import {
   AutomationStatusBadge,
   OccurrenceStatusBadge,
@@ -517,5 +525,24 @@ describe('Planning pure badge rendering', () => {
 
     const failedOcc = OccurrenceStatusBadge({ status: 'failed' })
     expect(collectText(failedOcc)).toBe('失败')
+  })
+
+  it('renders planning labels, timings, durations, and badges cleanly in English', async () => {
+    await i18n.changeLanguage('en')
+    try {
+      expect(taskPriorityLabel('urgent')).toBe('Urgent')
+      expect(priorityFilterLabel('all')).toBe('All priorities')
+      expect(collectText(TaskPriorityBadge({ priority: 'high' }))).toBe('High')
+      expect(collectText(AutomationStatusBadge({ status: 'paused' }))).toBe('Paused')
+      expect(collectText(OccurrenceStatusBadge({ status: 'running' }))).toBe('Running')
+      expect(automationRowSubtitle(makeSchedule({ status: 'active', next_at: null }))).toBe('Active · Manual')
+      expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:02:15Z')).toBe('2m 15s')
+      expect(
+        summarizeIssueThread(makeThread({ ownedByCurrentUser: false, ownerName: 'Alex', detail: null }))
+          .title,
+      ).toBe("Alex's thread")
+    } finally {
+      await i18n.changeLanguage('zh-CN')
+    }
   })
 })

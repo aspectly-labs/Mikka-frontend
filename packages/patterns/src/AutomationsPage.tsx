@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Account, type Bot, type Environment, type Schedule } from '@mikka/client'
@@ -26,11 +27,13 @@ function CreateAutomationFields(props: {
   onEnv: (next: string) => void
   onTime: (next: string) => void
 }) {
+  const { t } = useTranslation('planning')
+  const defaultEnv = t('Default environment', { ns: 'threads' })
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Picker
-          label="执行 Agent"
+          label={t('Execution agent', { ns: 'threads' })}
           disabled={props.disabled}
           value={props.agent}
           items={agents}
@@ -40,23 +43,23 @@ function CreateAutomationFields(props: {
           <ChevronDown aria-hidden="true" />
         </Picker>
         <Picker
-          label="环境"
+          label={t('Environment', { ns: 'shell' })}
           value={props.env}
           disabled={props.disabled}
           items={[
-            { id: 'default', label: '默认环境' },
+            { id: 'default', label: defaultEnv },
             ...props.environments.map((e) => ({ id: e.id, label: e.name })),
           ]}
           change={props.onEnv}
         >
           <span className="truncate">
-            {props.environments.find((e) => e.id === props.env)?.name ?? '默认环境'}
+            {props.environments.find((e) => e.id === props.env)?.name ?? defaultEnv}
           </span>
           <ChevronDown aria-hidden="true" />
         </Picker>
       </div>
       <label className="grid gap-1.5">
-        每天运行时间 · {props.timezone}
+        {t('Daily run time · {{zone}}', { zone: props.timezone })}
         <Input
           type="time"
           value={props.time}
@@ -65,7 +68,7 @@ function CreateAutomationFields(props: {
         />
       </label>
       <p className="text-xs text-muted-foreground">
-        {props.time ? '每天新建任务' : '仅手动运行，每次新建任务'}
+        {props.time ? t('Creates a new task daily') : t('Manual, new task per run')}
       </p>
     </>
   )
@@ -84,6 +87,7 @@ export function CreateAutomationModal({
   environments: Environment[]
   close: () => void
 }) {
+  const { t } = useTranslation('planning')
   const client = useQueryClient()
   const [title, setTitle] = useState('')
   const [prompt, setPrompt] = useState('')
@@ -111,8 +115,13 @@ export function CreateAutomationModal({
     reset(crypto.randomUUID())
     create.reset()
   }
+  const defaultBot = t('Default bot')
   return (
-    <Modal title="新建自动化" close={close}>
+    <Modal
+      title={t('New automation', { ns: 'threads' })}
+      closeLabel={t('Close', { ns: 'shell' })}
+      close={close}
+    >
       <form
         className="grid gap-4"
         onSubmit={(event) => {
@@ -122,7 +131,7 @@ export function CreateAutomationModal({
         }}
       >
         <label className="grid gap-1.5">
-          标题
+          {t('Title', { ns: 'threads' })}
           <Input
             value={title}
             disabled={create.isPending}
@@ -132,7 +141,7 @@ export function CreateAutomationModal({
           />
         </label>
         <label className="grid gap-1.5">
-          工作内容
+          {t('Instructions')}
           <Textarea
             rows={3}
             value={prompt}
@@ -143,15 +152,15 @@ export function CreateAutomationModal({
           />
         </label>
         <div className="flex items-center justify-between gap-3">
-          交给 Bot
+          {t('Assign to bot', { ns: 'threads' })}
           <Picker
-            label="交给 Bot"
+            label={t('Assign to bot', { ns: 'threads' })}
             disabled={create.isPending}
             value={bot}
-            items={[{ id: 'none', label: '默认 Bot' }, ...bots.map((b) => ({ id: b.id, label: b.name }))]}
+            items={[{ id: 'none', label: defaultBot }, ...bots.map((b) => ({ id: b.id, label: b.name }))]}
             change={(id) => edit(id, setBot)}
           >
-            <span className="truncate">{bots.find((b) => b.id === bot)?.name ?? '默认 Bot'}</span>
+            <span className="truncate">{bots.find((b) => b.id === bot)?.name ?? defaultBot}</span>
             <ChevronDown aria-hidden="true" />
           </Picker>
         </div>
@@ -172,7 +181,7 @@ export function CreateAutomationModal({
           type="submit"
           disabled={create.isPending || !title.trim() || !prompt.trim()}
         >
-          {create.isPending ? '正在创建…' : '创建'}
+          {create.isPending ? t('Creating…', { ns: 'threads' }) : t('Create', { ns: 'threads' })}
         </Button>
       </form>
     </Modal>
@@ -188,14 +197,15 @@ function AutomationsToolbar(props: {
   onSearch: (next: string) => void
   onStatus: (next: AutomationStatusFilter) => void
 }) {
+  const { t } = useTranslation('planning')
   return (
     <div data-slot="automations-toolbar" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-40 flex-1">
           <Input
             type="search"
-            aria-label="搜索自动化"
-            placeholder="搜索自动化标题或内容"
+            aria-label={t('Search automations')}
+            placeholder={t('Search title or instructions')}
             maxLength={120}
             value={props.search}
             onChange={(e) => props.onSearch(e.currentTarget.value)}
@@ -203,18 +213,21 @@ function AutomationsToolbar(props: {
         </div>
         <div className="max-w-full overflow-x-auto">
           <SegmentedControl
-            label="按状态筛选自动化"
+            label={t('Filter automations by status')}
             value={props.statusFilter}
             onValueChange={(next) => props.onStatus(next as AutomationStatusFilter)}
-            options={AUTOMATION_STATUS_FILTER_OPTIONS}
+            options={AUTOMATION_STATUS_FILTER_OPTIONS.map(({ value, label }) => ({ value, label }))}
           />
         </div>
       </div>
       <div className="flex items-center justify-end">
         <span data-slot="automations-count" className="text-xs text-muted-foreground">
           {props.hasActiveFilter
-            ? `匹配 ${props.matchedCount} / ${props.totalCount} 条`
-            : `共 ${props.totalCount} 条`}
+            ? t('{{matched, number}} / {{total, number}} matched', {
+                matched: props.matchedCount,
+                total: props.totalCount,
+              })
+            : t('{{count, number}} total', { count: props.totalCount })}
         </span>
       </div>
     </div>
@@ -232,6 +245,7 @@ function AutomationRow({
   change: ReturnType<typeof useScheduleActions>
   onSelect: () => void
 }) {
+  const { t } = useTranslation('planning')
   const active = item.status === 'active'
   return (
     <div data-slot="automation-row" className="flex flex-wrap items-center gap-2 border-b pb-2">
@@ -245,7 +259,7 @@ function AutomationRow({
                   className="inline-flex items-center gap-1 rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground"
                 >
                   <Pin aria-hidden="true" />
-                  已置顶
+                  {t('Pinned', { ns: 'shell' })}
                 </span>
               )}
               <span>{item.definition.title}</span>
@@ -259,17 +273,17 @@ function AutomationRow({
           {active && (
             <Button disabled={change.isPending} onClick={() => change.run(item)}>
               <Play aria-hidden="true" />
-              立即运行
+              {t('Run now')}
             </Button>
           )}
           <Button disabled={change.isPending} onClick={() => change.mutate({ item })}>
             {active ? (
               <>
                 <Pause aria-hidden="true" />
-                暂停
+                {t('Pause')}
               </>
             ) : (
-              '恢复'
+              t('Resume')
             )}
           </Button>
         </div>
@@ -291,6 +305,7 @@ export function AutomationsPage({
   environments: Environment[]
   change: ReturnType<typeof useScheduleActions>
 }) {
+  const { t } = useTranslation('planning')
   const workspace = account.workspace.id
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<AutomationStatusFilter>('all')
@@ -317,7 +332,11 @@ export function AutomationsPage({
     return (
       <>
         {drawer}
-        {list.error ? <Notice error={list.error} retry={list.refetch} /> : <p role="status">加载中…</p>}
+        {list.error ? (
+          <Notice error={list.error} retry={list.refetch} />
+        ) : (
+          <p role="status">{t('Loading…')}</p>
+        )}
       </>
     )
   const rows = list.data.pages.flatMap((p) => p.schedules)
@@ -336,13 +355,13 @@ export function AutomationsPage({
         onStatus={setStatusFilter}
       />
       <Notice error={change.error} />
-      {change.isSuccess && change.variables.requestId && <p role="status">已提交运行请求</p>}
+      {change.isSuccess && change.variables.requestId && <p role="status">{t('Run requested')}</p>}
       {!rows.length ? (
         <div
           data-slot="automations-empty"
           className="rounded-lg border bg-card p-4 text-sm text-muted-foreground"
         >
-          暂无自动化
+          {t('No automations')}
         </div>
       ) : !filteredRows.length ? (
         <div
@@ -350,7 +369,7 @@ export function AutomationsPage({
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-4"
         >
           <p className="text-sm text-muted-foreground">
-            {list.hasNextPage ? '当前已加载自动化中无匹配项' : '没有符合筛选条件的自动化'}
+            {list.hasNextPage ? t('No loaded automations match') : t('No matching automations')}
           </p>
           <Button
             variant="outline"
@@ -359,7 +378,7 @@ export function AutomationsPage({
               setStatusFilter('all')
             }}
           >
-            清除筛选
+            {t('Clear filters')}
           </Button>
         </div>
       ) : null}
@@ -374,7 +393,7 @@ export function AutomationsPage({
       ))}
       {list.hasNextPage && (
         <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-          加载更多
+          {t('Load more', { ns: 'shell' })}
         </Button>
       )}
     </>

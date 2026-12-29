@@ -1,3 +1,4 @@
+import { i18n } from '@mikka/i18n'
 import { describe, expect, it } from 'vitest'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import type { Detail, Environment } from '@mikka/client'
@@ -144,7 +145,8 @@ describe('snapshot display helpers', () => {
     ])
   })
 
-  it('maps every snapshot state and disabled flag to honest Chinese labels', () => {
+  it('maps every snapshot state and disabled flag in zh-CN and English', async () => {
+    await i18n.changeLanguage('zh-CN')
     expect(snapshotStateLabel('ready', false)).toBe('未启用')
     expect(snapshotStateLabel(null, false)).toBe('未启用')
     expect(snapshotStateLabel(null, true)).toBe('未生成')
@@ -153,9 +155,20 @@ describe('snapshot display helpers', () => {
     expect(snapshotStateLabel('building', true)).toBe('构建中')
     expect(snapshotStateLabel('outdated', true)).toBe('已过期')
     expect(snapshotStateLabel('failed', true)).toBe('构建失败')
+
+    await i18n.changeLanguage('en')
+    expect(snapshotStateLabel('ready', false)).toBe('Not enabled')
+    expect(snapshotStateLabel(null, true)).toBe('Not built')
+    expect(snapshotStateLabel('ready', true)).toBe('Ready')
+    expect(snapshotStateLabel('building', true)).toBe('Building')
+    expect(snapshotStateLabel('outdated', true)).toBe('Outdated')
+    expect(snapshotStateLabel('failed', true)).toBe('Build failed')
   })
 
-  it('formats boundary-validated ISO timestamps into compact zh-CN format', () => {
+  it('formats boundary-validated ISO timestamps using active locale', async () => {
+    await i18n.changeLanguage('zh-CN')
+    expect(formatSnapshotTimestamp('2026-12-25T16:48:00Z')).toMatch(/\d{2}\/\d{2}/)
+    await i18n.changeLanguage('en')
     expect(formatSnapshotTimestamp('2026-12-25T16:48:00Z')).toMatch(/\d{2}\/\d{2}/)
   })
 })

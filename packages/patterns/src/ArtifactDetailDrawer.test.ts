@@ -1,5 +1,5 @@
-import { ArtifactHtmlPreview, ArtifactWindow } from './ArtifactHtmlPreview'
-import { describe, expect, it, vi } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
   type ArtifactDetail,
@@ -7,6 +7,24 @@ import {
   type CreatedArtifactShare,
 } from '@mikka/client'
 import { Button, Modal, Picker } from '@mikka/ui'
+
+// These tests invoke components directly outside a React renderer.
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(null, ns ?? null),
+    i18n,
+  }),
+}))
+
+beforeEach(async () => {
+  await i18n.changeLanguage('zh-CN')
+})
+
+afterAll(async () => {
+  await i18n.changeLanguage('en')
+})
+
+import { ArtifactHtmlPreview, ArtifactWindow } from './ArtifactHtmlPreview'
 import {
   ARTIFACT_SHARE_VISIBILITY_OPTIONS,
   artifactDrawerReducer,
@@ -19,6 +37,7 @@ import {
   formatArtifactRevokeStatus,
   formatArtifactSaveStatus,
   formatArtifactShareUrl,
+  formatArtifactStatus,
   formatArtifactTimestamp,
   formatArtifactTitle,
   formatArtifactVersionAuthor,
@@ -264,7 +283,7 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     expect(saved.editing).toBe(false)
     expect(saved.editBaseVersion).toBeNull()
     expect(saved.requestedVersion).toBeNull()
-    expect(saved.statusMessage).toBe('已保存为 v3')
+    expect(formatArtifactStatus(saved.status)).toBe('已保存为 v3')
 
     const switchedVersion = artifactDrawerReducer(state, { type: 'selectVersion', version: 1 })
     expect(switchedVersion.editing).toBe(false)
@@ -273,7 +292,7 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     const reloaded = artifactDrawerReducer(switchedVersion, { type: 'reloadLatest' })
     expect(reloaded.editing).toBe(false)
     expect(reloaded.requestedVersion).toBeNull()
-    expect(reloaded.statusMessage).toBe('')
+    expect(formatArtifactStatus(reloaded.status)).toBe('')
   })
 
   it('handles share visibility selection, one-time link reveal, revoke confirm/delete, and artifact switch', () => {
@@ -286,7 +305,7 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     state = artifactDrawerReducer(state, { type: 'shared', share: SAMPLE_SHARE })
     expect(state.shareNonce).toBe(1)
     expect(state.createdShare).toEqual(SAMPLE_SHARE)
-    expect(state.statusMessage).toBe('已创建新分享链接')
+    expect(formatArtifactStatus(state.status)).toBe('已创建新分享链接')
 
     state = artifactDrawerReducer(state, { type: 'setConfirmRevoke', open: true })
     expect(state.confirmRevoke).toBe(true)
@@ -295,13 +314,13 @@ describe('Artifact drawer rename, share, revoke, version, and switch state trans
     expect(revoked.revokeNonce).toBe(1)
     expect(revoked.createdShare).toBeNull()
     expect(revoked.confirmRevoke).toBe(false)
-    expect(revoked.statusMessage).toBe('已撤销 2 条分享链接')
+    expect(formatArtifactStatus(revoked.status)).toBe('已撤销 2 条分享链接')
 
     const switched = artifactDrawerReducer(state, { type: 'switchArtifact', artifactId: 'art_2' })
     expect(switched.artifactId).toBe('art_2')
     expect(switched.createdShare).toBeNull()
     expect(switched.confirmRevoke).toBe(false)
-    expect(switched.statusMessage).toBe('')
+    expect(formatArtifactStatus(switched.status)).toBe('')
     expect(switched.visibility).toBe('workspace')
   })
 })
@@ -548,5 +567,68 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     expect(typeof onClick).toBe('function')
     if (typeof onClick === 'function') onClick()
     expect(onSelect).toHaveBeenCalledWith('art_html')
+  })
+
+  it('localizes artifact helpers, dynamic visibility options, timestamps, and preview/section labels in English', async () => {
+    await i18n.changeLanguage('en')
+
+    expect(ARTIFACT_SHARE_VISIBILITY_OPTIONS.map((o) => o.label)).toEqual([
+      'Anyone with the link',
+      'Workspace members only',
+      'Only me',
+    ])
+    expect(artifactShareSourceLabel('explicit')).toBe('Set here')
+    expect(artifactShareSourceLabel('workspace')).toBe('Workspace default')
+    expect(artifactShareSourceLabel('default')).toBe('System default')
+    expect(formatArtifactTitle('   ')).toBe('Untitled artifact')
+    expect(artifactKindLabel('   ')).toBe('Document')
+    expect(formatArtifactVersionAuthor({ authorName: ' ', authorHarness: null })).toBe('Unknown author')
+    expect(formatArtifactVersionOption(SAMPLE_DETAIL.versions[1], 2)).toBe('v2 (latest) · Codex')
+    expect(formatArtifactTimestamp('2026-12-25T10:15:00.000Z')).toMatch(/\d{2}\/\d{2}\/2026/)
+    expect(formatArtifactSaveStatus(3)).toBe('Saved as v3')
+    expect(formatArtifactRevokeStatus(2)).toBe('Revoked 2 share links')
+    expect(formatArtifactRevokeStatus(0)).toBe('Revoked all share links')
+    expect(formatArtifactError(new ApiError(404, 'artifactNotFound'))).toBe(
+      'Artifact not found or inaccessible.',
+    )
+
+    const sharedState = artifactDrawerReducer(initialArtifactDrawerState('art_1'), {
+      type: 'shared',
+      share: SAMPLE_SHARE,
+    })
+    expect(formatArtifactStatus(sharedState.status)).toBe('Share link created')
+    await i18n.changeLanguage('zh-CN')
+    expect(formatArtifactStatus(sharedState.status)).toBe('已创建新分享链接')
+    await i18n.changeLanguage('en')
+
+    const versionTree = ArtifactVersionSection({
+      detail: SAMPLE_DETAIL,
+      selectedVersion: 2,
+      editing: false,
+      onSelectVersion: vi.fn(),
+    })
+    const headings: ElementNode[] = []
+    const pickers: ElementNode[] = []
+    walkElements(versionTree, (el) => {
+      if (el.type === 'h3') headings.push(el)
+      if (el.type === Picker) pickers.push(el)
+    })
+    expect(collectText(headings[0])).toBe('Version history')
+    expect(pickers[0]?.props?.label).toBe('Switch artifact version')
+
+    const rowsTree = ArtifactSummaryRows({
+      slot: 'thread-artifacts-list',
+      items: [{ id: 'art_1', title: ' ', kind: ' ', latestVersion: 1 }],
+      onSelect: vi.fn(),
+    })
+    expect(collectText(rowsTree)).toContain('Untitled artifact')
+    expect(collectText(rowsTree)).toContain('Document')
+
+    const invalidPreview = ArtifactHtmlPreview({
+      title: '',
+      frameUrl: null,
+      downloadUrl: null,
+    }) as ElementNode
+    expect(collectText(invalidPreview)).toContain('Preview URL unavailable')
   })
 })

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import type { ThreadRow } from '@mikka/client'
 import { DropdownMenu } from '@mikka/ui'
 import { GitPullRequest, MoreHorizontal, Pin } from 'lucide-react'
@@ -78,7 +79,10 @@ export function DirectoryRow({
   organize: OrganizeState
   onCopyLink: (view: string) => void
 }) {
-  const title = item.title || '工作线程'
+  const { t } = useTranslation('planning')
+  const title = item.title || t('Work thread', { ns: 'shell' })
+  const pinnedLabel = t('Pinned', { ns: 'shell' })
+  const unreadLabel = t('Unread', { ns: 'shell' })
   const visiblePulls =
     item.pulls?.filter(
       (p) => p.url.startsWith('https://github.com/') && (!pulls || filter === 'linked' || p.state === filter),
@@ -96,15 +100,15 @@ export function DirectoryRow({
             <Phase state={item.state} />
             <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
             {item.pinned && (
-              <span className="inline-flex shrink-0 items-center text-muted-foreground" title="已置顶">
+              <span className="inline-flex shrink-0 items-center text-muted-foreground" title={pinnedLabel}>
                 <Pin aria-hidden="true" />
-                <span className="sr-only">已置顶</span>
+                <span className="sr-only">{pinnedLabel}</span>
               </span>
             )}
             {item.unread && (
-              <span className="inline-flex shrink-0 items-center" title="未读">
+              <span className="inline-flex shrink-0 items-center" title={unreadLabel}>
                 <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
-                <span className="sr-only">未读</span>
+                <span className="sr-only">{unreadLabel}</span>
               </span>
             )}
             <StateBadge state={item.state} />
@@ -112,7 +116,7 @@ export function DirectoryRow({
         </div>
         <div className="shrink-0">
           <DropdownMenu
-            label={'更多操作 ' + title}
+            label={t('More actions {{title}}', { title })}
             variant="icon"
             align="end"
             items={buildThreadMenuItems(item, organize, onCopyLink)}

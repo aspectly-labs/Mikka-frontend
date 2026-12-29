@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button, Modal } from '@mikka/ui'
 import { useMutationState, useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
@@ -6,13 +7,14 @@ import { Monitor } from 'lucide-react'
 import { Notice } from '../controls'
 import { agentLabel, CardList, CopyButton, Row } from './shared'
 
-const steps = [
-  '安装 Mikka',
-  '登录并打开终端提供的链接，核对账号、设备和验证码后再允许连接',
-  '启动服务并保持终端开启',
-]
+const STEP_KEYS = [
+  'Install Mikka',
+  'Sign in, open the link, and verify code before approving',
+  'Start daemon and keep terminal open',
+] as const
 
 export function ComputersPanel({ scope }: { scope: string }) {
+  const { t } = useTranslation('settings')
   const [adding, setAdding] = useState(false)
   const commands = useQuery({
     queryKey: [scope, 'daemonCommands'],
@@ -30,34 +32,37 @@ export function ComputersPanel({ scope }: { scope: string }) {
     <section className="flex flex-col gap-4">
       <div>
         <Button variant="outline" onClick={() => setAdding(true)}>
-          添加设备
+          {t('Add device')}
         </Button>
       </div>
       {adding && (
         <Modal
-          title="添加设备"
-          description="在要连接的电脑上安装 Node.js 22 或更高版本和 Git，然后在终端依次执行以下命令。"
+          title={t('Add device')}
+          description={t('Install Node.js 22+ and Git, then run:')}
+          closeLabel={t('Close', { ns: 'shell' })}
           close={() => setAdding(false)}
         >
           <Notice error={commands.error} retry={commands.refetch} />
-          {commands.isPending && <p role="status">正在读取安装配置…</p>}
+          {commands.isPending && <p role="status">{t('Loading setup commands…')}</p>}
           {commands.isSuccess &&
             commands.data.map((command, index) => (
               <div key={command} className="grid gap-2">
-                <p>{steps[index]}</p>
+                {STEP_KEYS[index] && <p>{t(STEP_KEYS[index])}</p>}
                 <code className="break-all">{command}</code>
-                <CopyButton text={command} label="复制命令" />
+                <CopyButton text={command} label={t('Copy command')} />
               </div>
             ))}
           <Button variant="primary" onClick={() => setAdding(false)}>
-            完成
+            {t('Done')}
           </Button>
         </Modal>
       )}
-      {setup?.status === 'error' && <p role="alert">无法连接这台电脑，请检查本地服务。</p>}
+      {setup?.status === 'error' && <p role="alert">{t('Cannot connect. Check the local daemon.')}</p>}
       <Notice error={devices.error ?? deviceAgents.error} retry={devices.refetch} />
-      {devices.isPending && <p role="status">正在加载设备…</p>}
-      {devices.data && !devices.data.length && <p className="text-muted-foreground">暂无本地设备</p>}
+      {devices.isPending && <p role="status">{t('Loading devices…')}</p>}
+      {devices.data && !devices.data.length && (
+        <p className="text-muted-foreground">{t('No local devices')}</p>
+      )}
       {devices.data && devices.data.length > 0 && (
         <CardList>
           {devices.data.map((d) => {
@@ -73,13 +78,14 @@ export function ComputersPanel({ scope }: { scope: string }) {
                   </span>
                 }
                 meta={
-                  '已安装：' +
-                  (installed.length ? installed.join(' · ') : '无') +
-                  (agents.length ? ' · Agent：' + agents.map((a) => a.name).join('、') : '')
+                  t('Installed: {{list}}', { list: installed.length ? installed.join(' · ') : t('None') }) +
+                  (agents.length
+                    ? ' · ' + t('Agents: {{list}}', { list: agents.map((a) => a.name).join(t(', ')) })
+                    : '')
                 }
               >
                 <span className="rounded-md bg-muted px-2 py-1 text-xs text-foreground">
-                  {d.enabled ? '已启用' : '已禁用'}
+                  {d.enabled ? t('Enabled') : t('Disabled', { ns: 'personal' })}
                 </span>
               </Row>
             )

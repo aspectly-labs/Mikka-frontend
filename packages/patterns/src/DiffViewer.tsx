@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@mikka/i18n'
 import type { ChangedFile, ThreadFileStatus } from '@mikka/client'
 import { Disclosure, SegmentedControl } from '@mikka/ui'
 import { ExternalLink, FileDiff } from 'lucide-react'
@@ -23,22 +25,16 @@ export type ParsedDiffFile = {
 }
 export type SplitDiffRow = { left: DiffLine | null; right: DiffLine | null }
 
-const DIFF_LAYOUT_OPTIONS = [
-  { value: 'unified', label: '统一视图' },
-  { value: 'split', label: '分栏对比' },
-]
+const THREAD_FILE_STATUS_KEYS = {
+  added: 'Added',
+  modified: 'Modified',
+  deleted: 'Deleted',
+  renamed: 'Renamed',
+  untracked: 'Untracked',
+} as const satisfies Record<ThreadFileStatus, string>
 
-const THREAD_FILE_STATUS_LABELS: Record<ThreadFileStatus, string> = {
-  added: '新增',
-  modified: '修改',
-  deleted: '删除',
-  renamed: '重命名',
-  untracked: '未跟踪',
-}
-
-export function threadFileStatusLabel(status: ThreadFileStatus): string {
-  return THREAD_FILE_STATUS_LABELS[status]
-}
+export const threadFileStatusLabel = (status: ThreadFileStatus): string =>
+  i18n.t(THREAD_FILE_STATUS_KEYS[status], { ns: 'inspector' })
 
 export function toSplitDiffRows(lines: DiffLine[]): SplitDiffRow[] {
   const rows: SplitDiffRow[] = []
@@ -66,7 +62,8 @@ export function toSplitDiffRows(lines: DiffLine[]): SplitDiffRow[] {
 }
 
 export function FileStatusBadge({ status, slot }: { status: ThreadFileStatus; slot?: string }) {
-  const label = threadFileStatusLabel(status)
+  const { t } = useTranslation('inspector')
+  const label = t(THREAD_FILE_STATUS_KEYS[status])
   if (status === 'added')
     return (
       <span
@@ -114,6 +111,8 @@ export function FileStatusBadge({ status, slot }: { status: ThreadFileStatus; sl
 }
 
 function DiffUnchangedDivider({ count, edge }: { count: number; edge: 'before' | 'after' }) {
+  const { t } = useTranslation('inspector')
+  const label = t('{{count, number}} unchanged lines', { count })
   if (edge === 'after')
     return (
       <div
@@ -121,7 +120,7 @@ function DiffUnchangedDivider({ count, edge }: { count: number; edge: 'before' |
         data-unchanged-count={count}
         className="flex items-center justify-center border-t bg-sidebar px-3 py-1 text-xs tabular-nums text-muted-foreground"
       >
-        <span>{count} 行未修改</span>
+        <span>{label}</span>
       </div>
     )
   return (
@@ -130,7 +129,7 @@ function DiffUnchangedDivider({ count, edge }: { count: number; edge: 'before' |
       data-unchanged-count={count}
       className="flex items-center justify-center border-b bg-sidebar px-3 py-1 text-xs tabular-nums text-muted-foreground"
     >
-      <span>{count} 行未修改</span>
+      <span>{label}</span>
     </div>
   )
 }
@@ -178,6 +177,7 @@ function UnifiedDiffLine({ line }: { line: DiffLine }) {
 }
 
 function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
+  const { t } = useTranslation('inspector')
   return (
     <div data-slot="diff-hunk" data-diff-hunk="unified" className="flex flex-col border-t">
       {Boolean(hunk.unchangedBefore && hunk.unchangedBefore > 0) && (
@@ -192,7 +192,7 @@ function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
         <div
           tabIndex={0}
           role="region"
-          aria-label="代码变更片段"
+          aria-label={t('Diff hunk')}
           className="flex flex-col overflow-x-auto divide-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           {hunk.lines.map((line, index) => (
@@ -263,6 +263,7 @@ function SplitCell({ line, side }: { line: DiffLine | null; side: 'before' | 'af
 }
 
 function SplitHunk({ hunk }: { hunk: DiffHunk }) {
+  const { t } = useTranslation('personal')
   const rows = toSplitDiffRows(hunk.lines)
   return (
     <div data-slot="diff-hunk" data-diff-hunk="split" className="flex flex-col border-t">
@@ -276,8 +277,8 @@ function SplitHunk({ hunk }: { hunk: DiffHunk }) {
       )}
       {rows.length > 0 && (
         <div className="grid grid-cols-1 gap-1 border-b bg-sidebar text-xs text-muted-foreground @md:grid-cols-2">
-          <span className="px-2 py-1 font-medium">变更前</span>
-          <span className="px-2 py-1 font-medium">变更后</span>
+          <span className="px-2 py-1 font-medium">{t('Before')}</span>
+          <span className="px-2 py-1 font-medium">{t('After')}</span>
         </div>
       )}
       {rows.length > 0 && (
@@ -302,6 +303,7 @@ function SplitHunk({ hunk }: { hunk: DiffHunk }) {
 }
 
 function DiffFileCard({ file, layout }: { file: ParsedDiffFile; layout: DiffView }) {
+  const { t } = useTranslation('inspector')
   return (
     <article
       data-slot="diff-file"
@@ -322,7 +324,7 @@ function DiffFileCard({ file, layout }: { file: ParsedDiffFile; layout: DiffView
                   data-slot="diff-file-binary"
                   className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground"
                 >
-                  二进制文件
+                  {t('Binary file')}
                 </span>
               )}
             </span>
@@ -342,7 +344,7 @@ function DiffFileCard({ file, layout }: { file: ParsedDiffFile; layout: DiffView
           >
             {file.previousPath ? (
               <span data-slot="diff-file-rename" className="min-w-0 truncate">
-                重命名自 <code className="text-foreground">{file.previousPath}</code>
+                {t('Renamed from')} <code className="text-foreground">{file.previousPath}</code>
               </span>
             ) : (
               <span aria-hidden="true" />
@@ -355,7 +357,7 @@ function DiffFileCard({ file, layout }: { file: ParsedDiffFile; layout: DiffView
                 rel="noopener noreferrer"
                 className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground hover:underline"
               >
-                <span>在 GitHub 查看</span>
+                <span>{t('View on GitHub')}</span>
                 <ExternalLink aria-hidden="true" />
               </a>
             )}
@@ -366,14 +368,14 @@ function DiffFileCard({ file, layout }: { file: ParsedDiffFile; layout: DiffView
             data-slot="diff-binary-notice"
             className="border-t bg-sidebar px-3 py-2 text-xs text-muted-foreground"
           >
-            二进制文件暂不支持行级对比
+            {t('No line diff for binary files')}
           </div>
         ) : file.hunks.length === 0 ? (
           <div
             data-slot="diff-rename-notice"
             className="border-t bg-sidebar px-3 py-2 text-xs text-muted-foreground"
           >
-            {file.status === 'renamed' ? '文件已重命名，内容无变更' : '此文件无行级文本变更'}
+            {file.status === 'renamed' ? t('Renamed with no changes') : t('No text changes in this file')}
           </div>
         ) : (
           file.hunks.map((hunk, hunkIdx) =>
@@ -400,12 +402,13 @@ export function DiffViewPresentation({
   onLayoutChange?: (next: DiffView) => void
   source?: 'checkpoint' | 'prose'
 }) {
+  const { t } = useTranslation('inspector')
   if (!files.length) return null
   const totalAdd = files.reduce((sum, file) => sum + file.additions, 0)
   const totalDel = files.reduce((sum, file) => sum + file.deletions, 0)
   return (
     <section
-      aria-label="代码变更"
+      aria-label={t('Code changes')}
       data-slot="diff-viewer"
       data-diff-layout={layout}
       data-diff-source={source}
@@ -414,17 +417,20 @@ export function DiffViewPresentation({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <FileDiff aria-hidden="true" />
-          <h3 className="text-xs font-medium text-foreground">代码变更</h3>
+          <h3 className="text-xs font-medium text-foreground">{t('Code changes')}</h3>
           <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums">
             <span className="text-diff-add-fg">+{totalAdd}</span>{' '}
             <span className="text-diff-remove-fg">-{totalDel}</span>
           </span>
         </div>
         <SegmentedControl
-          label="Diff 视图"
+          label={t('Diff view', { ns: 'personal' })}
           value={layout}
           onValueChange={(next) => onLayoutChange?.(next === 'split' ? 'split' : 'unified')}
-          options={DIFF_LAYOUT_OPTIONS}
+          options={[
+            { value: 'unified', label: t('Unified', { ns: 'personal' }) },
+            { value: 'split', label: t('Side by side', { ns: 'personal' }) },
+          ]}
         />
       </div>
       <div className="flex flex-col gap-2">
