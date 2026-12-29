@@ -41,6 +41,7 @@ const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Setti
 const Inbox = lazy(() => import('./Inbox'))
 const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
 const Planning = lazy(() => import('./Planning').then((m) => ({ default: m.Planning })))
+const FactoryBlueprintView = lazy(() => import('./FactoryBlueprintView'))
 
 export function ApplicationShell() {
   const { t } = useTranslation('shell')
@@ -338,6 +339,17 @@ function WorkspaceScreen({
           account={account}
           open={ctrl.select}
           suggestions={active === 'suggestions'}
+        />
+      </Suspense>
+    )
+  if (active === 'factory')
+    return (
+      <Suspense fallback={LOADING_FALLBACK}>
+        <FactoryBlueprintView
+          scope={scope}
+          workspaceId={ctrl.workspace}
+          open={ctrl.select}
+          openWorkers={() => ctrl.openSettingsSection('workers')}
         />
       </Suspense>
     )

@@ -28,6 +28,9 @@ void i18n.init({
       factory: {
         '{{count, number}} tool calls_one': '{{count, number}} tool call',
         '{{count, number}} files_one': '{{count, number}} file',
+        '{{count, number}} require human review_one': '{{count, number}} requires human review',
+        '{{count, number}} threads_one': '{{count, number}} thread',
+        '{{count, number}} nested stages_one': '{{count, number}} nested stage',
       },
       personal: { '{{count, number}} linked accounts_one': '{{count, number}} linked account' },
       auth: {

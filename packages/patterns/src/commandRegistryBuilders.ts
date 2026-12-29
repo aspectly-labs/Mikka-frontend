@@ -1,4 +1,13 @@
-import { Clock3, Folder, GitPullRequest, Inbox, ListTodo, MessagesSquare, SquarePen } from 'lucide-react'
+import {
+  Clock3,
+  Folder,
+  GitPullRequest,
+  Inbox,
+  ListTodo,
+  MessagesSquare,
+  SquarePen,
+  Workflow,
+} from 'lucide-react'
 import { i18n } from '@mikka/i18n'
 import type { Bot, ThreadRow } from '@mikka/client'
 import type { ShortcutAction } from './usePersonalPreferences'
@@ -14,6 +23,7 @@ export type CommandSettingsSectionId =
   | 'integrations'
   | 'members'
   | 'bots'
+  | 'workers'
 
 export type CommandIconId =
   | 'new-thread'
@@ -26,6 +36,7 @@ export type CommandIconId =
   | 'threads'
   | 'automations'
   | 'environments'
+  | 'factory'
   | 'appearance'
   | 'shortcuts'
   | 'models'
@@ -34,6 +45,7 @@ export type CommandIconId =
   | 'integrations'
   | 'members'
   | 'bots'
+  | 'workers'
   | 'bot'
   | 'tab'
   | 'thread'
@@ -149,6 +161,13 @@ const SETTINGS_COMMANDS = [
     'members roles invite team admin 成员与角色 成员 角色 邀请 管理员',
   ],
   ['bots', 'Bots', 'Settings · Agent', 'bots', 'bots agent profile archive bot 管理 配置档 归档'],
+  [
+    'workers',
+    'Workers',
+    'Settings · Agent',
+    'workers',
+    'workers blueprint stage harness claude codex eve reviewer 蓝图 阶段 路由 审阅',
+  ],
 ] as const
 
 export const pages = [
@@ -165,6 +184,13 @@ export const pages = [
     Folder,
     'environments repos cloud sandbox 环境 仓库 云端',
     'Cloud and repository environments',
+  ],
+  [
+    'factory',
+    'Blueprint',
+    Workflow,
+    'factory blueprint workflow yaml stages workers 工厂 蓝图 流程图 阶段',
+    'Factory blueprint and live stages',
   ],
 ] as const
 

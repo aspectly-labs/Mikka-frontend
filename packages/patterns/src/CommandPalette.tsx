@@ -26,6 +26,7 @@ import {
   SquarePen,
   SunMoon,
   Users,
+  Workflow,
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
@@ -50,6 +51,7 @@ const COMMAND_ICONS: Record<CommandIconId, LucideIcon> = {
   threads: MessagesSquare,
   automations: Clock3,
   environments: Folder,
+  factory: Workflow,
   appearance: Palette,
   shortcuts: Keyboard,
   models: Cpu,
@@ -58,6 +60,7 @@ const COMMAND_ICONS: Record<CommandIconId, LucideIcon> = {
   integrations: Plug,
   members: Users,
   bots: Bot,
+  workers: Cpu,
   bot: Bot,
   thread: MessageSquare,
   tab: AppWindow,

@@ -222,7 +222,8 @@
   @apply bg-diff-remove-bg text-diff-remove-fg;
 }
 .workspace-tabs svg.lucide,
-.workspace-nav svg.lucide {
+.workspace-nav svg.lucide,
+[data-slot='segmented-control-item'] svg.lucide {
   @apply size-4;
 }
 .directory-filters svg.lucide,
@@ -585,7 +586,9 @@
   width: var(--active-tab-width);
   height: 2px;
 }
-[data-slot='tabs-indicator']:not([data-visible]) {
+[data-slot='tabs-indicator']:not([data-visible]),
+[data-slot='segmented-control-indicator']:not([data-visible]),
+.react-flow .react-flow__handle {
   opacity: 0;
 }
 [data-slot='tabs-indicator'][data-activation-direction='none'] {

@@ -15,7 +15,7 @@ type NavPageId = (typeof pages)[number][0]
 
 // Extensible ordered nav slices: Blueprint ('factory') from PR #63 slots directly after 'threads',
 // producing the 5-item Factory sidebar (Bot Chat, Inbox, Threads, Blueprint, Automations) and 2-item Home sidebar (Inbox, Threads).
-export const FACTORY_NAV_IDS: readonly NavPageId[] = ['threads', 'automations']
+export const FACTORY_NAV_IDS: readonly NavPageId[] = ['threads', 'factory', 'automations']
 export const HOME_NAV_IDS: readonly NavPageId[] = ['threads']
 const NAV_PAGE_MAP = new Map(pages.map((entry) => [entry[0], entry]))
 

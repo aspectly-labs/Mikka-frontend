@@ -13,7 +13,7 @@ import {
   IntegrationsPanel,
   ModelsPanel,
 } from './settings/ConnectionsPanels'
-import { BotsPanel, SkillsMcpPanel } from './settings/AgentPanels'
+import { BotsPanel, SkillsMcpPanel, WorkersPanel } from './settings/AgentPanels'
 import { AccessTokensPanel } from './settings/AccessTokensPanel'
 import { MembersPanel, WorkspaceGeneralPanel } from './settings/WorkspacePanels'
 
@@ -30,6 +30,7 @@ type SectionId =
   | 'environments'
   | 'computers'
   | 'bots'
+  | 'workers'
   | 'skills-mcp'
   | 'threads'
   | 'general'
@@ -63,6 +64,7 @@ const SECTIONS = [
   ['environments', 'compute', 'Cloud environments', 'cloud environment repository'],
   ['computers', 'compute', 'Devices', 'local device agent codex claude'],
   ['bots', 'agent', 'Bots', 'agent profile model environment archive'],
+  ['workers', 'agent', 'Workers', 'workers blueprint stage harness claude codex eve reviewer'],
   ['skills-mcp', 'agent', 'Skills and MCP', 'plugins tools server catalog'],
   ['threads', 'agent', 'Threads', 'warp factory triage plan implement review handoff bot'],
   ['general', 'workspace', 'Workspace general', 'workspace switch create'],
@@ -298,6 +300,8 @@ function renderSettingsSection(
           createBot={createBot}
         />
       )
+    case 'workers':
+      return <WorkersPanel scope={scope} workspaceId={workspaceId} />
     case 'skills-mcp':
       return (
         <SkillsMcpPanel scope={scope} workspaceId={workspaceId} bots={bots} environments={environments} />
@@ -365,6 +369,10 @@ export function Settings(props: SettingsProps) {
         {!hasMatches ? (
           <div className="mx-auto flex max-w-3xl flex-col gap-3 px-6 py-8 sm:px-8">
             <p className="text-muted-foreground">{t('No matching settings')}</p>
+          </div>
+        ) : activeSection === 'workers' ? (
+          <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-8 sm:px-8">
+            {renderSettingsSection(activeSection, setSection, props)}
           </div>
         ) : (
           <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8 sm:px-8">

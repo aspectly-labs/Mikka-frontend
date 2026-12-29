@@ -165,4 +165,6 @@ export const shell = {
   'Refreshing…': '正在刷新…',
   'Refresh suggestions': '刷新建议',
   'No suggestions today': '今天暂无建议',
+  Blueprint: '工厂蓝图',
+  'Factory blueprint and live stages': '工厂蓝图与实时阶段',
 } as const

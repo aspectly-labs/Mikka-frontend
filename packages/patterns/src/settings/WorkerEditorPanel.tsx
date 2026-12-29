@@ -1,0 +1,249 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { api, type FactoryWorker, type FactoryWorkerCreateInput } from '@mikka/client'
+import { Button, Input, Textarea } from '@mikka/ui'
+import { Archive } from 'lucide-react'
+import { ConfirmActionModal, Notice } from '../controls'
+import { workerSummaryMeta } from '../workerMeta'
+import { Field, PickerField, useAction } from './shared'
+
+export type WorkerDraft = {
+  name: string
+  description: string
+  instructions: string
+  enabled: boolean
+}
+
+export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
+  return {
+    name: worker?.name ?? '',
+    description: worker?.description ?? '',
+    instructions: worker?.instructions ?? '',
+    enabled: worker?.enabled ?? true,
+  }
+}
+
+export function buildWorkerPayload(draft: WorkerDraft, skills?: readonly string[]): FactoryWorkerCreateInput {
+  const description = draft.description.trim()
+  const instructions = draft.instructions.trim()
+  return {
+    name: draft.name.trim(),
+    ...(description ? { description } : {}),
+    ...(instructions ? { instructions } : {}),
+    ...(skills?.length ? { skills: [...skills] } : {}),
+    enabled: draft.enabled,
+  }
+}
+
+function BuiltinWorkerSummary({ worker, onDone }: { worker: FactoryWorker; onDone: () => void }) {
+  const { t } = useTranslation('factory')
+  return (
+    <div data-slot="worker-builtin-detail" className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-semibold">{worker.name}</h3>
+          <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+            {t('Builtin') + ' · ' + t('Read-only')}
+          </span>
+        </div>
+        <Button onClick={onDone}>{t('Collapse')}</Button>
+      </div>
+      {worker.description && <p className="text-sm text-muted-foreground">{worker.description}</p>}
+      <p className="text-xs text-muted-foreground">{workerSummaryMeta(worker, t)}</p>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {worker.stageIds.map((id) => (
+          <span key={id} className="rounded-md bg-muted px-2 py-0.5 font-mono">
+            {id}
+          </span>
+        ))}
+      </div>
+      {worker.capabilityRole === 'reviewer' && (
+        <p data-slot="reviewer-isolation-note" className="text-xs text-muted-foreground">
+          {t('Isolated for independent review')}
+        </p>
+      )}
+      {worker.instructions && (
+        <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs text-foreground">
+          {worker.instructions}
+        </pre>
+      )}
+    </div>
+  )
+}
+
+function WorkerFormFields({
+  draft,
+  onUpdate,
+}: {
+  draft: WorkerDraft
+  onUpdate: (patch: Partial<WorkerDraft>) => void
+}) {
+  const { t } = useTranslation('factory')
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label={t('Name', { ns: 'shell' })}>
+          <Input
+            name="workerName"
+            required
+            pattern=".*\S.*"
+            maxLength={80}
+            value={draft.name}
+            onChange={(e) => onUpdate({ name: e.currentTarget.value })}
+          />
+        </Field>
+        <Field label={t('Description')}>
+          <Input
+            name="workerDescription"
+            maxLength={600}
+            value={draft.description}
+            onChange={(e) => onUpdate({ description: e.currentTarget.value })}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <PickerField
+          label={t('Status')}
+          value={draft.enabled ? 'enabled' : 'disabled'}
+          items={[
+            { id: 'enabled', label: t('Enabled') },
+            { id: 'disabled', label: t('Disabled', { ns: 'personal' }) },
+          ]}
+          change={(v) => onUpdate({ enabled: v === 'enabled' })}
+        />
+        <div data-slot="worker-routing-readonly" className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium">{t('Harness') + ' · ' + t('Context mode')}</span>
+          <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+            {t('Inherited · Content-only') + ' · ' + t('Isolated')}
+          </span>
+        </div>
+      </div>
+      <Field label={t('Instructions')}>
+        <Textarea
+          name="workerInstructions"
+          rows={4}
+          maxLength={24000}
+          value={draft.instructions}
+          onChange={(e) => onUpdate({ instructions: e.currentTarget.value })}
+        />
+      </Field>
+    </>
+  )
+}
+
+function CustomWorkerEditor({
+  scope,
+  workspaceId,
+  worker,
+  onDone,
+}: {
+  scope: string
+  workspaceId: string
+  worker: FactoryWorker | null
+  onDone: () => void
+}) {
+  const { t } = useTranslation('factory')
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<WorkerDraft>(() => initialWorkerDraft(worker))
+  const [intentId, setIntentId] = useState(() => crypto.randomUUID())
+  const [confirmArchive, setConfirmArchive] = useState(false)
+  const invalidateKeys = [
+    [scope, 'factoryWorkers', workspaceId],
+    [scope, 'factoryBlueprints', workspaceId],
+  ] as const
+
+  const save = useMutation({
+    mutationFn: (payload: FactoryWorkerCreateInput) =>
+      worker
+        ? api.updateFactoryWorker(workspaceId, worker.id, { ...payload, version: worker.version }, intentId)
+        : api.createFactoryWorker(workspaceId, payload, intentId),
+    onSuccess: async () => {
+      await Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey })))
+      setIntentId(crypto.randomUUID())
+      onDone()
+    },
+  })
+
+  const archive = useAction(
+    () => 'worker:archive:' + (worker?.id ?? ''),
+    (_, key) => api.archiveFactoryWorker(workspaceId, worker!.id, key, worker?.version),
+    invalidateKeys,
+    () => {
+      setConfirmArchive(false)
+      onDone()
+    },
+  )
+
+  const update = (patch: Partial<WorkerDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }))
+    setIntentId(crypto.randomUUID())
+    save.reset()
+  }
+
+  return (
+    <form
+      data-slot="worker-editor"
+      className="flex flex-col gap-4 rounded-xl border bg-card p-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!draft.name.trim() || save.isPending) return
+        save.mutate(buildWorkerPayload(draft, worker?.skills))
+      }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
+        <h3 className="font-semibold">{worker ? t('Configure') + ' · ' + worker.name : t('New worker')}</h3>
+        <Button onClick={onDone}>{t('Collapse')}</Button>
+      </div>
+      <WorkerFormFields draft={draft} onUpdate={update} />
+      <Notice error={save.error} />
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <div>
+          {worker && (
+            <Button variant="outline" disabled={archive.isPending} onClick={() => setConfirmArchive(true)}>
+              <Archive aria-hidden="true" />
+              {t('Archive worker')}
+            </Button>
+          )}
+        </div>
+        <Button type="submit" variant="primary" disabled={save.isPending}>
+          {save.isPending ? t('Saving…') : t('Save')}
+        </Button>
+      </div>
+      {confirmArchive && worker && (
+        <ConfirmActionModal
+          slot="worker-archive-confirm"
+          title={t('Archive worker') + ' · ' + worker.name}
+          description={t('Archived workers no longer accept new stages.')}
+          confirmLabel={t('Archive', { ns: 'shell' })}
+          pendingLabel={t('Saving…')}
+          isPending={archive.isPending}
+          banner={<Notice error={archive.error} />}
+          onCancel={() => {
+            archive.reset()
+            setConfirmArchive(false)
+          }}
+          onConfirm={() => archive.mutate(undefined)}
+        />
+      )}
+    </form>
+  )
+}
+
+export function WorkerEditorPanel(props: {
+  scope: string
+  workspaceId: string
+  worker: FactoryWorker | null
+  onDone: () => void
+}) {
+  if (props.worker?.kind === 'builtin')
+    return <BuiltinWorkerSummary worker={props.worker} onDone={props.onDone} />
+  return (
+    <CustomWorkerEditor
+      scope={props.scope}
+      workspaceId={props.workspaceId}
+      worker={props.worker}
+      onDone={props.onDone}
+    />
+  )
+}
