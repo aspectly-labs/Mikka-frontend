@@ -121,6 +121,8 @@ type DetailProps = {
   flowError: unknown
   retryFlow: () => void
   threadData: Detail | null | undefined
+  threadError: unknown
+  retryThread: () => void
   activeQuestion: FactoryPendingQuestion | null
   latestAnsweredQuestion: FactoryPendingQuestion | null
   questionsLoading: boolean
@@ -235,14 +237,18 @@ function InboxItemDecisionBody(
     : null
   const inPlaceSent = p.confirmation?.itemKey === itemKey ? p.confirmation : null
   const bannerSent = p.confirmation && p.confirmation.itemKey !== itemKey ? p.confirmation : null
+  const showQuestionsError = Boolean(!view.isFactoryQuestion && p.questionsError)
+  const hasNotice = Boolean(p.error || p.flowError || showQuestionsError || p.threadError)
 
   return (
     <article key={itemKey} className="inbox-reading-col">
       {bannerSent && <InboxSentView title={bannerSent.title} detail={bannerSent.detail} compact />}
-      {(Boolean(p.error) || Boolean(p.flowError)) && (
+      {hasNotice && (
         <div className="mb-4 flex flex-col gap-2">
           <Notice error={p.error} retry={p.retryError} />
           <Notice error={p.flowError} retry={p.retryFlow} />
+          {showQuestionsError && <Notice error={p.questionsError} retry={p.retryQuestions} />}
+          <Notice error={p.threadError} retry={p.retryThread} />
         </div>
       )}
       <InboxDetailHeader
@@ -373,6 +379,8 @@ export function InboxDetailPane(p: DetailProps) {
         flowError={p.flowError}
         retryFlow={p.retryFlow}
         threadData={p.threadData}
+        threadError={p.threadError}
+        retryThread={p.retryThread}
         activeQuestion={p.activeQuestion}
         latestAnsweredQuestion={p.latestAnsweredQuestion}
         questionsLoading={p.questionsLoading}

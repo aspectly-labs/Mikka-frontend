@@ -83,6 +83,7 @@ function InboxMasterDetail({ scope, workspace, account, open }: Omit<Props, 'sug
     () => void list.refetch(),
     submitApprovePlan,
   )
+  const panelVisible = (!c.compactPanel && c.panelOpen) || (c.compactPanel && c.drawerOpen)
 
   return (
     <div data-slot="inbox-layout" className="inbox-shell">
@@ -129,6 +130,8 @@ function InboxMasterDetail({ scope, workspace, account, open }: Omit<Props, 'sug
           flowError={flowQuery.error}
           retryFlow={() => void flowQuery.refetch()}
           threadData={threadQuery.error ? null : threadQuery.data}
+          threadError={panelVisible ? null : threadQuery.error}
+          retryThread={() => void threadQuery.refetch()}
           activeQuestion={activeQuestion}
           latestAnsweredQuestion={latestAnsweredQuestion}
           questionsLoading={questionsQuery.isPending}

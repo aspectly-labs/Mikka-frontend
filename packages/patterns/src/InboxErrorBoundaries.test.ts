@@ -1,0 +1,289 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import {
+  ApiError,
+  type Account,
+  type ArtifactDetail,
+  type ArtifactListItem,
+  type InboxItem,
+} from '@mikka/client'
+
+type QueryMockResult = {
+  data?: unknown
+  error?: unknown
+  isPending: boolean
+  isLoading: boolean
+  refetch: ReturnType<typeof vi.fn>
+}
+
+const queryStates = new Map<string, QueryMockResult>()
+
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(i18n.language, ns),
+    i18n,
+  }),
+}))
+
+vi.mock('@tanstack/react-query', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-query')>()
+  return {
+    ...actual,
+    useQuery: (opts: { queryKey: readonly unknown[]; enabled?: boolean }) => {
+      const key = String(opts.queryKey[1] ?? '')
+      const hit = queryStates.get(key)
+      if (hit) return hit
+      // Mirror TanStack Query v5 disabled-query state: isPending is true while isLoading is false
+      if (opts.enabled === false) {
+        return { data: undefined, error: null, isPending: true, isLoading: false, refetch: vi.fn() }
+      }
+      return { data: undefined, error: null, isPending: true, isLoading: true, refetch: vi.fn() }
+    },
+  }
+})
+
+import { Notice } from './controls'
+import { InlineArtifactViewer } from './InboxArtifactViewer'
+import { InboxDetailPane } from './InboxDetailPane'
+
+type ElementNode = {
+  type: unknown
+  props?: Record<string, unknown>
+}
+
+function expandAndWalk(node: unknown, visit: (el: ElementNode) => void) {
+  if (!node || typeof node !== 'object') return
+  if (Array.isArray(node)) {
+    for (const child of node) expandAndWalk(child, visit)
+    return
+  }
+  const el = node as ElementNode
+  visit(el)
+  if (typeof el.type === 'function' && el.type !== Notice) {
+    const name = (el.type as { name?: string }).name ?? ''
+    if (
+      name === 'InboxItemDecisionBody' ||
+      name === 'InboxOpenDecisionControl' ||
+      name === 'FactoryQuestionDecision'
+    ) {
+      expandAndWalk((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}), visit)
+      return
+    }
+  }
+  if (el.props?.children !== undefined) expandAndWalk(el.props.children, visit)
+}
+
+function collectText(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (!node || typeof node !== 'object') return ''
+  if (Array.isArray(node)) return node.map(collectText).join('')
+  const el = node as ElementNode
+  return collectText(el.props?.children)
+}
+
+const ACCOUNT: Account = {
+  currentAccountId: '00000000-0000-4000-8000-000000000001',
+  workspace: { id: '00000000-0000-4000-8000-000000000002', name: 'Workspace', kind: 'personal' },
+  accounts: [
+    {
+      id: '00000000-0000-4000-8000-000000000001',
+      email: 'test@example.test',
+      choices: [{ id: '00000000-0000-4000-8000-000000000002', name: 'Workspace', kind: 'personal' }],
+    },
+  ],
+}
+
+const HTML_ARTIFACT: ArtifactListItem = {
+  id: 'art-html-1',
+  kind: 'html',
+  title: 'report.html',
+  latestVersion: 1,
+  runId: '00000000-0000-4000-8000-000000000011',
+  issueId: null,
+  botId: null,
+  authorName: 'Coordinator',
+  issueKey: null,
+  updatedAt: '2026-12-28T10:00:00Z',
+}
+
+const HTML_DETAIL: ArtifactDetail = {
+  id: HTML_ARTIFACT.id,
+  kind: 'html',
+  title: HTML_ARTIFACT.title,
+  latestVersion: 1,
+  runId: HTML_ARTIFACT.runId,
+  issueId: null,
+  versions: [
+    {
+      version: 1,
+      authorName: 'Coordinator',
+      authorColor: null,
+      authorShape: null,
+      createdAt: '2026-12-28T10:00:00Z',
+    },
+  ],
+}
+
+function baseDetailProps(
+  item: InboxItem,
+  overrides: Partial<Parameters<typeof InboxDetailPane>[0]> = {},
+): Parameters<typeof InboxDetailPane>[0] {
+  return {
+    scope: 'ws-1',
+    account: ACCOUNT,
+    tab: 'open',
+    item,
+    itemKey: item.type + ':' + item.id,
+    hasItems: true,
+    loading: false,
+    narrow: false,
+    showPanelToggle: false,
+    busy: false,
+    approvingTaskId: null,
+    confirmation: null,
+    error: null,
+    flowData: null,
+    flowError: null,
+    retryFlow: vi.fn(),
+    threadData: null,
+    threadError: null,
+    retryThread: vi.fn(),
+    activeQuestion: null,
+    latestAnsweredQuestion: null,
+    questionsLoading: false,
+    questionsError: null,
+    retryQuestions: vi.fn(),
+    replyRef: { current: null },
+    noteContainerRef: { current: null },
+    questionControlRef: { current: null },
+    onOpenPanel: vi.fn(),
+    onOpenThreads: vi.fn(),
+    onAction: vi.fn(),
+    onApprovePlan: vi.fn(),
+    onQuestionAnswered: vi.fn(async () => {}),
+    onThreadReplied: vi.fn(async () => {}),
+    ...overrides,
+  }
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  queryStates.clear()
+})
+
+describe('Inbox error and loading boundaries (B1 / B2)', () => {
+  it('B1: omits Loading artifact on HTML artifacts when disabled textQuery stays isPending=true, isLoading=false', () => {
+    queryStates.set('artifact', {
+      data: HTML_DETAIL,
+      error: null,
+      isPending: false,
+      isLoading: false,
+      refetch: vi.fn(),
+    })
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact: HTML_ARTIFACT })
+    const text = collectText(tree)
+    expect(text).not.toContain('Loading artifact…')
+    expect(text).toContain('report.html')
+  })
+
+  it('B1: omits Loading artifact and surfaces Notice when getArtifact fails', () => {
+    const err = new ApiError(503, 'internal', undefined, 'req_art_503')
+    queryStates.set('artifact', {
+      data: undefined,
+      error: err,
+      isPending: false,
+      isLoading: false,
+      refetch: vi.fn(),
+    })
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact: HTML_ARTIFACT })
+    expect(collectText(tree)).not.toContain('Loading artifact…')
+    const noticeErrors: unknown[] = []
+    expandAndWalk(tree, (el) => {
+      if (el.type === Notice && el.props?.error) noticeErrors.push(el.props.error)
+    })
+    expect(noticeErrors).toEqual([err])
+  })
+
+  it('B2: surfaces questionsError once on non-question open/done items and once on factory question items', () => {
+    const specItem: InboxItem = {
+      id: '00000000-0000-4000-8000-000000000081',
+      type: 'task',
+      title: 'Architecture plan ready',
+      source: 'factory',
+      runId: '00000000-0000-4000-8000-000000000011',
+      threadId: '00000000-0000-4000-8000-000000000012',
+      factoryTaskId: '00000000-0000-4000-8000-000000000081',
+      factoryRevision: 3,
+      factoryStage: 'spec',
+      needsYouKind: 'spec_review',
+      occurredAt: '2026-12-28T10:00:00Z',
+      reason: 'review',
+      snoozedUntil: null,
+      actions: ['open', 'snooze', 'dismiss'],
+    }
+    const specErr = new ApiError(503, 'internal', undefined, 'req_q_spec_503')
+    const collectNotices = (tree: unknown) => {
+      const errors: unknown[] = []
+      expandAndWalk(tree, (el) => {
+        if (el.type === Notice && el.props?.error) errors.push(el.props.error)
+      })
+      return errors
+    }
+
+    expect(collectNotices(InboxDetailPane(baseDetailProps(specItem, { questionsError: specErr })))).toEqual([
+      specErr,
+    ])
+
+    const doneErr = new ApiError(503, 'internal', undefined, 'req_q_done_503')
+    expect(
+      collectNotices(
+        InboxDetailPane(
+          baseDetailProps(
+            {
+              ...specItem,
+              completion: { id: '00000000-0000-4000-8000-000000000088', at: '2026-12-28T09:00:00Z' },
+              actions: ['open', 'reopen'],
+            },
+            { tab: 'done', questionsError: doneErr },
+          ),
+        ),
+      ),
+    ).toEqual([doneErr])
+
+    const questionItem: InboxItem = {
+      ...specItem,
+      factoryStage: 'implement',
+      needsYouKind: 'question',
+      reason: 'needsReply',
+      actions: ['open', 'reply'],
+    }
+    const qErr = new ApiError(503, 'internal', undefined, 'req_q_once_503')
+    expect(collectNotices(InboxDetailPane(baseDetailProps(questionItem, { questionsError: qErr })))).toEqual([
+      qErr,
+    ])
+  })
+
+  it('B2: surfaces closed-panel threadError in InboxDetailPane', () => {
+    const item: InboxItem = {
+      id: '00000000-0000-4000-8000-000000000084',
+      type: 'conversation',
+      title: 'Quota paused worker',
+      source: 'agent',
+      runId: '00000000-0000-4000-8000-000000000011',
+      threadId: '00000000-0000-4000-8000-000000000012',
+      needsYouKind: 'blocked',
+      reason: 'quota',
+      snoozedUntil: null,
+      actions: ['open'],
+    }
+    const threadErr = new ApiError(503, 'internal', undefined, 'req_thread_closed_503')
+    const errors: unknown[] = []
+    expandAndWalk(
+      InboxDetailPane(baseDetailProps(item, { showPanelToggle: true, threadError: threadErr })),
+      (el) => {
+        if (el.type === Notice && el.props?.error) errors.push(el.props.error)
+      },
+    )
+    expect(errors).toEqual([threadErr])
+  })
+})

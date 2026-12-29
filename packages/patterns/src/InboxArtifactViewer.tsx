@@ -209,7 +209,7 @@ export function InlineArtifactViewer({ scope, artifact }: { scope: string; artif
       </header>
       <Notice error={detailQuery.error} retry={() => void detailQuery.refetch()} />
       <Notice error={textQuery.error} retry={() => void textQuery.refetch()} />
-      {(detailQuery.isPending || textQuery.isPending) && (
+      {(detailQuery.isPending || textQuery.isLoading) && (
         <p role="status" className="text-xs text-muted-foreground">
           {t('Loading artifact…')}
         </p>
