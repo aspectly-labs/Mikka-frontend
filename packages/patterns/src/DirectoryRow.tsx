@@ -55,6 +55,92 @@ function PullStateIcon({ state }: { state: PullState }) {
   )
 }
 
+function DirectoryBadges({ pulls, botName }: { pulls: NonNullable<ThreadRow['pulls']>; botName?: string }) {
+  const pullLabels = pullStateLabels()
+  if (!pulls.length && !botName) return null
+  const botBadge = botName && (
+    <span
+      data-slot="directory-bot-badge"
+      title={botName}
+      className="hidden max-w-36 shrink-0 items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground sm:flex"
+    >
+      <span className="truncate">{botName}</span>
+    </span>
+  )
+  if (!pulls.length) {
+    return (
+      <div data-slot="directory-badges" className="hidden shrink-0 items-center gap-1.5 sm:flex">
+        {botBadge}
+      </div>
+    )
+  }
+  return (
+    <div data-slot="directory-badges" className="flex shrink-0 items-center gap-1.5">
+      {pulls.map((p) => {
+        const num = pullNumber(p.url)
+        const pullLabel = pullLabels[p.state]
+        return (
+          <a
+            key={p.url}
+            data-slot="directory-pull"
+            data-state={p.state}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted"
+            href={p.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={p.title ? `${p.title} (${pullLabel})` : pullLabel}
+          >
+            <PullStateIcon state={p.state} />
+            <span className="whitespace-nowrap tabular-nums">{num ? `PR #${num}` : p.title || p.url}</span>
+            <span data-slot="pull-state-badge" data-state={p.state} className="sr-only">
+              {pullLabel}
+            </span>
+            {num && p.title && <span className="sr-only">{p.title}</span>}
+          </a>
+        )
+      })}
+      {botBadge}
+    </div>
+  )
+}
+
+function DirectoryIndicators({ pinned, unread }: { pinned?: boolean; unread: boolean }) {
+  const { t } = useTranslation('shell')
+  if (!pinned && !unread) {
+    return (
+      <div data-slot="directory-indicators" aria-hidden="true" className="hidden w-7 shrink-0 sm:block" />
+    )
+  }
+  return (
+    <div data-slot="directory-indicators" className="flex shrink-0 items-center justify-end gap-1.5 sm:w-7">
+      {pinned ? (
+        <span
+          data-slot="directory-pinned"
+          className="inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground"
+          title={t('Pinned')}
+        >
+          <Pin aria-hidden="true" />
+          <span className="sr-only">{t('Pinned')}</span>
+        </span>
+      ) : (
+        <span aria-hidden="true" className="hidden size-3.5 shrink-0 sm:inline-flex" />
+      )}
+      {unread ? (
+        <span
+          data-slot="directory-unread"
+          className="inline-flex size-2 shrink-0 items-center justify-center"
+          title={t('Unread')}
+        >
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-status-working" />
+          <span className="sr-only">{t('Unread')}</span>
+        </span>
+      ) : (
+        <span aria-hidden="true" className="hidden size-2 shrink-0 sm:inline-flex" />
+      )}
+    </div>
+  )
+}
+
 export function DirectoryRow({
   item,
   pulls,
@@ -76,14 +162,12 @@ export function DirectoryRow({
 }) {
   const { t } = useTranslation('shell')
   const title = item.title || t('Work thread')
-  const pullLabels = pullStateLabels()
   const visiblePulls =
     item.pulls?.filter(
       (p) =>
         p.url.startsWith('https://github.com/') &&
         (!pulls || pullFilter === 'linked' || p.state === pullFilter),
     ) ?? []
-  const hasMeta = visiblePulls.length > 0 || Boolean(botName) || Boolean(item.pinned) || item.unread
 
   return (
     <div
@@ -97,56 +181,8 @@ export function DirectoryRow({
           <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
         </ThreadLink>
       </div>
-      {hasMeta && (
-        <div className="flex shrink-0 items-center gap-1.5">
-          {item.unread && (
-            <span className="inline-flex shrink-0 items-center" title={t('Unread')}>
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-status-working" />
-              <span className="sr-only">{t('Unread')}</span>
-            </span>
-          )}
-          {item.pinned && (
-            <span className="inline-flex shrink-0 items-center text-muted-foreground" title={t('Pinned')}>
-              <Pin aria-hidden="true" />
-              <span className="sr-only">{t('Pinned')}</span>
-            </span>
-          )}
-          {visiblePulls.map((p) => {
-            const num = pullNumber(p.url)
-            const pullLabel = pullLabels[p.state]
-            return (
-              <a
-                key={p.url}
-                data-slot="directory-pull"
-                data-state={p.state}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted"
-                href={p.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={p.title ? `${p.title} (${pullLabel})` : pullLabel}
-              >
-                <PullStateIcon state={p.state} />
-                <span className="whitespace-nowrap tabular-nums">
-                  {num ? `PR #${num}` : p.title || p.url}
-                </span>
-                <span data-slot="pull-state-badge" data-state={p.state} className="sr-only">
-                  {pullLabel}
-                </span>
-                {num && p.title && <span className="sr-only">{p.title}</span>}
-              </a>
-            )
-          })}
-          {botName && (
-            <span
-              data-slot="directory-bot-badge"
-              title={botName}
-              className="hidden max-w-36 shrink-0 items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground sm:flex"
-            >
-              <span className="truncate">{botName}</span>
-            </span>
-          )}
-        </div>
-      )}
+      <DirectoryBadges pulls={visiblePulls} botName={botName} />
+      <DirectoryIndicators pinned={item.pinned} unread={item.unread} />
       {item.at && time(item.at)}
       <div className="directory-row-more shrink-0">
         <DropdownMenu
