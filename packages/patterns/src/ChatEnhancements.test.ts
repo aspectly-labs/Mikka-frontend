@@ -916,17 +916,22 @@ describe('DecisionCard', () => {
   it('resolves keyboard shortcuts safely and adapts FactoryPendingQuestion via toDecisionPrompt', () => {
     expect(clampDecisionIndex(-2, 3)).toBe(0)
     expect(clampDecisionIndex(9, 3)).toBe(2)
-    expect(resolveDecisionShortcut({ key: '2' }, false, 3, 2)).toEqual({ type: 'select', optionIndex: 1 })
-    expect(resolveDecisionShortcut({ key: '5' }, false, 2, 2)).toBeNull()
-    expect(resolveDecisionShortcut({ key: '1' }, true, 3, 2)).toBeNull()
+    for (const key of ['2', '[', ']', 'Escape']) {
+      expect(resolveDecisionShortcut({ key }, false, 3, 2, false)).toBeNull()
+    }
+    expect(resolveDecisionShortcut({ key: '2' }, false, 3, 2, true)).toEqual({
+      type: 'select',
+      optionIndex: 1,
+    })
+    expect(resolveDecisionShortcut({ key: '5' }, false, 2, 2, true)).toBeNull()
+    expect(resolveDecisionShortcut({ key: '1' }, true, 3, 2, true)).toBeNull()
     expect(resolveDecisionShortcut({ key: 'Escape' }, true, 3, 2, false)).toBeNull()
     expect(resolveDecisionShortcut({ key: 'Escape' }, true, 3, 2, true)).toEqual({ type: 'defer' })
-    expect(resolveDecisionShortcut({ key: 'Escape' }, false, 3, 2, false)).toEqual({ type: 'defer' })
-    expect(resolveDecisionShortcut({ key: '[' }, false, 3, 2)).toEqual({ type: 'prev' })
-    expect(resolveDecisionShortcut({ key: ']' }, false, 3, 2)).toEqual({ type: 'next' })
-    expect(resolveDecisionShortcut({ key: '1', metaKey: true }, false, 3, 2)).toBeNull()
-    expect(resolveDecisionShortcut({ key: '1', isComposing: true }, false, 3, 2)).toBeNull()
-    expect(resolveDecisionShortcut({ key: '1', repeat: true }, false, 3, 2)).toBeNull()
+    expect(resolveDecisionShortcut({ key: '[' }, false, 3, 2, true)).toEqual({ type: 'prev' })
+    expect(resolveDecisionShortcut({ key: ']' }, false, 3, 2, true)).toEqual({ type: 'next' })
+    expect(resolveDecisionShortcut({ key: '1', metaKey: true }, false, 3, 2, true)).toBeNull()
+    expect(resolveDecisionShortcut({ key: '1', isComposing: true }, false, 3, 2, true)).toBeNull()
+    expect(resolveDecisionShortcut({ key: '1', repeat: true }, false, 3, 2, true)).toBeNull()
 
     const factoryQuestion = {
       questionId: 'q-factory-1',
@@ -1048,15 +1053,17 @@ describe('DecisionCard', () => {
     expect(onSelectOption).toHaveBeenCalledTimes(1)
     expect(onSubmitCustomReply).not.toHaveBeenCalled()
 
-    // Pressing 1-5 via global keyboard shortcut keeps selected option highlight in sync.
+    // A number pressed outside this card cannot replace the current draft.
     const keyEvent = new Event('keydown', { cancelable: true })
     Object.defineProperty(keyEvent, 'key', { value: '1' })
     Object.defineProperty(keyEvent, 'target', { value: window })
     window.dispatchEvent(keyEvent)
     const treeAfterKey = renderRoot(() => DecisionCard(props))
     const syncedWrappers = findAll(treeAfterKey, (el) => el.props?.['data-slot'] === 'decision-option')
-    expect(syncedWrappers[0].props?.['data-selected']).toBe('')
+    expect(keyEvent.defaultPrevented).toBe(false)
+    expect(syncedWrappers[0].props?.['data-selected']).toBeUndefined()
     expect(syncedWrappers[1].props?.['data-selected']).toBeUndefined()
+    expect(findAll(treeAfterKey, (el) => el.type === 'mock-input')[0].props?.value).toBe('   ')
     expect(onSelectOption).toHaveBeenCalledTimes(1)
     expect(onSelectOption).toHaveBeenLastCalledWith(questions[0], questions[0].options[1])
   })

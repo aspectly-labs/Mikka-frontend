@@ -3,14 +3,7 @@ import type { InboxItem } from '@mikka/client'
 import { inboxItemKey } from './FactoryProjection'
 import type { MasterTab } from './InboxListPane'
 
-function hasOpenOverlay(): boolean {
-  // UI SDK can keep a dismissed picker mounted for typeahead.
-  return Boolean(
-    document.querySelector(
-      ':is(dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]):not([hidden], [data-closed])',
-    ),
-  )
-}
+import { shortcutIsReserved } from './shortcutGuards'
 
 export function useInboxKeyboard(opts: {
   items: InboxItem[]
@@ -43,7 +36,7 @@ export function useInboxKeyboard(opts: {
       const pane = target.closest<HTMLElement>('[data-slot="inbox-list-pane"], [data-slot="inbox-detail"]')
       // Mobile navigation can unmount the focused row. Only Escape works without Inbox focus.
       if (!pane && !(key === 'Escape' && target === document.body)) return
-      if (document.documentElement.dataset.recordingShortcut === 'true' || hasOpenOverlay()) return
+      if (shortcutIsReserved()) return
       const cur = latest.current
       if (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]')) {
         if (key === 'Escape') {
