@@ -366,21 +366,20 @@ export function buildUsageBreakdown(input: {
   const machineCost = cats ? Math.round(Math.max(0, cats.machine.costMicroUsd) / 10_000) : null
   const modelRuns = cats ? Math.max(tally.modelRuns, cats.model.receipts) : tally.modelRuns
   const machineRuns = cats ? Math.max(tally.machineRuns, cats.machine.receipts) : tally.machineRuns
+  const modelSec = tally.modelSec
   const machineSec = Math.max(tally.machineSec, Math.round(Math.max(0, cats?.machine.activeSeconds ?? 0)))
-  const catModelSec = Math.round(Math.max(0, cats?.model.activeSeconds ?? 0))
-  const residualModelSec =
-    tally.modelSec === 0 && (modelRuns > 0 || (modelCost ?? 0) > 0)
-      ? Math.max(0, (input.workspaceUsage?.totals.seconds ?? 0) - tally.subSec - machineSec)
-      : 0
-  const modelSec = Math.max(tally.modelSec, catModelSec, residualModelSec)
 
   const hasCostWeights = modelCost !== null && machineCost !== null && modelCost + machineCost > 0
+  const allActiveHaveSeconds =
+    (modelRuns === 0 || modelSec > 0) &&
+    (machineRuns === 0 || machineSec > 0) &&
+    (tally.subRuns === 0 || tally.subSec > 0)
   let basis: UsageBreakdownModel['basis'] = 'empty'
   let weights: [number, number, number] = [0, 0, 0]
   if (hasCostWeights && tally.subSec === 0 && tally.subRuns === 0) {
     basis = 'cost'
     weights = [modelCost, machineCost, 0]
-  } else if (modelSec + machineSec + tally.subSec > 0) {
+  } else if (allActiveHaveSeconds && modelSec + machineSec + tally.subSec > 0) {
     basis = 'runtime'
     weights = [modelSec, machineSec, tally.subSec]
   } else if (modelRuns + machineRuns + tally.subRuns > 0) {
@@ -430,6 +429,6 @@ export function buildUsageBreakdown(input: {
     basis,
     segments,
     totalRuns: modelRuns + machineRuns + tally.subRuns,
-    totalSeconds: Math.max(tally.totalSeconds, modelSec + machineSec + tally.subSec),
+    totalSeconds: tally.totalSeconds,
   }
 }

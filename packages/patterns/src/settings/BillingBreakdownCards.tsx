@@ -74,7 +74,13 @@ export function UsageBreakdownBar({ breakdown, t }: { breakdown: UsageBreakdownM
               )}
               {(seg.runs > 0 || seg.seconds > 0) && (
                 <span>
-                  {t('{{count, number}} executions', { count: seg.runs })} · {formatDuration(seg.seconds, t)}
+                  {seg.runs > 0 && seg.seconds > 0
+                    ? t('{{count, number}} executions', { count: seg.runs }) +
+                      ' · ' +
+                      formatDuration(seg.seconds, t)
+                    : seg.runs > 0
+                      ? t('{{count, number}} executions', { count: seg.runs })
+                      : formatDuration(seg.seconds, t)}
                 </span>
               )}
               <span className="billing-bot-share text-right font-medium text-foreground">{seg.percent}%</span>

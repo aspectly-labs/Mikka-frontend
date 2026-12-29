@@ -441,7 +441,7 @@ describe('Stacked usage breakdown math', () => {
     expect(breakdown.segments.find((s) => s.kind === 'subscription')?.percent).toBe(100)
   })
 
-  it('keeps stacked breakdown weights in one coherent unit when subSec > 0, modelSec === 0, and modelCost > 0', () => {
+  it('keeps stacked breakdown weights in one coherent runs unit when subSec > 0, modelSec === 0, and modelRuns > 0', () => {
     const billingUsage: BillingUsageSummary = {
       month: '2026-12',
       costMicroUsd: 5_000_000,
@@ -482,19 +482,29 @@ describe('Stacked usage breakdown math', () => {
     }
     const breakdown = buildUsageBreakdown({ billingUsage, workspaceUsage })
     expect(breakdown.basis).toBe('runtime')
-    // Coherent seconds: model=0s (0%), machine=200s (25%), subscription=600s (75%) — never mixes modelCost cents!
-    expect(breakdown.segments.find((s) => s.kind === 'model')).toMatchObject({ percent: 0, costPoints: 500 })
+    // Coherent runs: model=10 (56%), machine=2 (11%), subscription=6 (33%) — never mixes cents or fabricates seconds!
+    expect(breakdown.segments.find((s) => s.kind === 'model')).toMatchObject({
+      runs: 10,
+      seconds: 0,
+      percent: 56,
+      costPoints: 500,
+    })
     expect(breakdown.segments.find((s) => s.kind === 'machine')).toMatchObject({
-      percent: 25,
+      runs: 2,
+      seconds: 200,
+      percent: 11,
       costPoints: 100,
     })
     expect(breakdown.segments.find((s) => s.kind === 'subscription')).toMatchObject({
-      percent: 75,
+      runs: 6,
+      seconds: 600,
+      percent: 33,
       costPoints: 0,
     })
   })
 
-  it('reads cats.model.activeSeconds into modelSec so Model usage shows true runtime and bar share alongside subscriptions', () => {
+  it('uses coherent runs share without fabricating seconds or printing 0s on real Mikka backend payloads (cats.model.activeSeconds: 0)', () => {
+    const tEn = i18n.getFixedT('en', 'settings')
     const billingUsage: BillingUsageSummary = {
       month: '2026-12',
       costMicroUsd: 12_840_000,
@@ -502,8 +512,8 @@ describe('Stacked usage breakdown math', () => {
       unknownCalls: 0,
       categories: {
         byCategory: {
-          model: { receipts: 184, costMicroUsd: 7_120_000, activeSeconds: 14_280 },
-          machine: { receipts: 96, costMicroUsd: 5_720_000, activeSeconds: 18_420 },
+          model: { receipts: 184, costMicroUsd: 7_120_000, activeSeconds: 0 },
+          machine: { receipts: 96, costMicroUsd: 5_720_000, activeSeconds: 26_000 },
         },
       },
     }
@@ -529,56 +539,39 @@ describe('Stacked usage breakdown math', () => {
     const model = breakdown.segments.find((s) => s.kind === 'model')
     const machine = breakdown.segments.find((s) => s.kind === 'machine')
     const sub = breakdown.segments.find((s) => s.kind === 'subscription')
-    expect(model).toMatchObject({ runs: 184, seconds: 14_280, costPoints: 712 })
-    expect(model!.percent).toBeGreaterThan(0)
-    expect(model!.width).toBe(model!.percent)
-    expect(machine).toMatchObject({ runs: 96, seconds: 18_420, costPoints: 572 })
-    expect(sub).toMatchObject({ runs: 53, seconds: 11_340, costPoints: 0, zeroModelCharge: true })
-    expect(model!.percent + machine!.percent + sub!.percent).toBe(100)
-    expect(breakdown.totalSeconds).toBe(14_280 + 18_420 + 11_340)
+    // Single-unit runs share: 184 / 96 / 53 (total 333) -> 55% / 29% / 16%; zero fabricated model seconds!
+    expect(model).toMatchObject({ runs: 184, seconds: 0, costPoints: 712, percent: 55, width: 55 })
+    expect(machine).toMatchObject({ runs: 96, seconds: 26_000, costPoints: 572, percent: 29, width: 29 })
+    expect(sub).toMatchObject({
+      runs: 53,
+      seconds: 11_340,
+      costPoints: 0,
+      zeroModelCharge: true,
+      percent: 16,
+      width: 16,
+    })
+    expect(breakdown.totalSeconds).toBe(25_620)
 
-    // When cats.model.activeSeconds is omitted, residual non-subscription workspace runtime still populates modelSec
-    const residualBreakdown = buildUsageBreakdown({
-      billingUsage: {
-        ...billingUsage,
-        categories: {
-          byCategory: {
-            model: { receipts: 12, costMicroUsd: 3_000_000 },
-            machine: { receipts: 4, costMicroUsd: 1_000_000, activeSeconds: 600 },
-          },
-        },
-      },
+    const rendered = collectStrings(UsageBreakdownBar({ breakdown, t: tEn })).join(' | ')
+    expect(rendered).toContain('184 executions')
+    expect(rendered).not.toContain('0s')
+    expect(rendered).toContain('96 executions · 433 min')
+    expect(rendered).toContain('53 executions · 189 min')
+
+    // Duration-only segment (runs === 0 && seconds > 0) omits '0 executions'
+    const durationOnly = buildUsageBreakdown({
       workspaceUsage: {
         month: '2026-12',
         scope: 'workspace',
-        totals: { threads: 10, seconds: 2400 },
-        bots: [{ id: 'bot-1', name: 'Acme Engineering', threads: 10, seconds: 2400 }],
-        executionAccounts: [
-          {
-            id: 'ea-sub',
-            kind: 'subscription',
-            ownerName: 'Alex',
-            lane: 'model',
-            runs: 4,
-            seconds: 600,
-            chargedByMikka: false,
-          },
-        ],
+        totals: { threads: 2, seconds: 300 },
+        bots: [{ id: 'bot-1', name: 'Acme Engineering', threads: 2, seconds: 300 }],
       },
     })
-    expect(residualBreakdown.basis).toBe('runtime')
-    expect(residualBreakdown.segments.find((s) => s.kind === 'model')).toMatchObject({
-      seconds: 1200,
-      percent: 50,
-    })
-    expect(residualBreakdown.segments.find((s) => s.kind === 'machine')).toMatchObject({
-      seconds: 600,
-      percent: 25,
-    })
-    expect(residualBreakdown.segments.find((s) => s.kind === 'subscription')).toMatchObject({
-      seconds: 600,
-      percent: 25,
-    })
+    const durationRendered = collectStrings(UsageBreakdownBar({ breakdown: durationOnly, t: tEn })).join(
+      ' | ',
+    )
+    expect(durationRendered).toContain('5 min')
+    expect(durationRendered).not.toContain('0 executions')
   })
 
   it('formats attribution titles without repeating Model across middot for subscriptions', () => {
