@@ -288,38 +288,60 @@
 .message blockquote {
   @apply pl-3 border-l-2 text-muted-foreground;
 }
-.capy-scroll {
-  overflow-y: auto;
+.capy-scroll,
+.capy-scroll-x {
   container-type: scroll-state;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
+.capy-scroll {
+  overflow-y: auto;
+}
+.capy-scroll-x {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.capy-scroll-x > * {
+  grid-row: 1;
+  grid-column: 1;
+}
 @supports not (scrollbar-color: auto) {
-  .capy-scroll {
+  .capy-scroll,
+  .capy-scroll-x {
     scrollbar-width: auto;
   }
-  .capy-scroll::-webkit-scrollbar {
+  .capy-scroll::-webkit-scrollbar,
+  .capy-scroll-x::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
-  .capy-scroll::-webkit-scrollbar-thumb {
+  .capy-scroll::-webkit-scrollbar-thumb,
+  .capy-scroll-x::-webkit-scrollbar-thumb {
     @apply rounded-full bg-scrollbar-thumb;
   }
-  .capy-scroll::-webkit-scrollbar-track {
+  .capy-scroll::-webkit-scrollbar-track,
+  .capy-scroll-x::-webkit-scrollbar-track {
     @apply bg-scrollbar-track;
   }
 }
 .capy-scroll::before,
-.capy-scroll::after {
+.capy-scroll::after,
+.capy-scroll-x::before,
+.capy-scroll-x::after {
   content: '';
-  display: block;
-  flex-shrink: 0;
   position: sticky;
-  block-size: 0.75rem;
   z-index: 1;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.2s;
+}
+.capy-scroll::before,
+.capy-scroll::after {
+  display: block;
+  flex-shrink: 0;
+  block-size: 0.75rem;
 }
 .capy-scroll::before {
   inset-block-start: 0;
@@ -331,6 +353,28 @@
   margin-block-start: -0.75rem;
   background-image: radial-gradient(farthest-side at 50% 100%, var(--scroll-shadow), transparent);
 }
+.capy-scroll-x::before,
+.capy-scroll-x::after {
+  grid-row: 1;
+  grid-column: 1;
+  inline-size: 1.5rem;
+}
+.capy-scroll-x::before {
+  inset-inline-start: 0;
+  justify-self: start;
+  background-image: radial-gradient(farthest-side at 0 50%, var(--scroll-shadow), transparent);
+}
+.capy-scroll-x::after {
+  inset-inline-end: 0;
+  justify-self: end;
+  background-image: radial-gradient(farthest-side at 100% 50%, var(--scroll-shadow), transparent);
+}
+.capy-scroll-x:dir(rtl)::before {
+  background-image: radial-gradient(farthest-side at 100% 50%, var(--scroll-shadow), transparent);
+}
+.capy-scroll-x:dir(rtl)::after {
+  background-image: radial-gradient(farthest-side at 0 50%, var(--scroll-shadow), transparent);
+}
 @container scroll-state(scrollable: block-start) {
   .capy-scroll::before {
     opacity: 1;
@@ -341,16 +385,37 @@
     opacity: 1;
   }
 }
+@container scroll-state(scrollable: inline-start) {
+  .capy-scroll-x::before {
+    opacity: 1;
+  }
+}
+@container scroll-state(scrollable: inline-end) {
+  .capy-scroll-x::after {
+    opacity: 1;
+  }
+}
 @supports not (container-type: scroll-state) {
   .capy-scroll::before,
-  .capy-scroll::after {
+  .capy-scroll::after,
+  .capy-scroll-x::before,
+  .capy-scroll-x::after {
     animation: capy-scroll-shadow linear both;
+  }
+  .capy-scroll::before,
+  .capy-scroll::after {
     animation-timeline: scroll();
   }
-  .capy-scroll::before {
+  .capy-scroll-x::before,
+  .capy-scroll-x::after {
+    animation-timeline: scroll(inline);
+  }
+  .capy-scroll::before,
+  .capy-scroll-x::before {
     animation-range: 0 2rem;
   }
-  .capy-scroll::after {
+  .capy-scroll::after,
+  .capy-scroll-x::after {
     animation-direction: reverse;
     animation-range: calc(100% - 2rem) 100%;
   }
@@ -415,10 +480,16 @@
   }
 }
 .code-block pre {
-  @apply m-0 overflow-x-auto rounded-none bg-transparent px-3 py-3 text-xs leading-6;
+  @apply m-0 overflow-x-auto overflow-y-hidden rounded-none bg-transparent p-0 text-xs leading-6;
+}
+.code-block pre > :is(code, .code-block-plain) {
+  @apply px-3 py-3;
 }
 .code-block pre code {
-  @apply bg-transparent p-0 text-xs;
+  @apply bg-transparent text-xs;
+}
+.code-block pre code:not(.code-block-lines) {
+  @apply p-0;
 }
 .trace-panel {
   @apply rounded-lg border bg-card px-2.5 py-1.5 text-xs text-muted-foreground;
@@ -426,6 +497,9 @@
 .factory-handoff,
 [data-slot='factory-handoff'] {
   @apply flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 text-sm text-card-foreground;
+}
+[data-slot='factory-handoff']:has([data-slot='decision-card']) {
+  @apply border-0 bg-transparent p-0 shadow-none;
 }
 .diff-add {
   @apply bg-diff-add-bg text-diff-add-fg;
@@ -481,13 +555,9 @@
 .code-block-lang {
   @apply text-xs text-muted-foreground;
 }
-.code-block-scroll {
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-.code-block-scroll::before,
-.code-block-scroll::after {
-  display: none;
+.code-block-plain {
+  display: block;
+  min-width: max-content;
 }
 .code-block-lines {
   display: flex;

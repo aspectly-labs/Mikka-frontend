@@ -153,9 +153,9 @@ function PayloadBlock({
         data-slot="code-block-scroll"
         tabIndex={0}
         data-error={isError ? '' : undefined}
-        className="capy-scroll code-block-scroll m-0 px-2.5 py-2 font-mono text-xs leading-5 text-foreground data-error:text-destructive"
+        className="capy-scroll-x m-0 font-mono text-xs leading-5 text-foreground data-error:text-destructive"
       >
-        <code>
+        <code className="block min-w-max px-2.5 py-2">
           {looksJson
             ? lines.map((line, lineIdx) => (
                 <span key={lineIdx} className="block">

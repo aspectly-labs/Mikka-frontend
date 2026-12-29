@@ -143,7 +143,7 @@ export function CodeBlock({ code, children, language, filename, showLineNumbers 
           </Button>
         </span>
       </div>
-      <pre data-slot="code-block-scroll" tabIndex={0} className="capy-scroll code-block-scroll">
+      <pre data-slot="code-block-scroll" tabIndex={0} className="capy-scroll-x">
         {renderNumberedLines ? (
           <code data-slot="code-block-lines" className="code-block-lines">
             {lines.map((line, index) => (
@@ -156,7 +156,7 @@ export function CodeBlock({ code, children, language, filename, showLineNumbers 
             ))}
           </code>
         ) : (
-          children
+          <span className="code-block-plain">{children}</span>
         )}
       </pre>
     </div>

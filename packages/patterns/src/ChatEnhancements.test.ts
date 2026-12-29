@@ -469,6 +469,14 @@ describe('CodeBlock & MessageActions', () => {
     expect(scrollers).toHaveLength(1)
     expect(scrollers[0].type).toBe('pre')
     expect(scrollers[0].props?.tabIndex).toBe(0)
+    expect(String(scrollers[0].props?.className)).toContain('capy-scroll-x')
+
+    const plainTree = renderRoot(() =>
+      CodeBlock({ children: 'const longLine = true', language: 'ts', showLineNumbers: false }),
+    )
+    const plainScroller = findAll(plainTree, (el) => el.props?.['data-slot'] === 'code-block-scroll')[0]
+    expect(String(plainScroller.props?.className)).toContain('capy-scroll-x')
+    expect(findAll(plainScroller, (el) => el.props?.className === 'code-block-plain')).toHaveLength(1)
 
     const copyBtn = findAll(
       tree1,
