@@ -18,7 +18,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/button.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Keep default, outline, ghost and icon sizing. Map variants through data attributes and shared CSS. Omit loading, spinner and click motion.",
+    "adaptation": "Map primary, outline (hairline card shadow), ghost, destructive, icon, send and row variants through data attributes and shared CSS with reduced-motion-gated active press scale.",
     "test": "e2e/catalog.spec.ts"
   },
   "Modal": {
@@ -117,7 +117,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/segmented-control.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Controlled radio-group segmented switcher with accessible aria-label, sliding SegmentedControlIndicator, and coarse-pointer 44px touch targets.",
+    "adaptation": "Controlled radio-group segmented switcher with constant font-medium typography, hairline-shadow sliding SegmentedControlIndicator, press feedback, and coarse-pointer 44px touch targets.",
     "test": "e2e/workspace.spec.ts"
   },
   "CommandMenu": {
@@ -168,7 +168,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/switch.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Accessible switch with smooth sliding and active-stretching thumb, sm/md sizing, start/end label alignment, and aria-describedby description binding.",
+    "adaptation": "Accessible switch with 32x20/26x16 track proportions, first-line label/description alignment, keyboard-only focus ring, reduced-motion-gated slide and press-stretch thumb, and coarse-pointer sizing.",
     "test": "e2e/catalog.spec.ts"
   },
   "Tooltip": {
@@ -234,7 +234,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/popover.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Floating popover card attached to trigger with viewport collision flipping, optional header/close affordance, Escape/outside dismissal, and focus restoration.",
+    "adaptation": "Floating hairline-elevated popover card attached to trigger with directional scale+fade entrance, viewport collision flipping, tightly grouped header/description, Escape/outside dismissal, and focus restoration.",
     "test": "e2e/catalog.spec.ts"
   },
   "TreeView": {

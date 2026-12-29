@@ -81,7 +81,7 @@ function CatalogContent() {
   return (
     <main className="mx-auto grid max-w-xl gap-6 p-6">
       <h1 className="text-lg font-semibold">共享组件</h1>
-      <section className="flex flex-wrap items-center gap-4" aria-label="按钮">
+      <section className="flex flex-wrap items-center gap-3" aria-label="按钮">
         <Button
           variant="primary"
           aria-pressed={dark}
@@ -95,6 +95,8 @@ function CatalogContent() {
         <Button variant="primary" disabled>
           不可用
         </Button>
+        <Button variant="ghost">次要操作</Button>
+        <Button variant="destructive">删除</Button>
       </section>
       <section className="flex flex-wrap items-center gap-4" aria-label="快捷键" dir="rtl">
         <Kbd>I</Kbd>

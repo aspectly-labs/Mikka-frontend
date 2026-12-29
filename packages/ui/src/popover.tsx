@@ -63,7 +63,7 @@ export function Popover({
         data-variant={triggerVariant}
         aria-label={triggerLabel}
         disabled={disabled}
-        className="btn inline-flex items-center justify-center gap-1.5 rounded-lg text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11"
+        className="btn inline-flex items-center justify-center gap-1.5 rounded-lg text-sm outline-none pointer-coarse:min-h-11"
       >
         {trigger}
       </PopoverTrigger>
@@ -74,30 +74,40 @@ export function Popover({
         align={align}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
-        className="z-50 flex flex-col gap-2.5 overflow-auto rounded-xl border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md outline-none"
+        className="z-50 flex flex-col gap-3 overflow-auto rounded-xl border border-transparent bg-popover p-3.5 text-sm text-popover-foreground outline-none"
       >
-        {(title || closeLabel) && (
-          <div data-slot="popover-header" className="flex items-center justify-between gap-2">
-            {title && (
-              <PopoverTitle data-slot="popover-title" className="truncate text-sm font-semibold">
-                {title}
-              </PopoverTitle>
+        {(title || description || closeLabel) && (
+          <div data-slot="popover-header" className="flex items-start justify-between gap-2">
+            {(title || description) && (
+              <div data-slot="popover-heading" className="flex min-w-0 flex-1 flex-col gap-0.5">
+                {title && (
+                  <PopoverTitle
+                    data-slot="popover-title"
+                    className="text-sm font-medium text-foreground wrap-anywhere"
+                  >
+                    {title}
+                  </PopoverTitle>
+                )}
+                {description && (
+                  <PopoverDescription
+                    data-slot="popover-description"
+                    className="text-xs text-muted-foreground wrap-anywhere"
+                  >
+                    {description}
+                  </PopoverDescription>
+                )}
+              </div>
             )}
             {closeLabel && (
               <PopoverClose
                 data-slot="popover-close"
                 aria-label={closeLabel}
-                className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-base text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
+                className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sm text-muted-foreground outline-none hover:bg-surface-wash hover:text-foreground pointer-coarse:size-11"
               >
                 ×
               </PopoverClose>
             )}
           </div>
-        )}
-        {description && (
-          <PopoverDescription data-slot="popover-description" className="text-xs text-muted-foreground">
-            {description}
-          </PopoverDescription>
         )}
         {children}
       </PopoverContent>

@@ -14,6 +14,7 @@ export {
   EmptyState,
   ProgressRing,
   Skeleton,
+  Spinner,
   computeProgressFraction,
   type FeedbackTone,
 } from './FeedbackPatterns'

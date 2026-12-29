@@ -29,6 +29,7 @@ import {
   EmptyState,
   ProgressRing,
   Skeleton,
+  Spinner,
   computeProgressFraction,
 } from './FeedbackPatterns'
 
@@ -84,6 +85,7 @@ describe('EmptyState', () => {
     const tree = EmptyState({ title: '暂无线程' })
     const root = findBySlot(tree, 'empty-state')
     expect(root?.props?.['data-framed']).toBeUndefined()
+    expect(root?.props?.['data-bare']).toBeUndefined()
     expect(findBySlot(tree, 'empty-state-title')).toBeDefined()
     expect(collectText(findBySlot(tree, 'empty-state-title'))).toBe('暂无线程')
     expect(findBySlot(tree, 'empty-state-icon')).toBeUndefined()
@@ -91,7 +93,7 @@ describe('EmptyState', () => {
     expect(findBySlot(tree, 'empty-state-action')).toBeUndefined()
   })
 
-  it('renders icon tile, 1-line description, action slot, and framed marker when provided', () => {
+  it('renders icon tile, 1-line description, action slot, and framed/bare markers when provided', () => {
     const tree = EmptyState({
       icon: { type: 'span', props: { children: 'I' } } as never,
       title: '暂无任务',
@@ -103,17 +105,28 @@ describe('EmptyState', () => {
     expect(findBySlot(tree, 'empty-state-icon')?.props?.['aria-hidden']).toBe('true')
     expect(collectText(findBySlot(tree, 'empty-state-description'))).toBe('创建一个任务开始协作')
     expect(collectText(findBySlot(tree, 'empty-state-action'))).toBe('新建任务')
+
+    const bare = EmptyState({ title: '空白面板', bare: true })
+    expect(findBySlot(bare, 'empty-state')?.props?.['data-bare']).toBe('true')
   })
 })
 
 describe('Skeleton', () => {
-  it('exposes static semantic data attributes with zero inline styles', () => {
+  it('exposes static semantic data attributes with zero inline styles and optional line-box wrapper', () => {
     const line = Skeleton({})
     const node = findBySlot(line, 'skeleton')
     expect(node?.props?.['aria-hidden']).toBe('true')
     expect(node?.props?.['data-variant']).toBe('line')
     expect(node?.props?.['data-width']).toBe('full')
     expect(node?.props?.style).toBeUndefined()
+    expect(findBySlot(line, 'skeleton-line')).toBeUndefined()
+
+    const aligned = Skeleton({ width: 'md', line: true })
+    const lineBox = findBySlot(aligned, 'skeleton-line')
+    expect(lineBox?.props?.['aria-hidden']).toBe('true')
+    expect(lineBox?.props?.style).toBeUndefined()
+    const innerBar = findBySlot(aligned, 'skeleton')
+    expect(innerBar?.props?.['data-width']).toBe('md')
 
     const title = findBySlot(Skeleton({ variant: 'title', width: 'md' }), 'skeleton')
     expect(title?.props?.['data-variant']).toBe('title')
@@ -126,6 +139,38 @@ describe('Skeleton', () => {
     const circle = findBySlot(Skeleton({ variant: 'circle', width: 'sm' }), 'skeleton')
     expect(circle?.props?.['data-variant']).toBe('circle')
     expect(circle?.props?.['data-width']).toBeUndefined()
+  })
+})
+
+describe('Spinner', () => {
+  it('renders a silent currentColor SVG arc-on-faint-ring by default', () => {
+    const tree = Spinner({})
+    const root = findBySlot(tree, 'spinner')
+    expect(root?.props?.['aria-hidden']).toBe('true')
+    expect(root?.props?.role).toBeUndefined()
+    expect(root?.props?.['data-size']).toBe('sm')
+    expect(root?.props?.['data-tone']).toBeUndefined()
+
+    const shapes: ElementNode[] = []
+    walkTree(tree, (el) => {
+      if (el.type === 'circle' || el.type === 'path') shapes.push(el)
+    })
+    expect(shapes).toHaveLength(2)
+    expect(shapes[0].type).toBe('circle')
+    expect(shapes[0].props?.stroke).toBe('currentColor')
+    expect(shapes[1].type).toBe('path')
+    expect(shapes[1].props?.stroke).toBe('currentColor')
+    expect(shapes[1].props?.strokeLinecap).toBe('round')
+  })
+
+  it('announces status role with aria-label and supports semantic size and tone', () => {
+    const tree = Spinner({ size: 'lg', label: '正在连接', tone: 'working' })
+    const root = findBySlot(tree, 'spinner')
+    expect(root?.props?.role).toBe('status')
+    expect(root?.props?.['aria-label']).toBe('正在连接')
+    expect(root?.props?.['aria-hidden']).toBeUndefined()
+    expect(root?.props?.['data-size']).toBe('lg')
+    expect(root?.props?.['data-tone']).toBe('working')
   })
 })
 

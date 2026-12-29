@@ -16,40 +16,52 @@ export function EmptyState({
   description,
   action,
   framed = false,
+  bare = false,
 }: {
   icon?: ReactNode
   title: string
   description?: string
   action?: ReactNode
   framed?: boolean
+  bare?: boolean
 }) {
   return (
     <section
       data-slot="empty-state"
       data-framed={framed ? 'true' : undefined}
-      className="empty-state flex min-w-0 flex-col items-center justify-center gap-3 px-6 py-10 text-center"
+      data-bare={bare ? 'true' : undefined}
+      className="empty-state flex min-w-0 flex-col items-center gap-4 text-center"
     >
       {icon && (
         <span
           aria-hidden="true"
           data-slot="empty-state-icon"
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground"
+          className="empty-state-icon inline-flex shrink-0 items-center justify-center rounded-xl bg-surface-wash text-muted-foreground"
         >
           {icon}
         </span>
       )}
-      <div className="flex max-w-sm flex-col items-center gap-1">
-        <h3 data-slot="empty-state-title" className="text-sm font-medium text-foreground">
+      <div className="flex max-w-md flex-col items-center gap-1">
+        <h3
+          data-slot="empty-state-title"
+          className="text-sm leading-5 font-medium text-foreground wrap-anywhere"
+        >
           {title}
         </h3>
         {description && (
-          <p data-slot="empty-state-description" className="text-xs text-muted-foreground">
+          <p
+            data-slot="empty-state-description"
+            className="text-xs leading-5 text-muted-foreground text-balance wrap-anywhere"
+          >
             {description}
           </p>
         )}
       </div>
       {action && (
-        <div data-slot="empty-state-action" className="flex flex-wrap items-center justify-center gap-2 pt-1">
+        <div
+          data-slot="empty-state-action"
+          className="flex flex-wrap items-center justify-center gap-2 pt-0.5"
+        >
           {action}
         </div>
       )}
@@ -60,18 +72,26 @@ export function EmptyState({
 export function Skeleton({
   variant = 'line',
   width = 'full',
+  line = false,
 }: {
   variant?: 'line' | 'title' | 'circle' | 'card'
   width?: 'sm' | 'md' | 'lg' | 'full'
+  line?: boolean
 }) {
-  return (
+  const bar = (
     <span
       aria-hidden="true"
       data-slot="skeleton"
       data-variant={variant}
       data-width={variant === 'circle' ? undefined : width}
-      className="skeleton-bar block shrink-0 bg-muted"
+      className="skeleton-bar block shrink-0"
     />
+  )
+  if (!line) return bar
+  return (
+    <span aria-hidden="true" data-slot="skeleton-line" className="skeleton-line">
+      {bar}
+    </span>
   )
 }
 
@@ -119,6 +139,56 @@ export function DelayedLoading({
   )
 }
 
+export function Spinner({
+  size = 'sm',
+  label,
+  tone,
+}: {
+  size?: 'xs' | 'sm' | 'md' | 'lg'
+  label?: string
+  tone?: FeedbackTone
+}) {
+  const graphic = (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="spinner-svg shrink-0">
+      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.18" strokeWidth="1.8" />
+      <path
+        d="M8 2a6 6 0 0 1 6 6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+
+  if (!label) {
+    return (
+      <span
+        aria-hidden="true"
+        data-slot="spinner"
+        data-size={size}
+        data-tone={tone}
+        className="inline-flex shrink-0 items-center justify-center align-middle"
+      >
+        {graphic}
+      </span>
+    )
+  }
+
+  return (
+    <span
+      role="status"
+      aria-label={label}
+      data-slot="spinner"
+      data-size={size}
+      data-tone={tone}
+      className="inline-flex shrink-0 items-center justify-center align-middle"
+    >
+      {graphic}
+    </span>
+  )
+}
+
 export function ProgressRing({
   step,
   total,
@@ -140,7 +210,7 @@ export function ProgressRing({
   const dashOffset = RING_CIRCUMFERENCE * (1 - fraction)
 
   const graphic = (
-    <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5 shrink-0">
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="shrink-0">
       <circle
         cx="8"
         cy="8"

@@ -59,10 +59,12 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
 
-  // Switch: click and Space toggle, aria-describedby wired
+  // Switch: click and Space toggle, aria-describedby wired, exact 32x20 & 26x16 track geometry
   const autoArchive = page.getByRole('switch', { name: '自动归档' })
   await expect(autoArchive).toHaveAttribute('aria-checked', 'true')
   await expect(autoArchive).toHaveAttribute('aria-describedby', /.+/)
+  await expect(autoArchive).toHaveCSS('width', '32px')
+  await expect(autoArchive).toHaveCSS('height', '20px')
   await autoArchive.click()
   await expect(autoArchive).toHaveAttribute('aria-checked', 'false')
   await autoArchive.focus()
@@ -72,7 +74,10 @@ test('tier 1 primitives support keyboard, focus restoration, live toast actions,
   const compact = page.getByRole('switch', { name: '紧凑模式' })
   await expect(compact).toHaveAttribute('data-size', 'sm')
   await expect(compact).toHaveAttribute('aria-checked', 'false')
+  await expect(compact).toHaveCSS('width', '26px')
+  await expect(compact).toHaveCSS('height', '16px')
   const compactField = page.locator('[data-slot="switch-field"][data-align="start"]')
+  await expect(compactField).toHaveCSS('align-items', 'flex-start')
   await expect(compactField).toHaveCSS('flex-direction', 'row-reverse')
   await expect(compactField).toHaveCSS('justify-content', 'flex-end')
 
