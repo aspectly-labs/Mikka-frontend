@@ -16,6 +16,7 @@ import { Composer, useComposerOnline, type Draft } from './Composer'
 import { MessageRenderer } from './MessageRenderer'
 import { BotChat } from './BotChat'
 import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
+import { useConversationPane } from './ConversationPanes'
 import type { ParsedDiffFile } from './DiffViewer'
 import { FactoryFlowBar, useThreadFactory, WorkerRunTimeline } from './FactoryFlow'
 import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, type WorkerRunStep } from './FactoryProjection'
@@ -248,6 +249,8 @@ function renderThreadMessageList(
   workerRuns: WorkerRunStep[],
   activityError: unknown,
   refetchActivity: () => void,
+  selectedWorkerStepId: string | null,
+  selectWorkerStep: (stepId: string) => void,
   resolvedDiffView: DiffView,
   working: boolean,
 ) {
@@ -298,7 +301,14 @@ function renderThreadMessageList(
           {activityError ? (
             <Notice error={activityError} retry={refetchActivity} />
           ) : (
-            workerRuns.length > 0 && <WorkerRunTimeline scope={scope} runs={workerRuns} />
+            workerRuns.length > 0 && (
+              <WorkerRunTimeline
+                scope={scope}
+                runs={workerRuns}
+                selectedStepId={selectedWorkerStepId}
+                onSelectStep={selectWorkerStep}
+              />
+            )
           )}
           {!rows.length &&
             !standaloneDiffs.length &&
@@ -347,6 +357,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   const { t } = useTranslation('threads')
   const online = useComposerOnline()
   const resolvedDiffView = useDiffView()
+  const { selectedWorkerStepId, selectWorkerStep } = useConversationPane()
   const [key, history, view, projection, workerRuns, activityError, refetchActivity, invalidateFactory] =
     useWorkThreadData(threadId, scope)
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
@@ -368,6 +379,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     )
   const { thread } = view
   const working = ACTIVE_THREAD_STATUSES.has(thread.status)
+  const canSteer = thread.replyAvailable || Boolean(thread.retryAvailable)
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <FactoryFlowBar
@@ -389,10 +401,12 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
         workerRuns,
         activityError,
         refetchActivity,
+        selectedWorkerStepId,
+        selectWorkerStep,
         resolvedDiffView,
         working,
       )}
-      {thread.ownedByCurrentUser && (thread.replyAvailable || thread.retryAvailable || working) ? (
+      {thread.ownedByCurrentUser && (canSteer || working) ? (
         <Composer
           online={online}
           draft={draft}
@@ -403,6 +417,12 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
           }}
           welcome={false}
           working={working}
+          allowSteer={canSteer}
+          placeholder={
+            working && canSteer
+              ? t('Follow up or steer…', { ns: 'factory' })
+              : t('Message…', { ns: 'factory' })
+          }
           disabled={sending || stop.isPending || thread.stopping}
           stop={() => {
             reply.reset()

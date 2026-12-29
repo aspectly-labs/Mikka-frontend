@@ -59,8 +59,10 @@ import {
   factoryStageLabel,
   formatWorkerDuration,
   isBlockedInboxItem,
+  projectBotDispatchedWork,
   projectWarpFactory,
   projectWorkerRuns,
+  projectWorkerStepDetail,
   resolveFactoryHandoff,
   resolveInboxAttentionKind,
   resolveStageState,
@@ -1003,5 +1005,402 @@ describe('Inbox attention classification helpers', () => {
     expect(isBlockedInboxItem({ needsYouKind: 'spec_review', factoryStage: 'spec', reason: 'review' })).toBe(
       false,
     )
+  })
+})
+
+describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
+  it('renders clickable row Buttons with aria-pressed and invokes onSelectStep when provided', async () => {
+    await i18n.changeLanguage('en')
+    const onSelectStep = vi.fn()
+    const runs = [
+      {
+        id: 'att-1',
+        position: 1,
+        runId: 'run-1',
+        stage: 'spec' as const,
+        role: 'plan' as const,
+        title: 'Draft architecture plan',
+        agentName: 'Planner',
+        harness: 'Claude Code',
+        model: 'claude-sonnet-4-6',
+        status: 'passed',
+        tone: 'success' as const,
+        durationMs: 45_000,
+        artifacts: [],
+      },
+      {
+        id: 'att-2',
+        position: 2,
+        runId: 'run-2',
+        stage: 'implement' as const,
+        role: 'implement' as const,
+        title: 'Implement split pane',
+        agentName: 'Coder',
+        harness: 'Codex',
+        model: 'gpt-5.3-codex',
+        status: 'running',
+        tone: 'working' as const,
+        durationMs: 135_000,
+        artifacts: [],
+      },
+    ]
+    const tree = WorkerRunTimeline({
+      scope: 'scope',
+      runs,
+      selectedStepId: 'att-2',
+      onSelectStep,
+    }) as ElementNode
+    const disclosure = (tree.props!.children as ElementNode[])[0]
+    const buttons: ElementNode[] = []
+    walkTree(disclosure?.props?.children, (el) => {
+      if (typeof el.type === 'function' && (el.type as { name?: string }).name === 'Button') {
+        buttons.push(el)
+      }
+    })
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0].props?.variant).toBe('row')
+    expect(buttons[0].props?.['aria-pressed']).toBe(false)
+    expect(buttons[1].props?.variant).toBe('row')
+    expect(buttons[1].props?.['aria-pressed']).toBe(true)
+    ;(buttons[0].props!.onClick as () => void)()
+    expect(onSelectStep).toHaveBeenCalledWith('att-1')
+  })
+
+  it('projects real WorkerStepDetail fields scoped to attempt and matching latestRunId without cross-run leakage', async () => {
+    await i18n.changeLanguage('en')
+    const run1 = crypto.randomUUID()
+    const run2 = crypto.randomUUID()
+    const candId = crypto.randomUUID()
+    const activity: import('@mikka/client').FactoryActivityData = {
+      version: 1,
+      observedAt: '2026-12-28T10:10:00Z',
+      liveWorkspaceId: crypto.randomUUID(),
+      task: {
+        ...makeServerFlow({
+          stage: 'review',
+          stages: ['triage', 'implement', 'review'],
+          workStatus: 'needs_you',
+          review: {
+            verdict: 'changes_requested',
+            candidateId: candId,
+            currentCandidateReviewed: true,
+            summary: null,
+          },
+        }),
+        status: 'failed',
+        createdAt: '2026-12-28T10:00:00Z',
+        startedAt: '2026-12-28T10:00:00Z',
+        endedAt: null,
+        endedAtSource: null,
+      },
+      timeline: {
+        attempts: [
+          {
+            id: 'att-1',
+            runId: run1,
+            candidateId: candId,
+            position: 1,
+            stage: 'implement',
+            role: 'implement',
+            title: 'Implement step',
+            revisionOf: null,
+            status: 'passed',
+            artifactIds: [],
+            plan: null,
+            createdAt: '2026-12-28T10:00:00Z',
+            startedAt: '2026-12-28T10:00:00Z',
+            endedAt: '2026-12-28T10:02:00Z',
+          },
+          {
+            id: 'att-2',
+            runId: run2,
+            candidateId: candId,
+            position: 2,
+            stage: 'review',
+            role: 'review',
+            title: 'Automated review',
+            revisionOf: null,
+            status: 'failed',
+            artifactIds: [],
+            plan: null,
+            createdAt: '2026-12-28T10:03:00Z',
+            startedAt: '2026-12-28T10:03:00Z',
+            endedAt: '2026-12-28T10:05:15Z',
+          },
+        ],
+        computers: [],
+        waits: [
+          {
+            id: 'wait-1',
+            kind: 'failed',
+            attemptId: 'att-2',
+            runId: run2,
+            startedAt: '2026-12-28T10:05:15Z',
+            endedAt: null,
+            durationMs: 120_000,
+          },
+        ],
+      },
+      agents: [
+        {
+          attemptId: 'att-2',
+          runId: run2,
+          candidateId: candId,
+          stage: 'review',
+          role: 'review',
+          title: null,
+          revisionOf: null,
+          artifactIds: [],
+          plan: null,
+          status: 'failed',
+          createdAt: '2026-12-28T10:03:00Z',
+          startedAt: '2026-12-28T10:03:00Z',
+          endedAt: '2026-12-28T10:05:15Z',
+          agentId: 'ag-rev',
+          name: 'Reviewer',
+          harness: 'claude_code',
+          model: 'claude-opus-4-5',
+          machine: { id: 'machine-1', name: 'Mikka Cloud · Node 24', kind: 'cloud' },
+        },
+      ],
+      artifacts: [
+        {
+          id: 'doc-rev',
+          artifactId: 'art-rev-1',
+          kind: 'acceptance',
+          format: 'markdown',
+          title: 'Review Report',
+          runId: run2,
+          attemptId: 'att-2',
+          candidateId: candId,
+          version: 1,
+          size: 256,
+          createdAt: '2026-12-28T10:05:00Z',
+          url: 'https://example.test/art-rev-1',
+          downloadUrl: 'https://example.test/art-rev-1/dl',
+        },
+        {
+          id: 'pr-valid',
+          kind: 'pull_request',
+          title: 'PR #64',
+          url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/64',
+          state: 'open',
+          runId: run2,
+          attemptId: 'att-2',
+          candidateId: candId,
+          createdAt: '2026-12-28T10:05:10Z',
+        },
+        {
+          id: 'pr-spoof',
+          kind: 'pull_request',
+          title: 'Spoofed PR',
+          url: 'https://evil.example/pull/64',
+          state: 'open',
+          runId: run2,
+          attemptId: 'att-2',
+          candidateId: candId,
+          createdAt: '2026-12-28T10:05:11Z',
+        },
+      ],
+      events: [
+        {
+          kind: 'factory_gate',
+          id: 'ev-1',
+          at: '2026-12-28T10:03:05Z',
+          factoryTaskId: crypto.randomUUID(),
+          sourceId: crypto.randomUUID(),
+          revision: 2,
+          stage: 'review',
+          status: 'failed',
+          attemptId: 'att-2',
+          runId: run2,
+          candidateId: candId,
+        },
+      ],
+    }
+
+    const threadId = crypto.randomUUID()
+    const detail: import('@mikka/client').Detail = {
+      thread: {
+        id: run2,
+        threadId,
+        issueId: null,
+        factoryTaskId: null,
+        latestRunId: run2,
+        prompt: 'Review PR',
+        status: 'failed',
+        stopping: false,
+        ownedByCurrentUser: true,
+        replyAvailable: true,
+        error: 'lint_failed',
+        failureDetails: { providerMessage: 'Typecheck exited with 1 error' },
+        detail: { name: 'Review PR' },
+      },
+      chunks: [
+        { at: '2026-12-28T10:01:00Z', chunk: { type: 'tool-input-start', toolName: 'earlier_step_tool' } },
+        { at: '2026-12-28T10:04:00Z', chunk: { type: 'tool-input-start', toolName: 'run_tests' } },
+        { at: '2026-12-28T10:04:30Z', chunk: { type: 'tool-input-start', toolName: 'run_tests' } },
+      ],
+      chunksAppend: false,
+      chunkCursor: null,
+      messages: [],
+      historyPage: { chain: threadId, before: null, count: 3, latest: null, append: false },
+    }
+
+    expect(projectWorkerStepDetail(null, 'att-2', detail)).toBeNull()
+    expect(projectWorkerStepDetail(activity, 'missing', detail)).toBeNull()
+
+    const step1 = projectWorkerStepDetail(activity, 'att-1', detail)!
+    expect(step1.toolNames).toEqual([])
+    expect(step1.failureReason).toBeNull()
+    expect(step1.reviewVerdict).toBeNull()
+
+    const step2 = projectWorkerStepDetail(activity, 'att-2', detail)!
+    expect(step2).toMatchObject({
+      id: 'att-2',
+      title: 'Automated review',
+      agentName: 'Reviewer',
+      harness: 'Claude Code',
+      model: 'claude-opus-4-5',
+      machineName: 'Mikka Cloud · Node 24',
+      stageLabel: 'Review',
+      roleLabel: 'Review',
+      durationMs: 135_000,
+      reviewVerdict: 'changes_requested',
+      failureReason: 'Typecheck exited with 1 error',
+      toolNames: ['run_tests', 'run_tests'],
+    })
+    expect(step2.waits).toHaveLength(1)
+    expect(step2.waits[0].label).toBe('Failed')
+    expect(step2.events).toHaveLength(1)
+    expect(step2.events[0].title).toBe('Review · Failed')
+    expect(step2.documents).toEqual([
+      { id: 'doc-rev', artifactId: 'art-rev-1', kind: 'acceptance', title: 'Review Report' },
+    ])
+    expect(step2.pullRequests).toEqual([
+      {
+        id: 'pr-valid',
+        kind: 'pull_request',
+        title: 'PR #64',
+        url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/64',
+      },
+    ])
+  })
+})
+
+describe('projectBotDispatchedWork', () => {
+  const baseChat = (): import('@mikka/client').Chat => ({
+    botId: crypto.randomUUID(),
+    enabled: true,
+    working: false,
+    error: null,
+    items: [],
+    sources: {},
+    artifacts: {},
+  })
+
+  it('suppresses card for pure Q&A answered turns without dispatched work identity', async () => {
+    await i18n.changeLanguage('en')
+    const qa = { ...baseChat(), factoryFlow: answered }
+    expect(projectBotDispatchedWork(qa)).toBeNull()
+    expect(projectBotDispatchedWork(baseChat())).toBeNull()
+  })
+
+  it('projects thread jump card when factoryFlow carries threadId and issueTitle', async () => {
+    await i18n.changeLanguage('en')
+    const threadId = crypto.randomUUID()
+    const taskId = crypto.randomUUID()
+    const card = projectBotDispatchedWork({
+      ...baseChat(),
+      factoryFlow: {
+        stage: 'implement',
+        stages: ['triage', 'spec', 'implement'],
+        workStatus: 'working',
+        taskId,
+        threadId,
+        issueTitle: 'Add live steer composer',
+      },
+    })
+    expect(card).toEqual({
+      title: 'Add live steer composer',
+      stage: 'implement',
+      stageState: 'active',
+      failed: false,
+      statusLabel: 'In progress',
+      statusTone: 'working',
+      target: { kind: 'thread', threadId },
+    })
+  })
+
+  it('falls back to tasks jump when only taskId is present and resolves authorized run sources while ignoring revoked null entries', async () => {
+    await i18n.changeLanguage('en')
+    const taskId = crypto.randomUUID()
+    const tasksOnly = projectBotDispatchedWork({
+      ...baseChat(),
+      factoryFlow: {
+        stage: 'spec',
+        stages: ['triage', 'spec'],
+        workStatus: 'needs_you',
+        needsYou: { kind: 'spec_review', since: '2026-12-28T10:00:00Z' },
+        taskId,
+      },
+    })
+    expect(tasksOnly).toMatchObject({
+      title: 'Work item',
+      stage: 'spec',
+      stageState: 'attention',
+      statusLabel: 'Review plan',
+      statusTone: 'attention',
+      target: { kind: 'tasks' },
+    })
+
+    const runId = crypto.randomUUID()
+    const revokedId = crypto.randomUUID()
+    const fromRunSource = projectBotDispatchedWork({
+      ...baseChat(),
+      items: [
+        {
+          position: 1,
+          from: 'coordinator',
+          text: 'Dispatched work',
+          tools: ['dispatch_run'],
+          threads: [revokedId, runId],
+          createdAt: '2026-12-28T10:00:00Z',
+        },
+      ],
+      sources: {
+        [revokedId]: null,
+        [runId]: { kind: 'run', name: 'Ship sub-worker pane' },
+      },
+      factoryFlow: {
+        stage: 'implement',
+        stages: ['triage', 'implement'],
+        workStatus: 'working',
+      },
+    })
+    expect(fromRunSource).toMatchObject({
+      title: 'Ship sub-worker pane',
+      target: { kind: 'run', runId },
+    })
+
+    const revokedOnly = projectBotDispatchedWork({
+      ...baseChat(),
+      items: [
+        {
+          position: 1,
+          from: 'coordinator',
+          text: `[[run:${revokedId}]]`,
+          tools: [],
+          createdAt: '2026-12-28T10:00:00Z',
+        },
+      ],
+      sources: { [revokedId]: null },
+      factoryFlow: {
+        stage: 'implement',
+        stages: ['triage', 'implement'],
+        workStatus: 'working',
+      },
+    })
+    expect(revokedOnly).toBeNull()
   })
 })

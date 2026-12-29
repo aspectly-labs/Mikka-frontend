@@ -284,3 +284,32 @@ describe('getComposerCharCount', () => {
     })
   })
 })
+
+describe('Live steer Composer i18n contract', () => {
+  it('exposes EN and zh-CN steer copy without CJK leaks in EN or internal Run/Conversation terms', async () => {
+    const keys = [
+      'Follow up or steer…',
+      'Message…',
+      'Follow up',
+      'Steer',
+      'Back to inspector',
+      'Step details',
+      'Dispatched work',
+      'Open work item',
+      'View details',
+    ] as const
+    await i18n.changeLanguage('en')
+    for (const key of keys) {
+      const en = i18n.t(key, { ns: 'factory' })
+      expect(en).toBe(key)
+      expect(en).not.toMatch(/[\u4e00-\u9fff]/)
+      expect(en).not.toMatch(/\bRun\b|Conversation/)
+    }
+    await i18n.changeLanguage('zh-CN')
+    for (const key of keys) {
+      const zh = i18n.t(key, { ns: 'factory' })
+      expect(zh).not.toBe(key)
+      expect(zh).not.toContain('会话')
+    }
+  })
+})

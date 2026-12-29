@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
 import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import { Bot, Check, CircleAlert, ExternalLink, FileText, LoaderCircle, X } from 'lucide-react'
+import { Bot, Check, ChevronRight, CircleAlert, ExternalLink, FileText, LoaderCircle, X } from 'lucide-react'
 import { Notice } from './controls'
 import { FactoryHandoff } from './FactoryHandoffCards'
 import {
@@ -244,7 +244,17 @@ export function FactoryFlowBar({
   )
 }
 
-export function WorkerRunTimeline({ scope, runs }: { scope: string; runs: readonly WorkerRunStep[] }) {
+export function WorkerRunTimeline({
+  scope,
+  runs,
+  selectedStepId,
+  onSelectStep,
+}: {
+  scope: string
+  runs: readonly WorkerRunStep[]
+  selectedStepId?: string | null
+  onSelectStep?: (stepId: string) => void
+}) {
   const { t } = useTranslation('factory')
   const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
   if (runs.length === 0) return null
@@ -270,6 +280,7 @@ export function WorkerRunTimeline({ scope, runs }: { scope: string; runs: readon
             const duration = formatWorkerDuration(step.durationMs)
             const runtime = [step.agentName, step.harness, step.model].filter(Boolean).join(' · ')
             const chips = step.artifacts.filter((art) => art.artifactId || art.url)
+            const selected = selectedStepId === step.id
             return (
               <li
                 key={step.id}
@@ -277,18 +288,33 @@ export function WorkerRunTimeline({ scope, runs }: { scope: string; runs: readon
                 data-stage-id={step.stage}
                 className="flex flex-col gap-1 py-0.5"
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-foreground wrap-anywhere">{step.title}</span>
-                  <SemanticPill
-                    slot="worker-run-status"
-                    label={workerStatusLabel(step.status)}
-                    tone={step.tone}
-                  />
-                  {duration && <span className="tabular-nums text-muted-foreground">{duration}</span>}
-                </div>
-                {runtime && <p className="text-muted-foreground">{runtime}</p>}
+                {onSelectStep ? (
+                  <Button variant="row" aria-pressed={selected} onClick={() => onSelectStep(step.id)}>
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">{step.title}</span>
+                    <SemanticPill
+                      slot="worker-run-status"
+                      label={workerStatusLabel(step.status)}
+                      tone={step.tone}
+                    />
+                    {duration && (
+                      <span className="shrink-0 tabular-nums text-muted-foreground">{duration}</span>
+                    )}
+                    <ChevronRight aria-hidden="true" />
+                  </Button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-foreground wrap-anywhere">{step.title}</span>
+                    <SemanticPill
+                      slot="worker-run-status"
+                      label={workerStatusLabel(step.status)}
+                      tone={step.tone}
+                    />
+                    {duration && <span className="tabular-nums text-muted-foreground">{duration}</span>}
+                  </div>
+                )}
+                {runtime && <p className="pl-3 text-muted-foreground">{runtime}</p>}
                 {chips.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 pl-3">
                     {chips.map((art) =>
                       art.artifactId ? (
                         <Button

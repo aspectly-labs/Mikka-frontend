@@ -2,6 +2,7 @@ import {
   array as a,
   boolean,
   enum as en,
+  extend,
   int,
   literal as lit,
   nullable as nul,
@@ -239,13 +240,21 @@ export const factoryFlowData = o({
   acceptance: nsh(factoryFlowAcceptance),
   pullRequest: nsh(factoryFlowPullRequest),
 })
-export const factoryTurn = pick(factoryFlowData, {
-  stage: true,
-  stages: true,
-  needsYou: true,
-  completion: true,
-  workStatus: true,
-})
+export const factoryTurn = extend(
+  pick(factoryFlowData, {
+    stage: true,
+    stages: true,
+    needsYou: true,
+    completion: true,
+    workStatus: true,
+  }),
+  {
+    taskId: nsh(uuid),
+    threadId: nsh(uuid),
+    issueId: nsh(uuid),
+    issueTitle: nsh(str),
+  },
+)
 export type FactoryFlowData = Infer<typeof factoryFlowData>
 
 export type FactorySpecApprovalInput = {

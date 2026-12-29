@@ -4,7 +4,8 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
 
-test.use({ baseURL: 'http://127.0.0.1:4182' })
+const WEB_URL = process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182'
+test.use({ baseURL: WEB_URL })
 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
@@ -132,7 +133,7 @@ async function mockWave3Workspace(
     initialFlowMode?: 'spec_review' | 'handoff_pr' | 'question' | 'deliverable_handoff'
     failFirstSpecApprove?: boolean
     machineScenario?: MachineScenario
-    botFlow?: typeof replied | { stage: 'triage'; stages: ['triage']; workStatus: 'working' }
+    botFlow?: Record<string, unknown>
     botItems?: {
       position: number
       from: 'person' | 'coordinator'
@@ -140,6 +141,9 @@ async function mockWave3Workspace(
       tools: string[]
       createdAt: string
     }[]
+    threadStatus?: string
+    activityAgents?: unknown[]
+    activityArtifacts?: unknown[]
     threadHasDiff?: boolean
     threadTools?: string[]
   },
@@ -260,10 +264,13 @@ async function mockWave3Workspace(
   }
   const threadAccess: { ownedByCurrentUser: boolean; factoryTaskId: string | null; issueId: string | null } =
     { ownedByCurrentUser: true, issueId: ISSUE_ID, factoryTaskId: FACTORY_TASK_ID }
+  let threadStatus = options?.threadStatus ?? 'succeeded'
   const factoryMutations: MutationCapture[] = []
   const questionMutations: MutationCapture[] = []
   const approvalMutations: MutationCapture[] = []
   const machineMutations: MutationCapture[] = []
+  const replyMutations: MutationCapture[] = []
+  const stopMutations: MutationCapture[] = []
   const unexpectedLookups: string[] = []
   let threadReads = 0
   let filesRequests = 0
@@ -272,7 +279,7 @@ async function mockWave3Workspace(
   let specApproveAttempts = 0
 
   const context = page.context()
-  const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
+  const gateway = WEB_URL.replace(/^http/, 'ws') + '/mikka/v1/live/test/socket'
   let live: import('@playwright/test').WebSocketRoute
   await context.routeWebSocket(gateway + '**', (socket) => {
     live = socket
@@ -487,8 +494,8 @@ async function mockWave3Workspace(
             computers: [],
             waits: [],
           },
-          agents: [],
-          artifacts: [],
+          agents: options?.activityAgents ?? [],
+          artifacts: options?.activityArtifacts ?? [],
           events: [
             {
               kind: 'factory_gate',
@@ -680,7 +687,7 @@ async function mockWave3Workspace(
               continuation: null,
               detail: { name: '实现 Capy 检查器与 Warp Factory', agentName: 'Codex' },
               ...threadAccess,
-              status: 'succeeded',
+              status: threadStatus,
               stopping: false,
               replyAvailable: true,
               prompt: '为工作线程接入右侧四标签页检查器与实时 Warp Factory 流程条',
@@ -698,6 +705,33 @@ async function mockWave3Workspace(
             },
           },
         },
+      })
+    }
+
+    if (action === 'agents.replyToThread') {
+      replyMutations.push({
+        method,
+        path,
+        apiVersion: request.headers()['x-mikka-api-version'],
+        idempotencyKey: request.headers()['idempotency-key'],
+        body: args[0],
+      })
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { sent: true, runId: RUN_ID, continued: true } },
+      })
+    }
+
+    if (action === 'agents.stopThread') {
+      stopMutations.push({
+        method,
+        path,
+        apiVersion: request.headers()['x-mikka-api-version'],
+        idempotencyKey: request.headers()['idempotency-key'],
+        body: args[0],
+      })
+      threadStatus = 'stopped'
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { stoppedRunIds: [RUN_ID] } },
       })
     }
 
@@ -810,6 +844,8 @@ async function mockWave3Workspace(
     questionMutations,
     approvalMutations,
     machineMutations,
+    replyMutations,
+    stopMutations,
     unexpectedLookups,
     getThreadReads: () => threadReads,
     getLive: () => live,
@@ -1653,5 +1689,255 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
     path: join(screenshotDir, 'mobile-390-light-thread-factory.png'),
   })
 
+  errors.assertClean()
+})
+
+test('Work Item live steer composer stays editable while running with Stop + Steer, retry-stable Idempotency-Key, and Stop transition', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page, { allowHttpStatuses: [503] })
+  const { replyMutations, stopMutations } = await mockWave3Workspace(page, {
+    initialFlowMode: 'spec_review',
+    threadStatus: 'running',
+  })
+  let failFirstSteer = true
+  await page.route('**/mikka/api/rpc', (route) => {
+    const body = route.request().postDataJSON()
+    if (body?.action === 'agents.replyToThread' && failFirstSteer) {
+      failFirstSteer = false
+      replyMutations.push({
+        method: route.request().method(),
+        path: new URL(route.request().url()).pathname,
+        apiVersion: route.request().headers()['x-mikka-api-version'],
+        idempotencyKey: route.request().headers()['idempotency-key'],
+        body: body.args[0],
+      })
+      return route.fulfill({
+        status: 503,
+        headers: { 'X-Request-Id': 'req_steer_503' },
+        json: { version: 1, ok: false, error: { code: 'internal' } },
+      })
+    }
+    return route.fallback()
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const editor = page.getByLabel('消息', { exact: true })
+  await expect(editor).toBeEditable()
+  await expect(editor).toHaveAttribute('placeholder', '补充说明或实时引导…')
+  await expect(button(page, '停止')).toBeVisible()
+  await expect(button(page, '引导')).toBeDisabled()
+
+  await editor.fill('请优先补充边界测试')
+  await expect(button(page, '引导')).toBeEnabled()
+  await button(page, '引导').click()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_steer_503')
+  await expect(editor).toHaveValue('请优先补充边界测试')
+
+  // Retry without editing reuses exact Idempotency-Key and clears draft on success
+  await button(page, '引导').click()
+  await expect.poll(() => replyMutations.length).toBe(2)
+  expect(replyMutations[0].apiVersion).toBe('1')
+  expect(replyMutations[0].idempotencyKey).toBeTruthy()
+  expect(replyMutations[1].idempotencyKey).toBe(replyMutations[0].idempotencyKey)
+  await expect(editor).toHaveValue('')
+
+  // Subsequent edit rotates Idempotency-Key while still running
+  await editor.fill('确认移动端抽屉布局')
+  await button(page, '引导').click()
+  await expect.poll(() => replyMutations.length).toBe(3)
+  expect(replyMutations[2].idempotencyKey).not.toBe(replyMutations[0].idempotencyKey)
+
+  // Clicking Stop transitions thread to stopped and idle composer placeholder
+  await button(page, '停止').click()
+  await expect.poll(() => stopMutations.length).toBe(1)
+  await expect(editor).toHaveAttribute('placeholder', '输入消息…')
+  await expect(button(page, '发送')).toBeVisible()
+  await assertAccessibleAndNoOverflow(page)
+  errors.assertClean()
+})
+
+test('Sub-worker step click auto-opens right Split Pane on desktop, returns to Inspector tabs, resets across thread switch, and opens mobile drawer', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  const ART_ID = '00000000-0000-4000-8000-000000000099'
+  await mockWave3Workspace(page, {
+    initialFlowMode: 'handoff_pr',
+    threadTools: ['read_file', 'run_tests', 'run_tests'],
+    activityAgents: [
+      {
+        attemptId: ATTEMPT_ID,
+        runId: RUN_ID,
+        candidateId: CANDIDATE_ID,
+        stage: 'implement',
+        role: 'implement',
+        title: null,
+        revisionOf: null,
+        artifactIds: ['doc-step-1', 'pr-step-1', 'pr-spoof'],
+        plan: null,
+        status: 'passed',
+        createdAt: ISO,
+        startedAt: '2026-12-25T15:00:00.000Z',
+        endedAt: '2026-12-25T15:02:15.000Z',
+        agentId: 'ag-coder',
+        name: 'Coder',
+        harness: 'claude_code',
+        model: 'claude-opus-4-5',
+        machine: { id: 'm-cloud', name: 'Mikka Cloud', kind: 'cloud' },
+      },
+    ],
+    activityArtifacts: [
+      {
+        id: 'doc-step-1',
+        artifactId: ART_ID,
+        kind: 'plan',
+        format: 'markdown',
+        title: '实现方案文档',
+        runId: RUN_ID,
+        attemptId: ATTEMPT_ID,
+        candidateId: CANDIDATE_ID,
+        version: 1,
+        size: 512,
+        createdAt: ISO,
+        url: 'https://example.test/art-1',
+        downloadUrl: 'https://example.test/art-1/dl',
+      },
+      {
+        id: 'pr-step-1',
+        kind: 'pull_request',
+        title: 'PR #64',
+        url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/64',
+        state: 'open',
+        runId: RUN_ID,
+        attemptId: ATTEMPT_ID,
+        candidateId: CANDIDATE_ID,
+        createdAt: ISO,
+      },
+      {
+        id: 'pr-spoof',
+        kind: 'pull_request',
+        title: 'Spoofed PR',
+        url: 'https://evil.example/pull/64',
+        state: 'open',
+        runId: RUN_ID,
+        attemptId: ATTEMPT_ID,
+        candidateId: CANDIDATE_ID,
+        createdAt: ISO,
+      },
+    ],
+  })
+
+  // Start at 1280x800 so the desktop right Split Pane starts CLOSED (<1360px)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
+
+  const timeline = page.locator('[data-slot="worker-run-timeline"]')
+  await expect(timeline).toBeVisible()
+  await timeline.locator('[data-slot="collapsible-trigger"]').click()
+  const stepButton = timeline.locator('[data-slot="worker-run-step"] [data-slot="button"]').first()
+  await expect(stepButton).toHaveAttribute('aria-pressed', 'false')
+
+  // Clicking the sub-worker card auto-opens the right Split Pane with rich real step detail
+  await stepButton.click()
+  await expect(stepButton).toHaveAttribute('aria-pressed', 'true')
+  const pane = page.locator('[data-slot="worker-step-pane"]')
+  await expect(pane).toBeVisible()
+  await expect(pane).toContainText('实现 Capy 检查器与语义 Diff')
+  await expect(pane.locator('[data-slot="worker-step-runtime"]')).toContainText(
+    'Coder · Claude Code · claude-opus-4-5 · Mikka Cloud',
+  )
+  await expect(pane.locator('[data-slot="worker-step-tools"]')).toContainText('run_tests ×2')
+  await expect(pane.locator('[data-slot="worker-step-artifacts"]')).toContainText('实现方案文档')
+  const prLink = pane.locator('[data-slot="worker-step-pulls"] a')
+  await expect(prLink).toHaveCount(1)
+  await expect(prLink).toHaveAttribute('href', 'https://github.com/aspectly-labs/Mikka-frontend/pull/64')
+  await expect(pane).not.toContainText('Spoofed PR')
+  await assertAccessibleAndNoOverflow(page)
+
+  // Back to inspector returns cleanly to Overview / Changes / Files / Sandbox tabs
+  await pane.getByRole('button', { name: '返回检查器', exact: true }).click()
+  await expect(pane).toHaveCount(0)
+  await expect(stepButton).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
+
+  // Re-open step pane, then switch threads -> selected step resets cleanly (no cross-thread bleed)
+  await stepButton.click()
+  await expect(pane).toBeVisible()
+  await page.getByRole('navigation', { name: '工作区', exact: true }).getByText('快速解释 Diff 视图').click()
+  await expect(page.locator('[data-slot="worker-step-pane"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
+
+  // Mobile 390px: clicking a sub-worker card opens right-drawer Modal with WorkerStepPane
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await timeline.locator('[data-slot="collapsible-trigger"]').click()
+  await timeline.locator('[data-slot="worker-run-step"] [data-slot="button"]').first().click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('[data-slot="worker-step-pane"]')).toContainText('实现 Capy 检查器与语义 Diff')
+  await assertAccessibleAndNoOverflow(page)
+  errors.assertClean()
+})
+
+test('Bot Chat renders compact Dispatched Work card with thread jump and tasks fallback while suppressing Q&A turns', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  const dispatchedFlow = {
+    stage: 'implement',
+    stages: ['triage', 'spec', 'implement'],
+    workStatus: 'working',
+    taskId: FACTORY_TASK_ID,
+    threadId: THREAD_ID,
+    issueTitle: '实现实时引导与步骤检查',
+  }
+  await mockWave3Workspace(page, {
+    botFlow: dispatchedFlow,
+    botItems: [
+      { position: 0, from: 'person', text: '帮我实现实时引导和步骤检查', tools: [], createdAt: ISO },
+      { position: 1, from: 'coordinator', text: '已派发工作线程开始执行。', tools: [], createdAt: ISO },
+    ],
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const card = page.locator('[data-slot="bot-dispatched-work"]')
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('实现实时引导与步骤检查')
+  await expect(card).toContainText('实现')
+  await expect(card.locator('[data-slot="bot-dispatched-status"]')).toContainText('进行中')
+  await assertAccessibleAndNoOverflow(page)
+
+  // Open work item jumps directly to thread:<THREAD_ID>
+  await card.getByRole('button', { name: '打开工作线程', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp('view=thread%3A' + THREAD_ID))
+
+  // Task-only flow (no threadId) shows View details -> navigates to tasks
+  await page.context().unroute('**/mikka/api/**')
+  await mockWave3Workspace(page, {
+    botFlow: {
+      stage: 'spec',
+      stages: ['triage', 'spec'],
+      workStatus: 'needs_you',
+      needsYou: { kind: 'spec_review', since: ISO },
+      taskId: FACTORY_TASK_ID,
+      issueTitle: '方案待审任务',
+    },
+  })
+  await page.goto('/?view=home')
+  await expect(card).toContainText('方案待审任务')
+  await expect(card.locator('[data-slot="bot-dispatched-status"]')).toContainText('方案待审')
+  await card.getByRole('button', { name: '查看详情', exact: true }).click()
+  await expect(page).toHaveURL(/view=tasks/)
+
+  // Pure Q&A Bot reply suppresses Dispatched Work card completely
+  await page.context().unroute('**/mikka/api/**')
+  await mockWave3Workspace(page, { botFlow: replied })
+  await page.goto('/?view=home')
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toBeVisible()
+  await expect(page.locator('[data-slot="bot-dispatched-work"]')).toHaveCount(0)
   errors.assertClean()
 })

@@ -1,43 +1,19 @@
 import { i18n } from '@mikka/i18n'
 import type {
+  Chat,
   Detail,
-  FactoryActivityData,
   FactoryCompletion,
   FactoryFlowData,
   FactoryNeedsYouKind,
   FactoryPublicStage as FactoryStage,
-  InboxItem,
   ReviewVerdict,
 } from '@mikka/client'
+import { factoryStageLabel, PULL_URL_PATTERN, type WorkerRunTone } from './workerStepProjection'
+
+export * from './inboxProjection'
+export * from './workerStepProjection'
 
 export type FactoryStageState = 'done' | 'active' | 'attention' | 'cancelled'
-type WorkerRunTone = 'working' | 'attention' | 'success' | 'destructive' | 'neutral' | 'muted'
-type WorkerRunRole = 'plan' | 'implement' | 'review' | 'fix'
-
-export type WorkerRunArtifact = {
-  id: string
-  artifactId?: string
-  kind: 'plan' | 'acceptance' | 'document' | 'image' | 'video' | 'pull_request'
-  title: string
-  url?: string
-}
-
-export type WorkerRunStep = {
-  id: string
-  position: number
-  runId: string | null
-  stage: FactoryStage
-  role: WorkerRunRole | null
-  title: string
-  agentName: string | null
-  harness: string | null
-  model: string | null
-  status: string
-  tone: WorkerRunTone
-  durationMs: number | null
-  artifacts: WorkerRunArtifact[]
-}
-
 type FactoryOutcome = 'answer' | 'delivery' | 'pending' | 'unknown'
 export type FactoryProgress = NonNullable<Detail['thread']['factoryFlow']> &
   Partial<Pick<FactoryFlowData, 'review' | 'acceptance' | 'pullRequest'>>
@@ -74,16 +50,6 @@ export type FactoryHandoffAction =
       reviewVerdict?: ReviewVerdict | null
     }
 
-export const stageLabels = {
-  triage: 'Triage',
-  spec: 'Plan',
-  implement: 'Implement',
-  review: 'Review',
-  handoff: 'Handoff',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-} as const satisfies Record<FactoryStage, string>
-
 const completionLabels = {
   answered: 'Replied',
   merged: 'Merged',
@@ -96,47 +62,8 @@ export const reviewVerdictLabels = {
   needs_judgment: 'Automated review needs your input',
 } as const satisfies Record<ReviewVerdict, string>
 
-const workerRoleLabels = {
-  plan: 'Plan',
-  implement: 'Implement',
-  review: 'Review',
-  fix: 'Fix',
-} as const satisfies Record<WorkerRunRole, string>
-
-const workerStatusLabels = {
-  pending: 'Pending',
-  running: 'In progress',
-  waiting: 'Awaiting reply',
-  passed: 'Passed',
-  failed: 'Failed',
-  blocked: 'Blocked',
-  cancelled: 'Cancelled',
-  revoked: 'Revoked',
-} as const
-
-const artifactKindLabels = {
-  plan: 'Plan document',
-  acceptance: 'Acceptance report',
-  document: 'Document',
-  image: 'Screenshot',
-  video: 'Recording',
-  pull_request: 'Pull request',
-} as const satisfies Record<WorkerRunArtifact['kind'], string>
-
-const HARNESS_NAMES: Record<string, string> = {
-  claude_code: 'Claude Code',
-  codex: 'Codex',
-}
-
-export const factoryStageLabel = (stage: FactoryStage): string =>
-  i18n.t(stageLabels[stage], { ns: 'factory' })
 export const factoryCompletionLabel = (completion: FactoryCompletion): string =>
   i18n.t(completionLabels[completion], { ns: 'factory' })
-const workerRoleLabel = (role: WorkerRunRole): string => i18n.t(workerRoleLabels[role], { ns: 'factory' })
-export function workerStatusLabel(status: string): string {
-  const key = workerStatusLabels[status as keyof typeof workerStatusLabels]
-  return key ? i18n.t(key, { ns: 'factory' }) : status
-}
 
 export function resolveStageState(
   stage: FactoryStage,
@@ -151,15 +78,6 @@ export function resolveStageState(
 
 export const ACTIVE_THREAD_STATUSES = new Set(['running', 'queued', 'starting', 'preparing', 'finishing'])
 export const WAITING_THREAD_STATUSES = new Set(['waiting', 'waiting_input', 'paused'])
-const pullPattern = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/
-
-function safeExternalUrl(url: string, kind: WorkerRunArtifact['kind']): string | undefined {
-  if (kind === 'pull_request') return pullPattern.test(url) ? url : undefined
-  const parsed = URL.parse(url)
-  return parsed && parsed.protocol === 'https:' && !parsed.username && !parsed.password
-    ? parsed.href
-    : undefined
-}
 
 function needsYouLabel(
   kind: FactoryNeedsYouKind,
@@ -193,7 +111,7 @@ export function projectWarpFactory(serverFlow: FactoryProgress | null | undefine
     : (serverFlow.needsYou?.kind ?? undefined)
   const pr = serverFlow.pullRequest
   const pullUrl =
-    !terminal && pr && (pr.state === 'open' || pr.state === 'draft') && pullPattern.test(pr.url)
+    !terminal && pr && (pr.state === 'open' || pr.state === 'draft') && PULL_URL_PATTERN.test(pr.url)
       ? pr.url
       : undefined
   const needsYou = needsYouKind ? needsYouLabel(needsYouKind, pullUrl, serverFlow) : undefined
@@ -249,164 +167,97 @@ export function resolveFactoryHandoff(
   return null
 }
 
-function workerRunTone(status: string): WorkerRunTone {
-  if (status === 'passed') return 'success'
-  if (status === 'failed') return 'destructive'
-  if (status === 'waiting' || status === 'blocked') return 'attention'
-  if (status === 'running') return 'working'
-  if (status === 'cancelled' || status === 'revoked') return 'muted'
-  return 'neutral'
+export type BotDispatchedWork = {
+  title: string
+  stage: FactoryStage
+  stageState: FactoryStageState
+  failed: boolean
+  statusLabel: string
+  statusTone: WorkerRunTone
+  target: { kind: 'thread'; threadId: string } | { kind: 'run'; runId: string } | { kind: 'tasks' }
 }
 
-function computeDurationMs(
-  startedAt: string | null | undefined,
-  endedAt: string | null | undefined,
-  observedAt: string,
-  status: string,
-): number | null {
-  if (!startedAt) return null
-  const start = Date.parse(startedAt)
-  if (!Number.isFinite(start)) return null
-  const endRaw = endedAt ?? (workerRunTone(status) === 'working' ? observedAt : null)
-  if (!endRaw) return null
-  const end = Date.parse(endRaw)
-  return Number.isFinite(end) && end >= start ? end - start : null
-}
+const CITATION_REF_PATTERN = /\[\[(run|issue):([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\]\]/gi
 
-export function formatWorkerDuration(durationMs: number | null): string | null {
-  if (durationMs === null || !Number.isFinite(durationMs) || durationMs < 0) return null
-  if (durationMs < 1000) return '<1s'
-  const totalSeconds = Math.round(durationMs / 1000)
-  if (totalSeconds < 60) return totalSeconds + 's'
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  if (minutes < 60) return seconds > 0 ? minutes + 'm ' + seconds + 's' : minutes + 'm'
-  const hours = Math.floor(minutes / 60)
-  const remMinutes = minutes % 60
-  return remMinutes > 0 ? hours + 'h ' + remMinutes + 'm' : hours + 'h'
-}
-
-export function formatInboxTime(iso: string, language: string): string {
-  const parsed = Date.parse(iso)
-  if (Number.isNaN(parsed)) return iso
-  return new Intl.DateTimeFormat(language, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(parsed)
-}
-
-function toWorkerArtifact(artifact: FactoryActivityData['artifacts'][number]): WorkerRunArtifact {
-  const fallback = i18n.t(artifactKindLabels[artifact.kind], { ns: 'factory' })
-  const title = artifact.title?.trim() || fallback
-  if ('artifactId' in artifact) {
-    return { id: artifact.id, artifactId: artifact.artifactId, kind: artifact.kind, title }
+function findDispatchedChatSources(chat: Chat) {
+  let matchedRun: { runId: string; title: string } | null = null
+  let matchedIssue: { issueId: string; title: string } | null = null
+  const inspectRun = (id: string | null | undefined) => {
+    if (matchedRun || !id) return
+    const src = chat.sources[id] ?? chat.sources[id.toLowerCase()]
+    if (src?.kind === 'run') matchedRun = { runId: id, title: src.name }
   }
-  const url = safeExternalUrl(artifact.url, artifact.kind)
-  return { id: artifact.id, kind: artifact.kind, title, ...(url ? { url } : {}) }
-}
-
-function formatHarness(harness: string | null | undefined): string | null {
-  const trimmed = harness?.trim()
-  if (!trimmed) return null
-  return Object.hasOwn(HARNESS_NAMES, trimmed) ? HARNESS_NAMES[trimmed] : trimmed
-}
-
-export function projectWorkerRuns(activity: FactoryActivityData | null | undefined): WorkerRunStep[] {
-  if (!activity) return []
-  const agentsByAttempt = new Map<string, FactoryActivityData['agents'][number]>()
-  for (const agent of activity.agents) agentsByAttempt.set(agent.attemptId, agent)
-
-  const collectArtifacts = (attemptId: string, runId: string | null, artifactIds: readonly string[]) => {
-    const idSet = new Set(artifactIds)
-    const seen = new Set<string>()
-    const matched: WorkerRunArtifact[] = []
-    for (const art of activity.artifacts) {
-      const byAttempt = art.attemptId === attemptId
-      const byRun = art.attemptId === null && runId !== null && art.runId === runId
-      const byArtifactId = idSet.has(art.id)
-      if ((byAttempt || byRun || byArtifactId) && !seen.has(art.id)) {
-        seen.add(art.id)
-        matched.push(toWorkerArtifact(art))
-      }
+  const inspectIssue = (id: string | null | undefined) => {
+    if (matchedIssue || !id) return
+    const src = chat.sources[id] ?? chat.sources[id.toLowerCase()]
+    if (src?.kind === 'issue') matchedIssue = { issueId: id, title: src.title }
+  }
+  for (let i = chat.items.length - 1; i >= 0 && (!matchedRun || !matchedIssue); i--) {
+    const item = chat.items[i]
+    for (let j = (item.threads?.length ?? 0) - 1; j >= 0; j--) inspectRun(item.threads![j])
+    inspectRun(item.line?.runId)
+    inspectIssue(item.line?.issueId)
+    for (const match of item.text.matchAll(CITATION_REF_PATTERN)) {
+      if (match[1].toLowerCase() === 'run') inspectRun(match[2].toLowerCase())
+      else inspectIssue(match[2].toLowerCase())
     }
-    return matched
   }
-
-  return [...activity.timeline.attempts]
-    .sort((a, b) => a.position - b.position)
-    .map((attempt) => {
-      const agent = agentsByAttempt.get(attempt.id)
-      const role = attempt.role ?? agent?.role ?? null
-      const status = attempt.status || agent?.status || 'pending'
-      const runId = attempt.runId ?? agent?.runId ?? null
-      return {
-        id: attempt.id,
-        position: attempt.position,
-        runId,
-        stage: attempt.stage,
-        role,
-        title:
-          attempt.title?.trim() ||
-          agent?.title?.trim() ||
-          (role ? workerRoleLabel(role) : factoryStageLabel(attempt.stage)),
-        agentName: agent?.name?.trim() || null,
-        harness: formatHarness(agent?.harness),
-        model: agent?.model?.trim() || null,
-        status,
-        tone: workerRunTone(status),
-        durationMs: computeDurationMs(
-          attempt.startedAt ?? agent?.startedAt ?? attempt.createdAt ?? agent?.createdAt,
-          attempt.endedAt ?? agent?.endedAt,
-          activity.observedAt,
-          status,
-        ),
-        artifacts: collectArtifacts(attempt.id, runId, attempt.artifactIds),
-      }
-    })
+  if (!matchedRun || !matchedIssue) {
+    for (const [id, src] of Object.entries(chat.sources)) {
+      if (!src) continue
+      if (!matchedRun && src.kind === 'run') matchedRun = { runId: id, title: src.name }
+      if (!matchedIssue && src.kind === 'issue') matchedIssue = { issueId: id, title: src.title }
+    }
+  }
+  return { matchedRun, matchedIssue } as {
+    matchedRun: { runId: string; title: string } | null
+    matchedIssue: { issueId: string; title: string } | null
+  }
 }
 
-export type InboxAttentionKind = NonNullable<InboxItem['attentionKind']>
-export type InboxAttentionFilter = 'all' | InboxAttentionKind
-
-export const INBOX_ATTENTION_BADGE = {
-  question: { label: 'Asked question', tone: 'attention' },
-  answered_question: { label: 'Answered question', tone: 'neutral' },
-  spec_review: { label: 'Spec review', tone: 'attention' },
-  pr_review: { label: 'PR review', tone: 'attention' },
-  blocked: { label: 'Blocked', tone: 'attention' },
-  failed: { label: 'Failed', tone: 'destructive' },
-} as const satisfies Record<InboxAttentionKind, { label: string; tone: WorkerRunTone }>
-
-export const INBOX_PENDING_ATTENTION_KINDS = (
-  Object.keys(INBOX_ATTENTION_BADGE) as InboxAttentionKind[]
-).filter((kind) => kind !== 'answered_question')
-
-export const INBOX_SPECIFIC_BLOCK_REASONS = {
-  offline: 'Device offline',
-  quota: 'Out of quota',
-  subscription: 'Subscription issue',
-  api_key: 'API key required',
-  access_denied: 'Access denied',
-} as const
-
-export function resolveInboxAttentionKind(
-  item: Pick<InboxItem, 'attentionKind' | 'needsYouKind' | 'factoryStage' | 'reason'>,
-): InboxAttentionKind | null {
-  if (item.attentionKind) return item.attentionKind
-  if (item.needsYouKind) return item.needsYouKind
-  if (item.reason === 'needsReply' || item.reason === 'confirm') return 'question'
-  if (item.reason === 'review') return item.factoryStage === 'spec' ? 'spec_review' : 'pr_review'
-  if (item.reason === 'failed') return 'failed'
-  if (item.reason === 'blocked' || (item.reason && Object.hasOwn(INBOX_SPECIFIC_BLOCK_REASONS, item.reason)))
-    return 'blocked'
-  return null
-}
-
-export function isBlockedInboxItem(
-  item: Pick<InboxItem, 'attentionKind' | 'needsYouKind' | 'factoryStage' | 'reason'>,
-): boolean {
-  const kind = resolveInboxAttentionKind(item)
-  return kind === 'blocked' || kind === 'failed'
+export function projectBotDispatchedWork(chat: Chat): BotDispatchedWork | null {
+  const turn = chat.factoryFlow
+  if (!turn) return null
+  const flow = projectWarpFactory(turn)
+  if (!flow.stage) return null
+  const flowThreadId = turn.threadId?.trim() || null
+  const flowTaskId = turn.taskId?.trim() || turn.issueId?.trim() || null
+  const flowTitle = turn.issueTitle?.trim() || null
+  const { matchedRun, matchedIssue } = findDispatchedChatSources(chat)
+  if (flow.outcome === 'answer' && !flowThreadId && !flowTaskId && !flowTitle) return null
+  if (!flowThreadId && !flowTaskId && !flowTitle && !matchedRun && !matchedIssue) return null
+  const target: BotDispatchedWork['target'] = flowThreadId
+    ? { kind: 'thread', threadId: flowThreadId }
+    : matchedRun
+      ? { kind: 'run', runId: matchedRun.runId }
+      : { kind: 'tasks' }
+  const title =
+    flowTitle || matchedRun?.title || matchedIssue?.title || i18n.t('Work item', { ns: 'factory' })
+  let statusLabel: string
+  let statusTone: WorkerRunTone
+  if (flow.needsYou) {
+    statusLabel = flow.needsYou
+    statusTone = flow.needsYouKind === 'failed' ? 'destructive' : 'attention'
+  } else if (flow.completion) {
+    statusLabel = factoryCompletionLabel(flow.completion)
+    statusTone = 'success'
+  } else if (flow.stage === 'cancelled') {
+    statusLabel = factoryStageLabel('cancelled')
+    statusTone = 'muted'
+  } else if (flow.working) {
+    statusLabel = i18n.t('In progress', { ns: 'factory' })
+    statusTone = 'working'
+  } else {
+    statusLabel = factoryStageLabel(flow.stage)
+    statusTone = 'neutral'
+  }
+  return {
+    title,
+    stage: flow.stage,
+    stageState: resolveStageState(flow.stage, flow),
+    failed: flow.needsYouKind === 'failed',
+    statusLabel,
+    statusTone,
+    target,
+  }
 }

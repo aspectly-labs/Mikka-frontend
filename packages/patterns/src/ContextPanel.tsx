@@ -10,6 +10,7 @@ import { InspectorDiffTab } from './InspectorDiffTab'
 import { ArtifactSummaryList, InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
 import { SandboxInspector } from './SandboxInspector'
+import { WorkerStepPane } from './WorkerStepPane'
 
 export {
   DiffViewPresentation,
@@ -127,9 +128,17 @@ type ThreadInspectorTabsProps = {
   scope: string
   threadId: string
   history: Detail
+  selectedWorkerStepId?: string | null
+  onCloseWorkerStep?: () => void
 }
 
-function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsProps) {
+function ThreadInspectorTabs({
+  scope,
+  threadId,
+  history,
+  selectedWorkerStepId,
+  onCloseWorkerStep,
+}: ThreadInspectorTabsProps) {
   const { t, i18n } = useTranslation('shell')
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('overview')
   const [prevThreadId, setPrevThreadId] = useState(threadId)
@@ -139,16 +148,17 @@ function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsPr
   }
   const owned = Boolean(history.thread.ownedByCurrentUser)
   const latestRunId = history.thread.latestRunId
+  const showingStep = Boolean(selectedWorkerStepId && onCloseWorkerStep)
   const filesQuery = useQuery({
     queryKey: [scope, 'threadFiles', latestRunId],
     queryFn: ({ signal }) => api.threadFiles(latestRunId, signal),
-    enabled: owned && Boolean(latestRunId) && inspectorTab === 'files',
+    enabled: !showingStep && owned && Boolean(latestRunId) && inspectorTab === 'files',
     retry: false,
   })
   const changesQuery = useQuery({
     queryKey: [scope, 'threadChanges', threadId],
     queryFn: ({ signal }) => api.threadChanges(threadId, signal),
-    enabled: owned && inspectorTab === 'diff',
+    enabled: !showingStep && owned && inspectorTab === 'diff',
     retry: false,
   })
   const language = i18n.language
@@ -168,6 +178,17 @@ function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsPr
       : owned && changesQuery.data?.state === 'tooLarge'
         ? undefined
         : threadDiffs.length
+
+  if (showingStep && selectedWorkerStepId && onCloseWorkerStep) {
+    return (
+      <WorkerStepPane
+        scope={scope}
+        history={history}
+        stepId={selectedWorkerStepId}
+        onBack={onCloseWorkerStep}
+      />
+    )
+  }
 
   const overview = <InspectorOverviewTab scope={scope} threadId={threadId} history={history} />
   const diff = (
@@ -232,12 +253,16 @@ export function ContextPanel({
   bot,
   environments,
   open,
+  selectedWorkerStepId,
+  onCloseWorkerStep,
 }: {
   scope: string
   threadId?: string
   bot?: Bot
   environments: Environment[]
   open: OpenView
+  selectedWorkerStepId?: string | null
+  onCloseWorkerStep?: () => void
 }) {
   const { t } = useTranslation('shell')
   const env = environments.find((e) => e.id === bot?.environmentId)
@@ -254,7 +279,13 @@ export function ContextPanel({
       <div className="flex flex-col gap-4 p-3">
         {bot && <BotSummarySection scope={scope} open={open} env={env} chat={chat} />}
         {isThreadInspector && history.data && threadId && (
-          <ThreadInspectorTabs scope={scope} threadId={threadId} history={history.data} />
+          <ThreadInspectorTabs
+            scope={scope}
+            threadId={threadId}
+            history={history.data}
+            selectedWorkerStepId={selectedWorkerStepId}
+            onCloseWorkerStep={onCloseWorkerStep}
+          />
         )}
         {threadId &&
           !bot &&

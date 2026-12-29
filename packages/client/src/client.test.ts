@@ -563,6 +563,58 @@ describe('Stripe client contract', () => {
     expect(cleared.factoryFlow).toBeUndefined()
   })
 
+  it('parses optional factoryFlow work item identity and dispatched message threads while rejecting malformed UUIDs', async () => {
+    const botId = crypto.randomUUID()
+    const taskId = crypto.randomUUID()
+    const threadId = crypto.randomUUID()
+    const issueId = crypto.randomUUID()
+    const runId = crypto.randomUUID()
+    const validChat = {
+      ...previous,
+      botId,
+      items: [
+        {
+          position: 1,
+          from: 'coordinator' as const,
+          text: `Dispatched [[run:${runId}]]`,
+          tools: ['dispatch_run'],
+          threads: [runId],
+          line: { kind: 'runReport', issueId, runId },
+          createdAt: '2026-12-28T00:00:00Z',
+        },
+      ],
+      sources: { [runId]: { kind: 'run' as const, name: 'Refactor checkout' } },
+      factoryFlow: {
+        stage: 'implement' as const,
+        stages: ['triage' as const, 'implement' as const],
+        workStatus: 'working' as const,
+        taskId,
+        threadId,
+        issueId,
+        issueTitle: 'Refactor checkout',
+      },
+    }
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: validChat } }))
+      .mockResolvedValueOnce(
+        Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            chat: { ...validChat, factoryFlow: { ...validChat.factoryFlow, threadId: 'not-a-uuid' } },
+          },
+        }),
+      )
+    vi.stubGlobal('fetch', request)
+
+    const loaded = await api.history(botId)
+    expect(loaded.factoryFlow).toEqual(validChat.factoryFlow)
+    expect(loaded.items[0].threads).toEqual([runId])
+    expect(loaded.items[0].line?.runId).toBe(runId)
+    await expect(api.history(botId)).rejects.toThrow()
+  })
+
   it('narrows billing topup checkout locale to en or zh-CN', async () => {
     const ws = crypto.randomUUID()
     const request = vi.fn(async (_url: string, _init?: RequestInit) =>

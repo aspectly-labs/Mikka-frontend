@@ -100,31 +100,28 @@ function renderComposerToolbar(
   onSend: () => void,
   sendShortcut: string,
 ) {
-  const { context, model, working, stop, allowImages, bots, commands, draft } = props
-  const disabled = props.disabled || (working && !props.online)
+  const { context, model, working, allowSteer, stop, allowImages, bots, commands, draft } = props
+  const stopDisabled = props.disabled || (working && !props.online)
+  const toolDisabled = props.disabled || working
   return (
     <div className="flex flex-wrap items-center gap-1 pt-1">
       {allowImages && (
         <ImagePicker
           label={t('Add image')}
           select={onAttach}
-          disabled={disabled || working || reading}
+          disabled={toolDisabled || reading}
           reject={onImageReject}
         >
           <ImagePlus aria-hidden="true" />
         </ImagePicker>
       )}
       {!!bots?.length && (
-        <Icon label={t('Mention a bot')} action={() => onOpenTrigger('@')} disabled={disabled || working}>
+        <Icon label={t('Mention a bot')} action={() => onOpenTrigger('@')} disabled={toolDisabled}>
           <AtSign aria-hidden="true" />
         </Icon>
       )}
       {!!commands?.length && (
-        <Icon
-          label={t('Commands')}
-          action={() => onOpenTrigger('/')}
-          disabled={disabled || working || !!draft.text}
-        >
+        <Icon label={t('Commands')} action={() => onOpenTrigger('/')} disabled={toolDisabled || !!draft.text}>
           <Slash aria-hidden="true" />
         </Icon>
       )}
@@ -135,13 +132,20 @@ function renderComposerToolbar(
         >
           {model}
         </div>
-        {working && stop ? (
-          <Button variant="send" aria-label={t('Stop')} disabled={disabled} onClick={stop}>
-            <Square aria-hidden="true" />
-          </Button>
-        ) : (
+        {working && stop && (
           <Button
-            aria-label={t('Send')}
+            variant={allowSteer ? 'outline' : 'send'}
+            aria-label={allowSteer ? undefined : t('Stop')}
+            disabled={stopDisabled}
+            onClick={stop}
+          >
+            <Square aria-hidden="true" />
+            {allowSteer && t('Stop')}
+          </Button>
+        )}
+        {(!working || !stop || allowSteer) && (
+          <Button
+            aria-label={working && allowSteer ? t('Steer', { ns: 'factory' }) : t('Send')}
             aria-keyshortcuts={sendShortcut}
             variant="send"
             disabled={!ready}
@@ -159,24 +163,29 @@ function renderComposerMeta(
   t: Translate,
   online: boolean,
   working: boolean | undefined,
+  allowSteer: boolean | undefined,
   charCount: ComposerCharCount | null,
   hints?: ReturnType<typeof shortcutHint>[],
 ) {
-  if (online && (working || !hints) && !charCount) return null
+  const showHints = Boolean(hints && (!working || allowSteer))
+  if (online && !showHints && !charCount) return null
   return (
     <div data-slot="composer-meta" className="flex items-center justify-between gap-2 px-2">
       {!online && (
         <span role="status" className="mt-1.5 text-xs text-muted-foreground">
-          {working ? t('You’re offline.') : t('You’re offline. Send your message when you’re back online.')}
+          {working && !allowSteer
+            ? t('You’re offline.')
+            : t('You’re offline. Send your message when you’re back online.')}
         </span>
       )}
-      {online && !working && hints && (
+      {online && showHints && hints && (
         <span
           data-slot="composer-shortcut-hint"
           className="mt-1.5 hidden sm:flex items-center gap-1 pointer-coarse:hidden text-xs text-muted-foreground"
         >
-          <KbdGroup keys={hints[0].labels} /> {t('Send')} · <KbdGroup keys={hints[1].labels} />{' '}
-          {t('New line')}
+          <KbdGroup keys={hints[0].labels} />{' '}
+          {working && allowSteer ? t('Steer', { ns: 'factory' }) : t('Send')} ·{' '}
+          <KbdGroup keys={hints[1].labels} /> {t('New line')}
         </span>
       )}
       {charCount &&
@@ -270,6 +279,7 @@ type ComposerProps = {
   disabled?: boolean
   sendDisabled?: boolean
   working?: boolean
+  allowSteer?: boolean
   examples?: readonly (readonly [string, LucideIcon, string])[]
   allowImages?: boolean
   placeholder?: string
@@ -289,6 +299,7 @@ export function Composer(props: ComposerProps) {
     disabled,
     sendDisabled,
     working,
+    allowSteer,
     examples,
     placeholder,
     context,
@@ -311,7 +322,7 @@ export function Composer(props: ComposerProps) {
     update({ image: undefined })
     readImageAttachment(blob, setReading, (loaded) => update({ image: loaded }), setImageError)
   }
-  const readOnly = disabled || working
+  const readOnly = Boolean(disabled || (working && !allowSteer))
   const ready =
     online && !readOnly && !sendDisabled && !reading && !!text.trim() && text.length <= COMPOSER_MAX_LENGTH
   const send = () => {
@@ -377,7 +388,14 @@ export function Composer(props: ComposerProps) {
           </p>
         )}
       </div>
-      {renderComposerMeta(t, online, working, getComposerCharCount(text.length), context ? undefined : hints)}
+      {renderComposerMeta(
+        t,
+        online,
+        working,
+        allowSteer,
+        getComposerCharCount(text.length),
+        context ? undefined : hints,
+      )}
       {examples &&
         !working &&
         renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {
