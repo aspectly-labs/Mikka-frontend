@@ -289,8 +289,6 @@ describe('Live steer Composer i18n contract', () => {
   it('exposes EN and zh-CN steer copy without CJK leaks in EN or internal Run/Conversation terms', async () => {
     const keys = [
       'Follow up or steer…',
-      'Message…',
-      'Follow up',
       'Steer',
       'Back to inspector',
       'Step details',

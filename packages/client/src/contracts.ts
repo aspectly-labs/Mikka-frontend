@@ -60,13 +60,7 @@ export const message = z.object({
   position: z.number(),
   from: z.enum(['person', 'coordinator', 'event']),
   text: z.string(),
-  line: z.optional(
-    z.object({
-      kind: z.string(),
-      issueId: z.nullable(z.string()),
-      runId: z.optional(z.nullable(z.string())),
-    }),
-  ),
+  line: z.optional(z.object({ kind: z.string(), issueId: z.nullable(z.string()) })),
   tools: z.array(z.string()),
   threads: z.optional(z.array(z.uuid())),
   createdAt: z.string(),

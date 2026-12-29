@@ -332,7 +332,7 @@ export function WorkerRunTimeline({
                           target="_blank"
                           rel="noopener noreferrer"
                           data-variant="outline"
-                          className="btn text-xs"
+                          className="btn border text-xs"
                         >
                           <ExternalLink aria-hidden="true" />
                           <span className="truncate">{art.title}</span>

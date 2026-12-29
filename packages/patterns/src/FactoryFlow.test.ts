@@ -1323,16 +1323,13 @@ describe('projectBotDispatchedWork', () => {
     })
     expect(card).toEqual({
       title: 'Add live steer composer',
-      stage: 'implement',
-      stageState: 'active',
-      failed: false,
       statusLabel: 'In progress',
       statusTone: 'working',
       target: { kind: 'thread', threadId },
     })
   })
 
-  it('falls back to tasks jump when only taskId is present and resolves authorized run sources while ignoring revoked null entries', async () => {
+  it('falls back to tasks jump when only taskId is present and resolves current-turn authorized run sources while ignoring revoked null entries', async () => {
     await i18n.changeLanguage('en')
     const taskId = crypto.randomUUID()
     const tasksOnly = projectBotDispatchedWork({
@@ -1347,8 +1344,6 @@ describe('projectBotDispatchedWork', () => {
     })
     expect(tasksOnly).toMatchObject({
       title: 'Work item',
-      stage: 'spec',
-      stageState: 'attention',
       statusLabel: 'Review plan',
       statusTone: 'attention',
       target: { kind: 'tasks' },
@@ -1391,6 +1386,7 @@ describe('projectBotDispatchedWork', () => {
           from: 'coordinator',
           text: `[[run:${revokedId}]]`,
           tools: [],
+          threads: [revokedId],
           createdAt: '2026-12-28T10:00:00Z',
         },
       ],
@@ -1402,5 +1398,56 @@ describe('projectBotDispatchedWork', () => {
       },
     })
     expect(revokedOnly).toBeNull()
+  })
+
+  it('never leaks an older turn dispatch or issue citation into a newer pure Q&A turn (working or cancelled)', async () => {
+    await i18n.changeLanguage('en')
+    const oldRunId = crypto.randomUUID()
+    const oldIssueId = crypto.randomUUID()
+    const priorHistoryChat = {
+      ...baseChat(),
+      items: [
+        {
+          position: 1,
+          from: 'person' as const,
+          text: 'Ship PR #42',
+          tools: [],
+          createdAt: '2026-12-28T09:00:00Z',
+        },
+        {
+          position: 2,
+          from: 'coordinator' as const,
+          text: `Dispatched [[issue:${oldIssueId}]] and [[run:${oldRunId}]]`,
+          tools: ['dispatch_run'],
+          threads: [oldRunId],
+          createdAt: '2026-12-28T09:01:00Z',
+        },
+        {
+          position: 3,
+          from: 'person' as const,
+          text: 'What shortcut switches dark mode?',
+          tools: [],
+          createdAt: '2026-12-28T10:00:00Z',
+        },
+      ],
+      sources: {
+        [oldRunId]: { kind: 'run' as const, name: 'Old dispatched run' },
+        [oldIssueId]: { kind: 'issue' as const, title: 'Old cited task' },
+      },
+    }
+
+    expect(
+      projectBotDispatchedWork({
+        ...priorHistoryChat,
+        factoryFlow: { stage: 'triage', stages: ['triage'], workStatus: 'working' },
+      }),
+    ).toBeNull()
+
+    expect(
+      projectBotDispatchedWork({
+        ...priorHistoryChat,
+        factoryFlow: { stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' },
+      }),
+    ).toBeNull()
   })
 })

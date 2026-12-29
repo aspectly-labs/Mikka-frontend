@@ -67,10 +67,9 @@ export function ConversationPanes({
 
   function toggleInspector() {
     if (narrow) {
-      setMobileOpen((prev) => {
-        if (prev) setSelectedWorkerStepId(null)
-        return !prev
-      })
+      const next = !mobileOpen
+      setMobileOpen(next)
+      if (!next) setSelectedWorkerStepId(null)
       return
     }
     const next = !desktopOpen

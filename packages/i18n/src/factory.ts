@@ -83,8 +83,6 @@ export const factory = {
   Fix: '修复',
   'Work steps · {{count, number}}': '工作步骤 · {{count, number}}',
   'Follow up or steer…': '补充说明或实时引导…',
-  'Message…': '输入消息…',
-  'Follow up': '补充引导',
   Steer: '引导',
   'Back to inspector': '返回检查器',
   'Step details': '步骤详情',

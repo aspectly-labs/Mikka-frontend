@@ -579,7 +579,7 @@ describe('Stripe client contract', () => {
           text: `Dispatched [[run:${runId}]]`,
           tools: ['dispatch_run'],
           threads: [runId],
-          line: { kind: 'runReport', issueId, runId },
+          line: { kind: 'runReport', issueId },
           createdAt: '2026-12-28T00:00:00Z',
         },
       ],
@@ -611,7 +611,6 @@ describe('Stripe client contract', () => {
     const loaded = await api.history(botId)
     expect(loaded.factoryFlow).toEqual(validChat.factoryFlow)
     expect(loaded.items[0].threads).toEqual([runId])
-    expect(loaded.items[0].line?.runId).toBe(runId)
     await expect(api.history(botId)).rejects.toThrow()
   })
 

@@ -379,7 +379,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
     )
   const { thread } = view
   const working = ACTIVE_THREAD_STATUSES.has(thread.status)
-  const canSteer = thread.replyAvailable || Boolean(thread.retryAvailable)
+  const canSteer = thread.replyAvailable
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <FactoryFlowBar
@@ -406,7 +406,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
         resolvedDiffView,
         working,
       )}
-      {thread.ownedByCurrentUser && (canSteer || working) ? (
+      {thread.ownedByCurrentUser && (thread.replyAvailable || thread.retryAvailable || working) ? (
         <Composer
           online={online}
           draft={draft}
@@ -418,11 +418,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
           welcome={false}
           working={working}
           allowSteer={canSteer}
-          placeholder={
-            working && canSteer
-              ? t('Follow up or steer…', { ns: 'factory' })
-              : t('Message…', { ns: 'factory' })
-          }
+          placeholder={working && canSteer ? t('Follow up or steer…', { ns: 'factory' }) : undefined}
           disabled={sending || stop.isPending || thread.stopping}
           stop={() => {
             reply.reset()

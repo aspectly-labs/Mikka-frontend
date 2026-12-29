@@ -1853,6 +1853,7 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, returns to I
   await expect(pane.locator('[data-slot="worker-step-artifacts"]')).toContainText('实现方案文档')
   const prLink = pane.locator('[data-slot="worker-step-pulls"] a')
   await expect(prLink).toHaveCount(1)
+  await expect(prLink).toHaveClass(/\bborder\b/)
   await expect(prLink).toHaveAttribute('href', 'https://github.com/aspectly-labs/Mikka-frontend/pull/64')
   await expect(pane).not.toContainText('Spoofed PR')
   await assertAccessibleAndNoOverflow(page)
@@ -1907,8 +1908,9 @@ test('Bot Chat renders compact Dispatched Work card with thread jump and tasks f
   const card = page.locator('[data-slot="bot-dispatched-work"]')
   await expect(card).toBeVisible()
   await expect(card).toContainText('实现实时引导与步骤检查')
-  await expect(card).toContainText('实现')
   await expect(card.locator('[data-slot="bot-dispatched-status"]')).toContainText('进行中')
+  await expect(card.locator('[data-slot="stage-pill"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toContainText('实现')
   await assertAccessibleAndNoOverflow(page)
 
   // Open work item jumps directly to thread:<THREAD_ID>

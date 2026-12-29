@@ -18,7 +18,7 @@ import { Composer, useComposerOnline, type Draft } from './Composer'
 import { useConversationPane } from './ConversationPanes'
 import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
-import { FactoryFlowBar, StagePill } from './FactoryFlow'
+import { FactoryFlowBar } from './FactoryFlow'
 import { projectBotDispatchedWork, projectWarpFactory, type BotDispatchedWork } from './FactoryProjection'
 import { SemanticPill } from './PlanningBadges'
 import { Icon, Notice, useIntentKey, type OpenView } from './controls'
@@ -291,7 +291,6 @@ function DispatchedWorkCard({ work, open }: { work: BotDispatchedWork; open?: Op
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <span className="font-medium text-foreground wrap-anywhere">{work.title}</span>
-          <StagePill stage={work.stage} current state={work.stageState} failed={work.failed} />
           <SemanticPill slot="bot-dispatched-status" label={work.statusLabel} tone={work.statusTone} />
         </div>
         {open && (

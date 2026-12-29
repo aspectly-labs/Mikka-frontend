@@ -182,6 +182,7 @@ function ThreadInspectorTabs({
   if (showingStep && selectedWorkerStepId && onCloseWorkerStep) {
     return (
       <WorkerStepPane
+        key={selectedWorkerStepId}
         scope={scope}
         history={history}
         stepId={selectedWorkerStepId}

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api, type Detail } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
 import { ArrowLeft, ExternalLink, FileText, GitPullRequest, Wrench } from 'lucide-react'
+import { Notice } from './controls'
 import { useThreadFactory } from './FactoryFlow'
 import {
   formatInboxTime,
@@ -93,7 +94,7 @@ function StepArtifactsSection({
                   target="_blank"
                   rel="noopener noreferrer"
                   data-variant="outline"
-                  className="btn text-xs"
+                  className="btn border text-xs"
                 >
                   <ExternalLink aria-hidden="true" />
                   <span className="truncate">{art.title}</span>
@@ -114,7 +115,7 @@ function StepArtifactsSection({
                 target="_blank"
                 rel="noopener noreferrer"
                 data-variant="outline"
-                className="btn text-xs"
+                className="btn border text-xs"
               >
                 <GitPullRequest aria-hidden="true" />
                 <span className="truncate">{pr.title}</span>
@@ -251,7 +252,11 @@ export function WorkerStepPane({
 }) {
   const { t, i18n } = useTranslation('factory')
   const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
-  const { factoryTaskId, serverFlow } = useThreadFactory(scope, history.thread, 'inspector')
+  const { factoryTaskId, serverFlow, flowError, refetchFlow } = useThreadFactory(
+    scope,
+    history.thread,
+    'inspector',
+  )
   const activityQuery = useQuery({
     queryKey: [scope, 'factoryActivity', factoryTaskId],
     queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
@@ -274,9 +279,11 @@ export function WorkerStepPane({
         <ArrowLeft aria-hidden="true" />
         <span>{t('Back to inspector')}</span>
       </Button>
-      {activityQuery.error ? (
-        <p className="text-xs text-muted-foreground">{t('Step unavailable')}</p>
-      ) : activityQuery.isPending ? (
+      {flowError ? (
+        <Notice error={flowError} retry={refetchFlow} />
+      ) : activityQuery.error ? (
+        <Notice error={activityQuery.error} retry={activityQuery.refetch} />
+      ) : activityQuery.isLoading ? (
         <p role="status" className="text-xs text-muted-foreground">
           {t('Loading activity…')}
         </p>
