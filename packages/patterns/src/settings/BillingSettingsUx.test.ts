@@ -25,7 +25,7 @@ vi.mock('react', async (load) => ({
   useRef: <T>(current: T) => ({ current }),
 }))
 
-import { parseUsdCapPoints, CreditLedgerTable } from './BillingOverageSection'
+import { parseUsdCapPoints, CreditLedgerTable, overageUpdate } from './BillingOverageSection'
 import {
   buildBotUsageRows,
   buildSpendCurveModel,
@@ -449,6 +449,32 @@ describe('Billing spend curve & projection math', () => {
     expect(formatSpendStatusText(overCap, i18n.getFixedT('en', 'settings'))).toBe(
       'Monthly cap $30.00 reached',
     )
+  })
+
+  it('keeps cap edits independent from consent to overage charges', () => {
+    const off = { enabled: false, revision: 7, monthlyCapPoints: null }
+    const on = { ...off, enabled: true, monthlyCapPoints: 3100 }
+    expect(overageUpdate(off, '12.50', 'save')).toEqual({
+      enabled: false,
+      monthlyCapPoints: 1250,
+      expectedRevision: 7,
+    })
+    expect(overageUpdate(off, '12.50', 'enable')).toEqual({
+      enabled: true,
+      monthlyCapPoints: 1250,
+      expectedRevision: 7,
+    })
+    expect(overageUpdate(on, '24', 'save')).toEqual({
+      enabled: true,
+      monthlyCapPoints: 2400,
+      expectedRevision: 7,
+    })
+    expect(overageUpdate(on, '', 'disable')).toEqual({
+      enabled: false,
+      monthlyCapPoints: 3100,
+      expectedRevision: 7,
+    })
+    expect(overageUpdate(off, '0', 'enable')).toBeNull()
   })
 
   it('validates overage cap USD input strictly', () => {

@@ -22,6 +22,21 @@ export function parseUsdCapPoints(raw: string): number | null {
   return Number.isSafeInteger(points) && points > 0 && points <= 100_000_000 ? points : null
 }
 
+type OverageAction = 'save' | 'enable' | 'disable'
+
+export function overageUpdate(
+  current: Pick<OveragePolicy, 'enabled' | 'revision' | 'monthlyCapPoints'>,
+  draft: string,
+  action: OverageAction,
+) {
+  const expectedRevision = current.revision
+  if (action === 'disable')
+    return { enabled: false, monthlyCapPoints: current.monthlyCapPoints, expectedRevision }
+  const monthlyCapPoints = parseUsdCapPoints(draft)
+  if (monthlyCapPoints === null) return null
+  return { enabled: action === 'enable' || current.enabled, monthlyCapPoints, expectedRevision }
+}
+
 export function BillingOverageCard({
   t,
   scope,
@@ -57,23 +72,15 @@ export function BillingOverageCard({
     },
   )
 
-  const submitCap = (enabled: boolean) => {
-    if (enabled) {
-      const parsed = parseUsdCapPoints(capDraft)
-      if (parsed === null) {
-        setValidationError(t('Enter a monthly overage cap above $0.'))
-        return
-      }
-      setValidationError('')
-      save.mutate({ enabled: true, monthlyCapPoints: parsed, expectedRevision: overage.revision })
+  const submitCap = (action: OverageAction) => {
+    if (!canEdit || disabled || save.isPending) return
+    const policy = overageUpdate(overage, capDraft, action)
+    if (!policy) {
+      setValidationError(t('Enter a monthly overage cap above $0.'))
       return
     }
     setValidationError('')
-    save.mutate({
-      enabled: false,
-      monthlyCapPoints: overage.monthlyCapPoints,
-      expectedRevision: overage.revision,
-    })
+    save.mutate(policy)
   }
 
   return (
@@ -98,7 +105,7 @@ export function BillingOverageCard({
                     spent: formatUsdCents(overage.spentOveragePoints),
                     remaining: formatUsdCents(overage.remainingOveragePoints),
                   })
-                : t('Overage off by default. Set a monthly cap to enable.')}
+                : t('Saving a cap leaves overage off until you enable it.')}
             </p>
           </div>
         </div>
@@ -106,7 +113,7 @@ export function BillingOverageCard({
           <Button
             variant="outline"
             disabled={disabled || save.isPending}
-            onClick={() => submitCap(!overage.enabled)}
+            onClick={() => submitCap(overage.enabled ? 'disable' : 'enable')}
           >
             {overage.enabled ? t('Disable overage') : t('Enable overage')}
           </Button>
@@ -123,7 +130,7 @@ export function BillingOverageCard({
             setDraftState({ rev: overage.revision, value: next })
             setValidationError('')
           }}
-          onSubmit={() => submitCap(true)}
+          onSubmit={() => submitCap('save')}
         />
       )}
       {validationError && (
@@ -163,6 +170,7 @@ function OverageCapForm({
         {t('Monthly overage cap (USD)')}
         <Input
           name="monthlyCapUsd"
+          disabled={disabled}
           maxLength={12}
           placeholder="20.00"
           aria-describedby={errorId}

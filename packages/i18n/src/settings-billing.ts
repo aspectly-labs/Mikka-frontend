@@ -27,7 +27,8 @@ export const settingsBilling = {
   '$0 model charge on Mikka': '模型不消耗 Mikka 余额',
   'No usage recorded for this month': '该月份暂无用量记录',
   'Overage protection': '超额用量保护',
-  'Overage off by default. Set a monthly cap to enable.': '默认关闭超额计费，启用需设置月度上限。',
+  'Saving a cap leaves overage off until you enable it.':
+    '保存上限后，超额计费仍保持关闭。需要时可单独启用。',
   'Overage off': '已关闭超额',
   'Overage on · Cap {{cap}}': '已开启超额 · 上限 {{cap}}',
   '{{spent}} overage used · {{remaining}} left': '已用超额 {{spent}} · 剩余 {{remaining}}',
