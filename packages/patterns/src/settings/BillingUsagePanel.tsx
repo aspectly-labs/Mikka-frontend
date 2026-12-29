@@ -368,7 +368,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
       <CardList>
         <Row
           title={t('Pass-through pricing')}
-          meta={t('1:1 plan credits. Models and machines billed at list price.')}
+          meta={t('1:1 plan credits. List prices apply to billable model and cloud machine usage.')}
         >
           <Button
             variant="outline"

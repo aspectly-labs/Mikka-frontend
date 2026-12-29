@@ -11,6 +11,7 @@ import {
   formatShortMonthDay,
   formatUsdCents,
   roundCoord,
+  spendDayX,
   type SpendCurveModel,
   type SpendCurvePoint,
 } from './billingMath'
@@ -59,7 +60,7 @@ function SpendHoverTooltip({
       <circle cx={point.x} cy={point.y} r={3.5} className="billing-curve-hover-dot" />
       <rect x={tipX} y={tipY} width={tipW} height={tipH} rx={7} className="billing-curve-tip-box" />
       <text x={tipX + 9} y={tipY + 15} className="billing-curve-tip-title">
-        {dateLabel}
+        {point.projected || hasDailySeries ? dateLabel : t('Through {{date}}', { date: dateLabel })}
       </text>
       <text x={tipX + 9} y={tipY + 30} className="billing-curve-tip-sub">
         {valueLabel}
@@ -82,9 +83,8 @@ export function BillingSpendCurve({
   onHoverDay: (day: number | null) => void
 }) {
   const gradId = 'spend-fill-' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  const bandWidth = model.daysInMonth > 0 ? roundCoord(CHART_WIDTH / model.daysInMonth) : CHART_WIDTH
-  const activePoint =
-    activeDay !== null ? model.points[Math.min(Math.max(activeDay - 1, 0), model.points.length - 1)] : null
+  const bandWidth = CHART_WIDTH / (model.daysInMonth - 1)
+  const activePoint = model.points.find((pt) => pt.day === activeDay)
 
   return (
     <div data-slot="billing-spend-curve" data-tone={model.tone}>
@@ -99,7 +99,6 @@ export function BillingSpendCurve({
         )}
         viewBox="0 0 640 168"
         className="billing-curve-svg"
-        onMouseLeave={() => onHoverDay(null)}
       >
         <defs>
           <linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1">
@@ -143,11 +142,15 @@ export function BillingSpendCurve({
           </>
         )}
         {model.tickDays.map((day, idx) => {
-          const pt = model.points[day - 1]
-          if (!pt) return null
           const anchor = idx === 0 ? 'start' : idx === model.tickDays.length - 1 ? 'end' : 'middle'
           return (
-            <text key={day} x={pt.x} y={162} textAnchor={anchor} className="billing-curve-tick">
+            <text
+              key={day}
+              x={spendDayX(day, model.daysInMonth)}
+              y={162}
+              textAnchor={anchor}
+              className="billing-curve-tick"
+            >
               {formatShortMonthDay(model.month, day, locale)}
             </text>
           )
@@ -167,10 +170,11 @@ export function BillingSpendCurve({
             key={pt.day}
             x={roundCoord(Math.max(CHART_LEFT, pt.x - bandWidth / 2))}
             y={CHART_TOP}
-            width={bandWidth}
+            width={roundCoord(pt.day === 1 || pt.day === model.daysInMonth ? bandWidth / 2 : bandWidth)}
             height={CHART_HEIGHT}
             className="billing-curve-hit"
             onMouseEnter={() => onHoverDay(pt.day)}
+            onMouseLeave={() => onHoverDay(null)}
           />
         ))}
       </svg>
@@ -195,17 +199,17 @@ export function BillingDayControls({
 }) {
   const prevRef = useRef<HTMLButtonElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
+  const firstDay = model.points[0].day
   const defaultDay = model.todayDay > 0 ? model.todayDay : model.daysInMonth
   const activeDay = hoveredDay ?? selectedDay
-  const stepperDay = activeDay ?? defaultDay
-  const activePoint =
-    activeDay !== null ? model.points[Math.min(Math.max(activeDay - 1, 0), model.points.length - 1)] : null
+  const activePoint = model.points.find((pt) => pt.day === activeDay)
+  const stepperDay = activePoint?.day ?? defaultDay
 
   const selectDay = (day: number) => {
-    const next = Math.min(Math.max(day, 1), model.daysInMonth)
+    const next = Math.min(Math.max(day, firstDay), model.daysInMonth)
     onSelectDay(next)
-    if (model.daysInMonth > 1) {
-      if (next <= 1 && document.activeElement === prevRef.current) nextRef.current?.focus()
+    if (model.points.length > 1) {
+      if (next <= firstDay && document.activeElement === prevRef.current) nextRef.current?.focus()
       else if (next >= model.daysInMonth && document.activeElement === nextRef.current)
         prevRef.current?.focus()
     }
@@ -219,7 +223,7 @@ export function BillingDayControls({
       selectDay(stepperDay + 1)
     } else if (event.key === 'Home') {
       event.preventDefault()
-      selectDay(1)
+      selectDay(firstDay)
     } else if (event.key === 'End') {
       event.preventDefault()
       selectDay(model.daysInMonth)
@@ -228,22 +232,23 @@ export function BillingDayControls({
       onSelectDay(null)
     }
   }
-  const readout = activePoint
-    ? activePoint.projected
-      ? formatShortMonthDay(model.month, activePoint.day, locale) +
-        ' · ' +
-        t('Projected · {{amount}}', { amount: formatUsdCents(activePoint.points) })
-      : t('{{date}} · {{amount}}', {
-          date: formatShortMonthDay(model.month, activePoint.day, locale),
-          amount: formatUsdCents(model.hasDailySeries ? activePoint.dailyPoints : activePoint.points),
-        })
-    : model.todayDay > 0
-      ? t('{{start}} – {{end}} · {{total}}', {
-          start: formatShortMonthDay(model.month, 1, locale),
-          end: formatShortMonthDay(model.month, model.todayDay, locale),
-          total: formatUsdCents(model.spentPoints),
-        })
-      : formatUsdCents(0)
+  const readout =
+    activePoint && (activePoint.projected || model.hasDailySeries)
+      ? activePoint.projected
+        ? formatShortMonthDay(model.month, activePoint.day, locale) +
+          ' · ' +
+          t('Projected · {{amount}}', { amount: formatUsdCents(activePoint.points) })
+        : t('{{date}} · {{amount}}', {
+            date: formatShortMonthDay(model.month, activePoint.day, locale),
+            amount: formatUsdCents(activePoint.dailyPoints),
+          })
+      : model.todayDay > 0
+        ? t('{{start}} – {{end}} · {{total}}', {
+            start: formatShortMonthDay(model.month, 1, locale),
+            end: formatShortMonthDay(model.month, model.todayDay, locale),
+            total: formatUsdCents(model.spentPoints),
+          })
+        : formatUsdCents(0)
 
   return (
     <div
@@ -265,7 +270,7 @@ export function BillingDayControls({
             ref={prevRef}
             variant="icon"
             aria-label={t('Previous day')}
-            disabled={stepperDay <= 1}
+            disabled={stepperDay <= firstDay}
             onKeyDown={onStepKeyDown}
             onClick={() => selectDay(stepperDay - 1)}
           >

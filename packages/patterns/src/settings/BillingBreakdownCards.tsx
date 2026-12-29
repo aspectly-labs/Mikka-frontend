@@ -3,7 +3,7 @@ import { CardList, StatusPill, type SettingsT } from './shared'
 
 function breakdownLabel(kind: BreakdownKind, t: SettingsT) {
   if (kind === 'model') return t('Model usage')
-  if (kind === 'machine') return t('E2B cloud sandbox')
+  if (kind === 'machine') return t('Runtime')
   return t('Connected subscriptions')
 }
 
@@ -30,10 +30,7 @@ export function UsageBreakdownBar({ breakdown, t }: { breakdown: UsageBreakdownM
 
   return (
     <div data-slot="usage-breakdown" className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-foreground">{t('Usage breakdown by source')}</span>
-        <span className="text-xs text-muted-foreground">{t('Billed at provider list price')}</span>
-      </div>
+      <span className="text-xs font-medium text-foreground">{t('Usage breakdown by source')}</span>
       <svg
         aria-hidden="true"
         viewBox="0 0 100 8"
@@ -64,8 +61,8 @@ export function UsageBreakdownBar({ breakdown, t }: { breakdown: UsageBreakdownM
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span aria-hidden="true" data-tone={breakdownTone(seg.kind)} className="billing-swatch" />
               <span className="font-medium text-foreground">{breakdownLabel(seg.kind, t)}</span>
-              {seg.zeroModelCharge && (
-                <StatusPill tone="success">{t('$0 model · machine billed')}</StatusPill>
+              {seg.zeroModelCharge && (seg.runs > 0 || seg.seconds > 0) && (
+                <StatusPill tone="success">{t('$0 model charge on Mikka')}</StatusPill>
               )}
             </div>
             <div className="flex items-center gap-3 tabular-nums text-muted-foreground">

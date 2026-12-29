@@ -19,6 +19,12 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 
+vi.mock('react', async (load) => ({
+  ...(await load<typeof import('react')>()),
+  useId: () => 'billing-test',
+  useRef: <T>(current: T) => ({ current }),
+}))
+
 import { parseUsdCapPoints, CreditLedgerTable } from './BillingOverageSection'
 import {
   buildBotUsageRows,
@@ -32,7 +38,7 @@ import {
 } from './billingMath'
 import { Button, DropdownMenu } from '@mikka/ui'
 import { BotUsageList, UsageBreakdownBar } from './BillingBreakdownCards'
-import { BillingDailyBars, spendTipBounds } from './BillingUsageChart'
+import { BillingDailyBars, BillingDayControls, BillingSpendCurve, spendTipBounds } from './BillingUsageChart'
 import { formatAttributionTitle, formatSpendStatusText } from './BillingUsagePanel'
 import { IntegrationCard, renderGitHubCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
 import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
@@ -161,7 +167,7 @@ afterAll(async () => {
 })
 
 describe('Billing spend curve & projection math', () => {
-  it('computes calm mid-month cumulative curve, linear projection, and SVG bounds', () => {
+  it('keeps the current balance and projection without inventing a historical spend curve', () => {
     const model = buildSpendCurveModel({
       billing: BASE_BILLING,
       month: '2026-12',
@@ -174,13 +180,90 @@ describe('Billing spend curve & projection math', () => {
     expect(model.effectiveCapPoints).toBe(2000)
     expect(model.projectedMonthEndPoints).toBe(Math.round((500 / 15) * 31))
     expect(model.tone).toBe('calm')
-    expect(model.actualPath.startsWith('M ')).toBe(true)
-    expect(model.actualPath).toContain(' C ')
-    expect(model.actualAreaPath.endsWith(' Z')).toBe(true)
+    expect(model.actualPath).toBe('')
+    expect(model.actualAreaPath).toBe('')
+    expect(model.todayPoint).toMatchObject({ day: 15, points: 500, projected: false })
+    expect(model.points.filter((pt) => !pt.projected)).toEqual([model.todayPoint])
     expect(model.projectedPath).toMatch(/^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/)
     expect(model.capLineY).not.toBeNull()
     expect(model.tickDays[0]).toBe(1)
     expect(model.tickDays.at(-1)).toBe(31)
+    expect(model.points).toHaveLength(17)
+    expect(model.points[1]).toMatchObject({ day: 16, points: 533, projected: true })
+    expect(model.points.at(-1)).toMatchObject({ day: 31, points: 1033, projected: true })
+    expect(model.hasDailySeries).toBe(false)
+    expect(model.maxDailyPoints).toBe(0)
+    expect(model.points.every((pt) => pt.dailyPoints === 0)).toBe(true)
+    const t = i18n.getFixedT('en', 'settings')
+    expect(BillingDailyBars({ model, t, activeDay: null, onHoverDay: vi.fn() })).toBeNull()
+    expect(formatSpendStatusText(model, t)).toBe('On track for $10.33 by month end')
+  })
+
+  it('limits hover and keyboard readouts to the month-to-date total and forecast when daily rows are empty', () => {
+    const model = buildSpendCurveModel({
+      billing: BASE_BILLING,
+      billingUsage: {
+        month: '2026-12',
+        costMicroUsd: 6_000_000,
+        reservedMicroUsd: 0,
+        unknownCalls: 0,
+        daily: [],
+      },
+      now: new Date('2026-12-15T12:00:00Z'),
+    })
+    const t = i18n.getFixedT('en', 'settings')
+    const common = { model, t, locale: 'en' }
+    const onHoverDay = vi.fn()
+    const chart = BillingSpendCurve({ ...common, activeDay: 14, onHoverDay })
+    expect(collectStrings(chart)).toEqual(expect.arrayContaining(['Dec 1', 'Dec 31']))
+    walkElements(chart, ({ props }) => {
+      expect(props?.point).toBeUndefined()
+      if (typeof props?.onMouseEnter === 'function') props.onMouseEnter()
+    })
+    expect(onHoverDay.mock.calls.flat()).toEqual(Array.from({ length: 17 }, (_, i) => 15 + i))
+    const onSelectDay = vi.fn()
+    const controls = (selectedDay: number | null) =>
+      BillingDayControls({ ...common, hoveredDay: null, selectedDay, onSelectDay })
+    for (const day of [null, 14, 15]) {
+      const tree = controls(day)
+      expect(collectStrings(tree)).toContain('Dec 1 – Dec 15 · $6.00')
+      const disabled: unknown[] = []
+      walkElements(tree, ({ type, props }) => {
+        if (type === Button) disabled.push(props?.disabled)
+      })
+      expect(disabled).toEqual([true, false])
+    }
+    expect(collectStrings(controls(16))).toContain('Dec 16 · Projected · $6.40')
+    expect(collectStrings(controls(31))).toContain('Dec 31 · Projected · $12.40')
+    vi.stubGlobal('document', { activeElement: null })
+    try {
+      walkElements(controls(15), ({ props }) => {
+        if (props?.['aria-label'] !== 'Next day' || typeof props.onKeyDown !== 'function') return
+        for (const key of ['ArrowLeft', 'Home', 'ArrowRight', 'End', 'Escape']) {
+          props.onKeyDown({ key, preventDefault: vi.fn() })
+        }
+      })
+      expect(onSelectDay.mock.calls.flat()).toEqual([15, 15, 16, 31, null])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('preserves curve and tooltip bounds across the full month for real daily data', () => {
+    const model = buildSpendCurveModel({
+      billing: BASE_BILLING,
+      billingUsage: {
+        month: '2026-12',
+        costMicroUsd: 5_000_000,
+        reservedMicroUsd: 0,
+        unknownCalls: 0,
+        daily: [{ date: '2026-12-05', costMicroUsd: 5_000_000, reservedMicroUsd: 0, unknownCalls: 0 }],
+      },
+      now: new Date('2026-12-15T12:00:00Z'),
+    })
+    expect(model.actualPath.startsWith('M ')).toBe(true)
+    expect(model.actualPath).toContain(' C ')
+    expect(model.actualAreaPath.endsWith(' Z')).toBe(true)
     expect(model.points).toHaveLength(31)
     for (const pt of model.points) {
       expect(pt.x).toBeGreaterThanOrEqual(CHART_LEFT)
@@ -196,12 +279,6 @@ describe('Billing spend curve & projection math', () => {
         expect(p.y < tip.y || p.y > tip.y + tip.height).toBe(true)
       }
     }
-    expect(model.hasDailySeries).toBe(false)
-    expect(model.maxDailyPoints).toBe(0)
-    expect(model.points.every((pt) => pt.dailyPoints === 0)).toBe(true)
-    const t = i18n.getFixedT('en', 'settings')
-    expect(BillingDailyBars({ model, t, activeDay: null, onHoverDay: vi.fn() })).toBeNull()
-    expect(formatSpendStatusText(model, t)).toBe('On track for $10.33 by month end')
   })
 
   it('accumulates real backend daily microUSD rows accurately and rejects mismatched-month daily rows', () => {
@@ -237,6 +314,15 @@ describe('Billing spend curve & projection math', () => {
     expect(model.projectedMonthEndPoints).toBe(Math.round((900 / 10) * 31))
     expect(model.tone).toBe('attention')
     expect(BillingDailyBars({ model, t, activeDay: 3, onHoverDay: vi.fn() })).not.toBeNull()
+    const controls = BillingDayControls({
+      model,
+      t,
+      locale: 'en',
+      hoveredDay: 3,
+      selectedDay: null,
+      onSelectDay: vi.fn(),
+    })
+    expect(collectStrings(controls)).toContain('Dec 3 · $3.00')
 
     const mismatched = buildSpendCurveModel({
       billing: BASE_BILLING,
@@ -245,6 +331,7 @@ describe('Billing spend curve & projection math', () => {
       now: new Date('2026-12-10T18:00:00Z'),
     })
     expect(mismatched.hasDailySeries).toBe(false)
+    expect(mismatched.points[0]).toMatchObject({ day: 10, points: 500 })
     expect(mismatched.maxDailyPoints).toBe(0)
     expect(mismatched.points.every((pt) => pt.dailyPoints === 0)).toBe(true)
     expect(BillingDailyBars({ model: mismatched, t, activeDay: null, onHoverDay: vi.fn() })).toBeNull()
@@ -285,6 +372,7 @@ describe('Billing spend curve & projection math', () => {
     expect(pastModel.daysInMonth).toBe(30)
     expect(pastModel.todayDay).toBe(30)
     expect(pastModel.projectedPath).toBeNull()
+    expect(pastModel.points).toEqual([pastModel.todayPoint])
 
     const freeModel = buildSpendCurveModel({
       billing: { ...BASE_BILLING, entitlementPlan: 'free', planPoints: 0, planPointsLimit: null },
@@ -375,6 +463,38 @@ describe('Billing spend curve & projection math', () => {
 })
 
 describe('Stacked usage breakdown math', () => {
+  it.each(['local_device', 'cloudflare_sponsored', 'e2b'] as const)(
+    'labels %s as runtime and does not infer provider or charges from the runtime lane',
+    (kind) => {
+      const account = {
+        id: 'runtime',
+        lane: 'runtime' as const,
+        kind,
+        ownerName: 'Alex',
+        runs: 3,
+        seconds: 120,
+        chargedByMikka: false as const,
+      }
+      const breakdown = buildUsageBreakdown({
+        workspaceUsage: {
+          ...SAMPLE_USAGE,
+          totals: { threads: 3, seconds: 120 },
+          executionAccounts: [account],
+        },
+      })
+      expect(breakdown.segments.find((s) => s.kind === 'machine')).toMatchObject({
+        percent: 100,
+        costPoints: null,
+      })
+      const labels = (locale: string) =>
+        collectStrings(UsageBreakdownBar({ breakdown, t: i18n.getFixedT(locale, 'settings') }))
+      expect(labels('en')).toContain('Runtime')
+      expect(labels('en').join(' ')).not.toMatch(/E2B|list price|machine billed|\$0/)
+      expect(labels('zh-CN')).toContain('运行时')
+      expect(labels('zh-CN').join(' ')).not.toMatch(/E2B|官方原价|仅计云端机器|\$0/)
+    },
+  )
+
   it('returns empty basis when no usage exists', () => {
     const empty = buildUsageBreakdown({
       workspaceUsage: { month: '2026-12', scope: 'workspace', totals: { threads: 0, seconds: 0 }, bots: [] },
@@ -768,7 +888,8 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     const breakdownTree = UsageBreakdownBar({ breakdown, t })
     const breakdownStrings = collectStrings(breakdownTree)
     expect(breakdownStrings).toContain('Connected subscriptions')
-    expect(breakdownStrings).toContain('$0 model · machine billed')
+    expect(breakdownStrings).toContain('$0 model charge on Mikka')
+    expect(breakdownStrings).not.toContain('$0 model · machine billed')
     expect(breakdownStrings).not.toContain('Connected subscriptions ($0 model)')
 
     const trees = [

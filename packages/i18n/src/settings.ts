@@ -158,8 +158,8 @@ export const settings = {
   'Add USD {{amount}}': '充值 USD {{amount}}',
   'Prices in USD. Final total shown at checkout.': '价格以美元计，实际席位、优惠及税费以结算页面为准。',
   'Pass-through pricing': '按成本透明计费',
-  '1:1 plan credits. Models and machines billed at list price.':
-    '套餐包含等值可用额度，模型与云端机器均按官方原价结算',
+  '1:1 plan credits. List prices apply to billable model and cloud machine usage.':
+    '套餐包含等值可用额度，需付费的模型与云端机器用量按官方原价结算',
   'Refresh billing': '刷新账单',
   'Manage billing and invoices': '管理账单与发票',
   'Billing requires workspace admin access': '账单管理仅限工作区管理员查看',

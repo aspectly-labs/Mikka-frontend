@@ -78,6 +78,8 @@ const BOT_TONES: readonly BotUsageTone[] = ['working', 'attention', 'success', '
 export const formatUsdCents = (points: number) => '$' + (Math.max(0, points) / 100).toFixed(2)
 export const pad2 = (value: number) => String(value).padStart(2, '0')
 export const roundCoord = (value: number) => Math.round(value * 10) / 10
+export const spendDayX = (day: number, daysInMonth: number) =>
+  roundCoord(CHART_LEFT + ((day - 1) / (daysInMonth - 1)) * CHART_WIDTH)
 
 export function formatShortMonthDay(month: string, day: number, locale: string) {
   const match = /^(\d{4})-(\d{2})$/.exec(month)
@@ -99,39 +101,25 @@ function parseMonth(raw: string | undefined, now: Date) {
   return { month, daysInMonth, todayDay }
 }
 
-function buildDailySeries(
-  month: string,
-  todayDay: number,
-  spentPoints: number,
-  billingUsage: BillingUsageSummary | undefined,
-): { cumulative: number[]; daily: number[]; hasDailySeries: boolean } {
-  const dailyRows = billingUsage?.daily
-  const hasDailySeries = Boolean(dailyRows && dailyRows.length > 0 && billingUsage?.month === month)
-  if (todayDay <= 0) return { cumulative: [], daily: [], hasDailySeries }
-  if (hasDailySeries && dailyRows) {
-    const byDate = new Map(dailyRows.map((row) => [row.date, Math.max(0, row.costMicroUsd)]))
-    const cumulative: number[] = []
-    const daily: number[] = []
-    let runningMicro = 0
-    for (let day = 1; day <= todayDay; day++) {
-      runningMicro += byDate.get(month + '-' + pad2(day)) ?? 0
-      const prev = cumulative.at(-1) ?? 0
-      const next = Math.round(runningMicro / 10_000)
-      cumulative.push(next)
-      daily.push(Math.max(0, next - prev))
-    }
-    return { cumulative, daily, hasDailySeries: true }
+function buildDailySeries(month: string, todayDay: number, dailyRows: BillingUsageSummary['daily']) {
+  const cumulative: number[] = []
+  const daily: number[] = []
+  if (!dailyRows?.length) return { cumulative, daily }
+  const byDate = new Map(dailyRows.map((row) => [row.date, Math.max(0, row.costMicroUsd)]))
+  let runningMicro = 0
+  for (let day = 1; day <= todayDay; day++) {
+    runningMicro += byDate.get(month + '-' + pad2(day)) ?? 0
+    const prev = cumulative.at(-1) ?? 0
+    const next = Math.round(runningMicro / 10_000)
+    cumulative.push(next)
+    daily.push(Math.max(0, next - prev))
   }
-  const cumulative = Array.from({ length: todayDay }, (_, i) =>
-    todayDay === 1 ? spentPoints : Math.round((spentPoints * (i + 1)) / todayDay),
-  )
-  return { cumulative, daily: [], hasDailySeries: false }
+  return { cumulative, daily }
 }
 
 function buildSmoothPath(pts: readonly SpendCurvePoint[]): string {
   const n = pts.length
-  if (n === 0) return ''
-  if (n === 1) return 'M ' + pts[0].x + ' ' + pts[0].y
+  if (n < 2) return ''
   if (n === 2) return 'M ' + pts[0].x + ' ' + pts[0].y + ' L ' + pts[1].x + ' ' + pts[1].y
 
   const slopes: number[] = []
@@ -203,15 +191,10 @@ export function buildSpendCurveModel(input: {
   const planRemaining = Math.max(0, input.billing.planPoints ?? 0)
   const includedUsed = planLimitPoints > 0 ? Math.max(0, planLimitPoints - planRemaining) : 0
   const overageSpent = Math.max(0, input.billing.overage?.spentOveragePoints ?? 0)
-  const meteredFromSummary =
-    input.billingUsage && input.billingUsage.month === month
-      ? Math.round(Math.max(0, input.billingUsage.costMicroUsd) / 10_000)
-      : null
-  const {
-    cumulative: dailyActual,
-    daily: dailyDeltas,
-    hasDailySeries,
-  } = buildDailySeries(month, todayDay, meteredFromSummary ?? includedUsed + overageSpent, input.billingUsage)
+  const summary = input.billingUsage?.month === month ? input.billingUsage : undefined
+  const meteredFromSummary = summary ? Math.round(Math.max(0, summary.costMicroUsd) / 10_000) : null
+  const { cumulative: dailyActual, daily: dailyDeltas } = buildDailySeries(month, todayDay, summary?.daily)
+  const hasDailySeries = dailyActual.length > 0
   const spentPoints = dailyActual.at(-1) ?? meteredFromSummary ?? includedUsed + overageSpent
   const overageCapPoints =
     input.billing.overage?.enabled && input.billing.overage.monthlyCapPoints
@@ -225,26 +208,25 @@ export function buildSpendCurveModel(input: {
   const yMaxPoints = Math.round(
     Math.max(spentPoints, projectedMonthEndPoints, effectiveCapPoints ?? 0, 100) * 1.08,
   )
-  const xFor = (day: number) =>
-    daysInMonth <= 1 ? CHART_LEFT : roundCoord(CHART_LEFT + ((day - 1) / (daysInMonth - 1)) * CHART_WIDTH)
   const yFor = (pts: number) =>
     roundCoord(CHART_BOTTOM - (Math.min(Math.max(pts, 0), yMaxPoints) / yMaxPoints) * CHART_HEIGHT)
 
   const points: SpendCurvePoint[] = []
-  for (let day = 1; day <= daysInMonth; day++) {
+  // A monthly total only establishes spend through today. Earlier dates require daily records.
+  const firstDay = hasDailySeries ? 1 : Math.max(todayDay, 1)
+  for (let day = firstDay; day <= daysInMonth; day++) {
     const projected = day > todayDay
     const pts = !projected
-      ? (dailyActual[day - 1] ?? 0)
+      ? (dailyActual[day - 1] ?? spentPoints)
       : todayDay > 0
         ? Math.round((spentPoints / todayDay) * day)
         : 0
-    const dailyPoints = !projected && hasDailySeries ? (dailyDeltas[day - 1] ?? 0) : 0
     points.push({
       day,
       date: month + '-' + pad2(day),
       points: pts,
-      dailyPoints,
-      x: xFor(day),
+      dailyPoints: dailyDeltas[day - 1] ?? 0,
+      x: spendDayX(day, daysInMonth),
       y: yFor(pts),
       projected,
     })
@@ -252,20 +234,19 @@ export function buildSpendCurveModel(input: {
 
   const actualPts = points.filter((p) => !p.projected)
   const actualPath = buildSmoothPath(actualPts)
-  const actualAreaPath =
-    actualPts.length > 0
-      ? actualPath +
-        ' L ' +
-        actualPts.at(-1)!.x +
-        ' ' +
-        CHART_BOTTOM +
-        ' L ' +
-        actualPts[0].x +
-        ' ' +
-        CHART_BOTTOM +
-        ' Z'
-      : ''
-  const todayPoint = todayDay > 0 ? (points[todayDay - 1] ?? null) : null
+  const actualAreaPath = actualPath
+    ? actualPath +
+      ' L ' +
+      actualPts.at(-1)!.x +
+      ' ' +
+      CHART_BOTTOM +
+      ' L ' +
+      actualPts[0].x +
+      ' ' +
+      CHART_BOTTOM +
+      ' Z'
+    : ''
+  const todayPoint = actualPts.at(-1) ?? null
   const lastPoint = points.at(-1) ?? null
   const projectedPath =
     todayPoint && lastPoint && todayDay < daysInMonth
