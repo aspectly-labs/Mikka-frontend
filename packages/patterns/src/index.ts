@@ -18,3 +18,33 @@ export {
   computeProgressFraction,
   type FeedbackTone,
 } from './FeedbackPatterns'
+export { CodeBlock, type CodeBlockProps } from './CodeBlock'
+export { AgentBrandMark, type AgentBrandMarkProps, type ProviderBrand } from './ProviderMark'
+export { MessageActions, type MessageActionsProps } from './MessageActions'
+export {
+  ThinkingLoader,
+  ThinkingState,
+  type ThinkingLoaderProps,
+  type ThinkingPhase,
+  type ThinkingSource,
+  type ThinkingStateProps,
+  type ThinkingStep,
+  type ThinkingStepKind,
+} from './ThinkingLoader'
+export {
+  ToolCallCard,
+  ToolCallGroup,
+  type ToolCallCardProps,
+  type ToolCallGroupProps,
+  type ToolCallItem,
+  type ToolCallStatus,
+} from './ToolCallCard'
+export {
+  DecisionCard,
+  toDecisionPrompt,
+  type DecisionCardProps,
+  type DecisionKind,
+  type DecisionOption,
+  type DecisionPrompt,
+} from './DecisionCard'
+export { AgentSteeringBar, type AgentSteeringBarProps, type QueuedSteeringItem } from './AgentSteeringBar'

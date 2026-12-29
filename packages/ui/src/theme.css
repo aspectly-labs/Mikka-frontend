@@ -66,6 +66,11 @@
   --thumb-shadow: 0 1px 2px oklch(0 0 0 / 18%), 0 0 0 0.5px oklch(0 0 0 / 4%);
   --hairline-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 8%);
   --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+  --brand-claude: oklch(0.62 0.14 38);
+  --brand-gemini: oklch(0.56 0.13 288);
+  --code-str: oklch(0.49 0.11 178);
+  --code-kw: oklch(0.48 0.19 302);
+  --code-num: oklch(0.5 0.13 58);
   --mikka-chat-font: 'Inter Variable', 'PingFang SC', system-ui, sans-serif;
 }
 :root[data-chat-font='sans'] {
@@ -131,6 +136,11 @@
   --popover-shadow: 0 0 0 0.5px oklch(1 0 0 / 14%), 0 12px 32px -8px oklch(0 0 0 / 60%);
   --thumb-shadow: 0 1px 2px oklch(0 0 0 / 35%), 0 0 0 0.5px oklch(0 0 0 / 12%);
   --hairline-shadow: inset 0 0 0 0.5px oklch(1 0 0 / 10%);
+  --brand-claude: oklch(0.73 0.13 40);
+  --brand-gemini: oklch(0.75 0.12 288);
+  --code-str: oklch(0.76 0.11 178);
+  --code-kw: oklch(0.78 0.12 302);
+  --code-num: oklch(0.77 0.13 58);
 }
 @theme inline {
   --color-*: initial;
@@ -177,6 +187,16 @@
   --color-skeleton-sheen: var(--skeleton-sheen);
   --shadow-control: var(--control-shadow);
   --shadow-hairline: var(--hairline-shadow);
+  --color-brand-claude: var(--brand-claude);
+  --color-brand-gemini: var(--brand-gemini);
+  --color-code-com: var(--muted-foreground);
+  --color-code-str: var(--code-str);
+  --color-code-kw: var(--code-kw);
+  --color-code-num: var(--code-num);
+  --color-code-lit: var(--code-num);
+  --color-code-fn: var(--status-working);
+  --color-code-key: var(--foreground);
+  --color-code-var: var(--status-working);
   --radius-lg: var(--radius);
 }
 @layer base {
