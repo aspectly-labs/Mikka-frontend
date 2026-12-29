@@ -48,6 +48,7 @@ function WorkspaceLinks({
   route?: OpenView
   pulls: boolean
 }) {
+  const { t } = useTranslation('shell')
   const rowOpen = pulls && route ? route : open
   const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
   const { query: list } = useDirectory(scope, filters)
@@ -58,16 +59,18 @@ function WorkspaceLinks({
     <section className="flex flex-col gap-1">
       <Button variant="row" onClick={() => open(pulls ? 'pulls' : 'threads')}>
         {pulls ? <GitPullRequest aria-hidden="true" /> : <MessagesSquare aria-hidden="true" />}
-        <span className="min-w-0 flex-1 truncate font-medium">{pulls ? '开放的 PR' : '等待回应'}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">
+          {pulls ? t('Open PRs') : t('Waiting for a reply')}
+        </span>
         <span className="text-muted-foreground">
           <ChevronRight aria-hidden="true" />
         </span>
       </Button>
       <Notice error={list.error} retry={list.refetch} />
-      {list.isPending && <p role="status">加载中…</p>}
+      {list.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
       {list.isSuccess && !rows.length && !list.hasNextPage && (
         <p className="pl-9 pt-1 pb-2 text-xs text-muted-foreground">
-          {pulls ? '暂无开放的 PR' : '暂无线程等待回应'}
+          {pulls ? t('No open PRs') : t('No threads waiting for a reply')}
         </p>
       )}
       {list.isSuccess &&
@@ -80,7 +83,7 @@ function WorkspaceLinks({
         ))}
       {list.hasNextPage && rows.length < 4 && (
         <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-          加载更多
+          {t('Load more')}
         </Button>
       )}
     </section>
@@ -88,23 +91,24 @@ function WorkspaceLinks({
 }
 
 function Results({ scope, search, open }: { scope: string; search: string; open: OpenView }) {
+  const { t } = useTranslation('shell')
   const { query: list, rows } = useDirectory(scope, { search, state: 'all', pullState: 'all' })
   return (
     <section className="flex flex-col gap-1">
       <Notice error={list.error} retry={list.refetch} />
-      {list.isPending && <p role="status">加载中…</p>}
+      {list.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
       {list.isSuccess && !rows.length && !list.hasNextPage && (
-        <p className="px-2 text-xs text-muted-foreground">未找到线程</p>
+        <p className="px-2 text-xs text-muted-foreground">{t('No threads found')}</p>
       )}
       {rows.map((row) => (
         <ThreadLink key={row.directoryId} item={row} open={open}>
           <MessagesSquare aria-hidden="true" />
-          <span className="truncate">{row.title || '工作线程'}</span>
+          <span className="truncate">{row.title || t('Work thread')}</span>
         </ThreadLink>
       ))}
       {list.hasNextPage && (
         <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-          加载更多
+          {t('Load more')}
         </Button>
       )}
     </section>
@@ -124,6 +128,7 @@ function BotSummarySection({
   env?: Environment
   chat: { error: unknown; data?: Chat }
 }) {
+  const { t } = useTranslation('shell')
   const artifacts = !chat.error && chat.data ? Object.values(chat.data.artifacts) : []
   return (
     <>
@@ -131,7 +136,7 @@ function BotSummarySection({
       <WorkspaceLinks scope={scope} open={open} route={route} pulls />
       {env && (
         <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-medium text-muted-foreground">工作环境</h3>
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Environment')}</h3>
           <div className="flex flex-col gap-1 rounded-lg border bg-card p-3">
             <p className="font-medium wrap-anywhere">{env.name}</p>
             {env.repositoryKeys.map((repo) => (
@@ -144,7 +149,7 @@ function BotSummarySection({
       )}
       {artifacts.length > 0 && (
         <section data-slot="bot-artifacts" className="flex flex-col gap-2">
-          <h3 className="text-xs font-medium text-muted-foreground">产物</h3>
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Artifacts')}</h3>
           <ArtifactSummaryList
             scope={scope}
             resetKey={scope + ':' + (chat.data?.botId ?? '')}
@@ -164,6 +169,7 @@ type ThreadInspectorTabsProps = {
 }
 
 function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsProps) {
+  const { t, i18n } = useTranslation('shell')
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('overview')
   const [prevThreadId, setPrevThreadId] = useState(threadId)
   if (threadId !== prevThreadId) {
@@ -184,12 +190,17 @@ function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsPr
     enabled: owned && inspectorTab === 'diff',
     retry: false,
   })
-  const threadDiffs = useMemo(() => extractThreadDiffs(history), [history])
-  const checkpointDiffs = useMemo(
-    () =>
-      changesQuery.data?.state === 'ready' ? changedFilesToDiffFiles(changesQuery.data.changes.files) : [],
-    [changesQuery.data],
-  )
+  const language = i18n.language
+  const threadDiffs = useMemo(() => {
+    void language
+    return extractThreadDiffs(history)
+  }, [history, language])
+  const checkpointDiffs = useMemo(() => {
+    void language
+    return changesQuery.data?.state === 'ready'
+      ? changedFilesToDiffFiles(changesQuery.data.changes.files)
+      : []
+  }, [changesQuery.data, language])
   const diffBadge =
     owned && changesQuery.data?.state === 'ready'
       ? changesQuery.data.changes.files.length
@@ -240,15 +251,15 @@ function ThreadInspectorTabs({ scope, threadId, history }: ThreadInspectorTabsPr
   )
   return (
     <SectionTabs
-      label="线程检查器"
+      label={t('Thread inspector')}
       activation="manual"
       value={inspectorTab}
       onValueChange={(next) => setInspectorTab(next as InspectorTabId)}
       items={[
-        { value: 'overview', label: '总览', content: overview },
-        { value: 'diff', label: '变更', badge: diffBadge, content: diff },
-        { value: 'files', label: '文件', badge: filesQuery.data?.files.length, content: files },
-        { value: 'setup', label: '沙箱', content: setup },
+        { value: 'overview', label: t('Overview'), content: overview },
+        { value: 'diff', label: t('Changes'), badge: diffBadge, content: diff },
+        { value: 'files', label: t('Files'), badge: filesQuery.data?.files.length, content: files },
+        { value: 'setup', label: t('Sandbox'), content: setup },
       ]}
     />
   )
@@ -283,22 +294,24 @@ export function ContextPanel({
 
   return (
     <aside
-      aria-label="上下文"
+      aria-label={t('Context')}
       data-slot="context-panel"
       className="workspace-nav capy-scroll h-full overflow-y-auto"
     >
       <div className="flex flex-col gap-4 p-3">
         <Input
           type="search"
-          aria-label="查找工作线程"
-          placeholder="查找工作线程"
+          aria-label={t('Find work threads')}
+          placeholder={t('Find work threads')}
           maxLength={120}
           value={term}
           onChange={(event) => setTerm(event.currentTarget.value)}
         />
         {matches.length > 0 && (
           <section className="flex flex-col gap-1">
-            <h3 className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-foreground">已打开</h3>
+            <h3 className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-foreground">
+              {t('Open tabs')}
+            </h3>
             {matches.map((tab) => (
               <Button key={tab.id} variant="row" onClick={() => open(tab.id)}>
                 <span className="truncate">{tab.label}</span>

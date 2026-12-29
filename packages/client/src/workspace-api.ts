@@ -3,22 +3,22 @@ import * as plan from './plan'
 import * as ws from './workspace'
 import { mutateRpc, rest, rpc } from './transport'
 
-export const WORKSPACE_ERROR_MESSAGES: Record<string, string> = {
-  issueStale: '任务内容已被更新，请刷新后重试',
-  issueNotFound: '未找到该任务',
-  issueRevisionInvalid: '任务版本无效，请刷新后重试',
-  issuePriorityInvalid: '任务优先级无效',
-  issueSaveFailed: '保存任务失败，请稍后重试',
-  validationTitleRequired: '请输入任务标题',
-  validationDocument: '任务描述内容无效或超出长度限制',
-  scheduleNotFound: '未找到该自动化',
-  scheduleAccessDenied: '没有该自动化的操作权限',
-  scheduleDeleted: '该自动化已删除',
-  projectArchived: '该环境已归档，无法修改',
-  projectResourceConflict: '环境配置已变更，请刷新后重试',
-  personalInstructionsTooLong: '指令内容超出 2000 字符上限',
-  SESSION_NOT_FRESH: '请重新验证登录后再保存修改',
-}
+export const WORKSPACE_ERROR_MESSAGES = {
+  issueStale: 'Task changed. Refresh and try again.',
+  issueNotFound: 'Task not found.',
+  issueRevisionInvalid: 'Invalid task revision. Refresh and try again.',
+  issuePriorityInvalid: 'Invalid task priority.',
+  issueSaveFailed: 'Could not save task. Try again later.',
+  validationTitleRequired: 'Enter a task title.',
+  validationDocument: 'Task description is invalid or too long.',
+  scheduleNotFound: 'Automation not found.',
+  scheduleAccessDenied: 'You do not have permission for this automation.',
+  scheduleDeleted: 'This automation was deleted.',
+  projectArchived: 'Archived environments cannot be modified.',
+  projectResourceConflict: 'Environment configuration changed. Refresh and try again.',
+  personalInstructionsTooLong: 'Instructions exceed the 2,000-character limit.',
+  SESSION_NOT_FRESH: 'Re-authenticate before saving changes.',
+} as const
 
 const instructionsPath = (workspaceId: string, environmentId: string) =>
   'workspaces/' +

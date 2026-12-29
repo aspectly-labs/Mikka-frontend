@@ -187,7 +187,7 @@ function renderBotMessageLog(
         onPin(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
       }}
     >
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-5 sm:px-7 py-6">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4">
         {!!before && (!older.data || older.hasNextPage) && (
           <Button
             disabled={older.isFetching}
@@ -223,7 +223,9 @@ function renderBotMessageLog(
         )}
         {working && (
           <div role="status" className="flex items-center gap-2 text-muted-foreground">
-            <LoaderCircle />
+            <span className="inline-flex animate-spin">
+              <LoaderCircle aria-hidden="true" />
+            </span>
             {t('Working…')}
           </div>
         )}

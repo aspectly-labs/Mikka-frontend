@@ -1,7 +1,8 @@
 import { useEffect, useRef, useLayoutEffect, useMemo, useState } from 'react'
+import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { useQuery, useQueryClient, useMutation, useIsMutating } from '@tanstack/react-query'
 import { Button } from '@mikka/ui'
-import { ArrowDown } from 'lucide-react'
+import { ArrowDown, LoaderCircle } from 'lucide-react'
 import {
   api,
   prepend,
@@ -20,6 +21,8 @@ import { FactoryFlowBar, useThreadFactory } from './FactoryFlow'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { Notice, useIntentKey, type DiffView } from './controls'
 
+type Translate = UseTranslationResponse<'threads', undefined>['t']
+
 type Props = {
   account: Account
   scope: string
@@ -37,6 +40,7 @@ export function ThreadScreen({
   draft,
   update,
 }: Props & { bot?: Bot; threadId?: string }) {
+  const { t } = useTranslation('threads')
   if (bot)
     return <BotChat account={account} scope={scope} bot={bot} bots={bots} draft={draft} update={update} />
   if (threadId)
@@ -50,7 +54,7 @@ export function ThreadScreen({
         update={update}
       />
     )
-  return <p className="m-auto text-muted-foreground">请选择 Bot 或工作线程</p>
+  return <p className="m-auto text-muted-foreground">{t('Select a bot or work thread')}</p>
 }
 
 function useWorkThreadData(threadId: string, scope: string) {
@@ -214,6 +218,7 @@ function useWorkThreadMutations(
 type ThreadMutationsTuple = ReturnType<typeof useWorkThreadMutations>
 
 function renderThreadMessageList(
+  t: Translate,
   scroll: ThreadScrollTuple,
   mutations: ThreadMutationsTuple,
   view: Detail,
@@ -229,20 +234,22 @@ function renderThreadMessageList(
     historyPage: { before },
   } = view
   const agentName = thread.detail.agentName ?? 'Mikka'
+  const interrupted = thread.status === 'stopped' || thread.status === 'cancelled'
+  const failureSummary = thread.failureDetails?.providerMessage?.trim() || thread.error?.trim() || null
   return (
     <div className="relative flex flex-1 flex-col min-h-0">
       <div
         ref={log}
         tabIndex={0}
         role="region"
-        aria-label="线程消息"
+        aria-label={t('Thread messages')}
         className="capy-scroll flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onScroll={(e) => onScroll(e.currentTarget)}
       >
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4">
           {before && (
             <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
-              加载更早的消息
+              {t('Load earlier messages')}
             </Button>
           )}
           <Notice error={older.error} />
@@ -264,18 +271,29 @@ function renderThreadMessageList(
           {standaloneDiffs.length > 0 && (
             <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />
           )}
-          {!rows.length && !standaloneDiffs.length && !working && thread.status !== 'failed' && (
-            <p className="text-muted-foreground">暂无消息</p>
-          )}
+          {!rows.length &&
+            !standaloneDiffs.length &&
+            !working &&
+            !interrupted &&
+            thread.status !== 'failed' && <p className="text-muted-foreground">{t('No messages yet')}</p>}
           {working && (
-            <p role="status" className="text-muted-foreground">
-              {thread.stopping ? '正在停止…' : '处理中…'}
+            <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="inline-flex animate-spin">
+                <LoaderCircle aria-hidden="true" />
+              </span>
+              {thread.stopping ? t('Stopping…') : t('Working…')}
+            </div>
+          )}
+          {interrupted && (
+            <p role="status" data-slot="thread-interrupted" className="text-xs text-muted-foreground">
+              {t('Interrupted')}
             </p>
           )}
           {thread.status === 'failed' && (
-            <p role="alert" className="text-destructive">
-              执行失败
-            </p>
+            <div role="alert" data-slot="thread-failed" className="flex flex-col gap-1 text-xs">
+              <p className="text-destructive">{t('Execution failed', { ns: 'factory' })}</p>
+              {failureSummary && <p className="text-muted-foreground wrap-anywhere">{failureSummary}</p>}
+            </div>
           )}
           <Notice error={reply.error ?? stop.error} />
         </div>
@@ -283,9 +301,9 @@ function renderThreadMessageList(
       {!pinned && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
           <div className="pointer-events-auto rounded-lg bg-background shadow-sm">
-            <Button variant="outline" aria-label="回到底部" onClick={jumpToBottom}>
+            <Button variant="outline" aria-label={t('Scroll to bottom')} onClick={jumpToBottom}>
               <ArrowDown aria-hidden="true" />
-              回到底部
+              {t('Scroll to bottom')}
             </Button>
           </div>
         </div>
@@ -295,6 +313,7 @@ function renderThreadMessageList(
 }
 
 function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
+  const { t } = useTranslation('threads')
   const online = useComposerOnline()
   const resolvedDiffView = useDiffView()
   const [key, history, view, projection, invalidateFactory] = useWorkThreadData(threadId, scope)
@@ -312,7 +331,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   if (!view)
     return (
       <p role="status" className="m-auto">
-        正在加载线程…
+        {t('Loading thread…')}
       </p>
     )
   const { thread } = view
@@ -322,11 +341,13 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
       <FactoryFlowBar
         flow={projection.flow}
         serverFlow={projection.serverFlow}
+        flowError={projection.flowError}
+        refetchFlow={projection.refetchFlow}
         scope={scope}
         onMutated={invalidateFactory}
       />
-      {renderThreadMessageList(scroll, mutations, view, rows, standaloneDiffs, resolvedDiffView, working)}
-      {thread.ownedByCurrentUser && (thread.replyAvailable || working) ? (
+      {renderThreadMessageList(t, scroll, mutations, view, rows, standaloneDiffs, resolvedDiffView, working)}
+      {thread.ownedByCurrentUser && (thread.replyAvailable || thread.retryAvailable || working) ? (
         <Composer
           online={online}
           draft={draft}
@@ -345,7 +366,9 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
           submit={() => submitReply(draft)}
         />
       ) : (
-        <p className="border-t p-4 text-center text-xs text-muted-foreground">此线程当前只读</p>
+        <p className="border-t p-4 text-center text-xs text-muted-foreground">
+          {t('This thread is read-only')}
+        </p>
       )}
     </div>
   )

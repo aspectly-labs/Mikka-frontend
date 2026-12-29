@@ -12,6 +12,7 @@ import {
   watchWorkspace,
   onSessionChanged,
   onDesktopThreadClick,
+  requireDesktopUpdate,
   updateDesktopTray,
 } from './index'
 
@@ -123,23 +124,41 @@ it.each(['/invite/', '/mikka/invite/'])('identifies %s invitation paths on the s
   expect(browserLogin('https://other.example' + prefix + token, '')).toBeNull()
 })
 
-it('uses the same in-app thread target for queued and live desktop clicks', async () => {
+it('uses the same in-app thread target for queued and live desktop clicks and preserves pendingMenuCommand across StrictMode probe', async () => {
   const onClick = vi.fn<(visit: (href: string) => void) => () => void>().mockReturnValue(vi.fn())
   const first = 'thread:' + crypto.randomUUID()
   const next = 'thread:' + crypto.randomUUID()
   const consumePendingClick = vi.fn(async () => '/?view=' + encodeURIComponent(first))
-  const onMenuCommand = vi.fn<(run: (command: unknown) => void) => () => void>().mockReturnValue(vi.fn())
+  let pendingMenuCommand: unknown = { type: 'settings.open' }
+  const menuListeners = new Set<(command: unknown) => void>()
+  const stopMenuSpy = vi.fn()
+  const onMenuCommand = vi.fn((listener: (command: unknown) => void) => {
+    menuListeners.add(listener)
+    if (pendingMenuCommand !== undefined) {
+      const queued = pendingMenuCommand
+      pendingMenuCommand = undefined
+      listener(queued)
+    }
+    return () => {
+      menuListeners.delete(listener)
+      stopMenuSpy()
+    }
+  })
   vi.stubGlobal('window', {
     mikka: { app: { onMenuCommand }, notifications: { onClick, consumePendingClick } },
   })
   const open = vi.fn()
+  const onCommand = vi.fn()
   vi.stubGlobal('location', { protocol: 'https:', host: 'app' })
-  expect(onDesktopThreadClick(open)).toBeUndefined()
+  expect(onDesktopThreadClick(open, onCommand)).toBeUndefined()
   vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
-  onDesktopThreadClick(open)?.()
-  const off = onDesktopThreadClick(open)
+  // StrictMode probe mount immediately detaches before microtask; must NOT drain pendingMenuCommand.
+  onDesktopThreadClick(open, onCommand)?.()
+  const off = onDesktopThreadClick(open, onCommand)
   await Promise.resolve()
   await Promise.resolve()
+  expect(onMenuCommand).toHaveBeenCalledTimes(1)
+  expect(onCommand.mock.calls).toEqual([[{ type: 'settings.open' }]])
   const visit = onClick.mock.calls[1][0]
   visit('https://example.test/?view=' + next)
   visit('/?view=settings')
@@ -147,16 +166,15 @@ it('uses the same in-app thread target for queued and live desktop clicks', asyn
   visit('/?view=inbox')
   visit('/?view=threads')
   visit('/?section=inbox')
-  const command = onMenuCommand.mock.calls[1][0]
-  command({ type: 'settings.open' })
-  command({ type: 'thread.new' })
-  expect(open.mock.calls).toEqual([[first], [next], ['inbox'], ['threads'], ['new']])
+  for (const listener of menuListeners) listener({ type: 'thread.new' })
+  expect(open.mock.calls).toEqual([[first], [next], ['inbox'], ['threads']])
+  expect(onCommand.mock.calls).toEqual([[{ type: 'settings.open' }], [{ type: 'thread.new' }]])
   expect(consumePendingClick).toHaveBeenCalledTimes(1)
   off?.()
   expect(onClick.mock.results[1].value).toHaveBeenCalled()
-  expect(onMenuCommand.mock.results[1].value).toHaveBeenCalled()
+  expect(stopMenuSpy).toHaveBeenCalledTimes(1)
   open.mockClear()
-  const stop = onDesktopThreadClick(open)
+  const stop = onDesktopThreadClick(open, onCommand)
   await Promise.resolve()
   stop?.()
   await Promise.resolve()
@@ -564,4 +582,59 @@ it('uses discovery only for a different sign-in target, including the built-in s
   })
   expect(server.probe).toHaveBeenCalledWith(current.url)
   expect(request).not.toHaveBeenCalled()
+})
+
+it('validates and forwards all DesktopMenuCommand variants and invokes app.requireUpdate only on desktop', async () => {
+  const onMenuCommand = vi.fn<(run: (command: unknown) => void) => () => void>().mockReturnValue(vi.fn())
+  const requireUpdate = vi.fn(async () => {})
+  const notifications = {
+    onClick: vi.fn().mockReturnValue(vi.fn()),
+    consumePendingClick: vi.fn(async () => null),
+  }
+  vi.stubGlobal('location', { protocol: 'https:', host: 'app' })
+  vi.stubGlobal('window', { mikka: { app: { onMenuCommand, requireUpdate }, notifications } })
+  expect(requireDesktopUpdate()).toBeUndefined()
+  expect(requireUpdate).not.toHaveBeenCalled()
+
+  vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
+  await requireDesktopUpdate()
+  expect(requireUpdate).toHaveBeenCalledOnce()
+
+  const open = vi.fn()
+  const onCommand = vi.fn()
+  const off = onDesktopThreadClick(open, onCommand)
+  await Promise.resolve()
+  const emit = onMenuCommand.mock.calls[0][0]
+  const validCommands = [
+    { type: 'tab.new' },
+    { type: 'tab.close' },
+    { type: 'tab.closeOthers' },
+    { type: 'tab.reopen' },
+    { type: 'tab.duplicate' },
+    { type: 'tab.copyUrl' },
+    { type: 'tab.next' },
+    { type: 'tab.previous' },
+    { type: 'history.back' },
+    { type: 'history.forward' },
+    { type: 'settings.open' },
+    { type: 'thread.new' },
+    { type: 'computer.add' },
+    { type: 'tab.select', index: 1 },
+    { type: 'tab.select', index: 9 },
+  ]
+  for (const command of validCommands) emit(command)
+  for (const invalid of [
+    null,
+    'tab.new',
+    { type: 'unknown' },
+    { type: 'tab.select', index: 0 },
+    { type: 'tab.select', index: 10 },
+    { type: 'tab.select', index: 1.5 },
+  ])
+    emit(invalid)
+  expect(onCommand.mock.calls.map(([cmd]) => cmd)).toEqual(validCommands)
+  expect(open).not.toHaveBeenCalled()
+  off?.()
+  emit({ type: 'tab.new' })
+  expect(onCommand).toHaveBeenCalledTimes(validCommands.length)
 })

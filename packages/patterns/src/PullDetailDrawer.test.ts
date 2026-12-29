@@ -385,7 +385,7 @@ describe('PR state projection, URL/SHA guards, and review/merge/lifecycle rules'
     expect(isSafeExternalCheckUrl('https://user@ci.example.com/builds/123')).toBe(false)
   })
 
-  it('enforces review submission, direct merge, lifecycle actions, and refusal translation', () => {
+  it('enforces review submission, direct merge, lifecycle actions, and refusal translation', async () => {
     expect(
       canSubmitPullReview({ event: 'APPROVE', body: '', headSha: SHA, state: 'open', isPending: false }),
     ).toEqual({
@@ -464,7 +464,14 @@ describe('PR state projection, URL/SHA guards, and review/merge/lifecycle rules'
 
     expect(isKnownMergeNoticeCode('githubMergeConflict')).toBe(true)
     expect(isKnownMergeNoticeCode('githubReviewSelf')).toBe(false)
-    expect(describePullRefusal('githubMergeConflict')).toBe('PR 存在合并冲突，请先解决冲突')
+    await i18n.changeLanguage('en')
+    try {
+      expect(describePullRefusal('githubMergeConflict')).toBe('PR has merge conflicts. Resolve them first.')
+      await i18n.changeLanguage('zh-CN')
+      expect(describePullRefusal('githubMergeConflict')).toBe('PR 存在合并冲突，请先解决冲突')
+    } finally {
+      await i18n.changeLanguage('en')
+    }
     expect(describePullRefusal('githubReviewSelf')).toBe('无法批准自己创建的 PR')
     expect(describePullRefusal('unknownCode')).toBe('操作被 GitHub 拒绝，请刷新后重试')
   })

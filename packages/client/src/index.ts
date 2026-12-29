@@ -15,12 +15,14 @@ export {
   localDeviceSetup,
   onSessionChanged,
   onDesktopThreadClick,
+  requireDesktopUpdate,
   updateDesktopTray,
   isDesktop,
   serverLink,
   openDesktopIntegration,
   browserLogin,
   browserSignIn,
+  type DesktopMenuCommand,
   type Provider,
 } from './desktop'
 export { selectedWebServer, connectedAssets, isSiteLink } from './servers'

@@ -12,7 +12,7 @@ export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatP
     if (!previous?.continuation || previous.botId !== next.botId || previous.version !== next.version)
       throw new ApiError(409)
     const { unchanged: _, metadata, ...state } = next
-    return { ...previous, ...state, ...metadata }
+    return { ...previous, ...state, factoryFlow: next.factoryFlow, ...metadata }
   }
   if (next.after === undefined) return next
   if (

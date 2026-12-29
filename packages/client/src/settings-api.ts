@@ -1,3 +1,4 @@
+import { i18n } from '@mikka/i18n'
 import * as z from 'zod/mini'
 import { workspaceResult } from './contracts'
 import { serverLink } from './desktop'
@@ -250,7 +251,9 @@ export const settingsApi = {
       body: {
         accountWorkspaceId: workspaceId,
         ...operation,
-        ...(operation.action === 'topup' ? { locale: 'zh-CN' } : {}),
+        ...(operation.action === 'topup'
+          ? { locale: i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en' }
+          : {}),
       },
       idempotencyKey,
     })

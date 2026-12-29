@@ -187,3 +187,51 @@ it.each([
   const thread = { ...view.thread, status: 'succeeded', latestRunId, continuation, question }
   expect(detail.parse({ ...view, thread }).thread).toMatchObject({ status, question })
 })
+
+it('parses optional error, retryAvailable, and canonical runFailureSchema failureDetails on thread detail', () => {
+  const parsed = detail.parse({
+    ...view,
+    thread: {
+      ...view.thread,
+      status: 'failed',
+      retryAvailable: true,
+      error: 'Provider timeout',
+      failureDetails: {
+        schemaVersion: 1,
+        code: 'provider_timeout',
+        detail: 'headers_timeout',
+        category: 'timeout',
+        provider: 'anthropic',
+        status: 504,
+        providerMessage: 'Upstream gateway timed out',
+        causes: [{ name: 'TimeoutError', code: 'ETIMEDOUT' }],
+        recovery: 'retry',
+        runId: id,
+        occurredAt: position.at,
+        appVersion: '1.0.0',
+      },
+    },
+  }).thread
+  expect(parsed).toMatchObject({
+    status: 'failed',
+    retryAvailable: true,
+    error: 'Provider timeout',
+    failureDetails: {
+      code: 'provider_timeout',
+      detail: 'headers_timeout',
+      providerMessage: 'Upstream gateway timed out',
+    },
+  })
+  expect(
+    detail.parse({
+      ...view,
+      thread: { ...view.thread, status: 'stopped', error: null, failureDetails: null },
+    }).thread,
+  ).toMatchObject({ status: 'stopped', error: null, failureDetails: null })
+  expect(
+    detail.safeParse({
+      ...view,
+      thread: { ...view.thread, failureDetails: { providerMessage: 123 } },
+    }).success,
+  ).toBe(false)
+})

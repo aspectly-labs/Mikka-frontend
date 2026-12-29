@@ -7,6 +7,7 @@ import {
   api,
   ApiError,
   isUpgradeRequired,
+  requireDesktopUpdate,
   browserLogin,
   selectedWebServer,
   isSiteLink,
@@ -62,10 +63,17 @@ export function ApplicationShell() {
       client.setQueryData(['account'], null)
       void client.resetQueries({ queryKey: ['account'] })
     })
+    let upgradeRequested = false
     const check = (error: unknown) => {
       if (!isUpgradeRequired(error)) return
       void client.cancelQueries()
       setUpgradeError(error)
+      if (!upgradeRequested) {
+        upgradeRequested = true
+        void requireDesktopUpdate()?.catch(() => {
+          // boundary-fallback: desktop update IPC may fail; shell still fails closed with refresh CTA
+        })
+      }
     }
     const unsubQuery = client.getQueryCache().subscribe((event) => {
       if (event.type === 'updated' && event.action.type === 'error') check(event.action.error)
@@ -411,7 +419,7 @@ function Workspace({
         navigation={expanded ? <aside className="h-full p-2">{nav}</aside> : undefined}
       >
         <main className="flex h-full min-w-0 flex-col text-foreground">
-          <WorkspaceHeader scope={scope} tabState={tabState} ctrl={ctrl} />
+          <WorkspaceHeader scope={scope} ctrl={ctrl} />
           <div
             className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
             data-new={ctrl.active.split(':')[0] === 'new' || undefined}

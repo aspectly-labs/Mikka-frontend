@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
 import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage } from '@mikka/client'
 import { Check, CircleAlert, ExternalLink, LoaderCircle, X } from 'lucide-react'
+import { Notice } from './controls'
 import { FactoryHandoff } from './FactoryHandoffCards'
 import {
   factoryCompletionLabel,
@@ -140,10 +141,13 @@ export function useThreadFactory(
     retry: false,
   })
   const serverFlow = factoryTaskId && thread.ownedByCurrentUser && !task.error ? task.data : null
+  const flowError = factoryTaskId && thread.ownedByCurrentUser ? task.error : null
   return {
     issueId: thread?.issueId,
     factoryTaskId,
     serverFlow,
+    flowError,
+    refetchFlow: () => void task.refetch(),
     flow: projectWarpFactory(factoryTaskId ? serverFlow : (thread?.factoryFlow ?? null)),
   }
 }
@@ -151,11 +155,15 @@ export function useThreadFactory(
 export function FactoryFlowBar({
   flow,
   serverFlow,
+  flowError,
+  refetchFlow,
   scope = 'factory',
   onMutated,
 }: {
   flow: FactoryProjection
   serverFlow?: FactoryFlowData | null
+  flowError?: unknown
+  refetchFlow?: () => void
   scope?: string
   onMutated?: () => Promise<void> | void
 }) {
@@ -173,48 +181,59 @@ export function FactoryFlowBar({
       data-source={flow.source}
       className="flex flex-col gap-2 px-4 py-2 text-xs"
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {flow.outcome === 'answer' && (
-            <span className="shrink-0 text-muted-foreground">{factoryCompletionLabel('answered')}</span>
-          )}
-          {flow.stage ? (
-            <StageList flow={flow} />
-          ) : (
-            <span role="status">
-              {flow.outcome === 'pending' ? t('Loading progress…') : t('Progress unavailable')}
-            </span>
-          )}
-        </div>
-        {!handoff &&
-          (flow.pullUrl ? (
-            <a
-              href={flow.pullUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-variant="primary"
-              className="btn shrink-0 text-xs"
-            >
-              {t('Review and merge PR')}
-              <ExternalLink aria-hidden="true" />
-            </a>
-          ) : flow.needsYou ? (
-            <span role="status" className="shrink-0 text-foreground">
-              {t('Needs you · {{reason}}', { reason: flow.needsYou })}
-            </span>
-          ) : (
-            showCompletionPill &&
-            flow.completion && (
-              <span
-                role="status"
-                className="shrink-0 whitespace-nowrap rounded-md border border-status-success bg-background px-2 py-1 font-medium text-status-success"
-              >
-                {factoryCompletionLabel(flow.completion)}
+      {flowError ? (
+        <Notice error={flowError} retry={refetchFlow} />
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {flow.outcome === 'answer' && (
+              <span className="shrink-0 font-medium text-muted-foreground">
+                {factoryCompletionLabel('answered')}
               </span>
-            )
-          ))}
-      </div>
-      {handoff && <FactoryHandoff scope={scope} handoff={handoff} onMutated={onMutated} />}
+            )}
+            {flow.outcome === 'answer' && flow.stage && (
+              <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+                ·
+              </span>
+            )}
+            {flow.stage ? (
+              <StageList flow={flow} />
+            ) : (
+              <span role="status">
+                {flow.outcome === 'pending' ? t('Loading progress…') : t('Progress unavailable')}
+              </span>
+            )}
+          </div>
+          {!handoff &&
+            (flow.pullUrl ? (
+              <a
+                href={flow.pullUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-variant="primary"
+                className="btn shrink-0 text-xs"
+              >
+                {t('Review and merge PR')}
+                <ExternalLink aria-hidden="true" />
+              </a>
+            ) : flow.needsYou ? (
+              <span role="status" className="shrink-0 text-foreground">
+                {t('Needs you · {{reason}}', { reason: flow.needsYou })}
+              </span>
+            ) : (
+              showCompletionPill &&
+              flow.completion && (
+                <span
+                  role="status"
+                  className="shrink-0 whitespace-nowrap rounded-md border border-status-success bg-background px-2 py-1 font-medium text-status-success"
+                >
+                  {factoryCompletionLabel(flow.completion)}
+                </span>
+              )
+            ))}
+        </div>
+      )}
+      {!flowError && handoff && <FactoryHandoff scope={scope} handoff={handoff} onMutated={onMutated} />}
     </section>
   )
 }

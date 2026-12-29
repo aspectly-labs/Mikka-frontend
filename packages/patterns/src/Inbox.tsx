@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type InboxCommand, type InboxItem, type InboxTab } from '@mikka/client'
 import { Button, SegmentedControl } from '@mikka/ui'
@@ -8,36 +9,35 @@ import { useTaskStates } from './TasksPage'
 import { formatShortTimestamp } from './schedule'
 
 const views = [
-  { value: 'pending', label: '待处理' },
-  { value: 'snoozed', label: '稍后处理' },
-  { value: 'done', label: '已完成' },
-]
+  { value: 'pending', label: 'Pending' },
+  { value: 'snoozed', label: 'Snoozed' },
+  { value: 'done', label: 'Done' },
+] as const
 const actions = {
-  open: '打开',
-  reply: '回复',
-  snooze: '一小时后提醒',
-  dismiss: '标为已处理',
-  reopen: '移回待处理',
-  reject: '忽略',
-  undo_reject: '撤销忽略',
-  accept: '交给助手',
-}
+  open: 'Open',
+  reply: 'Reply',
+  snooze: 'Snooze 1 hour',
+  dismiss: 'Mark done',
+  reopen: 'Move to pending',
+  reject: 'Dismiss',
+  undo_reject: 'Undo dismiss',
+  accept: 'Delegate to bot',
+} as const
 const reason = {
-  needsReply: '等待回复',
-  confirm: '等待确认',
-  review: '等待审阅',
-  offline: '设备离线',
-  quota: '额度不足',
-  subscription: '订阅异常',
-  api_key: '需要 API 密钥',
-  access_denied: '无访问权限',
-  blocked: '已阻塞',
-  failed: '执行失败',
-}
+  needsReply: 'Needs reply',
+  confirm: 'Needs confirmation',
+  review: 'Needs review',
+  offline: 'Device offline',
+  quota: 'Out of quota',
+  subscription: 'Subscription issue',
+  api_key: 'API key required',
+  access_denied: 'Access denied',
+} as const
 
 type Props = { scope: string; workspace: string; open: OpenView }
 
 export default function Inbox({ scope, workspace, open, suggestions }: Props & { suggestions: boolean }) {
+  const { t } = useTranslation('shell')
   const [tab, select] = useState<InboxTab>('pending')
   return (
     <div className="capy-scroll h-full">
@@ -47,16 +47,16 @@ export default function Inbox({ scope, workspace, open, suggestions }: Props & {
         ) : (
           <>
             <div className="flex items-center justify-between">
-              <h1 className="text-xl font-semibold">收件箱</h1>
+              <h1 className="text-xl font-semibold">{t('Inbox')}</h1>
               <Button variant="outline" onClick={() => void open('suggestions')}>
-                查看今日建议
+                {t('View today’s suggestions')}
               </Button>
             </div>
             <div className="max-w-full overflow-x-auto">
               <SegmentedControl
-                label="收件箱分类"
+                label={t('Inbox filter')}
                 value={tab}
-                options={views}
+                options={views.map((view) => ({ value: view.value, label: t(view.label) }))}
                 onValueChange={(v) => select(v as InboxTab)}
               />
             </div>
@@ -69,6 +69,7 @@ export default function Inbox({ scope, workspace, open, suggestions }: Props & {
 }
 
 function Queue({ scope, workspace, open, tab }: Props & { tab: InboxTab }) {
+  const { t } = useTranslation('shell')
   const client = useQueryClient()
   const intents = useIntentKey()
   const [task, select] = useState<string>()
@@ -111,22 +112,29 @@ function Queue({ scope, workspace, open, tab }: Props & { tab: InboxTab }) {
     update.mutate({ id, type, action, until })
   }
   const items = list.data?.pages.flatMap((page) => page.items)
+  const reasonText = (value: InboxItem['reason']) => {
+    if (!value) return undefined
+    if (value === 'blocked') return t('Blocked', { ns: 'factory' })
+    if (value === 'failed') return t('Execution failed', { ns: 'factory' })
+    return t(reason[value])
+  }
   return (
     <>
       <Notice error={list.error} retry={list.refetch} />
       <Notice error={update.error ?? thread.error} />
-      {list.isPending && <p role="status">加载中…</p>}
-      {list.isSuccess && items?.length === 0 && <p className="text-muted-foreground">暂无事项</p>}
+      {list.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
+      {list.isSuccess && items?.length === 0 && <p className="text-muted-foreground">{t('No items')}</p>}
       {list.isSuccess &&
         items?.map((item) => (
           <article
             key={item.completion?.id ?? item.type + ':' + item.id}
             className="flex flex-col gap-2 border-t py-3"
           >
-            <h2 className="font-semibold wrap-anywhere">{item.title || '未命名对话'}</h2>
+            <h2 className="font-semibold wrap-anywhere">{item.title || t('Untitled thread')}</h2>
             <p className="text-sm text-muted-foreground">
-              {item.reason ? reason[item.reason] : item.source}
-              {item.snoozedUntil && ' · 提醒时间 ' + formatShortTimestamp(item.snoozedUntil)}
+              {reasonText(item.reason) ?? item.source}
+              {item.snoozedUntil &&
+                ' · ' + t('Snoozed until {{time}}', { time: formatShortTimestamp(item.snoozedUntil) })}
               {item.completion && ' · ' + formatShortTimestamp(item.completion.at)}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -137,7 +145,7 @@ function Queue({ scope, workspace, open, tab }: Props & { tab: InboxTab }) {
                   disabled={update.isPending || thread.isPending}
                   onClick={() => act(item, action)}
                 >
-                  {actions[action]}
+                  {t(actions[action])}
                 </Button>
               ))}
             </div>
@@ -145,7 +153,7 @@ function Queue({ scope, workspace, open, tab }: Props & { tab: InboxTab }) {
         ))}
       {list.hasNextPage && (
         <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-          加载更多
+          {t('Load more')}
         </Button>
       )}
       {task && <Notice error={states.error} retry={states.refetch} />}
@@ -165,12 +173,13 @@ function Queue({ scope, workspace, open, tab }: Props & { tab: InboxTab }) {
 }
 
 function Suggestions({ scope }: { scope: string }) {
+  const { t, i18n } = useTranslation('shell')
   const key = [scope, 'suggestions']
   const client = useQueryClient()
   const intents = useIntentKey()
   const list = useQuery({ queryKey: key, queryFn: ({ signal }) => api.suggestions(signal) })
   const refresh = useMutation({
-    mutationFn: () => api.refreshSuggestions(localZone(), 'zh-CN', intents.keyFor('suggestions')),
+    mutationFn: () => api.refreshSuggestions(localZone(), i18n.language, intents.keyFor('suggestions')),
     onSuccess: async (data) => {
       intents.clear('suggestions')
       await client.cancelQueries({ queryKey: key })
@@ -180,14 +189,14 @@ function Suggestions({ scope }: { scope: string }) {
   return (
     <>
       <div className="flex justify-between items-center">
-        <h1 className="text-xl font-semibold">今日建议</h1>
+        <h1 className="text-xl font-semibold">{t('Today’s suggestions')}</h1>
         <Button variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
-          {refresh.isPending ? '正在刷新…' : '刷新建议'}
+          {refresh.isPending ? t('Refreshing…') : t('Refresh suggestions')}
         </Button>
       </div>
       <Notice error={list.error ?? refresh.error} retry={list.refetch} />
-      {list.isPending && <p role="status">加载中…</p>}
-      {list.data?.groups.length === 0 && <p className="text-muted-foreground">今天暂无建议</p>}
+      {list.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
+      {list.data?.groups.length === 0 && <p className="text-muted-foreground">{t('No suggestions today')}</p>}
       {!list.error &&
         list.data?.groups.map((g) => (
           <section key={g.source} className="flex flex-col gap-2">

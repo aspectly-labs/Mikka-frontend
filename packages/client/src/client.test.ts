@@ -489,5 +489,96 @@ describe('Stripe client contract', () => {
     expect(describeError(new ApiError(400, 'workspaceLastAdmin'))).toContain('管理员')
     expect(describeError(new ApiError(400, 'botAliasTaken'))).toContain('别名')
     expect(describeError(new ApiError(400, 'botShareUnavailable'))).toContain('个人工作区')
+    expect(describeError(new ApiError(400, 'issueNotFound'))).toBe('未找到该任务')
+    await i18n.changeLanguage('en')
+    expect(describeError(new ApiError(400, 'workspaceLastAdmin'))).toBe(
+      'A workspace must keep at least one administrator.',
+    )
+    expect(describeError(new ApiError(400, 'runNotFound'))).toBe('Thread unavailable')
+    expect(describeError(new ApiError(400, 'issueNotFound'))).toBe('Task not found.')
+    expect(describeError(new ApiError(400, 'SESSION_NOT_FRESH'))).toBe(
+      'Re-authenticate before saving changes.',
+    )
+  })
+
+  it('overwrites factoryFlow on unchanged bot chat polls so turn transitions never go stale', async () => {
+    const botId = crypto.randomUUID()
+    const version = 'd'.repeat(32)
+    const continuation = { after: 1, cursor: 2, prefix: 'e'.repeat(32) }
+    const workingFlow = {
+      stage: 'triage' as const,
+      stages: ['triage' as const],
+      workStatus: 'working' as const,
+    }
+    const answeredFlow = {
+      stage: 'completed' as const,
+      stages: ['triage' as const, 'completed' as const],
+      workStatus: 'done' as const,
+      completion: 'answered' as const,
+    }
+    const failedFlow = {
+      stage: 'triage' as const,
+      stages: ['triage' as const],
+      workStatus: 'blocked' as const,
+      needsYou: { kind: 'failed' as const, since: '2026-12-28T00:00:00Z' },
+    }
+    const initial = { ...previous, botId, version, continuation, working: true, factoryFlow: workingFlow }
+    const unchangedBase = {
+      botId,
+      version,
+      enabled: true,
+      working: false,
+      error: null,
+      unchanged: true as const,
+      metadata: { artifacts: {}, sources: {} },
+    }
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: initial } }))
+      .mockResolvedValueOnce(
+        Response.json({
+          version: 1,
+          ok: true,
+          result: { chat: { ...unchangedBase, factoryFlow: answeredFlow } },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          version: 1,
+          ok: true,
+          result: { chat: { ...unchangedBase, factoryFlow: failedFlow } },
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: unchangedBase } }))
+    vi.stubGlobal('fetch', request)
+
+    const loaded = await api.history(botId)
+    expect(loaded.factoryFlow).toEqual(workingFlow)
+    const answered = await api.history(botId, undefined, loaded)
+    expect(answered.factoryFlow).toEqual(answeredFlow)
+    expect(answered.items).toBe(loaded.items)
+    const failed = await api.history(botId, undefined, answered)
+    expect(failed.factoryFlow).toEqual(failedFlow)
+    const cleared = await api.history(botId, undefined, failed)
+    expect(cleared.factoryFlow).toBeUndefined()
+  })
+
+  it('narrows billing topup checkout locale to en or zh-CN', async () => {
+    const ws = crypto.randomUUID()
+    const request = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ url: 'https://checkout.stripe.com/c/pay/test' }),
+    )
+    vi.stubGlobal('fetch', request)
+    await i18n.changeLanguage('en')
+    await api.billingSession(ws, { action: 'topup', amount: 25 }, 'topup-en')
+    await i18n.changeLanguage('zh-CN')
+    await api.billingSession(ws, { action: 'topup', amount: 25 }, 'topup-zh')
+    await i18n.changeLanguage('fr')
+    await api.billingSession(ws, { action: 'topup', amount: 25 }, 'topup-fr')
+    expect(request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).locale)).toEqual([
+      'en',
+      'zh-CN',
+      'en',
+    ])
   })
 })
