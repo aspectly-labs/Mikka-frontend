@@ -291,8 +291,12 @@ export function renderSlackCard(
                 {t('Unlink account')}
               </Button>
               {sl.installation!.canUninstall && (
-                <Button disabled={slackMut.isPending} onClick={() => setConfirmSlackUninstall(true)}>
-                  {t('Uninstall workspace Slack')}
+                <Button
+                  aria-label={t('Uninstall workspace Slack')}
+                  disabled={slackMut.isPending}
+                  onClick={() => setConfirmSlackUninstall(true)}
+                >
+                  {t('Uninstall')}
                 </Button>
               )}
             </>
@@ -318,20 +322,47 @@ export function renderLinearCard(
   linearDisconnect: Mut<undefined>,
 ) {
   const ln = linear.data
-  const statusTone: Tone = ln?.enabled ? 'success' : 'neutral'
+  const connected = Boolean(ln?.enabled && ln.state === 'connected')
+  const statusTone: Tone = connected ? 'success' : ln?.enabled ? 'working' : 'neutral'
   const statusLabel = linear.isPending
     ? t('Checking')
-    : ln?.enabled
-      ? ln.state === 'connected'
-        ? t('Connected')
-        : t('Enabled')
-      : t('Disabled')
-  const meta = ln?.enabled ? t('Enabled for OAuth task sync') : t('Linear sync is disabled')
+    : connected
+      ? t('Connected')
+      : ln?.enabled
+        ? t('Enabled')
+        : t('Disabled')
+  const meta = !ln ? null : ln.enabled ? t('Enabled for OAuth task sync') : t('Linear sync is disabled')
+  const actions = !ln ? undefined : connected ? (
+    <>
+      <Button
+        variant="outline"
+        disabled={linearConnect.isPending}
+        onClick={() => linearConnect.mutate(undefined)}
+      >
+        {t('Reconnect')}
+      </Button>
+      <Button
+        aria-label={t('Disconnect Linear')}
+        disabled={linearDisconnect.isPending}
+        onClick={() => linearDisconnect.mutate(undefined)}
+      >
+        {t('Disconnect', { ns: 'auth' })}
+      </Button>
+    </>
+  ) : (
+    <Button
+      variant="outline"
+      disabled={!ln.enabled || linearConnect.isPending}
+      onClick={() => linearConnect.mutate(undefined)}
+    >
+      {t('Connect Linear')}
+    </Button>
+  )
 
   return (
     <IntegrationCard
       icon={<Layers />}
-      tileTone={ln?.enabled ? 'working' : 'neutral'}
+      tileTone={connected ? 'success' : ln?.enabled ? 'working' : 'neutral'}
       title="Linear"
       statusTone={statusTone}
       statusLabel={statusLabel}
@@ -339,27 +370,7 @@ export function renderLinearCard(
       pending={linear.isPending}
       pendingLabel={t('Loading integration status')}
       meta={meta}
-      actions={
-        ln ? (
-          <>
-            <Button
-              variant="outline"
-              disabled={!ln.enabled || linearConnect.isPending}
-              onClick={() => linearConnect.mutate(undefined)}
-            >
-              {t('Connect Linear')}
-            </Button>
-            {ln.enabled && (
-              <Button
-                disabled={linearDisconnect.isPending}
-                onClick={() => linearDisconnect.mutate(undefined)}
-              >
-                {t('Disconnect Linear')}
-              </Button>
-            )}
-          </>
-        ) : undefined
-      }
+      actions={actions}
     />
   )
 }

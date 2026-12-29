@@ -29,8 +29,10 @@ import {
   CHART_TOP,
   formatUsdCents,
 } from './billingMath'
+import { Button } from '@mikka/ui'
 import { UsageBreakdownBar } from './BillingUsageChart'
 import { formatSpendStatusText } from './BillingUsagePanel'
+import { IntegrationCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
 import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
 import {
   groupModelsByProvider,
@@ -634,6 +636,43 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
         isPending: false,
         refetch: vi.fn(),
       }),
+      IntegrationCard(
+        renderSlackCard(
+          t,
+          {
+            isPending: false,
+            data: {
+              configured: true,
+              viewerId: 'u-1',
+              workspaceId: '00000000-0000-4000-8000-000000000001',
+              installation: {
+                teamName: 'Aspectly Labs',
+                connected: true,
+                enabled: true,
+                watched: ['C01ENG'],
+                canUninstall: true,
+              },
+              channels: [],
+            },
+          },
+          noopMut,
+          vi.fn(),
+          undefined,
+          undefined,
+        ).props,
+      ),
+      IntegrationCard(
+        renderLinearCard(t, { isPending: false, data: { enabled: true, state: 'enabled' } }, noopMut, noopMut)
+          .props,
+      ),
+      IntegrationCard(
+        renderLinearCard(
+          t,
+          { isPending: false, data: { enabled: true, state: 'connected' } },
+          noopMut,
+          noopMut,
+        ).props,
+      ),
     ]
 
     for (const tree of trees) {
@@ -647,11 +686,134 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     }
   })
 
+  it('renders mutually exclusive Linear actions and concise single-row Slack actions', () => {
+    const tEn = i18n.getFixedT('en', 'settings')
+    const tZh = i18n.getFixedT('zh-CN', 'settings')
+    const collectButtons = (tree: unknown) => {
+      const buttons: {
+        label: string
+        ariaLabel?: string
+        disabled?: boolean
+        onClick?: () => void
+      }[] = []
+      walkElements(tree, (el) => {
+        if (el.type === Button) {
+          buttons.push({
+            label: collectStrings(el.props?.children).join(''),
+            ariaLabel: typeof el.props?.['aria-label'] === 'string' ? el.props['aria-label'] : undefined,
+            disabled: Boolean(el.props?.disabled),
+            onClick: typeof el.props?.onClick === 'function' ? (el.props.onClick as () => void) : undefined,
+          })
+        }
+      })
+      return buttons
+    }
+
+    const connectMut = { isPending: false, mutate: vi.fn() }
+    const disconnectMut = { isPending: false, mutate: vi.fn() }
+
+    // 1. Disabled Linear -> single disabled Connect Linear button
+    const disabledCard = renderLinearCard(
+      tEn,
+      { isPending: false, data: { enabled: false, state: 'disabled' } },
+      connectMut,
+      disconnectMut,
+    )
+    expect(disabledCard.props.statusLabel).toBe('Disabled')
+    expect(disabledCard.props.statusTone).toBe('neutral')
+    expect(collectButtons(disabledCard.props.actions)).toMatchObject([
+      { label: 'Connect Linear', disabled: true },
+    ])
+
+    // 2. Enabled (not yet connected) Linear -> Connect Linear ONLY (never Disconnect alongside Connect)
+    const enabledCard = renderLinearCard(
+      tEn,
+      { isPending: false, data: { enabled: true, state: 'enabled' } },
+      connectMut,
+      disconnectMut,
+    )
+    expect(enabledCard.props.statusLabel).toBe('Enabled')
+    expect(enabledCard.props.statusTone).toBe('working')
+    const enabledButtons = collectButtons(enabledCard.props.actions)
+    expect(enabledButtons).toHaveLength(1)
+    expect(enabledButtons[0]).toMatchObject({ label: 'Connect Linear', disabled: false })
+    enabledButtons[0].onClick?.()
+    expect(connectMut.mutate).toHaveBeenCalledTimes(1)
+    expect(disconnectMut.mutate).not.toHaveBeenCalled()
+
+    // 3. Connected Linear -> Reconnect + Disconnect (preserving aria-label and both real mutations)
+    const connectedCard = renderLinearCard(
+      tEn,
+      { isPending: false, data: { enabled: true, state: 'connected' } },
+      connectMut,
+      disconnectMut,
+    )
+    expect(connectedCard.props.statusLabel).toBe('Connected')
+    expect(connectedCard.props.statusTone).toBe('success')
+    expect(connectedCard.props.tileTone).toBe('success')
+    const connectedButtons = collectButtons(connectedCard.props.actions)
+    expect(connectedButtons).toMatchObject([
+      { label: 'Reconnect', disabled: false },
+      { label: 'Disconnect', ariaLabel: 'Disconnect Linear', disabled: false },
+    ])
+    connectedButtons[0].onClick?.()
+    connectedButtons[1].onClick?.()
+    expect(connectMut.mutate).toHaveBeenCalledTimes(2)
+    expect(disconnectMut.mutate).toHaveBeenCalledTimes(1)
+
+    // 4. Connected Linear in zh-CN translates both Reconnect and Disconnect cleanly
+    const connectedZh = renderLinearCard(
+      tZh,
+      { isPending: false, data: { enabled: true, state: 'connected' } },
+      connectMut,
+      disconnectMut,
+    )
+    expect(collectButtons(connectedZh.props.actions)).toMatchObject([
+      { label: '重新连接' },
+      { label: '断开', ariaLabel: '断开 Linear' },
+    ])
+
+    // 5. Connected Slack uses concise 'Uninstall' visible text with 'Uninstall workspace Slack' aria-label
+    const slackMut = { isPending: false, mutate: vi.fn() }
+    const setConfirm = vi.fn()
+    const slackCard = renderSlackCard(
+      tEn,
+      {
+        isPending: false,
+        data: {
+          configured: true,
+          viewerId: 'u-1',
+          workspaceId: '00000000-0000-4000-8000-000000000001',
+          installation: {
+            teamName: 'Aspectly Labs',
+            connected: true,
+            enabled: true,
+            watched: ['C01ENG', 'C02REL'],
+            canUninstall: true,
+          },
+          channels: [],
+        },
+      },
+      slackMut,
+      setConfirm,
+      undefined,
+      undefined,
+    )
+    const slackButtons = collectButtons(slackCard.props.actions)
+    expect(slackButtons).toMatchObject([
+      { label: 'Unlink account', disabled: false },
+      { label: 'Uninstall', ariaLabel: 'Uninstall workspace Slack', disabled: false },
+    ])
+    slackButtons[1].onClick?.()
+    expect(setConfirm).toHaveBeenCalledWith(true)
+  })
+
   it('translates upgraded Billing, Integrations, Skills/MCP, and Models labels cleanly into zh-CN', () => {
     const tZh = i18n.getFixedT('zh-CN', 'settings')
     expect(tZh('Usage breakdown by source')).toBe('按来源用量分布')
     expect(tZh('Overage protection')).toBe('超额用量保护')
     expect(tZh('Code & Issues')).toBe('代码与议题')
+    expect(tZh('Uninstall')).toBe('卸载')
     expect(tZh('Personal only')).toBe('仅个人可用')
     expect(tZh('Credential boundaries')).toBe('密钥与订阅归属边界')
   })

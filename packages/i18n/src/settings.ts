@@ -70,6 +70,7 @@ export const settings = {
   'Slack authorization cancelled': '已取消 Slack 授权',
   'Slack connected': '已连接 Slack',
   'Unlink account': '解绑个人账号',
+  Uninstall: '卸载',
   'Uninstall workspace Slack': '卸载工作区 Slack',
   'Connect Slack': '连接 Slack',
   'Enabled for OAuth task sync': '已启用，可发起 OAuth 授权同步任务',
