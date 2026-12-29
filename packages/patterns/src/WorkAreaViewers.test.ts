@@ -3,6 +3,11 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Button, Disclosure } from '@mikka/ui'
 
 // Unit tests inspect pure models and element trees directly in Node without a DOM.
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>()
+  return { ...actual, useMemo: <T>(factory: () => T) => factory() }
+})
+
 vi.mock('react-i18next', () => ({
   useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
     t: i18n.getFixedT(null, ns ?? null),
@@ -23,24 +28,28 @@ import {
   artifactTabId,
   buildFileTree,
   detectLanguageFromPath,
-  detectNumericColumns,
   extractCodeFromDiffFile,
   fileBaseName,
   fileTabId,
-  filterAndSortTabularRows,
   formatByteSize,
   hasNestedPaths,
   imageTabId,
   inferArtifactPreviewKind,
   initialWorkAreaState,
-  parseNumericValue,
-  parseTabularData,
+  safeWorkAreaDownloadUrl,
   safeWorkAreaImageUrl,
   workAreaReducer,
   type FileTreeFolderNode,
   type WorkAreaTab,
 } from './workAreaModel'
+import {
+  detectNumericColumns,
+  filterAndSortTabularRows,
+  parseNumericValue,
+  parseTabularData,
+} from './workAreaTabular'
 import { artifactToWorkAreaTab, fileToWorkAreaTab } from './WorkAreaTabs'
+import { ViewerHeader } from './WorkAreaViewerHeader'
 import { ImageViewer, WorkAreaViewers } from './WorkAreaViewers'
 
 type ElementNode = {
@@ -104,7 +113,6 @@ describe('Multi-tab WorkArea state reducer', () => {
     expect(state.tabs.map((t) => t.id)).toEqual([docTab.id, csvTab.id])
     expect(state.activeId).toBe(csvTab.id)
 
-    // Re-opening an already-open tab focuses it in place and updates version metadata without reordering.
     state = workAreaReducer(state, {
       type: 'open',
       tab: { ...docTab, latestVersion: 3 },
@@ -122,22 +130,18 @@ describe('Multi-tab WorkArea state reducer', () => {
     state = workAreaReducer(state, { type: 'open', tab: fileTab })
     expect(state.activeId).toBe(fileTab.id)
 
-    // Closing an inactive tab preserves the active tab.
     state = workAreaReducer(state, { type: 'close', id: docTab.id })
     expect(state.tabs.map((t) => t.id)).toEqual([csvTab.id, fileTab.id])
     expect(state.activeId).toBe(fileTab.id)
 
-    // Closing the last active tab falls back to the previous neighbor.
     state = workAreaReducer(state, { type: 'close', id: fileTab.id })
     expect(state.tabs.map((t) => t.id)).toEqual([csvTab.id])
     expect(state.activeId).toBe(csvTab.id)
 
-    // Closing the final remaining tab falls back to the pinned Inspector tab.
     state = workAreaReducer(state, { type: 'close', id: csvTab.id })
     expect(state.tabs).toEqual([])
     expect(state.activeId).toBe(INSPECTOR_TAB_ID)
 
-    // Pinned Inspector tab cannot be closed; selecting unknown tab is a no-op.
     expect(workAreaReducer(state, { type: 'close', id: INSPECTOR_TAB_ID })).toBe(state)
     expect(workAreaReducer(state, { type: 'select', id: 'artifact:missing' })).toBe(state)
   })
@@ -191,7 +195,7 @@ describe('CSV / TSV parsing, numeric detection, filtering, and sorting', () => {
     ])
   })
 
-  it('auto-detects TSV, detects numeric columns, filters, and sorts numerically with empty cells last', () => {
+  it('auto-detects TSV, detects numeric columns, filters, sorts numerically, and handles large CSVs safely', () => {
     const tsv = [
       'Endpoint\tRequests\tError Rate\tCost',
       '/v1/chat\t1,200\t0.5%\t$12.40',
@@ -208,18 +212,22 @@ describe('CSV / TSV parsing, numeric detection, filtering, and sorting', () => {
     expect(parseNumericValue('0.5%')).toBe(0.5)
     expect(parseNumericValue('n/a')).toBeNull()
 
-    // Ascending numeric sort on Requests: 95 < 1,200 < 14,500
     const ascRequests = filterAndSortTabularRows(parsed.rows, '', { column: 1, direction: 'asc' }, numeric)
     expect(ascRequests.map((r) => r[0])).toEqual(['/v1/auth', '/v1/chat', '/v1/sync'])
 
-    // Descending numeric sort on Error Rate keeps empty cells at the bottom
     const descError = filterAndSortTabularRows(parsed.rows, '', { column: 2, direction: 'desc' }, numeric)
     expect(descError.map((r) => r[0])).toEqual(['/v1/sync', '/v1/chat', '/v1/auth'])
 
-    // Case-insensitive search filtering
     const filtered = filterAndSortTabularRows(parsed.rows, 'SYNC', null, numeric)
     expect(filtered).toHaveLength(1)
     expect(filtered[0][0]).toBe('/v1/sync')
+
+    // Large CSV must compute width via reduce without stack overflow
+    const bigLines = ['id,val']
+    for (let i = 0; i < 150000; i++) bigLines.push(`${i},${i * 2}`)
+    const big = parseTabularData(bigLines.join('\n'))
+    expect(big.headers).toEqual(['id', 'val'])
+    expect(big.rows).toHaveLength(150000)
   })
 })
 
@@ -261,7 +269,6 @@ describe('Hierarchical FileTree builder and FileTreeView component', () => {
       onSelectFile,
     })
 
-    // Walk top-level FileTreeView -> FileTreeBranch -> evaluate nested function components cleanly
     const disclosures: ElementNode[] = []
     const buttons: ElementNode[] = []
     function renderWalk(node: unknown) {
@@ -301,13 +308,18 @@ describe('Hierarchical FileTree builder and FileTreeView component', () => {
   })
 })
 
-describe('Safe URL guards, preview kind inference, and ImageViewer XSS protection', () => {
-  it('blocks unsafe schemes and traversal in safeWorkAreaImageUrl while allowing safe URLs', () => {
+describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader security', () => {
+  it('blocks unsafe schemes, control chars, encoded traversal, and non-API paths', () => {
     const jsScheme = ['java', 'script:alert(1)'].join('')
     const mixedJs = ['  Java', 'Script:void(0)'].join('')
     const safeApiPath = '/mikka/' + 'api/captures/cap_123/image'
+    const encodedTraversal = '/mikka/' + 'api/artifacts/%2e%2e/secret'
+    const encodedSlash = '/mikka/' + 'api/artifacts/foo%2fbar'
+    const encodedBackslash = '/mikka/' + 'api/artifacts/foo%5cbar'
+    const controlCharUrl = safeApiPath + '\u0007'
 
     expect(safeWorkAreaImageUrl(safeApiPath)).toBe(safeApiPath)
+    expect(safeWorkAreaDownloadUrl(safeApiPath)).toBe(safeApiPath)
     expect(safeWorkAreaImageUrl('https://cdn.example.com/screens/home.png')).toBe(
       'https://cdn.example.com/screens/home.png',
     )
@@ -315,22 +327,66 @@ describe('Safe URL guards, preview kind inference, and ImageViewer XSS protectio
       'http://localhost:5180/preview.png',
     )
 
-    expect(safeWorkAreaImageUrl(jsScheme)).toBeNull()
-    expect(safeWorkAreaImageUrl(mixedJs)).toBeNull()
-    expect(safeWorkAreaImageUrl('data:image/svg+xml,<svg onload=alert(1)>')).toBeNull()
-    expect(safeWorkAreaImageUrl('vbscript:msgbox(1)')).toBeNull()
-    expect(safeWorkAreaImageUrl('blob:https://example.com/123')).toBeNull()
-    expect(safeWorkAreaImageUrl('file:///etc/passwd')).toBeNull()
-    expect(safeWorkAreaImageUrl('//evil.example/tracker.png')).toBeNull()
-    expect(safeWorkAreaImageUrl('/mikka/../secret.png')).toBeNull()
-    expect(safeWorkAreaImageUrl('/other/path.png')).toBeNull()
-    expect(safeWorkAreaImageUrl('https://user:pass@example.com/img.png')).toBeNull()
-    expect(safeWorkAreaImageUrl('http://remote.example/insecure.png')).toBeNull()
-    expect(safeWorkAreaImageUrl('')).toBeNull()
-    expect(safeWorkAreaImageUrl(null)).toBeNull()
+    // Non-API /mikka/ paths, encoded traversal/separators, and control characters must be rejected
+    for (const bad of [
+      jsScheme,
+      mixedJs,
+      'data:image/svg+xml,<svg onload=alert(1)>',
+      'vbscript:msgbox(1)',
+      'blob:https://example.com/123',
+      'file:///etc/passwd',
+      '//evil.example/tracker.png',
+      '/mikka/../secret.png',
+      '/mikka/settings',
+      '/mikka/a/mks_share_token',
+      '/mikka/' + 'api/',
+      encodedTraversal,
+      encodedSlash,
+      encodedBackslash,
+      controlCharUrl,
+      '/other/path.png',
+      'https://user:pass@example.com/img.png',
+      'http://remote.example/insecure.png',
+      '',
+      null,
+    ]) {
+      expect(safeWorkAreaImageUrl(bad), String(bad)).toBeNull()
+      expect(safeWorkAreaDownloadUrl(bad), String(bad)).toBeNull()
+    }
+    // Download URLs only allow relative /mikka/api/... paths, never remote origins
+    expect(safeWorkAreaDownloadUrl('https://evil.example/file.csv')).toBeNull()
   })
 
-  it('renders an alert without img/a when ImageViewer receives an unsafe URL, and a framed figure for safe URLs', () => {
+  it('enforces safe downloadUrl validation in ViewerHeader', () => {
+    const safeDownload = '/mikka/' + 'api/artifacts/art_1/versions/2/download'
+    const validHeader = ViewerHeader({
+      icon: null,
+      title: 'report.md',
+      downloadUrl: safeDownload,
+    })
+    const validAnchors: ElementNode[] = []
+    walkElements(validHeader, (el) => {
+      if (el.type === 'a') validAnchors.push(el)
+    })
+    expect(validAnchors).toHaveLength(1)
+    expect(validAnchors[0].props?.href).toBe(safeDownload)
+
+    for (const unsafe of [
+      ['java', 'script:alert(1)'].join(''),
+      'https://evil.example/download',
+      '/mikka/non-api/file',
+      '/mikka/' + 'api/%2e%2e/secret',
+    ]) {
+      const blockedHeader = ViewerHeader({ icon: null, title: 'report.md', downloadUrl: unsafe })
+      const anchors: ElementNode[] = []
+      walkElements(blockedHeader, (el) => {
+        if (el.type === 'a') anchors.push(el)
+      })
+      expect(anchors).toHaveLength(0)
+    }
+  })
+
+  it('renders an alert for unsafe ImageViewer URLs and sets referrerPolicy=no-referrer for safe images', () => {
     const blocked = ImageViewer({
       title: 'Exploit',
       src: ['java', 'script:alert(1)'].join(''),
@@ -358,6 +414,7 @@ describe('Safe URL guards, preview kind inference, and ImageViewer XSS protectio
     expect(imgs).toHaveLength(1)
     expect(imgs[0].props?.src).toBe(safePath)
     expect(imgs[0].props?.alt).toBe('desktop-preview.png')
+    expect(imgs[0].props?.referrerPolicy).toBe('no-referrer')
     expect(anchors.some((a) => a.props?.href === safePath && a.props?.rel === 'noopener noreferrer')).toBe(
       true,
     )
@@ -368,14 +425,16 @@ describe('Safe URL guards, preview kind inference, and ImageViewer XSS protectio
     expect(formatByteSize(-1)).toBeNull()
   })
 
-  it('infers preview kinds, code languages, and extracts post-change code from diff files', () => {
+  it('infers preview kinds strictly (markdown never misclassified as image) and extracts diff code', () => {
     expect(inferArtifactPreviewKind('ingest-design.md', 'markdown')).toBe('document')
     expect(inferArtifactPreviewKind('load-test.csv', 'markdown')).toBe('csv')
     expect(inferArtifactPreviewKind('metrics.tsv', 'markdown')).toBe('csv')
     expect(inferArtifactPreviewKind('worker.ts', 'markdown')).toBe('code')
     expect(inferArtifactPreviewKind('schema.json', 'markdown')).toBe('code')
     expect(inferArtifactPreviewKind('dashboard', 'html')).toBe('html')
-    expect(inferArtifactPreviewKind('diagram.png', 'markdown')).toBe('image')
+    // Markdown artifact named *.png must stay 'document' — 'image' is only for kind === 'image'
+    expect(inferArtifactPreviewKind('diagram.png', 'markdown')).toBe('document')
+    expect(inferArtifactPreviewKind('diagram.png', 'image')).toBe('image')
 
     expect(detectLanguageFromPath('packages/patterns/src/ContextPanel.tsx')).toBe('tsx')
     expect(detectLanguageFromPath('Dockerfile')).toBe('dockerfile')
@@ -409,8 +468,6 @@ describe('Safe URL guards, preview kind inference, and ImageViewer XSS protectio
     const docTree = WorkAreaViewers.DocumentViewer({
       title: 'ingest-design.md',
       content: '# Design\n\nDetails here.',
-      kindLabel: 'Markdown',
-      updatedAt: '2026-12-28T10:00:00.000Z',
     })
     const docNodes: ElementNode[] = []
     walkElements(docTree, (el) => docNodes.push(el))

@@ -81,33 +81,30 @@ function ArtifactEditTrigger({
 
 function renderArtifactTextViewer({
   detail,
+  selectedVersion,
   text,
   format,
-  updatedAt,
   downloadUrl,
   editAction,
-  onOpenDrawer,
 }: {
   detail: ArtifactDetail
+  selectedVersion: number
   text: string
   format?: string
-  updatedAt?: string
   downloadUrl: string | null
   editAction: ReactNode
-  onOpenDrawer: () => void
 }) {
   const title = formatArtifactTitle(detail.title)
   const previewKind = inferArtifactPreviewKind(title, detail.kind, format)
   if (previewKind === 'csv') {
     return (
       <CsvTableViewer
+        key={selectedVersion}
         title={title}
         content={text}
         delimiter={fileExtension(title) === 'tsv' ? '\t' : ','}
-        updatedAt={updatedAt}
         downloadUrl={downloadUrl}
         actions={editAction}
-        onOpenDrawer={onOpenDrawer}
       />
     )
   }
@@ -119,21 +116,10 @@ function renderArtifactTextViewer({
         language={detectLanguageFromPath(title)}
         downloadUrl={downloadUrl}
         actions={editAction}
-        onOpenDrawer={onOpenDrawer}
       />
     )
   }
-  return (
-    <DocumentViewer
-      title={title}
-      content={text}
-      kindLabel={artifactKindLabel(detail.kind)}
-      updatedAt={updatedAt}
-      downloadUrl={downloadUrl}
-      actions={editAction}
-      onOpenDrawer={onOpenDrawer}
-    />
-  )
+  return <DocumentViewer title={title} content={text} downloadUrl={downloadUrl} actions={editAction} />
 }
 
 function WorkAreaArtifactTextSection({
@@ -141,20 +127,17 @@ function WorkAreaArtifactTextSection({
   detail,
   selectedVersion,
   format,
-  onOpenDrawer,
 }: {
   s: ArtifactDetailState
   detail: ArtifactDetail
   selectedVersion: number
   format?: string
-  onOpenDrawer: () => void
 }) {
   const { t } = useTranslation('inspector')
   const { ui, dispatch, textQuery, actions } = s
   const text = textQuery.data
   const downloadUrl = safeArtifactDownloadUrl(detail.id, selectedVersion)
   const editBaseVersion = ui.editBaseVersion ?? detail.latestVersion
-  const activeVersionMeta = detail.versions.find((v) => v.version === selectedVersion)
 
   if (ui.editing) {
     return (
@@ -211,12 +194,11 @@ function WorkAreaArtifactTextSection({
         typeof text === 'string' &&
         renderArtifactTextViewer({
           detail,
+          selectedVersion,
           text,
           format,
-          updatedAt: activeVersionMeta?.createdAt,
           downloadUrl,
           editAction: <ArtifactEditTrigger s={s} detail={detail} text={text} />,
-          onOpenDrawer,
         })}
     </section>
   )
@@ -316,7 +298,6 @@ function WorkAreaArtifactBody({
               detail={detail}
               selectedVersion={selectedVersion}
               format={tab.format}
-              onOpenDrawer={() => setDrawerOpen(true)}
             />
           ) : (
             <ArtifactHtmlPreview

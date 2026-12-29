@@ -14,41 +14,22 @@ export { FileTreeView } from './WorkAreaFileTree'
 export function DocumentViewer({
   title,
   content,
-  kindLabel,
-  updatedAt,
   downloadUrl,
   actions,
-  onOpenDrawer,
 }: {
   title: string
   content: string
-  kindLabel?: string
-  updatedAt?: string | null
   downloadUrl?: string | null
   actions?: ReactNode
-  onOpenDrawer?: () => void
 }) {
-  const { t } = useTranslation('inspector')
-  const meta = (
-    <>
-      {kindLabel && <span className="rounded-md bg-muted px-1.5 py-0.5 text-foreground">{kindLabel}</span>}
-      {updatedAt && (
-        <span className="shrink-0 tabular-nums text-muted-foreground">
-          {t('Updated {{time}}', { time: formatArtifactTimestamp(updatedAt) })}
-        </span>
-      )}
-    </>
-  )
   return (
     <section data-slot="work-area-document-viewer" className="flex flex-col gap-2">
       <ViewerHeader
         icon={<FileText aria-hidden="true" />}
         title={title}
-        meta={meta}
         copyText={content}
         downloadUrl={downloadUrl}
         actions={actions}
-        onOpenDrawer={onOpenDrawer}
       />
       <ArtifactMarkdownReader content={content} />
     </section>
@@ -61,14 +42,12 @@ export function CodeViewer({
   language,
   downloadUrl,
   actions,
-  onOpenDrawer,
 }: {
   title: string
   content: string
   language?: string | null
   downloadUrl?: string | null
   actions?: ReactNode
-  onOpenDrawer?: () => void
 }) {
   const { t } = useTranslation('inspector')
   const lines = content ? content.replace(/\r\n/g, '\n').split('\n') : ['']
@@ -94,7 +73,6 @@ export function CodeViewer({
         copyText={content}
         downloadUrl={downloadUrl}
         actions={actions}
-        onOpenDrawer={onOpenDrawer}
       />
       <div
         data-slot="work-area-code-body"
@@ -130,7 +108,6 @@ export function ImageViewer({
   size,
   createdAt,
   downloadUrl,
-  onOpenDrawer,
 }: {
   title: string
   src: string
@@ -139,7 +116,6 @@ export function ImageViewer({
   size?: number | null
   createdAt?: string | null
   downloadUrl?: string | null
-  onOpenDrawer?: () => void
 }) {
   const { t } = useTranslation('inspector')
   const safeSrc = safeWorkAreaImageUrl(src)
@@ -174,10 +150,15 @@ export function ImageViewer({
             {t('Open image')}
           </a>
         }
-        onOpenDrawer={onOpenDrawer}
       />
       <div className="overflow-hidden rounded-lg border bg-muted/40 p-3">
-        <img src={safeSrc} alt={alt || title} loading="lazy" className="work-area-image" />
+        <img
+          src={safeSrc}
+          alt={alt || title}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="work-area-image"
+        />
       </div>
       {(contentType || sizeLabel || createdAt) && (
         <figcaption

@@ -112,7 +112,7 @@ export function FileTreeView({
   onSelectFile?: (file: WorkAreaFileEntry) => void
 }) {
   const { t } = useTranslation('inspector')
-  const tree = buildFileTree(files)
+  const tree = useMemo(() => buildFileTree(files), [files])
   return (
     <div
       data-slot={slot ?? 'work-area-file-tree'}
@@ -126,11 +126,9 @@ export function FileTreeView({
 
 export function ChangedFilesView({
   files,
-  activePath,
   onSelectFile,
 }: {
   files: readonly WorkAreaFileEntry[]
-  activePath?: string | null
   onSelectFile?: (file: WorkAreaFileEntry) => void
 }) {
   const { t } = useTranslation('inspector')
@@ -153,22 +151,12 @@ export function ChangedFilesView({
         </div>
       )}
       {mode === 'tree' ? (
-        <FileTreeView
-          files={files}
-          slot="thread-files-list"
-          activePath={activePath}
-          onSelectFile={onSelectFile}
-        />
+        <FileTreeView files={files} slot="thread-files-list" onSelectFile={onSelectFile} />
       ) : (
         <ul data-slot="thread-files-list" className="flex flex-col divide-y rounded-lg border bg-card">
           {files.map((file, idx) => (
             <li key={file.path + ':' + file.status + ':' + idx}>
-              <Button
-                variant="row"
-                aria-current={activePath === file.path ? 'page' : undefined}
-                title={file.path}
-                onClick={() => onSelectFile?.(file)}
-              >
+              <Button variant="row" title={file.path} onClick={() => onSelectFile?.(file)}>
                 <FileTypeIcon path={file.path} />
                 <code className="min-w-0 flex-1 truncate text-foreground">{file.path}</code>
                 <FileStatusBadge status={file.status} />

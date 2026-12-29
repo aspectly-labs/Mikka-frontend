@@ -2,14 +2,13 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Input } from '@mikka/ui'
 import { ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet } from 'lucide-react'
-import { formatArtifactTimestamp } from './artifactHelpers'
 import { ViewerHeader } from './WorkAreaViewerHeader'
 import {
   detectNumericColumns,
   filterAndSortTabularRows,
   parseTabularData,
   type TabularSort,
-} from './workAreaModel'
+} from './workAreaTabular'
 
 function CsvDataTable({
   title,
@@ -94,18 +93,14 @@ export function CsvTableViewer({
   title,
   content,
   delimiter,
-  updatedAt,
   downloadUrl,
   actions,
-  onOpenDrawer,
 }: {
   title: string
   content: string
   delimiter?: ',' | '\t'
-  updatedAt?: string | null
   downloadUrl?: string | null
   actions?: ReactNode
-  onOpenDrawer?: () => void
 }) {
   const { t } = useTranslation('inspector')
   const [query, setQuery] = useState('')
@@ -146,19 +141,11 @@ export function CsvTableViewer({
         icon={<FileSpreadsheet aria-hidden="true" />}
         title={title}
         meta={
-          <>
-            <span className="rounded-md bg-muted px-1.5 py-0.5 tabular-nums text-foreground">{rowBadge}</span>
-            {updatedAt && (
-              <span className="shrink-0 tabular-nums text-muted-foreground">
-                {formatArtifactTimestamp(updatedAt)}
-              </span>
-            )}
-          </>
+          <span className="rounded-md bg-muted px-1.5 py-0.5 tabular-nums text-foreground">{rowBadge}</span>
         }
         copyText={content}
         downloadUrl={downloadUrl}
         actions={actions}
-        onOpenDrawer={onOpenDrawer}
       />
       {parsed.headers.length === 0 ? (
         <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">

@@ -24,8 +24,6 @@ export type WorkAreaTab =
       path: string
       title: string
       status?: ThreadFileStatus
-      content?: string
-      language?: string
     }
   | {
       id: string
@@ -136,7 +134,6 @@ const CODE_EXTENSION_LANGUAGE: Record<string, string> = {
   dockerfile: 'dockerfile',
 }
 
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif'])
 const TABULAR_EXTENSIONS = new Set(['csv', 'tsv'])
 const DOCUMENT_EXTENSIONS = new Set(['md', 'markdown', 'mdx', 'txt'])
 
@@ -171,151 +168,9 @@ export function inferArtifactPreviewKind(title: string, kind: string, format?: s
   const normalizedFormat = format?.trim().toLowerCase() ?? ''
   const ext = fileExtension(title)
   if (TABULAR_EXTENSIONS.has(ext) || TABULAR_EXTENSIONS.has(normalizedFormat)) return 'csv'
-  if (IMAGE_EXTENSIONS.has(ext) || IMAGE_EXTENSIONS.has(normalizedFormat)) return 'image'
   if (Object.hasOwn(CODE_EXTENSION_LANGUAGE, ext) || Object.hasOwn(CODE_EXTENSION_LANGUAGE, normalizedFormat))
     return 'code'
   return 'document'
-}
-
-export type ParsedTabularData = {
-  headers: string[]
-  rows: string[][]
-  delimiter: ',' | '\t'
-}
-
-export type TabularSort = {
-  column: number
-  direction: 'asc' | 'desc'
-} | null
-
-function detectDelimiter(text: string): ',' | '\t' {
-  const firstLine = text.split(/\r?\n/, 1)[0] ?? ''
-  const tabs = (firstLine.match(/\t/g) ?? []).length
-  const commas = (firstLine.match(/,/g) ?? []).length
-  return tabs > 0 && tabs >= commas ? '\t' : ','
-}
-
-function parseDelimitedRecords(source: string, delimiter: ',' | '\t'): string[][] {
-  const records: string[][] = []
-  let row: string[] = []
-  let cell = ''
-  let inQuotes = false
-  let i = 0
-  while (i < source.length) {
-    const ch = source[i]
-    if (inQuotes) {
-      if (ch === '"' && source[i + 1] === '"') {
-        cell += '"'
-        i += 2
-        continue
-      }
-      if (ch === '"') {
-        inQuotes = false
-        i++
-        continue
-      }
-      cell += ch
-      i++
-      continue
-    }
-    if (ch === '"' && cell.length === 0) {
-      inQuotes = true
-      i++
-      continue
-    }
-    if (ch === delimiter) {
-      row.push(cell)
-      cell = ''
-      i++
-      continue
-    }
-    if (ch === '\r' || ch === '\n') {
-      row.push(cell)
-      records.push(row)
-      row = []
-      cell = ''
-      i += ch === '\r' && source[i + 1] === '\n' ? 2 : 1
-      continue
-    }
-    cell += ch
-    i++
-  }
-  if (cell.length > 0 || row.length > 0) {
-    row.push(cell)
-    records.push(row)
-  }
-  return records.filter((record) => record.some((value) => value.trim() !== ''))
-}
-
-export function parseTabularData(raw: string, explicitDelimiter?: ',' | '\t'): ParsedTabularData {
-  const cleaned = raw.replace(/^\uFEFF/, '')
-  const delimiter = explicitDelimiter ?? detectDelimiter(cleaned)
-  if (!cleaned.trim()) return { headers: [], rows: [], delimiter }
-  const records = parseDelimitedRecords(cleaned, delimiter)
-  if (records.length === 0) return { headers: [], rows: [], delimiter }
-  const width = Math.max(...records.map((r) => r.length))
-  const headers = Array.from({ length: width }, (_, idx) => (records[0][idx] ?? '').trim())
-  const rows = records
-    .slice(1)
-    .map((record) => Array.from({ length: width }, (_, idx) => (record[idx] ?? '').trim()))
-  return { headers, rows, delimiter }
-}
-
-const NUMERIC_CELL_RE = /^[+-]?(?:\$)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?$/
-
-export function parseNumericValue(value: string): number | null {
-  const trimmed = value.trim()
-  if (!trimmed || !NUMERIC_CELL_RE.test(trimmed)) return null
-  const normalized = trimmed.replace(/[$,%]/g, '')
-  const parsed = Number(normalized)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
-export function detectNumericColumns(
-  headers: readonly string[],
-  rows: readonly (readonly string[])[],
-): boolean[] {
-  return headers.map((_, col) => {
-    let seenNonEmpty = false
-    for (const row of rows) {
-      const cell = (row[col] ?? '').trim()
-      if (!cell) continue
-      seenNonEmpty = true
-      if (parseNumericValue(cell) === null) return false
-    }
-    return seenNonEmpty
-  })
-}
-
-const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
-export function filterAndSortTabularRows(
-  rows: readonly (readonly string[])[],
-  query: string,
-  sort: TabularSort,
-  numericColumns?: readonly boolean[],
-): string[][] {
-  const needle = query.trim().toLowerCase()
-  const filtered = (
-    needle ? rows.filter((row) => row.some((cell) => cell.toLowerCase().includes(needle))) : rows
-  ).map((row) => [...row])
-  if (!sort) return filtered
-  const { column, direction } = sort
-  const factor = direction === 'asc' ? 1 : -1
-  const numeric = Boolean(numericColumns?.[column])
-  return filtered.sort((a, b) => {
-    const left = (a[column] ?? '').trim()
-    const right = (b[column] ?? '').trim()
-    if (!left && !right) return 0
-    if (!left) return 1
-    if (!right) return -1
-    if (numeric) {
-      const leftNum = parseNumericValue(left)
-      const rightNum = parseNumericValue(right)
-      if (leftNum !== null && rightNum !== null) return (leftNum - rightNum) * factor
-    }
-    return naturalCollator.compare(left, right) * factor
-  })
 }
 
 export type FileTreeFileNode = {
@@ -342,6 +197,8 @@ type MutableFolder = {
   folders: Map<string, MutableFolder>
   files: FileTreeFileNode[]
 }
+
+const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 function normalizeTreePath(raw: string): string {
   return raw
@@ -414,14 +271,31 @@ export function hasNestedPaths(files: readonly Pick<WorkAreaFileEntry, 'path'>[]
 }
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+const ENCODED_TRAVERSAL_RE = /%2e|%2f|%5c/i
+
+function hasUnsafeUrlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f || value[i] === '\\' || /\s/.test(value[i])) return true
+  }
+  return false
+}
+
+export function safeWorkAreaDownloadUrl(url: string | null | undefined): string | null {
+  const trimmed = url?.trim()
+  if (!trimmed || hasUnsafeUrlChar(trimmed) || ENCODED_TRAVERSAL_RE.test(trimmed)) return null
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('..')) return null
+  const parsed = URL.parse(trimmed, 'https://mikka.invalid')
+  if (!parsed || parsed.origin !== 'https://mikka.invalid') return null
+  const segments = parsed.pathname.split('/')
+  if (segments[1] !== 'mikka' || segments[2] !== 'api' || !segments[3]) return null
+  return trimmed
+}
 
 export function safeWorkAreaImageUrl(src: string | null | undefined): string | null {
   const trimmed = src?.trim()
-  if (!trimmed || /[\s\\]/.test(trimmed)) return null
-  if (trimmed.startsWith('/')) {
-    if (trimmed.startsWith('//') || trimmed.includes('..') || !trimmed.startsWith('/mikka/')) return null
-    return trimmed
-  }
+  if (!trimmed || hasUnsafeUrlChar(trimmed)) return null
+  if (trimmed.startsWith('/')) return safeWorkAreaDownloadUrl(trimmed)
   const parsed = URL.parse(trimmed)
   if (!parsed || parsed.username || parsed.password) return null
   if (parsed.protocol === 'https:') return parsed.href

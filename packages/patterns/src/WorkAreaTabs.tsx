@@ -46,16 +46,9 @@ export function fileToWorkAreaTab(file: WorkAreaFileEntry): WorkAreaTab {
   }
 }
 
-export function useWorkAreaState(resetKey: string, request?: { seq: number; tab: WorkAreaTab }) {
+export function useWorkAreaState(resetKey: string) {
   const [workArea, dispatch] = useReducer(workAreaReducer, resetKey, initialWorkAreaState)
-  const handledSeq = useRef(0)
   if (workArea.resetKey !== resetKey) dispatch({ type: 'reset', resetKey })
-
-  useEffect(() => {
-    if (!request || request.seq === handledSeq.current) return
-    handledSeq.current = request.seq
-    dispatch({ type: 'open', tab: request.tab })
-  }, [request])
 
   useEffect(() => {
     if (workArea.activeId === INSPECTOR_TAB_ID) return
@@ -68,7 +61,11 @@ export function useWorkAreaState(resetKey: string, request?: { seq: number; tab:
       )
         return
       const activeEl = document.activeElement
-      if (activeEl instanceof HTMLElement && activeEl.closest('[data-slot="artifact-editor"]')) return
+      if (
+        activeEl instanceof HTMLElement &&
+        activeEl.closest('input, textarea, select, [contenteditable="true"], [data-slot="artifact-editor"]')
+      )
+        return
       dispatch({ type: 'select', id: INSPECTOR_TAB_ID })
     }
     window.addEventListener('keydown', onKeyDown)

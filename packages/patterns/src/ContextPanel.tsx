@@ -280,7 +280,6 @@ export function ContextPanel({
   route,
   tabs,
   summary,
-  workAreaRequest,
 }: {
   scope: string
   threadId?: string
@@ -290,11 +289,10 @@ export function ContextPanel({
   route: OpenView
   tabs: { id: string; label: string }[]
   summary: boolean
-  workAreaRequest?: { seq: number; tab: WorkAreaTab }
 }) {
   const [term, setTerm] = useState('')
   const workAreaKey = scope + ':' + (threadId ?? bot?.id ?? '')
-  const [workArea, dispatchWorkArea] = useWorkAreaState(workAreaKey, workAreaRequest)
+  const [workArea, dispatchWorkArea] = useWorkAreaState(workAreaKey)
   const matches = tabs.filter((tab) => tab.label.toLowerCase().includes(term.trim().toLowerCase()))
   const env = environments.find((e) => e.id === bot?.environmentId)
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })

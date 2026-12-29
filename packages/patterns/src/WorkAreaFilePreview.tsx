@@ -5,14 +5,8 @@ import { FileCode2 } from 'lucide-react'
 import { Notice } from './controls'
 import { FileStatusBadge, type ParsedDiffFile } from './DiffViewer'
 import { DiffViewSection } from './InspectorDiffTab'
-import { CodeViewer, CsvTableViewer, DocumentViewer } from './WorkAreaViewers'
-import {
-  detectLanguageFromPath,
-  extractCodeFromDiffFile,
-  fileExtension,
-  inferArtifactPreviewKind,
-  type WorkAreaTab,
-} from './workAreaModel'
+import { CodeViewer } from './WorkAreaViewers'
+import { detectLanguageFromPath, extractCodeFromDiffFile, type WorkAreaTab } from './workAreaModel'
 
 export function WorkAreaFilePreview({
   tab,
@@ -31,23 +25,8 @@ export function WorkAreaFilePreview({
 }) {
   const { t } = useTranslation('inspector')
   const [mode, setMode] = useState<'diff' | 'code'>('diff')
-  const directContent = tab.content
-  if (typeof directContent === 'string') {
-    const kind = inferArtifactPreviewKind(tab.path, 'markdown')
-    if (kind === 'csv') {
-      return (
-        <CsvTableViewer
-          title={tab.path}
-          content={directContent}
-          delimiter={fileExtension(tab.path) === 'tsv' ? '\t' : ','}
-        />
-      )
-    }
-    if (kind === 'document') return <DocumentViewer title={tab.path} content={directContent} />
-    return <CodeViewer title={tab.path} content={directContent} language={tab.language} />
-  }
-
   const extractedCode = diffFile ? extractCodeFromDiffFile(diffFile) : null
+
   return (
     <div data-slot="work-area-file-preview" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs">

@@ -358,7 +358,6 @@ export function InspectorFilesTab({
   isPending,
   isFetching,
   refetch,
-  activeFilePath,
   onSelectFile,
   onSelectArtifact,
 }: {
@@ -371,7 +370,6 @@ export function InspectorFilesTab({
   isPending: boolean
   isFetching: boolean
   refetch: () => void
-  activeFilePath?: string | null
   onSelectFile?: (file: WorkAreaFileEntry) => void
   onSelectArtifact?: (artifact: ArtifactListRow) => void
 }) {
@@ -423,7 +421,7 @@ export function InspectorFilesTab({
               </p>
             )}
             {!error && data && data.files.length > 0 && (
-              <ChangedFilesView files={data.files} activePath={activeFilePath} onSelectFile={onSelectFile} />
+              <ChangedFilesView files={data.files} onSelectFile={onSelectFile} />
             )}
           </>
         )}

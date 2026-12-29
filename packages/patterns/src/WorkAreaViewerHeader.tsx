@@ -2,10 +2,10 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { connectedAssets } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { Check, Copy, Maximize2 } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import { artifactAction } from './ArtifactHtmlPreview'
-import { Icon } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
+import { safeWorkAreaDownloadUrl } from './workAreaModel'
 
 function CopyContentButton({ text, label }: { text: string; label?: string }) {
   const { t } = useTranslation('inspector')
@@ -42,7 +42,6 @@ export function ViewerHeader({
   copyText,
   downloadUrl,
   actions,
-  onOpenDrawer,
 }: {
   icon: ReactNode
   title: string
@@ -50,9 +49,8 @@ export function ViewerHeader({
   copyText?: string
   downloadUrl?: string | null
   actions?: ReactNode
-  onOpenDrawer?: () => void
 }) {
-  const { t } = useTranslation('inspector')
+  const safeDownload = safeWorkAreaDownloadUrl(downloadUrl)
   return (
     <div
       data-slot="work-area-viewer-header"
@@ -69,13 +67,8 @@ export function ViewerHeader({
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1">
         {copyText !== undefined && <CopyContentButton text={copyText} />}
-        {downloadUrl && artifactAction(downloadUrl, 'download', connectedAssets())}
+        {safeDownload && artifactAction(safeDownload, 'download', connectedAssets())}
         {actions}
-        {onOpenDrawer && (
-          <Icon label={t('Open in drawer')} action={onOpenDrawer}>
-            <Maximize2 aria-hidden="true" />
-          </Icon>
-        )}
       </div>
     </div>
   )
