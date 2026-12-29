@@ -109,6 +109,7 @@ async function mockEnglishWorkspace(page: Page) {
               owner_id: userId,
               status: 'active',
               next_at: null,
+              last_run_at: null,
               definition: {
                 title: 'Nightly Regression',
                 timezone: 'UTC',
@@ -180,7 +181,16 @@ test('Planning, Directory, and Settings L3 surfaces render cleanly in English wi
 
   await page.goto('/?view=automations')
   await expect(page.getByRole('heading', { name: 'Automations', exact: true })).toBeVisible()
-  await expect(page.getByText('Active · Manual')).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Automation', exact: true })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Trigger', exact: true })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Last thread', exact: true })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Enabled', exact: true })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Manual', exact: true })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Never', exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Enable Nightly Regression', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  )
   await expectNoHanIn(page, '[data-slot="automations-page"]')
 
   // Fixture records in createWave2FixtureState contain sample Chinese bot/env/skill descriptions/names.

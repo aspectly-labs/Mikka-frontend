@@ -349,6 +349,7 @@ async function mockWave4Workspace(
     deleted: boolean
     disabled_reason?: string
     next_at: string | null
+    last_run_at?: string | null
     definition: Record<string, unknown>
   }[] = [
     {
@@ -360,6 +361,7 @@ async function mockWave4Workspace(
       pinned: false,
       deleted: false,
       next_at: '2026-12-26T09:00:00.000Z',
+      last_run_at: '2026-12-25T09:00:02.000Z',
       definition: {
         title: '每日回归检查',
         timezone: 'UTC',
@@ -389,6 +391,7 @@ async function mockWave4Workspace(
       deleted: false,
       disabled_reason: '等待发版窗口结束',
       next_at: null,
+      last_run_at: null,
       definition: {
         title: '每周依赖巡检',
         timezone: 'UTC',
@@ -1116,6 +1119,15 @@ async function mockWave4Workspace(
       if (target) target.pinned = pinned
       return route.fulfill({ json: { version: 1, ok: true, result: { pinned } } })
     }
+    if (action === 'automations.pauseAutomation' || action === 'automations.resumeAutomation') {
+      recordRpc()
+      const [{ scheduleId }] = args as [{ scheduleId: string; version: number }, string]
+      const target = schedules.find((s) => s.id === scheduleId)
+      if (!target) return route.fulfill({ status: 404, json: { error: 'scheduleNotFound' } })
+      target.status = action === 'automations.pauseAutomation' ? 'paused' : 'active'
+      target.version += 1
+      return route.fulfill({ json: { version: 1, ok: true, result: { schedule: target } } })
+    }
     if (action === 'automations.updateAutomation') {
       recordRpc()
       const [input] = args as [{ scheduleId: string; version: number; definition: Record<string, unknown> }]
@@ -1581,7 +1593,7 @@ test('Automation links read off-page details directly and never fall back to a r
   expect(history.every((id) => id === AUTO_1_ID)).toBe(true)
 })
 
-test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history drawer (zh-CN timestamps, multiline Textarea, lossless updateAutomation, pin, 2-step delete)', async ({
+test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automation L3 detail/history drawer (zh-CN timestamps, multiline Textarea, lossless updateAutomation, pin, 2-step delete)', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -1590,25 +1602,33 @@ test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history
   await page.goto('/?view=automations')
 
   const autoPage = page.locator('[data-slot="automations-page"]')
+  await expect(autoPage.locator('[data-slot="automations-table"]')).toBeVisible()
+  await expect(autoPage.locator('[data-slot="automations-toolbar"]')).toHaveCount(0)
+  await expect(autoPage.getByRole('columnheader', { name: '自动化', exact: true })).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '触发方式', exact: true })).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '最近线程', exact: true })).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '启用', exact: true })).toBeVisible()
   await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(2)
   await expect(autoPage.locator('[data-slot="automation-row"]').first()).toContainText('每周依赖巡检')
+  await expect(autoPage.locator('[data-slot="automation-row"]').first()).toContainText('从未')
+  await expect(
+    autoPage
+      .locator('[data-slot="automation-row"]')
+      .nth(1)
+      .locator('time[datetime="2026-12-25T09:00:02.000Z"]'),
+  ).toBeVisible()
   await expect(autoPage.locator('[data-slot="automation-pinned-badge"]')).toHaveText('已置顶')
 
-  // Status filter (已启用 -> 1 row, 已暂停 -> 1 row, 全部 -> 2 rows)
-  const toolbar = autoPage.locator('[data-slot="automations-toolbar"]')
-  await toolbar.getByText('已启用', { exact: true }).click()
-  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(1)
-  await expect(autoPage).toContainText('每日回归检查')
-
-  await toolbar.getByText('已暂停', { exact: true }).click()
-  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(1)
-  await expect(autoPage).toContainText('每周依赖巡检')
-
-  await toolbar.getByText('全部', { exact: true }).click()
-  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(2)
+  // Accessible role="switch" pauses and resumes directly via real schedule RPCs
+  const dailySwitch = autoPage.getByRole('switch', { name: '启用 每日回归检查', exact: true })
+  await expect(dailySwitch).toHaveAttribute('aria-checked', 'true')
+  await dailySwitch.click()
+  await expect(dailySwitch).toHaveAttribute('aria-checked', 'false')
+  await dailySwitch.click()
+  await expect(dailySwitch).toHaveAttribute('aria-checked', 'true')
 
   // Open L3 Automation Detail & History Drawer for 每日回归检查
-  await autoPage.getByRole('button', { name: /每日回归检查/ }).click()
+  await autoPage.getByRole('button', { name: '每日回归检查', exact: true }).click()
   await expect(page).toHaveURL('/?view=automations&automation=' + AUTO_1_ID)
   const dialog = page.getByRole('dialog')
   const detail = dialog.locator('[data-slot="automation-detail"]')
@@ -1675,6 +1695,8 @@ test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history
   await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(1)
 
   for (const actionName of [
+    'automations.pauseAutomation',
+    'automations.resumeAutomation',
     'automations.pinAutomation',
     'automations.updateAutomation',
     'automations.deleteAutomation',
@@ -1684,6 +1706,79 @@ test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history
     expect(found?.apiVersion).toBe('1')
     expect(found?.idempotencyKey).toBeTruthy()
   }
+  await assertAccessibleAndNoOverflow(page)
+  errors.assertClean()
+})
+
+test('Automations L2 toolbar appears when >5 automations exist, filters by search/status, and renders — when last_run_at is omitted', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  await mockWave4Workspace(page)
+  const manySchedules = [
+    { id: AUTO_1_ID, title: '每日回归检查', status: 'active', last_run_at: '2026-12-25T09:00:02.000Z' },
+    { id: AUTO_2_ID, title: '每周依赖巡检', status: 'paused', last_run_at: null },
+    { id: '00000000-0000-4000-8000-000000000063', title: 'Slack 提及分诊', status: 'active' },
+    { id: '00000000-0000-4000-8000-000000000064', title: 'PR 自动审查', status: 'active', last_run_at: null },
+    {
+      id: '00000000-0000-4000-8000-000000000065',
+      title: '安全漏洞扫描',
+      status: 'paused',
+      last_run_at: null,
+    },
+    {
+      id: '00000000-0000-4000-8000-000000000066',
+      title: '周报自动汇总',
+      status: 'active',
+      last_run_at: null,
+    },
+  ].map((row) => ({
+    id: row.id,
+    version: 1,
+    owner_id: USER_ID,
+    status: row.status,
+    next_at: null,
+    ...('last_run_at' in row ? { last_run_at: row.last_run_at } : {}),
+    definition: {
+      title: row.title,
+      timezone: 'UTC',
+      timing: { kind: 'manual' },
+      task: { kind: 'dispatch_task', botId: BOT.id, prompt: row.title, agent: 'codex' },
+    },
+  }))
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'automations.listAutomations') {
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { schedules: manySchedules, nextCursor: null } },
+      })
+    }
+    return route.fallback()
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=automations')
+
+  const autoPage = page.locator('[data-slot="automations-page"]')
+  const toolbar = autoPage.locator('[data-slot="automations-toolbar"]')
+  await expect(toolbar).toBeVisible()
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(6)
+  await expect(autoPage.locator('[data-slot="automation-row"]').nth(2)).toContainText('—')
+
+  await toolbar.getByText('已启用', { exact: true }).click()
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(4)
+
+  await toolbar.getByText('已暂停', { exact: true }).click()
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(2)
+
+  await toolbar.getByRole('searchbox', { name: '搜索自动化', exact: true }).fill('漏洞')
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(1)
+  await expect(autoPage).toContainText('安全漏洞扫描')
+
+  await toolbar.getByRole('searchbox', { name: '搜索自动化', exact: true }).fill('不存在的自动化')
+  await expect(autoPage.locator('[data-slot="automations-empty"]')).toBeVisible()
+  await autoPage.getByRole('button', { name: '清除筛选', exact: true }).click()
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(6)
+
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
 })
@@ -1978,7 +2073,7 @@ test('Wave 4 Test 6: Full WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mob
   // 5. Desktop 1440x900 Dark: Automations L2 + Automation L3 detail/history drawer open
   await page.goto('/?view=automations')
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await page.getByRole('button', { name: /每日回归检查/ }).click()
+  await page.getByRole('button', { name: '每日回归检查', exact: true }).click()
   await expect(page.locator('[data-slot="automation-detail"]')).toBeVisible()
   await expect(page.locator('[data-slot="automation-history-item"]')).toHaveCount(2)
   await assertAccessibleAndNoOverflow(page)
