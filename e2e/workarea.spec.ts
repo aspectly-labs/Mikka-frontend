@@ -764,6 +764,97 @@ async function startWorkspaceDraft(page: Page) {
   return { panel, tabs, thread, inbox, editor, title, content }
 }
 
+async function mockBotPull(page: Page) {
+  const pull = {
+    url: 'https://github.com/example/docs/pull/42',
+    title: 'Review ingest changes',
+    state: 'open',
+  }
+  const row = {
+    kind: 'run',
+    id: RUN_ID,
+    threadId: THREAD_ID,
+    title: 'Multi-tab WorkArea',
+    botId: BOT.id,
+    state: 'idle',
+    unread: false,
+    pulls: [pull],
+  }
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'task-runs.listConversations' && args[0]?.pullState === 'open') {
+      return route.fulfill({ json: { version: 1, ok: true, result: { items: [row], cursor: null } } })
+    }
+    if (action !== 'agents.listThreadPulls') return route.fallback()
+    const result = [
+      {
+        ...pull,
+        runId: RUN_ID,
+        repo: 'example/docs',
+        number: 42,
+        headSha: 'a'.repeat(40),
+        autoMerge: false,
+        mergeIntentState: null,
+      },
+    ]
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+}
+
+for (const previous of ['collapsed', 'draft', 'step']) {
+  test(`Bot PR entry opens Overview once with a retained ${previous} inspector`, async ({ page }) => {
+    await mockWorkAreaWorkspace(page, 'ready', true)
+    await mockBotPull(page)
+    const { panel, editor, title, content } = await startWorkspaceDraft(page)
+    const toggle = page.getByRole('button', { name: '线程上下文', exact: true })
+    const step = page.locator('[data-slot="worker-step-pane"]')
+    const mobile = previous === 'step'
+    if (previous === 'collapsed') {
+      await toggle.click()
+      await expect(panel).toHaveCount(0)
+    } else if (previous === 'step') {
+      await page.locator('[data-slot="worker-run-step"] [data-slot="button"]').first().click()
+      await expect(step).toBeVisible()
+    }
+    await page
+      .getByRole('navigation', { name: '工作区', exact: true })
+      .getByRole('button', { name: 'Bot 聊天', exact: true })
+      .click()
+    const pull = panel.getByRole('button', { name: 'Review ingest changes' })
+    await expect(pull).toBeVisible()
+    if (mobile) {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(panel).toHaveCount(0)
+      await toggle.click()
+    }
+    let reads = 0
+    page.on('request', (request) => {
+      if (request.url().endsWith('/rpc') && request.postDataJSON().action.startsWith('artifacts.getArtifact'))
+        reads++
+    })
+    await pull.click()
+    await expect(page).toHaveURL(/section=pulls/)
+    await expect(panel.getByRole('button', { name: '检查通过后合并' })).toBeVisible()
+    await expect(panel.getByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
+    await expect(panel.locator('[data-slot="work-area-tab-edit"]')).toHaveCount(1)
+    await expect(editor).toHaveCount(0)
+    await expect(step).toHaveCount(0)
+    expect(reads).toBe(0)
+    await panel.getByRole('button', { name: 'ingest-design.md', exact: true }).click()
+    await expect(content).toHaveValue('# Changes in A')
+    await expect(title).toHaveValue('draft-v2.md')
+    if (mobile)
+      await page
+        .getByRole('dialog', { name: '线程检查器' })
+        .getByRole('button', { name: '关闭', exact: true })
+        .click()
+    else await toggle.click()
+    await expect(panel).toHaveCount(0)
+    await toggle.click()
+    await expect(content).toHaveValue('# Changes in A')
+  })
+}
+
 test('Workspace tabs and browser history restore only the originating Work Area draft', async ({ page }) => {
   const artifacts = await mockWorkAreaWorkspace(page)
   const { panel, tabs, thread, inbox, editor, title, content } = await startWorkspaceDraft(page)

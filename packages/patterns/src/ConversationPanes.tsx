@@ -1,12 +1,13 @@
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import type { WorkAreaTab } from './workAreaModel'
+import { useLocation } from '@tanstack/react-router'
 import type { Bot, Environment } from '@mikka/client'
 import { Modal, SplitView } from '@mikka/ui'
 import { PanelRight } from 'lucide-react'
 import { ContextPanel, useContextPanelState, WorkAreaArtifacts } from './ContextPanel'
 import { Icon, type OpenView } from './controls'
+import { INSPECTOR_TAB_ID, type WorkAreaTab } from './workAreaModel'
 
 type ConversationPaneContextValue = {
   open?: OpenView
@@ -75,12 +76,10 @@ export function ConversationPanes(p: ConversationPanesProps) {
   const { scope, owner, active, trackEdits, bot, threadId, environments, narrow, conversation, open } = p
   const isThread = Boolean(threadId)
   const storageKey = isThread ? scope + ':thread-inspector' : scope + ':inspector'
-  const [desktopOpen, setDesktopOpen] = useState(
-    () =>
-      p.inspectPull ||
-      readInspectorPreference(storageKey, !isThread && matchMedia('(min-width: 1360px)').matches),
+  const [desktopOpen, setDesktopOpen] = useState(() =>
+    readInspectorPreference(storageKey, !isThread && matchMedia('(min-width: 1360px)').matches),
   )
-  const [mobileOpen, setMobileOpen] = useState(Boolean(p.inspectPull && narrow))
+  const [mobileOpen, setMobileOpen] = useState(false)
   const [selectedWorkerStepId, setSelectedWorkerStepId] = useState<string | null>(null)
   const [openedForStep, setOpenedForStep] = useState(false)
   const openInspector =
@@ -120,11 +119,28 @@ export function ConversationPanes(p: ConversationPanesProps) {
   }
 
   const state = useContextPanelState(scope, openInspector && !selectedWorkerStepId, threadId, bot)
+  // A draft can keep this owner mounted between visits. Consume each PR entry
+  // before mounting readers, then leave the inspector under manual control.
+  const pullEntry = useLocation({
+    select: (location) => (active && p.inspectPull ? location.state.__TSR_key : null),
+  })
+  const [handledPull, setHandledPull] = useState<typeof pullEntry>(null)
+  if (pullEntry !== handledPull) {
+    setHandledPull(pullEntry)
+    if (pullEntry !== null) {
+      if (narrow) setMobileOpen(true)
+      else setDesktopOpen(true)
+      setSelectedWorkerStepId(null)
+      setOpenedForStep(false)
+      state.dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })
+    }
+  }
   const { tabs } = state.workArea
   useLayoutEffect(() => trackEdits(owner, tabs), [owner, tabs, trackEdits])
   useLayoutEffect(() => () => trackEdits(owner, []), [owner, trackEdits])
   const panel = (
     <ContextPanel
+      key={pullEntry}
       state={state}
       scope={scope}
       bot={bot}
