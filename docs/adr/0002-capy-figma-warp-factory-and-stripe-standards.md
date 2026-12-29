@@ -1,7 +1,7 @@
 # ADR 0002: Capy-first Figma blueprint, Warp Factory flow, Modern Web Guidance, and Stripe frontend standards
 
 - Date: 2026-12-25
-- Status: Superseded in part by [ADR 0003](0003-one-factory-bot-flat-threads-blueprint.md) (Capy 2-level sidebar `Bot -> Thread` work tree retired in favor of Warp-aligned two-column chrome — 44px Icon Rail + inner Factory Sidebar — with dedicated `Bot Chat` default home, `Runs` list/search backed strictly by `threads` + `factory_tasks.threadId`, ultra-quiet single-line `Pinned` / `Recents`, live Steer + right Split-Pane `Worker run`, and lazy `@xyflow/react` Blueprint canvas; UI SDK, shadcn.io, semantic tokens, Modern Web Guidance, grouped L2/L3 Settings, flat `WorkspaceTabBar`, right rail, Warp Factory visited-only progression, and Stripe frontend standards remain in force)
+- Status: Superseded in part by [ADR 0003](0003-one-factory-bot-flat-threads-blueprint.md) (Capy 2-level sidebar `Bot -> Thread` work tree retired in favor of Warp-aligned two-column chrome — 44px Icon Rail + minimal 5-item Factory / 2-item Home Sidebar — with single default `Bot Chat` dispatcher home, unified `Threads` directory [`All | Pull requests` tab, zero user-facing `Run`/`New run`/`Work item`], ultra-quiet single-line `Pinned` / `Recents`, live Steer + right Split-Pane `Step details`, and lazy `@xyflow/react` Blueprint canvas; UI SDK, shadcn.io, semantic tokens, Modern Web Guidance, grouped L2/L3 Settings, flat `WorkspaceTabBar`, right rail, Warp Factory visited-only progression, and Stripe frontend standards remain in force)
 - Scope: `aspectly-labs/Mikka-frontend` (sole active frontend; `mikka-hosted-ui` and `MikkaUI` retired)
 - Supersedes in part: [ADR 0001](0001-greenfield-ui-stack.md) item 5 (LobeHub-first UX hierarchy)
 
