@@ -121,6 +121,8 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
     recent,
     replace,
     settingsSection: plugin ? 'integrations' : search.section,
+    settingsWorker:
+      search.section === 'workers' && typeof search.worker === 'string' ? search.worker : undefined,
     linkedWorkspace,
     resource,
   }
@@ -255,10 +257,10 @@ function useWorkspaceActions(
       })
     void select(view)
   }
-  const openSettingsTarget = (section: string) => {
+  const openSettingsTarget = (section: string, worker?: string) => {
     close()
     setSettingsNavSeq((n) => n + 1)
-    void navigate({ to: '/', search: { view: 'settings', section } })
+    void navigate({ to: '/', search: { view: 'settings', section, worker } })
   }
   const menuContext = {
     tabs: tabState.tabs,
@@ -278,7 +280,8 @@ function useWorkspaceActions(
     select,
     edit,
     createThread,
-    openSettingsSection: (section: CommandSettingsSectionId) => openSettingsTarget(section),
+    openSettingsSection: (section: CommandSettingsSectionId, worker?: string) =>
+      openSettingsTarget(section, worker),
     menuContext,
   }
 }

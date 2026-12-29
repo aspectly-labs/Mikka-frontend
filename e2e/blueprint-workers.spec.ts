@@ -83,6 +83,11 @@ const SAMPLE_BLUEPRINTS = {
               rule: { outcomeIn: ['answer'] },
             },
             {
+              to: 'completed',
+              when: 'A direct thread delivered its result without an approval request',
+              rule: { outcomeIn: ['deliverable'], directDelivery: true },
+            },
+            {
               to: 'handoff',
               when: 'Repair after an earlier independent review goes straight to handoff',
               rule: { outcomeNotIn: ['answer'], reviewed: true },
@@ -142,6 +147,11 @@ const SAMPLE_BLUEPRINTS = {
               to: 'completed',
               when: 'Question answered directly without human handoff',
               rule: { outcomeIn: ['answer'] },
+            },
+            {
+              to: 'completed',
+              when: 'A direct thread delivered its result without an approval request',
+              rule: { outcomeIn: ['deliverable'], directDelivery: true },
             },
             { to: 'handoff', when: 'Work scope completed with a candidate for human review' },
           ],
@@ -503,19 +513,25 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
     .click()
   await page.waitForTimeout(260)
 
-  // Sidebar utility dock stays strictly on 1 single horizontal row (zero wrap)
-  const dockYs = await page
-    .locator('[data-slot="sidebar-utility-dock"] button')
-    .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)))
-  expect(dockYs.length).toBe(7)
-  expect(new Set(dockYs).size).toBe(1)
+  // The icon rail keeps workspace, Factory and account navigation in one column.
+  const rail = page.locator('[data-slot="factory-rail"]')
+  await expect(rail).toBeVisible()
+  await expect(rail.getByRole('button', { name: 'Home', exact: true })).toBeVisible()
+  await expect(rail.locator('[data-slot="factory-avatar"]')).toHaveCount(1)
+  const centers = await rail.getByRole('button').evaluateAll((els) =>
+    els.map((el) => {
+      const box = el.getBoundingClientRect()
+      return box.x + box.width / 2
+    }),
+  )
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
 
   // English mode: zero CJK characters and zero user-facing run/runs copy in the Blueprint view
   const overviewViewText = await view.innerText()
   expect(overviewViewText).not.toMatch(/[\u4e00-\u9fff]/)
   expect(overviewViewText).not.toMatch(/\bruns?\b/i)
 
-  // Level 1 Overview: lightweight indented tree + ONLY top-level Scope-to-Scope edges (non-answer-first)
+  // Overview includes both entry points, all scope exits, and ordered stage rules.
   const overview = view.locator('[data-slot="blueprint-overview"]')
   await expect(overview).toBeVisible()
   await expect(overview).toContainText('Stages')
@@ -525,8 +541,12 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(overviewTransText).toContain('Start')
   expect(overviewTransText).toContain('Work')
   expect(overviewTransText).toContain('Handoff')
-  expect(overviewTransText).not.toContain('Triage')
-  expect(overviewTransText.indexOf('Handoff')).toBeLessThan(overviewTransText.indexOf('Completed'))
+  expect(overviewTransText).toContain('Triage')
+  await expect(overviewTransitions.getByRole('button')).toHaveCount(20)
+  await expect(overviewTransitions.locator('[data-route-id="work:1"]')).toContainText(
+    'A direct thread delivered',
+  )
+  await expect(overviewTransitions.locator('[data-route-id="work:2"]')).toContainText('Work scope completed')
   await assertCleanA11y(page)
 
   // Zoom controls adjust viewport transform cleanly
@@ -565,7 +585,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(await scopeDetails.innerText()).not.toMatch(/\bruns?\b/i)
   await assertCleanA11y(page)
 
-  // Level 3 Stage details from Scope: click Implement -> colored badge, borderless Worker/Prompt, compact transitions, Human gates all above the fold
+  // Level 3 Stage details from Scope: click Implement -> colored badge, Worker, stage description and individual transitions
   await scopeDetails.getByRole('button', { name: 'Implement', exact: true }).click()
   await expect(flow.locator('[data-stage-id="implement"]')).toHaveAttribute('data-selected', 'true')
   const implementEdgeLabels = await flow
@@ -586,14 +606,13 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   const stageDetails = view.locator('[data-slot="blueprint-stage-details"]')
   await expect(stageDetails.locator('[data-slot="blueprint-stage-badge"]')).toBeVisible()
   const inspector = view.locator('[data-slot="blueprint-stage-config"]')
-  await expect(inspector).toContainText('implementer')
+  await expect(inspector).toContainText('Implementer')
   await expect(inspector).toContainText('Codex · Persistent')
   await expect(inspector).toContainText('Implement → Review')
   await expect(inspector).toContainText('Implement → Completed')
   await expect(inspector).toContainText('Human gates')
-  const gatesBox = await inspector.getByRole('heading', { name: 'Human gates' }).boundingBox()
-  expect(gatesBox).not.toBeNull()
-  expect(gatesBox!.y + gatesBox!.height).toBeLessThanOrEqual(900)
+  await expect(inspector.locator('[data-slot="blueprint-stage-transitions"] button')).toHaveCount(4)
+  await expect(inspector.getByRole('heading', { name: 'Human gates' })).toBeInViewport()
   expect(await inspector.innerText()).not.toContain('Nested stages')
   expect(await inspector.innerText()).not.toMatch(/outcome=|reviewed=|needsSpec=/)
   expect(await stageDetails.innerText()).not.toMatch(/\bruns?\b/i)
@@ -626,9 +645,12 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
 
   // Click Implement on canvas -> transition jump to Review -> switch back & verify Threads tab
   await flow.locator('[data-stage-id="implement"] button').click()
-  await inspector.getByRole('button', { name: 'Implement → Review' }).click()
+  await inspector.locator('[data-route-id="implement:3"]').click()
+  const rulePanel = view.locator('[data-slot="blueprint-transition-details"]')
+  await expect(rulePanel.getByRole('heading', { name: 'Implement → Review' })).toBeVisible()
+  await rulePanel.getByRole('button', { name: 'Review', exact: true }).click()
   await expect(flow.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
-  await expect(inspector).toContainText('reviewer')
+  await expect(inspector).toContainText('Reviewer')
   await view.getByRole('tab', { name: /Threads/ }).click()
   await expect(view.locator('[data-slot="blueprint-stage-executions"]')).toContainText('No threads yet')
   await flow.locator('[data-stage-id="implement"] button').click()
@@ -668,6 +690,72 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
 
   expect(consoleErrors).toEqual([])
   expect(pageErrors).toEqual([])
+})
+
+test('Blueprint preserves rule priority, selected Bot, keyboard return and activity motion', async ({
+  page,
+}) => {
+  await setupWorkspace(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const request = page.waitForRequest((req) => new URL(req.url()).pathname.endsWith('/factory/blueprints'))
+  await page.goto('/?view=factory')
+  expect(new URL((await request).url()).searchParams.get('botId')).toBe(BOT.id)
+  const view = page.locator('[data-slot="factory-blueprint-view"]')
+  const active = view.locator('[data-stage-id="implement"] [data-slot="worker-mark"]')
+  const waiting = view.locator('[data-stage-id="spec"] [data-slot="worker-mark"]')
+  await expect(active).toHaveAttribute('data-motion', 'working')
+  await expect(waiting).not.toHaveAttribute('data-motion', 'working')
+  await expect(active).toHaveAttribute('data-icon', 'chevrons')
+  await expect(waiting).toHaveAttribute('data-icon', 'lines')
+  const animations = () => active.evaluate((el) => el.getAnimations({ subtree: true }).length)
+  await expect.poll(animations).toBeGreaterThan(1)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(animations).toBe(0)
+  await view.locator('[data-stage-id="implement"] button').click()
+  const routes = view.locator('[data-slot="blueprint-stage-transitions"]')
+  const direct = routes.locator('[data-route-id="implement:1"]')
+  await direct.press('Enter')
+  const detail = view.getByRole('complementary', { name: 'Transition details' })
+  await expect(detail.locator('[data-slot="blueprint-conditions"]')).toContainText('Direct delivery')
+  const priority = detail.locator('[data-slot="blueprint-priority"]')
+  await expect(priority.getByRole('button')).toHaveCount(4)
+  await expect(priority.locator('[aria-current="true"]')).toHaveAttribute('data-route-id', 'implement:1')
+  await priority.locator('[data-route-id="implement:3"]').click()
+  await expect(detail).toContainText('Awaiting first review')
+  await expect(view.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
+  await page.keyboard.press('Escape')
+  await expect(routes.locator('[data-route-id="implement:3"]')).toBeFocused()
+  await view.locator('[data-stage-id="review"] button').click()
+  await routes.locator('[data-route-id="review:1"]').click()
+  await expect(detail).toContainText('Changes requested')
+  await expect(detail.getByRole('heading', { name: 'Review → Implement' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(routes.locator('[data-route-id="review:1"]')).toBeFocused()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await view.getByRole('button', { name: 'Show details' }).click()
+  await routes.locator('[data-route-id="review:2"]').click()
+  await expect(detail).toContainText('If no earlier rule matches')
+  await expect(detail.getByRole('button', { name: 'Handoff', exact: true })).toBeInViewport()
+  await detail.getByRole('button', { name: 'Handoff', exact: true }).click()
+  await expect(view.locator('[data-slot="blueprint-stage-config"]')).toContainText('Human review')
+  await expect(view.locator('[data-slot="blueprint-inspector-overlay"]')).toBeVisible()
+  await assertCleanA11y(page)
+})
+
+test('a stage opens its actual worker and returns to the blueprint', async ({ page }) => {
+  await setupWorkspace(page)
+  await page.goto('/?view=factory')
+  await page.locator('[data-stage-id="implement"] button').click()
+  const stage = page.locator('[data-slot="blueprint-stage-config"]')
+  await expect(stage.locator('img[data-provider="codex"]')).toBeVisible()
+  await stage.getByRole('button', { name: 'View details' }).click()
+  await expect(page).toHaveURL(/section=workers&worker=implementer/)
+  const detail = page.locator('[data-slot="worker-builtin-detail"]')
+  await expect(detail.getByRole('heading', { name: 'Implementer', exact: true })).toBeInViewport()
+  await expect(detail.locator('img[data-provider="codex"]')).toBeVisible()
+  await expect(detail).toContainText('Read-only')
+  await page.goBack()
+  await expect(page.locator('[data-slot="factory-blueprint-view"]')).toBeVisible()
 })
 
 test('Unified Workers Settings renders 3-column Worker cards grid with search, colored badges, builtin read-only, skills-preserving PATCH, zero-CJK ConfirmActionModal, and Stripe headers', async ({

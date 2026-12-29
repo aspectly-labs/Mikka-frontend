@@ -1004,6 +1004,7 @@ test('a new thread retries the same device request and never dispatches a task',
   expect(attempts[2]).toEqual([
     {
       message: '校对文档',
+      botId: bot.id,
       expectedOwnerId: user,
       expectedWorkspaceId: workspace.id,
       requestId: expect.any(String),

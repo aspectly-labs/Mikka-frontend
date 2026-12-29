@@ -16,10 +16,11 @@ import '@mikka/ui/workspace.css'
 
 const client = createSessionClient()
 const root = createRootRoute({
-  validateSearch: (params): { view?: string; section?: string } => {
+  validateSearch: (params): { view?: string; section?: string; worker?: string } => {
     return {
       ...(typeof params.view === 'string' ? { view: params.view } : {}),
       ...(typeof params.section === 'string' ? { section: params.section } : {}),
+      ...(params.section === 'workers' && typeof params.worker === 'string' ? { worker: params.worker } : {}),
     }
   },
 })

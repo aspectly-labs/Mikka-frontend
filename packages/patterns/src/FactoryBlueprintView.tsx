@@ -179,7 +179,7 @@ export type FactoryBlueprintViewProps = {
   workspaceId: string
   botId?: string
   open: OpenView
-  openWorkers: () => void
+  openWorkers: (id?: string) => void
 }
 
 function BlueprintStatusPane({

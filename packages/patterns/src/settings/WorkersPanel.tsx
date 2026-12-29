@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type FactoryWorker } from '@mikka/client'
@@ -110,9 +110,17 @@ function matchesWorkerQuery(worker: FactoryWorker, query: string): boolean {
   return haystack.includes(query)
 }
 
-export function WorkersPanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
+export function WorkersPanel({
+  scope,
+  workspaceId,
+  initialWorker,
+}: {
+  scope: string
+  workspaceId: string
+  initialWorker?: string
+}) {
   const { t } = useTranslation('factory')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(initialWorker ?? null)
   const [creating, setCreating] = useState(false)
   const [search, setSearch] = useState('')
 
@@ -129,6 +137,13 @@ export function WorkersPanel({ scope, workspaceId }: { scope: string; workspaceI
   const query = search.trim().toLowerCase()
   const visibleWorkers = query ? orderedWorkers.filter((w) => matchesWorkerQuery(w, query)) : orderedWorkers
   const selectedWorker = selectedId ? (workers.find((w) => w.id === selectedId) ?? null) : null
+  const detail = useRef<HTMLDivElement>(null)
+  const detailId = creating ? 'new-worker' : selectedWorker?.id
+  useEffect(() => {
+    if (!detailId) return
+    detail.current?.focus({ preventScroll: true })
+    detail.current?.scrollIntoView({ block: 'nearest' })
+  }, [detailId])
   const toggleWorker = (id: string) => {
     setCreating(false)
     setSelectedId((prev) => (prev === id ? null : id))
@@ -189,16 +204,18 @@ export function WorkersPanel({ scope, workspaceId }: { scope: string; workspaceI
         </div>
       )}
       {(creating || selectedWorker) && (
-        <WorkerEditorPanel
-          key={creating ? 'new-worker' : selectedWorker!.id}
-          scope={scope}
-          workspaceId={workspaceId}
-          worker={creating ? null : selectedWorker}
-          onDone={() => {
-            setCreating(false)
-            setSelectedId(null)
-          }}
-        />
+        <div ref={detail} tabIndex={-1}>
+          <WorkerEditorPanel
+            key={detailId}
+            scope={scope}
+            workspaceId={workspaceId}
+            worker={creating ? null : selectedWorker}
+            onDone={() => {
+              setCreating(false)
+              setSelectedId(null)
+            }}
+          />
+        </div>
       )}
     </section>
   )

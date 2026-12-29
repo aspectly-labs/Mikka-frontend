@@ -34,11 +34,12 @@ function WorkspaceSettings({
   return (
     <Suspense fallback={LOADING_FALLBACK}>
       <Settings
-        key={(tabState.settingsSection ?? 'default') + ':' + ctrl.settingsNavSeq}
+        key={[tabState.settingsSection, tabState.settingsWorker, ctrl.settingsNavSeq].join(':')}
         account={account}
         scope={scope}
         preferences={preferences}
         initialSection={tabState.settingsSection}
+        initialWorker={tabState.settingsWorker}
         bots={ctrl.list}
         environments={ctrl.envs}
         create={() => ctrl.setModal('environment')}
@@ -176,7 +177,7 @@ export function WorkspaceScreen({
           scope={scope}
           workspaceId={ctrl.workspace}
           open={ctrl.select}
-          openWorkers={() => ctrl.openSettingsSection('workers')}
+          openWorkers={(id) => ctrl.openSettingsSection('workers', id)}
         />
       </Suspense>
     )

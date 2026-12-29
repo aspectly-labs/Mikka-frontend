@@ -7,6 +7,7 @@ import { Archive } from 'lucide-react'
 import { ConfirmActionModal, Notice } from '../controls'
 import { WorkerMark } from '../WorkerMark'
 import { WorkerMarkFields } from './WorkerMarkFields'
+import { AgentBrandMark, harnessBrand } from '../ProviderMark'
 import { workerSummaryMeta } from '../workerMeta'
 import { Field, PickerField, useAction } from './shared'
 
@@ -56,7 +57,12 @@ function BuiltinWorkerSummary({ worker, onDone }: { worker: FactoryWorker; onDon
         <Button onClick={onDone}>{t('Collapse')}</Button>
       </div>
       {worker.description && <p className="text-sm text-muted-foreground">{worker.description}</p>}
-      <p className="text-xs text-muted-foreground">{workerSummaryMeta(worker, t)}</p>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        {harnessBrand(worker.routing.harness) !== 'neutral' && (
+          <AgentBrandMark brand={harnessBrand(worker.routing.harness)} />
+        )}
+        {workerSummaryMeta(worker, t)}
+      </p>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {worker.stageIds.map((id) => (
           <span key={id} className="rounded-md bg-muted px-2 py-0.5 font-mono">

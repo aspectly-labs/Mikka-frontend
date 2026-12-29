@@ -82,17 +82,20 @@ export function TransitionList({
   )
 }
 
-function TransitionConditions({ route }: {route: BlueprintRoute}) {
-  const {t} = useTranslation('factory')
+function TransitionConditions({ route }: { route: BlueprintRoute }) {
+  const { t } = useTranslation('factory')
   const rule = route.condition?.rule
   if (!rule) return null
   const names: Record<string, string> = {
-    answer:t('Answer'), deliverable:t('Deliverable'), pull_request:t('Pull request'), detect:t('Determine during work'),
+    answer: t('Answer'),
+    deliverable: t('Deliverable'),
+    pull_request: t('Pull request'),
+    detect: t('Determine during work'),
   }
-  const outcomes = (ids:string[]) => ids.map((id)=>names[id] ?? id).join(' / ')
+  const outcomes = (ids: string[]) => ids.map((id) => names[id] ?? id).join(' / ')
   const conditions = [
-    rule.outcomeIn && t('Result is {{kind}}', {kind: outcomes(rule.outcomeIn)}),
-    rule.outcomeNotIn && t('Result excludes {{kind}}', {kind: outcomes(rule.outcomeNotIn)}),
+    rule.outcomeIn && t('Result is {{kind}}', { kind: outcomes(rule.outcomeIn) }),
+    rule.outcomeNotIn && t('Result excludes {{kind}}', { kind: outcomes(rule.outcomeNotIn) }),
     rule.directAnswer !== undefined && (rule.directAnswer ? t('Direct answer') : t('Requires execution')),
     rule.directDelivery !== undefined && (rule.directDelivery ? t('Direct delivery') : t('Requires handoff')),
     rule.needsSpec !== undefined && (rule.needsSpec ? t('Plan required') : t('No plan required')),
@@ -101,7 +104,11 @@ function TransitionConditions({ route }: {route: BlueprintRoute}) {
   ].filter(Boolean)
   return (
     <ul data-slot="blueprint-conditions" className="flex flex-wrap gap-1">
-      {conditions.map(text=><li key={String(text)} className="rounded-md bg-muted px-2 py-1 text-xs">{text}</li>)}
+      {conditions.map((text) => (
+        <li key={String(text)} className="rounded-md bg-muted px-2 py-1 text-xs">
+          {text}
+        </li>
+      ))}
     </ul>
   )
 }

@@ -9,6 +9,7 @@ import type {
 } from '@mikka/client'
 import { Button, SectionTabs } from '@mikka/ui'
 import { ArrowUpRight, Box, Check, PanelRightClose, Play, Settings2, ShieldCheck } from 'lucide-react'
+import { AgentBrandMark, harnessBrand } from './ProviderMark'
 import { WorkerMark } from './WorkerMark'
 import { TransitionList, BlueprintTransitionDetail } from './BlueprintTransitions'
 import type { BlueprintSelection } from './BlueprintLayout'
@@ -114,7 +115,7 @@ function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
             </Button>
           ))
         )}
-        <Button variant="ghost" onClick={p.onOpenWorkers}>
+        <Button variant="ghost" onClick={() => p.onOpenWorkers()}>
           <Settings2 aria-hidden="true" />
           {t('Configure workers')}
         </Button>
@@ -191,9 +192,13 @@ function StageConfigTab({
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-medium text-muted-foreground">{t('Worker')}</h3>
-            <Button variant="ghost" onClick={p.onOpenWorkers}>
-              <span className="text-xs font-medium text-muted-foreground">{t('Configure')}</span>
-            </Button>
+            {worker && (
+              <Button variant="ghost" onClick={() => p.onOpenWorkers(worker.id)}>
+                <span className="text-xs font-medium text-muted-foreground">
+                  {worker.kind === 'builtin' ? t('View details') : t('Configure')}
+                </span>
+              </Button>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-foreground">
             <span className="inline-flex min-w-0 items-center gap-1.5 font-medium">
@@ -201,7 +206,12 @@ function StageConfigTab({
               <span className="truncate">{workerTag}</span>
             </span>
             {!p.workersError && routingMeta && (
-              <span className="text-xs text-muted-foreground">{routingMeta}</span>
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                {worker && harnessBrand(worker.routing.harness) !== 'neutral' && (
+                  <AgentBrandMark brand={harnessBrand(worker.routing.harness)} />
+                )}
+                {routingMeta}
+              </span>
             )}
           </div>
           {p.workersError ? <Notice error={p.workersError} retry={p.onRetryWorkers} /> : null}
@@ -252,7 +262,7 @@ export type BlueprintInspectorProps = {
   onCollapse?: () => void
   onSelect: (selection: BlueprintSelection) => void
   onOpenThread: OpenView
-  onOpenWorkers: () => void
+  onOpenWorkers: (id?: string) => void
 }
 
 export function BlueprintInspector(p: BlueprintInspectorProps) {

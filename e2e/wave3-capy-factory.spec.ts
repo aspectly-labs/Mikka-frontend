@@ -130,7 +130,7 @@ type MachineScenario = 'ready' | 'error_then_no_setup_then_ready'
 async function mockWave3Workspace(
   page: Page,
   options?: {
-    initialFlowMode?: 'spec_review' | 'handoff_pr' | 'question' | 'deliverable_handoff'
+    initialFlowMode?: 'spec_review' | 'implement' | 'handoff_pr' | 'question' | 'deliverable_handoff'
     failFirstSpecApprove?: boolean
     machineScenario?: MachineScenario
     botFlow?: Record<string, unknown>
@@ -237,6 +237,18 @@ async function mockWave3Workspace(
               pullRequest: null,
             }
 
+  if (flowMode === 'implement') {
+    flowState = {
+      version: 2,
+      id: FACTORY_TASK_ID,
+      issueId: ISSUE_ID,
+      botId: BOT.id,
+      revision: 3,
+      stage: 'implement',
+      stages: ['triage', 'spec', 'implement'],
+      workStatus: 'working',
+    }
+  }
   const binding = {
     taskId: FACTORY_TASK_ID,
     issueId: ISSUE_ID,
@@ -1692,7 +1704,7 @@ test('Work thread live steer composer stays editable while running with docked s
 }) => {
   const errors = attachErrorTracking(page, { allowHttpStatuses: [503] })
   const { replyMutations, stopMutations } = await mockWave3Workspace(page, {
-    initialFlowMode: 'spec_review',
+    initialFlowMode: 'implement',
     threadStatus: 'running',
   })
   let failFirstSteer = true
@@ -1728,7 +1740,10 @@ test('Work thread live steer composer stays editable while running with docked s
   // Docked live status strip appears directly above the Steer composer with clickable active worker chip
   const statusStrip = page.locator('[data-slot="thread-status-strip"]')
   await expect(statusStrip).toBeVisible()
-  await expect(statusStrip).toContainText('方案')
+  await expect(statusStrip).toContainText('实现')
+  const mark = statusStrip.locator('[data-slot="worker-mark"]')
+  await expect(mark).toHaveAttribute('data-icon', 'chevrons')
+  await expect(mark).toHaveAttribute('data-motion', 'working')
   await expect(statusStrip).toContainText('2m 15s')
   await statusStrip.getByRole('button', { name: /查看工作单元/ }).click()
   await expect(page.locator('[data-slot="worker-step-pane"]')).toBeVisible()
@@ -1774,7 +1789,7 @@ test('Work thread live steer composer stays editable while running with docked s
   // When a running thread only has a completed step, status strip never misattributes completed duration/chip
   await page.context().unroute('**/mikka/api/**')
   await mockWave3Workspace(page, {
-    initialFlowMode: 'spec_review',
+    initialFlowMode: 'implement',
     threadStatus: 'running',
     attemptStatus: 'passed',
   })

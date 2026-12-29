@@ -82,6 +82,7 @@ type SettingsProps = {
   scope: string
   preferences: PersonalPreferencesController
   initialSection?: string
+  initialWorker?: string
   bots: Bot[]
   environments: Environment[]
   create: () => void
@@ -301,7 +302,7 @@ function renderSettingsSection(
         />
       )
     case 'workers':
-      return <WorkersPanel scope={scope} workspaceId={workspaceId} />
+      return <WorkersPanel scope={scope} workspaceId={workspaceId} initialWorker={props.initialWorker} />
     case 'skills-mcp':
       return (
         <SkillsMcpPanel scope={scope} workspaceId={workspaceId} bots={bots} environments={environments} />
