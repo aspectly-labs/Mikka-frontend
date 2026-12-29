@@ -308,25 +308,20 @@ function createFactoryNavHandlers({
   const hasNewDraft = Boolean(drafts.new?.text || drafts.new?.image || drafts.new?.pendingStart)
   const startThread = () => {
     if (hasNewDraft) return actions.createThread()
-    if (drafts.new?.createdThreadId) actions.edit('new')({ createdThreadId: undefined })
+    // A fresh composer follows the selected factory even after switching by
+    // tab, browser history or a deep link. Keep in-flight submissions pinned.
+    actions.edit('new')({
+      factoryId: undefined,
+      environmentId: undefined,
+      repositoryKey: undefined,
+      submissionId: undefined,
+      createdThreadId: undefined,
+    })
     return actions.select('new')
   }
   const selectHome = () => actions.openAll('inbox')
   const selectFactory = (botId: string) => {
     if (botId === 'all' || botId === 'home') return selectHome()
-    if (
-      !hasNewDraft &&
-      (drafts.new?.factoryId !== undefined ||
-        drafts.new?.environmentId ||
-        drafts.new?.repositoryKey ||
-        drafts.new?.createdThreadId)
-    )
-      actions.edit('new')({
-        factoryId: undefined,
-        environmentId: undefined,
-        repositoryKey: undefined,
-        createdThreadId: undefined,
-      })
     void actions.select('bot:' + botId)
   }
   const openThreadsSearch = () => {

@@ -180,8 +180,6 @@ function CustomWorkerEditor({
         : api.createFactoryWorker(workspaceId, payload, intentId),
     onSuccess: async () => {
       await Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey })))
-      setIntentId(crypto.randomUUID())
-      onDone()
     },
   })
 
@@ -189,10 +187,6 @@ function CustomWorkerEditor({
     () => 'worker:archive:' + (worker?.id ?? ''),
     (_, key) => api.archiveFactoryWorker(workspaceId, worker!.id, key, worker?.version),
     invalidateKeys,
-    () => {
-      setConfirmArchive(false)
-      onDone()
-    },
   )
 
   const update = (patch: Partial<WorkerDraft>) => {
@@ -208,16 +202,16 @@ function CustomWorkerEditor({
       onSubmit={(event) => {
         event.preventDefault()
         if (!draft.name.trim() || save.isPending || archive.isPending) return
-        save.mutate(buildWorkerPayload(draft, worker?.skills))
+        save.mutate(buildWorkerPayload(draft, worker?.skills), { onSuccess: onDone })
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
         <h3 className="font-semibold">{worker ? t('Configure') + ' · ' + worker.name : t('New worker')}</h3>
         <Button onClick={onDone}>{t('Collapse')}</Button>
       </div>
-      <fieldset disabled={save.isPending || archive.isPending} className="flex min-w-0 flex-col gap-4">
+      <div inert={save.isPending || archive.isPending} className="flex min-w-0 flex-col gap-4">
         <WorkerFormFields draft={draft} onUpdate={update} />
-      </fieldset>
+      </div>
       <Notice error={save.error} />
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <div>
@@ -249,7 +243,7 @@ function CustomWorkerEditor({
             archive.reset()
             setConfirmArchive(false)
           }}
-          onConfirm={() => archive.mutate(undefined)}
+          onConfirm={() => archive.mutate(undefined, { onSuccess: onDone })}
         />
       )}
     </form>

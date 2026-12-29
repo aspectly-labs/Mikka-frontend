@@ -5779,6 +5779,18 @@ test.describe('Workspace shell', () => {
     await expect(page.getByPlaceholder('Ask anything…')).toHaveValue('')
     await expect(page.getByRole('button', { name: 'Open created thread' })).toHaveCount(0)
 
+    // Switching by an existing chat tab must reset an empty composer's prior factory too.
+    await workspaceTabs.getByRole('button', { name: 'Coordinator', exact: true }).click()
+    await nav.getByRole('button', { name: 'New thread', exact: true }).click()
+    await page.getByPlaceholder('Ask anything…').fill('Check coordinator target')
+    await button(page, 'Send').click()
+    await expect.poll(() => startPayloads.length).toBe(2)
+    expect(startPayloads[1]).toMatchObject({
+      botId: bot.id,
+      environmentId: envId,
+      message: 'Check coordinator target',
+    })
+
     // 8. + New factory on Icon Rail creates a Factory and lands on its Bot Chat
     await rail.getByRole('button', { name: 'New factory', exact: true }).click()
     const createModal = page.getByRole('dialog', { name: 'New Bot' })

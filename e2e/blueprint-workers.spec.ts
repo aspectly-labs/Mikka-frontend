@@ -781,6 +781,31 @@ test('a stage opens its actual worker and returns to the blueprint', async ({ pa
   await expect(page.locator('[data-slot="factory-blueprint-view"]')).toBeVisible()
 })
 
+test('saving one worker cannot close the next worker editor', async ({ page }) => {
+  await setupWorkspace(page)
+  let resume!: () => void
+  const save = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  await page.route('**/factory/workers/*', async (route) => {
+    if (route.request().method() === 'PATCH') await save
+    return route.fallback()
+  })
+  await page.goto('/?view=settings&section=workers')
+  const panel = page.locator('[data-slot="workers-panel"]')
+  await panel.getByRole('button', { name: 'Configure Docs Helper' }).click()
+  const name = panel.locator('input[name="workerName"]')
+  await name.fill('Edited helper')
+  const started = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/factory/workers/'))
+  await panel.getByRole('button', { name: 'Save', exact: true }).click()
+  await started
+  await panel.getByRole('button', { name: 'New worker' }).click()
+  await name.fill('Unsaved notes helper')
+  resume()
+  await expect(panel.getByText('Edited helper', { exact: true })).toBeVisible()
+  await expect(name).toHaveValue('Unsaved notes helper')
+})
+
 test('Unified Workers Settings renders 3-column Worker cards grid with search, colored badges, builtin read-only, skills-preserving PATCH, zero-CJK ConfirmActionModal, and Stripe headers', async ({
   page,
 }) => {
