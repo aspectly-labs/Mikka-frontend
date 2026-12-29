@@ -2002,3 +2002,46 @@ test('Bot Chat renders compact Dispatched Thread card with thread jump and tasks
   await expect(page.locator('[data-slot="bot-dispatched-work"]')).toHaveCount(0)
   errors.assertClean()
 })
+
+test('Thread decision shortcuts preview a choice without sending and custom reply retries follow edits', async ({
+  page,
+}) => {
+  const { pendingQuestion } = await mockWave3Workspace(page, { initialFlowMode: 'question' })
+  const posts: { key: string; text: string }[] = []
+  await page.route('**/mikka/api/factory/questions/' + pendingQuestion.questionId, (route) => {
+    const request = route.request()
+    posts.push({ key: request.headers()['idempotency-key'], text: request.postDataJSON().text })
+    return route.fulfill({
+      status: 503,
+      headers: { 'X-Request-Id': 'req_question_retry' },
+      json: { error: 'internal' },
+    })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const card = page.locator('[data-slot="decision-card"]')
+  await expect(card).toBeVisible()
+  await page.keyboard.press('2')
+  await expect(card.getByRole('button', { name: '保持统一视图' })).toHaveAttribute('aria-pressed', 'true')
+  expect(posts).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveAttribute('data-collapsed', '')
+  await card.getByRole('button').click()
+  const input = card.getByRole('textbox')
+  await input.fill('Draft one')
+  await input.press('Enter')
+  const alert = page.getByRole('alert').filter({ hasText: 'req_question_retry' })
+  await expect(alert).toBeVisible()
+  await expect(input).toHaveValue('Draft one')
+  await alert.getByRole('button', { name: '重试' }).click()
+  await expect.poll(() => posts.length).toBe(2)
+  expect(posts[0].key).toBeTruthy()
+  expect(posts[1]).toEqual(posts[0])
+  await input.fill('Draft two')
+  await expect(alert).toHaveCount(0)
+  await input.fill('Draft one')
+  await input.press('Enter')
+  await expect.poll(() => posts.length).toBe(3)
+  expect(posts[2].key).not.toBe(posts[0].key)
+  await assertAccessibleAndNoOverflow(page)
+})

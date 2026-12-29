@@ -842,7 +842,7 @@ describe('DecisionCard', () => {
       expect(onDefer).not.toHaveBeenCalled()
 
       fire('1', window)
-      expect(onSelectOption).toHaveBeenCalledTimes(1)
+      expect(onSelectOption).not.toHaveBeenCalled()
 
       fire('Escape', insideInput)
       expect(onDefer).toHaveBeenCalledWith(questions[0])
@@ -865,6 +865,7 @@ describe('DecisionCard', () => {
     expect(resolveDecisionShortcut({ key: ']' }, false, 3, 2)).toEqual({ type: 'next' })
     expect(resolveDecisionShortcut({ key: '1', metaKey: true }, false, 3, 2)).toBeNull()
     expect(resolveDecisionShortcut({ key: '1', isComposing: true }, false, 3, 2)).toBeNull()
+    expect(resolveDecisionShortcut({ key: '1', repeat: true }, false, 3, 2)).toBeNull()
 
     const factoryQuestion = {
       questionId: 'q-factory-1',
@@ -885,6 +886,12 @@ describe('DecisionCard', () => {
         originSessionId: 'sess-1',
       },
     } satisfies FactoryPendingQuestion
+    const option = { ...factoryQuestion.options[0], recommended: true, pros: ['Fast'], cons: ['Cost'] }
+    expect(toDecisionPrompt({ ...factoryQuestion, options: [option] }).options[0]).toMatchObject({
+      recommended: true,
+      pros: ['Fast'],
+      cons: ['Cost'],
+    })
     expect(toDecisionPrompt(factoryQuestion)).toEqual({
       id: 'q-factory-1',
       title: 'Target environment',
@@ -946,7 +953,8 @@ describe('DecisionCard', () => {
     const syncedWrappers = findAll(treeAfterKey, (el) => el.props?.['data-slot'] === 'decision-option')
     expect(syncedWrappers[0].props?.['data-selected']).toBe('')
     expect(syncedWrappers[1].props?.['data-selected']).toBeUndefined()
-    expect(onSelectOption).toHaveBeenLastCalledWith(questions[0], questions[0].options[0])
+    expect(onSelectOption).toHaveBeenCalledTimes(1)
+    expect(onSelectOption).toHaveBeenLastCalledWith(questions[0], questions[0].options[1])
   })
 })
 

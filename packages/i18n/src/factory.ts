@@ -15,6 +15,7 @@ export const factory = {
   'Automated review requested changes': '自动审阅建议修改',
   'Automated review needs your input': '自动审阅需要你判断',
   'Review plan': '方案待审',
+  'Review unavailable': '暂时无法审阅',
   'Awaiting reply': '等待回应',
   Blocked: '已阻塞',
   'Execution failed': '执行失败',

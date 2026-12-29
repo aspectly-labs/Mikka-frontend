@@ -2,10 +2,14 @@ import { i18n } from '@mikka/i18n'
 import type {
   Chat,
   Detail,
+  FactoryApprovalEvidence,
+  FactoryBinding,
   FactoryCompletion,
   FactoryFlowData,
   FactoryNeedsYouKind,
+  FactoryPendingQuestion,
   FactoryPublicStage as FactoryStage,
+  InboxItem,
   ReviewVerdict,
 } from '@mikka/client'
 import { factoryStageLabel, PULL_URL_PATTERN, type WorkerRunTone } from './workerStepProjection'
@@ -31,24 +35,24 @@ export type FactoryProjection = {
   source: 'server' | 'unavailable'
 }
 
-export type FactoryHandoffAction =
-  | {
-      kind: 'spec_review'
-      taskId: string
-      revision: number
-    }
-  | {
-      kind: 'question'
-      taskId: string
-    }
-  | {
-      kind: 'pr_review'
-      taskId: string
-      revision: number
-      pullUrl?: string
-      deliverable: boolean
-      reviewVerdict?: ReviewVerdict | null
-    }
+type ReviewTarget = Pick<FactoryBinding, 'taskId' | 'issueId' | 'revision'>
+
+type HandoffSource =
+  | Pick<Detail['thread'], 'threadId' | 'factoryTaskId' | 'issueId' | 'ownedByCurrentUser'>
+  | InboxItem
+
+export type FactoryHandoffAction = ReviewTarget &
+  (
+    | { kind: 'spec_review' }
+    | { kind: 'question' }
+    | {
+        kind: 'pr_review'
+        reviewVerdict?: ReviewVerdict | null
+        candidateId: string | null
+        pullUrl: string | null
+        draft: boolean
+      }
+  )
 
 const completionLabels = {
   answered: 'Replied',
@@ -90,7 +94,7 @@ function needsYouLabel(
   if (kind === 'failed') return i18n.t('Execution failed', { ns: 'factory' })
   if (pullUrl) return i18n.t('Review PR', { ns: 'factory' })
   if (serverFlow.pullRequest?.state === 'closed') return i18n.t('PR closed', { ns: 'factory' })
-  return i18n.t('Awaiting acceptance', { ns: 'factory' })
+  return i18n.t('Waiting on you', { ns: 'factory' })
 }
 
 export function projectWarpFactory(serverFlow: FactoryProgress | null | undefined): FactoryProjection {
@@ -132,39 +136,126 @@ export function projectWarpFactory(serverFlow: FactoryProgress | null | undefine
     ...(needsYou ? { needsYou } : {}),
     ...(needsYouKind ? { needsYouKind } : {}),
     ...(completion ? { completion } : {}),
-    ...(serverFlow.review ? { reviewVerdict: serverFlow.review.verdict } : {}),
+    ...(serverFlow.review?.currentCandidateReviewed &&
+    serverFlow.review.candidateId &&
+    (!serverFlow.acceptance || serverFlow.review.candidateId === serverFlow.acceptance.candidateId)
+      ? { reviewVerdict: serverFlow.review.verdict }
+      : {}),
     ...(pullUrl ? { pullUrl } : {}),
     working: !terminal && !needsYouKind && serverFlow.workStatus === 'working',
     source: 'server',
   }
 }
 
+export function currentInboxFlow(item: InboxItem, flow: FactoryFlowData | null | undefined) {
+  if (
+    !flow ||
+    item.type !== 'task' ||
+    item.completion ||
+    item.id !== flow.issueId ||
+    item.factoryTaskId !== flow.id ||
+    item.factoryRevision !== flow.revision ||
+    item.factoryStage !== flow.stage ||
+    (flow.threadId && flow.threadId !== item.threadId)
+  )
+    return null
+  return flow
+}
+
 export function resolveFactoryHandoff(
-  serverFlow: FactoryFlowData | null | undefined,
-  flow: Pick<FactoryProjection, 'pullUrl'>,
+  flow: FactoryFlowData | null | undefined,
+  source: HandoffSource | null | undefined,
 ): FactoryHandoffAction | null {
-  if (!serverFlow || serverFlow.stage === 'completed' || serverFlow.stage === 'cancelled') return null
-  const kind = serverFlow.needsYou?.kind
-  if (!kind) return null
-  if (kind === 'spec_review')
-    return {
-      kind: 'spec_review',
-      taskId: serverFlow.id,
-      revision: serverFlow.revision,
-    }
-  if (kind === 'question') return { kind, taskId: serverFlow.id }
-  if (kind === 'pr_review') {
-    if (!flow.pullUrl && serverFlow.pullRequest?.state === 'closed') return null
-    return {
-      kind: 'pr_review',
-      taskId: serverFlow.id,
-      revision: serverFlow.revision,
-      pullUrl: flow.pullUrl,
-      deliverable: Boolean(serverFlow.acceptance && !serverFlow.pullRequest),
-      reviewVerdict: serverFlow.review?.verdict ?? null,
-    }
+  if (
+    !source ||
+    !flow?.issueId ||
+    !flow.needsYou ||
+    flow.completion ||
+    flow.workStatus !== 'needs_you' ||
+    flow.stage === 'completed' ||
+    flow.stage === 'cancelled'
+  )
+    return null
+  const { kind } = flow.needsYou
+  if ('actions' in source) {
+    // The Inbox grants "accept" to suggestions only. Factory decisions also require
+    // a live, owner-authorized flow and a matching version of this issue.
+    if (
+      !currentInboxFlow(source, flow) ||
+      !source.actions.includes(kind === 'question' ? 'reply' : 'open') ||
+      (source.attentionKind === undefined ? source.needsYouKind : source.attentionKind) !== kind ||
+      (source.needsYouKind !== undefined && source.needsYouKind !== kind) ||
+      (source.workStatus !== undefined &&
+        source.workStatus !== (source.snoozedUntil ? 'waiting' : 'needs_you'))
+    )
+      return null
+  } else if (
+    !source.ownedByCurrentUser ||
+    source.factoryTaskId !== flow.id ||
+    source.issueId !== flow.issueId ||
+    (flow.threadId && flow.threadId !== source.threadId)
+  )
+    return null
+
+  const target = { taskId: flow.id, issueId: flow.issueId, revision: flow.revision }
+  if (kind === 'spec_review' && flow.stage === 'spec') return { ...target, kind }
+  if (kind === 'question') return { ...target, kind }
+  if (kind !== 'pr_review' || flow.stage !== 'handoff') return null
+
+  const { pullUrl, reviewVerdict } = projectWarpFactory(flow)
+  // An absent field, unknown state, unsafe URL or publication summary is not
+  // affirmative evidence of a PR-less handoff.
+  if (!pullUrl && (flow.pullRequest !== null || flow.review?.summary)) return null
+  const reviewedId = flow.review?.currentCandidateReviewed ? flow.review.candidateId : null
+  if (flow.review?.currentCandidateReviewed && !reviewedId) return null
+  if (reviewedId && flow.acceptance && reviewedId !== flow.acceptance.candidateId) return null
+  return {
+    ...target,
+    kind,
+    reviewVerdict,
+    candidateId: reviewedId ?? flow.acceptance?.candidateId ?? null,
+    pullUrl: pullUrl ?? null,
+    draft: flow.pullRequest?.state === 'draft',
   }
-  return null
+}
+
+function matchesReviewTarget(binding: FactoryBinding, target: ReviewTarget) {
+  return (
+    binding.taskId === target.taskId &&
+    binding.issueId === target.issueId &&
+    binding.revision === target.revision
+  )
+}
+
+// The same POST operation can merge repository code. Only explicit non-code
+// candidate kinds in the current evidence manifest authorize a plain Accept.
+export function resolveDeliverableBinding(
+  handoff: Extract<FactoryHandoffAction, { kind: 'pr_review' }>,
+  evidence: FactoryApprovalEvidence | null | undefined,
+) {
+  if (handoff.pullUrl || !evidence) return null
+  const { binding, manifest } = evidence
+  if (
+    !matchesReviewTarget(binding, handoff) ||
+    binding.candidateId !== manifest.candidateId ||
+    manifest.artifacts.some((entry) => entry.candidateId !== binding.candidateId) ||
+    evidence.evidence.some((entry) => entry.candidateId !== binding.candidateId) ||
+    (handoff.candidateId !== null && binding.candidateId !== handoff.candidateId)
+  )
+    return null
+  const { kind } = manifest.candidate
+  return kind === 'report' || kind === 'deliverable' ? binding : null
+}
+
+export function currentFactoryQuestions(questions: FactoryPendingQuestion[], target: ReviewTarget) {
+  return questions.filter(
+    ({ status, taskId, reference, questionId, runId }) =>
+      (status === 'open' || status === 'waiting_user') &&
+      taskId === target.taskId &&
+      matchesReviewTarget(reference.binding, target) &&
+      questionId === reference.questionId &&
+      runId === reference.originRunId,
+  )
 }
 
 export type BotDispatchedWork = {

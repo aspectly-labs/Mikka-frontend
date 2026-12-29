@@ -100,6 +100,15 @@ function makeServerFlow(overrides: Partial<FactoryFlowData> = {}): FactoryFlowDa
   }
 }
 
+function owningThread(flow: FactoryFlowData) {
+  return {
+    factoryTaskId: flow.id,
+    issueId: flow.issueId,
+    ownedByCurrentUser: true,
+    threadId: flow.threadId ?? 'thread',
+  }
+}
+
 type ElementNode = {
   type: unknown
   props?: Record<string, unknown>
@@ -224,10 +233,11 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     expect(flow.needsYouKind).toBe('spec_review')
     expect(flow.working).toBe(false)
 
-    const handoff = resolveFactoryHandoff(serverFlow, flow)
+    const handoff = resolveFactoryHandoff(serverFlow, owningThread(serverFlow))
     expect(handoff).toEqual({
       kind: 'spec_review',
       taskId: serverFlow.id,
+      issueId: serverFlow.issueId,
       revision: serverFlow.revision,
     })
   })
@@ -250,7 +260,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     expect(flow.stages).toEqual(['triage', 'spec', 'implement', 'review'])
     expect(flow.working).toBe(true)
     expect(flow.reviewVerdict).toBe('passed')
-    expect(resolveFactoryHandoff(serverFlow, flow)).toBeNull()
+    expect(resolveFactoryHandoff(serverFlow, owningThread(serverFlow))).toBeNull()
   })
 
   it('projects answered, merged, and accepted completions accurately from actual stages', () => {
@@ -302,9 +312,11 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     const qProj = projectWarpFactory(qFlow)
     expect(qProj.needsYou).toBe('等待回应')
     expect(qProj.needsYouKind).toBe('question')
-    expect(resolveFactoryHandoff(qFlow, qProj)).toEqual({
+    expect(resolveFactoryHandoff(qFlow, owningThread(qFlow))).toEqual({
       kind: 'question',
       taskId: qFlow.id,
+      issueId: qFlow.issueId,
+      revision: qFlow.revision,
     })
 
     const prFlow = makeServerFlow({
@@ -323,11 +335,12 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     const prProj = projectWarpFactory(prFlow)
     expect(prProj.needsYou).toBe('PR 待审')
     expect(prProj.pullUrl).toBe('https://github.com/aspectly-labs/Mikka-frontend/pull/42')
-    expect(resolveFactoryHandoff(prFlow, prProj)).toMatchObject({
+    expect(resolveFactoryHandoff(prFlow, owningThread(prFlow))).toMatchObject({
       kind: 'pr_review',
       revision: prFlow.revision,
       pullUrl: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42',
-      deliverable: false,
+      candidateId: prFlow.review?.candidateId,
+      draft: false,
       reviewVerdict: 'passed',
     })
 
@@ -341,6 +354,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       stages: ['triage', 'implement', 'handoff'],
       workStatus: 'needs_you',
       needsYou: { kind: 'pr_review', since: '2026-12-25T07:12:00Z' },
+      pullRequest: null,
       acceptance: {
         artifactId: crypto.randomUUID(),
         version: 1,
@@ -351,15 +365,17 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       },
     })
     const delProj = projectWarpFactory(deliverableFlow)
-    expect(delProj.needsYou).toBe('等待验收')
+    expect(delProj.needsYou).toBe('等待你处理')
     expect(delProj.pullUrl).toBeUndefined()
-    expect(resolveFactoryHandoff(deliverableFlow, delProj)).toEqual({
+    expect(resolveFactoryHandoff(deliverableFlow, owningThread(deliverableFlow))).toEqual({
       kind: 'pr_review',
       taskId,
+      issueId,
       revision: 4,
-      pullUrl: undefined,
-      deliverable: true,
-      reviewVerdict: null,
+      pullUrl: null,
+      candidateId: deliverableFlow.acceptance?.candidateId,
+      draft: false,
+      reviewVerdict: undefined,
     })
 
     // Real backend GET /api/factory/tasks/:taskId/flow omits candidate/approval and may have acceptance: null & pullRequest: null.
@@ -373,15 +389,19 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       acceptance: null,
     })
     const minimalDelProj = projectWarpFactory(realMinimalDeliverableFlow)
-    expect(minimalDelProj.needsYou).toBe('等待验收')
+    expect(minimalDelProj.needsYou).toBe('等待你处理')
     expect(minimalDelProj.pullUrl).toBeUndefined()
-    expect(resolveFactoryHandoff(realMinimalDeliverableFlow, minimalDelProj)).toEqual({
+    expect(
+      resolveFactoryHandoff(realMinimalDeliverableFlow, owningThread(realMinimalDeliverableFlow)),
+    ).toEqual({
       kind: 'pr_review',
       taskId: realMinimalDeliverableFlow.id,
+      issueId: realMinimalDeliverableFlow.issueId,
       revision: 6,
-      pullUrl: undefined,
-      deliverable: false,
-      reviewVerdict: null,
+      pullUrl: null,
+      candidateId: null,
+      draft: false,
+      reviewVerdict: undefined,
     })
 
     const closedPrFlow = makeServerFlow({
@@ -394,7 +414,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     const closedPrProj = projectWarpFactory(closedPrFlow)
     expect(closedPrProj.needsYou).toBe('PR 已关闭')
     expect(closedPrProj.pullUrl).toBeUndefined()
-    expect(resolveFactoryHandoff(closedPrFlow, closedPrProj)).toBeNull()
+    expect(resolveFactoryHandoff(closedPrFlow, owningThread(closedPrFlow))).toBeNull()
 
     const blockedFlow = makeServerFlow({
       stage: 'implement',
@@ -404,7 +424,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     })
     const blockedProj = projectWarpFactory(blockedFlow)
     expect(blockedProj.needsYou).toBe('已阻塞')
-    expect(resolveFactoryHandoff(blockedFlow, blockedProj)).toBeNull()
+    expect(resolveFactoryHandoff(blockedFlow, owningThread(blockedFlow))).toBeNull()
 
     const failedFlow = makeServerFlow({
       stage: 'implement',
@@ -414,7 +434,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     })
     const failedProj = projectWarpFactory(failedFlow)
     expect(failedProj.needsYou).toBe('执行失败')
-    expect(resolveFactoryHandoff(failedFlow, failedProj)).toBeNull()
+    expect(resolveFactoryHandoff(failedFlow, owningThread(failedFlow))).toBeNull()
   })
 })
 

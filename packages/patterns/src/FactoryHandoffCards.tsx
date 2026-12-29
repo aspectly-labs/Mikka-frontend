@@ -1,291 +1,320 @@
 import { useTranslation } from 'react-i18next'
-import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { api, ApiError, type FactoryBinding, type FactoryPendingQuestion } from '@mikka/client'
-import { Button, Input } from '@mikka/ui'
+import {
+  api,
+  ApiError,
+  isUpgradeRequired,
+  type FactoryBinding,
+  type FactoryPendingQuestion,
+} from '@mikka/client'
+import { Button } from '@mikka/ui'
 import { ExternalLink } from 'lucide-react'
 import { Notice, useIntentKey } from './controls'
-import { reviewVerdictLabels, type FactoryHandoffAction } from './FactoryProjection'
+import { DecisionCard, toDecisionPrompt } from './DecisionCard'
+import {
+  currentFactoryQuestions,
+  resolveDeliverableBinding,
+  reviewVerdictLabels,
+  type FactoryHandoffAction,
+} from './FactoryProjection'
 
-function SpecReviewHandoff({
-  handoff,
-  onMutated,
-}: {
-  handoff: Extract<FactoryHandoffAction, { kind: 'spec_review' }>
-  onMutated?: () => Promise<void> | void
-}) {
-  const { t } = useTranslation('factory')
-  const intents = useIntentKey()
-  const intent = 'approve_spec:' + handoff.taskId + ':' + handoff.revision
-  const approve = useMutation({
-    mutationFn: () => {
-      const key = intents.keyFor(intent)
-      return api.factoryApproveSpec(
-        handoff.taskId,
-        { binding: { taskId: handoff.taskId, revision: handoff.revision }, eventId: key },
-        key,
-      )
-    },
-    onSuccess: async () => {
-      intents.clear(intent)
-      await onMutated?.()
-    },
-  })
+export type DecisionScope = {
+  scope: string
+  mutationKey: readonly string[]
+  intents: ReturnType<typeof useIntentKey>
+}
+
+export type ReviewHandoff = Exclude<FactoryHandoffAction, { kind: 'question' }>
+export type OnReviewed = (taskId: string, receipt?: 'approved' | 'accepted') => Promise<void> | void
+
+export function decisionNeedsRefresh(error: unknown) {
   return (
-    <div data-slot="factory-handoff" data-handoff-kind="spec_review" className="factory-handoff">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs">
-        <span className="truncate font-medium text-foreground">{t('Approve the plan to start work')}</span>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <Button variant="primary" disabled={approve.isPending} onClick={() => approve.mutate()}>
-          {approve.isPending ? t('Approving…') : t('Approve plan')}
-        </Button>
-      </div>
-      {approve.error && (
-        <div className="w-full text-xs">
-          <Notice error={approve.error} retry={() => approve.mutate()} />
-        </div>
-      )}
-    </div>
+    error instanceof ApiError &&
+    ([401, 403, 404, 409, 422].includes(error.status) || isUpgradeRequired(error))
   )
 }
 
+type ReviewProps = {
+  decision: DecisionScope
+  handoff: ReviewHandoff
+  busy?: boolean
+  compact?: boolean
+  onReviewed: OnReviewed
+}
+
+type ReviewButtonProps = Omit<ReviewProps, 'handoff'> &
+  (
+    | { handoff: Extract<ReviewHandoff, { kind: 'spec_review' }>; binding?: never }
+    | { handoff: Extract<ReviewHandoff, { kind: 'pr_review' }>; binding: FactoryBinding }
+  )
+
+function ReviewButton({
+  decision: { intents, mutationKey },
+  handoff,
+  busy,
+  compact,
+  onReviewed,
+  binding,
+}: ReviewButtonProps) {
+  const { t } = useTranslation('factory')
+  const { taskId, issueId, revision } = handoff
+  const intent = JSON.stringify(binding ? ['accept', binding] : ['approve_spec', taskId, revision])
+  const review = useMutation({
+    mutationKey,
+    networkMode: 'always',
+    mutationFn: async () => {
+      const eventId = intents.keyFor(intent)
+      if (binding) {
+        const receipt = await api.factorySubmitApproval(taskId, 'accept', { binding, eventId })
+        if (
+          'status' in receipt &&
+          receipt.status === 'accepted' &&
+          receipt.binding.taskId === taskId &&
+          receipt.binding.issueId === issueId &&
+          receipt.binding.candidateId === binding.candidateId &&
+          receipt.binding.revision > revision
+        )
+          return 'accepted' as const
+      } else {
+        const receipt = await api.factoryApproveSpec(taskId, { binding: { taskId, revision }, eventId })
+        if (
+          receipt.binding.taskId === taskId &&
+          receipt.binding.issueId === issueId &&
+          receipt.binding.revision > revision &&
+          receipt.stage === 'implement'
+        )
+          return 'approved' as const
+      }
+      return undefined
+    },
+    onSuccess: async (receipt) => {
+      intents.clear(intent)
+      await onReviewed(taskId, receipt)
+    },
+  })
+
+  if (review.isSuccess)
+    return (
+      <span role="status" className="text-xs text-muted-foreground">
+        {review.data === 'approved'
+          ? t('Approved')
+          : review.data === 'accepted'
+            ? t('Accepted')
+            : t('Awaiting confirmation')}
+      </span>
+    )
+  const refresh = decisionNeedsRefresh(review.error)
+  return (
+    <>
+      {!compact && (
+        <span className="text-xs font-medium text-foreground">
+          {binding ? t('The deliverable is ready for acceptance') : t('Approve the plan to start work')}
+        </span>
+      )}
+      <Button
+        variant="primary"
+        disabled={busy || review.isPending || refresh}
+        onKeyDown={(event) => {
+          if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+        }}
+        onClick={() => review.mutate()}
+      >
+        {binding
+          ? review.isPending
+            ? t('Accepting…')
+            : t('Accept')
+          : review.isPending
+            ? t('Approving…')
+            : t('Approve plan')}
+      </Button>
+      <Notice error={review.error} retry={refresh ? () => void onReviewed(taskId) : () => review.mutate()} />
+    </>
+  )
+}
+
+function DeliverableReview(p: ReviewProps & { handoff: Extract<ReviewHandoff, { kind: 'pr_review' }> }) {
+  const { t } = useTranslation('factory')
+  const { taskId, revision } = p.handoff
+  const evidence = useQuery({
+    queryKey: [p.decision.scope, 'factoryApproval', taskId, revision],
+    queryFn: ({ signal }) => api.factoryApprovalEvidence(taskId, signal),
+    retry: false,
+  })
+  if (evidence.isPending)
+    return (
+      <span role="status" className="text-xs text-muted-foreground">
+        {t('Loading details…')}
+      </span>
+    )
+  if (evidence.error) return <Notice error={evidence.error} retry={evidence.refetch} />
+  const binding = resolveDeliverableBinding(p.handoff, evidence.data)
+  if (!binding)
+    return (
+      <>
+        <span role="status" className="text-xs text-muted-foreground">
+          {t('Review unavailable')}
+        </span>
+        <Button disabled={evidence.isFetching} onClick={() => void p.onReviewed(taskId)}>
+          {t('Refresh')}
+        </Button>
+      </>
+    )
+  return (
+    <ReviewButton
+      key={binding.attemptId + ':' + binding.candidateId}
+      decision={p.decision}
+      handoff={p.handoff}
+      binding={binding}
+      busy={p.busy || evidence.isFetching}
+      compact={p.compact}
+      onReviewed={p.onReviewed}
+    />
+  )
+}
+
+export function FactoryReviewControl({ decision, handoff, busy, compact, onReviewed }: ReviewProps) {
+  const { t } = useTranslation('factory')
+  if (handoff.kind === 'spec_review')
+    return (
+      <ReviewButton
+        decision={decision}
+        handoff={handoff}
+        busy={busy}
+        compact={compact}
+        onReviewed={onReviewed}
+      />
+    )
+  if (!handoff.pullUrl)
+    return (
+      <DeliverableReview
+        decision={decision}
+        handoff={handoff}
+        busy={busy}
+        compact={compact}
+        onReviewed={onReviewed}
+      />
+    )
+  return (
+    <a
+      href={handoff.pullUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-variant="primary"
+      className="btn text-xs"
+    >
+      {handoff.draft ? t('Review PR') : t('Review and merge PR')}
+      <ExternalLink aria-hidden="true" />
+    </a>
+  )
+}
+
+export function useFactoryAnswer(
+  { intents, mutationKey }: DecisionScope,
+  onAnswered: (text: string) => Promise<void> | void,
+) {
+  const answer = useMutation({
+    mutationKey,
+    networkMode: 'always',
+    mutationFn: ({
+      question,
+      text,
+      intent,
+    }: {
+      question: FactoryPendingQuestion
+      text: string
+      intent: string
+    }) =>
+      api.factoryAnswerQuestion(question.questionId, {
+        reference: question.reference,
+        answerId: intents.keyFor(intent),
+        text,
+      }),
+    onSuccess: async (_, { text, intent }) => {
+      intents.clear(intent)
+      await onAnswered(text)
+    },
+  })
+  const refresh = decisionNeedsRefresh(answer.error)
+  const edit = () => {
+    if (answer.variables) intents.clear(answer.variables.intent)
+    answer.reset()
+  }
+  function send(question: FactoryPendingQuestion, text: string) {
+    if (answer.isPending || answer.isSuccess || refresh || !text || text.length > 4000) return
+    const intent = JSON.stringify(['answer', question.reference, text])
+    if (answer.variables && answer.variables.intent !== intent) edit()
+    answer.mutate({ question, text, intent })
+  }
+  return {
+    edit,
+    send,
+    pending: answer.isPending,
+    stale: refresh,
+    sent: answer.isSuccess,
+    error: answer.error,
+    retry: answer.variables && !refresh ? () => answer.mutate(answer.variables!) : undefined,
+  }
+}
+
 function QuestionHandoff({
-  scope,
-  handoff: { taskId },
+  decision,
+  handoff,
   onMutated,
 }: {
-  scope: string
+  decision: DecisionScope
   handoff: Extract<FactoryHandoffAction, { kind: 'question' }>
-  onMutated?: () => Promise<void> | void
+  onMutated: () => Promise<void> | void
 }) {
   const { t } = useTranslation('factory')
   const query = useQuery({
-    queryKey: [scope, 'factoryQuestions', taskId],
-    queryFn: ({ signal }) => api.factoryPendingQuestions(taskId, signal),
+    queryKey: [decision.scope, 'factoryQuestions', handoff.taskId, handoff.revision],
+    queryFn: ({ signal }) => api.factoryPendingQuestions(handoff.taskId, signal),
     retry: false,
   })
 
-  if (query.isPending) {
+  if (query.isPending)
     return (
-      <div data-slot="factory-handoff" data-handoff-kind="question" className="factory-handoff">
-        <span role="status" className="text-xs text-muted-foreground">
-          {t('Loading questions…')}
-        </span>
-      </div>
+      <span role="status" className="text-xs text-muted-foreground">
+        {t('Loading questions…')}
+      </span>
     )
-  }
+  if (query.error) return <Notice error={query.error} retry={query.refetch} />
 
-  if (query.error) {
-    return (
-      <div data-slot="factory-handoff" data-handoff-kind="question" className="factory-handoff">
-        <div className="w-full text-xs">
-          <Notice error={query.error} retry={query.refetch} />
-        </div>
-      </div>
-    )
-  }
-
-  const question = query.data?.questions.find((q) => q.status === 'waiting_user' || q.status === 'open')
-  if (!question?.question) return null
+  const questions = currentFactoryQuestions(query.data?.questions ?? [], handoff)
+  if (!questions.length) return null
   return (
     <QuestionForm
-      key={question.reference.questionId + ':' + question.reference.questionRevision}
-      question={question}
+      key={JSON.stringify(questions.map((q) => q.reference))}
+      questions={questions}
+      decision={decision}
       onMutated={onMutated}
     />
   )
 }
 
 function QuestionForm({
-  question,
+  questions,
+  decision,
   onMutated,
 }: {
-  question: FactoryPendingQuestion
-  onMutated?: () => Promise<void> | void
+  questions: FactoryPendingQuestion[]
+  decision: DecisionScope
+  onMutated: () => Promise<void> | void
 }) {
   const { t } = useTranslation('factory')
-  const intents = useIntentKey()
-  const [draftAnswer, setDraftAnswer] = useState('')
-  const { questionId, reference, options } = question
-  const intent = 'answer:' + questionId + ':' + reference.questionRevision + ':'
-  const answer = useMutation({
-    mutationFn: (text: string) =>
-      api.factoryAnswerQuestion(questionId, {
-        reference,
-        answerId: intents.keyFor(intent + text),
-        text,
-      }),
-    onSuccess: async (_, text) => {
-      intents.clear(intent + text)
-      setDraftAnswer('')
-      await onMutated?.()
-    },
-  })
-
+  const answer = useFactoryAnswer(decision, onMutated)
+  const send = (id: string, text: string) => answer.send(questions.find((q) => q.questionId === id)!, text)
+  if (answer.sent) return <span role="status">{t('Answered')}</span>
   return (
     <div data-slot="factory-handoff" data-handoff-kind="question" className="factory-handoff">
-      <div className="flex w-full flex-col gap-2 text-xs">
-        <div className="capy-scroll flex max-h-48 flex-wrap items-start gap-2 overflow-y-auto overscroll-contain">
-          <p className="w-full font-medium wrap-anywhere text-foreground">{question.question}</p>
-          {options.map((opt) => (
-            <Button
-              key={opt.value}
-              variant="outline"
-              disabled={answer.isPending}
-              onClick={() => answer.mutate(opt.label)}
-            >
-              <span className="whitespace-normal wrap-anywhere">{opt.label}</span>
-            </Button>
-          ))}
-        </div>
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            const trimmed = draftAnswer.trim()
-            if (!trimmed || answer.isPending) return
-            answer.mutate(trimmed)
-          }}
-        >
-          <div className="min-w-0 flex-1">
-            <Input
-              value={draftAnswer}
-              onChange={(event) => {
-                setDraftAnswer(event.currentTarget.value)
-                if (answer.error) answer.reset()
-              }}
-              placeholder={t('Write your reply…')}
-              aria-label={t('Answer question')}
-              maxLength={4000}
-              disabled={answer.isPending}
-            />
-          </div>
-          <Button type="submit" variant="primary" disabled={answer.isPending || !draftAnswer.trim()}>
-            {answer.isPending ? t('Submitting…') : t('Submit reply')}
-          </Button>
-        </form>
-        {answer.error && (
-          <Notice
-            error={answer.error}
-            retry={answer.variables ? () => answer.mutate(answer.variables) : undefined}
-          />
-        )}
-      </div>
-    </div>
-  )
-}
-
-function ApprovalHandoff({
-  scope,
-  handoff,
-  onMutated,
-}: {
-  scope: string
-  handoff: Extract<FactoryHandoffAction, { kind: 'pr_review' }>
-  onMutated?: () => Promise<void> | void
-}) {
-  const { t } = useTranslation('factory')
-  const intents = useIntentKey()
-  const shouldLoadEvidence = !handoff.pullUrl
-  const evidence = useQuery({
-    queryKey: [scope, 'factoryApproval', handoff.taskId, handoff.revision],
-    queryFn: ({ signal }) => api.factoryApprovalEvidence(handoff.taskId, signal),
-    enabled: shouldLoadEvidence,
-    retry: false,
-  })
-  const current = shouldLoadEvidence ? evidence.data : undefined
-  const binding = current?.binding
-  const accept = useMutation({
-    mutationFn: (target: FactoryBinding) => {
-      const intent = 'accept:' + handoff.taskId + ':' + target.revision
-      const key = intents.keyFor(intent)
-      return api.factorySubmitApproval(handoff.taskId, 'accept', { binding: target, eventId: key }, key)
-    },
-    onSuccess: async (_, target) => {
-      intents.clear('accept:' + handoff.taskId + ':' + target.revision)
-      await onMutated?.()
-    },
-  })
-
-  if (shouldLoadEvidence && evidence.isPending) {
-    return (
-      <div data-slot="factory-handoff" data-handoff-kind="pr_review" className="factory-handoff">
-        <span role="status" className="text-xs text-muted-foreground">
-          {t('Loading details…')}
-        </span>
-      </div>
-    )
-  }
-
-  if (shouldLoadEvidence && evidence.error) {
-    if (
-      evidence.error instanceof ApiError &&
-      evidence.error.status === 409 &&
-      evidence.error.code === 'factoryTransition'
-    ) {
-      return (
-        <div data-slot="factory-handoff" data-handoff-kind="pr_review" className="factory-handoff">
-          <span role="status" className="text-xs text-muted-foreground">
-            {t('Waiting for publication. Refresh to check the latest status.')}
-          </span>
-          <Button onClick={() => void evidence.refetch()}>{t('Refresh')}</Button>
-        </div>
-      )
-    }
-    return (
-      <div data-slot="factory-handoff" data-handoff-kind="pr_review" className="factory-handoff">
-        <div className="w-full text-xs">
-          <Notice error={evidence.error} retry={() => void evidence.refetch()} />
-        </div>
-      </div>
-    )
-  }
-
-  if (!handoff.pullUrl && !binding) return null
-
-  const candidateKind = current?.manifest.candidate.kind
-  const isDeliverable = handoff.deliverable || candidateKind === 'report' || candidateKind === 'deliverable'
-  const verdictText = handoff.reviewVerdict ? t(reviewVerdictLabels[handoff.reviewVerdict]) : undefined
-  const summaryText = handoff.pullUrl
-    ? t('The PR is ready to review and merge')
-    : isDeliverable
-      ? t('The deliverable is ready for acceptance')
-      : t('The changes are ready for acceptance')
-
-  return (
-    <div data-slot="factory-handoff" data-handoff-kind="pr_review" className="factory-handoff">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs">
-        <span className="font-medium text-foreground">{summaryText}</span>
-        {verdictText && <span className="text-muted-foreground">{verdictText}</span>}
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {handoff.pullUrl && (
-          <a
-            href={handoff.pullUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-variant="primary"
-            className="btn text-xs"
-          >
-            {t('Review and merge PR')}
-            <ExternalLink aria-hidden="true" />
-          </a>
-        )}
-        {binding && (
-          <Button variant="primary" disabled={accept.isPending} onClick={() => accept.mutate(binding)}>
-            {accept.isPending ? t('Accepting…') : t('Accept')}
-          </Button>
-        )}
-      </div>
-      {accept.error && (
-        <div className="w-full text-xs">
-          <Notice
-            error={accept.error}
-            retry={accept.variables ? () => accept.mutate(accept.variables) : undefined}
-          />
-        </div>
-      )}
+      <DecisionCard
+        questions={questions.map(toDecisionPrompt)}
+        disabled={answer.pending || answer.stale}
+        onSelectOption={(question, option) => send(question.id, option.label)}
+        onSubmitCustomReply={(question, text) => send(question.id, text)}
+        onEdit={answer.edit}
+      />
+      <Notice error={answer.error} retry={answer.retry ?? onMutated} />
     </div>
   )
 }
@@ -297,24 +326,19 @@ export function FactoryHandoff({
 }: {
   scope: string
   handoff: FactoryHandoffAction
-  onMutated?: () => Promise<void> | void
+  onMutated: () => Promise<void> | void
 }) {
-  if (handoff.kind === 'spec_review')
-    return (
-      <SpecReviewHandoff
-        key={handoff.taskId + ':' + handoff.revision}
-        handoff={handoff}
-        onMutated={onMutated}
-      />
-    )
+  const { t } = useTranslation('factory')
+  const key = handoff.taskId + ':' + handoff.revision
+  const decision = { scope, mutationKey: [scope, 'factoryDecision', key], intents: useIntentKey() }
   if (handoff.kind === 'question')
-    return <QuestionHandoff key={handoff.taskId} scope={scope} handoff={handoff} onMutated={onMutated} />
+    return <QuestionHandoff key={key} decision={decision} handoff={handoff} onMutated={onMutated} />
   return (
-    <ApprovalHandoff
-      key={handoff.pullUrl ?? handoff.taskId + ':' + handoff.revision}
-      scope={scope}
-      handoff={handoff}
-      onMutated={onMutated}
-    />
+    <div key={key} data-slot="factory-handoff" data-handoff-kind={handoff.kind} className="factory-handoff">
+      {handoff.kind === 'pr_review' && handoff.reviewVerdict && (
+        <span className="text-xs text-muted-foreground">{t(reviewVerdictLabels[handoff.reviewVerdict])}</span>
+      )}
+      <FactoryReviewControl decision={decision} handoff={handoff} onReviewed={onMutated} />
+    </div>
   )
 }

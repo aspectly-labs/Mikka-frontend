@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import type { FactoryPendingQuestion } from '@mikka/client'
 
 export type DecisionKind = 'clarification' | 'option' | 'handoff'
@@ -67,15 +67,27 @@ export function toDecisionPrompt(question: FactoryPendingQuestion): DecisionProm
       id: opt.value,
       label: opt.label,
       description: opt.description || undefined,
+      recommended: opt.recommended,
+      pros: opt.pros,
+      cons: opt.cons,
     })),
     allowCustomReply: true,
   }
+}
+
+export function preventRepeatedEnter(event: ReactKeyboardEvent<HTMLElement>) {
+  if (
+    event.key === 'Enter' &&
+    (event.repeat || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+  )
+    event.preventDefault()
 }
 
 export function resolveDecisionShortcut(
   event: {
     key: string
     defaultPrevented?: boolean
+    repeat?: boolean
     isComposing?: boolean
     keyCode?: number
     metaKey?: boolean
@@ -87,7 +99,7 @@ export function resolveDecisionShortcut(
   questionCount: number,
   inCard = false,
 ): DecisionShortcutAction | null {
-  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return null
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return null
   if (event.metaKey || event.ctrlKey || event.altKey) return null
   if (event.key === 'Escape') return !inEditable || inCard ? { type: 'defer' } : null
   if (inEditable) return null
@@ -156,7 +168,7 @@ export function useDecisionState({
   defaultCollapsed = false,
   onCollapsedChange,
   disabled,
-  onSelectOption,
+  onEdit,
   onDefer,
 }: {
   questions: readonly DecisionPrompt[]
@@ -166,7 +178,7 @@ export function useDecisionState({
   defaultCollapsed?: boolean
   onCollapsedChange?: (collapsed: boolean) => void
   disabled?: boolean
-  onSelectOption: (question: DecisionPrompt, option: DecisionOption) => void
+  onEdit?: () => void
   onDefer?: (question: DecisionPrompt) => void
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -178,13 +190,13 @@ export function useDecisionState({
   const current = count > 0 ? questions[safeIndex] : undefined
   const currentId = current?.id ?? null
   const defaultOptionId = resolveDefaultOptionId(current)
-  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(defaultOptionId)
+  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null)
   const [prevQuestionId, setPrevQuestionId] = useState<string | null>(currentId)
 
   if (currentId !== prevQuestionId) {
     setPrevQuestionId(currentId)
     setCustomDraft('')
-    setSelectedOptionId(defaultOptionId)
+    setSelectedOptionId(null)
     if (prevQuestionId === null && currentId !== null) setInternalCollapsed(defaultCollapsed)
   }
 
@@ -194,7 +206,8 @@ export function useDecisionState({
     setInternalIndex(clamped)
     onActiveIndexChange?.(clamped)
     setCustomDraft('')
-    setSelectedOptionId(resolveDefaultOptionId(questions[clamped]))
+    setSelectedOptionId(null)
+    onEdit?.()
   }
   const setCollapsed = (next: boolean) => {
     setInternalCollapsed(next)
@@ -210,26 +223,23 @@ export function useDecisionState({
   useDecisionKeyboard(Boolean(current && !isCollapsed && !disabled), containerRef, {
     current,
     count,
-    onSelectOption: (question, option) => {
+    onSelectOption: (_, option) => {
       setSelectedOptionId(option.id)
-      onSelectOption(question, option)
+      onEdit?.()
     },
     onDefer: deferCurrent,
     onPrev: prevQuestion,
     onNext: nextQuestion,
   })
 
-  const activeOption = current
-    ? (current.options.find((opt) => opt.id === selectedOptionId) ??
-      current.options.find((opt) => opt.recommended) ??
-      current.options[0])
-    : undefined
+  const activeOption = current?.options.find((opt) => opt.id === (selectedOptionId ?? defaultOptionId))
 
   const moveOption = (currentIdx: number, key: string) => {
     if (!current) return false
     const nextIdx = resolveOptionMoveIndex(currentIdx, current.options.length, key)
     if (nextIdx < 0 || nextIdx === currentIdx) return false
     setSelectedOptionId(current.options[nextIdx].id)
+    onEdit?.()
     containerRef.current
       ?.querySelectorAll<HTMLElement>('[data-slot="decision-option"] [data-slot="button"]')
       ?.[nextIdx]?.focus()
@@ -243,10 +253,14 @@ export function useDecisionState({
     current,
     isCollapsed,
     customDraft,
-    setCustomDraft,
+    setCustomDraft: (value: string) => {
+      setCustomDraft(value)
+      onEdit?.()
+    },
     setCollapsed,
     setSelectedOptionId,
     activeOption,
+    picked: selectedOptionId !== null,
     deferCurrent,
     prevQuestion,
     nextQuestion,

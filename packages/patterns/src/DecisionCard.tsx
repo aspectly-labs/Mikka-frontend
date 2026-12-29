@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, Input, Kbd } from '@mikka/ui'
 import {
   DECISION_KIND_KEYS,
+  preventRepeatedEnter,
   useDecisionState,
   type DecisionOption,
   type DecisionPrompt,
@@ -87,9 +88,11 @@ function DecisionOptionRow({
         variant="ghost"
         disabled={disabled}
         aria-pressed={selected}
+        aria-label={option.label}
         aria-keyshortcuts={hasKeycap ? String(index + 1) : undefined}
         onKeyDown={(event) => {
-          if (onMove(event.key)) event.preventDefault()
+          if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+          else if (onMove(event.key)) event.preventDefault()
         }}
         onClick={onSelect}
       >
@@ -133,7 +136,7 @@ function DecisionPromptBody({
   onMove: (index: number, key: string) => boolean
 }) {
   return (
-    <>
+    <div className="capy-scroll flex max-h-48 flex-col gap-1 overflow-y-auto overscroll-contain">
       <div className="flex flex-col gap-0.5 px-1">
         <p data-slot="decision-title" className="text-sm font-medium leading-5 text-foreground wrap-anywhere">
           {question.title}
@@ -164,7 +167,7 @@ function DecisionPromptBody({
           ))}
         </div>
       )}
-    </>
+    </div>
   )
 }
 
@@ -289,7 +292,7 @@ function DecisionFooter({
     <div className="flex flex-col gap-1.5 pt-1">
       <form
         data-slot="decision-custom-form"
-        className="decision-foot flex items-center gap-2"
+        className="decision-foot flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           if (disabled) return
@@ -298,9 +301,10 @@ function DecisionFooter({
         }}
       >
         {allowCustom && (
-          <div className="decision-reply min-w-0 flex-1">
+          <div className="decision-reply min-w-28 flex-1">
             <Input
               value={draft}
+              onKeyDown={preventRepeatedEnter}
               onChange={(event) => onChange(event.currentTarget.value)}
               placeholder={t('Or tell it something else…')}
               aria-label={t('Custom reply')}
@@ -314,8 +318,13 @@ function DecisionFooter({
             <span>{t('Later')}</span>
           </Button>
           {(allowCustom || hasSelectedOption) && (
-            <Button type="submit" variant="primary" disabled={disabled || !canSend}>
-              <span>{t('Send')}</span>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={disabled || !canSend}
+              onKeyDown={preventRepeatedEnter}
+            >
+              <span>{t('Submit reply', { ns: 'factory' })}</span>
             </Button>
           )}
         </div>
@@ -362,6 +371,7 @@ export type DecisionCardProps = {
   disabled?: boolean
   onSelectOption: (question: DecisionPrompt, option: DecisionOption) => void
   onSubmitCustomReply?: (question: DecisionPrompt, text: string) => void
+  onEdit?: () => void
   onDefer?: (question: DecisionPrompt) => void
 }
 
@@ -415,16 +425,13 @@ export function DecisionCard(props: DecisionCardProps) {
         <DecisionFooter
           allowCustom={Boolean(current.allowCustomReply !== false && onSubmitCustomReply)}
           draft={state.customDraft}
-          hasSelectedOption={Boolean(activeOption)}
+          hasSelectedOption={state.picked && Boolean(activeOption)}
           disabled={disabled}
           maxKeycap={Math.min(5, current.options.length)}
           showPager={count > 1}
           onChange={state.setCustomDraft}
           onDefer={state.deferCurrent}
-          onSubmitCustom={(trimmed) => {
-            onSubmitCustomReply?.(current, trimmed)
-            state.setCustomDraft('')
-          }}
+          onSubmitCustom={(trimmed) => onSubmitCustomReply?.(current, trimmed)}
           onSubmitSelected={() => {
             if (activeOption) onSelectOption(current, activeOption)
           }}

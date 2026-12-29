@@ -98,7 +98,7 @@ export function useWorkThread(
     history.error ? undefined : view?.thread,
     'screen',
   )
-  const handoff = resolveFactoryHandoff(projection.serverFlow, projection.flow)
+  const handoff = resolveFactoryHandoff(projection.serverFlow, view?.thread)
   const activity = useQuery({
     queryKey: [scope, 'factoryActivity', factoryTaskId],
     queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
@@ -114,6 +114,7 @@ export function useWorkThread(
     const tasks: Promise<unknown>[] = [
       client.invalidateQueries({ queryKey: key }),
       client.invalidateQueries({ queryKey: [scope, 'pulls', threadId] }),
+      client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
     ]
     if (factoryTaskId) {
       tasks.push(
