@@ -2157,3 +2157,24 @@ describe('Wave 4 Round 2 — Boundary Parsing, Persisted Keep-Awake & Full Sched
     await expect(api.environmentSnapshot(IDS.workspace, IDS.environment)).rejects.toThrow()
   })
 })
+
+it('preserves the identity of Thread-first deliverables completed without an acceptance', async () => {
+  const flow = {
+    version: 2,
+    id: IDS.task,
+    issueId: null,
+    threadId: crypto.randomUUID(),
+    botId: IDS.bot,
+    revision: 4,
+    stage: 'completed',
+    stages: ['triage', 'implement', 'completed'],
+    workStatus: 'done',
+    review: null,
+    acceptance: null,
+    pullRequest: null,
+  }
+  vi.stubGlobal('fetch', async () => Response.json(flow))
+  await expect(api.factoryFlow(IDS.task)).resolves.toEqual(flow)
+  vi.stubGlobal('fetch', async () => Response.json({ ...flow, threadId: 'invalid' }))
+  await expect(api.factoryFlow(IDS.task)).rejects.toThrow()
+})

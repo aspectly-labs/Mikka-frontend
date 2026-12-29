@@ -228,7 +228,8 @@ export type FactoryFlowPullRequest = Infer<typeof factoryFlowPullRequest>
 export const factoryFlowData = o({
   version: lit(2),
   id: uuid,
-  issueId: uuid,
+  issueId: nul(uuid),
+  threadId: nsh(uuid),
   botId: nsh(uuid),
   revision: intPos,
   stage: factoryPublicStage,
