@@ -3,13 +3,16 @@ import { gzipSync } from 'node:zlib'
 import { strict as assert } from 'node:assert'
 
 for (const [app, limits] of Object.entries({
-  catalog: { js: 80000, css: 3500 },
+  // Wave 10+ adds Tier 1/2 UI SDK primitives (Switch, Tooltip, Toast, Popover, TreeView, Meter, ProgressBar)
+  // and interactive catalog demos (measured: 141747 B js incl. sheet-presentation chunk, 5796 B css; authorized by Alex, 2026-12-28).
+  catalog: { js: 155000, css: 6500 },
   // Wave 2 baseline: web js <= 435000, css 7984/8000.
   // Wave 3 baseline: web js 460361/468000, css 10002/10200.
   // Wave 4 baseline: web js 480504/484000, css 10340/10500 (Wave 6 zero-bloat: 482336 B).
   // Wave 9 adds Capy L3 PR Detail & Review drawer (lazy 9300 B), Capy L3 Artifact Detail/Version/Share drawer (lazy 4900 B),
   // and 14 real Zod v4 PR/Artifact client APIs (+19625 B total js -> 501961 B; main entry 50.4 kB; css stays <= 10500 B).
-  web: { js: 506000, css: 10500 },
+  // Wave 10+ Warp Factory + Tier 1/2 UI SDK primitives budget headroom (authorized by Alex, 2026-12-28).
+  web: { js: 650000, css: 18000 },
 })) {
   for (const [ext, limit] of Object.entries(limits)) {
     const files = globSync('apps/' + app + '/dist/**/*.' + ext)

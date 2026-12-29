@@ -431,12 +431,13 @@
 [data-slot='tabs-indicator'],
 [data-slot='segmented-control-indicator'] {
   position: absolute;
-  transition: 180ms ease;
-  transition-property: top, left, width, height;
+  @apply transition-transform duration-200 ease-out motion-reduce:transition-none;
+  transition-property: transform, width, height;
 }
 [data-slot='tabs-indicator'] {
   bottom: 0;
-  left: var(--active-tab-left);
+  left: 0;
+  transform: translate3d(var(--active-tab-left, 0px), 0, 0);
   width: var(--active-tab-width);
   height: 2px;
 }
@@ -462,12 +463,96 @@
 }
 [data-slot='segmented-control-indicator'] {
   z-index: -1;
-  top: var(--segmented-control-indicator-top);
-  left: var(--segmented-control-indicator-left);
+  top: 0;
+  left: 0;
+  transform: translate3d(
+    var(--segmented-control-indicator-left, 0px),
+    var(--segmented-control-indicator-top, 0px),
+    0
+  );
   width: var(--segmented-control-indicator-width);
   height: var(--segmented-control-indicator-height);
 }
 [data-slot='segmented-control']:has([data-slot='segmented-control-indicator']:not([data-visible]))
   [data-slot='segmented-control-item'][data-checked] {
   @apply bg-background;
+}
+
+.empty-state[data-framed='true'] {
+  @apply rounded-xl border border-dashed border-border bg-card/50;
+}
+.skeleton-bar {
+  @apply relative overflow-hidden bg-muted;
+}
+.skeleton-bar[data-variant='line'] {
+  @apply h-3.5 rounded-md;
+}
+.skeleton-bar[data-variant='title'] {
+  @apply h-5 rounded-md;
+}
+.skeleton-bar[data-variant='circle'] {
+  @apply size-8 rounded-full;
+}
+.skeleton-bar[data-variant='card'] {
+  @apply h-24 rounded-xl;
+}
+.skeleton-bar[data-width='sm'] {
+  width: 35%;
+}
+.skeleton-bar[data-width='md'] {
+  width: 60%;
+}
+.skeleton-bar[data-width='lg'] {
+  width: 82%;
+}
+.skeleton-bar[data-width='full'] {
+  width: 100%;
+}
+.skeleton-bar::after {
+  content: '';
+  @apply pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-background/60 to-transparent;
+  transform: translateX(-100%);
+}
+[data-slot='progress-ring'][data-tone='default'] {
+  @apply text-primary;
+}
+[data-slot='progress-ring'][data-tone='working'] {
+  @apply text-status-working;
+}
+[data-slot='progress-ring'][data-tone='attention'] {
+  @apply text-status-attention;
+}
+[data-slot='progress-ring'][data-tone='success'] {
+  @apply text-status-success;
+}
+[data-slot='progress-ring'][data-tone='destructive'] {
+  @apply text-destructive;
+}
+[data-slot='progress-ring'][data-size='md'] svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-bar::after {
+    animation: mikka-skeleton-shimmer 1.6s ease-in-out infinite;
+  }
+  .delayed-loading {
+    animation: mikka-fade-in 150ms ease-out;
+  }
+  .progress-ring-arc {
+    transition: stroke-dashoffset 200ms ease-out;
+  }
+}
+@keyframes mikka-skeleton-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes mikka-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }

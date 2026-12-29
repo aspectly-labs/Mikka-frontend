@@ -34,7 +34,7 @@ export function SectionTabs({
             key={item.value}
             value={item.value}
             data-slot="tabs-tab"
-            className="relative inline-flex min-h-9 shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground whitespace-nowrap cursor-pointer outline-none hover:text-foreground data-selected:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+            className="relative inline-flex min-h-9 shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground whitespace-nowrap cursor-pointer outline-none transition-colors duration-150 hover:text-foreground data-selected:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
             <span>{item.label}</span>
             {typeof item.badge === 'number' && item.badge > 0 && (
@@ -49,7 +49,7 @@ export function SectionTabs({
         ))}
         <TabsIndicator
           data-slot="tabs-indicator"
-          className="pointer-events-none rounded-full bg-foreground"
+          className="pointer-events-none rounded-full bg-foreground transition-transform duration-200 ease-out motion-reduce:transition-none"
         />
       </TabsList>
       {items.map((item) => (

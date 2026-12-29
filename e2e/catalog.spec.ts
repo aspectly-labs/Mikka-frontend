@@ -52,3 +52,92 @@ for (const width of [390, 1280]) {
     await expect.poll(color).toBe(original)
   })
 }
+
+test('tier 1 primitives support keyboard, focus restoration, live toast actions, and WCAG 2.2 AA', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+
+  // Switch: click and Space toggle, aria-describedby wired
+  const autoArchive = page.getByRole('switch', { name: '自动归档' })
+  await expect(autoArchive).toHaveAttribute('aria-checked', 'true')
+  await expect(autoArchive).toHaveAttribute('aria-describedby', /.+/)
+  await autoArchive.click()
+  await expect(autoArchive).toHaveAttribute('aria-checked', 'false')
+  await autoArchive.focus()
+  await page.keyboard.press('Space')
+  await expect(autoArchive).toHaveAttribute('aria-checked', 'true')
+
+  const compact = page.getByRole('switch', { name: '紧凑模式' })
+  await expect(compact).toHaveAttribute('data-size', 'sm')
+  await expect(compact).toHaveAttribute('aria-checked', 'false')
+
+  // Tooltip: single button element (no nested interactive), keyboard focus opens immediately with KbdGroup, Escape closes
+  const tooltipTrigger = page.getByRole('button', { name: '快捷操作' })
+  expect(await tooltipTrigger.locator('button').count()).toBe(0)
+  await tooltipTrigger.focus()
+  const tooltip = page.getByRole('tooltip')
+  await expect(tooltip).toBeVisible()
+  await expect(tooltip.locator('kbd[data-slot="kbd"]')).toHaveText(['⌘', 'K'])
+  await page.keyboard.press('Escape')
+  await expect(tooltip).toBeHidden()
+  await expect(tooltipTrigger).toBeFocused()
+
+  // Popover: click opens floating card, Escape closes and restores focus to trigger
+  const popoverTrigger = page.getByRole('button', { name: '筛选条件' })
+  await popoverTrigger.click()
+  const popover = page.getByRole('dialog', { name: '环境筛选' })
+  await expect(popover).toBeVisible()
+  await expect(popover).toContainText('当前范围：全部线程')
+  await page.keyboard.press('Escape')
+  await expect(popover).toBeHidden()
+  await expect(popoverTrigger).toBeFocused()
+
+  // Toast: trigger success toast with Undo action, then error toast with close button
+  await page.getByRole('button', { name: '归档线程' }).click()
+  const toastRegion = page.getByRole('region', { name: '通知', exact: true })
+  await expect(toastRegion).toBeVisible()
+  await expect(toastRegion).toContainText('已归档线程')
+  await toastRegion.getByRole('button', { name: '撤销' }).click()
+  await expect(page.locator('[data-slot="toast-demo-status"]')).toHaveText('已撤销')
+
+  await page.getByRole('button', { name: '错误提示' }).click()
+  const errorToast = toastRegion.locator('[data-slot="toast"][data-type="error"]')
+  await expect(errorToast).toBeVisible()
+  await errorToast.getByRole('button', { name: '关闭' }).click()
+  await expect(errorToast).toBeHidden()
+
+  // TreeView: keyboard navigation, expand/collapse, and single selection
+  const tree = page.getByRole('tree', { name: '工作区文件' })
+  const srcBranch = tree.getByRole('treeitem', { name: /src/ })
+  await expect(srcBranch).toHaveAttribute('aria-expanded', 'true')
+  const uiBranch = tree.getByRole('treeitem', { name: 'ui' })
+  await uiBranch.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(uiBranch).toHaveAttribute('aria-expanded', 'true')
+  const buttonFile = tree.getByRole('treeitem', { name: 'button.tsx' })
+  await expect(buttonFile).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-slot="tree-selection"]')).toHaveText('src/ui/button.tsx')
+  await uiBranch.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(uiBranch).toHaveAttribute('aria-expanded', 'false')
+
+  // Meter & ProgressBar: semantic roles, aria-valuenow updates, and indeterminate state
+  const meter = page.getByRole('meter', { name: '存储用量' })
+  await expect(meter).toHaveAttribute('aria-valuenow', '68')
+  const progressBar = page.getByRole('progressbar', { name: '构建进度' })
+  await expect(progressBar).toHaveAttribute('aria-valuenow', '40')
+  await page.getByRole('button', { name: '推进进度' }).click()
+  await expect(progressBar).toHaveAttribute('aria-valuenow', '70')
+  const indeterminate = page.getByRole('progressbar', { name: '同步中' })
+  await expect(indeterminate).toHaveAttribute('data-indeterminate', '')
+  await expect(indeterminate).not.toHaveAttribute('aria-valuenow', /.+/)
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze()
+  expect(results.violations.map((v) => v.id)).toEqual([])
+})
