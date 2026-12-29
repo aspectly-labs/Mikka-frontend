@@ -3,15 +3,13 @@ import { useTranslation } from 'react-i18next'
 import type { Bot, UserWorkStatus } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { GitPullRequest, Plus, X } from 'lucide-react'
-import { DirectoryRow } from './DirectoryRow'
+import { DirectoryRow, type PullFilter, type PullState } from './DirectoryRow'
 import { pullStateLabels, workStatusLabels } from './SidebarHeader'
 import { useDirectoryMutation } from './NavigationSidebar'
 import { Notice, useDirectory, useViewLink, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
 
 type StatusFilter = 'all' | UserWorkStatus
-type PullState = keyof ReturnType<typeof pullStateLabels>
-type PullFilter = 'linked' | PullState
 
 const STATUS_PILLS: readonly UserWorkStatus[] = [
   'working',
@@ -93,7 +91,7 @@ function DirectoryFilterBar({
   const pullLabels = pullStateLabels()
   return (
     <div
-      role="toolbar"
+      role="group"
       aria-label={t('Filter by status')}
       data-slot="directory-filters"
       className="directory-filters flex flex-wrap items-center gap-1.5"
@@ -271,10 +269,8 @@ function useDirectoryFilterState(pulls: boolean, activeFactory?: Bot) {
     },
     toggleStatus: (status: UserWorkStatus) => setStatusFilter((prev) => (prev === status ? 'all' : status)),
     togglePulls: () => {
-      setPullsOnly((prev) => {
-        if (prev) setPullFilter('linked')
-        return !prev
-      })
+      if (pullsOnly) setPullFilter('linked')
+      setPullsOnly(!pullsOnly)
     },
     togglePullState: (state: PullState) => setPullFilter((prev) => (prev === state ? 'linked' : state)),
     clearAllFilters,

@@ -7,7 +7,8 @@ import { pullStateLabels, workStatusLabels } from './SidebarHeader'
 import { buildThreadMenuItems, Phase, type OrganizeState } from './SidebarThreadList'
 import { ThreadLink, type OpenView } from './controls'
 
-type PullState = keyof ReturnType<typeof pullStateLabels>
+export type PullState = keyof ReturnType<typeof pullStateLabels>
+export type PullFilter = 'linked' | PullState
 
 function pullNumber(url: string) {
   return /\/pull\/(\d+)\/?$/.exec(url)?.[1]
@@ -66,7 +67,7 @@ export function DirectoryRow({
 }: {
   item: ThreadRow
   pulls: boolean
-  pullFilter: string
+  pullFilter: PullFilter
   botName?: string
   time: (at: string) => ReactNode
   open: OpenView
@@ -138,9 +139,10 @@ export function DirectoryRow({
           {botName && (
             <span
               data-slot="directory-bot-badge"
-              className="hidden shrink-0 items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground sm:flex"
+              title={botName}
+              className="hidden max-w-36 shrink-0 items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground sm:flex"
             >
-              {botName}
+              <span className="truncate">{botName}</span>
             </span>
           )}
         </div>

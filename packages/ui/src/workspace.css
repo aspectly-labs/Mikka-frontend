@@ -192,22 +192,28 @@
   @apply bg-primary text-primary-foreground border-transparent;
 }
 .directory-filters .btn {
-  @apply gap-1.5 rounded-full bg-muted/50 px-2.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground;
+  @apply gap-1.5 rounded-full bg-muted/50 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground;
+}
+.directory-filters .btn:not([data-variant='icon']) {
+  @apply px-2.5 py-0.5;
+}
+.directory-filters .btn[data-variant='icon'] {
+  @apply p-0;
 }
 .directory-filters .btn[aria-pressed='true'] {
   @apply bg-primary text-primary-foreground hover:bg-primary/80;
 }
 .directory-factory-pill {
-  @apply inline-flex shrink-0 items-stretch overflow-hidden rounded-full bg-background text-xs font-medium text-primary-foreground;
+  @apply inline-flex max-w-full shrink-0 items-stretch overflow-hidden rounded-full bg-background text-xs font-medium text-primary-foreground;
 }
 .directory-factory-pill > :first-child {
-  @apply inline-flex items-center bg-primary px-2.5 py-1;
+  @apply inline-flex shrink-0 items-center bg-primary px-2.5 py-1;
 }
 .directory-factory-pill > :last-child {
   @apply inline-flex min-w-0 items-center gap-1 bg-primary/80 px-2.5 py-1;
 }
 .directory-factory-pill .btn[data-variant='icon'] {
-  @apply bg-transparent text-primary-foreground hover:bg-primary hover:text-primary-foreground;
+  @apply bg-transparent text-primary-foreground hover:bg-primary hover:text-primary-foreground focus-visible:ring-primary-foreground;
 }
 .directory-row {
   @apply hover:bg-muted/50;
@@ -258,11 +264,11 @@
   .directory-factory-pill > * {
     @apply min-h-7 py-0.5;
   }
-  .directory-factory-pill .btn[data-variant='icon'] {
-    @apply size-5 min-h-0;
-  }
   :is(.workspace-nav, .directory-filters, .directory-row) .btn[data-variant='icon'] {
     @apply size-7 min-h-7;
+  }
+  .directory-factory-pill .btn[data-variant='icon'] {
+    @apply size-5 min-h-0;
   }
   .nav-row:not(:hover):not(:focus-within) .nav-row-more:not(:has([aria-expanded='true'])) {
     @apply w-0 overflow-hidden opacity-0 pointer-events-none;
