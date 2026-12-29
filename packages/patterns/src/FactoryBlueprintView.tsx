@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
@@ -100,6 +100,12 @@ function BlueprintModeBar({
   onExpandInspector: () => void
 }) {
   const { t } = useTranslation('factory')
+  const show = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(inspectorOpen)
+  useEffect(() => {
+    if (wasOpen.current && !inspectorOpen) show.current?.focus({ preventScroll: true })
+    wasOpen.current = inspectorOpen
+  }, [inspectorOpen])
   return (
     <div
       data-slot="blueprint-mode-switcher"
@@ -116,6 +122,7 @@ function BlueprintModeBar({
       />
       {!inspectorOpen && (
         <Button
+          ref={show}
           variant="icon"
           aria-label={t('Show details')}
           title={t('Show details')}

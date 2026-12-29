@@ -227,7 +227,7 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
             },
             {
               to: 'implement',
-              when: 'Independent review found issues requiring repair',
+              when: 'Independent review requested changes',
               rule: { repair: true },
             },
             { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
@@ -544,6 +544,9 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       'triage->implement',
     ])
     expect(selected.edges.some((edge) => edge.animated)).toBe(false)
+    expect(selected.edges.filter((edge) => edge.markerEnd).map((edge) => edge.id)).toEqual([
+      'triage->implement',
+    ])
     const scopeRoute = buildBlueprintGraph({
       layout,
       selection: { kind: 'transition', routeId: 'work:2' },

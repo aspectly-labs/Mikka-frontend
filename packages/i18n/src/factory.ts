@@ -211,7 +211,7 @@ export const factory = {
     '独立审阅后的修复已完成，直接进入交接',
   'Candidate ready for independent review': '成果已就绪，开始独立审阅',
   'Answer outcome terminates without handoff': '已完成回答，无需交接',
-  'Independent review found issues requiring repair': '独立审阅发现问题，返回实现阶段修复',
+  'Independent review requested changes': '独立审阅发现问题，返回实现阶段修复',
   'Independent review completed and ready for human handoff': '独立审阅完成，交由你确认',
   'Answer outcome skips human handoff': '问题已回答，跳过人工交接',
   'Human approved and changes published or accepted': '已获批准，并且发布或验收已确认',

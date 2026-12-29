@@ -31,14 +31,14 @@ function WorkerCard({
 
   const content = (
     <>
-      <div className="flex flex-1 flex-col">
+      <div className="flex flex-1 flex-col [&>button]:flex-1">
         <Button
           variant="row"
           aria-pressed={selected}
           aria-label={actionLabel + ' ' + worker.name}
           onClick={() => onToggle(worker.id)}
         >
-          <span className="flex w-full min-w-0 flex-col items-start justify-between gap-3 px-1.5 py-3 text-left">
+          <span className="flex h-full w-full min-w-0 flex-col items-start justify-between gap-3 px-1.5 py-3 text-left">
             <span className="flex w-full min-w-0 flex-col gap-3">
               <span
                 data-slot="worker-icon-badge"

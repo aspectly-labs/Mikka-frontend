@@ -163,7 +163,6 @@ function StepTranscriptBody({
   const toolTrace = useMemo(() => summarizeToolTrace(step.toolNames), [step.toolNames])
   const duration = formatWorkerDuration(step.durationMs)
   const runtime = [step.agentName, step.harness, step.model, step.machineName].filter(Boolean).join(' · ')
-  const promptText = step.title === step.stageLabel ? step.title : step.stageLabel + ' — ' + step.title
   const hasTraceSection = Boolean(toolTrace || step.events.length > 0 || step.waits.length > 0)
   const traceTriggerLabel = !duration && toolTrace ? toolTrace.label : workerTraceLabel(step)
   const hasSummaryBody = Boolean(
@@ -178,14 +177,14 @@ function StepTranscriptBody({
     <div className="flex flex-col gap-4">
       <div data-slot="worker-step-prompt" className="flex flex-col gap-1">
         <div className="rounded-xl bg-muted px-3 py-2.5 text-sm text-foreground wrap-anywhere">
-          {promptText}
+          {step.title}
         </div>
         {(runtime || step.startedAt) && (
           <div className="flex items-center justify-between gap-2 px-1.5 text-xs text-muted-foreground">
             {runtime && (
-              <span data-slot="worker-step-runtime" className="flex min-w-0 items-center gap-1.5">
+              <span data-slot="worker-step-runtime" className="flex min-w-0 items-start gap-1.5">
                 {step.harnessId && <AgentBrandMark brand={harnessBrand(step.harnessId)} />}
-                <span className="truncate">{runtime}</span>
+                <span className="wrap-anywhere">{runtime}</span>
               </span>
             )}
             {step.startedAt && (
@@ -287,6 +286,9 @@ export function WorkerStepPane({
           <WorkerRoleBadge step={step} />
           <h2 className="truncate text-sm font-semibold text-foreground">
             {step ? step.workerTitle : t('Step details')}
+            {step && step.workerTitle !== step.stageLabel && (
+              <span className="font-normal text-muted-foreground">{' · ' + step.stageLabel}</span>
+            )}
           </h2>
         </div>
         {headerAction === 'close' && (

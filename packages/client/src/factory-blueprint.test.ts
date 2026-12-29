@@ -94,7 +94,7 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
             { to: 'completed', when: 'Answer outcome terminates', rule: { outcomeIn: ['answer'] } },
             {
               to: 'implement',
-              when: 'Independent review found issues requiring repair',
+              when: 'Independent review requested changes',
               rule: { repair: true },
             },
             { to: 'handoff', when: 'Independent review completed and ready for human handoff' },

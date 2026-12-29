@@ -2161,6 +2161,9 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
   await expect(timeline).toBeVisible()
   await expect(timeline).toContainText('已启动 1 个工作单元')
   await expect(timeline.locator('[data-slot="worker-stage-summary"]')).toContainText('已完成，用时')
+  await expect(timeline.locator('[data-slot="worker-runtime"]')).toContainText(
+    'Claude Code · claude-opus-4-5',
+  )
   const stepButton = timeline.locator('[data-slot="worker-run-step"] [data-slot="button"]').first()
   await expect(stepButton).toHaveAttribute('aria-pressed', 'false')
 

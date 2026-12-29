@@ -3242,6 +3242,9 @@
   cursor: pointer;
 }
 
+[data-route-id][aria-current='true'] {
+  @apply bg-status-working/10 text-status-working;
+}
 [data-slot='blueprint-inspector-overlay'] {
   @apply absolute inset-0 z-40 bg-muted/50;
 }

@@ -303,7 +303,8 @@ function buildEdges(
           : primary
             ? 'var(--muted-foreground)'
             : 'var(--ring)'
-    const showLabel = raw.kind === 'rework' || (selection.kind !== 'scope' && connected)
+    const focusedRoute = selection.kind === 'transition'
+    const showLabel = (!focusedRoute && raw.kind === 'rework') || (selection.kind !== 'scope' && connected)
     return {
       id: raw.id,
       source: raw.sourceId,
@@ -321,7 +322,12 @@ function buildEdges(
       labelBgBorderRadius: 4,
       labelBgStyle: { fill: 'var(--card)', stroke: 'var(--border)', strokeWidth: 0.75 },
       labelStyle: { fill: 'var(--muted-foreground)', fontSize: 10, fontWeight: 500 },
-      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
+      // Opposite routes can share a side handle. An incoming arrow at the
+      // start of the focused path would make it look bidirectional.
+      markerEnd:
+        focusedRoute && !connected
+          ? undefined
+          : { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
       style: {
         stroke,
         strokeWidth: connected ? 1.8 : primary ? 1.4 : 1.2,

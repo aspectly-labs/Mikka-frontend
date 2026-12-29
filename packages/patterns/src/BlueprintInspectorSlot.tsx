@@ -9,10 +9,13 @@ export function BlueprintInspectorSlot({
   const { selection, onSelect, onCollapse, layout } = props
   const panelRef = useRef<HTMLDivElement>(null)
   const lastSelection = useRef(selection)
+  const wasOpen = useRef(open)
   useEffect(() => {
     const previous = lastSelection.current
+    const reopening = !wasOpen.current && open
+    wasOpen.current = open
     lastSelection.current = selection
-    if (!open || (previous === selection && !narrow)) return
+    if (!open || (!reopening && previous === selection && !narrow)) return
     const panel = panelRef.current
     if (previous.kind === 'transition' && selection.kind !== 'transition') {
       const source = Array.from(panel?.querySelectorAll<HTMLElement>('[data-route-id]') ?? []).find(

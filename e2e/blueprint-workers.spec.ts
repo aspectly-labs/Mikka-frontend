@@ -115,7 +115,7 @@ const SAMPLE_BLUEPRINTS = {
             },
             {
               to: 'implement',
-              when: 'Independent review found issues requiring repair',
+              when: 'Independent review requested changes',
               rule: { repair: true },
             },
             { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
@@ -766,6 +766,12 @@ test('Blueprint preserves rule priority, selected Bot, keyboard return and activ
   await expect.poll(animations).toBeGreaterThan(1)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(animations).toBe(0)
+  const hide = view.getByRole('button', { name: 'Hide details' })
+  await hide.press('Enter')
+  const show = view.getByRole('button', { name: 'Show details' })
+  await expect(show).toBeFocused()
+  await show.press('Enter')
+  await expect(view.locator('[data-slot="blueprint-inspector"]')).toBeFocused()
   await view.locator('[data-stage-id="implement"] button').click()
   const routes = view.locator('[data-slot="blueprint-stage-transitions"]')
   const direct = routes.locator('[data-route-id="implement:1"]')

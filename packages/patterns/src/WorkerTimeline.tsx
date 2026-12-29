@@ -66,14 +66,29 @@ function WorkerStepTimelineItem({
 }) {
   const { t } = useTranslation('factory')
   const duration = formatWorkerDuration(step.durationMs)
-  const runtime = [step.agentName, step.harness, step.model].filter(Boolean).join(' · ')
+  const runtime = [step.harness, step.model].filter(Boolean).join(' · ')
   const chips = step.artifacts.filter((art) => art.artifactId || art.url)
   const name = step.runId ? workerDisplayName(step) : factoryStageLabel(step.stage)
   const rowContent = (
     <>
       <WorkerRoleBadge step={step} />
-      <span className="shrink-0 font-semibold text-foreground">{name}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{step.title}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-semibold text-foreground">{name}</span>
+          {step.title !== name && (
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">{step.title}</span>
+          )}
+        </span>
+        {runtime && (
+          <span
+            data-slot="worker-runtime"
+            className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            {step.harnessId && <AgentBrandMark brand={harnessBrand(step.harnessId)} />}
+            <span className="whitespace-normal wrap-anywhere">{runtime}</span>
+          </span>
+        )}
+      </span>
       {onSelectStep && (
         <span aria-hidden="true" className="shrink-0 text-muted-foreground">
           <ChevronRight />
@@ -107,7 +122,7 @@ function WorkerStepTimelineItem({
         </div>
       </Disclosure>
 
-      {(duration || runtime || chips.length > 0 || step.tone === 'working') && (
+      {chips.length > 0 ? (
         <div data-slot="worker-worked-disclosure" className="w-fit max-w-full">
           <Disclosure
             trigger={
@@ -115,17 +130,13 @@ function WorkerStepTimelineItem({
             }
           >
             <div className="ml-2 mt-1 flex flex-col gap-2 border-l pl-3 pb-1 text-xs">
-              {runtime && (
-                <p className="flex items-center gap-1.5 text-muted-foreground wrap-anywhere">
-                  {step.harnessId && <AgentBrandMark brand={harnessBrand(step.harnessId)} />}
-                  {runtime}
-                </p>
-              )}
               <WorkerArtifactChips scope={scope} items={chips} slot="worker-timeline-artifacts" />
             </div>
           </Disclosure>
         </div>
-      )}
+      ) : step.tone === 'working' && duration ? (
+        <span className="pl-2 text-muted-foreground tabular-nums">{workerTraceLabel(step)}</span>
+      ) : null}
 
       <StageSummaryLine step={step} duration={duration} />
     </li>
