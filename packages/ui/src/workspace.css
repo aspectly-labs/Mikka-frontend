@@ -480,7 +480,7 @@
   @apply items-start break-normal;
 }
 .running-now-pill .btn {
-  @apply rounded-full px-2.5 text-xs gap-1.5;
+  @apply rounded-full border px-2.5 text-xs gap-1.5;
 }
 .running-now-pill[data-state='working'] .btn[data-variant='outline'] {
   @apply border-status-working/40;

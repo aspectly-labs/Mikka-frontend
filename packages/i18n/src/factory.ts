@@ -93,7 +93,6 @@ export const factory = {
   Worker: '协作者',
   Queued: '排队中',
   'Needs you': '需要你',
-  'Inspect {{name}}': '查看 {{name}}',
   'While you were away': '离开期间动态',
   'Completed · {{count, number}}': '已完成 · {{count, number}}',
   'Blocked · {{count, number}}': '已阻塞 · {{count, number}}',

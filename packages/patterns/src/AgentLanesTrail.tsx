@@ -110,17 +110,27 @@ function mapFactoryAgentRole(agent: FactoryActivityAgent): AgentLaneRole {
   return 'worker'
 }
 
+function formatAgentHarness(harness: string | null | undefined): string | null {
+  const trimmed = harness?.trim()
+  if (!trimmed) return null
+  if (trimmed === 'claude_code') return 'Claude Code'
+  if (trimmed === 'codex') return 'Codex'
+  return trimmed
+}
+
 export function projectFactoryAgentsToLanes(agents: readonly FactoryActivityAgent[]): AgentLaneWorker[] {
   const knownIds = new Set(agents.map((agent) => agent.attemptId))
   return agents.map((agent) => {
     const role = mapFactoryAgentRole(agent)
     const upstream = agent.revisionOf && knownIds.has(agent.revisionOf) ? [agent.revisionOf] : undefined
+    const trimmedName = agent.name?.trim()
+    const summary = agent.title?.trim() || formatAgentHarness(agent.harness)
     return {
       id: agent.attemptId,
-      name: agent.name || agentRoleLabel(role),
+      name: trimmedName || agentRoleLabel(role),
       role,
       status: mapFactoryAgentStatus(agent.status),
-      summary: agent.title ?? agent.harness ?? null,
+      summary,
       startedAt: agent.startedAt ?? agent.createdAt,
       endedAt: agent.endedAt,
       dependsOn: upstream,
@@ -195,11 +205,12 @@ export function groupAgentLaneWaves(workers: readonly AgentLaneWorker[]): AgentL
     .map(([wave, list]) => ({ wave, parallel: list.length > 1, workers: list }))
 }
 
-function LaneStatusIcon({ status }: { status: AgentLaneStatus }) {
+function LaneStatusIcon({ status, label }: { status: AgentLaneStatus; label: string }) {
   const Symbol = STATUS_ICONS[status]
   return (
     <span data-slot="agent-lane-status" data-status={status} className="agent-lane-status">
       <Symbol aria-hidden="true" />
+      <span className="sr-only">{label}</span>
     </span>
   )
 }
@@ -230,7 +241,7 @@ function WorkerLaneRow({
   const content = (
     <span className="flex min-w-0 flex-1 flex-col gap-1">
       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <LaneStatusIcon status={worker.status} />
+        <LaneStatusIcon status={worker.status} label={statusLabel} />
         <span data-slot="agent-role-badge" data-role={worker.role} className="agent-role-badge">
           {roleLabel}
         </span>
@@ -273,7 +284,6 @@ function WorkerLaneRow({
         <Button
           variant="row"
           aria-pressed={selected}
-          aria-label={t('Inspect {{name}}', { name: worker.name })}
           title={[worker.name, roleLabel, statusLabel, worker.summary].filter(Boolean).join(' · ')}
           onClick={() => onSelectWorker(worker.id)}
         >

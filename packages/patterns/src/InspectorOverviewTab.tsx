@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Detail, type FactoryActivityData } from '@mikka/client'
+import { AgentLanesTrail, projectFactoryAgentsToLanes } from './AgentLanesTrail'
 import { StagePill, useThreadFactory } from './FactoryFlow'
 import { History } from 'lucide-react'
 import { Notice } from './controls'
@@ -164,7 +165,10 @@ export function InspectorOverviewTab({
             </p>
           )}
           {!activityQuery.error && activityQuery.data && (
-            <FactoryActivityTimeline activity={activityQuery.data} />
+            <>
+              <AgentLanesTrail workers={projectFactoryAgentsToLanes(activityQuery.data.agents)} />
+              <FactoryActivityTimeline activity={activityQuery.data} />
+            </>
           )}
           {!activityQuery.error && activityQuery.data === null && (
             <p className="text-xs text-muted-foreground">{t('No activity yet')}</p>

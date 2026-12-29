@@ -277,7 +277,6 @@ export function BotChat({
   bots,
   draft,
   update,
-  onOpen,
 }: {
   account: Account
   scope: string
@@ -285,7 +284,6 @@ export function BotChat({
   bots: Bot[]
   draft: Draft
   update: (patch: Partial<Draft>, completedId?: string) => void
-  onOpen?: (view: string) => void
 }) {
   const { t } = useTranslation('threads')
   const navigate = useNavigate()
@@ -304,10 +302,7 @@ export function BotChat({
         {t('Loading chat…')}
       </p>
     )
-  const openTarget = (view: string) => {
-    if (onOpen) onOpen(view)
-    else void navigate({ to: '/', search: { view } })
-  }
+  const openTarget = (view: string) => void navigate({ to: '/', search: { view } })
   const visible = pending && pendingTurn(chat.items, pending.id, reply)
   const working = turn.isPending || chat.working || retry.isPending
   const empty = !chat.items.length && !working && !chat.error

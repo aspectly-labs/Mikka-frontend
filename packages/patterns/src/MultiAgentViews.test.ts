@@ -243,6 +243,8 @@ describe('RunningNowPill', () => {
 
     const menu = findElements(tree, (el) => el.type === DropdownMenu)[0]
     expect(menu).toBeDefined()
+    expect(menu.props?.label).toBe('Working · 2 · Needs you · 1')
+    expect(menu.props?.title).toBe('Active threads')
     const menuItems = menu.props?.items as ReturnType<typeof buildRunningNowMenuItems>
     expect(menuItems.map((entry) => entry.kind ?? 'item')).toEqual([
       'group',
@@ -435,11 +437,19 @@ describe('AgentLanesTrail', () => {
     expect(laneButtons).toHaveLength(4)
     expect(laneButtons[1].props?.['aria-pressed']).toBe(true)
     expect(laneButtons[0].props?.['aria-pressed']).toBe(false)
+    expect(laneButtons[0].props?.['aria-label']).toBeUndefined()
+    const statusIcons = findElements(tree, (el) => el.props?.['data-slot'] === 'agent-lane-status')
+    expect(statusIcons.map((el) => collectText(el))).toEqual([
+      'Completed',
+      'In progress',
+      'Needs you',
+      'Blocked',
+    ])
     clickButton(laneButtons[2])
     expect(onSelectWorker).toHaveBeenCalledWith('w-test')
   })
 
-  it('projects real FactoryActivityAgent records and localizes roles/statuses in zh-CN', async () => {
+  it('projects real FactoryActivityAgent records, formats harnesses, and localizes roles/statuses in zh-CN', async () => {
     await i18n.changeLanguage('zh-CN')
     const agents: FactoryActivityAgent[] = [
       {
@@ -448,7 +458,7 @@ describe('AgentLanesTrail', () => {
         candidateId: null,
         stage: 'spec',
         role: 'plan',
-        title: '生成技术方案',
+        title: null,
         revisionOf: null,
         artifactIds: [],
         plan: null,
@@ -457,7 +467,7 @@ describe('AgentLanesTrail', () => {
         startedAt: '2026-12-29T04:00:00Z',
         endedAt: '2026-12-29T04:01:00Z',
         agentId: 'ag-1',
-        name: null,
+        name: '   ',
         harness: 'claude_code',
         model: null,
         machine: null,
@@ -468,7 +478,7 @@ describe('AgentLanesTrail', () => {
         candidateId: null,
         stage: 'implement',
         role: 'implement',
-        title: '实现多协作者视图',
+        title: null,
         revisionOf: 'att-1',
         artifactIds: [],
         plan: null,
@@ -477,7 +487,7 @@ describe('AgentLanesTrail', () => {
         startedAt: '2026-12-29T04:01:00Z',
         endedAt: null,
         agentId: 'ag-2',
-        name: '代码实现员',
+        name: ' 代码实现员 ',
         harness: 'codex',
         model: null,
         machine: null,
@@ -486,13 +496,13 @@ describe('AgentLanesTrail', () => {
 
     const projected = projectFactoryAgentsToLanes(agents)
     expect(projected).toMatchObject([
-      { id: 'att-1', name: '规划员', role: 'plan', status: 'completed', summary: '生成技术方案' },
+      { id: 'att-1', name: '规划员', role: 'plan', status: 'completed', summary: 'Claude Code' },
       {
         id: 'att-2',
         name: '代码实现员',
         role: 'implement',
         status: 'working',
-        summary: '实现多协作者视图',
+        summary: 'Codex',
         dependsOn: ['att-1'],
       },
     ])
@@ -620,6 +630,9 @@ describe('AwaySummaryCard', () => {
     expect(rows).toHaveLength(3)
 
     const inboxRowBtn = findElements(rows[0], (el) => el.type === Button)[0]
+    expect(inboxRowBtn.props?.['aria-label']).toBeUndefined()
+    expect(collectText(inboxRowBtn)).toContain('Needs you')
+    expect(collectText(inboxRowBtn)).toContain('Confirm release window')
     clickButton(inboxRowBtn)
     expect(onOpenInbox).toHaveBeenCalledTimes(1)
 

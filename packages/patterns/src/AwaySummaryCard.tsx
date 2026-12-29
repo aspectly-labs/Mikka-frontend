@@ -109,22 +109,31 @@ export function projectAwaySummary(
   return { items, counts, signature }
 }
 
-function BucketIcon({ bucket }: { bucket: AwaySummaryBucket }) {
+const BUCKET_LABEL_KEYS = {
+  completed: 'Completed',
+  needs_you: 'Needs you',
+  blocked: 'Blocked',
+} as const satisfies Record<AwaySummaryBucket, string>
+
+function BucketIcon({ bucket, label }: { bucket: AwaySummaryBucket; label: string }) {
   if (bucket === 'needs_you')
     return (
       <span className="inline-flex shrink-0 text-status-attention">
         <CircleAlert aria-hidden="true" />
+        <span className="sr-only">{label}</span>
       </span>
     )
   if (bucket === 'blocked')
     return (
       <span className="inline-flex shrink-0 text-destructive">
         <OctagonAlert aria-hidden="true" />
+        <span className="sr-only">{label}</span>
       </span>
     )
   return (
     <span className="inline-flex shrink-0 text-status-success">
       <Check aria-hidden="true" />
+      <span className="sr-only">{label}</span>
     </span>
   )
 }
@@ -140,6 +149,7 @@ function AwaySummaryRow({
 }) {
   const { t } = useTranslation('factory')
   const title = item.title || t('Work thread', { ns: 'shell' })
+  const bucketLabel = t(BUCKET_LABEL_KEYS[item.bucket])
   const jumpToInbox = item.actionKind === 'inbox' && Boolean(onOpenInbox)
   const handleRowClick = () => {
     if (jumpToInbox && onOpenInbox) onOpenInbox()
@@ -154,8 +164,8 @@ function AwaySummaryRow({
       className="flex min-w-0 items-center gap-1"
     >
       <div className="min-w-0 flex-1">
-        <Button variant="row" aria-label={title} onClick={handleRowClick}>
-          <BucketIcon bucket={item.bucket} />
+        <Button variant="row" onClick={handleRowClick}>
+          <BucketIcon bucket={item.bucket} label={bucketLabel} />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
           {item.detail && (
             <span data-slot="away-summary-detail" className="hidden truncate text-muted-foreground sm:inline">

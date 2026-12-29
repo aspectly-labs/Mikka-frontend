@@ -268,6 +268,7 @@ export function RunningNowPill({
 
   useEffect(() => {
     if (controlledNow !== undefined || !hasWorking) return
+    setClockNow(Date.now())
     const timer = setInterval(() => setClockNow(Date.now()), 30000)
     return () => clearInterval(timer)
   }, [controlledNow, hasWorking])
@@ -279,6 +280,10 @@ export function RunningNowPill({
   const pillLabel = hasWorking
     ? t('Working · {{count, number}}', { count: workingCount })
     : t('Needs you · {{count, number}}', { count: needsYouCount })
+  const accessibleLabel =
+    hasWorking && needsYouCount > 0
+      ? pillLabel + ' · ' + t('Needs you · {{count, number}}', { count: needsYouCount })
+      : pillLabel
   const menuItems = buildRunningNowMenuItems(items, {
     activeThreadId,
     onOpenThread,
@@ -294,8 +299,8 @@ export function RunningNowPill({
       className="running-now-pill inline-flex shrink-0 items-center"
     >
       <DropdownMenu
-        label={t('Active threads')}
-        title={pillLabel}
+        label={accessibleLabel}
+        title={t('Active threads')}
         variant="outline"
         side={side}
         align={align}
