@@ -9,6 +9,7 @@ import {
   type ArtifactVersionInfo,
   type CreatedArtifactShare,
 } from '@mikka/client'
+import { inferArtifactPreviewKind } from './workAreaModel'
 
 const HARNESS_LABELS: Record<string, string> = {
   claude_code: 'Claude Code',
@@ -54,6 +55,18 @@ export function artifactKindLabel(kind: string): string {
   if (kind === 'html') return 'HTML'
   const trimmed = kind.trim()
   return trimmed || i18n.t('Document', { ns: 'factory' })
+}
+
+export function artifactDisplayKindLabel(
+  title: string | null | undefined,
+  kind: string,
+  format?: string,
+  t: (key: 'CSV' | 'Code') => string = (key) => i18n.t(key, { ns: 'inspector' }),
+): string {
+  const previewKind = inferArtifactPreviewKind(title ?? '', kind, format)
+  if (previewKind === 'csv') return t('CSV')
+  if (previewKind === 'code') return t('Code')
+  return artifactKindLabel(kind)
 }
 
 export function sortArtifactVersions(versions: readonly ArtifactVersionInfo[]): ArtifactVersionInfo[] {
@@ -110,6 +123,20 @@ export function formatArtifactVersionOption(
       ? i18n.t('v{{version}} (latest)', { ns: 'inspector', version: version.version })
       : 'v' + version.version
   return tag + ' · ' + formatArtifactVersionAuthor(version)
+}
+
+export function formatArtifactVersionSubtitle(
+  detail: Pick<ArtifactDetail, 'versions'>,
+  selectedVersion: number,
+  options?: { includeVersion?: boolean },
+): string {
+  const active = detail.versions.find((v) => v.version === selectedVersion)
+  const parts = options?.includeVersion === false ? [] : ['v' + selectedVersion]
+  if (active) {
+    parts.push(formatArtifactVersionAuthor(active))
+    if (active.createdAt) parts.push(formatArtifactTimestamp(active.createdAt))
+  }
+  return parts.join(' · ')
 }
 
 export function safeArtifactFrameUrl(artifactId: string, version: number): string | null {

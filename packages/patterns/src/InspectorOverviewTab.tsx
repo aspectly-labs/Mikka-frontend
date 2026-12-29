@@ -3,11 +3,15 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Detail, type FactoryActivityData } from '@mikka/client'
 import { AgentLanesTrail, projectFactoryAgentsToLanes } from './AgentLanesTrail'
-import { StagePill, useThreadFactory } from './FactoryFlow'
 import { History } from 'lucide-react'
+import { StagePill, useThreadFactory } from './FactoryFlow'
 import { Notice } from './controls'
 import { resolveStageState, stageLabels } from './FactoryProjection'
 import { InspectorPullsSection } from './InspectorPullsTab'
+import { ArtifactChips } from './WorkAreaTabs'
+import { artifactTabId, imageTabId, inferArtifactPreviewKind, type WorkAreaTab } from './workAreaModel'
+
+type ActivityArtifact = FactoryActivityData['artifacts'][number]
 
 const ACTIVITY_STAGE_LABELS = {
   ...stageLabels,
@@ -38,6 +42,68 @@ const EVIDENCE_KIND_LABELS = {
   video: 'Recording',
   pull_request: 'Pull request',
 } as const
+
+function toOverviewWorkAreaTab(artifact: ActivityArtifact, fallbackLabel: string): WorkAreaTab | null {
+  if (artifact.kind === 'pull_request') return null
+  if ('captureId' in artifact) {
+    if (artifact.kind !== 'image') return null
+    return {
+      id: imageTabId(artifact.captureId),
+      kind: 'image',
+      title: artifact.title || fallbackLabel,
+      src: artifact.url,
+      contentType: artifact.contentType,
+      size: artifact.size,
+      createdAt: artifact.createdAt,
+    }
+  }
+  return {
+    id: artifactTabId(artifact.artifactId),
+    kind: 'artifact',
+    artifactId: artifact.artifactId,
+    title: artifact.title || fallbackLabel,
+    artifactKind: artifact.format === 'html' ? 'html' : 'markdown',
+    latestVersion: artifact.version,
+    updatedAt: artifact.createdAt,
+    format: artifact.format,
+  }
+}
+
+function OverviewArtifactsSection({
+  artifacts,
+  onOpenWorkAreaTab,
+}: {
+  artifacts: readonly ActivityArtifact[]
+  onOpenWorkAreaTab: (tab: WorkAreaTab) => void
+}) {
+  const { t } = useTranslation('factory')
+  const items = artifacts
+    .map((art) => {
+      const kindKey = EVIDENCE_KIND_LABELS[art.kind as keyof typeof EVIDENCE_KIND_LABELS]
+      const tab = toOverviewWorkAreaTab(art, kindKey ? t(kindKey) : t('Document'))
+      if (!tab) return null
+      const previewKind =
+        tab.kind === 'image'
+          ? 'image'
+          : tab.kind === 'artifact'
+            ? inferArtifactPreviewKind(tab.title, tab.artifactKind ?? 'markdown', tab.format)
+            : 'document'
+      return {
+        key: art.id,
+        title: tab.title,
+        previewKind,
+        onOpen: () => onOpenWorkAreaTab(tab),
+      }
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+  if (!items.length) return null
+  return (
+    <section data-slot="overview-artifacts" className="flex flex-col gap-2">
+      <h3 className="text-xs font-medium text-muted-foreground">{t('Artifacts', { ns: 'inspector' })}</h3>
+      <ArtifactChips items={items} slot="overview-artifact-chips" />
+    </section>
+  )
+}
 
 function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }) {
   const { t, i18n } = useTranslation('factory')
@@ -112,10 +178,12 @@ export function InspectorOverviewTab({
   scope,
   threadId,
   history,
+  onOpenWorkAreaTab,
 }: {
   scope: string
   threadId: string
   history: Detail
+  onOpenWorkAreaTab?: (tab: WorkAreaTab) => void
 }) {
   const { t } = useTranslation('factory')
   const owned = history.thread.ownedByCurrentUser
@@ -153,6 +221,12 @@ export function InspectorOverviewTab({
           {toolCount > 0 && <span>{t('{{count, number}} tool calls', { count: toolCount })}</span>}
         </div>
       </div>
+      {!activityQuery.error && activityQuery.data && onOpenWorkAreaTab && (
+        <OverviewArtifactsSection
+          artifacts={activityQuery.data.artifacts}
+          onOpenWorkAreaTab={onOpenWorkAreaTab}
+        />
+      )}
       {serverFlow && (
         <section className="flex flex-col gap-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">

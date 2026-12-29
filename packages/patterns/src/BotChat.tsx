@@ -378,12 +378,14 @@ export function BotChat({
     <div className="flex flex-col min-h-0 flex-1">
       {header}
       <div className="flex flex-col min-h-0 flex-1 overflow-auto">
-        {open && <WorkspaceAwaySummaryCard
-          scope={scope}
-          botId={bot.id}
-          onOpenThread={(id) => void open('thread:' + id)}
-          onOpenInbox={() => void open('inbox')}
-        />}
+        {open && (
+          <WorkspaceAwaySummaryCard
+            scope={scope}
+            botId={bot.id}
+            onOpenThread={(id) => void open('thread:' + id)}
+            onOpenInbox={() => void open('inbox')}
+          />
+        )}
         {dispatched && <DispatchedWorkCard key={dispatchedKey} work={dispatched} open={open} />}
         {!empty && renderBotMessageLog(t, scroll, queries, bot.name, chat, visible, pending, working, pin)}
         {!pinned && (

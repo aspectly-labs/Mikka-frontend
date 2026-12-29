@@ -62,6 +62,9 @@ void i18n.init({
         '{{count, number}} items_one': '{{count, number}} item',
         'Revoked {{count, number}} share links_one': 'Revoked {{count, number}} share link',
         '{{count, number}} versions_one': '{{count, number}} version',
+        '{{count, number}} rows_one': '{{count, number}} row',
+        '{{count, number}} cols_one': '{{count, number}} col',
+        '{{count, number}} lines_one': '{{count, number}} line',
       },
       threads: {
         'Running {{count, number}} tools_one': 'Running {{count, number}} tool',

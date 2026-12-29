@@ -62,7 +62,15 @@ export function WorkspaceConversation({
   return conversation(ctrl.chatKey)
 }
 
-export function WorkspaceHeader({ scope, ctrl, trailing }: { scope: string; ctrl: WorkspaceController; trailing?: ReactNode }) {
+export function WorkspaceHeader({
+  scope,
+  ctrl,
+  trailing,
+}: {
+  scope: string
+  ctrl: WorkspaceController
+  trailing?: ReactNode
+}) {
   const { t } = useTranslation('shell')
   // Selecting a draft in the strip must keep the tab and its keyboard focus mounted.
   const [keepTabs, setKeepTabs] = useState(false)

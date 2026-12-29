@@ -40,6 +40,44 @@ export const artifactMarkdownComponents: Components = {
     ),
 }
 
+export function renderArtifactVersionPicker({
+  detail,
+  selectedVersion,
+  editing,
+  onSelectVersion,
+  t,
+}: {
+  detail: ArtifactDetail
+  selectedVersion: number
+  editing: boolean
+  onSelectVersion: (version: number) => void
+  t: ReturnType<typeof useTranslation<'inspector'>>['t']
+}) {
+  const sorted = sortArtifactVersions(detail.versions)
+  if (sorted.length <= 1) return null
+  const isLatest = selectedVersion === detail.latestVersion
+  return (
+    <Picker
+      label={t('Switch artifact version')}
+      value={String(selectedVersion)}
+      disabled={editing}
+      items={sorted.map((v) => ({
+        id: String(v.version),
+        label: formatArtifactVersionOption(v, detail.latestVersion),
+      }))}
+      change={(next) => {
+        const parsed = parseArtifactVersionSelection(next)
+        if (parsed !== null) onSelectVersion(parsed)
+      }}
+    >
+      <span className="truncate tabular-nums">
+        {isLatest ? t('v{{version}} (latest)', { version: selectedVersion }) : `v${selectedVersion}`}
+      </span>
+      <ChevronDown aria-hidden="true" />
+    </Picker>
+  )
+}
+
 export function ArtifactVersionSection({
   detail,
   selectedVersion,
@@ -54,7 +92,6 @@ export function ArtifactVersionSection({
   const { t } = useTranslation('inspector')
   const sorted = sortArtifactVersions(detail.versions)
   const active = sorted.find((v) => v.version === selectedVersion) ?? null
-  const isLatest = selectedVersion === detail.latestVersion
   return (
     <section
       data-slot="artifact-versions"
@@ -63,24 +100,7 @@ export function ArtifactVersionSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-muted-foreground">{t('Version history')}</h3>
         {sorted.length > 1 ? (
-          <Picker
-            label={t('Switch artifact version')}
-            value={String(selectedVersion)}
-            disabled={editing}
-            items={sorted.map((v) => ({
-              id: String(v.version),
-              label: formatArtifactVersionOption(v, detail.latestVersion),
-            }))}
-            change={(next) => {
-              const parsed = parseArtifactVersionSelection(next)
-              if (parsed !== null) onSelectVersion(parsed)
-            }}
-          >
-            <span className="truncate tabular-nums">
-              {isLatest ? t('v{{version}} (latest)', { version: selectedVersion }) : `v${selectedVersion}`}
-            </span>
-            <ChevronDown aria-hidden="true" />
-          </Picker>
+          renderArtifactVersionPicker({ detail, selectedVersion, editing, onSelectVersion, t })
         ) : (
           <span className="tabular-nums text-muted-foreground">
             {t('{{count, number}} versions', { count: sorted.length || 1 })}

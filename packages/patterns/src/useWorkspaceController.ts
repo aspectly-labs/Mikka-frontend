@@ -346,14 +346,7 @@ export function useWorkspaceController({
     data.envs.some((env) => env.id === factory.activeFactoryBot?.environmentId)
       ? factory.activeFactoryBot.environmentId
       : undefined
-  const actions = useWorkspaceActions(
-    tabState,
-    drafts,
-    setDrafts,
-    close,
-    setSettingsNavSeq,
-    factoryEnvId,
-  )
+  const actions = useWorkspaceActions(tabState, drafts, setDrafts, close, setSettingsNavSeq, factoryEnvId)
   const factoryNav = createFactoryNavHandlers({
     drafts,
     actions,

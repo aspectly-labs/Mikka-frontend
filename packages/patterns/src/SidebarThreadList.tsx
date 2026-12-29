@@ -158,10 +158,7 @@ function SidebarThreadRow({
   const label = title || t('Work thread')
   const status = statuses[workStatus]
   return (
-    <SidebarRow
-      label={t('More thread actions')}
-      items={buildThreadMenuItems(item, organize, copyLink, true)}
-    >
+    <SidebarRow label={t('More thread actions')} items={buildThreadMenuItems(item, organize, copyLink, true)}>
       <ThreadLink
         item={item}
         open={open}

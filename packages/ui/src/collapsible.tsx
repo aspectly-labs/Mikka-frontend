@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react/collapsible'
 
 export function Disclosure({
   defaultOpen,
   open,
   onOpenChange,
+  onTriggerKeyDown,
   trigger,
   trailing,
   children,
@@ -12,6 +13,7 @@ export function Disclosure({
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  onTriggerKeyDown?: ComponentProps<typeof CollapsibleTrigger>['onKeyDown']
   trigger: ReactNode
   trailing?: ReactNode
   children: ReactNode
@@ -19,6 +21,7 @@ export function Disclosure({
   const triggerControl = (
     <CollapsibleTrigger
       data-slot="collapsible-trigger"
+      onKeyDown={onTriggerKeyDown}
       className="group/disclosure flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-muted-foreground cursor-pointer outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
     >
       <span className="flex min-w-0 flex-1 items-center gap-2">{trigger}</span>

@@ -27,6 +27,7 @@ afterAll(async () => {
 import { ArtifactHtmlPreview, ArtifactWindow } from './ArtifactHtmlPreview'
 import {
   ARTIFACT_SHARE_VISIBILITY_OPTIONS,
+  artifactDisplayKindLabel,
   artifactDrawerReducer,
   artifactKindLabel,
   artifactShareSourceLabel,
@@ -549,6 +550,8 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
       items: [
         { id: 'art_md', title: '架构文档', kind: 'markdown', latestVersion: 3 },
         { id: 'art_html', title: '   ', kind: 'html', latestVersion: 1 },
+        { id: 'art_csv', title: 'load-test-results.csv', kind: 'markdown', latestVersion: 2 },
+        { id: 'art_code', title: 'worker.ts', kind: 'markdown', latestVersion: 1 },
       ],
       onSelect,
     })
@@ -556,13 +559,19 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     walkElements(tree, (el) => {
       if (el.type === Button) buttons.push(el)
     })
-    expect(buttons).toHaveLength(2)
+    expect(buttons).toHaveLength(4)
     expect(buttons[0].props?.variant).toBe('row')
     expect(collectText(buttons[0])).toContain('架构文档')
     expect(collectText(buttons[0])).toContain('Markdown')
     expect(collectText(buttons[0])).toContain('v3')
     expect(collectText(buttons[1])).toContain('未命名产物')
     expect(collectText(buttons[1])).toContain('HTML')
+    expect(collectText(buttons[2])).toContain('load-test-results.csv')
+    expect(collectText(buttons[2])).toContain('CSV')
+    expect(collectText(buttons[2])).not.toContain('Markdown')
+    expect(collectText(buttons[3])).toContain('worker.ts')
+    expect(collectText(buttons[3])).toContain('代码')
+    expect(collectText(buttons[3])).not.toContain('Markdown')
     const onClick = buttons[1].props?.onClick
     expect(typeof onClick).toBe('function')
     if (typeof onClick === 'function') onClick()
@@ -582,6 +591,13 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     expect(artifactShareSourceLabel('default')).toBe('System default')
     expect(formatArtifactTitle('   ')).toBe('Untitled artifact')
     expect(artifactKindLabel('   ')).toBe('Document')
+    expect(artifactDisplayKindLabel('load-test-results.csv', 'markdown')).toBe('CSV')
+    expect(artifactDisplayKindLabel('metrics.tsv', 'markdown')).toBe('CSV')
+    expect(artifactDisplayKindLabel('Summary', 'markdown', 'csv')).toBe('CSV')
+    expect(artifactDisplayKindLabel('worker.ts', 'markdown')).toBe('Code')
+    expect(artifactDisplayKindLabel('ingest-design.md', 'markdown')).toBe('Markdown')
+    expect(artifactDisplayKindLabel('dashboard', 'html')).toBe('HTML')
+    expect(artifactDisplayKindLabel(' ', ' ')).toBe('Document')
     expect(formatArtifactVersionAuthor({ authorName: ' ', authorHarness: null })).toBe('Unknown author')
     expect(formatArtifactVersionOption(SAMPLE_DETAIL.versions[1], 2)).toBe('v2 (latest) · Codex')
     expect(formatArtifactTimestamp('2026-12-25T10:15:00.000Z')).toMatch(/\d{2}\/\d{2}\/2026/)

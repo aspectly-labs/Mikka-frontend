@@ -4,11 +4,13 @@ import { i18n } from '@mikka/i18n'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ThreadGitStatus } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { Code2, FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
+import { FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
-import { artifactKindLabel, formatArtifactTitle } from './artifactHelpers'
+import { artifactDisplayKindLabel, formatArtifactTitle } from './artifactHelpers'
 import { Icon, Notice } from './controls'
-import { FileStatusBadge } from './DiffViewer'
+import { ChangedFilesView } from './WorkAreaFileTree'
+import { previewKindIcon } from './WorkAreaTabs'
+import { inferArtifactPreviewKind, type WorkAreaFileEntry } from './workAreaModel'
 
 export type ArtifactListRow = {
   id: string
@@ -26,21 +28,30 @@ export function ArtifactSummaryRows({
   slot: string
   onSelect: (artifactId: string) => void
 }) {
-  useTranslation('inspector')
+  const { t } = useTranslation('inspector')
   return (
     <ul data-slot={slot} className="flex flex-col divide-y rounded-lg border bg-card">
-      {items.map((item) => (
-        <li key={item.id}>
-          <Button variant="row" onClick={() => onSelect(item.id)}>
-            {item.kind === 'html' ? <Code2 aria-hidden="true" /> : <FileText aria-hidden="true" />}
-            <span className="min-w-0 flex-1 truncate font-medium">{formatArtifactTitle(item.title)}</span>
-            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-foreground">
-              {artifactKindLabel(item.kind)}
-            </span>
-            <span className="shrink-0 tabular-nums text-xs text-muted-foreground">v{item.latestVersion}</span>
-          </Button>
-        </li>
-      ))}
+      {items.map((item) => {
+        const title = formatArtifactTitle(item.title)
+        const KindIcon = previewKindIcon(inferArtifactPreviewKind(title, item.kind))
+        return (
+          <li key={item.id}>
+            <Button variant="row" onClick={() => onSelect(item.id)}>
+              <KindIcon aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+              <span
+                data-slot="artifact-kind-badge"
+                className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-foreground"
+              >
+                {artifactDisplayKindLabel(title, item.kind, undefined, t)}
+              </span>
+              <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
+                v{item.latestVersion}
+              </span>
+            </Button>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -50,11 +61,13 @@ export function ArtifactSummaryList({
   resetKey,
   items,
   slot,
+  onSelectArtifact,
 }: {
   scope: string
   resetKey: string
   items: readonly ArtifactListRow[]
   slot: string
+  onSelectArtifact?: (artifact: ArtifactListRow) => void
 }) {
   const [prevKey, setPrevKey] = useState(resetKey)
   const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
@@ -62,10 +75,18 @@ export function ArtifactSummaryList({
     setPrevKey(resetKey)
     setSelectedArtifactId(null)
   }
+  const handleSelect = (id: string) => {
+    if (onSelectArtifact) {
+      const found = items.find((item) => item.id === id)
+      if (found) onSelectArtifact(found)
+      return
+    }
+    setSelectedArtifactId(id)
+  }
   return (
     <>
-      <ArtifactSummaryRows items={items} slot={slot} onSelect={setSelectedArtifactId} />
-      {selectedArtifactId && (
+      <ArtifactSummaryRows items={items} slot={slot} onSelect={handleSelect} />
+      {!onSelectArtifact && selectedArtifactId && (
         <Suspense fallback={null}>
           <ArtifactDetailDrawer
             key={selectedArtifactId}
@@ -278,10 +299,12 @@ function ThreadArtifactsSection({
   scope,
   runId,
   enabled,
+  onSelectArtifact,
 }: {
   scope: string
   runId: string
   enabled: boolean
+  onSelectArtifact?: (artifact: ArtifactListRow) => void
 }) {
   const { t } = useTranslation('inspector')
   const artifactsQuery = useQuery({
@@ -323,7 +346,13 @@ function ThreadArtifactsSection({
         </p>
       )}
       {!artifactsQuery.error && items.length > 0 && (
-        <ArtifactSummaryList scope={scope} resetKey={runId} items={items} slot="thread-artifacts-list" />
+        <ArtifactSummaryList
+          scope={scope}
+          resetKey={runId}
+          items={items}
+          slot="thread-artifacts-list"
+          onSelectArtifact={onSelectArtifact}
+        />
       )}
     </section>
   )
@@ -339,6 +368,8 @@ export function InspectorFilesTab({
   isPending,
   isFetching,
   refetch,
+  onSelectFile,
+  onSelectArtifact,
 }: {
   scope: string
   owned: boolean
@@ -349,6 +380,8 @@ export function InspectorFilesTab({
   isPending: boolean
   isFetching: boolean
   refetch: () => void
+  onSelectFile?: (file: WorkAreaFileEntry) => void
+  onSelectArtifact?: (artifact: ArtifactListRow) => void
 }) {
   const { t } = useTranslation('inspector')
   return (
@@ -398,24 +431,19 @@ export function InspectorFilesTab({
               </p>
             )}
             {!error && data && data.files.length > 0 && (
-              <ul data-slot="thread-files-list" className="flex flex-col divide-y rounded-lg border bg-card">
-                {data.files.map((file, idx) => (
-                  <li
-                    key={file.path + ':' + file.status + ':' + idx}
-                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                  >
-                    <code className="min-w-0 flex-1 truncate text-foreground" title={file.path}>
-                      {file.path}
-                    </code>
-                    <FileStatusBadge status={file.status} />
-                  </li>
-                ))}
-              </ul>
+              <ChangedFilesView files={data.files} onSelectFile={onSelectFile} />
             )}
           </>
         )}
       </section>
-      {owned && latestRunId && <ThreadArtifactsSection scope={scope} runId={latestRunId} enabled={active} />}
+      {owned && latestRunId && (
+        <ThreadArtifactsSection
+          scope={scope}
+          runId={latestRunId}
+          enabled={active}
+          onSelectArtifact={onSelectArtifact}
+        />
+      )}
     </div>
   )
 }

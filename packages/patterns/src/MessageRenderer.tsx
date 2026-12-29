@@ -122,17 +122,15 @@ export function SafeMarkdown({ children, sources }: { children: string; sources?
   const threadUnavailable = t('Thread unavailable')
 
   return (
-        <Suspense fallback={sources ? null : children}>
-          <Markdown
-            skipHtml
-            components={markdownComponents}
-            rehypePlugins={
-              sources ? [citationLabels(sources, taskUnavailable, threadUnavailable)] : undefined
-            }
-          >
-            {children}
-          </Markdown>
-        </Suspense>
+    <Suspense fallback={sources ? null : children}>
+      <Markdown
+        skipHtml
+        components={markdownComponents}
+        rehypePlugins={sources ? [citationLabels(sources, taskUnavailable, threadUnavailable)] : undefined}
+      >
+        {children}
+      </Markdown>
+    </Suspense>
   )
 }
 

@@ -2882,3 +2882,370 @@
 .settings-table tbody tr:last-child td {
   @apply border-b-0;
 }
+
+.work-area-tabs {
+  min-height: 2.75rem;
+}
+.work-area-tab-strip {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 1.25rem;
+}
+.work-area-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+.work-area-tab-strip[data-more-start] {
+  mask-image: linear-gradient(to right, transparent, currentColor 20px);
+}
+.work-area-tab-strip[data-more-end] {
+  mask-image: linear-gradient(to right, currentColor calc(100% - 20px), transparent);
+}
+.work-area-tab-strip[data-more-start][data-more-end] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    currentColor 20px,
+    currentColor calc(100% - 20px),
+    transparent
+  );
+}
+.work-area-tab-strip > * {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.work-area-tab-strip > * + *::before {
+  content: '';
+  position: absolute;
+  inset-block: 0.4375rem;
+  inset-inline-start: -0.15625rem;
+  width: 1px;
+  pointer-events: none;
+  opacity: 0.85;
+  transition: opacity 140ms ease;
+  @apply bg-border;
+}
+.work-area-tab-strip > *:is(:hover, :focus-within, [data-active], :has([data-active]))::before,
+.work-area-tab-strip > *:is(:hover, :focus-within, [data-active], :has([data-active])) + *::before {
+  opacity: 0;
+}
+.work-area-tab {
+  position: relative;
+  max-width: 11.25rem;
+  transition: background-color 140ms ease;
+  @apply flex items-center rounded-md border border-transparent text-muted-foreground hover:bg-foreground/5 hover:text-foreground;
+}
+.work-area-tab[data-active] {
+  @apply border-border bg-card text-foreground shadow-xs;
+}
+.work-area-tab .btn:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 1.875rem;
+  min-height: 1.875rem;
+  font-size: 0.8125rem;
+  @apply bg-transparent px-2 font-normal gap-1.5 justify-start;
+}
+.work-area-tab:not([data-tab-kind='inspector']) .btn:first-child {
+  padding-inline-end: 1.75rem;
+}
+.work-area-tab svg.lucide {
+  @apply size-3.5 text-muted-foreground;
+}
+.work-area-tab[data-active] svg.lucide {
+  @apply text-foreground;
+}
+.work-area-tab .btn[data-variant='icon'] {
+  position: absolute;
+  inset-inline-end: 0.125rem;
+  transition: opacity 120ms ease;
+  @apply min-h-0 size-6 rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground;
+}
+.work-area-tab .btn[data-variant='icon'] svg {
+  @apply size-3.5;
+}
+@media (pointer: fine) {
+  .work-area-tab:not(:hover):not([data-active]):not(:focus-within) .btn[data-variant='icon'] {
+    opacity: 0;
+  }
+}
+.work-area-tab-label {
+  max-width: 8rem;
+}
+.work-area-tab-menu .btn[data-variant='icon'] {
+  @apply min-h-0 size-7 rounded-md text-muted-foreground hover:bg-foreground/5 hover:text-foreground;
+}
+.work-area-tab-menu svg.lucide {
+  @apply size-3.5;
+}
+
+.work-area-chips .btn {
+  min-height: 1.75rem;
+  height: 1.75rem;
+  max-width: 100%;
+  @apply gap-1.5 rounded-md border border-border/60 bg-muted/65 px-2 text-xs font-normal text-foreground hover:bg-muted;
+}
+.work-area-chips svg.lucide,
+.work-area-viewer-tile svg.lucide {
+  @apply size-3.5;
+}
+[data-preview-kind='document'] {
+  @apply text-status-working;
+}
+[data-preview-kind='csv'] {
+  @apply text-status-success;
+}
+[data-preview-kind='code'],
+[data-preview-kind='html'] {
+  @apply text-status-attention;
+}
+[data-preview-kind='image'] {
+  @apply text-foreground;
+}
+
+.work-area-viewer-header {
+  @apply border-b bg-muted/25;
+}
+.work-area-viewer-identity {
+  flex: 1 1 13rem;
+}
+@media (pointer: fine) {
+  .work-area-meta-bar .btn,
+  .work-area-file-bar .btn,
+  .work-area-viewer-actions .btn {
+    min-height: 1.75rem;
+    height: 1.75rem;
+    @apply rounded-md px-2 text-xs gap-1.5;
+  }
+  .work-area-meta-bar .btn[data-variant='icon'],
+  .work-area-viewer-actions .btn[data-variant='icon'] {
+    @apply size-7 p-0;
+  }
+  .work-area-meta-bar svg.lucide,
+  .work-area-file-bar svg.lucide,
+  .work-area-viewer-actions svg.lucide {
+    @apply size-3.5;
+  }
+}
+
+.work-area-doc-body [data-slot='artifact-markdown-preview'] {
+  max-width: 65ch;
+  margin-inline: auto;
+  @apply rounded-none border-0 bg-transparent p-0 text-sm leading-7;
+}
+.work-area-doc-body [data-slot='artifact-markdown-preview'] h1 {
+  @apply border-b pb-1.5 text-lg font-semibold tracking-tight text-foreground;
+}
+.work-area-doc-body [data-slot='artifact-markdown-preview'] h2 {
+  @apply pt-2 text-base font-semibold tracking-tight text-foreground;
+}
+.work-area-doc-body [data-slot='artifact-markdown-preview'] h3 {
+  @apply pt-1 text-sm font-semibold text-foreground;
+}
+.work-area-doc-body [data-slot='artifact-markdown-preview'] pre {
+  @apply rounded-lg border bg-muted/50 p-3 text-xs leading-6;
+}
+.work-area-doc-body [data-slot='artifact-markdown-preview'] code {
+  @apply rounded px-1 py-0.5 text-xs;
+}
+
+.work-area-search-wrap {
+  min-width: 10rem;
+  max-width: 18rem;
+}
+.work-area-search-icon svg.lucide {
+  @apply size-3.5;
+}
+@media (pointer: fine) {
+  .work-area-csv-toolbar [data-slot='input'] {
+    height: 1.875rem;
+    @apply bg-card px-2.5 text-xs;
+  }
+  .work-area-csv-toolbar .btn[data-variant='icon'] {
+    @apply min-h-0 size-7 rounded-md;
+  }
+  .work-area-csv-toolbar .btn[data-variant='icon'] svg {
+    @apply size-3.5;
+  }
+}
+
+.work-area-table-shell::before,
+.work-area-table-shell::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 2.5rem;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.work-area-table-shell::before {
+  inset-inline-start: 0;
+  @apply bg-linear-to-r from-card via-card/85 to-transparent;
+}
+.work-area-table-shell::after {
+  inset-inline-end: 0;
+  @apply bg-linear-to-l from-card via-card/85 to-transparent;
+}
+.work-area-table-shell[data-more-start]::before,
+.work-area-table-shell[data-more-end]::after {
+  opacity: 1;
+}
+.work-area-table-wrap {
+  max-height: 26rem;
+  overflow: auto;
+}
+.work-area-table {
+  @apply w-full text-left text-xs;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.work-area-table thead {
+  @apply bg-muted;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+.work-area-table th {
+  @apply border-b border-r border-border/80 last:border-r-0 p-0 font-medium text-muted-foreground;
+}
+.work-area-table th .btn {
+  @apply min-h-8 w-full justify-between gap-1.5 rounded-none px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-foreground/5 hover:text-foreground;
+}
+.work-area-table th[aria-sort] .btn {
+  @apply font-semibold text-foreground;
+}
+.work-area-table th .btn svg {
+  opacity: 0.45;
+  transition: opacity 120ms ease;
+  @apply size-3.5 text-muted-foreground;
+}
+.work-area-table th:is(:hover, :focus-within, [aria-sort]) .btn svg {
+  opacity: 1;
+}
+.work-area-table th[aria-sort] .btn svg {
+  @apply text-foreground;
+}
+.work-area-table th[data-numeric='true'] .btn {
+  @apply justify-end;
+}
+.work-area-table td {
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  @apply border-b border-r border-border/60 last:border-r-0 px-2.5 py-1.5 align-top text-foreground whitespace-nowrap;
+}
+.work-area-table tbody tr:hover td {
+  @apply bg-muted/40;
+}
+.work-area-table td[data-numeric='true'] {
+  @apply text-right tabular-nums;
+}
+.work-area-table tbody tr:last-child td {
+  @apply border-b-0;
+}
+
+.work-area-code-body {
+  max-height: 28rem;
+}
+.work-area-code-table {
+  @apply w-full font-mono text-xs leading-6;
+  border-collapse: collapse;
+}
+.work-area-code-ln {
+  @apply select-none border-r border-border/70 bg-muted/35 px-2.5 text-right align-top tabular-nums text-muted-foreground;
+  width: 1%;
+  min-width: 2.75rem;
+  white-space: nowrap;
+}
+.work-area-code-text {
+  @apply px-3.5 align-top text-foreground;
+  white-space: pre;
+}
+.work-area-code-table tbody tr:hover .work-area-code-text {
+  @apply bg-muted/35;
+}
+
+.work-area-tree [data-slot='collapsible-trigger'] {
+  @apply min-h-7 justify-start gap-1.5 rounded-md px-2 py-1 text-xs font-normal text-foreground hover:bg-muted/70;
+}
+.work-area-tree [data-slot='disclosure-chevron'] {
+  order: -1;
+  width: 0.875rem;
+  display: inline-flex;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.work-area-tree [data-slot='collapsible-trigger'][data-open] .work-area-folder-closed {
+  display: none;
+}
+.work-area-tree [data-slot='collapsible-trigger']:not([data-open]) .work-area-folder-open {
+  display: none;
+}
+.work-area-tree .btn[data-variant='row'],
+.work-area-flat-list .btn[data-variant='row'] {
+  @apply min-h-7 rounded-md px-2 py-1 gap-1.5 text-xs hover:bg-muted/70;
+}
+.work-area-tree svg.lucide,
+.work-area-flat-list svg.lucide {
+  @apply size-3.5;
+}
+.work-area-tree-branch {
+  @apply ml-3 flex flex-col gap-0.5 border-l border-border/70 pl-2;
+}
+.work-area-tree-status {
+  @apply shrink-0 rounded px-1.5 py-0.5 font-mono text-xs font-medium;
+}
+.work-area-tree-status[data-status='added'] {
+  @apply bg-diff-add-bg text-diff-add-fg;
+}
+.work-area-tree-status[data-status='deleted'] {
+  @apply bg-diff-remove-bg text-diff-remove-fg;
+}
+.work-area-tree-status[data-status='modified'] {
+  @apply bg-muted text-foreground;
+}
+.work-area-tree-status[data-status='renamed'] {
+  @apply border bg-background text-status-working;
+}
+.work-area-tree-status[data-status='untracked'] {
+  @apply border bg-background text-status-attention;
+}
+
+.work-area-image {
+  @apply mx-auto block rounded-md border border-border/60 bg-background;
+  max-height: 24rem;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+@media (pointer: coarse) {
+  .work-area-tab {
+    max-width: 14rem;
+  }
+  .work-area-tab-label {
+    max-width: none;
+  }
+  .work-area-tab .btn:first-child,
+  .work-area-chips .btn,
+  .work-area-table th .btn,
+  .work-area-tree .btn[data-variant='row'],
+  .work-area-tree [data-slot='collapsible-trigger'],
+  .work-area-flat-list .btn[data-variant='row'] {
+    height: auto;
+    @apply min-h-11;
+  }
+  .work-area-tab:not([data-tab-kind='inspector']) .btn:first-child {
+    padding-inline-end: 0.25rem;
+  }
+  .work-area-tab .btn[data-variant='icon'] {
+    position: static;
+    flex-shrink: 0;
+    opacity: 1;
+    @apply size-11;
+  }
+  .work-area-tab-menu .btn[data-variant='icon'] {
+    @apply size-11;
+  }
+}

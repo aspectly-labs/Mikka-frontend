@@ -15,7 +15,7 @@ import { Check, Pencil, RefreshCw } from 'lucide-react'
 import { Icon, Notice, useIntentKey, usePersonalPreferences } from './controls'
 import {
   artifactDrawerReducer,
-  artifactKindLabel,
+  artifactDisplayKindLabel,
   formatArtifactStatus,
   formatArtifactTitle,
   initialArtifactDrawerState,
@@ -113,7 +113,7 @@ function useArtifactDrawerActions(
   return { save, share, revoke }
 }
 
-function useArtifactDetailState(scope: string, artifactId: string) {
+export function useArtifactDetailState(scope: string, artifactId: string) {
   const [ui, dispatch] = useReducer(artifactDrawerReducer, artifactId, initialArtifactDrawerState)
   if (ui.artifactId !== artifactId) dispatch({ type: 'switchArtifact', artifactId })
 
@@ -149,9 +149,11 @@ function useArtifactDetailState(scope: string, artifactId: string) {
   return { ui, dispatch, detailQuery, textQuery, detail, selectedVersion, isLatest, actions, reloadLatest }
 }
 
-type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
+export type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
 
-function isArtifactEditable(detail: Pick<ArtifactDetail, 'kind' | 'engine' | 'acceptanceTaskId'>): boolean {
+export function isArtifactEditable(
+  detail: Pick<ArtifactDetail, 'kind' | 'engine' | 'acceptanceTaskId'>,
+): boolean {
   return detail.kind === 'markdown' && detail.engine !== 'open_artifact' && !detail.acceptanceTaskId
 }
 
@@ -262,6 +264,41 @@ function ArtifactMarkdownBody({
   )
 }
 
+export function ArtifactShareBinding({ s, detail }: { s: ArtifactDetailState; detail: ArtifactDetail }) {
+  const { ui, dispatch, actions } = s
+  return (
+    <ArtifactShareSection
+      title={detail.title}
+      shared={Boolean(detail.shared || ui.createdShare)}
+      visibility={ui.visibility}
+      createdShare={ui.createdShare}
+      sharePending={actions.share.isPending}
+      shareError={actions.share.error}
+      revokePending={actions.revoke.isPending}
+      revokeError={actions.revoke.error}
+      confirmRevoke={ui.confirmRevoke}
+      onVisibilityChange={(visibility) => {
+        actions.share.reset()
+        dispatch({ type: 'setVisibility', visibility })
+      }}
+      onCreateShare={() => {
+        actions.share.reset()
+        dispatch({ type: 'startShare' })
+        actions.share.mutate({ artifactId: detail.id, visibility: ui.visibility, nonce: ui.shareNonce })
+      }}
+      onOpenRevokeConfirm={() => {
+        actions.revoke.reset()
+        dispatch({ type: 'setConfirmRevoke', open: true })
+      }}
+      onCloseRevokeConfirm={() => {
+        actions.revoke.reset()
+        dispatch({ type: 'setConfirmRevoke', open: false })
+      }}
+      onConfirmRevoke={() => actions.revoke.mutate({ artifactId: detail.id, nonce: ui.revokeNonce })}
+    />
+  )
+}
+
 function ArtifactDetailBody({
   s,
   detail,
@@ -278,8 +315,11 @@ function ArtifactDetailBody({
     <>
       <div data-slot="artifact-meta" className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground">
-            {artifactKindLabel(detail.kind)}
+          <span
+            data-slot="artifact-kind-badge"
+            className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground"
+          >
+            {artifactDisplayKindLabel(detail.title, detail.kind, undefined, t)}
           </span>
           <span className="rounded-md border bg-card px-1.5 py-0.5 tabular-nums text-muted-foreground">
             v{detail.latestVersion}
@@ -322,35 +362,7 @@ function ArtifactDetailBody({
           downloadUrl={safeArtifactDownloadUrl(detail.id, selectedVersion)}
         />
       )}
-      <ArtifactShareSection
-        title={detail.title}
-        shared={Boolean(detail.shared || ui.createdShare)}
-        visibility={ui.visibility}
-        createdShare={ui.createdShare}
-        sharePending={actions.share.isPending}
-        shareError={actions.share.error}
-        revokePending={actions.revoke.isPending}
-        revokeError={actions.revoke.error}
-        confirmRevoke={ui.confirmRevoke}
-        onVisibilityChange={(visibility) => {
-          actions.share.reset()
-          dispatch({ type: 'setVisibility', visibility })
-        }}
-        onCreateShare={() => {
-          actions.share.reset()
-          dispatch({ type: 'startShare' })
-          actions.share.mutate({ artifactId: detail.id, visibility: ui.visibility, nonce: ui.shareNonce })
-        }}
-        onOpenRevokeConfirm={() => {
-          actions.revoke.reset()
-          dispatch({ type: 'setConfirmRevoke', open: true })
-        }}
-        onCloseRevokeConfirm={() => {
-          actions.revoke.reset()
-          dispatch({ type: 'setConfirmRevoke', open: false })
-        }}
-        onConfirmRevoke={() => actions.revoke.mutate({ artifactId: detail.id, nonce: ui.revokeNonce })}
-      />
+      <ArtifactShareBinding s={s} detail={detail} />
     </>
   )
 }
