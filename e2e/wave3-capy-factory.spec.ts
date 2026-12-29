@@ -4,7 +4,8 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
 
-test.use({ baseURL: 'http://127.0.0.1:4182' })
+const WEB_URL = process.env.E2E_WEB_URL ?? 'http://127.0.0.1:4182'
+test.use({ baseURL: WEB_URL })
 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
@@ -272,7 +273,7 @@ async function mockWave3Workspace(
   let specApproveAttempts = 0
 
   const context = page.context()
-  const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
+  const gateway = WEB_URL.replace(/^http/, 'ws') + '/mikka/v1/live/test/socket'
   let live: import('@playwright/test').WebSocketRoute
   await context.routeWebSocket(gateway + '**', (socket) => {
     live = socket
@@ -1018,7 +1019,7 @@ test('Factory does not label a working Bot as having replied', async ({ page }) 
     botFlow: { stage: 'triage', stages: ['triage'], workStatus: 'working' },
     botItems: [{ position: 0, from: 'person', text: 'How can I switch themes?', tools: [], createdAt: ISO }],
   })
-  await page.goto('/')
+  await page.goto('/?view=home')
   const flow = page.locator('[data-slot="factory-flow-bar"]')
   await expect(flow).toHaveAttribute('data-outcome', 'pending')
   await expect(flow.locator('[aria-current="step"]')).toHaveAttribute('data-stage-state', 'active')
@@ -1052,7 +1053,7 @@ test('Wave 3 Test 2: Warp Factory Q&A convergence renders 已回复 + 分诊 →
   await page.setViewportSize({ width: 1440, height: 900 })
 
   // Part A: BotChat convergence strip
-  await page.goto('/')
+  await page.goto('/?view=home')
   const botStrip = page.locator('[data-slot="factory-flow-bar"]')
   await expect(botStrip).toBeVisible()
   await expect(botStrip).toHaveAttribute('data-source', 'server')
@@ -1120,7 +1121,7 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
     ],
   })
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/')
+  await page.goto('/?view=home')
 
   // Part A: BotChat multi-tool Disclosure trace (click + Enter/Space keyboard toggle)
   const trace = page.locator('[data-slot="tool-trace"]')

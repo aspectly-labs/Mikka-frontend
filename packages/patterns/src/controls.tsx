@@ -9,6 +9,7 @@ import {
   isUpgradeRequired,
   requireDesktopUpdate,
   serverLink,
+  type Bot,
   type Cursor,
   type Environment,
   type ThreadRow,
@@ -107,7 +108,6 @@ type IconProps = {
   pressed?: boolean
   disabled?: boolean
 }
-
 export function Icon({ children, label, action, pressed, disabled }: IconProps) {
   return (
     <Button
@@ -199,11 +199,11 @@ export function linkedResource(search: Record<string, unknown>) {
   const directoryId = linkId(search.thread)
   const artifact = linkId(search.artifact)
   if (directoryId) return { view: 'threads', directoryId }
-  if (artifact) return { view: 'home', artifact }
+  if (artifact) return { view: 'new', artifact }
   if (bot) return { view: 'bot:' + bot }
   if (linkId(search.issue)) return { view: 'tasks' }
   if (search.section === 'automations' || linkId(search.automation)) return { view: 'automations' }
-  if (search.topup === 'success' || search.topup === 'cancelled') return { view: 'home' }
+  if (search.topup === 'success' || search.topup === 'cancelled') return { view: 'new' }
 }
 
 export function openView(selection: RefObject<number>, show: (view: string) => void): OpenView {
@@ -266,7 +266,7 @@ export function CreateResource({
   workspace: string
   environments: Environment[]
   close: () => void
-  done: (bot?: string) => void
+  done: (bot?: Bot) => void
 }) {
   const { t } = useTranslation('shell')
   const isBot = kind === 'bot'
@@ -274,11 +274,11 @@ export function CreateResource({
   const [environment, setEnvironment] = useState(environments[0]?.id)
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
   const create = useMutation({
-    mutationFn: async (name: string) =>
+    mutationFn: async (name: string): Promise<Bot | undefined> =>
       isBot
         ? api.createBot(workspace, name, environment, intentKey)
-        : api.createEnvironment(workspace, name, intentKey),
-    onSuccess: (value) => done(isBot ? value.id : undefined),
+        : api.createEnvironment(workspace, name, intentKey).then(() => undefined),
+    onSuccess: (value) => done(value),
   })
   return (
     <Modal closeLabel={t('Close')} title={title} close={close}>

@@ -179,12 +179,11 @@ export const coreApi = {
     })
     return coreApi.suggestions()
   },
-  directory: (
-    cursor: work.Cursor,
-    signal?: AbortSignal,
-    filters?: { search: string; state: string; pullState: string },
-  ) =>
-    rpc(work.directory, 'task-runs.listConversations', [{ ...filters, ...(cursor && { cursor }) }], signal),
+  async directory(cursor: work.Cursor, signal?: AbortSignal, filters?: work.DirectoryFilters) {
+    const input = work.directoryQuery(cursor, filters)
+    const page = await rpc(work.directory, 'task-runs.listConversations', [input], signal)
+    return work.applyDirectoryScope(page, input.archived === true)
+  },
   setConversationOrganization: (
     directoryId: string,
     field: 'archived' | 'pinned',

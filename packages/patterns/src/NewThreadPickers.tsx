@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { api, threadModels, type Account, type Environment } from '@mikka/client'
+import { api, threadModels, type Account, type Bot, type Environment } from '@mikka/client'
 import { Picker } from '@mikka/ui'
 import { ChevronDown, Cloud, Folder, Monitor, Terminal } from 'lucide-react'
 import type { Draft } from './Composer'
@@ -11,6 +11,7 @@ export type StartProps = {
   scope: string
   account: Account
   environments: Environment[]
+  activeFactory?: Bot
   editor: {
     draft: Draft
     update: (patch: Partial<Draft>, completedId?: string) => void

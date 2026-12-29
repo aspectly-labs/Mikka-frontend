@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type ThreadStart } from '@mikka/client'
@@ -8,8 +9,30 @@ import { Notice } from './controls'
 
 export function NewThread(props: StartProps) {
   const { t } = useTranslation('threads')
-  const { account, scope, editor } = props
+  const { account, scope, editor, activeFactory, environments } = props
   const { draft, update, open } = editor
+  const factoryKey = activeFactory?.id ?? 'none'
+  const [prevFactoryKey, setPrevFactoryKey] = useState(factoryKey)
+  const [clearedForFactory, setClearedForFactory] = useState(false)
+  if (prevFactoryKey !== factoryKey) {
+    setPrevFactoryKey(factoryKey)
+    setClearedForFactory(false)
+  }
+  const factoryEnvId =
+    activeFactory?.environmentId && environments.some((env) => env.id === activeFactory.environmentId)
+      ? activeFactory.environmentId
+      : undefined
+  const effectiveEnvId =
+    draft.environmentId !== undefined ? draft.environmentId : clearedForFactory ? undefined : factoryEnvId
+  const effectiveEnv = environments.find((env) => env.id === effectiveEnvId)
+  const effectiveRepoKey =
+    draft.repositoryKey && effectiveEnv?.repositoryKeys.includes(draft.repositoryKey)
+      ? draft.repositoryKey
+      : undefined
+  const effectiveDraft: Draft =
+    effectiveEnvId === draft.environmentId && effectiveRepoKey === draft.repositoryKey
+      ? draft
+      : { ...draft, environmentId: effectiveEnvId, repositoryKey: effectiveRepoKey }
   const online = useComposerOnline()
   const client = useQueryClient()
   const mutationKey = [scope, 'startThread']
@@ -31,10 +54,11 @@ export function NewThread(props: StartProps) {
     },
   })
   function change(patch: Partial<Draft>) {
+    if ('environmentId' in patch) setClearedForFactory(patch.environmentId === undefined)
     launch.reset()
     update({ ...patch, submissionId: undefined, createdThreadId: undefined })
   }
-  const choices = useThreadPickers(props, locked, change)
+  const choices = useThreadPickers({ ...props, editor: { ...editor, draft: effectiveDraft } }, locked, change)
   function start() {
     if (client.isMutating({ mutationKey })) return
     const input: ThreadStart = draft.pendingStart ?? {
@@ -42,11 +66,11 @@ export function NewThread(props: StartProps) {
       expectedOwnerId: account.currentAccountId,
       expectedWorkspaceId: account.workspace.id,
       message: draft.text.trim(),
-      environmentId: draft.environmentId,
+      environmentId: effectiveEnvId,
       machine: choices.deviceId
         ? { kind: 'device', deviceId: choices.deviceId, agentId: draft.agentId }
         : { kind: 'cloud' },
-      repositoryKey: draft.repositoryKey,
+      repositoryKey: effectiveRepoKey,
       model: draft.model,
     }
     update({ submissionId: input.requestId, pendingStart: input })

@@ -1,6 +1,63 @@
-import { useEffect, useRef } from 'react'
-import { onDesktopThreadClick, updateDesktopTray, type DesktopMenuCommand } from '@mikka/client'
-import { matchesShortcut, SHORTCUT_ACTIONS, type PersonalPreferencesController } from './controls'
+import { useEffect, useRef, useState } from 'react'
+import type { QueryClient } from '@tanstack/react-query'
+import { i18n } from '@mikka/i18n'
+import {
+  onDesktopThreadClick,
+  selectedWebServer,
+  updateDesktopTray,
+  type Bot,
+  type DesktopMenuCommand,
+  type Detail,
+  type ThreadRow,
+} from '@mikka/client'
+import type { Draft } from './Composer'
+import { pages } from './commandRegistryBuilders'
+import { linkId, matchesShortcut, SHORTCUT_ACTIONS, type PersonalPreferencesController } from './controls'
+
+export function workspaceDestination(workspaceId: unknown, label: string, current: string) {
+  if (workspaceId === undefined) return
+  // Only the issuing site may resolve a linked workspace. Null blocks ambiguous links.
+  const id = typeof workspaceId === 'string' && !selectedWebServer() ? workspaceId.toLowerCase() : null
+  if (id !== current) return { id, label }
+}
+
+export function copyUrlToClipboard(url: string) {
+  void navigator.clipboard?.writeText(url).catch(() => {
+    // boundary-fallback: clipboard write may be denied when window lacks focus or permission
+  })
+}
+
+export function resolveViewTitle(
+  view: string,
+  drafts: Record<string, Draft>,
+  homeBot: { name: string } | undefined,
+  list: { id: string; name: string }[],
+  scope: string,
+  client: QueryClient,
+) {
+  const t = i18n.getFixedT(null, 'shell')
+  if (view === 'new' || view.startsWith('new:'))
+    return drafts[view]?.text.trim().slice(0, 60) || t('New thread')
+  if (view === 'settings') return t('Settings')
+  const page = pages.find(([key]) => key === view)
+  if (page) return t(page[1])
+  if (view === 'home') return homeBot?.name ?? t('Bot chat')
+  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Bot chat')
+  const threadId = view.slice(7)
+  const history = client.getQueryState<Detail>([scope, 'thread', threadId])
+  if (history?.status === 'error') return t('Work thread')
+  if (history?.status === 'success' && history.data?.thread.detail.name)
+    return history.data.thread.detail.name
+  for (const [, data] of client.getQueriesData<{ pages?: { items?: ThreadRow[] }[] }>({
+    queryKey: [scope, 'directory'],
+  })) {
+    for (const pageData of data?.pages ?? []) {
+      const match = pageData.items?.find((row) => row.threadId === threadId)
+      if (match?.title) return match.title
+    }
+  }
+  return t('Work thread')
+}
 
 export type DesktopMenuContext = {
   tabs: string[]
@@ -15,6 +72,129 @@ export type DesktopMenuContext = {
   openDevices: () => void
   historyBack: () => void
   historyForward: () => void
+}
+
+export function readStorage(key: string) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    // boundary-fallback: browser localStorage can throw when storage is disabled or blocked
+    return null
+  }
+}
+
+export function writeStorage(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
+  }
+}
+
+export function useSidebarPreference(scope: string, narrow: boolean, openNav: () => void) {
+  const sidebarButton = useRef<HTMLButtonElement>(null)
+  const [sidebar, setSidebar] = useState(() => readStorage(scope + ':sidebar') !== 'closed')
+  function toggleSidebar() {
+    if (narrow) return openNav()
+    if (document.activeElement === sidebarButton.current)
+      requestAnimationFrame(() => sidebarButton.current?.focus())
+    setSidebar(!sidebar)
+    writeStorage(scope + ':sidebar', sidebar ? 'closed' : 'open')
+  }
+  return { sidebar, toggleSidebar, sidebarButton }
+}
+
+export function validView(view: unknown): view is string {
+  if (typeof view !== 'string') return false
+  if (view === 'home' || view === 'settings' || pages.some(([key]) => key === view)) return true
+  const colon = view.indexOf(':')
+  return ['thread', 'bot', 'new'].includes(view.slice(0, colon)) && !!linkId(view.slice(colon + 1))
+}
+
+export function restoreWorkspaceTabs(scope: string) {
+  try {
+    const saved = JSON.parse(readStorage(scope) ?? 'null')
+    if (Array.isArray(saved?.tabs) && saved.tabs.every(validView) && validView(saved.active))
+      return { restored: true, active: saved.active, tabs: [...new Set<string>(saved.tabs)] }
+  } catch {
+    // boundary-fallback: browser localStorage may contain corrupt workspace tab JSON
+  }
+  const storedFactory = readStorage(scope + ':factory')
+  const initial = storedFactory === 'home' || storedFactory === 'all' ? 'inbox' : 'home'
+  return { restored: false, active: initial, tabs: [initial] }
+}
+
+export function resolveActiveFactory(
+  stored: string | null,
+  list: readonly Bot[],
+  pending: boolean,
+  homeBot?: Bot,
+) {
+  const isHome = stored === 'home' || stored === 'all'
+  const factoryResolving = !isHome && pending
+  if (isHome) return { activeFactoryId: 'all', activeFactoryBot: undefined, factoryResolving }
+  const matched = stored ? list.find((b) => b.id === stored) : undefined
+  if (matched) return { activeFactoryId: matched.id, activeFactoryBot: matched, factoryResolving }
+  if (homeBot) return { activeFactoryId: homeBot.id, activeFactoryBot: homeBot, factoryResolving }
+  return { activeFactoryId: 'all', activeFactoryBot: undefined, factoryResolving }
+}
+
+export function resolveDefaultView(
+  storedFactory: string | null,
+  list: readonly Bot[],
+  botsResolved: boolean,
+  homeBot?: Bot,
+) {
+  if (storedFactory === 'home' || storedFactory === 'all') return 'inbox'
+  if (!botsResolved) return 'home'
+  if (storedFactory) {
+    const matched = list.find((b) => b.id === storedFactory)
+    if (matched) return homeBot && matched.id === homeBot.id ? 'home' : 'bot:' + matched.id
+  }
+  return homeBot ? 'home' : 'inbox'
+}
+
+export function projectSessionTabs({
+  settled,
+  explicitView,
+  landingView,
+  storedFactory,
+  bots,
+  botsResolved,
+  homeBot,
+  order,
+  closed,
+}: {
+  settled: boolean
+  explicitView?: string
+  landingView: string
+  storedFactory: string | null
+  bots: readonly Bot[]
+  botsResolved: boolean
+  homeBot?: Bot
+  order: readonly string[]
+  closed: readonly string[]
+}) {
+  const defaultLand = !settled && !explicitView
+  const defaultView = resolveDefaultView(storedFactory, bots, botsResolved, homeBot)
+  const rawActive = explicitView ?? (defaultLand ? defaultView : landingView)
+  const homeBotView = homeBot ? 'bot:' + homeBot.id : undefined
+  const baseOrder = defaultLand ? [defaultView] : order
+  const projected = projectWorkspaceTabs(baseOrder, rawActive, closed, homeBotView)
+  const canPersist = !defaultLand || botsResolved || storedFactory === 'home' || storedFactory === 'all'
+  return { ...projected, defaultLand, defaultView, rawActive, homeBotView, canPersist }
+}
+
+export function useActiveFactory(scope: string, list: Bot[], pending: boolean, homeBot?: Bot) {
+  const [stored, setStored] = useState<string | null>(() => readStorage(scope + ':factory'))
+  const resolved = resolveActiveFactory(stored, list, pending, homeBot)
+  const setActiveFactoryId = (next: string) => {
+    const value = next === 'all' || next === 'home' ? 'home' : next
+    setStored(value)
+    writeStorage(scope + ':factory', value)
+  }
+  return { ...resolved, setActiveFactoryId }
 }
 
 export function canonicalView(id: string, homeBotView?: string) {

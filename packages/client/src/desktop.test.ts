@@ -189,6 +189,7 @@ it('projects existing directory rows into the main tray without fetching or reso
     directoryId: crypto.randomUUID(),
     threadId: crypto.randomUUID(),
     state: 'waiting' as const,
+    workStatus: 'needs_you' as const,
     unread: false,
   }))
   const state = { waiting: 12000, rows, hasMore: false }

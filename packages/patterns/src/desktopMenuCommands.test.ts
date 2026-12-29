@@ -219,3 +219,204 @@ describe('reloadOrUpdate (HTTP 426 CTA)', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('readStorage / writeStorage boundary fallbacks', () => {
+  it('reads, writes, removes keys and degrades safely when localStorage throws', async () => {
+    const { readStorage, writeStorage } = await import('./desktopMenuCommands')
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value)
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+    })
+
+    expect(readStorage('scope:factory')).toBeNull()
+    writeStorage('scope:factory', 'bot-1')
+    expect(readStorage('scope:factory')).toBe('bot-1')
+    writeStorage('scope:factory', null)
+    expect(readStorage('scope:factory')).toBeNull()
+
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('quota')
+      },
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    expect(readStorage('scope:factory')).toBeNull()
+    expect(() => writeStorage('scope:factory', 'bot-1')).not.toThrow()
+    expect(() => writeStorage('scope:factory', null)).not.toThrow()
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory -> Bot Chat, B5 reload gating)', () => {
+  const coordinator = { id: 'bot-coord', name: 'Coordinator', coordinator: true, environmentId: null }
+  const release = { id: 'bot-release', name: 'Release', coordinator: false, environmentId: 'env-1' }
+
+  it('defaults to primary Factory Bot Chat when bots exist and Inbox on Home or zero bots', async () => {
+    const { resolveActiveFactory, resolveDefaultView } = await import('./desktopMenuCommands')
+
+    // Pending initial load gates directory query (B5)
+    expect(resolveActiveFactory(null, [], true, undefined)).toEqual({
+      activeFactoryId: 'all',
+      activeFactoryBot: undefined,
+      factoryResolving: true,
+    })
+    // Resolved with bots -> selects homeBot and lands on 'home' (Bot Chat)
+    expect(resolveActiveFactory(null, [coordinator, release], false, coordinator)).toEqual({
+      activeFactoryId: 'bot-coord',
+      activeFactoryBot: coordinator,
+      factoryResolving: false,
+    })
+    expect(resolveDefaultView(null, [coordinator, release], true, coordinator)).toBe('home')
+
+    // Resolved with zero bots -> falls back to Home ('all') and lands on 'inbox'
+    expect(resolveActiveFactory(null, [], false, undefined)).toEqual({
+      activeFactoryId: 'all',
+      activeFactoryBot: undefined,
+      factoryResolving: false,
+    })
+    expect(resolveDefaultView(null, [], true, undefined)).toBe('inbox')
+
+    // Explicit Home ('home') never waits on bots and lands on 'inbox'
+    expect(resolveActiveFactory('home', [], true, undefined)).toEqual({
+      activeFactoryId: 'all',
+      activeFactoryBot: undefined,
+      factoryResolving: false,
+    })
+    expect(resolveDefaultView('home', [coordinator, release], true, coordinator)).toBe('inbox')
+
+    // Explicit secondary Factory gates on reload while pending, then lands on bot:<id>
+    expect(resolveActiveFactory('bot-release', [], true, undefined).factoryResolving).toBe(true)
+    expect(resolveActiveFactory('bot-release', [coordinator, release], false, coordinator)).toEqual({
+      activeFactoryId: 'bot-release',
+      activeFactoryBot: release,
+      factoryResolving: false,
+    })
+    expect(resolveDefaultView('bot-release', [coordinator, release], true, coordinator)).toBe(
+      'bot:bot-release',
+    )
+
+    // Deleted saved Factory gracefully falls back to homeBot -> 'home'
+    expect(resolveActiveFactory('bot-gone', [coordinator], false, coordinator).activeFactoryId).toBe(
+      'bot-coord',
+    )
+    expect(resolveDefaultView('bot-gone', [coordinator], true, coordinator)).toBe('home')
+  })
+
+  it('preserves first-session open tabs when navigating back to / after settling (V2-B1)', async () => {
+    const { projectSessionTabs } = await import('./desktopMenuCommands')
+
+    // 1. Fresh session resolves default landing to Coordinator ('home')
+    const initial = projectSessionTabs({
+      settled: false,
+      explicitView: undefined,
+      landingView: 'home',
+      storedFactory: null,
+      bots: [coordinator, release],
+      botsResolved: true,
+      homeBot: coordinator,
+      order: ['home'],
+      closed: [],
+    })
+    expect(initial.tabs).toEqual(['home'])
+    expect(initial.active).toBe('home')
+    expect(initial.canPersist).toBe(true)
+
+    // 2. Settled session opens 'tasks' and 'threads' tabs
+    const afterTasks = projectSessionTabs({
+      settled: true,
+      explicitView: 'tasks',
+      landingView: initial.defaultView,
+      storedFactory: null,
+      bots: [coordinator, release],
+      botsResolved: true,
+      homeBot: coordinator,
+      order: initial.tabs,
+      closed: [],
+    })
+    expect(afterTasks.tabs).toEqual(['home', 'tasks'])
+
+    const afterThreads = projectSessionTabs({
+      settled: true,
+      explicitView: 'threads',
+      landingView: initial.defaultView,
+      storedFactory: null,
+      bots: [coordinator, release],
+      botsResolved: true,
+      homeBot: coordinator,
+      order: afterTasks.tabs,
+      closed: [],
+    })
+    expect(afterThreads.tabs).toEqual(['home', 'tasks', 'threads'])
+
+    // 3. Browser Back to `/` (no explicit ?view=) MUST preserve all open tabs
+    const backAtRoot = projectSessionTabs({
+      settled: true,
+      explicitView: undefined,
+      landingView: initial.defaultView,
+      storedFactory: null,
+      bots: [coordinator, release],
+      botsResolved: true,
+      homeBot: coordinator,
+      order: afterThreads.tabs,
+      closed: [],
+    })
+    expect(backAtRoot.tabs).toEqual(['home', 'tasks', 'threads'])
+    expect(backAtRoot.active).toBe('home')
+
+    // 4. Zero-bots fresh session settles on 'inbox' and also preserves open tabs on Back to `/`
+    const zeroInit = projectSessionTabs({
+      settled: false,
+      explicitView: undefined,
+      landingView: 'home',
+      storedFactory: null,
+      bots: [],
+      botsResolved: true,
+      homeBot: undefined,
+      order: ['home'],
+      closed: [],
+    })
+    expect(zeroInit.tabs).toEqual(['inbox'])
+    const zeroBack = projectSessionTabs({
+      settled: true,
+      explicitView: undefined,
+      landingView: zeroInit.defaultView,
+      storedFactory: null,
+      bots: [],
+      botsResolved: true,
+      homeBot: undefined,
+      order: ['inbox', 'tasks'],
+      closed: [],
+    })
+    expect(zeroBack.tabs).toEqual(['inbox', 'tasks'])
+    expect(zeroBack.active).toBe('inbox')
+  })
+
+  it('resolves Thread-only tab titles in en and zh-CN with zero Run terminology', async () => {
+    const { i18n } = await import('@mikka/i18n')
+    const { QueryClient } = await import('@tanstack/react-query')
+    const { resolveViewTitle } = await import('./desktopMenuCommands')
+    const client = new QueryClient()
+
+    await i18n.changeLanguage('en')
+    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('New thread')
+    expect(resolveViewTitle('new:draft-1', {}, undefined, [], 's', client)).toBe('New thread')
+    expect(resolveViewTitle('threads', {}, undefined, [], 's', client)).toBe('Threads')
+    expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('Pull requests')
+
+    await i18n.changeLanguage('zh-CN')
+    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('新建线程')
+    expect(resolveViewTitle('threads', {}, undefined, [], 's', client)).toBe('线程')
+    expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('PR')
+  })
+})

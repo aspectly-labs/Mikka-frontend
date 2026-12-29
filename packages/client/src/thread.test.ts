@@ -92,9 +92,51 @@ it('keeps activity and the authorized task summary on work rows', () => {
     taskTitle: 'Release',
   }
   const { items } = directory.parse({ items: [row], cursor: null })
-  expect(items[0]).toMatchObject({ at: position.at, taskTitle: 'Release' })
+  expect(items[0]).toMatchObject({ at: position.at, taskTitle: 'Release', workStatus: 'working' })
   expect(directory.safeParse({ items: [{ ...row, at: 'yesterday' }], cursor: null }).success).toBe(false)
   expect(directory.safeParse({ items: [{ ...row, state: 'unknown' }], cursor: null }).success).toBe(false)
+  expect(directory.safeParse({ items: [{ ...row, workStatus: 'bogus' }], cursor: null }).success).toBe(false)
+})
+it('parses canonical 6-state workStatus at the boundary and prefers server workStatus over legacy state', () => {
+  const base = { kind: 'run', id, threadId: crypto.randomUUID(), title: 'Task', unread: false }
+  const { items } = directory.parse({
+    items: [
+      { ...base, state: 'working' },
+      { ...base, state: 'waiting' },
+      { ...base, state: 'failed' },
+      { ...base, state: 'idle' },
+      { ...base, state: 'idle', workStatus: 'archived' },
+      {
+        ...base,
+        state: 'working',
+        workStatus: 'waiting',
+      },
+      {
+        ...base,
+        state: 'idle',
+        workStatus: 'needs_you',
+        needsYouKind: 'spec_review',
+        factoryStage: 'spec',
+      },
+      {
+        ...base,
+        state: 'waiting',
+        workStatus: 'blocked',
+      },
+    ],
+    cursor: null,
+  })
+  expect(items.map((item) => item.workStatus)).toEqual([
+    'working',
+    'needs_you',
+    'blocked',
+    'done',
+    'archived',
+    'waiting',
+    'needs_you',
+    'blocked',
+  ])
+  expect(items[6]).toMatchObject({ needsYouKind: 'spec_review', factoryStage: 'spec' })
 })
 it('requires a bound detail for the requested thread', async () => {
   const unbound = { ...view.thread, threadId: null }
@@ -117,6 +159,41 @@ it('round trips the independent directory cursor through a filtered empty page',
       }),
     }),
   )
+})
+it('maps only archived workStatus to strict RPC archived:true while preserving explicit state forwarding', async () => {
+  const botId = crypto.randomUUID()
+  const threadId = crypto.randomUUID()
+  const send = vi.fn(async (_url: string, _init?: RequestInit) =>
+    Response.json({
+      version: 1,
+      ok: true,
+      result: {
+        items: [{ kind: 'run', id, threadId, title: 'Archived thread', state: 'idle', unread: false }],
+        cursor: null,
+      },
+    }),
+  )
+  vi.stubGlobal('fetch', send)
+
+  await api.directory(null, undefined, { search: 'fix', workStatus: 'needs_you', botId, pullState: 'all' })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([
+    { search: 'fix', pullState: 'all', botId },
+  ])
+
+  await api.directory(null, undefined, { workStatus: 'waiting' })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{}])
+
+  await api.directory(null, undefined, { state: 'waiting', pullState: 'all' })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([
+    { pullState: 'all', state: 'waiting' },
+  ])
+
+  const archived = await api.directory(null, undefined, { workStatus: 'archived', botId })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{ botId, archived: true }])
+  expect(archived.items[0]?.workStatus).toBe('archived')
+
+  await api.directory(null, undefined, { workStatus: 'all', botId })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{ botId }])
 })
 it('does not read suggestions after an unexpected refresh status', async () => {
   const send = vi.fn(async () => Response.json({ groups: [] }))

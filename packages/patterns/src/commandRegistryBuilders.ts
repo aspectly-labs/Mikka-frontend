@@ -65,6 +65,7 @@ export type CommandRegistryContext = {
     toggleTheme: () => void
     openSettings: () => void
     openView: (view: string) => void
+    selectFactory: (botId: string) => void
     openSettingsSection: (section: CommandSettingsSectionId) => void
   }
   shortcuts?: Partial<Record<ShortcutAction, string>>
@@ -156,13 +157,7 @@ export const pages = [
   ['suggestions', 'Today’s suggestions', Clock3, 'suggestions today 建议 今日'],
   ['tasks', 'Tasks', ListTodo, 'tasks issues planning todo 任务 规划'],
   ['pulls', 'Pull requests', GitPullRequest, 'pr pull pulls github merge 拉取请求 合并'],
-  [
-    'threads',
-    'Threads',
-    MessagesSquare,
-    'threads directory conversations history 线程 列表 目录',
-    'All work threads',
-  ],
+  ['threads', 'Threads', MessagesSquare, 'threads directory history 线程 列表 目录'],
   ['automations', 'Automations', Clock3, 'automations schedules cron timer 自动化 定时 计划'],
   [
     'environments',
@@ -263,17 +258,15 @@ export function buildRecentCommands({
   const items: CommandItem[] = []
   const seenViews = new Set<string>()
   for (const bot of bots) {
-    const viewId = bot.coordinator ? 'home' : 'bot:' + bot.id
-    seenViews.add(viewId)
     items.push(
       makeCommand(
         'bot:' + bot.id,
         'recent',
         bot.name,
         'bot',
-        ['bot', 'chat', bot.name],
-        () => actions.openView(viewId),
-        bot.coordinator ? t('Main Bot') : 'Bot',
+        ['bot', 'factory', '工厂', 'chat', bot.name],
+        () => actions.selectFactory(bot.id),
+        bot.coordinator ? t('Default factory') : t('Factory'),
       ),
     )
   }

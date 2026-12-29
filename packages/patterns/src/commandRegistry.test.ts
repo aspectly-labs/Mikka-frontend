@@ -1,5 +1,6 @@
 import { i18n } from '@mikka/i18n'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { FACTORY_NAV_IDS, HOME_NAV_IDS } from './SidebarHeader'
 import { shortcutHint } from './usePersonalPreferences'
 import {
   commandRegistry,
@@ -19,6 +20,7 @@ function createFixture(overrides?: { dark?: boolean }) {
   const toggleTheme = vi.fn()
   const openSettings = vi.fn()
   const openView = vi.fn()
+  const selectFactory = vi.fn<(botId: string) => void>()
   const openSettingsSection = vi.fn<(section: CommandSettingsSectionId) => void>()
 
   const items = commandRegistry({
@@ -28,6 +30,7 @@ function createFixture(overrides?: { dark?: boolean }) {
       toggleTheme,
       openSettings,
       openView,
+      selectFactory,
       openSettingsSection,
     },
     shortcuts: {
@@ -66,13 +69,14 @@ function createFixture(overrides?: { dark?: boolean }) {
       toggleTheme,
       openSettings,
       openView,
+      selectFactory,
       openSettingsSection,
     },
   }
 }
 
 describe('commandRegistry', () => {
-  it('assembles all 4 canonical Capy command groups with deduplicated bots, tabs, and threads', () => {
+  it('assembles all 4 canonical Capy command groups with factories, open tabs, and deduplicated threads', () => {
     const { items } = createFixture()
     const groups = groupCommands(items)
     expect(groups.map((g) => g.id)).toEqual(['actions', 'navigation', 'settings', 'recent'])
@@ -105,10 +109,11 @@ describe('commandRegistry', () => {
       'settings:bots',
     ])
 
-    // Deduplicates 'home' (already represented by Coordinator bot) and 'thread:...010' (already open as tab)
+    // Keeps open deep-linked tab:home alongside factory items and deduplicates 'thread:...010' (already open as tab)
     expect(groups[3].items.map((i) => i.id)).toEqual([
       'bot:00000000-0000-4000-8000-000000000001',
       'bot:00000000-0000-4000-8000-000000000002',
+      'tab:home',
       'tab:thread:00000000-0000-4000-8000-000000000010',
       'tab:new:00000000-0000-4000-8000-000000000011',
       'thread:00000000-0000-4000-8000-000000000012',
@@ -144,10 +149,13 @@ describe('commandRegistry', () => {
     expect(spies.openSettingsSection).toHaveBeenCalledWith('skills-mcp')
 
     byId.get('bot:00000000-0000-4000-8000-000000000001')?.run()
-    expect(spies.openView).toHaveBeenCalledWith('home')
+    expect(spies.selectFactory).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001')
 
     byId.get('bot:00000000-0000-4000-8000-000000000002')?.run()
-    expect(spies.openView).toHaveBeenCalledWith('bot:00000000-0000-4000-8000-000000000002')
+    expect(spies.selectFactory).toHaveBeenLastCalledWith('00000000-0000-4000-8000-000000000002')
+
+    byId.get('tab:home')?.run()
+    expect(spies.openView).toHaveBeenLastCalledWith('home')
 
     byId.get('thread:00000000-0000-4000-8000-000000000012')?.run()
     expect(spies.openView).toHaveBeenLastCalledWith('thread:00000000-0000-4000-8000-000000000012')
@@ -201,5 +209,22 @@ describe('commandRegistry', () => {
     const darkThemeItem = createFixture({ dark: true }).items.find((i) => i.id === 'action:toggle-theme')
     expect(lightThemeItem?.subtitle).toBe('当前：浅色')
     expect(darkThemeItem?.subtitle).toBe('当前：深色')
+  })
+
+  it('uses Thread-only command labels and minimal Factory/Home sidebar nav slices', async () => {
+    expect(FACTORY_NAV_IDS).toEqual(['threads', 'automations'])
+    expect(HOME_NAV_IDS).toEqual(['threads'])
+
+    const zh = createFixture().items
+    expect(zh.find((i) => i.id === 'action:create-thread')?.label).toBe('新建线程')
+    expect(zh.find((i) => i.id === 'nav:threads')?.label).toBe('线程')
+    expect(zh.find((i) => i.id === 'nav:threads')?.subtitle).toBeUndefined()
+
+    await i18n.changeLanguage('en')
+    const en = createFixture().items
+    expect(en.find((i) => i.id === 'action:create-thread')?.label).toBe('New thread')
+    expect(en.find((i) => i.id === 'nav:threads')?.label).toBe('Threads')
+    expect(en.find((i) => i.id === 'nav:threads')?.subtitle).toBeUndefined()
+    await i18n.changeLanguage('zh-CN')
   })
 })

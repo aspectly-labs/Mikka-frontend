@@ -1,144 +1,199 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ThreadRow } from '@mikka/client'
+import type { ThreadRow, UserWorkStatus } from '@mikka/client'
 import { DropdownMenu } from '@mikka/ui'
-import { GitPullRequest, MoreHorizontal, Pin } from 'lucide-react'
-import { pullState } from './ContextPanel'
-import { phases } from './SidebarHeader'
+import { GitMerge, GitPullRequest, MoreHorizontal, Pin } from 'lucide-react'
+import { pullStateLabels, workStatusLabels } from './SidebarHeader'
 import { buildThreadMenuItems, Phase, type OrganizeState } from './SidebarThreadList'
 import { ThreadLink, type OpenView } from './controls'
 
-function StateBadge(
-  props: { pull: true; state: keyof typeof pullState } | { pull?: false; state: ThreadRow['state'] },
-) {
-  const { pull, state } = props
-  const label = pull ? pullState[state] : phases()[state]
-  const slot = pull ? 'pull-state-badge' : 'thread-status-badge'
-  if (state === (pull ? 'open' : 'working'))
+export type PullState = keyof ReturnType<typeof pullStateLabels>
+export type PullFilter = 'linked' | PullState
+
+function pullNumber(url: string) {
+  return /\/pull\/(\d+)\/?$/.exec(url)?.[1]
+}
+
+function WorkStatusBadge({ state }: { state: UserWorkStatus }) {
+  const label = workStatusLabels()[state]
+  return (
+    <span
+      data-slot="thread-status-badge"
+      data-state={state}
+      title={label}
+      className="directory-status inline-flex shrink-0 items-center justify-center rounded-md"
+    >
+      <Phase state={state} />
+      <span className="sr-only">{label}</span>
+    </span>
+  )
+}
+
+function PullStateIcon({ state }: { state: PullState }) {
+  if (state === 'open')
     return (
-      <span
-        data-slot={slot}
-        data-state={state}
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-status-working bg-background px-2 py-0.5 text-xs font-medium text-status-working"
-      >
-        {label}
+      <span className="inline-flex shrink-0 items-center text-status-success">
+        <GitPullRequest aria-hidden="true" />
       </span>
     )
-  if (state === (pull ? 'closed' : 'failed'))
+  if (state === 'merged')
     return (
-      <span
-        data-slot={slot}
-        data-state={state}
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-destructive bg-background px-2 py-0.5 text-xs font-medium text-destructive"
-      >
-        {label}
+      <span className="inline-flex shrink-0 items-center text-status-working">
+        <GitMerge aria-hidden="true" />
       </span>
     )
-  if (pull && state === 'merged')
+  if (state === 'closed')
     return (
-      <span
-        data-slot={slot}
-        data-state={state}
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-status-success bg-background px-2 py-0.5 text-xs font-medium text-status-success"
-      >
-        {label}
-      </span>
-    )
-  if (!pull && state === 'waiting')
-    return (
-      <span
-        data-slot={slot}
-        data-state={state}
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-status-attention bg-background px-2 py-0.5 text-xs font-medium text-status-attention"
-      >
-        {label}
+      <span className="inline-flex shrink-0 items-center text-destructive">
+        <GitPullRequest aria-hidden="true" />
       </span>
     )
   return (
-    <span
-      data-slot={slot}
-      data-state={state}
-      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground"
-    >
-      {label}
+    <span className="inline-flex shrink-0 items-center text-muted-foreground">
+      <GitPullRequest aria-hidden="true" />
     </span>
+  )
+}
+
+function DirectoryBadges({ pulls, botName }: { pulls: NonNullable<ThreadRow['pulls']>; botName?: string }) {
+  const pullLabels = pullStateLabels()
+  if (!pulls.length && !botName) return null
+  const botBadge = botName && (
+    <span
+      data-slot="directory-bot-badge"
+      title={botName}
+      className="hidden max-w-36 shrink-0 items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground sm:flex"
+    >
+      <span className="truncate">{botName}</span>
+    </span>
+  )
+  if (!pulls.length) {
+    return (
+      <div data-slot="directory-badges" className="hidden shrink-0 items-center gap-1.5 sm:flex">
+        {botBadge}
+      </div>
+    )
+  }
+  return (
+    <div data-slot="directory-badges" className="flex shrink-0 items-center gap-1.5">
+      {pulls.map((p) => {
+        const num = pullNumber(p.url)
+        const pullLabel = pullLabels[p.state]
+        return (
+          <a
+            key={p.url}
+            data-slot="directory-pull"
+            data-state={p.state}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted"
+            href={p.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={p.title ? `${p.title} (${pullLabel})` : pullLabel}
+          >
+            <PullStateIcon state={p.state} />
+            <span className="whitespace-nowrap tabular-nums">{num ? `PR #${num}` : p.title || p.url}</span>
+            <span data-slot="pull-state-badge" data-state={p.state} className="sr-only">
+              {pullLabel}
+            </span>
+            {num && p.title && <span className="sr-only">{p.title}</span>}
+          </a>
+        )
+      })}
+      {botBadge}
+    </div>
+  )
+}
+
+function DirectoryIndicators({ pinned, unread }: { pinned?: boolean; unread: boolean }) {
+  const { t } = useTranslation('shell')
+  if (!pinned && !unread) {
+    return (
+      <div data-slot="directory-indicators" aria-hidden="true" className="hidden w-7 shrink-0 sm:block" />
+    )
+  }
+  return (
+    <div data-slot="directory-indicators" className="flex shrink-0 items-center justify-end gap-1.5 sm:w-7">
+      {pinned ? (
+        <span
+          data-slot="directory-pinned"
+          className="inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground"
+          title={t('Pinned')}
+        >
+          <Pin aria-hidden="true" />
+          <span className="sr-only">{t('Pinned')}</span>
+        </span>
+      ) : (
+        <span aria-hidden="true" className="hidden size-3.5 shrink-0 sm:inline-flex" />
+      )}
+      {unread ? (
+        <span
+          data-slot="directory-unread"
+          className="inline-flex size-2 shrink-0 items-center justify-center"
+          title={t('Unread')}
+        >
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-status-working" />
+          <span className="sr-only">{t('Unread')}</span>
+        </span>
+      ) : (
+        <span aria-hidden="true" className="hidden size-2 shrink-0 sm:inline-flex" />
+      )}
+    </div>
   )
 }
 
 export function DirectoryRow({
   item,
   pulls,
-  filter,
+  pullFilter,
+  botName,
+  time,
   open,
   organize,
   onCopyLink,
 }: {
   item: ThreadRow
   pulls: boolean
-  filter: string
+  pullFilter: PullFilter
+  botName?: string
+  time: (at: string) => ReactNode
   open: OpenView
   organize: OrganizeState
   onCopyLink: (view: string) => void
 }) {
-  const { t } = useTranslation('planning')
-  const title = item.title || t('Work thread', { ns: 'shell' })
-  const pinnedLabel = t('Pinned', { ns: 'shell' })
-  const unreadLabel = t('Unread', { ns: 'shell' })
+  const { t } = useTranslation('shell')
+  const title = item.title || t('Work thread')
   const visiblePulls =
     item.pulls?.filter(
-      (p) => p.url.startsWith('https://github.com/') && (!pulls || filter === 'linked' || p.state === filter),
+      (p) =>
+        p.url.startsWith('https://github.com/') &&
+        (!pulls || pullFilter === 'linked' || p.state === pullFilter),
     ) ?? []
 
   return (
     <div
       data-slot="directory-row"
       data-pinned={item.pinned ? 'true' : undefined}
-      className="flex flex-col gap-1 rounded-xl border bg-card p-1.5"
+      className="directory-row flex min-h-11 min-w-0 items-center gap-2"
     >
-      <div className="flex min-w-0 items-center gap-1">
-        <div className="min-w-0 flex-1">
-          <ThreadLink item={item} open={open}>
-            <Phase state={item.state} />
-            <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-            {item.pinned && (
-              <span className="inline-flex shrink-0 items-center text-muted-foreground" title={pinnedLabel}>
-                <Pin aria-hidden="true" />
-                <span className="sr-only">{pinnedLabel}</span>
-              </span>
-            )}
-            {item.unread && (
-              <span className="inline-flex shrink-0 items-center" title={unreadLabel}>
-                <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
-                <span className="sr-only">{unreadLabel}</span>
-              </span>
-            )}
-            <StateBadge state={item.state} />
-          </ThreadLink>
-        </div>
-        <div className="shrink-0">
-          <DropdownMenu
-            label={t('More actions {{title}}', { title })}
-            variant="icon"
-            align="end"
-            items={buildThreadMenuItems(item, organize, onCopyLink)}
-          >
-            <MoreHorizontal aria-hidden="true" />
-          </DropdownMenu>
-        </div>
+      <div className="min-w-0 flex-1">
+        <ThreadLink item={item} open={open}>
+          <WorkStatusBadge state={item.workStatus} />
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
+        </ThreadLink>
       </div>
-      {visiblePulls.map((p) => (
-        <a
-          key={p.url}
-          data-slot="directory-pull"
-          className="flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-          href={p.url}
-          target="_blank"
-          rel="noopener noreferrer"
+      <DirectoryBadges pulls={visiblePulls} botName={botName} />
+      <DirectoryIndicators pinned={item.pinned} unread={item.unread} />
+      {item.at && time(item.at)}
+      <div className="directory-row-more shrink-0">
+        <DropdownMenu
+          label={t('More actions for {{title}}', { title })}
+          variant="icon"
+          align="end"
+          items={buildThreadMenuItems(item, organize, onCopyLink)}
         >
-          <GitPullRequest aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">{p.title || p.url}</span>
-          <StateBadge pull state={p.state} />
-        </a>
-      ))}
+          <MoreHorizontal aria-hidden="true" />
+        </DropdownMenu>
+      </div>
     </div>
   )
 }

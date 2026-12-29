@@ -8,6 +8,7 @@ type ButtonProps = Pick<
   | 'disabled'
   | 'onClick'
   | 'aria-pressed'
+  | 'aria-expanded'
   | 'aria-label'
   | 'aria-current'
   | 'aria-keyshortcuts'
