@@ -105,6 +105,7 @@ const workerRoleTitles = {
 
 const workerStatusLabels = {
   pending: 'Pending',
+  queued: 'Queued',
   running: 'In progress',
   waiting: 'Awaiting reply',
   passed: 'Passed',
@@ -146,17 +147,13 @@ export function workerDisplayName(step: Pick<WorkerRunStep, 'agentName' | 'role'
   return factoryStageLabel(step.stage)
 }
 
-export function workerSlug(step: Pick<WorkerRunStep, 'agentName' | 'role' | 'stage'>): string {
-  if (step.agentName?.trim()) return step.agentName.trim().toLowerCase()
-  if (step.role === 'plan') return 'planner'
-  if (step.role === 'implement') return 'implementer'
-  if (step.role === 'review') return 'reviewer'
-  if (step.role === 'fix') return 'fixer'
-  if (step.stage === 'triage') return 'triage'
-  if (step.stage === 'spec') return 'planner'
-  if (step.stage === 'implement') return 'implementer'
-  if (step.stage === 'review') return 'reviewer'
-  return step.stage
+export function workerTraceLabel(step: WorkerRunStep): string {
+  const duration = formatWorkerDuration(step.durationMs)
+  if (!duration) return workerStatusLabel(step.status)
+  return i18n.t(step.tone === 'working' ? '{{duration}} elapsed' : 'Worked for {{duration}}', {
+    ns: 'factory',
+    duration,
+  })
 }
 
 export function workerStatusLabel(status: string): string {
@@ -258,9 +255,9 @@ export function projectWorkerRuns(activity: FactoryActivityData | null | undefin
     .map((attempt) => {
       const agent = agentsByAttempt.get(attempt.id)
       const role = attempt.role ?? agent?.role ?? null
-      const status = attempt.status || agent?.status || 'pending'
+      const status = attempt.status === 'running' && agent?.status === 'queued' ? 'queued' : attempt.status
       const runId = attempt.runId ?? agent?.runId ?? null
-      const startedAt = attempt.startedAt ?? agent?.startedAt ?? attempt.createdAt ?? agent?.createdAt ?? null
+      const startedAt = attempt.startedAt ?? agent?.startedAt ?? null
       const endedAt = attempt.endedAt ?? agent?.endedAt ?? null
       return {
         id: attempt.id,

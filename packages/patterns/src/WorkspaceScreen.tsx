@@ -52,6 +52,26 @@ function WorkspaceSettings({
   )
 }
 
+function WorkspaceEnvironments({
+  scope,
+  account,
+  ctrl,
+}: Pick<ShellWorkspaceProps, 'scope' | 'account' | 'ctrl'>) {
+  return (
+    <div className="capy-scroll h-full">
+      <div className="mx-auto max-w-3xl px-6">
+        <EnvironmentList
+          environments={ctrl.envs}
+          create={() => ctrl.setModal('environment')}
+          scope={scope}
+          workspaceId={account.workspace.id}
+          onStartThread={(environmentId) => ctrl.createThread(environmentId)}
+        />
+      </div>
+    </div>
+  )
+}
+
 export function WorkspaceScreen({
   scope,
   account,
@@ -133,20 +153,7 @@ export function WorkspaceScreen({
         />
       </Suspense>
     )
-  if (active === 'environments')
-    return (
-      <div className="capy-scroll h-full">
-        <div className="mx-auto max-w-3xl px-6">
-          <EnvironmentList
-            environments={ctrl.envs}
-            create={() => ctrl.setModal('environment')}
-            scope={scope}
-            workspaceId={account.workspace.id}
-            onStartThread={(environmentId) => ctrl.createThread(environmentId)}
-          />
-        </div>
-      </div>
-    )
+  if (active === 'environments') return <WorkspaceEnvironments scope={scope} account={account} ctrl={ctrl} />
   if (active === 'inbox' || active === 'suggestions')
     return (
       <Suspense fallback={LOADING_FALLBACK}>

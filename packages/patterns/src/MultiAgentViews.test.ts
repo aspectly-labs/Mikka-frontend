@@ -424,6 +424,7 @@ describe('AgentLanesTrail', () => {
       needsYou: 1,
       blocked: 1,
       queued: 0,
+      cancelled: 0,
     })
 
     const tree = AgentLanesTrail({
@@ -518,6 +519,22 @@ describe('AgentLanesTrail', () => {
       },
     ]
 
+    const intervals = projectFactoryAgentsToLanes([
+      { ...agents[0], status: 'succeeded' },
+      { ...agents[1], revisionOf: null },
+      { ...agents[1], revisionOf: null, attemptId: 'overlap', startedAt: '2026-12-29T04:02:00Z' },
+      { ...agents[1], revisionOf: null, attemptId: 'unknown', startedAt: null, status: 'queued' },
+      { ...agents[1], revisionOf: null, attemptId: 'cancelled', status: 'cancelled' },
+    ])
+    expect(intervals[0].status).toBe('completed')
+    expect(intervals[3].startedAt).toBeNull()
+    expect(intervals[4].status).toBe('cancelled')
+    expect(groupAgentLaneWaves(intervals).map((w) => [w.parallel, w.workers.map((i) => i.id)])).toEqual([
+      [false, ['att-1']],
+      [true, ['att-2', 'overlap']],
+      [false, ['unknown']],
+      [false, ['cancelled']],
+    ])
     const projected = projectFactoryAgentsToLanes(agents)
     expect(projected).toMatchObject([
       { id: 'att-1', name: '规划员', role: 'plan', status: 'completed', summary: 'Claude Code' },

@@ -2,16 +2,7 @@ import { Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Detail } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import {
-  CircleAlert,
-  CircleCheck,
-  ExternalLink,
-  FileText,
-  GitPullRequest,
-  LoaderCircle,
-  Wrench,
-  X,
-} from 'lucide-react'
+import { CircleAlert, CircleCheck, ExternalLink, FileText, GitPullRequest, Wrench, X } from 'lucide-react'
 import { Notice } from './controls'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { WorkerRoleBadge } from './WorkerTimeline'
@@ -22,6 +13,7 @@ import {
   projectWorkerStepDetail,
   reviewVerdictLabels,
   workerStatusLabel,
+  workerTraceLabel,
   type WorkerRunTone,
   type WorkerStepDetail,
 } from './FactoryProjection'
@@ -117,9 +109,6 @@ function WorkerStepFooter({ step }: { step: WorkerStepDetail }) {
         role="status"
         className="flex shrink-0 items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground"
       >
-        <span aria-hidden="true" className="inline-flex animate-spin text-status-working">
-          <LoaderCircle />
-        </span>
         <span>{t('Working…', { ns: 'threads' })}</span>
       </footer>
     )
@@ -232,11 +221,7 @@ function StepTranscriptBody({
   const runtime = [step.agentName, step.harness, step.model, step.machineName].filter(Boolean).join(' · ')
   const promptText = step.title === step.stageLabel ? step.title : step.stageLabel + ' — ' + step.title
   const hasTraceSection = Boolean(toolTrace || step.events.length > 0 || step.waits.length > 0)
-  const traceTriggerLabel = duration
-    ? t('Worked for {{duration}}', { duration })
-    : toolTrace
-      ? toolTrace.label
-      : t('Working…', { ns: 'threads' })
+  const traceTriggerLabel = !duration && toolTrace ? toolTrace.label : workerTraceLabel(step)
   const hasSummaryBody = Boolean(
     step.summaryText ||
     step.reviewVerdict ||
@@ -343,7 +328,7 @@ export function WorkerStepPane({
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <WorkerRoleBadge step={step} alwaysRole />
+          <WorkerRoleBadge step={step} />
           <h2 className="truncate text-sm font-semibold text-foreground">
             {step ? step.workerTitle : t('Step details')}
           </h2>

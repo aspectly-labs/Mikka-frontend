@@ -76,7 +76,7 @@ import {
   resolveInboxPrimaryAction,
   resolveStageState,
   workerDisplayName,
-  workerSlug,
+  workerTraceLabel,
   workerStatusLabel,
 } from './FactoryProjection'
 import { InboxKindGlyph } from './InboxDetailViews'
@@ -811,11 +811,41 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
     expect(allText).toContain('Launched 1 worker')
     expect(allText).not.toContain('Worker runs')
     expect(allText).toContain('Worked for 45s')
-    expect(allText).toContain('Worked for 1m 30s')
+    expect(allText).toContain('1m 30s elapsed')
     expect(allText).toContain('Completed in 45s')
     expect(allText).toContain('Architect · Claude Code · claude-sonnet-4-6')
     expect(allText).toContain('Architecture Plan')
     expect(allText).toContain('PR #42')
+    const unstarted = projectWorkerRuns({
+      ...activity,
+      agents: [],
+      timeline: {
+        ...activity.timeline,
+        attempts: [
+          {
+            ...activity.timeline.attempts[0],
+            role: null,
+            stage: 'handoff',
+            runId: null,
+            startedAt: null,
+            status: 'pending',
+          },
+        ],
+      },
+    })
+    expect(unstarted[0].durationMs).toBeNull()
+    const waitingText = collectText(WorkerRunTimeline({ scope: 'scope', runs: unstarted }))
+    expect(waitingText).toContain('Pending')
+    expect(waitingText).not.toMatch(/Launched|Working…|elapsed/)
+    const queued = projectWorkerRuns({
+      ...activity,
+      agents: activity.agents.map((agent) => ({ ...agent, status: 'queued', startedAt: null })),
+      timeline: {
+        ...activity.timeline,
+        attempts: [{ ...activity.timeline.attempts[0], startedAt: null }],
+      },
+    })
+    expect(queued[0]).toMatchObject({ status: 'queued', tone: 'neutral', durationMs: null })
     expect(allText).not.toMatch(/[\u4e00-\u9fff]/)
   })
 })
@@ -944,7 +974,7 @@ describe('Inbox attention classification helpers', () => {
       artifacts: [],
     }
     expect(workerDisplayName(step)).toBe('Implementer')
-    expect(workerSlug(step)).toBe('implementer')
+    expect(workerTraceLabel(step)).toBe('2m 15s elapsed')
     const tree = ThreadStatusStrip({
       stage: 'implement',
       stopping: false,
@@ -994,6 +1024,11 @@ describe('Inbox attention classification helpers', () => {
       durationMs: 30_000,
     }
 
+    expect(resolveActiveThreadStatus('completed', [runningReview])).toEqual({ stage: null, activeStep: null })
+    expect(resolveActiveThreadStatus('implement', [runningReview]).activeStep).toBeNull()
+    expect(
+      resolveActiveThreadStatus('review', [runningReview, { ...runningReview, tone: 'success' }]).activeStep,
+    ).toBeNull()
     // Same stage already completed: suppress contradictory "Implement in progress · 2m 14s elapsed"
     const sameStageDone = resolveActiveThreadStatus('implement', [passedImplement])
     expect(sameStageDone).toEqual({ stage: null, activeStep: null })
@@ -1487,9 +1522,9 @@ describe('projectBotDispatchedWork', () => {
 })
 
 describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
-  it('renders role-specific icon inside ThreadStatusStrip instead of hardcoded Code2', async () => {
+  it('animates the active role only while it is working', async () => {
     await i18n.changeLanguage('en')
-    const { Search } = await import('lucide-react')
+    const { WorkerMark } = await import('./WorkerMark')
     const reviewStep = {
       id: 'att-rev-icon',
       position: 2,
@@ -1522,11 +1557,24 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
         return
       }
       const el = node as ElementNode
-      if (el.type === Search) foundIcons.push(el.type)
+      if (el.type === WorkerMark) foundIcons.push(WorkerMark(el.props ?? {}).props)
       if (el.props?.children !== undefined) scan(el.props.children)
     }
     scan(tree)
-    expect(foundIcons).toContain(Search)
+    expect(foundIcons).toMatchObject([{ 'data-icon': 'check', 'data-motion': 'working' }])
+    for (const mode of ['stopping', 'queued'] as const) {
+      const paused = ThreadStatusStrip({
+        stage: 'review',
+        stopping: mode === 'stopping',
+        queued: mode === 'queued',
+        activeStep: reviewStep,
+        onSelectStep: vi.fn(),
+      })
+      foundIcons.length = 0
+      scan(paused)
+      expect(foundIcons).toHaveLength(0)
+      expect(collectText(paused)).toContain(mode === 'queued' ? 'Queued' : 'Stopping…')
+    }
   })
 
   it('formats long relative time, short dates, review changes/checks facts, answer submissions, middle truncation, CSV preview and InboxKindGlyph', async () => {

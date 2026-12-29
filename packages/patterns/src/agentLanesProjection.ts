@@ -3,7 +3,7 @@ import type { FactoryActivityData } from '@mikka/client'
 
 export type FactoryActivityAgent = FactoryActivityData['agents'][number]
 export type AgentLaneRole = 'triage' | 'plan' | 'implement' | 'review' | 'fix' | 'worker'
-export type AgentLaneStatus = 'working' | 'completed' | 'needs_you' | 'blocked' | 'queued'
+export type AgentLaneStatus = 'working' | 'completed' | 'needs_you' | 'blocked' | 'queued' | 'cancelled'
 
 export type AgentLaneWorker = {
   id: string
@@ -11,6 +11,7 @@ export type AgentLaneWorker = {
   role: AgentLaneRole
   status: AgentLaneStatus
   summary?: string | null
+  harness?: string | null
   startedAt?: string | null
   endedAt?: string | null
   durationMs?: number | null
@@ -33,6 +34,7 @@ export type AgentLanesSummary = {
   needsYou: number
   blocked: number
   queued: number
+  cancelled: number
 }
 
 const ROLE_LABEL_KEYS = {
@@ -50,6 +52,7 @@ const STATUS_LABEL_KEYS = {
   needs_you: 'Needs you',
   blocked: 'Blocked',
   queued: 'Queued',
+  cancelled: 'Cancelled',
 } as const satisfies Record<AgentLaneStatus, string>
 
 export function agentRoleLabel(role: AgentLaneRole, language = i18n.language): string {
@@ -64,9 +67,10 @@ function mapFactoryAgentStatus(status: string | null | undefined): AgentLaneStat
   if (!status) return 'queued'
   const normalized = status.toLowerCase()
   if (['running', 'working', 'starting', 'preparing', 'finishing'].includes(normalized)) return 'working'
-  if (['passed', 'completed', 'done'].includes(normalized)) return 'completed'
+  if (['passed', 'succeeded', 'completed', 'done'].includes(normalized)) return 'completed'
   if (['waiting', 'waiting_input', 'needs_you', 'paused'].includes(normalized)) return 'needs_you'
-  if (['failed', 'blocked', 'error', 'cancelled', 'revoked'].includes(normalized)) return 'blocked'
+  if (['cancelled', 'stopped', 'revoked'].includes(normalized)) return 'cancelled'
+  if (['failed', 'blocked', 'error'].includes(normalized)) return 'blocked'
   return 'queued'
 }
 
@@ -89,18 +93,40 @@ function formatAgentHarness(harness: string | null | undefined): string | null {
 
 export function projectFactoryAgentsToLanes(agents: readonly FactoryActivityAgent[]): AgentLaneWorker[] {
   const knownIds = new Set(agents.map((agent) => agent.attemptId))
+  // A shared predecessor does not prove overlap. Only group attempts if
+  // the whole group has a common running interval, in attempt order.
+  let wave = 0
+  let start = 0
+  let end = 0
+  const members = new Set<string>()
   return agents.map((agent) => {
     const role = mapFactoryAgentRole(agent)
     const upstream = agent.revisionOf && knownIds.has(agent.revisionOf) ? [agent.revisionOf] : undefined
+    const status = mapFactoryAgentStatus(agent.status)
+    const from = agent.startedAt ? Date.parse(agent.startedAt) : NaN
+    const until = agent.endedAt ? Date.parse(agent.endedAt) : status === 'working' ? Infinity : NaN
+    const overlaps = Math.max(start, from) < Math.min(end, until)
+    if (!overlaps || (agent.revisionOf && members.has(agent.revisionOf))) {
+      if (members.size) wave++
+      members.clear()
+      start = from
+      end = until
+    } else {
+      start = Math.max(start, from)
+      end = Math.min(end, until)
+    }
+    members.add(agent.attemptId)
     const trimmedName = agent.name?.trim()
     const summary = agent.title?.trim() || formatAgentHarness(agent.harness)
     return {
       id: agent.attemptId,
       name: trimmedName || agentRoleLabel(role),
       role,
-      status: mapFactoryAgentStatus(agent.status),
+      status,
+      wave,
+      harness: agent.harness,
       summary,
-      startedAt: agent.startedAt ?? agent.createdAt,
+      startedAt: agent.startedAt,
       endedAt: agent.endedAt,
       dependsOn: upstream,
     }
@@ -115,12 +141,14 @@ export function summarizeAgentLanes(workers: readonly AgentLaneWorker[]): AgentL
     needsYou: 0,
     blocked: 0,
     queued: 0,
+    cancelled: 0,
   }
   for (const worker of workers) {
     if (worker.status === 'working') counts.active++
     else if (worker.status === 'completed') counts.completed++
     else if (worker.status === 'needs_you') counts.needsYou++
     else if (worker.status === 'blocked') counts.blocked++
+    else if (worker.status === 'cancelled') counts.cancelled++
     else counts.queued++
   }
   return counts

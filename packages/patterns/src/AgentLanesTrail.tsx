@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { Button, Disclosure } from '@mikka/ui'
 import { ArrowDown, ArrowRight, Check, ChevronRight, OctagonAlert } from 'lucide-react'
+import { WorkerMark } from './WorkerMark'
+import { AgentBrandMark, harnessBrand } from './ProviderMark'
 import { formatDurationMs, formatElapsedDuration } from './RunningNowPill'
 import { formatStepProgress, ProgressRing, stepProgressFraction, type ProgressRingTone } from './ProgressRing'
 import {
@@ -46,7 +48,15 @@ function SummaryRing({ summary }: { summary: AgentLanesSummary }) {
   const ratio = summary.total > 0 ? summary.completed / summary.total : 0
   if (ratio > 0) {
     const tone: ProgressRingTone =
-      summary.blocked > 0 ? 'blocked' : summary.needsYou > 0 ? 'attention' : 'working'
+      summary.blocked > 0
+        ? 'blocked'
+        : summary.needsYou > 0
+          ? 'attention'
+          : ratio === 1
+            ? 'success'
+            : summary.active
+              ? 'working'
+              : 'muted'
     return <ProgressRing value={ratio} tone={tone} />
   }
   if (summary.active > 0) return <ProgressRing mode="spinning" tone="working" />
@@ -55,10 +65,12 @@ function SummaryRing({ summary }: { summary: AgentLanesSummary }) {
 }
 
 function LaneStatusIcon({
+  role,
   status,
   label,
   fraction,
 }: {
+  role: AgentLaneRole
   status: AgentLaneStatus
   label: string
   fraction?: number
@@ -72,7 +84,7 @@ function LaneStatusIcon({
       fraction !== undefined ? (
         <ProgressRing value={fraction} tone="working" />
       ) : (
-        <ProgressRing mode="spinning" tone="working" />
+        <WorkerMark role={role} working />
       )
     ) : status === 'needs_you' ? (
       fraction !== undefined ? (
@@ -116,12 +128,15 @@ function WorkerLaneRow({
   const duration =
     worker.durationMs != null
       ? formatDurationMs(worker.durationMs, language)
-      : formatElapsedDuration(worker.startedAt, worker.endedAt, now, language)
+      : worker.endedAt || worker.status === 'working'
+        ? formatElapsedDuration(worker.startedAt, worker.endedAt, now, language)
+        : null
 
   const content = (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="flex min-w-0 flex-wrap items-center gap-2">
-        <LaneStatusIcon status={worker.status} label={statusLabel} fraction={fraction} />
+        {worker.status !== 'working' && <WorkerMark role={worker.role} />}
+        <LaneStatusIcon role={worker.role} status={worker.status} label={statusLabel} fraction={fraction} />
         <span data-slot="agent-lane-name" className="min-w-0 truncate text-xs font-medium text-foreground">
           {worker.name}
         </span>
@@ -151,8 +166,12 @@ function WorkerLaneRow({
         </span>
       </span>
       {worker.summary && (
-        <span data-slot="agent-lane-summary" className="truncate pl-6 text-xs text-muted-foreground">
-          {worker.summary}
+        <span
+          data-slot="agent-lane-summary"
+          className="flex min-w-0 items-center gap-1.5 pl-6 text-xs text-muted-foreground"
+        >
+          {worker.harness && <AgentBrandMark brand={harnessBrand(worker.harness)} size="sm" />}
+          <span className="truncate">{worker.summary}</span>
         </span>
       )}
     </span>
@@ -224,6 +243,11 @@ function AgentLanesSummaryTrigger({
           {t('{{count, number}} blocked', { count: summary.blocked })}
         </span>
       )}
+      {summary.cancelled > 0 && (
+        <span className="tabular-nums text-muted-foreground">
+          {t('{{count, number}} cancelled', { count: summary.cancelled })}
+        </span>
+      )}
       {allCompleted && <span className="text-status-success">{t('All completed')}</span>}
       <span aria-hidden="true" className="ml-auto inline-flex items-center gap-1">
         {workers.slice(0, 6).map((worker) => (
@@ -277,7 +301,7 @@ export function AgentLanesTrail({
                 data-wave={wave.wave}
                 className="flex flex-col gap-1"
               >
-                {waveIndex > 0 && (
+                {waveIndex > 0 && wave.workers.some((w) => w.dependsOn?.length) && (
                   <div
                     aria-hidden="true"
                     data-slot="agent-lane-wave-handoff"

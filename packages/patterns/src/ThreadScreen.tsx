@@ -1,8 +1,9 @@
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { Button } from '@mikka/ui'
-import { ArrowDown, LoaderCircle } from 'lucide-react'
+import { ArrowDown, Clock } from 'lucide-react'
 import type { Account, Bot, Detail } from '@mikka/client'
 import { Composer, useComposerOnline, type Draft } from './Composer'
+import { WorkerMark } from './WorkerMark'
 import { MessageRenderer } from './MessageRenderer'
 import { agentLabel, harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
@@ -66,10 +67,12 @@ function ThreadStreamStatus({
       )}
       {working && (
         <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="inline-flex animate-spin">
-            <LoaderCircle aria-hidden="true" />
-          </span>
-          {thread.stopping ? t('Stopping…') : t('Working…')}
+          {thread.stopping || thread.status === 'queued' ? (
+            <Clock aria-hidden="true" />
+          ) : (
+            <WorkerMark working />
+          )}
+          {thread.stopping ? t('Stopping…') : thread.status === 'queued' ? t('Queued') : t('Working…')}
         </div>
       )}
       {interrupted && (
@@ -258,6 +261,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
               <ThreadStatusStrip
                 stage={activeStatus.stage}
                 stopping={thread.stopping}
+                queued={thread.status === 'queued'}
                 activeStep={activeStatus.activeStep}
                 onSelectStep={pane.selectWorkerStep}
               />
