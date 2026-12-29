@@ -126,7 +126,6 @@ export const settings = {
   Refund: '退款',
   'Verification credit': '验证额度',
   'API key': 'API 密钥',
-  'Model subscription': '模型订阅',
   'Native sign-in': '原生登录',
   'E2B cloud sandbox': 'E2B 云端沙箱',
   'Cloudflare hosted': 'Cloudflare 托管环境',

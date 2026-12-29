@@ -314,6 +314,9 @@ export function renderModelRouting(
   const routingGroups = data
     ? groupModelsByProvider(data, connections).filter((g) => g.entries.length > 0)
     : []
+  const shownModels = data ? new Set(data.entries.map((entry) => entry.harness + ':' + entry.model)) : null
+  const extraCandidates =
+    data && shownModels ? data.candidates.filter((c) => !shownModels.has(c.harness + ':' + c.model)) : []
   return (
     <div className="flex flex-col gap-5">
       <Notice error={order.error} retry={order.refetch} />
@@ -331,7 +334,7 @@ export function renderModelRouting(
                 </StatusPill>
               </Row>
               <Row
-                title={t('Defaults')}
+                title={t('Default agent')}
                 meta={t('{{agent}} · {{effort}} effort', {
                   agent: agentLabel(data.preferredHarness),
                   effort: effortLabel(data.defaultEffort, t),
@@ -340,12 +343,10 @@ export function renderModelRouting(
             </CardList>
           </Block>
           <ModelRoutingDirectory t={t} data={data} routingGroups={routingGroups} />
-          <Block title={t('Available models · {{count, number}}', { count: data.candidates.length })}>
-            {!data.candidates.length ? (
-              <EmptyStateCard icon={<Cpu />} title={t('No model entries')} />
-            ) : (
+          {extraCandidates.length > 0 && (
+            <Block title={t('Available models · {{count, number}}', { count: extraCandidates.length })}>
               <CardList>
-                {data.candidates.map((c) => (
+                {extraCandidates.map((c) => (
                   <div
                     key={c.model + ':' + c.harness}
                     className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2.5"
@@ -358,8 +359,8 @@ export function renderModelRouting(
                   </div>
                 ))}
               </CardList>
-            )}
-          </Block>
+            </Block>
+          )}
         </>
       )}
     </div>

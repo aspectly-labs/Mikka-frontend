@@ -42,12 +42,20 @@ const dur = (sec: number, t: SettingsT) =>
 
 const ACCOUNT_KIND_KEYS = {
   api_key: 'API key',
-  subscription: 'Model subscription',
+  subscription: 'Connected subscription',
   native_login: 'Native sign-in',
   local_device: 'Local device',
   e2b: 'E2B cloud sandbox',
   cloudflare_sponsored: 'Cloudflare hosted',
 } as const satisfies Record<ExecutionAccountKind, string>
+
+export function formatAttributionTitle(
+  account: Pick<NonNullable<WorkspaceUsage['executionAccounts']>[number], 'lane' | 'kind'>,
+  t: SettingsT,
+) {
+  if (account.lane === 'model' && account.kind === 'subscription') return t('Connected subscription')
+  return (account.lane === 'model' ? t('Model') : t('Runtime')) + ' · ' + t(ACCOUNT_KIND_KEYS[account.kind])
+}
 
 function recentMonths() {
   const now = new Date()
@@ -221,13 +229,7 @@ function renderMonthlyUsage(
             <Block title={t('Model and runtime attribution')}>
               <CardList>
                 {use.executionAccounts.map((a) => (
-                  <Row
-                    key={a.id}
-                    title={
-                      (a.lane === 'model' ? t('Model') : t('Runtime')) + ' · ' + t(ACCOUNT_KIND_KEYS[a.kind])
-                    }
-                    meta={a.ownerName}
-                  >
+                  <Row key={a.id} title={formatAttributionTitle(a, t)} meta={a.ownerName}>
                     <span className="text-xs tabular-nums text-muted-foreground">
                       {t('{{count, number}} executions', { count: a.runs })} · {dur(a.seconds, t)}
                     </span>

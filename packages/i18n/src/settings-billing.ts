@@ -22,6 +22,7 @@ export const settingsBilling = {
     '月度累计消耗曲线，目前已消耗 {{spent}}，预计月底 {{projected}}',
   'Usage breakdown by source': '按来源用量分布',
   'Model usage': '模型调用',
+  'Connected subscription': '已连接订阅',
   '$0 model · machine billed': '模型 $0 · 仅计云端机器',
   'Billed at provider list price': '按官方原价计费',
   'No usage recorded for this month': '该月份暂无用量记录',
@@ -56,6 +57,7 @@ export const settingsBilling = {
   'No integrations match this filter': '没有匹配的集成',
   'Clear filters': '清除筛选',
   'Loading integration status': '正在加载集成状态',
+  'GitHub actions': 'GitHub 操作',
   'Slack actions': 'Slack 操作',
   'Linear actions': 'Linear 操作',
 

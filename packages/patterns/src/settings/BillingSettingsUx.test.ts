@@ -33,8 +33,8 @@ import {
 import { Button, DropdownMenu } from '@mikka/ui'
 import { BotUsageList, UsageBreakdownBar } from './BillingBreakdownCards'
 import { BillingDailyBars } from './BillingUsageChart'
-import { formatSpendStatusText } from './BillingUsagePanel'
-import { IntegrationCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
+import { formatAttributionTitle, formatSpendStatusText } from './BillingUsagePanel'
+import { IntegrationCard, renderGitHubCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
 import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
 import {
   groupModelsByProvider,
@@ -493,6 +493,104 @@ describe('Stacked usage breakdown math', () => {
       costPoints: 0,
     })
   })
+
+  it('reads cats.model.activeSeconds into modelSec so Model usage shows true runtime and bar share alongside subscriptions', () => {
+    const billingUsage: BillingUsageSummary = {
+      month: '2026-12',
+      costMicroUsd: 12_840_000,
+      reservedMicroUsd: 0,
+      unknownCalls: 0,
+      categories: {
+        byCategory: {
+          model: { receipts: 184, costMicroUsd: 7_120_000, activeSeconds: 14_280 },
+          machine: { receipts: 96, costMicroUsd: 5_720_000, activeSeconds: 18_420 },
+        },
+      },
+    }
+    const workspaceUsage: WorkspaceUsage = {
+      month: '2026-12',
+      scope: 'workspace',
+      totals: { threads: 46, seconds: 25_620 },
+      bots: [{ id: 'bot-1', name: 'Acme Engineering', threads: 46, seconds: 25_620 }],
+      executionAccounts: [
+        {
+          id: 'ea-sub',
+          kind: 'subscription',
+          ownerName: 'Alex · Claude Max',
+          lane: 'model',
+          runs: 53,
+          seconds: 11_340,
+          chargedByMikka: false,
+        },
+      ],
+    }
+    const breakdown = buildUsageBreakdown({ billingUsage, workspaceUsage })
+    expect(breakdown.basis).toBe('runtime')
+    const model = breakdown.segments.find((s) => s.kind === 'model')
+    const machine = breakdown.segments.find((s) => s.kind === 'machine')
+    const sub = breakdown.segments.find((s) => s.kind === 'subscription')
+    expect(model).toMatchObject({ runs: 184, seconds: 14_280, costPoints: 712 })
+    expect(model!.percent).toBeGreaterThan(0)
+    expect(model!.width).toBe(model!.percent)
+    expect(machine).toMatchObject({ runs: 96, seconds: 18_420, costPoints: 572 })
+    expect(sub).toMatchObject({ runs: 53, seconds: 11_340, costPoints: 0, zeroModelCharge: true })
+    expect(model!.percent + machine!.percent + sub!.percent).toBe(100)
+    expect(breakdown.totalSeconds).toBe(14_280 + 18_420 + 11_340)
+
+    // When cats.model.activeSeconds is omitted, residual non-subscription workspace runtime still populates modelSec
+    const residualBreakdown = buildUsageBreakdown({
+      billingUsage: {
+        ...billingUsage,
+        categories: {
+          byCategory: {
+            model: { receipts: 12, costMicroUsd: 3_000_000 },
+            machine: { receipts: 4, costMicroUsd: 1_000_000, activeSeconds: 600 },
+          },
+        },
+      },
+      workspaceUsage: {
+        month: '2026-12',
+        scope: 'workspace',
+        totals: { threads: 10, seconds: 2400 },
+        bots: [{ id: 'bot-1', name: 'Acme Engineering', threads: 10, seconds: 2400 }],
+        executionAccounts: [
+          {
+            id: 'ea-sub',
+            kind: 'subscription',
+            ownerName: 'Alex',
+            lane: 'model',
+            runs: 4,
+            seconds: 600,
+            chargedByMikka: false,
+          },
+        ],
+      },
+    })
+    expect(residualBreakdown.basis).toBe('runtime')
+    expect(residualBreakdown.segments.find((s) => s.kind === 'model')).toMatchObject({
+      seconds: 1200,
+      percent: 50,
+    })
+    expect(residualBreakdown.segments.find((s) => s.kind === 'machine')).toMatchObject({
+      seconds: 600,
+      percent: 25,
+    })
+    expect(residualBreakdown.segments.find((s) => s.kind === 'subscription')).toMatchObject({
+      seconds: 600,
+      percent: 25,
+    })
+  })
+
+  it('formats attribution titles without repeating Model across middot for subscriptions', () => {
+    const tEn = i18n.getFixedT('en', 'settings')
+    const tZh = i18n.getFixedT('zh-CN', 'settings')
+    expect(formatAttributionTitle({ lane: 'model', kind: 'subscription' }, tEn)).toBe(
+      'Connected subscription',
+    )
+    expect(formatAttributionTitle({ lane: 'model', kind: 'subscription' }, tZh)).toBe('已连接订阅')
+    expect(formatAttributionTitle({ lane: 'model', kind: 'api_key' }, tEn)).toBe('Model · API key')
+    expect(formatAttributionTitle({ lane: 'runtime', kind: 'e2b' }, tEn)).toBe('Runtime · E2B cloud sandbox')
+  })
 })
 
 describe('Integrations directory filtering & provider model grouping', () => {
@@ -747,13 +845,14 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     }
   })
 
-  it('renders mutually exclusive Linear actions and compact Slack toggle + DropdownMenu actions', () => {
+  it('keeps connected GitHub, Slack, and Linear consistent with ⋯ DropdownMenu + non-destructive badge and no double checkmark', () => {
     const tEn = i18n.getFixedT('en', 'settings')
     const tZh = i18n.getFixedT('zh-CN', 'settings')
     const collectButtons = (tree: unknown) => {
       const buttons: {
         label: string
         ariaLabel?: string
+        title?: string
         disabled?: boolean
         onClick?: () => void
       }[] = []
@@ -762,6 +861,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
           buttons.push({
             label: collectStrings(el.props?.children).join(''),
             ariaLabel: typeof el.props?.['aria-label'] === 'string' ? el.props['aria-label'] : undefined,
+            title: typeof el.props?.title === 'string' ? el.props.title : undefined,
             disabled: Boolean(el.props?.disabled),
             onClick: typeof el.props?.onClick === 'function' ? (el.props.onClick as () => void) : undefined,
           })
@@ -785,11 +885,20 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       })
       return items
     }
+    const hasClass = (tree: unknown, cls: string) => {
+      let found = false
+      walkElements(tree, (el) => {
+        if (typeof el.props?.className === 'string' && el.props.className.split(' ').includes(cls)) {
+          found = true
+        }
+      })
+      return found
+    }
 
     const connectMut = { isPending: false, mutate: vi.fn() }
     const disconnectMut = { isPending: false, mutate: vi.fn() }
 
-    // 1. Disabled Linear -> single disabled Connect Linear toggle button
+    // 1. Disabled Linear -> capability copy as subtitle, disabled Connect Linear button with disabled tooltip
     const disabledCard = renderLinearCard(
       tEn,
       { isPending: false, data: { enabled: false, state: 'disabled' } },
@@ -798,8 +907,12 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     )
     expect(disabledCard.props.statusLabel).toBe('Disabled')
     expect(disabledCard.props.statusTone).toBe('neutral')
+    expect(disabledCard.props.meta).toBeNull()
+    expect(collectStrings(IntegrationCard(disabledCard.props))).toContain(
+      'Sync issues and status updates via OAuth',
+    )
     expect(collectButtons(disabledCard.props.actions)).toMatchObject([
-      { ariaLabel: 'Connect Linear', disabled: true },
+      { ariaLabel: 'Connect Linear', title: 'Linear sync is disabled', disabled: true },
     ])
 
     // 2. Enabled (not yet connected) Linear -> Connect Linear ONLY (never Disconnect alongside Connect)
@@ -811,6 +924,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     )
     expect(enabledCard.props.statusLabel).toBe('Enabled')
     expect(enabledCard.props.statusTone).toBe('working')
+    expect(enabledCard.props.meta).toBeNull()
     const enabledButtons = collectButtons(enabledCard.props.actions)
     expect(enabledButtons).toHaveLength(1)
     expect(enabledButtons[0]).toMatchObject({ ariaLabel: 'Connect Linear', disabled: false })
@@ -819,7 +933,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     expect(connectMut.mutate).toHaveBeenCalledTimes(1)
     expect(disconnectMut.mutate).not.toHaveBeenCalled()
 
-    // 3. Connected Linear -> compact DropdownMenu (Reconnect + Disconnect) + dark Disconnect Linear toggle
+    // 3. Connected Linear -> DropdownMenu (Reconnect + Disconnect Linear) + non-destructive connected badge, no inline badge
     const connectedCard = renderLinearCard(
       tEn,
       { isPending: false, data: { enabled: true, state: 'connected' } },
@@ -829,19 +943,21 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     expect(connectedCard.props.statusLabel).toBe('Connected')
     expect(connectedCard.props.statusTone).toBe('success')
     expect(connectedCard.props.tileTone).toBe('success')
+    const renderedLinear = IntegrationCard(connectedCard.props)
+    expect(hasClass(renderedLinear, 'integration-badge')).toBe(false)
+    expect(hasClass(renderedLinear, 'integration-connected')).toBe(true)
+    expect(collectButtons(connectedCard.props.actions)).toHaveLength(0)
     const connectedMenu = collectMenuItems(connectedCard.props.actions)
     expect(connectedMenu).toMatchObject([
       { id: 'reconnect', label: 'Reconnect' },
-      { id: 'disconnect', label: 'Disconnect', destructive: true },
+      { id: 'disconnect', label: 'Disconnect Linear', destructive: true },
     ])
     connectedMenu[0].action?.()
-    const connectedButtons = collectButtons(connectedCard.props.actions)
-    expect(connectedButtons).toMatchObject([{ ariaLabel: 'Disconnect Linear', disabled: false }])
-    connectedButtons[0].onClick?.()
+    connectedMenu[1].action?.()
     expect(connectMut.mutate).toHaveBeenCalledTimes(2)
     expect(disconnectMut.mutate).toHaveBeenCalledTimes(1)
 
-    // 4. Connected Linear in zh-CN translates menu + toggle labels cleanly
+    // 4. Connected Linear in zh-CN translates menu items cleanly
     const connectedZh = renderLinearCard(
       tZh,
       { isPending: false, data: { enabled: true, state: 'connected' } },
@@ -850,11 +966,43 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     )
     expect(collectMenuItems(connectedZh.props.actions)).toMatchObject([
       { id: 'reconnect', label: '重新连接' },
-      { id: 'disconnect', label: '断开' },
+      { id: 'disconnect', label: '断开 Linear', destructive: true },
     ])
-    expect(collectButtons(connectedZh.props.actions)).toMatchObject([{ ariaLabel: '断开 Linear' }])
+    expect(collectButtons(connectedZh.props.actions)).toHaveLength(0)
 
-    // 5. Connected Slack with canUninstall -> DropdownMenu (Unlink + Uninstall) + dark Uninstall workspace Slack toggle
+    // 5. Connected GitHub -> DropdownMenu (Disconnect GitHub) + non-destructive connected badge, no double checkmark
+    const disconnectGh = { isPending: false, error: null, mutate: vi.fn(), reset: vi.fn() }
+    const ghCard = renderGitHubCard(
+      tEn,
+      'ws-1',
+      {
+        isPending: false,
+        error: null,
+        refetch: vi.fn(),
+        data: {
+          viewerId: 'u-1',
+          configured: true,
+          connected: true,
+          githubAccountId: 'gh-42',
+          login: 'aspectly-dev',
+          installed: true,
+          repositories: [],
+        },
+      },
+      { isPending: false, error: null, mutate: vi.fn(), reset: vi.fn() },
+      disconnectGh,
+      undefined,
+    )
+    const renderedGh = IntegrationCard(ghCard.props)
+    expect(hasClass(renderedGh, 'integration-badge')).toBe(false)
+    expect(hasClass(renderedGh, 'integration-connected')).toBe(true)
+    expect(collectButtons(ghCard.props.actions)).toHaveLength(0)
+    const ghMenu = collectMenuItems(ghCard.props.actions)
+    expect(ghMenu).toMatchObject([{ id: 'disconnect', label: 'Disconnect GitHub', destructive: true }])
+    ghMenu[0].action?.()
+    expect(disconnectGh.mutate).toHaveBeenCalledWith({ viewerId: 'u-1', accountId: 'gh-42' })
+
+    // 6. Connected Slack with canUninstall -> DropdownMenu (Unlink + Uninstall) + non-destructive badge
     const slackMut = { isPending: false, mutate: vi.fn() }
     const setConfirm = vi.fn()
     const slackCard = renderSlackCard(
@@ -880,19 +1028,20 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       undefined,
       undefined,
     )
+    expect(hasClass(IntegrationCard(slackCard.props), 'integration-badge')).toBe(false)
+    expect(hasClass(IntegrationCard(slackCard.props), 'integration-connected')).toBe(true)
+    expect(collectButtons(slackCard.props.actions)).toHaveLength(0)
     const slackMenu = collectMenuItems(slackCard.props.actions)
     expect(slackMenu).toMatchObject([
-      { id: 'unlink', label: 'Unlink account' },
+      { id: 'unlink', label: 'Unlink account', destructive: false },
       { id: 'uninstall', label: 'Uninstall', destructive: true },
     ])
     slackMenu[0].action?.()
     expect(slackMut.mutate).toHaveBeenCalledWith('unlink')
-    const slackButtons = collectButtons(slackCard.props.actions)
-    expect(slackButtons).toMatchObject([{ ariaLabel: 'Uninstall workspace Slack', disabled: false }])
-    slackButtons[0].onClick?.()
+    slackMenu[1].action?.()
     expect(setConfirm).toHaveBeenCalledWith(true)
 
-    // 6. Connected Slack without canUninstall -> single Unlink account toggle (no Uninstall workspace Slack button)
+    // 7. Connected Slack without canUninstall -> DropdownMenu (Unlink account) + non-destructive badge
     const memberSlack = renderSlackCard(
       tEn,
       {
@@ -916,10 +1065,59 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       undefined,
       undefined,
     )
-    expect(collectButtons(memberSlack.props.actions)).toMatchObject([
-      { ariaLabel: 'Unlink account', disabled: false },
+    expect(collectButtons(memberSlack.props.actions)).toHaveLength(0)
+    expect(hasClass(IntegrationCard(memberSlack.props), 'integration-connected')).toBe(true)
+    expect(collectMenuItems(memberSlack.props.actions)).toMatchObject([
+      { id: 'unlink', label: 'Unlink account', destructive: true },
     ])
-    expect(collectMenuItems(memberSlack.props.actions)).toHaveLength(0)
+  })
+
+  it('renames nested Defaults row to Default agent and omits duplicate Available models when all candidates are grouped', () => {
+    const tEn = i18n.getFixedT('en', 'settings')
+    const baseOrder: ModelOrderData = {
+      location: 'cloud',
+      preferredHarness: 'claude_code',
+      defaultEffort: 'high',
+      cloudReady: true,
+      readyDeviceIds: [],
+      entries: [
+        { id: 'e1', model: 'claude-opus-4-5', harness: 'claude_code', block: null },
+        { id: 'e2', model: 'gpt-5-codex', harness: 'codex', block: null },
+      ],
+      candidates: [
+        { model: 'claude-opus-4-5', name: 'Claude Opus 4.5', harness: 'claude_code' },
+        { model: 'gpt-5-codex', name: 'GPT-5 Codex', harness: 'codex' },
+      ],
+      cloudModels: { e1: 'ready', e2: 'ready' },
+    }
+    const groupedTree = renderModelRouting(tEn, {
+      data: baseOrder,
+      error: null,
+      isPending: false,
+      refetch: vi.fn(),
+    })
+    const groupedStrings = collectStrings(groupedTree)
+    expect(groupedStrings.filter((s) => s === 'Defaults')).toHaveLength(1)
+    expect(groupedStrings).toContain('Default agent')
+    expect(groupedStrings.some((s) => s.startsWith('Available models'))).toBe(false)
+
+    // Ungrouped candidate not present in entries renders under Available models · 1
+    const withUngrouped = renderModelRouting(tEn, {
+      data: {
+        ...baseOrder,
+        candidates: [
+          ...baseOrder.candidates,
+          { model: 'local-only-model', name: 'Local Only', harness: 'codex' },
+        ],
+      },
+      error: null,
+      isPending: false,
+      refetch: vi.fn(),
+    })
+    const ungroupedStrings = collectStrings(withUngrouped)
+    expect(ungroupedStrings).toContain('Available models · 1')
+    expect(ungroupedStrings).toContain('Local Only')
+    expect(ungroupedStrings).not.toContain('Claude Opus 4.5')
   })
 
   it('translates upgraded Billing, Integrations, Skills/MCP, and Models labels cleanly into zh-CN', () => {
@@ -930,13 +1128,16 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     expect(tZh('Active members')).toBe('活跃成员')
     expect(tZh('Day by day')).toBe('每日消耗')
     expect(tZh('Usage breakdown by source')).toBe('按来源用量分布')
+    expect(tZh('Connected subscription')).toBe('已连接订阅')
     expect(tZh('Overage protection')).toBe('超额用量保护')
     expect(tZh('Code & Issues')).toBe('代码与议题')
     expect(tZh('Uninstall')).toBe('卸载')
+    expect(tZh('GitHub actions')).toBe('GitHub 操作')
     expect(tZh('Slack actions')).toBe('Slack 操作')
     expect(tZh('Linear actions')).toBe('Linear 操作')
     expect(tZh('Personal only')).toBe('仅个人可用')
     expect(tZh('Credential boundaries')).toBe('密钥与订阅归属边界')
+    expect(tZh('Default agent')).toBe('默认 Agent')
     expect(tZh('Search models…')).toBe('搜索模型…')
   })
 })

@@ -792,24 +792,22 @@
   width: 16px;
   height: 16px;
 }
-.integration-badge {
-  @apply inline-flex shrink-0 items-center text-status-success;
-}
-.integration-badge svg.lucide {
-  width: 14px;
-  height: 14px;
-}
 .integration-toggle .btn[data-variant='icon'],
-.integration-toggle-link {
-  @apply inline-flex shrink-0 items-center justify-center rounded-lg border bg-card text-muted-foreground shadow-2xs hover:bg-card hover:text-foreground;
+.integration-toggle-link,
+.integration-connected {
+  @apply inline-flex shrink-0 items-center justify-center rounded-lg border bg-card text-muted-foreground shadow-2xs;
   width: 28px;
   height: 28px;
   min-height: 28px;
   min-width: 28px;
   padding: 0;
 }
-.integration-toggle[data-state='on'] .btn[data-variant='icon'] {
-  @apply border-transparent bg-primary text-primary-foreground shadow-none hover:bg-primary/90 hover:text-primary-foreground;
+.integration-toggle .btn[data-variant='icon'],
+.integration-toggle-link {
+  @apply hover:bg-card hover:text-foreground;
+}
+.integration-connected {
+  @apply border-transparent bg-primary text-primary-foreground shadow-none;
 }
 .integration-menu .btn[data-variant='icon'] {
   @apply rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground;
@@ -821,6 +819,7 @@
 }
 .integration-toggle svg.lucide,
 .integration-toggle-link svg.lucide,
+.integration-connected svg.lucide,
 .integration-menu svg.lucide {
   width: 15px;
   height: 15px;

@@ -366,9 +366,13 @@ export function buildUsageBreakdown(input: {
   const machineCost = cats ? Math.round(Math.max(0, cats.machine.costMicroUsd) / 10_000) : null
   const modelRuns = cats ? Math.max(tally.modelRuns, cats.model.receipts) : tally.modelRuns
   const machineRuns = cats ? Math.max(tally.machineRuns, cats.machine.receipts) : tally.machineRuns
-  const machineSec = cats
-    ? Math.max(tally.machineSec, Math.round(cats.machine.activeSeconds ?? 0))
-    : tally.machineSec
+  const machineSec = Math.max(tally.machineSec, Math.round(Math.max(0, cats?.machine.activeSeconds ?? 0)))
+  const catModelSec = Math.round(Math.max(0, cats?.model.activeSeconds ?? 0))
+  const residualModelSec =
+    tally.modelSec === 0 && (modelRuns > 0 || (modelCost ?? 0) > 0)
+      ? Math.max(0, (input.workspaceUsage?.totals.seconds ?? 0) - tally.subSec - machineSec)
+      : 0
+  const modelSec = Math.max(tally.modelSec, catModelSec, residualModelSec)
 
   const hasCostWeights = modelCost !== null && machineCost !== null && modelCost + machineCost > 0
   let basis: UsageBreakdownModel['basis'] = 'empty'
@@ -376,9 +380,9 @@ export function buildUsageBreakdown(input: {
   if (hasCostWeights && tally.subSec === 0 && tally.subRuns === 0) {
     basis = 'cost'
     weights = [modelCost, machineCost, 0]
-  } else if (tally.modelSec + machineSec + tally.subSec > 0) {
+  } else if (modelSec + machineSec + tally.subSec > 0) {
     basis = 'runtime'
-    weights = [tally.modelSec, machineSec, tally.subSec]
+    weights = [modelSec, machineSec, tally.subSec]
   } else if (modelRuns + machineRuns + tally.subRuns > 0) {
     basis = 'runtime'
     weights = [modelRuns, machineRuns, tally.subRuns]
@@ -387,20 +391,8 @@ export function buildUsageBreakdown(input: {
     weights = [modelCost, machineCost, 0]
   }
 
-  const rawEntries: {
-    kind: BreakdownKind
-    runs: number
-    seconds: number
-    costPoints: number | null
-    zeroModelCharge: boolean
-  }[] = [
-    {
-      kind: 'model',
-      runs: modelRuns,
-      seconds: tally.modelSec,
-      costPoints: modelCost,
-      zeroModelCharge: false,
-    },
+  const rawEntries: Omit<UsageBreakdownSegment, 'percent' | 'x' | 'width'>[] = [
+    { kind: 'model', runs: modelRuns, seconds: modelSec, costPoints: modelCost, zeroModelCharge: false },
     {
       kind: 'machine',
       runs: machineRuns,
@@ -438,6 +430,6 @@ export function buildUsageBreakdown(input: {
     basis,
     segments,
     totalRuns: modelRuns + machineRuns + tally.subRuns,
-    totalSeconds: tally.totalSeconds,
+    totalSeconds: Math.max(tally.totalSeconds, modelSec + machineSec + tally.subSec),
   }
 }
