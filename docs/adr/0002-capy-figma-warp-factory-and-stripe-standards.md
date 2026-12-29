@@ -51,5 +51,5 @@ ADR 0001 established the greenfield Vite + `@ui-sdk/react` + shadcn semantic CSS
 
 ### 6. Performance and bundle discipline
 
-- Enforce `scripts/budget.mjs` (`web` JS <= 410,000 gzip bytes, CSS <= 8,000 gzip bytes; `catalog` JS <= 80,000 gzip bytes, CSS <= 3,500 gzip bytes).
+- Enforce the gzip size budgets in [the build check](../../scripts/budget.mjs). See [R03](../engineering/quality-gates.md) for the current limits. The initial limits in this decision predate the shared UI and Factory rollout.
 - Lazy-load secondary routes (`Settings`, `Suggestions`, `Planning`, `Directory`) via true `React.lazy()` + `Suspense` with zero dual static+dynamic imports.

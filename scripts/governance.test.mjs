@@ -64,7 +64,12 @@ test('R03 rejects oversized production assets even when split across chunks', ()
       Array.from({ length: 6500 }, (_, i) => '.style' + i + '{}').join('\n'),
     )
     expect(check).not.toThrow()
-    writeFileSync(join(cwd, 'apps/web/dist/second.css'), readFileSync(join(cwd, 'apps/web/dist/extra.css')))
+    // The same stylesheet fits the app but must fail the catalog limit.
+    const extra = readFileSync(join(cwd, 'apps/web/dist/extra.css'))
+    writeFileSync(join(dist, 'extra.css'), extra)
+    expect(check).toThrow(/css budget exceeded/)
+    rmSync(join(dist, 'extra.css'))
+    writeFileSync(join(cwd, 'apps/web/dist/second.css'), extra)
     expect(check).toThrow(/css budget exceeded/)
     rmSync(join(cwd, 'apps/web/dist/extra.css'))
     const data = Array.from({ length: 18000 }, (_, i) => 'export const value' + i + '=' + i).join('\n')
