@@ -124,13 +124,13 @@ function DecisionOptionRow({
 
 function DecisionPromptBody({
   question,
-  activeOptionId,
+  activeOptions,
   disabled,
   onSelect,
   onMove,
 }: {
   question: DecisionPrompt
-  activeOptionId?: string
+  activeOptions: readonly DecisionOption[]
   disabled?: boolean
   onSelect: (option: DecisionOption) => void
   onMove: (index: number, key: string) => boolean
@@ -159,7 +159,7 @@ function DecisionPromptBody({
               key={option.id}
               option={option}
               index={index}
-              selected={activeOptionId === option.id}
+              selected={activeOptions.includes(option)}
               disabled={disabled}
               onMove={(key) => onMove(index, key)}
               onSelect={() => onSelect(option)}
@@ -379,10 +379,12 @@ export function DecisionCard(props: DecisionCardProps) {
   const { t } = useTranslation('threads')
   const { disabled, onSelectOption, onSubmitCustomReply } = props
   const state = useDecisionState(props)
-  const { current, count, safeIndex, activeOption } = state
+  const { current, count, safeIndex, activeOptions } = state
 
   if (!current) return null
-  const kindLabel = t(DECISION_KIND_KEYS[current.kind ?? 'option'])
+  const kindLabel = current.multiSelect
+    ? t('Select one or more')
+    : t(DECISION_KIND_KEYS[current.kind ?? 'option'])
   if (state.isCollapsed) {
     return (
       <DecisionCollapsedBar
@@ -414,18 +416,18 @@ export function DecisionCard(props: DecisionCardProps) {
         />
         <DecisionPromptBody
           question={current}
-          activeOptionId={activeOption?.id}
+          activeOptions={activeOptions}
           disabled={disabled}
           onMove={state.moveOption}
           onSelect={(option) => {
-            state.setSelectedOptionId(option.id)
-            onSelectOption(current, option)
+            state.pick(option, !current.multiSelect)
+            if (!current.multiSelect) onSelectOption(current, option)
           }}
         />
         <DecisionFooter
           allowCustom={Boolean(current.allowCustomReply !== false && onSubmitCustomReply)}
           draft={state.customDraft}
-          hasSelectedOption={state.picked && Boolean(activeOption)}
+          hasSelectedOption={state.picked && (!current.multiSelect || Boolean(onSubmitCustomReply))}
           disabled={disabled}
           maxKeycap={Math.min(5, current.options.length)}
           showPager={count > 1}
@@ -433,7 +435,8 @@ export function DecisionCard(props: DecisionCardProps) {
           onDefer={state.deferCurrent}
           onSubmitCustom={(trimmed) => onSubmitCustomReply?.(current, trimmed)}
           onSubmitSelected={() => {
-            if (activeOption) onSelectOption(current, activeOption)
+            if (current.multiSelect) onSubmitCustomReply?.(current, state.selectedText)
+            else if (activeOptions[0]) onSelectOption(current, activeOptions[0])
           }}
         />
       </div>

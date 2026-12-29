@@ -945,12 +945,55 @@ describe('DecisionCard', () => {
     })
     expect(toDecisionPrompt(factoryQuestion)).toEqual({
       id: 'q-factory-1',
+      multiSelect: false,
       title: 'Target environment',
       prompt: 'Which deployment environment?',
       kind: 'option',
       options: [{ id: 'staging', label: 'Staging', description: 'Verify before release' }],
       allowCustomReply: true,
     })
+  })
+
+  it('allows multiple choices without a default, accidental sends on focus, or stale text', () => {
+    const onSelectOption = vi.fn()
+    const onSubmitCustomReply = vi.fn()
+    const question = { ...questions[0], multiSelect: true }
+    const render = () =>
+      renderRoot(() => DecisionCard({ questions: [question], onSelectOption, onSubmitCustomReply }))
+    const options = () =>
+      findAll(
+        render(),
+        (el) =>
+          el.type === 'mock-button' &&
+          Boolean(el.props?.['aria-keyshortcuts']) &&
+          el.props?.['aria-keyshortcuts'] !== 'Escape',
+      )
+    const selected = () => options().map((el) => el.props?.['aria-pressed'])
+    const send = () =>
+      callHandler(
+        findAll(render(), (el) => el.props?.['data-slot'] === 'decision-custom-form')[0],
+        'onSubmit',
+        { preventDefault: () => {} },
+      )
+    expect(selected()).toEqual([false, false])
+    send()
+    callHandler(options()[0], 'onKeyDown', { key: 'ArrowDown', preventDefault: () => {} })
+    expect(selected()).toEqual([false, false])
+    callHandler(options()[1], 'onClick', {})
+    callHandler(options()[0], 'onClick', {})
+    expect(selected()).toEqual([true, true])
+    callHandler(options()[0], 'onClick', {})
+    expect(selected()).toEqual([false, true])
+    callHandler(options()[0], 'onClick', {})
+    expect(onSelectOption).not.toHaveBeenCalled()
+    expect(onSubmitCustomReply).not.toHaveBeenCalled()
+    send()
+    expect(onSubmitCustomReply).toHaveBeenCalledWith(question, 'Cursor pagination\nOffset pagination')
+    const input = findAll(render(), (el) => el.type === 'mock-input')[0]
+    callHandler(input, 'onChange', { currentTarget: { value: 'Other answer' } })
+    expect(selected()).toEqual([false, false])
+    send()
+    expect(onSubmitCustomReply).toHaveBeenLastCalledWith(question, 'Other answer')
   })
 
   it('defaults highlight to recommended option with smooth pros/cons reveal, roves with arrows, and sends selected option from single-row footer', () => {

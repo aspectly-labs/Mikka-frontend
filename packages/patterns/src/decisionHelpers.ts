@@ -18,6 +18,7 @@ export type DecisionPrompt = {
   prompt: string
   kind?: DecisionKind
   options: readonly DecisionOption[]
+  multiSelect?: boolean
   allowCustomReply?: boolean
 }
 
@@ -43,8 +44,21 @@ export function clampDecisionIndex(index: number, total: number): number {
 }
 
 export function resolveDefaultOptionId(question: DecisionPrompt | undefined): string | null {
-  if (!question || question.options.length === 0) return null
+  if (!question || question.multiSelect || question.options.length === 0) return null
   return question.options.find((opt) => opt.recommended)?.id ?? question.options[0].id
+}
+
+export function selectAnswer(selected: readonly string[], id: string, multiple: boolean) {
+  if (!multiple) return [id]
+  return selected.includes(id) ? selected.filter((value) => value !== id) : [...selected, id]
+}
+
+// The answer endpoint accepts one plain-text reply. Keep options in question order.
+export function selectedAnswerText(options: readonly { label: string }[]) {
+  return options
+    .map((option) => option.label.trim())
+    .filter(Boolean)
+    .join('\n')
 }
 
 export function resolveOptionMoveIndex(currentIdx: number, count: number, key: string): number {
@@ -60,6 +74,7 @@ export function resolveOptionMoveIndex(currentIdx: number, count: number, key: s
 export function toDecisionPrompt(question: FactoryPendingQuestion): DecisionPrompt {
   return {
     id: question.questionId,
+    multiSelect: question.multiSelect,
     title: question.header || question.question,
     prompt: question.question,
     kind: question.type === 'decision' ? 'option' : 'clarification',
@@ -190,13 +205,13 @@ export function useDecisionState({
   const current = count > 0 ? questions[safeIndex] : undefined
   const currentId = current?.id ?? null
   const defaultOptionId = resolveDefaultOptionId(current)
-  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [prevQuestionId, setPrevQuestionId] = useState<string | null>(currentId)
 
   if (currentId !== prevQuestionId) {
     setPrevQuestionId(currentId)
     setCustomDraft('')
-    setSelectedOptionId(null)
+    setSelectedIds([])
     if (prevQuestionId === null && currentId !== null) setInternalCollapsed(defaultCollapsed)
   }
 
@@ -206,7 +221,7 @@ export function useDecisionState({
     setInternalIndex(clamped)
     onActiveIndexChange?.(clamped)
     setCustomDraft('')
-    setSelectedOptionId(null)
+    setSelectedIds([])
     onEdit?.()
   }
   const setCollapsed = (next: boolean) => {
@@ -220,26 +235,32 @@ export function useDecisionState({
   const prevQuestion = () => setIndex(safeIndex === 0 ? count - 1 : safeIndex - 1)
   const nextQuestion = () => setIndex((safeIndex + 1) % count)
 
+  const pick = (option: DecisionOption, sending = false) => {
+    setSelectedIds((previous) => selectAnswer(previous, option.id, Boolean(current?.multiSelect)))
+    setCustomDraft('')
+    if (!sending) onEdit?.()
+  }
+
   useDecisionKeyboard(Boolean(current && !isCollapsed && !disabled), containerRef, {
     current,
     count,
-    onSelectOption: (_, option) => {
-      setSelectedOptionId(option.id)
-      onEdit?.()
-    },
+    onSelectOption: (_, option) => pick(option),
     onDefer: deferCurrent,
     onPrev: prevQuestion,
     onNext: nextQuestion,
   })
 
-  const activeOption = current?.options.find((opt) => opt.id === (selectedOptionId ?? defaultOptionId))
+  const activeOptions =
+    current?.options.filter((option) =>
+      selectedIds.length ? selectedIds.includes(option.id) : option.id === defaultOptionId,
+    ) ?? []
+  const selectedText = selectedAnswerText(activeOptions)
 
   const moveOption = (currentIdx: number, key: string) => {
     if (!current) return false
     const nextIdx = resolveOptionMoveIndex(currentIdx, current.options.length, key)
     if (nextIdx < 0 || nextIdx === currentIdx) return false
-    setSelectedOptionId(current.options[nextIdx].id)
-    onEdit?.()
+    if (!current.multiSelect) pick(current.options[nextIdx])
     containerRef.current
       ?.querySelectorAll<HTMLElement>('[data-slot="decision-option"] [data-slot="button"]')
       ?.[nextIdx]?.focus()
@@ -258,9 +279,10 @@ export function useDecisionState({
       onEdit?.()
     },
     setCollapsed,
-    setSelectedOptionId,
-    activeOption,
-    picked: selectedOptionId !== null,
+    pick,
+    activeOptions: customDraft ? [] : activeOptions,
+    selectedText,
+    picked: selectedIds.length > 0 && selectedText.length > 0 && selectedText.length <= 4000,
     deferCurrent,
     prevQuestion,
     nextQuestion,

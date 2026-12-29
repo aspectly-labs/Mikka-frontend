@@ -144,6 +144,7 @@ export const threads = {
   'Or tell it something else…': '或告诉它其他想法…',
   'Custom reply': '自定义回复',
   'Choose option': '选择选项',
+  'Select one or more': '可选择一项或多项',
   'Switch question': '切换问题',
   'Queued for next step': '已排队，将在下一步生效',
   'Queued steering messages': '已排队的引导消息',

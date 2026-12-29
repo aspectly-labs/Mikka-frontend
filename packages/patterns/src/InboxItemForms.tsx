@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query'
 import { api, type Account, type FactoryPendingQuestion } from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
 import { Notice } from './controls'
-import { preventRepeatedEnter } from './decisionHelpers'
+import { preventRepeatedEnter, selectAnswer, selectedAnswerText } from './decisionHelpers'
 import { useFactoryAnswer, type DecisionScope } from './FactoryHandoffCards'
 import { formatQuestionAnswerSubmission } from './FactoryProjection'
 
@@ -12,14 +12,19 @@ export type QuestionKeyboardHandle = {
   pickIndex: (index: number) => boolean
 }
 
+function SelectionHint() {
+  const { t } = useTranslation('threads')
+  return <span className="text-xs text-muted-foreground">{t('Select one or more')}</span>
+}
+
 function FactoryQuestionOptions({
   options,
-  selectedValue,
+  selectedValues,
   disabled,
   onSelect,
 }: {
   options: FactoryPendingQuestion['options']
-  selectedValue: string
+  selectedValues: readonly string[]
   disabled: boolean
   onSelect: (value: string) => void
 }) {
@@ -27,7 +32,7 @@ function FactoryQuestionOptions({
   return (
     <div data-slot="inbox-options" role="group" aria-label={t('Answer question')} className="inbox-options">
       {options.map((opt, index) => {
-        const isSelected = selectedValue === opt.value
+        const isSelected = selectedValues.includes(opt.value)
         const pros = (opt.pros ?? []).slice(0, 2)
         const cons = (opt.cons ?? []).slice(0, 2)
         const hasDetails = pros.length > 0 || cons.length > 0
@@ -268,9 +273,10 @@ function FactoryQuestionReplyForm({
 }) {
   const { options } = question
   const hasOptions = options.length > 0
-  const [selectedOption, setSelectedOption] = useState<string>(
-    () => options.find((opt) => opt.recommended)?.value ?? options[0]?.value ?? '',
-  )
+  const [selected, setSelected] = useState<string[]>(() => {
+    const first = options.find((opt) => opt.recommended) ?? options[0]
+    return question.multiSelect || !first ? [] : [first.value]
+  })
   const [draft, setDraft] = useState('')
   const answer = useFactoryAnswer(decision, async (text) => {
     setDraft('')
@@ -278,16 +284,16 @@ function FactoryQuestionReplyForm({
   })
   const disabled = busy || answer.pending || answer.sent || answer.stale
   function pickOption(value: string) {
-    if (value !== selectedOption || draft) answer.edit()
+    if (question.multiSelect || !selected.includes(value) || draft) answer.edit()
     setDraft('')
-    setSelectedOption(value)
+    setSelected((current) => selectAnswer(current, value, question.multiSelect))
   }
   function changeDraft(text: string) {
     setDraft(text)
     answer.edit()
   }
-  const chosenOption = hasOptions ? options.find((opt) => opt.value === selectedOption) : undefined
-  const submission = formatQuestionAnswerSubmission(chosenOption?.label, draft)
+  const chosen = options.filter((option) => selected.includes(option.value))
+  const submission = formatQuestionAnswerSubmission(selectedAnswerText(chosen), draft)
   const submitAnswer = () => {
     if (!disabled) answer.send(question, submission)
   }
@@ -315,10 +321,11 @@ function FactoryQuestionReplyForm({
           submitAnswer()
         }}
       >
+        {question.multiSelect && hasOptions && <SelectionHint />}
         {hasOptions ? (
           <FactoryQuestionOptions
             options={options}
-            selectedValue={draft ? '' : selectedOption}
+            selectedValues={draft ? [] : selected}
             disabled={disabled}
             onSelect={pickOption}
           />
