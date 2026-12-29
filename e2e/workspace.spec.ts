@@ -5403,6 +5403,42 @@ test.describe('Workspace shell', () => {
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
+  test('a late New Bot response refreshes the rail without closing a newer dialog', async ({ page }) => {
+    await mockWorkspace(page)
+    const request = deferred()
+    const release = deferred()
+    const created = { id: '00000000-0000-4000-8000-000000000078', name: 'Background Bot', coordinator: false }
+    let completed = false
+    await page.route('**/mikka/api/rpc', async (route) => {
+      const { action } = route.request().postDataJSON()
+      if (action === 'bots.createBot') {
+        request.resolve()
+        await release.promise
+        completed = true
+        return route.fulfill({ json: { version: 1, ok: true, result: created } })
+      }
+      if (action === 'bots.listBotsForWorkspace' && completed)
+        return route.fulfill({ json: { version: 1, ok: true, result: [bot, created] } })
+      return route.fallback()
+    })
+    await page.goto('/?view=new')
+    const rail = page.getByRole('navigation', { name: 'Factories', exact: true })
+    const create = rail.getByRole('button', { name: 'New factory', exact: true })
+    const dialog = page.getByRole('dialog', { name: 'New Bot' })
+    await create.click()
+    await dialog.getByLabel('Name').fill(created.name)
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await request.promise
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await create.click()
+    await dialog.getByLabel('Name').fill('Another bot')
+    release.resolve()
+    await expect(page.locator('button[aria-label="Background Bot"]')).toHaveCount(1)
+    await expect(dialog.getByLabel('Name')).toHaveValue('Another bot')
+    await expect(page).toHaveURL(/view=new/)
+  })
+
   test('the narrow navigation drawer keeps rail, search threads, and page commands usable', async ({
     page,
   }) => {

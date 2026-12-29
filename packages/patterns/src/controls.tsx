@@ -226,12 +226,14 @@ export function CreateResource({
   workspace,
   environments,
   close,
+  created,
   done,
 }: {
   kind: 'bot' | 'environment'
   workspace: string
   environments: Environment[]
   close: () => void
+  created: (bot?: Bot) => void
   done: (bot?: Bot) => void
 }) {
   const { t } = useTranslation('shell')
@@ -244,7 +246,7 @@ export function CreateResource({
       isBot
         ? api.createBot(workspace, name, environment, intentKey)
         : api.createEnvironment(workspace, name, intentKey).then(() => undefined),
-    onSuccess: (value) => done(value),
+    onSuccess: created,
   })
   return (
     <Modal closeLabel={t('Close')} title={title} close={close}>
@@ -253,7 +255,7 @@ export function CreateResource({
         onSubmit={(event) => {
           event.preventDefault()
           const name = String(new FormData(event.currentTarget).get('name')).trim()
-          if (name) create.mutate(name)
+          if (name && !create.isPending) create.mutate(name, { onSuccess: done })
         }}
       >
         <label className="grid gap-2">
@@ -263,6 +265,7 @@ export function CreateResource({
             required
             pattern=".*\S.*"
             maxLength={isBot ? 40 : 120}
+            disabled={create.isPending}
             onChange={() => {
               setIntentKey(crypto.randomUUID())
               create.reset()
@@ -275,6 +278,7 @@ export function CreateResource({
             {environments.length ? (
               <Picker
                 label={t('Choose environment')}
+                disabled={create.isPending}
                 value={environment ?? ''}
                 items={environments.map((e) => ({ id: e.id, label: e.name }))}
                 change={(next) => {

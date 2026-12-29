@@ -212,20 +212,23 @@ export function WorkspaceModals({
       )}
       {(ctrl.modal === 'environment' || ctrl.modal === 'bot') && (
         <CreateResource
+          key={scope + ':' + ctrl.modal}
           kind={ctrl.modal}
           workspace={ctrl.workspace}
           environments={ctrl.envs}
           close={ctrl.close}
-          done={(created) => {
+          created={(created) => {
             if (created) {
               ctrl.client.setQueryData<Bot[]>([scope, 'bots'], (prev) =>
                 prev ? (prev.some((b) => b.id === created.id) ? prev : [...prev, created]) : [created],
               )
-              ctrl.selectFactory(created.id)
             }
             void ctrl.client.invalidateQueries({ queryKey: [scope, 'bots'] })
             void ctrl.client.invalidateQueries({ queryKey: [scope, 'environments'] })
-            ctrl.close()
+          }}
+          done={(created) => {
+            if (created) ctrl.selectFactory(created.id)
+            else ctrl.close()
           }}
         />
       )}
