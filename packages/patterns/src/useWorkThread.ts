@@ -163,7 +163,8 @@ export function useWorkThread(
     },
   })
   const submitReply = (draft: Draft) => {
-    if (client.isMutating({ mutationKey })) return
+    if (!view?.thread.replyAvailable || !view.thread.ownedByCurrentUser || client.isMutating({ mutationKey }))
+      return
     stop.reset()
     const requestId = draft.submissionId ?? crypto.randomUUID()
     update({ submissionId: requestId })

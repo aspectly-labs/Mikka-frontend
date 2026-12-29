@@ -84,8 +84,7 @@ type DetailProps = {
   tab: 'open' | 'done'
   item: InboxItem | null
   itemKey: string | null
-  hasItems: boolean
-  loading: boolean
+  empty: boolean
   narrow: boolean
   showPanelToggle: boolean
   busy: boolean
@@ -187,7 +186,7 @@ function InboxOpenDecisionControl(p: {
 }
 
 function InboxItemDecisionBody(
-  p: Omit<DetailProps, 'item' | 'itemKey' | 'hasItems' | 'loading' | 'onOpenThreads'> & {
+  p: Omit<DetailProps, 'item' | 'itemKey' | 'empty' | 'onOpenThreads'> & {
     item: InboxItem
     itemKey: string
   },
@@ -277,8 +276,7 @@ export function InboxDetailPane(p: DetailProps) {
     return (
       <InboxEmptyState
         tab={p.tab}
-        hasItems={p.hasItems}
-        loading={p.loading}
+        empty={p.empty}
         confirmation={p.confirmation}
         error={p.error}
         retryError={p.retryError}

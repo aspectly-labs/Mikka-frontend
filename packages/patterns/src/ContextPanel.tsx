@@ -82,7 +82,11 @@ function WorkspaceLinks({
       )}
       {list.isSuccess &&
         rows.map((item) => (
-          <ThreadLink key={item.directoryId} item={item} open={open}>
+          <ThreadLink
+            key={item.directoryId}
+            item={item}
+            open={pulls ? () => open({ threadId: item.threadId, inspectPull: true }) : open}
+          >
             <span className="truncate">
               {pulls ? item.pulls?.find((p) => p.state === 'open')?.title || item.title : item.title}
             </span>

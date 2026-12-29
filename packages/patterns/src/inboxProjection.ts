@@ -117,10 +117,7 @@ export function formatInboxChecksFact(
 }
 
 export function formatQuestionAnswerSubmission(optionLabel: string | undefined, customText: string): string {
-  const option = optionLabel?.trim() || ''
-  const extra = customText.trim()
-  if (option && extra) return option + ' – ' + extra
-  return option || extra
+  return customText.length ? customText.trim() : (optionLabel?.trim() ?? '')
 }
 
 export function middleTruncate(label: string, max = 28): string {

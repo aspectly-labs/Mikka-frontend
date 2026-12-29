@@ -53,6 +53,7 @@ export function WorkspaceConversation({
         scope={scope}
         bot={ctrl.bot}
         threadId={ctrl.threadId}
+        inspectPull={ctrl.inspectPull}
         environments={ctrl.envs}
         narrow={ctrl.narrow}
         open={ctrl.select}

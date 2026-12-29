@@ -1594,7 +1594,8 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
       '1 failed · 4 passed',
     )
     expect(formatQuestionAnswerSubmission('Kafka', '')).toBe('Kafka')
-    expect(formatQuestionAnswerSubmission('Kafka', 'only for ingest')).toBe('Kafka – only for ingest')
+    expect(formatQuestionAnswerSubmission('Deploy', '  Do not deploy  ')).toBe('Do not deploy')
+    expect(formatQuestionAnswerSubmission('Deploy', ' ')).toBe('')
     expect(formatQuestionAnswerSubmission(undefined, 'Use Redis')).toBe('Use Redis')
     expect(middleTruncate('short.md', 28)).toBe('short.md')
     expect(middleTruncate('very-long-architecture-load-test-results.csv', 24)).toContain('…')

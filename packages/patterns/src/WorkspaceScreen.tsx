@@ -119,6 +119,7 @@ export function WorkspaceScreen({
         environments={ctrl.envs}
         activeFactory={ctrl.activeFactoryBot}
         factories={ctrl.list}
+        createFactory={() => ctrl.setModal('bot')}
         editor={editor}
       />
     )

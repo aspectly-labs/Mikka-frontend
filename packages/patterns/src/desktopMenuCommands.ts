@@ -130,7 +130,13 @@ export function resolveActiveFactory(
   list: readonly Bot[],
   pending: boolean,
   homeBot?: Bot,
+  view?: string,
 ) {
+  const chatId = view === 'home' ? homeBot?.id : view?.startsWith('bot:') ? view.slice(4) : undefined
+  if (chatId || (pending && view === 'home')) {
+    const bot = list.find((entry) => entry.id === chatId)
+    return { activeFactoryId: bot?.id ?? 'all', activeFactoryBot: bot, factoryResolving: pending }
+  }
   const isHome = stored === 'home' || stored === 'all'
   const factoryResolving = !isHome && pending
   if (isHome) return { activeFactoryId: 'all', activeFactoryBot: undefined, factoryResolving }
@@ -186,9 +192,15 @@ export function projectSessionTabs({
   return { ...projected, defaultLand, defaultView, rawActive, homeBotView, canPersist }
 }
 
-export function useActiveFactory(scope: string, list: Bot[], pending: boolean, homeBot?: Bot) {
+export function useActiveFactory(scope: string, list: Bot[], pending: boolean, view: string, homeBot?: Bot) {
   const [stored, setStored] = useState<string | null>(() => readStorage(scope + ':factory'))
-  const resolved = resolveActiveFactory(stored, list, pending, homeBot)
+  const resolved = resolveActiveFactory(stored, list, pending, homeBot, view)
+  const selectedChat = view === 'home' || view.startsWith('bot:') ? resolved.activeFactoryBot?.id : undefined
+  useEffect(() => {
+    if (!selectedChat) return
+    setStored(selectedChat)
+    writeStorage(scope + ':factory', selectedChat)
+  }, [scope, selectedChat])
   const setActiveFactoryId = (next: string) => {
     const value = next === 'all' || next === 'home' ? 'home' : next
     setStored(value)

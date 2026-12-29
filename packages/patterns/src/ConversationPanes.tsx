@@ -52,6 +52,7 @@ type ConversationPanesProps = {
   owner: string
   bot?: Bot
   threadId?: string
+  inspectPull?: boolean
   environments: Environment[]
   narrow: boolean
   conversation: (key: string) => ReactNode
@@ -71,10 +72,12 @@ export function ConversationPanes(p: ConversationPanesProps) {
   const { t } = useTranslation('shell')
   const isThread = Boolean(threadId)
   const storageKey = isThread ? scope + ':thread-inspector' : scope + ':inspector'
-  const [desktopOpen, setDesktopOpen] = useState(() =>
-    readInspectorPreference(storageKey, !isThread && matchMedia('(min-width: 1360px)').matches),
+  const [desktopOpen, setDesktopOpen] = useState(
+    () =>
+      p.inspectPull ||
+      readInspectorPreference(storageKey, !isThread && matchMedia('(min-width: 1360px)').matches),
   )
-  const [mobileOpen, setMobileOpen] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(Boolean(p.inspectPull && narrow))
   const [selectedWorkerStepId, setSelectedWorkerStepId] = useState<string | null>(null)
   const [openedForStep, setOpenedForStep] = useState(false)
   const [prevThreadId, setPrevThreadId] = useState(threadId)

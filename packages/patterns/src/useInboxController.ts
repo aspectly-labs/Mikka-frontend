@@ -274,6 +274,11 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
   )
   const busy = useIsMutating({ mutationKey: decision.mutationKey }) > 0
 
+  // Keep the decision being edited when a live update inserts an earlier row.
+  useEffect(() => {
+    if (data.activeKey && (!narrow || mobileDetail)) setSelectedKey(data.activeKey)
+  }, [data.activeKey, narrow, mobileDetail])
+
   useEffect(() => {
     const key = data.activeKey
     if (!key || tab !== 'open' || (narrow && !mobileDetail)) return

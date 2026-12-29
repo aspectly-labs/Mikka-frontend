@@ -232,8 +232,7 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   const { thread } = view
   const working = ACTIVE_THREAD_STATUSES.has(thread.status)
   const canSteer = thread.replyAvailable
-  const showComposer =
-    thread.ownedByCurrentUser && (thread.replyAvailable || thread.retryAvailable || working)
+  const showComposer = thread.ownedByCurrentUser && (canSteer || working)
   const activeStatus = resolveActiveThreadStatus(projection.flow.stage, workerRuns)
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">

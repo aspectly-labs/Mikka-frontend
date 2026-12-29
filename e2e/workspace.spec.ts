@@ -1018,7 +1018,9 @@ test('a new thread retries the same device request and never dispatches a task',
   expect(actions).not.toContain('issues.getDispatchedTaskReceipt')
 })
 
-test('a new thread sends once without asking for a mode, a Bot or a task', async ({ page }) => {
+test('a new thread binds its only matching factory and sends once without asking for a mode or task', async ({
+  page,
+}) => {
   const { actions } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
   const { promise: pending, resolve: complete } = deferred()
   const starts: Request[] = []
@@ -1030,7 +1032,13 @@ test('a new thread sends once without asking for a mode, a Bot or a task', async
   await page.route('**/mikka/api/rpc', async (route) => {
     const { action } = route.request().postDataJSON()
     if (action === 'bots.listBotsForWorkspace')
-      return route.fulfill({ json: { version: 1, ok: true, result: [] } })
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: [{ ...bot, environmentId: '00000000-0000-4000-8000-000000000090' }],
+        },
+      })
     if (action !== 'agents.startThread') return route.fallback()
     starts.push(route.request())
     await pending
@@ -1071,6 +1079,7 @@ test('a new thread sends once without asking for a mode, a Bot or a task', async
       expectedWorkspaceId: workspace.id,
       requestId,
       message: '核对构建状态',
+      botId: bot.id,
       environmentId: '00000000-0000-4000-8000-000000000090',
       repositoryKey: 'aspectly-labs/Mikka-frontend',
       machine: { kind: 'cloud' },
@@ -4754,9 +4763,14 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   await page.getByRole('option', { name: '全部' }).click()
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(2)
   await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
+  const customAnswer = detailPane.locator('[data-slot="inbox-question-panel"]').getByRole('textbox')
+  await customAnswer.fill('  ')
+  await expect(detailPane.getByRole('button', { name: '发送', exact: true })).toBeDisabled()
+  await customAnswer.fill('不要用 main，改用 release')
+  await expect(detailPane.locator('[data-slot="inbox-options"] [aria-pressed="true"]')).toHaveCount(0)
   await detailPane.getByRole('button', { name: '发送', exact: true }).click()
   await expect.poll(() => answerKeys.length).toBe(1)
-  expect(answerTexts).toEqual(['main'])
+  expect(answerTexts).toEqual(['不要用 main，改用 release'])
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(1)
   await expect(detailPane.getByRole('heading', { name: 'Quota paused worker' })).toBeVisible()
 
@@ -5756,8 +5770,11 @@ test.describe('Workspace shell', () => {
     await page.getByPlaceholder('Ask anything…').fill('Ship warp rail')
     await button(page, 'Send').click()
     await expect.poll(() => startPayloads.length).toBe(1)
-    expect(startPayloads[0]).toMatchObject({ environmentId: envId, message: 'Ship warp rail' })
-    expect(startPayloads[0]).not.toHaveProperty('botId')
+    expect(startPayloads[0]).toMatchObject({
+      botId: extraBotId,
+      environmentId: envId,
+      message: 'Ship warp rail',
+    })
     await nav.getByRole('button', { name: 'New thread', exact: true }).click()
     await expect(page.getByPlaceholder('Ask anything…')).toHaveValue('')
     await expect(page.getByRole('button', { name: 'Open created thread' })).toHaveCount(0)
@@ -5792,11 +5809,18 @@ test.describe('Workspace shell', () => {
       'aria-current',
       'page',
     )
+    const firstFactory = rail.getByRole('button', { name: 'Coordinator · 生产构建环境', exact: true })
+    await expect(firstFactory).toHaveAttribute('aria-pressed', 'true')
     await page.goto('/?view=bot%3A' + extraBotId)
+    await expect(releaseBtn).toHaveAttribute('aria-pressed', 'true')
     await expect(strip.getByRole('button', { name: '发布检查 Bot', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
     )
+    await strip.getByRole('button', { name: 'Coordinator', exact: true }).click()
+    await expect(firstFactory).toHaveAttribute('aria-pressed', 'true')
+    await page.goBack()
+    await expect(releaseBtn).toHaveAttribute('aria-pressed', 'true')
     await accessible(page)
   })
 
@@ -5846,8 +5870,11 @@ test.describe('Inbox decisions', () => {
     actions: ['open', 'dismiss'],
   })
 
-  async function setup(page: Page, items: ReturnType<typeof task>[]) {
-    await mockWorkspace(page)
+  async function setup(page: Page, items: ReturnType<typeof task>[], onLive?: (notify: () => void) => void) {
+    const { sockets } = await mockWorkspace(page)
+    onLive?.(() => {
+      for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_list', id, rev: 1 }))
+    })
     await page.route('**/mikka/api/inbox**', (route) => {
       const params = new URL(route.request().url()).searchParams
       return route.fulfill({
@@ -5876,6 +5903,26 @@ test.describe('Inbox decisions', () => {
     })
     return page.locator('[data-slot="inbox-detail"]')
   }
+
+  test('a new Inbox row keeps the draft attached to the initially selected decision', async ({ page }) => {
+    const original = task('15', 'Plan being edited')
+    original.actions.push('reply')
+    const items = [original]
+    let refresh!: () => void
+    const detail = await setup(page, items, (notify) => {
+      refresh = notify
+    })
+    await page.goto('/?view=inbox')
+    const note = detail.getByRole('textbox')
+    await note.fill('Keep this note on the first plan')
+    items.unshift(task('16', 'More recent decision'))
+    refresh()
+    await expect(
+      page.locator('[data-slot="inbox-list-pane"]').getByText('More recent decision'),
+    ).toBeVisible()
+    await expect(detail.getByRole('heading', { name: original.title })).toBeVisible()
+    await expect(note).toHaveValue('Keep this note on the first plan')
+  })
 
   test('a hidden, unfocused or repeating Enter cannot approve a plan or send an edited note', async ({
     page,

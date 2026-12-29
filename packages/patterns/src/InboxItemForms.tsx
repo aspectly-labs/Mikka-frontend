@@ -278,7 +278,8 @@ function FactoryQuestionReplyForm({
   })
   const disabled = busy || answer.pending || answer.sent || answer.stale
   function pickOption(value: string) {
-    if (value !== selectedOption) answer.edit()
+    if (value !== selectedOption || draft) answer.edit()
+    setDraft('')
     setSelectedOption(value)
   }
   function changeDraft(text: string) {
@@ -317,7 +318,7 @@ function FactoryQuestionReplyForm({
         {hasOptions ? (
           <FactoryQuestionOptions
             options={options}
-            selectedValue={selectedOption}
+            selectedValue={draft ? '' : selectedOption}
             disabled={disabled}
             onSelect={pickOption}
           />

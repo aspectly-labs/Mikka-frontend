@@ -232,9 +232,9 @@ function useWorkspaceActions(
     },
     [active],
   )
-  const select = openView(selection, (view) => {
+  const select = openView(selection, (view, inspectPull) => {
     close()
-    void navigate({ to: '/', search: { view } })
+    void navigate({ to: '/', search: { view, section: inspectPull ? 'pulls' : undefined } })
   })
   const edit = createDraftEditor(setDrafts)
   const createThread = (environmentId?: string) => {
@@ -344,7 +344,7 @@ export function useWorkspaceController({
   const workspace = account.workspace.id
   const { active, tabs, recent, replace } = tabState
   const data = useWorkspaceData(scope, workspace, active)
-  const factory = useActiveFactory(scope, data.list, data.bots.isPending, data.homeBot)
+  const factory = useActiveFactory(scope, data.list, data.bots.isPending, active, data.homeBot)
   const directoryFilters = factoryDirectoryFilters(
     factory.activeFactoryId === 'all' ? undefined : factory.activeFactoryId,
   )
@@ -414,6 +414,7 @@ export function useWorkspaceController({
     workspace,
     ...data,
     ...factory,
+    inspectPull: active.startsWith('thread:') && tabState.settingsSection === 'pulls',
     shortcuts: preferences.shortcuts,
     active,
     tabs,

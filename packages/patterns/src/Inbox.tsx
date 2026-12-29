@@ -109,8 +109,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           tab={c.tab}
           item={selectedItem}
           itemKey={c.decisionKey}
-          hasItems={items.length > 0}
-          loading={list.isPending}
+          empty={list.isSuccess && !items.length && !list.hasNextPage}
           narrow={c.narrow}
           showPanelToggle={c.compactPanel || !c.panelOpen}
           busy={c.busy || flowQuery.isRefetching || questionsQuery.isRefetching}

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { useRouter } from '@tanstack/react-router'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { OpenView } from './viewNavigation'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -8,7 +8,6 @@ import {
   describeError,
   isUpgradeRequired,
   requireDesktopUpdate,
-  serverLink,
   type Bot,
   type Cursor,
   type Environment,
@@ -182,40 +181,7 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
   )
 }
 
-export type OpenView = (target: string | { threadId: string } | { runId: string }) => Promise<void>
-
-export function useViewLink() {
-  const router = useRouter()
-  return (view: string) => serverLink(router.buildLocation({ to: '/', search: { view } }).publicHref)
-}
-
-export function linkId(value: unknown) {
-  if (typeof value === 'string' && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value))
-    return value.toLowerCase()
-}
-
-export function linkedResource(search: Record<string, unknown>) {
-  const bot = linkId(search.bot)
-  const directoryId = linkId(search.thread)
-  const artifact = linkId(search.artifact)
-  if (directoryId) return { view: 'threads', directoryId }
-  if (artifact) return { view: 'new', artifact }
-  if (bot) return { view: 'bot:' + bot }
-  if (linkId(search.issue)) return { view: 'tasks' }
-  if (search.section === 'automations' || linkId(search.automation)) return { view: 'automations' }
-  if (search.topup === 'success' || search.topup === 'cancelled') return { view: 'new' }
-}
-
-export function openView(selection: RefObject<number>, show: (view: string) => void): OpenView {
-  return async (target) => {
-    const request = ++selection.current
-    const view =
-      typeof target === 'string'
-        ? target
-        : 'thread:' + ('threadId' in target ? target.threadId : await api.resolveThreadId(target.runId))
-    if (request === selection.current) show(view)
-  }
-}
+export { linkId, linkedResource, openView, useViewLink, type OpenView } from './viewNavigation'
 
 const noThreads: ThreadRow[] = []
 const directoryRows = ({ pages }: { pages: { items: ThreadRow[] }[] }) => pages.flatMap((page) => page.items)

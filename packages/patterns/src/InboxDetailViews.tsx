@@ -190,8 +190,7 @@ export function InboxSentView({
 
 export function InboxEmptyState(p: {
   tab: 'open' | 'done'
-  hasItems: boolean
-  loading: boolean
+  empty: boolean
   confirmation: InboxConfirmation | null
   error: unknown
   retryError?: () => void
@@ -212,7 +211,7 @@ export function InboxEmptyState(p: {
           <Notice error={p.error} retry={p.retryError} />
         </div>
       )}
-      {!p.loading && !p.hasItems && (
+      {p.empty && !p.error && (
         <div data-slot="inbox-empty" className="inbox-center">
           <div className="inbox-caught">
             <InboxSentMark large />

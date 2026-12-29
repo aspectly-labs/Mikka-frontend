@@ -629,7 +629,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(directAnswerPillBox!.x).toBeGreaterThanOrEqual(scopeBox!.x + scopeBox!.width)
 
   // Click ← Work returns cleanly to Level 2 Scope details, then ← Overview returns to Level 1 Overview
-  await stageDetails.getByRole('button', { name: 'Work' }).click()
+  await stageDetails.getByRole('button', { name: 'Work', exact: true }).click()
   await expect(scopeDetails).toBeVisible()
   await scopeDetails.getByRole('button', { name: 'Overview' }).click()
   await expect(overview).toBeVisible()

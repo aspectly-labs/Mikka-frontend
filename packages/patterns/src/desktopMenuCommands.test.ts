@@ -262,6 +262,22 @@ describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory ->
   const coordinator = { id: 'bot-coord', name: 'Coordinator', coordinator: true, environmentId: null }
   const release = { id: 'bot-release', name: 'Release', coordinator: false, environmentId: 'env-1' }
 
+  it('resolves the active Bot Chat before a saved selection, including aliases, reload and Back', async () => {
+    const { resolveActiveFactory } = await import('./desktopMenuCommands')
+    const list = [coordinator, release]
+    expect(resolveActiveFactory('home', [], true, undefined, 'bot:bot-release').factoryResolving).toBe(true)
+    expect(resolveActiveFactory('home', list, false, coordinator, 'bot:bot-release').activeFactoryBot).toBe(
+      release,
+    )
+    expect(resolveActiveFactory('bot-release', list, false, coordinator, 'home').activeFactoryBot).toBe(
+      coordinator,
+    )
+    expect(resolveActiveFactory('home', list, false, coordinator, 'inbox').activeFactoryId).toBe('all')
+    expect(resolveActiveFactory('bot-release', list, false, coordinator, 'factory').activeFactoryBot).toBe(
+      release,
+    )
+  })
+
   it('defaults to primary Factory Bot Chat when bots exist and Inbox on Home or zero bots', async () => {
     const { resolveActiveFactory, resolveDefaultView } = await import('./desktopMenuCommands')
 
