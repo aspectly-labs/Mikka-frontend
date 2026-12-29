@@ -59,16 +59,13 @@ export function ArtifactEditTrigger({ s, detail }: { s: ArtifactDetailState; det
   )
 }
 
-export function ArtifactEditorBinding({
-  s,
-  editBaseVersion,
-}: {
-  s: ArtifactDetailState
-  editBaseVersion: number
-}) {
+type EditorProps = { s: ArtifactDetailState; editBaseVersion: number; autoFocus?: boolean }
+
+export function ArtifactEditorBinding({ s, editBaseVersion, autoFocus }: EditorProps) {
   const { ui, dispatch, actions } = s
   return (
     <ArtifactMarkdownEditor
+      autoFocus={autoFocus}
       baseTitle={ui.editBaseTitle}
       baseContent={ui.editBaseContent}
       draftTitle={ui.draftTitle}

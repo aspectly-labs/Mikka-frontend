@@ -1,5 +1,7 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
+import type { WorkAreaTab } from './workAreaModel'
 import type { Bot, Environment } from '@mikka/client'
 import { Modal, SplitView } from '@mikka/ui'
 import { PanelRight } from 'lucide-react'
@@ -50,6 +52,8 @@ function readInspectorPreference(storageKey: string, defaultOpen: boolean): bool
 type ConversationPanesProps = {
   scope: string
   owner: string
+  active: boolean
+  trackEdits: (owner: string, tabs: WorkAreaTab[]) => void
   bot?: Bot
   threadId?: string
   inspectPull?: boolean
@@ -68,8 +72,7 @@ function saveInspectorPreference(storageKey: string, open: boolean) {
 }
 
 export function ConversationPanes(p: ConversationPanesProps) {
-  const { scope, owner, bot, threadId, environments, narrow, conversation, open } = p
-  const { t } = useTranslation('shell')
+  const { scope, owner, active, trackEdits, bot, threadId, environments, narrow, conversation, open } = p
   const isThread = Boolean(threadId)
   const storageKey = isThread ? scope + ':thread-inspector' : scope + ':inspector'
   const [desktopOpen, setDesktopOpen] = useState(
@@ -80,15 +83,11 @@ export function ConversationPanes(p: ConversationPanesProps) {
   const [mobileOpen, setMobileOpen] = useState(Boolean(p.inspectPull && narrow))
   const [selectedWorkerStepId, setSelectedWorkerStepId] = useState<string | null>(null)
   const [openedForStep, setOpenedForStep] = useState(false)
-  const [prevThreadId, setPrevThreadId] = useState(threadId)
-  if (threadId !== prevThreadId) {
-    setPrevThreadId(threadId)
-    setSelectedWorkerStepId(null)
-    setOpenedForStep(false)
-  }
-  const openInspector = narrow
-    ? mobileOpen || Boolean(selectedWorkerStepId)
-    : desktopOpen || (openedForStep && Boolean(selectedWorkerStepId))
+  const openInspector =
+    active &&
+    (narrow
+      ? mobileOpen || Boolean(selectedWorkerStepId)
+      : desktopOpen || (openedForStep && Boolean(selectedWorkerStepId)))
 
   function toggleInspector() {
     const next = !openInspector
@@ -121,6 +120,9 @@ export function ConversationPanes(p: ConversationPanesProps) {
   }
 
   const state = useContextPanelState(scope, openInspector && !selectedWorkerStepId, threadId, bot)
+  const { tabs } = state.workArea
+  useLayoutEffect(() => trackEdits(owner, tabs), [owner, tabs, trackEdits])
+  useLayoutEffect(() => () => trackEdits(owner, []), [owner, trackEdits])
   const panel = (
     <ContextPanel
       state={state}
@@ -135,35 +137,78 @@ export function ConversationPanes(p: ConversationPanesProps) {
       onSelectWorker={selectWorkerStep}
     />
   )
-  const content = <div className="flex h-full min-h-0 flex-col">{conversation(owner)}</div>
 
   return (
     <ConversationPaneContext
       value={{ open, selectedWorkerStepId, selectWorkerStep, inspectorOpen: openInspector, toggleInspector }}
     >
-      <WorkAreaArtifacts key={state.workArea.resetKey} scope={scope} state={state} />
-      <SplitView
-        primary="conversation"
-        resizeLabel={t('Resize details')}
-        storageKey={scope + ':inspector:width'}
-        detail={!narrow && openInspector ? panel : undefined}
-      >
-        {content}
-      </SplitView>
-      {narrow && openInspector && (
-        <Modal
-          side="right"
-          title={t('Thread inspector')}
-          closeLabel={t('Close')}
+      <WorkAreaArtifacts key={state.workArea.resetKey} scope={scope} state={state} active={active} />
+      {active && (
+        <VisibleConversation
+          scope={scope}
+          queryKey={threadId ? [scope, 'thread', threadId] : [scope, 'chat', bot?.id]}
+          hasEdits={tabs.some((tab) => tab.kind === 'artifact' && tab.edit)}
+          narrow={narrow}
+          inspector={openInspector ? panel : null}
           close={() => {
             setMobileOpen(false)
             setSelectedWorkerStepId(null)
             setOpenedForStep(false)
           }}
         >
+          {conversation(owner)}
+        </VisibleConversation>
+      )}
+    </ConversationPaneContext>
+  )
+}
+
+// Remount this observer with the conversation. The active thread or chat screen
+// fetches access. Keep both document names and content out of the panel until then.
+function VisibleConversation({
+  scope,
+  queryKey,
+  hasEdits,
+  narrow,
+  inspector,
+  close,
+  children,
+}: {
+  scope: string
+  queryKey: readonly unknown[]
+  hasEdits: boolean
+  narrow: boolean
+  inspector: ReactNode
+  close: () => void
+  children: ReactNode
+}) {
+  const { t } = useTranslation('shell')
+  const source = useQuery({ queryKey, enabled: false })
+  const panel =
+    !hasEdits || (source.isSuccess && source.isFetchedAfterMount) ? (
+      inspector
+    ) : (
+      <aside data-slot="context-panel" aria-label={t('Context')} className="p-3">
+        <p role="status" className="text-xs text-muted-foreground">
+          {source.error ? t('Thread unavailable', { ns: 'common' }) : t('Loading…', { ns: 'common' })}
+        </p>
+      </aside>
+    )
+  return (
+    <>
+      <SplitView
+        primary="conversation"
+        resizeLabel={t('Resize details')}
+        storageKey={scope + ':inspector:width'}
+        detail={!narrow && inspector ? panel : undefined}
+      >
+        <div className="flex h-full min-h-0 flex-col">{children}</div>
+      </SplitView>
+      {narrow && inspector && (
+        <Modal side="right" title={t('Thread inspector')} closeLabel={t('Close')} close={close}>
           {panel}
         </Modal>
       )}
-    </ConversationPaneContext>
+    </>
   )
 }

@@ -748,6 +748,188 @@ test('Work Area keeps independent edits and sends the original base version afte
   await expect(panel.locator('[data-slot="artifact-markdown-preview"]')).toContainText('New server version')
 })
 
+async function startWorkspaceDraft(page: Page) {
+  const panel = await openThreadFiles(page)
+  const workspace = page.getByRole('navigation', { name: '工作区', exact: true })
+  const tabs = page.locator('[data-slot="workspace-tab-bar"]')
+  const thread = tabs.getByRole('button', { name: 'Multi-tab WorkArea', exact: true })
+  const inbox = workspace.getByRole('button', { name: /^收件箱/ })
+  const editor = page.locator('[data-slot="artifact-editor"]')
+  const title = editor.getByLabel('标题')
+  const content = editor.getByLabel('Markdown 内容')
+  await panel.getByRole('button', { name: /ingest-design/ }).click()
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await title.fill('draft-v2.md')
+  await content.fill('# Changes in A')
+  return { panel, tabs, thread, inbox, editor, title, content }
+}
+
+test('Workspace tabs and browser history restore only the originating Work Area draft', async ({ page }) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const { panel, tabs, thread, inbox, editor, title, content } = await startWorkspaceDraft(page)
+  await inbox.click()
+  await expect(panel).toHaveCount(0)
+  await expect(editor).toHaveCount(0)
+  const document = artifacts.get(DOC_ID)!
+  document.detail.latestVersion = 3
+  document.detail.versions.push({ ...document.detail.versions[0], version: 3 })
+  document.texts.set(3, '# Changed elsewhere')
+  await thread.click()
+  await expect(content).toHaveValue('# Changes in A')
+  await expect(title).toHaveValue('draft-v2.md')
+  await expect(thread).toBeFocused()
+  await expect(panel.locator('[data-slot="artifact-meta"]')).toContainText('v2')
+  await page.goBack()
+  await expect(editor).toHaveCount(0)
+  await page.goForward()
+  await expect(content).toHaveValue('# Changes in A')
+
+  await inbox.click()
+  const warnsOnRefresh = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+  expect(await warnsOnRefresh()).toBe(true)
+  const dialog = page.getByRole('dialog', { name: '放弃未保存的更改？' })
+  await thread.click({ button: 'middle' })
+  await expect(dialog).toContainText('ingest-design.md')
+  const cancel = dialog.getByRole('button', { name: '取消' })
+  await expect(cancel).toBeFocused()
+  await cancel.click()
+  await expect(dialog).toHaveCount(0)
+  await thread.click()
+  await expect(content).toHaveValue('# Changes in A')
+  await expect(title).toHaveValue('draft-v2.md')
+  const saving = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/rpc') && request.postDataJSON().action === 'artifacts.saveArtifactVersion',
+  )
+  await editor.getByRole('button', { name: '保存新版本' }).click()
+  expect((await saving).postDataJSON().args[1].expectedVersion).toBe(2)
+  await expect(editor.getByRole('button', { name: '加载最新版本' })).toBeVisible()
+  await thread.click({ button: 'middle' })
+  await dialog.getByRole('button', { name: '放弃更改并关闭' }).click()
+  await expect(thread).toHaveCount(0)
+  expect(await warnsOnRefresh()).toBe(false)
+  const selected = tabs.getByRole('button', { name: '收件箱', exact: true })
+  await expect(selected).toBeFocused()
+  await selected.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '重新打开关闭的标签页' }).click()
+  await expect(panel.getByRole('tab', { name: '总览' })).toBeVisible()
+  await expect(editor).toHaveCount(0)
+  await panel.getByRole('tab', { name: /文件/ }).click()
+  await panel.getByRole('button', { name: /ingest-design/ }).click()
+  await expect(panel.locator('[data-slot="artifact-markdown-preview"]')).toContainText('Changed elsewhere')
+})
+
+test('Workspace tabs block Close others during a save and release the draft when it succeeds', async ({
+  page,
+}) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const { tabs, thread, inbox, panel, editor } = await startWorkspaceDraft(page)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let reads = 0
+  await page.route('**/rpc', async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action.startsWith('artifacts.getArtifact')) reads++
+    if (action === 'artifacts.saveArtifactVersion') await held
+    await route.fallback()
+  })
+  const saving = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/rpc') && request.postDataJSON().action === 'artifacts.saveArtifactVersion',
+  )
+  await editor.getByRole('button', { name: '保存新版本' }).click()
+  await saving
+  const status = page.locator('[data-slot="work-area-saving"]')
+  try {
+    await inbox.click()
+    await expect(panel).toHaveCount(0)
+    await tabs.getByRole('button', { name: '收件箱', exact: true }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '关闭其他标签页' }).click()
+    await expect(status).toHaveText('保存中…')
+    await expect(thread).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect(status).toHaveCount(0)
+  expect(artifacts.get(DOC_ID)!.texts.get(3)).toBe('# Changes in A')
+  expect(reads).toBe(0)
+  await thread.click()
+  await expect(panel.getByRole('tab', { name: '总览' })).toBeVisible()
+  await expect(editor).toHaveCount(0)
+  await panel.getByRole('tab', { name: /文件/ }).click()
+  await panel.getByRole('button', { name: /draft-v2/ }).click()
+  await expect(panel.locator('[data-slot="artifact-markdown-preview"]')).toContainText('Changes in A')
+})
+
+test('Workspace tabs clear a draft on revoked write access and report the failing request', async ({
+  page,
+}) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const { panel, inbox, thread, editor } = await startWorkspaceDraft(page)
+  await page.route('**/rpc', async (route) => {
+    if (route.request().postDataJSON().action !== 'artifacts.saveArtifactVersion') return route.fallback()
+    return route.fulfill({ status: 403, headers: { 'x-request-id': 'write-access-denied' } })
+  })
+  await editor.getByRole('button', { name: '保存新版本' }).click()
+  await expect(panel.getByRole('alert')).toContainText('write-access-denied')
+  await expect(editor).toHaveCount(0)
+  await expect(panel.locator('[data-slot="work-area-tab-edit"]')).toHaveCount(0)
+  await inbox.click()
+  await expect(panel).toHaveCount(0)
+  await thread.click()
+  await expect(panel.getByRole('tab', { name: '总览' })).toBeVisible()
+  await expect(editor).toHaveCount(0)
+  expect(artifacts.get(DOC_ID)!.detail.latestVersion).toBe(2)
+})
+
+test('Workspace tabs wait for fresh thread access and forget a revoked draft', async ({ page }) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const { panel, inbox, thread, editor, content } = await startWorkspaceDraft(page)
+  await inbox.click()
+  await expect(editor).toHaveCount(0)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let reads = 0
+  let denied = true
+  await page.route('**/rpc', async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action.startsWith('artifacts.getArtifact')) reads++
+    if (action !== 'agents.getIssueThread' || !denied) return route.fallback()
+    await held
+    return route.fulfill({ status: 403, headers: { 'x-request-id': 'thread-access-denied' } })
+  })
+  const checking = page.waitForRequest(
+    (request) => request.url().endsWith('/rpc') && request.postDataJSON().action === 'agents.getIssueThread',
+  )
+  await thread.click()
+  await checking
+  try {
+    await expect(panel).toBeVisible()
+    await expect(editor).toHaveCount(0)
+    await expect(panel.locator('[data-slot="work-area-tabs"]')).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect(page.getByRole('alert').first()).toContainText('thread-access-denied')
+  expect(reads).toBe(0)
+  denied = false
+  await inbox.click()
+  await expect(panel).toHaveCount(0)
+  await page.goBack()
+  await expect(panel.getByRole('tab', { name: '总览' })).toBeVisible()
+  await expect(panel.locator('[data-slot="work-area-tabs"]')).toHaveCount(0)
+  await panel.getByRole('tab', { name: /文件/ }).click()
+  await panel.getByRole('button', { name: /ingest-design/ }).click()
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await expect(content).toHaveValue(artifacts.get(DOC_ID)!.texts.get(2)!)
+})
+
 test('Work Area rechecks access and keeps the same draft across collapse and responsive layouts', async ({
   page,
 }) => {

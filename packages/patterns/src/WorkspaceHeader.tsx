@@ -12,13 +12,16 @@ import { ThreadScreen } from './ThreadScreen'
 import { SEED_DRAFT, type Drafts, type TabState, type WorkspaceController } from './useWorkspaceController'
 import { SidebarToggle } from './SidebarHeader'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
+import { isWorkAreaAccessDenied } from './workAreaModel'
 
 export function WorkspaceConversation({
+  visible,
   scope,
   account,
   drafts,
   ctrl,
 }: {
+  visible: boolean
   scope: string
   account: Account
   drafts: Drafts
@@ -39,28 +42,44 @@ export function WorkspaceConversation({
       />
     )
   }
-  if (ctrl.bots.isPending && !ctrl.threadId)
-    return (
-      <p role="status" className="m-auto">
-        {t('Loading Bot…')}
-      </p>
-    )
-  if (ctrl.bot || ctrl.threadId)
-    return (
-      <ConversationPanes
-        key={ctrl.chatKey}
-        owner={ctrl.chatKey}
-        scope={scope}
-        bot={ctrl.bot}
-        threadId={ctrl.threadId}
-        inspectPull={ctrl.inspectPull}
-        environments={ctrl.envs}
-        narrow={ctrl.narrow}
-        open={ctrl.select}
-        conversation={conversation}
-      />
-    )
-  return conversation(ctrl.chatKey)
+  const active = visible && (ctrl.bot || ctrl.threadId) ? ctrl.chatKey : undefined
+  const owners = new Set(ctrl.workAreas.owners)
+  if (active) owners.add(active)
+
+  return (
+    <>
+      {[...owners].map((owner) => {
+        const threadId = owner.startsWith('thread:') ? owner.slice(7) : undefined
+        const bot = ctrl.bots.data?.find((item) => 'bot:' + item.id === owner)
+        if (!threadId && (!bot || isWorkAreaAccessDenied(ctrl.bots.error))) return null
+        return (
+          <ConversationPanes
+            key={owner}
+            owner={owner}
+            active={owner === active}
+            trackEdits={ctrl.workAreas.track}
+            scope={scope}
+            bot={bot}
+            threadId={threadId}
+            inspectPull={ctrl.inspectPull}
+            environments={ctrl.envs}
+            narrow={ctrl.narrow}
+            open={ctrl.select}
+            conversation={conversation}
+          />
+        )
+      })}
+      {visible &&
+        !active &&
+        (ctrl.bots.isPending ? (
+          <p role="status" className="m-auto">
+            {t('Loading Bot…')}
+          </p>
+        ) : (
+          conversation(ctrl.chatKey)
+        ))}
+    </>
+  )
 }
 
 export function WorkspaceHeader({
@@ -108,6 +127,7 @@ export function WorkspaceHeader({
           <div className="flex shrink-0 items-center justify-end px-2 pt-2 empty:hidden">{trailing}</div>
         )
       )}
+      {ctrl.workAreas.confirmation}
       {ctrl.connection !== 'connected' && ctrl.connection !== 'connecting' && (
         <div role="status" className="flex justify-center items-center gap-2 text-xs text-muted-foreground">
           {ctrl.connection === 'offline'

@@ -14,10 +14,11 @@ import { useQuery } from '@tanstack/react-query'
 import type { Bot, Chat, Detail, Environment } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
-import { ConfirmActionModal, Notice, ThreadLink, useDirectory, type OpenView } from './controls'
+import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import { ArtifactSummaryList, type ArtifactListRow } from './InspectorFilesTab'
 import { WorkerStepPane } from './WorkerStepPane'
+import { DiscardWorkAreaChanges } from './WorkspaceWorkAreas'
 import { ThreadInspectorTabs } from './ThreadInspectorTabs'
 import { closingWorkAreaEdits, isWorkAreaAccessDenied, type WorkAreaCloseAction } from './workAreaModel'
 import {
@@ -214,11 +215,20 @@ export function useContextPanelState(scope: string, visible: boolean, threadId?:
 
 type PanelState = ReturnType<typeof useContextPanelState>
 
-export function WorkAreaArtifacts({ scope, state }: { scope: string; state: PanelState }) {
+export function WorkAreaArtifacts({
+  scope,
+  state,
+  active,
+}: {
+  scope: string
+  state: PanelState
+  active: boolean
+}) {
   const { workArea, activeArtifact, artifactView } = state
   return workArea.tabs.map(
     (tab) =>
-      tab.kind === 'artifact' && (
+      tab.kind === 'artifact' &&
+      (active || tab.edit) && (
         <Suspense key={tab.id} fallback={null}>
           <WorkAreaArtifactPane
             scope={scope}
@@ -254,7 +264,6 @@ function focusPanelSelection(panel: RefObject<HTMLElement | null>) {
 }
 
 function WorkAreaTabControls({ state, panel }: { state: PanelState; panel: RefObject<HTMLElement | null> }) {
-  const { t } = useTranslation('inspector')
   const { workArea, dispatchWorkArea } = state
   const [pending, setPending] = useState<WorkAreaCloseAction | null>(null)
   const drafts = pending ? closingWorkAreaEdits(workArea.tabs, pending) : []
@@ -284,20 +293,8 @@ function WorkAreaTabControls({ state, panel }: { state: PanelState; panel: RefOb
         onCloseAll={() => requestClose({ type: 'closeAll' })}
       />
       {pending && drafts.length > 0 && (
-        <ConfirmActionModal
-          slot="work-area-discard-confirm"
-          title={t('Discard unsaved changes?')}
-          description={t('You will lose your edits to the following documents.')}
-          confirmLabel={t('Discard and close')}
-          pendingLabel={t('Saving…')}
-          isPending={drafts.some((tab) => tab.edit === 'saving')}
-          banner={
-            <ul className="flex flex-col gap-1 text-sm wrap-anywhere">
-              {drafts.map((tab) => (
-                <li key={tab.id}>{tab.title}</li>
-              ))}
-            </ul>
-          }
+        <DiscardWorkAreaChanges
+          drafts={drafts}
           onCancel={() => finish(null)}
           onConfirm={() => finish(pending)}
         />

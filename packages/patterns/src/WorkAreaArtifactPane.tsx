@@ -128,12 +128,15 @@ function WorkAreaArtifactTextSection({
 }) {
   const { t } = useTranslation('inspector')
   const { ui, textQuery, text } = s
+  // Returning to an editor should keep focus on the tab that activated it.
+  const [restored, setRestored] = useState(ui.editing)
+  if (restored && !ui.editing) setRestored(false)
   const downloadUrl = safeArtifactDownloadUrl(detail.id, selectedVersion)
 
   if (ui.editBaseVersion !== null && isArtifactEditable(detail) && typeof text === 'string') {
     return (
       <section data-slot="artifact-markdown-section" className="flex flex-col gap-2">
-        <ArtifactEditorBinding s={s} editBaseVersion={ui.editBaseVersion} />
+        <ArtifactEditorBinding s={s} editBaseVersion={ui.editBaseVersion} autoFocus={!restored} />
       </section>
     )
   }
@@ -219,6 +222,12 @@ export default function WorkAreaArtifactPane({
   const { ui, actions } = editor
   const dirty = ui.editing && (ui.draftContent !== ui.editBaseContent || ui.draftTitle !== ui.editBaseTitle)
   const edit = actions.save.isPending ? 'saving' : dirty ? 'unsaved' : undefined
+  // A save can finish after leaving the workspace tab, when no reader is mounted.
+  useEffect(() => {
+    if (ui.editing && isWorkAreaAccessDenied(actions.save.error)) {
+      editor.dispatch({ type: 'switchArtifact', artifactId: ui.artifactId })
+    }
+  }, [ui.editing, actions.save.error, editor.dispatch, ui.artifactId])
   useLayoutEffect(() => {
     if (tab.edit !== edit) dispatch({ type: 'edit', id: tab.id, edit })
   }, [dispatch, tab.id, tab.edit, edit])
@@ -255,6 +264,9 @@ function WorkAreaArtifactBody({
   function closeDrawer() {
     setDrawerOpen(false)
     requestAnimationFrame(() => expand.current?.focus({ preventScroll: true }))
+  }
+  if (isWorkAreaAccessDenied(s.actions.save.error)) {
+    return <Notice error={toArtifactNoticeError(s.actions.save.error)} retry={s.reloadLatest} />
   }
   if (drawerOpen) return <ArtifactDetailModal s={s} close={closeDrawer} />
   const { ui, dispatch, detail, selectedVersion, actions } = s

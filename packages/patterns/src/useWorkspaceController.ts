@@ -30,6 +30,7 @@ import {
   writeStorage,
 } from './desktopMenuCommands'
 import { useWorkspaceLiveSync } from './liveInvalidation'
+import { useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
 import type { useScheduleActions } from './schedule'
 
 export type Drafts = Record<string, Draft>
@@ -115,11 +116,13 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
     setClosed(result.closed)
     setOrder(result.order)
   }
+  const workAreas = useWorkspaceWorkAreas(tabs, active, homeBotView, replace)
   return {
     tabs,
     active,
     recent,
-    replace,
+    workAreas,
+    replace: workAreas.replace,
     settingsSection: plugin ? 'integrations' : search.section,
     settingsWorker:
       search.section === 'workers' && typeof search.worker === 'string' ? search.worker : undefined,
@@ -410,6 +413,7 @@ export function useWorkspaceController({
     workspace,
     ...data,
     ...factory,
+    workAreas: tabState.workAreas,
     inspectPull: active.startsWith('thread:') && tabState.settingsSection === 'pulls',
     shortcuts: preferences.shortcuts,
     active,

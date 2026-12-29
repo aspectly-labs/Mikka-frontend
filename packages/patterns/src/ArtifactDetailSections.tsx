@@ -140,6 +140,7 @@ export function ArtifactMarkdownReader({ content }: { content: string }) {
 }
 
 export function ArtifactMarkdownEditor({
+  autoFocus = true,
   baseTitle,
   baseContent,
   draftTitle,
@@ -153,6 +154,7 @@ export function ArtifactMarkdownEditor({
   onSave,
   onReloadLatest,
 }: {
+  autoFocus?: boolean
   baseTitle: string
   baseContent: string
   draftTitle: string
@@ -191,7 +193,7 @@ export function ArtifactMarkdownEditor({
         </label>
         <Input
           id={titleId}
-          autoFocus
+          autoFocus={autoFocus}
           required
           maxLength={200}
           disabled={saving}

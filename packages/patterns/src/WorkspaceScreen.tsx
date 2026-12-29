@@ -76,19 +76,37 @@ function WorkspaceEnvironments({
   )
 }
 
-export function WorkspaceScreen({
-  scope,
-  account,
-  preferences,
-  drafts,
-  scheduleActions,
-  tabState,
-  ctrl,
-}: ShellWorkspaceProps & {
+type WorkspaceScreenProps = ShellWorkspaceProps & {
   preferences: PersonalPreferencesController
   scheduleActions: ScheduleActions
   tabState: TabState
-}) {
+}
+
+export function WorkspaceScreen(props: WorkspaceScreenProps) {
+  const { scope, account, drafts, ctrl } = props
+  const page = useWorkspacePage(props)
+  return (
+    <>
+      <WorkspaceConversation
+        scope={scope}
+        account={account}
+        drafts={drafts}
+        ctrl={ctrl}
+        visible={page === null}
+      />
+      {page}
+    </>
+  )
+}
+
+function useWorkspacePage({
+  scope,
+  account,
+  preferences,
+  scheduleActions,
+  tabState,
+  ctrl,
+}: WorkspaceScreenProps) {
   const { active } = ctrl
   const entry = useLocation({ select: (location) => location.state.__TSR_key })
   const [lastThread, setLastThread] = useState<{ key: string; snapshot: BlueprintThreadReturn }>()
@@ -192,5 +210,5 @@ export function WorkspaceScreen({
         />
       </Suspense>
     )
-  return <WorkspaceConversation scope={scope} account={account} drafts={drafts} ctrl={ctrl} />
+  return null
 }
