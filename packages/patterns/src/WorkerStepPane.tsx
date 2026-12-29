@@ -2,7 +2,7 @@ import { Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Detail } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import { CircleAlert, CircleCheck, ExternalLink, FileText, GitPullRequest, Wrench, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, ExternalLink, FileText, Wrench, X } from 'lucide-react'
 import { Notice } from './controls'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { WorkerRoleBadge } from './WorkerTimeline'
@@ -76,7 +76,7 @@ function StepArtifactsChips({
               data-variant="outline"
               className="btn border text-xs"
             >
-              <GitPullRequest aria-hidden="true" />
+              <AgentBrandMark brand="github" />
               <span className="truncate">{pr.title}</span>
               <ExternalLink aria-hidden="true" />
             </a>

@@ -38,8 +38,12 @@
   .provider-mark[data-size='md'] {
     @apply size-5;
   }
-  .dark .provider-mark[data-monochrome] {
+  .dark .provider-mark[data-monochrome],
+  .btn[data-variant='primary'] .provider-mark[data-monochrome] {
     filter: invert(1);
+  }
+  .dark .btn[data-variant='primary'] .provider-mark[data-monochrome] {
+    filter: none;
   }
   .btn[data-variant='send'] {
     @apply size-9 p-0 bg-status-working text-background hover:opacity-80;
@@ -3307,6 +3311,6 @@
     opacity: 1;
   }
   25% {
-    opacity: 0.26;
+    opacity: 0.55;
   }
 }

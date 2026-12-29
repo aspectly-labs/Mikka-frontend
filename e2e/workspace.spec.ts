@@ -6035,7 +6035,7 @@ test.describe('Inbox decisions', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/?view=inbox')
     await page.locator('[data-slot="inbox-list-pane"]').getByText(item.title).click()
-    await expect(detail.getByRole('link', { name: 'Review and merge PR' })).toBeVisible()
+    await expect(detail.getByRole('link', { name: 'Review on GitHub' })).toBeVisible()
     await detail.getByRole('button', { name: 'Show thread panel' }).click()
     const panel = page.getByRole('dialog').locator('[data-slot="inbox-thread-panel"]')
     await panel.getByRole('button', { name: 'original.md', exact: true }).click()
@@ -6227,6 +6227,50 @@ test.describe('Inbox decisions', () => {
     await expect(approve).toBeEnabled()
     await expect(detail.locator('[data-slot="inbox-confirmation"]')).toHaveCount(0)
     await expect(detail.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('an unchanged plan reopens after a successful read and needs a fresh approval click', async ({
+    page,
+  }) => {
+    const plan = task('09', 'Revalidated plan')
+    const detail = await setup(page, [plan])
+    const keys: string[] = []
+    let release: () => void
+    const ready = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/mikka/api/factory/tasks/' + plan.factoryTaskId + '/flow', async (route) => {
+      if (route.request().method() === 'GET') {
+        if (keys.length) await ready
+        return route.fallback()
+      }
+      keys.push(route.request().headers()['idempotency-key'])
+      return route.fulfill({
+        status: 409,
+        headers: { 'X-Request-Id': 'req_conflict' },
+        json: { error: 'factoryStale' },
+      })
+    })
+    await page.goto('/?view=inbox')
+    const approve = detail.getByRole('button', { name: 'Approve plan' })
+    await approve.click()
+    const alert = detail.getByRole('alert')
+    await expect(alert).toContainText('req_conflict')
+    const read = page.waitForRequest(
+      (request) => request.method() === 'GET' && request.url().includes(plan.factoryTaskId + '/flow'),
+    )
+    await alert.getByRole('button', { name: 'Retry' }).click()
+    await read
+    await expect(approve).toBeDisabled()
+    release!()
+    await expect(approve).toBeEnabled()
+    await expect(alert).toHaveCount(0)
+    expect(keys).toHaveLength(1)
+    await approve.click()
+    await expect.poll(() => keys.length).toBe(2)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).not.toBe(keys[0])
+    await expect(detail.locator('[data-slot="inbox-confirmation"]')).toHaveCount(0)
   })
 
   test('a conflict recovers by reading the current handoff, never by replaying a withdrawn plan', async ({

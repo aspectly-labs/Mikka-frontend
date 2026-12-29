@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   ApiError,
@@ -10,6 +10,7 @@ import {
 import { Button } from '@mikka/ui'
 import { ExternalLink } from 'lucide-react'
 import { Notice, useIntentKey } from './controls'
+import { AgentBrandMark } from './ProviderMark'
 import { DecisionCard, toDecisionPrompt } from './DecisionCard'
 import {
   currentFactoryQuestions,
@@ -34,6 +35,42 @@ export function decisionNeedsRefresh(error: unknown) {
   )
 }
 
+// A stale decision can be retried only by reading it again. Use each mounted
+// query's own reader, and never interpret an offline/paused refetch as a receipt.
+function useDecisionRefresh(scope: string) {
+  const client = useQueryClient()
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async ({
+      taskId,
+      evidence,
+    }: {
+      taskId: string
+      evidence?: readonly ['factoryApproval' | 'factoryQuestions', number]
+    }) => {
+      const keys: (string | number)[][] = [[scope, 'factoryFlow', taskId]]
+      if (evidence) keys.push([scope, evidence[0], taskId, evidence[1]])
+      const reads = keys.map((queryKey) => {
+        const query = client.getQueryCache().find({ queryKey, exact: true, type: 'active' })
+        return { query, queryKey, before: query?.state.dataUpdateCount ?? 0 }
+      })
+      await Promise.all([
+        client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
+        ...reads.map(({ queryKey }) =>
+          client.refetchQueries({ queryKey, exact: true, type: 'active' }, { throwOnError: true }),
+        ),
+      ])
+      return reads.every(
+        ({ query, before }) =>
+          query?.isActive() &&
+          query.state.status === 'success' &&
+          query.state.dataUpdateCount > before &&
+          query.state.fetchStatus === 'idle',
+      )
+    },
+  })
+}
+
 type ReviewProps = {
   decision: DecisionScope
   handoff: ReviewHandoff
@@ -49,7 +86,7 @@ type ReviewButtonProps = Omit<ReviewProps, 'handoff'> &
   )
 
 function ReviewButton({
-  decision: { intents, mutationKey },
+  decision: { scope, intents, mutationKey },
   handoff,
   busy,
   compact,
@@ -59,6 +96,7 @@ function ReviewButton({
   const { t } = useTranslation('factory')
   const { taskId, issueId, revision } = handoff
   const intent = JSON.stringify(binding ? ['accept', binding] : ['approve_spec', taskId, revision])
+  const reload = useDecisionRefresh(scope)
   const review = useMutation({
     mutationKey,
     networkMode: 'always',
@@ -104,6 +142,20 @@ function ReviewButton({
       </span>
     )
   const refresh = decisionNeedsRefresh(review.error)
+  const retry = () => {
+    if (!refresh) return review.mutate()
+    if (!reload.isPending)
+      reload.mutate(
+        { taskId, evidence: binding ? ['factoryApproval', revision] : undefined },
+        {
+          onSuccess: (valid) => {
+            if (!valid) return
+            intents.clear(intent)
+            review.reset()
+          },
+        },
+      )
+  }
   return (
     <>
       {!compact && (
@@ -127,7 +179,7 @@ function ReviewButton({
             ? t('Approving…')
             : t('Approve plan')}
       </Button>
-      <Notice error={review.error} retry={refresh ? () => void onReviewed(taskId) : () => review.mutate()} />
+      <Notice error={reload.error ?? review.error} retry={reload.isPending ? undefined : retry} />
     </>
   )
 }
@@ -202,16 +254,18 @@ export function FactoryReviewControl({ decision, handoff, busy, compact, onRevie
       data-variant="primary"
       className="btn text-xs"
     >
-      {handoff.draft ? t('Review PR') : t('Review and merge PR')}
+      <AgentBrandMark brand="github" />
+      {handoff.draft ? t('Review draft on GitHub') : t('Review on GitHub')}
       <ExternalLink aria-hidden="true" />
     </a>
   )
 }
 
 export function useFactoryAnswer(
-  { intents, mutationKey }: DecisionScope,
+  { scope, intents, mutationKey }: DecisionScope,
   onAnswered: (text: string) => Promise<void> | void,
 ) {
+  const reload = useDecisionRefresh(scope)
   const answer = useMutation({
     mutationKey,
     networkMode: 'always',
@@ -245,14 +299,27 @@ export function useFactoryAnswer(
     if (answer.variables && answer.variables.intent !== intent) edit()
     answer.mutate({ question, text, intent })
   }
+  const retry = () => {
+    if (!answer.variables || reload.isPending) return
+    if (!refresh) return answer.mutate(answer.variables)
+    const { taskId, revision } = answer.variables.question.reference.binding
+    reload.mutate(
+      { taskId, evidence: ['factoryQuestions', revision] },
+      {
+        onSuccess: (valid) => {
+          if (valid) edit()
+        },
+      },
+    )
+  }
   return {
     edit,
     send,
     pending: answer.isPending,
     stale: refresh,
     sent: answer.isSuccess,
-    error: answer.error,
-    retry: answer.variables && !refresh ? () => answer.mutate(answer.variables!) : undefined,
+    error: reload.error ?? answer.error,
+    retry,
   }
 }
 

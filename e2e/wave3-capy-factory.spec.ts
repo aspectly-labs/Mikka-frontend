@@ -715,7 +715,7 @@ async function mockWave3Workspace(
               threadId: THREAD_ID,
               latestRunId: RUN_ID,
               continuation: null,
-              detail: { name: '实现 Capy 检查器与 Warp Factory', agentName: 'Codex' },
+              detail: { name: '实现 Capy 检查器与 Warp Factory', agentName: 'Codex', harness: 'codex' },
               ...threadAccess,
               status: threadStatus,
               stopping: false,
@@ -1533,7 +1533,7 @@ test('a PR handoff without an approval binding cannot reuse cached deliverable e
   flowState.pullRequest = { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42', state: 'open' }
   flowState.revision = 6
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
-  await expect(card.getByRole('link', { name: '查看 PR 并合并' })).toBeVisible()
+  await expect(card.getByRole('link', { name: '在 GitHub 审阅' })).toBeVisible()
   await expect(card.getByRole('button', { name: '确认验收' })).toHaveCount(0)
   expect(getApprovalEvidenceRequests()).toBeGreaterThan(0)
 })
@@ -1958,6 +1958,9 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
   await expect(pane.locator('[data-slot="worker-step-artifacts"]')).toContainText('实现方案文档')
   const prLink = pane.locator('[data-slot="worker-step-pulls"] a')
   await expect(prLink).toHaveCount(1)
+  await expect(prLink.locator('img[data-provider="github"]')).toBeVisible()
+  await expect(page.locator('[data-slot="message-turn"] img[data-provider="codex"]').first()).toBeVisible()
+  await expect(pane.locator('img[data-provider="claude_code"]')).toBeVisible()
   await expect(prLink).toHaveClass(/\bborder\b/)
   await expect(prLink).toHaveAttribute('href', 'https://github.com/aspectly-labs/Mikka-frontend/pull/64')
   await expect(pane).not.toContainText('Spoofed PR')
@@ -2069,6 +2072,42 @@ test('Bot Chat opens authorized dispatches after a reply and suppresses unlinked
   await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
   await expect(page.locator('[data-slot="bot-dispatched-work"]')).toHaveCount(0)
   errors.assertClean()
+})
+
+test('a stale question needs a fresh read and an explicit answer even if its revision stays the same', async ({
+  page,
+}) => {
+  const { pendingQuestion } = await mockWave3Workspace(page, { initialFlowMode: 'question' })
+  const posts: string[] = []
+  await page.route('**/mikka/api/factory/questions/' + pendingQuestion.questionId, (route) => {
+    posts.push(route.request().headers()['idempotency-key'])
+    return route.fulfill({
+      status: 409,
+      headers: { 'X-Request-Id': 'req_retry_question' },
+      json: { error: 'factoryStale' },
+    })
+  })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const card = page.locator('[data-slot="decision-card"]')
+  const input = card.getByRole('textbox')
+  await input.fill('保留原来的草稿')
+  await input.press('Enter')
+  const alert = page.getByRole('alert').filter({ hasText: 'req_retry_question' })
+  await expect(alert).toBeVisible()
+  await expect(input).toBeDisabled()
+  const recheck = page.waitForRequest(
+    (req) => req.method() === 'GET' && req.url().includes('/factory/questions?'),
+  )
+  await alert.getByRole('button', { name: '重试' }).click()
+  await recheck
+  await expect(input).toBeEnabled()
+  await expect(input).toHaveValue('保留原来的草稿')
+  await expect(alert).toHaveCount(0)
+  expect(posts).toHaveLength(1)
+  await input.press('Enter')
+  await expect.poll(() => posts.length).toBe(2)
+  expect(posts[0]).toBeTruthy()
+  expect(posts[1]).not.toBe(posts[0])
 })
 
 test('Thread multi-select uses the declared order and waits for an explicit submit', async ({ page }) => {
