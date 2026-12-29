@@ -191,9 +191,55 @@
 .factory-rail [aria-pressed='true'] [data-slot='factory-avatar'] {
   @apply bg-primary text-primary-foreground border-transparent;
 }
+.directory-filters .btn {
+  @apply gap-1.5 rounded-full bg-muted/50 px-2.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground;
+}
+.directory-filters .btn[aria-pressed='true'] {
+  @apply bg-primary text-primary-foreground hover:bg-primary/80;
+}
+.directory-factory-pill {
+  @apply inline-flex shrink-0 items-stretch overflow-hidden rounded-full bg-background text-xs font-medium text-primary-foreground;
+}
+.directory-factory-pill > :first-child {
+  @apply inline-flex items-center bg-primary px-2.5 py-1;
+}
+.directory-factory-pill > :last-child {
+  @apply inline-flex min-w-0 items-center gap-1 bg-primary/80 px-2.5 py-1;
+}
+.directory-factory-pill .btn[data-variant='icon'] {
+  @apply bg-transparent text-primary-foreground hover:bg-primary hover:text-primary-foreground;
+}
+.directory-row {
+  @apply hover:bg-muted/50;
+}
+.directory-row .btn[data-variant='row'] {
+  @apply px-0 hover:bg-transparent;
+}
+.directory-status {
+  @apply size-6 bg-muted text-muted-foreground;
+}
+.directory-status[data-state='working'] {
+  @apply bg-status-working/10 text-status-working;
+}
+.directory-status[data-state='working'] svg {
+  @apply animate-spin;
+}
+.directory-status[data-state='needs_you'] {
+  @apply bg-status-attention/10 text-status-attention;
+}
+.directory-status[data-state='done'] {
+  @apply bg-diff-add-bg text-diff-add-fg;
+}
+.directory-status[data-state='blocked'] {
+  @apply bg-diff-remove-bg text-diff-remove-fg;
+}
 .workspace-tabs svg.lucide,
 .workspace-nav svg.lucide {
   @apply size-4;
+}
+.directory-filters svg.lucide,
+.directory-row svg.lucide {
+  @apply size-3.5;
 }
 @media (pointer: fine) {
   [data-launch] .btn {
@@ -206,11 +252,23 @@
     @apply min-h-8 gap-2 rounded-md;
     font-size: 0.8125rem;
   }
-  .workspace-nav .btn[data-variant='icon'] {
+  .directory-filters .btn {
+    @apply min-h-7;
+  }
+  .directory-factory-pill > * {
+    @apply min-h-7 py-0.5;
+  }
+  .directory-factory-pill .btn[data-variant='icon'] {
+    @apply size-5 min-h-0;
+  }
+  :is(.workspace-nav, .directory-filters, .directory-row) .btn[data-variant='icon'] {
     @apply size-7 min-h-7;
   }
   .nav-row:not(:hover):not(:focus-within) .nav-row-more:not(:has([aria-expanded='true'])) {
     @apply w-0 overflow-hidden opacity-0 pointer-events-none;
+  }
+  .directory-row:not(:hover):not(:focus-within) .directory-row-more:not(:has([aria-expanded='true'])) {
+    @apply opacity-0;
   }
 }
 .workspace-tabs .btn {

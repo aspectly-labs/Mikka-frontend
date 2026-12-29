@@ -1,15 +1,27 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Bot } from '@mikka/client'
-import { Button, Input, Picker, SegmentedControl } from '@mikka/ui'
-import { Bot as BotIcon, ChevronDown, Plus } from 'lucide-react'
+import type { Bot, UserWorkStatus } from '@mikka/client'
+import { Button, Input } from '@mikka/ui'
+import { GitPullRequest, Plus, X } from 'lucide-react'
 import { DirectoryRow } from './DirectoryRow'
 import { pullStateLabels, workStatusLabels } from './SidebarHeader'
 import { useDirectoryMutation } from './NavigationSidebar'
 import { Notice, useDirectory, useViewLink, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
 
-type DirectoryTab = 'all' | 'pulls'
+type StatusFilter = 'all' | UserWorkStatus
+type PullState = keyof ReturnType<typeof pullStateLabels>
+type PullFilter = 'linked' | PullState
+
+const STATUS_PILLS: readonly UserWorkStatus[] = [
+  'working',
+  'needs_you',
+  'waiting',
+  'done',
+  'blocked',
+  'archived',
+]
+const PULL_STATE_PILLS: readonly PullState[] = ['open', 'draft', 'merged', 'closed']
 
 function useActivityTime() {
   const { t, i18n } = useTranslation('shell')
@@ -40,118 +52,158 @@ function useActivityTime() {
             ? format.hours.format(Math.floor(minutes / 60))
             : format.day.format(date)
     return (
-      <time className="shrink-0 text-xs text-muted-foreground" dateTime={at} title={format.full.format(date)}>
+      <time
+        className="w-14 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
+        dateTime={at}
+        title={format.full.format(date)}
+      >
         {label}
       </time>
     )
   }
 }
 
-function DirectoryToolbar({
-  tab,
-  search,
-  filter,
-  options,
+function DirectoryFilterBar({
+  statusFilter,
+  pullsOnly,
+  pullFilter,
+  hasActiveFilter,
   activeFactory,
+  onSelectAll,
+  onToggleStatus,
+  onTogglePulls,
+  onTogglePullState,
+  onClearAllFilters,
+  onClearFactory,
+}: {
+  statusFilter: StatusFilter
+  pullsOnly: boolean
+  pullFilter: PullFilter
+  hasActiveFilter: boolean
+  activeFactory?: Bot
+  onSelectAll: () => void
+  onToggleStatus: (status: UserWorkStatus) => void
+  onTogglePulls: () => void
+  onTogglePullState: (state: PullState) => void
+  onClearAllFilters: () => void
+  onClearFactory?: () => void
+}) {
+  const { t } = useTranslation('shell')
+  const statusLabels = workStatusLabels()
+  const pullLabels = pullStateLabels()
+  return (
+    <div
+      role="toolbar"
+      aria-label={t('Filter by status')}
+      data-slot="directory-filters"
+      className="directory-filters flex flex-wrap items-center gap-1.5"
+    >
+      {hasActiveFilter && (
+        <Button variant="icon" aria-label={t('Clear')} title={t('Clear')} onClick={onClearAllFilters}>
+          <X aria-hidden="true" />
+        </Button>
+      )}
+      {activeFactory && (
+        <span data-slot="directory-factory-pill" className="directory-factory-pill">
+          <span>{t('Threads')}</span>
+          <span>
+            <span data-slot="directory-factory-scope" className="truncate">
+              {activeFactory.name}
+            </span>
+            {onClearFactory && (
+              <Button
+                variant="icon"
+                aria-label={t('All factories')}
+                title={t('All factories')}
+                onClick={onClearFactory}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            )}
+          </span>
+        </span>
+      )}
+      <Button aria-pressed={statusFilter === 'all' && !pullsOnly} onClick={onSelectAll}>
+        {t('All')}
+      </Button>
+      {STATUS_PILLS.map((status) => (
+        <Button key={status} aria-pressed={statusFilter === status} onClick={() => onToggleStatus(status)}>
+          {statusLabels[status]}
+        </Button>
+      ))}
+      <Button aria-pressed={pullsOnly} onClick={onTogglePulls}>
+        <GitPullRequest aria-hidden="true" />
+        {t('Pull requests')}
+      </Button>
+      {pullsOnly && (
+        <div role="group" aria-label={t('Pull requests')} className="flex flex-wrap items-center gap-1.5">
+          {PULL_STATE_PILLS.map((state) => (
+            <Button key={state} aria-pressed={pullFilter === state} onClick={() => onTogglePullState(state)}>
+              {pullLabels[state]}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DirectoryHeader({
+  pullsOnly,
+  search,
   searchWrapRef,
   countText,
   statusText,
   statusFailed,
-  onTab,
   onSearch,
-  onFilter,
-  onClearFactory,
   onNewThread,
 }: {
-  tab: DirectoryTab
+  pullsOnly: boolean
   search: string
-  filter: string
-  options: Record<string, string>
-  activeFactory?: Bot
   searchWrapRef: RefObject<HTMLDivElement | null>
   countText: string
   statusText: string
   statusFailed: boolean
-  onTab: (next: DirectoryTab) => void
   onSearch: (next: string) => void
-  onFilter: (next: string) => void
-  onClearFactory?: () => void
   onNewThread: () => void
 }) {
   const { t } = useTranslation('shell')
-  const showingPulls = tab === 'pulls'
-  const searchLabel = showingPulls ? t('Search pull requests') : t('Search threads')
+  const searchLabel = pullsOnly ? t('Search pull requests') : t('Search threads')
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold">{t('Threads')}</h1>
-          {activeFactory && (
-            <span
-              data-slot="directory-factory-scope"
-              className="inline-flex items-center gap-1.5 rounded-md border bg-muted px-2 py-0.5 text-xs text-foreground"
-            >
-              <BotIcon aria-hidden="true" />
-              <span className="truncate">{activeFactory.name}</span>
-            </span>
-          )}
-          {activeFactory && onClearFactory && (
-            <Button variant="outline" onClick={onClearFactory}>
-              {t('All factories')}
-            </Button>
-          )}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <h1 className="text-lg font-semibold">{t('Threads')}</h1>
+        {countText && (
+          <span data-slot="directory-count" className="text-xs tabular-nums text-muted-foreground">
+            {countText}
+          </span>
+        )}
+        <span
+          role="status"
+          data-slot="directory-status"
+          data-failed={statusFailed ? '' : undefined}
+          className="text-xs text-muted-foreground data-failed:text-destructive"
+        >
+          {statusText}
+        </span>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div ref={searchWrapRef} className="w-60 max-w-full">
+          <Input
+            aria-label={searchLabel}
+            placeholder={searchLabel}
+            type="search"
+            maxLength={120}
+            value={search}
+            onChange={(e) => onSearch(e.currentTarget.value)}
+          />
         </div>
         <Button variant="outline" onClick={onNewThread}>
           <Plus aria-hidden="true" />
           {t('New thread')}
         </Button>
       </div>
-      <div className="flex flex-col gap-2">
-        <div className="max-w-full overflow-x-auto">
-          <SegmentedControl
-            label={t('Thread view')}
-            value={tab}
-            onValueChange={(next) => onTab(next as DirectoryTab)}
-            options={[
-              { value: 'all', label: t('All') },
-              { value: 'pulls', label: t('Pull requests') },
-            ]}
-          />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <div ref={searchWrapRef} className="flex-1 basis-32">
-            <Input
-              aria-label={searchLabel}
-              placeholder={searchLabel}
-              type="search"
-              maxLength={120}
-              value={search}
-              onChange={(e) => onSearch(e.currentTarget.value)}
-            />
-          </div>
-          <Picker
-            label={t('Filter by status')}
-            value={filter}
-            change={onFilter}
-            items={Object.entries(options).map(([id, label]) => ({ id, label }))}
-          >
-            <span className="truncate">{options[filter]}</span>
-            <ChevronDown aria-hidden="true" />
-          </Picker>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span data-slot="directory-count">{countText}</span>
-          <span
-            role="status"
-            data-slot="directory-status"
-            data-failed={statusFailed ? '' : undefined}
-            className="text-xs text-muted-foreground data-failed:text-destructive"
-          >
-            {statusText}
-          </span>
-        </div>
-      </div>
-    </>
+    </div>
   )
 }
 
@@ -168,47 +220,65 @@ type DirectoryProps = {
   onNewThread?: () => void
 }
 
-function useDirectoryTabState(pulls: boolean, activeFactory?: Bot) {
-  const { t } = useTranslation('shell')
-  const [tab, setTab] = useState<DirectoryTab>(pulls ? 'pulls' : 'all')
+function useDirectoryFilterState(pulls: boolean, activeFactory?: Bot) {
+  const [pullsOnly, setPullsOnly] = useState(pulls)
   const [prevPulls, setPrevPulls] = useState(pulls)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [pullFilter, setPullFilter] = useState<PullFilter>('linked')
   if (pulls !== prevPulls) {
     setPrevPulls(pulls)
-    setTab(pulls ? 'pulls' : 'all')
+    setPullsOnly(pulls)
+    if (!pulls) setPullFilter('linked')
   }
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [pullFilter, setPullFilter] = useState('linked')
-  const showingPulls = tab === 'pulls'
-  const defaultFilter = showingPulls ? 'linked' : 'all'
-  const filter = showingPulls ? pullFilter : statusFilter
-  const setFilter = showingPulls ? setPullFilter : setStatusFilter
-  const options: Record<string, string> = showingPulls
-    ? { linked: t('All pull requests'), ...pullStateLabels() }
-    : { all: t('All statuses'), ...workStatusLabels() }
+
   const filters = {
     search: search.trim(),
-    ...(showingPulls
-      ? { state: 'all', pullState: filter }
-      : { ...(filter === 'archived' ? { workStatus: 'archived' as const } : {}), pullState: 'all' }),
+    ...(statusFilter === 'archived' ? { workStatus: 'archived' as const } : {}),
+    ...(pullsOnly ? { state: 'all', pullState: pullFilter } : { pullState: 'all' }),
     ...(activeFactory ? { botId: activeFactory.id } : {}),
   }
-  const clearFilters = () => {
+
+  const clearAllFilters = () => {
     setSearch('')
-    setFilter(defaultFilter)
+    setStatusFilter('all')
+    setPullsOnly(false)
+    setPullFilter('linked')
   }
+
+  const clearEmptyFilters = () => {
+    if (pullsOnly && (pullFilter !== 'linked' || Boolean(search.trim()) || statusFilter !== 'all')) {
+      setSearch('')
+      setStatusFilter('all')
+      setPullFilter('linked')
+      return
+    }
+    clearAllFilters()
+  }
+
   return {
-    tab,
-    setTab,
-    showingPulls,
     search,
     setSearch,
-    filter,
-    setFilter,
-    options,
+    statusFilter,
+    pullsOnly,
+    pullFilter,
     filters,
-    hasActiveFilter: Boolean(search.trim()) || filter !== defaultFilter,
-    clearFilters,
+    hasActiveFilter: Boolean(search.trim()) || statusFilter !== 'all' || pullsOnly,
+    selectAll: () => {
+      setStatusFilter('all')
+      setPullsOnly(false)
+      setPullFilter('linked')
+    },
+    toggleStatus: (status: UserWorkStatus) => setStatusFilter((prev) => (prev === status ? 'all' : status)),
+    togglePulls: () => {
+      setPullsOnly((prev) => {
+        if (prev) setPullFilter('linked')
+        return !prev
+      })
+    },
+    togglePullState: (state: PullState) => setPullFilter((prev) => (prev === state ? 'linked' : state)),
+    clearAllFilters,
+    clearEmptyFilters,
   }
 }
 
@@ -229,7 +299,7 @@ export function Directory({
   const time = useActivityTime()
   const searchWrapRef = useRef<HTMLDivElement>(null)
   const { statusText, state, announce, copy } = useCopyFeedback('link')
-  const view = useDirectoryTabState(pulls, activeFactory)
+  const view = useDirectoryFilterState(pulls, activeFactory)
 
   useEffect(() => {
     if (!focusSearchSeq) return
@@ -240,9 +310,7 @@ export function Directory({
   const organize = useDirectoryMutation(scope, announce)
   const { query: list, rows } = useDirectory(scope, view.filters, ready)
   const visibleRows =
-    !view.showingPulls && view.filter !== 'all'
-      ? rows.filter((item) => item.workStatus === view.filter)
-      : rows
+    view.statusFilter !== 'all' ? rows.filter((item) => item.workStatus === view.statusFilter) : rows
   const botNames = useMemo(() => new Map(bots?.map((b) => [b.id, b.name])), [bots])
 
   return (
@@ -253,22 +321,29 @@ export function Directory({
       aria-label={t('Threads')}
       className="capy-scroll h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4 sm:p-6">
-        <DirectoryToolbar
-          tab={view.tab}
+      <div className="flex flex-col gap-3 px-6 pt-5 pb-4">
+        <DirectoryHeader
+          pullsOnly={view.pullsOnly}
           search={view.search}
-          filter={view.filter}
-          options={view.options}
-          activeFactory={activeFactory}
           searchWrapRef={searchWrapRef}
           countText={list.isSuccess ? t('Showing {{count, number}}', { count: visibleRows.length }) : ''}
           statusText={statusText}
           statusFailed={state === 'failed'}
-          onTab={view.setTab}
           onSearch={view.setSearch}
-          onFilter={view.setFilter}
-          onClearFactory={onClearFactory}
           onNewThread={onNewThread ?? (() => void open('new'))}
+        />
+        <DirectoryFilterBar
+          statusFilter={view.statusFilter}
+          pullsOnly={view.pullsOnly}
+          pullFilter={view.pullFilter}
+          hasActiveFilter={view.hasActiveFilter}
+          activeFactory={activeFactory}
+          onSelectAll={view.selectAll}
+          onToggleStatus={view.toggleStatus}
+          onTogglePulls={view.togglePulls}
+          onTogglePullState={view.togglePullState}
+          onClearAllFilters={view.clearAllFilters}
+          onClearFactory={onClearFactory}
         />
         <Notice error={organize.error} />
         <Notice error={list.error} retry={list.refetch} />
@@ -276,23 +351,23 @@ export function Directory({
         {list.isSuccess && !visibleRows.length && !list.hasNextPage && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3">
             <p className="text-muted-foreground">
-              {view.showingPulls ? t('No linked pull requests') : t('No threads found')}
+              {view.pullsOnly ? t('No linked pull requests') : t('No threads found')}
             </p>
             {view.hasActiveFilter && (
-              <Button variant="outline" onClick={view.clearFilters}>
+              <Button variant="outline" onClick={view.clearEmptyFilters}>
                 {t('Clear filters')}
               </Button>
             )}
           </div>
         )}
         {visibleRows.length > 0 && (
-          <div className="flex flex-col gap-2">
+          <div className="divide-y divide-border border-t border-b">
             {visibleRows.map((item) => (
               <DirectoryRow
                 key={item.directoryId}
                 item={item}
-                pulls={view.showingPulls}
-                filter={view.filter}
+                pulls={view.pullsOnly}
+                pullFilter={view.pullFilter}
                 botName={!activeFactory && item.botId ? botNames.get(item.botId) : undefined}
                 time={time}
                 open={open}
@@ -303,9 +378,11 @@ export function Directory({
           </div>
         )}
         {list.hasNextPage && (
-          <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-            {t('Load more')}
-          </Button>
+          <div>
+            <Button variant="outline" disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
+              {t('Load more')}
+            </Button>
+          </div>
         )}
       </div>
     </div>

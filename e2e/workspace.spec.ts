@@ -1933,7 +1933,9 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
   await side.getByText('工具').click()
   await button(page, '打开PR').click()
   await expect(page.getByRole('heading', { name: '线程' })).toBeVisible()
-  await expect(page.getByRole('radio', { name: 'PR', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await expect(
+    page.locator('[data-slot="directory"]').getByRole('button', { name: 'PR', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
   await side.getByRole('button', { name: 'PR', exact: true }).press('Delete')
   await expect(editor.last()).toHaveValue('旁边的草稿')
   await expect(editor.first()).toHaveValue('主对话草稿')
@@ -2026,7 +2028,9 @@ test('a merged side tab closes to the first survivor in the latest order', async
   await side.getByText('工具').click()
   await button(page, '打开PR').click()
   await expect(page.getByRole('heading', { name: '线程' })).toBeVisible()
-  await expect(page.getByRole('radio', { name: 'PR', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await expect(
+    page.locator('[data-slot="directory"]').getByRole('button', { name: 'PR', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
   await page.setViewportSize({ width: 767, height: 820 })
   const merged = page.getByRole('navigation', { name: '线程标签' })
   const order = () =>
@@ -2096,7 +2100,9 @@ test('a PR row in the Bot overview opens the full thread view with merge control
   const side = page.getByRole('navigation', { name: '侧栏标签' })
   await expect(side.getByRole('button', { name: 'PR', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '线程', exact: true })).toBeVisible()
-  await expect(page.getByRole('radio', { name: 'PR', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await expect(
+    page.locator('[data-slot="directory"]').getByRole('button', { name: 'PR', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
   expect(new URL(page.url()).searchParams.get('view')).not.toBe('pulls')
   await side.getByRole('button', { name: '工具', exact: true }).click()
   await context.getByRole('button', { name: '修订草稿' }).click()
@@ -4872,7 +4878,9 @@ test.describe('Workspace shell', () => {
       await expect(draft).toHaveValue(name)
     }
     await page.goto('/?view=threads')
-    await expect(page.locator('[data-slot="directory"]').getByText('All statuses')).toBeVisible()
+    await expect(
+      page.locator('[data-slot="directory"]').getByRole('button', { name: 'All', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true')
   })
 
   test('the narrow navigation drawer keeps rail, search threads, and page commands usable', async ({
@@ -5200,7 +5208,7 @@ test.describe('Workspace shell', () => {
     await button(page, 'Clear').click()
     await expect(nav.getByRole('heading', { name: 'Pinned' })).toBeVisible()
 
-    // 6. Dedicated rich bilingual Threads page with All | Pull requests SegmentedControl tab (zero redundant row badge when Factory-scoped, V2-B4 non-sticky focus)
+    // 6. Warp-style Threads page with horizontal quick-filter pills, joined Factory scope pill, and inline PR pills (V2-B4 non-sticky focus)
     await nav.getByRole('button', { name: 'Search threads', exact: true }).click()
     const directory = page.locator('[data-slot="directory"]')
     await expect(directory.getByRole('heading', { level: 1, name: 'Threads', exact: true })).toBeVisible()
@@ -5210,37 +5218,41 @@ test.describe('Workspace shell', () => {
     await expect(directory.locator('[data-slot="directory-bot-badge"]')).toHaveCount(0)
     await expect(directory.locator('time').first()).toBeVisible()
     await expect(directory.getByRole('button', { name: 'New thread', exact: true })).toBeVisible()
-    const allTab = directory.getByRole('radio', { name: 'All', exact: true })
-    const pullsTab = directory.getByRole('radio', { name: 'Pull requests', exact: true })
-    await expect(allTab).toHaveAttribute('aria-checked', 'true')
-    await expect(pullsTab).toHaveAttribute('aria-checked', 'false')
+    const allPill = directory.getByRole('button', { name: 'All', exact: true })
+    const needsYouPill = directory.getByRole('button', { name: 'Needs you', exact: true })
+    const pullsPill = directory.getByRole('button', { name: 'Pull requests', exact: true })
+    await expect(allPill).toHaveAttribute('aria-pressed', 'true')
+    await expect(pullsPill).toHaveAttribute('aria-pressed', 'false')
 
-    await directory.getByLabel('Filter by status', { exact: true }).click()
-    await page.getByRole('option', { name: 'Needs you', exact: true }).click()
+    await needsYouPill.click()
+    await expect(needsYouPill).toHaveAttribute('aria-pressed', 'true')
+    await expect(allPill).toHaveAttribute('aria-pressed', 'false')
     await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 1')
     await expect(directory.locator('[data-slot="thread-status-badge"]')).toHaveText('Needs you')
+    await expect(directory.getByRole('button', { name: 'Clear', exact: true })).toBeVisible()
 
-    // Switch to Pull requests tab inside Threads: filters PRs, preserves Factory scope, spawns zero extra workspace tab
-    await pullsTab.click()
-    await expect(pullsTab).toHaveAttribute('aria-checked', 'true')
+    // Reset via toolbar Clear [x] button, then toggle Pull requests pill: filters PRs, reveals PR state sub-pills, preserves Factory scope, spawns zero extra workspace tab
+    await directory.getByRole('button', { name: 'Clear', exact: true }).click()
+    await expect(allPill).toHaveAttribute('aria-pressed', 'true')
+    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 3')
+
+    await pullsPill.click()
+    await expect(pullsPill).toHaveAttribute('aria-pressed', 'true')
     await expect(directory.locator('[data-slot="directory-factory-scope"]')).toHaveText('发布检查 Bot')
     await expect(workspaceTabs.getByRole('button', { name: 'Pull requests', exact: true })).toHaveCount(0)
     await expect(directory.getByRole('searchbox', { name: 'Search pull requests' })).toBeVisible()
     await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 1')
-    await expect(directory.getByRole('link', { name: /Flat factory sidebar/ })).toBeVisible()
+    await expect(directory.getByRole('link', { name: /PR #65.*Flat factory sidebar/ })).toBeVisible()
     await expect(directory.locator('[data-slot="pull-state-badge"]')).toHaveText('Open')
-    await directory.getByLabel('Filter by status', { exact: true }).click()
-    await page.getByRole('option', { name: 'Merged', exact: true }).click()
+    await directory.getByRole('button', { name: 'Merged', exact: true }).click()
     await expect(directory.getByText('No linked pull requests')).toBeVisible()
     await directory.getByRole('button', { name: 'Clear filters', exact: true }).click()
-    await expect(directory.getByRole('link', { name: /Flat factory sidebar/ })).toBeVisible()
+    await expect(directory.getByRole('link', { name: /PR #65.*Flat factory sidebar/ })).toBeVisible()
 
-    // Switch back to All tab: preserves prior Needs you status filter smoothly
-    await allTab.click()
-    await expect(allTab).toHaveAttribute('aria-checked', 'true')
-    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 1')
-    await directory.getByLabel('Filter by status', { exact: true }).click()
-    await page.getByRole('option', { name: 'All statuses', exact: true }).click()
+    // Clicking All pill returns cleanly to all 3 threads
+    await allPill.click()
+    await expect(allPill).toHaveAttribute('aria-pressed', 'true')
+    await expect(pullsPill).toHaveAttribute('aria-pressed', 'false')
     await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 3')
 
     // Navigating away to Automations and back to Threads must NOT hijack focus onto searchbox (V2-B4)
@@ -5248,7 +5260,7 @@ test.describe('Workspace shell', () => {
     await nav.getByRole('button', { name: 'Threads', exact: true }).click()
     await expect(directory.getByRole('searchbox', { name: 'Search threads' })).not.toBeFocused()
 
-    // Widening to All factories reveals per-row Bot/Factory badges
+    // Widening to All factories via joined Factory scope pill [x] reveals per-row Bot/Factory badges
     await directory.getByRole('button', { name: 'All factories', exact: true }).click()
     await expect(directory.locator('[data-slot="directory-factory-scope"]')).toHaveCount(0)
     await expect(directory.locator('[data-slot="directory-bot-badge"]').first()).toBeVisible()
@@ -5282,8 +5294,8 @@ test.describe('Workspace shell', () => {
     // 9. Explicit /?view=pulls, /?view=home, and /?view=bot:<id> deep links remain graceful
     await page.goto('/?view=pulls')
     await expect(directory.getByRole('heading', { level: 1, name: 'Threads', exact: true })).toBeVisible()
-    await expect(directory.getByRole('radio', { name: 'Pull requests', exact: true })).toHaveAttribute(
-      'aria-checked',
+    await expect(directory.getByRole('button', { name: 'Pull requests', exact: true })).toHaveAttribute(
+      'aria-pressed',
       'true',
     )
     await expect(nav.getByRole('button', { name: 'Threads', exact: true })).toHaveAttribute(

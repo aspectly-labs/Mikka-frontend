@@ -1829,15 +1829,15 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
     labelMetrics!.lineHeight * 1.4,
   )
 
-  // 5B. Directory L2 (Threads): All | PR SegmentedControl, count summary, canonical 6-state semantic badges, ⋯ DropdownMenu (置顶 / 复制链接 / 归档)
+  // 5B. Directory L2 (Threads): Warp quick-filter pills, count summary, canonical 6-state status badges, inline PR pills, ⋯ DropdownMenu (置顶 / 复制链接 / 归档)
   const directory = page.locator('[data-slot="directory"]')
   await expect(directory.getByRole('heading', { level: 1, name: '线程', exact: true })).toBeVisible()
-  await expect(directory.getByRole('radio', { name: '全部', exact: true })).toHaveAttribute(
-    'aria-checked',
+  await expect(directory.getByRole('button', { name: '全部', exact: true })).toHaveAttribute(
+    'aria-pressed',
     'true',
   )
-  await expect(directory.getByRole('radio', { name: 'PR', exact: true })).toHaveAttribute(
-    'aria-checked',
+  await expect(directory.getByRole('button', { name: 'PR', exact: true })).toHaveAttribute(
+    'aria-pressed',
     'false',
   )
   await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('显示 3 条')
