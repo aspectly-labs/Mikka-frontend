@@ -1,50 +1,34 @@
 import { useTranslation } from 'react-i18next'
-import { i18n } from '@mikka/i18n'
-import type { FactoryActivityData } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import {
-  ArrowDown,
-  ArrowRight,
-  Check,
-  ChevronRight,
-  Circle,
-  CircleAlert,
-  GitBranch,
-  LoaderCircle,
-  OctagonAlert,
-} from 'lucide-react'
+import { ArrowDown, ArrowRight, Check, ChevronRight, OctagonAlert } from 'lucide-react'
 import { formatDurationMs, formatElapsedDuration } from './RunningNowPill'
+import { formatStepProgress, ProgressRing, stepProgressFraction, type ProgressRingTone } from './ProgressRing'
+import {
+  agentRoleLabel,
+  agentStatusLabel,
+  groupAgentLaneWaves,
+  projectFactoryAgentsToLanes,
+  summarizeAgentLanes,
+  type AgentLaneRole,
+  type AgentLaneStatus,
+  type AgentLaneWave,
+  type AgentLaneWorker,
+  type AgentLanesSummary,
+  type FactoryActivityAgent,
+} from './agentLanesProjection'
 
-export type FactoryActivityAgent = FactoryActivityData['agents'][number]
-export type AgentLaneRole = 'triage' | 'plan' | 'implement' | 'review' | 'fix' | 'worker'
-export type AgentLaneStatus = 'working' | 'completed' | 'needs_you' | 'blocked' | 'queued'
-
-export type AgentLaneWorker = {
-  id: string
-  name: string
-  role: AgentLaneRole
-  status: AgentLaneStatus
-  summary?: string | null
-  startedAt?: string | null
-  endedAt?: string | null
-  durationMs?: number | null
-  dependsOn?: readonly string[]
-  wave?: number
-}
-
-export type AgentLaneWave = {
-  wave: number
-  parallel: boolean
-  workers: AgentLaneWorker[]
-}
-
-export type AgentLanesSummary = {
-  total: number
-  active: number
-  completed: number
-  needsYou: number
-  blocked: number
-  queued: number
+export {
+  agentRoleLabel,
+  agentStatusLabel,
+  groupAgentLaneWaves,
+  projectFactoryAgentsToLanes,
+  summarizeAgentLanes,
+  type AgentLaneRole,
+  type AgentLaneStatus,
+  type AgentLaneWave,
+  type AgentLaneWorker,
+  type AgentLanesSummary,
+  type FactoryActivityAgent,
 }
 
 export type AgentLanesTrailProps = {
@@ -58,158 +42,52 @@ export type AgentLanesTrailProps = {
   now?: number
 }
 
-const ROLE_LABEL_KEYS = {
-  triage: 'Triager',
-  plan: 'Planner',
-  implement: 'Implementer',
-  review: 'Reviewer',
-  fix: 'Fixer',
-  worker: 'Worker',
-} as const satisfies Record<AgentLaneRole, string>
-
-const STATUS_LABEL_KEYS = {
-  working: 'In progress',
-  completed: 'Completed',
-  needs_you: 'Needs you',
-  blocked: 'Blocked',
-  queued: 'Queued',
-} as const satisfies Record<AgentLaneStatus, string>
-
-const STATUS_ICONS = {
-  working: LoaderCircle,
-  completed: Check,
-  needs_you: CircleAlert,
-  blocked: OctagonAlert,
-  queued: Circle,
-} as const satisfies Record<AgentLaneStatus, typeof Circle>
-
-export function agentRoleLabel(role: AgentLaneRole, language = i18n.language): string {
-  return i18n.getFixedT(language, 'factory')(ROLE_LABEL_KEYS[role])
-}
-
-export function agentStatusLabel(status: AgentLaneStatus, language = i18n.language): string {
-  return i18n.getFixedT(language, 'factory')(STATUS_LABEL_KEYS[status])
-}
-
-function mapFactoryAgentStatus(status: string | null | undefined): AgentLaneStatus {
-  if (!status) return 'queued'
-  const normalized = status.toLowerCase()
-  if (['running', 'working', 'starting', 'preparing', 'finishing'].includes(normalized)) return 'working'
-  if (['passed', 'completed', 'done'].includes(normalized)) return 'completed'
-  if (['waiting', 'waiting_input', 'needs_you', 'paused'].includes(normalized)) return 'needs_you'
-  if (['failed', 'blocked', 'error', 'cancelled', 'revoked'].includes(normalized)) return 'blocked'
-  return 'queued'
-}
-
-function mapFactoryAgentRole(agent: FactoryActivityAgent): AgentLaneRole {
-  if (agent.role) return agent.role
-  if (agent.stage === 'triage') return 'triage'
-  if (agent.stage === 'spec') return 'plan'
-  if (agent.stage === 'implement') return 'implement'
-  if (agent.stage === 'review') return 'review'
-  return 'worker'
-}
-
-function formatAgentHarness(harness: string | null | undefined): string | null {
-  const trimmed = harness?.trim()
-  if (!trimmed) return null
-  if (trimmed === 'claude_code') return 'Claude Code'
-  if (trimmed === 'codex') return 'Codex'
-  return trimmed
-}
-
-export function projectFactoryAgentsToLanes(agents: readonly FactoryActivityAgent[]): AgentLaneWorker[] {
-  const knownIds = new Set(agents.map((agent) => agent.attemptId))
-  return agents.map((agent) => {
-    const role = mapFactoryAgentRole(agent)
-    const upstream = agent.revisionOf && knownIds.has(agent.revisionOf) ? [agent.revisionOf] : undefined
-    const trimmedName = agent.name?.trim()
-    const summary = agent.title?.trim() || formatAgentHarness(agent.harness)
-    return {
-      id: agent.attemptId,
-      name: trimmedName || agentRoleLabel(role),
-      role,
-      status: mapFactoryAgentStatus(agent.status),
-      summary,
-      startedAt: agent.startedAt ?? agent.createdAt,
-      endedAt: agent.endedAt,
-      dependsOn: upstream,
-    }
-  })
-}
-
-export function summarizeAgentLanes(workers: readonly AgentLaneWorker[]): AgentLanesSummary {
-  const counts: AgentLanesSummary = {
-    total: workers.length,
-    active: 0,
-    completed: 0,
-    needsYou: 0,
-    blocked: 0,
-    queued: 0,
+function SummaryRing({ summary }: { summary: AgentLanesSummary }) {
+  const ratio = summary.total > 0 ? summary.completed / summary.total : 0
+  if (ratio > 0) {
+    const tone: ProgressRingTone =
+      summary.blocked > 0 ? 'blocked' : summary.needsYou > 0 ? 'attention' : 'working'
+    return <ProgressRing value={ratio} tone={tone} />
   }
-  for (const worker of workers) {
-    if (worker.status === 'working') counts.active++
-    else if (worker.status === 'completed') counts.completed++
-    else if (worker.status === 'needs_you') counts.needsYou++
-    else if (worker.status === 'blocked') counts.blocked++
-    else counts.queued++
-  }
-  return counts
+  if (summary.active > 0) return <ProgressRing mode="spinning" tone="working" />
+  if (summary.needsYou > 0) return <ProgressRing mode="waiting" tone="attention" />
+  return <ProgressRing mode="dashed" tone="muted" />
 }
 
-export function groupAgentLaneWaves(workers: readonly AgentLaneWorker[]): AgentLaneWave[] {
-  if (workers.length === 0) return []
-  const byId = new Map(workers.map((worker) => [worker.id, worker]))
-  const depthCache = new Map<string, number>()
-
-  function resolveDepth(id: string, trail: Set<string>): number | null {
-    const cached = depthCache.get(id)
-    if (cached !== undefined) return cached
-    const worker = byId.get(id)
-    if (!worker) return 0
-    if (typeof worker.wave === 'number' && Number.isFinite(worker.wave) && worker.wave >= 0) {
-      depthCache.set(id, worker.wave)
-      return worker.wave
-    }
-    const deps = worker.dependsOn?.filter((dep) => byId.has(dep) && dep !== id) ?? []
-    if (deps.length === 0) {
-      depthCache.set(id, 0)
-      return 0
-    }
-    if (trail.has(id)) return null
-    trail.add(id)
-    let depth = 0
-    for (const dep of deps) {
-      const depDepth = resolveDepth(dep, trail)
-      if (depDepth === null) {
-        trail.delete(id)
-        return null
-      }
-      depth = Math.max(depth, depDepth + 1)
-    }
-    trail.delete(id)
-    depthCache.set(id, depth)
-    return depth
-  }
-
-  const grouped = new Map<number, AgentLaneWorker[]>()
-  for (const worker of workers) {
-    const wave = resolveDepth(worker.id, new Set()) ?? 0
-    const bucket = grouped.get(wave)
-    if (bucket) bucket.push(worker)
-    else grouped.set(wave, [worker])
-  }
-
-  return [...grouped.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([wave, list]) => ({ wave, parallel: list.length > 1, workers: list }))
-}
-
-function LaneStatusIcon({ status, label }: { status: AgentLaneStatus; label: string }) {
-  const Symbol = STATUS_ICONS[status]
+function LaneStatusIcon({
+  status,
+  label,
+  fraction,
+}: {
+  status: AgentLaneStatus
+  label: string
+  fraction?: number
+}) {
+  const glyph =
+    status === 'completed' ? (
+      <span className="agent-lane-check-circle" aria-hidden="true">
+        <Check aria-hidden="true" />
+      </span>
+    ) : status === 'working' ? (
+      fraction !== undefined ? (
+        <ProgressRing value={fraction} tone="working" />
+      ) : (
+        <ProgressRing mode="spinning" tone="working" />
+      )
+    ) : status === 'needs_you' ? (
+      fraction !== undefined ? (
+        <ProgressRing value={fraction} tone="attention" />
+      ) : (
+        <ProgressRing mode="waiting" tone="attention" />
+      )
+    ) : status === 'blocked' ? (
+      <OctagonAlert aria-hidden="true" />
+    ) : (
+      <ProgressRing mode="dashed" tone="muted" />
+    )
   return (
     <span data-slot="agent-lane-status" data-status={status} className="agent-lane-status">
-      <Symbol aria-hidden="true" />
+      {glyph}
       <span className="sr-only">{label}</span>
     </span>
   )
@@ -233,20 +111,22 @@ function WorkerLaneRow({
   const { t } = useTranslation('factory')
   const roleLabel = agentRoleLabel(worker.role, language)
   const statusLabel = agentStatusLabel(worker.status, language)
+  const fraction = stepProgressFraction(worker.completedSteps, worker.totalSteps)
+  const stepsText = formatStepProgress(worker.completedSteps, worker.totalSteps)
   const duration =
     worker.durationMs != null
       ? formatDurationMs(worker.durationMs, language)
       : formatElapsedDuration(worker.startedAt, worker.endedAt, now, language)
 
   const content = (
-    <span className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <LaneStatusIcon status={worker.status} label={statusLabel} />
-        <span data-slot="agent-role-badge" data-role={worker.role} className="agent-role-badge">
-          {roleLabel}
-        </span>
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-wrap items-center gap-2">
+        <LaneStatusIcon status={worker.status} label={statusLabel} fraction={fraction} />
         <span data-slot="agent-lane-name" className="min-w-0 truncate text-xs font-medium text-foreground">
           {worker.name}
+        </span>
+        <span data-slot="agent-role-badge" data-role={worker.role} className="agent-role-badge">
+          {roleLabel}
         </span>
         {upstreamNames.length > 0 && (
           <span
@@ -259,13 +139,19 @@ function WorkerLaneRow({
             </span>
           </span>
         )}
-        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+        <span className="ml-auto inline-flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+          {worker.status === 'needs_you' && (
+            <span data-slot="agent-lane-needs-pill" aria-hidden="true" className="mikka-needs-pill">
+              {t('Needs you')}
+            </span>
+          )}
+          {stepsText && <span data-slot="agent-lane-steps">{stepsText}</span>}
           {duration && <span data-slot="agent-lane-duration">{duration}</span>}
           {onSelectWorker && <ChevronRight aria-hidden="true" />}
         </span>
       </span>
       {worker.summary && (
-        <span data-slot="agent-lane-summary" className="truncate pl-5 text-xs text-muted-foreground">
+        <span data-slot="agent-lane-summary" className="truncate pl-6 text-xs text-muted-foreground">
           {worker.summary}
         </span>
       )}
@@ -292,12 +178,59 @@ function WorkerLaneRow({
       ) : (
         <div
           data-slot="agent-lane-static"
-          className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2"
+          className="agent-lane-static flex min-w-0 items-center gap-2 px-2 py-1.5"
         >
           {content}
         </div>
       )}
     </li>
+  )
+}
+
+function AgentLanesSummaryTrigger({
+  summary,
+  workers,
+}: {
+  summary: AgentLanesSummary
+  workers: readonly AgentLaneWorker[]
+}) {
+  const { t } = useTranslation('factory')
+  const allCompleted =
+    summary.active === 0 &&
+    summary.needsYou === 0 &&
+    summary.blocked === 0 &&
+    summary.completed === summary.total
+  return (
+    <span data-slot="agent-lanes-summary" className="flex min-w-0 flex-wrap items-center gap-2">
+      <SummaryRing summary={summary} />
+      <span className="font-medium text-foreground">
+        {t('{{count, number}} workers', { count: summary.total })}
+      </span>
+      <span data-slot="agent-lanes-progress" className="tabular-nums text-muted-foreground">
+        {summary.completed}/{summary.total}
+      </span>
+      {summary.active > 0 && (
+        <span className="tabular-nums text-status-working">
+          {t('{{count, number}} active', { count: summary.active })}
+        </span>
+      )}
+      {summary.needsYou > 0 && (
+        <span className="mikka-needs-pill tabular-nums">
+          {t('{{count, number}} needs you', { count: summary.needsYou })}
+        </span>
+      )}
+      {summary.blocked > 0 && (
+        <span className="tabular-nums text-destructive">
+          {t('{{count, number}} blocked', { count: summary.blocked })}
+        </span>
+      )}
+      {allCompleted && <span className="text-status-success">{t('All completed')}</span>}
+      <span aria-hidden="true" className="ml-auto inline-flex items-center gap-1">
+        {workers.slice(0, 6).map((worker) => (
+          <span key={worker.id} data-status={worker.status} className="agent-lane-dot" />
+        ))}
+      </span>
+    </span>
   )
 }
 
@@ -318,101 +251,76 @@ export function AgentLanesTrail({
   const waves = groupAgentLaneWaves(workers)
   const namesById = new Map(workers.map((worker) => [worker.id, worker.name]))
 
-  const trigger = (
-    <span data-slot="agent-lanes-summary" className="flex min-w-0 flex-wrap items-center gap-2">
-      <GitBranch aria-hidden="true" />
-      <span className="font-medium text-foreground">
-        {t('{{count, number}} workers', { count: summary.total })}
-      </span>
-      {summary.active > 0 && (
-        <span className="tabular-nums text-status-working">
-          {t('{{count, number}} active', { count: summary.active })}
-        </span>
-      )}
-      {summary.needsYou > 0 && (
-        <span className="tabular-nums text-status-attention">
-          {t('{{count, number}} needs you', { count: summary.needsYou })}
-        </span>
-      )}
-      {summary.blocked > 0 && (
-        <span className="tabular-nums text-destructive">
-          {t('{{count, number}} blocked', { count: summary.blocked })}
-        </span>
-      )}
-      {summary.active === 0 &&
-        summary.needsYou === 0 &&
-        summary.blocked === 0 &&
-        summary.completed === summary.total && (
-          <span className="text-status-success">{t('All completed')}</span>
-        )}
-      <span aria-hidden="true" className="inline-flex items-center gap-1">
-        {workers.slice(0, 6).map((worker) => (
-          <span key={worker.id} data-status={worker.status} className="agent-lane-dot" />
-        ))}
-      </span>
-    </span>
-  )
-
   return (
     <section
       aria-label={t('Worker lanes')}
       data-slot="agent-lanes-trail"
       data-worker-count={summary.total}
       data-active-count={summary.active}
-      className="agent-lanes rounded-xl border bg-card p-1.5 text-xs"
+      className="agent-lanes rounded-xl border border-border bg-card shadow-xs text-xs text-card-foreground"
     >
-      <Disclosure defaultOpen={defaultOpen} open={open} onOpenChange={onOpenChange} trigger={trigger}>
-        <div data-slot="agent-lanes-body" className="flex flex-col gap-2 px-1 pb-1 pt-2">
-          {waves.map((wave, waveIndex) => (
-            <div
-              key={wave.wave}
-              data-slot="agent-lane-wave"
-              data-wave={wave.wave}
-              className="flex flex-col gap-1.5"
-            >
-              {waveIndex > 0 && (
-                <div
-                  aria-hidden="true"
-                  data-slot="agent-lane-wave-handoff"
-                  className="flex items-center gap-1.5 pl-3 text-muted-foreground"
-                >
-                  <ArrowDown aria-hidden="true" />
-                </div>
-              )}
-              {wave.parallel && (
-                <div className="flex items-center gap-1.5 px-1">
-                  <span
-                    data-slot="agent-lane-parallel-badge"
-                    className="rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-                  >
-                    {t('Parallel')}
-                  </span>
-                </div>
-              )}
-              <ol
-                data-slot="agent-lane-list"
-                data-parallel={wave.parallel ? 'true' : undefined}
-                className="agent-lane-list flex flex-col gap-1.5"
+      <Disclosure
+        defaultOpen={defaultOpen}
+        open={open}
+        onOpenChange={onOpenChange}
+        trigger={<AgentLanesSummaryTrigger summary={summary} workers={workers} />}
+      >
+        <div
+          data-slot="agent-lanes-body"
+          className="flex flex-col gap-1.5 border-t border-border/70 px-1.5 pb-1.5 pt-1.5"
+        >
+          <div className="agent-lanes-tray flex flex-col gap-1.5 rounded-lg bg-muted/40 p-1">
+            {waves.map((wave, waveIndex) => (
+              <div
+                key={wave.wave}
+                data-slot="agent-lane-wave"
+                data-wave={wave.wave}
+                className="flex flex-col gap-1"
               >
-                {wave.workers.map((worker) => {
-                  const upstreamNames = (worker.dependsOn ?? [])
-                    .map((depId) => namesById.get(depId))
-                    .filter((name): name is string => Boolean(name))
-                  return (
-                    <WorkerLaneRow
-                      key={worker.id}
-                      worker={worker}
-                      upstreamNames={upstreamNames}
-                      selected={selectedWorkerId === worker.id}
-                      onSelectWorker={onSelectWorker}
-                      now={now}
-                      language={activeI18n.language}
-                    />
-                  )
-                })}
-              </ol>
-            </div>
-          ))}
+                {waveIndex > 0 && (
+                  <div
+                    aria-hidden="true"
+                    data-slot="agent-lane-wave-handoff"
+                    className="agent-lane-wave-handoff flex items-center gap-1.5 pl-3 text-muted-foreground"
+                  >
+                    <ArrowDown aria-hidden="true" />
+                  </div>
+                )}
+                {wave.parallel && (
+                  <div className="flex items-center gap-1.5 px-2 pt-0.5">
+                    <span
+                      data-slot="agent-lane-parallel-badge"
+                      className="rounded-sm border border-border/70 bg-card px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+                    >
+                      {t('Parallel')}
+                    </span>
+                  </div>
+                )}
+                <ol
+                  data-slot="agent-lane-list"
+                  data-parallel={wave.parallel ? 'true' : undefined}
+                  className="agent-lane-list flex flex-col"
+                >
+                  {wave.workers.map((worker) => {
+                    const upstreamNames = (worker.dependsOn ?? [])
+                      .map((depId) => namesById.get(depId))
+                      .filter((name): name is string => Boolean(name))
+                    return (
+                      <WorkerLaneRow
+                        key={worker.id}
+                        worker={worker}
+                        upstreamNames={upstreamNames}
+                        selected={selectedWorkerId === worker.id}
+                        onSelectWorker={onSelectWorker}
+                        now={now}
+                        language={activeI18n.language}
+                      />
+                    )
+                  })}
+                </ol>
+              </div>
+            ))}
+          </div>
         </div>
       </Disclosure>
     </section>

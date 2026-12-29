@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { ThreadRow } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import { Check, ChevronRight, CircleAlert, Inbox, OctagonAlert, X } from 'lucide-react'
+import { ChevronRight, Inbox, OctagonAlert, X } from 'lucide-react'
 import { useDirectory } from './controls'
+import { ProgressRing } from './ProgressRing'
 
 export type AwaySummaryBucket = 'completed' | 'needs_you' | 'blocked'
 
@@ -118,21 +119,33 @@ const BUCKET_LABEL_KEYS = {
 function BucketIcon({ bucket, label }: { bucket: AwaySummaryBucket; label: string }) {
   if (bucket === 'needs_you')
     return (
-      <span className="inline-flex shrink-0 text-status-attention">
-        <CircleAlert aria-hidden="true" />
+      <span
+        data-slot="away-summary-glyph"
+        data-bucket="needs_you"
+        className="inline-flex size-4 shrink-0 items-center justify-center"
+      >
+        <ProgressRing mode="waiting" tone="attention" />
         <span className="sr-only">{label}</span>
       </span>
     )
   if (bucket === 'blocked')
     return (
-      <span className="inline-flex shrink-0 text-destructive">
+      <span
+        data-slot="away-summary-glyph"
+        data-bucket="blocked"
+        className="inline-flex size-4 shrink-0 items-center justify-center text-destructive"
+      >
         <OctagonAlert aria-hidden="true" />
         <span className="sr-only">{label}</span>
       </span>
     )
   return (
-    <span className="inline-flex shrink-0 text-status-success">
-      <Check aria-hidden="true" />
+    <span
+      data-slot="away-summary-glyph"
+      data-bucket="completed"
+      className="inline-flex size-4 shrink-0 items-center justify-center"
+    >
+      <ProgressRing value={1} tone="working" />
       <span className="sr-only">{label}</span>
     </span>
   )
@@ -166,7 +179,7 @@ function AwaySummaryRow({
       data-slot="away-summary-row"
       data-bucket={item.bucket}
       data-thread-id={item.threadId}
-      className="flex min-w-0 items-center gap-1"
+      className="away-summary-row flex min-w-0 items-center gap-1.5 px-1 py-0.5"
     >
       <div className="min-w-0 flex-1">
         <Button variant="row" onClick={handleRowClick}>
@@ -175,17 +188,17 @@ function AwaySummaryRow({
           {item.detail && (
             <span
               data-slot="away-summary-detail"
-              className="hidden max-w-48 shrink truncate text-muted-foreground sm:inline"
+              className="hidden max-w-44 shrink truncate text-muted-foreground sm:inline"
             >
               {item.detail}
             </span>
           )}
           {showRespondHint && (
-            <span data-slot="away-summary-cta" className="shrink-0 font-medium text-status-attention">
+            <span data-slot="away-summary-cta" className="mikka-needs-pill">
               {t('Respond')}
             </span>
           )}
-          <span className="shrink-0 text-muted-foreground">
+          <span className="away-summary-chevron inline-flex shrink-0 text-muted-foreground">
             <ChevronRight aria-hidden="true" />
           </span>
         </Button>
@@ -229,20 +242,23 @@ export function AwaySummaryCard({
   }
 
   const trigger = (
-    <span data-slot="away-summary-counts" className="flex min-w-0 flex-wrap items-center gap-2">
+    <span
+      data-slot="away-summary-counts"
+      className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5"
+    >
       <span className="font-medium text-foreground">{t('While you were away')}</span>
       {counts.completed > 0 && (
-        <span data-slot="away-count-completed" className="tabular-nums text-status-success">
+        <span data-slot="away-count-completed" className="tabular-nums text-muted-foreground">
           {t('Completed · {{count, number}}', { count: counts.completed })}
         </span>
       )}
       {counts.needs_you > 0 && (
-        <span data-slot="away-count-needs-you" className="tabular-nums text-status-attention">
+        <span data-slot="away-count-needs-you" className="tabular-nums text-muted-foreground">
           {t('Needs you · {{count, number}}', { count: counts.needs_you })}
         </span>
       )}
       {counts.blocked > 0 && (
-        <span data-slot="away-count-blocked" className="tabular-nums text-destructive">
+        <span data-slot="away-count-blocked" className="tabular-nums text-muted-foreground">
           {t('Blocked · {{count, number}}', { count: counts.blocked })}
         </span>
       )}
@@ -250,9 +266,9 @@ export function AwaySummaryCard({
   )
 
   const dismissAction = (
-    <Button variant="ghost" aria-label={t('Dismiss')} onClick={handleDismiss}>
+    <Button variant="icon" aria-label={t('Dismiss')} title={t('Dismiss')} onClick={handleDismiss}>
       <X aria-hidden="true" />
-      <span>{t('Dismiss')}</span>
+      <span className="sr-only">{t('Dismiss')}</span>
     </Button>
   )
 
@@ -260,7 +276,7 @@ export function AwaySummaryCard({
     <section
       aria-label={t('While you were away')}
       data-slot="away-summary-card"
-      className="away-summary rounded-xl border bg-card p-1.5 text-xs text-card-foreground"
+      className="away-summary rounded-xl border border-border bg-card shadow-xs text-xs text-card-foreground"
     >
       <Disclosure
         defaultOpen={defaultOpen}
@@ -269,8 +285,8 @@ export function AwaySummaryCard({
         trigger={trigger}
         trailing={dismissAction}
       >
-        <div className="flex flex-col gap-1 pt-1">
-          <ul className="flex flex-col gap-0.5">
+        <div data-slot="away-summary-body" className="flex flex-col border-t border-border/70">
+          <ul className="away-summary-list flex flex-col divide-y divide-border/60">
             {visibleItems.map((item) => (
               <AwaySummaryRow
                 key={item.id}
@@ -284,9 +300,9 @@ export function AwaySummaryCard({
           {(overflowCount > 0 || showFooterInbox) && (
             <div
               data-slot="away-summary-footer"
-              className="flex flex-wrap items-center justify-between gap-2 border-t px-2 pt-1.5"
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-2.5 py-1.5"
             >
-              <span className="text-muted-foreground">
+              <span className="tabular-nums text-muted-foreground">
                 {overflowCount > 0 ? t('{{count, number}} more', { count: overflowCount }) : ''}
               </span>
               {showFooterInbox && (

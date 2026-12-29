@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { FactoryPublicStage, ThreadRow } from '@mikka/client'
 import { DropdownMenu } from '@mikka/ui'
-import { ChevronDown, CircleAlert, Inbox, LoaderCircle } from 'lucide-react'
+import { ChevronDown, ChevronRight, Inbox } from 'lucide-react'
 import { useDirectory } from './controls'
 import { factoryStageLabel } from './FactoryProjection'
+import { formatStepProgress, ProgressRing, stepProgressFraction } from './ProgressRing'
 
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
 
@@ -107,13 +108,6 @@ export function projectRunningThreads(threads: readonly ThreadRow[]): RunningThr
   })
 }
 
-function formatStepProgress(completed?: number, total?: number): string | undefined {
-  if (typeof total !== 'number' || !Number.isFinite(total) || total <= 0) return undefined
-  const done =
-    typeof completed === 'number' && Number.isFinite(completed) ? Math.max(0, Math.min(completed, total)) : 0
-  return done + '/' + total
-}
-
 function buildItemMetaParts(item: RunningThreadItem, now: number, language: string): string[] {
   const parts: string[] = []
   if (item.stage) parts.push(factoryStageLabel(item.stage))
@@ -139,15 +133,15 @@ function buildThreadMenuItem(
   const metaParts = buildItemMetaParts(item, now, language)
   const isNeedsYou = item.status === 'needs_you'
   const ctaLabel = isNeedsYou ? tf('Respond') : tf('Open thread')
-  const icon = isNeedsYou ? (
-    <span className="inline-flex text-status-attention">
-      <CircleAlert aria-hidden="true" />
-    </span>
-  ) : (
-    <span className="inline-flex text-status-working agent-lane-spin">
-      <LoaderCircle aria-hidden="true" />
-    </span>
-  )
+  const fraction = stepProgressFraction(item.completedSteps, item.totalSteps)
+  const icon =
+    fraction !== undefined ? (
+      <ProgressRing value={fraction} tone={isNeedsYou ? 'attention' : 'working'} />
+    ) : isNeedsYou ? (
+      <ProgressRing mode="waiting" tone="attention" />
+    ) : (
+      <ProgressRing mode="spinning" tone="working" />
+    )
   return {
     id: 'running-thread:' + item.threadId,
     icon,
@@ -160,27 +154,29 @@ function buildThreadMenuItem(
         className="flex min-w-0 flex-1 flex-col gap-0.5"
       >
         <span className="flex min-w-0 items-center justify-between gap-2">
-          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
+          <span className="min-w-0 flex-1 truncate text-xs font-medium leading-4 text-foreground">
+            {title}
+          </span>
           {isNeedsYou ? (
-            <span
-              data-slot="running-now-cta"
-              data-status="needs_you"
-              className="shrink-0 text-xs font-medium text-status-attention"
-            >
+            <span data-slot="running-now-cta" data-status="needs_you" className="mikka-needs-pill">
               {ctaLabel}
             </span>
           ) : (
             <span
               data-slot="running-now-cta"
               data-status="working"
-              className="shrink-0 text-xs text-muted-foreground"
+              className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground"
             >
-              {ctaLabel}
+              <span>{ctaLabel}</span>
+              <ChevronRight aria-hidden="true" />
             </span>
           )}
         </span>
         {metaParts.length > 0 && (
-          <span data-slot="running-now-meta" className="truncate text-xs tabular-nums text-muted-foreground">
+          <span
+            data-slot="running-now-meta"
+            className="truncate text-xs leading-4 tabular-nums text-muted-foreground"
+          >
             {metaParts.join(' · ')}
           </span>
         )}
@@ -310,17 +306,17 @@ export function RunningNowPill({
             aria-hidden="true"
             data-slot="running-now-dot"
             data-state="working"
-            className="running-now-dot size-2 shrink-0 rounded-full bg-status-working"
+            className="running-now-dot"
           />
         ) : (
           <span
             aria-hidden="true"
             data-slot="running-now-dot"
             data-state="needs_you"
-            className="running-now-dot size-2 shrink-0 rounded-full bg-status-attention"
+            className="running-now-dot"
           />
         )}
-        <span data-slot="running-now-label" className="tabular-nums font-medium">
+        <span data-slot="running-now-label" className="tabular-nums font-medium text-foreground">
           {pillLabel}
         </span>
         {secondaryLabel && (
@@ -331,10 +327,13 @@ export function RunningNowPill({
             <span aria-hidden="true" className="text-muted-foreground">
               ·
             </span>
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-attention" />
             <span>{secondaryLabel}</span>
           </span>
         )}
-        <ChevronDown aria-hidden="true" />
+        <span className="inline-flex shrink-0 text-muted-foreground">
+          <ChevronDown aria-hidden="true" />
+        </span>
       </DropdownMenu>
     </span>
   )

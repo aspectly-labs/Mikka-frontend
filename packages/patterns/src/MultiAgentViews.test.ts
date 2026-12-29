@@ -56,6 +56,7 @@ import {
   projectAwaySummary,
   type AwaySummaryItem,
 } from './AwaySummaryCard'
+import { clampProgressFraction, formatStepProgress, ProgressRing, stepProgressFraction } from './ProgressRing'
 
 type ElementNode = {
   type: unknown
@@ -760,5 +761,165 @@ describe('AwaySummaryCard', () => {
     expect(text).toContain('忽略')
     expect(findElements(tree, (el) => el.props?.['data-slot'] === 'away-count-needs-you')).toHaveLength(0)
     expect(findElements(tree, (el) => el.props?.['data-slot'] === 'away-count-blocked')).toHaveLength(0)
+  })
+
+  it('renders clean icon-only Dismiss, hairline body, filled blue pie ring for completed, and amber waiting ring for needs_you', () => {
+    const tree = AwaySummaryCard({
+      items: [
+        { id: 'n1', threadId: 't-need', title: 'Review schema diff', bucket: 'needs_you', detail: 'PR #74' },
+        { id: 'c1', threadId: 't-done', title: 'Merged metrics fix', bucket: 'completed', detail: 'Merged' },
+      ],
+      onOpenThread: vi.fn(),
+      onOpenInbox: vi.fn(),
+      onDismiss: vi.fn(),
+    })
+    expect(tree).not.toBeNull()
+    const section = tree as ElementNode
+    expect(String(section.props?.className)).toContain('shadow-xs')
+
+    const disclosure = section.props?.children as ElementNode
+    const dismissButtons = findElements(
+      disclosure.props?.trailing,
+      (el) => el.type === Button && el.props?.['aria-label'] === 'Dismiss',
+    )
+    expect(dismissButtons).toHaveLength(1)
+    expect(dismissButtons[0].props?.variant).toBe('icon')
+
+    const rings = findElements(tree, (el) => el.props?.['data-slot'] === 'progress-ring')
+    expect(rings.map((ring) => [ring.props?.['data-mode'], ring.props?.['data-tone']])).toEqual([
+      ['waiting', 'attention'],
+      ['pie', 'working'],
+    ])
+    expect(rings[1].props?.['data-progress']).toBe('1.00')
+  })
+})
+
+describe('ProgressRing and craft visual hierarchy', () => {
+  const NOW = Date.parse('2026-12-29T04:15:00Z')
+
+  it('clamps step fractions and renders pie, spinning, waiting, and dashed 14px SVG rings', () => {
+    expect(clampProgressFraction(-0.5)).toBe(0)
+    expect(clampProgressFraction(1.4)).toBe(1)
+    expect(clampProgressFraction(Number.NaN)).toBe(0)
+    expect(stepProgressFraction(2, 4)).toBe(0.5)
+    expect(stepProgressFraction(6, 4)).toBe(1)
+    expect(stepProgressFraction(1, 0)).toBeUndefined()
+    expect(formatStepProgress(2, 4)).toBe('2/4')
+
+    const pieHalf = ProgressRing({ value: 0.5, tone: 'working' }) as unknown as ElementNode
+    expect(pieHalf.props?.['data-mode']).toBe('pie')
+    expect(pieHalf.props?.['data-tone']).toBe('working')
+    expect(pieHalf.props?.['data-progress']).toBe('0.50')
+    expect(findElements(pieHalf, (el) => el.type === 'circle')).toHaveLength(2)
+
+    const pieZero = ProgressRing({ value: 0, tone: 'working' }) as unknown as ElementNode
+    expect(findElements(pieZero, (el) => el.type === 'circle')).toHaveLength(1)
+
+    const spinning = ProgressRing({ mode: 'spinning', tone: 'working' }) as unknown as ElementNode
+    expect(spinning.props?.['data-mode']).toBe('spinning')
+    expect(findElements(spinning, (el) => el.type === 'path')).toHaveLength(1)
+
+    const waiting = ProgressRing({ mode: 'waiting', tone: 'attention' }) as unknown as ElementNode
+    expect(waiting.props?.['data-mode']).toBe('waiting')
+    expect(findElements(waiting, (el) => el.type === 'circle')).toHaveLength(3)
+
+    const dashed = ProgressRing({ mode: 'dashed', tone: 'muted' }) as unknown as ElementNode
+    expect(dashed.props?.['data-mode']).toBe('dashed')
+  })
+
+  it('renders pie ProgressRing in RunningNowPill popover rows with step counts and spinning/waiting fallbacks without step counts', () => {
+    const items = buildRunningNowMenuItems(
+      [
+        {
+          threadId: 't-steps',
+          title: 'Build step ring',
+          status: 'working',
+          completedSteps: 2,
+          totalSteps: 4,
+          startedAt: '2026-12-29T04:12:00Z',
+        },
+        {
+          threadId: 't-spin',
+          title: 'Run live check',
+          status: 'working',
+          startedAt: '2026-12-29T04:13:00Z',
+        },
+        {
+          threadId: 't-wait',
+          title: 'Confirm merge',
+          status: 'needs_you',
+          startedAt: '2026-12-29T04:10:00Z',
+        },
+      ],
+      { onOpenThread: vi.fn(), now: NOW, language: 'en' },
+    )
+    const workingGroup = items[0]
+    const needsGroup = items[2]
+    if (workingGroup.kind !== 'group' || needsGroup.kind !== 'group') throw new Error('Expected groups')
+    const stepRow = workingGroup.items[0]
+    const spinRow = workingGroup.items[1]
+    const waitRow = needsGroup.items[0]
+    if (stepRow.kind !== undefined || spinRow.kind !== undefined || waitRow.kind !== undefined)
+      throw new Error('Expected items')
+
+    const stepRing = findElements(stepRow.icon, (el) => el.props?.['data-slot'] === 'progress-ring')[0]
+    expect(stepRing.props?.['data-mode']).toBe('pie')
+    expect(stepRing.props?.['data-progress']).toBe('0.50')
+
+    const spinRing = findElements(spinRow.icon, (el) => el.props?.['data-slot'] === 'progress-ring')[0]
+    expect(spinRing.props?.['data-mode']).toBe('spinning')
+
+    const waitRing = findElements(waitRow.icon, (el) => el.props?.['data-slot'] === 'progress-ring')[0]
+    expect(waitRing.props?.['data-mode']).toBe('waiting')
+    expect(waitRing.props?.['data-tone']).toBe('attention')
+  })
+
+  it('renders AgentLanesTrail header pie ring, filled blue check circle, per-worker pie steps, and soft amber Needs you pill', () => {
+    const tree = AgentLanesTrail({
+      workers: [
+        { id: 'w1', name: 'Spec writer', role: 'plan', status: 'completed', durationMs: 30_000 },
+        {
+          id: 'w2',
+          name: 'UI author',
+          role: 'implement',
+          status: 'working',
+          completedSteps: 2,
+          totalSteps: 4,
+          dependsOn: ['w1'],
+        },
+        {
+          id: 'w3',
+          name: 'Verifier',
+          role: 'review',
+          status: 'needs_you',
+          dependsOn: ['w1'],
+        },
+      ],
+      defaultOpen: true,
+      now: NOW,
+    })
+    expect(tree).not.toBeNull()
+
+    const headerProgress = findElements(tree, (el) => el.props?.['data-slot'] === 'agent-lanes-progress')
+    expect(headerProgress).toHaveLength(1)
+    expect(collectText(headerProgress[0])).toBe('1/3')
+
+    const checkCircles = findElements(tree, (el) => el.props?.className === 'agent-lane-check-circle')
+    expect(checkCircles).toHaveLength(1)
+
+    const workerSteps = findElements(tree, (el) => el.props?.['data-slot'] === 'agent-lane-steps')
+    expect(workerSteps).toHaveLength(1)
+    expect(collectText(workerSteps[0])).toBe('2/4')
+
+    const needsPills = findElements(tree, (el) => el.props?.['data-slot'] === 'agent-lane-needs-pill')
+    expect(needsPills).toHaveLength(1)
+    expect(collectText(needsPills[0])).toBe('Needs you')
+
+    const rings = findElements(tree, (el) => el.props?.['data-slot'] === 'progress-ring')
+    expect(rings.map((ring) => [ring.props?.['data-mode'], ring.props?.['data-tone']])).toEqual([
+      ['pie', 'attention'],
+      ['pie', 'working'],
+      ['waiting', 'attention'],
+    ])
   })
 })
