@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight, Clock, Send, Sparkles } from 'lucide-react'
 import { Button, Disclosure, Input, Kbd } from '@mikka/ui'
@@ -283,6 +283,44 @@ function DecisionFooter({
   )
 }
 
+function DecisionPromptBody({
+  question,
+  disabled,
+  onSelect,
+}: {
+  question: DecisionPrompt
+  disabled?: boolean
+  onSelect: (option: DecisionOption) => void
+}) {
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <p data-slot="decision-title" className="text-sm font-medium text-foreground wrap-anywhere">
+          {question.title}
+        </p>
+        {question.prompt && question.prompt !== question.title && (
+          <p data-slot="decision-prompt" className="text-xs leading-5 text-muted-foreground wrap-anywhere">
+            {question.prompt}
+          </p>
+        )}
+      </div>
+      {question.options.length > 0 && (
+        <div data-slot="decision-options" className="flex flex-col gap-2">
+          {question.options.map((option, index) => (
+            <DecisionOptionRow
+              key={option.id}
+              option={option}
+              index={index}
+              disabled={disabled}
+              onSelect={() => onSelect(option)}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 export type DecisionCardProps = {
   questions: readonly DecisionPrompt[]
   activeIndex?: number
@@ -309,14 +347,23 @@ export function DecisionCard({
   onDefer,
 }: DecisionCardProps) {
   const { t } = useTranslation('threads')
+  const containerRef = useRef<HTMLDivElement>(null)
   const [internalIndex, setInternalIndex] = useState(0)
   const [internalCollapsed, setInternalCollapsed] = useState(defaultCollapsed)
   const [customDraft, setCustomDraft] = useState('')
   const count = questions.length
   const safeIndex = clampDecisionIndex(activeIndex ?? internalIndex, count)
-  const isCollapsed = controlledCollapsed ?? internalCollapsed
   const current = count > 0 ? questions[safeIndex] : undefined
+  const currentId = current?.id ?? null
+  const [prevQuestionId, setPrevQuestionId] = useState<string | null>(currentId)
 
+  if (currentId !== prevQuestionId) {
+    setPrevQuestionId(currentId)
+    setCustomDraft('')
+    if (prevQuestionId === null && currentId !== null) setInternalCollapsed(defaultCollapsed)
+  }
+
+  const isCollapsed = controlledCollapsed ?? internalCollapsed
   const setIndex = (next: number) => {
     const clamped = clampDecisionIndex(next, count)
     setInternalIndex(clamped)
@@ -334,7 +381,7 @@ export function DecisionCard({
   const prevQuestion = () => setIndex(safeIndex === 0 ? count - 1 : safeIndex - 1)
   const nextQuestion = () => setIndex((safeIndex + 1) % count)
 
-  useDecisionKeyboard(Boolean(current && !isCollapsed && !disabled), {
+  useDecisionKeyboard(Boolean(current && !isCollapsed && !disabled), containerRef, {
     current,
     count,
     onSelectOption,
@@ -359,6 +406,7 @@ export function DecisionCard({
 
   return (
     <div
+      ref={containerRef}
       role="region"
       aria-label={kindLabel}
       data-slot="decision-card"
@@ -374,29 +422,11 @@ export function DecisionCard({
           onNext={nextQuestion}
           onDefer={deferCurrent}
         />
-        <div className="flex flex-col gap-1">
-          <p data-slot="decision-title" className="text-sm font-medium text-foreground wrap-anywhere">
-            {current.title}
-          </p>
-          {current.prompt && current.prompt !== current.title && (
-            <p data-slot="decision-prompt" className="text-xs leading-5 text-muted-foreground wrap-anywhere">
-              {current.prompt}
-            </p>
-          )}
-        </div>
-        {current.options.length > 0 && (
-          <div data-slot="decision-options" className="flex flex-col gap-2">
-            {current.options.map((option, index) => (
-              <DecisionOptionRow
-                key={option.id}
-                option={option}
-                index={index}
-                disabled={disabled}
-                onSelect={() => onSelectOption(current, option)}
-              />
-            ))}
-          </div>
-        )}
+        <DecisionPromptBody
+          question={current}
+          disabled={disabled}
+          onSelect={(option) => onSelectOption(current, option)}
+        />
         <DecisionFooter
           allowCustom={Boolean(current.allowCustomReply !== false && onSubmitCustomReply)}
           draft={customDraft}

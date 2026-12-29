@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import type { FactoryPendingQuestion } from '@mikka/client'
 
 export type DecisionKind = 'clarification' | 'option' | 'handoff'
@@ -33,6 +33,10 @@ export const DECISION_KIND_KEYS = {
   handoff: 'Handoff',
 } as const satisfies Record<DecisionKind, string>
 
+const OPEN_OVERLAY_SELECTOR =
+  'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+const EDITABLE_SELECTOR = 'input, textarea, select, [role="textbox"]'
+
 export function clampDecisionIndex(index: number, total: number): number {
   if (total <= 0) return 0
   return Math.min(Math.max(0, Math.trunc(index)), total - 1)
@@ -66,10 +70,11 @@ export function resolveDecisionShortcut(
   inEditable: boolean,
   optionCount: number,
   questionCount: number,
+  inCard = false,
 ): DecisionShortcutAction | null {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return null
   if (event.metaKey || event.ctrlKey || event.altKey) return null
-  if (event.key === 'Escape') return { type: 'defer' }
+  if (event.key === 'Escape') return !inEditable || inCard ? { type: 'defer' } : null
   if (inEditable) return null
   if (/^[1-5]$/.test(event.key)) {
     const optionIndex = Number(event.key) - 1
@@ -82,6 +87,7 @@ export function resolveDecisionShortcut(
 
 export function useDecisionKeyboard(
   listening: boolean,
+  containerRef: RefObject<HTMLDivElement | null>,
   handlers: {
     current?: DecisionPrompt
     count: number
@@ -98,11 +104,22 @@ export function useDecisionKeyboard(
     const onKeyDown = (event: KeyboardEvent) => {
       const state = ref.current
       if (!state.current) return
-      const target = event.target as HTMLElement | null
+      if (typeof document !== 'undefined') {
+        if (document.documentElement?.dataset?.recordingShortcut === 'true') return
+        if (document.querySelector?.(OPEN_OVERLAY_SELECTOR)) return
+      }
+      const el = typeof Element !== 'undefined' && event.target instanceof Element ? event.target : null
       const inEditable = Boolean(
-        target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'),
+        el && (el.closest(EDITABLE_SELECTOR) || (el as HTMLElement).isContentEditable),
       )
-      const action = resolveDecisionShortcut(event, inEditable, state.current.options.length, state.count)
+      const inCard = Boolean(el && containerRef.current?.contains(el))
+      const action = resolveDecisionShortcut(
+        event,
+        inEditable,
+        state.current.options.length,
+        state.count,
+        inCard,
+      )
       if (!action) return
       event.preventDefault()
       if (action.type === 'defer') state.onDefer()
@@ -113,5 +130,5 @@ export function useDecisionKeyboard(
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [listening])
+  }, [listening, containerRef])
 }

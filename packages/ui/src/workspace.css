@@ -364,10 +364,10 @@
 .copyable {
   position: relative;
 }
-.copyable:not(.code-block) {
+.copyable:not(.code-block, .tool-payload) {
   @apply flex items-start gap-2;
 }
-.copyable:not(.code-block) > .copy {
+.copyable:not(.code-block, .tool-payload) > .copy {
   flex: none;
   order: 1;
 }
@@ -375,10 +375,10 @@
   @apply inline-flex items-center gap-1.5;
 }
 @media (hover: hover) {
-  .copyable:not(.code-block) {
+  .copyable:not(.code-block, .tool-payload) {
     display: block;
   }
-  .copyable:not(.code-block) > .copy {
+  .copyable:not(.code-block, .tool-payload) > .copy {
     position: absolute;
     inset-block-start: 0.5rem;
     inset-inline-end: 0.5rem;

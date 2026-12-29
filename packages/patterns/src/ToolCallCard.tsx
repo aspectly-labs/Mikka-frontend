@@ -29,9 +29,10 @@ const JSON_TOKEN_PATTERN =
 export function formatToolDuration(ms: number): string {
   const safe = Math.max(0, ms)
   if (safe < 1000) return `${Math.round(safe)}ms`
-  if (safe < 60_000) return `${(safe / 1000).toFixed(1)}s`
-  const minutes = Math.floor(safe / 60_000)
-  const seconds = Math.round((safe % 60_000) / 1000)
+  if (safe < 59_950) return `${(safe / 1000).toFixed(1)}s`
+  const totalSeconds = Math.round(safe / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
   return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`
 }
 
@@ -222,27 +223,26 @@ function PayloadBlock({
           </Button>
         </span>
       </div>
-      <div className="capy-scroll code-block-scroll">
-        <pre
-          tabIndex={0}
-          data-error={isError ? '' : undefined}
-          className="m-0 px-2.5 py-2 font-mono text-xs leading-5 text-foreground data-error:text-destructive"
-        >
-          <code>
-            {looksJson
-              ? lines.map((line, lineIdx) => (
-                  <span key={lineIdx} className="block">
-                    {tokenizeJsonLine(line).map((tok, tokIdx) => (
-                      <span key={tokIdx} data-token={tok.kind} className="json-token">
-                        {tok.text}
-                      </span>
-                    ))}
-                  </span>
-                ))
-              : formatted}
-          </code>
-        </pre>
-      </div>
+      <pre
+        data-slot="code-block-scroll"
+        tabIndex={0}
+        data-error={isError ? '' : undefined}
+        className="capy-scroll code-block-scroll m-0 px-2.5 py-2 font-mono text-xs leading-5 text-foreground data-error:text-destructive"
+      >
+        <code>
+          {looksJson
+            ? lines.map((line, lineIdx) => (
+                <span key={lineIdx} className="block">
+                  {tokenizeJsonLine(line).map((tok, tokIdx) => (
+                    <span key={tokIdx} data-token={tok.kind} className="json-token">
+                      {tok.text}
+                    </span>
+                  ))}
+                </span>
+              ))
+            : formatted}
+        </code>
+      </pre>
     </div>
   )
 }
@@ -341,11 +341,18 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
   const userToggled = useRef(false)
   const wasRunning = useRef(isRunning)
 
+  const needsTick =
+    isRunning &&
+    items.some(
+      (item) =>
+        item.status === 'running' && item.durationMs === undefined && toEpochMs(item.startedAt) !== undefined,
+    )
+
   useEffect(() => {
-    if (!isRunning) return
+    if (!needsTick) return
     const timer = setInterval(() => setNow(Date.now()), 100)
     return () => clearInterval(timer)
-  }, [isRunning])
+  }, [needsTick])
 
   useEffect(() => {
     if (wasRunning.current && !isRunning && !hasError && !userToggled.current) setOpen(false)

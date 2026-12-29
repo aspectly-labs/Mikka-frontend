@@ -132,24 +132,22 @@ export function CodeBlock({ code, children, language, filename, showLineNumbers 
           </Button>
         </span>
       </div>
-      <div data-slot="code-block-scroll" className="capy-scroll code-block-scroll">
-        <pre tabIndex={0}>
-          {renderNumberedLines ? (
-            <code data-slot="code-block-lines" className="code-block-lines">
-              {lines.map((line, index) => (
-                <span key={index} data-slot="code-line" className="code-line">
-                  <span aria-hidden="true" data-slot="code-line-number" className="code-line-number">
-                    {index + 1}
-                  </span>
-                  <span className="code-line-content">{line}</span>
+      <pre data-slot="code-block-scroll" tabIndex={0} className="capy-scroll code-block-scroll">
+        {renderNumberedLines ? (
+          <code data-slot="code-block-lines" className="code-block-lines">
+            {lines.map((line, index) => (
+              <span key={index} data-slot="code-line" className="code-line">
+                <span aria-hidden="true" data-slot="code-line-number" className="code-line-number">
+                  {index + 1}
                 </span>
-              ))}
-            </code>
-          ) : (
-            children
-          )}
-        </pre>
-      </div>
+                <span className="code-line-content">{line}</span>
+              </span>
+            ))}
+          </code>
+        ) : (
+          children
+        )}
+      </pre>
     </div>
   )
 }

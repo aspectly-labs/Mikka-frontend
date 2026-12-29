@@ -217,7 +217,10 @@ describe('ToolCallCard & ToolCallGroup', () => {
   it('formats durations, group spans, JSON tokens, and circular payloads safely', () => {
     expect(formatToolDuration(420)).toBe('420ms')
     expect(formatToolDuration(4200)).toBe('4.2s')
+    expect(formatToolDuration(59949)).toBe('59.9s')
+    expect(formatToolDuration(59950)).toBe('1m')
     expect(formatToolDuration(65000)).toBe('1m 5s')
+    expect(formatToolDuration(119600)).toBe('2m')
     expect(computeToolDurationMs({ status: 'completed', durationMs: 3100 })).toBe(3100)
     expect(computeToolDurationMs({ status: 'running', startedAt: 1000 }, 2500)).toBe(1500)
     expect(
@@ -241,12 +244,14 @@ describe('ToolCallCard & ToolCallGroup', () => {
     expect(formatToolPayload(circular)).toBe('[object Object]')
   })
 
-  it('shows Running N tools with live timer then folds into Ran N tools · 4.2s once completed', () => {
+  it('shows Running N tools with gated live timer then folds into Ran N tools · 4.2s once completed', () => {
+    const intervalSpy = vi.spyOn(globalThis, 'setInterval')
     const runningItems: ToolCallItem[] = [
       { id: 't1', name: 'read_file', summary: 'src/index.ts', status: 'completed', durationMs: 1200 },
       { id: 't2', name: 'grep_search', summary: 'DecisionCard', status: 'running', durationMs: 800 },
     ]
     const tree1 = renderRoot(() => ToolCallGroup({ items: runningItems, durationMs: 2000 }))
+    expect(intervalSpy).not.toHaveBeenCalled()
     const trace1 = findAll(tree1, (el) => el.props?.['data-slot'] === 'tool-trace')[0]
     expect(trace1.props?.['data-state']).toBe('running')
     expect(collectText(tree1)).toContain('Running 2 tools · 2.0s')
@@ -264,6 +269,15 @@ describe('ToolCallCard & ToolCallGroup', () => {
     expect(collectText(tree2)).toContain('Ran 2 tools · 4.2s')
     const disc2 = findAll(tree2, (el) => el.type === 'mock-disclosure')[0]
     expect(disc2.props?.__open).toBe(false)
+
+    resetHooks()
+    renderRoot(() =>
+      ToolCallGroup({
+        items: [{ id: 'live-1', name: 'run_tests', status: 'running', startedAt: Date.now() - 500 }],
+      }),
+    )
+    expect(intervalSpy).toHaveBeenCalledTimes(1)
+    intervalSpy.mockRestore()
   })
 
   it('renders localized zh-CN summary for completed tool groups', async () => {
@@ -276,7 +290,7 @@ describe('ToolCallCard & ToolCallGroup', () => {
     expect(collectText(tree)).toContain('执行了 2 个步骤 · 4.2s')
   })
 
-  it('expands JSON args/output with copy button and invokes Retry on error tool calls', async () => {
+  it('expands JSON args/output on a single focusable <pre> with copy button and invokes Retry on error', async () => {
     const copied: string[] = []
     mockClipboard(async (text) => {
       copied.push(text)
@@ -295,6 +309,12 @@ describe('ToolCallCard & ToolCallGroup', () => {
     const tree = renderRoot(() => ToolCallCard({ item: failedTool, onRetry }))
     expect(findAll(tree, (el) => el.props?.['data-token'] === 'key').length).toBeGreaterThan(0)
     expect(collectText(tree)).toContain('Test suite failed')
+    const scrollContainers = findAll(tree, (el) => el.props?.['data-slot'] === 'code-block-scroll')
+    expect(scrollContainers).toHaveLength(3)
+    for (const scroller of scrollContainers) {
+      expect(scroller.type).toBe('pre')
+      expect(scroller.props?.tabIndex).toBe(0)
+    }
 
     const copyArgsBtn = findAll(
       tree,
@@ -313,7 +333,7 @@ describe('ToolCallCard & ToolCallGroup', () => {
 })
 
 describe('ThinkingLoader & ThinkingState', () => {
-  it('renders shimmering phase label while active and settles cleanly to checkmark when done', async () => {
+  it('scopes role="status" to thinking-label, hides live elapsed from AT, and avoids historical wall-clock age', async () => {
     expect(formatThinkingDuration(12000)).toBe('12s')
     expect(formatThinkingDuration(75000)).toBe('1m 15s')
 
@@ -322,8 +342,13 @@ describe('ThinkingLoader & ThinkingState', () => {
     )
     const pill = findAll(activeTree, (el) => el.props?.['data-slot'] === 'thinking-loader')[0]
     const label = findAll(activeTree, (el) => el.props?.['data-slot'] === 'thinking-label')[0]
+    const elapsed = findAll(activeTree, (el) => el.props?.['data-slot'] === 'thinking-elapsed')[0]
     expect(pill.props?.['data-state']).toBe('working')
+    expect(pill.props?.role).toBeUndefined()
+    expect(label.props?.role).toBe('status')
+    expect(label.props?.['aria-live']).toBe('polite')
     expect(label.props?.['data-shimmer']).toBe('')
+    expect(elapsed.props?.['aria-hidden']).toBe('true')
     expect(collectText(activeTree)).toContain('Inspecting files…')
     expect(findAll(activeTree, (el) => el.props?.['data-slot'] === 'thinking-spinner')).toHaveLength(1)
 
@@ -335,6 +360,23 @@ describe('ThinkingLoader & ThinkingState', () => {
     expect(doneLabel.props?.['data-shimmer']).toBeUndefined()
     expect(findAll(doneTree, (el) => el.props?.['data-slot'] === 'thinking-check')).toHaveLength(1)
     expect(collectText(doneTree)).toContain('Worked for 12s')
+
+    resetHooks()
+    const historicalStart = Date.now() - 120 * 60 * 1000
+    const historicalLoader = renderRoot(() => ThinkingLoader({ done: true, startedAt: historicalStart }))
+    expect(collectText(historicalLoader)).toBe('Done')
+    expect(collectText(historicalLoader)).not.toContain('120m')
+
+    resetHooks()
+    const historicalState = renderRoot(() =>
+      ThinkingState({
+        working: false,
+        startedAt: historicalStart,
+        steps: [{ id: 's1', label: 'Checked' }],
+      }),
+    )
+    expect(collectText(historicalState)).toContain('Worked')
+    expect(collectText(historicalState)).not.toContain('120m')
 
     await i18n.changeLanguage('zh-CN')
     resetHooks()
@@ -363,7 +405,7 @@ describe('ThinkingLoader & ThinkingState', () => {
 })
 
 describe('CodeBlock & MessageActions', () => {
-  it('renders filename, language badge, line numbers, .capy-scroll container, and copies clean raw code', async () => {
+  it('renders filename, language badge, line numbers, single focusable <pre> scroller, and copies clean raw code', async () => {
     const copied: string[] = []
     mockClipboard(async (text) => {
       copied.push(text)
@@ -377,7 +419,10 @@ describe('CodeBlock & MessageActions', () => {
       'ts',
     )
     expect(findAll(tree1, (el) => el.props?.['data-slot'] === 'code-line-number')).toHaveLength(2)
-    expect(findAll(tree1, (el) => el.props?.['data-slot'] === 'code-block-scroll')).toHaveLength(1)
+    const scrollers = findAll(tree1, (el) => el.props?.['data-slot'] === 'code-block-scroll')
+    expect(scrollers).toHaveLength(1)
+    expect(scrollers[0].type).toBe('pre')
+    expect(scrollers[0].props?.tabIndex).toBe(0)
 
     const copyBtn = findAll(
       tree1,
@@ -539,13 +584,125 @@ describe('DecisionCard', () => {
     expect(findAll(resumedTree, (el) => el.props?.['data-slot'] === 'decision-options')).toHaveLength(1)
   })
 
+  it('resets customDraft on question change and resets internalCollapsed when new questions arrive after empty', () => {
+    const onSelectOption = vi.fn()
+    const onSubmitCustomReply = vi.fn()
+    const tree1 = renderRoot(() =>
+      DecisionCard({ questions: [questions[0]], onSelectOption, onSubmitCustomReply }),
+    )
+    const input1 = findAll(tree1, (el) => el.type === 'mock-input')[0]
+    callHandler(input1, 'onChange', { currentTarget: { value: 'Unfinished draft' } })
+    const withDraft = renderRoot(() =>
+      DecisionCard({ questions: [questions[0]], onSelectOption, onSubmitCustomReply }),
+    )
+    expect(findAll(withDraft, (el) => el.type === 'mock-input')[0].props?.value).toBe('Unfinished draft')
+
+    const switched = renderRoot(() =>
+      DecisionCard({ questions: [questions[1]], onSelectOption, onSubmitCustomReply }),
+    )
+    expect(findAll(switched, (el) => el.type === 'mock-input')[0].props?.value).toBe('')
+
+    const laterBtn = findAll(
+      switched,
+      (el) => el.type === 'mock-button' && collectText(el).includes('Later'),
+    )[0]
+    callHandler(laterBtn, 'onClick')
+    const collapsed = renderRoot(() =>
+      DecisionCard({ questions: [questions[1]], onSelectOption, onSubmitCustomReply }),
+    )
+    expect(
+      findAll(collapsed, (el) => el.props?.['data-slot'] === 'decision-card')[0].props?.['data-collapsed'],
+    ).toBe('')
+    expect(renderRoot(() => DecisionCard({ questions: [], onSelectOption, onSubmitCustomReply }))).toBeNull()
+
+    const reappeared = renderRoot(() =>
+      DecisionCard({ questions: [questions[0]], onSelectOption, onSubmitCustomReply }),
+    )
+    const root = findAll(reappeared, (el) => el.props?.['data-slot'] === 'decision-card')[0]
+    expect(root.props?.['data-collapsed']).toBeUndefined()
+    expect(findAll(reappeared, (el) => el.props?.['data-slot'] === 'decision-options')).toHaveLength(1)
+  })
+
+  it('guards global keydown against open dialogs, shortcut recording, outside-input Escape, and non-Element targets', () => {
+    class MockElement {
+      editable: boolean
+      isContentEditable = false
+      constructor(editable = false) {
+        this.editable = editable
+      }
+      closest() {
+        return this.editable ? this : null
+      }
+    }
+    const prevElement = globalThis.Element
+    const prevDocument = globalThis.document
+    let openOverlay = false
+    let recordingShortcut = false
+    const insideInput = new MockElement(true)
+    const outsideInput = new MockElement(true)
+    Object.defineProperty(globalThis, 'Element', { configurable: true, value: MockElement })
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        documentElement: {
+          get dataset() {
+            return { recordingShortcut: recordingShortcut ? 'true' : undefined }
+          },
+        },
+        querySelector: () => (openOverlay ? {} : null),
+      },
+    })
+
+    try {
+      const onSelectOption = vi.fn()
+      const onDefer = vi.fn()
+      const tree = renderRoot(() => DecisionCard({ questions, onSelectOption, onDefer }))
+      const cardRoot = findAll(tree, (el) => el.props?.['data-slot'] === 'decision-card')[0]
+      const containerRef = cardRoot.props?.ref as { current: unknown }
+      containerRef.current = { contains: (node: unknown) => node === insideInput }
+
+      const fire = (key: string, target: unknown) => {
+        const event = new Event('keydown', { cancelable: true })
+        Object.defineProperty(event, 'key', { value: key })
+        Object.defineProperty(event, 'target', { value: target })
+        window.dispatchEvent(event)
+      }
+
+      openOverlay = true
+      fire('1', null)
+      fire('Escape', insideInput)
+      expect(onSelectOption).not.toHaveBeenCalled()
+      expect(onDefer).not.toHaveBeenCalled()
+      openOverlay = false
+
+      recordingShortcut = true
+      fire('1', null)
+      expect(onSelectOption).not.toHaveBeenCalled()
+      recordingShortcut = false
+
+      fire('Escape', outsideInput)
+      expect(onDefer).not.toHaveBeenCalled()
+
+      fire('1', window)
+      expect(onSelectOption).toHaveBeenCalledTimes(1)
+
+      fire('Escape', insideInput)
+      expect(onDefer).toHaveBeenCalledWith(questions[0])
+    } finally {
+      Object.defineProperty(globalThis, 'Element', { configurable: true, value: prevElement })
+      Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDocument })
+    }
+  })
+
   it('resolves keyboard shortcuts safely and adapts FactoryPendingQuestion via toDecisionPrompt', () => {
     expect(clampDecisionIndex(-2, 3)).toBe(0)
     expect(clampDecisionIndex(9, 3)).toBe(2)
     expect(resolveDecisionShortcut({ key: '2' }, false, 3, 2)).toEqual({ type: 'select', optionIndex: 1 })
     expect(resolveDecisionShortcut({ key: '5' }, false, 2, 2)).toBeNull()
     expect(resolveDecisionShortcut({ key: '1' }, true, 3, 2)).toBeNull()
-    expect(resolveDecisionShortcut({ key: 'Escape' }, true, 3, 2)).toEqual({ type: 'defer' })
+    expect(resolveDecisionShortcut({ key: 'Escape' }, true, 3, 2, false)).toBeNull()
+    expect(resolveDecisionShortcut({ key: 'Escape' }, true, 3, 2, true)).toEqual({ type: 'defer' })
+    expect(resolveDecisionShortcut({ key: 'Escape' }, false, 3, 2, false)).toEqual({ type: 'defer' })
     expect(resolveDecisionShortcut({ key: '[' }, false, 3, 2)).toEqual({ type: 'prev' })
     expect(resolveDecisionShortcut({ key: ']' }, false, 3, 2)).toEqual({ type: 'next' })
     expect(resolveDecisionShortcut({ key: '1', metaKey: true }, false, 3, 2)).toBeNull()

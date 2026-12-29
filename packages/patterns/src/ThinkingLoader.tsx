@@ -51,6 +51,9 @@ function useLiveElapsedMs(
   durationMs?: number,
 ): number | undefined {
   const startMs = toEpochMs(startedAt)
+  const sawActive = useRef(active)
+  const settledMs = useRef<number | undefined>(undefined)
+  if (active) sawActive.current = true
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -60,8 +63,14 @@ function useLiveElapsedMs(
   }, [active, startMs, durationMs])
 
   if (durationMs !== undefined && Number.isFinite(durationMs)) return Math.max(0, durationMs)
-  if (startMs !== undefined) return Math.max(0, now - startMs)
-  return undefined
+  if (startMs === undefined) return undefined
+  if (active) {
+    const elapsed = Math.max(0, now - startMs)
+    settledMs.current = elapsed
+    return elapsed
+  }
+  if (!sawActive.current) return undefined
+  return settledMs.current
 }
 
 export type ThinkingLoaderProps = {
@@ -90,8 +99,6 @@ export function ThinkingLoader({
 
   return (
     <div
-      role="status"
-      aria-live="polite"
       data-slot="thinking-loader"
       data-state={done ? 'done' : 'working'}
       className="thinking-pill inline-flex w-fit max-w-full items-center gap-2 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground"
@@ -109,6 +116,8 @@ export function ThinkingLoader({
         </span>
       )}
       <span
+        role="status"
+        aria-live="polite"
         data-slot="thinking-label"
         data-shimmer={!done ? '' : undefined}
         className="thinking-label truncate font-medium text-foreground"
@@ -116,7 +125,11 @@ export function ThinkingLoader({
         {done ? settledText : activeText}
       </span>
       {!done && formatted && (
-        <span data-slot="thinking-elapsed" className="shrink-0 tabular-nums text-muted-foreground">
+        <span
+          aria-hidden="true"
+          data-slot="thinking-elapsed"
+          className="shrink-0 tabular-nums text-muted-foreground"
+        >
           {formatted}
         </span>
       )}
@@ -280,7 +293,9 @@ export function ThinkingState({
               {summaryText}
             </span>
             {working && formatted && (
-              <span className="shrink-0 tabular-nums text-muted-foreground">{formatted}</span>
+              <span aria-hidden="true" className="shrink-0 tabular-nums text-muted-foreground">
+                {formatted}
+              </span>
             )}
           </span>
         }
