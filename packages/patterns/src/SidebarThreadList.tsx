@@ -261,7 +261,7 @@ export function SidebarThreadList(props: SidebarListProps) {
         toggle={() => setRecentsOpen((v) => !v)}
         actions={
           <>
-            <Icon label={t('Start a run')} action={startThread}>
+            <Icon label={t('New thread')} action={startThread}>
               <Plus aria-hidden="true" />
             </Icon>
             <DropdownMenu

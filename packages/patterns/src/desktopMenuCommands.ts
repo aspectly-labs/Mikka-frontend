@@ -36,7 +36,8 @@ export function resolveViewTitle(
   client: QueryClient,
 ) {
   const t = i18n.getFixedT(null, 'shell')
-  if (view === 'new' || view.startsWith('new:')) return drafts[view]?.text.trim().slice(0, 60) || t('New run')
+  if (view === 'new' || view.startsWith('new:'))
+    return drafts[view]?.text.trim().slice(0, 60) || t('New thread')
   if (view === 'settings') return t('Settings')
   const page = pages.find(([key]) => key === view)
   if (page) return t(page[1])

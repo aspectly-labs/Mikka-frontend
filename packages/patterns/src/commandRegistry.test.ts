@@ -1,5 +1,6 @@
 import { i18n } from '@mikka/i18n'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { FACTORY_NAV_IDS, HOME_NAV_IDS } from './SidebarHeader'
 import { shortcutHint } from './usePersonalPreferences'
 import {
   commandRegistry,
@@ -208,5 +209,22 @@ describe('commandRegistry', () => {
     const darkThemeItem = createFixture({ dark: true }).items.find((i) => i.id === 'action:toggle-theme')
     expect(lightThemeItem?.subtitle).toBe('当前：浅色')
     expect(darkThemeItem?.subtitle).toBe('当前：深色')
+  })
+
+  it('uses Thread-only command labels and minimal Factory/Home sidebar nav slices', async () => {
+    expect(FACTORY_NAV_IDS).toEqual(['threads', 'automations'])
+    expect(HOME_NAV_IDS).toEqual(['threads'])
+
+    const zh = createFixture().items
+    expect(zh.find((i) => i.id === 'action:create-thread')?.label).toBe('新建线程')
+    expect(zh.find((i) => i.id === 'nav:threads')?.label).toBe('线程')
+    expect(zh.find((i) => i.id === 'nav:threads')?.subtitle).toBeUndefined()
+
+    await i18n.changeLanguage('en')
+    const en = createFixture().items
+    expect(en.find((i) => i.id === 'action:create-thread')?.label).toBe('New thread')
+    expect(en.find((i) => i.id === 'nav:threads')?.label).toBe('Threads')
+    expect(en.find((i) => i.id === 'nav:threads')?.subtitle).toBeUndefined()
+    await i18n.changeLanguage('zh-CN')
   })
 })

@@ -401,4 +401,22 @@ describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory ->
     expect(zeroBack.tabs).toEqual(['inbox', 'tasks'])
     expect(zeroBack.active).toBe('inbox')
   })
+
+  it('resolves Thread-only tab titles in en and zh-CN with zero Run terminology', async () => {
+    const { i18n } = await import('@mikka/i18n')
+    const { QueryClient } = await import('@tanstack/react-query')
+    const { resolveViewTitle } = await import('./desktopMenuCommands')
+    const client = new QueryClient()
+
+    await i18n.changeLanguage('en')
+    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('New thread')
+    expect(resolveViewTitle('new:draft-1', {}, undefined, [], 's', client)).toBe('New thread')
+    expect(resolveViewTitle('threads', {}, undefined, [], 's', client)).toBe('Threads')
+    expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('Pull requests')
+
+    await i18n.changeLanguage('zh-CN')
+    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('新建线程')
+    expect(resolveViewTitle('threads', {}, undefined, [], 's', client)).toBe('线程')
+    expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('PR')
+  })
 })

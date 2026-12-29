@@ -657,7 +657,7 @@ test('retrying a background account check restores drafts only for the same work
   await expect(button(page, '切换工作区')).toHaveAttribute('title', '研发工作区')
   await page
     .getByRole('navigation', { name: '工作区', exact: true })
-    .getByRole('button', { name: '新建运行', exact: true })
+    .getByRole('button', { name: '新建线程', exact: true })
     .click()
   await expect(input).toHaveValue('')
 })
@@ -777,8 +777,8 @@ for (const location of ['cloud', 'local']) {
     await expect(input).toHaveValue('检查机器选择')
     await expect(button(page, '发送')).toBeEnabled()
     await expect(page.getByLabel('创建方式')).toHaveCount(0)
-    const nav = page.getByRole('navigation', { name: '工作区', exact: true })
-    await nav.getByRole('button', { name: '任务', exact: true }).click()
+    await button(page, '命令面板').click()
+    await page.getByRole('option', { name: '任务', exact: true }).click()
     await button(page, '创建并派发').click()
     await expect(input).toHaveValue('')
     await input.fill('检查任务机器选择')
@@ -1805,7 +1805,7 @@ test('workspace tabs keep separate drafts and restore order, focus and adjacent 
   await expect(tab('第二份草稿')).toHaveAttribute('aria-current', 'page')
   await tab('Coordinator').click()
   await page.reload()
-  await expect(strip.getByRole('button').first()).toHaveAccessibleName('新建运行')
+  await expect(strip.getByRole('button').first()).toHaveAccessibleName('新建线程')
   await expect(tab('Coordinator')).toHaveAttribute('aria-current', 'page')
   await tab('Coordinator').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '关闭其他标签页' }).click()
@@ -1813,7 +1813,7 @@ test('workspace tabs keep separate drafts and restore order, focus and adjacent 
   await expect(tab('Coordinator')).toBeFocused()
   await tab('Coordinator').press('Shift+F10')
   await page.getByRole('menuitem', { name: '重新打开关闭的标签页' }).click()
-  await expect(tab('新建运行')).toHaveAttribute('aria-current', 'page')
+  await expect(tab('新建线程')).toHaveAttribute('aria-current', 'page')
   await accessible(page)
 })
 
@@ -1932,7 +1932,8 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
   await editor.last().fill('旁边的草稿')
   await side.getByText('工具').click()
   await button(page, '打开PR').click()
-  await expect(page.getByRole('heading', { name: 'PR' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '线程' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'PR', exact: true })).toHaveAttribute('aria-checked', 'true')
   await side.getByRole('button', { name: 'PR', exact: true }).press('Delete')
   await expect(editor.last()).toHaveValue('旁边的草稿')
   await expect(editor.first()).toHaveValue('主对话草稿')
@@ -2024,7 +2025,8 @@ test('a merged side tab closes to the first survivor in the latest order', async
   const side = page.getByRole('navigation', { name: '侧栏标签' })
   await side.getByText('工具').click()
   await button(page, '打开PR').click()
-  await expect(page.getByRole('heading', { name: 'PR' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '线程' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'PR', exact: true })).toHaveAttribute('aria-checked', 'true')
   await page.setViewportSize({ width: 767, height: 820 })
   const merged = page.getByRole('navigation', { name: '线程标签' })
   const order = () =>
@@ -2093,7 +2095,8 @@ test('a PR row in the Bot overview opens the full thread view with merge control
   await expect(coordinator).toHaveAttribute('aria-current', 'page')
   const side = page.getByRole('navigation', { name: '侧栏标签' })
   await expect(side.getByRole('button', { name: 'PR', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'PR', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '线程', exact: true })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'PR', exact: true })).toHaveAttribute('aria-checked', 'true')
   expect(new URL(page.url()).searchParams.get('view')).not.toBe('pulls')
   await side.getByRole('button', { name: '工具', exact: true }).click()
   await context.getByRole('button', { name: '修订草稿' }).click()
@@ -2392,7 +2395,7 @@ test('shared workspace opens a thread, reads pulls and changes settings', async 
   await expect(page.locator('html')).toHaveClass(/dark/)
   await accessible(page)
   await button(page, '工作区导航').click()
-  await button(page, '新建运行').click()
+  await button(page, '新建线程').click()
   await expect(button(page, '分析代码')).toHaveCount(0)
   const input = page.getByLabel('消息', { exact: true })
   await input.fill('分析仓库结构')
@@ -4721,7 +4724,7 @@ test('live ticket 403 revocation triggers refresh([]) and clears revoked thread 
 
 test.describe('Workspace shell', () => {
   test.use({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
-  test('a fresh web draft keeps Warp single-line sidebar, icon rail, Runs activity and keyboard focus across locale changes', async ({
+  test('a fresh web draft keeps Warp single-line sidebar, icon rail, Threads activity and keyboard focus across locale changes', async ({
     page,
   }) => {
     const { actions } = await mockWorkspace(page)
@@ -4795,7 +4798,7 @@ test.describe('Workspace shell', () => {
     await button(page, 'Command palette').press('Enter')
     await expect(page.getByRole('combobox', { name: 'Search commands and pages' })).toBeFocused()
     const palette = page.getByRole('dialog', { name: 'Command palette' })
-    await expect(palette.getByRole('option', { name: 'New run', exact: true })).toBeVisible()
+    await expect(palette.getByRole('option', { name: 'New thread', exact: true })).toBeVisible()
     await expect(palette.getByRole('option', { name: /Toggle sidebar/ })).toBeVisible()
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'language', { value: 'zh-CN' })
@@ -4807,15 +4810,15 @@ test.describe('Workspace shell', () => {
     const cn = page.getByRole('navigation', { name: '工作区', exact: true })
     await expect(cn.getByRole('button', { name: 'Update & 校对', exact: true })).toBeVisible()
     expect(actions).not.toContain('coordinator.syncCoordinatorChat')
-    // Search runs magnifying glass opens the rich Runs page with relative timestamps and focused search
-    await cn.getByRole('button', { name: '搜索运行记录', exact: true }).click()
+    // Search threads magnifying glass opens the rich Threads page with relative timestamps and focused search
+    await cn.getByRole('button', { name: '搜索线程', exact: true }).click()
     const directory = page.locator('[data-slot="directory"]')
-    await expect(directory.getByRole('searchbox', { name: '搜索运行记录' })).toBeFocused()
+    await expect(directory.getByRole('searchbox', { name: '搜索线程' })).toBeFocused()
     await expect(directory.locator('time')).toHaveAttribute('datetime', at)
     await expect(directory.locator('time')).toHaveText('3分钟')
-    await cn.getByRole('button', { name: '新建运行', exact: true }).click()
+    await cn.getByRole('button', { name: '新建线程', exact: true }).click()
     await page.getByLabel('消息', { exact: true }).fill('草稿一')
-    await cn.getByRole('button', { name: '新建运行', exact: true }).click()
+    await cn.getByRole('button', { name: '新建线程', exact: true }).click()
     await expect(page.getByRole('navigation', { name: '工作区标签' })).toBeVisible()
   })
 
@@ -4828,7 +4831,7 @@ test.describe('Workspace shell', () => {
       .click()
     const tabs = page.getByRole('navigation', { name: 'Workspace tabs' })
     const home = tabs.getByRole('button', { name: 'Coordinator', exact: true })
-    const draft = tabs.getByRole('button', { name: 'New run', exact: true })
+    const draft = tabs.getByRole('button', { name: 'New thread', exact: true })
     await home.press('End')
     await expect(draft).toHaveAttribute('aria-current', 'page')
     await expect(draft).toBeFocused()
@@ -4850,7 +4853,7 @@ test.describe('Workspace shell', () => {
     await page.goto('/')
     const nav = page.getByRole('navigation', { name: 'Workspace', exact: true })
     const tabs = page.getByRole('navigation', { name: 'Workspace tabs' })
-    const create = nav.getByRole('button', { name: 'New run', exact: true })
+    const create = nav.getByRole('button', { name: 'New thread', exact: true })
     const draft = page.getByPlaceholder('Ask anything…')
     await create.click()
     await expect(page).toHaveURL(/view=new$/)
@@ -4872,15 +4875,17 @@ test.describe('Workspace shell', () => {
     await expect(page.locator('[data-slot="directory"]').getByText('All statuses')).toBeVisible()
   })
 
-  test('the narrow navigation drawer keeps rail, search runs, and page commands usable', async ({ page }) => {
+  test('the narrow navigation drawer keeps rail, search threads, and page commands usable', async ({
+    page,
+  }) => {
     await mockWorkspace(page)
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/?view=new')
     await button(page, 'Workspace navigation').click()
     const drawer = page.getByRole('dialog', { name: 'Workspace navigation' })
     await expect(drawer.getByRole('button', { name: 'Home', exact: true })).toBeVisible()
-    await drawer.getByRole('button', { name: 'Search runs', exact: true }).click()
-    const search = page.locator('[data-slot="directory"]').getByRole('searchbox', { name: 'Search runs' })
+    await drawer.getByRole('button', { name: 'Search threads', exact: true }).click()
+    const search = page.locator('[data-slot="directory"]').getByRole('searchbox', { name: 'Search threads' })
     await expect(search).toBeFocused()
     await search.fill('校对')
     await expect(page.locator('[data-slot="directory"]').getByText('校对文档')).toBeVisible()
@@ -4895,7 +4900,7 @@ test.describe('Workspace shell', () => {
     await accessible(page)
   })
 
-  test('Option A Phase 1C-1: 44px Icon Rail, Bot Chat Factory Home, Home -> Inbox, Warp single-line sidebar, and rich bilingual Runs page', async ({
+  test('Option A Phase 1C-1: 44px Icon Rail, subtracted Factory/Home sidebar, Bot Chat Factory Home, Warp single-line rows, and Threads page with Pull requests tab', async ({
     page,
   }) => {
     const extraBotId = '00000000-0000-4000-8000-000000000077'
@@ -4949,6 +4954,13 @@ test.describe('Workspace shell', () => {
             pinned: true,
             unread: false,
             at: '2026-12-28T08:50:00.000Z',
+            pulls: [
+              {
+                url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/65',
+                title: 'Flat factory sidebar',
+                state: 'open',
+              },
+            ],
           },
           {
             kind: 'run',
@@ -4987,11 +4999,14 @@ test.describe('Workspace shell', () => {
             at: '2026-12-28T08:20:00.000Z',
           },
         ]
-        const scoped = allItems.filter(
-          (item) =>
-            (!query.botId || item.botId === query.botId) &&
-            (!query.state || query.state === 'all' || item.state === query.state),
-        )
+        const scoped = allItems.filter((item) => {
+          if (query.botId && item.botId !== query.botId) return false
+          if (query.state && query.state !== 'all' && item.state !== query.state) return false
+          if (query.pullState === 'linked') return Boolean(item.pulls?.length)
+          if (query.pullState && query.pullState !== 'all')
+            return Boolean(item.pulls?.some((p) => p.state === query.pullState))
+          return true
+        })
         return route.fulfill({ json: { version: 1, ok: true, result: { items: scoped, cursor: null } } })
       }
       if (action === 'agents.startThread') {
@@ -5043,7 +5058,7 @@ test.describe('Workspace shell', () => {
       return route.fallback()
     })
 
-    // 1. Default `/` with a primary Bot lands on Bot Chat (`Coordinator`) with 44px Icon Rail active
+    // 1. Default `/` with a primary Bot lands on Bot Chat (`Coordinator`) with 44px Icon Rail & clean Factory nav
     await page.goto('/')
     const rail = page.getByRole('navigation', { name: 'Factories', exact: true })
     const nav = page.getByRole('navigation', { name: 'Workspace', exact: true })
@@ -5058,16 +5073,19 @@ test.describe('Workspace shell', () => {
     )
     await expect(page.getByText('What would you like to work on today?')).toBeVisible()
     await expect.poll(() => actions.includes('coordinator.syncCoordinatorChat')).toBe(true)
-    for (const label of [
-      'Bot Chat',
+    for (const label of ['Bot Chat', 'Threads', 'Automations', 'Search threads', 'New thread']) {
+      await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible()
+    }
+    for (const removed of [
       'New run',
       'Runs',
       'Tasks',
       'Pull requests',
-      'Automations',
       'Environments',
+      'Search runs',
+      'Start a run',
     ]) {
-      await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible()
+      await expect(nav.getByRole('button', { name: removed, exact: true })).toHaveCount(0)
     }
 
     // 2. Non-overlapping Inbox count pill + WCAG 2.5.3 Label in Name on Rail Account menu & Context switcher
@@ -5085,7 +5103,7 @@ test.describe('Workspace shell', () => {
       rail.getByRole('button', { name: 'Account menu: test@example.test', exact: true }),
     ).toBeVisible()
 
-    // 3. Clicking Home on Icon Rail switches to Home (`aria-pressed="true"`), lands on Inbox, shows compact Home nav
+    // 3. Clicking Home on Icon Rail switches to Home (`aria-pressed="true"`), lands on Inbox, shows strict 2-item Home nav
     // Also verify V2-B1: browser Back to `/` after opening a tab in a fresh session preserves open tabs
     await rail.getByRole('button', { name: 'Home', exact: true }).click()
     await expect(rail.getByRole('button', { name: 'Home', exact: true })).toHaveAttribute(
@@ -5097,6 +5115,7 @@ test.describe('Workspace shell', () => {
       'aria-current',
       'page',
     )
+    await expect(nav.getByRole('button', { name: 'Threads', exact: true })).toBeVisible()
     const workspaceTabs = page.getByRole('navigation', { name: 'Workspace tabs' })
     await expect(workspaceTabs.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible()
     await page.goBack()
@@ -5110,9 +5129,17 @@ test.describe('Workspace shell', () => {
       'aria-current',
       'page',
     )
-    await expect(nav.getByRole('button', { name: 'Bot Chat', exact: true })).toHaveCount(0)
-    await expect(nav.getByRole('button', { name: 'Automations', exact: true })).toHaveCount(0)
-    await expect(nav.getByRole('button', { name: 'Environments', exact: true })).toHaveCount(0)
+    for (const absent of [
+      'Bot Chat',
+      'New run',
+      'Runs',
+      'Tasks',
+      'Pull requests',
+      'Automations',
+      'Environments',
+    ]) {
+      await expect(nav.getByRole('button', { name: absent, exact: true })).toHaveCount(0)
+    }
     await expect(nav.getByRole('heading', { name: 'Pinned' })).toBeVisible()
     await expect(nav.getByRole('button', { name: 'Blocked deploy', exact: true })).toBeVisible()
 
@@ -5173,25 +5200,53 @@ test.describe('Workspace shell', () => {
     await button(page, 'Clear').click()
     await expect(nav.getByRole('heading', { name: 'Pinned' })).toBeVisible()
 
-    // 6. Dedicated rich bilingual Runs page (zero redundant row badge when Factory-scoped, shows badge when widened, V2-B4 non-sticky focus)
-    await nav.getByRole('button', { name: 'Search runs', exact: true }).click()
+    // 6. Dedicated rich bilingual Threads page with All | Pull requests SegmentedControl tab (zero redundant row badge when Factory-scoped, V2-B4 non-sticky focus)
+    await nav.getByRole('button', { name: 'Search threads', exact: true }).click()
     const directory = page.locator('[data-slot="directory"]')
-    await expect(directory.getByRole('heading', { level: 1, name: 'Runs', exact: true })).toBeVisible()
-    await expect(directory.getByRole('searchbox', { name: 'Search runs' })).toBeFocused()
+    await expect(directory.getByRole('heading', { level: 1, name: 'Threads', exact: true })).toBeVisible()
+    await expect(directory.getByRole('searchbox', { name: 'Search threads' })).toBeFocused()
     await expect(directory.locator('[data-slot="directory-factory-scope"]')).toHaveText('发布检查 Bot')
     await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 3')
     await expect(directory.locator('[data-slot="directory-bot-badge"]')).toHaveCount(0)
     await expect(directory.locator('time').first()).toBeVisible()
+    await expect(directory.getByRole('button', { name: 'New thread', exact: true })).toBeVisible()
+    const allTab = directory.getByRole('radio', { name: 'All', exact: true })
+    const pullsTab = directory.getByRole('radio', { name: 'Pull requests', exact: true })
+    await expect(allTab).toHaveAttribute('aria-checked', 'true')
+    await expect(pullsTab).toHaveAttribute('aria-checked', 'false')
+
     await directory.getByLabel('Filter by status', { exact: true }).click()
     await page.getByRole('option', { name: 'Needs you', exact: true }).click()
     await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 1')
     await expect(directory.locator('[data-slot="thread-status-badge"]')).toHaveText('Needs you')
 
-    // Navigating to Pull requests and back to Runs must NOT hijack focus onto searchbox (V2-B4)
-    await nav.getByRole('button', { name: 'Pull requests', exact: true }).click()
-    await expect(directory.getByRole('searchbox', { name: 'Search pull requests' })).not.toBeFocused()
-    await nav.getByRole('button', { name: 'Runs', exact: true }).click()
-    await expect(directory.getByRole('searchbox', { name: 'Search runs' })).not.toBeFocused()
+    // Switch to Pull requests tab inside Threads: filters PRs, preserves Factory scope, spawns zero extra workspace tab
+    await pullsTab.click()
+    await expect(pullsTab).toHaveAttribute('aria-checked', 'true')
+    await expect(directory.locator('[data-slot="directory-factory-scope"]')).toHaveText('发布检查 Bot')
+    await expect(workspaceTabs.getByRole('button', { name: 'Pull requests', exact: true })).toHaveCount(0)
+    await expect(directory.getByRole('searchbox', { name: 'Search pull requests' })).toBeVisible()
+    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 1')
+    await expect(directory.getByRole('link', { name: /Flat factory sidebar/ })).toBeVisible()
+    await expect(directory.locator('[data-slot="pull-state-badge"]')).toHaveText('Open')
+    await directory.getByLabel('Filter by status', { exact: true }).click()
+    await page.getByRole('option', { name: 'Merged', exact: true }).click()
+    await expect(directory.getByText('No linked pull requests')).toBeVisible()
+    await directory.getByRole('button', { name: 'Clear filters', exact: true }).click()
+    await expect(directory.getByRole('link', { name: /Flat factory sidebar/ })).toBeVisible()
+
+    // Switch back to All tab: preserves prior Needs you status filter smoothly
+    await allTab.click()
+    await expect(allTab).toHaveAttribute('aria-checked', 'true')
+    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 1')
+    await directory.getByLabel('Filter by status', { exact: true }).click()
+    await page.getByRole('option', { name: 'All statuses', exact: true }).click()
+    await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 3')
+
+    // Navigating away to Automations and back to Threads must NOT hijack focus onto searchbox (V2-B4)
+    await nav.getByRole('button', { name: 'Automations', exact: true }).click()
+    await nav.getByRole('button', { name: 'Threads', exact: true }).click()
+    await expect(directory.getByRole('searchbox', { name: 'Search threads' })).not.toBeFocused()
 
     // Widening to All factories reveals per-row Bot/Factory badges
     await directory.getByRole('button', { name: 'All factories', exact: true }).click()
@@ -5199,15 +5254,15 @@ test.describe('Workspace shell', () => {
     await expect(directory.locator('[data-slot="directory-bot-badge"]').first()).toBeVisible()
     await releaseBtn.click()
 
-    // 7. New run uses Factory's environmentId; reusing 'new' clears stale createdThreadId (B2/B3/B4)
-    await nav.getByRole('button', { name: 'New run', exact: true }).click()
+    // 7. Recents `+` New thread button uses Factory's environmentId; reusing 'new' clears stale createdThreadId (B2/B3/B4)
+    await nav.getByRole('button', { name: 'New thread', exact: true }).click()
     await expect(page.getByLabel('Environment', { exact: true })).toContainText('生产构建环境')
     await page.getByPlaceholder('Ask anything…').fill('Ship warp rail')
     await button(page, 'Send').click()
     await expect.poll(() => startPayloads.length).toBe(1)
     expect(startPayloads[0]).toMatchObject({ environmentId: envId, message: 'Ship warp rail' })
     expect(startPayloads[0]).not.toHaveProperty('botId')
-    await nav.getByRole('button', { name: 'New run', exact: true }).click()
+    await nav.getByRole('button', { name: 'New thread', exact: true }).click()
     await expect(page.getByPlaceholder('Ask anything…')).toHaveValue('')
     await expect(page.getByRole('button', { name: 'Open created thread' })).toHaveCount(0)
 
@@ -5224,7 +5279,17 @@ test.describe('Workspace shell', () => {
     )
     await expect(page.getByText('What would you like to work on today?')).toBeVisible()
 
-    // 9. Explicit /?view=home and /?view=bot:<id> deep links remain graceful
+    // 9. Explicit /?view=pulls, /?view=home, and /?view=bot:<id> deep links remain graceful
+    await page.goto('/?view=pulls')
+    await expect(directory.getByRole('heading', { level: 1, name: 'Threads', exact: true })).toBeVisible()
+    await expect(directory.getByRole('radio', { name: 'Pull requests', exact: true })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    await expect(nav.getByRole('button', { name: 'Threads', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
     await page.goto('/?view=home')
     const strip = page.getByRole('navigation', { name: 'Workspace tabs' })
     await expect(strip.getByRole('button', { name: 'Coordinator', exact: true })).toHaveAttribute(
@@ -5257,6 +5322,7 @@ test.describe('Workspace shell', () => {
       'aria-current',
       'page',
     )
+    await expect(nav.getByRole('button', { name: 'Threads', exact: true })).toBeVisible()
     await expect(nav.getByRole('button', { name: 'Bot Chat', exact: true })).toHaveCount(0)
     await accessible(page)
   })

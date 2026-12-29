@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { UserWorkStatus } from '@mikka/client'
 import { Button, DropdownMenu, KbdGroup } from '@mikka/ui'
-import { Bot as BotIcon, ChevronDown, Command, Inbox, PanelLeft, Plus, Search, SquarePen } from 'lucide-react'
+import { Bot as BotIcon, ChevronDown, Command, Inbox, PanelLeft, Plus, Search } from 'lucide-react'
 import { Icon } from './controls'
 import { shortcutHint } from './usePersonalPreferences'
 import type { WorkspaceController } from './useWorkspaceController'
@@ -13,9 +13,10 @@ export type StateFilter = 'all' | UserWorkStatus
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
 type NavPageId = (typeof pages)[number][0]
 
-// Extensible ordered nav slices: Blueprint and Workers from PR #63 slot directly after 'threads'.
-const FACTORY_NAV_IDS: readonly NavPageId[] = ['threads', 'tasks', 'pulls', 'automations', 'environments']
-const HOME_NAV_IDS: readonly NavPageId[] = ['threads', 'tasks', 'pulls']
+// Extensible ordered nav slices: Blueprint ('factory') from PR #63 slots directly after 'threads',
+// producing the 5-item Factory sidebar (Bot Chat, Inbox, Threads, Blueprint, Automations) and 2-item Home sidebar (Inbox, Threads).
+export const FACTORY_NAV_IDS: readonly NavPageId[] = ['threads', 'automations']
+export const HOME_NAV_IDS: readonly NavPageId[] = ['threads']
 const NAV_PAGE_MAP = new Map(pages.map((entry) => [entry[0], entry]))
 
 function factoryItems(ctrl: WorkspaceController): MenuItems {
@@ -143,20 +144,6 @@ function InboxNavRow({ ctrl, pending }: { ctrl: WorkspaceController; pending: nu
   )
 }
 
-function NewRunNavRow({ ctrl }: { ctrl: WorkspaceController }) {
-  const { t } = useTranslation('shell')
-  return (
-    <Button
-      variant="row"
-      aria-current={ctrl.active === 'new' || ctrl.active.startsWith('new:') ? 'page' : undefined}
-      onClick={ctrl.startThread}
-    >
-      <SquarePen aria-hidden="true" />
-      <span className="truncate">{t('New run')}</span>
-    </Button>
-  )
-}
-
 export function SidebarHeader({ ctrl, pending }: { ctrl: WorkspaceController; pending: number }) {
   const { t } = useTranslation('shell')
   const factoryBot = ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryBot
@@ -179,31 +166,23 @@ export function SidebarHeader({ ctrl, pending }: { ctrl: WorkspaceController; pe
             <ChevronDown aria-hidden="true" />
           </DropdownMenu>
         </div>
-        <Icon label={t('Search runs')} action={ctrl.openRunsSearch}>
+        <Icon label={t('Search threads')} action={ctrl.openThreadsSearch}>
           <Search aria-hidden="true" />
         </Icon>
         {!ctrl.narrow && <SidebarToggle ctrl={ctrl} />}
       </div>
       <div className="mt-1 flex flex-col border-b pb-1">
-        {factoryBot ? (
-          <>
-            <Button
-              variant="row"
-              aria-current={isBotChatActive ? 'page' : undefined}
-              onClick={() => void ctrl.select('bot:' + factoryBot.id)}
-            >
-              <BotIcon aria-hidden="true" />
-              <span className="truncate">{t('Bot Chat')}</span>
-            </Button>
-            <NewRunNavRow ctrl={ctrl} />
-            <InboxNavRow ctrl={ctrl} pending={pending} />
-          </>
-        ) : (
-          <>
-            <InboxNavRow ctrl={ctrl} pending={pending} />
-            <NewRunNavRow ctrl={ctrl} />
-          </>
+        {factoryBot && (
+          <Button
+            variant="row"
+            aria-current={isBotChatActive ? 'page' : undefined}
+            onClick={() => void ctrl.select('bot:' + factoryBot.id)}
+          >
+            <BotIcon aria-hidden="true" />
+            <span className="truncate">{t('Bot Chat')}</span>
+          </Button>
         )}
+        <InboxNavRow ctrl={ctrl} pending={pending} />
         {navIds.map((id) => {
           const entry = NAV_PAGE_MAP.get(id)
           if (!entry) return null
@@ -214,7 +193,9 @@ export function SidebarHeader({ ctrl, pending }: { ctrl: WorkspaceController; pe
               variant="row"
               title={t(title)}
               aria-label={t(title)}
-              aria-current={ctrl.active === id ? 'page' : undefined}
+              aria-current={
+                ctrl.active === id || (id === 'threads' && ctrl.active === 'pulls') ? 'page' : undefined
+              }
               onClick={() => void ctrl.select(id)}
             >
               <Symbol aria-hidden="true" />

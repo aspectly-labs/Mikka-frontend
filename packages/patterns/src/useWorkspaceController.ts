@@ -286,12 +286,12 @@ function createFactoryNavHandlers({
   drafts,
   actions,
   setActiveFactoryId,
-  setRunsSearchFocusSeq,
+  setThreadsSearchFocusSeq,
 }: {
   drafts: Drafts
   actions: ReturnType<typeof useWorkspaceActions>
   setActiveFactoryId: (next: string) => void
-  setRunsSearchFocusSeq: React.Dispatch<React.SetStateAction<number>>
+  setThreadsSearchFocusSeq: React.Dispatch<React.SetStateAction<number>>
 }) {
   const hasNewDraft = Boolean(drafts.new?.text || drafts.new?.image || drafts.new?.pendingStart)
   const startThread = () => {
@@ -313,11 +313,11 @@ function createFactoryNavHandlers({
       actions.edit('new')({ environmentId: undefined, repositoryKey: undefined, createdThreadId: undefined })
     void actions.select('bot:' + botId)
   }
-  const openRunsSearch = () => {
-    setRunsSearchFocusSeq((n) => n + 1)
+  const openThreadsSearch = () => {
+    setThreadsSearchFocusSeq((n) => n + 1)
     void actions.select('threads')
   }
-  return { startThread, selectHome, selectFactory, openRunsSearch }
+  return { startThread, selectHome, selectFactory, openThreadsSearch }
 }
 
 export function useWorkspaceController({
@@ -335,8 +335,8 @@ export function useWorkspaceController({
   const factory = useActiveFactory(scope, data.list, data.bots.isPending, data.homeBot)
   const [modal, setModal] = useState<WorkspaceModal>()
   const [settingsNavSeq, setSettingsNavSeq] = useState(0)
-  const [runsSearchFocusSeq, setRunsSearchFocusSeq] = useState(0)
-  const clearRunsSearchFocus = useCallback(() => setRunsSearchFocusSeq(0), [])
+  const [threadsSearchFocusSeq, setThreadsSearchFocusSeq] = useState(0)
+  const clearThreadsSearchFocus = useCallback(() => setThreadsSearchFocusSeq(0), [])
   const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
   const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
   const [connection, connect] = useState<Connection>('connecting')
@@ -367,7 +367,7 @@ export function useWorkspaceController({
     drafts,
     actions,
     setActiveFactoryId: factory.setActiveFactoryId,
-    setRunsSearchFocusSeq,
+    setThreadsSearchFocusSeq,
   })
   const toggleTheme = () =>
     preferences.setTheme(
@@ -410,8 +410,8 @@ export function useWorkspaceController({
     setModal,
     close,
     settingsNavSeq,
-    runsSearchFocusSeq,
-    clearRunsSearchFocus,
+    threadsSearchFocusSeq,
+    clearThreadsSearchFocus,
     workspaceIntentKey,
     setWorkspaceIntentKey,
     sideRequest,
