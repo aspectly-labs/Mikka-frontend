@@ -495,18 +495,18 @@
   @apply inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium bg-muted text-muted-foreground;
 }
 .settings-pill[data-tone='success'] {
-  @apply bg-status-success/15 text-status-success border-status-success/30;
+  @apply bg-status-success/10 text-status-success border-status-success/30;
 }
 .settings-pill[data-tone='working'],
 .settings-pill[data-tone='calm'] {
-  @apply bg-status-working/15 text-status-working border-status-working/30;
+  @apply bg-status-working/10 text-status-working border-status-working/30;
 }
 .settings-pill[data-tone='attention'] {
-  @apply bg-status-attention/15 text-status-attention border-status-attention/30;
+  @apply bg-status-attention/10 text-status-attention border-status-attention/30;
 }
 .settings-pill[data-tone='over'],
 .settings-pill[data-tone='destructive'] {
-  @apply bg-destructive/15 text-destructive border-destructive/30;
+  @apply bg-destructive/10 text-destructive border-destructive/30;
 }
 .settings-dot {
   @apply inline-block size-1.5 shrink-0 rounded-full bg-muted-foreground;

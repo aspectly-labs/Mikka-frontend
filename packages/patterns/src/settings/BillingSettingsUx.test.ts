@@ -357,6 +357,99 @@ describe('Stacked usage breakdown math', () => {
     expect(breakdown.segments.find((s) => s.kind === 'machine')?.percent).toBe(25)
     expect(breakdown.segments.find((s) => s.kind === 'subscription')?.percent).toBe(0)
   })
+
+  it('ignores billingUsage categories when billing month differs from selected workspaceUsage month', () => {
+    const billingUsage: BillingUsageSummary = {
+      month: '2026-12',
+      costMicroUsd: 10_000_000,
+      reservedMicroUsd: 0,
+      unknownCalls: 0,
+      categories: {
+        byCategory: {
+          model: { receipts: 20, costMicroUsd: 8_000_000 },
+          machine: { receipts: 5, costMicroUsd: 2_000_000, activeSeconds: 600 },
+        },
+      },
+    }
+    const priorMonthUsage: WorkspaceUsage = {
+      month: '2026-11',
+      scope: 'workspace',
+      totals: { threads: 3, seconds: 300 },
+      bots: [{ id: 'bot-1', name: 'Coordinator', threads: 3, seconds: 300 }],
+      executionAccounts: [
+        {
+          id: 'ea-sub',
+          kind: 'subscription',
+          ownerName: 'Alex',
+          lane: 'model',
+          runs: 3,
+          seconds: 300,
+          chargedByMikka: false,
+        },
+      ],
+    }
+    const breakdown = buildUsageBreakdown({ billingUsage, workspaceUsage: priorMonthUsage })
+    expect(breakdown.basis).toBe('runtime')
+    expect(breakdown.segments.find((s) => s.kind === 'model')).toMatchObject({ percent: 0, costPoints: null })
+    expect(breakdown.segments.find((s) => s.kind === 'machine')).toMatchObject({
+      percent: 0,
+      costPoints: null,
+    })
+    expect(breakdown.segments.find((s) => s.kind === 'subscription')?.percent).toBe(100)
+  })
+
+  it('keeps stacked breakdown weights in one coherent unit when subSec > 0, modelSec === 0, and modelCost > 0', () => {
+    const billingUsage: BillingUsageSummary = {
+      month: '2026-12',
+      costMicroUsd: 5_000_000,
+      reservedMicroUsd: 0,
+      unknownCalls: 0,
+      categories: {
+        byCategory: {
+          model: { receipts: 10, costMicroUsd: 5_000_000 },
+          machine: { receipts: 2, costMicroUsd: 1_000_000, activeSeconds: 200 },
+        },
+      },
+    }
+    const workspaceUsage: WorkspaceUsage = {
+      month: '2026-12',
+      scope: 'workspace',
+      totals: { threads: 8, seconds: 800 },
+      bots: [{ id: 'bot-1', name: 'Coordinator', threads: 8, seconds: 800 }],
+      executionAccounts: [
+        {
+          id: 'ea-sub',
+          kind: 'subscription',
+          ownerName: 'Alex',
+          lane: 'model',
+          runs: 6,
+          seconds: 600,
+          chargedByMikka: false,
+        },
+        {
+          id: 'ea-e2b',
+          kind: 'e2b',
+          ownerName: 'Alex',
+          lane: 'runtime',
+          runs: 2,
+          seconds: 200,
+          chargedByMikka: false,
+        },
+      ],
+    }
+    const breakdown = buildUsageBreakdown({ billingUsage, workspaceUsage })
+    expect(breakdown.basis).toBe('runtime')
+    // Coherent seconds: model=0s (0%), machine=200s (25%), subscription=600s (75%) — never mixes modelCost cents!
+    expect(breakdown.segments.find((s) => s.kind === 'model')).toMatchObject({ percent: 0, costPoints: 500 })
+    expect(breakdown.segments.find((s) => s.kind === 'machine')).toMatchObject({
+      percent: 25,
+      costPoints: 100,
+    })
+    expect(breakdown.segments.find((s) => s.kind === 'subscription')).toMatchObject({
+      percent: 75,
+      costPoints: 0,
+    })
+  })
 })
 
 describe('Integrations directory filtering & provider model grouping', () => {

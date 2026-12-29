@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { api, type CreditBilling, type OveragePolicy } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { ShieldCheck } from 'lucide-react'
@@ -37,6 +37,7 @@ export function BillingOverageCard({
   canEdit: boolean
   disabled: boolean
 }) {
+  const errorId = useId()
   const defaultDraft =
     overage.monthlyCapPoints !== null && overage.monthlyCapPoints > 0
       ? (overage.monthlyCapPoints / 100).toFixed(2)
@@ -116,6 +117,7 @@ export function BillingOverageCard({
         <OverageCapForm
           t={t}
           capDraft={capDraft}
+          errorId={validationError ? errorId : undefined}
           disabled={disabled || save.isPending}
           onChange={(next) => {
             setDraftState({ rev: overage.revision, value: next })
@@ -125,7 +127,7 @@ export function BillingOverageCard({
         />
       )}
       {validationError && (
-        <p role="alert" className="text-xs text-destructive">
+        <p id={errorId} role="alert" className="text-xs text-destructive">
           {validationError}
         </p>
       )}
@@ -137,12 +139,14 @@ export function BillingOverageCard({
 function OverageCapForm({
   t,
   capDraft,
+  errorId,
   disabled,
   onChange,
   onSubmit,
 }: {
   t: SettingsT
   capDraft: string
+  errorId?: string
   disabled: boolean
   onChange: (value: string) => void
   onSubmit: () => void
@@ -161,6 +165,7 @@ function OverageCapForm({
           name="monthlyCapUsd"
           maxLength={12}
           placeholder="20.00"
+          aria-describedby={errorId}
           value={capDraft}
           onChange={(event) => onChange(event.currentTarget.value)}
         />

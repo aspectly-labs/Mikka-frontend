@@ -238,7 +238,10 @@ export function buildUsageBreakdown(input: {
   workspaceUsage?: WorkspaceUsage
 }): UsageBreakdownModel {
   const tally = tallyAccounts(input.workspaceUsage)
-  const cats = input.billingUsage?.categories?.byCategory
+  const cats =
+    input.billingUsage && (!input.workspaceUsage || input.billingUsage.month === input.workspaceUsage.month)
+      ? input.billingUsage.categories?.byCategory
+      : undefined
   const modelCost = cats ? Math.round(Math.max(0, cats.model.costMicroUsd) / 10_000) : null
   const machineCost = cats ? Math.round(Math.max(0, cats.machine.costMicroUsd) / 10_000) : null
   const modelRuns = cats ? Math.max(tally.modelRuns, cats.model.receipts) : tally.modelRuns
@@ -248,10 +251,24 @@ export function buildUsageBreakdown(input: {
     : tally.machineSec
 
   const hasCostWeights = modelCost !== null && machineCost !== null && modelCost + machineCost > 0
-  const useRuntime = !hasCostWeights || tally.subSec > 0
+  let basis: UsageBreakdownModel['basis'] = 'empty'
+  let weights: [number, number, number] = [0, 0, 0]
+  if (hasCostWeights && tally.subSec === 0 && tally.subRuns === 0) {
+    basis = 'cost'
+    weights = [modelCost, machineCost, 0]
+  } else if (tally.modelSec + machineSec + tally.subSec > 0) {
+    basis = 'runtime'
+    weights = [tally.modelSec, machineSec, tally.subSec]
+  } else if (modelRuns + machineRuns + tally.subRuns > 0) {
+    basis = 'runtime'
+    weights = [modelRuns, machineRuns, tally.subRuns]
+  } else if (hasCostWeights) {
+    basis = 'cost'
+    weights = [modelCost, machineCost, 0]
+  }
+
   const rawEntries: {
     kind: BreakdownKind
-    weight: number
     runs: number
     seconds: number
     costPoints: number | null
@@ -259,7 +276,6 @@ export function buildUsageBreakdown(input: {
   }[] = [
     {
       kind: 'model',
-      weight: useRuntime ? tally.modelSec || modelRuns || (modelCost ?? 0) : (modelCost ?? 0),
       runs: modelRuns,
       seconds: tally.modelSec,
       costPoints: modelCost,
@@ -267,7 +283,6 @@ export function buildUsageBreakdown(input: {
     },
     {
       kind: 'machine',
-      weight: useRuntime ? machineSec || machineRuns || (machineCost ?? 0) : (machineCost ?? 0),
       runs: machineRuns,
       seconds: machineSec,
       costPoints: machineCost,
@@ -275,7 +290,6 @@ export function buildUsageBreakdown(input: {
     },
     {
       kind: 'subscription',
-      weight: tally.subSec || tally.subRuns,
       runs: tally.subRuns,
       seconds: tally.subSec,
       costPoints: 0,
@@ -283,44 +297,25 @@ export function buildUsageBreakdown(input: {
     },
   ]
 
-  const totalWeight = rawEntries.reduce((sum, item) => sum + item.weight, 0)
-  if (totalWeight <= 0) {
+  if (basis === 'empty') {
     return {
       basis: 'empty',
-      segments: rawEntries.map((item) => ({
-        kind: item.kind,
-        percent: 0,
-        x: 0,
-        width: 0,
-        runs: item.runs,
-        seconds: item.seconds,
-        costPoints: item.costPoints,
-        zeroModelCharge: item.zeroModelCharge,
-      })),
+      segments: rawEntries.map((item) => ({ ...item, percent: 0, x: 0, width: 0 })),
       totalRuns: 0,
       totalSeconds: tally.totalSeconds,
     }
   }
 
-  const percents = allocatePercents(rawEntries.map((item) => item.weight))
+  const percents = allocatePercents(weights)
   let cursor = 0
   const segments = rawEntries.map((item, idx) => {
     const pct = percents[idx]
-    const seg: UsageBreakdownSegment = {
-      kind: item.kind,
-      percent: pct,
-      x: cursor,
-      width: pct,
-      runs: item.runs,
-      seconds: item.seconds,
-      costPoints: item.costPoints,
-      zeroModelCharge: item.zeroModelCharge,
-    }
+    const seg: UsageBreakdownSegment = { ...item, percent: pct, x: cursor, width: pct }
     cursor += pct
     return seg
   })
   return {
-    basis: hasCostWeights && !tally.subSec ? 'cost' : 'runtime',
+    basis,
     segments,
     totalRuns: modelRuns + machineRuns + tally.subRuns,
     totalSeconds: tally.totalSeconds,

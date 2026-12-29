@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@mikka/ui'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
@@ -101,12 +101,21 @@ export function BillingSpendCurve({ model, t }: { model: SpendCurveModel; t: Set
   const defaultDay = model.todayDay > 0 ? model.todayDay : model.daysInMonth
   const [selection, setSelection] = useState<{ month: string; day: number } | null>(null)
   const [hoveredDay, setHoveredDay] = useState<number | null>(null)
+  const prevRef = useRef<HTMLButtonElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
   const selectedDay = selection?.month === model.month ? selection.day : null
   const activeDay = hoveredDay ?? selectedDay ?? defaultDay
   const activePoint = model.points[Math.min(Math.max(activeDay - 1, 0), model.points.length - 1)]
 
   const selectDay = (day: number) => {
-    setSelection({ month: model.month, day: Math.min(Math.max(day, 1), model.daysInMonth) })
+    const next = Math.min(Math.max(day, 1), model.daysInMonth)
+    setHoveredDay(null)
+    setSelection({ month: model.month, day: next })
+    if (model.daysInMonth > 1) {
+      if (next <= 1 && document.activeElement === prevRef.current) nextRef.current?.focus()
+      else if (next >= model.daysInMonth && document.activeElement === nextRef.current)
+        prevRef.current?.focus()
+    }
   }
   const stepDay = (delta: number) => selectDay(activeDay + delta)
   const onStepKeyDown = (event: KeyboardEvent) => {
@@ -116,6 +125,12 @@ export function BillingSpendCurve({ model, t }: { model: SpendCurveModel; t: Set
     } else if (event.key === 'ArrowRight') {
       event.preventDefault()
       stepDay(1)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      selectDay(1)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      selectDay(model.daysInMonth)
     }
   }
   const readoutText = activePoint
@@ -141,6 +156,7 @@ export function BillingSpendCurve({ model, t }: { model: SpendCurveModel; t: Set
             {readoutText}
           </span>
           <Button
+            ref={prevRef}
             variant="icon"
             aria-label={t('Previous day')}
             disabled={activeDay <= 1}
@@ -150,6 +166,7 @@ export function BillingSpendCurve({ model, t }: { model: SpendCurveModel; t: Set
             <ChevronLeft />
           </Button>
           <Button
+            ref={nextRef}
             variant="icon"
             aria-label={t('Next day')}
             disabled={activeDay >= model.daysInMonth}

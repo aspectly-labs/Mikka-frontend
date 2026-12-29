@@ -386,7 +386,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
           bill={account.billing}
           cred={account.credits}
           billingUsage={account.usage}
-          month={month}
+          month={account.usage?.month ?? months[0].id}
         />
       )}
       {bill &&
