@@ -210,7 +210,10 @@ export function useDecisionState({
   useDecisionKeyboard(Boolean(current && !isCollapsed && !disabled), containerRef, {
     current,
     count,
-    onSelectOption,
+    onSelectOption: (question, option) => {
+      setSelectedOptionId(option.id)
+      onSelectOption(question, option)
+    },
     onDefer: deferCurrent,
     onPrev: prevQuestion,
     onNext: nextQuestion,

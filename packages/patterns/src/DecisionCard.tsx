@@ -283,7 +283,7 @@ function DecisionFooter({
 }) {
   const { t } = useTranslation('threads')
   const trimmed = draft.trim()
-  const canSend = Boolean((allowCustom && trimmed) || hasSelectedOption)
+  const canSend = Boolean((allowCustom && trimmed) || (hasSelectedOption && draft.length === 0))
 
   return (
     <div className="flex flex-col gap-1.5 pt-1">
@@ -294,7 +294,7 @@ function DecisionFooter({
           event.preventDefault()
           if (disabled) return
           if (allowCustom && trimmed) onSubmitCustom(trimmed)
-          else if (hasSelectedOption) onSubmitSelected()
+          else if (hasSelectedOption && draft.length === 0) onSubmitSelected()
         }}
       >
         {allowCustom && (

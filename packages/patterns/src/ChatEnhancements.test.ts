@@ -810,6 +810,31 @@ describe('DecisionCard', () => {
     callHandler(form, 'onSubmit', { preventDefault: () => {} })
     expect(onSelectOption).toHaveBeenCalledWith(questions[0], questions[0].options[1])
     expect(onSubmitCustomReply).not.toHaveBeenCalled()
+
+    // Whitespace-only custom draft disables Send and does not fall back to submitting the selected option.
+    const input = findAll(tree2, (el) => el.type === 'mock-input')[0]
+    callHandler(input, 'onChange', { currentTarget: { value: '   ' } })
+    const treeWhitespace = renderRoot(() => DecisionCard(props))
+    const sendBtn = findAll(
+      treeWhitespace,
+      (el) => el.type === 'mock-button' && el.props?.type === 'submit',
+    )[0]
+    expect(sendBtn.props?.disabled).toBe(true)
+    const wsForm = findAll(treeWhitespace, (el) => el.props?.['data-slot'] === 'decision-custom-form')[0]
+    callHandler(wsForm, 'onSubmit', { preventDefault: () => {} })
+    expect(onSelectOption).toHaveBeenCalledTimes(1)
+    expect(onSubmitCustomReply).not.toHaveBeenCalled()
+
+    // Pressing 1-5 via global keyboard shortcut keeps selected option highlight in sync.
+    const keyEvent = new Event('keydown', { cancelable: true })
+    Object.defineProperty(keyEvent, 'key', { value: '1' })
+    Object.defineProperty(keyEvent, 'target', { value: window })
+    window.dispatchEvent(keyEvent)
+    const treeAfterKey = renderRoot(() => DecisionCard(props))
+    const syncedWrappers = findAll(treeAfterKey, (el) => el.props?.['data-slot'] === 'decision-option')
+    expect(syncedWrappers[0].props?.['data-selected']).toBe('')
+    expect(syncedWrappers[1].props?.['data-selected']).toBeUndefined()
+    expect(onSelectOption).toHaveBeenLastCalledWith(questions[0], questions[0].options[0])
   })
 })
 
