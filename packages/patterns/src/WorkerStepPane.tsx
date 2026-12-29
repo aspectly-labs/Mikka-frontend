@@ -1,8 +1,8 @@
-import { Suspense, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Detail } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import { ArrowLeft, CircleAlert, CircleCheck, ExternalLink, FileText, Wrench, X } from 'lucide-react'
+import { ArrowLeft, CircleAlert, CircleCheck, Wrench, X } from 'lucide-react'
 import { Notice } from './controls'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { WorkerRoleBadge } from './WorkerTimeline'
@@ -18,7 +18,7 @@ import {
   type WorkerStepDetail,
 } from './FactoryProjection'
 import { SafeMarkdown, summarizeToolTrace } from './MessageRenderer'
-import { ArtifactDetailDrawer } from './WorkspaceLink'
+import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { AgentBrandMark, harnessBrand } from './ProviderMark'
 
 function EventToneDot({ tone }: { tone: WorkerRunTone }) {
@@ -29,71 +29,6 @@ function EventToneDot({ tone }: { tone: WorkerRunTone }) {
   if (tone === 'success')
     return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-success" />
   return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-working" />
-}
-
-function documentKey(document: WorkerStepDetail['documents'][number]) {
-  return JSON.stringify([document.id, document.artifactId, document.version])
-}
-
-function StepArtifactsChips({
-  step,
-  onOpenArtifact,
-}: {
-  step: WorkerStepDetail
-  onOpenArtifact: (id: string) => void
-}) {
-  if (step.documents.length === 0 && step.pullRequests.length === 0) return null
-  return (
-    <div className="flex flex-col gap-2">
-      {step.documents.length > 0 && (
-        <div data-slot="worker-step-artifacts" className="flex flex-wrap items-center gap-1.5">
-          {step.documents.map((art) =>
-            art.artifactId ? (
-              <Button
-                key={documentKey(art)}
-                variant="outline"
-                onClick={() => onOpenArtifact(documentKey(art))}
-              >
-                <FileText aria-hidden="true" />
-                <span className="truncate">{art.title}</span>
-                <span className="text-xs text-muted-foreground">v{art.version}</span>
-              </Button>
-            ) : (
-              <a
-                key={art.id}
-                href={art.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-variant="outline"
-                className="btn border text-xs"
-              >
-                <ExternalLink aria-hidden="true" />
-                <span className="truncate">{art.title}</span>
-              </a>
-            ),
-          )}
-        </div>
-      )}
-      {step.pullRequests.length > 0 && (
-        <div data-slot="worker-step-pulls" className="flex flex-wrap items-center gap-1.5">
-          {step.pullRequests.map((pr) => (
-            <a
-              key={pr.id}
-              href={pr.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-variant="outline"
-              className="btn border text-xs"
-            >
-              <AgentBrandMark brand="github" />
-              <span className="truncate">{pr.title}</span>
-              <ExternalLink aria-hidden="true" />
-            </a>
-          ))}
-        </div>
-      )}
-    </div>
-  )
 }
 
 function WorkerStepFooter({ step }: { step: WorkerStepDetail }) {
@@ -218,11 +153,11 @@ function StepTraceSection({
 function StepTranscriptBody({
   step,
   language,
-  onOpenArtifact,
+  scope,
 }: {
   step: WorkerStepDetail
   language: string
-  onOpenArtifact: (id: string) => void
+  scope: string
 }) {
   const { t } = useTranslation(['factory', 'threads'])
   const toolTrace = useMemo(() => summarizeToolTrace(step.toolNames), [step.toolNames])
@@ -300,7 +235,8 @@ function StepTranscriptBody({
           <p className="text-muted-foreground wrap-anywhere">{step.failureReason}</p>
         </div>
       )}
-      <StepArtifactsChips step={step} onOpenArtifact={onOpenArtifact} />
+      <WorkerArtifactChips scope={scope} items={step.documents} slot="worker-step-artifacts" />
+      <WorkerArtifactChips scope={scope} items={step.pullRequests} slot="worker-step-pulls" />
       {!hasSummaryBody && !hasTraceSection && (
         <p className="text-xs text-muted-foreground">{t('No details recorded yet')}</p>
       )}
@@ -322,7 +258,6 @@ export function WorkerStepPane({
   onBack: () => void
 }) {
   const { t, i18n } = useTranslation(['factory', 'shell'])
-  const [selectedArtifactKey, setSelectedArtifactKey] = useState<string | null>(null)
   const { serverFlow, flowError, refetchFlow } = useThreadFactory(scope, history.thread, 'inspector')
   const activityQuery = useFactoryActivity(scope, serverFlow)
   const language = i18n.language
@@ -330,7 +265,6 @@ export function WorkerStepPane({
     void language
     return projectWorkerStepDetail(activityQuery.data, stepId, history)
   }, [activityQuery.data, stepId, history, language])
-  const selected = step?.documents.find((doc) => documentKey(doc) === selectedArtifactKey)
 
   return (
     <section
@@ -379,23 +313,11 @@ export function WorkerStepPane({
         ) : !step ? (
           <p className="text-xs text-muted-foreground">{t('Step unavailable')}</p>
         ) : (
-          <StepTranscriptBody step={step} language={language} onOpenArtifact={setSelectedArtifactKey} />
+          <StepTranscriptBody key={stepId} step={step} language={language} scope={scope} />
         )}
       </div>
 
       {step && <WorkerStepFooter step={step} />}
-
-      {selected?.artifactId && (
-        <Suspense fallback={null}>
-          <ArtifactDetailDrawer
-            key={selected.artifactId + ':v' + selected.version}
-            scope={scope}
-            artifactId={selected.artifactId}
-            recorded={{ version: selected.version, title: selected.title }}
-            close={() => setSelectedArtifactKey(null)}
-          />
-        </Suspense>
-      )}
     </section>
   )
 }

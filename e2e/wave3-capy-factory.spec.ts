@@ -1982,7 +1982,7 @@ test('Work thread live steer composer stays editable while running with docked s
   errors.assertClean()
 })
 
-test('Step drawer and Overview both show the recorded version or an explicit notice, never the latest', async ({
+test('Timeline, step drawer and Overview show the recorded version or an explicit notice, never the latest', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -2039,11 +2039,19 @@ test('Step drawer and Overview both show the recorded version or an explicit not
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  const disclosure = page.locator('[data-slot="worker-worked-disclosure"]').first()
+  await disclosure.locator('[data-slot="collapsible-trigger"]').click()
+  await disclosure.getByRole('button', { name: /当时的报告.*v2/ }).click()
+  const drawer = page.getByRole('dialog')
+  await expect(drawer).toContainText('v2 evidence')
+  await expect(drawer).toContainText('当时的报告')
+  await expect(drawer.getByRole('button', { name: /编辑|分享|切换版本/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(drawer).toHaveCount(0)
   const step = page.locator('[data-slot="worker-run-step"] [data-slot="button"]').first()
   await step.click()
   const pane = page.locator('[data-slot="worker-step-pane"]')
   await pane.locator('[data-slot="worker-step-artifacts"] button').first().click()
-  const drawer = page.getByRole('dialog')
   await expect(drawer).toContainText('v2 evidence')
   await expect(drawer).toContainText('当时的报告')
   await expect(drawer).not.toContainText('新版标题')
@@ -2060,7 +2068,7 @@ test('Step drawer and Overview both show the recorded version or an explicit not
   await detail.getByRole('button', { name: '刷新产物', exact: true }).click()
   await expect(detail).toContainText('这一步记录的文档版本暂时不可用。')
   await expect(detail).not.toContainText('v2 evidence')
-  expect(reads.length).toBeGreaterThan(1)
+  expect(reads.length).toBeGreaterThan(2)
   expect(new Set(reads)).toEqual(new Set([2]))
   errors.assertClean()
 })

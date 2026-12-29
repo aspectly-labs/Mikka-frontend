@@ -1,16 +1,7 @@
-import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { FactoryPublicStage as FactoryStage } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import {
-  ChevronRight,
-  CircleAlert,
-  CircleCheck,
-  Clock,
-  ExternalLink,
-  FileText,
-  UserCheck,
-} from 'lucide-react'
+import { ChevronRight, CircleAlert, CircleCheck, Clock, UserCheck } from 'lucide-react'
 import { WorkerMark } from './WorkerMark'
 import {
   factoryStageLabel,
@@ -20,7 +11,7 @@ import {
   workerStatusLabel,
   type WorkerRunStep,
 } from './FactoryProjection'
-import { ArtifactDetailDrawer } from './WorkspaceLink'
+import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { AgentBrandMark, harnessBrand } from './ProviderMark'
 
 export function WorkerRoleBadge({ step }: { step: WorkerRunStep | null }) {
@@ -66,12 +57,12 @@ function WorkerStepTimelineItem({
   step,
   selected,
   onSelectStep,
-  onOpenArtifact,
+  scope,
 }: {
   step: WorkerRunStep
   selected: boolean
   onSelectStep?: (stepId: string) => void
-  onOpenArtifact: (artifactId: string) => void
+  scope: string
 }) {
   const { t } = useTranslation('factory')
   const duration = formatWorkerDuration(step.durationMs)
@@ -130,30 +121,7 @@ function WorkerStepTimelineItem({
                   {runtime}
                 </p>
               )}
-              {chips.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {chips.map((art) =>
-                    art.artifactId ? (
-                      <Button key={art.id} variant="outline" onClick={() => onOpenArtifact(art.artifactId!)}>
-                        <FileText aria-hidden="true" />
-                        <span className="truncate">{art.title}</span>
-                      </Button>
-                    ) : (
-                      <a
-                        key={art.id}
-                        href={art.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-variant="outline"
-                        className="btn border text-xs"
-                      >
-                        <ExternalLink aria-hidden="true" />
-                        <span className="truncate">{art.title}</span>
-                      </a>
-                    ),
-                  )}
-                </div>
-              )}
+              <WorkerArtifactChips scope={scope} items={chips} slot="worker-timeline-artifacts" />
             </div>
           </Disclosure>
         </div>
@@ -175,7 +143,6 @@ export function WorkerRunTimeline({
   selectedStepId?: string | null
   onSelectStep?: (stepId: string) => void
 }) {
-  const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
   if (runs.length === 0) return null
 
   return (
@@ -187,20 +154,10 @@ export function WorkerRunTimeline({
             step={step}
             selected={selectedStepId === step.id}
             onSelectStep={onSelectStep}
-            onOpenArtifact={setSelectedArtifactId}
+            scope={scope}
           />
         ))}
       </ol>
-      {selectedArtifactId && (
-        <Suspense fallback={null}>
-          <ArtifactDetailDrawer
-            key={selectedArtifactId}
-            scope={scope}
-            artifactId={selectedArtifactId}
-            close={() => setSelectedArtifactId(null)}
-          />
-        </Suspense>
-      )}
     </div>
   )
 }
