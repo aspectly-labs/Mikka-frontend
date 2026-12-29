@@ -142,6 +142,7 @@ function ReviewButton({
       </span>
     )
   const refresh = decisionNeedsRefresh(review.error)
+  const submitting = busy || review.isPending
   const retry = () => {
     if (!refresh) return review.mutate()
     if (!reload.isPending)
@@ -165,7 +166,7 @@ function ReviewButton({
       )}
       <Button
         variant="primary"
-        disabled={busy || review.isPending || refresh}
+        disabled={submitting || refresh}
         onKeyDown={(event) => {
           if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
         }}
@@ -179,7 +180,10 @@ function ReviewButton({
             ? t('Approving…')
             : t('Approve plan')}
       </Button>
-      <Notice error={reload.error ?? review.error} retry={reload.isPending ? undefined : retry} />
+      <Notice
+        error={reload.error ?? review.error}
+        retry={reload.isPending || (submitting && !refresh) ? undefined : retry}
+      />
     </>
   )
 }
@@ -264,6 +268,7 @@ export function FactoryReviewControl({ decision, handoff, busy, compact, onRevie
 export function useFactoryAnswer(
   { scope, intents, mutationKey }: DecisionScope,
   onAnswered: (text: string) => Promise<void> | void,
+  busy: boolean,
 ) {
   const reload = useDecisionRefresh(scope)
   const answer = useMutation({
@@ -289,12 +294,13 @@ export function useFactoryAnswer(
     },
   })
   const refresh = decisionNeedsRefresh(answer.error)
+  const submitting = busy || answer.isPending || answer.isSuccess
   const edit = () => {
     if (answer.variables) intents.clear(answer.variables.intent)
     answer.reset()
   }
   function send(question: FactoryPendingQuestion, text: string) {
-    if (answer.isPending || answer.isSuccess || refresh || !text || text.length > 4000) return
+    if (submitting || refresh || !text || text.length > 4000) return
     const intent = JSON.stringify(['answer', question.reference, text])
     if (answer.variables && answer.variables.intent !== intent) edit()
     answer.mutate({ question, text, intent })
@@ -319,16 +325,18 @@ export function useFactoryAnswer(
     stale: refresh,
     sent: answer.isSuccess,
     error: reload.error ?? answer.error,
-    retry,
+    retry: reload.isPending || (submitting && !refresh) ? undefined : retry,
   }
 }
 
 function QuestionHandoff({
+  busy,
   decision,
   handoff,
   onMutated,
 }: {
   decision: DecisionScope
+  busy: boolean
   handoff: Extract<FactoryHandoffAction, { kind: 'question' }>
   onMutated: () => Promise<void> | void
 }) {
@@ -353,6 +361,7 @@ function QuestionHandoff({
     <QuestionForm
       key={JSON.stringify(questions.map((q) => q.reference))}
       questions={questions}
+      busy={busy || query.isFetching}
       decision={decision}
       onMutated={onMutated}
     />
@@ -360,38 +369,42 @@ function QuestionHandoff({
 }
 
 function QuestionForm({
+  busy,
   questions,
   decision,
   onMutated,
 }: {
   questions: FactoryPendingQuestion[]
+  busy: boolean
   decision: DecisionScope
   onMutated: () => Promise<void> | void
 }) {
   const { t } = useTranslation('factory')
-  const answer = useFactoryAnswer(decision, onMutated)
+  const answer = useFactoryAnswer(decision, onMutated, busy)
   const send = (id: string, text: string) => answer.send(questions.find((q) => q.questionId === id)!, text)
   if (answer.sent) return <span role="status">{t('Answered')}</span>
   return (
     <div data-slot="factory-handoff" data-handoff-kind="question" className="factory-handoff">
       <DecisionCard
         questions={questions.map(toDecisionPrompt)}
-        disabled={answer.pending || answer.stale}
+        disabled={busy || answer.pending || answer.stale}
         onSelectOption={(question, option) => send(question.id, option.label)}
         onSubmitCustomReply={(question, text) => send(question.id, text)}
         onEdit={answer.edit}
       />
-      <Notice error={answer.error} retry={answer.retry ?? onMutated} />
+      <Notice error={answer.error} retry={answer.retry} />
     </div>
   )
 }
 
 export function FactoryHandoff({
+  busy,
   scope,
   handoff,
   onMutated,
 }: {
   scope: string
+  busy: boolean
   handoff: FactoryHandoffAction
   onMutated: () => Promise<void> | void
 }) {
@@ -399,13 +412,15 @@ export function FactoryHandoff({
   const key = handoff.taskId + ':' + handoff.revision
   const decision = { scope, mutationKey: [scope, 'factoryDecision', key], intents: useIntentKey() }
   if (handoff.kind === 'question')
-    return <QuestionHandoff key={key} decision={decision} handoff={handoff} onMutated={onMutated} />
+    return (
+      <QuestionHandoff key={key} busy={busy} decision={decision} handoff={handoff} onMutated={onMutated} />
+    )
   return (
     <div key={key} data-slot="factory-handoff" data-handoff-kind={handoff.kind} className="factory-handoff">
       {handoff.kind === 'pr_review' && handoff.reviewVerdict && (
         <span className="text-xs text-muted-foreground">{t(reviewVerdictLabels[handoff.reviewVerdict])}</span>
       )}
-      <FactoryReviewControl decision={decision} handoff={handoff} onReviewed={onMutated} />
+      <FactoryReviewControl decision={decision} busy={busy} handoff={handoff} onReviewed={onMutated} />
     </div>
   )
 }

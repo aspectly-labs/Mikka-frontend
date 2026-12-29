@@ -186,7 +186,12 @@ function renderThreadMessageList(
           )}
           {projection.flowError && <Notice error={projection.flowError} retry={projection.refetchFlow} />}
           {!projection.flowError && handoff && (
-            <FactoryHandoff scope={scope} handoff={handoff} onMutated={invalidateFactory} />
+            <FactoryHandoff
+              scope={scope}
+              handoff={handoff}
+              busy={projection.refreshingFlow || state.history.isRefetching}
+              onMutated={invalidateFactory}
+            />
           )}
           <ThreadStreamStatus
             t={t}

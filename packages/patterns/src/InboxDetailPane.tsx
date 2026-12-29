@@ -5,6 +5,7 @@ import { Button } from '@mikka/ui'
 import { ArrowLeft, PanelRight } from 'lucide-react'
 import { Notice, type OpenView } from './controls'
 import {
+  currentWorkerPrompt,
   factoryStageLabel,
   projectWarpFactory,
   resolveInboxAttentionKind,
@@ -56,10 +57,11 @@ function deriveDecisionPresentation(
     threadData.thread.ownedByCurrentUser &&
     threadData.thread.replyAvailable,
   )
-  const isFactoryQuestion = Boolean(
-    tab === 'open' && kind === 'question' && item.actions.includes('reply') && item.factoryTaskId,
+  const runId = currentWorkerPrompt(item, flowData, threadData?.thread)
+  const isFactoryQuestion = handoff?.kind === 'question'
+  const isThreadQuestion = Boolean(
+    tab === 'open' && kind === 'question' && (!item.factoryTaskId || runId) && canReply,
   )
-  const isThreadQuestion = Boolean(tab === 'open' && kind === 'question' && !item.factoryTaskId && canReply)
   const showQuestionHeading = Boolean(isFactoryQuestion && activeQuestion?.question?.trim())
   const heading = showQuestionHeading ? activeQuestion!.question.trim() : item.title || fallbackTitle
   const metaLabel = showQuestionHeading ? item.title || item.source : item.source
@@ -72,6 +74,7 @@ function deriveDecisionPresentation(
     canReply,
     isFactoryQuestion,
     isThreadQuestion,
+    runId,
     heading,
     metaLabel,
     context,
@@ -110,7 +113,7 @@ type DetailProps = {
   onAction: (item: InboxItem, action: InboxItem['actions'][number]) => void
   onReviewed: OnReviewed
   onQuestionAnswered: (taskId: string, label?: string) => Promise<void>
-  onThreadReplied: (label?: string) => Promise<void>
+  refreshThread: (label?: string) => Promise<void>
 }
 
 function InboxOpenDecisionControl(p: {
@@ -131,7 +134,7 @@ function InboxOpenDecisionControl(p: {
   onAction: (item: InboxItem, action: InboxItem['actions'][number]) => void
   onReviewed: OnReviewed
   onQuestionAnswered: (taskId: string, label?: string) => Promise<void>
-  onThreadReplied: (label?: string) => Promise<void>
+  refreshThread: (label?: string) => Promise<void>
 }) {
   const { item, tab, busy, view, onAction } = p
   const secondary = <InboxSecondaryControls item={item} tab={tab} busy={busy} onAction={onAction} />
@@ -161,10 +164,11 @@ function InboxOpenDecisionControl(p: {
         decision={p.decision}
         busy={busy}
         threadId={item.threadId}
+        expectedLatestRunId={view.runId}
         account={p.account}
         replyRef={p.replyRef}
         secondaryActions={secondary}
-        onReplied={p.onThreadReplied}
+        refreshThread={p.refreshThread}
       />
     )
   }
@@ -180,7 +184,7 @@ function InboxOpenDecisionControl(p: {
       noteContainerRef={p.noteContainerRef}
       onAction={onAction}
       onReviewed={p.onReviewed}
-      onThreadReplied={p.onThreadReplied}
+      refreshThread={p.refreshThread}
     />
   )
 }
@@ -262,7 +266,7 @@ function InboxItemDecisionBody(
             onAction={onAction}
             onReviewed={p.onReviewed}
             onQuestionAnswered={p.onQuestionAnswered}
-            onThreadReplied={p.onThreadReplied}
+            refreshThread={p.refreshThread}
           />
         </>
       )}
@@ -348,7 +352,7 @@ export function InboxDetailPane(p: DetailProps) {
         onAction={p.onAction}
         onReviewed={p.onReviewed}
         onQuestionAnswered={p.onQuestionAnswered}
-        onThreadReplied={p.onThreadReplied}
+        refreshThread={p.refreshThread}
         item={p.item}
         itemKey={p.itemKey}
       />

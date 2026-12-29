@@ -56,6 +56,7 @@ export type FactoryNeedsYouKind = Infer<typeof factoryNeedsYouKind>
 export const factoryNeedsYou = o({
   kind: factoryNeedsYouKind,
   since: str,
+  runId: opt(uuid),
 })
 export type FactoryNeedsYou = Infer<typeof factoryNeedsYou>
 

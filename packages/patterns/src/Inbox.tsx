@@ -90,7 +90,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
   const c = useInboxController(scope, workspace, open, botId)
   const { list, items, selectedItem, activeKey, openCount } = c.data
   const { flowQuery, threadQuery, questionsQuery, activeQuestion } = c.context
-  const { act, error, retryError, onReviewed, onQuestionAnswered, onThreadReplied } = c.mutations
+  const { act, error, retryError, onReviewed, onQuestionAnswered, refreshThread } = c.mutations
   const panelVisible = (!c.compactPanel && c.panelOpen) || (c.compactPanel && c.drawerOpen)
 
   return (
@@ -128,7 +128,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           empty={list.isSuccess && !items.length && !list.hasNextPage}
           narrow={c.narrow}
           showPanelToggle={c.compactPanel || !c.panelOpen}
-          busy={c.busy || flowQuery.isRefetching || questionsQuery.isRefetching}
+          busy={c.busy || flowQuery.isRefetching || questionsQuery.isRefetching || threadQuery.isRefetching}
           confirmation={c.confirmation}
           error={error}
           retryError={retryError}
@@ -151,7 +151,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           onAction={act}
           onReviewed={onReviewed}
           onQuestionAnswered={onQuestionAnswered}
-          onThreadReplied={onThreadReplied}
+          refreshThread={refreshThread}
         />
       )}
       {panelVisible && <InboxThreadPanelSlot scope={scope} controller={c} />}

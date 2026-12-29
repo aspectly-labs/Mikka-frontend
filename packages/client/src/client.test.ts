@@ -490,14 +490,14 @@ describe('Stripe client contract', () => {
     expect(describeError(new ApiError(400, 'botAliasTaken'))).toContain('别名')
     expect(describeError(new ApiError(400, 'botShareUnavailable'))).toContain('个人工作区')
     expect(describeError(new ApiError(400, 'issueNotFound'))).toBe('未找到该任务')
-    expect(describeError(new ApiError(400, 'threadReplaced'))).toBe('线程有新的执行，请确认后再停止')
+    expect(describeError(new ApiError(400, 'threadReplaced'))).toBe('线程有新进展，请查看后再继续')
     await i18n.changeLanguage('en')
     expect(describeError(new ApiError(400, 'workspaceLastAdmin'))).toBe(
       'A workspace must keep at least one administrator.',
     )
     expect(describeError(new ApiError(400, 'runNotFound'))).toBe('Thread unavailable')
     expect(describeError(new ApiError(400, 'threadReplaced'))).toBe(
-      'The thread has newer activity. Review it before stopping.',
+      'The thread has newer activity. Review it before continuing.',
     )
     expect(describeError(new ApiError(400, 'threadReplaced'))).not.toMatch(/\bruns?\b/i)
     expect(describeError(new ApiError(400, 'issueNotFound'))).toBe('Task not found.')

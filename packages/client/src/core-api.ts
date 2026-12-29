@@ -240,20 +240,20 @@ export const coreApi = {
   },
   olderThread: (threadId: string, before: work.Position, signal?: AbortSignal) =>
     rpc(work.older, 'agents.getOlderIssueThread', [null, threadId, before], signal),
-  async replyToThread(threadId: string, account: Account, text: string, requestId: string) {
+  async replyToThread(
+    threadId: string,
+    account: Account,
+    text: string,
+    requestId: string,
+    expectedLatestRunId?: string,
+  ) {
     const data = await mutateRpc(
-      z.object({
-        sent: z.literal(true),
-        runId: z.uuid(),
-        continued: z.boolean(),
-        blocked: z.optional(
-          z.object({ reason: z.enum(['dangerous_passthrough', 'terminal_only', 'host_owned']) }),
-        ),
-      }),
+      work.threadReplyResult,
       'agents.replyToThread',
       [
         {
           threadId,
+          ...(expectedLatestRunId ? { expectedLatestRunId } : {}),
           expectedOwnerId: account.currentAccountId,
           expectedWorkspaceId: account.workspace.id,
           text,

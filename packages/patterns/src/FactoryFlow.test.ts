@@ -1,6 +1,6 @@
 import { i18n } from '@mikka/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FactoryFlowData } from '@mikka/client'
+import type { FactoryFlowData, InboxItem } from '@mikka/client'
 
 vi.mock('react-i18next', () => ({
   useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
@@ -68,6 +68,7 @@ import {
   middleTruncate,
   parseCsvPreview,
   projectBotDispatchedWork,
+  currentWorkerPrompt,
   projectWarpFactory,
   projectWorkerRuns,
   projectWorkerStepDetail,
@@ -300,6 +301,46 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     expect(accepted.outcome).toBe('delivery')
     expect(accepted.completion).toBe('accepted')
     expect(factoryCompletionLabel('accepted')).toBe('已验收')
+  })
+
+  it('binds a live worker reply to the current issue, task revision and exact turn', () => {
+    const runId = crypto.randomUUID()
+    const prompt = makeServerFlow({
+      stage: 'implement',
+      stages: ['triage', 'implement'],
+      workStatus: 'needs_you',
+      needsYou: { kind: 'question', since: '2026-12-25T07:05:00Z', runId },
+    })
+    const thread = { ...owningThread(prompt), latestRunId: runId }
+    const row: InboxItem = {
+      id: prompt.issueId!,
+      type: 'task',
+      title: 'Input',
+      source: 'factory',
+      runId,
+      threadId: thread.threadId,
+      factoryTaskId: prompt.id,
+      factoryRevision: prompt.revision,
+      factoryStage: prompt.stage,
+      reason: 'needsReply',
+      actions: ['open', 'reply'],
+      snoozedUntil: null,
+    }
+    expect(resolveFactoryHandoff(prompt, thread)).toBeNull()
+    expect(currentWorkerPrompt(row, prompt, thread)).toBe(runId)
+    expect(currentWorkerPrompt(row, prompt, { ...thread, latestRunId: crypto.randomUUID() })).toBeUndefined()
+    expect(currentWorkerPrompt(row, prompt, { ...thread, issueId: crypto.randomUUID() })).toBeUndefined()
+    expect(
+      currentWorkerPrompt({ ...row, factoryRevision: prompt.revision + 1 }, prompt, thread),
+    ).toBeUndefined()
+    expect(currentWorkerPrompt({ ...row, runId: crypto.randomUUID() }, prompt, thread)).toBeUndefined()
+    expect(
+      currentWorkerPrompt(
+        row,
+        { ...prompt, needsYou: { kind: 'question', since: '2026-12-25T07:05:00Z' } },
+        thread,
+      ),
+    ).toBeUndefined()
   })
 
   it('resolves question, pr_review, and PR-less deliverable acceptance handoffs honestly while suppressing closed/blocked/failed CTAs', () => {
@@ -841,7 +882,8 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
     expect(allText).toContain('Worked for 45s')
     expect(allText).toContain('1m 30s elapsed')
     expect(allText).toContain('Completed in 45s')
-    expect(allText).toContain('Architect · Claude Code · claude-sonnet-4-6')
+    expect(allText).toContain('Architect')
+    expect(allText).toContain('Claude Code · claude-sonnet-4-6')
     expect(allText).toContain('Architecture Plan')
     expect(allText).toContain('PR #42')
     const unstarted = projectWorkerRuns({

@@ -196,6 +196,7 @@ async function mockWorkspace(
     threadStatus?: string
     threadIdentity?: { harness: string; agentName: string }
     factoryFlow?: object
+    workerTask?: { id: string; factoryTaskId: string }
     chunks?: object[]
   },
 ) {
@@ -405,8 +406,8 @@ async function mockWorkspace(
         thread: {
           id: directoryId,
           threadId: id,
-          issueId: null,
-          factoryTaskId: null,
+          issueId: options?.workerTask?.id ?? null,
+          factoryTaskId: options?.workerTask?.factoryTaskId ?? null,
           factoryFlow: options?.factoryFlow,
           latestRunId: continuation?.id ?? directoryId,
           continuation,
@@ -2211,14 +2212,26 @@ test('the Bot overview keeps the directory cursor across a chat-only page', asyn
   const cursor = { id: bot.id, kind: 'chat', at: '2026-12-01T12:00:00Z', pinned: false }
   await page.route('**/mikka/api/rpc', (route) => {
     const { action, args } = route.request().postDataJSON()
-    if (action !== 'task-runs.listConversations' || args[0].state !== 'waiting') return route.fallback()
+    if (action !== 'task-runs.listConversations' || args[0].botId !== bot.id || args[0].pullState !== 'all')
+      return route.fallback()
+    // The server's raw waiting state excludes approval and review requests.
+    expect(args[0].state).toBeUndefined()
     const row = { kind: 'chat', id: bot.id, title: bot.name, state: 'idle', unread: false }
     if (!args[0].cursor) {
       return route.fulfill({ json: { version: 1, ok: true, result: { items: [row], cursor } } })
     }
     expect(args[0].cursor).toEqual(cursor)
     const items = [
-      { ...row, kind: 'run', id: directoryId, threadId: id, title: '等待确认的工作', state: 'waiting' },
+      {
+        ...row,
+        kind: 'run',
+        id: directoryId,
+        threadId: id,
+        botId: bot.id,
+        title: '等待确认的工作',
+        state: 'idle',
+        workStatus: 'needs_you',
+      },
     ]
     return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
   })
@@ -6206,8 +6219,13 @@ test.describe('Inbox decisions', () => {
     actions: ['open', 'dismiss'],
   })
 
-  async function setup(page: Page, items: ReturnType<typeof task>[], onLive?: (notify: () => void) => void) {
-    const { sockets } = await mockWorkspace(page)
+  async function setup(
+    page: Page,
+    items: ReturnType<typeof task>[],
+    onLive?: (notify: () => void) => void,
+    workerTask?: ReturnType<typeof task>,
+  ) {
+    const { sockets } = await mockWorkspace(page, true, undefined, { workerTask })
     let revision = 0
     onLive?.(() => {
       revision++
@@ -6231,7 +6249,11 @@ test.describe('Inbox decisions', () => {
           revision: item.factoryRevision,
           stage: item.factoryStage,
           stages: ['triage', item.factoryStage],
-          needsYou: { kind: item.attentionKind, since: now },
+          needsYou: {
+            kind: item.attentionKind,
+            since: now,
+            ...(item === workerTask ? { runId: item.runId } : {}),
+          },
           workStatus: 'needs_you',
           review: null,
           acceptance: null,
@@ -6866,6 +6888,115 @@ test.describe('Inbox decisions', () => {
     await expect(panel.getByRole('button', { name: 'original.md', exact: true })).toBeVisible()
   })
 
+  test('a live worker question replies only to that turn and refreshes a replaced target without resending', async ({
+    page,
+  }) => {
+    const worker = {
+      ...task('28', 'Which release should I use?'),
+      factoryStage: 'implement',
+      attentionKind: 'question',
+      needsYouKind: 'question',
+      reason: 'needsReply',
+      actions: ['open', 'reply'],
+    }
+    const detail = await setup(page, [worker], undefined, worker)
+    const replies: { threadId: string; expectedLatestRunId: string; text: string }[] = []
+    let queries = 0
+    await page.route('**/mikka/api/factory/questions**', (route) => {
+      queries++
+      return route.fulfill({ json: { questions: [] } })
+    })
+    await page.route('**/mikka/api/rpc', (route) => {
+      const { action, args } = route.request().postDataJSON()
+      if (action !== 'agents.replyToThread') return route.fallback()
+      replies.push(args[0])
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { error: 'threadReplaced', code: 'threadReplaced' } },
+      })
+    })
+    await page.goto('/?view=inbox')
+    const form = detail.locator('[data-slot="inbox-thread-reply"]')
+    await form.getByRole('textbox').fill('Use the January release')
+    const send = form.getByRole('button', { name: 'Send', exact: true })
+    await send.click()
+    const alert = form.getByRole('alert')
+    await expect(alert).toContainText('The thread has newer activity.')
+    await expect(send).toBeDisabled()
+    expect(replies).toEqual([
+      expect.objectContaining({
+        threadId: id,
+        expectedLatestRunId: directoryId,
+        text: 'Use the January release',
+      }),
+    ])
+    worker.runId = crypto.randomUUID()
+    await alert.getByRole('button', { name: 'Retry' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(detail.locator('[data-slot="inbox-confirmation"]')).toHaveCount(0)
+    expect(replies).toHaveLength(1)
+    expect(queries).toBe(0)
+  })
+
+  test('an acceptance retry is unavailable during a proof refresh and cannot switch to a new candidate', async ({
+    page,
+  }) => {
+    const report = {
+      ...task('26', 'Performance report'),
+      factoryStage: 'handoff',
+      attentionKind: 'pr_review',
+      needsYouKind: 'pr_review',
+    }
+    let refresh!: () => void
+    const detail = await setup(page, [report], (notify) => {
+      refresh = notify
+    })
+    await mockInboxArtifacts(page)
+    const evidence = approvalEvidence(report)
+    const path = '**/mikka/api/factory/tasks/' + report.factoryTaskId + '/approval'
+    let writes = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(path, async (route) => {
+      if (route.request().method() === 'GET') {
+        if (writes) await gate
+        return route.fulfill({
+          json: {
+            ...evidence,
+            manifest: { ...evidence.manifest, candidate: { ...evidence.manifest.candidate, kind: 'report' } },
+          },
+        })
+      }
+      writes++
+      return route.fulfill({
+        status: 503,
+        headers: { 'X-Request-Id': 'req_retry_report' },
+        json: { error: 'temporary_unavailable' },
+      })
+    })
+    await page.goto('/?view=inbox')
+    const accept = detail.getByRole('button', { name: 'Accept', exact: true })
+    await accept.click()
+    const alert = detail.getByRole('alert')
+    await expect(alert).toContainText('req_retry_report')
+    const retry = alert.getByRole('button', { name: 'Retry' })
+    await expect(retry).toBeVisible()
+    const reading = page.waitForRequest(
+      (request) => request.method() === 'GET' && request.url().includes(report.factoryTaskId + '/approval'),
+    )
+    refresh()
+    await reading
+    await expect(accept).toBeDisabled()
+    await expect(retry).toHaveCount(0)
+    evidence.manifest.candidateId = crypto.randomUUID()
+    release()
+    await expect(detail.getByText('Review unavailable')).toBeVisible()
+    await expect(accept).toHaveCount(0)
+    await expect(retry).toHaveCount(0)
+    expect(writes).toBe(1)
+  })
+
   test('only bound deliverable evidence permits acceptance and a merge in progress is never acceptance', async ({
     page,
   }) => {
@@ -6929,4 +7060,21 @@ test.describe('Inbox decisions', () => {
     await expect(accept).toHaveCount(0)
     expect(writes).toHaveLength(1)
   })
+})
+
+test('the direct thread explains delivery and opens its Bot for a reviewed PR without sending the draft', async ({
+  page,
+}) => {
+  const { actions } = await mockWorkspace(page)
+  await page.goto('/?view=new')
+  const input = page.getByLabel('消息', { exact: true })
+  await input.fill('保留在线程里的草稿')
+  await expect(page.getByText('回答和文件会直接发到这个线程。')).toBeVisible()
+  await button(page, '去 Bot 聊天发起 PR 任务').click()
+  await expect(page).toHaveURL('/?view=bot%3A' + bot.id)
+  await expect(input).toHaveValue('')
+  await page.goBack()
+  await expect(input).toHaveValue('保留在线程里的草稿')
+  expect(actions).not.toContain('agents.startThread')
+  expect(actions).not.toContain('agents.replyToThread')
 })

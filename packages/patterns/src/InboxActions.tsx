@@ -11,7 +11,7 @@ import {
   type OnReviewed,
   type ReviewHandoff,
 } from './FactoryHandoffCards'
-import { useInboxThreadReply } from './InboxItemForms'
+import { useInboxThreadReply } from './useInboxThreadReply'
 import { resolveInboxPrimaryAction } from './inboxProjection'
 
 type InboxAction = InboxItem['actions'][number]
@@ -96,7 +96,7 @@ export function InboxActionBar(p: {
   noteContainerRef: RefObject<HTMLDivElement | null>
   onAction: (item: InboxItem, action: InboxAction) => void
   onReviewed: OnReviewed
-  onThreadReplied: (label?: string) => Promise<void>
+  refreshThread: (label?: string) => Promise<void>
 }) {
   const { t } = useTranslation(['factory', 'shell', 'threads'])
   const reply = useInboxThreadReply(
@@ -104,7 +104,7 @@ export function InboxActionBar(p: {
     p.showReplyInput ? p.item.threadId : null,
     p.account,
     p.busy,
-    p.onThreadReplied,
+    p.refreshThread,
   )
   const { draft: note, disabled } = reply
   const primary = p.handoff ? undefined : (resolveInboxPrimaryAction(p.item, 'open') ?? undefined)
@@ -168,7 +168,7 @@ export function InboxActionBar(p: {
           ) : null}
         </div>
       </form>
-      <Notice error={reply.error} retry={reply.submit} />
+      <Notice error={reply.error} retry={reply.retry} />
     </div>
   )
 }

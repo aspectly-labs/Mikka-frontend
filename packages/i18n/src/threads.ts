@@ -46,6 +46,8 @@ export const threads = {
   'Describe a task or mention a bot with @': '描述任务，或用 @ 提及 Bot',
   'Message {{name}}': '给 {{name}} 发消息',
   'New thread': '新建线程',
+  'Answers and files appear directly in this thread.': '回答和文件会直接发到这个线程。',
+  'Start a PR task in Bot Chat': '去 Bot 聊天发起 PR 任务',
   'Ask anything…': '说说你想问什么或做什么…',
   'Thread creation is unconfirmed.': '线程创建结果待确认',
   'Retry creation': '重试创建',

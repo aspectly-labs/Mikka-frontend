@@ -25,7 +25,7 @@ export const common = {
   'This command only runs in the terminal.': '此命令仅限终端使用，请在终端中执行',
   'This command is handled by the app. Send a regular message instead.':
     '此命令由应用处理，请改用普通消息描述需求',
-  'The thread has newer activity. Review it before stopping.': '线程有新的执行，请确认后再停止',
+  'The thread has newer activity. Review it before continuing.': '线程有新进展，请查看后再继续',
   'Thread unavailable': '线程不可用',
   'Thread ID mismatch. Reopen it from the thread list.': '线程编号不匹配，请从线程列表重新打开',
   'Device unavailable. Choose another device.': '设备不可用，请重新选择',

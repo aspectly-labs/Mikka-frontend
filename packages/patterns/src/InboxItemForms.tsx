@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation } from '@tanstack/react-query'
-import { api, type Account, type FactoryPendingQuestion } from '@mikka/client'
+import { useInboxThreadReply } from './useInboxThreadReply'
+import type { Account, FactoryPendingQuestion } from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
 import { Notice } from './controls'
 import { preventRepeatedEnter, selectAnswer, selectedAnswerText } from './decisionHelpers'
@@ -239,7 +239,6 @@ export function FactoryQuestionDecision({
       key={question.reference.questionId + ':' + question.reference.questionRevision}
       decision={decision}
       busy={busy}
-      retryLoad={retryLoad}
       question={question}
       replyRef={replyRef}
       noteContainerRef={noteContainerRef}
@@ -253,7 +252,6 @@ export function FactoryQuestionDecision({
 function FactoryQuestionReplyForm({
   decision,
   busy,
-  retryLoad,
   question,
   replyRef,
   noteContainerRef,
@@ -263,7 +261,6 @@ function FactoryQuestionReplyForm({
 }: {
   decision: DecisionScope
   busy: boolean
-  retryLoad: () => void
   question: FactoryPendingQuestion
   replyRef: RefObject<HTMLTextAreaElement | null>
   noteContainerRef: RefObject<HTMLDivElement | null>
@@ -278,10 +275,14 @@ function FactoryQuestionReplyForm({
     return question.multiSelect || !first ? [] : [first.value]
   })
   const [draft, setDraft] = useState('')
-  const answer = useFactoryAnswer(decision, async (text) => {
-    setDraft('')
-    await onAnswered(text)
-  })
+  const answer = useFactoryAnswer(
+    decision,
+    async (text) => {
+      setDraft('')
+      await onAnswered(text)
+    },
+    busy,
+  )
   const disabled = busy || answer.pending || answer.sent || answer.stale
   function pickOption(value: string) {
     if (question.multiSelect || !selected.includes(value) || draft) answer.edit()
@@ -350,7 +351,7 @@ function FactoryQuestionReplyForm({
         />
         {answer.error && (
           <div className="mt-3">
-            <Notice error={answer.error} retry={answer.retry ?? retryLoad} />
+            <Notice error={answer.error} retry={answer.retry} />
           </div>
         )}
       </form>
@@ -358,58 +359,27 @@ function FactoryQuestionReplyForm({
   )
 }
 
-export function useInboxThreadReply(
-  { intents, mutationKey }: DecisionScope,
-  threadId: string | null | undefined,
-  account: Account,
-  busy: boolean,
-  onReplied: (label?: string) => Promise<void>,
-) {
-  const [draft, setDraft] = useState('')
-  const reply = useMutation({
-    mutationKey,
-    networkMode: 'always',
-    mutationFn: ({ text, intent }: { text: string; intent: string }) =>
-      api.replyToThread(threadId!, account, text, intents.keyFor(intent)),
-    onSuccess: async (_, { text, intent }) => {
-      intents.clear(intent)
-      setDraft('')
-      await onReplied(text)
-    },
-  })
-  const disabled = busy || reply.isPending
-  function submit() {
-    const text = draft.trim()
-    if (!threadId || !text || disabled) return
-    reply.mutate({ text, intent: JSON.stringify([mutationKey, 'reply', text]) })
-  }
-  function edit(text: string) {
-    setDraft(text)
-    if (reply.variables) intents.clear(reply.variables.intent)
-    if (reply.error) reply.reset()
-  }
-  return { draft, edit, submit, disabled, error: reply.error, pending: reply.isPending }
-}
-
 export function ThreadReplyDecision({
+  expectedLatestRunId,
   decision,
   busy,
   threadId,
   account,
   replyRef,
   secondaryActions,
-  onReplied,
+  refreshThread,
 }: {
   decision: DecisionScope
   busy: boolean
   threadId: string
+  expectedLatestRunId?: string
   account: Account
   replyRef: RefObject<HTMLTextAreaElement | null>
   secondaryActions: ReactNode
-  onReplied: (label?: string) => Promise<void>
+  refreshThread: (label?: string) => Promise<void>
 }) {
   const { t } = useTranslation(['factory', 'threads'])
-  const reply = useInboxThreadReply(decision, threadId, account, busy, onReplied)
+  const reply = useInboxThreadReply(decision, threadId, account, busy, refreshThread, expectedLatestRunId)
   return (
     <form
       data-slot="inbox-thread-reply"
@@ -441,7 +411,7 @@ export function ThreadReplyDecision({
       </div>
       {reply.error && (
         <div className="mt-3">
-          <Notice error={reply.error} retry={reply.submit} />
+          <Notice error={reply.error} retry={reply.retry} />
         </div>
       )}
     </form>

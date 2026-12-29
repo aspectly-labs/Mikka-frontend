@@ -184,6 +184,14 @@ export function NewThread(props: NewThreadProps) {
           context={choices.context}
           model={choices.model}
         />
+        {factory && !stale && !locked && (
+          <div className="flex flex-wrap items-center justify-center gap-x-2 text-xs text-muted-foreground">
+            <span>{t('Answers and files appear directly in this thread.')}</span>
+            <Button variant="ghost" onClick={() => open('bot:' + factory.id)}>
+              {t('Start a PR task in Bot Chat')}
+            </Button>
+          </div>
+        )}
         {choices.notices}
         <Notice error={launch.error} />
         {draft.pendingStart && !busy && (

@@ -168,7 +168,7 @@ function baseDetailProps(
     onAction: vi.fn(),
     onReviewed: vi.fn(),
     onQuestionAnswered: vi.fn(async () => {}),
-    onThreadReplied: vi.fn(async () => {}),
+    refreshThread: vi.fn(async () => {}),
     ...overrides,
   }
 }

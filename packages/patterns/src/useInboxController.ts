@@ -29,7 +29,7 @@ const updateLabels = {
 
 function useInboxMutations(
   decision: DecisionScope,
-  threadId: InboxItem['threadId'],
+  selected: InboxItem | null,
   workspace: string,
   open: OpenView,
   selectTask: (id: string) => void,
@@ -39,15 +39,17 @@ function useInboxMutations(
   const { scope, mutationKey, intents } = decision
   const client = useQueryClient()
   const snoozes = useRef(new Map<string, string>())
-  const invalidateFactory = (taskId: string) =>
-    Promise.all(
-      ['inbox', 'directory', 'factoryFlow', 'factoryActivity', 'factoryQuestions', 'factoryApproval'].map(
-        (name) =>
-          client.invalidateQueries({
-            queryKey: name === 'inbox' || name === 'directory' ? [scope, name] : [scope, name, taskId],
-          }),
-      ),
-    )
+  const refreshInbox = (taskId?: string | null) => {
+    const keys = [
+      [scope, 'inbox'],
+      [scope, 'directory'],
+    ]
+    if (taskId) {
+      for (const name of ['factoryFlow', 'factoryActivity', 'factoryQuestions', 'factoryApproval'])
+        keys.push([scope, name, taskId])
+    }
+    return Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })))
+  }
   const thread = useMutation({
     mutationKey,
     mutationFn: (target: { threadId: string } | { runId: string }) => open(target),
@@ -112,18 +114,17 @@ function useInboxMutations(
     },
     async onReviewed(taskId: string, receipt?: 'approved' | 'accepted') {
       if (receipt) confirm(receipt === 'approved' ? t('Approved') : t('Accepted'))
-      await invalidateFactory(taskId)
+      await refreshInbox(taskId)
     },
     async onQuestionAnswered(taskId: string, detail?: string) {
       confirm(t('Sent'), detail)
-      await invalidateFactory(taskId)
+      await refreshInbox(taskId)
     },
-    async onThreadReplied(detail?: string) {
-      confirm(t('Sent'), detail)
+    async refreshThread(sentText?: string) {
+      if (sentText) confirm(t('Sent'), sentText)
       await Promise.all([
-        client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
-        client.invalidateQueries({ queryKey: [scope, 'directory'] }),
-        client.invalidateQueries({ queryKey: [scope, 'thread', threadId] }),
+        refreshInbox(selected?.factoryTaskId),
+        client.invalidateQueries({ queryKey: [scope, 'thread', selected?.threadId] }),
       ])
     },
   }
@@ -266,7 +267,7 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
   }
   const mutations = useInboxMutations(
     decision,
-    data.selectedItem?.threadId,
+    data.selectedItem,
     workspace,
     open,
     selectTask,

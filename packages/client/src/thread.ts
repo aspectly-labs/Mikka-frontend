@@ -169,6 +169,13 @@ const rows = {
 const cursor = { chain: z.string(), before: z.nullable(position) }
 const withinPage = (page: { chunks: unknown[]; messages: unknown[] }) =>
   page.chunks.length + page.messages.length <= 500
+export const threadReplyResult = z.object({
+  sent: z.literal(true),
+  runId: z.uuid(),
+  continued: z.boolean(),
+  blocked: z.optional(z.object({ reason: z.enum(['dangerous_passthrough', 'terminal_only', 'host_owned']) })),
+})
+
 export const older = z.object({ ...cursor, ...rows }).check(z.refine(withinPage))
 const receipt = z.object({
   id: z.uuid(),

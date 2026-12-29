@@ -163,6 +163,28 @@ export function currentInboxFlow(item: InboxItem, flow: FactoryFlowData | null |
   return flow
 }
 
+// A worker can ask for input while its parent task remains in progress.
+// This is a message to that exact turn, with no Factory question reference.
+export function currentWorkerPrompt(
+  item: InboxItem,
+  flow: FactoryFlowData | null | undefined,
+  thread: Pick<Detail['thread'], 'threadId' | 'latestRunId' | 'factoryTaskId' | 'issueId'> | undefined,
+) {
+  const current = currentInboxFlow(item, flow)
+  if (current?.needsYou?.kind !== 'question' || !current.needsYou.runId || current.workStatus !== 'needs_you')
+    return
+  const runId = current.needsYou.runId
+  if (
+    item.reason === 'needsReply' &&
+    item.runId === runId &&
+    thread?.latestRunId === runId &&
+    thread.threadId === item.threadId &&
+    thread.issueId === item.id &&
+    thread.factoryTaskId === current.id
+  )
+    return runId
+}
+
 export function resolveFactoryHandoff(
   flow: FactoryFlowData | null | undefined,
   source: HandoffSource | null | undefined,
@@ -200,7 +222,7 @@ export function resolveFactoryHandoff(
 
   const target = { taskId: flow.id, issueId: flow.issueId, revision: flow.revision }
   if (kind === 'spec_review' && flow.stage === 'spec') return { ...target, kind }
-  if (kind === 'question') return { ...target, kind }
+  if (kind === 'question') return flow.needsYou.runId ? null : { ...target, kind }
   if (kind !== 'pr_review' || flow.stage !== 'handoff') return null
 
   const { pullUrl, reviewVerdict } = projectWarpFactory(flow)

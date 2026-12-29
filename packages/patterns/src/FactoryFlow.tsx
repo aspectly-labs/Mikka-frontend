@@ -82,6 +82,7 @@ export function useThreadFactory(
     factoryTaskId,
     serverFlow,
     flowError,
+    refreshingFlow: task.isFetching,
     refetchFlow: () => void task.refetch(),
     flow: projectWarpFactory(factoryTaskId ? serverFlow : (thread?.factoryFlow ?? null)),
   }
