@@ -123,6 +123,7 @@ it('parses canonical 6-state workStatus at the boundary and prefers server workS
         ...base,
         state: 'working',
         workStatus: 'waiting',
+        attentionKind: 'answered_question',
       },
       {
         ...base,
@@ -135,6 +136,7 @@ it('parses canonical 6-state workStatus at the boundary and prefers server workS
         ...base,
         state: 'waiting',
         workStatus: 'blocked',
+        attentionKind: 'failed',
       },
     ],
     cursor: null,
@@ -149,6 +151,8 @@ it('parses canonical 6-state workStatus at the boundary and prefers server workS
     'needs_you',
     'blocked',
   ])
+  expect(items[5].attentionKind).toBe('answered_question')
+  expect(items[7].attentionKind).toBe('failed')
   expect(items[6]).toMatchObject({ needsYouKind: 'spec_review', factoryStage: 'spec' })
 })
 it('requires a bound detail for the requested thread', async () => {

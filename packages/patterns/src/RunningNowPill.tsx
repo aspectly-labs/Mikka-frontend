@@ -35,6 +35,7 @@ export type RunningNowPillProps = {
   side?: 'top' | 'bottom'
   align?: 'start' | 'end'
   now?: number
+  onLoadMore?: () => void
 }
 
 export type WorkspaceRunningNowPillProps = {
@@ -264,6 +265,7 @@ export function RunningNowPill({
   side = 'bottom',
   align = 'end',
   now: controlledNow,
+  onLoadMore,
 }: RunningNowPillProps) {
   const { t, i18n: activeI18n } = useTranslation('factory')
   const [clockNow, setClockNow] = useState(() => controlledNow ?? Date.now())
@@ -283,11 +285,16 @@ export function RunningNowPill({
 
   const now = controlledNow ?? clockNow
   const primaryState: RunningThreadStatus = hasWorking ? 'working' : 'needs_you'
-  const pillLabel = hasWorking
+  const primaryLabel = hasWorking
     ? t('Working · {{count, number}}', { count: workingCount })
     : t('Needs you · {{count, number}}', { count: needsYouCount })
+  const pillLabel = onLoadMore ? primaryLabel + '+' : primaryLabel
   const secondaryLabel =
-    hasWorking && needsYouCount > 0 ? t('{{count, number}} needs you', { count: needsYouCount }) : null
+    hasWorking && needsYouCount > 0
+      ? onLoadMore
+        ? t('{{count, number}}+ need you', { count: needsYouCount })
+        : t('{{count, number}} needs you', { count: needsYouCount })
+      : null
   const accessibleLabel = secondaryLabel ? pillLabel + ' · ' + secondaryLabel : pillLabel
   const menuItems = buildRunningNowMenuItems(items, {
     activeThreadId,
@@ -296,6 +303,16 @@ export function RunningNowPill({
     now,
     language: activeI18n.language,
   })
+  if (onLoadMore) {
+    menuItems.push(
+      { kind: 'separator', id: 'running-now-sep-more' },
+      {
+        id: 'running-now-load-more',
+        label: t('Load more threads'),
+        action: onLoadMore,
+      },
+    )
+  }
 
   return (
     <span
@@ -305,7 +322,7 @@ export function RunningNowPill({
     >
       <DropdownMenu
         label={accessibleLabel}
-        title={t('Active threads')}
+        title={onLoadMore ? t('Active threads in recent results') : t('Active threads')}
         variant="outline"
         side={side}
         align={align}
@@ -359,12 +376,13 @@ export function WorkspaceRunningNowPill({
   side = 'bottom',
   align = 'end',
 }: WorkspaceRunningNowPillProps) {
-  const { rows } = useDirectory(scope, factoryDirectoryFilters(botId), ready)
+  const { query, rows } = useDirectory(scope, factoryDirectoryFilters(botId), ready)
   const items = projectRunningThreads(ready ? rows : [])
   if (items.length === 0) return null
   return (
     <RunningNowPill
       items={items}
+      onLoadMore={query.hasNextPage ? () => void query.fetchNextPage({ cancelRefetch: false }) : undefined}
       activeThreadId={activeThreadId}
       onOpenThread={onOpenThread}
       onOpenInbox={onOpenInbox}

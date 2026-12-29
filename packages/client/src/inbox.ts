@@ -1,15 +1,6 @@
 import * as z from 'zod/mini'
-import { factoryNeedsYouKind, factoryPublicStage, userWorkStatus } from './factory-schemas'
+import { attentionKind, factoryNeedsYouKind, factoryPublicStage, userWorkStatus } from './factory-schemas'
 import { mutateRpc, rest } from './transport'
-
-const attentionKind = z.enum([
-  'spec_review',
-  'question',
-  'answered_question',
-  'pr_review',
-  'blocked',
-  'failed',
-])
 
 const item = z.object({
   id: z.uuid(),

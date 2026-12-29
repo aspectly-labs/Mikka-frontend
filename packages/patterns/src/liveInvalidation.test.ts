@@ -38,6 +38,28 @@ it('only rechecks membership for a personal settings notice or a personal channe
   expect(invalidate.mock.calls).toEqual([[{ queryKey: ['account'] }]])
 })
 
+it('refreshes linked Bot Chat dispatches without requiring another chat message', async () => {
+  const client = new QueryClient()
+  const key = ['scope', 'chat', 'bot-a']
+  const other = ['scope', 'chat', 'bot-b']
+  client.setQueryData(other, { sources: {}, artifacts: {} })
+  for (const [kind, id] of [
+    ['factory_task', 'task'],
+    ['factory_issue', 'issue'],
+    ['run', 'execution'],
+    ['thread', 'thread'],
+  ] as const) {
+    client.setQueryData(key, {
+      sources: { execution: { kind: 'run' } },
+      artifacts: {},
+      factoryFlow: { taskId: 'task', issueId: 'issue', threadId: 'thread' },
+    })
+    await refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind, id }])
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false)
+  }
+})
+
 it('invalidates factoryBlueprints on factory/run events and factoryWorkers on settings events', async () => {
   const workspace = crypto.randomUUID()
   const client = new QueryClient()

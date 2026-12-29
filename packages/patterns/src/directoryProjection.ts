@@ -13,10 +13,11 @@ export function factoryDirectoryFilters(botId?: string | null, archived = false)
 
 export function directoryAttentionLabel(row: ThreadRow, language = i18n.language) {
   const t = i18n.getFixedT(language, 'factory')
-  if (row.needsYouKind === 'spec_review') return t('Review plan')
-  if (row.needsYouKind === 'question') return t('Awaiting reply')
-  if (row.needsYouKind === 'failed') return t('Execution failed')
-  if (row.workStatus === 'blocked' || row.needsYouKind === 'blocked') return t('Blocked')
-  if (row.needsYouKind === 'pr_review' && row.pulls?.some((p) => p.state === 'open')) return t('Review PR')
+  const kind = row.attentionKind ?? row.needsYouKind
+  if (kind === 'spec_review') return t('Review plan')
+  if (kind === 'question') return t('Awaiting reply')
+  if (kind === 'failed') return t('Execution failed')
+  if (row.workStatus === 'blocked' || kind === 'blocked') return t('Blocked')
+  if (kind === 'pr_review' && row.pulls?.some((p) => p.state === 'open')) return t('Review PR')
   return t('Waiting on you')
 }

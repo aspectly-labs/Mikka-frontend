@@ -38,6 +38,7 @@ export type AwaySummaryCardProps = {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   maxVisible?: number
+  partial?: boolean
 }
 
 export type WorkspaceAwaySummaryCardProps = {
@@ -227,6 +228,7 @@ export function AwaySummaryCard({
   open,
   onOpenChange,
   maxVisible = 5,
+  partial,
 }: AwaySummaryCardProps) {
   const { t } = useTranslation('factory')
   const [localDismissed, setLocalDismissed] = useState(false)
@@ -250,7 +252,9 @@ export function AwaySummaryCard({
       data-slot="away-summary-counts"
       className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5"
     >
-      <span className="font-medium text-foreground">{t('While you were away')}</span>
+      <span className="font-medium text-foreground">
+        {partial ? t('Recent unread updates') : t('While you were away')}
+      </span>
       {counts.completed > 0 && (
         <span data-slot="away-count-completed" className="tabular-nums text-muted-foreground">
           {t('Completed · {{count, number}}', { count: counts.completed })}
@@ -278,7 +282,7 @@ export function AwaySummaryCard({
 
   return (
     <section
-      aria-label={t('While you were away')}
+      aria-label={partial ? t('Recent unread updates') : t('While you were away')}
       data-slot="away-summary-card"
       className="away-summary rounded-xl border border-border bg-card shadow-xs text-xs text-card-foreground"
     >
@@ -347,7 +351,7 @@ export function WorkspaceAwaySummaryCard({
   onOpenInbox,
 }: WorkspaceAwaySummaryCardProps) {
   const { i18n: activeI18n } = useTranslation('factory')
-  const { rows } = useDirectory(scope, factoryDirectoryFilters(botId))
+  const { query, rows } = useDirectory(scope, factoryDirectoryFilters(botId))
   const storageKey = scope + ':away:' + (botId ?? 'workspace')
   const [dismissed, setDismissed] = useState<{ key: string; signature: string | null }>(() => ({
     key: storageKey,
@@ -362,6 +366,7 @@ export function WorkspaceAwaySummaryCard({
     <div data-slot="away-summary-container" className="mx-auto w-full max-w-4xl px-5 pt-3 sm:px-7">
       <AwaySummaryCard
         items={summary.items}
+        partial={query.hasNextPage}
         onOpenThread={onOpenThread}
         onOpenInbox={onOpenInbox}
         onDismiss={() => {

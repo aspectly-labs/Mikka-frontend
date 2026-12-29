@@ -205,6 +205,24 @@ describe('RunningNowPill', () => {
     expect(formatElapsedDuration('not-a-date', undefined, NOW, 'en')).toBeUndefined()
   })
 
+  it('identifies incomplete counts and lets the reader explicitly retrieve the next page', () => {
+    const onLoadMore = vi.fn()
+    const tree = RunningNowPill({
+      items: [
+        { threadId: 'first', title: 'Design', status: 'working' },
+        { threadId: 'second', title: 'QA', status: 'needs_you' },
+      ],
+      onOpenThread: vi.fn(),
+      now: NOW,
+      onLoadMore,
+    })
+    const menu = findElements(tree, (el) => el.type === DropdownMenu)[0]
+    expect(menu.props?.label).toBe('Working · 1+ · 1+ need you')
+    const entries = menu.props?.items as ReturnType<typeof buildRunningNowMenuItems>
+    expect(entries.at(-1)).toMatchObject({ action: onLoadMore, label: 'Load more threads' })
+    expect(onLoadMore).not.toHaveBeenCalled()
+  })
+
   it('renders pulsing Working · 2 pill and popover items with stage, worker, steps, elapsed time and click navigation', () => {
     const onOpenThread = vi.fn()
     const onOpenInbox = vi.fn()

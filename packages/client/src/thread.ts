@@ -1,6 +1,7 @@
 import * as z from 'zod/mini'
 import { revisions, type Message } from './contracts'
 import {
+  attentionKind,
   factoryNeedsYouKind,
   factoryPublicStage,
   factoryTurn,
@@ -30,6 +31,7 @@ const directoryEntry = z.object({
   botId: z.nullish(z.string()),
   state: z.enum(['working', 'waiting', 'idle', 'failed']),
   workStatus: z.nullish(userWorkStatus),
+  attentionKind: z.nullish(attentionKind),
   needsYouKind: z.nullish(factoryNeedsYouKind),
   factoryStage: z.nullish(factoryPublicStage),
   at: z.optional(z.iso.datetime()),

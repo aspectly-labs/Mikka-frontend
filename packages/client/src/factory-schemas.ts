@@ -48,7 +48,9 @@ export const factoryTaskStatus = en([
 ])
 export type FactoryTaskStatus = Infer<typeof factoryTaskStatus>
 
-export const factoryNeedsYouKind = en(['spec_review', 'question', 'pr_review', 'blocked', 'failed'])
+const pendingKinds = ['spec_review', 'question', 'pr_review', 'blocked', 'failed'] as const
+export const factoryNeedsYouKind = en(pendingKinds)
+export const attentionKind = en([...pendingKinds, 'answered_question'] as const)
 export type FactoryNeedsYouKind = Infer<typeof factoryNeedsYouKind>
 
 export const factoryNeedsYou = o({

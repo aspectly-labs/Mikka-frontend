@@ -74,6 +74,23 @@ function covers(live: TaskPage['live'], event: WorkspaceLiveEvent) {
   return !!event.rev && Number.isSafeInteger(held) && held >= event.rev
 }
 
+function affectsChat(chat: Chat | undefined, events: readonly WorkspaceLiveEvent[]) {
+  return events.some((e) => {
+    if (e.kind === 'bot_chat' || e.kind === 'coordinator_session') return true
+    if (e.kind === 'run') {
+      const source = chat?.sources[e.id]
+      return source === null || source?.kind === 'run'
+    }
+    if (e.kind === 'factory_task') return chat?.factoryFlow?.taskId === e.id
+    if (e.kind === 'thread') return chat?.factoryFlow?.threadId === e.id
+    if (e.kind === 'factory_issue') return chat?.factoryFlow?.issueId === e.id
+    if (e.kind === 'artifact') return chat?.artifacts[e.id]?.id === e.id
+    if (!['issue_document', 'issue_members', 'issue_relations'].includes(e.kind)) return false
+    const source = chat?.sources[e.id]
+    return source === null || source?.kind === 'issue'
+  })
+}
+
 function affectsQuery(
   client: QueryClient,
   queryKey: readonly unknown[],
@@ -139,16 +156,7 @@ function affectsQuery(
   }
   if (key === 'bots' || key === 'environments' || key === 'archivedBots' || key === 'botDetail')
     return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
-  if (key === 'chat') {
-    const chat = client.getQueryData<Chat>(queryKey)
-    return events.some((e) => {
-      if (e.kind === 'bot_chat' || e.kind === 'coordinator_session') return true
-      if (e.kind === 'artifact') return chat?.artifacts[e.id]?.id === e.id
-      if (!['issue_document', 'issue_members', 'issue_relations'].includes(e.kind)) return false
-      const source = chat?.sources[e.id]
-      return source === null || source?.kind === 'issue'
-    })
-  }
+  if (key === 'chat') return affectsChat(client.getQueryData<Chat>(queryKey), events)
   if (key === 'factoryBlueprints') return events.some((e) => BLUEPRINT_EVENT_KINDS.has(e.kind))
   if (FACTORY_TASK_KEYS.has(key))
     return events.some(
