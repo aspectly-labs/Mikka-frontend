@@ -4167,9 +4167,18 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   let questionAnswered = false
   let doneReopened = false
 
+  let failFirstFlowRead = true
   await page.route('**/mikka/api/factory/tasks/' + specTaskId + '/flow', async (route) => {
     const req = route.request()
     if (req.method() === 'GET') {
+      if (failFirstFlowRead) {
+        failFirstFlowRead = false
+        return route.fulfill({
+          status: 503,
+          headers: { 'X-Request-Id': 'req_inbox_flow_503' },
+          json: { error: { code: 'internal' } },
+        })
+      }
       return route.fulfill({
         json: {
           version: 2,
@@ -4359,7 +4368,25 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(3)
   await expect(listPane.locator('[data-slot="inbox-open-count"]')).toHaveText('3')
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
+  // B1: factoryFlow 503 surfaces copyable Request ID + Retry CTA instead of swallowing
+  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toContainText(
+    'ID: req_inbox_flow_503',
+  )
+  await detailPane.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
   expect(questionFetches).toBe(0)
+
+  // B3: ArrowDown/ArrowUp inside focused radiogroup controls the Open/Done toggle instead of hijacking list selection
+  const openRadio = listPane.getByRole('radio', { name: '待处理' })
+  const doneRadio = listPane.getByRole('radio', { name: '已处理' })
+  await openRadio.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(doneRadio).toBeChecked()
+  await expect(detailPane.getByRole('heading', { name: 'Completed deployment plan' })).toBeVisible()
+  await page.keyboard.press('ArrowUp')
+  await expect(openRadio).toBeChecked()
+  await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
+  await listPane.getByRole('heading', { name: '收件箱' }).click()
 
   // Keyboard J/K moves calmly between rows without leaving Inbox
   await page.keyboard.press('j')
@@ -4369,17 +4396,25 @@ test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Ap
   await page.keyboard.press('k')
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
 
+  // B2: Approve plan 503 clears cleanly when switching to another item (no cross-item error leak),
+  // and returning & retrying reuses exact Idempotency-Key
+  await detailPane.getByRole('button', { name: '批准方案', exact: true }).click()
+  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toContainText(
+    'ID: req_inbox_spec_503',
+  )
+  await page.keyboard.press('j')
+  await expect(detailPane.getByRole('heading', { name: 'Clarification needed' })).toBeVisible()
+  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
+  await page.keyboard.press('k')
+  await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
+
   // Sub-filter Picker inside Open excludes answered_question (never emitted on tab=pending)
   await listPane.getByLabel('按处理类型筛选').click()
   await expect(page.getByRole('option', { name: '已回复问题' })).toHaveCount(0)
   await page.getByRole('option', { name: '方案待审' }).click()
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(1)
 
-  // Inline Approve plan retries with exact same Idempotency-Key and shows brief confirmation
-  await detailPane.getByRole('button', { name: '批准方案', exact: true }).click()
-  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toContainText(
-    'ID: req_inbox_spec_503',
-  )
+  // Retry succeeds with exact same Idempotency-Key and shows brief confirmation
   await detailPane.getByRole('button', { name: '批准方案', exact: true }).click()
   await expect.poll(() => approveKeys.length).toBe(2)
   expect(approveKeys[0]).toBeTruthy()

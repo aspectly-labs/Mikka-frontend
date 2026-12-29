@@ -46,7 +46,7 @@ export function formatRelativeInboxTime(iso: string, language: string, nowMs = D
   const parsed = Date.parse(iso)
   if (Number.isNaN(parsed)) return iso
   const diffSec = Math.round((nowMs - parsed) / 1000)
-  if (diffSec < 60) return i18n.t('Now', { ns: 'shell' })
+  if (diffSec < 60) return i18n.t('Now', { ns: 'shell', lng: language })
   const isZh = language.toLowerCase().startsWith('zh')
   const mins = Math.floor(diffSec / 60)
   if (mins < 60) return isZh ? mins + '分钟前' : mins + 'm'
@@ -80,7 +80,7 @@ export function inboxBlockReasonLabel(reason: InboxItem['reason']): string | nul
 export function resolveInboxPrimaryAction(item: InboxItem, tab: 'open' | 'done'): InboxPrimaryAction | null {
   if (tab === 'done') {
     if (item.actions.includes('reopen')) return 'reopen'
-    if (item.actions.includes('open') || item.threadId || item.runId) return 'open'
+    if (item.actions.includes('open')) return 'open'
     return null
   }
   const kind = resolveInboxAttentionKind(item)

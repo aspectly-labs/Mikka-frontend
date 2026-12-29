@@ -225,6 +225,8 @@ function InboxItemDecisionBody(
     item: InboxItem
     kind: InboxAttentionKind | null
     flowData: FactoryFlowData | null | undefined
+    flowError: unknown
+    retryFlow: () => void
   },
 ) {
   const { t } = useTranslation(['shell', 'factory'])
@@ -274,6 +276,7 @@ function InboxItemDecisionBody(
       )}
       <ConfirmationPill text={p.confirmation} />
       <Notice error={p.error} retry={p.retryError} />
+      <Notice error={p.flowError} retry={p.retryFlow} />
       <InboxDetailHeader item={item} kind={kind} stageLabel={stageLabel} />
       {!isFactoryQuestion && (
         <InboxFactsCard
@@ -380,6 +383,8 @@ export function InboxDetailPane(p: DetailProps) {
         item={item}
         kind={kind}
         flowData={flowQuery.error ? null : flowQuery.data}
+        flowError={flowQuery.error}
+        retryFlow={() => void flowQuery.refetch()}
       />
     </section>
   )

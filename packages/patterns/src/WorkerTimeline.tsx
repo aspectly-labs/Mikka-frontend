@@ -179,15 +179,11 @@ function WorkerStepTimelineItem({
   const runtime = [step.agentName, step.harness, step.model].filter(Boolean).join(' · ')
   const chips = step.artifacts.filter((art) => art.artifactId || art.url)
   const slug = workerSlug(step)
-  const display = workerDisplayName(step)
-  const needsPrefix =
-    !step.title.toLowerCase().startsWith(display.toLowerCase()) && display.toLowerCase() !== slug
-  const description = needsPrefix ? display + ': ' + step.title : step.title
   const rowContent = (
     <>
       <WorkerRoleBadge step={step} />
       <span className="shrink-0 font-semibold text-foreground">{slug}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{description}</span>
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">{step.title}</span>
       {onSelectStep && (
         <span aria-hidden="true" className="shrink-0 text-muted-foreground">
           <ChevronRight />

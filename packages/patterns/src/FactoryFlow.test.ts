@@ -1012,6 +1012,7 @@ describe('Inbox attention classification helpers', () => {
     const base = Date.parse('2026-12-28T12:00:00Z')
     await i18n.changeLanguage('en')
     expect(formatRelativeInboxTime('2026-12-28T11:59:40Z', 'en', base)).toBe('Now')
+    expect(formatRelativeInboxTime('2026-12-28T11:59:40Z', 'zh-CN', base)).toBe('刚刚')
     expect(formatRelativeInboxTime('2026-12-28T11:56:00Z', 'en', base)).toBe('4m')
     expect(formatRelativeInboxTime('2026-12-28T09:00:00Z', 'en', base)).toBe('3h')
     expect(formatRelativeInboxTime('2026-12-26T12:00:00Z', 'en', base)).toBe('2d')
@@ -1053,6 +1054,22 @@ describe('Inbox attention classification helpers', () => {
         'done',
       ),
     ).toBe('reopen')
+    expect(
+      resolveInboxPrimaryAction(
+        {
+          id: 't3',
+          type: 'task',
+          title: 'Done without open action',
+          source: 'factory',
+          runId: 'run-1',
+          threadId: 'thread-1',
+          reason: null,
+          snoozedUntil: null,
+          actions: [],
+        },
+        'done',
+      ),
+    ).toBeNull()
   })
 
   it('renders ThreadStatusStrip with elapsed stage progress and clickable worker chip', async () => {

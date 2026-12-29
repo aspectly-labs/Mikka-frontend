@@ -131,6 +131,7 @@ export function InboxActionBar(p: {
         )}
         {showDeliverableAccept && item.factoryTaskId && item.factoryRevision && (
           <DeliverableAcceptButton
+            key={item.factoryTaskId + ':' + item.factoryRevision}
             scope={p.scope}
             taskId={item.factoryTaskId}
             revision={item.factoryRevision}
