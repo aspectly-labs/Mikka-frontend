@@ -15,11 +15,10 @@ import {
 import { Button } from '@mikka/ui'
 import { ArrowDown, ChevronRight, LoaderCircle, ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
 import { Composer, useComposerOnline, type Draft } from './Composer'
-import { useConversationPane } from './ConversationPanes'
+import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
-import { FactoryFlowBar } from './FactoryFlow'
-import { projectBotDispatchedWork, projectWarpFactory, type BotDispatchedWork } from './FactoryProjection'
+import { projectBotDispatchedWork, type BotDispatchedWork } from './FactoryProjection'
 import { SemanticPill } from './PlanningBadges'
 import { Icon, Notice, useIntentKey, type OpenView } from './controls'
 
@@ -189,7 +188,7 @@ function renderBotMessageLog(
         onPin(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
       }}
     >
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 pb-6">
         {!!before && (!older.data || older.hasNextPage) && (
           <Button
             disabled={older.isFetching}
@@ -339,13 +338,29 @@ export function BotChat({
   const turnState = useBotChatTurn(bot.id, queryKey, history.refetch, update, pin)
   const [reply, pending, failed, setFailed, admitting, turn, submit, stop, retry] = turnState
   const scroll = useBotChatScroll(reply, chat, pending, pinned, older.data)
+  const header = (
+    <header
+      data-slot="bot-header"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4"
+    >
+      <span className="min-w-0 truncate text-sm font-medium text-foreground" dir="auto">
+        {bot.name}
+      </span>
+      <InspectorToggleButton />
+    </header>
+  )
   if (!chat)
-    return history.error ? (
-      <Notice error={history.error} retry={history.refetch} />
-    ) : (
-      <p className="m-auto text-muted-foreground" role="status">
-        {t('Loading chat…')}
-      </p>
+    return (
+      <div className="flex flex-1 flex-col min-h-0">
+        {header}
+        {history.error ? (
+          <Notice error={history.error} retry={history.refetch} />
+        ) : (
+          <p className="m-auto text-muted-foreground" role="status">
+            {t('Loading chat…')}
+          </p>
+        )}
+      </div>
     )
   const visible = pending && pendingTurn(chat.items, pending.id, reply)
   const working = turn.isPending || chat.working || retry.isPending
@@ -359,54 +374,58 @@ export function BotChat({
         ? dispatched.target.runId
         : 'tasks'
   return (
-    <div className="flex flex-col min-h-0 flex-1 overflow-auto">
-      {dispatched && <DispatchedWorkCard key={dispatchedKey} work={dispatched} open={open} />}
-      {showFlow && chat.factoryFlow && <FactoryFlowBar flow={projectWarpFactory(chat.factoryFlow)} />}
-      {!empty && renderBotMessageLog(t, scroll, queries, bot.name, chat, visible, pending, working, pin)}
-      {!pinned && (
-        <div className="mx-auto">
-          <Icon label={t('Scroll to bottom')} action={() => pin(true)}>
-            <ArrowDown />
-          </Icon>
-        </div>
-      )}
-      {renderBotChatNotices(t, chat, working, queries, turnState, draft.text, online)}
-      <Composer
-        online={online}
-        allowImages
-        placeholder={
-          empty ? t('Describe a task or mention a bot with @') : t('Message {{name}}', { name: bot.name })
-        }
-        examples={
-          empty ? examples.map(([label, icon, prompt]) => [t(label), icon, t(prompt)] as const) : undefined
-        }
-        welcome={empty}
-        bots={bots}
-        commands={commands.data?.commands}
-        working={working}
-        stop={() => stop.mutate()}
-        disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
-        sendDisabled={!chat.enabled}
-        draft={pending ? { text: '' } : draft}
-        update={(patch) => {
-          turn.reset()
-          setFailed(undefined)
-          update({ ...patch, submissionId: undefined })
-        }}
-        model={<BotModelPicker bot={bot} workspace={account.workspace.id} scope={scope} disabled={working} />}
-        submit={(extras) =>
-          submit(
-            failed ?? {
-              id: draft.submissionId ?? crypto.randomUUID(),
-              botId: bot.id,
-              owner: account.currentAccountId,
-              workspace: account.workspace.id,
-              text: draft.text.trim(),
-              ...extras,
-            },
-          )
-        }
-      />
+    <div className="flex flex-col min-h-0 flex-1">
+      {header}
+      <div className="flex flex-col min-h-0 flex-1 overflow-auto">
+        {dispatched && <DispatchedWorkCard key={dispatchedKey} work={dispatched} open={open} />}
+        {!empty && renderBotMessageLog(t, scroll, queries, bot.name, chat, visible, pending, working, pin)}
+        {!pinned && (
+          <div className="mx-auto">
+            <Icon label={t('Scroll to bottom')} action={() => pin(true)}>
+              <ArrowDown />
+            </Icon>
+          </div>
+        )}
+        {renderBotChatNotices(t, chat, working, queries, turnState, draft.text, online)}
+        <Composer
+          online={online}
+          allowImages
+          placeholder={
+            empty ? t('Describe a task or mention a bot with @') : t('Message {{name}}', { name: bot.name })
+          }
+          examples={
+            empty ? examples.map(([label, icon, prompt]) => [t(label), icon, t(prompt)] as const) : undefined
+          }
+          welcome={empty}
+          bots={bots}
+          commands={commands.data?.commands}
+          working={working}
+          stop={() => stop.mutate()}
+          disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
+          sendDisabled={!chat.enabled}
+          draft={pending ? { text: '' } : draft}
+          update={(patch) => {
+            turn.reset()
+            setFailed(undefined)
+            update({ ...patch, submissionId: undefined })
+          }}
+          model={
+            <BotModelPicker bot={bot} workspace={account.workspace.id} scope={scope} disabled={working} />
+          }
+          submit={(extras) =>
+            submit(
+              failed ?? {
+                id: draft.submissionId ?? crypto.randomUUID(),
+                botId: bot.id,
+                owner: account.currentAccountId,
+                workspace: account.workspace.id,
+                text: draft.text.trim(),
+                ...extras,
+              },
+            )
+          }
+        />
+      </div>
     </div>
   )
 }

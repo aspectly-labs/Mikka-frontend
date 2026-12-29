@@ -204,6 +204,51 @@ describe('Inbox error and loading boundaries (B1 / B2)', () => {
     expect(noticeErrors).toEqual([err])
   })
 
+  it('renders inline CSV previews as keyboard-focusable regions with horizontal scroll cue', () => {
+    const csvArtifact: ArtifactListItem = {
+      ...HTML_ARTIFACT,
+      id: 'art-csv-1',
+      kind: 'markdown',
+      title: 'load-test-results.csv',
+    }
+    queryStates.set('artifact', {
+      data: { ...HTML_DETAIL, id: csvArtifact.id, kind: 'markdown', title: csvArtifact.title },
+      error: null,
+      isPending: false,
+      isLoading: false,
+      refetch: vi.fn(),
+    })
+    queryStates.set('artifactText', {
+      data: 'Scenario,Region,Throughput (req/s),P99 (ms)\nBurst,us-east-1,13950,18\n',
+      error: null,
+      isPending: false,
+      isLoading: false,
+      refetch: vi.fn(),
+    })
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact: csvArtifact })
+    const regions: ElementNode[] = []
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const child of node) walk(child)
+        return
+      }
+      const el = node as ElementNode
+      if (el.props?.['data-slot'] === 'inbox-csv-preview') regions.push(el)
+      if (typeof el.type === 'function' && (el.type as { name?: string }).name === 'ArtifactCsvTable') {
+        walk((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
+        return
+      }
+      if (el.props?.children !== undefined) walk(el.props.children)
+    }
+    walk(tree)
+    expect(regions).toHaveLength(1)
+    expect(regions[0].props?.tabIndex).toBe(0)
+    expect(regions[0].props?.role).toBe('region')
+    expect(regions[0].props?.['aria-label']).toBe('load-test-results.csv')
+    expect(String(regions[0].props?.className)).toContain('capy-scroll-x')
+  })
+
   it('B2: surfaces questionsError once on non-question open/done items and once on factory question items', () => {
     const specItem: InboxItem = {
       id: '00000000-0000-4000-8000-000000000081',

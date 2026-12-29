@@ -10,6 +10,8 @@ type ConversationPaneContextValue = {
   open?: OpenView
   selectedWorkerStepId: string | null
   selectWorkerStep: (stepId: string | null) => void
+  inspectorOpen?: boolean
+  toggleInspector?: () => void
 }
 
 const ConversationPaneContext = createContext<ConversationPaneContextValue>({
@@ -19,6 +21,19 @@ const ConversationPaneContext = createContext<ConversationPaneContextValue>({
 
 export function useConversationPane() {
   return useContext(ConversationPaneContext)
+}
+
+export function InspectorToggleButton() {
+  const { t } = useTranslation('shell')
+  const { inspectorOpen, toggleInspector } = useConversationPane()
+  if (!toggleInspector) return null
+  return (
+    <div className="shrink-0" data-context-toggle>
+      <Icon label={t('Thread context')} pressed={Boolean(inspectorOpen)} action={toggleInspector}>
+        <PanelRight aria-hidden="true" />
+      </Icon>
+    </div>
+  )
 }
 
 function readInspectorPreference(storageKey: string, defaultOpen: boolean): boolean {
@@ -113,19 +128,12 @@ export function ConversationPanes(p: ConversationPanesProps) {
       onCloseWorkerStep={closeWorkerStep}
     />
   )
-  const content = (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-end px-2 py-1" data-context-toggle>
-        <Icon label={t('Thread context')} pressed={openInspector} action={toggleInspector}>
-          <PanelRight aria-hidden="true" />
-        </Icon>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">{conversation(owner)}</div>
-    </div>
-  )
+  const content = <div className="flex h-full min-h-0 flex-col">{conversation(owner)}</div>
 
   return (
-    <ConversationPaneContext value={{ open, selectedWorkerStepId, selectWorkerStep }}>
+    <ConversationPaneContext
+      value={{ open, selectedWorkerStepId, selectWorkerStep, inspectorOpen: openInspector, toggleInspector }}
+    >
       <SplitView
         primary="conversation"
         resizeLabel={t('Resize details')}

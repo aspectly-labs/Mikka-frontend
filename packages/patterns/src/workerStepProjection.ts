@@ -107,6 +107,7 @@ const workerStatusLabels = {
   running: 'In progress',
   waiting: 'Awaiting reply',
   passed: 'Passed',
+  succeeded: 'Completed',
   failed: 'Failed',
   blocked: 'Blocked',
   cancelled: 'Cancelled',
@@ -171,7 +172,7 @@ function safeExternalUrl(url: string, kind: WorkerRunArtifact['kind']): string |
 }
 
 function workerRunTone(status: string): WorkerRunTone {
-  if (status === 'passed') return 'success'
+  if (status === 'passed' || status === 'succeeded') return 'success'
   if (status === 'failed') return 'destructive'
   if (status === 'waiting' || status === 'blocked') return 'attention'
   if (status === 'running') return 'working'

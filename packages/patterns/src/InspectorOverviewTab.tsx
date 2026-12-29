@@ -22,6 +22,7 @@ const ACTIVITY_STATUS_LABELS = {
   running: 'In progress',
   waiting: 'Awaiting reply',
   passed: 'Passed',
+  succeeded: 'Completed',
   failed: 'Failed',
   blocked: 'Blocked',
   cancelled: 'Cancelled',
@@ -71,7 +72,7 @@ function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }
             ? ('error' as const)
             : entry.status === 'waiting' || entry.status === 'blocked'
               ? ('attention' as const)
-              : entry.status === 'passed'
+              : entry.status === 'passed' || entry.status === 'succeeded'
                 ? ('success' as const)
                 : ('working' as const),
       }

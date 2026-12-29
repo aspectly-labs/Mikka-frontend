@@ -141,10 +141,16 @@ export function ThreadPanelTabBar({
   )
 }
 
-function ArtifactCsvTable({ rows }: { rows: string[][] }) {
+function ArtifactCsvTable({ title, rows }: { title: string; rows: string[][] }) {
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      <table className="w-full border-collapse text-left text-xs">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={title}
+      data-slot="inbox-csv-preview"
+      className="capy-scroll-x overflow-x-auto rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    >
+      <table className="min-w-full shrink-0 border-collapse text-left text-xs">
         <thead className="border-b bg-muted/50 font-medium text-muted-foreground">
           <tr>
             {rows[0].map((cell, col) => (
@@ -186,7 +192,8 @@ export function InlineArtifactViewer({ scope, artifact }: { scope: string; artif
     retry: false,
   })
 
-  const ext = fileExtension(detail?.title ?? artifact.title)
+  const artifactTitle = detail?.title ?? artifact.title
+  const ext = fileExtension(artifactTitle)
   const isSheet = SHEET_EXTENSIONS.has(ext)
   const isCode = CODE_EXTENSIONS.has(ext)
   const text = textQuery.data ?? null
@@ -225,12 +232,19 @@ export function InlineArtifactViewer({ scope, artifact }: { scope: string; artif
         <p className="text-xs text-muted-foreground">{t('No preview available.')}</p>
       )}
       {detail?.kind === 'markdown' && typeof text === 'string' && isSheet && csvRows.length > 0 && (
-        <ArtifactCsvTable rows={csvRows} />
+        <ArtifactCsvTable title={artifactTitle} rows={csvRows} />
       )}
       {detail?.kind === 'markdown' && typeof text === 'string' && !isSheet && isCode && (
-        <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs leading-5 text-foreground">
-          <code>{text}</code>
-        </pre>
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={artifactTitle}
+          className="capy-scroll-x overflow-x-auto rounded-lg border bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <pre className="min-w-full shrink-0 p-3 font-mono text-xs leading-5 text-foreground">
+            <code>{text}</code>
+          </pre>
+        </div>
       )}
       {detail?.kind === 'markdown' && typeof text === 'string' && !isSheet && !isCode && (
         <div className="message text-sm">

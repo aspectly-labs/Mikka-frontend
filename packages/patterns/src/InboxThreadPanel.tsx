@@ -27,8 +27,10 @@ import { ArtifactFileIcon, InlineArtifactViewer, ThreadPanelTabBar } from './Inb
 type ThreadStep = {
   stage: FactoryPublicStage
   label: string
-  state: 'done' | 'active' | 'attention' | 'cancelled'
+  state: 'done' | 'active' | 'attention' | 'later' | 'cancelled'
 }
+
+const DELIVERY_PIPELINE_STAGES: readonly FactoryPublicStage[] = ['triage', 'spec', 'implement', 'review']
 
 export function ProgressRing({ value }: { value: number }) {
   const clamped = Math.min(1, Math.max(0, value))
@@ -51,18 +53,35 @@ export function ProgressRing({ value }: { value: number }) {
   )
 }
 
-function buildThreadSteps(
+export function buildThreadSteps(
   item: InboxItem,
   tab: 'open' | 'done',
   flowData: FactoryFlowData | null | undefined,
 ): ThreadStep[] {
   if (flowData && flowData.stages.length > 0) {
     const flow = projectWarpFactory(flowData)
-    return flow.stages.map((stage) => ({
+    const terminal = flow.stage === 'completed' || flow.stage === 'cancelled'
+    const activeIndex = flow.stage ? flow.stages.indexOf(flow.stage) : -1
+    const steps: ThreadStep[] = flow.stages.map((stage, index) => ({
       stage,
       label: factoryStageLabel(stage),
-      state: resolveStageState(stage, flow),
+      state:
+        !terminal && activeIndex >= 0 && index > activeIndex && stage !== 'cancelled'
+          ? 'later'
+          : resolveStageState(stage, flow),
     }))
+    if (!terminal && flow.outcome === 'delivery' && flow.stage) {
+      const pipelineIndex = DELIVERY_PIPELINE_STAGES.indexOf(flow.stage)
+      if (pipelineIndex >= 0) {
+        const seen = new Set(flow.stages)
+        for (const nextStage of DELIVERY_PIPELINE_STAGES.slice(pipelineIndex + 1)) {
+          if (!seen.has(nextStage)) {
+            steps.push({ stage: nextStage, label: factoryStageLabel(nextStage), state: 'later' })
+          }
+        }
+      }
+    }
+    return steps
   }
   if (item.factoryStage) {
     return [
@@ -201,11 +220,15 @@ function ThreadDecidedSection({ questions }: { questions: FactoryPendingQuestion
         {questions.slice(0, 3).map((q) => (
           <li key={q.questionId} className="inbox-decided-item">
             <Check aria-hidden="true" />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-xs font-medium text-foreground" dir="auto" title={q.question}>
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+              <span
+                className="block truncate text-xs font-medium text-foreground"
+                dir="auto"
+                title={q.question}
+              >
                 {q.question}
               </span>
-              <span className="truncate text-xs text-muted-foreground" dir="auto">
+              <span className="block truncate text-xs text-muted-foreground" dir="auto">
                 {(q.recordedAnswer?.trim() || t('Answered')) +
                   (q.createdAt ? ' · ' + formatLongRelativeInboxTime(q.createdAt, i18n.language) : '')}
               </span>

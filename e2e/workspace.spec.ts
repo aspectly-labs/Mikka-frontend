@@ -2483,12 +2483,11 @@ test('Factory uses only the current turn, even with a read tool and a historical
   const { actions } = await mockWorkspace(page, true, undefined, options)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/?view=thread%3A' + id)
-  const bar = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(bar).toHaveAttribute('data-source', 'server')
-  await expect(bar).toHaveAttribute('data-stage', 'triage')
-  await expect(bar.locator('li')).toHaveCount(1)
-  await expect(bar.getByRole('link')).toHaveCount(0)
-  await expect(bar).not.toContainText('已回复')
+  const header = page.locator('[data-slot="thread-header"]')
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-source', 'server')
+  await expect(header).toHaveAttribute('data-stage', 'triage')
+  await expect(header.getByRole('link')).toHaveCount(0)
   options.factoryFlow = {
     stage: 'completed',
     stages: ['triage', 'completed'],
@@ -2496,23 +2495,20 @@ test('Factory uses only the current turn, even with a read tool and a historical
     workStatus: 'done',
   }
   await page.reload()
-  await expect(bar).toHaveAttribute('data-outcome', 'answer')
-  await expect(bar).toHaveAttribute('data-stage', 'completed')
-  await expect(bar).toContainText('已回复')
-  await expect(bar.locator('li')).toHaveText(['分诊', '→完成'])
-  await expect(bar.getByRole('link')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-outcome', 'answer')
+  await expect(header).toHaveAttribute('data-stage', 'completed')
+  await expect(header.getByRole('link')).toHaveCount(0)
   expect(actions).not.toContain('agents.listThreadPulls')
   await accessible(page)
   await button(page, '线程上下文').click()
   await expect(page.getByRole('link', { name: '修订' })).toBeVisible()
-  await expect(bar).toHaveAttribute('data-outcome', 'answer')
-  await expect(bar.getByRole('link')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-outcome', 'answer')
+  await expect(header.getByRole('link')).toHaveCount(0)
   await button(page, '线程上下文').click()
   options.factoryFlow = { stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' }
   await page.reload()
-  await expect(bar).toHaveAttribute('data-stage', 'cancelled')
-  await expect(bar).not.toContainText(/完成|已回复|实现|审阅/)
-  await expect(bar.getByRole('link')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-stage', 'cancelled')
+  await expect(header.getByRole('link')).toHaveCount(0)
 })
 
 test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal enforces scroll containment and :user-invalid validation', async ({
@@ -4191,19 +4187,33 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
               issueKey: null,
               updatedAt: '2026-12-28T10:00:00Z',
             },
+            {
+              id: 'art-csv-1',
+              kind: 'markdown',
+              title: 'load-test-results.csv',
+              latestVersion: 1,
+              runId: directoryId,
+              issueId: null,
+              botId: null,
+              authorName: 'Coordinator',
+              issueKey: null,
+              updatedAt: '2026-12-28T10:02:00Z',
+            },
           ],
         },
       })
     }
     if (body?.action === 'artifacts.getArtifact') {
+      const artifactId = String(body.args?.[0] ?? 'art-rollout-1')
+      const title = artifactId === 'art-csv-1' ? 'load-test-results.csv' : 'rollout-plan.md'
       return route.fulfill({
         json: {
           version: 1,
           ok: true,
           result: {
-            id: 'art-rollout-1',
+            id: artifactId,
             kind: 'markdown',
-            title: 'rollout-plan.md',
+            title,
             latestVersion: 1,
             runId: directoryId,
             issueId: null,
@@ -4221,8 +4231,16 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
       })
     }
     if (body?.action === 'artifacts.getArtifactText') {
+      const artifactId = String(body.args?.[0] ?? 'art-rollout-1')
       return route.fulfill({
-        json: { version: 1, ok: true, result: '# Rollout Plan\n\nShip staged canary before full cutover.' },
+        json: {
+          version: 1,
+          ok: true,
+          result:
+            artifactId === 'art-csv-1'
+              ? 'Scenario,Region,Throughput (req/s),P95 (ms),P99 (ms),Dropped Events\n10x Burst + R2 Spill,us-west-2,13950,12,18,0\nDB Maintenance,eu-west-1,8640,14,22,0\n'
+              : '# Rollout Plan\n\nShip staged canary before full cutover.',
+        },
       })
     }
     return route.fallback()
@@ -4459,10 +4477,22 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
   expect(questionFetches).toBe(0)
 
-  // Pane 3 renders Thread goal, Steps, Artifacts chip, and inline artifact viewer tab
+  // Pane 3 renders Thread goal, Steps (including upcoming 'later' stages), Artifacts chips, and inline viewers
   await expect(threadPane).toBeVisible()
   await expect(threadPane).toContainText('Verify deployment checklist and select rollout branch.')
   await expect(threadPane.locator('[data-slot="inbox-thread-steps"]')).toContainText('需要你')
+  await expect(threadPane.locator('[data-slot="inbox-thread-steps"] li[data-state="later"]')).toHaveCount(2)
+  await threadPane.getByRole('button', { name: 'load-test-results.csv' }).click()
+  const csvRegion = threadPane.locator('[data-slot="inbox-csv-preview"]')
+  await expect(csvRegion).toBeVisible()
+  await expect(csvRegion).toHaveAttribute('role', 'region')
+  await expect(csvRegion).toHaveAttribute('tabindex', '0')
+  const closeCsvBtn = threadPane.getByRole('button', { name: '关闭 load-test-results.csv' })
+  const closeBox = await closeCsvBtn.boundingBox()
+  expect(closeBox?.width).toBeGreaterThanOrEqual(24)
+  expect(closeBox?.height).toBeGreaterThanOrEqual(24)
+  await accessible(page)
+  await closeCsvBtn.click()
   await threadPane.getByRole('button', { name: 'rollout-plan.md' }).click()
   await expect(threadPane.locator('[data-slot="inbox-artifact-viewer"]')).toContainText(
     'Ship staged canary before full cutover.',

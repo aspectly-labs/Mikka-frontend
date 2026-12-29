@@ -1870,21 +1870,14 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
   }
   await assertAccessibleAndNoOverflow(page)
 
-  // At 390px every step fits. At 320px the current step must scroll into view.
-  const bar = page.locator('[data-slot="factory-flow-bar"]')
+  // At 390px and 320px the single-row 44px thread header truncates cleanly with zero overflow.
+  const header = page.locator('[data-slot="thread-header"]')
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/?view=thread%3A' + THREAD_ID)
-    await expect(bar).toHaveAttribute('data-stage', 'handoff')
-    const activeStep = bar.locator('li[aria-current="step"]')
-    await expect(activeStep).toContainText('交给你')
-    await expect
-      .poll(async () => {
-        const box = await activeStep.boundingBox()
-        return !!box && box.x >= 0 && box.x + box.width <= width
-      })
-      .toBe(true)
-    await expect(bar.locator('[data-slot="stage-scroll-fade-left"]')).toHaveCount(width === 320 ? 1 : 0)
+    await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+    await expect(header).toHaveAttribute('data-stage', 'handoff')
+    await expect(header).toBeVisible()
     await assertAccessibleAndNoOverflow(page)
   }
   errors.assertClean()
@@ -1994,25 +1987,16 @@ test('Wave 4 Test 6: Full WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mob
   })
   await page.keyboard.press('Escape')
 
-  // Switch back to Light mode for Mobile 390x844 Factory progress
+  // Switch back to Light mode for Mobile 390x844 Thread header
   await page.goto('/?view=settings&section=appearance')
   await button(page, '浅色').click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
 
-  // 7. Mobile 390x844 Light: Factory progress (`(!) 交给你` fully visible)
+  // 7. Mobile 390x844 Light: Single-row thread header + inline handoff
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  const mobileBar = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(mobileBar).toHaveAttribute('data-stage', 'handoff')
-  const activeStep = mobileBar.locator('li[aria-current="step"]')
-  await expect
-    .poll(async () => {
-      const box = await activeStep.boundingBox()
-      if (!box) return false
-      return box.x >= 0 && box.x + box.width <= 390
-    })
-    .toBe(true)
-  await expect(mobileBar.locator('li').first()).toBeInViewport({ ratio: 1 })
-  await expect(mobileBar.locator('[data-slot="stage-scroll-fade-left"]')).toHaveCount(0)
+  const mobileHeader = page.locator('[data-slot="thread-header"]')
+  await expect(mobileHeader).toHaveAttribute('data-stage', 'handoff')
+  await expect(mobileHeader).toBeVisible()
   await assertAccessibleAndNoOverflow(page)
   await page.screenshot({
     path: join(screenshotDir, 'mobile-390-light-factory-progress.png'),

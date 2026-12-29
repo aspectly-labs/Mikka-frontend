@@ -2,11 +2,6 @@ import { i18n } from '@mikka/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FactoryFlowData } from '@mikka/client'
 
-const recordedEffects: { fn: () => void; deps: unknown[] | undefined }[] = []
-const recordedSetters: ReturnType<typeof vi.fn>[] = []
-let nextStateOverride: unknown
-let hasStateOverride = false
-
 vi.mock('react-i18next', () => ({
   useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
     t: i18n.getFixedT(i18n.language, ns),
@@ -18,21 +13,21 @@ vi.mock('react', async (importOriginal) => {
   return {
     ...actual,
     useRef: <T>(initial: T) => ({ current: initial }),
-    useState: <T>(initial: T) => {
-      const value = hasStateOverride ? (nextStateOverride as T) : initial
-      hasStateOverride = false
-      const setter = vi.fn()
-      recordedSetters.push(setter)
-      return [value, setter] as const
-    },
-    useEffect: (fn: () => void, deps?: unknown[]) => {
-      recordedEffects.push({ fn, deps })
-    },
+    useState: <T>(initial: T) => [initial, vi.fn()] as const,
+    useEffect: () => {},
+    useMemo: <T>(fn: () => T) => fn(),
   }
 })
 
 const queryOverride: {
-  current: { data?: unknown; error?: unknown; refetch: ReturnType<typeof vi.fn> } | null
+  current:
+    | { data?: unknown; error?: unknown; refetch: ReturnType<typeof vi.fn> }
+    | ((queryKey: readonly unknown[]) => {
+        data?: unknown
+        error?: unknown
+        refetch: ReturnType<typeof vi.fn>
+      })
+    | null
 } = {
   current: null,
 }
@@ -46,18 +41,22 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-query')>()
   return {
     ...actual,
-    useQuery: (opts: { queryFn?: (ctx: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean }) => {
+    useQuery: (opts: {
+      queryKey: readonly unknown[]
+      queryFn?: (ctx: { signal: AbortSignal }) => Promise<unknown>
+      enabled?: boolean
+    }) => {
       lastQueryOptions.current = opts
+      if (typeof queryOverride.current === 'function') return queryOverride.current(opts.queryKey)
       return queryOverride.current ?? { data: undefined, error: null, refetch: vi.fn() }
     },
   }
 })
 
-import { FactoryFlowBar, scrollActiveStageIntoView, useThreadFactory } from './FactoryFlow'
+import { ThreadHeader, useThreadFactory } from './FactoryFlow'
 import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
 import {
   factoryCompletionLabel,
-  factoryStageLabel,
   formatInboxChangesFact,
   formatInboxChecksFact,
   formatLongRelativeInboxTime,
@@ -78,15 +77,13 @@ import {
   resolveStageState,
   workerDisplayName,
   workerSlug,
+  workerStatusLabel,
 } from './FactoryProjection'
 import { InboxKindGlyph } from './InboxDetailViews'
-import { ProgressRing } from './InboxThreadPanel'
+import { buildThreadSteps, ProgressRing } from './InboxThreadPanel'
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
-  recordedEffects.length = 0
-  recordedSetters.length = 0
-  hasStateOverride = false
 })
 
 function makeServerFlow(overrides: Partial<FactoryFlowData> = {}): FactoryFlowData {
@@ -421,140 +418,14 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
   })
 })
 
-describe('FactoryFlowBar rendering', () => {
-  it('renders visited-only Q&A progression with a direct connector, aria-current="step", and zero fabricated stage labels', () => {
-    const tree = FactoryFlowBar({ flow: projectWarpFactory(answered) })
-    const elements: ElementNode[] = []
-    walkTree(tree, (el) => elements.push(el))
-
-    const root = elements.find((el) => el.props?.['data-slot'] === 'factory-flow-bar')
-    expect(root?.props?.['data-outcome']).toBe('answer')
-    expect(root?.props?.['data-stage']).toBe('completed')
-    expect(String(root?.props?.className)).toContain('border-b')
-    expect(String(root?.props?.className)).toContain('border-border')
-
-    const list = elements.find((el) => el.type === 'ol')
-    expect(list?.props?.tabIndex).toBe(0)
-    expect(String(list?.props?.className)).toContain('flex-nowrap')
-    expect(String(list?.props?.className)).toContain('overflow-x-auto')
-
-    const items = elements.filter((el) => el.type === 'li')
-    expect(items).toHaveLength(2)
-    expect(items[0].props?.['data-stage-id']).toBe('triage')
-    expect(items[0].props?.['data-stage-state']).toBe('done')
-    expect(items[0].props?.['aria-current']).toBeUndefined()
-    expect(items[1].props?.['data-stage-id']).toBe('completed')
-    expect(items[1].props?.['data-stage-state']).toBe('done')
-    expect(items[1].props?.['aria-current']).toBe('step')
-
-    const connectors = elements.filter((el) => el.props?.['data-stage-connector'] !== undefined)
-    expect(connectors.map((el) => el.props?.['data-stage-connector'])).toEqual(['direct'])
-
-    const text = collectText(tree)
-    expect(text).toContain('已回复')
-    expect(text).toContain('分诊')
-    expect(text).toContain('完成')
-    expect(text).not.toContain('方案')
-    expect(text).not.toContain('实现')
-    expect(text).not.toContain('审阅')
-  })
-
-  it('marks active running stage as active and merged handoff->completed connector as direct', () => {
-    const runningTree = FactoryFlowBar({
-      flow: projectWarpFactory({
-        stage: 'implement',
-        stages: ['triage', 'implement'],
-        workStatus: 'working',
-      }),
-    })
-    const runningItems: ElementNode[] = []
-    walkTree(runningTree, (el) => {
-      if (el.type === 'li') runningItems.push(el)
-    })
-    expect(runningItems.map((el) => [el.props?.['data-stage-id'], el.props?.['data-stage-state']])).toEqual([
-      ['triage', 'done'],
-      ['implement', 'active'],
-    ])
-
-    const mergedTree = FactoryFlowBar({
-      flow: projectWarpFactory({
-        stage: 'completed',
-        stages: ['triage', 'implement', 'handoff', 'completed'],
-        workStatus: 'done',
-        completion: 'merged',
-      }),
-    })
-    const connectors: unknown[] = []
-    walkTree(mergedTree, (el) => {
-      if (el.props?.['data-stage-connector'] !== undefined) {
-        connectors.push(el.props['data-stage-connector'])
-      }
-    })
-    expect(connectors).toEqual(['direct', 'direct', 'direct'])
-  })
-
-  it('renders real backend serverFlow stages, suppresses redundant top-bar needsYou pill when FactoryHandoff is shown, and keeps needsYou pill for non-handoff states', () => {
-    const specFlow = makeServerFlow({
-      stage: 'spec',
-      stages: ['triage', 'spec'],
-      workStatus: 'needs_you',
-      needsYou: { kind: 'spec_review', since: '2026-12-25T07:00:00Z' },
-    })
-    const specTree = FactoryFlowBar({
-      flow: projectWarpFactory(specFlow),
-      serverFlow: specFlow,
-    })
-    const specElements: ElementNode[] = []
-    walkTree(specTree, (el) => specElements.push(el), true)
-
-    const connectors = specElements
-      .filter((el) => el.props?.['data-stage-connector'] !== undefined)
-      .map((el) => el.props?.['data-stage-connector'])
-    expect(connectors).toEqual(['direct'])
-
-    const handoffNode = specElements.find((el) => typeof el.type === 'function')
-    expect(handoffNode?.props?.handoff).toMatchObject({
-      kind: 'spec_review',
-      taskId: specFlow.id,
-      revision: specFlow.revision,
-    })
-    expect(collectText(specTree)).toContain(factoryStageLabel('spec'))
-    expect(collectText(specTree)).not.toContain('需要你 · 方案待审')
-
-    const blockedFlow = makeServerFlow({
-      stage: 'implement',
-      stages: ['triage', 'implement'],
-      workStatus: 'blocked',
-      needsYou: { kind: 'blocked', since: '2026-12-25T07:02:00Z' },
-    })
-    const blockedTree = FactoryFlowBar({
-      flow: projectWarpFactory(blockedFlow),
-      serverFlow: blockedFlow,
-    })
-    expect(collectText(blockedTree)).toContain('需要你 · 已阻塞')
-
-    const mergedFlow = makeServerFlow({
-      stage: 'completed',
-      stages: ['triage', 'implement', 'review', 'handoff', 'completed'],
-      workStatus: 'done',
-      completion: 'merged',
-    })
-    const mergedTree = FactoryFlowBar({
-      flow: projectWarpFactory(mergedFlow),
-      serverFlow: mergedFlow,
-    })
-    const mergedConnectors: unknown[] = []
-    walkTree(mergedTree, (el) => {
-      if (el.props?.['data-stage-connector'] !== undefined) {
-        mergedConnectors.push(el.props['data-stage-connector'])
-      }
-    })
-    expect(mergedConnectors).toEqual(['direct', 'direct', 'direct', 'direct'])
-    expect(collectText(mergedTree)).toContain('审阅')
-    expect(collectText(mergedTree)).toContain('已合并')
-  })
-
-  it('auto-scrolls the active stage into view via useEffect on [stage, stages.length] and guards undefined scrollIntoView', () => {
+describe('ThreadHeader rendering & useThreadFactory', () => {
+  it('renders a single 44px breadcrumb header with subtle outline Review PR link only when pullUrl exists and inline trailing control', async () => {
+    await i18n.changeLanguage('en')
+    const marker = {
+      $$typeof: Symbol.for('react.transitional.element'),
+      type: 'span',
+      props: { 'data-slot': 'inline-toggle', children: null },
+    } as unknown as import('react').ReactNode
     const handoffFlow = makeServerFlow({
       stage: 'handoff',
       stages: ['triage', 'spec', 'implement', 'review', 'handoff'],
@@ -562,142 +433,48 @@ describe('FactoryFlowBar rendering', () => {
       needsYou: { kind: 'pr_review', since: '2026-12-25T07:10:00Z' },
       pullRequest: { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42', state: 'open' },
     })
-    const tree = FactoryFlowBar({
+    const tree = ThreadHeader({
+      workspaceName: 'Acme Engineering',
+      threadName: 'Fix reconnect listener timing',
       flow: projectWarpFactory(handoffFlow),
-      serverFlow: handoffFlow,
-    })
-    const items: ElementNode[] = []
-    let listEl: ElementNode | undefined
-    let fadeEl: ElementNode | undefined
-    walkTree(
-      tree,
-      (el) => {
-        if (el.type === 'ol') listEl = el
-        if (el.type === 'li') items.push(el)
-        if (el.props?.['data-slot'] === 'stage-scroll-fade-left') fadeEl = el
-      },
-      true,
-    )
-
-    expect(fadeEl).toBeUndefined()
-    expect(items).toHaveLength(5)
-    for (const item of items.slice(0, 4)) {
-      expect(item.props?.ref).toBeUndefined()
-    }
-    const listRef = listEl?.props?.ref as { current: unknown } | undefined
-    const activeRef = items[4].props?.ref as { current: unknown } | undefined
-    expect(listRef).toBeDefined()
-    expect(activeRef).toBeDefined()
-    expect(recordedEffects).toHaveLength(1)
-    expect(recordedEffects[0].deps).toEqual(['handoff', 5])
-
-    const scrollIntoView = vi.fn()
-    listRef!.current = { scrollLeft: 48 }
-    activeRef!.current = { scrollIntoView }
-    recordedEffects[0].fn()
-    expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(scrollIntoView).toHaveBeenCalledWith({ inline: 'end', block: 'nearest' })
-    expect(recordedSetters[0]).toHaveBeenCalledWith(true)
-
-    const onScroll = listEl?.props?.onScroll as
-      | ((e: { currentTarget: { scrollLeft: number } }) => void)
-      | undefined
-    onScroll?.({ currentTarget: { scrollLeft: 0 } })
-    expect(recordedSetters[0]).toHaveBeenLastCalledWith(false)
-
-    // When scrolled horizontally, renders left scroll-fade hint mask
-    nextStateOverride = true
-    hasStateOverride = true
-    const scrolledTree = FactoryFlowBar({
-      flow: projectWarpFactory(handoffFlow),
-      serverFlow: handoffFlow,
-    })
-    let scrolledFade: ElementNode | undefined
-    walkTree(
-      scrolledTree,
-      (el) => {
-        if (el.props?.['data-slot'] === 'stage-scroll-fade-left') scrolledFade = el
-      },
-      true,
-    )
-    expect(scrolledFade).toBeDefined()
-    expect(scrolledFade?.props?.['aria-hidden']).toBe('true')
-    expect(String(scrolledFade?.props?.className)).toContain('from-sidebar')
-
-    // Guard for jsdom/non-browser nodes where scrollIntoView may be undefined or ref is null
-    activeRef!.current = {}
-    expect(() => recordedEffects[0].fn()).not.toThrow()
-    expect(() => scrollActiveStageIntoView(null)).not.toThrow()
-    expect(() => scrollActiveStageIntoView({})).not.toThrow()
-  })
-})
-
-it('labels only a confirmed reply, never a pending, failed, or cancelled turn', async () => {
-  await i18n.changeLanguage('en')
-  const running = makeServerFlow()
-  const failed = makeServerFlow({
-    workStatus: 'blocked',
-    needsYou: { kind: 'failed', since: '2026-12-25T07:05:00Z' },
-  })
-  for (const [server, state] of [
-    [running, 'active'],
-    [failed, 'attention'],
-  ] as const) {
-    const tree = FactoryFlowBar({ flow: projectWarpFactory(server) })
-    const steps: unknown[] = []
-    walkTree(tree, (el) => {
-      if (el.type === 'li') steps.push([el.props?.['data-stage-id'], el.props?.['data-stage-state']])
-    })
-    expect(steps).toEqual([['triage', state]])
-    expect(collectText(tree)).not.toMatch(/Replied|Answered|Completed/)
-  }
-  const text = (server: typeof running) => collectText(FactoryFlowBar({ flow: projectWarpFactory(server) }))
-  expect(text(failed)).toContain('Needs you · Execution failed')
-  expect(
-    text(makeServerFlow({ stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' })),
-  ).not.toMatch(/Replied|Answered|Completed/)
-  expect(text(makeServerFlow(answered))).toContain('Replied')
-})
-
-describe('FactoryFlowBar error recovery', () => {
-  it('renders Notice with retry CTA and copyable request ID on factoryFlow errors', async () => {
-    const { ApiError } = await import('@mikka/client')
-    await i18n.changeLanguage('en')
-    const refetchFlow = vi.fn()
-    const error = new ApiError(500, '', 'req_flow_500')
-    const tree = FactoryFlowBar({
-      flow: projectWarpFactory(null),
-      flowError: error,
-      refetchFlow,
+      trailing: marker,
     })
     const elements: ElementNode[] = []
     walkTree(tree, (el) => elements.push(el))
 
-    const alert = elements.find((el) => el.props?.role === 'alert')
-    expect(alert).toBeDefined()
+    const root = elements.find((el) => el.props?.['data-slot'] === 'thread-header')
+    expect(root?.type).toBe('header')
+    expect(root?.props?.['data-outcome']).toBe('delivery')
+    expect(root?.props?.['data-stage']).toBe('handoff')
+    expect(root?.props?.['data-source']).toBe('server')
+    expect(String(root?.props?.className)).toContain('h-11')
+    expect(String(root?.props?.className)).toContain('border-b')
+
     const text = collectText(tree)
-    expect(text).toContain('Connection failed. Try again.')
-    expect(text).toContain('Retry')
-    expect(text).toContain('ID: req_flow_500')
-    expect(text).not.toContain('Progress unavailable')
+    expect(text).toContain('Acme Engineering')
+    expect(text).toContain('Threads')
+    expect(text).toContain('Fix reconnect listener timing')
+    expect(text).not.toContain('Triage')
+    expect(text).not.toContain('Plan')
 
-    const retryBtn = elements.find((el) => el.props?.onClick === refetchFlow)
-    expect(retryBtn).toBeDefined()
-    ;(retryBtn!.props!.onClick as () => void)()
-    expect(refetchFlow).toHaveBeenCalledTimes(1)
+    const prLink = elements.find((el) => el.type === 'a')
+    expect(prLink?.props?.href).toBe('https://github.com/aspectly-labs/Mikka-frontend/pull/42')
+    expect(prLink?.props?.['data-variant']).toBe('outline')
+    expect(collectText(prLink)).toBe('Review PR')
+    expect(elements.filter((el) => el.props?.['data-slot'] === 'inline-toggle')).toHaveLength(1)
 
-    const deniedTree = FactoryFlowBar({
-      flow: projectWarpFactory(null),
-      flowError: new ApiError(403, '', 'req_flow_403'),
-      refetchFlow,
+    const noPrTree = ThreadHeader({
+      workspaceName: 'Acme Engineering',
+      threadName: 'Quick question',
+      flow: projectWarpFactory(answered),
+      trailing: marker,
     })
-    expect(collectText(deniedTree)).toContain('You do not have access to this workspace.')
-    expect(collectText(deniedTree)).toContain('ID: req_flow_403')
-
-    const cleanTree = FactoryFlowBar({ flow: projectWarpFactory(null), flowError: null, refetchFlow })
-    const cleanElements: ElementNode[] = []
-    walkTree(cleanTree, (el) => cleanElements.push(el))
-    expect(cleanElements.find((el) => el.props?.role === 'alert')).toBeUndefined()
+    const noPrElements: ElementNode[] = []
+    walkTree(noPrTree, (el) => noPrElements.push(el))
+    expect(noPrElements.filter((el) => el.type === 'a')).toHaveLength(0)
+    expect(
+      noPrElements.find((el) => el.props?.['data-slot'] === 'thread-header')?.props?.['data-outcome'],
+    ).toBe('answer')
   })
 
   it('useThreadFactory keeps HTTP 404 clean (null, no error) and surfaces 500/401 via flowError with working refetchFlow', async () => {
@@ -1740,5 +1517,209 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
     expect((qGlyph.props?.children as ElementNode | undefined)?.type).toBe(Split)
     const doneGlyph = InboxKindGlyph({ kind: 'answered_question' }) as ElementNode
     expect((doneGlyph.props?.children as ElementNode | undefined)?.type).toBe(Check)
+  })
+
+  it('handles status === "succeeded" identically to "passed" across projection, WorkerRunTimeline, WorkerStepPane footer, and resolveActiveThreadStatus', async () => {
+    await i18n.changeLanguage('en')
+    const { CircleAlert, CircleCheck } = await import('lucide-react')
+    const { WorkerStepPane } = await import('./WorkerStepPane')
+    const flowTaskId = crypto.randomUUID()
+    const runId = crypto.randomUUID()
+    const threadId = crypto.randomUUID()
+    const activity: import('@mikka/client').FactoryActivityData = {
+      version: 1,
+      observedAt: '2026-12-28T10:15:00Z',
+      liveWorkspaceId: crypto.randomUUID(),
+      task: {
+        ...makeServerFlow({
+          id: flowTaskId,
+          stage: 'implement',
+          stages: ['triage', 'spec', 'implement'],
+          workStatus: 'working',
+        }),
+        status: 'running',
+        createdAt: '2026-12-28T10:00:00Z',
+        startedAt: '2026-12-28T10:00:00Z',
+        endedAt: null,
+        endedAtSource: null,
+      },
+      timeline: {
+        attempts: [
+          {
+            id: 'att-succ',
+            runId,
+            candidateId: null,
+            position: 1,
+            stage: 'implement',
+            role: 'implement',
+            title: 'Attach listener before connect()',
+            revisionOf: null,
+            status: 'succeeded',
+            artifactIds: [],
+            plan: null,
+            createdAt: '2026-12-28T10:00:00Z',
+            startedAt: '2026-12-28T10:00:00Z',
+            endedAt: '2026-12-28T10:01:30Z',
+          },
+        ],
+        computers: [],
+        waits: [],
+      },
+      agents: [],
+      artifacts: [],
+      events: [
+        {
+          kind: 'factory_gate',
+          id: 'ev-succ',
+          at: '2026-12-28T10:01:30Z',
+          factoryTaskId: flowTaskId,
+          sourceId: crypto.randomUUID(),
+          revision: 1,
+          stage: 'implement',
+          status: 'succeeded',
+          attemptId: 'att-succ',
+          runId,
+          candidateId: null,
+        },
+      ],
+    }
+
+    expect(workerStatusLabel('succeeded')).toBe('Completed')
+    const runs = projectWorkerRuns(activity)
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({
+      id: 'att-succ',
+      status: 'succeeded',
+      tone: 'success',
+      durationMs: 90_000,
+    })
+    expect(resolveActiveThreadStatus('implement', runs)).toEqual({ stage: null, activeStep: null })
+
+    const detailStep = projectWorkerStepDetail(activity, 'att-succ')!
+    expect(detailStep.tone).toBe('success')
+    expect(detailStep.events[0]).toMatchObject({ title: 'Implement · Completed', tone: 'success' })
+
+    const timelineTree = WorkerRunTimeline({ scope: 'scope', runs }) as ElementNode
+    const timelineIcons: unknown[] = []
+    const collectIcons = (node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const child of node) collectIcons(child)
+        return
+      }
+      const el = node as ElementNode
+      if (el.type === CircleCheck || el.type === CircleAlert) timelineIcons.push(el.type)
+      if (typeof el.type === 'function') {
+        const name = (el.type as { name?: string }).name
+        if (name === 'WorkerStepTimelineItem' || name === 'StageSummaryLine' || name === 'WorkerStepFooter') {
+          collectIcons((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
+          return
+        }
+      }
+      if (el.props?.children !== undefined) collectIcons(el.props.children)
+    }
+    collectIcons(timelineTree)
+    expect(timelineIcons).toContain(CircleCheck)
+    expect(timelineIcons).not.toContain(CircleAlert)
+    const timelineText = collectText(timelineTree)
+    expect(timelineText).toContain('Completed in 1m 30s')
+    expect(timelineText).not.toContain('succeeded')
+
+    queryOverride.current = (queryKey) => ({
+      data: queryKey[1] === 'factoryFlow' ? activity.task : activity,
+      error: null,
+      refetch: vi.fn(),
+    })
+    const paneTree = WorkerStepPane({
+      scope: 'scope',
+      stepId: 'att-succ',
+      onBack: vi.fn(),
+      history: {
+        thread: {
+          id: runId,
+          threadId,
+          issueId: null,
+          factoryTaskId: flowTaskId,
+          latestRunId: runId,
+          prompt: 'Fix reconnect listener',
+          status: 'succeeded',
+          stopping: false,
+          ownedByCurrentUser: true,
+          replyAvailable: true,
+          detail: { name: 'Fix reconnect listener' },
+        },
+        chunks: [],
+        chunksAppend: false,
+        chunkCursor: null,
+        messages: [],
+        historyPage: { chain: threadId, before: null, count: 0, latest: null, append: false },
+      },
+    }) as ElementNode
+    queryOverride.current = null
+    const paneIcons: unknown[] = []
+    let footerText = ''
+    const walkPane = (node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const child of node) walkPane(child)
+        return
+      }
+      const el = node as ElementNode
+      if (el.type === CircleCheck || el.type === CircleAlert) paneIcons.push(el.type)
+      if (typeof el.type === 'function' && (el.type as { name?: string }).name === 'WorkerStepFooter') {
+        const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {})
+        footerText = collectText(rendered)
+        walkPane(rendered)
+        return
+      }
+      if (el.props?.children !== undefined) walkPane(el.props.children)
+    }
+    walkPane(paneTree)
+    expect(footerText).toContain('Worker task completed')
+    expect(footerText).not.toContain('succeeded')
+    expect(paneIcons).toContain(CircleCheck)
+    expect(paneIcons).not.toContain(CircleAlert)
+  })
+
+  it('projects upcoming Warp Factory delivery stages as "later" in buildThreadSteps without fabricating stages on Q&A or terminal flows', async () => {
+    await i18n.changeLanguage('en')
+    const baseItem: import('@mikka/client').InboxItem = {
+      id: crypto.randomUUID(),
+      type: 'task',
+      title: 'Event ingestion spill-to-R2 buffering strategy',
+      source: 'Acme Engineering',
+      runId: null,
+      factoryStage: 'implement',
+      reason: 'needsReply',
+      snoozedUntil: null,
+      actions: ['open', 'reply'],
+    }
+    const visitedOnlyFlow = makeServerFlow({
+      stage: 'implement',
+      stages: ['triage', 'spec', 'implement'],
+      workStatus: 'needs_you',
+      needsYou: { kind: 'question', since: '2026-12-28T10:00:00Z' },
+    })
+    const stepsFromVisited = buildThreadSteps(baseItem, 'open', visitedOnlyFlow)
+    expect(stepsFromVisited).toEqual([
+      { stage: 'triage', label: 'Triage', state: 'done' },
+      { stage: 'spec', label: 'Plan', state: 'done' },
+      { stage: 'implement', label: 'Implement', state: 'attention' },
+      { stage: 'review', label: 'Review', state: 'later' },
+    ])
+
+    const withTrailingFlow = makeServerFlow({
+      stage: 'implement',
+      stages: ['triage', 'spec', 'implement', 'review'],
+      workStatus: 'needs_you',
+      needsYou: { kind: 'question', since: '2026-12-28T10:00:00Z' },
+    })
+    expect(buildThreadSteps(baseItem, 'open', withTrailingFlow)).toEqual(stepsFromVisited)
+
+    const qaAnswered = makeServerFlow(answered)
+    expect(buildThreadSteps(baseItem, 'done', qaAnswered)).toEqual([
+      { stage: 'triage', label: 'Triage', state: 'done' },
+      { stage: 'completed', label: 'Completed', state: 'done' },
+    ])
   })
 })
