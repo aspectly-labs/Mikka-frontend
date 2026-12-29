@@ -5884,8 +5884,10 @@ test.describe('Inbox decisions', () => {
 
   async function setup(page: Page, items: ReturnType<typeof task>[], onLive?: (notify: () => void) => void) {
     const { sockets } = await mockWorkspace(page)
+    let revision = 0
     onLive?.(() => {
-      for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_list', id, rev: 1 }))
+      revision++
+      for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_list', id, rev: revision }))
     })
     await page.route('**/mikka/api/inbox**', (route) => {
       const params = new URL(route.request().url()).searchParams
@@ -5915,6 +5917,191 @@ test.describe('Inbox decisions', () => {
     })
     return page.locator('[data-slot="inbox-detail"]')
   }
+
+  async function mockInboxArtifacts(page: Page) {
+    const state = {
+      items: [
+        {
+          id: 'original',
+          title: 'original.md',
+          kind: 'markdown',
+          latestVersion: 1,
+          runId: directoryId,
+          issueId: null,
+          botId: bot.id,
+          authorName: bot.name,
+          issueKey: null,
+          updatedAt: now,
+        },
+      ],
+      denied: '',
+      missing: '',
+    }
+    await page.route('**/mikka/api/rpc', (route) => {
+      const { action, args } = route.request().postDataJSON()
+      if (!action.startsWith('artifacts.')) return route.fallback()
+      if (state.denied === action)
+        return route.fulfill({
+          status: 403,
+          headers: { 'X-Request-Id': 'req_artifact_revoked' },
+          json: { error: 'workspaceAccessDenied' },
+        })
+      const item = state.items.find((entry) => entry.id === args[0])
+      const result =
+        action === 'artifacts.listRunArtifacts'
+          ? state.items.filter((entry) => entry.runId === args[0])
+          : !item || state.missing === action
+            ? null
+            : action === 'artifacts.getArtifact'
+              ? { ...item, versions: [] }
+              : 'Evidence for ' + item.id + ' v' + args[1]
+      return route.fulfill({ json: { version: 1, ok: true, result } })
+    })
+    return state
+  }
+
+  test('an updated decision in the same Inbox row drops previous evidence tabs', async ({ page }) => {
+    const plan = task('17', 'First handoff')
+    let refresh!: () => void
+    const detail = await setup(page, [plan], (notify) => {
+      refresh = notify
+    })
+    const state = await mockInboxArtifacts(page)
+    await page.goto('/?view=inbox')
+    const panel = page.locator('[data-slot="inbox-thread-panel"]')
+    const viewer = panel.locator('[data-slot="inbox-artifact-viewer"]')
+    await panel.getByRole('button', { name: 'original.md', exact: true }).click()
+    await expect(viewer).toContainText('Evidence for original v1')
+    plan.runId = crypto.randomUUID()
+    plan.title = 'New handoff'
+    state.items[0] = { ...state.items[0], id: 'current', title: 'current.md', runId: plan.runId }
+    refresh()
+    await expect(detail.getByRole('heading', { name: plan.title })).toBeVisible()
+    await expect(viewer).toHaveCount(0)
+    await expect(panel.getByText('original.md')).toHaveCount(0)
+    await panel.getByRole('button', { name: 'current.md', exact: true }).click()
+    await expect(viewer).toContainText('Evidence for current v1')
+    plan.factoryRevision++
+    plan.title = 'Revised handoff'
+    refresh()
+    await expect(detail.getByRole('heading', { name: plan.title })).toBeVisible()
+    await expect(viewer).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Close current.md' })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'current.md', exact: true })).toBeVisible()
+  })
+
+  test('the mobile Inbox drawer clears the selected evidence when the review candidate changes', async ({
+    page,
+  }) => {
+    const item = {
+      ...task('18', 'Review a change'),
+      factoryStage: 'handoff',
+      attentionKind: 'pr_review',
+      needsYouKind: 'pr_review',
+    }
+    let refresh!: () => void
+    const detail = await setup(page, [item], (notify) => {
+      refresh = notify
+    })
+    let candidateId = crypto.randomUUID()
+    await page.route('**/mikka/api/factory/tasks/' + item.factoryTaskId + '/flow', (route) =>
+      route.fulfill({
+        json: {
+          version: 2,
+          id: item.factoryTaskId,
+          issueId: item.id,
+          threadId: item.threadId,
+          botId: bot.id,
+          revision: item.factoryRevision,
+          stage: 'handoff',
+          stages: ['triage', 'handoff'],
+          needsYou: { kind: 'pr_review', since: now },
+          workStatus: 'needs_you',
+          review: { candidateId, currentCandidateReviewed: true, summary: null, verdict: 'passed' },
+          acceptance: null,
+          pullRequest: { url: 'https://github.com/example/repo/pull/31', state: 'open' },
+        },
+      }),
+    )
+    await mockInboxArtifacts(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/?view=inbox')
+    await page.locator('[data-slot="inbox-list-pane"]').getByText(item.title).click()
+    await expect(detail.getByRole('link', { name: 'Review and merge PR' })).toBeVisible()
+    await detail.getByRole('button', { name: 'Show thread panel' }).click()
+    const panel = page.getByRole('dialog').locator('[data-slot="inbox-thread-panel"]')
+    await panel.getByRole('button', { name: 'original.md', exact: true }).click()
+    await expect(panel).toContainText('Evidence for original v1')
+    candidateId = crypto.randomUUID()
+    refresh()
+    await expect(panel.locator('[data-slot="inbox-thread-summary"]')).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Close original.md' })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'original.md', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(detail.getByRole('button', { name: 'Show thread panel' })).toBeFocused()
+  })
+
+  test('an Inbox artifact refresh keeps authorized tabs current and closes withdrawn tabs', async ({
+    page,
+  }) => {
+    await setup(page, [task('19', 'Evidence list')])
+    const state = await mockInboxArtifacts(page)
+    const panel = page.locator('[data-slot="inbox-thread-panel"]')
+    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await page.goto('/?view=inbox')
+    await panel.getByRole('button', { name: 'original.md', exact: true }).click()
+    await expect(panel).toContainText('Evidence for original v1')
+    state.items[0].title = 'renamed.md'
+    state.items[0].latestVersion = 2
+    await refresh()
+    await expect(panel).toContainText('Evidence for original v2')
+    await expect(panel.getByRole('button', { name: 'Close renamed.md' })).toBeVisible()
+    const removed = state.items.pop()!
+    await refresh()
+    await expect(panel.locator('[data-slot="inbox-thread-summary"]')).toBeVisible()
+    await expect(panel).not.toContainText('renamed.md')
+    state.items.push(removed)
+    await refresh()
+    await panel.locator('[data-slot="inbox-artifact-chips"]').getByText('renamed.md').click()
+    await expect(panel).toContainText('Evidence for original v2')
+    state.denied = 'artifacts.listRunArtifacts'
+    await refresh()
+    await expect(panel.getByRole('alert')).toContainText('req_artifact_revoked')
+    await expect(panel).not.toContainText('renamed.md')
+    await expect(panel).not.toContainText('Evidence for original')
+    state.denied = ''
+    await panel.getByRole('button', { name: 'Retry' }).click()
+    await expect(panel.locator('[data-slot="inbox-artifact-chips"]')).toContainText('renamed.md')
+  })
+
+  test('the Inbox preview removes stale content on deleted and revoked reads and can retry', async ({
+    page,
+  }) => {
+    await setup(page, [task('20', 'Confirm evidence')])
+    const state = await mockInboxArtifacts(page)
+    const panel = page.locator('[data-slot="inbox-thread-panel"]')
+    const viewer = panel.locator('[data-slot="inbox-artifact-viewer"]')
+    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await page.goto('/?view=inbox')
+    await panel.getByRole('button', { name: 'original.md', exact: true }).click()
+    await expect(viewer).toContainText('Evidence for original v1')
+    for (const action of ['artifacts.getArtifact', 'artifacts.getArtifactText']) {
+      state.denied = action
+      await refresh()
+      await expect(viewer.getByRole('alert')).toContainText('req_artifact_revoked')
+      await expect(viewer).not.toContainText('Evidence for original v1')
+      state.denied = ''
+      state.missing = action
+      await viewer.getByRole('button', { name: 'Retry' }).click()
+      await expect(viewer).toContainText(
+        action === 'artifacts.getArtifact' ? 'Artifact not found or inaccessible.' : 'No preview available.',
+      )
+      await expect(viewer).not.toContainText('Evidence for original v1')
+      state.missing = ''
+      await viewer.getByRole('button', { name: 'Retry' }).click()
+      await expect(viewer).toContainText('Evidence for original v1')
+    }
+  })
 
   test('a new Inbox row keeps the draft attached to the initially selected decision', async ({ page }) => {
     const original = task('15', 'Plan being edited')
@@ -6124,7 +6311,11 @@ test.describe('Inbox decisions', () => {
       attentionKind: 'pr_review',
       needsYouKind: 'pr_review',
     }
-    const detail = await setup(page, [report])
+    let refresh!: () => void
+    const detail = await setup(page, [report], (notify) => {
+      refresh = notify
+    })
+    await mockInboxArtifacts(page)
     const binding = {
       taskId: report.factoryTaskId,
       issueId: report.id,
@@ -6178,6 +6369,16 @@ test.describe('Inbox decisions', () => {
     await expect(accept).toHaveCount(0)
     kind = 'report'
     await page.reload()
+    await expect(accept).toBeEnabled()
+    const panel = page.locator('[data-slot="inbox-thread-panel"]')
+    await panel.getByRole('button', { name: 'original.md', exact: true }).click()
+    await expect(panel).toContainText('Evidence for original v1')
+    // No candidate appears on this row's flow. Only the approval binding changes.
+    binding.candidateId = crypto.randomUUID()
+    evidence.manifest.candidateId = binding.candidateId
+    refresh()
+    await expect(panel.locator('[data-slot="inbox-thread-summary"]')).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Close original.md' })).toHaveCount(0)
     await accept.click()
     await expect(detail.getByText('Awaiting confirmation')).toBeVisible()
     await expect(detail.locator('[data-slot="inbox-confirmation"]')).toHaveCount(0)

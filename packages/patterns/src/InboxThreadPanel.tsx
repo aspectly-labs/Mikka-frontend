@@ -251,6 +251,7 @@ function ThreadSummaryTab(p: {
 export function InboxThreadPanel(p: {
   scope: string
   item: InboxItem | null
+  runId: string | null
   tab: 'open' | 'done'
   threadData: Detail | null | undefined
   threadError: unknown
@@ -261,19 +262,24 @@ export function InboxThreadPanel(p: {
   onOpenThread: (item: InboxItem) => void
 }) {
   const { t } = useTranslation('factory')
-  const [openTabs, setOpenTabs] = useState<ArtifactListItem[]>([])
+  const [openIds, setOpenIds] = useState<string[]>([])
   const [activeTabId, setActiveTabId] = useState<string>('thread')
 
-  const runId = p.item?.completion
-    ? p.item.completion.runId
-    : (p.item?.runId ?? p.threadData?.thread.latestRunId ?? null)
   const artifactsQuery = useQuery({
-    queryKey: [p.scope, 'runArtifacts', runId],
-    queryFn: ({ signal }) => api.listRunArtifacts(runId!, signal),
-    enabled: Boolean(runId),
+    queryKey: [p.scope, 'runArtifacts', p.runId],
+    queryFn: ({ signal }) => api.listRunArtifacts(p.runId!, signal),
+    enabled: Boolean(p.runId),
     retry: false,
   })
+  const artifacts = artifactsQuery.isSuccess && artifactsQuery.isFetchedAfterMount ? artifactsQuery.data : []
+  const byId = new Map(artifacts.map((art) => [art.id, art]))
+  const openTabs = openIds.flatMap((id) => byId.get(id) ?? [])
   const activeArtifact = openTabs.find((art) => art.id === activeTabId) ?? null
+  // Forget withdrawn tabs even if access is later restored.
+  if (openTabs.length !== openIds.length) {
+    setOpenIds(openTabs.map((art) => art.id))
+    if (!activeArtifact) setActiveTabId('thread')
+  }
   const body = (
     <>
       <ThreadPanelTabBar
@@ -282,7 +288,7 @@ export function InboxThreadPanel(p: {
         activeTabId={activeTabId}
         onSelectTab={setActiveTabId}
         onCloseTab={(artifactId) => {
-          setOpenTabs((prev) => prev.filter((entry) => entry.id !== artifactId))
+          setOpenIds((prev) => prev.filter((id) => id !== artifactId))
           if (activeTabId === artifactId) setActiveTabId('thread')
         }}
         onClosePanel={p.onClosePanel}
@@ -301,7 +307,11 @@ export function InboxThreadPanel(p: {
             </div>
           </div>
         ) : activeArtifact ? (
-          <InlineArtifactViewer scope={p.scope} artifact={activeArtifact} />
+          <InlineArtifactViewer
+            key={JSON.stringify([activeArtifact.id, activeArtifact.latestVersion])}
+            scope={p.scope}
+            artifact={activeArtifact}
+          />
         ) : (
           <ThreadSummaryTab
             item={p.item}
@@ -310,11 +320,11 @@ export function InboxThreadPanel(p: {
             threadError={p.threadError}
             retryThread={p.retryThread}
             flowData={p.flowData}
-            artifacts={artifactsQuery.data ?? []}
+            artifacts={artifacts}
             artifactsError={artifactsQuery.error}
             retryArtifacts={() => void artifactsQuery.refetch()}
             onOpenArtifact={(art) => {
-              setOpenTabs((prev) => (prev.some((entry) => entry.id === art.id) ? prev : [...prev, art]))
+              setOpenIds((prev) => (prev.includes(art.id) ? prev : [...prev, art.id]))
               setActiveTabId(art.id)
             }}
             onOpenThread={p.onOpenThread}

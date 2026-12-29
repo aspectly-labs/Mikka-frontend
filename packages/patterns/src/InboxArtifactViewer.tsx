@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { api, type ArtifactListItem } from '@mikka/client'
+import { api, type ArtifactDetail, type ArtifactListItem } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { FileCode2, FileText, Image as ImageIcon, ListChecks, PanelRightClose, Table2, X } from 'lucide-react'
-import { safeArtifactDownloadUrl, safeArtifactFrameUrl } from './artifactHelpers'
+import { safeArtifactDownloadUrl, safeArtifactFrameUrl, toArtifactNoticeError } from './artifactHelpers'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import { Notice } from './controls'
 import { TableViewport } from './TableViewport'
@@ -172,64 +172,89 @@ function ArtifactCsvTable({ title, rows }: { title: string; rows: string[][] }) 
 }
 
 export function InlineArtifactViewer({ scope, artifact }: { scope: string; artifact: ArtifactListItem }) {
-  const { t, i18n } = useTranslation('factory')
+  const { t, i18n } = useTranslation(['factory', 'inspector', 'common'])
   const detailQuery = useQuery({
     queryKey: [scope, 'artifact', artifact.id],
     queryFn: ({ signal }) => api.getArtifact(artifact.id, signal),
     retry: false,
   })
-  const detail = detailQuery.data ?? null
-  const version = detail?.latestVersion ?? artifact.latestVersion
+  const detail = detailQuery.isSuccess && detailQuery.isFetchedAfterMount ? detailQuery.data : undefined
+  const version = detail?.kind === 'markdown' ? detail.latestVersion : null
   const textQuery = useQuery({
     queryKey: [scope, 'artifactText', artifact.id, version],
-    queryFn: ({ signal }) => api.getArtifactText(artifact.id, version, signal),
-    enabled: Boolean(detail && detail.kind === 'markdown'),
+    queryFn: ({ signal }) => api.getArtifactText(artifact.id, version!, signal),
+    enabled: version !== null,
+    gcTime: 0,
     retry: false,
   })
+  const text = textQuery.isSuccess && textQuery.isFetchedAfterMount ? textQuery.data : undefined
+  const read = version === null ? detailQuery : textQuery
+  const retry = () => void read.refetch()
+  let body
+  if (read.error) {
+    body = <Notice error={toArtifactNoticeError(read.error)} retry={retry} />
+  } else if (detail === null || (version !== null && text === null)) {
+    body = (
+      <div className="flex flex-wrap items-center gap-2">
+        <p role="status" className="text-xs text-muted-foreground">
+          {detail === null
+            ? t('Artifact not found or inaccessible.', { ns: 'inspector' })
+            : t('No preview available.')}
+        </p>
+        <Button disabled={read.isFetching} onClick={retry}>
+          {t('Retry', { ns: 'common' })}
+        </Button>
+      </div>
+    )
+  } else if (!detail || (version !== null && text === undefined)) {
+    body = (
+      <p role="status" className="text-xs text-muted-foreground">
+        {t('Loading artifact…')}
+      </p>
+    )
+  } else {
+    body = renderArtifact(detail, text, formatShortInboxDate(artifact.updatedAt, i18n.language))
+  }
+  return (
+    <div data-slot="inbox-artifact-viewer" className="flex flex-col">
+      {body}
+    </div>
+  )
+}
 
-  const artifactTitle = detail?.title ?? artifact.title
+function renderArtifact(detail: ArtifactDetail, text: string | null | undefined, updatedAt: string) {
+  const { title: artifactTitle, latestVersion: version } = detail
   const ext = fileExtension(artifactTitle)
   const isSheet = SHEET_EXTENSIONS.has(ext)
   const isCode = CODE_EXTENSIONS.has(ext)
-  const text = textQuery.data ?? null
   const csvRows = isSheet && text ? parseCsvPreview(text, ext === 'tsv' ? '\t' : ',') : []
 
   return (
-    <div data-slot="inbox-artifact-viewer" className="flex flex-col">
+    <>
       <header className="inbox-art-head">
         <span className="inbox-art-glyph">
-          <ArtifactFileIcon title={artifact.title} kind={artifact.kind} />
+          <ArtifactFileIcon title={artifactTitle} kind={detail.kind} />
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-xs font-medium text-foreground" dir="auto" title={artifact.title}>
-            {artifact.title}
+          <span className="truncate text-xs font-medium text-foreground" dir="auto" title={artifactTitle}>
+            {artifactTitle}
           </span>
           <span className="truncate text-xs tabular-nums text-muted-foreground">
-            {'v' + version + ' · ' + formatShortInboxDate(artifact.updatedAt, i18n.language)}
+            {'v' + version + ' · ' + updatedAt}
           </span>
         </div>
       </header>
-      <Notice error={detailQuery.error} retry={() => void detailQuery.refetch()} />
-      <Notice error={textQuery.error} retry={() => void textQuery.refetch()} />
-      {(detailQuery.isPending || textQuery.isLoading) && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {t('Loading artifact…')}
-        </p>
-      )}
-      {detail?.kind === 'html' && (
+      {detail.kind === 'html' && (
         <ArtifactHtmlPreview
           title={detail.title}
           frameUrl={safeArtifactFrameUrl(detail.id, version)}
           downloadUrl={safeArtifactDownloadUrl(detail.id, version)}
         />
       )}
-      {detail?.kind === 'markdown' && !textQuery.isPending && !textQuery.error && text === null && (
-        <p className="text-xs text-muted-foreground">{t('No preview available.')}</p>
-      )}
-      {detail?.kind === 'markdown' && typeof text === 'string' && isSheet && csvRows.length > 0 && (
+      {detail.kind === 'markdown' && isSheet && csvRows.length > 0 && (
         <ArtifactCsvTable title={artifactTitle} rows={csvRows} />
       )}
-      {detail?.kind === 'markdown' && typeof text === 'string' && !isSheet && isCode && (
+      {detail.kind === 'markdown' && typeof text === 'string' && !isSheet && isCode && (
         <div
           tabIndex={0}
           role="region"
@@ -241,11 +266,11 @@ export function InlineArtifactViewer({ scope, artifact }: { scope: string; artif
           </pre>
         </div>
       )}
-      {detail?.kind === 'markdown' && typeof text === 'string' && !isSheet && !isCode && (
+      {detail.kind === 'markdown' && typeof text === 'string' && !isSheet && !isCode && (
         <div className="message text-sm">
           <SafeMarkdown>{text}</SafeMarkdown>
         </div>
       )}
-    </div>
+    </>
   )
 }

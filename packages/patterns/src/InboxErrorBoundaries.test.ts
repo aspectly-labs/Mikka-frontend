@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@mikka/i18n'
+import { Button } from '@mikka/ui'
 import {
   ApiError,
   type Account,
@@ -13,6 +14,7 @@ type QueryMockResult = {
   error?: unknown
   isPending: boolean
   isLoading: boolean
+  isFetchedAfterMount?: boolean
   refetch: ReturnType<typeof vi.fn>
 }
 
@@ -32,7 +34,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
     useQuery: (opts: { queryKey: readonly unknown[]; enabled?: boolean }) => {
       const key = String(opts.queryKey[1] ?? '')
       const hit = queryStates.get(key)
-      if (hit) return hit
+      if (hit) return { isFetchedAfterMount: true, isSuccess: !hit.isPending && !hit.error, ...hit }
       // Mirror TanStack Query v5 disabled-query state: isPending is true while isLoading is false
       if (opts.enabled === false) {
         return { data: undefined, error: null, isPending: true, isLoading: false, refetch: vi.fn() }
@@ -43,6 +45,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 })
 
 import { Notice } from './controls'
+import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import { inboxCompletionLabel, resolveInboxAttentionKind } from './inboxProjection'
 import { InlineArtifactViewer } from './InboxArtifactViewer'
 import { InboxDetailPane } from './InboxDetailPane'
@@ -170,6 +173,78 @@ beforeEach(async () => {
 })
 
 describe('Inbox error and loading boundaries (B1 / B2)', () => {
+  it.each(['artifact', 'artifactText'])('does not reveal cached %s before access is rechecked', (key) => {
+    const detail = key === 'artifact' ? HTML_DETAIL : { ...HTML_DETAIL, kind: 'markdown' }
+    const state = { isPending: false, isLoading: false, refetch: vi.fn() }
+    queryStates.set('artifact', { ...state, data: detail, isFetchedAfterMount: key !== 'artifact' })
+    queryStates.set('artifactText', { ...state, data: 'Old evidence', isFetchedAfterMount: false })
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact: HTML_ARTIFACT })
+    expect(collectText(tree)).toContain('Loading artifact…')
+    expect(collectText(tree)).not.toContain('Old evidence')
+    expandAndWalk(tree, (el) => expect(el.type).not.toBe(ArtifactHtmlPreview))
+  })
+
+  it.each([
+    ['artifact', 403],
+    ['artifact', 503],
+    ['artifactText', 403],
+    ['artifactText', 503],
+  ] as const)('hides the cached preview on %s error %i and retries the failed read', (key, status) => {
+    const detail = key === 'artifact' ? HTML_DETAIL : { ...HTML_DETAIL, kind: 'markdown' }
+    const error = new ApiError(status, 'internal', 'req_denied')
+    const failed = vi.fn()
+    const other = vi.fn()
+    const state = { isPending: false, isLoading: false }
+    queryStates.set('artifact', {
+      ...state,
+      data: detail,
+      error: key === 'artifact' ? error : null,
+      refetch: key === 'artifact' ? failed : other,
+    })
+    queryStates.set('artifactText', {
+      ...state,
+      data: 'Old evidence',
+      error,
+      refetch: key === 'artifactText' ? failed : other,
+    })
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact: HTML_ARTIFACT })
+    expect(collectText(tree)).not.toContain('Old evidence')
+    expandAndWalk(tree, (el) => {
+      expect(el.type).not.toBe(ArtifactHtmlPreview)
+      if (el.type === Notice && el.props?.error) {
+        expect(el.props.error).toBe(error)
+        if (typeof el.props.retry === 'function') el.props.retry()
+      }
+    })
+    expect(failed).toHaveBeenCalledOnce()
+    expect(other).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['artifact', 'Artifact not found or inaccessible.'],
+    ['artifactText', 'No preview available.'],
+  ] as const)('explains a null %s read and retries that read', (key, message) => {
+    const retry = vi.fn()
+    const state = { isPending: false, isLoading: false, error: null }
+    queryStates.set('artifact', {
+      ...state,
+      data: key === 'artifact' ? null : { ...HTML_DETAIL, kind: 'markdown' },
+      refetch: key === 'artifact' ? retry : vi.fn(),
+    })
+    queryStates.set('artifactText', {
+      ...state,
+      data: null,
+      refetch: key === 'artifactText' ? retry : vi.fn(),
+    })
+    const tree = InlineArtifactViewer({ scope: 'ws-1', artifact: HTML_ARTIFACT })
+    expect(collectText(tree)).toContain(message)
+    expandAndWalk(tree, (el) => {
+      if (el.type === Button && collectText(el) === 'Retry' && typeof el.props?.onClick === 'function')
+        el.props.onClick()
+    })
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
   it('B1: omits Loading artifact on HTML artifacts when disabled textQuery stays isPending=true, isLoading=false', () => {
     queryStates.set('artifact', {
       data: HTML_DETAIL,

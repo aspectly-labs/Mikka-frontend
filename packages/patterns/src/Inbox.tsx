@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import type { Account } from '@mikka/client'
+import { useQuery } from '@tanstack/react-query'
+import { api, type Account } from '@mikka/client'
 import { Modal } from '@mikka/ui'
 import { Notice, type OpenView } from './controls'
 import { InboxDetailPane } from './InboxDetailPane'
@@ -25,26 +26,53 @@ function InboxThreadPanelSlot({
   controller: ReturnType<typeof useInboxController>
 }) {
   const { t } = useTranslation(['factory', 'shell'])
-  const { selectedItem, activeKey } = c.data
-  const { threadQuery } = c.context
-  if (!c.compactPanel && c.panelOpen) {
-    return (
-      <InboxThreadPanel
-        key={activeKey ?? 'empty'}
-        scope={scope}
-        item={selectedItem}
-        tab={c.tab}
-        threadData={threadQuery.error ? null : threadQuery.data}
-        threadError={threadQuery.error}
-        retryThread={() => void threadQuery.refetch()}
-        flowData={c.context.flow}
-        inline
-        onClosePanel={c.closePanel}
-        onOpenThread={(item) => c.mutations.act(item, 'open')}
-      />
-    )
-  }
-  if (!c.compactPanel || !c.drawerOpen) return null
+  const { selectedItem } = c.data
+  const { flow, threadQuery } = c.context
+  const thread = threadQuery.error ? null : threadQuery.data
+  const runId = selectedItem?.completion
+    ? selectedItem.completion.runId
+    : (selectedItem?.runId ?? thread?.thread.latestRunId ?? null)
+  // A deliverable's candidate can be supplied only by the review control's approval read.
+  // Observe that result without initiating an approval request from the panel.
+  const taskId = selectedItem?.factoryTaskId
+  const approval = useQuery({
+    queryKey: [scope, 'factoryApproval', taskId, selectedItem?.factoryRevision],
+    queryFn: ({ signal }) => api.factoryApprovalEvidence(taskId!, signal),
+    enabled: false,
+    retry: false,
+  })
+  const evidenceKey = JSON.stringify([
+    scope,
+    c.tab,
+    c.decisionKey,
+    runId,
+    flow?.review?.candidateId,
+    flow?.acceptance?.candidateId,
+    flow?.acceptance?.runId,
+    flow?.acceptance?.artifactId,
+    flow?.acceptance?.version,
+    approval.isSuccess ? approval.data?.binding : null,
+  ])
+  const panel = (
+    <InboxThreadPanel
+      key={evidenceKey}
+      scope={scope}
+      item={selectedItem}
+      runId={runId}
+      tab={c.tab}
+      threadData={thread}
+      threadError={threadQuery.error}
+      retryThread={() => void threadQuery.refetch()}
+      flowData={flow}
+      inline={!c.compactPanel}
+      onClosePanel={c.compactPanel ? undefined : c.closePanel}
+      onOpenThread={(item) => {
+        if (c.compactPanel) c.closePanel()
+        c.mutations.act(item, 'open')
+      }}
+    />
+  )
+  if (!c.compactPanel) return panel
   return (
     <Modal
       side="right"
@@ -52,20 +80,7 @@ function InboxThreadPanelSlot({
       title={selectedItem?.title || t('Thread details')}
       close={c.closePanel}
     >
-      <InboxThreadPanel
-        key={activeKey ?? 'empty'}
-        scope={scope}
-        item={selectedItem}
-        tab={c.tab}
-        threadData={threadQuery.error ? null : threadQuery.data}
-        threadError={threadQuery.error}
-        retryThread={() => void threadQuery.refetch()}
-        flowData={c.context.flow}
-        onOpenThread={(item) => {
-          c.closePanel()
-          c.mutations.act(item, 'open')
-        }}
-      />
+      {panel}
     </Modal>
   )
 }
@@ -138,7 +153,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           onThreadReplied={onThreadReplied}
         />
       )}
-      <InboxThreadPanelSlot scope={scope} controller={c} />
+      {panelVisible && <InboxThreadPanelSlot scope={scope} controller={c} />}
       {c.task && <Notice error={c.states.error} retry={c.states.refetch} />}
       {c.task && c.states.isSuccess && (
         <TaskDetailDrawer
