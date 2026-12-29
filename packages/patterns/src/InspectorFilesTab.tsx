@@ -4,12 +4,13 @@ import { i18n } from '@mikka/i18n'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ThreadGitStatus } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { Code2, FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
+import { FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
-import { artifactKindLabel, formatArtifactTitle } from './artifactHelpers'
+import { artifactDisplayKindLabel, formatArtifactTitle } from './artifactHelpers'
 import { Icon, Notice } from './controls'
 import { ChangedFilesView } from './WorkAreaFileTree'
-import type { WorkAreaFileEntry } from './workAreaModel'
+import { previewKindIcon } from './WorkAreaTabs'
+import { inferArtifactPreviewKind, type WorkAreaFileEntry } from './workAreaModel'
 
 export type ArtifactListRow = {
   id: string
@@ -27,21 +28,30 @@ export function ArtifactSummaryRows({
   slot: string
   onSelect: (artifactId: string) => void
 }) {
-  useTranslation('inspector')
+  const { t } = useTranslation('inspector')
   return (
     <ul data-slot={slot} className="flex flex-col divide-y rounded-lg border bg-card">
-      {items.map((item) => (
-        <li key={item.id}>
-          <Button variant="row" onClick={() => onSelect(item.id)}>
-            {item.kind === 'html' ? <Code2 aria-hidden="true" /> : <FileText aria-hidden="true" />}
-            <span className="min-w-0 flex-1 truncate font-medium">{formatArtifactTitle(item.title)}</span>
-            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-foreground">
-              {artifactKindLabel(item.kind)}
-            </span>
-            <span className="shrink-0 tabular-nums text-xs text-muted-foreground">v{item.latestVersion}</span>
-          </Button>
-        </li>
-      ))}
+      {items.map((item) => {
+        const title = formatArtifactTitle(item.title)
+        const KindIcon = previewKindIcon(inferArtifactPreviewKind(title, item.kind))
+        return (
+          <li key={item.id}>
+            <Button variant="row" onClick={() => onSelect(item.id)}>
+              <KindIcon aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+              <span
+                data-slot="artifact-kind-badge"
+                className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-foreground"
+              >
+                {artifactDisplayKindLabel(title, item.kind, undefined, t)}
+              </span>
+              <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
+                v{item.latestVersion}
+              </span>
+            </Button>
+          </li>
+        )
+      })}
     </ul>
   )
 }

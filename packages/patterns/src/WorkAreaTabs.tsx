@@ -85,21 +85,21 @@ export type WorkAreaTabsProps = {
   onCloseAll?: () => void
 }
 
+export function previewKindIcon(preview: ReturnType<typeof inferArtifactPreviewKind>) {
+  if (preview === 'html') return Code2
+  if (preview === 'csv') return FileSpreadsheet
+  if (preview === 'code') return FileCode2
+  if (preview === 'image') return Image
+  return FileText
+}
+
 function workAreaTabIcon(tab: WorkAreaTab) {
   if (tab.kind === 'image') return Image
-  if (tab.kind === 'artifact') {
-    const preview = inferArtifactPreviewKind(tab.title, tab.artifactKind ?? 'markdown', tab.format)
-    if (preview === 'html') return Code2
-    if (preview === 'csv') return FileSpreadsheet
-    if (preview === 'code') return FileCode2
-    if (preview === 'image') return Image
-    return FileText
-  }
-  const preview = inferArtifactPreviewKind(tab.path, 'markdown')
-  if (preview === 'csv') return FileSpreadsheet
-  if (preview === 'image') return Image
-  if (preview === 'code') return FileCode2
-  return FileText
+  const preview =
+    tab.kind === 'artifact'
+      ? inferArtifactPreviewKind(tab.title, tab.artifactKind ?? 'markdown', tab.format)
+      : inferArtifactPreviewKind(tab.path, 'markdown')
+  return previewKindIcon(preview)
 }
 
 function buildWorkAreaTabMenu(

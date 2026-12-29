@@ -9,6 +9,7 @@ import {
   type ArtifactVersionInfo,
   type CreatedArtifactShare,
 } from '@mikka/client'
+import { inferArtifactPreviewKind } from './workAreaModel'
 
 const HARNESS_LABELS: Record<string, string> = {
   claude_code: 'Claude Code',
@@ -54,6 +55,18 @@ export function artifactKindLabel(kind: string): string {
   if (kind === 'html') return 'HTML'
   const trimmed = kind.trim()
   return trimmed || i18n.t('Document', { ns: 'factory' })
+}
+
+export function artifactDisplayKindLabel(
+  title: string | null | undefined,
+  kind: string,
+  format?: string,
+  t: (key: 'CSV' | 'Code') => string = (key) => i18n.t(key, { ns: 'inspector' }),
+): string {
+  const previewKind = inferArtifactPreviewKind(title ?? '', kind, format)
+  if (previewKind === 'csv') return t('CSV')
+  if (previewKind === 'code') return t('Code')
+  return artifactKindLabel(kind)
 }
 
 export function sortArtifactVersions(versions: readonly ArtifactVersionInfo[]): ArtifactVersionInfo[] {

@@ -15,7 +15,7 @@ import { Check, Pencil, RefreshCw } from 'lucide-react'
 import { Icon, Notice, useIntentKey, usePersonalPreferences } from './controls'
 import {
   artifactDrawerReducer,
-  artifactKindLabel,
+  artifactDisplayKindLabel,
   formatArtifactStatus,
   formatArtifactTitle,
   initialArtifactDrawerState,
@@ -280,8 +280,11 @@ function ArtifactDetailBody({
     <>
       <div data-slot="artifact-meta" className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground">
-            {artifactKindLabel(detail.kind)}
+          <span
+            data-slot="artifact-kind-badge"
+            className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground"
+          >
+            {artifactDisplayKindLabel(detail.title, detail.kind, undefined, t)}
           </span>
           <span className="rounded-md border bg-card px-1.5 py-0.5 tabular-nums text-muted-foreground">
             v{detail.latestVersion}

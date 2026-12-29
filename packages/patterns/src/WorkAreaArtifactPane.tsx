@@ -16,7 +16,7 @@ import {
 } from './ArtifactDetailSections'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import {
-  artifactKindLabel,
+  artifactDisplayKindLabel,
   formatArtifactStatus,
   formatArtifactTitle,
   safeArtifactDownloadUrl,
@@ -206,11 +206,13 @@ function WorkAreaArtifactTextSection({
 
 function ArtifactMetaBar({
   detail,
+  format,
   fetching,
   onOpenDrawer,
   onRefresh,
 }: {
   detail: ArtifactDetail
+  format?: string
   fetching: boolean
   onOpenDrawer: () => void
   onRefresh: () => void
@@ -219,8 +221,11 @@ function ArtifactMetaBar({
   return (
     <div data-slot="artifact-meta" className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
-        <span className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground">
-          {artifactKindLabel(detail.kind)}
+        <span
+          data-slot="artifact-kind-badge"
+          className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground"
+        >
+          {artifactDisplayKindLabel(detail.title, detail.kind, format, t)}
         </span>
         <span className="rounded-md border bg-card px-1.5 py-0.5 tabular-nums text-muted-foreground">
           v{detail.latestVersion}
@@ -273,6 +278,7 @@ function WorkAreaArtifactBody({
         <>
           <ArtifactMetaBar
             detail={detail}
+            format={tab.format}
             fetching={s.detailQuery.isFetching || s.textQuery.isFetching}
             onOpenDrawer={() => setDrawerOpen(true)}
             onRefresh={s.reloadLatest}

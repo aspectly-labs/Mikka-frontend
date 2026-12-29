@@ -32,7 +32,7 @@ function CsvDataTable({
       role="region"
       tabIndex={0}
       aria-label={title}
-      className="work-area-table-wrap capy-scroll rounded-lg border bg-card"
+      className="work-area-table-wrap capy-scroll capy-scroll-x rounded-lg border bg-card"
     >
       <table className="work-area-table">
         <caption className="sr-only">{title}</caption>

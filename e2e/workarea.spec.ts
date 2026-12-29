@@ -129,10 +129,10 @@ async function mockWorkAreaWorkspace(page: Page) {
           ],
         },
         text: [
-          'Service,Region,Latency (ms),Cost',
-          'api,"San Francisco, CA",42.5,$12.40',
-          'edge,"New York, US",9.25,$3.10',
-          'worker,"Tokyo, JP",118,$28.00',
+          'Service,Region,Latency (ms),P99 (ms),Cost',
+          'api,"San Francisco, CA",42.5,112.4,$12.40',
+          'edge,"New York, US",9.25,24.8,$3.10',
+          'worker,"Tokyo, JP",118,284.0,$28.00',
         ].join('\n'),
       },
     ],
@@ -421,10 +421,16 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   await expect(panel.locator('[data-slot="work-area-code-lang"]')).toHaveText('tsx')
   await assertAccessibleAndNoOverflow(page)
 
-  // Return to Inspector via tab button, open ingest-design.md -> single "Open in drawer" button
+  // Return to Inspector via tab button, check kind badges (Markdown vs CSV), open ingest-design.md -> single "Open in drawer" button
   await workAreaTabs.getByRole('button', { name: '检查器', exact: true }).click()
-  await panel.locator('[data-slot="thread-artifacts-list"] button').first().click()
+  const artifactButtons = panel.locator('[data-slot="thread-artifacts-list"] button')
+  await expect(artifactButtons.first().locator('[data-slot="artifact-kind-badge"]')).toHaveText('Markdown')
+  await expect(artifactButtons.nth(1).locator('[data-slot="artifact-kind-badge"]')).toHaveText('CSV')
+  await artifactButtons.first().click()
   await expect(panel.locator('[data-slot="work-area-document-viewer"]')).toBeVisible()
+  await expect(panel.locator('[data-slot="artifact-meta"] [data-slot="artifact-kind-badge"]')).toHaveText(
+    'Markdown',
+  )
   await expect(panel.getByRole('button', { name: '在抽屉中打开', exact: true })).toHaveCount(1)
 
   // Open in drawer opens modal; Escape closes modal WITHOUT leaving WorkArea tab
@@ -443,13 +449,48 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   await panel.locator('[data-slot="thread-artifacts-list"] button').first().click()
   await expect(workAreaTabs.locator('[data-slot="work-area-tab"]')).toHaveCount(3)
 
-  // Open load-test.csv -> CsvTableViewer with filter, Escape-inside-input guard, and numeric sorting
+  // Open load-test.csv -> CSV badge (not Markdown), CsvTableViewer with filter, Escape-inside-input guard, horizontal scroll cue, and numeric sorting
   await workAreaTabs.getByRole('button', { name: '检查器', exact: true }).click()
   await panel.locator('[data-slot="thread-artifacts-list"] button').nth(1).click()
   await expect(workAreaTabs.locator('[data-slot="work-area-tab"]')).toHaveCount(4)
+  await expect(panel.locator('[data-slot="artifact-meta"] [data-slot="artifact-kind-badge"]')).toHaveText(
+    'CSV',
+  )
   const csvViewer = panel.locator('[data-slot="work-area-csv-viewer"]')
   await expect(csvViewer).toBeVisible()
   await expect(csvViewer.locator('tbody tr')).toHaveCount(3)
+
+  // Verify CSV table overflows horizontally inside the WorkArea pane and displays right-edge scroll shadow cue
+  const tableWrap = csvViewer.locator('[data-slot="work-area-table-wrap"]')
+  const dims = await tableWrap.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }))
+  expect(dims.scrollWidth).toBeGreaterThan(dims.clientWidth)
+  await expect
+    .poll(() =>
+      tableWrap.evaluate((el) => ({
+        beforeOpacity: Number.parseFloat(getComputedStyle(el, '::before').opacity),
+        afterOpacity: Number.parseFloat(getComputedStyle(el, '::after').opacity),
+      })),
+    )
+    .toEqual({ beforeOpacity: 0, afterOpacity: 1 })
+
+  // Scrolling to right end flips scroll-shadow cue from right edge to left edge
+  await tableWrap.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth
+  })
+  await expect
+    .poll(() =>
+      tableWrap.evaluate((el) => ({
+        beforeOpacity: Number.parseFloat(getComputedStyle(el, '::before').opacity),
+        afterOpacity: Number.parseFloat(getComputedStyle(el, '::after').opacity),
+      })),
+    )
+    .toEqual({ beforeOpacity: 1, afterOpacity: 0 })
+  await tableWrap.evaluate((el) => {
+    el.scrollLeft = 0
+  })
 
   // Focus CSV search input and press Escape -> stays on CSV tab!
   const filterInput = csvViewer.getByRole('searchbox', { name: '筛选表格行' })

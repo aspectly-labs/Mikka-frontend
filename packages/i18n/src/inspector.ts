@@ -343,4 +343,5 @@ export const inspector = {
   'View in Diff tab': '在变更标签页查看',
   Diff: '变更',
   Code: '代码',
+  CSV: 'CSV',
 } as const
