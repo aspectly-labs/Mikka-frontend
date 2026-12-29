@@ -539,9 +539,12 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(text).toContain('v0.2.0')
     expect(text).toContain('Start')
     expect(text).not.toContain('Foreman')
-    expect(text).toContain('Navigation map')
     expect(text).toContain('4 nested stages')
+    expect(text).toContain('1 thread')
+    expect(text).toContain('4 threads')
+    expect(text).toContain('Threads')
     expect(text).toContain('2 require human review')
+    expect(text).not.toMatch(/\bruns?\b/i)
     expect(text).not.toMatch(/[\u4e00-\u9fff]/)
 
     const buttons: El[] = []
@@ -549,23 +552,36 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     let overviewText = ''
     let overviewTransitionsText = ''
     let implementCardText = ''
+    let specCardText = ''
+    let navMapMenu: El | undefined
     walk(tree, (el) => {
       if (el.type === Button) buttons.push(el)
+      if (el.type === DropdownMenu && el.props?.label === 'Navigation map') navMapMenu = el
       if (el.props?.['data-slot'] === 'blueprint-overview') overviewText = collectText(el)
       if (el.props?.['data-slot'] === 'blueprint-overview-transitions')
         overviewTransitionsText = collectText(el)
       if (el.props?.['data-tile-status']) tiles.push(String(el.props['data-tile-status']))
       if (el.type === 'div' && el.props?.['data-stage-id'] === 'implement')
         implementCardText = collectText(el)
+      if (el.type === 'div' && el.props?.['data-stage-id'] === 'spec') specCardText = collectText(el)
     })
-    // Overview tree omits noisy run-count clutter and shows ONLY top-level Scope transitions
-    expect(overviewText).not.toContain('4 runs')
+    // Navigation map uses compact icon-only button matching Warp reference
+    expect(navMapMenu?.props?.variant).toBe('icon')
+    expect(navMapMenu?.props?.label).toBe('Navigation map')
+    expect(navMapMenu?.props?.title).toBe('Navigation map')
+    expect(collectText(navMapMenu).trim()).toBe('')
+
+    // Overview tree omits noisy count clutter and shows ONLY top-level Scope transitions
+    expect(overviewText).not.toContain('4 threads')
+    expect(overviewText).not.toMatch(/\bruns?\b/i)
     expect(overviewTransitionsText).toContain('Start')
     expect(overviewTransitionsText).toContain('Work')
     expect(overviewTransitionsText).toContain('Handoff')
     expect(overviewTransitionsText).not.toContain('Triage')
     expect(overviewTransitionsText).not.toContain('Implement')
+    expect(implementCardText).toContain('4 threads')
     expect(implementCardText).not.toContain('Implementer')
+    expect(specCardText).toContain('1 thread')
     expect(tiles).toEqual(expect.arrayContaining(['failed', 'waiting', 'active']))
 
     // Clicking Work in tree drills into Level 2 Scope details
@@ -601,11 +617,15 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     })
 
     const buttons: El[] = []
+    let scopeDetailsText = ''
     let scopeConfigText = ''
     walk(tree, (el) => {
       if (el.type === Button) buttons.push(el)
+      if (el.props?.['data-slot'] === 'blueprint-scope-details') scopeDetailsText = collectText(el)
       if (el.props?.['data-slot'] === 'blueprint-scope-config') scopeConfigText = collectText(el)
     })
+    expect(scopeDetailsText).toContain('Threads')
+    expect(scopeDetailsText).not.toMatch(/\bruns?\b/i)
     expect(scopeConfigText).toContain('Nested stages')
     expect(scopeConfigText).toContain('Triage')
     expect(scopeConfigText).toContain('Implement')
@@ -658,11 +678,15 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
       openWorkers: vi.fn(),
     })
     const scopedBtns: El[] = []
+    let stageDetailsText = ''
     let stageConfigText = ''
     walk(scopedTree, (el) => {
       if (el.type === Button) scopedBtns.push(el)
+      if (el.props?.['data-slot'] === 'blueprint-stage-details') stageDetailsText = collectText(el)
       if (el.props?.['data-slot'] === 'blueprint-stage-config') stageConfigText = collectText(el)
     })
+    expect(stageDetailsText).toContain('Threads')
+    expect(stageDetailsText).not.toMatch(/\bruns?\b/i)
     expect(stageConfigText).toContain('Worker')
     expect(stageConfigText).toContain('implementer')
     expect(stageConfigText).toContain('Codex · Persistent')
@@ -731,11 +755,32 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(notice?.props?.retry).toBe(refetch)
   })
 
-  it('opens thread or tasks from BlueprintInspector Runs tab and translates cleanly in zh-CN', async () => {
-    await i18n.changeLanguage('zh-CN')
+  it('opens thread or tasks from BlueprintInspector Threads tab, renders empty Threads copy, and translates cleanly in zh-CN', async () => {
     const bp = SAMPLE_BLUEPRINTS.blueprints[0]
     const layout = collectBlueprintLayout(bp)
     const open = vi.fn(async () => {})
+
+    // Empty threads state in English
+    stateOverrides.push('overview', 'runs', false)
+    const emptyEnTree = BlueprintInspector({
+      layout,
+      selection: { kind: 'stage', stageId: 'spec' },
+      stageNames: new Map(layout.allStages.map((s) => [s.id, s.name])),
+      recentRuns: [],
+      workers: SAMPLE_WORKERS,
+      onSelect: vi.fn(),
+      onOpenThread: open,
+      onOpenWorkers: vi.fn(),
+    })
+    const emptyEnText = collectText(emptyEnTree)
+    expect(emptyEnText).toContain('Threads')
+    expect(emptyEnText).toContain('No threads yet')
+    expect(emptyEnText).not.toMatch(/\bruns?\b/i)
+
+    // Populated & empty states in zh-CN
+    await i18n.changeLanguage('zh-CN')
+    stateOverrides.length = 0
+    stateSlots.length = 0
     stateOverrides.push('overview', 'runs', true)
     const tree = BlueprintInspector({
       layout,
@@ -749,7 +794,8 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     })
     const text = collectText(tree)
     expect(text).toContain('配置')
-    expect(text).toContain('运行')
+    expect(text).toContain('线程')
+    expect(text).not.toContain('运行')
     expect(text).toContain('实现')
     expect(text).toContain('进行中')
     expect(text).toContain('已通过')
@@ -762,5 +808,20 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(open).toHaveBeenCalledWith('thread:' + THREAD_ID)
     ;(buttons.find((b) => collectText(b).includes('Triage intake'))!.props!.onClick as () => void)()
     expect(open).toHaveBeenCalledWith('tasks')
+
+    // zh-CN stage card thread count & empty state
+    stateOverrides.length = 0
+    stateSlots.length = 0
+    queryResults.set('factoryBlueprints', { data: { ...SAMPLE_BLUEPRINTS, recentRuns: [] } })
+    const zhOverview = FactoryBlueprintView({
+      scope: 's1',
+      workspaceId: WORKSPACE_ID,
+      open,
+      openWorkers: vi.fn(),
+    })
+    const zhText = collectText(zhOverview)
+    expect(zhText).toContain('4 条线程')
+    expect(zhText).toContain('暂无线程')
+    expect(zhText).not.toContain('次运行')
   })
 })

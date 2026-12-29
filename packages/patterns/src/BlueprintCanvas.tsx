@@ -15,18 +15,7 @@ import {
 } from '@xyflow/react'
 import type { BlueprintStageCounts, FactoryWorker } from '@mikka/client'
 import { Button, DropdownMenu } from '@mikka/ui'
-import {
-  ArrowUpRight,
-  Bot,
-  Check,
-  ChevronDown,
-  Maximize2,
-  Minus,
-  Play,
-  Plus,
-  ShieldCheck,
-  Workflow,
-} from 'lucide-react'
+import { ArrowUpRight, Bot, Check, MapIcon, Maximize2, Minus, Play, Plus, ShieldCheck } from 'lucide-react'
 import {
   blueprintGateLabel,
   blueprintStageName,
@@ -105,7 +94,7 @@ function EntryNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'entry' }>
 function StageNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'stage' }>>) {
   const { t } = useTranslation('factory')
   const { stage, selected, tiles, gate, worker, usedHandles, onSelect } = data
-  const runCountLabel = t('{{count, number}} runs', { count: tiles.total })
+  const threadCountLabel = t('{{count, number}} threads', { count: tiles.total })
   const gateText = stage.gate ? blueprintGateLabel(gate, stage.gate, t) : null
   const customWorker = worker?.kind === 'custom' ? worker : null
   const inner = (
@@ -122,9 +111,9 @@ function StageNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'stage' }>
             )}
           </span>
           {selected ? (
-            <span className="shrink-0 text-xs tabular-nums text-foreground">{runCountLabel}</span>
+            <span className="shrink-0 text-xs tabular-nums text-foreground">{threadCountLabel}</span>
           ) : (
-            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{runCountLabel}</span>
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{threadCountLabel}</span>
           )}
         </span>
         {(customWorker || gateText) && (
@@ -378,11 +367,14 @@ function BlueprintCanvasInner({
           bgColor="var(--background)"
         />
         <Panel position="top-left">
-          <div data-slot="blueprint-nav-map" className="rounded-lg bg-card shadow-sm">
-            <DropdownMenu variant="outline" label={t('Navigation map')} items={navItems}>
-              <Workflow aria-hidden="true" />
-              <span>{t('Navigation map')}</span>
-              <ChevronDown aria-hidden="true" />
+          <div data-slot="blueprint-nav-map" className="flex rounded-lg border bg-card shadow-sm">
+            <DropdownMenu
+              variant="icon"
+              label={t('Navigation map')}
+              title={t('Navigation map')}
+              items={navItems}
+            >
+              <MapIcon aria-hidden="true" />
             </DropdownMenu>
           </div>
         </Panel>

@@ -349,7 +349,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-foreground">{stageTitle}</span>
                 <SegmentedControl
-                  label={t('Runs')}
+                  label={t('Threads')}
                   value={showAll ? 'all' : 'stage'}
                   onValueChange={(v) => setShowAll(v === 'all')}
                   options={[
@@ -373,18 +373,18 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
 
   return (
     <aside
-      aria-label={overviewTab === 'overview' ? t('Overview') : t('Runs')}
+      aria-label={overviewTab === 'overview' ? t('Overview') : t('Threads')}
       className="capy-scroll h-full border-l bg-sidebar p-4"
     >
       <SectionTabs
         value={overviewTab}
         onValueChange={(next) => setOverviewTab(next as 'overview' | 'runs')}
-        label={t('Overview') + ' / ' + t('Runs')}
+        label={t('Overview') + ' / ' + t('Threads')}
         items={[
           { value: 'overview', label: t('Overview'), content: <BlueprintOverviewTab p={p} /> },
           {
             value: 'runs',
-            label: t('Runs'),
+            label: t('Threads'),
             badge: p.recentRuns.length,
             content: (
               <BlueprintRunsList

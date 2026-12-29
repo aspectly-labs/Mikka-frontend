@@ -88,10 +88,10 @@ export function BlueprintDetailShell({
       <SectionTabs
         value={tab}
         onValueChange={(next) => onTabChange(next as 'config' | 'runs')}
-        label={t('Config') + ' / ' + t('Runs')}
+        label={t('Config') + ' / ' + t('Threads')}
         items={[
           { value: 'config', label: t('Config'), content: configContent },
-          { value: 'runs', label: t('Runs'), badge: runsBadge, content: runsContent },
+          { value: 'runs', label: t('Threads'), badge: runsBadge, content: runsContent },
         ]}
       />
     </aside>
@@ -137,7 +137,7 @@ export function BlueprintRunsList(p: {
   onOpenThread: OpenView
 }) {
   const { t, i18n } = useTranslation('factory')
-  if (!p.runs.length) return <p className="text-xs text-muted-foreground">{t('No executions yet')}</p>
+  if (!p.runs.length) return <p className="text-xs text-muted-foreground">{t('No threads yet')}</p>
   const fmt = new Intl.DateTimeFormat(i18n.language, {
     month: 'short',
     day: 'numeric',

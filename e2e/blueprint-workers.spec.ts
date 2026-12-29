@@ -418,7 +418,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   )
   expect(edgeBoxes.every((b) => b.w > 0 || b.h > 0)).toBe(true)
 
-  // 1-spine Start -> Work scope (4 nested stages) -> Handoff -> Completed with crisp square run tiles
+  // 1-spine Start -> Work scope (4 nested stages) -> Handoff -> Completed with crisp square thread tiles
   const entry = flow.locator('[data-slot="blueprint-entry-node"]')
   await expect(entry).toContainText('Start')
   expect(await entry.innerText()).not.toContain('Foreman')
@@ -427,6 +427,10 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(scope).toContainText('Work')
   await expect(scope).toContainText('4 nested stages')
   await expect(flow.locator('[data-slot="blueprint-terminal-node"]')).toContainText('Completed')
+  await expect(flow.locator('[data-stage-id="triage"]')).toContainText('0 threads')
+  await expect(flow.locator('[data-stage-id="spec"]')).toContainText('1 thread')
+  await expect(flow.locator('[data-stage-id="implement"]')).toContainText('4 threads')
+  await expect(flow.locator('[data-stage-id="handoff"]')).toContainText('2 threads')
   await expect(
     flow.locator('[data-stage-id="implement"] [data-slot="blueprint-run-tiles"] [data-tile-status="active"]'),
   ).toHaveCount(2)
@@ -436,6 +440,34 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
     '2 require human review',
   )
 
+  // Compact icon-only Navigation map button with generous breathing room before Start at 1440x900 & 1280x800
+  const navMapTrigger = flow.locator('[data-slot="blueprint-nav-map"] button')
+  await expect(navMapTrigger).toHaveAttribute('aria-label', 'Navigation map')
+  await expect(navMapTrigger).toHaveAttribute('title', 'Navigation map')
+  expect((await navMapTrigger.innerText()).trim()).toBe('')
+  const assertNavClearance = async () => {
+    const navBox = await navMapTrigger.boundingBox()
+    const entryBox = await entry.boundingBox()
+    expect(navBox).not.toBeNull()
+    expect(entryBox).not.toBeNull()
+    expect(navBox!.width).toBeLessThanOrEqual(48)
+    expect(entryBox!.x - (navBox!.x + navBox!.width)).toBeGreaterThanOrEqual(60)
+  }
+  await assertNavClearance()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await flow
+    .locator('[data-slot="blueprint-zoom-controls"]')
+    .getByRole('button', { name: 'Fit graph' })
+    .click()
+  await page.waitForTimeout(260)
+  await assertNavClearance()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await flow
+    .locator('[data-slot="blueprint-zoom-controls"]')
+    .getByRole('button', { name: 'Fit graph' })
+    .click()
+  await page.waitForTimeout(260)
+
   // Sidebar utility dock stays strictly on 1 single horizontal row (zero wrap)
   const dockYs = await page
     .locator('[data-slot="sidebar-utility-dock"] button')
@@ -443,13 +475,16 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(dockYs.length).toBe(7)
   expect(new Set(dockYs).size).toBe(1)
 
-  // English mode: zero CJK characters leaked inside the Blueprint view
-  expect(await view.innerText()).not.toMatch(/[\u4e00-\u9fff]/)
+  // English mode: zero CJK characters and zero user-facing run/runs copy in the Blueprint view
+  const overviewViewText = await view.innerText()
+  expect(overviewViewText).not.toMatch(/[\u4e00-\u9fff]/)
+  expect(overviewViewText).not.toMatch(/\bruns?\b/i)
 
   // Level 1 Overview: lightweight indented tree + ONLY top-level Scope-to-Scope edges (non-answer-first)
   const overview = view.locator('[data-slot="blueprint-overview"]')
   await expect(overview).toBeVisible()
   await expect(overview).toContainText('Stages')
+  await expect(view.getByRole('tab', { name: /Threads/ })).toBeVisible()
   const overviewTransitions = view.locator('[data-slot="blueprint-overview-transitions"]')
   const overviewTransText = await overviewTransitions.innerText()
   expect(overviewTransText).toContain('Start')
@@ -475,6 +510,8 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(scope).toHaveAttribute('data-selected', 'true')
   await expect(scopeDetails).toContainText('Nested stages')
   await expect(scopeDetails).toContainText('Specification approved and ready to implement')
+  await expect(scopeDetails.getByRole('tab', { name: /Threads/ })).toBeVisible()
+  expect(await scopeDetails.innerText()).not.toMatch(/\bruns?\b/i)
   await assertCleanA11y(page)
 
   // Level 3 Stage details from Scope: click Implement -> shows ← Work which navigates back to Work Scope details
@@ -488,6 +525,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(inspector).toContainText('Human gates')
   expect(await inspector.innerText()).not.toContain('Nested stages')
   expect(await inspector.innerText()).not.toMatch(/outcome=|reviewed=|needsSpec=/)
+  expect(await view.locator('[data-slot="blueprint-stage-details"]').innerText()).not.toMatch(/\bruns?\b/i)
 
   // Click ← Work returns cleanly to Level 2 Scope details, then ← Overview returns to Level 1 Overview
   await view.locator('[data-slot="blueprint-stage-details"]').getByRole('button', { name: 'Work' }).click()
@@ -496,7 +534,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(overview).toBeVisible()
 
   // Navigation map opens and jumps cleanly to top-level Handoff stage -> ← Overview returns to Overview
-  await flow.locator('[data-slot="blueprint-nav-map"] button').click()
+  await navMapTrigger.click()
   await page.getByRole('menuitem', { name: /Handoff/ }).click()
   await expect(flow.locator('[data-stage-id="handoff"]')).toHaveAttribute('data-selected', 'true')
   await view
@@ -505,17 +543,19 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
     .click()
   await expect(overview).toBeVisible()
 
-  // Click Implement on canvas -> transition jump to Review -> switch back & verify Runs tab
+  // Click Implement on canvas -> transition jump to Review -> switch back & verify Threads tab
   await flow.locator('[data-stage-id="implement"] button').click()
   await inspector.getByRole('button', { name: 'Review' }).click()
   await expect(flow.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
   await expect(inspector).toContainText('reviewer')
+  await view.getByRole('tab', { name: /Threads/ }).click()
+  await expect(view.locator('[data-slot="blueprint-stage-executions"]')).toContainText('No threads yet')
   await flow.locator('[data-stage-id="implement"] button').click()
-  await view.getByRole('tab', { name: /Runs/ }).click()
   const execs = view.locator('[data-slot="blueprint-stage-executions"]')
   await expect(execs).toContainText('Implement')
   await expect(execs).toContainText('In progress')
   await expect(execs).toContainText('Implement blueprint diagram')
+  expect(await view.innerText()).not.toMatch(/\bruns?\b/i)
 
   // Dark mode WCAG 2.2 AA check on Diagram
   await page.evaluate(() => document.documentElement.classList.add('dark'))
