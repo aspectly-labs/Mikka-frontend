@@ -218,7 +218,7 @@ test('Planning, Directory, and Settings L3 surfaces render cleanly in English wi
   await expectNoHanIn(page, '[data-slot="environment-list"]', fixtureSampleData)
 
   await page.goto('/?view=threads')
-  await expect(page.getByPlaceholder('Find threads')).toBeVisible()
+  await expect(page.getByRole('searchbox', { name: 'Search threads', exact: true })).toBeVisible()
   await expectNoHanIn(page, '[data-slot="directory"]')
 
   await page.goto('/?view=pulls')

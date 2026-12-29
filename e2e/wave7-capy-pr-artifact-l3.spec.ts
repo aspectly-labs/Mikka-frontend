@@ -542,38 +542,18 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
       return route.fulfill({ json: { kind: 'merged', mergeCommitSha: MERGE_SHA } })
     }
 
+    const merged = pullDetail.state === 'merged'
     const flowState = {
-      factoryTaskId: FACTORY_TASK_ID,
-      workspaceId: current.id,
-      threadId: THREAD_ID,
+      version: 2,
+      id: FACTORY_TASK_ID,
       issueId: TASK_ID,
-      title: 'Capy L3 PR & Artifact 详情抽屉',
-      stage: 'handoff',
-      userWorkStatus: 'needs_human',
-      outcome: 'change',
-      intent: 'code',
-      profileId: 'default',
-      revision: 1,
-      updatedAt: ISO,
-      handoff: {
-        kind: 'deliverable',
-        status: 'pending',
-        summary: 'PR #48 与产物已就绪',
-        pullRequest: {
-          url: PR_URL,
-          repo: PR_REPO,
-          number: PR_NUMBER,
-          state: pullDetail.state,
-          title: pullDetail.title,
-          additions: pullDetail.additions,
-          deletions: pullDetail.deletions,
-          changedFiles: pullDetail.changedFiles,
-          headSha: HEAD_SHA,
-          checks: { passed: 1, failed: 1, pending: 0, skipped: 0 },
-          checksUpdatedAt: ISO,
-        },
-      },
-      acceptance: null,
+      threadId: THREAD_ID,
+      botId: BOT.id,
+      revision: merged ? 2 : 1,
+      stage: merged ? 'completed' : 'handoff',
+      stages: ['triage', 'implement', 'review', 'handoff', ...(merged ? ['completed'] : [])],
+      ...(merged ? { completion: 'merged' } : { needsYou: { kind: 'pr_review', since: ISO } }),
+      workStatus: merged ? 'done' : 'needs_you',
       pullRequest: { url: PR_URL, state: pullDetail.state },
     }
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/flow') && method === 'GET') {
@@ -587,11 +567,11 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
           liveWorkspaceId: current.id,
           task: {
             ...flowState,
-            status: 'waiting',
+            status: merged ? 'passed' : 'waiting',
             createdAt: ISO,
             startedAt: ISO,
-            endedAt: null,
-            endedAtSource: null,
+            endedAt: merged ? ISO : null,
+            endedAtSource: merged ? 'merged' : null,
           },
           timeline: { attempts: [], computers: [], waits: [] },
           agents: [],
@@ -923,11 +903,14 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await artifactRows.first().click()
   const drawer = page.locator('[data-slot="artifact-detail"]')
   await expect(drawer).toBeVisible()
-  await expect(drawer.locator('[data-slot="artifact-meta"]')).toContainText('MKA-42')
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText('类型检查')
+  await expect(drawer.locator('[data-slot="work-area-viewer-header"]')).toContainText('MKA-42')
+  const version = drawer.getByRole('combobox', { name: '切换产物版本' })
+  await expect(version).toHaveText('v2（最新）')
+  await expect(page.getByText('服务版本不匹配，请刷新页面')).toHaveCount(0)
 
   // Switch version Picker to v1 -> read-only historical view with "切换至最新版编辑"
-  await drawer.getByRole('combobox', { name: '切换产物版本' }).click()
+  await version.click()
   await page.getByRole('option', { name: /v1/ }).click()
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText('初始草稿内容')
   await expect(button(page, '切换至最新版编辑')).toBeVisible()
@@ -944,7 +927,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await expect(drawer.getByRole('alert')).toBeVisible()
   await expect(button(page, '保存新版本')).toBeDisabled()
   await button(page, '加载最新版本').click()
-  await expect(drawer.locator('[data-slot="artifact-meta"]')).toContainText('v3')
+  await expect(version).toHaveText('v3（最新）')
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText(
     '另一位协作者刚保存了 v3',
   )
@@ -952,7 +935,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await drawer.getByLabel('标题').fill('发布验收报告（终版）')
   await drawer.getByLabel('Markdown 内容').fill('# 发布验收报告 v4\n\n全部盲审通过。')
   await button(page, '保存新版本').click()
-  await expect(drawer.locator('[data-slot="artifact-meta"]')).toContainText('v4')
+  await expect(version).toHaveText('v4（最新）')
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText('全部盲审通过')
 
   // Create one-time share token & revoke via 2-step alertdialog confirmation modal
