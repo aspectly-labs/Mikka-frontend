@@ -134,11 +134,13 @@ async function mockWave3Workspace(
     failFirstSpecApprove?: boolean
     machineScenario?: MachineScenario
     botFlow?: Record<string, unknown>
+    botSources?: Record<string, unknown>
     botItems?: {
       position: number
       from: 'person' | 'coordinator'
       text: string
       tools: string[]
+      threads?: string[]
       createdAt: string
     }[]
     threadStatus?: string
@@ -636,6 +638,9 @@ async function mockWave3Workspace(
       })
     }
 
+    if (action === 'agents.findThreadIssue' && args[0] === RUN_ID && options?.botSources?.[RUN_ID]) {
+      return route.fulfill({ json: { version: 1, ok: true, result: { threadId: THREAD_ID } } })
+    }
     if (action === 'agents.findThreadIssue' || action === 'task-domain.getTaskPresentations') {
       unexpectedLookups.push(action)
       return route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } })
@@ -803,7 +808,7 @@ async function mockWave3Workspace(
           working: options?.botFlow?.workStatus === 'working',
           enabled: true,
           error: null,
-          sources: {},
+          sources: options?.botSources ?? {},
           artifacts: {},
         },
       },
@@ -1937,7 +1942,7 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
   errors.assertClean()
 })
 
-test('Bot Chat renders compact Dispatched Thread card with thread jump and tasks fallback while suppressing Q&A turns', async ({
+test('Bot Chat opens authorized dispatches after a reply and suppresses unlinked Q&A turns', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -1975,23 +1980,31 @@ test('Bot Chat renders compact Dispatched Thread card with thread jump and tasks
   await card.getByRole('button', { name: '打开线程', exact: true }).click()
   await expect(page).toHaveURL(new RegExp('view=thread%3A' + THREAD_ID))
 
-  // Task-only flow without issueTitle falls back to 工作线程 and View details navigates to tasks
+  // The coordinator's own reply is complete, the two dispatched threads are not.
   await page.context().unroute('**/mikka/api/**')
   await mockWave3Workspace(page, {
-    botFlow: {
-      stage: 'spec',
-      stages: ['triage', 'spec'],
-      workStatus: 'needs_you',
-      needsYou: { kind: 'spec_review', since: ISO },
-      taskId: FACTORY_TASK_ID,
+    botFlow: replied,
+    botItems: [
+      {
+        position: 1,
+        from: 'coordinator',
+        text: '两个线程已启动。',
+        tools: ['dispatch_run'],
+        threads: [RUN_ID, QA_RUN_ID, RUN_ID],
+        createdAt: ISO,
+      },
+    ],
+    botSources: {
+      [RUN_ID]: { kind: 'run', name: '生成变更', status: 'running', harness: 'codex' },
+      [QA_RUN_ID]: { kind: 'run', name: '审阅变更', status: 'waiting_input', harness: 'claude_code' },
     },
   })
   await page.goto('/?view=home')
-  await expect(card).toContainText('工作线程')
-  await expect(card).not.toContainText('工作项')
-  await expect(card.locator('[data-slot="bot-dispatched-status"]')).toContainText('方案待审')
-  await card.getByRole('button', { name: '查看详情', exact: true }).click()
-  await expect(page).toHaveURL(/view=tasks/)
+  await expect(card).toHaveCount(2)
+  await expect(card.first()).toContainText('进行中')
+  await expect(card.last().locator('[data-provider="claude_code"]')).toBeVisible()
+  await card.first().getByRole('button', { name: '打开线程', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp('view=thread%3A' + THREAD_ID))
 
   // Pure Q&A Bot reply suppresses Dispatched Thread card completely
   await page.context().unroute('**/mikka/api/**')

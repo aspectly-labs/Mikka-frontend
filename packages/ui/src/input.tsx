@@ -16,6 +16,7 @@ export function Input({
   | 'autoFocus'
   | 'readOnly'
   | 'onFocus'
+  | 'onKeyDown'
   | 'checked'
   | 'required'
   | 'maxLength'

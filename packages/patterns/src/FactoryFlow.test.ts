@@ -53,7 +53,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   }
 })
 
-import { ThreadHeader, useThreadFactory } from './FactoryFlow'
+import { ThreadHeader, useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
 import {
   factoryCompletionLabel,
@@ -80,7 +80,7 @@ import {
   workerStatusLabel,
 } from './FactoryProjection'
 import { InboxKindGlyph } from './InboxDetailViews'
-import { buildThreadSteps, ProgressRing } from './InboxThreadPanel'
+import { buildThreadSteps } from './InboxThreadPanel'
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -495,6 +495,42 @@ describe('ThreadHeader rendering & useThreadFactory', () => {
     expect(
       noPrElements.find((el) => el.props?.['data-slot'] === 'thread-header')?.props?.['data-outcome'],
     ).toBe('answer')
+  })
+
+  it('does not show another thread, task, issue or revision while queries change', () => {
+    const flow = makeServerFlow({ threadId: crypto.randomUUID(), botId: crypto.randomUUID() })
+    const thread = {
+      ...owningThread(flow),
+      id: crypto.randomUUID(),
+      latestRunId: crypto.randomUUID(),
+      prompt: 'Question',
+      status: 'running',
+      stopping: false,
+      replyAvailable: true,
+      detail: { name: 'Thread' },
+    }
+    try {
+      for (const key of ['threadId', 'id', 'issueId'] as const) {
+        const stale = { ...flow, [key]: crypto.randomUUID() }
+        queryOverride.current = { data: stale, error: null, refetch: vi.fn() }
+        expect(useThreadFactory('scope', thread, 'screen').serverFlow).toBeNull()
+      }
+      for (const task of [
+        { ...flow, id: crypto.randomUUID() },
+        { ...flow, issueId: null },
+        { ...flow, threadId: crypto.randomUUID() },
+        { ...flow, botId: crypto.randomUUID() },
+        { ...flow, revision: flow.revision - 1 },
+      ]) {
+        queryOverride.current = { data: { task }, error: null, refetch: vi.fn() }
+        expect(useFactoryActivity('scope', flow).data).toBeNull()
+      }
+      queryOverride.current = { data: { task: flow }, error: null, refetch: vi.fn() }
+      expect(useFactoryActivity('scope', null).data).toBeNull()
+      expect(useFactoryActivity('scope', flow).data?.task).toBe(flow)
+    } finally {
+      queryOverride.current = null
+    }
   })
 
   it('useThreadFactory keeps HTTP 404 clean (null, no error) and surfaces 500/401 via flowError with working refetchFlow', async () => {
@@ -1304,15 +1340,15 @@ describe('projectBotDispatchedWork', () => {
   it('suppresses card for pure Q&A answered turns without dispatched thread identity', async () => {
     await i18n.changeLanguage('en')
     const qa = { ...baseChat(), factoryFlow: answered }
-    expect(projectBotDispatchedWork(qa)).toBeNull()
-    expect(projectBotDispatchedWork(baseChat())).toBeNull()
+    expect(projectBotDispatchedWork(qa)).toEqual([])
+    expect(projectBotDispatchedWork(baseChat())).toEqual([])
   })
 
   it('projects thread jump card when factoryFlow carries threadId and issueTitle', async () => {
     await i18n.changeLanguage('en')
     const threadId = crypto.randomUUID()
     const taskId = crypto.randomUUID()
-    const card = projectBotDispatchedWork({
+    const [card] = projectBotDispatchedWork({
       ...baseChat(),
       factoryFlow: {
         stage: 'implement',
@@ -1331,44 +1367,22 @@ describe('projectBotDispatchedWork', () => {
     })
   })
 
-  it('falls back to tasks jump when only taskId is present and resolves current-turn authorized run sources while ignoring revoked null entries', async () => {
+  it('only exposes authorized jumps and tracks each dispatched thread independently of the Bot reply', async () => {
     await i18n.changeLanguage('en')
-    const taskId = crypto.randomUUID()
-    const tasksOnly = projectBotDispatchedWork({
-      ...baseChat(),
-      factoryFlow: {
-        stage: 'spec',
-        stages: ['triage', 'spec'],
-        workStatus: 'needs_you',
-        needsYou: { kind: 'spec_review', since: '2026-12-28T10:00:00Z' },
-        taskId,
-      },
-    })
-    expect(tasksOnly).toMatchObject({
-      title: 'Work thread',
-      statusLabel: 'Review plan',
-      statusTone: 'attention',
-      target: { kind: 'tasks' },
-    })
-    expect(tasksOnly?.title).not.toMatch(/Work item|\bRuns?\b/i)
-
-    await i18n.changeLanguage('zh-CN')
-    const tasksOnlyZh = projectBotDispatchedWork({
-      ...baseChat(),
-      factoryFlow: {
-        stage: 'spec',
-        stages: ['triage', 'spec'],
-        workStatus: 'needs_you',
-        needsYou: { kind: 'spec_review', since: '2026-12-28T10:00:00Z' },
-        taskId,
-      },
-    })
-    expect(tasksOnlyZh?.title).toBe('工作线程')
-    expect(tasksOnlyZh?.title).not.toContain('工作项')
-    await i18n.changeLanguage('en')
-
+    expect(
+      projectBotDispatchedWork({
+        ...baseChat(),
+        factoryFlow: {
+          stage: 'spec',
+          stages: ['triage', 'spec'],
+          workStatus: 'needs_you',
+          taskId: crypto.randomUUID(),
+        },
+      }),
+    ).toEqual([])
     const runId = crypto.randomUUID()
     const revokedId = crypto.randomUUID()
+    const second = crypto.randomUUID()
     const fromRunSource = projectBotDispatchedWork({
       ...baseChat(),
       items: [
@@ -1377,24 +1391,26 @@ describe('projectBotDispatchedWork', () => {
           from: 'coordinator',
           text: 'Dispatched thread',
           tools: ['dispatch_run'],
-          threads: [revokedId, runId],
+          threads: [revokedId, runId, second, runId],
           createdAt: '2026-12-28T10:00:00Z',
         },
       ],
       sources: {
         [revokedId]: null,
-        [runId]: { kind: 'run', name: 'Ship sub-worker pane' },
+        [runId]: { kind: 'run', name: 'Ship sub-worker pane', status: 'running', harness: 'codex' },
+        [second]: { kind: 'run', name: 'Review the plan', status: 'waiting_input' },
       },
-      factoryFlow: {
-        stage: 'implement',
-        stages: ['triage', 'implement'],
-        workStatus: 'working',
+      factoryFlow: answered,
+    })
+    expect(fromRunSource).toMatchObject([
+      {
+        title: 'Ship sub-worker pane',
+        target: { kind: 'run', runId },
+        statusTone: 'working',
+        harness: 'codex',
       },
-    })
-    expect(fromRunSource).toMatchObject({
-      title: 'Ship sub-worker pane',
-      target: { kind: 'run', runId },
-    })
+      { title: 'Review the plan', target: { kind: 'run', runId: second }, statusTone: 'attention' },
+    ])
 
     const revokedOnly = projectBotDispatchedWork({
       ...baseChat(),
@@ -1415,7 +1431,7 @@ describe('projectBotDispatchedWork', () => {
         workStatus: 'working',
       },
     })
-    expect(revokedOnly).toBeNull()
+    expect(revokedOnly).toEqual([])
   })
 
   it('never leaks an older turn dispatch or issue citation into a newer pure Q&A turn (working or cancelled)', async () => {
@@ -1459,14 +1475,14 @@ describe('projectBotDispatchedWork', () => {
         ...priorHistoryChat,
         factoryFlow: { stage: 'triage', stages: ['triage'], workStatus: 'working' },
       }),
-    ).toBeNull()
+    ).toEqual([])
 
     expect(
       projectBotDispatchedWork({
         ...priorHistoryChat,
         factoryFlow: { stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' },
       }),
-    ).toBeNull()
+    ).toEqual([])
   })
 })
 
@@ -1513,7 +1529,7 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
     expect(foundIcons).toContain(Search)
   })
 
-  it('formats long relative time, short dates, review changes/checks facts, answer submissions, middle truncation, CSV preview, ProgressRing, and InboxKindGlyph', async () => {
+  it('formats long relative time, short dates, review changes/checks facts, answer submissions, middle truncation, CSV preview and InboxKindGlyph', async () => {
     const base = Date.parse('2026-12-28T12:00:00Z')
     await i18n.changeLanguage('en')
     expect(formatLongRelativeInboxTime('2026-12-28T11:59:50Z', 'en', base)).toBe('Just now')
@@ -1539,10 +1555,6 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
       ['Kafka, prod', '20000'],
       ['SQS', '5000'],
     ])
-
-    const ring = ProgressRing({ value: 0.5 }) as ElementNode
-    expect(ring.type).toBe('svg')
-    expect(ring.props?.viewBox).toBe('0 0 14 14')
 
     const { Check, Split } = await import('lucide-react')
     const qGlyph = InboxKindGlyph({ kind: 'question' }) as ElementNode
@@ -1670,7 +1682,7 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
         thread: {
           id: runId,
           threadId,
-          issueId: null,
+          issueId: activity.task.issueId,
           factoryTaskId: flowTaskId,
           latestRunId: runId,
           prompt: 'Fix reconnect listener',
@@ -1713,7 +1725,7 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
     expect(paneIcons).not.toContain(CircleAlert)
   })
 
-  it('projects upcoming Warp Factory delivery stages as "later" in buildThreadSteps without fabricating stages on Q&A or terminal flows', async () => {
+  it('shows only visited stages and distinguishes waiting from a finished step or a repair', async () => {
     await i18n.changeLanguage('en')
     const baseItem: import('@mikka/client').InboxItem = {
       id: crypto.randomUUID(),
@@ -1737,7 +1749,6 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
       { stage: 'triage', label: 'Triage', state: 'done' },
       { stage: 'spec', label: 'Plan', state: 'done' },
       { stage: 'implement', label: 'Implement', state: 'attention' },
-      { stage: 'review', label: 'Review', state: 'later' },
     ])
 
     const withTrailingFlow = makeServerFlow({
@@ -1746,7 +1757,27 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
       workStatus: 'needs_you',
       needsYou: { kind: 'question', since: '2026-12-28T10:00:00Z' },
     })
-    expect(buildThreadSteps(baseItem, 'open', withTrailingFlow)).toEqual(stepsFromVisited)
+    expect(buildThreadSteps(baseItem, 'open', withTrailingFlow)).toEqual([
+      ...stepsFromVisited.slice(0, 2),
+      { stage: 'review', label: 'Review', state: 'done' },
+      stepsFromVisited[2],
+    ])
+    expect(resolveStageState('implement', { stage: 'implement', working: false })).toBe('waiting')
+    expect(
+      buildThreadSteps(
+        {
+          ...baseItem,
+          completion: {
+            id: crypto.randomUUID(),
+            action: 'approved',
+            runId: null,
+            at: '2026-12-28T10:00:00Z',
+          },
+        },
+        'done',
+        visitedOnlyFlow,
+      ),
+    ).toEqual([])
 
     const qaAnswered = makeServerFlow(answered)
     expect(buildThreadSteps(baseItem, 'done', qaAnswered)).toEqual([

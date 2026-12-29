@@ -1,7 +1,6 @@
 import { Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
-import { api, type Detail } from '@mikka/client'
+import type { Detail } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
 import {
   CircleAlert,
@@ -14,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { Notice } from './controls'
-import { useThreadFactory } from './FactoryFlow'
+import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { WorkerRoleBadge } from './WorkerTimeline'
 import {
   formatInboxTime,
@@ -328,26 +327,13 @@ export function WorkerStepPane({
 }) {
   const { t, i18n } = useTranslation(['factory', 'shell'])
   const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
-  const { factoryTaskId, serverFlow, flowError, refetchFlow } = useThreadFactory(
-    scope,
-    history.thread,
-    'inspector',
-  )
-  const activityQuery = useQuery({
-    queryKey: [scope, 'factoryActivity', factoryTaskId],
-    queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
-    enabled: !!serverFlow && !!factoryTaskId,
-    retry: false,
-  })
+  const { serverFlow, flowError, refetchFlow } = useThreadFactory(scope, history.thread, 'inspector')
+  const activityQuery = useFactoryActivity(scope, serverFlow)
   const language = i18n.language
   const step = useMemo(() => {
     void language
-    return projectWorkerStepDetail(
-      serverFlow && !activityQuery.error ? activityQuery.data : null,
-      stepId,
-      history,
-    )
-  }, [serverFlow, activityQuery.error, activityQuery.data, stepId, history, language])
+    return projectWorkerStepDetail(activityQuery.data, stepId, history)
+  }, [activityQuery.data, stepId, history, language])
 
   return (
     <section

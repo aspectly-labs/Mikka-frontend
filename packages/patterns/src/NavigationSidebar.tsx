@@ -57,8 +57,9 @@ export function NavigationSidebar({
         }
       : undefined
   const count = useQuery({
-    queryKey: [scope, 'inbox', 'count'],
-    queryFn: ({ signal }) => api.inboxCount(account.workspace.id, signal),
+    queryKey: [scope, 'inbox', 'count', botId],
+    queryFn: ({ signal }) => api.inboxCount(account.workspace.id, signal, botId),
+    enabled: !ctrl.factoryResolving,
   })
   const { query: directory, rows: threads } = useDirectory(scope, filters, !ctrl.factoryResolving)
   const visibleThreads =

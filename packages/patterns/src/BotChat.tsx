@@ -20,6 +20,7 @@ import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
 import { projectBotDispatchedWork, type BotDispatchedWork } from './FactoryProjection'
+import { AgentBrandMark, harnessBrand } from './ProviderMark'
 import { SemanticPill } from './PlanningBadges'
 import { Icon, Notice, useIntentKey, type OpenView } from './controls'
 
@@ -276,12 +277,11 @@ function DispatchedWorkCard({ work, open }: { work: BotDispatchedWork; open?: Op
   const { t } = useTranslation('factory')
   const jump = useMutation({
     mutationFn: ({ nav, target }: { nav: OpenView; target: BotDispatchedWork['target'] }) => {
-      if (target.kind === 'tasks') return nav('tasks')
       if (target.kind === 'thread') return nav({ threadId: target.threadId })
       return nav({ runId: target.runId })
     },
   })
-  const actionLabel = work.target.kind === 'tasks' ? t('View details') : t('Open thread')
+  const actionLabel = t('Open thread')
   return (
     <div className="flex flex-col gap-1 px-4 pt-2">
       <section
@@ -290,6 +290,7 @@ function DispatchedWorkCard({ work, open }: { work: BotDispatchedWork; open?: Op
         className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs"
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          {work.harness && <AgentBrandMark brand={harnessBrand(work.harness)} />}
           <span className="font-medium text-foreground wrap-anywhere">{work.title}</span>
           <SemanticPill slot="bot-dispatched-status" label={work.statusLabel} tone={work.statusTone} />
         </div>
@@ -370,14 +371,7 @@ export function BotChat({
   const visible = pending && pendingTurn(chat.items, pending.id, reply)
   const working = turn.isPending || chat.working || retry.isPending
   const empty = !chat.items.length && !working && !chat.error
-  const showFlow = Boolean(chat.factoryFlow && !visible?.showPerson && !retry.isPending)
-  const dispatched = showFlow ? projectBotDispatchedWork(chat) : null
-  const dispatchedKey =
-    dispatched?.target.kind === 'thread'
-      ? dispatched.target.threadId
-      : dispatched?.target.kind === 'run'
-        ? dispatched.target.runId
-        : 'tasks'
+  const dispatched = visible?.showPerson || retry.isPending ? [] : projectBotDispatchedWork(chat)
   return (
     <div className="flex flex-col min-h-0 flex-1">
       {header}
@@ -390,7 +384,13 @@ export function BotChat({
             onOpenInbox={() => void open('inbox')}
           />
         )}
-        {dispatched && <DispatchedWorkCard key={dispatchedKey} work={dispatched} open={open} />}
+        {dispatched.map((work) => (
+          <DispatchedWorkCard
+            key={work.target.kind === 'thread' ? work.target.threadId : work.target.runId}
+            work={work}
+            open={open}
+          />
+        ))}
         {!empty && renderBotMessageLog(t, scroll, queries, bot.name, chat, visible, pending, working, pin)}
         {!pinned && (
           <div className="mx-auto">

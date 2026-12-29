@@ -217,7 +217,7 @@ function useWorkspaceActions(
   setDrafts: SetDrafts,
   close: () => void,
   setSettingsNavSeq: React.Dispatch<React.SetStateAction<number>>,
-  defaultEnvironmentId?: string,
+  factory?: Bot,
 ) {
   const navigate = useNavigate()
   const router = useRouter()
@@ -237,14 +237,22 @@ function useWorkspaceActions(
   const edit = createDraftEditor(setDrafts)
   const createThread = (environmentId?: string) => {
     const view = 'new:' + crypto.randomUUID()
-    const targetEnv = environmentId ?? defaultEnvironmentId
-    if (targetEnv) edit(view)({ environmentId: targetEnv })
+    const targetEnv = environmentId ?? factory?.environmentId ?? undefined
+    edit(view)({
+      environmentId: targetEnv,
+      factoryId: targetEnv === (factory?.environmentId ?? undefined) ? (factory?.id ?? null) : null,
+    })
     void select(view)
   }
   const duplicateTab = () => {
     const view = 'new:' + crypto.randomUUID()
     if ((active === 'new' || active.startsWith('new:')) && drafts[active])
-      edit(view)({ ...drafts[active], submissionId: undefined })
+      edit(view)({
+        ...drafts[active],
+        submissionId: undefined,
+        pendingStart: undefined,
+        createdThreadId: undefined,
+      })
     void select(view)
   }
   const openSettingsTarget = (section: string) => {
@@ -301,9 +309,17 @@ function createFactoryNavHandlers({
     setActiveFactoryId(botId)
     if (
       !hasNewDraft &&
-      (drafts.new?.environmentId || drafts.new?.repositoryKey || drafts.new?.createdThreadId)
+      (drafts.new?.factoryId !== undefined ||
+        drafts.new?.environmentId ||
+        drafts.new?.repositoryKey ||
+        drafts.new?.createdThreadId)
     )
-      actions.edit('new')({ environmentId: undefined, repositoryKey: undefined, createdThreadId: undefined })
+      actions.edit('new')({
+        factoryId: undefined,
+        environmentId: undefined,
+        repositoryKey: undefined,
+        createdThreadId: undefined,
+      })
     void actions.select('bot:' + botId)
   }
   const openThreadsSearch = () => {
@@ -341,12 +357,14 @@ export function useWorkspaceController({
 
   const logoutForm = useRef<HTMLFormElement>(null)
   const session = useWorkspaceSession(client, { close, logoutForm })
-  const factoryEnvId =
-    factory.activeFactoryBot?.environmentId &&
-    data.envs.some((env) => env.id === factory.activeFactoryBot?.environmentId)
-      ? factory.activeFactoryBot.environmentId
-      : undefined
-  const actions = useWorkspaceActions(tabState, drafts, setDrafts, close, setSettingsNavSeq, factoryEnvId)
+  const actions = useWorkspaceActions(
+    tabState,
+    drafts,
+    setDrafts,
+    close,
+    setSettingsNavSeq,
+    factory.activeFactoryBot,
+  )
   const factoryNav = createFactoryNavHandlers({
     drafts,
     actions,

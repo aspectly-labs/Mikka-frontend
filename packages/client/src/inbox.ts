@@ -67,10 +67,19 @@ export type InboxCommand = Pick<InboxItem, 'type' | 'id'> &
   )
 
 export const inboxApi = {
-  inboxCount: (workspaceId: string, signal?: AbortSignal) =>
-    rest(counts, 'inbox?' + new URLSearchParams({ workspaceId, count: '1' }), { signal }),
-  inbox: (workspaceId: string, tab: InboxTab, cursor: string | null, signal?: AbortSignal) => {
+  inboxCount: (workspaceId: string, signal?: AbortSignal, botId?: string) =>
+    rest(counts, 'inbox?' + new URLSearchParams({ workspaceId, count: '1', ...(botId ? { botId } : {}) }), {
+      signal,
+    }),
+  inbox: (
+    workspaceId: string,
+    tab: InboxTab,
+    cursor: string | null,
+    signal?: AbortSignal,
+    botId?: string,
+  ) => {
     const query = new URLSearchParams({ workspaceId, tab })
+    if (botId) query.set('botId', botId)
     if (cursor) query.set('cursor', cursor)
     return rest(page, 'inbox?' + query, { signal })
   },

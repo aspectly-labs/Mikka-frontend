@@ -2,8 +2,10 @@ import { useTranslation } from 'react-i18next'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
-import type { Detail, FactoryPublicStage as FactoryStage } from '@mikka/client'
-import { Check, ChevronRight, CircleAlert, ExternalLink, LoaderCircle, X } from 'lucide-react'
+import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage } from '@mikka/client'
+import { WorkerMark } from './WorkerMark'
+import { AgentBrandMark } from './ProviderMark'
+import { Check, ChevronRight, CircleAlert, Clock, ExternalLink, X } from 'lucide-react'
 import {
   factoryStageLabel,
   projectWarpFactory,
@@ -11,13 +13,9 @@ import {
   type FactoryStageState,
 } from './FactoryProjection'
 
-function StageIcon({ state }: { state: FactoryStageState }) {
-  if (state === 'active')
-    return (
-      <span className="inline-flex animate-spin">
-        <LoaderCircle aria-hidden="true" />
-      </span>
-    )
+function StageIcon({ state, stage }: { state: FactoryStageState; stage: FactoryStage }) {
+  if (state === 'active' && stage !== 'handoff') return <WorkerMark role={stage} working />
+  if (state === 'waiting' || state === 'active') return <Clock aria-hidden="true" />
   if (state === 'attention') return <CircleAlert aria-hidden="true" />
   if (state === 'cancelled') return <X aria-hidden="true" />
   return <Check aria-hidden="true" />
@@ -36,7 +34,7 @@ export function StagePill({
 }) {
   const body = (
     <>
-      <StageIcon state={state} />
+      <StageIcon state={state} stage={stage} />
       {factoryStageLabel(stage)}
     </>
   )
@@ -67,7 +65,15 @@ export function useThreadFactory(
     enabled: mode === 'screen' && !!thread?.ownedByCurrentUser && !!factoryTaskId,
     retry: false,
   })
-  const serverFlow = factoryTaskId && thread.ownedByCurrentUser && !task.error ? task.data : null
+  const result = factoryTaskId && thread.ownedByCurrentUser && !task.error ? task.data : null
+  const serverFlow =
+    result &&
+    thread &&
+    result.id === thread.factoryTaskId &&
+    result.issueId === thread.issueId &&
+    (!result.threadId || result.threadId === thread.threadId)
+      ? result
+      : null
   const flowError = factoryTaskId && thread.ownedByCurrentUser ? task.error : null
   return {
     issueId: thread?.issueId,
@@ -76,6 +82,34 @@ export function useThreadFactory(
     flowError,
     refetchFlow: () => void task.refetch(),
     flow: projectWarpFactory(factoryTaskId ? serverFlow : (thread?.factoryFlow ?? null)),
+  }
+}
+
+// Keep every consumer on the same snapshot, including when the inspector
+// is mounted during a thread switch or a new task revision.
+export function useFactoryActivity(scope: string, flow: FactoryFlowData | null) {
+  const query = useQuery({
+    queryKey: [scope, 'factoryActivity', flow?.id, flow?.revision],
+    queryFn: ({ signal }) => api.factoryActivity(flow!.id, signal),
+    enabled: !!flow,
+    retry: false,
+  })
+  const task = query.data?.task
+  const matches =
+    flow &&
+    task &&
+    !query.error &&
+    task.id === flow.id &&
+    task.issueId === flow.issueId &&
+    task.revision === flow.revision &&
+    (!task.threadId || !flow.threadId || task.threadId === flow.threadId) &&
+    (!task.botId || !flow.botId || task.botId === flow.botId)
+  return {
+    data: matches ? query.data : null,
+    error: query.error,
+    refetch: query.refetch,
+    isLoading: query.isLoading,
+    isPending: query.isPending,
   }
 }
 
@@ -132,6 +166,7 @@ export function ThreadHeader({
             data-variant="outline"
             className="btn thread-header-pr shrink-0 text-xs"
           >
+            <AgentBrandMark brand="github" />
             <span>{t('Review PR')}</span>
             <ExternalLink aria-hidden="true" />
           </a>

@@ -157,16 +157,17 @@ function useInboxData(
   tab: MasterTab,
   kindFilter: InboxAttentionFilter,
   selectedKey: string | null,
+  botId?: string,
 ) {
   const apiTab: InboxTab = tab === 'done' ? 'done' : kindFilter === 'snoozed' ? 'snoozed' : 'pending'
   const countQuery = useQuery({
-    queryKey: [scope, 'inbox', 'count'],
-    queryFn: ({ signal }) => api.inboxCount(workspace, signal),
+    queryKey: [scope, 'inbox', 'count', botId],
+    queryFn: ({ signal }) => api.inboxCount(workspace, signal, botId),
   })
   const list = useInfiniteQuery({
-    queryKey: [scope, 'inbox', apiTab],
+    queryKey: [scope, 'inbox', apiTab, botId],
     initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) => api.inbox(workspace, apiTab, pageParam, signal),
+    queryFn: ({ signal, pageParam }) => api.inbox(workspace, apiTab, pageParam, signal, botId),
     getNextPageParam: (page) => page.nextCursor,
   })
   const allItems = list.error ? [] : (list.data?.pages.flatMap((page) => page.items) ?? [])
@@ -238,7 +239,7 @@ function inboxDecisionKey(
   ])
 }
 
-export function useInboxController(scope: string, workspace: string, open: OpenView) {
+export function useInboxController(scope: string, workspace: string, open: OpenView, botId?: string) {
   const narrow = useMedia('(max-width: 639px)')
   const compactPanel = useMedia('(max-width: 1023px)')
   const [tab, setTab] = useState<MasterTab>('open')
@@ -253,7 +254,7 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
   const noteContainerRef = useRef<HTMLDivElement>(null)
   const questionControlRef = useRef<QuestionKeyboardHandle | null>(null)
 
-  const data = useInboxData(scope, workspace, tab, kindFilter, selectedKey)
+  const data = useInboxData(scope, workspace, tab, kindFilter, selectedKey, botId)
   const context = useSelectedInboxContext(scope, data.selectedItem)
   const states = useTaskStates(scope, workspace, !!task)
   const decisionKey = inboxDecisionKey(data.selectedItem, context.activeQuestion)

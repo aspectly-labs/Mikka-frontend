@@ -1,4 +1,7 @@
 export const threads = {
+  'This draft’s factory changed. Choose an environment to continue.':
+    '该草稿所属的工厂已变更，请重新选择环境。',
+  'Factory · {{name}}': '工厂 · {{name}}',
   'Prioritize tasks': '梳理待办',
   'List the next steps for unfinished tasks in this workspace, in priority order.':
     '帮我梳理工作区里未完成的任务，按优先级列出下一步。',

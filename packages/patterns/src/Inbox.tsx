@@ -14,6 +14,7 @@ type Props = {
   account: Account
   open: OpenView
   suggestions: boolean
+  botId?: string
 }
 
 function InboxThreadPanelSlot({
@@ -69,8 +70,8 @@ function InboxThreadPanelSlot({
   )
 }
 
-function InboxMasterDetail({ scope, workspace, account, open }: Omit<Props, 'suggestions'>) {
-  const c = useInboxController(scope, workspace, open)
+function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Props, 'suggestions'>) {
+  const c = useInboxController(scope, workspace, open, botId)
   const { list, items, selectedItem, activeKey, openCount } = c.data
   const { flowQuery, threadQuery, questionsQuery, activeQuestion } = c.context
   const { act, error, retryError, onReviewed, onQuestionAnswered, onThreadReplied } = c.mutations
@@ -159,6 +160,8 @@ export default function Inbox(props: Props) {
   if (props.suggestions) return <InboxSuggestions scope={props.scope} />
   return (
     <InboxMasterDetail
+      key={props.botId ?? 'all'}
+      botId={props.botId}
       scope={props.scope}
       workspace={props.workspace}
       account={props.account}

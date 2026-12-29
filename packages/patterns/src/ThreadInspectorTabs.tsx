@@ -20,6 +20,7 @@ export type ThreadInspectorTabsProps = {
   history: Detail
   activeWorkAreaTab: WorkAreaTab | null
   onReturnToInspector: () => void
+  onSelectWorker?: (id: string) => void
   onOpenWorkAreaTab: (tab: WorkAreaTab) => void
   onOpenArtifact: (artifact: ArtifactListRow) => void
   onOpenFile: (file: WorkAreaFileEntry) => void
@@ -68,6 +69,7 @@ function useInspectorTabItems({
   history,
   inspectorTab,
   data,
+  onSelectWorker,
   onOpenWorkAreaTab,
   onOpenArtifact,
   onOpenFile,
@@ -77,6 +79,7 @@ function useInspectorTabItems({
   history: Detail
   inspectorTab: InspectorTabId
   data: ReturnType<typeof useThreadInspectorData>
+  onSelectWorker?: (id: string) => void
   onOpenWorkAreaTab: (tab: WorkAreaTab) => void
   onOpenArtifact: (artifact: ArtifactListRow) => void
   onOpenFile: (file: WorkAreaFileEntry) => void
@@ -92,6 +95,7 @@ function useInspectorTabItems({
           scope={scope}
           threadId={threadId}
           history={history}
+          onSelectWorker={onSelectWorker}
           onOpenWorkAreaTab={onOpenWorkAreaTab}
         />
       ),
@@ -161,6 +165,7 @@ export function ThreadInspectorTabs({
   history,
   activeWorkAreaTab,
   onReturnToInspector,
+  onSelectWorker,
   onOpenWorkAreaTab,
   onOpenArtifact,
   onOpenFile,
@@ -180,6 +185,7 @@ export function ThreadInspectorTabs({
     history,
     inspectorTab,
     data,
+    onSelectWorker,
     onOpenWorkAreaTab,
     onOpenArtifact,
     onOpenFile,

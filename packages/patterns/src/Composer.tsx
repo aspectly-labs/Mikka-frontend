@@ -34,6 +34,7 @@ export type Draft = Extras & {
   text: string
   submissionId?: string
   environmentId?: string
+  factoryId?: string | null
   dispatchAgent?: NonNullable<Submission['dispatch']>['agent']
   taskDispatch?: DispatchRequest | { state: 'confirmed'; identifier: string; botId: string }
   machineId?: string

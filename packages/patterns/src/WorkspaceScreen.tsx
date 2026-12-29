@@ -84,6 +84,11 @@ export function WorkspaceScreen({
     createEnvironment: () => ctrl.setModal('environment'),
     open: ctrl.select,
   }
+  if (
+    ctrl.factoryResolving &&
+    (active === 'factory' || active === 'inbox' || active === 'new' || active.startsWith('new:'))
+  )
+    return LOADING_FALLBACK
   if (active === 'new' || active.startsWith('new:'))
     return (
       <NewThread
@@ -92,6 +97,7 @@ export function WorkspaceScreen({
         scope={scope}
         environments={ctrl.envs}
         activeFactory={ctrl.activeFactoryBot}
+        factories={ctrl.list}
         editor={editor}
       />
     )
@@ -149,11 +155,11 @@ export function WorkspaceScreen({
           workspace={ctrl.workspace}
           account={account}
           open={ctrl.select}
+          botId={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryId}
           suggestions={active === 'suggestions'}
         />
       </Suspense>
     )
-  if ((active === 'factory' || active === 'inbox') && ctrl.factoryResolving) return LOADING_FALLBACK
   if (active === 'factory')
     return (
       <Suspense fallback={LOADING_FALLBACK}>

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api, type Detail, type FactoryActivityData } from '@mikka/client'
 import { AgentLanesTrail, projectFactoryAgentsToLanes } from './AgentLanesTrail'
 import { History } from 'lucide-react'
-import { StagePill, useThreadFactory } from './FactoryFlow'
+import { StagePill, useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { Notice } from './controls'
 import { resolveStageState, stageLabels } from './FactoryProjection'
 import { InspectorPullsSection } from './InspectorPullsTab'
@@ -178,28 +178,25 @@ export function InspectorOverviewTab({
   scope,
   threadId,
   history,
+  onSelectWorker,
   onOpenWorkAreaTab,
 }: {
   scope: string
   threadId: string
   history: Detail
+  onSelectWorker?: (id: string) => void
   onOpenWorkAreaTab?: (tab: WorkAreaTab) => void
 }) {
   const { t } = useTranslation('factory')
   const owned = history.thread.ownedByCurrentUser
-  const { factoryTaskId, serverFlow, flow } = useThreadFactory(scope, history.thread, 'inspector')
+  const { serverFlow, flow } = useThreadFactory(scope, history.thread, 'inspector')
   const pulls = useQuery({
     queryKey: [scope, 'pulls', threadId],
     queryFn: ({ signal }) => api.pulls(threadId, signal),
     enabled: owned,
     refetchOnMount: false,
   })
-  const activityQuery = useQuery({
-    queryKey: [scope, 'factoryActivity', factoryTaskId],
-    queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
-    enabled: !!serverFlow,
-    retry: false,
-  })
+  const activityQuery = useFactoryActivity(scope, serverFlow)
   const toolCount = history.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
 
   return (
@@ -241,7 +238,10 @@ export function InspectorOverviewTab({
           )}
           {!activityQuery.error && activityQuery.data && (
             <>
-              <AgentLanesTrail workers={projectFactoryAgentsToLanes(activityQuery.data.agents)} />
+              <AgentLanesTrail
+                workers={projectFactoryAgentsToLanes(activityQuery.data.agents)}
+                onSelectWorker={onSelectWorker}
+              />
               <FactoryActivityTimeline activity={activityQuery.data} />
             </>
           )}

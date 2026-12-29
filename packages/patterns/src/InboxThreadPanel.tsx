@@ -11,9 +11,13 @@ import {
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Check, ExternalLink, ListChecks } from 'lucide-react'
+import { WorkerMark } from './WorkerMark'
 import { Notice } from './controls'
 import {
   factoryCompletionLabel,
+  inboxCompletionLabel,
+  type FactoryStageState,
+  type FactoryProgress,
   factoryStageLabel,
   formatShortInboxDate,
   middleTruncate,
@@ -25,68 +29,44 @@ import { ArtifactFileIcon, InlineArtifactViewer, ThreadPanelTabBar } from './Inb
 type ThreadStep = {
   stage: FactoryPublicStage
   label: string
-  state: 'done' | 'active' | 'attention' | 'later' | 'cancelled'
-}
-
-const DELIVERY_PIPELINE_STAGES: readonly FactoryPublicStage[] = ['triage', 'spec', 'implement', 'review']
-
-export function ProgressRing({ value }: { value: number }) {
-  const clamped = Math.min(1, Math.max(0, value))
-  const r = 2
-  const circumference = 2 * Math.PI * r
-  return (
-    <svg className="inbox-ring" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
-      <circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <circle
-        cx="7"
-        cy="7"
-        r={r}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={r * 2}
-        strokeDasharray={circumference * clamped + ' ' + circumference}
-        transform="rotate(-90 7 7)"
-      />
-    </svg>
-  )
+  state: FactoryStageState
 }
 
 export function buildThreadSteps(
   item: InboxItem,
   tab: 'open' | 'done',
-  flowData: FactoryFlowData | null | undefined,
+  flowData: FactoryProgress | null | undefined,
 ): ThreadStep[] {
+  // Completed inbox decisions describe the original receipt, not the current task.
+  if (item.completion) return []
   if (flowData && flowData.stages.length > 0) {
     const flow = projectWarpFactory(flowData)
-    const terminal = flow.stage === 'completed' || flow.stage === 'cancelled'
-    const activeIndex = flow.stage ? flow.stages.indexOf(flow.stage) : -1
-    const steps: ThreadStep[] = flow.stages.map((stage, index) => ({
+    // A repair can return to an already visited stage. Put it last without
+    // inventing any future steps or reporting a percentage for a branch.
+    const visited = new Set(flow.stages)
+    if (flow.stage) {
+      visited.delete(flow.stage)
+      visited.add(flow.stage)
+    }
+    return Array.from(visited, (stage) => ({
       stage,
       label: factoryStageLabel(stage),
-      state:
-        !terminal && activeIndex >= 0 && index > activeIndex && stage !== 'cancelled'
-          ? 'later'
-          : resolveStageState(stage, flow),
+      state: resolveStageState(stage, flow),
     }))
-    if (!terminal && flow.outcome === 'delivery' && flow.stage) {
-      const pipelineIndex = DELIVERY_PIPELINE_STAGES.indexOf(flow.stage)
-      if (pipelineIndex >= 0) {
-        const seen = new Set(flow.stages)
-        for (const nextStage of DELIVERY_PIPELINE_STAGES.slice(pipelineIndex + 1)) {
-          if (!seen.has(nextStage)) {
-            steps.push({ stage: nextStage, label: factoryStageLabel(nextStage), state: 'later' })
-          }
-        }
-      }
-    }
-    return steps
   }
   if (item.factoryStage) {
     return [
       {
         stage: item.factoryStage,
         label: factoryStageLabel(item.factoryStage),
-        state: tab === 'done' ? 'done' : 'attention',
+        state:
+          tab === 'done'
+            ? 'done'
+            : item.workStatus === 'working'
+              ? 'active'
+              : item.workStatus === 'waiting'
+                ? 'waiting'
+                : 'attention',
       },
     ]
   }
@@ -97,15 +77,11 @@ function ThreadProperties({
   item,
   isDone,
   statusLabel,
-  doneSteps,
-  totalSteps,
   startedAt,
 }: {
   item: InboxItem
   isDone: boolean
   statusLabel: string
-  doneSteps: number
-  totalSteps: number
   startedAt?: string
 }) {
   const { t, i18n } = useTranslation('factory')
@@ -114,32 +90,23 @@ function ThreadProperties({
       <div>
         <dt>{t('Status')}</dt>
         <dd>
-          {isDone ? (
-            <Check aria-hidden="true" />
-          ) : (
-            <ProgressRing value={totalSteps ? doneSteps / totalSteps : 0} />
-          )}
+          {isDone && <Check aria-hidden="true" />}
           <span className="truncate">{statusLabel}</span>
-          {totalSteps > 0 && (
-            <span className="shrink-0 tabular-nums text-muted-foreground">
-              {doneSteps}/{totalSteps}
-            </span>
-          )}
         </dd>
       </div>
       {item.source && (
         <div>
-          <dt>{t('Factory')}</dt>
+          <dt>{t('Source')}</dt>
           <dd>
             <span className="truncate" dir="auto" title={item.source}>
-              {item.source}
+              {item.source === 'agent' ? t('Agent') : item.source}
             </span>
           </dd>
         </div>
       )}
       {startedAt && (
         <div>
-          <dt>{t('Started')}</dt>
+          <dt>{item.completion ? t('Action time') : t('Started')}</dt>
           <dd>
             <span className="truncate tabular-nums">{formatShortInboxDate(startedAt, i18n.language)}</span>
           </dd>
@@ -161,9 +128,13 @@ function ThreadStepsSection({ steps }: { steps: ThreadStep[] }) {
             <span className="inbox-step-mark" aria-hidden="true">
               {step.state === 'done' && <Check />}
             </span>
+            {step.stage !== 'handoff' && step.stage !== 'completed' && step.stage !== 'cancelled' && (
+              <WorkerMark role={step.stage} working={step.state === 'active'} />
+            )}
             <span className="inbox-step-label" dir="auto" title={step.label}>
               {step.label}
             </span>
+            {step.state === 'waiting' && <span className="inbox-step-note">{t('Waiting')}</span>}
             {step.state === 'attention' && <span className="inbox-step-note">{t('Needs you')}</span>}
           </li>
         ))}
@@ -222,19 +193,31 @@ function ThreadSummaryTab(p: {
   onOpenThread: (item: InboxItem) => void
 }) {
   const { t } = useTranslation('factory')
-  const flow = projectWarpFactory(p.flowData ?? null)
-  const steps = buildThreadSteps(p.item, p.tab, p.flowData)
-  const doneSteps = steps.filter((step) => step.state === 'done').length
+  const direct =
+    p.item.type === 'conversation' && p.item.threadId === p.threadData?.thread.threadId
+      ? p.threadData?.thread.factoryFlow
+      : null
+  const current = p.item.completion ? null : (p.flowData ?? direct)
+  const flow = projectWarpFactory(current)
+  const steps = buildThreadSteps(p.item, p.tab, current)
   const isDone = p.tab === 'done' || flow.stage === 'completed'
-  const statusLabel = isDone
-    ? flow.completion
+  const statusLabel = p.item.completion
+    ? inboxCompletionLabel(p.item)
+    : flow.completion
       ? factoryCompletionLabel(flow.completion)
-      : t('Done')
-    : flow.needsYou || p.item.reason
-      ? t('Waiting on you')
-      : t('Running')
-  const startedAt =
-    p.threadData?.messages[0]?.at ?? p.threadData?.chunks[0]?.at ?? p.item.occurredAt ?? p.item.completion?.at
+      : isDone
+        ? t('Done')
+        : flow.stage === 'cancelled'
+          ? t('Cancelled')
+          : (flow.needsYou ??
+            (p.item.workStatus === 'blocked'
+              ? t('Blocked')
+              : p.item.reason
+                ? t('Waiting on you')
+                : flow.working || p.item.workStatus === 'working'
+                  ? t('Running')
+                  : t('Waiting')))
+  const startedAt = p.item.completion?.at ?? p.threadData?.messages[0]?.at ?? p.threadData?.chunks[0]?.at
   const goal = p.threadData?.thread.prompt?.trim() || null
 
   return (
@@ -245,14 +228,7 @@ function ThreadSummaryTab(p: {
           {goal}
         </p>
       )}
-      <ThreadProperties
-        item={p.item}
-        isDone={isDone}
-        statusLabel={statusLabel}
-        doneSteps={doneSteps}
-        totalSteps={steps.length}
-        startedAt={startedAt}
-      />
+      <ThreadProperties item={p.item} isDone={isDone} statusLabel={statusLabel} startedAt={startedAt} />
       <ThreadStepsSection steps={steps} />
       <ThreadArtifactsSection
         artifacts={p.artifacts}

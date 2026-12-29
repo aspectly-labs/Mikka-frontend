@@ -1641,7 +1641,7 @@
 .inbox-step[data-state='active'] .inbox-step-mark {
   @apply border-status-working bg-status-working/15;
 }
-.inbox-step[data-state='later'] .inbox-step-label,
+.inbox-step[data-state='waiting'] .inbox-step-label,
 .inbox-step[data-state='cancelled'] .inbox-step-label {
   @apply text-muted-foreground;
 }
@@ -1696,10 +1696,6 @@
 .inbox-art-glyph svg.lucide {
   width: 0.9375rem;
   height: 0.9375rem;
-}
-.inbox-ring {
-  flex: none;
-  @apply text-muted-foreground;
 }
 .inbox-open-thread .btn {
   margin-left: -0.5rem;

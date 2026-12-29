@@ -1,29 +1,32 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, type ThreadStart } from '@mikka/client'
+import { api, type Bot, type ThreadStart } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Composer, submissionRejected, useComposerOnline, type Draft } from './Composer'
 import { useThreadPickers, type StartProps } from './NewThreadPickers'
 import { Notice } from './controls'
 
-export function NewThread(props: StartProps) {
+// Undefined follows the selected Factory until the first edit. Null is an
+// explicit environment/default selection and must survive leaving the tab.
+export function draftTarget(draft: Draft, active?: Pick<Bot, 'id' | 'environmentId'>) {
+  if (draft.pendingStart)
+    return { botId: draft.pendingStart.botId, environmentId: draft.pendingStart.environmentId ?? undefined }
+  if (draft.factoryId !== undefined)
+    return { botId: draft.factoryId ?? undefined, environmentId: draft.environmentId }
+  const environmentId = draft.environmentId ?? active?.environmentId ?? undefined
+  return {
+    botId: environmentId === (active?.environmentId ?? undefined) ? active?.id : undefined,
+    environmentId,
+  }
+}
+
+export function NewThread(props: StartProps & { factories: Bot[] }) {
   const { t } = useTranslation('threads')
   const { account, scope, editor, activeFactory, environments } = props
   const { draft, update, open } = editor
-  const factoryKey = activeFactory?.id ?? 'none'
-  const [prevFactoryKey, setPrevFactoryKey] = useState(factoryKey)
-  const [clearedForFactory, setClearedForFactory] = useState(false)
-  if (prevFactoryKey !== factoryKey) {
-    setPrevFactoryKey(factoryKey)
-    setClearedForFactory(false)
-  }
-  const factoryEnvId =
-    activeFactory?.environmentId && environments.some((env) => env.id === activeFactory.environmentId)
-      ? activeFactory.environmentId
-      : undefined
-  const effectiveEnvId =
-    draft.environmentId !== undefined ? draft.environmentId : clearedForFactory ? undefined : factoryEnvId
+  const { botId, environmentId: effectiveEnvId } = draftTarget(draft, activeFactory)
+  const factory = botId ? props.factories.find((bot) => bot.id === botId) : undefined
+  const stale = !!botId && (!factory || (factory.environmentId ?? undefined) !== effectiveEnvId)
   const effectiveEnv = environments.find((env) => env.id === effectiveEnvId)
   const effectiveRepoKey =
     draft.repositoryKey && effectiveEnv?.repositoryKeys.includes(draft.repositoryKey)
@@ -54,18 +57,31 @@ export function NewThread(props: StartProps) {
     },
   })
   function change(patch: Partial<Draft>) {
-    if ('environmentId' in patch) setClearedForFactory(patch.environmentId === undefined)
     launch.reset()
-    update({ ...patch, submissionId: undefined, createdThreadId: undefined })
+    const selecting = 'environmentId' in patch
+    const environmentId = selecting ? patch.environmentId : effectiveEnvId
+    const target = selecting
+      ? environmentId && activeFactory?.environmentId === environmentId
+        ? activeFactory.id
+        : null
+      : (botId ?? null)
+    update({
+      ...patch,
+      factoryId: target,
+      environmentId,
+      submissionId: undefined,
+      createdThreadId: undefined,
+    })
   }
   const choices = useThreadPickers({ ...props, editor: { ...editor, draft: effectiveDraft } }, locked, change)
   function start() {
-    if (client.isMutating({ mutationKey })) return
+    if (client.isMutating({ mutationKey }) || (!draft.pendingStart && (stale || !choices.ready))) return
     const input: ThreadStart = draft.pendingStart ?? {
       requestId: draft.submissionId ?? crypto.randomUUID(),
       expectedOwnerId: account.currentAccountId,
       expectedWorkspaceId: account.workspace.id,
       message: draft.text.trim(),
+      botId,
       environmentId: effectiveEnvId,
       machine: choices.deviceId
         ? { kind: 'device', deviceId: choices.deviceId, agentId: draft.agentId }
@@ -83,6 +99,13 @@ export function NewThread(props: StartProps) {
     <div className="h-full overflow-y-auto">
       <h1 className="sr-only">{t('New thread')}</h1>
       <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center gap-3 px-4 py-8 sm:px-7">
+        {(factory || stale) && (
+          <p role="status" className="truncate text-xs text-muted-foreground">
+            {stale
+              ? t('This draft’s factory changed. Choose an environment to continue.')
+              : t('Factory · {{name}}', { name: factory?.name ?? '' })}
+          </p>
+        )}
         <Composer
           online={online}
           draft={draft}
@@ -91,7 +114,7 @@ export function NewThread(props: StartProps) {
           submit={start}
           placeholder={t('Ask anything…')}
           disabled={locked}
-          sendDisabled={!choices.ready}
+          sendDisabled={!choices.ready || stale}
           context={choices.context}
           model={choices.model}
         />

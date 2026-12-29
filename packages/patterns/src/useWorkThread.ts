@@ -3,7 +3,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/
 import { api, prepend, threadMessages, type Account, type Detail, type Position } from '@mikka/client'
 import type { Draft } from './Composer'
 import { extractStandaloneDiffChunks } from './ContextPanel'
-import { useThreadFactory } from './FactoryFlow'
+import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
 import { useIntentKey } from './controls'
 
@@ -99,16 +99,8 @@ export function useWorkThread(
     'screen',
   )
   const handoff = resolveFactoryHandoff(projection.serverFlow, view?.thread)
-  const activity = useQuery({
-    queryKey: [scope, 'factoryActivity', factoryTaskId],
-    queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
-    enabled: !!projection.serverFlow && !!factoryTaskId,
-    retry: false,
-  })
-  const workerRuns = useMemo(
-    () => projectWorkerRuns(activity.error ? null : activity.data),
-    [activity.error, activity.data],
-  )
+  const activity = useFactoryActivity(scope, projection.serverFlow)
+  const workerRuns = useMemo(() => projectWorkerRuns(activity.data), [activity.data])
   const refetchActivity = () => void activity.refetch()
   async function invalidateFactory() {
     const tasks: Promise<unknown>[] = [

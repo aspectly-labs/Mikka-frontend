@@ -17,7 +17,7 @@ import { factoryStageLabel, PULL_URL_PATTERN, type WorkerRunTone } from './worke
 export * from './inboxProjection'
 export * from './workerStepProjection'
 
-export type FactoryStageState = 'done' | 'active' | 'attention' | 'cancelled'
+export type FactoryStageState = 'done' | 'active' | 'waiting' | 'attention' | 'cancelled'
 type FactoryOutcome = 'answer' | 'delivery' | 'pending' | 'unknown'
 export type FactoryProgress = NonNullable<Detail['thread']['factoryFlow']> &
   Partial<Pick<FactoryFlowData, 'review' | 'acceptance' | 'pullRequest'>>
@@ -77,7 +77,7 @@ export function resolveStageState(
   const current = stage === flow.stage
   if (current && flow.needsYou) return 'attention'
   if (current && flow.working) return 'active'
-  return 'done'
+  return current && stage !== 'completed' ? 'waiting' : 'done'
 }
 
 export const ACTIVE_THREAD_STATUSES = new Set(['running', 'queued', 'starting', 'preparing', 'finishing'])
@@ -156,6 +156,7 @@ export function currentInboxFlow(item: InboxItem, flow: FactoryFlowData | null |
     item.factoryTaskId !== flow.id ||
     item.factoryRevision !== flow.revision ||
     item.factoryStage !== flow.stage ||
+    (item.botId && flow.botId && item.botId !== flow.botId) ||
     (flow.threadId && flow.threadId !== item.threadId)
   )
     return null
@@ -262,39 +263,59 @@ export type BotDispatchedWork = {
   title: string
   statusLabel: string
   statusTone: WorkerRunTone
-  target: { kind: 'thread'; threadId: string } | { kind: 'run'; runId: string } | { kind: 'tasks' }
+  target: { kind: 'thread'; threadId: string } | { kind: 'run'; runId: string }
+  harness?: string | null
 }
 
-function findLatestTurnDispatchedRun(chat: Chat): { runId: string; title: string } | null {
-  for (let i = chat.items.length - 1; i >= 0; i--) {
-    const item = chat.items[i]
-    if (item.from === 'person') break
-    for (let j = (item.threads?.length ?? 0) - 1; j >= 0; j--) {
-      const id = item.threads![j]
-      const src = chat.sources[id] ?? chat.sources[id.toLowerCase()]
-      if (src?.kind === 'run') return { runId: id, title: src.name }
+function dispatchedStatus(
+  status?: string | null,
+  outcome?: string | null,
+): Pick<BotDispatchedWork, 'statusLabel' | 'statusTone'> {
+  const t = i18n.getFixedT(null, 'factory')
+  if (status === 'cancelled' || status === 'stopped')
+    return { statusLabel: t('Cancelled'), statusTone: 'muted' }
+  if (status === 'failed' || outcome === 'failed')
+    return { statusLabel: t('Failed'), statusTone: 'destructive' }
+  if (outcome === 'blocked') return { statusLabel: t('Blocked'), statusTone: 'attention' }
+  if (status === 'waiting_input' || outcome === 'needs_input')
+    return { statusLabel: t('Awaiting reply'), statusTone: 'attention' }
+  if (status === 'queued') return { statusLabel: t('Queued'), statusTone: 'neutral' }
+  if (status && ACTIVE_THREAD_STATUSES.has(status))
+    return { statusLabel: t('In progress'), statusTone: 'working' }
+  if (status === 'succeeded' && outcome !== 'idle')
+    return { statusLabel: t('Completed'), statusTone: 'success' }
+  if (status && WAITING_THREAD_STATUSES.has(status))
+    return { statusLabel: t('Waiting'), statusTone: 'neutral' }
+  return { statusLabel: t('Dispatched thread'), statusTone: 'neutral' }
+}
+
+export function projectBotDispatchedWork(chat: Chat): BotDispatchedWork[] {
+  // A Bot reply can finish while several of its dispatched threads continue.
+  // Use only server-identified dispatches in this turn, never prose citations.
+  const works: BotDispatchedWork[] = []
+  const ids = new Set<string>()
+  for (const item of chat.items.slice(chat.items.findLastIndex((item) => item.from === 'person') + 1)) {
+    if (item.from !== 'coordinator') continue
+    for (const id of item.threads ?? []) {
+      const runId = id.toLowerCase()
+      const src = chat.sources[id] ?? chat.sources[runId]
+      if (src?.kind !== 'run' || ids.has(runId)) continue
+      ids.add(runId)
+      works.push({
+        title: src.name.trim() || i18n.t('Work thread', { ns: 'shell' }),
+        harness: src.harness,
+        target: { kind: 'run', runId },
+        ...dispatchedStatus(src.status, src.outcome),
+      })
     }
   }
-  return null
-}
-
-export function projectBotDispatchedWork(chat: Chat): BotDispatchedWork | null {
+  if (works.length) return works
   const turn = chat.factoryFlow
-  if (!turn) return null
+  const threadId = turn?.threadId?.trim()
+  if (!turn || !threadId) return []
   const flow = projectWarpFactory(turn)
-  if (!flow.stage) return null
-  const flowThreadId = turn.threadId?.trim() || null
-  const flowTaskId = turn.taskId?.trim() || turn.issueId?.trim() || null
-  const flowTitle = turn.issueTitle?.trim() || null
-  const matchedRun = findLatestTurnDispatchedRun(chat)
-  if (flow.outcome === 'answer' && !flowThreadId && !flowTaskId && !flowTitle) return null
-  if (!flowThreadId && !flowTaskId && !flowTitle && !matchedRun) return null
-  const target: BotDispatchedWork['target'] = flowThreadId
-    ? { kind: 'thread', threadId: flowThreadId }
-    : matchedRun
-      ? { kind: 'run', runId: matchedRun.runId }
-      : { kind: 'tasks' }
-  const title = flowTitle || matchedRun?.title || i18n.t('Work thread', { ns: 'shell' })
+  if (!flow.stage) return []
+  const title = turn.issueTitle?.trim() || i18n.t('Work thread', { ns: 'shell' })
   let statusLabel: string
   let statusTone: WorkerRunTone
   if (flow.needsYou) {
@@ -313,10 +334,5 @@ export function projectBotDispatchedWork(chat: Chat): BotDispatchedWork | null {
     statusLabel = factoryStageLabel(flow.stage)
     statusTone = 'neutral'
   }
-  return {
-    title,
-    statusLabel,
-    statusTone,
-    target,
-  }
+  return [{ title, statusLabel, statusTone, target: { kind: 'thread', threadId } }]
 }

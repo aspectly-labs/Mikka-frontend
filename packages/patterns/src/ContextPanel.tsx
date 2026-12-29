@@ -142,6 +142,7 @@ export function ContextPanel({
   open,
   selectedWorkerStepId,
   onCloseWorkerStep,
+  onSelectWorker,
 }: {
   scope: string
   threadId?: string
@@ -150,6 +151,7 @@ export function ContextPanel({
   open: OpenView
   selectedWorkerStepId?: string | null
   onCloseWorkerStep?: () => void
+  onSelectWorker?: (id: string) => void
 }) {
   const { t } = useTranslation('shell')
   const env = environments.find((e) => e.id === bot?.environmentId)
@@ -230,6 +232,7 @@ export function ContextPanel({
             history={history.data}
             activeWorkAreaTab={activeWorkAreaTab}
             onReturnToInspector={() => dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })}
+            onSelectWorker={onSelectWorker}
             onOpenWorkAreaTab={openWorkAreaTab}
             onOpenArtifact={openArtifactRow}
             onOpenFile={openFileRow}

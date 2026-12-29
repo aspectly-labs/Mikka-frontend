@@ -4663,11 +4663,12 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
   expect(questionFetches).toBe(0)
 
-  // Pane 3 renders Thread goal, Steps (including upcoming 'later' stages), Artifacts chips, and inline viewers
+  // Pane 3 renders Thread goal, only visited steps, Artifacts chips, and inline viewers
   await expect(threadPane).toBeVisible()
   await expect(threadPane).toContainText('Verify deployment checklist and select rollout branch.')
   await expect(threadPane.locator('[data-slot="inbox-thread-steps"]')).toContainText('需要你')
-  await expect(threadPane.locator('[data-slot="inbox-thread-steps"] li[data-state="later"]')).toHaveCount(2)
+  await expect(threadPane.locator('[data-slot="inbox-thread-steps"] li')).toHaveCount(2)
+  await expect(threadPane.locator('[data-slot="inbox-thread-steps"] li[data-state="later"]')).toHaveCount(0)
   await threadPane.getByRole('button', { name: 'load-test-results.csv' }).click()
   const csvRegion = threadPane.locator('[data-slot="inbox-csv-preview"]')
   await expect(csvRegion).toBeVisible()

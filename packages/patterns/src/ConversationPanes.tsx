@@ -106,7 +106,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
       return
     }
     if (narrow) setMobileOpen(true)
-    if (narrow || !desktopOpen) setOpenedForStep(true)
+    if (!openInspector) setOpenedForStep(true)
   }
 
   function closeWorkerStep() {
@@ -126,6 +126,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
       open={open}
       selectedWorkerStepId={selectedWorkerStepId}
       onCloseWorkerStep={closeWorkerStep}
+      onSelectWorker={selectWorkerStep}
     />
   )
   const content = <div className="flex h-full min-h-0 flex-col">{conversation(owner)}</div>

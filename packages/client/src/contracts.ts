@@ -48,6 +48,7 @@ export type ThreadStart = {
   expectedWorkspaceId: string
   requestId: string
   message: string
+  botId?: string
   environmentId?: string | null
   machine?: { kind: 'cloud' } | { kind: 'device'; deviceId: string; agentId?: string }
   model?: { id: string; effort?: string }
@@ -82,7 +83,13 @@ const sources = z.record(
   z.uuid(),
   z.union([
     z.object({ kind: z.literal('issue'), title: z.string() }),
-    z.object({ kind: z.literal('run'), name: z.string() }),
+    z.object({
+      kind: z.literal('run'),
+      name: z.string(),
+      status: z.nullish(z.string()),
+      outcome: z.nullish(z.string()),
+      harness: z.nullish(z.string()),
+    }),
   ]),
 )
 export const chatPage = z.object({
