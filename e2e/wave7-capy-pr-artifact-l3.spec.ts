@@ -913,6 +913,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   const artifactRows = panel.locator('[data-slot="thread-artifacts-list"] button')
@@ -1001,6 +1002,7 @@ test('Wave 7 Test 2: PR Detail & Review L3 Drawer (Overview, Checks, Lifecycle, 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('button', { name: /查看 PR 详情/ }).click()
 
@@ -1085,6 +1087,7 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   // 1. Desktop 1440x900 Light: Artifact Markdown L3 Drawer (with one-time share token visible)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   await panel.locator('[data-slot="thread-artifacts-list"] button').first().click()
@@ -1173,6 +1176,7 @@ test('private artifacts use the connected server for HTML, popup and both HTML a
     calls.push(action)
   })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tab', { name: /文件/ }).click()
   const row = panel.locator('[data-slot="thread-artifacts-list"] button').nth(1)

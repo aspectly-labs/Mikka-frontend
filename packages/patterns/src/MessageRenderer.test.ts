@@ -286,15 +286,16 @@ describe('getComposerCharCount', () => {
 })
 
 describe('Live steer Composer i18n contract', () => {
-  it('exposes EN and zh-CN steer and dispatched thread copy without CJK leaks, Work item, or Run/Conversation terms', async () => {
+  it('exposes EN and zh-CN steer, split-pane, and dispatched thread copy without CJK leaks, Work item, or Run/Conversation terms', async () => {
     const keys = [
       'Follow up or steer…',
       'Steer',
-      'Back to inspector',
+      'Worker task completed',
       'Step details',
       'Dispatched thread',
       'Open thread',
       'View details',
+      'You’re all caught up',
     ] as const
     await i18n.changeLanguage('en')
     for (const key of keys) {

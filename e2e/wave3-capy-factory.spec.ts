@@ -870,6 +870,8 @@ test('an unbound Thread follows its issue’s Factory changes without a second l
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(bar).toBeVisible()
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
+  await button(page, '线程上下文').click()
   await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
   await expect(bar).toHaveAttribute('data-source', 'unavailable')
   await expect.poll(getLive).toBeDefined()
@@ -886,7 +888,7 @@ test('an unbound Thread follows its issue’s Factory changes without a second l
 test('revoking task access clears the directory entry and tab title until access returns', async ({
   page,
 }) => {
-  const { getLive } = await mockWave3Workspace(page)
+  const { getLive, getThreadReads } = await mockWave3Workspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
   const title = '实现 Capy 检查器与 Warp Factory'
@@ -895,6 +897,7 @@ test('revoking task access clears the directory entry and tab title until access
   await expect(tab).toBeVisible()
   await expect(nav).toBeVisible()
   await expect.poll(getLive).toBeDefined()
+  await expect.poll(getThreadReads).toBeGreaterThanOrEqual(2)
   await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveAttribute('data-source', 'server')
   let revoked = true
   let directories = 0
@@ -934,6 +937,7 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(bar).toHaveAttribute('data-source', 'server')
+  await button(page, '线程上下文').click()
   await expect(overview).toContainText('方案待审')
   // A socket-open refresh must finish before we revoke the grant mid-session.
   await expect.poll(getLive).toBeDefined()
@@ -1000,21 +1004,22 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   // Redundant top status pill is suppressed when inline handoff card renders directly below
   await expect(bar.getByText('需要你 · 方案待审')).toHaveCount(0)
 
-  // Inspector Overview syncs to live serverFlow (stage = 方案, needsYou = 方案待审)
+  // Right panel stays closed by default on Thread open; toggling opens Inspector Overview synced to live serverFlow
   const panel = page.locator('[data-slot="context-panel"]')
+  await expect(panel).toHaveCount(0)
+  await button(page, '线程上下文').click()
   await expect(panel.locator('[data-slot="inspector-stage-badge"]')).toHaveText('方案')
   await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
 
-  // Single tab bar (no stacked inner tabs, no duplicate search inside ContextPanel) & thread stays open while inspector collapses.
+  // Single tab bar & inline airy Warp worker timeline renders worker row directly without outer box
   await expect(page.getByRole('navigation', { name: '线程标签' })).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: '侧栏标签' })).toHaveCount(0)
   await expect(panel.getByRole('searchbox', { name: '查找工作线程' })).toHaveCount(0)
   const workerTimeline = page.locator('[data-slot="worker-run-timeline"]')
   await expect(workerTimeline).toBeVisible()
-  await workerTimeline.locator('[data-slot="collapsible-trigger"]').click()
   await expect(workerTimeline.locator('[data-slot="worker-run-step"]')).toHaveCount(1)
+  await expect(workerTimeline).toContainText('已启动 1 个工作单元')
   await expect(workerTimeline).toContainText('实现 Capy 检查器与语义 Diff')
-  await workerTimeline.locator('[data-slot="collapsible-trigger"]').click()
 
   const reads = getThreadReads()
   await button(page, '线程上下文').click()
@@ -1082,7 +1087,7 @@ test('ThreadScreen surfaces factoryActivity HTTP 503 via Notice with Request ID 
   await button(page, '重试').click()
   const timeline = page.locator('[data-slot="worker-run-timeline"]')
   await expect(timeline).toBeVisible()
-  await expect(timeline).toContainText('工作步骤 · 1')
+  await expect(timeline).toContainText('已启动 1 个工作单元')
   expect(activityAttempts).toBeGreaterThan(beforeRetry)
   errors.assertClean()
 })
@@ -1291,6 +1296,7 @@ test('Wave 3 Test 4: Capy Right Rail Tabbed Inspector supports 总览/变更/文
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   // Workspace quick-pill row [PR | 线程 | 环境] is omitted on Thread Inspector (zero duplicate 环境 label)
   await expect(panel.getByRole('button', { name: '打开环境', exact: true })).toHaveCount(0)
@@ -1609,6 +1615,7 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
   await threadDiff.getByText('分栏对比', { exact: true }).click()
   await expect(threadDiff).toHaveAttribute('data-diff-layout', 'split')
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await expect(panel.locator('[data-slot="factory-activity-timeline"]')).toBeVisible()
   await assertAccessibleAndNoOverflow(page)
@@ -1692,7 +1699,7 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
   errors.assertClean()
 })
 
-test('Work thread live steer composer stays editable while running with Stop + Steer, retry-stable Idempotency-Key, and Stop transition', async ({
+test('Work thread live steer composer stays editable while running with docked status strip, Stop + Steer, retry-stable Idempotency-Key, and Stop transition', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page, { allowHttpStatuses: [503] })
@@ -1723,6 +1730,19 @@ test('Work thread live steer composer stays editable while running with Stop + S
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+
+  // Docked live status strip appears directly above the Steer composer with clickable active worker chip
+  const statusStrip = page.locator('[data-slot="thread-status-strip"]')
+  await expect(statusStrip).toBeVisible()
+  await expect(statusStrip).toContainText('方案')
+  await statusStrip.getByRole('button', { name: /查看工作单元/ }).click()
+  await expect(page.locator('[data-slot="worker-step-pane"]')).toBeVisible()
+  await page
+    .locator('[data-slot="worker-step-pane"]')
+    .getByRole('button', { name: '关闭', exact: true })
+    .click()
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
+
   const editor = page.getByLabel('消息', { exact: true })
   await expect(editor).toBeEditable()
   await expect(editor).toHaveAttribute('placeholder', '补充说明或实时引导…')
@@ -1754,11 +1774,12 @@ test('Work thread live steer composer stays editable while running with Stop + S
   await expect.poll(() => stopMutations.length).toBe(1)
   await expect(editor).toHaveAttribute('placeholder', '输入消息…')
   await expect(button(page, '发送')).toBeVisible()
+  await expect(statusStrip).toHaveCount(0)
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
 })
 
-test('Sub-worker step click auto-opens right Split Pane on desktop, returns to Inspector tabs, resets across thread switch, and opens mobile drawer', async ({
+test('Sub-worker step click auto-opens right Split Pane on desktop, closes cleanly via X or returns to Inspector tabs, resets across thread switch, and opens mobile drawer', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -1829,26 +1850,29 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, returns to I
     ],
   })
 
-  // Start at 1280x800 so the desktop right Split Pane starts CLOSED (<1360px)
-  await page.setViewportSize({ width: 1280, height: 800 })
+  // Even on wide 1440x900 desktop, right panel stays CLOSED by default on Thread open
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
 
   const timeline = page.locator('[data-slot="worker-run-timeline"]')
   await expect(timeline).toBeVisible()
-  await timeline.locator('[data-slot="collapsible-trigger"]').click()
+  await expect(timeline).toContainText('已启动 1 个工作单元')
+  await expect(timeline.locator('[data-slot="worker-stage-summary"]')).toContainText('已完成，用时')
   const stepButton = timeline.locator('[data-slot="worker-run-step"] [data-slot="button"]').first()
   await expect(stepButton).toHaveAttribute('aria-pressed', 'false')
 
-  // Clicking the sub-worker card auto-opens the right Split Pane with rich real step detail
+  // Clicking the worker row auto-opens the clean Warp Split Pane with prompt bubble, expandable tools, artifacts/PRs, and footer
   await stepButton.click()
   await expect(stepButton).toHaveAttribute('aria-pressed', 'true')
   const pane = page.locator('[data-slot="worker-step-pane"]')
   await expect(pane).toBeVisible()
-  await expect(pane).toContainText('实现 Capy 检查器与语义 Diff')
+  await expect(pane).toContainText('Coder')
+  await expect(pane.locator('[data-slot="worker-step-prompt"]')).toContainText('实现 Capy 检查器与语义 Diff')
   await expect(pane.locator('[data-slot="worker-step-runtime"]')).toContainText(
     'Coder · Claude Code · claude-opus-4-5 · Mikka Cloud',
   )
+  await pane.locator('[data-slot="worker-step-tools"] [data-slot="collapsible-trigger"]').click()
   await expect(pane.locator('[data-slot="worker-step-tools"]')).toContainText('run_tests ×2')
   await expect(pane.locator('[data-slot="worker-step-artifacts"]')).toContainText('实现方案文档')
   const prLink = pane.locator('[data-slot="worker-step-pulls"] a')
@@ -1856,12 +1880,22 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, returns to I
   await expect(prLink).toHaveClass(/\bborder\b/)
   await expect(prLink).toHaveAttribute('href', 'https://github.com/aspectly-labs/Mikka-frontend/pull/64')
   await expect(pane).not.toContainText('Spoofed PR')
+  await expect(pane.locator('[data-slot="worker-step-footer"]')).toContainText('工作任务已完成')
   await assertAccessibleAndNoOverflow(page)
 
-  // Back to inspector returns cleanly to Overview / Changes / Files / Sandbox tabs
-  await pane.getByRole('button', { name: '返回检查器', exact: true }).click()
+  // Clicking X when pane was opened only for a worker step closes the Split Pane cleanly back to full-width Thread
+  await pane.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(pane).toHaveCount(0)
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
   await expect(stepButton).toHaveAttribute('aria-pressed', 'false')
+
+  // When Inspector IS open first, clicking a worker step and then X returns to Inspector Overview tabs
+  await button(page, '线程上下文').click()
+  await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
+  await stepButton.click()
+  await expect(pane).toBeVisible()
+  await pane.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(pane).toHaveCount(0)
   await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
 
   // Re-open step pane, then switch threads -> selected step resets cleanly (no cross-thread bleed)
@@ -1874,7 +1908,6 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, returns to I
   // Mobile 390px: clicking a sub-worker card opens right-drawer Modal with WorkerStepPane
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await timeline.locator('[data-slot="collapsible-trigger"]').click()
   await timeline.locator('[data-slot="worker-run-step"] [data-slot="button"]').first().click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()

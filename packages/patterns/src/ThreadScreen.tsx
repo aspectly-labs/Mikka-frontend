@@ -18,7 +18,8 @@ import { BotChat } from './BotChat'
 import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
 import { useConversationPane } from './ConversationPanes'
 import type { ParsedDiffFile } from './DiffViewer'
-import { FactoryFlowBar, useThreadFactory, WorkerRunTimeline } from './FactoryFlow'
+import { FactoryFlowBar, useThreadFactory } from './FactoryFlow'
+import { ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
 import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, type WorkerRunStep } from './FactoryProjection'
 import { Notice, useIntentKey, type DiffView } from './controls'
 
@@ -380,6 +381,9 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
   const { thread } = view
   const working = ACTIVE_THREAD_STATUSES.has(thread.status)
   const canSteer = thread.replyAvailable
+  const showComposer =
+    thread.ownedByCurrentUser && (thread.replyAvailable || thread.retryAvailable || working)
+  const activeWorkerStep = workerRuns.find((run) => run.tone === 'working') ?? workerRuns.at(-1) ?? null
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <FactoryFlowBar
@@ -404,9 +408,9 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
         selectedWorkerStepId,
         selectWorkerStep,
         resolvedDiffView,
-        working,
+        working && !showComposer,
       )}
-      {thread.ownedByCurrentUser && (thread.replyAvailable || thread.retryAvailable || working) ? (
+      {showComposer ? (
         <Composer
           online={online}
           draft={draft}
@@ -418,6 +422,16 @@ function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bo
           welcome={false}
           working={working}
           allowSteer={canSteer}
+          dock={
+            working ? (
+              <ThreadStatusStrip
+                stage={projection.flow.stage}
+                stopping={thread.stopping}
+                activeStep={activeWorkerStep}
+                onSelectStep={selectWorkerStep}
+              />
+            ) : undefined
+          }
           placeholder={working && canSteer ? t('Follow up or steer…', { ns: 'factory' }) : undefined}
           disabled={sending || stop.isPending || thread.stopping}
           stop={() => {

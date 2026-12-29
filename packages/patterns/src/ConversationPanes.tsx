@@ -21,7 +21,7 @@ export function useConversationPane() {
   return useContext(ConversationPaneContext)
 }
 
-function readInspectorPreference(storageKey: string): boolean {
+function readInspectorPreference(storageKey: string, defaultOpen: boolean): boolean {
   try {
     const saved = localStorage.getItem(storageKey)
     if (saved === 'open') return true
@@ -29,7 +29,7 @@ function readInspectorPreference(storageKey: string): boolean {
   } catch {
     // boundary-fallback: browser localStorage can throw when storage is disabled or blocked
   }
-  return matchMedia('(min-width: 1360px)').matches
+  return defaultOpen
 }
 
 type ConversationPanesProps = {
@@ -43,59 +43,62 @@ type ConversationPanesProps = {
   open: OpenView
 }
 
-export function ConversationPanes({
-  scope,
-  owner,
-  bot,
-  threadId,
-  environments,
-  narrow,
-  conversation,
-  open,
-}: ConversationPanesProps) {
+function saveInspectorPreference(storageKey: string, open: boolean) {
+  try {
+    localStorage.setItem(storageKey, open ? 'open' : 'closed')
+  } catch {
+    // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
+  }
+}
+
+export function ConversationPanes(p: ConversationPanesProps) {
+  const { scope, owner, bot, threadId, environments, narrow, conversation, open } = p
   const { t } = useTranslation('shell')
-  const storageKey = scope + ':inspector'
-  const [desktopOpen, setDesktopOpen] = useState(() => readInspectorPreference(storageKey))
+  const isThread = Boolean(threadId)
+  const storageKey = isThread ? scope + ':thread-inspector' : scope + ':inspector'
+  const [desktopOpen, setDesktopOpen] = useState(() =>
+    readInspectorPreference(storageKey, !isThread && matchMedia('(min-width: 1360px)').matches),
+  )
   const [mobileOpen, setMobileOpen] = useState(false)
   const [selectedWorkerStepId, setSelectedWorkerStepId] = useState<string | null>(null)
+  const [openedForStep, setOpenedForStep] = useState(false)
   const [prevThreadId, setPrevThreadId] = useState(threadId)
   if (threadId !== prevThreadId) {
     setPrevThreadId(threadId)
     setSelectedWorkerStepId(null)
+    setOpenedForStep(false)
   }
-  const openInspector = narrow ? mobileOpen : desktopOpen
+  const openInspector = narrow
+    ? mobileOpen || Boolean(selectedWorkerStepId)
+    : desktopOpen || (openedForStep && Boolean(selectedWorkerStepId))
 
   function toggleInspector() {
+    const next = !openInspector
+    setOpenedForStep(false)
+    if (!next) setSelectedWorkerStepId(null)
     if (narrow) {
-      const next = !mobileOpen
       setMobileOpen(next)
-      if (!next) setSelectedWorkerStepId(null)
       return
     }
-    const next = !desktopOpen
     setDesktopOpen(next)
-    if (!next) setSelectedWorkerStepId(null)
-    try {
-      localStorage.setItem(storageKey, next ? 'open' : 'closed')
-    } catch {
-      // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
-    }
+    saveInspectorPreference(storageKey, next)
   }
 
   function selectWorkerStep(stepId: string | null) {
     setSelectedWorkerStepId(stepId)
-    if (!stepId) return
-    if (narrow) {
-      setMobileOpen(true)
+    if (!stepId) {
+      setOpenedForStep(false)
       return
     }
-    if (!desktopOpen) {
-      setDesktopOpen(true)
-      try {
-        localStorage.setItem(storageKey, 'open')
-      } catch {
-        // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
-      }
+    if (narrow) setMobileOpen(true)
+    if (narrow || !desktopOpen) setOpenedForStep(true)
+  }
+
+  function closeWorkerStep() {
+    setSelectedWorkerStepId(null)
+    if (openedForStep) {
+      setOpenedForStep(false)
+      if (narrow) setMobileOpen(false)
     }
   }
 
@@ -107,7 +110,7 @@ export function ConversationPanes({
       environments={environments}
       open={open}
       selectedWorkerStepId={selectedWorkerStepId}
-      onCloseWorkerStep={() => setSelectedWorkerStepId(null)}
+      onCloseWorkerStep={closeWorkerStep}
     />
   )
   const content = (
@@ -139,6 +142,7 @@ export function ConversationPanes({
           close={() => {
             setMobileOpen(false)
             setSelectedWorkerStepId(null)
+            setOpenedForStep(false)
           }}
         >
           {panel}

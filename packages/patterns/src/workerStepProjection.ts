@@ -31,6 +31,8 @@ export type WorkerRunStep = {
   model: string | null
   status: string
   tone: WorkerRunTone
+  startedAt: string | null
+  endedAt: string | null
   durationMs: number | null
   artifacts: WorkerRunArtifact[]
 }
@@ -55,11 +57,11 @@ export type WorkerStepWait = {
 export type WorkerStepDetail = WorkerRunStep & {
   roleLabel: string | null
   stageLabel: string
-  startedAt: string | null
-  endedAt: string | null
+  workerTitle: string
   machineName: string | null
   reviewVerdict: ReviewVerdict | null
   failureReason: string | null
+  summaryText: string | null
   waits: WorkerStepWait[]
   events: WorkerStepEvent[]
   toolNames: string[]
@@ -93,6 +95,13 @@ const workerRoleLabels = {
   fix: 'Fix',
 } as const satisfies Record<WorkerRunRole, string>
 
+const workerRoleTitles = {
+  plan: 'Planner',
+  implement: 'Implementer',
+  review: 'Reviewer',
+  fix: 'Fixer',
+} as const satisfies Record<WorkerRunRole, string>
+
 const workerStatusLabels = {
   pending: 'Pending',
   running: 'In progress',
@@ -124,6 +133,29 @@ export const factoryStageLabel = (stage: FactoryStage): string =>
   i18n.t(stageLabels[stage], { ns: 'factory' })
 
 const workerRoleLabel = (role: WorkerRunRole): string => i18n.t(workerRoleLabels[role], { ns: 'factory' })
+
+export function workerDisplayName(step: Pick<WorkerRunStep, 'agentName' | 'role' | 'stage'>): string {
+  if (step.agentName?.trim()) return step.agentName.trim()
+  if (step.role) return i18n.t(workerRoleTitles[step.role], { ns: 'factory' })
+  if (step.stage === 'triage') return i18n.t('Triager', { ns: 'factory' })
+  if (step.stage === 'spec') return i18n.t('Planner', { ns: 'factory' })
+  if (step.stage === 'implement') return i18n.t('Implementer', { ns: 'factory' })
+  if (step.stage === 'review') return i18n.t('Reviewer', { ns: 'factory' })
+  return factoryStageLabel(step.stage)
+}
+
+export function workerSlug(step: Pick<WorkerRunStep, 'agentName' | 'role' | 'stage'>): string {
+  if (step.agentName?.trim()) return step.agentName.trim().toLowerCase()
+  if (step.role === 'plan') return 'planner'
+  if (step.role === 'implement') return 'implementer'
+  if (step.role === 'review') return 'reviewer'
+  if (step.role === 'fix') return 'fixer'
+  if (step.stage === 'triage') return 'triage'
+  if (step.stage === 'spec') return 'planner'
+  if (step.stage === 'implement') return 'implementer'
+  if (step.stage === 'review') return 'reviewer'
+  return step.stage
+}
 
 export function workerStatusLabel(status: string): string {
   const key = workerStatusLabels[status as keyof typeof workerStatusLabels]
@@ -226,6 +258,8 @@ export function projectWorkerRuns(activity: FactoryActivityData | null | undefin
       const role = attempt.role ?? agent?.role ?? null
       const status = attempt.status || agent?.status || 'pending'
       const runId = attempt.runId ?? agent?.runId ?? null
+      const startedAt = attempt.startedAt ?? agent?.startedAt ?? attempt.createdAt ?? agent?.createdAt ?? null
+      const endedAt = attempt.endedAt ?? agent?.endedAt ?? null
       return {
         id: attempt.id,
         position: attempt.position,
@@ -241,12 +275,9 @@ export function projectWorkerRuns(activity: FactoryActivityData | null | undefin
         model: agent?.model?.trim() || null,
         status,
         tone: workerRunTone(status),
-        durationMs: computeDurationMs(
-          attempt.startedAt ?? agent?.startedAt ?? attempt.createdAt ?? agent?.createdAt,
-          attempt.endedAt ?? agent?.endedAt,
-          activity.observedAt,
-          status,
-        ),
+        startedAt,
+        endedAt,
+        durationMs: computeDurationMs(startedAt, endedAt, activity.observedAt, status),
         artifacts: collectArtifacts(attempt.id, runId, attempt.artifactIds),
       }
     })
@@ -282,6 +313,12 @@ function collectStepEvents(
     })
 }
 
+function chunkWithinAttempt(at: string, multiAttempt: boolean, startMs: number, endMs: number): boolean {
+  if (!multiAttempt || !Number.isFinite(startMs)) return true
+  const atMs = Date.parse(at)
+  return !Number.isFinite(atMs) || (atMs >= startMs && (!Number.isFinite(endMs) || atMs <= endMs))
+}
+
 function collectStepToolNames(
   activity: FactoryActivityData,
   runId: string | null,
@@ -296,13 +333,34 @@ function collectStepToolNames(
   const names: string[] = []
   for (const row of threadDetail.chunks) {
     if (row.chunk.type !== 'tool-input-start' || !row.chunk.toolName?.trim()) continue
-    if (multiAttempt && Number.isFinite(startMs)) {
-      const atMs = Date.parse(row.at)
-      if (Number.isFinite(atMs) && (atMs < startMs || (Number.isFinite(endMs) && atMs > endMs))) continue
-    }
+    if (!chunkWithinAttempt(row.at, multiAttempt, startMs, endMs)) continue
     names.push(row.chunk.toolName.trim())
   }
   return names
+}
+
+function collectStepSummaryText(
+  activity: FactoryActivityData,
+  runId: string | null,
+  startedAt: string | null,
+  endedAt: string | null,
+  threadDetail: Detail | null | undefined,
+): string | null {
+  if (!runId || threadDetail?.thread.latestRunId !== runId) return null
+  const multiAttempt = activity.timeline.attempts.length > 1
+  const startMs = startedAt ? Date.parse(startedAt) : NaN
+  const endMs = endedAt ? Date.parse(endedAt) : NaN
+  const parts: string[] = []
+  for (const row of threadDetail.chunks) {
+    if (!chunkWithinAttempt(row.at, multiAttempt, startMs, endMs)) continue
+    if (row.chunk.type === 'text' && row.chunk.text) parts.push(row.chunk.text)
+    else if (row.chunk.type === 'text-delta' && row.chunk.delta) parts.push(row.chunk.delta)
+  }
+  const combined = parts
+    .join('')
+    .replace(/```diff[\s\S]*?```/g, '')
+    .trim()
+  return combined ? combined.slice(0, 600) : null
 }
 
 function resolveStepFailureReason(
@@ -330,8 +388,6 @@ export function projectWorkerStepDetail(
   const attempt = activity.timeline.attempts.find((item) => item.id === stepId)
   if (!step || !attempt) return null
   const agent = activity.agents.find((item) => item.attemptId === attempt.id)
-  const startedAt = attempt.startedAt ?? agent?.startedAt ?? attempt.createdAt ?? agent?.createdAt ?? null
-  const endedAt = attempt.endedAt ?? agent?.endedAt ?? null
   const review = activity.task.review
   const reviewVerdict =
     attempt.stage === 'review' &&
@@ -353,14 +409,14 @@ export function projectWorkerStepDetail(
     ...step,
     roleLabel: step.role ? workerRoleLabel(step.role) : null,
     stageLabel: factoryStageLabel(step.stage),
-    startedAt,
-    endedAt,
+    workerTitle: workerDisplayName(step),
     machineName: agent?.machine?.name?.trim() || agent?.machine?.kind?.trim() || null,
     reviewVerdict,
     failureReason: resolveStepFailureReason(step, threadDetail),
+    summaryText: collectStepSummaryText(activity, step.runId, step.startedAt, step.endedAt, threadDetail),
     waits,
     events: collectStepEvents(activity, attempt.id, step.runId),
-    toolNames: collectStepToolNames(activity, step.runId, startedAt, endedAt, threadDetail),
+    toolNames: collectStepToolNames(activity, step.runId, step.startedAt, step.endedAt, threadDetail),
     pullRequests: step.artifacts.filter((art) => art.kind === 'pull_request' && Boolean(art.url)),
     documents: step.artifacts.filter(
       (art) => art.kind !== 'pull_request' && Boolean(art.artifactId || art.url),

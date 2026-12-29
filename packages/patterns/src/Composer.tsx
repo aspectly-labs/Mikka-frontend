@@ -284,26 +284,13 @@ type ComposerProps = {
   allowImages?: boolean
   placeholder?: string
   context?: ReactNode
+  dock?: ReactNode
 }
 
 export function Composer(props: ComposerProps) {
   const { t } = useTranslation('threads')
-  const {
-    online,
-    draft,
-    update,
-    welcome,
-    submit,
-    commands,
-    bots,
-    disabled,
-    sendDisabled,
-    working,
-    allowSteer,
-    examples,
-    placeholder,
-    context,
-  } = props
+  const { online, draft, update, welcome, submit, commands, bots, disabled, sendDisabled } = props
+  const { working, allowSteer, examples, placeholder, context, dock } = props
   const sendKey = useContext(SendKeyContext)
   const hints = messageKeys[sendKey].map((binding) => shortcutHint(binding))
   const { image, text, mentions = [] } = draft
@@ -344,6 +331,7 @@ export function Composer(props: ComposerProps) {
         </div>
       )}
       {context && <div className="mb-2 flex flex-wrap items-center text-muted-foreground">{context}</div>}
+      {dock}
       <div
         data-launch={!!context || undefined}
         className="rounded-2xl data-launch:rounded-lg border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-1 focus-within:ring-ring"

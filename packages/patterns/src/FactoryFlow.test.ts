@@ -53,19 +53,24 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   }
 })
 
-import { FactoryFlowBar, scrollActiveStageIntoView, useThreadFactory, WorkerRunTimeline } from './FactoryFlow'
+import { FactoryFlowBar, scrollActiveStageIntoView, useThreadFactory } from './FactoryFlow'
+import { ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
 import {
   factoryCompletionLabel,
   factoryStageLabel,
+  formatRelativeInboxTime,
   formatWorkerDuration,
-  isBlockedInboxItem,
+  inboxItemKey,
   projectBotDispatchedWork,
   projectWarpFactory,
   projectWorkerRuns,
   projectWorkerStepDetail,
   resolveFactoryHandoff,
   resolveInboxAttentionKind,
+  resolveInboxPrimaryAction,
   resolveStageState,
+  workerDisplayName,
+  workerSlug,
 } from './FactoryProjection'
 
 beforeEach(async () => {
@@ -103,9 +108,11 @@ function walkTree(node: unknown, visit: (el: ElementNode) => void, skipHookCompo
   const el = node as ElementNode
   if (typeof el.type === 'function') {
     const name = (el.type as { name?: string }).name
-    if (name === 'Button' || (skipHookComponents && name === 'FactoryHandoff')) {
+    if (name === 'Button' || name === 'Disclosure' || (skipHookComponents && name === 'FactoryHandoff')) {
       visit(el)
-      if (name === 'Button' && el.props?.children !== undefined)
+      if (name === 'Disclosure' && el.props?.trigger !== undefined)
+        walkTree(el.props.trigger, visit, skipHookComponents)
+      if ((name === 'Button' || name === 'Disclosure') && el.props?.children !== undefined)
         walkTree(el.props.children, visit, skipHookComponents)
       return
     }
@@ -131,6 +138,7 @@ function collectText(node: unknown): string {
     const name = (el.type as { name?: string }).name
     if (name === 'FactoryHandoff') return ''
     if (name === 'Button') return collectText(el.props?.children)
+    if (name === 'Disclosure') return collectText(el.props?.trigger) + ' ' + collectText(el.props?.children)
     return collectText((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
   }
   return collectText(el.props?.children)
@@ -949,17 +957,20 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
     const enRuns = projectWorkerRuns(activity)
     expect(enRuns[1].title).toBe('Implement')
     const tree = WorkerRunTimeline({ scope: 'scope', runs: enRuns }) as ElementNode
-    const disclosure = tree.props?.children as ElementNode[]
-    const triggerText = collectText(disclosure[0]?.props?.trigger)
-    const bodyText = collectText(disclosure[0]?.props?.children)
-    expect(triggerText).toContain('Work steps · 2')
-    expect(triggerText).not.toContain('Worker runs')
-    expect(triggerText).toContain('In progress')
-    expect(bodyText).toContain('Architect · Claude Code · claude-sonnet-4-6')
-    expect(bodyText).toContain('1m 30s')
-    expect(bodyText).toContain('Architecture Plan')
-    expect(bodyText).toContain('PR #42')
-    expect(triggerText + bodyText).not.toMatch(/[\u4e00-\u9fff]/)
+    const textParts: string[] = []
+    walkTree(tree, (el) => {
+      if (el.props?.trigger) textParts.push(collectText(el.props.trigger))
+    })
+    const allText = textParts.join(' ') + ' ' + collectText(tree)
+    expect(allText).toContain('Launched 1 worker')
+    expect(allText).not.toContain('Worker runs')
+    expect(allText).toContain('Worked for 45s')
+    expect(allText).toContain('Worked for 1m 30s')
+    expect(allText).toContain('Completed in 45s')
+    expect(allText).toContain('Architect · Claude Code · claude-sonnet-4-6')
+    expect(allText).toContain('Architecture Plan')
+    expect(allText).toContain('PR #42')
+    expect(allText).not.toMatch(/[\u4e00-\u9fff]/)
   })
 })
 
@@ -995,16 +1006,92 @@ describe('Inbox attention classification helpers', () => {
       'failed',
     )
     expect(resolveInboxAttentionKind({ needsYouKind: null, factoryStage: null, reason: null })).toBeNull()
+  })
 
-    expect(isBlockedInboxItem({ needsYouKind: 'blocked', factoryStage: null, reason: null })).toBe(true)
-    expect(isBlockedInboxItem({ needsYouKind: 'failed', factoryStage: null, reason: null })).toBe(true)
-    expect(isBlockedInboxItem({ needsYouKind: undefined, factoryStage: null, reason: 'offline' })).toBe(true)
-    expect(isBlockedInboxItem({ needsYouKind: 'question', factoryStage: null, reason: 'needsReply' })).toBe(
-      false,
-    )
-    expect(isBlockedInboxItem({ needsYouKind: 'spec_review', factoryStage: 'spec', reason: 'review' })).toBe(
-      false,
-    )
+  it('formats concise relative timestamps, stable item keys, and primary decision actions for Master-Detail Inbox', async () => {
+    const base = Date.parse('2026-12-28T12:00:00Z')
+    await i18n.changeLanguage('en')
+    expect(formatRelativeInboxTime('2026-12-28T11:59:40Z', 'en', base)).toBe('Now')
+    expect(formatRelativeInboxTime('2026-12-28T11:56:00Z', 'en', base)).toBe('4m')
+    expect(formatRelativeInboxTime('2026-12-28T09:00:00Z', 'en', base)).toBe('3h')
+    expect(formatRelativeInboxTime('2026-12-26T12:00:00Z', 'en', base)).toBe('2d')
+    expect(formatRelativeInboxTime('2026-12-28T11:56:00Z', 'zh-CN', base)).toBe('4分钟前')
+    expect(inboxItemKey({ id: 't1', type: 'task' })).toBe('task:t1')
+    expect(
+      inboxItemKey({ id: 't1', type: 'task', completion: { id: 'r1', at: '2026-12-28T12:00:00Z' } }),
+    ).toBe('r1')
+    expect(
+      resolveInboxPrimaryAction(
+        {
+          id: 't1',
+          type: 'task',
+          title: 'Plan',
+          source: 'factory',
+          runId: null,
+          reason: 'review',
+          snoozedUntil: null,
+          factoryTaskId: 't1',
+          factoryRevision: 2,
+          needsYouKind: 'spec_review',
+          actions: ['open', 'snooze'],
+        },
+        'open',
+      ),
+    ).toBe('approve_spec')
+    expect(
+      resolveInboxPrimaryAction(
+        {
+          id: 't2',
+          type: 'task',
+          title: 'Done item',
+          source: 'factory',
+          runId: null,
+          reason: null,
+          snoozedUntil: null,
+          actions: ['open', 'reopen'],
+        },
+        'done',
+      ),
+    ).toBe('reopen')
+  })
+
+  it('renders ThreadStatusStrip with elapsed stage progress and clickable worker chip', async () => {
+    await i18n.changeLanguage('en')
+    const onSelectStep = vi.fn()
+    const step = {
+      id: 'att-run',
+      position: 1,
+      runId: 'run-1',
+      stage: 'implement' as const,
+      role: 'implement' as const,
+      title: 'Add saved carts',
+      agentName: null,
+      harness: 'Claude Code',
+      model: 'claude-opus-4-5',
+      status: 'running',
+      tone: 'working' as const,
+      startedAt: '2026-12-28T10:00:00Z',
+      endedAt: null,
+      durationMs: 135_000,
+      artifacts: [],
+    }
+    expect(workerDisplayName(step)).toBe('Implementer')
+    expect(workerSlug(step)).toBe('implementer')
+    const tree = ThreadStatusStrip({
+      stage: 'implement',
+      stopping: false,
+      activeStep: step,
+      onSelectStep,
+    }) as ElementNode
+    expect(collectText(tree)).toContain('Implement in progress · 2m 15s elapsed')
+    expect(collectText(tree)).toContain('Implementer')
+    const buttons: ElementNode[] = []
+    walkTree(tree, (el) => {
+      if (typeof el.type === 'function' && (el.type as { name?: string }).name === 'Button') buttons.push(el)
+    })
+    expect(buttons).toHaveLength(1)
+    ;(buttons[0].props!.onClick as () => void)()
+    expect(onSelectStep).toHaveBeenCalledWith('att-run')
   })
 })
 
@@ -1025,6 +1112,8 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
         model: 'claude-sonnet-4-6',
         status: 'passed',
         tone: 'success' as const,
+        startedAt: '2026-12-28T10:00:00Z',
+        endedAt: '2026-12-28T10:00:45Z',
         durationMs: 45_000,
         artifacts: [],
       },
@@ -1040,6 +1129,8 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
         model: 'gpt-5.3-codex',
         status: 'running',
         tone: 'working' as const,
+        startedAt: '2026-12-28T10:04:00Z',
+        endedAt: null,
         durationMs: 135_000,
         artifacts: [],
       },
@@ -1050,9 +1141,8 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
       selectedStepId: 'att-2',
       onSelectStep,
     }) as ElementNode
-    const disclosure = (tree.props!.children as ElementNode[])[0]
     const buttons: ElementNode[] = []
-    walkTree(disclosure?.props?.children, (el) => {
+    walkTree(tree, (el) => {
       if (typeof el.type === 'function' && (el.type as { name?: string }).name === 'Button') {
         buttons.push(el)
       }

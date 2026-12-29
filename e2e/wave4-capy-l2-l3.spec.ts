@@ -1319,6 +1319,7 @@ test('Wave 4 Test 1: Real Git Checkpoint Diff + Sandbox latestRunId (pause/resum
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   const tablist = panel.getByRole('tablist', { name: '线程检查器' })
   const diffTab = tablist.getByRole('tab', { name: /变更/ })
@@ -1902,6 +1903,7 @@ test('Wave 4 Test 6: Full WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mob
   // 1. Desktop 1440x900 Light: Checkpoint Diff in Right Rail Inspector
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /变更/ }).click()
   await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveAttribute('data-diff-source', 'checkpoint')

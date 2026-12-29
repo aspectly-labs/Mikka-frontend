@@ -2,7 +2,8 @@ import { expect, test, type Page, type Request } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
 
-test.use({ baseURL: 'http://127.0.0.1:4182' })
+const WEB_URL = process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182'
+test.use({ baseURL: WEB_URL })
 const user = '00000000-0000-4000-8000-000000000001'
 const workspace = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
 const teamWorkspace = {
@@ -204,7 +205,7 @@ async function mockWorkspace(
   let continuation: { id: string; status: string; stopping: boolean } | null = null
   const context = page.context()
   const sockets = new Set<import('@playwright/test').WebSocketRoute>()
-  const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
+  const gateway = WEB_URL.replace(/^http/, 'ws') + '/mikka/v1/live/test/socket'
   const { promise: reply, resolve: finishReply } = deferred()
   await context.routeWebSocket(gateway + '**', (socket) => {
     sockets.add(socket)
@@ -2101,7 +2102,7 @@ test('a delayed inbox lookup respects the latest selection in the sidebar', asyn
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=inbox')
   const nav = page.getByRole('navigation', { name: '工作区', exact: true })
-  const historical = button(page, '打开')
+  const historical = button(page, '打开线程')
   const latest = nav.getByRole('button', { name: /校对文档/ })
   await historical.click()
   await expect(historical).toBeDisabled()
@@ -2127,7 +2128,7 @@ test('inbox entries need a persistent thread identity before navigation', async 
     return lookups === 1 ? null : id
   })
   await page.goto('/?view=inbox')
-  const entry = button(page, '打开')
+  const entry = button(page, '打开线程')
   await entry.click()
   await expect(page.getByText('线程不可用')).toBeVisible()
   expect(actions).not.toContain('agents.getIssueThread')
@@ -4080,24 +4081,28 @@ test('inbox uses the active workspace, opaque cursors, receipts and only the act
     .getByRole('button', { name: '收件箱' })
   await expect(inbox).toHaveText('1')
   await inbox.click()
-  await expect(page.getByText('团队待办')).toBeVisible()
-  await expect(button(page, '回复')).toHaveCount(0)
+  const listPane = page.locator('[data-slot="inbox-list-pane"]')
+  const detailPane = page.locator('[data-slot="inbox-detail"]')
+  await expect(listPane.getByText('团队待办')).toBeVisible()
+  await expect(detailPane.getByRole('button', { name: '回复', exact: true })).toHaveCount(0)
   await button(page, '加载更多').click()
-  await expect(page.getByText('会话提醒')).toBeVisible()
+  await expect(listPane.getByText('会话提醒')).toBeVisible()
   await button(page, '标为已处理').click()
-  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(detailPane.getByRole('alert')).toBeVisible()
   await button(page, '标为已处理').click()
-  await expect(page.getByText('暂无事项')).toBeVisible()
+  await expect(detailPane.getByText('已全部处理完成')).toBeVisible()
   expect(keys[0]).toBeTruthy()
   expect(keys[1]).toBe(keys[0])
   await expect(inbox).toHaveText('')
-  await page.getByText('已完成', { exact: true }).click()
-  await expect(page.getByText('团队待办')).toHaveCount(2)
+  await listPane.getByText('已处理', { exact: true }).click()
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(2)
   await accessible(page)
   refused = true
-  await page.getByText('稍后处理', { exact: true }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.getByText('团队待办')).toHaveCount(0)
+  await listPane.getByText('待处理', { exact: true }).click()
+  await listPane.getByLabel('按处理类型筛选').click()
+  await page.getByRole('option', { name: '稍后处理' }).click()
+  await expect(listPane.getByRole('alert')).toBeVisible()
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(0)
 })
 
 test('inbox reuses the reminder deadline after a lost response and clears rows after revocation', async ({
@@ -4130,20 +4135,20 @@ test('inbox reuses the reminder deadline after a lost response and clears rows a
     .getByRole('navigation', { name: '工作区', exact: true })
     .getByRole('button', { name: '收件箱' })
   await expect(inbox).toHaveText('1')
-  const reminder = button(page, '一小时后提醒')
+  const reminder = button(page, '稍后')
   const started = Date.now()
   await reminder.click()
   await expect(page.getByRole('alert')).toBeVisible()
   expect(posts[0].key).toBeTruthy()
   expect(Date.parse(posts[0].body.until)).toBeGreaterThanOrEqual(started + 3600000)
   await reminder.click()
-  await expect(page.getByText('私人提醒')).toHaveCount(0)
+  await expect(page.locator('[data-slot="inbox-list-pane"]').getByText('私人提醒')).toHaveCount(0)
   await expect(inbox).toHaveText('')
   expect(posts).toHaveLength(2)
   expect(posts[1]).toEqual(posts[0])
 })
 
-test('attention-first inbox supports Waiting on you sub-filter, Active/Blocked buckets, direct thread jump, inline Approve plan, quick-reply, and English i18n', async ({
+test('master-detail inbox supports Open/Done toggle, J/K keyboard nav, inline Approve plan, direct question reply, Done reopen, and English i18n', async ({
   page,
 }) => {
   const { actions } = await mockWorkspace(page)
@@ -4151,16 +4156,37 @@ test('attention-first inbox supports Waiting on you sub-filter, Active/Blocked b
   const questionTaskId = '00000000-0000-4000-8000-000000000082'
   const questionId = '00000000-0000-4000-8000-000000000083'
   const blockedId = '00000000-0000-4000-8000-000000000084'
+  const doneItemId = '00000000-0000-4000-8000-000000000087'
   const attemptId = '00000000-0000-4000-8000-000000000085'
   const originRunId = '00000000-0000-4000-8000-000000000086'
   const approveKeys: string[] = []
   const answerKeys: string[] = []
+  const reopenCalls: unknown[] = []
   let questionFetches = 0
   let specApproved = false
   let questionAnswered = false
+  let doneReopened = false
 
   await page.route('**/mikka/api/factory/tasks/' + specTaskId + '/flow', async (route) => {
     const req = route.request()
+    if (req.method() === 'GET') {
+      return route.fulfill({
+        json: {
+          version: 2,
+          id: specTaskId,
+          issueId: specTaskId,
+          botId: null,
+          revision: 3,
+          stage: 'spec',
+          stages: ['triage', 'spec'],
+          needsYou: { kind: 'spec_review', since: '2026-12-28T10:00:00Z' },
+          workStatus: 'needs_you',
+          review: null,
+          acceptance: null,
+          pullRequest: null,
+        },
+      })
+    }
     approveKeys.push(req.headers()['idempotency-key'])
     expect(req.headers()['x-mikka-api-version']).toBe('1')
     if (approveKeys.length === 1) {
@@ -4229,37 +4255,19 @@ test('attention-first inbox supports Waiting on you sub-filter, Active/Blocked b
       json: { questionId, continuationRunId: originRunId, replayed: false },
     })
   })
-  await page.route('**/mikka/api/rpc', (route) => {
-    const { action, args } = route.request().postDataJSON()
-    if (action === 'task-runs.listConversations' && args[0]?.state === 'working') {
-      return route.fulfill({
-        json: {
-          version: 1,
-          ok: true,
-          result: {
-            items: [
-              {
-                kind: 'run',
-                id: directoryId,
-                threadId: id,
-                title: 'Active implementation thread',
-                state: 'working',
-                unread: false,
-                at: '2026-12-28T10:00:00Z',
-              },
-            ],
-            cursor: null,
-          },
-        },
-      })
-    }
-    return route.fallback()
-  })
   await page.route('**/mikka/api/inbox**', (route) => {
-    const params = new URL(route.request().url()).searchParams
+    const req = route.request()
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON()
+      if (body.action === 'reopen') {
+        reopenCalls.push(body)
+        doneReopened = true
+      }
+      return route.fulfill({ json: { changed: true } })
+    }
+    const params = new URL(req.url()).searchParams
     expect([...params.keys()].every((k) => ['workspaceId', 'tab', 'cursor', 'count'].includes(k))).toBe(true)
-    if (params.has('count')) return route.fulfill({ json: { count: 3 } })
-    const items = [
+    const pendingItems = [
       ...(!specApproved
         ? [
             {
@@ -4276,7 +4284,7 @@ test('attention-first inbox supports Waiting on you sub-filter, Active/Blocked b
               occurredAt: '2026-12-28T10:00:00Z',
               reason: 'review',
               snoozedUntil: null,
-              actions: ['open', 'dismiss'],
+              actions: ['open', 'snooze', 'dismiss'],
             },
           ]
         : []),
@@ -4313,49 +4321,86 @@ test('attention-first inbox supports Waiting on you sub-filter, Active/Blocked b
         actions: ['open'],
       },
     ]
-    return route.fulfill({ json: { items, nextCursor: null } })
+    if (params.has('count')) return route.fulfill({ json: { count: pendingItems.length } })
+    if (params.get('tab') === 'done') {
+      return route.fulfill({
+        json: {
+          items: doneReopened
+            ? []
+            : [
+                {
+                  id: doneItemId,
+                  type: 'task',
+                  title: 'Completed deployment plan',
+                  source: 'factory',
+                  runId: directoryId,
+                  threadId: id,
+                  factoryStage: 'handoff',
+                  reason: 'review',
+                  snoozedUntil: null,
+                  completion: {
+                    id: '00000000-0000-4000-8000-000000000088',
+                    at: '2026-12-28T09:00:00Z',
+                  },
+                  actions: ['open', 'reopen'],
+                },
+              ],
+          nextCursor: null,
+        },
+      })
+    }
+    return route.fulfill({ json: { items: pendingItems, nextCursor: null } })
   })
 
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=inbox')
-  await expect(page.locator('[data-slot="inbox-item"]')).toHaveCount(3)
+  const listPane = page.locator('[data-slot="inbox-list-pane"]')
+  const detailPane = page.locator('[data-slot="inbox-detail"]')
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(3)
+  await expect(listPane.locator('[data-slot="inbox-open-count"]')).toHaveText('3')
+  await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
   expect(questionFetches).toBe(0)
 
-  // Sub-filter Picker inside Waiting on you excludes answered_question (never emitted on tab=pending)
-  await page.getByLabel('按处理类型筛选').click()
+  // Keyboard J/K moves calmly between rows without leaving Inbox
+  await page.keyboard.press('j')
+  await expect(detailPane.getByRole('heading', { name: 'Clarification needed' })).toBeVisible()
+  await expect.poll(() => questionFetches).toBe(1)
+  await expect(detailPane.getByText('Choose target branch?')).toBeVisible()
+  await page.keyboard.press('k')
+  await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
+
+  // Sub-filter Picker inside Open excludes answered_question (never emitted on tab=pending)
+  await listPane.getByLabel('按处理类型筛选').click()
   await expect(page.getByRole('option', { name: '已回复问题' })).toHaveCount(0)
   await page.getByRole('option', { name: '方案待审' }).click()
-  await expect(page.locator('[data-slot="inbox-item"]')).toHaveCount(1)
-  await expect(page.getByText('Architecture plan ready')).toBeVisible()
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(1)
 
-  // Inline Approve plan retries with exact same Idempotency-Key
-  await button(page, '批准方案').click()
-  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_inbox_spec_503')
-  await button(page, '批准方案').click()
+  // Inline Approve plan retries with exact same Idempotency-Key and shows brief confirmation
+  await detailPane.getByRole('button', { name: '批准方案', exact: true }).click()
+  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toContainText(
+    'ID: req_inbox_spec_503',
+  )
+  await detailPane.getByRole('button', { name: '批准方案', exact: true }).click()
   await expect.poll(() => approveKeys.length).toBe(2)
   expect(approveKeys[0]).toBeTruthy()
   expect(approveKeys[1]).toBe(approveKeys[0])
-  await expect(page.getByText('Architecture plan ready')).toHaveCount(0)
+  await expect(detailPane.locator('[data-slot="inbox-confirmation"]')).toContainText('已批准')
 
-  // Reset sub-filter to All and expand lazy quick-reply Disclosure
-  await page.getByLabel('按处理类型筛选').click()
+  // Reset sub-filter to All -> first remaining item (Clarification needed) is selected & answered inline
+  await listPane.getByLabel('按处理类型筛选').click()
   await page.getByRole('option', { name: '全部' }).click()
-  await expect(page.locator('[data-slot="inbox-item"]')).toHaveCount(2)
-  expect(questionFetches).toBe(0)
-  await page.locator('[data-slot="inbox-quick-reply"] [data-slot="collapsible-trigger"]').click()
-  await expect.poll(() => questionFetches).toBe(1)
-  await expect(page.getByText('Choose target branch?')).toBeVisible()
-  await button(page, 'main').click()
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(2)
+  await expect(detailPane.getByText('Choose target branch?')).toBeVisible()
+  await detailPane.getByRole('button', { name: 'main', exact: true }).click()
   await expect.poll(() => answerKeys.length).toBe(1)
-  await expect(page.getByText('Clarification needed')).toHaveCount(0)
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(1)
+  await expect(detailPane.getByRole('heading', { name: 'Quota paused worker' })).toBeVisible()
 
-  // Blocked bucket filters to blocked/failed items
-  await page.getByText('已阻塞', { exact: true }).first().click()
-  await expect(page.locator('[data-slot="inbox-item"]')).toHaveCount(1)
-  await expect(page.getByText('Quota paused worker')).toBeVisible()
-
-  // Active bucket lists working threads from directory
-  await page.getByText('执行中', { exact: true }).click()
-  await expect(page.getByText('Active implementation thread')).toBeVisible()
+  // Done tab shows completed item with completion timestamp & Reopen button
+  await listPane.getByText('已处理', { exact: true }).click()
+  await expect(detailPane.getByRole('heading', { name: 'Completed deployment plan' })).toBeVisible()
+  await detailPane.getByRole('button', { name: '重新打开', exact: true }).click()
+  await expect.poll(() => reopenCalls.length).toBe(1)
 
   // Switch to English and verify zero leaked CJK in Inbox controls
   await page.goto('/?view=settings')
@@ -4363,20 +4408,14 @@ test('attention-first inbox supports Waiting on you sub-filter, Active/Blocked b
   await page.getByRole('option', { name: 'English' }).click()
   await page.goto('/?view=inbox')
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
-  await expect(page.getByText('Waiting on you', { exact: true })).toBeVisible()
-  await expect(page.getByText('Active', { exact: true })).toBeVisible()
-  await expect(page.getByText('Complete', { exact: true })).toBeVisible()
-  await expect(page.getByText('Snoozed', { exact: true })).toBeVisible()
+  await expect(listPane.getByText('Open', { exact: true })).toBeVisible()
+  await expect(listPane.getByText('Done', { exact: true })).toBeVisible()
   const inboxText = await page.locator('main').innerText()
   expect(inboxText).not.toMatch(/[\u4e00-\u9fff]/)
   await accessible(page)
 
   // Direct jump via threadId skips agents.findThreadIssue RPC
-  await page
-    .locator('[data-slot="inbox-item"]')
-    .first()
-    .getByRole('button', { name: 'Open', exact: true })
-    .click()
+  await detailPane.getByRole('button', { name: 'Open thread', exact: true }).click()
   await expect(page.getByText('检查文档内容')).toBeVisible()
   expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
   expect(actions).not.toContain('agents.findThreadIssue')
