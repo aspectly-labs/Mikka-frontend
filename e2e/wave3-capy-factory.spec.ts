@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
 
-const WEB_URL = process.env.E2E_WEB_URL ?? 'http://127.0.0.1:4182'
+const WEB_URL = process.env.E2E_WEB_URL ?? process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182'
 test.use({ baseURL: WEB_URL })
 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
@@ -133,7 +133,7 @@ async function mockWave3Workspace(
     initialFlowMode?: 'spec_review' | 'handoff_pr' | 'question' | 'deliverable_handoff'
     failFirstSpecApprove?: boolean
     machineScenario?: MachineScenario
-    botFlow?: typeof replied | { stage: 'triage'; stages: ['triage']; workStatus: 'working' }
+    botFlow?: Record<string, unknown>
     botItems?: {
       position: number
       from: 'person' | 'coordinator'
@@ -141,7 +141,12 @@ async function mockWave3Workspace(
       tools: string[]
       createdAt: string
     }[]
+    threadStatus?: string
+    attemptStatus?: 'running' | 'passed'
+    activityAgents?: unknown[]
+    activityArtifacts?: unknown[]
     threadHasDiff?: boolean
+    threadText?: string
     threadTools?: string[]
   },
 ) {
@@ -261,10 +266,13 @@ async function mockWave3Workspace(
   }
   const threadAccess: { ownedByCurrentUser: boolean; factoryTaskId: string | null; issueId: string | null } =
     { ownedByCurrentUser: true, issueId: ISSUE_ID, factoryTaskId: FACTORY_TASK_ID }
+  let threadStatus = options?.threadStatus ?? 'succeeded'
   const factoryMutations: MutationCapture[] = []
   const questionMutations: MutationCapture[] = []
   const approvalMutations: MutationCapture[] = []
   const machineMutations: MutationCapture[] = []
+  const replyMutations: MutationCapture[] = []
+  const stopMutations: MutationCapture[] = []
   const unexpectedLookups: string[] = []
   let threadReads = 0
   let filesRequests = 0
@@ -289,11 +297,13 @@ async function mockWave3Workspace(
       at: { $mikka: 'date', value: '2026-12-25T15:00:09.000Z' },
       chunk: {
         type: 'text',
-        text: options?.threadHasDiff
-          ? '已完成 Tabbed Right Rail Inspector 与语义 Diff 令牌改造，变更如下：\n\n```diff\n' +
-            SAMPLE_DIFF +
-            '\n```'
-          : '已生成实现方案，批准后将进入自动实现与审阅流程。',
+        text:
+          options?.threadText ??
+          (options?.threadHasDiff
+            ? '已完成 Tabbed Right Rail Inspector 与语义 Diff 令牌改造，变更如下：\n\n```diff\n' +
+              SAMPLE_DIFF +
+              '\n```'
+            : '已生成实现方案，批准后将进入自动实现与审阅流程。'),
       },
     },
   ]
@@ -453,14 +463,16 @@ async function mockWave3Workspace(
 
     // Live Warp Factory Activity Timeline
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/activity') && method === 'GET') {
+      const attemptStatus = options?.attemptStatus ?? (threadStatus === 'running' ? 'running' : 'passed')
+      const attemptRunning = attemptStatus === 'running'
       return route.fulfill({
         json: {
           version: 1,
-          observedAt: ISO,
+          observedAt: attemptRunning ? '2026-12-25T15:02:15.000Z' : ISO,
           liveWorkspaceId: WORKSPACE.id,
           task: {
             ...flowState,
-            status: 'waiting',
+            status: attemptRunning ? 'running' : 'waiting',
             createdAt: ISO,
             startedAt: ISO,
             endedAt: null,
@@ -477,19 +489,19 @@ async function mockWave3Workspace(
                 role: 'implement',
                 title: '实现 Capy 检查器与语义 Diff',
                 revisionOf: null,
-                status: 'passed',
+                status: attemptStatus,
                 artifactIds: [],
                 plan: null,
                 createdAt: ISO,
                 startedAt: ISO,
-                endedAt: ISO,
+                endedAt: attemptRunning ? null : '2026-12-25T15:02:15.000Z',
               },
             ],
             computers: [],
             waits: [],
           },
-          agents: [],
-          artifacts: [],
+          agents: options?.activityAgents ?? [],
+          artifacts: options?.activityArtifacts ?? [],
           events: [
             {
               kind: 'factory_gate',
@@ -681,7 +693,7 @@ async function mockWave3Workspace(
               continuation: null,
               detail: { name: '实现 Capy 检查器与 Warp Factory', agentName: 'Codex' },
               ...threadAccess,
-              status: 'succeeded',
+              status: threadStatus,
               stopping: false,
               replyAvailable: true,
               prompt: '为工作线程接入右侧四标签页检查器与实时 Warp Factory 流程条',
@@ -699,6 +711,33 @@ async function mockWave3Workspace(
             },
           },
         },
+      })
+    }
+
+    if (action === 'agents.replyToThread') {
+      replyMutations.push({
+        method,
+        path,
+        apiVersion: request.headers()['x-mikka-api-version'],
+        idempotencyKey: request.headers()['idempotency-key'],
+        body: args[0],
+      })
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { sent: true, runId: RUN_ID, continued: true } },
+      })
+    }
+
+    if (action === 'agents.stopThread') {
+      stopMutations.push({
+        method,
+        path,
+        apiVersion: request.headers()['x-mikka-api-version'],
+        idempotencyKey: request.headers()['idempotency-key'],
+        body: args[0],
+      })
+      threadStatus = 'stopped'
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { stoppedRunIds: [RUN_ID] } },
       })
     }
 
@@ -811,6 +850,8 @@ async function mockWave3Workspace(
     questionMutations,
     approvalMutations,
     machineMutations,
+    replyMutations,
+    stopMutations,
     unexpectedLookups,
     getThreadReads: () => threadReads,
     getLive: () => live,
@@ -826,24 +867,27 @@ test('an unbound Thread follows its issue’s Factory changes without a second l
     initialFlowMode: 'spec_review',
   })
   threadAccess.factoryTaskId = null
-  const bar = page.locator('[data-slot="factory-flow-bar"]')
+  const header = page.locator('[data-slot="thread-header"]')
   // Separate initial loading and the socket-open refresh from the later Factory event batch.
   await page.route('**/mikka/api/live/ticket**', async (route) => {
-    await bar.waitFor()
+    await header.waitFor()
     await route.fallback()
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await expect(bar).toBeVisible()
+  await expect(header).toBeVisible()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
+  await button(page, '线程上下文').click()
   await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
-  await expect(bar).toHaveAttribute('data-source', 'unavailable')
+  await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect.poll(getLive).toBeDefined()
   await expect.poll(getThreadReads).toBe(2)
   const reads = getThreadReads()
   threadAccess.factoryTaskId = FACTORY_TASK_ID
   getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))
   getLive().send(JSON.stringify({ kind: 'factory_issue', id: ISSUE_ID }))
-  await expect(bar).toHaveAttribute('data-source', 'server')
+  await expect(header).toHaveAttribute('data-source', 'server')
   expect(getThreadReads()).toBe(reads + 1)
   expect(unexpectedLookups).toEqual([])
 })
@@ -851,7 +895,7 @@ test('an unbound Thread follows its issue’s Factory changes without a second l
 test('revoking task access clears the directory entry and tab title until access returns', async ({
   page,
 }) => {
-  const { getLive } = await mockWave3Workspace(page)
+  const { getLive, getThreadReads } = await mockWave3Workspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
   const title = '实现 Capy 检查器与 Warp Factory'
@@ -860,7 +904,8 @@ test('revoking task access clears the directory entry and tab title until access
   await expect(tab).toBeVisible()
   await expect(nav).toBeVisible()
   await expect.poll(getLive).toBeDefined()
-  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveAttribute('data-source', 'server')
+  await expect.poll(getThreadReads).toBeGreaterThanOrEqual(2)
+  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
   let revoked = true
   let directories = 0
   await page.route('**/mikka/api/rpc', (route) => {
@@ -876,7 +921,7 @@ test('revoking task access clears the directory entry and tab title until access
   })
   const change = () => getLive().send(JSON.stringify({ kind: 'issue_document', id: ISSUE_ID }))
   change()
-  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="thread-header"]')).toHaveCount(0)
   await expect(tab).toHaveCount(0)
   await expect(nav).toHaveCount(0)
   expect(directories).toBe(1)
@@ -893,12 +938,13 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   const { threadAccess, getLive, getThreadReads } = await mockWave3Workspace(page, {
     initialFlowMode: 'spec_review',
   })
-  const bar = page.locator('[data-slot="factory-flow-bar"]')
+  const header = page.locator('[data-slot="thread-header"]')
   const overview = page.locator('[data-slot="inspector-overview"]')
   const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await expect(bar).toHaveAttribute('data-source', 'server')
+  await expect(header).toHaveAttribute('data-source', 'server')
+  await button(page, '线程上下文').click()
   await expect(overview).toContainText('方案待审')
   // A socket-open refresh must finish before we revoke the grant mid-session.
   await expect.poll(getLive).toBeDefined()
@@ -906,36 +952,36 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   const flow = '**/factory/tasks/' + FACTORY_TASK_ID + '/flow'
   await page.route(flow, (route) => route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }))
   await refresh()
-  await expect(bar).toHaveAttribute('data-source', 'unavailable')
-  await expect(bar).not.toContainText(/完成|已回复|查看 PR 并合并/)
+  await expect(header).toHaveAttribute('data-source', 'unavailable')
+  await expect(header.getByRole('link')).toHaveCount(0)
   await expect(overview.locator('[data-slot="inspector-stage-badge"]')).toHaveCount(0)
   await expect(overview.locator('[data-slot="factory-activity-timeline"]')).toHaveCount(0)
   await page.unroute(flow)
   await refresh()
-  await expect(bar).toHaveAttribute('data-source', 'server')
+  await expect(header).toHaveAttribute('data-source', 'server')
   const factory = '**/factory/tasks/' + FACTORY_TASK_ID + '/**'
   await page.route(factory, (route) =>
     route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),
   )
   await refresh()
-  await expect(bar).toHaveAttribute('data-source', 'unavailable')
+  await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   await page.unroute(factory)
   await refresh()
-  await expect(bar).toHaveAttribute('data-source', 'server')
+  await expect(header).toHaveAttribute('data-source', 'server')
   threadAccess.factoryTaskId = null
   threadAccess.issueId = null
   await refresh()
-  await expect(bar).toHaveAttribute('data-source', 'unavailable')
+  await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   threadAccess.issueId = ISSUE_ID
   threadAccess.factoryTaskId = FACTORY_TASK_ID
   await refresh()
-  await expect(bar).toHaveAttribute('data-source', 'server')
+  await expect(header).toHaveAttribute('data-source', 'server')
   threadAccess.ownedByCurrentUser = false
   await refresh()
   await expect(page.getByText('此线程当前只读')).toBeVisible()
-  await expect(bar).toHaveAttribute('data-source', 'unavailable')
+  await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
 })
@@ -951,32 +997,31 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
-  const bar = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(bar).toHaveAttribute('data-source', 'server')
-  await expect(bar).toHaveAttribute('data-stage', 'spec')
-  await expect(bar).toHaveAttribute('data-outcome', 'delivery')
+  const header = page.locator('[data-slot="thread-header"]')
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-source', 'server')
+  await expect(header).toHaveAttribute('data-stage', 'spec')
+  await expect(header).toHaveAttribute('data-outcome', 'delivery')
   expect(unexpectedLookups).toEqual([])
 
-  await expect(bar.locator('[data-stage-id="triage"]')).toContainText('分诊')
-  await expect(bar.locator('[data-stage-id="spec"]')).toContainText('方案')
-  await expect(bar.locator('[data-stage-id="implement"]')).toHaveCount(0)
-  await expect(bar.locator('[data-stage-id="review"]')).toHaveCount(0)
-
-  // Redundant top status pill is suppressed when inline handoff card renders directly below
-  await expect(bar.getByText('需要你 · 方案待审')).toHaveCount(0)
-
-  // Inspector Overview syncs to live serverFlow (stage = 方案, needsYou = 方案待审)
+  // Right panel stays closed by default on Thread open; toggling opens Inspector Overview synced to live serverFlow
   const panel = page.locator('[data-slot="context-panel"]')
+  await expect(panel).toHaveCount(0)
+  await button(page, '线程上下文').click()
   await expect(panel.locator('[data-slot="inspector-stage-badge"]')).toHaveText('方案')
   await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
 
-  // The thread stays open while the inspector is replaced by search or collapsed.
+  // Single tab bar & inline airy Warp worker timeline renders worker row directly without outer box
+  await expect(page.getByRole('navigation', { name: '线程标签' })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: '侧栏标签' })).toHaveCount(0)
+  await expect(panel.getByRole('searchbox', { name: '查找工作线程' })).toHaveCount(0)
+  const workerTimeline = page.locator('[data-slot="worker-run-timeline"]')
+  await expect(workerTimeline).toBeVisible()
+  await expect(workerTimeline.locator('[data-slot="worker-run-step"]')).toHaveCount(1)
+  await expect(workerTimeline).toContainText('已启动 1 个工作单元')
+  await expect(workerTimeline).toContainText('实现 Capy 检查器与语义 Diff')
+
   const reads = getThreadReads()
-  const search = panel.getByRole('searchbox', { name: '查找工作线程' })
-  await search.fill('Diff')
-  await expect(panel.locator('[data-slot="inspector-overview"]')).toHaveCount(0)
-  await search.fill('')
-  await expect(panel.locator('[data-slot="inspector-overview"]')).toContainText('方案待审')
   await button(page, '线程上下文').click()
   await expect(panel).toHaveCount(0)
   await button(page, '线程上下文').click()
@@ -984,7 +1029,7 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   expect(getThreadReads()).toBe(reads)
   expect(unexpectedLookups).toEqual([])
 
-  const handoff = bar.locator('[data-slot="factory-handoff"]')
+  const handoff = page.locator('[data-slot="thread-screen"] [data-slot="factory-handoff"]')
   await expect(handoff).toHaveAttribute('data-handoff-kind', 'spec_review')
   await expect(handoff.getByRole('button', { name: '批准方案', exact: true })).toBeVisible()
 
@@ -1007,10 +1052,42 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   })
 
   // Flow transitions cleanly to implement and removes spec_review handoff
-  await expect(bar).toHaveAttribute('data-stage', 'implement')
-  await expect(bar.locator('[data-stage-id="implement"]')).toContainText('实现')
-  await expect(bar.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-stage', 'implement')
+  await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
   await assertAccessibleAndNoOverflow(page)
+  errors.assertClean()
+})
+
+test('ThreadScreen surfaces factoryActivity HTTP 503 via Notice with Request ID and Retry CTA even when inspector is collapsed', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page, { allowHttpStatuses: [503] })
+  await mockWave3Workspace(page, { initialFlowMode: 'spec_review' })
+  let failActivity = true
+  let activityAttempts = 0
+  await page.route('**/factory/tasks/' + FACTORY_TASK_ID + '/activity', (route) => {
+    activityAttempts++
+    if (failActivity) {
+      return route.fulfill({
+        status: 503,
+        headers: { 'X-Request-Id': 'req_activity_503' },
+        json: { error: { code: 'internal' } },
+      })
+    }
+    return route.fallback()
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_activity_503')
+  await expect(page.getByText('暂无消息')).toHaveCount(0)
+  const beforeRetry = activityAttempts
+  failActivity = false
+  await button(page, '重试').click()
+  const timeline = page.locator('[data-slot="worker-run-timeline"]')
+  await expect(timeline).toBeVisible()
+  await expect(timeline).toContainText('已启动 1 个工作单元')
+  expect(activityAttempts).toBeGreaterThan(beforeRetry)
   errors.assertClean()
 })
 
@@ -1019,15 +1096,13 @@ test('Factory does not label a working Bot as having replied', async ({ page }) 
     botFlow: { stage: 'triage', stages: ['triage'], workStatus: 'working' },
     botItems: [{ position: 0, from: 'person', text: 'How can I switch themes?', tools: [], createdAt: ISO }],
   })
-  await page.goto('/?view=home')
-  const flow = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(flow).toHaveAttribute('data-outcome', 'pending')
-  await expect(flow.locator('[aria-current="step"]')).toHaveAttribute('data-stage-state', 'active')
-  await expect(flow.locator('[data-stage-id]')).toHaveCount(1)
-  await expect(flow).not.toContainText(/已回复|完成|Replied|Answered|Completed/)
+  await page.goto('/')
+  await expect(page.locator('[data-slot="bot-header"]')).toBeVisible()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="bot-dispatched-work"]')).toHaveCount(0)
 })
 
-test('Wave 3 Test 2: Warp Factory Q&A convergence renders 已回复 + 分诊 → 完成 on both BotChat and zero-tool WorkThread', async ({
+test('Wave 3 Test 2: Minimal 44px headers render cleanly without top stage-stepper banner on both BotChat and zero-tool WorkThread', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -1052,34 +1127,20 @@ test('Wave 3 Test 2: Warp Factory Q&A convergence renders 已回复 + 分诊 →
   })
   await page.setViewportSize({ width: 1440, height: 900 })
 
-  // Part A: BotChat convergence strip
-  await page.goto('/?view=home')
-  const botStrip = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(botStrip).toBeVisible()
-  await expect(botStrip).toHaveAttribute('data-source', 'server')
-  await expect(botStrip).toHaveAttribute('data-outcome', 'answer')
-  await expect(botStrip).toHaveAttribute('data-stage', 'completed')
-  await expect(botStrip).toContainText('已回复')
-  await expect(botStrip).toContainText('分诊')
-  await expect(botStrip.locator('[data-stage-connector="direct"]')).toHaveText('→')
-  await expect(botStrip).toContainText('完成')
-  await expect(botStrip).not.toContainText('方案')
-  await expect(botStrip).not.toContainText('实现')
-  await expect(botStrip).not.toContainText('审阅')
+  // Part A: BotChat single minimal header (no top stage pipeline strip)
+  await page.goto('/')
+  await expect(page.locator('[data-slot="bot-header"]')).toBeVisible()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
   await assertAccessibleAndNoOverflow(page)
 
-  // Part B: Zero-tool WorkThread convergence bar
+  // Part B: Zero-tool WorkThread single minimal breadcrumb header
   await page.goto('/?view=thread%3A' + QA_THREAD_ID)
-  const threadBar = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(threadBar).toBeVisible()
-  await expect(threadBar).toHaveAttribute('data-outcome', 'answer')
-  await expect(threadBar).toHaveAttribute('data-stage', 'completed')
-  await expect(threadBar).toContainText('已回复')
-  await expect(threadBar).toContainText('分诊')
-  await expect(threadBar.locator('[data-stage-connector="direct"]')).toHaveText('→')
-  await expect(threadBar).toContainText('完成')
-  await expect(threadBar).not.toContainText('实现')
-  await expect(threadBar).not.toContainText('审阅')
+  const threadHeader = page.locator('[data-slot="thread-header"]')
+  await expect(threadHeader).toBeVisible()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(threadHeader).toHaveAttribute('data-outcome', 'answer')
+  await expect(threadHeader).toHaveAttribute('data-stage', 'completed')
+  await expect(threadHeader.getByRole('link')).toHaveCount(0)
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
 })
@@ -1218,6 +1279,7 @@ test('Wave 3 Test 4: Capy Right Rail Tabbed Inspector supports 总览/变更/文
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   // Workspace quick-pill row [PR | 线程 | 环境] is omitted on Thread Inspector (zero duplicate 环境 label)
   await expect(panel.getByRole('button', { name: '打开环境', exact: true })).toHaveCount(0)
@@ -1399,7 +1461,7 @@ test('a replacement question clears the draft and a missing pending list cannot 
   await page.route('**/factory/questions?taskId=*', (route) => route.fulfill({ status: 404, json: {} }))
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
   await expect(card).toHaveCount(0)
-  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveAttribute('data-source', 'server')
+  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
 })
 
 test('a PR handoff without an approval binding cannot reuse cached deliverable evidence', async ({
@@ -1432,8 +1494,8 @@ test('Wave 3 Test 6: Real QuestionHandoff & Deliverable ApprovalHandoff (pullReq
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
-  const qBar = page.locator('[data-slot="factory-flow-bar"]')
-  const qHandoff = qBar.locator('[data-slot="factory-handoff"]')
+  const qHeader = page.locator('[data-slot="thread-header"]')
+  const qHandoff = page.locator('[data-slot="thread-screen"] [data-slot="factory-handoff"]')
   await expect(qHandoff).toHaveAttribute('data-handoff-kind', 'question')
   const question = qHandoff.getByText('默认 Diff 视图使用分栏还是统一？', { exact: true })
   const lastOption = qHandoff.getByRole('button', { name: '保持统一视图' })
@@ -1455,8 +1517,8 @@ test('Wave 3 Test 6: Real QuestionHandoff & Deliverable ApprovalHandoff (pullReq
     text: longAnswer,
     answerId: qSession.questionMutations[0].idempotencyKey,
   })
-  await expect(qBar).toHaveAttribute('data-stage', 'implement')
-  await expect(qBar.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
+  await expect(qHeader).toHaveAttribute('data-stage', 'implement')
+  await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
   await assertAccessibleAndNoOverflow(page)
 
   // Part B: Deliverable ApprovalHandoff when pullRequest=null & acceptance=null fetches /approval -> 确认验收
@@ -1465,8 +1527,8 @@ test('Wave 3 Test 6: Real QuestionHandoff & Deliverable ApprovalHandoff (pullReq
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await page.reload()
 
-  const aBar = page.locator('[data-slot="factory-flow-bar"]')
-  const aHandoff = aBar.locator('[data-slot="factory-handoff"]')
+  const aHeader = page.locator('[data-slot="thread-header"]')
+  const aHandoff = page.locator('[data-slot="thread-screen"] [data-slot="factory-handoff"]')
   await expect(aHandoff).toHaveAttribute('data-handoff-kind', 'pr_review')
   await expect.poll(aSession.getApprovalEvidenceRequests).toBeGreaterThan(0)
   await expect(aHandoff).toContainText('交付物已就绪，请确认验收')
@@ -1488,8 +1550,8 @@ test('Wave 3 Test 6: Real QuestionHandoff & Deliverable ApprovalHandoff (pullReq
       eventId: aSession.approvalMutations[0].idempotencyKey,
     },
   })
-  await expect(aBar).toHaveAttribute('data-stage', 'completed')
-  await expect(aBar).toContainText('已验收')
+  await expect(aHeader).toHaveAttribute('data-stage', 'completed')
+  await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
 })
@@ -1525,17 +1587,18 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
     ],
   })
 
-  // 1. Desktop 1440x900 Light: WorkThread + live Warp Factory Flow + Diff Split + Right Rail Inspector
+  // 1. Desktop 1440x900 Light: WorkThread + minimal ThreadHeader + Diff Split + Right Rail Inspector
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  const bar = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(bar).toHaveAttribute('data-source', 'server')
-  await expect(bar).toHaveAttribute('data-stage', 'handoff')
+  const header = page.locator('[data-slot="thread-header"]')
+  await expect(header).toHaveAttribute('data-source', 'server')
+  await expect(header).toHaveAttribute('data-stage', 'handoff')
 
   const threadDiff = page.locator('[data-slot="thread-screen"] [data-slot="diff-viewer"]')
   await threadDiff.getByText('分栏对比', { exact: true }).click()
   await expect(threadDiff).toHaveAttribute('data-diff-layout', 'split')
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await expect(panel.locator('[data-slot="factory-activity-timeline"]')).toBeVisible()
   await assertAccessibleAndNoOverflow(page)
@@ -1562,10 +1625,10 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
   await expect(page.locator('html')).toHaveClass(/dark/)
   await assertAccessibleAndNoOverflow(page)
 
-  // 3. Desktop 1440x900 Dark: WorkThread + live Warp Factory Flow + Diff Split + Right Rail Inspector
+  // 3. Desktop 1440x900 Dark: WorkThread + minimal ThreadHeader + Diff Split + Right Rail Inspector
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveAttribute('data-source', 'server')
+  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
   const darkThreadDiff = page.locator('[data-slot="thread-screen"] [data-slot="diff-viewer"]')
   await darkThreadDiff.getByText('分栏对比', { exact: true }).click()
   await expect(darkThreadDiff).toHaveAttribute('data-diff-layout', 'split')
@@ -1577,10 +1640,10 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
     path: join(screenshotDir, 'desktop-1440-dark-thread-factory-inspector.png'),
   })
 
-  // 4. Desktop 1440x900 Dark: BotChat with Warp Factory convergence strip + expanded Tool Trace + Code Copy block
+  // 4. Desktop 1440x900 Dark: BotChat with minimal header + expanded Tool Trace + Code Copy block
   await page.goto('/?view=home')
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await expect(page.locator('[data-slot="factory-flow-bar"]')).toBeVisible()
+  await expect(page.locator('[data-slot="bot-header"]')).toBeVisible()
   const traceTrigger = page.locator('[data-slot="tool-trace"] [data-slot="collapsible-trigger"]')
   await traceTrigger.click()
   await expect(page.locator('[data-slot="tool-trace-steps"]')).toBeVisible()
@@ -1603,18 +1666,339 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  // Switch back to Light mode for Mobile 390x844 WorkThread + Factory Flow
+  // Switch back to Light mode for Mobile 390x844 WorkThread + minimal ThreadHeader
   await page.goto('/?view=settings&section=appearance')
   await button(page, '浅色').click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
 
-  // 6. Mobile 390x844 Light: WorkThread + live Warp Factory Flow + zero horizontal overflow
+  // 6. Mobile 390x844 Light: WorkThread + minimal ThreadHeader + zero horizontal overflow
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveAttribute('data-source', 'server')
+  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
   await assertAccessibleAndNoOverflow(page)
   await page.screenshot({
     path: join(screenshotDir, 'mobile-390-light-thread-factory.png'),
   })
 
+  errors.assertClean()
+})
+
+test('Work thread live steer composer stays editable while running with docked status strip, Stop + Steer, retry-stable Idempotency-Key, and Stop transition', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page, { allowHttpStatuses: [503] })
+  const { replyMutations, stopMutations } = await mockWave3Workspace(page, {
+    initialFlowMode: 'spec_review',
+    threadStatus: 'running',
+  })
+  let failFirstSteer = true
+  await page.route('**/mikka/api/rpc', (route) => {
+    const body = route.request().postDataJSON()
+    if (body?.action === 'agents.replyToThread' && failFirstSteer) {
+      failFirstSteer = false
+      replyMutations.push({
+        method: route.request().method(),
+        path: new URL(route.request().url()).pathname,
+        apiVersion: route.request().headers()['x-mikka-api-version'],
+        idempotencyKey: route.request().headers()['idempotency-key'],
+        body: body.args[0],
+      })
+      return route.fulfill({
+        status: 503,
+        headers: { 'X-Request-Id': 'req_steer_503' },
+        json: { version: 1, ok: false, error: { code: 'internal' } },
+      })
+    }
+    return route.fallback()
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+
+  // ThreadHeader has a hairline bottom border separating the 44px header from scrolled messages
+  const headerBorder = await page
+    .locator('[data-slot="thread-header"]')
+    .evaluate((el) => getComputedStyle(el).borderBottomWidth)
+  expect(headerBorder).toBe('1px')
+
+  // Docked live status strip appears directly above the Steer composer with clickable active worker chip
+  const statusStrip = page.locator('[data-slot="thread-status-strip"]')
+  await expect(statusStrip).toBeVisible()
+  await expect(statusStrip).toContainText('方案')
+  await expect(statusStrip).toContainText('2m 15s')
+  await statusStrip.getByRole('button', { name: /查看工作单元/ }).click()
+  await expect(page.locator('[data-slot="worker-step-pane"]')).toBeVisible()
+  await page
+    .locator('[data-slot="worker-step-pane"]')
+    .getByRole('button', { name: '关闭', exact: true })
+    .click()
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
+
+  const editor = page.getByLabel('消息', { exact: true })
+  await expect(editor).toBeEditable()
+  await expect(editor).toHaveAttribute('placeholder', '补充说明或实时引导…')
+  await expect(button(page, '停止')).toBeVisible()
+  await expect(button(page, '引导')).toBeDisabled()
+
+  await editor.fill('请优先补充边界测试')
+  await expect(button(page, '引导')).toBeEnabled()
+  await button(page, '引导').click()
+  await expect(page.getByRole('button', { name: '复制请求编号' })).toContainText('ID: req_steer_503')
+  await expect(editor).toHaveValue('请优先补充边界测试')
+
+  // Retry without editing reuses exact Idempotency-Key and clears draft on success
+  await button(page, '引导').click()
+  await expect.poll(() => replyMutations.length).toBe(2)
+  expect(replyMutations[0].apiVersion).toBe('1')
+  expect(replyMutations[0].idempotencyKey).toBeTruthy()
+  expect(replyMutations[1].idempotencyKey).toBe(replyMutations[0].idempotencyKey)
+  await expect(editor).toHaveValue('')
+
+  // Subsequent edit rotates Idempotency-Key while still running
+  await editor.fill('确认移动端抽屉布局')
+  await button(page, '引导').click()
+  await expect.poll(() => replyMutations.length).toBe(3)
+  expect(replyMutations[2].idempotencyKey).not.toBe(replyMutations[0].idempotencyKey)
+
+  // Clicking Stop transitions thread to stopped and idle composer placeholder
+  await button(page, '停止').click()
+  await expect.poll(() => stopMutations.length).toBe(1)
+  await expect(editor).toHaveAttribute('placeholder', '输入消息…')
+  await expect(button(page, '发送')).toBeVisible()
+  await expect(statusStrip).toHaveCount(0)
+
+  // When a running thread only has a completed step, status strip never misattributes completed duration/chip
+  await page.context().unroute('**/mikka/api/**')
+  await mockWave3Workspace(page, {
+    initialFlowMode: 'spec_review',
+    threadStatus: 'running',
+    attemptStatus: 'passed',
+  })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await expect(page.locator('[data-slot="worker-stage-summary"]')).toContainText('已完成，用时 2m 15s')
+  await expect(statusStrip).toBeVisible()
+  await expect(statusStrip).not.toContainText('2m 15s')
+  await expect(statusStrip.getByRole('button', { name: /查看工作单元/ })).toHaveCount(0)
+  await assertAccessibleAndNoOverflow(page)
+  errors.assertClean()
+})
+
+test('Sub-worker step click auto-opens right Split Pane on desktop, closes cleanly via X or returns to Inspector tabs, resets across thread switch, and opens mobile drawer', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  const ART_ID = '00000000-0000-4000-8000-000000000099'
+  const workerMarkdown = [
+    'Updated `src/webhooks/retryQueue.ts` (`0.00%` errors) — see [docs](https://example.test/guide) and [blocked](javascript:alert(1)). <script>window.__xss=1</script>',
+    '',
+    '```ts',
+    SAMPLE_CODE_BODY,
+    '```',
+  ].join('\n')
+  await mockWave3Workspace(page, {
+    initialFlowMode: 'handoff_pr',
+    threadTools: ['read_file', 'run_tests', 'run_tests'],
+    threadText: workerMarkdown,
+    activityAgents: [
+      {
+        attemptId: ATTEMPT_ID,
+        runId: RUN_ID,
+        candidateId: CANDIDATE_ID,
+        stage: 'implement',
+        role: 'implement',
+        title: null,
+        revisionOf: null,
+        artifactIds: ['doc-step-1', 'pr-step-1', 'pr-spoof'],
+        plan: null,
+        status: 'passed',
+        createdAt: ISO,
+        startedAt: '2026-12-25T15:00:00.000Z',
+        endedAt: '2026-12-25T15:02:15.000Z',
+        agentId: 'ag-coder',
+        name: 'Coder',
+        harness: 'claude_code',
+        model: 'claude-opus-4-5',
+        machine: { id: 'm-cloud', name: 'Mikka Cloud', kind: 'cloud' },
+      },
+    ],
+    activityArtifacts: [
+      {
+        id: 'doc-step-1',
+        artifactId: ART_ID,
+        kind: 'plan',
+        format: 'markdown',
+        title: '实现方案文档',
+        runId: RUN_ID,
+        attemptId: ATTEMPT_ID,
+        candidateId: CANDIDATE_ID,
+        version: 1,
+        size: 512,
+        createdAt: ISO,
+        url: 'https://example.test/art-1',
+        downloadUrl: 'https://example.test/art-1/dl',
+      },
+      {
+        id: 'pr-step-1',
+        kind: 'pull_request',
+        title: 'PR #64',
+        url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/64',
+        state: 'open',
+        runId: RUN_ID,
+        attemptId: ATTEMPT_ID,
+        candidateId: CANDIDATE_ID,
+        createdAt: ISO,
+      },
+      {
+        id: 'pr-spoof',
+        kind: 'pull_request',
+        title: 'Spoofed PR',
+        url: 'https://evil.example/pull/64',
+        state: 'open',
+        runId: RUN_ID,
+        attemptId: ATTEMPT_ID,
+        candidateId: CANDIDATE_ID,
+        createdAt: ISO,
+      },
+    ],
+  })
+
+  // Even on wide 1440x900 desktop, right panel stays CLOSED by default on Thread open
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
+
+  const timeline = page.locator('[data-slot="worker-run-timeline"]')
+  await expect(timeline).toBeVisible()
+  await expect(timeline).toContainText('已启动 1 个工作单元')
+  await expect(timeline.locator('[data-slot="worker-stage-summary"]')).toContainText('已完成，用时')
+  const stepButton = timeline.locator('[data-slot="worker-run-step"] [data-slot="button"]').first()
+  await expect(stepButton).toHaveAttribute('aria-pressed', 'false')
+
+  // Clicking the worker row auto-opens the clean Warp Split Pane with prompt bubble, expandable tools, artifacts/PRs, and footer
+  await stepButton.click()
+  await expect(stepButton).toHaveAttribute('aria-pressed', 'true')
+  const pane = page.locator('[data-slot="worker-step-pane"]')
+  await expect(pane).toBeVisible()
+  await expect(pane).toContainText('Coder')
+  await expect(pane.locator('[data-slot="worker-step-prompt"]')).toContainText('实现 Capy 检查器与语义 Diff')
+  await expect(pane.locator('[data-slot="worker-step-runtime"]')).toContainText(
+    'Coder · Claude Code · claude-opus-4-5 · Mikka Cloud',
+  )
+  const summary = pane.locator('[data-slot="worker-step-summary"]')
+  await expect(summary).toBeVisible()
+  await expect(summary.locator('code', { hasText: 'src/webhooks/retryQueue.ts' })).toBeVisible()
+  await expect(summary.locator('[data-slot="code-block"]')).toBeVisible()
+  await expect(summary.locator('[data-slot="code-block-language"]')).toHaveText('ts')
+  await expect(summary).not.toContainText('```ts')
+  await expect(summary.locator('script')).toHaveCount(0)
+  const summaryLinks = summary.locator('a')
+  await expect(summaryLinks).toHaveCount(1)
+  await expect(summaryLinks.first()).toHaveAttribute('href', 'https://example.test/guide')
+  await pane.locator('[data-slot="worker-step-tools"] [data-slot="collapsible-trigger"]').click()
+  await expect(pane.locator('[data-slot="worker-step-tools"]')).toContainText('run_tests ×2')
+  await expect(pane.locator('[data-slot="worker-step-artifacts"]')).toContainText('实现方案文档')
+  const prLink = pane.locator('[data-slot="worker-step-pulls"] a')
+  await expect(prLink).toHaveCount(1)
+  await expect(prLink).toHaveClass(/\bborder\b/)
+  await expect(prLink).toHaveAttribute('href', 'https://github.com/aspectly-labs/Mikka-frontend/pull/64')
+  await expect(pane).not.toContainText('Spoofed PR')
+  await expect(pane.locator('[data-slot="worker-step-footer"]')).toContainText('工作任务已完成')
+  await assertAccessibleAndNoOverflow(page)
+
+  // Clicking X when pane was opened only for a worker step closes the Split Pane cleanly back to full-width Thread
+  await pane.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(pane).toHaveCount(0)
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
+  await expect(stepButton).toHaveAttribute('aria-pressed', 'false')
+
+  // When Inspector IS open first, clicking a worker step and then X returns to Inspector Overview tabs
+  await button(page, '线程上下文').click()
+  await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
+  await stepButton.click()
+  await expect(pane).toBeVisible()
+  await pane.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(pane).toHaveCount(0)
+  await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
+
+  // Re-open step pane, then switch threads -> selected step resets cleanly (no cross-thread bleed)
+  await stepButton.click()
+  await expect(pane).toBeVisible()
+  await page.getByRole('navigation', { name: '工作区', exact: true }).getByText('快速解释 Diff 视图').click()
+  await expect(page.locator('[data-slot="worker-step-pane"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="inspector-overview"]')).toBeVisible()
+
+  // Mobile 390px: clicking a sub-worker card opens right-drawer Modal with WorkerStepPane
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await timeline.locator('[data-slot="worker-run-step"] [data-slot="button"]').first().click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('[data-slot="worker-step-pane"]')).toContainText('实现 Capy 检查器与语义 Diff')
+  await assertAccessibleAndNoOverflow(page)
+  errors.assertClean()
+})
+
+test('Bot Chat renders compact Dispatched Thread card with thread jump and tasks fallback while suppressing Q&A turns', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  const dispatchedFlow = {
+    stage: 'implement',
+    stages: ['triage', 'spec', 'implement'],
+    workStatus: 'working',
+    taskId: FACTORY_TASK_ID,
+    threadId: THREAD_ID,
+    issueTitle: '实现实时引导与步骤检查',
+  }
+  await mockWave3Workspace(page, {
+    botFlow: dispatchedFlow,
+    botItems: [
+      { position: 0, from: 'person', text: '帮我实现实时引导和步骤检查', tools: [], createdAt: ISO },
+      { position: 1, from: 'coordinator', text: '已派发工作线程开始执行。', tools: [], createdAt: ISO },
+    ],
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const card = page.getByRole('region', { name: '已派发线程', exact: true })
+  await expect(card).toBeVisible()
+  await expect(card).toHaveAttribute('data-slot', 'bot-dispatched-work')
+  await expect(card).toContainText('实现实时引导与步骤检查')
+  await expect(card).not.toContainText('工作项')
+  await expect(card).not.toContainText('打开工作线程')
+  await expect(card.locator('[data-slot="bot-dispatched-status"]')).toContainText('进行中')
+  await expect(card.locator('[data-slot="stage-pill"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="bot-header"]')).toBeVisible()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await assertAccessibleAndNoOverflow(page)
+
+  // Open thread jumps directly to thread:<THREAD_ID>
+  await card.getByRole('button', { name: '打开线程', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp('view=thread%3A' + THREAD_ID))
+
+  // Task-only flow without issueTitle falls back to 工作线程 and View details navigates to tasks
+  await page.context().unroute('**/mikka/api/**')
+  await mockWave3Workspace(page, {
+    botFlow: {
+      stage: 'spec',
+      stages: ['triage', 'spec'],
+      workStatus: 'needs_you',
+      needsYou: { kind: 'spec_review', since: ISO },
+      taskId: FACTORY_TASK_ID,
+    },
+  })
+  await page.goto('/?view=home')
+  await expect(card).toContainText('工作线程')
+  await expect(card).not.toContainText('工作项')
+  await expect(card.locator('[data-slot="bot-dispatched-status"]')).toContainText('方案待审')
+  await card.getByRole('button', { name: '查看详情', exact: true }).click()
+  await expect(page).toHaveURL(/view=tasks/)
+
+  // Pure Q&A Bot reply suppresses Dispatched Thread card completely
+  await page.context().unroute('**/mikka/api/**')
+  await mockWave3Workspace(page, { botFlow: replied })
+  await page.goto('/?view=home')
+  await expect(page.locator('[data-slot="bot-header"]')).toBeVisible()
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="bot-dispatched-work"]')).toHaveCount(0)
   errors.assertClean()
 })

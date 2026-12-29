@@ -4,7 +4,8 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
 
-test.use({ baseURL: 'http://127.0.0.1:4182' })
+const WEB_URL = process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182'
+test.use({ baseURL: WEB_URL })
 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
@@ -318,7 +319,7 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
   }
 
   const context = page.context()
-  const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
+  const gateway = WEB_URL.replace(/^http/, 'ws') + '/mikka/v1/live/test/socket'
   await context.routeWebSocket(gateway + '**', () => {})
 
   await context.route('**/mikka/api/**', async (route) => {
@@ -912,6 +913,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   const artifactRows = panel.locator('[data-slot="thread-artifacts-list"] button')
@@ -1000,6 +1002,7 @@ test('Wave 7 Test 2: PR Detail & Review L3 Drawer (Overview, Checks, Lifecycle, 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('button', { name: /查看 PR 详情/ }).click()
 
@@ -1084,6 +1087,7 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   // 1. Desktop 1440x900 Light: Artifact Markdown L3 Drawer (with one-time share token visible)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   await panel.locator('[data-slot="thread-artifacts-list"] button').first().click()
@@ -1130,13 +1134,12 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   await page.screenshot({ path: join(screenshotDir, 'desktop-1440-dark-pr-review-l3.png') })
   await page.keyboard.press('Escape')
 
-  // 5. Mobile 390x844 Dark: PR Detail L3 Drawer (zero horizontal overflow)
+  // 5. Mobile 390x844 Dark: PR Detail L3 Drawer via right-drawer Modal inspector (zero horizontal overflow)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await page
-    .getByRole('navigation', { name: '线程标签' })
-    .getByRole('button', { name: '工具', exact: true })
-    .click()
+  await expect(page.getByRole('navigation', { name: '线程标签' })).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  await expect(page.getByRole('dialog', { name: '线程检查器' })).toBeVisible()
   await page
     .locator('[data-slot="context-panel"]')
     .getByRole('button', { name: /查看 PR 详情/ })
@@ -1146,16 +1149,14 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   await page.screenshot({ path: join(screenshotDir, 'mobile-390-dark-pr-l3.png') })
   await page.keyboard.press('Escape')
 
-  // 6. Mobile 390x844 Light: Artifact Markdown L3 Drawer (zero horizontal overflow)
+  // 6. Mobile 390x844 Light: Artifact Markdown L3 Drawer via right-drawer Modal inspector (zero horizontal overflow)
   await page.goto('/?view=settings&section=appearance')
   await button(page, '浅色').click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await page
-    .getByRole('navigation', { name: '线程标签' })
-    .getByRole('button', { name: '工具', exact: true })
-    .click()
+  await button(page, '线程上下文').click()
   const mobilePanel = page.locator('[data-slot="context-panel"]')
+  await expect(mobilePanel).toBeVisible()
   await mobilePanel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   await mobilePanel.locator('[data-slot="thread-artifacts-list"] button').first().click()
   await expect(page.locator('[data-slot="artifact-markdown-preview"]')).toBeVisible()
@@ -1175,6 +1176,7 @@ test('private artifacts use the connected server for HTML, popup and both HTML a
     calls.push(action)
   })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tab', { name: /文件/ }).click()
   const row = panel.locator('[data-slot="thread-artifacts-list"] button').nth(1)

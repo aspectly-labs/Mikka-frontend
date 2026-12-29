@@ -335,6 +335,7 @@ function WorkspaceScreen({
         <Inbox
           scope={scope}
           workspace={ctrl.workspace}
+          account={account}
           open={ctrl.select}
           suggestions={active === 'suggestions'}
         />

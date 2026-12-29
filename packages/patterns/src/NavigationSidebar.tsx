@@ -93,7 +93,6 @@ export function NavigationSidebar({
         directory={directory}
         setStateFilter={setStateFilter}
         open={open}
-        openInSide={ctrl.bot || ctrl.threadId ? (item) => void ctrl.openSide(item) : undefined}
         startThread={ctrl.startThread}
         copyLink={(view) => copy(viewLink(view))}
       />

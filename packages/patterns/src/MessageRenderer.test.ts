@@ -133,6 +133,29 @@ describe('summarizeToolTrace', () => {
       count: 1,
       label: 'read_file',
       steps: ['read_file'],
+      groups: [{ name: 'read_file', count: 1, label: 'read_file' }],
+    })
+  })
+
+  it('collapses consecutive identical single-tool calls into tool ×N label and single group', () => {
+    expect(summarizeToolTrace(['read_file', ' read_file ', 'read_file'])).toEqual({
+      count: 3,
+      label: 'read_file ×3',
+      steps: ['read_file', 'read_file', 'read_file'],
+      groups: [{ name: 'read_file', count: 3, label: 'read_file ×3' }],
+    })
+  })
+
+  it('groups consecutive identical tools within multi-tool sequences while preserving non-adjacent occurrences', () => {
+    expect(summarizeToolTrace(['read_file', 'read_file', 'search_code', 'read_file'])).toEqual({
+      count: 4,
+      label: '执行了 4 个步骤',
+      steps: ['read_file', 'read_file', 'search_code', 'read_file'],
+      groups: [
+        { name: 'read_file', count: 2, label: 'read_file ×2' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'read_file', count: 1, label: 'read_file' },
+      ],
     })
   })
 
@@ -141,6 +164,11 @@ describe('summarizeToolTrace', () => {
       count: 3,
       label: '执行了 3 个步骤',
       steps: ['read_file', 'search_code', 'read_file'],
+      groups: [
+        { name: 'read_file', count: 1, label: 'read_file' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'read_file', count: 1, label: 'read_file' },
+      ],
     })
   })
 
@@ -159,6 +187,11 @@ describe('summarizeToolTrace', () => {
       count: 3,
       label: '执行了 3 个步骤',
       steps: ['read_file', 'search_code', 'run_tests'],
+      groups: [
+        { name: 'read_file', count: 1, label: 'read_file' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'run_tests', count: 1, label: 'run_tests' },
+      ],
     })
   })
 
@@ -176,11 +209,16 @@ describe('summarizeToolTrace', () => {
       count: 1,
       label: 'read_file',
       steps: ['read_file'],
+      groups: [{ name: 'read_file', count: 1, label: 'read_file' }],
     })
     expect(summarizeToolTrace(coordinatorRows[1].tools)).toEqual({
       count: 2,
       label: '执行了 2 个步骤',
       steps: ['edit_file', 'run_tests'],
+      groups: [
+        { name: 'edit_file', count: 1, label: 'edit_file' },
+        { name: 'run_tests', count: 1, label: 'run_tests' },
+      ],
     })
   })
 
@@ -190,7 +228,13 @@ describe('summarizeToolTrace', () => {
       count: 3,
       label: 'Ran 3 steps',
       steps: ['read_file', 'search_code', 'run_tests'],
+      groups: [
+        { name: 'read_file', count: 1, label: 'read_file' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'run_tests', count: 1, label: 'run_tests' },
+      ],
     })
+    expect(summarizeToolTrace(['read_file', 'read_file', 'read_file'])?.label).toBe('read_file ×3')
     expect(codeBlockCopyLabel('typescript')).toBe('Copy typescript code')
     expect(codeBlockCopyLabel(null)).toBe('Copy code')
   })
@@ -238,5 +282,42 @@ describe('getComposerCharCount', () => {
       label: '10001 / 10000',
       overLimit: true,
     })
+  })
+})
+
+describe('Live steer Composer i18n contract', () => {
+  it('exposes EN and zh-CN steer, split-pane, and dispatched thread copy without CJK leaks, Work item, or Run/Conversation terms', async () => {
+    const keys = [
+      'Follow up or steer…',
+      'Steer',
+      'Worker task completed',
+      'Step details',
+      'Dispatched thread',
+      'Open thread',
+      'View details',
+      'You’re all caught up',
+    ] as const
+    await i18n.changeLanguage('en')
+    for (const key of keys) {
+      const en = i18n.t(key, { ns: 'factory' })
+      expect(en).toBe(key)
+      expect(en).not.toMatch(/[\u4e00-\u9fff]/)
+      expect(en).not.toMatch(/\bRuns?\b|Work item|Conversation/i)
+    }
+    expect(i18n.t('Work thread', { ns: 'shell' })).toBe('Work thread')
+    await i18n.changeLanguage('zh-CN')
+    for (const key of keys) {
+      const zh = i18n.t(key, { ns: 'factory' })
+      expect(zh).not.toBe(key)
+      expect(zh).not.toContain('会话')
+      expect(zh).not.toContain('工作项')
+    }
+    expect(i18n.t('Dispatched thread', { ns: 'factory' })).toBe('已派发线程')
+    expect(i18n.t('Open thread', { ns: 'factory' })).toBe('打开线程')
+    expect(i18n.t('Work thread', { ns: 'shell' })).toBe('工作线程')
+    const factoryBundle = i18n.getResourceBundle('zh-CN', 'factory') as Record<string, string>
+    for (const removedKey of ['Dispatched work', 'Work item', 'Open work item']) {
+      expect(Object.hasOwn(factoryBundle, removedKey)).toBe(false)
+    }
   })
 })

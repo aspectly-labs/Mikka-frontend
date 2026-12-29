@@ -1,5 +1,6 @@
 import { i18n } from '@mikka/i18n'
 import type {
+  Chat,
   Detail,
   FactoryCompletion,
   FactoryFlowData,
@@ -7,9 +8,12 @@ import type {
   FactoryPublicStage as FactoryStage,
   ReviewVerdict,
 } from '@mikka/client'
+import { factoryStageLabel, PULL_URL_PATTERN, type WorkerRunTone } from './workerStepProjection'
+
+export * from './inboxProjection'
+export * from './workerStepProjection'
 
 export type FactoryStageState = 'done' | 'active' | 'attention' | 'cancelled'
-
 type FactoryOutcome = 'answer' | 'delivery' | 'pending' | 'unknown'
 export type FactoryProgress = NonNullable<Detail['thread']['factoryFlow']> &
   Partial<Pick<FactoryFlowData, 'review' | 'acceptance' | 'pullRequest'>>
@@ -46,16 +50,6 @@ export type FactoryHandoffAction =
       reviewVerdict?: ReviewVerdict | null
     }
 
-export const stageLabels = {
-  triage: 'Triage',
-  spec: 'Plan',
-  implement: 'Implement',
-  review: 'Review',
-  handoff: 'Handoff',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-} as const satisfies Record<FactoryStage, string>
-
 const completionLabels = {
   answered: 'Replied',
   merged: 'Merged',
@@ -68,8 +62,6 @@ export const reviewVerdictLabels = {
   needs_judgment: 'Automated review needs your input',
 } as const satisfies Record<ReviewVerdict, string>
 
-export const factoryStageLabel = (stage: FactoryStage): string =>
-  i18n.t(stageLabels[stage], { ns: 'factory' })
 export const factoryCompletionLabel = (completion: FactoryCompletion): string =>
   i18n.t(completionLabels[completion], { ns: 'factory' })
 
@@ -86,7 +78,6 @@ export function resolveStageState(
 
 export const ACTIVE_THREAD_STATUSES = new Set(['running', 'queued', 'starting', 'preparing', 'finishing'])
 export const WAITING_THREAD_STATUSES = new Set(['waiting', 'waiting_input', 'paused'])
-const pullPattern = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/
 
 function needsYouLabel(
   kind: FactoryNeedsYouKind,
@@ -120,7 +111,7 @@ export function projectWarpFactory(serverFlow: FactoryProgress | null | undefine
     : (serverFlow.needsYou?.kind ?? undefined)
   const pr = serverFlow.pullRequest
   const pullUrl =
-    !terminal && pr && (pr.state === 'open' || pr.state === 'draft') && pullPattern.test(pr.url)
+    !terminal && pr && (pr.state === 'open' || pr.state === 'draft') && PULL_URL_PATTERN.test(pr.url)
       ? pr.url
       : undefined
   const needsYou = needsYouKind ? needsYouLabel(needsYouKind, pullUrl, serverFlow) : undefined
@@ -174,4 +165,67 @@ export function resolveFactoryHandoff(
     }
   }
   return null
+}
+
+export type BotDispatchedWork = {
+  title: string
+  statusLabel: string
+  statusTone: WorkerRunTone
+  target: { kind: 'thread'; threadId: string } | { kind: 'run'; runId: string } | { kind: 'tasks' }
+}
+
+function findLatestTurnDispatchedRun(chat: Chat): { runId: string; title: string } | null {
+  for (let i = chat.items.length - 1; i >= 0; i--) {
+    const item = chat.items[i]
+    if (item.from === 'person') break
+    for (let j = (item.threads?.length ?? 0) - 1; j >= 0; j--) {
+      const id = item.threads![j]
+      const src = chat.sources[id] ?? chat.sources[id.toLowerCase()]
+      if (src?.kind === 'run') return { runId: id, title: src.name }
+    }
+  }
+  return null
+}
+
+export function projectBotDispatchedWork(chat: Chat): BotDispatchedWork | null {
+  const turn = chat.factoryFlow
+  if (!turn) return null
+  const flow = projectWarpFactory(turn)
+  if (!flow.stage) return null
+  const flowThreadId = turn.threadId?.trim() || null
+  const flowTaskId = turn.taskId?.trim() || turn.issueId?.trim() || null
+  const flowTitle = turn.issueTitle?.trim() || null
+  const matchedRun = findLatestTurnDispatchedRun(chat)
+  if (flow.outcome === 'answer' && !flowThreadId && !flowTaskId && !flowTitle) return null
+  if (!flowThreadId && !flowTaskId && !flowTitle && !matchedRun) return null
+  const target: BotDispatchedWork['target'] = flowThreadId
+    ? { kind: 'thread', threadId: flowThreadId }
+    : matchedRun
+      ? { kind: 'run', runId: matchedRun.runId }
+      : { kind: 'tasks' }
+  const title = flowTitle || matchedRun?.title || i18n.t('Work thread', { ns: 'shell' })
+  let statusLabel: string
+  let statusTone: WorkerRunTone
+  if (flow.needsYou) {
+    statusLabel = flow.needsYou
+    statusTone = flow.needsYouKind === 'failed' ? 'destructive' : 'attention'
+  } else if (flow.completion) {
+    statusLabel = factoryCompletionLabel(flow.completion)
+    statusTone = 'success'
+  } else if (flow.stage === 'cancelled') {
+    statusLabel = factoryStageLabel('cancelled')
+    statusTone = 'muted'
+  } else if (flow.working) {
+    statusLabel = i18n.t('In progress', { ns: 'factory' })
+    statusTone = 'working'
+  } else {
+    statusLabel = factoryStageLabel(flow.stage)
+    statusTone = 'neutral'
+  }
+  return {
+    title,
+    statusLabel,
+    statusTone,
+    target,
+  }
 }

@@ -1,17 +1,12 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
-import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage } from '@mikka/client'
-import { Check, CircleAlert, ExternalLink, LoaderCircle, X } from 'lucide-react'
-import { Notice } from './controls'
-import { FactoryHandoff } from './FactoryHandoffCards'
+import type { Detail, FactoryPublicStage as FactoryStage } from '@mikka/client'
+import { Check, ChevronRight, CircleAlert, ExternalLink, LoaderCircle, X } from 'lucide-react'
 import {
-  factoryCompletionLabel,
   factoryStageLabel,
   projectWarpFactory,
-  resolveFactoryHandoff,
-  resolveStageState,
   type FactoryProjection,
   type FactoryStageState,
 } from './FactoryProjection'
@@ -57,74 +52,6 @@ export function StagePill({
   return <span className="inline-flex items-center gap-1 text-foreground">{body}</span>
 }
 
-export function scrollActiveStageIntoView(
-  element: { scrollIntoView?: (options?: ScrollIntoViewOptions) => void } | null,
-) {
-  if (typeof element?.scrollIntoView === 'function') {
-    element.scrollIntoView({ inline: 'end', block: 'nearest' })
-  }
-}
-
-function StageList({ flow }: { flow: FactoryProjection }) {
-  const { t } = useTranslation('factory')
-  const failed = flow.needsYouKind === 'failed'
-  const listRef = useRef<HTMLOListElement | null>(null)
-  const activeStepRef = useRef<HTMLLIElement | null>(null)
-  const [scrolledLeft, setScrolledLeft] = useState(false)
-  const stageCount = flow.stages.length
-
-  useEffect(() => {
-    if (!flow.stage || stageCount === 0) return
-    scrollActiveStageIntoView(activeStepRef.current)
-    if (listRef.current) setScrolledLeft(listRef.current.scrollLeft > 2)
-  }, [flow.stage, stageCount])
-
-  return (
-    <div className="relative min-w-0 max-w-full">
-      <ol
-        ref={listRef}
-        tabIndex={0}
-        aria-label={t('Visited stages')}
-        onScroll={(event) => setScrolledLeft(event.currentTarget.scrollLeft > 2)}
-        className="flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {flow.stages.map((stage, index) => {
-          const current = stage === flow.stage
-          const state = resolveStageState(stage, flow)
-          return (
-            <li
-              key={stage}
-              ref={current ? activeStepRef : undefined}
-              data-stage-id={stage}
-              data-stage-state={state}
-              aria-current={current ? 'step' : undefined}
-              className="inline-flex shrink-0 items-center gap-1"
-            >
-              {index > 0 && (
-                <span
-                  aria-hidden="true"
-                  data-stage-connector="direct"
-                  className="shrink-0 text-muted-foreground"
-                >
-                  →
-                </span>
-              )}
-              <StagePill stage={stage} current={current} state={state} failed={failed} />
-            </li>
-          )
-        })}
-      </ol>
-      {scrolledLeft && (
-        <span
-          aria-hidden="true"
-          data-slot="stage-scroll-fade-left"
-          className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-linear-to-r from-sidebar to-transparent"
-        />
-      )}
-    </div>
-  )
-}
-
 // ConversationPanes keeps the owner mounted. The inspector observes its queries
 // without reloading them on every switch between search, tabs and overview.
 export function useThreadFactory(
@@ -152,88 +79,65 @@ export function useThreadFactory(
   }
 }
 
-export function FactoryFlowBar({
+export function ThreadHeader({
+  workspaceName,
+  threadName,
   flow,
-  serverFlow,
-  flowError,
-  refetchFlow,
-  scope = 'factory',
-  onMutated,
+  trailing,
 }: {
+  workspaceName?: string | null
+  threadName?: string | null
   flow: FactoryProjection
-  serverFlow?: FactoryFlowData | null
-  flowError?: unknown
-  refetchFlow?: () => void
-  scope?: string
-  onMutated?: () => Promise<void> | void
+  trailing?: ReactNode
 }) {
-  const { t } = useTranslation('factory')
-  const handoff = resolveFactoryHandoff(serverFlow, flow)
-  const showCompletionPill =
-    flow.stage === 'completed' && (flow.completion === 'merged' || flow.completion === 'accepted')
-
+  const { t } = useTranslation(['factory', 'shell'])
+  const title = threadName?.trim() || t('Thread')
+  const workspace = workspaceName?.trim()
   return (
-    <section
-      aria-label={t('Factory progress')}
-      data-slot="factory-flow-bar"
+    <header
+      data-slot="thread-header"
       data-outcome={flow.outcome}
-      data-stage={flow.stage}
+      data-stage={flow.stage ?? undefined}
       data-source={flow.source}
-      className="flex flex-col gap-2 px-4 py-2 text-xs"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4"
     >
-      {flowError ? (
-        <Notice error={flowError} retry={refetchFlow} />
-      ) : (
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            {flow.outcome === 'answer' && (
-              <span className="shrink-0 font-medium text-muted-foreground">
-                {factoryCompletionLabel('answered')}
-              </span>
-            )}
-            {flow.outcome === 'answer' && flow.stage && (
-              <span aria-hidden="true" className="shrink-0 text-muted-foreground">
-                ·
-              </span>
-            )}
-            {flow.stage ? (
-              <StageList flow={flow} />
-            ) : (
-              <span role="status">
-                {flow.outcome === 'pending' ? t('Loading progress…') : t('Progress unavailable')}
-              </span>
-            )}
-          </div>
-          {!handoff &&
-            (flow.pullUrl ? (
-              <a
-                href={flow.pullUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-variant="primary"
-                className="btn shrink-0 text-xs"
-              >
-                {t('Review and merge PR')}
-                <ExternalLink aria-hidden="true" />
-              </a>
-            ) : flow.needsYou ? (
-              <span role="status" className="shrink-0 text-foreground">
-                {t('Needs you · {{reason}}', { reason: flow.needsYou })}
-              </span>
-            ) : (
-              showCompletionPill &&
-              flow.completion && (
-                <span
-                  role="status"
-                  className="shrink-0 whitespace-nowrap rounded-md border border-status-success bg-background px-2 py-1 font-medium text-status-success"
-                >
-                  {factoryCompletionLabel(flow.completion)}
-                </span>
-              )
-            ))}
-        </div>
-      )}
-      {!flowError && handoff && <FactoryHandoff scope={scope} handoff={handoff} onMutated={onMutated} />}
-    </section>
+      <nav
+        aria-label={t('Threads', { ns: 'shell' })}
+        className="flex min-w-0 flex-1 items-center gap-1.5 text-sm"
+      >
+        {workspace && (
+          <>
+            <span className="hidden shrink-0 text-muted-foreground sm:inline" dir="auto">
+              {workspace}
+            </span>
+            <span aria-hidden="true" className="hidden shrink-0 text-muted-foreground sm:inline-flex">
+              <ChevronRight />
+            </span>
+          </>
+        )}
+        <span className="shrink-0 text-muted-foreground">{t('Threads', { ns: 'shell' })}</span>
+        <span aria-hidden="true" className="inline-flex shrink-0 text-muted-foreground">
+          <ChevronRight />
+        </span>
+        <span className="min-w-0 truncate font-medium text-foreground" dir="auto" title={title}>
+          {title}
+        </span>
+      </nav>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {flow.pullUrl && (
+          <a
+            href={flow.pullUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-variant="outline"
+            className="btn thread-header-pr shrink-0 text-xs"
+          >
+            <span>{t('Review PR')}</span>
+            <ExternalLink aria-hidden="true" />
+          </a>
+        )}
+        {trailing}
+      </div>
+    </header>
   )
 }

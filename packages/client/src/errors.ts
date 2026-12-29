@@ -7,7 +7,7 @@ const ERROR_MESSAGES = {
   dangerous_passthrough: 'This command cannot be sent to the agent. Remove it and try again.',
   terminal_only: 'This command only runs in the terminal.',
   host_owned: 'This command is handled by the app. Send a regular message instead.',
-  threadReplaced: 'The thread has a newer run. Review it before stopping.',
+  threadReplaced: 'The thread has newer activity. Review it before stopping.',
   runNotFound: 'Thread unavailable',
   threadMismatch: 'Thread ID mismatch. Reopen it from the thread list.',
   agentNoDevice: 'Device unavailable. Choose another device.',

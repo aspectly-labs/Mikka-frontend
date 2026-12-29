@@ -490,11 +490,16 @@ describe('Stripe client contract', () => {
     expect(describeError(new ApiError(400, 'botAliasTaken'))).toContain('别名')
     expect(describeError(new ApiError(400, 'botShareUnavailable'))).toContain('个人工作区')
     expect(describeError(new ApiError(400, 'issueNotFound'))).toBe('未找到该任务')
+    expect(describeError(new ApiError(400, 'threadReplaced'))).toBe('线程有新的执行，请确认后再停止')
     await i18n.changeLanguage('en')
     expect(describeError(new ApiError(400, 'workspaceLastAdmin'))).toBe(
       'A workspace must keep at least one administrator.',
     )
     expect(describeError(new ApiError(400, 'runNotFound'))).toBe('Thread unavailable')
+    expect(describeError(new ApiError(400, 'threadReplaced'))).toBe(
+      'The thread has newer activity. Review it before stopping.',
+    )
+    expect(describeError(new ApiError(400, 'threadReplaced'))).not.toMatch(/\bruns?\b/i)
     expect(describeError(new ApiError(400, 'issueNotFound'))).toBe('Task not found.')
     expect(describeError(new ApiError(400, 'SESSION_NOT_FRESH'))).toBe(
       'Re-authenticate before saving changes.',
@@ -561,6 +566,57 @@ describe('Stripe client contract', () => {
     expect(failed.factoryFlow).toEqual(failedFlow)
     const cleared = await api.history(botId, undefined, failed)
     expect(cleared.factoryFlow).toBeUndefined()
+  })
+
+  it('parses optional factoryFlow dispatched thread identity and message threads while rejecting malformed UUIDs', async () => {
+    const botId = crypto.randomUUID()
+    const taskId = crypto.randomUUID()
+    const threadId = crypto.randomUUID()
+    const issueId = crypto.randomUUID()
+    const runId = crypto.randomUUID()
+    const validChat = {
+      ...previous,
+      botId,
+      items: [
+        {
+          position: 1,
+          from: 'coordinator' as const,
+          text: `Dispatched [[run:${runId}]]`,
+          tools: ['dispatch_run'],
+          threads: [runId],
+          line: { kind: 'runReport', issueId },
+          createdAt: '2026-12-28T00:00:00Z',
+        },
+      ],
+      sources: { [runId]: { kind: 'run' as const, name: 'Refactor checkout' } },
+      factoryFlow: {
+        stage: 'implement' as const,
+        stages: ['triage' as const, 'implement' as const],
+        workStatus: 'working' as const,
+        taskId,
+        threadId,
+        issueId,
+        issueTitle: 'Refactor checkout',
+      },
+    }
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: validChat } }))
+      .mockResolvedValueOnce(
+        Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            chat: { ...validChat, factoryFlow: { ...validChat.factoryFlow, threadId: 'not-a-uuid' } },
+          },
+        }),
+      )
+    vi.stubGlobal('fetch', request)
+
+    const loaded = await api.history(botId)
+    expect(loaded.factoryFlow).toEqual(validChat.factoryFlow)
+    expect(loaded.items[0].threads).toEqual([runId])
+    await expect(api.history(botId)).rejects.toThrow()
   })
 
   it('narrows billing topup checkout locale to en or zh-CN', async () => {

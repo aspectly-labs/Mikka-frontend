@@ -2,7 +2,7 @@ import { expect, test, type Page, type Request } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
 
-const WEB_URL = process.env.E2E_WEB_URL ?? 'http://127.0.0.1:4182'
+const WEB_URL = process.env.E2E_WEB_URL ?? process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182'
 test.use({ baseURL: WEB_URL })
 const user = '00000000-0000-4000-8000-000000000001'
 const workspace = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
@@ -411,6 +411,7 @@ async function mockWorkspace(
         },
       ],
       'agents.setThreadPullMergeWhenReady': auto ? { state: 'armed', outcome: null } : null,
+      'artifacts.listRunArtifacts': [],
     }
     return route.fulfill({ json: { version: 1, ok: true, result: responses[action] } })
   })
@@ -1905,7 +1906,7 @@ test('the composer keeps a local draft without sending while the Bot is unavaila
   await expect(draft).toHaveValue('稍后发送')
 })
 
-test('Bot and adjacent thread keep independent drafts across resource tabs and responsive changes', async ({
+test('single workspace tab bar eliminates stacked inner tabs, persists desktop inspector toggle & width, and opens mobile right-drawer inspector', async ({
   page,
 }) => {
   await mockWorkspace(page)
@@ -1913,164 +1914,51 @@ test('Bot and adjacent thread keep independent drafts across resource tabs and r
   await page.goto('/?view=home')
   const editor = page.getByRole('textbox', { name: '消息', exact: true })
   await editor.fill('主对话草稿')
-  const side = page.getByRole('navigation', { name: '侧栏标签' })
-  const main = page.getByRole('navigation', { name: '线程标签' })
+  await expect(page.getByRole('navigation', { name: '工作区标签' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '线程标签' })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: '侧栏标签' })).toHaveCount(0)
+  await expect(page.getByRole('searchbox', { name: '查找工作线程' })).toHaveCount(0)
+
+  const panel = page.locator('[data-slot="context-panel"]')
+  await expect(panel).toBeVisible()
   const nav = page.getByRole('navigation', { name: '工作区', exact: true })
-  const width = () => side.evaluate((el) => el.parentElement!.getBoundingClientRect().width)
+  const width = () => panel.evaluate((el) => el.getBoundingClientRect().width)
   await expect
     .poll(() => nav.evaluate((el) => el.parentElement!.getBoundingClientRect().width))
     .toBeCloseTo(240, 0)
   await expect.poll(width).toBeCloseTo(435, -1)
   const handle = page.getByRole('separator', { name: '调整详情宽度' })
   await handle.press('ArrowLeft')
-  await expect.poll(width).toBeCloseTo(458, -1)
-  await page.getByRole('searchbox', { name: '查找工作线程' }).fill('文档')
-  await page.getByRole('complementary', { name: '上下文' }).getByText('校对文档').click()
-  await expect(page.getByText('检查文档内容')).toBeVisible()
-  await expect(side.getByText('校对文档')).toBeVisible()
-  expect(new URL(page.url()).searchParams.get('view')).toBe('home')
-  await editor.last().fill('旁边的草稿')
-  await side.getByText('工具').click()
-  await button(page, '打开PR').click()
-  await expect(page.getByRole('heading', { name: '线程' })).toBeVisible()
-  await expect(
-    page.locator('[data-slot="directory"]').getByRole('button', { name: 'PR', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true')
-  await side.getByRole('button', { name: 'PR', exact: true }).press('Delete')
-  await expect(editor.last()).toHaveValue('旁边的草稿')
-  await expect(editor.first()).toHaveValue('主对话草稿')
-  await page.setViewportSize({ width: 768, height: 820 })
-  const sideThread = side.getByRole('button', { name: '校对文档', exact: true })
-  await sideThread.press('Enter')
-  await expect(sideThread).toBeFocused()
-  await page.setViewportSize({ width: 767, height: 820 })
-  await expect(side).toHaveCount(0)
-  await expect(main.getByRole('button', { name: '校对文档', exact: true })).toBeFocused()
-  await expect(main.getByText('校对文档')).toBeVisible()
-  await expect(editor).toHaveValue('旁边的草稿')
-  const mergedOrder = () =>
-    main
-      .getByRole('button')
-      .evaluateAll((nodes) =>
-        nodes
-          .map((node) => node.getAttribute('aria-label'))
-          .filter((name): name is string => ['聊天', '工具', '校对文档', '主区工具'].includes(name ?? '')),
-      )
-  const mergedThread = main.getByRole('button', { name: '校对文档', exact: true })
-  await mergedThread.press('Shift+ArrowLeft')
-  await mergedThread.press('Shift+ArrowLeft')
-  await expect.poll(mergedOrder).toEqual(['校对文档', '聊天', '工具'])
-  await main.getByRole('button', { name: '聊天', exact: true }).dragTo(mergedThread)
-  await expect.poll(mergedOrder).toEqual(['聊天', '校对文档', '工具'])
-  await mergedThread.click()
-  await expect(mergedThread).toBeFocused()
-  await page.setViewportSize({ width: 768, height: 820 })
-  await expect(sideThread).toBeFocused()
-  await page.setViewportSize({ width: 767, height: 820 })
-  await expect(mergedThread).toBeFocused()
-  await main.getByText('聊天').click()
+  await expect.poll(width).toBeCloseTo(480, -1)
+
+  // Keyboard toggle keeps focus on the inspector toggle and persists open/closed across reload
+  const toggle = button(page, '线程上下文')
+  await toggle.focus()
+  await toggle.press('Enter')
+  await expect(panel).toHaveCount(0)
+  await expect(toggle).toBeFocused()
   await expect(editor).toHaveValue('主对话草稿')
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await expect(editor.last()).toHaveValue('旁边的草稿')
-  await expect(side.getByRole('button', { name: '校对文档', exact: true })).toBeVisible()
-  await expect(main.getByRole('button', { name: '校对文档', exact: true })).toHaveCount(0)
-  await button(page, '线程上下文').click()
-  await expect(editor).toHaveValue('主对话草稿')
-  await button(page, '线程上下文').click()
-  await expect.poll(width).toBeCloseTo(458, -1)
   await page.reload()
-  await expect(side.getByText('校对文档')).toBeVisible()
-  await expect.poll(width).toBeCloseTo(458, -1)
-  const reloadedThread = side.getByRole('button', { name: '校对文档', exact: true })
-  await reloadedThread.click()
-  await expect(reloadedThread).toBeFocused()
-  await page.setViewportSize({ width: 1440, height: 901 })
-  const addMain = main.getByRole('button', { name: '线程标签添加工具', exact: true })
-  await addMain.click()
-  await expect(addMain).toBeFocused()
-  const mainTools = main.getByRole('button', { name: '主区工具', exact: true })
-  await expect(mainTools).toHaveAttribute('aria-current', 'page')
-  await page.setViewportSize({ width: 767, height: 820 })
-  await expect.poll(mergedOrder).toEqual(['聊天', '主区工具', '校对文档', '工具'])
-  await mergedThread.press('Shift+ArrowLeft')
-  await expect.poll(mergedOrder).toEqual(['聊天', '校对文档', '主区工具', '工具'])
-  await page.setViewportSize({ width: 1440, height: 901 })
-  await mainTools.click()
-  await mainTools.press('Shift+ArrowLeft')
-  await page.setViewportSize({ width: 767, height: 820 })
-  await expect.poll(mergedOrder).toEqual(['主区工具', '校对文档', '聊天', '工具'])
-  await page.setViewportSize({ width: 1440, height: 901 })
-  await expect(sideThread).toBeVisible()
-  await mainTools.press('Delete')
-  await expect(main.getByRole('button', { name: '聊天', exact: true })).toBeFocused()
-  await page.setViewportSize({ width: 767, height: 820 })
-  await expect.poll(mergedOrder).toEqual(['校对文档', '聊天', '工具'])
-  await page.setViewportSize({ width: 1440, height: 901 })
-  await expect(sideThread).toBeVisible()
-  await side.getByRole('button', { name: '校对文档', exact: true }).press('Delete')
-  const tools = side.getByRole('button', { name: '工具', exact: true })
-  await expect(tools).toBeFocused()
-  await tools.press('Delete')
-  await expect(main.getByRole('button', { name: '聊天', exact: true })).toBeFocused()
-  await button(page, '线程上下文').press('Enter')
-  await button(page, '线程上下文').press('Enter')
-  await expect(button(page, '线程上下文')).toBeFocused()
+  await expect(panel).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  await expect(panel).toBeVisible()
+  await expect.poll(width).toBeCloseTo(480, -1)
   await accessible(page)
-})
 
-test('a merged side tab closes to the first survivor in the latest order', async ({ page }) => {
-  await mockWorkspace(page)
+  // Narrow mobile viewport (<768px) starts with inspector closed, keeps ThreadScreen mounted, and opens inspector in a right-drawer Modal
+  await editor.fill('跨断点草稿')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(editor).toHaveValue('跨断点草稿')
+  await expect(page.getByRole('dialog', { name: '线程检查器' })).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  const mobileDrawer = page.getByRole('dialog', { name: '线程检查器' })
+  await expect(mobileDrawer).toBeVisible()
+  await expect(mobileDrawer.locator('[data-slot="context-panel"]')).toBeVisible()
+  await accessible(page)
+  await page.keyboard.press('Escape')
+  await expect(mobileDrawer).toHaveCount(0)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/?view=home')
-  await page.getByRole('searchbox', { name: '查找工作线程' }).fill('文档')
-  await page.getByRole('complementary', { name: '上下文' }).getByText('校对文档').click()
-  const side = page.getByRole('navigation', { name: '侧栏标签' })
-  await side.getByText('工具').click()
-  await button(page, '打开PR').click()
-  await expect(page.getByRole('heading', { name: '线程' })).toBeVisible()
-  await expect(
-    page.locator('[data-slot="directory"]').getByRole('button', { name: 'PR', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true')
-  await page.setViewportSize({ width: 767, height: 820 })
-  const merged = page.getByRole('navigation', { name: '线程标签' })
-  const order = () =>
-    merged
-      .getByRole('button')
-      .evaluateAll((nodes) =>
-        nodes
-          .map((node) => node.getAttribute('aria-label'))
-          .filter((name): name is string => ['聊天', '工具', '校对文档', 'PR'].includes(name ?? '')),
-      )
-  const pulls = merged.getByRole('button', { name: 'PR', exact: true })
-  await pulls.press('Shift+ArrowLeft')
-  await pulls.press('Shift+ArrowLeft')
-  await expect.poll(order).toEqual(['聊天', 'PR', '工具', '校对文档'])
-  await merged.getByRole('button', { name: '校对文档', exact: true }).click()
-  await merged.getByRole('button', { name: '聊天', exact: true }).click()
-  await merged.getByRole('button', { name: '校对文档', exact: true }).hover()
-  await merged.getByRole('button', { name: '关闭 校对文档', exact: true }).click()
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await expect(side.getByRole('button', { name: 'PR', exact: true })).toHaveAttribute('aria-current', 'page')
-})
-
-test('focus stays on the close control across the merged breakpoint', async ({ page }) => {
-  await mockWorkspace(page)
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/?view=home')
-  const main = page.getByRole('navigation', { name: '线程标签' })
-  await main.getByRole('button', { name: '线程标签添加工具', exact: true }).click()
-  const mainTools = main.getByRole('button', { name: '主区工具', exact: true })
-  await expect(mainTools).toHaveAttribute('aria-current', 'page')
-  await page.setViewportSize({ width: 767, height: 820 })
-  const close = main.getByRole('button', { name: '关闭 主区工具', exact: true })
-  await close.focus()
-  await expect(close).toBeFocused()
-  await page.setViewportSize({ width: 768, height: 820 })
-  await expect(page.getByRole('navigation', { name: '侧栏标签' })).toBeVisible()
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-  await expect(close).toBeFocused()
-  await page.keyboard.press('Enter')
-  await expect(mainTools).toHaveCount(0)
+  await expect(editor).toHaveValue('跨断点草稿')
 })
 
 test('a PR row in the Bot overview opens the full thread view with merge controls', async ({ page }) => {
@@ -2096,15 +1984,13 @@ test('a PR row in the Bot overview opens the full thread view with merge control
   const workspaceTabs = page.getByRole('navigation', { name: '工作区标签' })
   const coordinator = workspaceTabs.getByRole('button', { name: 'Coordinator', exact: true })
   await context.getByRole('button', { name: '开放的 PR', exact: true }).click()
-  await expect(coordinator).toHaveAttribute('aria-current', 'page')
-  const side = page.getByRole('navigation', { name: '侧栏标签' })
-  await expect(side.getByRole('button', { name: 'PR', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '线程', exact: true })).toBeVisible()
-  await expect(
-    page.locator('[data-slot="directory"]').getByRole('button', { name: 'PR', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true')
-  expect(new URL(page.url()).searchParams.get('view')).not.toBe('pulls')
-  await side.getByRole('button', { name: '工具', exact: true }).click()
+  await expect(workspaceTabs.getByRole('button', { name: 'PR', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(page.getByRole('heading', { name: 'PR', exact: true })).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).toBe('pulls')
+  await coordinator.click()
   await context.getByRole('button', { name: '修订草稿' }).click()
   await expect(workspaceTabs.getByRole('button', { name: '校对文档', exact: true })).toHaveAttribute(
     'aria-current',
@@ -2113,9 +1999,7 @@ test('a PR row in the Bot overview opens the full thread view with merge control
   await expect(button(page, '检查通过后合并')).toBeVisible()
 })
 
-test('a long Bot conversation keeps its reading position when opening tools in either pane', async ({
-  page,
-}) => {
+test('a long Bot conversation keeps its reading position when toggling the inspector', async ({ page }) => {
   await mockWorkspace(page)
   await page.setViewportSize({ width: 1280, height: 800 })
   const items = Array.from({ length: 80 }, (_, position) => ({
@@ -2153,15 +2037,13 @@ test('a long Bot conversation keeps its reading position when opening tools in e
   await expect(button(page, '回到底部')).toBeVisible()
   const top = () => message.evaluate((el) => el.getBoundingClientRect().top)
   const before = await top()
-  await button(page, '线程上下文').click()
-  await button(page, '打开环境').click()
-  await expect(page.getByRole('heading', { name: '工作区环境' })).toBeVisible()
-  await button(page, '线程上下文').click()
-  await button(page, '线程标签添加工具').click()
-  await expect(page.getByRole('searchbox', { name: '查找工作线程' })).toBeVisible()
-  await button(page, '主区工具').press('Delete')
+  const toggle = button(page, '线程上下文')
+  await toggle.click()
+  await expect(page.locator('[data-slot="context-panel"]')).toBeVisible()
+  await toggle.click()
+  await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
   await expect.poll(top).toBeCloseTo(before, 0)
-  await expect(button(page, '聊天')).toBeFocused()
+  await expect(toggle).toBeFocused()
 })
 
 test('the Bot overview keeps the directory cursor across a chat-only page', async ({ page }) => {
@@ -2216,59 +2098,33 @@ async function inboxRun(page: Page, lookup: () => string | null | Promise<string
   return actions
 }
 
-for (const destination of ['sidebar', 'adjacent pane']) {
-  test('a delayed inbox lookup respects the latest selection in the ' + destination, async ({ page }) => {
-    const { promise: waiting, resolve: release } = deferred()
-    await inboxRun(page, async () => {
-      await waiting
-      return crypto.randomUUID()
-    })
-    await page.setViewportSize({ width: 1440, height: 900 })
-    if (destination === 'adjacent pane') {
-      await page.goto('/?view=home')
-      await expect(
-        page
-          .getByRole('navigation', { name: '工作区标签' })
-          .getByRole('button', { name: 'Coordinator', exact: true }),
-      ).toBeVisible()
-    }
-    await page.goto('/?view=inbox')
-    const nav = page.getByRole('navigation', { name: '工作区', exact: true })
-    const historical = button(page, '打开')
-    const latest = nav.getByRole('button', { name: /校对文档/ })
-    await historical.click()
-    await expect(historical).toBeDisabled()
-    const side = page.getByRole('navigation', { name: '侧栏标签' })
-    if (destination === 'adjacent pane') {
-      await page
-        .getByRole('navigation', { name: '工作区标签' })
-        .getByRole('button', { name: 'Coordinator', exact: true })
-        .click()
-      await page.getByRole('searchbox', { name: '查找工作线程' }).fill('校对')
-      await page.getByRole('complementary', { name: '上下文' }).getByText('校对文档').click()
-      await expect(side.getByText('校对文档')).toBeVisible()
-    } else {
-      await latest.click()
-      await expect(latest).toHaveAttribute('aria-current', 'page')
-    }
-    const resolved = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/rpc') &&
-        response.request().postDataJSON().action === 'agents.findThreadIssue',
-    )
-    release()
-    await (await resolved).finished()
-    await expect(historical).toHaveCount(0)
-    await expect(page.getByText('检查文档内容')).toBeVisible()
-    if (destination === 'adjacent pane') {
-      await expect(side.getByText('校对文档')).toBeVisible()
-      expect(new URL(page.url()).searchParams.get('view')).toBe('home')
-      return
-    }
-    await expect(latest).toHaveAttribute('aria-current', 'page')
-    expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+test('a delayed inbox lookup respects the latest selection in the sidebar', async ({ page }) => {
+  const { promise: waiting, resolve: release } = deferred()
+  await inboxRun(page, async () => {
+    await waiting
+    return crypto.randomUUID()
   })
-}
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=inbox')
+  const nav = page.getByRole('navigation', { name: '工作区', exact: true })
+  const historical = button(page, '打开线程')
+  const latest = nav.getByRole('button', { name: /校对文档/ })
+  await historical.click()
+  await expect(historical).toBeDisabled()
+  await latest.click()
+  await expect(latest).toHaveAttribute('aria-current', 'page')
+  const resolved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/rpc') &&
+      response.request().postDataJSON().action === 'agents.findThreadIssue',
+  )
+  release()
+  await (await resolved).finished()
+  await expect(historical).toHaveCount(0)
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await expect(latest).toHaveAttribute('aria-current', 'page')
+  expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+})
 
 test('inbox entries need a persistent thread identity before navigation', async ({ page }) => {
   let lookups = 0
@@ -2277,7 +2133,7 @@ test('inbox entries need a persistent thread identity before navigation', async 
     return lookups === 1 ? null : id
   })
   await page.goto('/?view=inbox')
-  const entry = button(page, '打开')
+  const entry = button(page, '打开线程')
   await entry.click()
   await expect(page.getByText('线程不可用')).toBeVisible()
   expect(actions).not.toContain('agents.getIssueThread')
@@ -2352,7 +2208,7 @@ test('shared workspace opens a thread, reads pulls and changes settings', async 
   expect(actions).not.toContain('agents.setThreadPullMergeWhenReady')
   const second = await page.context().newPage()
   await second.goto(page.url())
-  await button(second, '线程上下文').click()
+  await expect(button(second, '线程上下文')).toHaveAttribute('aria-pressed', 'true')
   await expect(button(second, '检查通过后合并')).toBeVisible()
   await expect.poll(() => sockets.size).toBe(2)
   await button(page, '检查通过后合并').click()
@@ -2477,11 +2333,12 @@ test('L2/L3 menus support MenuRadioGroup header filter, keyboard traversal, one-
   await expect(page.getByText('状态筛选：需要你')).toHaveCount(0)
   await expect(nav.getByRole('button', { name: '校对文档', exact: true })).toBeVisible()
 
-  // Hover row reveals thread ⋯ trigger -> L2 menu has uniform leading icon slot alignment (no context leak, no dead Move-to-Bot)
+  // Hover row reveals thread ⋯ trigger -> L2 menu has uniform leading icon slot alignment (no context leak, no dead Open in / Side pane / Move-to-Bot)
   await threadRow.hover()
   const moreThread = threadRow.getByRole('button', { name: '更多线程操作' })
   await moreThread.click()
-  await expect(page.getByRole('menuitem', { name: '打开方式' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '打开方式' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: '侧边分栏打开' })).toHaveCount(0)
   await expect(page.getByRole('menuitem', { name: '复制链接' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '置顶线程' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '按状态筛选' })).toHaveCount(0)
@@ -2496,19 +2353,7 @@ test('L2/L3 menus support MenuRadioGroup header filter, keyboard traversal, one-
     }),
   )
   expect(new Set(labelXs).size).toBe(1)
-
-  // Keyboard ArrowRight opens L3 submenu "打开方式", Escape closes only L3 leaving L2 open
-  const openMode = page.getByRole('menuitem', { name: '打开方式' })
-  await openMode.focus()
-  await page.keyboard.press('ArrowRight')
-  const openSide = page.getByRole('menuitem', { name: '侧边分栏打开' })
-  await expect(openSide).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(openSide).toHaveCount(0)
-  await expect(openMode).toBeVisible()
-  await page.keyboard.press('ArrowRight')
-  await openSide.click()
-  await expect(page.getByRole('navigation', { name: '侧栏标签' }).getByText('校对文档')).toBeVisible()
 
   // Retry of a failed pin mutation reuses the EXACT same Idempotency-Key
   await threadRow.hover()
@@ -2529,24 +2374,20 @@ test('L2/L3 menus support MenuRadioGroup header filter, keyboard traversal, one-
   expect(orgCalls[1].idempotencyKey).toBe(orgCalls[0].idempotencyKey)
   await accessible(page)
 
-  // Mandatory 390x844 mobile viewport bounding-box assertion for L2 -> L3 submenu (zero off-screen clipping)
+  // Mandatory 390x844 mobile viewport bounding-box assertion for thread ⋯ menu (zero off-screen clipping)
   await page.setViewportSize({ width: 390, height: 844 })
   await button(page, '工作区导航').click()
   const mobileNav = page.getByRole('navigation', { name: '工作区', exact: true })
   const mobileRow = mobileNav.locator('.nav-row').last()
   await mobileRow.hover()
   await mobileRow.getByRole('button', { name: '更多线程操作' }).click()
-  const mobileOpenMode = page.getByRole('menuitem', { name: '打开方式' })
-  await expect(mobileOpenMode).toBeVisible()
-  await mobileOpenMode.click()
-  const mobileSub = page.getByRole('menu', { name: '打开方式' })
-  await expect(mobileSub).toBeVisible()
-  const box = await mobileSub.boundingBox()
+  const mobileMenu = page.locator('[data-slot="menu-content"]')
+  await expect(mobileMenu).toBeVisible()
+  const box = await mobileMenu.boundingBox()
   expect(box).not.toBeNull()
   expect(box!.width).toBeGreaterThan(0)
   expect(box!.x).toBeGreaterThanOrEqual(0)
   expect(box!.x + box!.width).toBeLessThanOrEqual(390)
-  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await accessible(page)
@@ -2650,12 +2491,11 @@ test('Factory uses only the current turn, even with a read tool and a historical
   const { actions } = await mockWorkspace(page, true, undefined, options)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/?view=thread%3A' + id)
-  const bar = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(bar).toHaveAttribute('data-source', 'server')
-  await expect(bar).toHaveAttribute('data-stage', 'triage')
-  await expect(bar.locator('li')).toHaveCount(1)
-  await expect(bar.getByRole('link')).toHaveCount(0)
-  await expect(bar).not.toContainText('已回复')
+  const header = page.locator('[data-slot="thread-header"]')
+  await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-source', 'server')
+  await expect(header).toHaveAttribute('data-stage', 'triage')
+  await expect(header.getByRole('link')).toHaveCount(0)
   options.factoryFlow = {
     stage: 'completed',
     stages: ['triage', 'completed'],
@@ -2663,23 +2503,20 @@ test('Factory uses only the current turn, even with a read tool and a historical
     workStatus: 'done',
   }
   await page.reload()
-  await expect(bar).toHaveAttribute('data-outcome', 'answer')
-  await expect(bar).toHaveAttribute('data-stage', 'completed')
-  await expect(bar).toContainText('已回复')
-  await expect(bar.locator('li')).toHaveText(['分诊', '→完成'])
-  await expect(bar.getByRole('link')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-outcome', 'answer')
+  await expect(header).toHaveAttribute('data-stage', 'completed')
+  await expect(header.getByRole('link')).toHaveCount(0)
   expect(actions).not.toContain('agents.listThreadPulls')
   await accessible(page)
   await button(page, '线程上下文').click()
   await expect(page.getByRole('link', { name: '修订' })).toBeVisible()
-  await expect(bar).toHaveAttribute('data-outcome', 'answer')
-  await expect(bar.getByRole('link')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-outcome', 'answer')
+  await expect(header.getByRole('link')).toHaveCount(0)
   await button(page, '线程上下文').click()
   options.factoryFlow = { stage: 'cancelled', stages: ['triage', 'cancelled'], workStatus: 'done' }
   await page.reload()
-  await expect(bar).toHaveAttribute('data-stage', 'cancelled')
-  await expect(bar).not.toContainText(/完成|已回复|实现|审阅/)
-  await expect(bar.getByRole('link')).toHaveCount(0)
+  await expect(header).toHaveAttribute('data-stage', 'cancelled')
+  await expect(header.getByRole('link')).toHaveCount(0)
 })
 
 test('Stripe client propagates X-Request-Id, fails closed on HTTP 426, and modal enforces scroll containment and :user-invalid validation', async ({
@@ -4249,24 +4086,28 @@ test('inbox uses the active workspace, opaque cursors, receipts and only the act
     .getByRole('button', { name: '收件箱' })
   await expect(inbox.locator('[data-slot="inbox-count-pill"]')).toHaveText('1')
   await inbox.click()
-  await expect(page.getByText('团队待办')).toBeVisible()
-  await expect(button(page, '回复')).toHaveCount(0)
+  const listPane = page.locator('[data-slot="inbox-list-pane"]')
+  const detailPane = page.locator('[data-slot="inbox-detail"]')
+  await expect(listPane.getByText('团队待办')).toBeVisible()
+  await expect(detailPane.getByRole('button', { name: '回复', exact: true })).toHaveCount(0)
   await button(page, '加载更多').click()
-  await expect(page.getByText('会话提醒')).toBeVisible()
+  await expect(listPane.getByText('会话提醒')).toBeVisible()
   await button(page, '标为已处理').click()
-  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(detailPane.getByRole('alert')).toBeVisible()
   await button(page, '标为已处理').click()
-  await expect(page.getByText('暂无事项')).toBeVisible()
+  await expect(detailPane.getByText('已全部处理完成')).toBeVisible()
   expect(keys[0]).toBeTruthy()
   expect(keys[1]).toBe(keys[0])
-  await expect(inbox.locator('[data-slot="inbox-count-pill"]')).toHaveCount(0)
-  await page.getByRole('radio', { name: '已完成', exact: true }).click()
-  await expect(page.getByText('团队待办')).toHaveCount(2)
+  await expect(inbox).toHaveText('')
+  await listPane.getByText('已处理', { exact: true }).click()
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(2)
   await accessible(page)
   refused = true
-  await page.getByText('稍后处理', { exact: true }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.getByText('团队待办')).toHaveCount(0)
+  await listPane.getByText('待处理', { exact: true }).click()
+  await listPane.getByLabel('按处理类型筛选').click()
+  await page.getByRole('option', { name: '稍后处理' }).click()
+  await expect(listPane.getByRole('alert')).toBeVisible()
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(0)
 })
 
 test('inbox reuses the reminder deadline after a lost response and clears rows after revocation', async ({
@@ -4298,18 +4139,458 @@ test('inbox reuses the reminder deadline after a lost response and clears rows a
   const inbox = page
     .getByRole('navigation', { name: '工作区', exact: true })
     .getByRole('button', { name: '收件箱' })
-  await expect(inbox.locator('[data-slot="inbox-count-pill"]')).toHaveText('1')
-  const reminder = button(page, '一小时后提醒')
+  await expect(inbox).toHaveText('1')
+  const reminder = button(page, '稍后')
   const started = Date.now()
   await reminder.click()
   await expect(page.getByRole('alert')).toBeVisible()
   expect(posts[0].key).toBeTruthy()
   expect(Date.parse(posts[0].body.until)).toBeGreaterThanOrEqual(started + 3600000)
   await reminder.click()
-  await expect(page.getByText('私人提醒')).toHaveCount(0)
-  await expect(inbox.locator('[data-slot="inbox-count-pill"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="inbox-list-pane"]').getByText('私人提醒')).toHaveCount(0)
+  await expect(inbox).toHaveText('')
   expect(posts).toHaveLength(2)
   expect(posts[1]).toEqual(posts[0])
+})
+
+test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done toggle, J/K & 1-2 keyboard nav, inline Approve plan, option decision reply, Done reopen, and English i18n', async ({
+  page,
+}) => {
+  const { actions } = await mockWorkspace(page, true, undefined, {
+    prompt: 'Verify deployment checklist and select rollout branch.',
+  })
+  const specTaskId = '00000000-0000-4000-8000-000000000081'
+  const questionTaskId = '00000000-0000-4000-8000-000000000082'
+  const questionId = '00000000-0000-4000-8000-000000000083'
+  const blockedId = '00000000-0000-4000-8000-000000000084'
+  const doneItemId = '00000000-0000-4000-8000-000000000087'
+  const attemptId = '00000000-0000-4000-8000-000000000085'
+  const originRunId = '00000000-0000-4000-8000-000000000086'
+  const approveKeys: string[] = []
+  const answerKeys: string[] = []
+  const answerTexts: string[] = []
+  const reopenCalls: unknown[] = []
+  let questionFetches = 0
+  let specApproved = false
+  let questionAnswered = false
+  let doneReopened = false
+
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const body = route.request().postDataJSON() as { action?: string; args?: unknown[] } | null
+    if (body?.action === 'artifacts.listRunArtifacts') {
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: [
+            {
+              id: 'art-rollout-1',
+              kind: 'markdown',
+              title: 'rollout-plan.md',
+              latestVersion: 1,
+              runId: directoryId,
+              issueId: null,
+              botId: null,
+              authorName: 'Coordinator',
+              issueKey: null,
+              updatedAt: '2026-12-28T10:00:00Z',
+            },
+            {
+              id: 'art-csv-1',
+              kind: 'markdown',
+              title: 'load-test-results.csv',
+              latestVersion: 1,
+              runId: directoryId,
+              issueId: null,
+              botId: null,
+              authorName: 'Coordinator',
+              issueKey: null,
+              updatedAt: '2026-12-28T10:02:00Z',
+            },
+          ],
+        },
+      })
+    }
+    if (body?.action === 'artifacts.getArtifact') {
+      const artifactId = String(body.args?.[0] ?? 'art-rollout-1')
+      const title = artifactId === 'art-csv-1' ? 'load-test-results.csv' : 'rollout-plan.md'
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result: {
+            id: artifactId,
+            kind: 'markdown',
+            title,
+            latestVersion: 1,
+            runId: directoryId,
+            issueId: null,
+            versions: [
+              {
+                version: 1,
+                authorName: 'Coordinator',
+                authorColor: null,
+                authorShape: null,
+                createdAt: '2026-12-28T10:00:00Z',
+              },
+            ],
+          },
+        },
+      })
+    }
+    if (body?.action === 'artifacts.getArtifactText') {
+      const artifactId = String(body.args?.[0] ?? 'art-rollout-1')
+      return route.fulfill({
+        json: {
+          version: 1,
+          ok: true,
+          result:
+            artifactId === 'art-csv-1'
+              ? 'Scenario,Region,Throughput (req/s),P95 (ms),P99 (ms),Dropped Events\n10x Burst + R2 Spill,us-west-2,13950,12,18,0\nDB Maintenance,eu-west-1,8640,14,22,0\n'
+              : '# Rollout Plan\n\nShip staged canary before full cutover.',
+        },
+      })
+    }
+    return route.fallback()
+  })
+
+  let failFirstFlowRead = true
+  await page.route('**/mikka/api/factory/tasks/' + specTaskId + '/flow', async (route) => {
+    const req = route.request()
+    if (req.method() === 'GET') {
+      if (failFirstFlowRead) {
+        failFirstFlowRead = false
+        return route.fulfill({
+          status: 503,
+          headers: { 'X-Request-Id': 'req_inbox_flow_503' },
+          json: { error: { code: 'internal' } },
+        })
+      }
+      return route.fulfill({
+        json: {
+          version: 2,
+          id: specTaskId,
+          issueId: specTaskId,
+          botId: null,
+          revision: 3,
+          stage: 'spec',
+          stages: ['triage', 'spec'],
+          needsYou: { kind: 'spec_review', since: '2026-12-28T10:00:00Z' },
+          workStatus: 'needs_you',
+          review: null,
+          acceptance: null,
+          pullRequest: null,
+        },
+      })
+    }
+    approveKeys.push(req.headers()['idempotency-key'])
+    expect(req.headers()['x-mikka-api-version']).toBe('1')
+    if (approveKeys.length === 1) {
+      return route.fulfill({
+        status: 503,
+        headers: { 'X-Request-Id': 'req_inbox_spec_503' },
+        json: { error: { code: 'internal' } },
+      })
+    }
+    specApproved = true
+    return route.fulfill({
+      json: {
+        binding: {
+          taskId: specTaskId,
+          issueId: specTaskId,
+          attemptId,
+          revision: 4,
+          candidateId: null,
+        },
+        stage: 'implement',
+      },
+    })
+  })
+  await page.route('**/mikka/api/factory/questions?taskId=' + questionTaskId, (route) => {
+    questionFetches++
+    return route.fulfill({
+      json: {
+        questions: questionAnswered
+          ? []
+          : [
+              {
+                questionId,
+                taskId: questionTaskId,
+                runId: originRunId,
+                status: 'waiting_user',
+                type: 'decision',
+                originalText: 'Choose target branch for release candidate.',
+                question: 'Choose target branch?',
+                header: 'Branch',
+                options: [
+                  {
+                    label: 'main',
+                    description: 'Main branch',
+                    value: 'main',
+                    recommended: true,
+                    pros: ['Zero extra branch'],
+                    cons: ['Immediate rollout'],
+                  },
+                  {
+                    label: 'release',
+                    description: 'Release branch',
+                    value: 'release',
+                    pros: ['Extra soak time'],
+                    cons: ['Manual cherry-pick'],
+                  },
+                ],
+                multiSelect: false,
+                reference: {
+                  questionId,
+                  questionRevision: 1,
+                  binding: {
+                    taskId: questionTaskId,
+                    issueId: questionTaskId,
+                    attemptId,
+                    revision: 2,
+                    candidateId: null,
+                  },
+                  originRunId,
+                  originSessionId: 'sess-1',
+                },
+              },
+            ],
+      },
+    })
+  })
+  await page.route('**/mikka/api/factory/questions/' + questionId, (route) => {
+    const req = route.request()
+    answerKeys.push(req.headers()['idempotency-key'])
+    answerTexts.push(String((req.postDataJSON() as { text?: string }).text ?? ''))
+    expect(req.headers()['x-mikka-api-version']).toBe('1')
+    questionAnswered = true
+    return route.fulfill({
+      json: { questionId, continuationRunId: originRunId, replayed: false },
+    })
+  })
+  await page.route('**/mikka/api/inbox**', (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON()
+      if (body.action === 'reopen') {
+        reopenCalls.push(body)
+        doneReopened = true
+      }
+      return route.fulfill({ json: { changed: true } })
+    }
+    const params = new URL(req.url()).searchParams
+    expect([...params.keys()].every((k) => ['workspaceId', 'tab', 'cursor', 'count'].includes(k))).toBe(true)
+    const pendingItems = [
+      ...(!specApproved
+        ? [
+            {
+              id: specTaskId,
+              type: 'task',
+              title: 'Architecture plan ready',
+              source: 'factory',
+              runId: directoryId,
+              threadId: id,
+              factoryTaskId: specTaskId,
+              factoryRevision: 3,
+              factoryStage: 'spec',
+              needsYouKind: 'spec_review',
+              occurredAt: '2026-12-28T10:00:00Z',
+              reason: 'review',
+              snoozedUntil: null,
+              actions: ['open', 'snooze', 'dismiss'],
+            },
+          ]
+        : []),
+      ...(!questionAnswered
+        ? [
+            {
+              id: questionTaskId,
+              type: 'task',
+              title: 'Clarification needed',
+              source: 'factory',
+              runId: directoryId,
+              threadId: id,
+              factoryTaskId: questionTaskId,
+              factoryRevision: 2,
+              factoryStage: 'implement',
+              needsYouKind: 'question',
+              occurredAt: '2026-12-28T10:01:00Z',
+              reason: 'needsReply',
+              snoozedUntil: null,
+              actions: ['open', 'reply'],
+            },
+          ]
+        : []),
+      {
+        id: blockedId,
+        type: 'conversation',
+        title: 'Quota paused worker',
+        source: 'agent',
+        runId: directoryId,
+        threadId: id,
+        needsYouKind: 'blocked',
+        reason: 'quota',
+        snoozedUntil: null,
+        actions: ['open'],
+      },
+    ]
+    if (params.has('count')) return route.fulfill({ json: { count: pendingItems.length } })
+    if (params.get('tab') === 'done') {
+      return route.fulfill({
+        json: {
+          items: doneReopened
+            ? []
+            : [
+                {
+                  id: doneItemId,
+                  type: 'task',
+                  title: 'Completed deployment plan',
+                  source: 'factory',
+                  runId: directoryId,
+                  threadId: id,
+                  factoryStage: 'handoff',
+                  reason: 'review',
+                  snoozedUntil: null,
+                  completion: {
+                    id: '00000000-0000-4000-8000-000000000088',
+                    at: '2026-12-28T09:00:00Z',
+                  },
+                  actions: ['open', 'reopen'],
+                },
+              ],
+          nextCursor: null,
+        },
+      })
+    }
+    return route.fulfill({ json: { items: pendingItems, nextCursor: null } })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=inbox')
+  const listPane = page.locator('[data-slot="inbox-list-pane"]')
+  const detailPane = page.locator('[data-slot="inbox-detail"]')
+  const threadPane = page.locator('[data-slot="inbox-thread-panel"]')
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(3)
+  await expect(listPane.locator('[data-slot="inbox-open-count"]')).toHaveText('3')
+  await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
+  await expect(detailPane.locator('[data-slot="inbox-facts"]')).not.toContainText('方案概要')
+  await expect(detailPane.locator('[data-slot="inbox-facts"]')).not.toContainText(
+    '实现方案已生成，批准后将开始执行',
+  )
+  // B1: factoryFlow 503 surfaces copyable Request ID + Retry CTA instead of swallowing
+  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toContainText(
+    'ID: req_inbox_flow_503',
+  )
+  await detailPane.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
+  expect(questionFetches).toBe(0)
+
+  // Pane 3 renders Thread goal, Steps (including upcoming 'later' stages), Artifacts chips, and inline viewers
+  await expect(threadPane).toBeVisible()
+  await expect(threadPane).toContainText('Verify deployment checklist and select rollout branch.')
+  await expect(threadPane.locator('[data-slot="inbox-thread-steps"]')).toContainText('需要你')
+  await expect(threadPane.locator('[data-slot="inbox-thread-steps"] li[data-state="later"]')).toHaveCount(2)
+  await threadPane.getByRole('button', { name: 'load-test-results.csv' }).click()
+  const csvRegion = threadPane.locator('[data-slot="inbox-csv-preview"]')
+  await expect(csvRegion).toBeVisible()
+  await expect(csvRegion).toHaveAttribute('role', 'region')
+  await expect(csvRegion).toHaveAttribute('tabindex', '0')
+  const closeCsvBtn = threadPane.getByRole('button', { name: '关闭 load-test-results.csv' })
+  const closeBox = await closeCsvBtn.boundingBox()
+  expect(closeBox?.width).toBeGreaterThanOrEqual(24)
+  expect(closeBox?.height).toBeGreaterThanOrEqual(24)
+  await accessible(page)
+  await closeCsvBtn.click()
+  await threadPane.getByRole('button', { name: 'rollout-plan.md' }).click()
+  await expect(threadPane.locator('[data-slot="inbox-artifact-viewer"]')).toContainText(
+    'Ship staged canary before full cutover.',
+  )
+  await threadPane.getByRole('button', { name: '关闭 rollout-plan.md' }).click()
+  await expect(threadPane.locator('[data-slot="inbox-thread-summary"]')).toBeVisible()
+
+  // B3: ArrowDown/ArrowUp inside focused radiogroup controls the Open/Done toggle instead of hijacking list selection
+  const openRadio = listPane.getByRole('radio', { name: '待处理' })
+  const doneRadio = listPane.getByRole('radio', { name: '已处理' })
+  await openRadio.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(doneRadio).toBeChecked()
+  await expect(detailPane.getByRole('heading', { name: 'Completed deployment plan' })).toBeVisible()
+  await page.keyboard.press('ArrowUp')
+  await expect(openRadio).toBeChecked()
+  await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
+  await listPane.getByRole('heading', { name: '收件箱' }).click()
+
+  // Keyboard J/K moves calmly between rows without leaving Inbox; factory question promotes question text as heading
+  await page.keyboard.press('j')
+  await expect.poll(() => questionFetches).toBe(1)
+  await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
+  await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('推荐')
+  await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('Zero extra branch')
+  await page.keyboard.press('2')
+  await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('Extra soak time')
+  await page.keyboard.press('1')
+  await page.keyboard.press('k')
+  await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
+
+  // B2: Approve plan 503 clears cleanly when switching to another item (no cross-item error leak),
+  // and returning & retrying reuses exact Idempotency-Key
+  await detailPane.getByRole('button', { name: '批准方案', exact: true }).click()
+  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toContainText(
+    'ID: req_inbox_spec_503',
+  )
+  await page.keyboard.press('j')
+  await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
+  await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
+  await page.keyboard.press('k')
+  await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
+
+  // Sub-filter Picker inside Open excludes answered_question (never emitted on tab=pending)
+  await listPane.getByLabel('按处理类型筛选').click()
+  await expect(page.getByRole('option', { name: '已回复问题' })).toHaveCount(0)
+  await page.getByRole('option', { name: '方案待审' }).click()
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(1)
+
+  // Retry succeeds with exact same Idempotency-Key and shows brief confirmation
+  await detailPane.getByRole('button', { name: '批准方案', exact: true }).click()
+  await expect.poll(() => approveKeys.length).toBe(2)
+  expect(approveKeys[0]).toBeTruthy()
+  expect(approveKeys[1]).toBe(approveKeys[0])
+  await expect(detailPane.locator('[data-slot="inbox-confirmation"]')).toContainText('已批准')
+
+  // Reset sub-filter to All -> first remaining item (Clarification needed) is selected & answered via Send
+  await listPane.getByLabel('按处理类型筛选').click()
+  await page.getByRole('option', { name: '全部' }).click()
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(2)
+  await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
+  await detailPane.getByRole('button', { name: '发送', exact: true }).click()
+  await expect.poll(() => answerKeys.length).toBe(1)
+  expect(answerTexts).toEqual(['main'])
+  await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(1)
+  await expect(detailPane.getByRole('heading', { name: 'Quota paused worker' })).toBeVisible()
+
+  // Done tab shows completed item with completion timestamp & Reopen button
+  await listPane.getByText('已处理', { exact: true }).click()
+  await expect(detailPane.getByRole('heading', { name: 'Completed deployment plan' })).toBeVisible()
+  await detailPane.getByRole('button', { name: '重新打开', exact: true }).click()
+  await expect.poll(() => reopenCalls.length).toBe(1)
+
+  // Switch to English and verify zero leaked CJK across all 3 Inbox panes
+  await page.goto('/?view=settings')
+  await page.getByLabel('语言', { exact: true }).click()
+  await page.getByRole('option', { name: 'English' }).click()
+  await page.goto('/?view=inbox')
+  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(listPane.getByText('Open', { exact: true })).toBeVisible()
+  await expect(listPane.getByText('Done', { exact: true })).toBeVisible()
+  const inboxText = await page.locator('main').innerText()
+  expect(inboxText).not.toMatch(/[\u4e00-\u9fff]/)
+  await accessible(page)
+
+  // Direct jump via threadId skips agents.findThreadIssue RPC
+  await detailPane.getByRole('button', { name: 'Open thread', exact: true }).click()
+  await expect(page.getByText('Verify deployment checklist and select rollout branch.')).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('view')).toBe('thread:' + id)
+  expect(actions).not.toContain('agents.findThreadIssue')
 })
 
 test('personal access tokens use explicit scopes, one-time display and confirmed revocation', async ({

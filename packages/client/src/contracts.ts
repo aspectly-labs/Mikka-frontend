@@ -62,6 +62,7 @@ export const message = z.object({
   text: z.string(),
   line: z.optional(z.object({ kind: z.string(), issueId: z.nullable(z.string()) })),
   tools: z.array(z.string()),
+  threads: z.optional(z.array(z.uuid())),
   createdAt: z.string(),
   pending: z.optional(z.boolean()),
   stopped: z.optional(z.literal(true)),

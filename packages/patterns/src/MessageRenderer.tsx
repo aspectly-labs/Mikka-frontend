@@ -77,22 +77,40 @@ export function detectCodeLanguage(node: unknown): string | null {
   return null
 }
 
+export type ToolTraceGroup = {
+  name: string
+  count: number
+  label: string
+}
+
 export type ToolTraceSummary = {
   count: number
   label: string
   steps: string[]
+  groups: ToolTraceGroup[]
 }
 
 export function summarizeToolTrace(tools: readonly string[]): ToolTraceSummary | null {
   const steps = tools.map((tool) => tool.trim()).filter(Boolean)
   if (steps.length === 0) return null
+  const groups: ToolTraceGroup[] = []
+  for (const name of steps) {
+    const last = groups.at(-1)
+    if (last && last.name === name) {
+      last.count += 1
+      last.label = name + ' ×' + last.count
+    } else {
+      groups.push({ name, count: 1, label: name })
+    }
+  }
   return {
     count: steps.length,
     label:
-      steps.length === 1
-        ? steps[0]
+      groups.length === 1
+        ? groups[0].label
         : i18n.t('Ran {{count, number}} steps', { ns: 'threads', count: steps.length }),
     steps,
+    groups,
   }
 }
 
@@ -201,6 +219,20 @@ function citationLabels(sources: Chat['sources']) {
     }
 }
 
+export function SafeMarkdown({ children, sources }: { children: string; sources?: Chat['sources'] }) {
+  return (
+    <Suspense fallback={sources ? null : children}>
+      <Markdown
+        skipHtml
+        components={markdownComponents}
+        rehypePlugins={sources ? [citationLabels(sources)] : undefined}
+      >
+        {children}
+      </Markdown>
+    </Suspense>
+  )
+}
+
 type MessageProps = {
   sources?: Chat['sources']
   item: Pick<Message, 'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped'>
@@ -271,10 +303,10 @@ export function MessageRenderer({ item, name, sources }: MessageProps) {
               data-slot="tool-trace-steps"
               className="mt-1.5 ml-2 flex flex-col gap-1 border-l pl-3 text-xs text-muted-foreground"
             >
-              {trace.steps.map((step, index) => (
+              {trace.groups.map((group, index) => (
                 <li key={index} data-slot="tool-trace-step" className="flex items-center gap-2 py-0.5">
                   <Wrench aria-hidden="true" />
-                  <span className="font-mono break-all text-foreground">{step}</span>
+                  <span className="font-mono break-all text-foreground">{group.label}</span>
                 </li>
               ))}
             </ol>
@@ -282,15 +314,7 @@ export function MessageRenderer({ item, name, sources }: MessageProps) {
         </div>
       )}
       <div className="message">
-        <Suspense fallback={sources ? null : item.text}>
-          <Markdown
-            skipHtml
-            components={markdownComponents}
-            rehypePlugins={sources ? [citationLabels(sources)] : undefined}
-          >
-            {item.text}
-          </Markdown>
-        </Suspense>
+        <SafeMarkdown sources={sources}>{item.text}</SafeMarkdown>
       </div>
       {item.stopped && (
         <p role="status" className="text-xs text-muted-foreground">

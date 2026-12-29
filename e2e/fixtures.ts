@@ -369,6 +369,14 @@ export function createWave2FixtureState(opts: {
       else await route.fulfill({ status: 204 })
       return true
     }
+    if (path.endsWith('/factory/questions') && method === 'GET') {
+      await fulfill(route, { questions: [] })
+      return true
+    }
+    if (/\/factory\/tasks\/[^/]+\/flow$/.test(path) && method === 'GET') {
+      await fulfill(route, { error: 'factoryNotFound' }, 404)
+      return true
+    }
     if (path.endsWith('/workspaces/' + ws.id + '/billing')) {
       if (method === 'POST') {
         record(request, path)
