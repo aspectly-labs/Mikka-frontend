@@ -281,6 +281,7 @@ export const schedule = z.object({
   tags: z.optional(z.array(z.string())),
   disabled_reason: z.nullish(z.string()),
   next_at: z.nullable(wireTimestamp),
+  last_run_at: z.nullish(wireTimestamp),
   created_at: z.optional(wireTimestamp),
   updated_at: z.optional(wireTimestamp),
 })

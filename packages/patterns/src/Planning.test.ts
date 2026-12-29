@@ -9,6 +9,8 @@ vi.mock('react-i18next', () => ({
     i18n,
   }),
 }))
+import { Button, DropdownMenu } from '@mikka/ui'
+import { AutomationsTable, formatAutomationTrigger, formatRelativeTimestamp } from './AutomationsPage'
 import {
   AutomationStatusBadge,
   OccurrenceStatusBadge,
@@ -44,6 +46,8 @@ type ElementNode = {
   props?: Record<string, unknown>
 }
 
+const OPAQUE_COMPONENTS = new Set<unknown>([Button, DropdownMenu])
+
 function walkTree(node: unknown, visit: (el: ElementNode) => void) {
   if (!node || typeof node !== 'object') return
   if (Array.isArray(node)) {
@@ -51,6 +55,11 @@ function walkTree(node: unknown, visit: (el: ElementNode) => void) {
     return
   }
   const el = node as ElementNode
+  if (OPAQUE_COMPONENTS.has(el.type)) {
+    visit(el)
+    if (el.props?.children !== undefined) walkTree(el.props.children, visit)
+    return
+  }
   if (typeof el.type === 'function') {
     walkTree((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}), visit)
     return
@@ -66,6 +75,7 @@ function collectText(node: unknown): string {
   if (!node || typeof node !== 'object') return ''
   if (Array.isArray(node)) return node.map(collectText).join('')
   const el = node as ElementNode
+  if (OPAQUE_COMPONENTS.has(el.type)) return collectText(el.props?.children)
   if (typeof el.type === 'function') {
     return collectText((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
   }
@@ -541,6 +551,165 @@ describe('Planning pure badge rendering', () => {
         summarizeIssueThread(makeThread({ ownedByCurrentUser: false, ownerName: 'Alex', detail: null }))
           .title,
       ).toBe("Alex's thread")
+    } finally {
+      await i18n.changeLanguage('zh-CN')
+    }
+  })
+})
+
+describe('Warp Automations 4-column table, switch toggle & drawer selection', () => {
+  it('formats schedule, event, and webhook triggers plus relative last-thread timestamps', async () => {
+    const now = Date.parse('2026-12-28T12:00:00Z')
+    expect(
+      formatAutomationTrigger({
+        ...makeSchedule().definition,
+        timing: { kind: 'manual' },
+        events: [
+          { source: 'github', event: 'pull_request_opened', repositories: ['v2/github.com/org/repo'] },
+          { source: 'slack', event: 'mention', channels: ['C123'] },
+        ],
+      }),
+    ).toBe('GitHub: Pull request opened +1')
+    expect(
+      formatAutomationTrigger({
+        ...makeSchedule().definition,
+        timing: { kind: 'manual' },
+        events: [{ source: 'linear', event: 'issue_label_added', teams: ['t1'] }],
+      }),
+    ).toBe('Linear: Issue label added')
+    expect(
+      formatAutomationTrigger({
+        ...makeSchedule().definition,
+        timing: { kind: 'manual' },
+        webhook: { batchMinutes: 5 },
+      }),
+    ).toBe('Webhook')
+    expect(
+      formatAutomationTrigger({
+        ...makeSchedule().definition,
+        timing: { kind: 'daily', time: '09:00', fold: 'earlier', gap: 'skip' },
+      }),
+    ).toBe('每天 09:00')
+
+    expect(formatRelativeTimestamp(null, now)).toBe('从未')
+    expect(formatRelativeTimestamp('2026-12-28T11:59:40Z', now)).toBe('刚刚')
+    expect(formatRelativeTimestamp('2026-12-28T11:35:00Z', now)).toBe('25分钟前')
+    expect(formatRelativeTimestamp('2026-12-28T11:00:00Z', now)).toBe('1小时前')
+    expect(formatRelativeTimestamp('2026-12-23T12:00:00Z', now)).toBe('5天前')
+
+    await i18n.changeLanguage('en')
+    try {
+      expect(formatRelativeTimestamp(null, now)).toBe('Never')
+      expect(formatRelativeTimestamp('2026-12-28T11:35:00Z', now)).toBe('25 minutes ago')
+      expect(formatRelativeTimestamp('2026-12-23T12:00:00Z', now)).toBe('5 days ago')
+    } finally {
+      await i18n.changeLanguage('zh-CN')
+    }
+  })
+
+  it('renders semantic 4-column table with Thread-only headers, accessible role="switch" toggles, and row actions', async () => {
+    const ownedActive = makeSchedule({
+      owner_id: 'user-1',
+      status: 'active',
+      pinned: true,
+      last_run_at: '2026-12-28T11:00:00Z',
+      definition: {
+        ...makeSchedule().definition,
+        title: 'Slack intake',
+        timing: { kind: 'manual' },
+        events: [{ source: 'slack', event: 'mention', channels: ['C123'] }],
+      },
+    })
+    const ownedPaused = makeSchedule({
+      owner_id: 'user-1',
+      status: 'paused',
+      last_run_at: null,
+      definition: {
+        ...makeSchedule().definition,
+        title: 'Weekly engineering recap',
+        timing: { kind: 'daily', time: '09:00', fold: 'earlier', gap: 'skip' },
+      },
+    })
+    const teammateActive = makeSchedule({
+      owner_id: 'user-2',
+      status: 'active',
+      definition: { ...makeSchedule().definition, title: 'Teammate job', timing: { kind: 'manual' } },
+    })
+
+    const onSelect = vi.fn()
+    const onToggle = vi.fn()
+    const onRun = vi.fn()
+    const onPin = vi.fn()
+
+    await i18n.changeLanguage('en')
+    try {
+      const tree = AutomationsTable({
+        rows: [ownedActive, ownedPaused, teammateActive],
+        currentAccountId: 'user-1',
+        pending: false,
+        pinPending: false,
+        onSelect,
+        onToggle,
+        onRun,
+        onPin,
+      })
+
+      const nodes: ElementNode[] = []
+      walkTree(tree, (el) => nodes.push(el))
+
+      const headers = nodes
+        .filter((el) => el.type === 'th' && el.props?.scope === 'col')
+        .map((el) => collectText(el))
+      expect(headers).toEqual(['Automation', 'Trigger', 'Last thread', 'Enabled', 'Row actions'])
+      expect(collectText(tree)).not.toContain('Last run')
+
+      const rows = nodes.filter((el) => el.type === 'tr' && el.props?.['data-slot'] === 'automation-row')
+      expect(rows).toHaveLength(3)
+      expect(collectText(rows[0])).toContain('Slack intake')
+      expect(collectText(rows[0])).toContain('Slack: Mention')
+      expect(collectText(rows[1])).toContain('Daily 09:00')
+      expect(collectText(rows[1])).toContain('Never')
+
+      const switches = nodes.filter((el) => el.type === Button && el.props?.role === 'switch')
+      expect(switches).toHaveLength(3)
+      expect(switches[0]?.props?.['aria-checked']).toBe(true)
+      expect(switches[0]?.props?.disabled).toBe(false)
+      expect(switches[0]?.props?.['aria-label']).toBe('Enable Slack intake')
+      expect(switches[1]?.props?.['aria-checked']).toBe(false)
+      expect(switches[1]?.props?.disabled).toBe(false)
+      expect(switches[2]?.props?.['aria-checked']).toBe(true)
+      expect(switches[2]?.props?.disabled).toBe(true)
+      const invokeClick = (el: ElementNode | undefined) => {
+        const fn = el?.props?.onClick
+        expect(typeof fn).toBe('function')
+        ;(fn as () => void)()
+      }
+      invokeClick(switches[0])
+      invokeClick(switches[1])
+      expect(onToggle).toHaveBeenNthCalledWith(1, ownedActive)
+      expect(onToggle).toHaveBeenNthCalledWith(2, ownedPaused)
+
+      const rowButtons = nodes.filter((el) => el.type === Button && el.props?.variant === 'row')
+      expect(rowButtons).toHaveLength(3)
+      invokeClick(rowButtons[0])
+      expect(onSelect).toHaveBeenCalledWith(ownedActive.id)
+
+      const menus = nodes.filter((el) => el.type === DropdownMenu)
+      expect(menus).toHaveLength(3)
+      const firstItems = menus[0]?.props?.items as { id: string; label: string; action: () => void }[]
+      expect(firstItems.map((item) => item.id)).toEqual(['run', 'pin', 'details'])
+      expect(firstItems.map((item) => item.label)).toEqual(['Run now', 'Unpin', 'View details'])
+      firstItems[0]?.action()
+      firstItems[1]?.action()
+      firstItems[2]?.action()
+      expect(onRun).toHaveBeenCalledWith(ownedActive)
+      expect(onPin).toHaveBeenCalledWith(ownedActive)
+      expect(onSelect).toHaveBeenLastCalledWith(ownedActive.id)
+
+      const pausedItems = menus[1]?.props?.items as { id: string; label: string }[]
+      expect(pausedItems.map((item) => item.id)).toEqual(['pin', 'details'])
+      const teammateItems = menus[2]?.props?.items as { id: string }[]
+      expect(teammateItems.map((item) => item.id)).toEqual(['pin', 'details'])
     } finally {
       await i18n.changeLanguage('zh-CN')
     }

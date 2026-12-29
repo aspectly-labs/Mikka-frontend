@@ -8,13 +8,15 @@ type ButtonProps = Pick<
   | 'disabled'
   | 'onClick'
   | 'aria-pressed'
+  | 'aria-checked'
   | 'aria-label'
   | 'aria-current'
   | 'aria-keyshortcuts'
+  | 'role'
   | 'title'
   | 'onKeyDown'
   | 'ref'
-> & { variant?: 'primary' | 'icon' | 'ghost' | 'outline' | 'send' | 'row' }
+> & { variant?: 'primary' | 'icon' | 'ghost' | 'outline' | 'send' | 'row' | 'switch' }
 
 export function Button({ variant = 'ghost', type = 'button', ...props }: ButtonProps) {
   return (

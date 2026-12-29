@@ -6,7 +6,7 @@ import { Plus } from 'lucide-react'
 import type { StartProps } from './NewThreadPickers'
 import { TaskDispatch } from './TaskDispatch'
 import { CreateTaskModal, TasksPage } from './TasksPage'
-import { AutomationsPage, CreateAutomationModal } from './AutomationsPage'
+import { AutomationsPage } from './AutomationsPage'
 import type { useScheduleActions } from './schedule'
 
 export {
@@ -55,27 +55,32 @@ export function Planning({ bots, bot, automation, scope, account, environments, 
   const { t } = useTranslation('threads')
   const [dispatch, setDispatch] = useState(!!editor.draft.text || !!editor.draft.taskDispatch)
   const [create, setCreate] = useState(false)
+  if (automation)
+    return (
+      <AutomationsPage
+        scope={scope}
+        account={account}
+        bots={bots}
+        environments={environments}
+        change={automation}
+      />
+    )
   return (
-    <div
-      data-slot={automation ? 'automations-page' : 'tasks-page'}
-      className="capy-scroll h-full overflow-y-auto"
-    >
+    <div data-slot="tasks-page" className="capy-scroll h-full overflow-y-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">{automation ? t('Automations') : t('Tasks')}</h1>
+          <h1 className="text-xl font-semibold">{t('Tasks')}</h1>
           <div className="flex flex-wrap items-center gap-2">
-            {!automation && (
-              <Button variant="outline" aria-expanded={dispatch} onClick={() => setDispatch(!dispatch)}>
-                {t('Create and dispatch')}
-              </Button>
-            )}
+            <Button variant="outline" aria-expanded={dispatch} onClick={() => setDispatch(!dispatch)}>
+              {t('Create and dispatch')}
+            </Button>
             <Button variant="outline" onClick={() => setCreate(true)}>
               <Plus aria-hidden="true" />
-              {automation ? t('New automation') : t('New task')}
+              {t('New task')}
             </Button>
           </div>
         </div>
-        {!automation && dispatch && (
+        {dispatch && (
           <TaskDispatch
             scope={scope}
             account={account}
@@ -84,34 +89,15 @@ export function Planning({ bots, bot, automation, scope, account, environments, 
             bot={bot}
           />
         )}
-        {automation ? (
-          <AutomationsPage
+        <TasksPage scope={scope} workspace={account.workspace.id} open={editor.open} />
+        {create && (
+          <CreateTaskModal
             scope={scope}
-            account={account}
+            workspace={account.workspace.id}
             bots={bots}
-            environments={environments}
-            change={automation}
+            close={() => setCreate(false)}
           />
-        ) : (
-          <TasksPage scope={scope} workspace={account.workspace.id} open={editor.open} />
         )}
-        {create &&
-          (automation ? (
-            <CreateAutomationModal
-              scope={scope}
-              workspace={account.workspace.id}
-              bots={bots}
-              environments={environments}
-              close={() => setCreate(false)}
-            />
-          ) : (
-            <CreateTaskModal
-              scope={scope}
-              workspace={account.workspace.id}
-              bots={bots}
-              close={() => setCreate(false)}
-            />
-          ))}
       </div>
     </div>
   )

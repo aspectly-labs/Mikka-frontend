@@ -1433,6 +1433,7 @@ describe('Wave 4 — Tasks L2/L3 & Automations L2/L3 RPCs', () => {
       status: 'active',
       pinned: true,
       next_at: { $mikka: 'date', value: ISO },
+      last_run_at: { $mikka: 'date', value: ISO },
       definition: {
         title: 'Daily triage',
         timezone: 'UTC',
