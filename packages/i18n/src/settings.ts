@@ -195,6 +195,7 @@ export const settings = {
   'Shared with team': '团队共享',
   Private: '仅自己可见',
   'Configure {{name}}': '配置 {{name}}',
+  'Collapse {{name}}': '收起 {{name}}',
   Collapse: '收起',
   Configure: '配置',
   'Loading Bot settings…': '正在加载 Bot 配置…',

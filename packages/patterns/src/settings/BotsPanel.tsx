@@ -108,7 +108,10 @@ export function BotsPanel({
             >
               <Button
                 variant="outline"
-                aria-label={t('Configure {{name}}', { name: b.name })}
+                aria-expanded={selectedId === b.id}
+                aria-label={t(selectedId === b.id ? 'Collapse {{name}}' : 'Configure {{name}}', {
+                  name: b.name,
+                })}
                 onClick={() => setSelectedId(selectedId === b.id ? null : b.id)}
               >
                 {selectedId === b.id ? t('Collapse') : t('Configure')}

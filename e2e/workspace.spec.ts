@@ -3078,6 +3078,12 @@ test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, prof
   await expect(settings.getByText('发布检查 Bot')).toBeVisible()
   await page.getByRole('button', { name: '配置 发布检查 Bot' }).click()
   await expect(page.getByRole('heading', { name: '配置 Bot · 发布检查 Bot' })).toBeVisible()
+  const collapseBot = page.getByRole('button', { name: '收起 发布检查 Bot', exact: true })
+  await expect(collapseBot).toHaveAttribute('aria-expanded', 'true')
+  await collapseBot.click()
+  const reopenBot = page.getByRole('button', { name: '配置 发布检查 Bot', exact: true })
+  await expect(reopenBot).toHaveAttribute('aria-expanded', 'false')
+  await reopenBot.click()
 
   // Bound environment is honestly read-only; personal workspace hides 团队共享; disabled profile excluded
   await expect(settings.getByText('生产构建环境 · 已锁定')).toBeVisible()
