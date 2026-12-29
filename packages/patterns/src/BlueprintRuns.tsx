@@ -139,6 +139,7 @@ export function BlueprintRunsList(p: {
   stageNames: ReadonlyMap<string, string>
   workers: FactoryWorker[]
   showStage: boolean
+  transition?: boolean
   onOpenThread: OpenView
 }) {
   const { t, i18n } = useTranslation('factory')
@@ -152,10 +153,16 @@ export function BlueprintRunsList(p: {
   const date = (value: string) => fmt.format(new Date(value))
   return (
     <div data-slot="blueprint-runs-list" className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{t('Recent threads')}</h3>
+      <h3 className="text-xs font-medium text-muted-foreground">
+        {p.transition ? t('Recent threads on this route') : t('Recent threads')}
+      </h3>
       {!p.runs.length && (
         <p className="text-xs text-muted-foreground">
-          {p.showStage ? t('No threads yet') : t('No recent threads in this stage')}
+          {p.transition
+            ? t('No recent thread took this route')
+            : p.showStage
+              ? t('No threads yet')
+              : t('No recent threads in this stage')}
         </p>
       )}
       {p.runs.map((run) => {

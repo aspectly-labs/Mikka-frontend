@@ -66,6 +66,7 @@ const stageRun = o({
   title: s,
   stage: s,
   internalStage: s,
+  transitionIds: sa,
   status: factoryTaskStatus,
   workStatus: userWorkStatus,
   workerId: ns,

@@ -21,7 +21,7 @@ const SAMPLE_BLUEPRINTS = {
   stageCounts: {
     triage: { active: 0, waiting: 0, failed: 0, total: 0 },
     spec: { active: 0, waiting: 1, failed: 0, total: 1 },
-    implement: { active: 1, waiting: 0, failed: 0, total: 1 },
+    implement: { active: 1, waiting: 0, failed: 0, total: 2 },
     review: { active: 0, waiting: 0, failed: 0, total: 0 },
     handoff: { active: 0, waiting: 0, failed: 0, total: 0 },
   },
@@ -33,6 +33,7 @@ const SAMPLE_BLUEPRINTS = {
       title: 'Implement blueprint diagram',
       stage: 'implement',
       internalStage: 'execute',
+      transitionIds: ['start', 'start:work', 'triage:2'],
       status: 'running',
       workStatus: 'working',
       workerId: 'implementer',
@@ -45,9 +46,23 @@ const SAMPLE_BLUEPRINTS = {
       title: 'Plan the import preview',
       stage: 'spec',
       internalStage: 'spec',
+      transitionIds: ['start', 'start:work', 'triage:3'],
       status: 'passed',
       workStatus: 'needs_you',
       workerId: 'planner',
+      updatedAt: ISO,
+    },
+    {
+      id: '00000000-0000-4000-8000-000000000028',
+      issueId: null,
+      threadId: '00000000-0000-4000-8000-000000000027',
+      title: 'Export the weekly report',
+      stage: 'implement',
+      internalStage: 'execute',
+      transitionIds: ['start', 'start:work', 'triage:2', 'implement:1', 'work:1'],
+      status: 'passed',
+      workStatus: 'done',
+      workerId: null,
       updatedAt: ISO,
     },
   ],
@@ -371,7 +386,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(flow.locator('[data-slot="blueprint-terminal-node"]')).toContainText('Completed')
   await expect(flow.locator('[data-stage-id="triage"]')).toContainText('0 threads')
   await expect(flow.locator('[data-stage-id="spec"]')).toContainText('1 thread')
-  await expect(flow.locator('[data-stage-id="implement"]')).toContainText('1 thread')
+  await expect(flow.locator('[data-stage-id="implement"]')).toContainText('2 threads')
   await expect(flow.locator('[data-stage-id="handoff"]')).toContainText('0 threads')
   await expect(
     flow.locator('[data-stage-id="implement"] [data-slot="blueprint-run-tiles"] [data-tile-status="active"]'),
@@ -612,6 +627,30 @@ test('a recent Blueprint entry opens its own thread, and Back restores the Facto
   ).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('Blueprint routes open only threads that took that rule, and restore the route on Back', async ({
+  page,
+}) => {
+  await setupWorkspace(page)
+  await page.goto('/?view=factory')
+  const view = page.locator('[data-slot="factory-blueprint-view"]')
+  const routes = view.locator('[data-slot="blueprint-overview-transitions"]')
+  await routes.locator('[data-route-id="triage:2"]').press('Enter')
+  const detail = view.getByRole('complementary', { name: 'Transition details' })
+  const runs = detail.locator('[data-slot="blueprint-runs-list"]')
+  await expect(runs.getByRole('button')).toHaveCount(2)
+  await expect(runs).not.toContainText('Plan the import preview')
+  const active = runs.getByRole('button', { name: /Implement blueprint diagram/ })
+  await active.press('Enter')
+  await expect.poll(() => new URL(page.url()).searchParams.get('view')).toBe('thread:' + THREAD_ID)
+  await page.goBack()
+  await expect(active).toBeFocused()
+  const priority = detail.locator('[data-slot="blueprint-priority"]')
+  await expect(priority.locator('[aria-current="true"]')).toHaveAttribute('data-route-id', 'triage:2')
+  await priority.locator('[data-route-id="triage:1"]').click()
+  await expect(runs).toContainText('No recent thread took this route')
+  await expect(runs.getByRole('button')).toHaveCount(0)
+})
+
 test('Blueprint preserves rule priority, selected Bot, keyboard return and activity motion', async ({
   page,
 }) => {
@@ -644,9 +683,14 @@ test('Blueprint preserves rule priority, selected Bot, keyboard return and activ
   const detail = view.getByRole('complementary', { name: 'Transition details' })
   await expect(detail.locator('[data-slot="blueprint-conditions"]')).toContainText('Direct delivery')
   const priority = detail.locator('[data-slot="blueprint-priority"]')
+  const recorded = detail.locator('[data-slot="blueprint-runs-list"]')
+  await expect(recorded).toContainText('Export the weekly report')
+  await expect(recorded).not.toContainText('Implement blueprint diagram')
+  await expect(recorded.locator('[data-state="done"]')).toBeVisible()
   await expect(priority.getByRole('button')).toHaveCount(4)
   await expect(priority.locator('[aria-current="true"]')).toHaveAttribute('data-route-id', 'implement:1')
   await priority.locator('[data-route-id="implement:3"]').click()
+  await expect(recorded).toContainText('No recent thread took this route')
   await expect(detail).toContainText('Awaiting first review')
   await expect(view.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
   await page.keyboard.press('Escape')

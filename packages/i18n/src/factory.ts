@@ -180,6 +180,8 @@ export const factory = {
   'No requests for your input': '暂无待回复或待审核项',
   Waiting: '等待中',
   'Recent threads': '最近的线程',
+  'Recent threads on this route': '最近走过这条路径的线程',
+  'No recent thread took this route': '近期没有线程走过这条路径',
   'No recent threads in this stage': '最近的线程里没有处于此阶段的记录',
   'No thread link available': '暂无线程链接',
   Workers: 'Worker',

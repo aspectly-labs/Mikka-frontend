@@ -1,6 +1,11 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight, PanelRightClose } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@mikka/ui'
+import type { BlueprintStageRun, FactoryWorker } from '@mikka/client'
+import { BlueprintRunsList } from './BlueprintRuns'
+import { WorkerMark } from './WorkerMark'
+import { blueprintGateLabel, resolveStageWorker } from './blueprintMeta'
+import type { OpenView } from './controls'
 import type { BlueprintPosition, BlueprintSelection } from './BlueprintLayout'
 import type { BlueprintLayout, BlueprintRoute } from './blueprintMeta'
 
@@ -122,7 +127,13 @@ function TransitionConditions({ route }: { route: BlueprintRoute }) {
   )
 }
 
-export function BlueprintTransitionDetail({ p, route }: { p: BlueprintNavigation; route: BlueprintRoute }) {
+type RouteContext = BlueprintNavigation & {
+  workers: FactoryWorker[]
+  recentRuns: BlueprintStageRun[]
+  onOpenThread: OpenView
+}
+
+export function BlueprintTransitionDetail({ p, route }: { p: RouteContext; route: BlueprintRoute }) {
   const { t } = useTranslation('factory')
   const { label, reason, origin } = useRouteInfo(p)
   const siblings = p.layout.routes.filter((item) => item.sourceId === route.sourceId)
@@ -133,13 +144,27 @@ export function BlueprintTransitionDetail({ p, route }: { p: BlueprintNavigation
       : p.layout.stageById.has(target)
         ? { kind: 'stage', stageId: target }
         : null
-    return next ? (
-      <Button variant="outline" onClick={() => p.onSelect(next)}>
-        {label(id)}
-        <ArrowUpRight aria-hidden="true" />
-      </Button>
-    ) : (
-      <span className="text-sm font-medium">{label(id)}</span>
+    if (!next) return <span className="text-sm font-medium">{label(id)}</span>
+    const stage = p.layout.stageById.get(target)
+    const worker = stage && resolveStageWorker(stage, p.workers)
+    return (
+      <>
+        <Button variant="outline" onClick={() => p.onSelect(next)}>
+          {label(id)}
+          <ArrowUpRight aria-hidden="true" />
+        </Button>
+        {worker && (
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
+            <WorkerMark worker={worker} size="sm" />
+            <span className="truncate">{worker.name}</span>
+          </span>
+        )}
+        {stage?.gate && (
+          <span className="text-xs text-status-attention">
+            {blueprintGateLabel(p.layout.gateById.get(stage.gate), stage.gate, t)}
+          </span>
+        )}
+      </>
     )
   }
   return (
@@ -184,6 +209,16 @@ export function BlueprintTransitionDetail({ p, route }: { p: BlueprintNavigation
         )}
         <p className="text-sm leading-5 wrap-anywhere">{reason(route)}</p>
         <TransitionConditions route={route} />
+      </section>
+      <section className="border-t pt-3">
+        <BlueprintRunsList
+          transition
+          runs={p.recentRuns.filter((run) => run.transitionIds.includes(route.id))}
+          stageNames={p.stageNames}
+          workers={p.workers}
+          showStage
+          onOpenThread={p.onOpenThread}
+        />
       </section>
       {siblings.length > 1 && (
         <section className="flex flex-col gap-2 border-t pt-3">

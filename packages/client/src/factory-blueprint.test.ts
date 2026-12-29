@@ -141,6 +141,7 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
       title: 'Add blueprint visualizer',
       stage: 'implement',
       internalStage: 'execute',
+      transitionIds: ['start', 'start:work', 'triage:2'],
       status: 'running',
       workStatus: 'working',
       workerId: 'implementer',
@@ -198,6 +199,7 @@ describe('factory blueprint & workers client contract', () => {
       directAnswer: true,
     })
     expect(result.blueprint.stages[4].to[1].rule).toEqual({ repair: true })
+    expect(result.recentRuns[0].transitionIds).toEqual(['start', 'start:work', 'triage:2'])
     expect(result.needsYouCount).toBe(2)
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
@@ -220,6 +222,12 @@ describe('factory blueprint & workers client contract', () => {
       }).success,
     ).toBe(false)
 
+    expect(
+      factoryBlueprintsData.safeParse({
+        ...SAMPLE_BLUEPRINTS_RESPONSE,
+        recentRuns: [{ ...SAMPLE_BLUEPRINTS_RESPONSE.recentRuns[0], transitionIds: [1] }],
+      }).success,
+    ).toBe(false)
     expect(
       factoryWorkersData.safeParse({
         workers: [{ ...SAMPLE_WORKER, capabilityRole: 'superadmin' }],

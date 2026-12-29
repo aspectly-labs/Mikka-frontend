@@ -274,7 +274,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
   if (p.selection.kind === 'transition') {
     const { routeId } = p.selection
     const route = p.layout.routes.find((r) => r.id === routeId)
-    if (route) return <BlueprintTransitionDetail p={p} route={route} />
+    if (route) return <BlueprintTransitionDetail p={{ ...p, onOpenThread }} route={route} />
   }
 
   if (p.selection.kind === 'scope') {

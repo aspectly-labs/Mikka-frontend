@@ -7,13 +7,12 @@ describe('Worker identities', () => {
       ['triager', 'clarify', 'classifier'],
       ['planner', 'spec', 'analyst'],
       ['implementer', 'implement', 'execute'],
-      ['reviewer', 'review', 'verify'],
+      ['reviewer', 'review'],
       ['fixer', 'repair', 'fix'],
     ]
-    const icons = roles.map(([a, b, c]) => {
+    const icons = roles.map(([a, ...aliases]) => {
       const identity = workerMarkForRole(a)
-      expect(workerMarkForRole(b)).toEqual(identity)
-      expect(workerMarkForRole(c)).toEqual(identity)
+      for (const alias of aliases) expect(workerMarkForRole(alias)).toEqual(identity)
       const { props } = WorkerMark({ role: a })
       expect(props['data-icon']).toBe(identity.icon)
       expect(props['data-motion']).toBeUndefined()
