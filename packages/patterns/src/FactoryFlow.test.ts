@@ -796,7 +796,9 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
       status: 'passed',
       tone: 'success',
       durationMs: 45_000,
-      artifacts: [{ id: 'doc-1', artifactId: 'art-plan', kind: 'plan', title: 'Architecture Plan' }],
+      artifacts: [
+        { id: 'doc-1', artifactId: 'art-plan', kind: 'plan', title: 'Architecture Plan', version: 1 },
+      ],
     })
     expect(runs[1]).toMatchObject({
       id: 'att-2',
@@ -1399,7 +1401,7 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
     expect(step2.events).toHaveLength(1)
     expect(step2.events[0].title).toBe('Review · Failed')
     expect(step2.documents).toEqual([
-      { id: 'doc-rev', artifactId: 'art-rev-1', kind: 'acceptance', title: 'Review Report' },
+      { id: 'doc-rev', artifactId: 'art-rev-1', kind: 'acceptance', title: 'Review Report', version: 1 },
     ])
     expect(step2.pullRequests).toEqual([
       {

@@ -58,12 +58,12 @@ function toOverviewWorkAreaTab(artifact: ActivityArtifact, fallbackLabel: string
     }
   }
   return {
-    id: artifactTabId(artifact.artifactId),
+    id: artifactTabId(artifact.artifactId) + ':v' + artifact.version,
     kind: 'artifact',
     artifactId: artifact.artifactId,
-    title: artifact.title || fallbackLabel,
+    title: (artifact.title || fallbackLabel) + ' · v' + artifact.version,
     artifactKind: artifact.format === 'html' ? 'html' : 'markdown',
-    latestVersion: artifact.version,
+    recorded: { version: artifact.version, title: artifact.title || fallbackLabel },
     updatedAt: artifact.createdAt,
     format: artifact.format,
   }
@@ -86,7 +86,11 @@ function OverviewArtifactsSection({
         tab.kind === 'image'
           ? 'image'
           : tab.kind === 'artifact'
-            ? inferArtifactPreviewKind(tab.title, tab.artifactKind ?? 'markdown', tab.format)
+            ? inferArtifactPreviewKind(
+                tab.recorded?.title ?? tab.title,
+                tab.artifactKind ?? 'markdown',
+                tab.format,
+              )
             : 'document'
       return {
         key: art.id,

@@ -1,26 +1,21 @@
 import { ArtifactHtmlPreview, artifactAction } from './ArtifactHtmlPreview'
-import { useEffect, useReducer, useRef } from 'react'
-import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  api,
-  connectedAssets,
-  ApiError,
-  type ArtifactDetail,
-  type ArtifactShareVisibility,
-  type CreatedArtifactShare,
-} from '@mikka/client'
+  useArtifactEditor,
+  useArtifactDetailState,
+  type ArtifactDetailState,
+  type RecordedArtifact,
+} from './useArtifactEditor'
+import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
+import { api, connectedAssets, ApiError, type ArtifactDetail } from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
 import { Check, Pencil, RefreshCw } from 'lucide-react'
-import { Icon, Notice, useIntentKey, usePersonalPreferences } from './controls'
+import { Icon, Notice, usePersonalPreferences } from './controls'
 import {
-  artifactDrawerReducer,
   artifactDisplayKindLabel,
   formatArtifactStatus,
   formatArtifactTitle,
-  initialArtifactDrawerState,
   isArtifactEditable,
-  resolveSelectedArtifactVersion,
   safeArtifactDownloadUrl,
   safeArtifactFrameUrl,
   toArtifactNoticeError,
@@ -35,137 +30,14 @@ import {
 export type ArtifactDetailDrawerProps = {
   scope: string
   artifactId: string
+  recorded?: RecordedArtifact
   close: () => void
 }
-
-function useArtifactDrawerActions(
-  scope: string,
-  artifactId: string,
-  callbacks: {
-    onSaved: (version: number) => void
-    onShared: (share: CreatedArtifactShare) => void
-    onRevoked: (revoked: number) => void
-  },
-) {
-  const client = useQueryClient()
-  const intents = useIntentKey()
-  const activeIdRef = useRef(artifactId)
-  useEffect(() => {
-    activeIdRef.current = artifactId
-  }, [artifactId])
-
-  const invalidateLists = () =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: [scope, 'runArtifacts'] }),
-      client.invalidateQueries({ queryKey: [scope, 'chat'] }),
-    ])
-
-  const save = useMutation({
-    mutationFn: (v: { artifactId: string; title: string; content: string; expectedVersion: number }) =>
-      api.saveArtifactVersion(
-        v.artifactId,
-        { title: v.title.trim(), content: v.content, expectedVersion: v.expectedVersion },
-        intents.keyFor(`save:${v.artifactId}:${v.expectedVersion}:${v.title.trim()}:${v.content}`),
-      ),
-    onSuccess: (saved, v) => {
-      intents.clear(`save:${v.artifactId}:${v.expectedVersion}:${v.title.trim()}:${v.content}`)
-      const key = [scope, 'artifact', v.artifactId]
-      if (saved.artifact) client.setQueryData<ArtifactDetail | null>(key, saved.artifact)
-      void client.invalidateQueries({ queryKey: key })
-      void client.invalidateQueries({ queryKey: [scope, 'artifactText', v.artifactId] })
-      void invalidateLists()
-      if (activeIdRef.current === v.artifactId) callbacks.onSaved(saved.version)
-    },
-  })
-
-  const share = useMutation({
-    mutationFn: (v: { artifactId: string; visibility: ArtifactShareVisibility; nonce: number }) =>
-      api.shareArtifact(
-        v.artifactId,
-        v.visibility,
-        intents.keyFor(`share:${v.artifactId}:${v.visibility}:${v.nonce}`),
-      ),
-    onSuccess: (created, v) => {
-      intents.clear(`share:${v.artifactId}:${v.visibility}:${v.nonce}`)
-      void client.invalidateQueries({ queryKey: [scope, 'artifact', v.artifactId] })
-      if (activeIdRef.current === v.artifactId) callbacks.onShared(created)
-    },
-  })
-
-  const revoke = useMutation({
-    mutationFn: (v: { artifactId: string; nonce: number }) =>
-      api.stopSharingArtifact(v.artifactId, intents.keyFor(`revoke:${v.artifactId}:${v.nonce}`)),
-    onSuccess: (res, v) => {
-      intents.clear(`revoke:${v.artifactId}:${v.nonce}`)
-      void client.invalidateQueries({ queryKey: [scope, 'artifact', v.artifactId] })
-      if (activeIdRef.current === v.artifactId) callbacks.onRevoked(res.revoked)
-    },
-  })
-
-  const resetSave = save.reset
-  const resetShare = share.reset
-  const resetRevoke = revoke.reset
-  useEffect(() => {
-    resetSave()
-    resetShare()
-    resetRevoke()
-  }, [artifactId, resetSave, resetShare, resetRevoke])
-
-  return { save, share, revoke }
-}
-
-export function useArtifactEditor(scope: string, artifactId: string) {
-  const [ui, dispatch] = useReducer(artifactDrawerReducer, artifactId, initialArtifactDrawerState)
-  if (ui.artifactId !== artifactId) dispatch({ type: 'switchArtifact', artifactId })
-
-  const actions = useArtifactDrawerActions(scope, artifactId, {
-    onSaved: (version) => dispatch({ type: 'saved', version }),
-    onShared: (share) => dispatch({ type: 'shared', share }),
-    onRevoked: (revoked) => dispatch({ type: 'revoked', revoked }),
-  })
-
-  return { ui, dispatch, actions }
-}
-
-export function useArtifactDetailState(scope: string, editor: ReturnType<typeof useArtifactEditor>) {
-  const { ui, dispatch, actions } = editor
-  const { artifactId, editBaseVersion, requestedVersion } = ui
-  const detailQuery = useQuery({
-    queryKey: [scope, 'artifact', artifactId],
-    queryFn: ({ signal }) => api.getArtifact(artifactId, signal),
-    retry: false,
-  })
-  const detail = detailQuery.isSuccess && detailQuery.isFetchedAfterMount ? detailQuery.data : null
-  const selectedVersion = detail
-    ? resolveSelectedArtifactVersion(detail, editBaseVersion ?? requestedVersion)
-    : null
-  const isLatest = detail !== null && selectedVersion === detail.latestVersion
-
-  const textQuery = useQuery({
-    queryKey: [scope, 'artifactText', artifactId, selectedVersion],
-    queryFn: ({ signal }) => api.getArtifactText(artifactId, selectedVersion!, signal),
-    gcTime: 0,
-    enabled: Boolean(detail && detail.kind === 'markdown' && selectedVersion !== null),
-    retry: false,
-  })
-
-  const reloadLatest = () => {
-    actions.save.reset()
-    dispatch({ type: 'reloadLatest' })
-    void detailQuery.refetch()
-    void textQuery.refetch()
-  }
-
-  const text = textQuery.isSuccess && textQuery.isFetchedAfterMount ? textQuery.data : undefined
-  return { ...editor, detailQuery, textQuery, text, detail, selectedVersion, isLatest, reloadLatest }
-}
-
-export type ArtifactDetailState = ReturnType<typeof useArtifactDetailState>
 
 export function ArtifactEditTrigger({ s, detail }: { s: ArtifactDetailState; detail: ArtifactDetail }) {
   const { t } = useTranslation('inspector')
   const { ui, dispatch, text, actions, isLatest } = s
-  if (ui.editing || !isArtifactEditable(detail) || typeof text !== 'string') return null
+  if (s.recorded || ui.editing || !isArtifactEditable(detail) || typeof text !== 'string') return null
   return (
     <Button
       variant="outline"
@@ -276,6 +148,7 @@ function ArtifactMarkdownBody({
 }
 
 export function ArtifactShareBinding({ s, detail }: { s: ArtifactDetailState; detail: ArtifactDetail }) {
+  if (s.recorded) return null
   const { ui, dispatch, actions } = s
   return (
     <ArtifactShareSection
@@ -355,15 +228,19 @@ function ArtifactDetailBody({
           {statusMessage}
         </p>
       )}
-      <ArtifactVersionSection
-        detail={detail}
-        selectedVersion={selectedVersion}
-        editing={ui.editing}
-        onSelectVersion={(next) => {
-          actions.save.reset()
-          dispatch({ type: 'selectVersion', version: next === detail.latestVersion ? null : next })
-        }}
-      />
+      {s.recorded ? (
+        <p className="text-xs text-muted-foreground">{t('Version recorded by this step')}</p>
+      ) : (
+        <ArtifactVersionSection
+          detail={detail}
+          selectedVersion={selectedVersion}
+          editing={ui.editing}
+          onSelectVersion={(next) => {
+            actions.save.reset()
+            dispatch({ type: 'selectVersion', version: next === detail.latestVersion ? null : next })
+          }}
+        />
+      )}
       {detail.kind === 'markdown' ? (
         <ArtifactMarkdownBody s={s} detail={detail} selectedVersion={selectedVersion} />
       ) : (
@@ -378,10 +255,22 @@ function ArtifactDetailBody({
   )
 }
 
-export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetailDrawerProps) {
+export function ArtifactDetailDrawer({ scope, artifactId, close, recorded }: ArtifactDetailDrawerProps) {
   const editor = useArtifactEditor(scope, artifactId)
-  const s = useArtifactDetailState(scope, editor)
+  const s = useArtifactDetailState(scope, editor, recorded)
   return <ArtifactDetailModal s={s} close={close} />
+}
+
+export function RecordedVersionUnavailable({ retry }: { retry: () => void }) {
+  const { t } = useTranslation('inspector')
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      {t('The recorded document version is unavailable.')}
+      <Button variant="outline" onClick={retry}>
+        {t('Refresh artifact')}
+      </Button>
+    </div>
+  )
 }
 
 export function ArtifactDetailModal({ s, close }: { s: ArtifactDetailState; close: () => void }) {
@@ -405,6 +294,7 @@ export function ArtifactDetailModal({ s, close }: { s: ArtifactDetailState; clos
             {t('Artifact not found or inaccessible.')}
           </p>
         )}
+        {s.versionMissing && <RecordedVersionUnavailable retry={() => void s.detailQuery.refetch()} />}
         {s.detail && s.selectedVersion !== null && (
           <ArtifactDetailBody s={s} detail={s.detail} selectedVersion={s.selectedVersion} />
         )}

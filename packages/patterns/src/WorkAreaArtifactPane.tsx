@@ -8,10 +8,9 @@ import {
   ArtifactEditorBinding,
   ArtifactShareBinding,
   ArtifactEditTrigger,
-  useArtifactDetailState,
-  useArtifactEditor,
-  type ArtifactDetailState,
+  RecordedVersionUnavailable,
 } from './ArtifactDetailDrawer'
+import { useArtifactDetailState, useArtifactEditor, type ArtifactDetailState } from './useArtifactEditor'
 import { renderArtifactVersionPicker } from './ArtifactDetailSections'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import {
@@ -251,7 +250,7 @@ function WorkAreaArtifactBody({
   const { t } = useTranslation('inspector')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const expand = useRef<HTMLButtonElement>(null)
-  const s = useArtifactDetailState(scope, editor)
+  const s = useArtifactDetailState(scope, editor, tab.recorded)
   useClearUnavailableDraft(s)
   function closeDrawer() {
     setDrawerOpen(false)
@@ -270,18 +269,25 @@ function WorkAreaArtifactBody({
     </span>
   ) : null
   const versionPicker =
-    detail && selectedVersion !== null
-      ? renderArtifactVersionPicker({
-          detail,
-          selectedVersion,
-          editing: ui.editing,
-          onSelectVersion: (next) => {
-            actions.save.reset()
-            dispatch({ type: 'selectVersion', version: next === detail.latestVersion ? null : next })
-          },
-          t,
-        })
-      : null
+    s.recorded || (detail && detail.versions.length <= 1 && !hasRichViewer) ? (
+      <span
+        title={s.recorded ? t('Version recorded by this step') : undefined}
+        className="rounded-md border bg-card px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground"
+      >
+        v{selectedVersion}
+      </span>
+    ) : detail && selectedVersion !== null ? (
+      renderArtifactVersionPicker({
+        detail,
+        selectedVersion,
+        editing: ui.editing,
+        onSelectVersion: (next) => {
+          actions.save.reset()
+          dispatch({ type: 'selectVersion', version: next === detail.latestVersion ? null : next })
+        },
+        t,
+      })
+    ) : null
   const utilityIcons = (
     <>
       <Button
@@ -312,20 +318,13 @@ function WorkAreaArtifactBody({
           {t('Artifact not found or inaccessible.')}
         </p>
       )}
+      {s.versionMissing && <RecordedVersionUnavailable retry={() => void s.detailQuery.refetch()} />}
       {detail && selectedVersion !== null && (
         <>
           {!hasRichViewer && (
             <ArtifactMetaBar
               kindLabel={kindLabel}
-              versionNode={
-                detail.versions.length > 1 ? (
-                  versionPicker
-                ) : (
-                  <span className="rounded-md border bg-card px-1.5 py-0.5 tabular-nums text-muted-foreground">
-                    v{selectedVersion}
-                  </span>
-                )
-              }
+              versionNode={versionPicker}
               issueChip={issueChip}
               utilityIcons={utilityIcons}
             />

@@ -21,6 +21,7 @@ export type WorkAreaTab =
       title: string
       artifactKind?: string
       latestVersion?: number
+      recorded?: { version: number; title: string }
       updatedAt?: string
       format?: string
       edit?: WorkAreaEdit

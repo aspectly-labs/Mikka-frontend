@@ -31,12 +31,16 @@ function EventToneDot({ tone }: { tone: WorkerRunTone }) {
   return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-working" />
 }
 
+function documentKey(document: WorkerStepDetail['documents'][number]) {
+  return JSON.stringify([document.id, document.artifactId, document.version])
+}
+
 function StepArtifactsChips({
   step,
   onOpenArtifact,
 }: {
   step: WorkerStepDetail
-  onOpenArtifact: (artifactId: string) => void
+  onOpenArtifact: (id: string) => void
 }) {
   if (step.documents.length === 0 && step.pullRequests.length === 0) return null
   return (
@@ -45,9 +49,14 @@ function StepArtifactsChips({
         <div data-slot="worker-step-artifacts" className="flex flex-wrap items-center gap-1.5">
           {step.documents.map((art) =>
             art.artifactId ? (
-              <Button key={art.id} variant="outline" onClick={() => onOpenArtifact(art.artifactId!)}>
+              <Button
+                key={documentKey(art)}
+                variant="outline"
+                onClick={() => onOpenArtifact(documentKey(art))}
+              >
                 <FileText aria-hidden="true" />
                 <span className="truncate">{art.title}</span>
+                <span className="text-xs text-muted-foreground">v{art.version}</span>
               </Button>
             ) : (
               <a
@@ -213,7 +222,7 @@ function StepTranscriptBody({
 }: {
   step: WorkerStepDetail
   language: string
-  onOpenArtifact: (artifactId: string) => void
+  onOpenArtifact: (id: string) => void
 }) {
   const { t } = useTranslation(['factory', 'threads'])
   const toolTrace = useMemo(() => summarizeToolTrace(step.toolNames), [step.toolNames])
@@ -313,7 +322,7 @@ export function WorkerStepPane({
   onBack: () => void
 }) {
   const { t, i18n } = useTranslation(['factory', 'shell'])
-  const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
+  const [selectedArtifactKey, setSelectedArtifactKey] = useState<string | null>(null)
   const { serverFlow, flowError, refetchFlow } = useThreadFactory(scope, history.thread, 'inspector')
   const activityQuery = useFactoryActivity(scope, serverFlow)
   const language = i18n.language
@@ -321,6 +330,7 @@ export function WorkerStepPane({
     void language
     return projectWorkerStepDetail(activityQuery.data, stepId, history)
   }, [activityQuery.data, stepId, history, language])
+  const selected = step?.documents.find((doc) => documentKey(doc) === selectedArtifactKey)
 
   return (
     <section
@@ -369,19 +379,20 @@ export function WorkerStepPane({
         ) : !step ? (
           <p className="text-xs text-muted-foreground">{t('Step unavailable')}</p>
         ) : (
-          <StepTranscriptBody step={step} language={language} onOpenArtifact={setSelectedArtifactId} />
+          <StepTranscriptBody step={step} language={language} onOpenArtifact={setSelectedArtifactKey} />
         )}
       </div>
 
       {step && <WorkerStepFooter step={step} />}
 
-      {selectedArtifactId && (
+      {selected?.artifactId && (
         <Suspense fallback={null}>
           <ArtifactDetailDrawer
-            key={selectedArtifactId}
+            key={selected.artifactId + ':v' + selected.version}
             scope={scope}
-            artifactId={selectedArtifactId}
-            close={() => setSelectedArtifactId(null)}
+            artifactId={selected.artifactId}
+            recorded={{ version: selected.version, title: selected.title }}
+            close={() => setSelectedArtifactKey(null)}
           />
         </Suspense>
       )}

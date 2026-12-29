@@ -11,13 +11,10 @@ import { INBOX_ATTENTION_BADGE } from './inboxProjection'
 export type WorkerRunTone = 'working' | 'attention' | 'success' | 'destructive' | 'neutral' | 'muted'
 type WorkerRunRole = 'plan' | 'implement' | 'review' | 'fix'
 
-export type WorkerRunArtifact = {
-  id: string
-  artifactId?: string
-  kind: 'plan' | 'acceptance' | 'document' | 'image' | 'video' | 'pull_request'
-  title: string
-  url?: string
-}
+export type WorkerRunArtifact = { id: string; title: string } & (
+  | { artifactId: string; version: number; kind: 'plan' | 'acceptance' | 'document'; url?: never }
+  | { kind: 'image' | 'video' | 'pull_request'; url?: string; artifactId?: never; version?: never }
+)
 
 export type WorkerRunStep = {
   id: string
@@ -210,7 +207,13 @@ function toWorkerArtifact(artifact: FactoryActivityData['artifacts'][number]): W
   const fallback = i18n.t(artifactKindLabels[artifact.kind], { ns: 'factory' })
   const title = artifact.title?.trim() || fallback
   if ('artifactId' in artifact) {
-    return { id: artifact.id, artifactId: artifact.artifactId, kind: artifact.kind, title }
+    return {
+      id: artifact.id,
+      artifactId: artifact.artifactId,
+      kind: artifact.kind,
+      title,
+      version: artifact.version,
+    }
   }
   const url = safeExternalUrl(artifact.url, artifact.kind)
   return { id: artifact.id, kind: artifact.kind, title, ...(url ? { url } : {}) }

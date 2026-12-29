@@ -1,4 +1,6 @@
 export const inspector = {
+  'The recorded document version is unavailable.': '这一步记录的文档版本暂时不可用。',
+  'Version recorded by this step': '该步骤当时使用的版本',
   'Diff too large. View in PR.': '代码变更过大，请在 PR 中查看完整 Diff',
   'Checkpoint too large. Open the PR in Overview.':
     '当前检查点超出单页预览上限，可在「总览」标签页打开关联 PR 查看。',

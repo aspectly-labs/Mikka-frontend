@@ -1923,6 +1923,89 @@ test('Work thread live steer composer stays editable while running with docked s
   errors.assertClean()
 })
 
+test('Step drawer and Overview both show the recorded version or an explicit notice, never the latest', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  const id = '00000000-0000-4000-8000-000000000099'
+  await mockWave3Workspace(page, {
+    initialFlowMode: 'handoff_pr',
+    activityArtifacts: [
+      {
+        id: 'doc-step',
+        artifactId: id,
+        kind: 'acceptance',
+        format: 'markdown',
+        title: '当时的报告',
+        runId: RUN_ID,
+        attemptId: ATTEMPT_ID,
+        candidateId: CANDIDATE_ID,
+        version: 2,
+        size: 512,
+        createdAt: ISO,
+        url: 'https://example.test/art-1',
+        downloadUrl: 'https://example.test/art-1/dl',
+      },
+    ],
+  })
+  let present = true
+  const reads: number[] = []
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'artifacts.getArtifact' && args[0] === id) {
+      const result = {
+        id,
+        title: '新版标题',
+        kind: 'markdown',
+        latestVersion: 3,
+        runId: RUN_ID,
+        issueId: ISSUE_ID,
+        versions: (present ? [3, 2, 1] : [3, 1]).map((version) => ({
+          version,
+          authorName: 'Codex',
+          authorColor: null,
+          authorShape: null,
+          createdAt: ISO,
+        })),
+      }
+      return route.fulfill({ json: { version: 1, ok: true, result } })
+    }
+    if (action === 'artifacts.getArtifactText' && args[0] === id) {
+      reads.push(args[1])
+      return route.fulfill({
+        json: { version: 1, ok: true, result: args[1] === 2 ? 'v2 evidence' : 'wrong version' },
+      })
+    }
+    return route.fallback()
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const step = page.locator('[data-slot="worker-run-step"] [data-slot="button"]').first()
+  await step.click()
+  const pane = page.locator('[data-slot="worker-step-pane"]')
+  await pane.locator('[data-slot="worker-step-artifacts"] button').first().click()
+  const drawer = page.getByRole('dialog')
+  await expect(drawer).toContainText('v2 evidence')
+  await expect(drawer).toContainText('当时的报告')
+  await expect(drawer).not.toContainText('新版标题')
+  await expect(drawer.getByRole('button', { name: /编辑|分享|切换版本/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await pane.getByRole('button', { name: '关闭', exact: true }).click()
+  await button(page, '线程上下文').click()
+  await page.locator('[data-slot="overview-artifact-chips"] button').first().click()
+  const detail = page.locator('[data-slot="artifact-detail"]')
+  await expect(detail).toContainText('v2 evidence')
+  await expect(detail).not.toContainText('新版标题')
+  await expect(detail.getByRole('button', { name: /编辑|分享|切换版本/ })).toHaveCount(0)
+  present = false
+  await detail.getByRole('button', { name: '刷新产物', exact: true }).click()
+  await expect(detail).toContainText('这一步记录的文档版本暂时不可用。')
+  await expect(detail).not.toContainText('v2 evidence')
+  expect(reads.length).toBeGreaterThan(1)
+  expect(new Set(reads)).toEqual(new Set([2]))
+  errors.assertClean()
+})
+
 test('Sub-worker step click auto-opens right Split Pane on desktop, closes cleanly via X or returns to Inspector tabs, resets across thread switch, and opens mobile drawer', async ({
   page,
 }) => {
