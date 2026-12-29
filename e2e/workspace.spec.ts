@@ -4533,7 +4533,7 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
                     cons: ['Manual cherry-pick'],
                   },
                 ],
-                multiSelect: false,
+                multiSelect: true,
                 reference: {
                   questionId,
                   questionRevision: 1,
@@ -4727,9 +4727,17 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
   await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('推荐')
   await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('Zero extra branch')
+  const checked = detailPane.locator('[data-slot="inbox-options"] [aria-pressed="true"]')
+  await expect(checked).toHaveCount(0)
+  await expect(detailPane.getByRole('button', { name: '发送', exact: true })).toBeDisabled()
   await page.keyboard.press('2')
   await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('Extra soak time')
+  await expect(checked).toHaveCount(1)
   await page.keyboard.press('1')
+  await expect(checked).toHaveCount(2)
+  expect(answerKeys).toEqual([])
+  await page.keyboard.press('2')
+  await expect(checked).toHaveCount(1)
   await page.keyboard.press('k')
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
 

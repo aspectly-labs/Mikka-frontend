@@ -2071,6 +2071,40 @@ test('Bot Chat opens authorized dispatches after a reply and suppresses unlinked
   errors.assertClean()
 })
 
+test('Thread multi-select uses the declared order and waits for an explicit submit', async ({ page }) => {
+  const { pendingQuestion } = await mockWave3Workspace(page, { initialFlowMode: 'question' })
+  pendingQuestion.multiSelect = true
+  pendingQuestion.header = '选择测试范围'
+  pendingQuestion.question = '要运行哪些测试？'
+  pendingQuestion.options = ['单元测试', '界面测试'].map((label) => ({
+    label,
+    value: label,
+    description: '',
+  }))
+  const posts: string[] = []
+  await page.route('**/mikka/api/factory/questions/' + pendingQuestion.questionId, (route) => {
+    posts.push(route.request().postDataJSON().text)
+    return route.fulfill({
+      status: 503,
+      headers: { 'X-Request-Id': 'req_multi_retry' },
+      json: { error: 'internal' },
+    })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const card = page.locator('[data-slot="decision-card"]')
+  await expect(card).toContainText('可选择一项或多项')
+  const send = card.locator('button[type="submit"]')
+  await expect(send).toBeDisabled()
+  await page.keyboard.press('2')
+  await card.getByRole('button', { name: '单元测试' }).click()
+  await expect(card.locator('[aria-pressed="true"]')).toHaveCount(2)
+  expect(posts).toEqual([])
+  await send.click()
+  await expect.poll(() => posts).toEqual(['单元测试\n界面测试'])
+  await expect(card.locator('[aria-pressed="true"]')).toHaveCount(2)
+})
+
 test('Thread decision shortcuts preview a choice without sending and custom reply retries follow edits', async ({
   page,
 }) => {
