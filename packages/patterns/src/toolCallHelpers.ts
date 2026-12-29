@@ -48,7 +48,8 @@ export function computeToolDurationMs(
   const start = toEpochMs(item.startedAt)
   if (start === undefined) return undefined
   const end = item.status === 'running' ? now : toEpochMs(item.completedAt)
-  return end === undefined ? undefined : Math.max(0, end - start)
+  // A batch can give start and finish the same persistence time. It carries no elapsed measurement.
+  return end === undefined || end <= start ? undefined : end - start
 }
 
 export function computeGroupDurationMs(items: readonly ToolCallItem[], now = Date.now()): number | undefined {
@@ -59,7 +60,7 @@ export function computeGroupDurationMs(items: readonly ToolCallItem[], now = Dat
   for (const item of items) {
     const start = toEpochMs(item.startedAt)
     const end = item.status === 'running' ? now : toEpochMs(item.completedAt)
-    if (start !== undefined && end !== undefined) {
+    if (start !== undefined && end !== undefined && end > start) {
       if (start < minStart) minStart = start
       if (end > maxEnd) maxEnd = end
     }
@@ -68,7 +69,7 @@ export function computeGroupDurationMs(items: readonly ToolCallItem[], now = Dat
       hasDuration = true
     }
   }
-  if (Number.isFinite(minStart) && Number.isFinite(maxEnd) && maxEnd >= minStart) return maxEnd - minStart
+  if (Number.isFinite(minStart) && Number.isFinite(maxEnd) && maxEnd > minStart) return maxEnd - minStart
   return hasDuration ? summed : undefined
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { api } from './index'
-import { detail, directory, mergeHistory, prepend, type Position } from './thread'
+import { detail, directory, mergeHistory, prepend, threadMessages, type Position } from './thread'
 
 const id = crypto.randomUUID()
 const position: Position = { id, runId: id, seq: -1, lane: 0, at: '2026-12-01T08:00:00.123456Z' }
@@ -27,6 +27,25 @@ const view = detail.parse({
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+it('renders report-only answers and deliveries at their own position in paged history', () => {
+  const delivery = { fileCount: 8, files: ['notes.txt', 'docs/review.md'] }
+  const receipt = (text: string) => ({
+    at: { $mikka: 'date', value: position.at },
+    chunk: { type: 'text', text, id: id + ':result' },
+  })
+  const render = (chunks: unknown[]) => threadMessages(detail.parse({ ...view, chunks })).slice(1)
+  expect(render([receipt('Answer')])).toEqual([{ from: 'coordinator', text: 'Answer', tools: [] }])
+  expect(render([receipt(' '), { ...receipt(''), delivery }])).toEqual([
+    { from: 'coordinator', text: ' ', tools: [], delivery },
+  ])
+  expect(render([{ ...receipt('Saved'), delivery }])).toEqual([
+    { from: 'coordinator', text: 'Saved', tools: [], delivery },
+  ])
+  expect(render([{ ...receipt(''), chunk: { type: 'text', text: '', delivery } }])).toEqual([])
+  expect(render([receipt('  ')])).toEqual([])
+  expect(() => render([{ ...receipt('Saved'), delivery: { fileCount: -1, files: [] } }])).toThrow()
 })
 
 it('keeps the executor separate from the thread title, bot and optional profile name', () => {

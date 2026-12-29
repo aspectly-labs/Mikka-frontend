@@ -3,7 +3,7 @@ import { lazy, Suspense, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Components } from 'react-markdown'
 import { Link } from '@tanstack/react-router'
-import { api, type Chat, type Message } from '@mikka/client'
+import { api, type Chat, type Message, type ReportedDelivery } from '@mikka/client'
 import { CodeBlock } from './CodeBlock'
 import { MessageActions } from './MessageActions'
 import { AgentBrandMark, type ProviderBrand } from './ProviderMark'
@@ -150,6 +150,7 @@ export type MessageItem = Pick<
 > & {
   toolCalls?: readonly ToolCallItem[]
   thinking?: MessageThinkingPart
+  delivery?: ReportedDelivery
 }
 
 type MessageProps = {
@@ -161,6 +162,32 @@ type MessageProps = {
   retryDisabled?: boolean
   linkUrl?: string
   onRetryTool?: (item: ToolCallItem) => void
+}
+
+function DeliverySummary({ delivery }: { delivery: ReportedDelivery }) {
+  const { t } = useTranslation('threads')
+  const { fileCount, files } = delivery
+  return (
+    <div data-slot="direct-delivery" className="mt-2 flex flex-col gap-1 border-l-2 pl-3 text-sm">
+      <span className="font-medium">
+        {fileCount === 0
+          ? t('Delivered')
+          : fileCount === 1
+            ? t('1 file changed')
+            : t('{{count, number}} files changed', { count: fileCount })}
+      </span>
+      {files.map((path, i) => (
+        <code dir="auto" key={i} className="text-xs text-muted-foreground wrap-anywhere">
+          {path}
+        </code>
+      ))}
+      {fileCount > files.length && (
+        <span className="text-xs text-muted-foreground">
+          {t('and {{count, number}} more', { count: fileCount - files.length })}
+        </span>
+      )}
+    </div>
+  )
 }
 
 export function MessageRenderer({
@@ -234,6 +261,7 @@ export function MessageRenderer({
       <div className="message">
         <SafeMarkdown sources={sources}>{item.text}</SafeMarkdown>
       </div>
+      {item.delivery && <DeliverySummary delivery={item.delivery} />}
       {item.stopped && (
         <p role="status" className="text-xs text-muted-foreground">
           {t('Stopped')}

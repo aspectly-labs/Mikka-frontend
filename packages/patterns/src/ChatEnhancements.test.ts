@@ -216,6 +216,16 @@ afterAll(async () => {
 
 describe('ToolCallCard & ToolCallGroup', () => {
   it('formats durations, group spans, JSON tokens, and circular payloads safely', () => {
+    const batched = {
+      id: 'a',
+      name: 'read_file',
+      status: 'completed' as const,
+      startedAt: 1000,
+      completedAt: 1000,
+    }
+    expect(computeToolDurationMs(batched)).toBeUndefined()
+    expect(computeGroupDurationMs([batched])).toBeUndefined()
+    expect(computeToolDurationMs({ ...batched, durationMs: 92 })).toBe(92)
     expect(formatToolDuration(420)).toBe('420ms')
     expect(formatToolDuration(4200)).toBe('4.2s')
     expect(formatToolDuration(59949)).toBe('59.9s')

@@ -143,10 +143,16 @@ const entry = z.object({
   author: z.string(),
   systemEvent: z.optional(z.unknown()),
 })
+const reportedDelivery = z.object({
+  fileCount: z.int().check(z.nonnegative()),
+  files: z.array(z.string()).check(z.maxLength(5)),
+})
+export type ReportedDelivery = z.infer<typeof reportedDelivery>
 const rows = {
   chunks: z.array(
     z.object({
       at: date,
+      delivery: z.optional(reportedDelivery),
       chunk: z.object({
         type: z.string(),
         delta: z.optional(z.string()),
@@ -312,7 +318,7 @@ type Call = {
   startedAt: string
   completedAt?: string
 }
-type Item = Pick<Message, 'from' | 'text' | 'tools'> & { toolCalls?: Call[] }
+type Item = Pick<Message, 'from' | 'text' | 'tools'> & { toolCalls?: Call[]; delivery?: ReportedDelivery }
 
 // Only the host-scoped call id joins inputs to results. Never carry raw tool
 // arguments, output or hidden reasoning into a message or its detail pane.
@@ -366,11 +372,17 @@ export function threadMessages(view: Detail) {
     const { type, delta, text } = event.chunk
     if (type.startsWith('tool-')) collectCall(calls, rows, event, liveRun)
     const content = type === 'text-delta' ? delta : type === 'text' ? text : undefined
-    if (content) {
-      const last = rows.at(-1)
-      if (last?.from === 'coordinator') last.text += content
-      else rows.push({ from: 'coordinator', text: content, tools: [] })
+    if (content || event.delivery) {
+      let last = rows.at(-1)
+      if (last?.from !== 'coordinator' || last.delivery) {
+        last = { from: 'coordinator', text: '', tools: [] }
+        rows.push(last)
+      }
+      last.text += content ?? ''
+      if (event.delivery) last.delivery = event.delivery
     }
   }
-  return rows
+  return rows.filter(
+    (row) => row.from !== 'coordinator' || row.text.trim() || row.tools.length || row.delivery,
+  )
 }

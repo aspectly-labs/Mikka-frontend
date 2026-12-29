@@ -58,11 +58,12 @@ function ThreadStreamStatus({
   working: boolean
   error: unknown
 }) {
+  const blocked = thread.issueId === null && thread.factoryFlow?.workStatus === 'blocked'
   const interrupted = thread.status === 'stopped' || thread.status === 'cancelled'
   const failureSummary = thread.failureDetails?.providerMessage?.trim() || thread.error?.trim() || null
   return (
     <>
-      {isEmpty && !working && !interrupted && thread.status !== 'failed' && (
+      {isEmpty && !blocked && !working && !interrupted && thread.status !== 'failed' && (
         <p className="text-muted-foreground">{t('No messages yet')}</p>
       )}
       {working && (
@@ -78,6 +79,14 @@ function ThreadStreamStatus({
       {interrupted && (
         <p role="status" data-slot="thread-interrupted" className="text-xs text-muted-foreground">
           {t('Interrupted')}
+        </p>
+      )}
+      {blocked && !interrupted && thread.status !== 'failed' && (
+        <p role="status" data-slot="thread-blocked" className="text-xs text-status-attention wrap-anywhere">
+          {failureSummary ||
+            (thread.status === 'queued'
+              ? t('This task is blocked in the queue.')
+              : t('This turn is blocked. No completed result was recorded.'))}
         </p>
       )}
       {thread.status === 'failed' && (

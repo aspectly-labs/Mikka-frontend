@@ -1175,6 +1175,87 @@ test('Wave 3 Test 2: Minimal 44px headers render cleanly without top stage-stepp
   errors.assertClean()
 })
 
+test('report-only file delivery stays visible through the next blocked turn without an acceptance action', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  await mockWave3Workspace(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const at = (seconds: number) => ({ $mikka: 'date', value: '2026-12-25T15:00:0' + seconds + '.000Z' })
+  let blocked = false
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'agents.getIssueThread' || args[1] !== QA_THREAD_ID) return route.fallback()
+    const factoryFlow = blocked
+      ? {
+          stage: 'triage',
+          stages: ['triage'],
+          workStatus: 'blocked',
+          needsYou: { kind: 'blocked', since: at(3).value },
+        }
+      : { stage: 'completed', stages: ['triage', 'implement', 'completed'], workStatus: 'done' }
+    const thread = {
+      id: QA_RUN_ID,
+      threadId: QA_THREAD_ID,
+      latestRunId: blocked ? RUN_ID : QA_RUN_ID,
+      issueId: null,
+      factoryTaskId: QA_TASK_ID,
+      factoryFlow,
+      continuation: null,
+      detail: { name: '整理笔记', harness: 'codex' },
+      ownedByCurrentUser: true,
+      status: 'succeeded',
+      stopping: false,
+      replyAvailable: true,
+      prompt: '导出笔记',
+    }
+    const messages = blocked ? [{ id: EVENT_ID, at: at(2), mine: true, text: '继续', author: 'Alex' }] : []
+    const chunks = [
+      {
+        at: at(1),
+        chunk: { type: 'text', text: '已导出笔记。' },
+        delivery: { fileCount: 2, files: ['notes.txt', '[draft](https://example.test)'] },
+      },
+    ]
+    return route.fulfill({
+      json: {
+        version: 1,
+        ok: true,
+        result: {
+          thread,
+          chunks,
+          messages,
+          chunksAppend: false,
+          chunkCursor: null,
+          historyPage: {
+            count: 1 + messages.length,
+            latest: null,
+            before: null,
+            append: false,
+            chain: QA_THREAD_ID,
+          },
+        },
+      },
+    })
+  })
+  const delivery = page.locator('[data-slot="direct-delivery"]')
+  const marker = page.locator('[data-slot="thread-blocked"]')
+  await page.goto('/?view=thread%3A' + QA_THREAD_ID)
+  await expect(delivery).toContainText('已修改 2 个文件')
+  await expect(delivery).toContainText('[draft](https://example.test)')
+  await expect(delivery.getByRole('link')).toHaveCount(0)
+  await expect(marker).toHaveCount(0)
+  await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
+  blocked = true
+  await page.reload()
+  await expect(marker).toBeVisible()
+  await expect(delivery).toHaveCount(1)
+  await expect(page.getByText('已导出笔记。', { exact: true })).toHaveCount(1)
+  await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
+  await assertAccessibleAndNoOverflow(page)
+  errors.assertClean()
+})
+
 test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH BotChat & WorkThread and code block copy uses external role=status without disabling button', async ({
   page,
 }) => {

@@ -139,6 +139,7 @@ export {
   type Cursor,
   type Pull,
   type ThreadRow,
+  type ReportedDelivery,
 } from './thread'
 export type * from './contracts'
 export { send, follow, pendingTurn, type Submission } from './stream'
