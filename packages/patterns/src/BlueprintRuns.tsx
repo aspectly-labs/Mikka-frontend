@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BlueprintStage, BlueprintStageRun, FactoryWorker } from '@mikka/client'
-import { Button, SectionTabs } from '@mikka/ui'
+import { Button, SectionTabs, SegmentedControl } from '@mikka/ui'
 import { ArrowLeft, Box, PanelRightClose, ShieldCheck, UserCheck, Workflow } from 'lucide-react'
 import { WorkerMark } from './WorkerMark'
 import { workStatusLabels } from './SidebarHeader'
@@ -193,6 +193,49 @@ export function BlueprintRunsList(p: {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+export function StageThreadsTab({
+  workers,
+  stageTitle,
+  runs,
+  stageNames,
+  showAll,
+  onShowAllChange,
+  onOpenThread,
+}: {
+  stageTitle: string
+  workers: FactoryWorker[]
+  runs: readonly BlueprintStageRun[]
+  stageNames: ReadonlyMap<string, string>
+  showAll: boolean
+  onShowAllChange: (all: boolean) => void
+  onOpenThread: OpenView
+}) {
+  const { t } = useTranslation('factory')
+  return (
+    <div data-slot="blueprint-stage-executions" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-foreground">{stageTitle}</span>
+        <SegmentedControl
+          label={t('Threads')}
+          value={showAll ? 'all' : 'stage'}
+          onValueChange={(v) => onShowAllChange(v === 'all')}
+          options={[
+            { value: 'stage', label: t('Selected stage') },
+            { value: 'all', label: t('All stages') },
+          ]}
+        />
+      </div>
+      <BlueprintRunsList
+        workers={workers}
+        runs={runs}
+        stageNames={stageNames}
+        showStage={showAll}
+        onOpenThread={onOpenThread}
+      />
     </div>
   )
 }

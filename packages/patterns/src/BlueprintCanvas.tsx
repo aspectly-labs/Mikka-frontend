@@ -301,47 +301,29 @@ function ZoomToolbar({
   )
 }
 
-function BlueprintCanvasInner({
+const motion = () =>
+  typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200
+
+function useBlueprintNavigation({
   blueprintId,
   layout,
-  selection,
   stageCounts,
-  workers,
-  reviewBanner,
-  topRightOverlay,
-  fitRequest,
   onSelect,
+  selection,
+  fitRequest,
 }: BlueprintCanvasProps) {
   const { t } = useTranslation('factory')
   const { fitView, zoomIn, zoomOut } = useReactFlow()
-  const motion = () =>
-    typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200
-
-  const graph = useMemo(
-    () =>
-      buildBlueprintGraph({
-        layout,
-        selection,
-        stageCounts,
-        resolveWorker: (stage) => resolveStageWorker(stage, workers),
-        startLabel: t('Start'),
-        completedLabel: t('Completed'),
-        edgeLabel: (edge) => summarizeBlueprintEdgeLabel(edge, layout.stageById, t),
-        onSelect,
-      }),
-    [layout, selection, stageCounts, workers, t, onSelect],
-  )
-
   useEffect(() => {
     void fitView(fitRequest ? { ...FIT_VIEW_OPTIONS, duration: motion() } : FIT_VIEW_OPTIONS)
   }, [blueprintId, fitRequest, fitView])
 
   const routeId = selection.kind === 'transition' ? selection.routeId : null
   useEffect(() => {
-    const route = layout.routes.find(r => r.id === routeId)
+    const route = layout.routes.find((r) => r.id === routeId)
     if (!route) return
-    const nodes = [route.sourceId, route.targetId].map(id=>({id:nodeId(id,layout)}))
-    void fitView({...FIT_VIEW_OPTIONS, nodes, duration: motion(), maxZoom:1.1})
+    const nodes = [route.sourceId, route.targetId].map((id) => ({ id: nodeId(id, layout) }))
+    void fitView({ ...FIT_VIEW_OPTIONS, nodes, duration: motion(), maxZoom: 1.1 })
   }, [layout, routeId, fitView])
 
   const navItems = useMemo(
@@ -371,6 +353,28 @@ function BlueprintCanvasInner({
     [layout, stageCounts, t, onSelect, fitView],
   )
 
+  return { navItems, fitView, zoomIn, zoomOut }
+}
+
+function BlueprintCanvasInner(props: BlueprintCanvasProps) {
+  const { layout, selection, stageCounts, workers, reviewBanner, topRightOverlay, onSelect } = props
+  const { t } = useTranslation('factory')
+  const { navItems, fitView, zoomIn, zoomOut } = useBlueprintNavigation(props)
+  const graph = useMemo(
+    () =>
+      buildBlueprintGraph({
+        layout,
+        selection,
+        stageCounts,
+        resolveWorker: (stage) => resolveStageWorker(stage, workers),
+        startLabel: t('Start'),
+        completedLabel: t('Completed'),
+        edgeLabel: (edge) => summarizeBlueprintEdgeLabel(edge, layout.stageById, t),
+        onSelect,
+      }),
+    [layout, selection, stageCounts, workers, t, onSelect],
+  )
+
   return (
     <div data-slot="blueprint-diagram" className="relative h-full w-full overflow-hidden bg-muted/50">
       <ReactFlow
@@ -391,7 +395,12 @@ function BlueprintCanvasInner({
         proOptions={PRO_OPTIONS}
         onEdgeClick={(_, edge) => {
           const id = edge.data?.routeIds[0]
-          if (id) onSelect({ kind: 'transition', routeId:id, origin: selection.kind === 'transition' ? selection.origin : selection })
+          if (id)
+            onSelect({
+              kind: 'transition',
+              routeId: id,
+              origin: selection.kind === 'transition' ? selection.origin : selection,
+            })
         }}
         onPaneClick={() => onSelect({ kind: 'overview' })}
         aria-label={t('Blueprint diagram')}
@@ -432,17 +441,7 @@ function BlueprintCanvasInner({
 export function BlueprintCanvas(props: BlueprintCanvasProps) {
   return (
     <ReactFlowProvider>
-      <BlueprintCanvasInner
-        blueprintId={props.blueprintId}
-        layout={props.layout}
-        selection={props.selection}
-        stageCounts={props.stageCounts}
-        workers={props.workers}
-        reviewBanner={props.reviewBanner}
-        topRightOverlay={props.topRightOverlay}
-        fitRequest={props.fitRequest}
-        onSelect={props.onSelect}
-      />
+      <BlueprintCanvasInner {...props} />
     </ReactFlowProvider>
   )
 }

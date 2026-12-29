@@ -7,7 +7,7 @@ import type {
   BlueprintStageRun,
   FactoryWorker,
 } from '@mikka/client'
-import { Button, SectionTabs, SegmentedControl } from '@mikka/ui'
+import { Button, SectionTabs } from '@mikka/ui'
 import { ArrowUpRight, Box, Check, PanelRightClose, Play, Settings2, ShieldCheck } from 'lucide-react'
 import { WorkerMark } from './WorkerMark'
 import { TransitionList, BlueprintTransitionDetail } from './BlueprintTransitions'
@@ -21,6 +21,7 @@ import {
   type BlueprintLayout,
 } from './blueprintMeta'
 import {
+  StageThreadsTab,
   BlueprintDetailShell,
   BlueprintRunsList,
   BlueprintStageBadge,
@@ -239,49 +240,6 @@ function StageConfigTab({
   )
 }
 
-function StageThreadsTab({
-  workers,
-  stageTitle,
-  runs,
-  stageNames,
-  showAll,
-  onShowAllChange,
-  onOpenThread,
-}: {
-  stageTitle: string
-  workers: FactoryWorker[]
-  runs: readonly BlueprintStageRun[]
-  stageNames: ReadonlyMap<string, string>
-  showAll: boolean
-  onShowAllChange: (all: boolean) => void
-  onOpenThread: OpenView
-}) {
-  const { t } = useTranslation('factory')
-  return (
-    <div data-slot="blueprint-stage-executions" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-foreground">{stageTitle}</span>
-        <SegmentedControl
-          label={t('Threads')}
-          value={showAll ? 'all' : 'stage'}
-          onValueChange={(v) => onShowAllChange(v === 'all')}
-          options={[
-            { value: 'stage', label: t('Selected stage') },
-            { value: 'all', label: t('All stages') },
-          ]}
-        />
-      </div>
-      <BlueprintRunsList
-        workers={workers}
-        runs={runs}
-        stageNames={stageNames}
-        showStage={showAll}
-        onOpenThread={onOpenThread}
-      />
-    </div>
-  )
-}
-
 export type BlueprintInspectorProps = {
   layout: BlueprintLayout
   selection: BlueprintSelection
@@ -390,6 +348,19 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
     }
   }
 
+  return <BlueprintOverview p={p} overviewTab={overviewTab} setOverviewTab={setOverviewTab} />
+}
+
+function BlueprintOverview({
+  p,
+  overviewTab,
+  setOverviewTab,
+}: {
+  p: BlueprintInspectorProps
+  overviewTab: 'overview' | 'runs'
+  setOverviewTab: (next: 'overview' | 'runs') => void
+}) {
+  const { t } = useTranslation('factory')
   return (
     <aside
       aria-label={overviewTab === 'overview' ? t('Overview') : t('Threads')}

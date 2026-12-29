@@ -1,18 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import {
-  api,
-  type BlueprintStageCounts,
-  type BlueprintStageRun,
-  type FactoryBlueprint,
-  type FactoryWorker,
-} from '@mikka/client'
+import { api, type FactoryBlueprint } from '@mikka/client'
 import { Button, Picker, SegmentedControl } from '@mikka/ui'
 import { Check, ChevronDown, Code2, Copy, PanelRightOpen, Workflow } from 'lucide-react'
 import { BlueprintCanvas } from './BlueprintCanvas'
-import { BlueprintInspector } from './BlueprintInspector'
-import { collectBlueprintLayout, type BlueprintLayout, type BlueprintSelection } from './BlueprintLayout'
+import { BlueprintInspectorSlot } from './BlueprintInspectorSlot'
+import { collectBlueprintLayout, type BlueprintSelection } from './BlueprintLayout'
 import { blueprintStageName } from './blueprintMeta'
 import { Notice, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
@@ -221,98 +215,6 @@ function BlueprintStatusPane({
   )
 }
 
-function BlueprintInspectorSlot({
-  open,
-  narrow,
-  layout,
-  selection,
-  stageNames,
-  stageCounts,
-  recentRuns,
-  workers,
-  workersError,
-  onRetryWorkers,
-  onCollapse,
-  onSelect,
-  onOpenThread,
-  onOpenWorkers,
-}: {
-  open: boolean
-  narrow: boolean
-  layout: BlueprintLayout
-  selection: BlueprintSelection
-  stageNames: ReadonlyMap<string, string>
-  stageCounts: Record<string, BlueprintStageCounts>
-  recentRuns: BlueprintStageRun[]
-  workers: FactoryWorker[]
-  workersError?: unknown
-  onRetryWorkers: () => void
-  onCollapse: () => void
-  onSelect: (next: BlueprintSelection) => void
-  onOpenThread: OpenView
-  onOpenWorkers: () => void
-}) {
-  const panelRef = useRef<HTMLDivElement>(null)
-  const lastSelection = useRef(selection)
-  useEffect(() => {
-    const previous = lastSelection.current
-    lastSelection.current = selection
-    if (!open || (previous === selection && !narrow)) return
-    const panel = panelRef.current
-    if (previous.kind === 'transition' && selection.kind !== 'transition') {
-      const source = Array.from(panel?.querySelectorAll<HTMLElement>('[data-route-id]') ?? []).find(el => el.dataset.routeId === previous.routeId)
-      if (source) {
-        source.focus({ preventScroll: true })
-        source.scrollIntoView({ block: 'nearest' })
-        return
-      }
-    }
-    panel?.querySelector('aside')?.scrollTo({ top: 0 })
-    panel?.focus({ preventScroll: true })
-  }, [selection, open, narrow])
-  if (!open) return null
-  const panel = (
-    <BlueprintInspector
-      layout={layout}
-      selection={selection}
-      stageNames={stageNames}
-      stageCounts={stageCounts}
-      recentRuns={recentRuns}
-      workers={workers}
-      workersError={workersError}
-      onRetryWorkers={onRetryWorkers}
-      onCollapse={onCollapse}
-      onSelect={onSelect}
-      onOpenThread={onOpenThread}
-      onOpenWorkers={onOpenWorkers}
-    />
-  )
-  return (
-    <div
-      ref={panelRef}
-      tabIndex={-1}
-      data-slot={narrow ? 'blueprint-inspector-overlay' : 'blueprint-inspector'}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return
-        e.stopPropagation()
-        if (selection.kind === 'transition') onSelect(selection.origin ?? { kind: 'overview' })
-        else if (selection.kind === 'overview') onCollapse()
-        else {
-          const scopeId = selection.kind === 'stage' && layout.stageById.get(selection.stageId)?.scopeId
-          onSelect(scopeId ? { kind:'scope',scopeId } : { kind:'overview' })
-        }
-      }}
-      className={
-        narrow
-          ? 'absolute inset-0 z-40 flex flex-col bg-muted/50 p-3'
-          : 'flex min-h-0 w-full max-w-84 shrink-0 flex-col p-3'
-      }
-    >
-      {panel}
-    </div>
-  )
-}
-
 function useNarrowBlueprint(setInspectorOpen: (open: boolean) => void) {
   const [narrow, setNarrow] = useState(isNarrowViewport)
   useEffect(() => {
@@ -328,16 +230,7 @@ function useNarrowBlueprint(setInspectorOpen: (open: boolean) => void) {
   return narrow
 }
 
-export default function FactoryBlueprintView({
-  scope,
-  workspaceId,
-  botId,
-  open,
-  openWorkers,
-}: FactoryBlueprintViewProps) {
-  const { t } = useTranslation('factory')
-  const [mode, setMode] = useState<'diagram' | 'definition'>('diagram')
-  const [selectedBlueprintId, setSelectedBlueprintId] = useState<string | null>(null)
+function useBlueprintSelection() {
   const [selection, setSelection] = useState<BlueprintSelection>({ kind: 'overview' })
   const [fitRequest, setFitRequest] = useState(0)
   const [inspectorOpen, setInspectorOpen] = useState(() => !isNarrowViewport())
@@ -353,6 +246,23 @@ export default function FactoryBlueprintView({
     if (next.kind !== 'overview') setInspectorOpen(true)
   }
 
+  return {
+    selection,
+    setSelection,
+    fitRequest,
+    inspectorOpen,
+    setInspectorOpen,
+    narrow,
+    handleCanvasSelect,
+    handleInspectorSelect,
+  }
+}
+
+function useBlueprintData(
+  { scope, workspaceId, botId }: FactoryBlueprintViewProps,
+  selectedBlueprintId: string | null,
+) {
+  const { t } = useTranslation('factory')
   const blueprintsQuery = useQuery({
     queryKey: [scope, 'factoryBlueprints', workspaceId, botId],
     queryFn: ({ signal }) => api.factoryBlueprints(workspaceId, signal, botId),
@@ -374,7 +284,49 @@ export default function FactoryBlueprintView({
   const workers = workersQuery.isError ? [] : (workersQuery.data?.workers ?? [])
   const current = blueprint?.id === data?.activeBlueprintId
   const stageCounts = current ? (data?.stageCounts ?? {}) : {}
-  const reviewCount = data?.humanReviewCount ?? 0
+  const reviewCount = current ? (data?.humanReviewCount ?? 0) : 0
+  return {
+    blueprintsQuery,
+    workersQuery,
+    data,
+    blueprints,
+    blueprint,
+    layout,
+    stageNames,
+    workers,
+    current,
+    stageCounts,
+    reviewCount,
+  }
+}
+
+export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
+  const { open, openWorkers } = props
+  const [mode, setMode] = useState<'diagram' | 'definition'>('diagram')
+  const [selectedBlueprintId, setSelectedBlueprintId] = useState<string | null>(null)
+  const {
+    selection,
+    setSelection,
+    fitRequest,
+    inspectorOpen,
+    setInspectorOpen,
+    narrow,
+    handleCanvasSelect,
+    handleInspectorSelect,
+  } = useBlueprintSelection()
+  const {
+    blueprintsQuery,
+    workersQuery,
+    data,
+    blueprints,
+    blueprint,
+    layout,
+    stageNames,
+    workers,
+    current,
+    stageCounts,
+    reviewCount,
+  } = useBlueprintData(props, selectedBlueprintId)
   const modeBar = (
     <BlueprintModeBar
       mode={mode}
