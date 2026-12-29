@@ -13,16 +13,24 @@ export function workerRoleLabel(role: WorkerCapabilityRole, t: FactoryTranslate)
   return t(ROLE_LABELS[role] as never)
 }
 
-export function workerHarnessLabel(harness: WorkerHarness, t: FactoryTranslate): string {
+function workerHarnessLabel(harness: WorkerHarness, t: FactoryTranslate): string {
   if (harness === 'claude_code') return 'Claude Code'
   if (harness === 'codex') return 'Codex'
   return t((harness === 'eve_factory' ? 'Eve Factory' : 'Workspace default') as never)
 }
 
+export function workerRoutingMeta(worker: FactoryWorker, t: FactoryTranslate): string {
+  const { harness, provider } = worker.routing
+  const engine = provider ? 'eve_factory' : harness
+  const mode =
+    worker.conversationMode === 'isolated' || engine === 'eve_factory'
+      ? 'Isolated'
+      : engine === 'inherit'
+        ? 'CLI can resume, Eve starts fresh'
+        : 'Persistent'
+  return [workerHarnessLabel(engine, t), t(mode as never)].join(' · ')
+}
+
 export function workerSummaryMeta(worker: FactoryWorker, t: FactoryTranslate): string {
-  return [
-    workerRoleLabel(worker.capabilityRole, t),
-    workerHarnessLabel(worker.routing.harness, t),
-    t((worker.conversationMode === 'persistent' ? 'Persistent' : 'Isolated') as never),
-  ].join(' · ')
+  return [workerRoleLabel(worker.capabilityRole, t), workerRoutingMeta(worker, t)].join(' · ')
 }

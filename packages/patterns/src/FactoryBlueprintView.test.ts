@@ -94,6 +94,8 @@ import {
 import { BlueprintInspector } from './BlueprintInspector'
 import { Notice } from './controls'
 
+import { workerRoutingMeta, workerSummaryMeta } from './workerMeta'
+
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111'
 const THREAD_ID = '55555555-5555-4555-8555-555555555555'
 const TASK_ID = '33333333-3333-4333-8333-333333333333'
@@ -380,6 +382,25 @@ beforeEach(async () => {
 })
 
 describe('stage worker bindings', () => {
+  it('distinguishes native continuity from a fresh Eve context on both worker surfaces', () => {
+    const worker = SAMPLE_WORKERS[1]!
+    const translate = (key: string) => key
+    const inherited = { ...worker, routing: { ...worker.routing, harness: 'inherit' as const } }
+    expect(workerRoutingMeta(worker, translate)).toBe('Codex · Persistent')
+    expect(workerSummaryMeta(inherited, translate)).toBe(
+      'Implementer · Workspace default · CLI can resume, Eve starts fresh',
+    )
+    expect(
+      workerRoutingMeta({ ...inherited, routing: { ...inherited.routing, provider: 'openai' } }, translate),
+    ).toBe('Eve Factory · Isolated')
+    expect(
+      workerRoutingMeta(
+        { ...inherited, routing: { ...inherited.routing, harness: 'eve_factory' } },
+        translate,
+      ),
+    ).toBe('Eve Factory · Isolated')
+    expect(workerRoutingMeta(SAMPLE_WORKERS[0]!, translate)).toBe('Workspace default · Isolated')
+  })
   it('respects an explicit, active worker ID even when another worker advertises the stage', () => {
     const stage = SAMPLE_BLUEPRINTS.blueprints[0]!.stages[0]!
     const [worker] = SAMPLE_WORKERS

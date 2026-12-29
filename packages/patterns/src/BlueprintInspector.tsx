@@ -28,7 +28,7 @@ import {
   BlueprintStageRow,
 } from './BlueprintRuns'
 import { Notice, type OpenView } from './controls'
-import { workerHarnessLabel } from './workerMeta'
+import { workerRoutingMeta } from './workerMeta'
 
 function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
   const { t } = useTranslation('factory')
@@ -177,12 +177,7 @@ function StageConfigTab({
   const { t } = useTranslation('factory')
   const gate = stage.gate ? p.layout.gateById.get(stage.gate) : undefined
   const transitions = p.layout.routes.filter((route) => route.sourceId === stage.id)
-  const routingMeta = worker
-    ? [
-        workerHarnessLabel(worker.routing.harness, t),
-        t(worker.conversationMode === 'persistent' ? 'Persistent' : 'Isolated'),
-      ].join(' · ')
-    : null
+  const routingMeta = worker ? workerRoutingMeta(worker, t) : null
   const workerTag = worker?.name ?? stage.workerId
 
   return (

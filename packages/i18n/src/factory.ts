@@ -271,6 +271,7 @@ export const factory = {
   'Context mode': '上下文模式',
   Isolated: '独立上下文',
   Persistent: '持续上下文',
+  'CLI can resume, Eve starts fresh': '命令行工具可续接，Eve 每次独立运行',
   'Isolated for independent review': '独立审阅锁定独立上下文',
   'Inherited · Content-only': '跟随默认 · 仅内容配置',
   Instructions: '指令',
