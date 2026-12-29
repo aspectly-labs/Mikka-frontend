@@ -488,7 +488,7 @@
   @apply text-destructive;
 }
 .mikka-needs-pill {
-  @apply inline-flex shrink-0 items-center rounded-sm bg-status-attention/15 px-1.5 py-0.5 text-xs font-medium leading-4 text-status-attention whitespace-nowrap;
+  @apply inline-flex shrink-0 items-center rounded-sm border border-status-attention/25 bg-status-attention/6 px-1.5 py-0.5 text-xs font-medium leading-4 text-status-attention whitespace-nowrap;
 }
 
 .popup:has([data-slot='running-now-item']) {
