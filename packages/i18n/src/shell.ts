@@ -15,6 +15,8 @@ export const shell = {
   'Connection lost. Reconnecting…': '连接中断，正在重连',
   'Live updates are unavailable': '实时更新暂不可用',
   Refresh: '刷新',
+  Failed: '失败',
+  Done: '已完成',
   'Workspace navigation': '工作区导航',
   'Resize details': '调整详情宽度',
   'Resize navigation': '调整导航宽度',

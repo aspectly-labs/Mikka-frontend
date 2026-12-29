@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
+import { i18n } from '@mikka/i18n'
 import { useTranslation } from 'react-i18next'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@mikka/ui'
@@ -221,7 +222,8 @@ export function detectCodeLanguage(node: unknown): string | null {
 }
 
 export function codeBlockCopyLabel(language: string | null): string {
-  return language ? `复制 ${language} 代码` : '复制代码'
+  const t = i18n.getFixedT(null, 'threads')
+  return language ? t('Copy {{language}} code', { language }) : t('Copy code')
 }
 
 export function splitCodeLines(text: string): string[] {
@@ -257,9 +259,7 @@ export function CodeBlock({ code, children, language, filename, showLineNumbers 
   const resolvedLanguage =
     language !== undefined ? language?.trim().toLowerCase() || null : detectCodeLanguage(children)
   const syntaxLanguage = resolvedLanguage ?? inferLanguageFromFilename(filename)
-  const copyLabel = resolvedLanguage
-    ? t('Copy {{language}} code', { language: resolvedLanguage })
-    : t('Copy code')
+  const copyLabel = codeBlockCopyLabel(resolvedLanguage)
   const copied = state === 'copied'
   const failed = state === 'failed'
   const tokenizedLines = useMemo(

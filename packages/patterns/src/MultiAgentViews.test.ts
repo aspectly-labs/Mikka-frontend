@@ -116,6 +116,7 @@ function makeThreadRow(overrides: Partial<ThreadRow> = {}): ThreadRow {
   return {
     directoryId: id,
     threadId: id,
+    workStatus: 'done',
     title: 'Fix payment retry',
     botId: 'bot-1',
     state: 'idle',

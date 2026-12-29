@@ -107,9 +107,9 @@ test('R03 enforces lazy FactoryBlueprintView JS/CSS budgets independently of cor
     writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), bigJs)
     expect(check).toThrow(/blueprint js budget exceeded/)
 
-    // Restore valid Blueprint JS; verify core web CSS still fails independently when > 10500 gzip bytes
+    // Restore valid Blueprint JS and exceed the combined core web CSS limit (28,000 gzip bytes).
     writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), 'export const ok = 1;')
-    const coreCssChunk = Array.from({ length: 2400 }, (_, i) => '.style' + i + '{}').join('\n')
+    const coreCssChunk = Array.from({ length: 7600 }, (_, i) => '.style' + i + '{}').join('\n')
     writeFileSync(join(webDist, 'extra.css'), coreCssChunk)
     writeFileSync(join(webDist, 'second.css'), coreCssChunk)
     expect(check).toThrow(/css budget exceeded/)

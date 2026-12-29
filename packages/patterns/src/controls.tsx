@@ -358,7 +358,6 @@ export function ConfirmActionModal(p: {
       closeLabel={t('Close', { ns: 'shell' })}
       title={p.title}
       description={p.description}
-      closeLabel={t('Close', { ns: 'shell' })}
       dismissible={!p.isPending}
       close={() => {
         if (!p.isPending) p.onCancel()

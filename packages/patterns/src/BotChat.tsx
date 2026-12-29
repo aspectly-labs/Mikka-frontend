@@ -312,6 +312,20 @@ function DispatchedWorkCard({ work, open }: { work: BotDispatchedWork; open?: Op
   )
 }
 
+function BotHeader({ name }: { name: string }) {
+  return (
+    <header
+      data-slot="bot-header"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4"
+    >
+      <span className="min-w-0 truncate text-sm font-medium text-foreground" dir="auto">
+        {name}
+      </span>
+      <InspectorToggleButton />
+    </header>
+  )
+}
+
 export function BotChat({
   account,
   scope,
@@ -339,17 +353,7 @@ export function BotChat({
   const turnState = useBotChatTurn(bot.id, queryKey, history.refetch, update, pin)
   const [reply, pending, failed, setFailed, admitting, turn, submit, stop, retry] = turnState
   const scroll = useBotChatScroll(reply, chat, pending, pinned, older.data)
-  const header = (
-    <header
-      data-slot="bot-header"
-      className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4"
-    >
-      <span className="min-w-0 truncate text-sm font-medium text-foreground" dir="auto">
-        {bot.name}
-      </span>
-      <InspectorToggleButton />
-    </header>
-  )
+  const header = <BotHeader name={bot.name} />
   if (!chat)
     return (
       <div className="flex flex-1 flex-col min-h-0">

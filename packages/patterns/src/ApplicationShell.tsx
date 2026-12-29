@@ -232,6 +232,37 @@ type ShellWorkspaceProps = {
   ctrl: WorkspaceController
 }
 
+function WorkspaceSettings({
+  scope,
+  account,
+  ctrl,
+  preferences,
+  tabState,
+}: Omit<ShellWorkspaceProps, 'drafts'> & {
+  preferences: PersonalPreferencesController
+  tabState: TabState
+}) {
+  return (
+    <Suspense fallback={LOADING_FALLBACK}>
+      <Settings
+        key={(tabState.settingsSection ?? 'default') + ':' + ctrl.settingsNavSeq}
+        account={account}
+        scope={scope}
+        preferences={preferences}
+        initialSection={tabState.settingsSection}
+        bots={ctrl.list}
+        environments={ctrl.envs}
+        create={() => ctrl.setModal('environment')}
+        createBot={() => ctrl.setModal('bot')}
+        switchTo={(id, accountId) => ctrl.session.mutate({ id, accountId })}
+        createWorkspace={ctrl.openCreateWorkspace}
+        addAccount={() => ctrl.setModal('account')}
+        signOut={() => ctrl.session.mutate(undefined)}
+      />
+    </Suspense>
+  )
+}
+
 function WorkspaceScreen({
   scope,
   account,
@@ -250,23 +281,13 @@ function WorkspaceScreen({
     return <LinkedThread scope={scope} directoryId={tabState.resource.directoryId} />
   if (active === 'settings')
     return (
-      <Suspense fallback={LOADING_FALLBACK}>
-        <Settings
-          key={(tabState.settingsSection ?? 'default') + ':' + ctrl.settingsNavSeq}
-          account={account}
-          scope={scope}
-          preferences={preferences}
-          initialSection={tabState.settingsSection}
-          bots={ctrl.list}
-          environments={ctrl.envs}
-          create={() => ctrl.setModal('environment')}
-          createBot={() => ctrl.setModal('bot')}
-          switchTo={(id, accountId) => ctrl.session.mutate({ id, accountId })}
-          createWorkspace={ctrl.openCreateWorkspace}
-          addAccount={() => ctrl.setModal('account')}
-          signOut={() => ctrl.session.mutate(undefined)}
-        />
-      </Suspense>
+      <WorkspaceSettings
+        scope={scope}
+        account={account}
+        ctrl={ctrl}
+        preferences={preferences}
+        tabState={tabState}
+      />
     )
   const editor = {
     draft: ctrl.draft,
