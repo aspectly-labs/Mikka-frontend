@@ -286,14 +286,14 @@ describe('getComposerCharCount', () => {
 })
 
 describe('Live steer Composer i18n contract', () => {
-  it('exposes EN and zh-CN steer copy without CJK leaks in EN or internal Run/Conversation terms', async () => {
+  it('exposes EN and zh-CN steer and dispatched thread copy without CJK leaks, Work item, or Run/Conversation terms', async () => {
     const keys = [
       'Follow up or steer…',
       'Steer',
       'Back to inspector',
       'Step details',
-      'Dispatched work',
-      'Open work item',
+      'Dispatched thread',
+      'Open thread',
       'View details',
     ] as const
     await i18n.changeLanguage('en')
@@ -301,13 +301,22 @@ describe('Live steer Composer i18n contract', () => {
       const en = i18n.t(key, { ns: 'factory' })
       expect(en).toBe(key)
       expect(en).not.toMatch(/[\u4e00-\u9fff]/)
-      expect(en).not.toMatch(/\bRun\b|Conversation/)
+      expect(en).not.toMatch(/\bRuns?\b|Work item|Conversation/i)
     }
+    expect(i18n.t('Work thread', { ns: 'shell' })).toBe('Work thread')
     await i18n.changeLanguage('zh-CN')
     for (const key of keys) {
       const zh = i18n.t(key, { ns: 'factory' })
       expect(zh).not.toBe(key)
       expect(zh).not.toContain('会话')
+      expect(zh).not.toContain('工作项')
+    }
+    expect(i18n.t('Dispatched thread', { ns: 'factory' })).toBe('已派发线程')
+    expect(i18n.t('Open thread', { ns: 'factory' })).toBe('打开线程')
+    expect(i18n.t('Work thread', { ns: 'shell' })).toBe('工作线程')
+    const factoryBundle = i18n.getResourceBundle('zh-CN', 'factory') as Record<string, string>
+    for (const removedKey of ['Dispatched work', 'Work item', 'Open work item']) {
+      expect(Object.hasOwn(factoryBundle, removedKey)).toBe(false)
     }
   })
 })

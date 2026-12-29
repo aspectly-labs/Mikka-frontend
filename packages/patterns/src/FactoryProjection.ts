@@ -203,7 +203,7 @@ export function projectBotDispatchedWork(chat: Chat): BotDispatchedWork | null {
     : matchedRun
       ? { kind: 'run', runId: matchedRun.runId }
       : { kind: 'tasks' }
-  const title = flowTitle || matchedRun?.title || i18n.t('Work item', { ns: 'factory' })
+  const title = flowTitle || matchedRun?.title || i18n.t('Work thread', { ns: 'shell' })
   let statusLabel: string
   let statusTone: WorkerRunTone
   if (flow.needsYou) {

@@ -96,8 +96,7 @@ export const factory = {
   'No details recorded yet': '暂无更多步骤记录',
   Started: '开始时间',
   Ended: '结束时间',
-  'Dispatched work': '已派发工作',
-  'Work item': '工作项',
-  'Open work item': '打开工作线程',
+  'Dispatched thread': '已派发线程',
+  'Open thread': '打开线程',
   'View details': '查看详情',
 } as const

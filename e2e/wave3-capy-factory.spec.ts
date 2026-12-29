@@ -1692,7 +1692,7 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
   errors.assertClean()
 })
 
-test('Work Item live steer composer stays editable while running with Stop + Steer, retry-stable Idempotency-Key, and Stop transition', async ({
+test('Work thread live steer composer stays editable while running with Stop + Steer, retry-stable Idempotency-Key, and Stop transition', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page, { allowHttpStatuses: [503] })
@@ -1883,7 +1883,7 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, returns to I
   errors.assertClean()
 })
 
-test('Bot Chat renders compact Dispatched Work card with thread jump and tasks fallback while suppressing Q&A turns', async ({
+test('Bot Chat renders compact Dispatched Thread card with thread jump and tasks fallback while suppressing Q&A turns', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -1905,19 +1905,22 @@ test('Bot Chat renders compact Dispatched Work card with thread jump and tasks f
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
-  const card = page.locator('[data-slot="bot-dispatched-work"]')
+  const card = page.getByRole('region', { name: '已派发线程', exact: true })
   await expect(card).toBeVisible()
+  await expect(card).toHaveAttribute('data-slot', 'bot-dispatched-work')
   await expect(card).toContainText('实现实时引导与步骤检查')
+  await expect(card).not.toContainText('工作项')
+  await expect(card).not.toContainText('打开工作线程')
   await expect(card.locator('[data-slot="bot-dispatched-status"]')).toContainText('进行中')
   await expect(card.locator('[data-slot="stage-pill"]')).toHaveCount(0)
   await expect(page.locator('[data-slot="factory-flow-bar"]')).toContainText('实现')
   await assertAccessibleAndNoOverflow(page)
 
-  // Open work item jumps directly to thread:<THREAD_ID>
-  await card.getByRole('button', { name: '打开工作线程', exact: true }).click()
+  // Open thread jumps directly to thread:<THREAD_ID>
+  await card.getByRole('button', { name: '打开线程', exact: true }).click()
   await expect(page).toHaveURL(new RegExp('view=thread%3A' + THREAD_ID))
 
-  // Task-only flow (no threadId) shows View details -> navigates to tasks
+  // Task-only flow without issueTitle falls back to 工作线程 and View details navigates to tasks
   await page.context().unroute('**/mikka/api/**')
   await mockWave3Workspace(page, {
     botFlow: {
@@ -1926,16 +1929,16 @@ test('Bot Chat renders compact Dispatched Work card with thread jump and tasks f
       workStatus: 'needs_you',
       needsYou: { kind: 'spec_review', since: ISO },
       taskId: FACTORY_TASK_ID,
-      issueTitle: '方案待审任务',
     },
   })
   await page.goto('/?view=home')
-  await expect(card).toContainText('方案待审任务')
+  await expect(card).toContainText('工作线程')
+  await expect(card).not.toContainText('工作项')
   await expect(card.locator('[data-slot="bot-dispatched-status"]')).toContainText('方案待审')
   await card.getByRole('button', { name: '查看详情', exact: true }).click()
   await expect(page).toHaveURL(/view=tasks/)
 
-  // Pure Q&A Bot reply suppresses Dispatched Work card completely
+  // Pure Q&A Bot reply suppresses Dispatched Thread card completely
   await page.context().unroute('**/mikka/api/**')
   await mockWave3Workspace(page, { botFlow: replied })
   await page.goto('/?view=home')

@@ -1299,7 +1299,7 @@ describe('projectBotDispatchedWork', () => {
     artifacts: {},
   })
 
-  it('suppresses card for pure Q&A answered turns without dispatched work identity', async () => {
+  it('suppresses card for pure Q&A answered turns without dispatched thread identity', async () => {
     await i18n.changeLanguage('en')
     const qa = { ...baseChat(), factoryFlow: answered }
     expect(projectBotDispatchedWork(qa)).toBeNull()
@@ -1343,11 +1343,27 @@ describe('projectBotDispatchedWork', () => {
       },
     })
     expect(tasksOnly).toMatchObject({
-      title: 'Work item',
+      title: 'Work thread',
       statusLabel: 'Review plan',
       statusTone: 'attention',
       target: { kind: 'tasks' },
     })
+    expect(tasksOnly?.title).not.toMatch(/Work item|\bRuns?\b/i)
+
+    await i18n.changeLanguage('zh-CN')
+    const tasksOnlyZh = projectBotDispatchedWork({
+      ...baseChat(),
+      factoryFlow: {
+        stage: 'spec',
+        stages: ['triage', 'spec'],
+        workStatus: 'needs_you',
+        needsYou: { kind: 'spec_review', since: '2026-12-28T10:00:00Z' },
+        taskId,
+      },
+    })
+    expect(tasksOnlyZh?.title).toBe('工作线程')
+    expect(tasksOnlyZh?.title).not.toContain('工作项')
+    await i18n.changeLanguage('en')
 
     const runId = crypto.randomUUID()
     const revokedId = crypto.randomUUID()
@@ -1357,7 +1373,7 @@ describe('projectBotDispatchedWork', () => {
         {
           position: 1,
           from: 'coordinator',
-          text: 'Dispatched work',
+          text: 'Dispatched thread',
           tools: ['dispatch_run'],
           threads: [revokedId, runId],
           createdAt: '2026-12-28T10:00:00Z',

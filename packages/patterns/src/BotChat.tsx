@@ -281,11 +281,11 @@ function DispatchedWorkCard({ work, open }: { work: BotDispatchedWork; open?: Op
       return nav({ runId: target.runId })
     },
   })
-  const actionLabel = work.target.kind === 'tasks' ? t('View details') : t('Open work item')
+  const actionLabel = work.target.kind === 'tasks' ? t('View details') : t('Open thread')
   return (
     <div className="flex flex-col gap-1 px-4 pt-2">
       <section
-        aria-label={t('Dispatched work')}
+        aria-label={t('Dispatched thread')}
         data-slot="bot-dispatched-work"
         className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs"
       >
