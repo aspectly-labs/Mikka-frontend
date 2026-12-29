@@ -4,6 +4,7 @@ import type { ChangedFile, ThreadFileStatus } from '@mikka/client'
 import { Disclosure, SegmentedControl } from '@mikka/ui'
 import { ExternalLink, FileDiff } from 'lucide-react'
 import type { DiffView } from './controls'
+import { AgentBrandMark } from './ProviderMark'
 
 export type DiffLineKind = 'context' | 'add' | 'remove' | 'meta'
 export type DiffLine = { kind: DiffLineKind; text: string; oldLine?: number; newLine?: number }
@@ -357,6 +358,7 @@ function DiffFileCard({ file, layout }: { file: ParsedDiffFile; layout: DiffView
                 rel="noopener noreferrer"
                 className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground hover:underline"
               >
+                <AgentBrandMark brand="github" />
                 <span>{t('View on GitHub')}</span>
                 <ExternalLink aria-hidden="true" />
               </a>

@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import type { api, SubscriptionConnection, SubscriptionProvider } from '@mikka/client'
+import type { api, SubscriptionConnection } from '@mikka/client'
 import { Button, Disclosure, Input, SegmentedControl } from '@mikka/ui'
-import { Building2, Cpu, KeyRound, Search, Sparkles } from 'lucide-react'
+import { Building2, Cpu, KeyRound, Search } from 'lucide-react'
 import { Notice } from '../controls'
+import { AgentBrandMark, agentLabel, harnessBrand, providerBrand } from '../ProviderMark'
 import {
-  agentLabel,
   Block,
   CardList,
   EmptyStateCard,
@@ -19,18 +19,18 @@ export type ModelOrderData = Awaited<ReturnType<typeof api.modelOrder>>
 
 export type ProviderModelGroup = {
   harness: string
-  provider: SubscriptionProvider | null
   label: string
   subscriptionConnected: boolean
   entries: ModelOrderData['entries']
   candidates: ModelOrderData['candidates']
 }
 
-function harnessToProvider(harness: string): SubscriptionProvider | null {
-  if (harness === 'claude_code' || harness === 'claude') return 'claude'
-  if (harness === 'codex') return 'codex'
-  return null
-}
+const modelKey = ({
+  harness,
+  provider,
+  model,
+}: ModelOrderData['candidates'][number] | ModelOrderData['entries'][number]) =>
+  JSON.stringify([harness, provider, model])
 
 export function groupModelsByProvider(
   order: ModelOrderData,
@@ -40,22 +40,30 @@ export function groupModelsByProvider(
   const ensure = (harness: string) => {
     const existing = map.get(harness)
     if (existing) return existing
-    const provider = harnessToProvider(harness)
-    const subscriptionConnected = Boolean(
-      provider && connections.some((c) => c.provider === provider && c.state === 'connected' && !c.paused),
-    )
     const created: ProviderModelGroup = {
       harness,
-      provider,
       label: agentLabel(harness),
-      subscriptionConnected,
+      subscriptionConnected: false,
       entries: [],
       candidates: [],
     }
     map.set(harness, created)
     return created
   }
-  for (const entry of order.entries) ensure(entry.harness).entries.push(entry)
+  for (const entry of order.entries) {
+    const group = ensure(entry.harness)
+    group.entries.push(entry)
+    const { source } = entry
+    if (source.kind === 'subscription') {
+      group.subscriptionConnected ||= connections.some(
+        (c) =>
+          c.id === source.connectionId &&
+          c.provider === entry.provider &&
+          c.state === 'connected' &&
+          !c.paused,
+      )
+    }
+  }
   for (const cand of order.candidates) ensure(cand.harness).candidates.push(cand)
   return [...map.values()]
 }
@@ -134,14 +142,14 @@ export function renderCredentialBoundaries(t: SettingsT) {
 function ProviderModelCard({
   t,
   group,
-  cloudModels,
+  data,
 }: {
   t: SettingsT
   group: ProviderModelGroup
-  cloudModels: Record<string, string>
+  data: ModelOrderData
 }) {
   const readyCount = group.entries.filter((entry) => !entry.block).length
-  const nameBySlug = new Map(group.candidates.map((c) => [c.model, c.name]))
+  const names = new Map(group.candidates.map((c) => [modelKey(c), c.name]))
   return (
     <article
       data-slot="provider-model-card"
@@ -153,7 +161,7 @@ function ProviderModelCard({
           <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 pr-1">
             <span className="flex min-w-0 items-center gap-2.5">
               <span aria-hidden="true" className="models-provider-tile">
-                {group.provider === 'claude' ? <Sparkles /> : <Cpu />}
+                <AgentBrandMark brand={harnessBrand(group.harness)} size="md" />
               </span>
               <span className="truncate text-sm font-medium text-foreground">{group.label}</span>
               <StatusPill tone="neutral">
@@ -163,25 +171,25 @@ function ProviderModelCard({
                 })}
               </StatusPill>
             </span>
-            <StatusPill tone={group.subscriptionConnected ? 'success' : 'working'} dot>
-              {group.subscriptionConnected ? t('Subscription connected') : t('Cloud credits')}
-            </StatusPill>
+            {group.subscriptionConnected && (
+              <StatusPill tone="success" dot>
+                {t('Subscription connected')}
+              </StatusPill>
+            )}
           </span>
         }
       >
         <div className="flex flex-col divide-y border-t">
           {group.entries.map((entry) => {
-            const tone: Tone = entry.block
-              ? 'attention'
-              : cloudModels[entry.id] === 'ready'
-                ? 'success'
-                : 'working'
+            const onCloud =
+              data.location === 'cloud' && data.cloudReady && data.cloudModels[entry.id] === 'ready'
+            const tone: Tone = entry.block ? 'attention' : onCloud ? 'success' : 'working'
             const badge = entry.block
               ? t('Blocked · {{reason}}', { reason: blockReasonLabel(entry.block.reason, t) })
-              : cloudModels[entry.id] === 'ready'
+              : onCloud
                 ? t('Available on cloud')
-                : t('Connected')
-            const displayName = nameBySlug.get(entry.model) ?? entry.model
+                : t('Local device')
+            const displayName = names.get(modelKey(entry)) ?? entry.model
             return (
               <div
                 key={entry.id}
@@ -189,10 +197,19 @@ function ProviderModelCard({
                 className="models-row flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2.5"
               >
                 <div className="models-row-label flex min-w-0 flex-col gap-0.5">
-                  <span className="text-sm font-medium text-foreground wrap-anywhere">{displayName}</span>
-                  {displayName !== entry.model && (
-                    <code className="text-xs text-muted-foreground wrap-anywhere">{entry.model}</code>
-                  )}
+                  <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground wrap-anywhere">
+                    <AgentBrandMark brand={providerBrand(entry.provider)} />
+                    {displayName}
+                  </span>
+                  <span className="text-xs text-muted-foreground wrap-anywhere">
+                    {entry.source.kind === 'api_key' ? t('API key') : t('Subscription')}
+                    {displayName !== entry.model && (
+                      <>
+                        {' '}
+                        · <code>{entry.model}</code>
+                      </>
+                    )}
+                  </span>
                 </div>
                 <StatusPill tone={tone} dot>
                   {badge}
@@ -223,14 +240,14 @@ function ModelRoutingDirectory({
     .filter((group) => harnessFilter === 'all' || group.harness === harnessFilter)
     .map((group) => {
       if (!needle) return group
-      const nameBySlug = new Map(group.candidates.map((c) => [c.model, c.name]))
+      const names = new Map(group.candidates.map((c) => [modelKey(c), c.name]))
       return {
         ...group,
         entries: group.entries.filter((entry) => {
           const hay = (
             entry.model +
             ' ' +
-            (nameBySlug.get(entry.model) ?? '') +
+            (names.get(modelKey(entry)) ?? '') +
             ' ' +
             group.label
           ).toLowerCase()
@@ -255,7 +272,11 @@ function ModelRoutingDirectory({
                   onValueChange={setHarnessFilter}
                   options={[
                     { value: 'all', label: t('All') },
-                    ...routingGroups.map((g) => ({ value: g.harness, label: g.label })),
+                    ...routingGroups.map((g) => ({
+                      value: g.harness,
+                      label: g.label,
+                      icon: <AgentBrandMark brand={harnessBrand(g.harness)} />,
+                    })),
                   ]}
                 />
               </div>
@@ -290,7 +311,7 @@ function ModelRoutingDirectory({
           ) : (
             <div data-slot="provider-model-groups" className="flex flex-col gap-2.5">
               {filteredGroups.map((group) => (
-                <ProviderModelCard key={group.harness} t={t} group={group} cloudModels={data.cloudModels} />
+                <ProviderModelCard key={group.harness} t={t} group={group} data={data} />
               ))}
             </div>
           )}
@@ -314,9 +335,9 @@ export function renderModelRouting(
   const routingGroups = data
     ? groupModelsByProvider(data, connections).filter((g) => g.entries.length > 0)
     : []
-  const shownModels = data ? new Set(data.entries.map((entry) => entry.harness + ':' + entry.model)) : null
+  const shownModels = data ? new Set(data.entries.map(modelKey)) : null
   const extraCandidates =
-    data && shownModels ? data.candidates.filter((c) => !shownModels.has(c.harness + ':' + c.model)) : []
+    data && shownModels ? data.candidates.filter((c) => !shownModels.has(modelKey(c))) : []
   return (
     <div className="flex flex-col gap-5">
       <Notice error={order.error} retry={order.refetch} />
@@ -329,16 +350,23 @@ export function renderModelRouting(
                 title={t('Execution location')}
                 meta={data.location === 'cloud' ? 'Mikka Cloud' : t('Local device')}
               >
-                <StatusPill tone={data.cloudReady ? 'success' : 'attention'} dot>
-                  {data.cloudReady ? t('Cloud ready') : t('Cloud not ready')}
-                </StatusPill>
+                {data.location === 'cloud' && (
+                  <StatusPill tone={data.cloudReady ? 'success' : 'attention'} dot>
+                    {data.cloudReady ? t('Cloud ready') : t('Cloud not ready')}
+                  </StatusPill>
+                )}
               </Row>
               <Row
                 title={t('Default agent')}
-                meta={t('{{agent}} · {{effort}} effort', {
-                  agent: agentLabel(data.preferredHarness),
-                  effort: effortLabel(data.defaultEffort, t),
-                })}
+                meta={
+                  <span className="inline-flex items-center gap-1.5">
+                    <AgentBrandMark brand={harnessBrand(data.preferredHarness)} />
+                    {t('{{agent}} · {{effort}} effort', {
+                      agent: agentLabel(data.preferredHarness),
+                      effort: effortLabel(data.defaultEffort, t),
+                    })}
+                  </span>
+                }
               />
             </CardList>
           </Block>
@@ -348,11 +376,14 @@ export function renderModelRouting(
               <CardList>
                 {extraCandidates.map((c) => (
                   <div
-                    key={c.model + ':' + c.harness}
+                    key={modelKey(c)}
                     className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2.5"
                   >
                     <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-sm font-medium text-foreground wrap-anywhere">{c.name}</span>
+                      <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground wrap-anywhere">
+                        <AgentBrandMark brand={providerBrand(c.provider)} />
+                        {c.name}
+                      </span>
                       <code className="text-xs text-muted-foreground wrap-anywhere">{c.model}</code>
                     </div>
                     <StatusPill tone="neutral">{agentLabel(c.harness)}</StatusPill>

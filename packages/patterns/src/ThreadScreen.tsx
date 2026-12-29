@@ -4,6 +4,7 @@ import { ArrowDown, LoaderCircle } from 'lucide-react'
 import type { Account, Bot, Detail } from '@mikka/client'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { MessageRenderer } from './MessageRenderer'
+import { agentLabel, harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
 import { DiffViewSection, splitTextAndDiffs, useDiffView } from './ContextPanel'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
@@ -112,7 +113,11 @@ function renderThreadMessageList(
     thread,
     historyPage: { before },
   } = view
-  const agentName = thread.detail.agentName ?? 'Mikka'
+  const brand = harnessBrand(thread.detail.harness)
+  const agentName =
+    thread.detail.profile?.name ??
+    thread.detail.agentName ??
+    (brand === 'neutral' ? 'Mikka' : agentLabel(brand))
   const isEmpty =
     !rows.length &&
     !standaloneDiffs.length &&
@@ -144,13 +149,13 @@ function renderThreadMessageList(
               if (diffs.length > 0) {
                 return (
                   <div key={rowKey} className="flex flex-col gap-3">
-                    <MessageRenderer name={agentName} item={{ ...item, text: prose }} />
+                    <MessageRenderer name={agentName} brand={brand} item={{ ...item, text: prose }} />
                     <DiffViewSection files={diffs} diffView={resolvedDiffView} />
                   </div>
                 )
               }
             }
-            return <MessageRenderer key={rowKey} name={agentName} item={item} />
+            return <MessageRenderer key={rowKey} name={agentName} brand={brand} item={item} />
           })}
           {standaloneDiffs.length > 0 && (
             <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />

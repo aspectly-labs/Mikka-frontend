@@ -4,21 +4,13 @@ import type { Schedule } from '@mikka/client'
 import { Button, DropdownMenu, Switch } from '@mikka/ui'
 import { MoreVertical, Pin, Play, SlidersHorizontal } from 'lucide-react'
 import { formatAutomationTiming, formatShortTimestamp } from './schedule'
-
-const EVENT_SOURCE_LABELS: Record<string, string> = {
-  github: 'GitHub',
-  linear: 'Linear',
-  slack: 'Slack',
-}
+import { AgentBrandMark, serviceNames } from './ProviderMark'
 
 export function formatAutomationTrigger(definition: Schedule['definition']): string {
   if (definition.timing.kind === 'manual' && definition.events?.length) {
     const first = definition.events[0]
-    const source = typeof first.source === 'string' ? (EVENT_SOURCE_LABELS[first.source] ?? first.source) : ''
-    const rawEvent = typeof first.event === 'string' ? first.event.replaceAll('_', ' ') : ''
-    const event = rawEvent ? rawEvent[0].toUpperCase() + rawEvent.slice(1) : ''
-    const base =
-      source && event ? `${source}: ${event}` : source || event || formatAutomationTiming(definition)
+    const event = first.event.replaceAll('_', ' ')
+    const base = serviceNames[first.source] + ': ' + event[0].toUpperCase() + event.slice(1)
     return definition.events.length > 1 ? `${base} +${definition.events.length - 1}` : base
   }
   if (definition.timing.kind === 'manual' && definition.webhook) return 'Webhook'
@@ -58,6 +50,7 @@ function AutomationTableRow({ item, ...actions }: AutomationTableActions & { ite
   const { t } = useTranslation('planning')
   const pinnedLabel = t('Pinned', { ns: 'shell' })
   const active = item.status === 'active'
+  const source = item.definition.timing.kind === 'manual' && item.definition.events?.[0]?.source
   const isOwner = item.owner_id === actions.currentAccountId
   const canManage = isOwner && (active || item.status === 'paused')
   const menuItems = [
@@ -106,7 +99,10 @@ function AutomationTableRow({ item, ...actions }: AutomationTableActions & { ite
         </Button>
       </th>
       <td className="whitespace-nowrap px-4 py-3 text-foreground">
-        {formatAutomationTrigger(item.definition)}
+        <span className="inline-flex items-center gap-1.5">
+          {source && <AgentBrandMark brand={source} />}
+          {formatAutomationTrigger(item.definition)}
+        </span>
       </td>
       <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
         {typeof item.last_run_at === 'string' ? (

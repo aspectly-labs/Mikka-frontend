@@ -12,6 +12,7 @@ import {
 import { Button, Input } from '@mikka/ui'
 import { Archive } from 'lucide-react'
 import { Notice } from '../controls'
+import { executionAgents } from '../ProviderMark'
 import { Field, PickerField, renderConfirmModal, useAction, type SettingsT } from './shared'
 
 type BotFormDraft = {
@@ -92,11 +93,7 @@ function renderBotConfigFields(
   profiles: { id: string; name: string; enabled?: boolean }[],
   onChange: DraftUpdater,
 ) {
-  const agentChoices = [
-    { id: 'none', label: t('Workspace default') },
-    { id: 'claude_code', label: 'Claude Code' },
-    { id: 'codex', label: 'Codex' },
-  ]
+  const agentChoices = [{ id: 'none', label: t('Workspace default') }, ...executionAgents]
   const effortChoices = [
     { id: 'none', label: t('Model default') },
     { id: 'low', label: t('Low') },

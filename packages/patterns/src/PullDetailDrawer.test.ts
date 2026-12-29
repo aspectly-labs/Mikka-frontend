@@ -637,6 +637,7 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
     expect(readyNodes.find((el) => el.props?.['data-slot'] === 'pull-files-github-link')?.props?.href).toBe(
       'https://github.com/aspectly-labs/Mikka/pull/42/files',
     )
+    expect(readyNodes.some((el) => el.type === 'img' && el.props?.['data-provider'] === 'github')).toBe(true)
 
     queryResults.set('threadChanges', { data: { state: 'tooLarge' } })
     const largeNodes: ElementNode[] = []

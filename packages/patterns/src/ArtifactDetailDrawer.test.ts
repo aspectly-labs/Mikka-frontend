@@ -60,6 +60,7 @@ import {
   artifactMarkdownComponents,
 } from './ArtifactDetailSections'
 import { ArtifactSummaryRows } from './InspectorFilesTab'
+import { AgentBrandMark } from './ProviderMark'
 
 type ElementNode = {
   type: unknown
@@ -455,6 +456,23 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     const unsafeLink = linkRender({ href: ['java', 'script:alert(1)'].join(''), children: '点击' })
     expect(unsafeLink.type).toBe('span')
     expect(unsafeLink.props?.href).toBeUndefined()
+  })
+
+  it('marks artifact versions only when an author harness was reported', () => {
+    for (const authorHarness of ['claude_code', 'codex', null]) {
+      const version = { ...SAMPLE_DETAIL.versions[1], authorName: 'Codex', authorHarness }
+      const tree = ArtifactVersionSection({
+        detail: { ...SAMPLE_DETAIL, versions: [version] },
+        selectedVersion: 2,
+        editing: false,
+        onSelectVersion: vi.fn(),
+      })
+      const marks: unknown[] = []
+      walkElements(tree, (el) => {
+        if (el.type === AgentBrandMark) marks.push(el.props?.brand)
+      })
+      expect(marks).toEqual(authorHarness ? [authorHarness] : [])
+    }
   })
 
   it('wires accessible version picker, share visibility picker, one-time live status, and Modal dismiss guard', () => {

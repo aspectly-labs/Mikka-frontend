@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { createWave2FixtureState } from './fixtures'
+import { claudeRoute, createWave2FixtureState } from './fixtures'
 
 test.use({ baseURL: 'http://127.0.0.1:4182', locale: 'en-US' })
 
@@ -135,9 +135,9 @@ async function mockEnglishWorkspace(page: Page) {
           location: 'cloud',
           cloudReady: true,
           readyDeviceIds: [deviceId],
-          entries: [{ id: 'cloud', model: 'cloud-model', harness: 'claude_code', block: null }],
+          entries: [{ id: 'cloud', model: 'cloud-model', ...claudeRoute, block: null }],
           cloudModels: { cloud: 'ready' },
-          candidates: [{ model: 'cloud-model', name: 'Cloud Model', harness: 'claude_code' }],
+          candidates: [{ model: 'cloud-model', name: 'Cloud Model', ...claudeRoute }],
         },
         'agents.listAgents': [{ id: bot.id, name: 'Device Codex', deviceId, harness: 'codex' }],
         'preferences.reportTimeZone': zone,
@@ -154,7 +154,10 @@ async function mockEnglishWorkspace(page: Page) {
           },
         },
         'coordinator.getBotCommands': { commands: [] },
-        'execution-settings.getBotModelMenu': { current: { id: 'default', name: 'Default' }, groups: [] },
+        'execution-settings.getBotModelMenu': {
+          current: { id: 'default', name: 'Default', modelId: 'default', provider: 'custom' },
+          groups: [],
+        },
       }
       return route.fulfill({ json: { version: 1, ok: true, result: responses[action] ?? {} } })
     }

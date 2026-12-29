@@ -4,22 +4,36 @@ import { ChevronDown, LoaderCircle } from 'lucide-react'
 import { Button, Picker } from '@mikka/ui'
 import { api, type Bot } from '@mikka/client'
 import { Notice, useIntentKey } from './controls'
+import { AgentBrandMark, modelBrand, type ProviderBrand } from './ProviderMark'
+
 export function ModelPicker({
   value,
   label,
+  brand,
   items,
   disabled,
   change,
 }: {
   value: string
   label: string
-  items: { id: string; label: string; disabled?: boolean }[]
+  brand?: ProviderBrand
+  items: { id: string; label: string; brand?: ProviderBrand; disabled?: boolean }[]
   disabled: boolean
   change: (id: string) => void
 }) {
   const { t } = useTranslation('threads')
   return (
-    <Picker label={t('Choose model')} value={value} items={items} disabled={disabled} change={change}>
+    <Picker
+      label={t('Choose model')}
+      value={value}
+      selectedIcon={brand && <AgentBrandMark brand={brand} />}
+      items={items.map(({ brand, ...item }) => ({
+        ...item,
+        icon: brand && <AgentBrandMark brand={brand} />,
+      }))}
+      disabled={disabled}
+      change={change}
+    >
       <span className="truncate">{label}</span>
       <ChevronDown />
     </Picker>
@@ -68,6 +82,7 @@ export function BotModelPicker({
     group.options.map((option) => ({
       id: option.entryId ?? option.id,
       label: [option.name, option.route?.label].filter(Boolean).join(' · '),
+      brand: modelBrand(option),
       disabled: !!option.unavailable || option.available === false,
     })),
   )
@@ -75,6 +90,7 @@ export function BotModelPicker({
     <div className="min-w-0 max-w-full">
       <ModelPicker
         label={selected?.name ?? t('No model selected')}
+        brand={selected ? modelBrand(selected) : undefined}
         value={selected?.entryId ?? data.current.id}
         items={items}
         disabled={disabled || !items.length || pick.isPending}

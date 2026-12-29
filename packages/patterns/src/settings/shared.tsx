@@ -7,9 +7,6 @@ import { Notice, useIntentKey } from '../controls'
 
 export type SettingsT = UseTranslationResponse<'settings', undefined>['t']
 
-export const agentLabel = (id: string) =>
-  id === 'claude_code' ? 'Claude Code' : id === 'codex' ? 'Codex' : id
-
 export function CardList({ children }: { children: ReactNode }) {
   return <div className="flex flex-col divide-y rounded-xl border bg-card">{children}</div>
 }
@@ -187,7 +184,7 @@ export function PickerField({
 }: {
   label: string
   value: string
-  items: { id: string; label: string }[]
+  items: { id: string; label: string; icon?: ReactNode }[]
   change: (next: string) => void
   disabled?: boolean
 }) {

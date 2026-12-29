@@ -1,5 +1,18 @@
 import type { Request, Route } from '@playwright/test'
 
+const subConnId = '00000000-0000-4000-8000-000000000092'
+export const claudeRoute = {
+  harness: 'claude_code',
+  provider: 'claude',
+  source: { kind: 'subscription', connectionId: subConnId },
+}
+export const deepSeekModel = {
+  id: 'fixture',
+  name: 'DeepSeek V4.1 Flash',
+  provider: 'deepseek',
+  modelId: 'deepseek-v4.1-flash',
+}
+
 export type FixtureMutationRecord = {
   method: string
   path: string
@@ -20,7 +33,6 @@ export function createWave2FixtureState(opts: {
 }) {
   const envId = opts.environment?.id ?? '00000000-0000-4000-8000-000000000090'
   const profileId = '00000000-0000-4000-8000-000000000091'
-  const subConnId = '00000000-0000-4000-8000-000000000092'
   const skillId = '00000000-0000-4000-8000-000000000093'
   const mcpId = '00000000-0000-4000-8000-000000000094'
   const wsMcpId = '00000000-0000-4000-8000-000000000095'

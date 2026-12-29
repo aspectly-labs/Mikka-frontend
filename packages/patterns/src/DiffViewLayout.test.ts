@@ -546,6 +546,9 @@ describe('real Git checkpoint diff conversion and safe GitHub URL guards', () =>
 
       const links = elements.filter((el) => el.props?.['data-slot'] === 'diff-file-github-link')
       expect(links).toHaveLength(2)
+      expect(
+        elements.filter((el) => el.type === 'img' && el.props?.['data-provider'] === 'github'),
+      ).toHaveLength(2)
       expect(links.every((link) => link.type === 'a' && link.props?.rel === 'noopener noreferrer')).toBe(true)
 
       // Non-renamed file metadata strip shows only the GitHub link without repeating file.path verbatim

@@ -25,6 +25,7 @@ import {
   type WorkerRunStep,
 } from './FactoryProjection'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
+import { AgentBrandMark, harnessBrand } from './ProviderMark'
 
 function roleIcon(role: WorkerRunStep['role'] | null | undefined, stage: FactoryStage | undefined) {
   if (role === 'implement' || stage === 'implement') return <Code2 />
@@ -224,7 +225,12 @@ function WorkerStepTimelineItem({
             }
           >
             <div className="ml-2 mt-1 flex flex-col gap-2 border-l pl-3 pb-1 text-xs">
-              {runtime && <p className="text-muted-foreground wrap-anywhere">{runtime}</p>}
+              {runtime && (
+                <p className="flex items-center gap-1.5 text-muted-foreground wrap-anywhere">
+                  {step.harnessId && <AgentBrandMark brand={harnessBrand(step.harnessId)} />}
+                  {runtime}
+                </p>
+              )}
               {chips.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   {chips.map((art) =>

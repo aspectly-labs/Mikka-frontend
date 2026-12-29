@@ -5,7 +5,7 @@ import { api, type Bot, type Environment } from '@mikka/client'
 import { Button, Input, Modal, Picker, Textarea } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { Notice } from './controls'
-import { agents } from './schedule'
+import { executionAgents } from './ProviderMark'
 
 function CreateAutomationFields(props: {
   agent: string
@@ -27,10 +27,10 @@ function CreateAutomationFields(props: {
           label={t('Execution agent', { ns: 'threads' })}
           disabled={props.disabled}
           value={props.agent}
-          items={agents}
+          items={executionAgents}
           change={props.onAgent}
         >
-          {agents.find((a) => a.id === props.agent)?.label}
+          {executionAgents.find((a) => a.id === props.agent)?.label}
           <ChevronDown aria-hidden="true" />
         </Picker>
         <Picker

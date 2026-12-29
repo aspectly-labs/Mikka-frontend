@@ -109,7 +109,7 @@ export const zone = z.object({
 export const suggestions = z.object({
   groups: z.array(
     z.object({
-      source: z.string(),
+      source: z.enum(['gmail', 'slack', 'notion', 'github', 'linear']),
       items: z.array(
         z.object({
           id: z.string(),
@@ -208,6 +208,8 @@ export const detail = z.pipe(
         detail: z.object({
           name: z.nullish(z.string()),
           agentName: z.nullish(z.string()),
+          harness: z.nullish(z.string()),
+          profile: z.nullish(z.object({ id: z.string(), name: z.string() })),
           botId: z.nullish(z.string()),
         }),
       }),

@@ -10,6 +10,7 @@ import {
 import { Button, Input, Picker, Textarea } from '@mikka/ui'
 import { Check, ChevronDown, Copy, Link2, Link2Off } from 'lucide-react'
 import { ConfirmActionModal, Notice } from './controls'
+import { AgentBrandMark, harnessBrand } from './ProviderMark'
 import {
   ARTIFACT_SHARE_VISIBILITY_OPTIONS,
   artifactShareSourceLabel,
@@ -64,6 +65,7 @@ export function renderArtifactVersionPicker({
       items={sorted.map((v) => ({
         id: String(v.version),
         label: formatArtifactVersionOption(v, detail.latestVersion),
+        icon: v.authorHarness && <AgentBrandMark brand={harnessBrand(v.authorHarness)} />,
       }))}
       change={(next) => {
         const parsed = parseArtifactVersionSelection(next)
@@ -109,7 +111,10 @@ export function ArtifactVersionSection({
       </div>
       {active && (
         <div data-slot="artifact-version-meta" className="flex flex-wrap items-center justify-between gap-2">
-          <span className="truncate font-medium text-foreground">{formatArtifactVersionAuthor(active)}</span>
+          <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+            {active.authorHarness && <AgentBrandMark brand={harnessBrand(active.authorHarness)} />}
+            <span className="truncate">{formatArtifactVersionAuthor(active)}</span>
+          </span>
           <span className="shrink-0 tabular-nums text-muted-foreground">
             {formatArtifactTimestamp(active.createdAt)}
           </span>

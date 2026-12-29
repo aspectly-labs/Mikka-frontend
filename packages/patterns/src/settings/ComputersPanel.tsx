@@ -5,7 +5,8 @@ import { useMutationState, useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
 import { Monitor } from 'lucide-react'
 import { Notice } from '../controls'
-import { agentLabel, CardList, CopyButton, Row } from './shared'
+import { HarnessLabel } from '../ProviderMark'
+import { CardList, CopyButton, Row } from './shared'
 
 const STEP_KEYS = [
   'Install Mikka',
@@ -67,7 +68,7 @@ export function ComputersPanel({ scope }: { scope: string }) {
         <CardList>
           {devices.data.map((d) => {
             const agents = (deviceAgents.data ?? []).filter((a) => a.deviceId === d.id)
-            const installed = d.harnesses.filter((h) => h.installed).map((h) => agentLabel(h.harness))
+            const installed = d.harnesses.filter((h) => h.installed)
             return (
               <Row
                 key={d.id}
@@ -78,10 +79,14 @@ export function ComputersPanel({ scope }: { scope: string }) {
                   </span>
                 }
                 meta={
-                  t('Installed: {{list}}', { list: installed.length ? installed.join(' · ') : t('None') }) +
-                  (agents.length
-                    ? ' · ' + t('Agents: {{list}}', { list: agents.map((a) => a.name).join(t(', ')) })
-                    : '')
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {installed.length ? t('Installed') : t('Installed: {{list}}', { list: t('None') })}
+                    {installed.map(({ harness }) => (
+                      <HarnessLabel key={harness} harness={harness} />
+                    ))}
+                    {!!agents.length &&
+                      ' · ' + t('Agents: {{list}}', { list: agents.map((a) => a.name).join(t(', ')) })}
+                  </span>
                 }
               >
                 <span className="rounded-md bg-muted px-2 py-1 text-xs text-foreground">

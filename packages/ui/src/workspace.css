@@ -29,18 +29,17 @@
   }
 }
 @layer components {
-  .brand,
-  .provider-mark {
+  .brand {
     @apply inline-flex size-7 shrink-0 items-center justify-center text-foreground;
   }
-  .provider-mark svg {
+  .provider-mark {
+    @apply inline-flex size-4 shrink-0 items-center justify-center;
+  }
+  .provider-mark[data-size='md'] {
     @apply size-5;
   }
-  .provider-mark[data-provider='claude'] {
-    @apply text-brand-claude;
-  }
-  .provider-mark[data-provider='gemini'] {
-    @apply text-brand-gemini;
+  .dark .provider-mark[data-monochrome] {
+    filter: invert(1);
   }
   .btn[data-variant='send'] {
     @apply size-9 p-0 bg-status-working text-background hover:opacity-80;

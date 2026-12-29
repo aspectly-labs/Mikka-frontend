@@ -664,6 +664,8 @@ describe('Warp Automations 4-column table, switch toggle & drawer selection', ()
       const nodes: ElementNode[] = []
       walkTree(tree, (el) => nodes.push(el))
 
+      const marks = nodes.filter((el) => el.props?.['data-slot'] === 'provider-mark')
+      expect(marks.map((mark) => mark.props?.['data-provider'])).toEqual(['slack'])
       const headers = nodes
         .filter((el) => el.type === 'th' && el.props?.scope === 'col')
         .map((el) => collectText(el))

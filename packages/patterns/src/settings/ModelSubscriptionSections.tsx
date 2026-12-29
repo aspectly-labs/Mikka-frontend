@@ -7,8 +7,9 @@ import {
   type SubscriptionsView,
 } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
-import { Cpu, ExternalLink, KeyRound, Pause, Play, Sparkles } from 'lucide-react'
+import { ExternalLink, KeyRound, Pause, Play } from 'lucide-react'
 import { Notice } from '../controls'
+import { AgentBrandMark } from '../ProviderMark'
 import { CardList, CopyButton, EmptyStateCard, StatusPill, type SettingsT, type Tone } from './shared'
 
 export type SubActMutation = {
@@ -76,7 +77,7 @@ export function renderProviderCards(
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span aria-hidden="true" className="models-provider-tile">
-                  {provider === 'claude' ? <Sparkles /> : <Cpu />}
+                  <AgentBrandMark brand={provider} size="md" />
                 </span>
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -218,7 +219,7 @@ export function renderConnectionsList(
           <div key={c.id} className="flex min-h-14 flex-wrap items-center justify-between gap-3 px-4 py-2.5">
             <div className="flex min-w-0 items-center gap-3">
               <span aria-hidden="true" className="models-provider-tile">
-                {c.provider === 'claude' ? <Sparkles /> : <Cpu />}
+                <AgentBrandMark brand={c.provider} size="md" />
               </span>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="text-sm font-medium text-foreground wrap-anywhere">

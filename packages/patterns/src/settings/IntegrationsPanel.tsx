@@ -4,7 +4,7 @@ import { useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, isDesktop, openDesktopIntegration } from '@mikka/client'
 import { Button, Input, SegmentedControl } from '@mikka/ui'
-import { GitBranch, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { Notice } from '../controls'
 import {
   GitHubIntentCard,
@@ -244,9 +244,8 @@ function IntegrationsGrid({
                     )
                   ) : (
                     <IntegrationCard
-                      icon={<GitBranch />}
+                      brand="github"
                       tileTone="neutral"
-                      title="GitHub"
                       statusTone="attention"
                       statusLabel={t('Unavailable')}
                       description={t('Sync repositories, branches, and pull requests')}

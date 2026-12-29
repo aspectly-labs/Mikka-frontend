@@ -29,6 +29,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('keeps the executor separate from the thread title, bot and optional profile name', () => {
+  const info = {
+    name: 'OpenAI migration',
+    agentName: 'Claude Code',
+    harness: 'codex',
+    profile: { id: 'custom-reviewer', name: 'Reviewer' },
+  }
+  const page = (fields: unknown) => ({ ...view, thread: { ...view.thread, detail: fields } })
+  expect(detail.parse(page(info)).thread.detail).toEqual(info)
+  expect(detail.safeParse(page({ ...info, harness: 1 })).success).toBe(false)
+  expect(detail.parse(page({ ...info, profile: null })).thread.detail.profile).toBeNull()
+})
+
 it('preserves the older cursor and prompt for an append, discards stale history on reset', () => {
   const delta = {
     ...view,

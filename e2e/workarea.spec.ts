@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { createWave2FixtureState } from './fixtures'
+import { createWave2FixtureState, deepSeekModel } from './fixtures'
 
 test.use({ baseURL: process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182' })
 
@@ -382,7 +382,7 @@ async function mockWorkAreaWorkspace(page: Page) {
       },
       'coordinator.getBotCommands': { commands: [] },
       'execution-settings.getBotModelMenu': {
-        current: { id: 'fixture', name: 'DeepSeek V4.1 Flash' },
+        current: deepSeekModel,
         groups: [],
       },
     }

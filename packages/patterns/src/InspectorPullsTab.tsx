@@ -4,8 +4,9 @@ import { i18n } from '@mikka/i18n'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, isValidHeadSha, type Pull } from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
-import { ChevronRight, ExternalLink, GitPullRequest, RefreshCw } from 'lucide-react'
+import { ChevronRight, GitPullRequest, RefreshCw } from 'lucide-react'
 import { Notice, useIntentKey } from './controls'
+import { AgentBrandMark } from './ProviderMark'
 import type { PullTarget } from './PullDiffSections'
 
 const PullDetailDrawer = lazy(() => import('./PullDetailDrawer'))
@@ -78,7 +79,7 @@ function InspectorPullRow({
             aria-label={pull.title || pull.url}
             title={t('Open on GitHub')}
           >
-            <ExternalLink aria-hidden="true" />
+            <AgentBrandMark brand="github" />
           </a>
         )}
       </div>

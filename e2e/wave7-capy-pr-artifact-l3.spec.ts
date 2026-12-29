@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { createWave2FixtureState } from './fixtures'
+import { claudeRoute, createWave2FixtureState, deepSeekModel } from './fixtures'
 
 const WEB_URL = process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182'
 test.use({ baseURL: WEB_URL })
@@ -872,9 +872,9 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
         location: 'cloud',
         cloudReady: true,
         readyDeviceIds: [RUN_ID],
-        entries: [{ id: 'cloud', model: 'cloud-model', harness: 'claude_code', block: null }],
+        entries: [{ id: 'cloud', model: 'cloud-model', ...claudeRoute, block: null }],
         cloudModels: { cloud: 'ready' },
-        candidates: [{ model: 'cloud-model', name: '云端模型', harness: 'claude_code' }],
+        candidates: [{ model: 'cloud-model', name: '云端模型', ...claudeRoute }],
       },
       'agents.listAgents': [{ id: BOT.id, name: '设备 Codex', deviceId: RUN_ID, harness: 'codex' }],
       'preferences.reportTimeZone': ZONE,
@@ -895,7 +895,7 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
         commands: [{ name: 'help', description: '帮助', _meta: { source: 'test' } }],
       },
       'execution-settings.getBotModelMenu': {
-        current: { id: 'fixture', name: 'DeepSeek V4.1 Flash' },
+        current: deepSeekModel,
         groups: [],
       },
     }

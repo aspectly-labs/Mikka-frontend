@@ -2,11 +2,11 @@ import { useTranslation } from 'react-i18next'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, send, type Bot, type Submission } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
-import { ChevronDown, Terminal } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { Composer, submissionRejected, useComposerOnline, type DispatchRequest, type Draft } from './Composer'
 import { ExecutionPickers, useMachineOrder, type StartProps } from './NewThreadPickers'
 import { Notice } from './controls'
-import { agents } from './schedule'
+import { executionAgents } from './ProviderMark'
 
 async function dispatch(request: DispatchRequest, update: StartProps['editor']['update']) {
   const { input, state } = request
@@ -110,11 +110,10 @@ export function TaskDispatch(props: StartProps & { bot?: Bot }) {
               label={t('Execution agent')}
               value={agent}
               disabled={locked}
-              items={agents}
+              items={executionAgents}
               change={(id) => change({ dispatchAgent: id === 'codex' ? 'codex' : 'claude_code' })}
             >
-              <Terminal />
-              {agents.find((a) => a.id === agent)?.label}
+              {executionAgents.find((a) => a.id === agent)?.label}
               <ChevronDown />
             </Picker>
             <ExecutionPickers

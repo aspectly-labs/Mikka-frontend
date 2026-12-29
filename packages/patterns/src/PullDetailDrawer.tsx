@@ -7,6 +7,7 @@ import type { PullDetail, PullLifecycleAction, PullMergeMethod } from '@mikka/cl
 import { Button, Modal, Picker, SectionTabs } from '@mikka/ui'
 import { ChevronDown, ExternalLink, GitBranch, GitMerge, RefreshCw } from 'lucide-react'
 import { ConfirmActionModal, Icon, Notice, useIntentKey } from './controls'
+import { AgentBrandMark } from './ProviderMark'
 import { SemanticPill } from './PlanningBadges'
 import * as pull from './PullReviewSections'
 
@@ -24,7 +25,6 @@ function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefre
   const stateMeta = pull.pullStateMeta(pull.resolveEffectivePullState(detail))
   const rollup = pull.pullChecksRollupMeta(detail.checks, detail.checkRuns)
   const decision = pull.pullReviewDecisionMeta(detail.reviewDecision)
-  const safeUrl = pull.isSafeGitHubPullUrl(detail.url) ? detail.url : null
   const updated = pull.formatPullTimestamp(detail.updatedAt)
 
   return (
@@ -44,17 +44,17 @@ function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefre
           <Icon label={t('Refresh PR details')} action={p.onRefresh} disabled={p.refreshing}>
             <RefreshCw aria-hidden="true" />
           </Icon>
-          {safeUrl && (
+          {pull.isSafeGitHubPullUrl(detail.url) && (
             <a
               data-slot="pull-github-link"
-              href={safeUrl}
+              href={detail.url}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={t('Open PR on GitHub')}
               className="btn text-muted-foreground hover:text-foreground"
               data-variant="icon"
             >
-              <ExternalLink aria-hidden="true" />
+              <AgentBrandMark brand="github" />
             </a>
           )}
         </div>

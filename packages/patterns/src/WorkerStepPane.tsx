@@ -28,6 +28,7 @@ import {
 } from './FactoryProjection'
 import { SafeMarkdown, summarizeToolTrace } from './MessageRenderer'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
+import { AgentBrandMark, harnessBrand } from './ProviderMark'
 
 function EventToneDot({ tone }: { tone: WorkerRunTone }) {
   if (tone === 'destructive')
@@ -254,8 +255,9 @@ function StepTranscriptBody({
         {(runtime || step.startedAt) && (
           <div className="flex items-center justify-between gap-2 px-1.5 text-xs text-muted-foreground">
             {runtime && (
-              <span data-slot="worker-step-runtime" className="min-w-0 truncate">
-                {runtime}
+              <span data-slot="worker-step-runtime" className="flex min-w-0 items-center gap-1.5">
+                {step.harnessId && <AgentBrandMark brand={harnessBrand(step.harnessId)} />}
+                <span className="truncate">{runtime}</span>
               </span>
             )}
             {step.startedAt && (

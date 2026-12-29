@@ -254,7 +254,14 @@ const scheduleDefinition = z.looseObject({
   maxLatenessMinutes: z.optional(z.int().check(z.positive())),
   maxConcurrent: z.optional(z.int().check(z.positive())),
   maxRunsPerDay: z.optional(z.int().check(z.positive())),
-  events: z.optional(z.array(z.record(z.string(), z.unknown()))),
+  events: z.optional(
+    z.array(
+      z.looseObject({
+        source: z.enum(['github', 'linear', 'slack']),
+        event: z.string().check(z.minLength(1)),
+      }),
+    ),
+  ),
   webhook: z.optional(z.looseObject({ batchMinutes: z.int().check(z.nonnegative()) })),
   notify: z.optional(
     z.looseObject({

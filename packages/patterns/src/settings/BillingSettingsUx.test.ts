@@ -46,6 +46,17 @@ import { renderProviderCards } from './ModelSubscriptionSections'
 import { renderInstalledSkills, renderMcpServers, renderSkillsCatalog } from './SkillsMcpSections'
 import { SettingsSkeleton } from './shared'
 
+const claudeRoute = {
+  harness: 'claude_code',
+  provider: 'claude',
+  source: { kind: 'subscription', connectionId: '00000000-0000-4000-8000-000000000001' } as const,
+}
+const codexRoute = {
+  harness: 'codex',
+  provider: 'codex',
+  source: { kind: 'subscription', connectionId: '00000000-0000-4000-8000-000000000002' } as const,
+}
+
 const HAN_RE = /[\u4e00-\u9fff]/
 
 type ElementNode = {
@@ -632,12 +643,12 @@ describe('Integrations directory filtering & provider model grouping', () => {
       cloudReady: true,
       readyDeviceIds: [],
       entries: [
-        { id: 'e1', model: 'claude-sonnet-4', harness: 'claude_code', block: null },
-        { id: 'e2', model: 'gpt-5-codex', harness: 'codex', block: { reason: 'quota' } },
+        { id: 'e1', model: 'claude-sonnet-4', ...claudeRoute, block: null },
+        { id: 'e2', model: 'gpt-5-codex', ...codexRoute, block: { reason: 'quota' } },
       ],
       candidates: [
-        { model: 'claude-sonnet-4', name: 'Claude Sonnet 4', harness: 'claude_code' },
-        { model: 'gpt-5-codex', name: 'GPT-5 Codex', harness: 'codex' },
+        { model: 'claude-sonnet-4', name: 'Claude Sonnet 4', harness: 'claude_code', provider: 'claude' },
+        { model: 'gpt-5-codex', name: 'GPT-5 Codex', harness: 'codex', provider: 'codex' },
       ],
       cloudModels: { e1: 'ready', e2: 'ready' },
     }
@@ -667,6 +678,12 @@ describe('Integrations directory filtering & provider model grouping', () => {
     expect(groups).toHaveLength(2)
     expect(groups[0]).toMatchObject({ harness: 'claude_code', subscriptionConnected: true })
     expect(groups[1]).toMatchObject({ harness: 'codex', subscriptionConnected: false })
+    const otherKey = { ...order.entries[0], provider: 'deepseek', source: { kind: 'api_key' as const } }
+    const unrelated = { ...order.entries[0], source: { ...claudeRoute.source, connectionId: 'other' } }
+    const mismatched = { ...order.entries[0], provider: 'codex' }
+    expect(
+      groupModelsByProvider({ ...order, entries: [otherKey, unrelated, mismatched] }, connections)[0],
+    ).toMatchObject({ subscriptionConnected: false })
   })
 })
 
@@ -780,8 +797,10 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
           defaultEffort: 'medium',
           cloudReady: true,
           readyDeviceIds: [],
-          entries: [{ id: 'e1', model: 'claude-sonnet-4', harness: 'claude_code', block: null }],
-          candidates: [{ model: 'claude-sonnet-4', name: 'Claude Sonnet 4', harness: 'claude_code' }],
+          entries: [{ id: 'e1', model: 'claude-sonnet-4', ...claudeRoute, block: null }],
+          candidates: [
+            { model: 'claude-sonnet-4', name: 'Claude Sonnet 4', harness: 'claude_code', provider: 'claude' },
+          ],
           cloudModels: { e1: 'ready' },
         },
         error: null,
@@ -1074,12 +1093,12 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       cloudReady: true,
       readyDeviceIds: [],
       entries: [
-        { id: 'e1', model: 'claude-opus-4-5', harness: 'claude_code', block: null },
-        { id: 'e2', model: 'gpt-5-codex', harness: 'codex', block: null },
+        { id: 'e1', model: 'claude-opus-4-5', ...claudeRoute, block: null },
+        { id: 'e2', model: 'gpt-5-codex', ...codexRoute, block: null },
       ],
       candidates: [
-        { model: 'claude-opus-4-5', name: 'Claude Opus 4.5', harness: 'claude_code' },
-        { model: 'gpt-5-codex', name: 'GPT-5 Codex', harness: 'codex' },
+        { model: 'claude-opus-4-5', name: 'Claude Opus 4.5', harness: 'claude_code', provider: 'claude' },
+        { model: 'gpt-5-codex', name: 'GPT-5 Codex', harness: 'codex', provider: 'codex' },
       ],
       cloudModels: { e1: 'ready', e2: 'ready' },
     }
@@ -1100,7 +1119,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
         ...baseOrder,
         candidates: [
           ...baseOrder.candidates,
-          { model: 'local-only-model', name: 'Local Only', harness: 'codex' },
+          { model: 'local-only-model', name: 'Local Only', harness: 'codex', provider: 'codex' },
         ],
       },
       error: null,

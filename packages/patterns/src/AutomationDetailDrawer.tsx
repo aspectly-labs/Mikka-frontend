@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Account, type Bot, type Environment, type Schedule } from '@mikka/client'
 import { Button, Input, Modal, Textarea } from '@mikka/ui'
 import { Check, Clock3, Pause, Pin, Play, RefreshCw, Trash2 } from 'lucide-react'
 import { Notice } from './controls'
+import { HarnessLabel } from './ProviderMark'
 import { AutomationStatusBadge, OccurrenceStatusBadge } from './PlanningBadges'
 import {
   buildAutomationUpdateDefinition,
@@ -172,19 +173,18 @@ function AutomationScheduleInfo(p: { item: Schedule; bots: Bot[]; environments: 
   const envName = item.definition.environmentId
     ? (environments.find((e) => e.id === item.definition.environmentId)?.name ?? t('Selected environment'))
     : t('Default environment', { ns: 'threads' })
-  const agentLabel =
-    taskDef?.agent === 'codex' ? 'Codex' : taskDef?.agent === 'claude_code' ? 'Claude Code' : null
+  const agent = taskDef?.agent
   const nextRun =
     item.status === 'active' && item.next_at ? formatShortTimestamp(item.next_at) : t('Not scheduled')
-  const entries: [string, string | null][] = [
+  const entries: [string, ReactNode][] = [
     [t('Time zone', { ns: 'personal' }), item.definition.timezone],
     [t('Next run'), nextRun],
     [t('Bot'), botName],
-    [t('Execution agent', { ns: 'threads' }), agentLabel],
+    [t('Execution agent', { ns: 'threads' }), agent && <HarnessLabel harness={agent} />],
     [t('Environment', { ns: 'shell' }), taskDef?.kind === 'dispatch_task' ? envName : null],
     [t('Run mode'), item.definition.eachRun ? t(EACH_RUN_KEYS[item.definition.eachRun]) : null],
   ]
-  const rows = entries.filter((r): r is [string, string] => r[1] !== null)
+  const rows = entries.filter(([, value]) => value != null)
   return (
     <div
       data-slot="automation-schedule-info"

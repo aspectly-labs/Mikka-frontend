@@ -3,7 +3,7 @@ import { authenticateDesktop, desktop, desktopUser, desktopLoginTarget, type Pro
 import { ApiError, isUpgradeRequired } from './error'
 import { selectedWebServer, webTransport } from './servers'
 import * as work from './thread'
-import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
+import { type Account, type Chat, type ThreadModel, type ThreadStart, workspaceResult } from './contracts'
 import { bot, chatPage, chatPoll, commands, environments, modelMenu, modelOrder, switcher } from './contracts'
 import { mutateRpc, request, rest, rpc } from './transport'
 
@@ -34,22 +34,24 @@ export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatP
 
 // A start request can identify a model, but cannot select a particular credential.
 export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?: string[]) {
-  const choices = new Map<string, { id: string; label: string; efforts: string[]; defaultEffort?: string }>()
+  const choices = new Map<string, ThreadModel>()
   for (const candidate of order.candidates) {
-    const { model, harness, capabilities } = candidate
+    const { model, harness, provider, capabilities } = candidate
     if (choices.has(model) && harness !== order.preferredHarness) continue
     if (deviceHarnesses && !deviceHarnesses.includes(harness)) continue
-    const entries = order.entries.filter((entry) => entry.model === model && entry.harness === harness)
-    if (entries.length && entries.every((entry) => entry.block)) continue
-    if (
-      !deviceHarnesses &&
-      (!order.cloudReady || !entries.some((entry) => !entry.block && order.cloudModels[entry.id] === 'ready'))
+    const entries = order.entries.filter(
+      (e) => e.model === model && e.harness === harness && e.provider === provider,
     )
-      continue
+    const ready = entries.filter((entry) => !entry.block)
+    if (entries.length && !ready.length) continue
+    const cloud = order.cloudReady && ready.some((entry) => order.cloudModels[entry.id] === 'ready')
+    if (!deviceHarnesses && !cloud) continue
     const efforts = capabilities?.efforts ?? []
     choices.set(model, {
       id: model,
       label: candidate.name,
+      harness,
+      provider,
       efforts,
       defaultEffort: efforts.includes(order.defaultEffort)
         ? order.defaultEffort

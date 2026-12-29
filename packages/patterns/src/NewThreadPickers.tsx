@@ -6,6 +6,7 @@ import { ChevronDown, Cloud, Folder, Monitor, Terminal } from 'lucide-react'
 import type { Draft } from './Composer'
 import { Notice, type OpenView } from './controls'
 import { ModelPicker } from './ModelPicker'
+import { AgentBrandMark, harnessBrand, providerBrand } from './ProviderMark'
 
 export type StartProps = {
   scope: string
@@ -103,7 +104,10 @@ function ModelChoices({ selection, models, model }: ModelProps) {
       <ModelPicker
         value={draft.model?.id ?? 'default'}
         label={draft.model ? (model?.label ?? t('Model unavailable')) : t('Default model')}
-        items={[{ id: 'default', label: t('Default model') }, ...models]}
+        items={[
+          { id: 'default', label: t('Default model') },
+          ...models.map(({ id, label, provider }) => ({ id, label, brand: providerBrand(provider) })),
+        ]}
         disabled={locked || (!models.length && !draft.model)}
         change={(id) => change({ model: id === 'default' ? undefined : { id } })}
       />
@@ -151,8 +155,12 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
       installed.includes(a.harness),
   )
   const agents = [
-    { id: 'default', label: t('Device default agent') },
-    ...available.map(({ id, name }) => ({ id, label: name })),
+    { id: 'default', label: t('Device default agent'), icon: <Terminal aria-hidden="true" /> },
+    ...available.map(({ id, name, harness }) => ({
+      id,
+      label: name,
+      icon: <AgentBrandMark brand={harnessBrand(harness)} />,
+    })),
   ]
   const agent = agents.find((a) => a.id === (draft.agentId ?? 'default'))
   const harnesses = available.filter((a) => !draft.agentId || a.id === draft.agentId).map((a) => a.harness)
@@ -194,7 +202,6 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
             items={agents}
             change={(id) => change({ model: undefined, agentId: id === 'default' ? undefined : id })}
           >
-            <Terminal />
             <span className="truncate">{agent?.label ?? t('Agent unavailable')}</span>
             <ChevronDown />
           </Picker>

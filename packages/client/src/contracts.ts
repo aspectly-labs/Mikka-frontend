@@ -127,10 +127,18 @@ export type Command = z.infer<typeof commands>['commands'][number]
 const option = z.object({
   id: z.string().check(z.minLength(1)),
   name: z.string(),
+  modelId: z.string(),
+  provider: z.string(),
   entryId: z.optional(z.string()),
   available: z.optional(z.boolean()),
   unavailable: z.optional(z.object({ reason: z.string() })),
-  route: z.optional(z.object({ label: z.optional(z.string()) })),
+  route: z.optional(
+    z.object({
+      source: z.enum(['credits', 'subscription', 'byok']),
+      label: z.optional(z.string()),
+      service: z.optional(z.string()),
+    }),
+  ),
 })
 export const modelMenu = z.object({
   current: z.union([
@@ -155,6 +163,12 @@ export const modelOrder = z.object({
       id: z.string(),
       model: z.string(),
       harness: z.string(),
+      provider: z.string(),
+      // A stored routing row names a subscription or API key. Credits are menu-only.
+      source: z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('subscription'), connectionId: z.string() }),
+        z.object({ kind: z.literal('api_key') }),
+      ]),
       block: z.nullable(z.object({ reason: z.string() })),
     }),
   ),
@@ -163,6 +177,7 @@ export const modelOrder = z.object({
       model: z.string(),
       name: z.string(),
       harness: z.string(),
+      provider: z.string(),
       capabilities: z.optional(
         z.object({ efforts: z.array(z.string()), defaultEffort: z.optional(z.string()) }),
       ),
@@ -172,4 +187,12 @@ export const modelOrder = z.object({
   readyDeviceIds: z.array(z.string()),
 })
 export type Models = z.infer<typeof modelMenu>
+export type ThreadModel = {
+  id: string
+  label: string
+  harness: string
+  provider: string
+  efforts: string[]
+  defaultEffort?: string
+}
 export const envelope = z.object({ version: z.literal(1), ok: z.literal(true), result: z.unknown() })

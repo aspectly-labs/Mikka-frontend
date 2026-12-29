@@ -12,6 +12,7 @@ import {
 import { Button, Modal, SegmentedControl, Textarea } from '@mikka/ui'
 import { Camera, FileText, GitBranch, RefreshCw } from 'lucide-react'
 import { Icon, Notice, useIntentKey } from './controls'
+import { AgentBrandMark } from './ProviderMark'
 import { formatShortTimestamp } from './schedule'
 
 const pt = i18n.getFixedT(null, 'planning')
@@ -96,17 +97,20 @@ function SectionHeader({ icon, title, right }: { icon: ReactNode; title: string;
 function SnapshotDetails({ snapshot }: { snapshot: EnvironmentSnapshotView }) {
   const log = snapshot.logTail.trim()
   const items = [
-    [pt('Runtime template'), snapshot.templateKind === 'claude' ? 'Claude' : 'Codex'],
+    [pt('Runtime template'), snapshot.templateKind === 'claude' ? 'Claude' : 'Codex', snapshot.templateKind],
     [pt('Snapshot version'), 'v' + snapshot.revision],
     [pt('Expires'), formatSnapshotTimestamp(snapshot.expiresAt)],
   ] as const
   return (
     <>
       <dl className="grid grid-cols-3 gap-2 text-xs">
-        {items.map(([label, val]) => (
+        {items.map(([label, val, brand]) => (
           <div key={label} className="flex flex-col gap-0.5">
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="font-medium tabular-nums text-foreground">{val}</dd>
+            <dd className="inline-flex items-center gap-1.5 font-medium tabular-nums text-foreground">
+              {brand && <AgentBrandMark brand={brand} />}
+              {val}
+            </dd>
           </div>
         ))}
       </dl>
@@ -190,7 +194,7 @@ function EnvironmentSnapshotSection({ scope, workspaceId, environmentId }: Secti
             setRebuilt(null)
             rebuild.reset()
           }}
-          options={SNAPSHOT_TEMPLATE_OPTIONS}
+          options={SNAPSHOT_TEMPLATE_OPTIONS.map((o) => ({ ...o, icon: <AgentBrandMark brand={o.value} /> }))}
         />
       </div>
       <Notice error={query.error} retry={refetch} />

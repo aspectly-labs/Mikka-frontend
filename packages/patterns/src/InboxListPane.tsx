@@ -15,6 +15,7 @@ import {
   resolveInboxAttentionKind,
   type InboxAttentionFilter,
 } from './FactoryProjection'
+import { AgentBrandMark, serviceNames } from './ProviderMark'
 import { InboxKindGlyph } from './InboxDetailViews'
 
 export type MasterTab = 'open' | 'done'
@@ -283,7 +284,10 @@ export function InboxSuggestions({ scope }: { scope: string }) {
         {!list.error &&
           list.data?.groups.map((g) => (
             <section key={g.source} className="flex flex-col gap-2">
-              <h2 className="text-muted-foreground">{g.source}</h2>
+              <h2 className="flex items-center gap-2 text-muted-foreground">
+                <AgentBrandMark brand={g.source} />
+                {serviceNames[g.source]}
+              </h2>
               {g.items.map((i) => (
                 <p key={i.id} className="border-t py-3 wrap-anywhere">
                   {i.url && i.url.startsWith('https://') ? (

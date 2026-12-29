@@ -6,7 +6,7 @@ import { Link } from '@tanstack/react-router'
 import { api, type Chat, type Message } from '@mikka/client'
 import { CodeBlock } from './CodeBlock'
 import { MessageActions } from './MessageActions'
-import { AgentBrandMark } from './ProviderMark'
+import { AgentBrandMark, type ProviderBrand } from './ProviderMark'
 import { ThinkingState, type ThinkingPhase, type ThinkingStep } from './ThinkingLoader'
 import { normalizeToolCalls, ToolCallGroup, type ToolCallItem } from './ToolCallCard'
 
@@ -156,6 +156,7 @@ type MessageProps = {
   sources?: Chat['sources']
   item: MessageItem
   name: string
+  brand?: ProviderBrand
   onRetry?: () => void
   retryDisabled?: boolean
   linkUrl?: string
@@ -165,6 +166,7 @@ type MessageProps = {
 export function MessageRenderer({
   item,
   name,
+  brand = 'mikka',
   sources,
   onRetry,
   retryDisabled,
@@ -214,7 +216,7 @@ export function MessageRenderer({
   return (
     <article data-slot="message-turn" className="message-turn min-w-0">
       <div className="mb-3 flex items-center gap-2 font-semibold">
-        <AgentBrandMark name={name} />
+        <AgentBrandMark brand={brand} size="md" />
         {name}
       </div>
       {item.thinking && (

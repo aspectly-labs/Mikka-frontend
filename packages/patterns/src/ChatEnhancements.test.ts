@@ -99,7 +99,7 @@ import {
 } from './DecisionCard'
 import { MessageActions } from './MessageActions'
 import { MessageRenderer } from './MessageRenderer'
-import { AgentBrandMark, resolveProviderBrand } from './ProviderMark'
+import { AgentBrandMark, harnessBrand, modelBrand } from './ProviderMark'
 import { formatThinkingDuration, ThinkingLoader, ThinkingState } from './ThinkingLoader'
 import {
   computeGroupDurationMs,
@@ -619,36 +619,85 @@ describe('CodeBlock & MessageActions', () => {
     expect(findAll(noExtFilenameTree, (el) => el.props?.className === 'code-tok')).toHaveLength(0)
   })
 
-  it('renders provider brand SVGs for Codex, Claude, and Gemini and reserves Mikka Logo for bots', () => {
-    expect(resolveProviderBrand('Codex')).toBe('openai')
-    expect(resolveProviderBrand('OpenAI GPT-5')).toBe('openai')
-    expect(resolveProviderBrand('Claude Code')).toBe('claude')
-    expect(resolveProviderBrand('Anthropic')).toBe('claude')
-    expect(resolveProviderBrand('Gemini 2.5 Pro')).toBe('gemini')
-    expect(resolveProviderBrand('Google')).toBe('gemini')
-    expect(resolveProviderBrand('Mikka')).toBe('mikka')
-    expect(resolveProviderBrand('Foreman')).toBe('mikka')
-
-    for (const [speaker, expected] of [
-      ['Codex', 'openai'],
-      ['Claude Code', 'claude'],
-      ['Gemini', 'gemini'],
+  it('takes the speaker mark only from the explicit harness, even if the display name disagrees', () => {
+    const item = { from: 'coordinator' as const, text: 'Done.', tools: [] }
+    for (const [harness, name, expected] of [
+      ['codex', 'Claude Code', 'codex'],
+      ['claude_code', 'GPT-5', 'claude_code'],
+      ['cursor', 'Codex PRs', 'cursor'],
+      ['custom-codex', 'Gemini 2.5 Pro', 'neutral'],
+      ['__proto__', 'Cursor', 'neutral'],
     ] as const) {
-      const rendered = renderRoot(() =>
-        MessageRenderer({
-          name: speaker,
-          item: { from: 'coordinator', text: 'Done.', tools: [] },
-        }),
-      )
+      const rendered = renderRoot(() => MessageRenderer({ name, brand: harnessBrand(harness), item }))
       const marks = findAll(rendered, (el) => el.props?.['data-slot'] === 'provider-mark')
       expect(marks).toHaveLength(1)
       expect(marks[0].props?.['data-provider']).toBe(expected)
+      expect(marks[0].props?.['aria-hidden']).toBe('true')
       expect(findAll(rendered, (el) => el.props?.['data-slot'] === 'logo')).toHaveLength(0)
     }
+    for (const name of ['Foreman', 'Claude Code', 'Codex', 'Anthropic', 'OpenAI GPT-5', 'Google', 'Gemini']) {
+      const bot = renderRoot(() => MessageRenderer({ name, item }))
+      expect(findAll(bot, (el) => el.props?.['data-slot'] === 'logo')).toHaveLength(1)
+      expect(findAll(bot, (el) => el.props?.['data-slot'] === 'provider-mark')).toHaveLength(0)
+    }
+  })
 
-    const mikkaMark = renderRoot(() => AgentBrandMark({ name: 'Foreman' }))
-    expect(findAll(mikkaMark, (el) => el.props?.['data-slot'] === 'logo')).toHaveLength(1)
-    expect(findAll(mikkaMark, (el) => el.props?.['data-slot'] === 'provider-mark')).toHaveLength(0)
+  it('distinguishes the model vendor, service and harness without matching names or custom IDs', () => {
+    const modelId = 'google/gemini-2.5-pro'
+    expect(modelBrand({ provider: 'mikka', modelId })).toBe('gemini')
+    expect(modelBrand({ provider: 'mikka', modelId: 'moonshotai/kimi-k2' })).toBe('kimi')
+    expect(modelBrand({ provider: 'mikka', modelId: 'openai/gpt-5' })).toBe('openai')
+    expect(modelBrand({ provider: 'mikka', modelId: 'my-openai/gpt-5' })).toBe('neutral')
+    expect(modelBrand({ provider: 'custom', modelId })).toBe('neutral')
+    expect(modelBrand({ provider: 'custom', modelId: 'claude_code' })).toBe('neutral')
+    expect(modelBrand({ provider: 'custom-codex', modelId: 'openai/gpt-5' })).toBe('neutral')
+    expect(modelBrand({ provider: 'constructor', modelId })).toBe('neutral')
+    expect(modelBrand({ provider: 'anthropic', modelId: 'claude-opus-4' })).toBe('anthropic')
+    expect(
+      modelBrand({
+        provider: 'claude',
+        modelId: 'claude-opus-4',
+        route: { source: 'subscription', service: 'claude' },
+      }),
+    ).toBe('claude')
+    expect(
+      modelBrand({
+        provider: 'codex',
+        modelId: 'gpt-5',
+        route: { source: 'subscription', service: 'codex' },
+      }),
+    ).toBe('codex')
+    expect(modelBrand({ provider: 'deepseek', modelId })).toBe('deepseek')
+  })
+
+  it('uses distinct, local, decorative SVG artwork for every supported brand', () => {
+    const files = new Set<string>()
+    for (const brand of [
+      'codex',
+      'claude_code',
+      'claude',
+      'anthropic',
+      'cursor',
+      'openai',
+      'gemini',
+      'google',
+      'deepseek',
+      'kimi',
+      'github',
+      'slack',
+      'linear',
+      'notion',
+      'gmail',
+    ] as const) {
+      const tree = renderRoot(() => AgentBrandMark({ brand }))
+      const images = findAll(tree, (el) => el.type === 'img')
+      expect(images).toHaveLength(1)
+      const props = images[0].props
+      expect(props?.alt).toBe('')
+      expect(props?.src).toMatch(/\/marks\/[a-z_-]+\.svg/)
+      files.add(String(props?.src))
+    }
+    expect(files.size).toBe(15)
   })
 })
 

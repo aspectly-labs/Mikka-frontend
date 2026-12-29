@@ -9,17 +9,17 @@ import {
   type SlackConnection,
 } from '@mikka/client'
 import { Button, DropdownMenu } from '@mikka/ui'
-import { Check, ExternalLink, GitBranch, Layers, MessageSquare, MoreHorizontal, Plus } from 'lucide-react'
+import { Check, ExternalLink, MoreHorizontal, Plus } from 'lucide-react'
 import { Notice } from '../controls'
+import { AgentBrandMark, serviceNames } from '../ProviderMark'
 import type { SettingsT, Tone } from './shared'
 
 export type Mut<T> = { isPending: boolean; mutate: (arg: T) => void }
 export type Handoff = Mut<'github' | 'slack'> | undefined
 
 export function IntegrationCard(props: {
-  icon: ReactNode
+  brand: 'github' | 'linear' | 'slack'
   tileTone: Tone
-  title: string
   statusTone: Tone
   statusLabel: string
   description: string
@@ -42,11 +42,11 @@ export function IntegrationCard(props: {
           data-tone={props.tileTone}
           className="integration-logo"
         >
-          {props.icon}
+          <AgentBrandMark brand={props.brand} size="md" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex min-w-0 items-center gap-1.5">
-            <h3 className="truncate text-sm font-medium text-foreground">{props.title}</h3>
+            <h3 className="truncate text-sm font-medium text-foreground">{serviceNames[props.brand]}</h3>
             {props.statusTone === 'attention' && (
               <span className="shrink-0 text-xs text-status-attention">{props.statusLabel}</span>
             )}
@@ -103,9 +103,8 @@ export function GitHubIntentCard(props: { token: string; email: string; handoff:
           : t('Link expired')
   return (
     <IntegrationCard
-      icon={<GitBranch />}
+      brand="github"
       tileTone="working"
-      title="GitHub"
       statusTone={intent?.state === 'waiting' ? 'attention' : 'neutral'}
       statusLabel={statusLabel}
       description={t('Sync repositories, branches, and pull requests')}
@@ -270,9 +269,8 @@ export function renderGitHubCard(
 
   return (
     <IntegrationCard
-      icon={<GitBranch />}
+      brand="github"
       tileTone={status.tileTone}
-      title="GitHub"
       statusTone={status.statusTone}
       statusLabel={status.statusLabel}
       description={t('Sync repositories, branches, and pull requests')}
@@ -340,9 +338,8 @@ export function renderSlackCard(
 
   return (
     <IntegrationCard
-      icon={<MessageSquare />}
+      brand="slack"
       tileTone={status.tileTone}
-      title="Slack"
       statusTone={status.statusTone}
       statusLabel={status.statusLabel}
       description={t('Receive alerts and start threads from channels')}
@@ -397,9 +394,8 @@ export function renderLinearCard(
 
   return (
     <IntegrationCard
-      icon={<Layers />}
+      brand="linear"
       tileTone={connected ? 'success' : ln?.enabled ? 'working' : 'neutral'}
-      title="Linear"
       statusTone={statusTone}
       statusLabel={statusLabel}
       description={t('Sync issues and status updates via OAuth')}

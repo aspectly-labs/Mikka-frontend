@@ -1,6 +1,6 @@
-import { expect, test, type Page, type Request } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { createWave2FixtureState } from './fixtures'
+import { claudeRoute, createWave2FixtureState, deepSeekModel } from './fixtures'
 
 const WEB_URL = process.env.E2E_WEB_URL ?? process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182'
 test.use({ baseURL: WEB_URL })
@@ -17,6 +17,19 @@ const id = '00000000-0000-4000-8000-000000000004'
 const directoryId = '00000000-0000-4000-8000-000000000005'
 const zone = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+async function expectBrand(scope: Locator, brand: string) {
+  const mark = scope.locator('img[data-provider="' + brand + '"]')
+  await expect(mark).toBeVisible()
+  const attributes = await mark.evaluate(async (image: HTMLImageElement) => {
+    await image.decode()
+    return {
+      alt: image.getAttribute('alt'),
+      hidden: image.getAttribute('aria-hidden'),
+      origin: new URL(image.currentSrc).origin,
+    }
+  })
+  expect(attributes).toEqual({ alt: '', hidden: 'true', origin: new URL(WEB_URL).origin })
+}
 async function accessible(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
   expect(violations.map((v) => [v.id, v.nodes.map((n) => [n.html, n.failureSummary])])).toEqual([])
@@ -26,6 +39,17 @@ async function accessible(page: Page) {
 }
 test.describe('English sign-in', () => {
   test.use({ locale: 'en-US', viewport: { width: 390, height: 844 } })
+
+  test('brand marks leave sign-in controls named once on mobile', async ({ page }) => {
+    await mockWorkspace(page, false)
+    await page.route('**/mikka/api/desktop/config', (route) =>
+      route.fulfill({ json: { emailEnabled: true, githubEnabled: true, googleEnabled: true } }),
+    )
+    await page.goto('/sign-in')
+    await expectBrand(button(page, 'Sign in with GitHub'), 'github')
+    await expectBrand(button(page, 'Sign in with Google'), 'google')
+    await accessible(page)
+  })
 
   test('language updates in place, survives reload and follows the system again', async ({ page }) => {
     await mockWorkspace(page, false)
@@ -170,6 +194,7 @@ async function mockWorkspace(
     withExtraBot?: boolean
     linearEnabled?: boolean
     threadStatus?: string
+    threadIdentity?: { harness: string; agentName: string }
     factoryFlow?: object
     chunks?: object[]
   },
@@ -317,13 +342,14 @@ async function mockWorkspace(
         defaultEffort: 'medium',
         ...order,
         readyDeviceIds: [directoryId],
-        entries: [{ id: 'cloud', model: 'cloud-model', harness: 'claude_code', block: null }],
+        entries: [{ id: 'cloud', model: 'cloud-model', ...claudeRoute, block: null }],
         cloudModels: { cloud: 'ready' },
         candidates: [
-          { model: 'cloud-model', name: '云端模型', harness: 'claude_code' },
+          { model: 'cloud-model', name: '云端模型', ...claudeRoute },
           {
             model: 'local-model',
             name: '本地模型',
+            provider: 'codex',
             harness: 'codex',
             capabilities: { efforts: ['medium', 'high'] },
           },
@@ -350,7 +376,7 @@ async function mockWorkspace(
         commands: [{ name: 'help', description: '帮助', _meta: { source: 'test' } }],
       },
       'execution-settings.getBotModelMenu': {
-        current: { id: 'fixture', name: 'DeepSeek V4.1 Flash' },
+        current: deepSeekModel,
         groups: [],
       },
       'task-runs.listConversations': {
@@ -384,7 +410,7 @@ async function mockWorkspace(
           factoryFlow: options?.factoryFlow,
           latestRunId: continuation?.id ?? directoryId,
           continuation,
-          detail: { name: '校对文档' },
+          detail: { name: '校对文档', ...options?.threadIdentity },
           ownedByCurrentUser: true,
           status: options?.threadStatus ?? 'succeeded',
           stopping: false,
@@ -1859,12 +1885,117 @@ test('overflow holds only hidden tabs and keeps the selected tab visible after r
   await accessible(page)
 })
 
+test('brand marks identify integrations in light and dark mode', async ({ page }) => {
+  await mockWorkspace(page, true, undefined, { linearEnabled: true })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/settings?section=integrations')
+  await page.locator('[data-slot="integrations-directory"]').waitFor()
+  const cards = page.locator('[data-slot="integration-card"]')
+  await Promise.all(
+    ['GitHub', 'Linear', 'Slack'].map((name) => {
+      const heading = page.getByRole('heading', { name, exact: true })
+      return expectBrand(cards.filter({ has: heading }), name.toLowerCase())
+    }),
+  )
+  const github = cards.locator('[data-provider="github"]')
+  await expect(github).toHaveCSS('filter', 'none')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(github).toHaveCSS('filter', 'invert(1)')
+  await expect(cards.locator('[data-provider="slack"]')).toHaveCSS('filter', 'none')
+  await accessible(page)
+})
+
+test('brand marks distinguish execution agent, API key and actual cloud availability', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'model-order.getModelOrder') return route.fallback()
+    const key = { provider: 'deepseek', model: 'deepseek-v4', harness: 'claude_code' }
+    const result = {
+      preferredHarness: 'claude_code',
+      defaultEffort: 'medium',
+      location: 'cloud',
+      cloudReady: false,
+      readyDeviceIds: [directoryId],
+      entries: [{ ...key, id: 'key', source: { kind: 'api_key', keyId: 'key-1' }, block: null }],
+      candidates: [{ ...key, name: 'DeepSeek' }],
+      cloudModels: { key: 'ready' },
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/settings?section=models')
+  await page.locator('[data-slot="subscription-providers-grid"]').waitFor()
+  const providers = page.locator('[data-slot="subscription-provider-card"]')
+  const group = page.locator('[data-slot="provider-model-card"]')
+  await group.scrollIntoViewIfNeeded()
+  await Promise.all([
+    expectBrand(providers, 'claude'),
+    expectBrand(providers, 'codex'),
+    expectBrand(group, 'claude_code'),
+    expectBrand(group, 'deepseek'),
+  ])
+  await expect(group).toContainText('API 密钥')
+  await expect(group).toContainText('本地设备')
+  await expect(group).not.toContainText(/已连个人订阅|云端可用|云端额度路由/)
+})
+
+test('brand marks follow the reported thread harness even when the agent name differs', async ({ page }) => {
+  await mockWorkspace(page, true, undefined, {
+    threadIdentity: { harness: 'claude_code', agentName: 'Codex reviewer' },
+    chunks: [
+      { at: { $mikka: 'date', value: '2026-12-25T15:00:05.000Z' }, chunk: { type: 'text', text: 'Done' } },
+    ],
+  })
+  await page.goto('/?view=thread%3A' + id)
+  await page.locator('[data-slot="thread-screen"]').waitFor()
+  const turn = page.locator('[data-slot="message-turn"]').filter({ hasText: 'Done' })
+  await expect(turn).toContainText('Codex reviewer')
+  await expectBrand(turn, 'claude_code')
+})
+
+test('brand marks follow model routes and preserve keyboard typeahead', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'execution-settings.getBotModelMenu')
+      return route.fallback()
+    const current = { id: 'custom', name: 'Claude sandbox', modelId: 'openai/gpt-5', provider: 'custom' }
+    const personal = {
+      id: 'personal',
+      name: 'Personal',
+      modelId: 'gpt-5',
+      provider: 'codex',
+      route: { source: 'subscription', service: 'codex', label: 'Studio' },
+    }
+    const result = { current, groups: [{ options: [current, personal, deepSeekModel] }] }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.goto('/?view=bot%3A' + bot.id)
+  await page.locator('[data-slot="composer"]').waitFor()
+  const picker = page.getByRole('combobox', { name: '选择模型' })
+  await expect(picker).toHaveText('Claude sandbox')
+  await expect(picker.locator('[data-provider="neutral"]')).toBeVisible()
+  await picker.press('Enter')
+  const personal = page.getByRole('option', { name: 'Personal · Studio', exact: true })
+  await expectBrand(personal, 'codex')
+  await expectBrand(page.getByRole('option', { name: deepSeekModel.name, exact: true }), 'deepseek')
+  await page.keyboard.press('p')
+  await expect(personal).toHaveAttribute('data-highlighted', '')
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeFocused()
+})
+
 test('Bot model menu accepts an unselected model and saves the chosen route', async ({ page }) => {
   const { promise: ticketReady, resolve: connect } = deferred()
   const { promise: refresh, resolve: release } = deferred()
   await mockWorkspace(page, true, undefined, { chatEnabled: false, ticketReady })
   const empty = { id: '', kind: 'none', provider: '', modelId: '', chosen: false, available: false }
-  const model = { id: 'model', name: 'Test model', entryId: 'route-test', route: { label: 'Test account' } }
+  const model = {
+    id: 'model',
+    name: 'Test model',
+    modelId: 'gpt-5',
+    provider: 'codex',
+    entryId: 'route-test',
+    route: { source: 'subscription', service: 'codex', label: 'Test account' },
+  }
   const reads: Request[] = []
   await page.route('**/mikka/api/rpc', async (route) => {
     const request = route.request()

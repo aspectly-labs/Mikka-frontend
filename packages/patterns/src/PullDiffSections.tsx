@@ -7,6 +7,7 @@ import type * as C from '@mikka/client'
 import { Disclosure } from '@mikka/ui'
 import { ExternalLink, FileDiff, ShieldCheck } from 'lucide-react'
 import { Notice } from './controls'
+import { AgentBrandMark } from './ProviderMark'
 import { changedFilesToDiffFiles, parseUnifiedDiff } from './diffParsing'
 import type { DiffHunk, ParsedDiffFile } from './DiffViewer'
 import { DiffViewSection } from './InspectorDiffTab'
@@ -398,6 +399,7 @@ export function PullDiffSection(p: {
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
           >
+            <AgentBrandMark brand="github" />
             <span>{t('View full diff on GitHub')}</span>
             <ExternalLink aria-hidden="true" />
           </a>

@@ -27,6 +27,7 @@ export type WorkerRunStep = {
   role: WorkerRunRole | null
   title: string
   agentName: string | null
+  harnessId: string | null
   harness: string | null
   model: string | null
   status: string
@@ -272,6 +273,7 @@ export function projectWorkerRuns(activity: FactoryActivityData | null | undefin
           agent?.title?.trim() ||
           (role ? workerRoleLabel(role) : factoryStageLabel(attempt.stage)),
         agentName: agent?.name?.trim() || null,
+        harnessId: agent?.harness ?? null,
         harness: formatHarness(agent?.harness),
         model: agent?.model?.trim() || null,
         status,
