@@ -88,7 +88,6 @@ function DecisionOptionRow({
         variant="ghost"
         disabled={disabled}
         aria-pressed={selected}
-        aria-label={option.label}
         aria-keyshortcuts={hasKeycap ? String(index + 1) : undefined}
         onKeyDown={(event) => {
           if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()

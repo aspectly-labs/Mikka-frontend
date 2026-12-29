@@ -2383,6 +2383,12 @@ test('Thread decision shortcuts preview a choice without sending and custom repl
   page,
 }) => {
   const { pendingQuestion } = await mockWave3Workspace(page, { initialFlowMode: 'question' })
+  Object.assign(pendingQuestion.options[1], {
+    description: '适合窄屏阅读',
+    recommended: true,
+    pros: ['保留完整上下文'],
+    cons: ['需要滚动'],
+  })
   const posts: { key: string; text: string }[] = []
   await page.route('**/mikka/api/factory/questions/' + pendingQuestion.questionId, (route) => {
     const request = route.request()
@@ -2399,7 +2405,9 @@ test('Thread decision shortcuts preview a choice without sending and custom repl
   await expect(card).toBeVisible()
   await card.locator('[data-slot="decision-option"] button').first().focus()
   await page.keyboard.press('2')
-  await expect(card.getByRole('button', { name: '保持统一视图' })).toHaveAttribute('aria-pressed', 'true')
+  const recommended = card.getByRole('button', { name: '保持统一视图' })
+  await expect(recommended).toHaveAttribute('aria-pressed', 'true')
+  await expect(recommended).toHaveAccessibleName(/保持统一视图.*推荐.*适合窄屏阅读.*保留完整上下文.*需要滚动/)
   expect(posts).toEqual([])
   await page.keyboard.press('Escape')
   await expect(card).toHaveAttribute('data-collapsed', '')

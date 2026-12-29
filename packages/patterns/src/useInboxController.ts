@@ -201,6 +201,16 @@ function useSelectedInboxContext(scope: string, item: InboxItem | null) {
   })
   const flow = item && !flowQuery.error ? currentInboxFlow(item, flowQuery.data) : null
   const handoff = resolveFactoryHandoff(flow, item)
+  // Only the review control requests approval evidence. Track its binding here
+  // so a late receipt cannot confirm a replacement candidate on the same revision.
+  const approvalQuery = useQuery({
+    queryKey: [scope, 'factoryApproval', item?.factoryTaskId, item?.factoryRevision],
+    queryFn: ({ signal }) => api.factoryApprovalEvidence(item!.factoryTaskId!, signal),
+    enabled: false,
+    retry: false,
+  })
+  const approval =
+    handoff?.kind === 'pr_review' && !handoff.pullUrl && approvalQuery.isSuccess ? approvalQuery.data : null
   const questionsQuery = useQuery({
     queryKey: [scope, 'factoryQuestions', item?.factoryTaskId, item?.factoryRevision],
     queryFn: ({ signal }) => api.factoryPendingQuestions(item!.factoryTaskId!, signal),
@@ -216,13 +226,14 @@ function useSelectedInboxContext(scope: string, item: InboxItem | null) {
     flow,
     threadQuery,
     questionsQuery,
+    approval,
     activeQuestion,
   }
 }
 
 function inboxDecisionKey(
   item: InboxItem | null,
-  question: ReturnType<typeof useSelectedInboxContext>['activeQuestion'],
+  { activeQuestion, approval }: ReturnType<typeof useSelectedInboxContext>,
 ) {
   if (!item) return null
   return JSON.stringify([
@@ -234,7 +245,8 @@ function inboxDecisionKey(
     item.workStatus,
     item.factoryStage,
     item.needsYouKind,
-    question?.reference,
+    activeQuestion?.reference,
+    approval?.binding,
     resolveInboxAttentionKind(item),
     item.actions,
   ])
@@ -258,7 +270,7 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
   const data = useInboxData(scope, workspace, tab, kindFilter, selectedKey, botId)
   const context = useSelectedInboxContext(scope, data.selectedItem)
   const states = useTaskStates(scope, workspace, !!task)
-  const decisionKey = inboxDecisionKey(data.selectedItem, context.activeQuestion)
+  const decisionKey = inboxDecisionKey(data.selectedItem, context)
   const [confirmation, flashConfirmation] = useConfirmationToast(decisionKey)
   const decision = {
     scope,

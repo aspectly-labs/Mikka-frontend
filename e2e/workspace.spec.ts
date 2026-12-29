@@ -2236,10 +2236,12 @@ test('the Bot overview keeps the directory cursor across a chat-only page', asyn
     return route.fulfill({ json: { version: 1, ok: true, result: { items, cursor: null } } })
   })
   await page.goto('/?view=home')
-  await expect(button(page, '加载更多')).toBeVisible()
-  await expect(page.getByText('暂无线程等待回应')).toHaveCount(0)
-  await button(page, '加载更多').click()
-  await button(page, '等待确认的工作').click()
+  const overview = page.getByRole('complementary', { name: '上下文' })
+  const more = overview.getByRole('button', { name: '加载更多', exact: true })
+  await expect(more).toBeVisible()
+  await expect(overview.getByText('暂无线程等待回应')).toHaveCount(0)
+  await more.click()
+  await overview.getByRole('button', { name: '等待确认的工作', exact: true }).click()
   await expect(page.getByText('检查文档内容')).toBeVisible()
 })
 
@@ -6629,6 +6631,7 @@ test.describe('Inbox decisions', () => {
     page,
   }) => {
     const plan = task('09', 'Revalidated plan')
+    plan.actions.push('reply')
     const detail = await setup(page, [plan])
     const keys: string[] = []
     let release: () => void
@@ -6651,6 +6654,12 @@ test.describe('Inbox decisions', () => {
     const approve = detail.getByRole('button', { name: 'Approve plan' })
     await approve.click()
     const alert = detail.getByRole('alert')
+    await expect(alert).toContainText('req_conflict')
+    const note = detail.getByRole('textbox')
+    await note.fill('One more thing')
+    await expect(approve).toHaveCount(0)
+    await note.fill('')
+    await expect(approve).toBeDisabled()
     await expect(alert).toContainText('req_conflict')
     const read = page.waitForRequest(
       (request) => request.method() === 'GET' && request.url().includes(plan.factoryTaskId + '/flow'),
@@ -6886,6 +6895,109 @@ test.describe('Inbox decisions', () => {
     await expect(chip).toHaveCount(0)
     await expect(panel).not.toContainText(document.title)
     await expect(panel.getByRole('button', { name: 'original.md', exact: true })).toBeVisible()
+  })
+
+  test('retrying a failed suggestion refresh repeats that intent and clears its error', async ({ page }) => {
+    await mockWorkspace(page)
+    const posts: string[] = []
+    await page.route('**/mikka/api/suggestions**', (route) => {
+      const request = route.request()
+      if (request.method() === 'GET') return route.fulfill({ json: { groups: [] } })
+      posts.push(request.headers()['idempotency-key'])
+      return posts.length === 1
+        ? route.fulfill({
+            status: 503,
+            headers: { 'X-Request-Id': 'req_suggestions' },
+            json: { error: 'internal' },
+          })
+        : route.fulfill({ status: 204 })
+    })
+    await page.goto('/?view=suggestions')
+    await expect(page.getByText('No suggestions today')).toBeVisible()
+    await button(page, 'Refresh suggestions').click()
+    const error = page.getByRole('alert').filter({ hasText: 'req_suggestions' })
+    await error.getByRole('button', { name: 'Retry' }).click()
+    await expect(error).toHaveCount(0)
+    await expect.poll(() => posts.length).toBe(2)
+    expect(posts[0]).toBeTruthy()
+    expect(posts[1]).toBe(posts[0])
+    await expect(button(page, 'Refresh suggestions')).toBeEnabled()
+  })
+
+  test('a late acceptance cannot confirm a replacement candidate on the same revision', async ({ page }) => {
+    const report = {
+      ...task('24', 'Release evidence'),
+      factoryStage: 'handoff',
+      attentionKind: 'pr_review',
+      needsYouKind: 'pr_review',
+    }
+    let refresh!: () => void
+    const detail = await setup(page, [report], (notify) => {
+      refresh = notify
+    })
+    await mockInboxArtifacts(page)
+    const evidence = approvalEvidence(report)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const writes: string[] = []
+    await page.route('**/mikka/api/factory/tasks/' + report.factoryTaskId + '/approval', async (route) => {
+      const req = route.request()
+      if (req.method() === 'GET')
+        return route.fulfill({
+          json: {
+            ...evidence,
+            manifest: { ...evidence.manifest, candidate: { ...evidence.manifest.candidate, kind: 'report' } },
+          },
+        })
+      const submitted = req.postDataJSON().input.binding
+      writes.push(submitted.candidateId)
+      await gate
+      return route.fulfill({
+        json: {
+          status: 'accepted',
+          acceptanceId: crypto.randomUUID(),
+          binding: { ...submitted, revision: submitted.revision + 1 },
+        },
+      })
+    })
+    await page.goto('/?view=inbox')
+    const accept = detail.getByRole('button', { name: 'Accept', exact: true })
+    const panel = page.locator('[data-slot="inbox-thread-panel"]')
+    await panel.getByRole('button', { name: 'original.md', exact: true }).click()
+    await expect(panel).toContainText('Evidence for original v1')
+    await accept.click()
+    await expect.poll(() => writes.slice()).toEqual([evidence.binding.candidateId])
+    evidence.binding.candidateId = crypto.randomUUID()
+    evidence.manifest.candidateId = evidence.binding.candidateId
+    refresh()
+    await expect(panel.locator('[data-slot="inbox-thread-summary"]')).toBeVisible()
+    // A normal negative assertion can outwait the temporary receipt.
+    const notices: string[] = []
+    await page.exposeFunction('captureConfirmation', (label: string) => notices.push(label))
+    await page.evaluate(() => {
+      const watcher = new MutationObserver(() => {
+        const receipt = document.querySelector('[data-slot="inbox-confirmation"]')
+        if (!receipt) return
+        watcher.disconnect()
+        void (
+          window as unknown as { captureConfirmation: (label: string) => Promise<void> }
+        ).captureConfirmation(receipt.textContent ?? '')
+      })
+      watcher.observe(document.body, { subtree: true, childList: true })
+    })
+    const settled = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/approval'),
+    )
+    const refreshAfterReceipt = page.waitForResponse((r) => r.url().endsWith(report.factoryTaskId + '/flow'))
+    release()
+    await settled
+    await refreshAfterReceipt
+    await expect(accept).toBeEnabled()
+    expect(notices).toEqual([])
+    await expect(detail.locator('[data-slot="inbox-confirmation"]')).toHaveCount(0)
+    expect(writes).toHaveLength(1)
   })
 
   test('a live worker question replies only to that turn and refreshes a replaced target without resending', async ({

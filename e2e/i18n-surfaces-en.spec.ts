@@ -222,7 +222,8 @@ test('Planning, Directory, and Settings L3 surfaces render cleanly in English wi
   await expectNoHanIn(page, '[data-slot="directory"]')
 
   await page.goto('/?view=pulls')
-  await expect(page.getByText('No linked PRs')).toBeVisible()
+  await expect(page.getByRole('searchbox', { name: 'Search pull requests', exact: true })).toBeVisible()
+  await expect(page.getByText('No linked pull requests')).toBeVisible()
   await expectNoHanIn(page, '[data-slot="directory"]')
 
   await page.goto('/?view=settings')

@@ -30,41 +30,37 @@ function WorkerCard({
       : kindLabel + ' · ' + roleLabel
 
   const content = (
-    <>
-      <div className="flex flex-1 flex-col [&>button]:flex-1">
-        <Button
-          variant="row"
-          aria-pressed={selected}
-          aria-label={actionLabel + ' ' + worker.name}
-          onClick={() => onToggle(worker.id)}
-        >
-          <span className="flex h-full w-full min-w-0 flex-col items-start justify-between gap-3 px-1.5 py-3 text-left">
-            <span className="flex w-full min-w-0 flex-col gap-3">
-              <span
-                data-slot="worker-icon-badge"
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted"
-              >
-                <WorkerMark worker={worker} size="lg" preview={worker.enabled} />
-              </span>
-              <span className="flex w-full min-w-0 flex-col gap-1">
-                <span className="truncate text-sm font-semibold text-foreground">{worker.name}</span>
-                <span className="line-clamp-2 whitespace-normal text-xs leading-5 text-muted-foreground">
-                  {description}
-                </span>
-              </span>
-            </span>
-            <span className="flex w-full items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
-              <span className="truncate">{footerTag}</span>
-              {!worker.enabled && (
-                <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                  {t('Disabled', { ns: 'personal' })}
-                </span>
-              )}
+    <Button
+      variant="row"
+      aria-pressed={selected}
+      aria-label={actionLabel + ' ' + worker.name}
+      onClick={() => onToggle(worker.id)}
+    >
+      <span className="flex h-full w-full min-w-0 flex-col items-start justify-between gap-3 px-1.5 py-3 text-left">
+        <span className="flex w-full min-w-0 flex-col gap-3">
+          <span
+            data-slot="worker-icon-badge"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted"
+          >
+            <WorkerMark worker={worker} size="lg" preview={worker.enabled} />
+          </span>
+          <span className="flex w-full min-w-0 flex-col gap-1">
+            <span className="truncate text-sm font-semibold text-foreground">{worker.name}</span>
+            <span className="line-clamp-2 whitespace-normal text-xs leading-5 text-muted-foreground">
+              {description}
             </span>
           </span>
-        </Button>
-      </div>
-    </>
+        </span>
+        <span className="flex w-full items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
+          <span className="truncate">{footerTag}</span>
+          {!worker.enabled && (
+            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+              {t('Disabled', { ns: 'personal' })}
+            </span>
+          )}
+        </span>
+      </span>
+    </Button>
   )
 
   return selected ? (
@@ -72,7 +68,7 @@ function WorkerCard({
       data-slot="worker-card"
       data-worker-id={worker.id}
       data-selected="true"
-      className="relative flex flex-col overflow-hidden rounded-xl border border-status-working bg-card shadow-sm"
+      className="relative grid grid-cols-1 overflow-hidden rounded-xl border border-status-working bg-card shadow-sm"
     >
       {content}
     </article>
@@ -80,7 +76,7 @@ function WorkerCard({
     <article
       data-slot="worker-card"
       data-worker-id={worker.id}
-      className="relative flex flex-col overflow-hidden rounded-xl border bg-card shadow-sm"
+      className="relative grid grid-cols-1 overflow-hidden rounded-xl border bg-card shadow-sm"
     >
       {content}
     </article>

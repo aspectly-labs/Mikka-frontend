@@ -139,7 +139,7 @@ export function InboxActionBar(p: {
             skipPrimary={primary}
             onAction={p.onAction}
           />
-          {hasNote ? (
+          {hasNote && (
             <Button
               type="submit"
               onKeyDown={preventRepeatedEnter}
@@ -148,15 +148,18 @@ export function InboxActionBar(p: {
             >
               {reply.pending ? t('Submitting…') : t('Send', { ns: 'threads' })}
             </Button>
-          ) : p.handoff ? (
-            <FactoryReviewControl
-              decision={p.decision}
-              handoff={p.handoff}
-              compact
-              busy={disabled}
-              onReviewed={p.onReviewed}
-            />
-          ) : primary ? (
+          )}
+          {p.handoff ? (
+            <div hidden={hasNote}>
+              <FactoryReviewControl
+                decision={p.decision}
+                handoff={p.handoff}
+                compact
+                busy={disabled || hasNote}
+                onReviewed={p.onReviewed}
+              />
+            </div>
+          ) : primary && !hasNote ? (
             <Button
               variant="primary"
               onKeyDown={preventRepeatedEnter}

@@ -277,7 +277,10 @@ export function InboxSuggestions({ scope }: { scope: string }) {
             {refresh.isPending ? t('Refreshing…') : t('Refresh suggestions')}
           </Button>
         </div>
-        <Notice error={list.error ?? refresh.error} retry={list.refetch} />
+        <Notice
+          error={list.error ?? refresh.error}
+          retry={list.error ? list.refetch : () => refresh.mutate()}
+        />
         {list.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
         {list.data?.groups.length === 0 && (
           <p className="text-muted-foreground">{t('No suggestions today')}</p>
