@@ -55,7 +55,7 @@ export function FactoryIconRail({ account, ctrl }: { account: Account; ctrl: Wor
       data-slot="factory-rail"
       className="factory-rail flex shrink-0 flex-col items-center justify-between border-r py-2"
     >
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto">
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto">
         <DropdownMenu
           label={t('Switch workspace')}
           title={account.workspace.name}
@@ -80,7 +80,7 @@ export function FactoryIconRail({ account, ctrl }: { account: Account; ctrl: Wor
         {ctrl.list.map((bot) => {
           const envName = ctrl.envs.find((e) => e.id === bot.environmentId)?.name
           const label = envName ? `${bot.name} · ${envName}` : bot.name
-          const monogram = (bot.name.trim()[0] ?? 'B').toUpperCase()
+          const monogram = ([...bot.name.trim()][0] ?? 'B').toUpperCase()
           return (
             <Button
               key={bot.id}
@@ -93,7 +93,7 @@ export function FactoryIconRail({ account, ctrl }: { account: Account; ctrl: Wor
               <span
                 aria-hidden="true"
                 data-slot="factory-avatar"
-                className="flex size-6 items-center justify-center rounded-md border bg-card text-xs font-semibold text-foreground"
+                className="flex size-7 items-center justify-center rounded-md border bg-card text-xs font-semibold text-foreground"
               >
                 {monogram}
               </span>
@@ -104,7 +104,7 @@ export function FactoryIconRail({ account, ctrl }: { account: Account; ctrl: Wor
           <Plus aria-hidden="true" />
         </Icon>
       </div>
-      <div className="flex shrink-0 flex-col items-center gap-1.5 pt-2">
+      <div className="flex w-full shrink-0 flex-col items-center gap-1.5 pt-2">
         <PaletteTrigger ctrl={ctrl} compact />
         <Button
           variant="icon"
@@ -141,7 +141,7 @@ export function FactoryIconRail({ account, ctrl }: { account: Account; ctrl: Wor
         >
           <span
             aria-hidden="true"
-            className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-xs font-medium text-foreground"
+            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-xs font-medium text-foreground"
           >
             {email[0]?.toUpperCase()}
           </span>

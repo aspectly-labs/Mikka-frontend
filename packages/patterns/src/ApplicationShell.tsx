@@ -308,7 +308,8 @@ function WorkspaceScreen({
           open={ctrl.select}
           activeFactory={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryBot}
           bots={ctrl.list}
-          focusSearchSeq={ctrl.runsSearchFocusSeq}
+          focusSearchSeq={active === 'threads' ? ctrl.runsSearchFocusSeq : 0}
+          onSearchFocused={ctrl.clearRunsSearchFocus}
           ready={!ctrl.factoryResolving}
           onClearFactory={ctrl.activeFactoryId === 'all' ? undefined : () => ctrl.setActiveFactoryId('all')}
           onNewRun={ctrl.startThread}

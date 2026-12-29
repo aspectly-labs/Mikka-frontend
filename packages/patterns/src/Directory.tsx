@@ -51,7 +51,6 @@ function DirectoryToolbar({
   filter,
   options,
   activeFactory,
-  focusSearch,
   searchWrapRef,
   countText,
   statusText,
@@ -66,7 +65,6 @@ function DirectoryToolbar({
   filter: string
   options: Record<string, string>
   activeFactory?: Bot
-  focusSearch: boolean
   searchWrapRef: RefObject<HTMLDivElement | null>
   countText: string
   statusText: string
@@ -92,7 +90,11 @@ function DirectoryToolbar({
               <span className="truncate">{activeFactory.name}</span>
             </span>
           )}
-          {activeFactory && onClearFactory && <Button onClick={onClearFactory}>{t('All factories')}</Button>}
+          {activeFactory && onClearFactory && (
+            <Button variant="outline" onClick={onClearFactory}>
+              {t('All factories')}
+            </Button>
+          )}
         </div>
         <Button variant="outline" onClick={onNewRun}>
           <Plus aria-hidden="true" />
@@ -102,7 +104,6 @@ function DirectoryToolbar({
       <div className="flex flex-wrap gap-2">
         <div ref={searchWrapRef} className="flex-1 basis-32">
           <Input
-            autoFocus={focusSearch}
             aria-label={searchLabel}
             placeholder={searchLabel}
             type="search"
@@ -143,6 +144,7 @@ type DirectoryProps = {
   activeFactory?: Bot
   bots?: Bot[]
   focusSearchSeq?: number
+  onSearchFocused?: () => void
   ready?: boolean
   onClearFactory?: () => void
   onNewRun?: () => void
@@ -155,6 +157,7 @@ export function Directory({
   activeFactory,
   bots,
   focusSearchSeq = 0,
+  onSearchFocused,
   ready = true,
   onClearFactory,
   onNewRun,
@@ -171,7 +174,8 @@ export function Directory({
   useEffect(() => {
     if (!focusSearchSeq) return
     searchWrapRef.current?.querySelector('input')?.focus()
-  }, [focusSearchSeq])
+    onSearchFocused?.()
+  }, [focusSearchSeq, onSearchFocused])
 
   const organize = useDirectoryMutation(scope, announce)
   const options: Record<string, string> = pulls
@@ -207,7 +211,6 @@ export function Directory({
           filter={filter}
           options={options}
           activeFactory={activeFactory}
-          focusSearch={focusSearchSeq > 0}
           searchWrapRef={searchWrapRef}
           countText={list.isSuccess ? t('Showing {{count, number}}', { count: visibleRows.length }) : ''}
           statusText={statusText}
@@ -246,7 +249,7 @@ export function Directory({
                 item={item}
                 pulls={pulls}
                 filter={filter}
-                botName={item.botId ? botNames.get(item.botId) : undefined}
+                botName={!activeFactory && item.botId ? botNames.get(item.botId) : undefined}
                 time={time}
                 open={open}
                 organize={organize}

@@ -1,7 +1,7 @@
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
-import type { ThreadRow } from '@mikka/client'
+import type { ThreadRow, UserWorkStatus } from '@mikka/client'
 import { Button, DropdownMenu } from '@mikka/ui'
 import {
   Archive,
@@ -28,13 +28,13 @@ export type OrganizeInput = { directoryId: string; field: 'pinned' | 'archived';
 export type OrganizeState = { error: unknown; isPending: boolean; mutate: (input: OrganizeInput) => void }
 type DirectoryState = ReturnType<typeof useDirectory>['query']
 
-export function Phase({ state }: { state: string }) {
+export function Phase({ state }: { state: UserWorkStatus }) {
   const Symbol =
     state === 'working'
       ? LoaderCircle
       : state === 'waiting'
         ? CirclePause
-        : state === 'needs_you' || state === 'blocked' || state === 'failed'
+        : state === 'needs_you' || state === 'blocked'
           ? CircleAlert
           : state === 'archived'
             ? Archive
@@ -129,7 +129,7 @@ function SectionHeading({
   return (
     <div className="mt-2 flex items-center">
       <h2 className="min-w-0 flex-1">
-        <Button variant="row" onClick={toggle}>
+        <Button variant="row" aria-expanded={open} onClick={toggle}>
           <span className="inline-flex shrink-0 items-center text-muted-foreground">
             {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
           </span>

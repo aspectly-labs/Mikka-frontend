@@ -1,16 +1,8 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import {
-  api,
-  selectedWebServer,
-  serverLink,
-  type Account,
-  type Bot,
-  type Connection,
-  type Detail,
-} from '@mikka/client'
+import { api, serverLink, type Account, type Bot, type Connection, type Detail } from '@mikka/client'
 import type { CommandSettingsSectionId } from './commandRegistry'
 import type { Draft } from './Composer'
 import {
@@ -25,15 +17,15 @@ import {
   applyWorkspaceTabReplace,
   copyUrlToClipboard,
   dispatchDesktopMenuCommand,
-  projectWorkspaceTabs,
+  projectSessionTabs,
   readStorage,
-  resolveDefaultView,
   resolveViewTitle,
   restoreWorkspaceTabs,
   useActiveFactory,
   useSidebarPreference,
   useWorkspaceShortcuts,
   validView,
+  workspaceDestination,
   writeStorage,
 } from './desktopMenuCommands'
 import { useWorkspaceLiveSync } from './liveInvalidation'
@@ -46,22 +38,16 @@ type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 
 
 export const SEED_DRAFT: Draft = { text: '' }
 
-function workspaceDestination(workspaceId: unknown, label: string, current: string) {
-  if (workspaceId === undefined) return
-  // Only the issuing site may resolve a linked workspace. Null blocks ambiguous links.
-  const id = typeof workspaceId === 'string' && !selectedWebServer() ? workspaceId.toLowerCase() : null
-  if (id !== current) return { id, label }
-}
-
 export function useWorkspaceTabs(scope: string, workspace: string) {
   const { t } = useTranslation('shell')
   const [initial] = useState(() => restoreWorkspaceTabs(scope))
   const [storedFactory] = useState(() => readStorage(scope + ':factory'))
+  const [settled, setSettled] = useState(initial.restored)
+  const [landingView, setLandingView] = useState(initial.active)
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
   const bots = useQuery<Bot[]>({ queryKey: [scope, 'bots'], enabled: false })
   const homeBot = bots.error ? undefined : (bots.data?.find((b) => b.coordinator) ?? bots.data?.[0])
-  const homeBotView = homeBot ? 'bot:' + homeBot.id : undefined
   const settings = pathname.endsWith('/settings')
   const app = search.app === 'slack' ? 'Slack' : search.app === 'github' ? 'GitHub' : undefined
   const plugin = search.section === 'plugins' && !!app
@@ -80,34 +66,51 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
           ? workspaceDestination(search.workspace, t('open link'), workspace)
           : undefined
   const navigate = useNavigate()
-  const defaultLand = !initial.restored && !plugin && !settings && !validView(search.view) && !resource
-  const defaultView = resolveDefaultView(storedFactory, bots.data ?? [], bots.isSuccess, homeBot)
-  const rawActive =
-    plugin || settings
-      ? 'settings'
-      : validView(search.view)
-        ? search.view
-        : (resource?.view ?? (defaultLand ? defaultView : initial.active))
+  const explicitView = plugin || settings ? 'settings' : validView(search.view) ? search.view : resource?.view
   const [order, setOrder] = useState(initial.tabs)
-  const [edited, setEdited] = useState(false)
   const [closed, setClosed] = useState<string[]>([])
-  const baseOrder = defaultLand && !edited ? [defaultView] : order
-  const { tabs, active, recent, needsSync } = projectWorkspaceTabs(baseOrder, rawActive, closed, homeBotView)
+  const { tabs, active, recent, needsSync, defaultLand, defaultView, rawActive, homeBotView, canPersist } =
+    projectSessionTabs({
+      settled,
+      explicitView,
+      landingView,
+      storedFactory,
+      bots: bots.data ?? [],
+      botsResolved: bots.isSuccess,
+      homeBot,
+      order,
+      closed,
+    })
   const tabsKey = tabs.join('\0')
-  const canPersist = !defaultLand || bots.isSuccess || storedFactory === 'home' || storedFactory === 'all'
+  const orderKey = order.join('\0')
   useEffect(() => {
     if (linkedWorkspace !== undefined || !canPersist) return
     const list = tabsKey.split('\0')
-    if (needsSync || (defaultLand && !edited && tabsKey !== order.join('\0'))) {
+    if (!settled) {
+      setSettled(true)
+      if (defaultLand) setLandingView(defaultView)
+    }
+    if (needsSync || tabsKey !== orderKey) {
       setOrder(list)
       return
     }
     writeStorage(scope, JSON.stringify({ active, tabs: list }))
-  }, [active, tabsKey, needsSync, scope, linkedWorkspace, canPersist, defaultLand, edited, order])
+  }, [
+    active,
+    tabsKey,
+    orderKey,
+    needsSync,
+    scope,
+    linkedWorkspace,
+    canPersist,
+    settled,
+    defaultLand,
+    defaultView,
+  ])
   async function replace(remaining: string[], next: string) {
     const result = applyWorkspaceTabReplace(tabs, closed, remaining, next, rawActive, homeBotView)
     if (result.shouldNavigate) await navigate({ to: '/', search: { view: result.next }, replace: true })
-    setEdited(true)
+    setSettled(true)
     setClosed(result.closed)
     setOrder(result.order)
   }
@@ -237,9 +240,9 @@ function useWorkspaceActions(
     setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
   })
   const edit = createDraftEditor(setDrafts)
-  const createThread = (environmentId?: string | null) => {
+  const createThread = (environmentId?: string) => {
     const view = 'new:' + crypto.randomUUID()
-    const targetEnv = environmentId === undefined ? defaultEnvironmentId : (environmentId ?? undefined)
+    const targetEnv = environmentId ?? defaultEnvironmentId
     if (targetEnv) edit(view)({ environmentId: targetEnv })
     void select(view)
   }
@@ -333,6 +336,7 @@ export function useWorkspaceController({
   const [modal, setModal] = useState<WorkspaceModal>()
   const [settingsNavSeq, setSettingsNavSeq] = useState(0)
   const [runsSearchFocusSeq, setRunsSearchFocusSeq] = useState(0)
+  const clearRunsSearchFocus = useCallback(() => setRunsSearchFocusSeq(0), [])
   const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
   const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
   const [connection, connect] = useState<Connection>('connecting')
@@ -407,6 +411,7 @@ export function useWorkspaceController({
     close,
     settingsNavSeq,
     runsSearchFocusSeq,
+    clearRunsSearchFocus,
     workspaceIntentKey,
     setWorkspaceIntentKey,
     sideRequest,

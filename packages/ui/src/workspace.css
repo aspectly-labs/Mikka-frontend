@@ -33,7 +33,10 @@
     @apply inline-flex size-7 shrink-0 items-center justify-center text-foreground;
   }
   .btn {
-    @apply inline-flex shrink-0 items-center justify-center gap-2 min-w-0 max-w-full min-h-9 px-3 rounded-lg font-medium cursor-pointer hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground;
+    @apply inline-flex shrink-0 items-center justify-center gap-2 min-w-0 max-w-full min-h-9 px-3 rounded-lg font-medium cursor-pointer;
+  }
+  .btn:is(:hover, [aria-haspopup][aria-expanded='true']) {
+    @apply bg-muted text-foreground;
   }
   .btn:is(:disabled, [aria-disabled='true']) {
     @apply cursor-default opacity-50;
@@ -161,13 +164,12 @@
   mask-composite: intersect;
 }
 [data-hint] {
-  @apply hidden absolute right-full bg-sidebar pointer-events-none;
+  @apply hidden absolute left-full z-50 bg-sidebar pointer-events-none;
 }
 .btn:is(:hover, :focus-visible) [data-hint] {
   @apply flex;
 }
-.workspace-nav .btn[aria-current],
-.factory-rail .btn[aria-pressed='true'] {
+:is(.workspace-nav, .factory-rail) .btn:is([aria-current], [aria-pressed='true']) {
   @apply bg-background text-foreground;
 }
 .nav-row .btn[data-variant='row'] {
@@ -176,20 +178,17 @@
 .factory-rail {
   width: 2.75rem;
 }
-.factory-rail .btn[data-variant='icon'] {
+.factory-rail .btn {
   @apply size-8;
 }
 .factory-rail .btn[aria-pressed='true']::before {
   content: '';
-  inset: 6px auto 6px -6px;
+  inset: 6px auto 6px -5px;
   width: 2px;
   @apply absolute rounded-full bg-foreground;
 }
 .factory-rail [aria-pressed='true'] [data-slot='factory-avatar'] {
   @apply bg-primary text-primary-foreground border-transparent;
-}
-.factory-rail [data-hint] {
-  inset-inline: 100% auto;
 }
 .workspace-tabs svg.lucide,
 .workspace-nav svg.lucide {

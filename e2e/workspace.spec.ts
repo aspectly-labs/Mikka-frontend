@@ -5086,12 +5086,26 @@ test.describe('Workspace shell', () => {
     ).toBeVisible()
 
     // 3. Clicking Home on Icon Rail switches to Home (`aria-pressed="true"`), lands on Inbox, shows compact Home nav
+    // Also verify V2-B1: browser Back to `/` after opening a tab in a fresh session preserves open tabs
     await rail.getByRole('button', { name: 'Home', exact: true }).click()
     await expect(rail.getByRole('button', { name: 'Home', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
     await expect(nav.getByRole('button', { name: 'Switch factory: Home', exact: true })).toBeVisible()
+    await expect(nav.getByRole('button', { name: 'Inbox · 1 pending', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    const workspaceTabs = page.getByRole('navigation', { name: 'Workspace tabs' })
+    await expect(workspaceTabs.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(workspaceTabs.getByRole('button', { name: 'Coordinator', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await expect(workspaceTabs.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible()
+    await page.goForward()
     await expect(nav.getByRole('button', { name: 'Inbox · 1 pending', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
@@ -5125,10 +5139,14 @@ test.describe('Workspace shell', () => {
     await expect(nav.locator('time')).toHaveCount(0)
     await expect(nav.getByRole('button', { name: 'Blocked deploy', exact: true })).toHaveCount(0)
 
-    // Collapse & expand Pinned section
-    await nav.getByRole('heading', { name: 'Pinned' }).getByRole('button').click()
+    // Collapse & expand Pinned section with proper aria-expanded (V2-B3)
+    const pinnedToggle = nav.getByRole('heading', { name: 'Pinned' }).getByRole('button')
+    await expect(pinnedToggle).toHaveAttribute('aria-expanded', 'true')
+    await pinnedToggle.click()
+    await expect(pinnedToggle).toHaveAttribute('aria-expanded', 'false')
     await expect(pinnedRow).toHaveCount(0)
-    await nav.getByRole('heading', { name: 'Pinned' }).getByRole('button').click()
+    await pinnedToggle.click()
+    await expect(pinnedToggle).toHaveAttribute('aria-expanded', 'true')
     await expect(pinnedRow).toBeVisible()
 
     // Persists across reload with ZERO unscoped sidebar directory RPC while bots resolve (B5)
@@ -5155,19 +5173,31 @@ test.describe('Workspace shell', () => {
     await button(page, 'Clear').click()
     await expect(nav.getByRole('heading', { name: 'Pinned' })).toBeVisible()
 
-    // 6. Dedicated rich bilingual Runs page (zero CJK in EN UI chrome, 6-state filter, Factory scope pill, Bot badge, timestamps)
+    // 6. Dedicated rich bilingual Runs page (zero redundant row badge when Factory-scoped, shows badge when widened, V2-B4 non-sticky focus)
     await nav.getByRole('button', { name: 'Search runs', exact: true }).click()
     const directory = page.locator('[data-slot="directory"]')
     await expect(directory.getByRole('heading', { level: 1, name: 'Runs', exact: true })).toBeVisible()
     await expect(directory.getByRole('searchbox', { name: 'Search runs' })).toBeFocused()
     await expect(directory.locator('[data-slot="directory-factory-scope"]')).toHaveText('发布检查 Bot')
     await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 3')
-    await expect(directory.locator('[data-slot="directory-bot-badge"]').first()).toHaveText('发布检查 Bot')
+    await expect(directory.locator('[data-slot="directory-bot-badge"]')).toHaveCount(0)
     await expect(directory.locator('time').first()).toBeVisible()
     await directory.getByLabel('Filter by status', { exact: true }).click()
     await page.getByRole('option', { name: 'Needs you', exact: true }).click()
     await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('Showing 1')
     await expect(directory.locator('[data-slot="thread-status-badge"]')).toHaveText('Needs you')
+
+    // Navigating to Pull requests and back to Runs must NOT hijack focus onto searchbox (V2-B4)
+    await nav.getByRole('button', { name: 'Pull requests', exact: true }).click()
+    await expect(directory.getByRole('searchbox', { name: 'Search pull requests' })).not.toBeFocused()
+    await nav.getByRole('button', { name: 'Runs', exact: true }).click()
+    await expect(directory.getByRole('searchbox', { name: 'Search runs' })).not.toBeFocused()
+
+    // Widening to All factories reveals per-row Bot/Factory badges
+    await directory.getByRole('button', { name: 'All factories', exact: true }).click()
+    await expect(directory.locator('[data-slot="directory-factory-scope"]')).toHaveCount(0)
+    await expect(directory.locator('[data-slot="directory-bot-badge"]').first()).toBeVisible()
+    await releaseBtn.click()
 
     // 7. New run uses Factory's environmentId; reusing 'new' clears stale createdThreadId (B2/B3/B4)
     await nav.getByRole('button', { name: 'New run', exact: true }).click()

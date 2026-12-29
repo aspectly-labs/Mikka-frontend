@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { i18n } from '@mikka/i18n'
 import {
   onDesktopThreadClick,
+  selectedWebServer,
   updateDesktopTray,
   type Bot,
   type DesktopMenuCommand,
@@ -12,6 +13,13 @@ import {
 import type { Draft } from './Composer'
 import { pages } from './commandRegistryBuilders'
 import { linkId, matchesShortcut, SHORTCUT_ACTIONS, type PersonalPreferencesController } from './controls'
+
+export function workspaceDestination(workspaceId: unknown, label: string, current: string) {
+  if (workspaceId === undefined) return
+  // Only the issuing site may resolve a linked workspace. Null blocks ambiguous links.
+  const id = typeof workspaceId === 'string' && !selectedWebServer() ? workspaceId.toLowerCase() : null
+  if (id !== current) return { id, label }
+}
 
 export function copyUrlToClipboard(url: string) {
   void navigator.clipboard?.writeText(url).catch(() => {
@@ -144,6 +152,37 @@ export function resolveDefaultView(
     if (matched) return homeBot && matched.id === homeBot.id ? 'home' : 'bot:' + matched.id
   }
   return homeBot ? 'home' : 'inbox'
+}
+
+export function projectSessionTabs({
+  settled,
+  explicitView,
+  landingView,
+  storedFactory,
+  bots,
+  botsResolved,
+  homeBot,
+  order,
+  closed,
+}: {
+  settled: boolean
+  explicitView?: string
+  landingView: string
+  storedFactory: string | null
+  bots: readonly Bot[]
+  botsResolved: boolean
+  homeBot?: Bot
+  order: readonly string[]
+  closed: readonly string[]
+}) {
+  const defaultLand = !settled && !explicitView
+  const defaultView = resolveDefaultView(storedFactory, bots, botsResolved, homeBot)
+  const rawActive = explicitView ?? (defaultLand ? defaultView : landingView)
+  const homeBotView = homeBot ? 'bot:' + homeBot.id : undefined
+  const baseOrder = defaultLand ? [defaultView] : order
+  const projected = projectWorkspaceTabs(baseOrder, rawActive, closed, homeBotView)
+  const canPersist = !defaultLand || botsResolved || storedFactory === 'home' || storedFactory === 'all'
+  return { ...projected, defaultLand, defaultView, rawActive, homeBotView, canPersist }
 }
 
 export function useActiveFactory(scope: string, list: Bot[], pending: boolean, homeBot?: Bot) {
