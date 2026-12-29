@@ -850,7 +850,7 @@ describe('Inbox attention classification helpers', () => {
         },
         'open',
       ),
-    ).toBe('approve_spec')
+    ).toBe('open')
     expect(
       resolveInboxPrimaryAction(
         {

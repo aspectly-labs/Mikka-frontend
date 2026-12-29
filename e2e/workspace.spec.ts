@@ -4119,7 +4119,8 @@ test('inbox uses the active workspace, opaque cursors, receipts and only the act
   await expect(detailPane.getByText('已全部处理完成')).toBeVisible()
   expect(keys[0]).toBeTruthy()
   expect(keys[1]).toBe(keys[0])
-  await expect(inbox).toHaveText('')
+  await expect(inbox.locator('[data-slot="inbox-count-pill"]')).toHaveCount(0)
+  await expect(inbox).toHaveText('收件箱')
   await listPane.getByText('已处理', { exact: true }).click()
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(2)
   await expect(detailPane.locator('[data-slot="inbox-done"]')).toContainText('已批准')
@@ -4163,7 +4164,8 @@ test('inbox reuses the reminder deadline after a lost response and clears rows a
   const inbox = page
     .getByRole('navigation', { name: '工作区', exact: true })
     .getByRole('button', { name: '收件箱' })
-  await expect(inbox).toHaveText('1')
+  await expect(inbox.locator('[data-slot="inbox-count-pill"]')).toHaveText('1')
+  await expect(inbox).toHaveAccessibleName('收件箱 · 1 项待处理')
   const reminder = button(page, '稍后')
   const started = Date.now()
   await reminder.click()
@@ -4172,7 +4174,8 @@ test('inbox reuses the reminder deadline after a lost response and clears rows a
   expect(Date.parse(posts[0].body.until)).toBeGreaterThanOrEqual(started + 3600000)
   await reminder.click()
   await expect(page.locator('[data-slot="inbox-list-pane"]').getByText('私人提醒')).toHaveCount(0)
-  await expect(inbox).toHaveText('')
+  await expect(inbox.locator('[data-slot="inbox-count-pill"]')).toHaveCount(0)
+  await expect(inbox).toHaveText('收件箱')
   expect(posts).toHaveLength(2)
   expect(posts[1]).toEqual(posts[0])
 })
@@ -4278,12 +4281,11 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
     return route.fallback()
   })
 
-  let failFirstFlowRead = true
+  let flowUnavailable = true
   await page.route('**/mikka/api/factory/tasks/' + specTaskId + '/flow', async (route) => {
     const req = route.request()
     if (req.method() === 'GET') {
-      if (failFirstFlowRead) {
-        failFirstFlowRead = false
+      if (flowUnavailable) {
         return route.fulfill({
           status: 503,
           headers: { 'X-Request-Id': 'req_inbox_flow_503' },
@@ -4330,6 +4332,24 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
       },
     })
   })
+  await page.route('**/mikka/api/factory/tasks/' + questionTaskId + '/flow', (route) =>
+    route.fulfill({
+      json: {
+        version: 2,
+        id: questionTaskId,
+        issueId: questionTaskId,
+        botId: null,
+        revision: 2,
+        stage: 'implement',
+        stages: ['triage', 'implement'],
+        needsYou: { kind: 'question', since: '2026-12-28T10:01:00Z' },
+        workStatus: 'needs_you',
+        review: null,
+        acceptance: null,
+        pullRequest: null,
+      },
+    }),
+  )
   await page.route('**/mikka/api/factory/questions?taskId=' + questionTaskId, (route) => {
     questionFetches++
     return route.fulfill({
@@ -4507,6 +4527,7 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toContainText(
     'ID: req_inbox_flow_503',
   )
+  flowUnavailable = false
   await detailPane.getByRole('button', { name: '重试', exact: true }).click()
   await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
   expect(questionFetches).toBe(0)
@@ -5655,5 +5676,308 @@ test.describe('Workspace shell', () => {
     await expect(nav.getByRole('button', { name: 'Threads', exact: true })).toBeVisible()
     await expect(nav.getByRole('button', { name: 'Bot Chat', exact: true })).toHaveCount(0)
     await accessible(page)
+  })
+})
+
+test.describe('Inbox decisions', () => {
+  test.use({ locale: 'en-US' })
+  const now = '2026-12-29T12:00:00Z'
+  const task = (suffix: string, title: string) => ({
+    id: '00000000-0000-4000-8000-0000000001' + suffix,
+    type: 'task',
+    title,
+    source: 'agent',
+    runId: directoryId,
+    threadId: id,
+    botId: bot.id,
+    factoryTaskId: '00000000-0000-4000-8000-0000000002' + suffix,
+    factoryRevision: 2,
+    factoryStage: 'spec',
+    attentionKind: 'spec_review',
+    needsYouKind: 'spec_review',
+    reason: 'review',
+    workStatus: 'needs_you',
+    snoozedUntil: null,
+    actions: ['open', 'dismiss'],
+  })
+
+  async function setup(page: Page, items: ReturnType<typeof task>[]) {
+    await mockWorkspace(page)
+    await page.route('**/mikka/api/inbox**', (route) => {
+      const params = new URL(route.request().url()).searchParams
+      return route.fulfill({
+        json: params.has('count') ? { count: items.length } : { items, nextCursor: null },
+      })
+    })
+    await page.route('**/mikka/api/factory/tasks/*/flow', (route) => {
+      const item = items.find((row) => route.request().url().includes(row.factoryTaskId))!
+      return route.fulfill({
+        json: {
+          version: 2,
+          id: item.factoryTaskId,
+          issueId: item.id,
+          threadId: id,
+          botId: bot.id,
+          revision: item.factoryRevision,
+          stage: item.factoryStage,
+          stages: ['triage', item.factoryStage],
+          needsYou: { kind: item.attentionKind, since: now },
+          workStatus: 'needs_you',
+          review: null,
+          acceptance: null,
+          pullRequest: null,
+        },
+      })
+    })
+    return page.locator('[data-slot="inbox-detail"]')
+  }
+
+  test('a hidden, unfocused or repeating Enter cannot approve a plan or send an edited note', async ({
+    page,
+  }) => {
+    const plan = task('01', 'Audit plan')
+    const detail = await setup(page, [plan])
+    const writes: string[] = []
+    page.on('request', (request) => {
+      if (request.method() !== 'POST') return
+      if (
+        request.url().includes('/factory/tasks/') ||
+        (request.url().endsWith('/rpc') && request.postDataJSON().action === 'agents.replyToThread')
+      )
+        writes.push(request.url())
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/?view=inbox')
+    const list = page.locator('[data-slot="inbox-list-pane"]')
+    await expect(list.getByText(plan.title)).toBeVisible()
+    await page.keyboard.press('Enter')
+    expect(writes).toEqual([])
+    if (await list.isVisible()) await list.getByText(plan.title).click()
+    const approve = detail.getByRole('button', { name: 'Approve plan' })
+    await expect(approve).toBeVisible()
+    await expect(detail.getByRole('textbox')).toHaveCount(0)
+    await detail.getByRole('heading', { name: plan.title }).click()
+    await page.keyboard.down('Enter')
+    await approve.focus()
+    await page.keyboard.down('Enter')
+    await page.keyboard.up('Enter')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    plan.actions.push('reply')
+    await page.reload()
+    const note = detail.getByRole('textbox')
+    await note.fill('Change the plan')
+    await note.press('Escape')
+    await page.keyboard.press('Enter')
+    await expect(note).toHaveValue('Change the plan')
+    await expect(approve).toHaveCount(0)
+    expect(writes).toEqual([])
+  })
+
+  test('a delayed plan result cannot replace a different decision or revive an old retry', async ({
+    page,
+  }) => {
+    const a = task('02', 'Plan A')
+    const b = task('03', 'Plan B')
+    const detail = await setup(page, [a, b])
+    const keys: string[] = []
+    let release: () => void
+    const wait = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/mikka/api/factory/tasks/' + a.factoryTaskId + '/flow', async (route) => {
+      const req = route.request()
+      if (req.method() === 'GET') return route.fallback()
+      keys.push(req.headers()['idempotency-key'])
+      if (keys.length === 1)
+        return route.fulfill({
+          status: 503,
+          headers: { 'X-Request-Id': 'req_plan_A' },
+          json: { error: 'internal' },
+        })
+      await wait
+      return route.fulfill({
+        json: {
+          stage: 'implement',
+          binding: {
+            taskId: a.factoryTaskId,
+            issueId: a.id,
+            attemptId: crypto.randomUUID(),
+            candidateId: null,
+            revision: 3,
+          },
+        },
+      })
+    })
+    await page.goto('/?view=inbox')
+    const approve = detail.getByRole('button', { name: 'Approve plan' })
+    const list = page.locator('[data-slot="inbox-list-pane"]')
+    await approve.click()
+    await expect(detail.getByRole('alert')).toContainText('req_plan_A')
+    await list.getByText(b.title).click()
+    await expect(detail.getByRole('alert')).toHaveCount(0)
+    await list.getByText(a.title).click()
+    await approve.click()
+    await expect.poll(() => keys.length).toBe(2)
+    expect(keys[1]).toBe(keys[0])
+    await list.getByText(b.title).click()
+    await expect(approve).toBeEnabled()
+    const settled = page.waitForResponse((response) => response.url().includes('/inbox?'))
+    release!()
+    await settled
+    await expect(detail.getByRole('heading', { name: b.title })).toBeVisible()
+    await expect(approve).toBeEnabled()
+    await expect(detail.locator('[data-slot="inbox-confirmation"]')).toHaveCount(0)
+    await expect(detail.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('a conflict recovers by reading the current handoff, never by replaying a withdrawn plan', async ({
+    page,
+  }) => {
+    const plan = task('07', 'Revoked plan')
+    const detail = await setup(page, [plan])
+    let writes = 0
+    await page.route('**/mikka/api/factory/tasks/' + plan.factoryTaskId + '/flow', (route) => {
+      if (route.request().method() === 'GET')
+        return writes ? route.fulfill({ status: 404, json: { error: 'factoryNotFound' } }) : route.fallback()
+      writes++
+      return route.fulfill({
+        status: 409,
+        headers: { 'X-Request-Id': 'req_stale_plan' },
+        json: { error: 'factoryStale' },
+      })
+    })
+    await page.goto('/?view=inbox')
+    const approve = detail.getByRole('button', { name: 'Approve plan' })
+    await approve.click()
+    const alert = detail.getByRole('alert')
+    await expect(alert).toContainText('req_stale_plan')
+    await expect(approve).toBeDisabled()
+    await alert.getByRole('button', { name: 'Retry' }).click()
+    await expect(approve).toHaveCount(0)
+    await expect(detail.getByRole('button', { name: 'Open thread', exact: true })).toBeVisible()
+    await expect(detail.locator('[data-slot="inbox-confirmation"]')).toHaveCount(0)
+    expect(writes).toBe(1)
+  })
+
+  test('a late note failure cannot change another editor or rotate a retry on the same intent', async ({
+    page,
+  }) => {
+    const a = task('05', 'Plan with a delayed note')
+    const b = task('06', 'Plan with a new note')
+    for (const item of [a, b]) item.actions.push('reply')
+    const detail = await setup(page, [a, b])
+    const posts: { key: string; text: string }[] = []
+    let release: () => void
+    const response = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/mikka/api/rpc', async (route) => {
+      const req = route.request()
+      const { action, args } = req.postDataJSON()
+      if (action !== 'agents.replyToThread') return route.fallback()
+      posts.push({ key: req.headers()['idempotency-key'], text: args[0].text })
+      if (posts.length === 1) await response
+      return route.fulfill({
+        status: 503,
+        headers: { 'X-Request-Id': 'req_late_note' },
+        json: { error: 'internal' },
+      })
+    })
+    await page.goto('/?view=inbox')
+    const list = page.locator('[data-slot="inbox-list-pane"]')
+    const note = detail.getByRole('textbox')
+    await note.fill('For A')
+    await note.press('Enter')
+    await expect.poll(() => posts.length).toBe(1)
+    await list.getByText(b.title).click()
+    await expect(note).toHaveValue('')
+    await note.fill('For B')
+    const settled = page.waitForResponse((res) => res.headers()['x-request-id'] === 'req_late_note')
+    release!()
+    await settled
+    await expect(note).toHaveValue('For B')
+    await expect(detail.getByRole('alert')).toHaveCount(0)
+    await list.getByText(a.title).click()
+    await expect(note).toHaveValue('')
+    await note.fill('For A')
+    await note.press('Enter')
+    await expect(detail.getByRole('alert')).toContainText('req_late_note')
+    expect(posts[0].key).toBeTruthy()
+    expect(posts[1]).toEqual(posts[0])
+    await note.fill('Amend A')
+    await note.fill('For A')
+    await note.press('Enter')
+    await expect.poll(() => posts.length).toBe(3)
+    expect(posts[2].key).not.toEqual(posts[0].key)
+  })
+
+  test('only bound deliverable evidence permits acceptance and a merge in progress is never acceptance', async ({
+    page,
+  }) => {
+    const report = {
+      ...task('04', 'Evidence report'),
+      factoryStage: 'handoff',
+      attentionKind: 'pr_review',
+      needsYouKind: 'pr_review',
+    }
+    const detail = await setup(page, [report])
+    const binding = {
+      taskId: report.factoryTaskId,
+      issueId: report.id,
+      attemptId: crypto.randomUUID(),
+      candidateId: crypto.randomUUID(),
+      revision: 2,
+    }
+    const evidence = {
+      binding,
+      evidenceDigest: 'a'.repeat(64),
+      evidence: [],
+      manifest: {
+        candidateId: binding.candidateId,
+        candidate: {
+          sha: 'a'.repeat(40),
+          repository: 'example/repo',
+          environment: 'cloud',
+          scope: 'workspace',
+        },
+        artifacts: [],
+      },
+    }
+    let kind: string | undefined
+    const writes: string[] = []
+    await page.route('**/mikka/api/factory/tasks/' + report.factoryTaskId + '/approval', async (route) => {
+      const request = route.request()
+      if (request.method() === 'GET')
+        return route.fulfill({
+          json: {
+            ...evidence,
+            manifest: { ...evidence.manifest, candidate: { ...evidence.manifest.candidate, kind } },
+          },
+        })
+      writes.push(request.headers()['idempotency-key'])
+      expect(request.postDataJSON()).toEqual({
+        operation: 'accept',
+        input: { binding, eventId: writes.at(-1) },
+      })
+      return route.fulfill({
+        status: 202,
+        json: {
+          status: 'merging',
+          mergeId: crypto.randomUUID(),
+          pullRequestUrl: 'https://github.com/example/repo/pull/7',
+        },
+      })
+    })
+    await page.goto('/?view=inbox')
+    const accept = detail.getByRole('button', { name: 'Accept', exact: true })
+    await expect(detail.getByText('Review unavailable')).toBeVisible()
+    await expect(accept).toHaveCount(0)
+    kind = 'report'
+    await page.reload()
+    await accept.click()
+    await expect(detail.getByText('Awaiting confirmation')).toBeVisible()
+    await expect(detail.locator('[data-slot="inbox-confirmation"]')).toHaveCount(0)
+    await expect(accept).toHaveCount(0)
+    expect(writes).toHaveLength(1)
   })
 })

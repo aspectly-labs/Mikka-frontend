@@ -1,17 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { FactoryFlowData, InboxItem } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import {
-  Check,
-  CircleAlert,
-  ExternalLink,
-  FileText,
-  GitPullRequest,
-  Inbox as InboxIcon,
-  ListChecks,
-  RotateCcw,
-  Split,
-} from 'lucide-react'
+import { Check, CircleAlert, FileText, Inbox as InboxIcon, ListChecks, RotateCcw, Split } from 'lucide-react'
 import { Notice, type OpenView } from './controls'
 import {
   formatInboxChangesFact,
@@ -109,16 +99,10 @@ export function InboxDetailHeader({
 }
 
 export function InboxKindGlyph({ kind }: { kind: InboxAttentionKind | null }) {
-  if (kind === 'spec_review')
+  if (kind === 'spec_review' || kind === 'pr_review')
     return (
       <span aria-hidden="true" className="inline-flex shrink-0 text-status-attention">
         <FileText />
-      </span>
-    )
-  if (kind === 'pr_review')
-    return (
-      <span aria-hidden="true" className="inline-flex shrink-0 text-status-success">
-        <GitPullRequest />
       </span>
     )
   if (kind === 'question')
@@ -248,39 +232,16 @@ export function InboxEmptyState(p: {
   )
 }
 
-function PullFactRow({ pullUrl }: { pullUrl: string }) {
-  const { t } = useTranslation('factory')
-  return (
-    <div className="inbox-fact-row">
-      <dt>{t('PR')}</dt>
-      <dd>
-        <a
-          href={pullUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-medium text-status-working hover:underline"
-        >
-          <GitPullRequest aria-hidden="true" />
-          <span>{t('Review and merge PR')}</span>
-          <ExternalLink aria-hidden="true" />
-        </a>
-      </dd>
-    </div>
-  )
-}
-
 export function InboxFactsCard({
   item,
   flowData,
   stageLabel,
   reviewVerdict,
-  pullUrl,
 }: {
   item: InboxItem
   flowData: FactoryFlowData | null | undefined
   stageLabel: string | null
   reviewVerdict: string | null
-  pullUrl?: string
 }) {
   const { t, i18n } = useTranslation('factory')
   const summary = flowData?.review?.summary
@@ -290,13 +251,15 @@ export function InboxFactsCard({
   const specificReason = inboxBlockReasonLabel(item.reason)
   const rows: { label: string; value: string }[] = []
   if (stageLabel) rows.push({ label: t('Stage'), value: stageLabel })
+  if (flowData?.pullRequest?.state === 'closed') rows.push({ label: t('PR'), value: t('PR closed') })
+  if (flowData?.pullRequest?.state === 'merged') rows.push({ label: t('PR'), value: t('Merged') })
   if (branch) rows.push({ label: t('Branch'), value: branch })
   if (changes) rows.push({ label: t('Changes'), value: changes })
   if (checks) rows.push({ label: t('Checks'), value: checks })
   if (reviewVerdict) rows.push({ label: t('Review'), value: reviewVerdict })
   if (specificReason) rows.push({ label: t('Reason'), value: specificReason })
 
-  if (!rows.length && !pullUrl) return null
+  if (!rows.length) return null
   return (
     <div className="inbox-answer">
       <dl data-slot="inbox-facts" className="inbox-facts">
@@ -306,7 +269,6 @@ export function InboxFactsCard({
             <dd dir="auto">{row.value}</dd>
           </div>
         ))}
-        {pullUrl && <PullFactRow pullUrl={pullUrl} />}
       </dl>
     </div>
   )

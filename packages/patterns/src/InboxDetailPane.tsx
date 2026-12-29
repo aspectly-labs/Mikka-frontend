@@ -8,8 +8,10 @@ import {
   factoryStageLabel,
   projectWarpFactory,
   resolveInboxAttentionKind,
+  resolveFactoryHandoff,
   reviewVerdictLabels,
 } from './FactoryProjection'
+import type { DecisionScope, OnReviewed } from './FactoryHandoffCards'
 import { InboxActionBar, InboxSecondaryControls } from './InboxActions'
 import {
   InboxDetailHeader,
@@ -46,32 +48,18 @@ function deriveDecisionPresentation(
   const kind = resolveInboxAttentionKind(item)
   const flow = projectWarpFactory(flowData ?? null)
   const stageLabel = item.factoryStage ? factoryStageLabel(item.factoryStage) : null
-  const specTask =
-    tab === 'open' &&
-    kind === 'spec_review' &&
-    item.actions.includes('open') &&
-    item.factoryTaskId &&
-    item.factoryRevision
-      ? { taskId: item.factoryTaskId, revision: item.factoryRevision }
-      : null
+  const handoff = tab === 'open' ? resolveFactoryHandoff(flowData, item) : null
+  const canReply = Boolean(
+    item.actions.includes('reply') &&
+    item.threadId &&
+    threadData?.thread.threadId === item.threadId &&
+    threadData.thread.ownedByCurrentUser &&
+    threadData.thread.replyAvailable,
+  )
   const isFactoryQuestion = Boolean(
     tab === 'open' && kind === 'question' && item.actions.includes('reply') && item.factoryTaskId,
   )
-  const isThreadQuestion = Boolean(
-    tab === 'open' &&
-    kind === 'question' &&
-    item.actions.includes('reply') &&
-    !item.factoryTaskId &&
-    item.threadId,
-  )
-  const showDeliverableAccept = Boolean(
-    tab === 'open' &&
-    kind === 'pr_review' &&
-    !flow.pullUrl &&
-    item.factoryTaskId &&
-    item.factoryRevision &&
-    flowData?.needsYou?.kind === 'pr_review',
-  )
+  const isThreadQuestion = Boolean(tab === 'open' && kind === 'question' && !item.factoryTaskId && canReply)
   const showQuestionHeading = Boolean(isFactoryQuestion && activeQuestion?.question?.trim())
   const heading = showQuestionHeading ? activeQuestion!.question.trim() : item.title || fallbackTitle
   const metaLabel = showQuestionHeading ? item.title || item.source : item.source
@@ -80,10 +68,10 @@ function deriveDecisionPresentation(
     kind,
     flow,
     stageLabel,
-    specTask,
+    handoff: handoff && handoff.kind !== 'question' ? handoff : null,
+    canReply,
     isFactoryQuestion,
     isThreadQuestion,
-    showDeliverableAccept,
     heading,
     metaLabel,
     context,
@@ -91,7 +79,7 @@ function deriveDecisionPresentation(
 }
 
 type DetailProps = {
-  scope: string
+  decision: DecisionScope
   account: Account
   tab: 'open' | 'done'
   item: InboxItem | null
@@ -101,7 +89,6 @@ type DetailProps = {
   narrow: boolean
   showPanelToggle: boolean
   busy: boolean
-  approvingTaskId: string | null
   confirmation: InboxConfirmation | null
   error: unknown
   retryError?: () => void
@@ -122,19 +109,18 @@ type DetailProps = {
   onOpenPanel: () => void
   onOpenThreads: OpenView
   onAction: (item: InboxItem, action: InboxItem['actions'][number]) => void
-  onApprovePlan: (taskId: string, revision: number) => void
+  onReviewed: OnReviewed
   onQuestionAnswered: (taskId: string, label?: string) => Promise<void>
   onThreadReplied: (label?: string) => Promise<void>
 }
 
 function InboxOpenDecisionControl(p: {
-  scope: string
+  decision: DecisionScope
   account: Account
   item: InboxItem
   itemKey: string
   tab: 'open' | 'done'
   busy: boolean
-  approvingTaskId: string | null
   view: ReturnType<typeof deriveDecisionPresentation>
   activeQuestion: FactoryPendingQuestion | null
   questionsLoading: boolean
@@ -144,7 +130,7 @@ function InboxOpenDecisionControl(p: {
   noteContainerRef: RefObject<HTMLDivElement | null>
   questionControlRef: RefObject<QuestionKeyboardHandle | null>
   onAction: (item: InboxItem, action: InboxItem['actions'][number]) => void
-  onApprovePlan: (taskId: string, revision: number) => void
+  onReviewed: OnReviewed
   onQuestionAnswered: (taskId: string, label?: string) => Promise<void>
   onThreadReplied: (label?: string) => Promise<void>
 }) {
@@ -154,6 +140,8 @@ function InboxOpenDecisionControl(p: {
     return (
       <FactoryQuestionDecision
         key={item.factoryTaskId}
+        decision={p.decision}
+        busy={busy}
         taskId={item.factoryTaskId}
         loading={p.questionsLoading}
         error={p.questionsError}
@@ -171,6 +159,8 @@ function InboxOpenDecisionControl(p: {
     return (
       <ThreadReplyDecision
         key={item.threadId}
+        decision={p.decision}
+        busy={busy}
         threadId={item.threadId}
         account={p.account}
         replyRef={p.replyRef}
@@ -182,20 +172,15 @@ function InboxOpenDecisionControl(p: {
   return (
     <InboxActionBar
       key={p.itemKey + ':actions'}
-      scope={p.scope}
+      decision={p.decision}
       account={p.account}
       item={item}
-      tab={tab}
       busy={busy}
-      approvingTaskId={p.approvingTaskId}
-      specTask={view.specTask}
-      pullUrl={view.flow.pullUrl}
-      showDeliverableAccept={view.showDeliverableAccept}
-      showReplyInput={Boolean(view.specTask || view.kind === 'pr_review')}
+      handoff={view.handoff}
+      showReplyInput={Boolean(view.handoff && view.canReply)}
       noteContainerRef={p.noteContainerRef}
       onAction={onAction}
-      onApprovePlan={p.onApprovePlan}
-      onAccepted={p.onQuestionAnswered}
+      onReviewed={p.onReviewed}
       onThreadReplied={p.onThreadReplied}
     />
   )
@@ -221,13 +206,11 @@ function InboxItemDecisionBody(
     ? t(reviewVerdictLabels[view.flow.reviewVerdict], { ns: 'factory' })
     : null
   const inPlaceSent = p.confirmation?.itemKey === itemKey ? p.confirmation : null
-  const bannerSent = p.confirmation && p.confirmation.itemKey !== itemKey ? p.confirmation : null
   const showQuestionsError = Boolean(!view.isFactoryQuestion && p.questionsError)
   const hasNotice = Boolean(p.error || p.flowError || showQuestionsError || p.threadError)
 
   return (
     <article key={itemKey} className="inbox-reading-col">
-      {bannerSent && <InboxSentView title={bannerSent.title} detail={bannerSent.detail} compact />}
       {hasNotice && (
         <div className="mb-4 flex flex-col gap-2">
           <Notice error={p.error} retry={p.retryError} />
@@ -260,17 +243,15 @@ function InboxItemDecisionBody(
               flowData={p.flowData}
               stageLabel={view.stageLabel}
               reviewVerdict={reviewVerdict}
-              pullUrl={view.flow.pullUrl}
             />
           )}
           <InboxOpenDecisionControl
-            scope={p.scope}
+            decision={p.decision}
             account={p.account}
             item={item}
             itemKey={itemKey}
             tab={tab}
             busy={busy}
-            approvingTaskId={p.approvingTaskId}
             view={view}
             activeQuestion={p.activeQuestion}
             questionsLoading={p.questionsLoading}
@@ -280,7 +261,7 @@ function InboxItemDecisionBody(
             noteContainerRef={p.noteContainerRef}
             questionControlRef={p.questionControlRef}
             onAction={onAction}
-            onApprovePlan={p.onApprovePlan}
+            onReviewed={p.onReviewed}
             onQuestionAnswered={p.onQuestionAnswered}
             onThreadReplied={p.onThreadReplied}
           />
@@ -341,13 +322,12 @@ export function InboxDetailPane(p: DetailProps) {
         </div>
       )}
       <InboxItemDecisionBody
-        scope={p.scope}
+        decision={p.decision}
         account={p.account}
         tab={p.tab}
         narrow={p.narrow}
         showPanelToggle={p.showPanelToggle}
         busy={p.busy}
-        approvingTaskId={p.approvingTaskId}
         confirmation={p.confirmation}
         error={p.error}
         retryError={p.retryError}
@@ -367,7 +347,7 @@ export function InboxDetailPane(p: DetailProps) {
         onBack={p.onBack}
         onOpenPanel={p.onOpenPanel}
         onAction={p.onAction}
-        onApprovePlan={p.onApprovePlan}
+        onReviewed={p.onReviewed}
         onQuestionAnswered={p.onQuestionAnswered}
         onThreadReplied={p.onThreadReplied}
         item={p.item}

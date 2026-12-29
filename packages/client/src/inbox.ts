@@ -75,8 +75,10 @@ export const inboxApi = {
     return rest(page, 'inbox?' + query, { signal })
   },
   async actOnInbox(workspaceId: string, command: InboxCommand, idempotencyKey: string) {
-    if (command.action === 'accept')
+    if (command.action === 'accept') {
       await mutateRpc(queued, 'coordinator.sendSuggestion', [command.id], idempotencyKey)
-    else await rest(changed, 'inbox', { body: { workspaceId, ...command }, idempotencyKey })
+      return true
+    }
+    return (await rest(changed, 'inbox', { body: { workspaceId, ...command }, idempotencyKey })).changed
   },
 }

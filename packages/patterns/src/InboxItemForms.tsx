@@ -3,12 +3,13 @@ import { useTranslation } from 'react-i18next'
 import { useMutation } from '@tanstack/react-query'
 import { api, type Account, type FactoryPendingQuestion } from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
-import { Notice, useIntentKey } from './controls'
+import { Notice } from './controls'
+import { preventRepeatedEnter } from './decisionHelpers'
+import { useFactoryAnswer, type DecisionScope } from './FactoryHandoffCards'
 import { formatQuestionAnswerSubmission } from './FactoryProjection'
 
 export type QuestionKeyboardHandle = {
   pickIndex: (index: number) => boolean
-  submit: () => void
 }
 
 function FactoryQuestionOptions({
@@ -117,7 +118,12 @@ function FreeAnswerTextarea({
       value={draft}
       onChange={(event) => onChange(event.currentTarget.value)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+        if (
+          event.key === 'Enter' &&
+          !event.nativeEvent.isComposing &&
+          !event.repeat &&
+          (event.metaKey || event.ctrlKey)
+        ) {
           event.preventDefault()
           onSubmitShortcut()
         }
@@ -135,6 +141,7 @@ function QuestionFooterBar({
   draft,
   submission,
   pending,
+  disabled,
   noteContainerRef,
   secondaryActions,
   onDraftChange,
@@ -143,6 +150,7 @@ function QuestionFooterBar({
   draft: string
   submission: string
   pending: boolean
+  disabled: boolean
   noteContainerRef: RefObject<HTMLDivElement | null>
   secondaryActions: ReactNode
   onDraftChange: (next: string) => void
@@ -153,18 +161,24 @@ function QuestionFooterBar({
       {hasOptions && (
         <div ref={noteContainerRef} className="inbox-reply-box">
           <Input
+            onKeyDown={preventRepeatedEnter}
             value={draft}
             onChange={(event) => onDraftChange(event.currentTarget.value)}
             placeholder={t('Or tell it something else…')}
             aria-label={t('Or tell it something else…')}
             maxLength={4000}
-            disabled={pending}
+            disabled={disabled}
           />
         </div>
       )}
       <div className="inbox-foot-actions">
         {secondaryActions}
-        <Button type="submit" variant="primary" aria-keyshortcuts="Enter" disabled={pending || !submission}>
+        <Button
+          type="submit"
+          onKeyDown={preventRepeatedEnter}
+          variant="primary"
+          disabled={disabled || !submission || submission.length > 4000}
+        >
           {pending ? t('Submitting…') : t('Send', { ns: 'threads' })}
         </Button>
       </div>
@@ -173,6 +187,8 @@ function QuestionFooterBar({
 }
 
 export function FactoryQuestionDecision({
+  decision,
+  busy,
   taskId,
   loading,
   error,
@@ -184,6 +200,8 @@ export function FactoryQuestionDecision({
   secondaryActions,
   onAnswered,
 }: {
+  decision: DecisionScope
+  busy: boolean
   taskId: string
   loading: boolean
   error: unknown
@@ -196,21 +214,14 @@ export function FactoryQuestionDecision({
   onAnswered: (taskId: string, label?: string) => Promise<void>
 }) {
   const { t } = useTranslation('factory')
-  if (loading) {
+  if (loading || error || !question?.question) {
     return (
       <div className="inbox-answer flex flex-col gap-3">
-        <p role="status" className="text-xs text-muted-foreground">
-          {t('Loading questions…')}
-        </p>
-        <div className="inbox-foot">
-          <div className="inbox-foot-actions">{secondaryActions}</div>
-        </div>
-      </div>
-    )
-  }
-  if (error) {
-    return (
-      <div className="inbox-answer flex flex-col gap-3">
+        {loading && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {t('Loading questions…')}
+          </p>
+        )}
         <Notice error={error} retry={retryLoad} />
         <div className="inbox-foot">
           <div className="inbox-foot-actions">{secondaryActions}</div>
@@ -218,16 +229,12 @@ export function FactoryQuestionDecision({
       </div>
     )
   }
-  if (!question?.question) {
-    return (
-      <div className="inbox-foot">
-        <div className="inbox-foot-actions">{secondaryActions}</div>
-      </div>
-    )
-  }
   return (
     <FactoryQuestionReplyForm
       key={question.reference.questionId + ':' + question.reference.questionRevision}
+      decision={decision}
+      busy={busy}
+      retryLoad={retryLoad}
       question={question}
       replyRef={replyRef}
       noteContainerRef={noteContainerRef}
@@ -239,6 +246,9 @@ export function FactoryQuestionDecision({
 }
 
 function FactoryQuestionReplyForm({
+  decision,
+  busy,
+  retryLoad,
   question,
   replyRef,
   noteContainerRef,
@@ -246,6 +256,9 @@ function FactoryQuestionReplyForm({
   secondaryActions,
   onAnswered,
 }: {
+  decision: DecisionScope
+  busy: boolean
+  retryLoad: () => void
   question: FactoryPendingQuestion
   replyRef: RefObject<HTMLTextAreaElement | null>
   noteContainerRef: RefObject<HTMLDivElement | null>
@@ -253,40 +266,39 @@ function FactoryQuestionReplyForm({
   secondaryActions: ReactNode
   onAnswered: (label: string) => Promise<void>
 }) {
-  const intents = useIntentKey()
-  const { questionId, reference, options } = question
+  const { options } = question
   const hasOptions = options.length > 0
   const [selectedOption, setSelectedOption] = useState<string>(
     () => options.find((opt) => opt.recommended)?.value ?? options[0]?.value ?? '',
   )
   const [draft, setDraft] = useState('')
-  const intent = 'answer:' + questionId + ':' + reference.questionRevision + ':'
-  const answer = useMutation({
-    mutationFn: (text: string) =>
-      api.factoryAnswerQuestion(questionId, { reference, answerId: intents.keyFor(intent + text), text }),
-    onSuccess: async (_, text) => {
-      intents.clear(intent + text)
-      setDraft('')
-      await onAnswered(text)
-    },
+  const answer = useFactoryAnswer(decision, async (text) => {
+    setDraft('')
+    await onAnswered(text)
   })
-
+  const disabled = busy || answer.pending || answer.sent || answer.stale
+  function pickOption(value: string) {
+    if (value !== selectedOption) answer.edit()
+    setSelectedOption(value)
+  }
+  function changeDraft(text: string) {
+    setDraft(text)
+    answer.edit()
+  }
   const chosenOption = hasOptions ? options.find((opt) => opt.value === selectedOption) : undefined
   const submission = formatQuestionAnswerSubmission(chosenOption?.label, draft)
   const submitAnswer = () => {
-    if (submission && !answer.isPending) answer.mutate(submission)
+    if (!disabled) answer.send(question, submission)
   }
 
   useEffect(() => {
     questionControlRef.current = {
       pickIndex(index: number) {
         const target = options[index]
-        if (!target || answer.isPending) return false
-        setSelectedOption(target.value)
-        if (answer.error) answer.reset()
+        if (!target || disabled) return false
+        pickOption(target.value)
         return true
       },
-      submit: submitAnswer,
     }
     return () => {
       questionControlRef.current = null
@@ -306,21 +318,15 @@ function FactoryQuestionReplyForm({
           <FactoryQuestionOptions
             options={options}
             selectedValue={selectedOption}
-            disabled={answer.isPending}
-            onSelect={(value) => {
-              setSelectedOption(value)
-              if (answer.error) answer.reset()
-            }}
+            disabled={disabled}
+            onSelect={pickOption}
           />
         ) : (
           <FreeAnswerTextarea
             replyRef={replyRef}
             draft={draft}
-            disabled={answer.isPending}
-            onChange={(next) => {
-              setDraft(next)
-              if (answer.error) answer.reset()
-            }}
+            disabled={disabled}
+            onChange={changeDraft}
             onSubmitShortcut={submitAnswer}
           />
         )}
@@ -328,20 +334,15 @@ function FactoryQuestionReplyForm({
           hasOptions={hasOptions}
           draft={draft}
           submission={submission}
-          pending={answer.isPending}
+          pending={answer.pending}
+          disabled={disabled}
           noteContainerRef={noteContainerRef}
           secondaryActions={secondaryActions}
-          onDraftChange={(next) => {
-            setDraft(next)
-            if (answer.error) answer.reset()
-          }}
+          onDraftChange={changeDraft}
         />
         {answer.error && (
           <div className="mt-3">
-            <Notice
-              error={answer.error}
-              retry={answer.variables ? () => answer.mutate(answer.variables) : undefined}
-            />
+            <Notice error={answer.error} retry={answer.retry ?? retryLoad} />
           </div>
         )}
       </form>
@@ -349,13 +350,50 @@ function FactoryQuestionReplyForm({
   )
 }
 
+export function useInboxThreadReply(
+  { intents, mutationKey }: DecisionScope,
+  threadId: string | null | undefined,
+  account: Account,
+  busy: boolean,
+  onReplied: (label?: string) => Promise<void>,
+) {
+  const [draft, setDraft] = useState('')
+  const reply = useMutation({
+    mutationKey,
+    networkMode: 'always',
+    mutationFn: ({ text, intent }: { text: string; intent: string }) =>
+      api.replyToThread(threadId!, account, text, intents.keyFor(intent)),
+    onSuccess: async (_, { text, intent }) => {
+      intents.clear(intent)
+      setDraft('')
+      await onReplied(text)
+    },
+  })
+  const disabled = busy || reply.isPending
+  function submit() {
+    const text = draft.trim()
+    if (!threadId || !text || disabled) return
+    reply.mutate({ text, intent: JSON.stringify([mutationKey, 'reply', text]) })
+  }
+  function edit(text: string) {
+    setDraft(text)
+    if (reply.variables) intents.clear(reply.variables.intent)
+    if (reply.error) reply.reset()
+  }
+  return { draft, edit, submit, disabled, error: reply.error, pending: reply.isPending }
+}
+
 export function ThreadReplyDecision({
+  decision,
+  busy,
   threadId,
   account,
   replyRef,
   secondaryActions,
   onReplied,
 }: {
+  decision: DecisionScope
+  busy: boolean
   threadId: string
   account: Account
   replyRef: RefObject<HTMLTextAreaElement | null>
@@ -363,60 +401,39 @@ export function ThreadReplyDecision({
   onReplied: (label?: string) => Promise<void>
 }) {
   const { t } = useTranslation(['factory', 'threads'])
-  const [draft, setDraft] = useState('')
-  const [submissionId, setSubmissionId] = useState<string>()
-  const reply = useMutation({
-    mutationFn: ({ text, requestId }: { text: string; requestId: string }) =>
-      api.replyToThread(threadId, account, text, requestId),
-    onSuccess: async (_, { text }) => {
-      setDraft('')
-      setSubmissionId(undefined)
-      await onReplied(text)
-    },
-  })
-
-  function submitDraft() {
-    const trimmed = draft.trim()
-    if (!trimmed || reply.isPending) return
-    const requestId = submissionId ?? crypto.randomUUID()
-    setSubmissionId(requestId)
-    reply.mutate({ text: trimmed, requestId })
-  }
-
+  const reply = useInboxThreadReply(decision, threadId, account, busy, onReplied)
   return (
     <form
       data-slot="inbox-thread-reply"
       className="inbox-answer flex flex-col"
       onSubmit={(event) => {
         event.preventDefault()
-        submitDraft()
+        reply.submit()
       }}
     >
       <FreeAnswerTextarea
         replyRef={replyRef}
-        draft={draft}
-        disabled={reply.isPending}
-        onChange={(next) => {
-          setDraft(next)
-          setSubmissionId(undefined)
-          if (reply.error) reply.reset()
-        }}
-        onSubmitShortcut={submitDraft}
+        draft={reply.draft}
+        disabled={reply.disabled}
+        onChange={reply.edit}
+        onSubmitShortcut={reply.submit}
       />
       <div className="inbox-foot">
         <div className="inbox-foot-actions">
           {secondaryActions}
-          <Button type="submit" variant="primary" disabled={reply.isPending || !draft.trim()}>
-            {reply.isPending ? t('Submitting…') : t('Send', { ns: 'threads' })}
+          <Button
+            type="submit"
+            onKeyDown={preventRepeatedEnter}
+            variant="primary"
+            disabled={reply.disabled || !reply.draft.trim()}
+          >
+            {reply.pending ? t('Submitting…') : t('Send', { ns: 'threads' })}
           </Button>
         </div>
       </div>
       {reply.error && (
         <div className="mt-3">
-          <Notice
-            error={reply.error}
-            retry={reply.variables ? () => reply.mutate(reply.variables) : undefined}
-          />
+          <Notice error={reply.error} retry={reply.submit} />
         </div>
       )}
     </form>

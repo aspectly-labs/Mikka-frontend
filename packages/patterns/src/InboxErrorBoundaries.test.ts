@@ -130,7 +130,7 @@ function baseDetailProps(
   overrides: Partial<Parameters<typeof InboxDetailPane>[0]> = {},
 ): Parameters<typeof InboxDetailPane>[0] {
   return {
-    scope: 'ws-1',
+    decision: { scope: 'ws-1', mutationKey: ['ws-1', 'item'], intents: { keyFor: vi.fn(), clear: vi.fn() } },
     account: ACCOUNT,
     tab: 'open',
     item,
@@ -140,7 +140,6 @@ function baseDetailProps(
     narrow: false,
     showPanelToggle: false,
     busy: false,
-    approvingTaskId: null,
     confirmation: null,
     error: null,
     flowData: null,
@@ -159,7 +158,7 @@ function baseDetailProps(
     onOpenPanel: vi.fn(),
     onOpenThreads: vi.fn(),
     onAction: vi.fn(),
-    onApprovePlan: vi.fn(),
+    onReviewed: vi.fn(),
     onQuestionAnswered: vi.fn(async () => {}),
     onThreadReplied: vi.fn(async () => {}),
     ...overrides,

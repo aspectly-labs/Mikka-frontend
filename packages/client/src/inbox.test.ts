@@ -129,6 +129,16 @@ describe('inboxApi schema & strict query contract', () => {
     }
   })
 
+  it('distinguishes no-op receipts from confirmed updates', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ changed: false })),
+    )
+    await expect(
+      api.actOnInbox(WS_ID, { id: ITEM_ID, type: 'task', action: 'dismiss' }, 'idem-noop'),
+    ).resolves.toBe(false)
+  })
+
   it('sends Stripe Idempotency-Key and X-Mikka-Api-Version on inbox commands and suggestion accept', async () => {
     const calls: { url: string; headers: Record<string, string>; body: unknown }[] = []
     vi.stubGlobal(

@@ -3,14 +3,14 @@ import type { FactoryReviewSummary, InboxItem, ReviewCheckCounts } from '@mikka/
 
 export type InboxAttentionKind = NonNullable<InboxItem['attentionKind']>
 export type InboxAttentionFilter = 'all' | 'snoozed' | InboxAttentionKind
-type InboxPrimaryAction = 'approve_spec' | 'reply' | 'open' | 'accept' | 'dismiss' | 'reopen'
+type InboxPrimaryAction = 'open' | 'accept' | 'dismiss' | 'reopen'
 type BadgeTone = 'working' | 'attention' | 'success' | 'destructive' | 'neutral' | 'muted'
 
 export const INBOX_ATTENTION_BADGE = {
   question: { label: 'Asked question', tone: 'working' },
   answered_question: { label: 'Answered question', tone: 'success' },
   spec_review: { label: 'Spec review', tone: 'attention' },
-  pr_review: { label: 'PR review', tone: 'success' },
+  pr_review: { label: 'Review requested', tone: 'attention' },
   blocked: { label: 'Blocked', tone: 'attention' },
   failed: { label: 'Failed', tone: 'destructive' },
 } as const satisfies Record<InboxAttentionKind, { label: string; tone: BadgeTone }>
@@ -215,12 +215,7 @@ export function resolveInboxPrimaryAction(item: InboxItem, tab: 'open' | 'done')
     if (item.actions.includes('open')) return 'open'
     return null
   }
-  const kind = resolveInboxAttentionKind(item)
-  if (kind === 'spec_review' && item.actions.includes('open') && item.factoryTaskId && item.factoryRevision)
-    return 'approve_spec'
-  if (kind === 'question' && item.actions.includes('reply') && (item.factoryTaskId || item.threadId))
-    return 'reply'
-  if (item.actions.includes('accept')) return 'accept'
+  if (item.type === 'suggestion' && item.actions.includes('accept')) return 'accept'
   if (item.actions.includes('open')) return 'open'
   if (item.actions.includes('dismiss')) return 'dismiss'
   return null

@@ -1,67 +1,18 @@
-import { useState, type RefObject } from 'react'
+import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { api, ApiError, type Account, type FactoryBinding, type InboxItem } from '@mikka/client'
+import type { Account, InboxItem } from '@mikka/client'
 import { Button, DropdownMenu, Input } from '@mikka/ui'
-import { Ellipsis, ExternalLink, RotateCcw } from 'lucide-react'
-import { Notice, useIntentKey } from './controls'
-
-function DeliverableAcceptButton({
-  scope,
-  taskId,
-  revision,
-  busy,
-  onAccepted,
-}: {
-  scope: string
-  taskId: string
-  revision: number
-  busy: boolean
-  onAccepted: (taskId: string, label?: string) => Promise<void>
-}) {
-  const { t } = useTranslation('factory')
-  const intents = useIntentKey()
-  const evidence = useQuery({
-    queryKey: [scope, 'factoryApproval', taskId, revision],
-    queryFn: ({ signal }) => api.factoryApprovalEvidence(taskId, signal),
-    retry: false,
-  })
-  const accept = useMutation({
-    mutationFn: (binding: FactoryBinding) => {
-      const intent = 'accept:' + taskId + ':' + binding.revision
-      const key = intents.keyFor(intent)
-      return api.factorySubmitApproval(taskId, 'accept', { binding, eventId: key }, key)
-    },
-    onSuccess: async (_, binding) => {
-      intents.clear('accept:' + taskId + ':' + binding.revision)
-      await onAccepted(taskId, t('Accepted'))
-    },
-  })
-  if (evidence.error) {
-    if (
-      evidence.error instanceof ApiError &&
-      evidence.error.status === 409 &&
-      evidence.error.code === 'factoryTransition'
-    )
-      return null
-    return <Notice error={evidence.error} retry={() => void evidence.refetch()} />
-  }
-  const binding = evidence.data?.binding
-  if (!binding) return null
-  return (
-    <>
-      <Button variant="primary" disabled={busy || accept.isPending} onClick={() => accept.mutate(binding)}>
-        {accept.isPending ? t('Accepting…') : t('Accept')}
-      </Button>
-      {accept.error && (
-        <Notice
-          error={accept.error}
-          retry={accept.variables ? () => accept.mutate(accept.variables) : undefined}
-        />
-      )}
-    </>
-  )
-}
+import { Ellipsis } from 'lucide-react'
+import { Notice } from './controls'
+import { preventRepeatedEnter } from './decisionHelpers'
+import {
+  FactoryReviewControl,
+  type DecisionScope,
+  type OnReviewed,
+  type ReviewHandoff,
+} from './FactoryHandoffCards'
+import { useInboxThreadReply } from './InboxItemForms'
+import { resolveInboxPrimaryAction } from './inboxProjection'
 
 type InboxAction = InboxItem['actions'][number]
 type OverflowAction = Exclude<InboxAction, 'snooze' | 'reply'>
@@ -135,176 +86,44 @@ export function InboxSecondaryControls({
   )
 }
 
-function resolveFallbackPrimary(item: InboxItem, tab: 'open' | 'done'): InboxAction | undefined {
-  if (item.actions.includes('accept')) return 'accept'
-  if (tab === 'done' && item.actions.includes('reopen')) return 'reopen'
-  if (item.actions.includes('open')) return 'open'
-  if (item.actions.includes('dismiss')) return 'dismiss'
-  return undefined
-}
-
-function InboxPrimaryControl(p: {
-  scope: string
-  item: InboxItem
-  tab: 'open' | 'done'
-  disabled: boolean
-  hasNote: boolean
-  sendingNote: boolean
-  approvingTaskId: string | null
-  specTask: { taskId: string; revision: number } | null
-  pullUrl?: string
-  showDeliverableAccept: boolean
-  fallbackPrimary?: InboxAction
-  onAction: (item: InboxItem, action: InboxAction) => void
-  onApprovePlan: (taskId: string, revision: number) => void
-  onAccepted: (taskId: string, label?: string) => Promise<void>
-}) {
-  const { t } = useTranslation(['shell', 'factory', 'threads'])
-  if (p.hasNote) {
-    return (
-      <Button type="submit" variant="primary" disabled={p.disabled}>
-        {p.sendingNote ? t('Submitting…', { ns: 'factory' }) : t('Send', { ns: 'threads' })}
-      </Button>
-    )
-  }
-  if (p.specTask) {
-    return (
-      <Button
-        variant="primary"
-        aria-keyshortcuts="Enter"
-        disabled={p.disabled}
-        onClick={() => p.onApprovePlan(p.specTask!.taskId, p.specTask!.revision)}
-      >
-        {p.approvingTaskId === p.specTask.taskId
-          ? t('Approving…', { ns: 'factory' })
-          : t('Approve plan', { ns: 'factory' })}
-      </Button>
-    )
-  }
-  if (p.pullUrl && p.tab === 'open') {
-    return (
-      <a
-        href={p.pullUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        data-variant="primary"
-        className="btn text-sm"
-      >
-        {t('Review and merge PR', { ns: 'factory' })}
-        <ExternalLink aria-hidden="true" />
-      </a>
-    )
-  }
-  if (p.showDeliverableAccept && p.item.factoryTaskId && p.item.factoryRevision) {
-    return (
-      <DeliverableAcceptButton
-        key={p.item.factoryTaskId + ':' + p.item.factoryRevision}
-        scope={p.scope}
-        taskId={p.item.factoryTaskId}
-        revision={p.item.factoryRevision}
-        busy={p.disabled}
-        onAccepted={p.onAccepted}
-      />
-    )
-  }
-  if (p.fallbackPrimary === 'accept') {
-    return (
-      <Button variant="primary" disabled={p.disabled} onClick={() => p.onAction(p.item, 'accept')}>
-        {t('Delegate to bot')}
-      </Button>
-    )
-  }
-  if (p.fallbackPrimary === 'reopen') {
-    return (
-      <Button
-        variant="outline"
-        title={t('Move to pending')}
-        disabled={p.disabled}
-        onClick={() => p.onAction(p.item, 'reopen')}
-      >
-        <RotateCcw aria-hidden="true" />
-        {t('Reopen', { ns: 'factory' })}
-      </Button>
-    )
-  }
-  if (p.fallbackPrimary === 'open') {
-    return (
-      <Button variant="primary" disabled={p.disabled} onClick={() => p.onAction(p.item, 'open')}>
-        {t('Open thread', { ns: 'factory' })}
-      </Button>
-    )
-  }
-  if (p.fallbackPrimary === 'dismiss') {
-    return (
-      <Button variant="primary" disabled={p.disabled} onClick={() => p.onAction(p.item, 'dismiss')}>
-        {t('Mark done')}
-      </Button>
-    )
-  }
-  return null
-}
-
 export function InboxActionBar(p: {
-  scope: string
+  decision: DecisionScope
   account: Account
   item: InboxItem
-  tab: 'open' | 'done'
   busy: boolean
-  approvingTaskId: string | null
-  specTask: { taskId: string; revision: number } | null
-  pullUrl?: string
-  showDeliverableAccept: boolean
+  handoff: ReviewHandoff | null
   showReplyInput: boolean
   noteContainerRef: RefObject<HTMLDivElement | null>
   onAction: (item: InboxItem, action: InboxAction) => void
-  onApprovePlan: (taskId: string, revision: number) => void
-  onAccepted: (taskId: string, label?: string) => Promise<void>
+  onReviewed: OnReviewed
   onThreadReplied: (label?: string) => Promise<void>
 }) {
-  const { t } = useTranslation('factory')
-  const [note, setNote] = useState('')
-  const [submissionId, setSubmissionId] = useState<string>()
-  const sendNote = useMutation({
-    mutationFn: ({ text, requestId }: { text: string; requestId: string }) =>
-      api.replyToThread(p.item.threadId!, p.account, text, requestId),
-    onSuccess: async (_, { text }) => {
-      setNote('')
-      setSubmissionId(undefined)
-      await p.onThreadReplied(text)
-    },
-  })
-
-  const hasRichPrimary = Boolean(p.specTask || (p.pullUrl && p.tab === 'open') || p.showDeliverableAccept)
-  const fallbackPrimary = hasRichPrimary ? undefined : resolveFallbackPrimary(p.item, p.tab)
-  const hasNote = Boolean(p.showReplyInput && p.item.threadId && note.trim())
-  const disabled = p.busy || sendNote.isPending
-
-  function submitNote() {
-    const trimmed = note.trim()
-    if (!trimmed || !p.item.threadId || disabled) return
-    const requestId = submissionId ?? crypto.randomUUID()
-    setSubmissionId(requestId)
-    sendNote.mutate({ text: trimmed, requestId })
-  }
-
+  const { t } = useTranslation(['factory', 'shell', 'threads'])
+  const reply = useInboxThreadReply(
+    p.decision,
+    p.showReplyInput ? p.item.threadId : null,
+    p.account,
+    p.busy,
+    p.onThreadReplied,
+  )
+  const { draft: note, disabled } = reply
+  const primary = p.handoff ? undefined : (resolveInboxPrimaryAction(p.item, 'open') ?? undefined)
+  const hasNote = Boolean(p.showReplyInput && note.length)
   return (
     <div data-slot="inbox-actions" className="flex flex-col gap-2">
       <form
         className="inbox-foot"
         onSubmit={(event) => {
           event.preventDefault()
-          submitNote()
+          reply.submit()
         }}
       >
-        {p.showReplyInput && p.item.threadId && (
+        {p.showReplyInput && (
           <div ref={p.noteContainerRef} className="inbox-reply-box">
             <Input
+              onKeyDown={preventRepeatedEnter}
               value={note}
-              onChange={(event) => {
-                setNote(event.currentTarget.value)
-                setSubmissionId(undefined)
-                if (sendNote.error) sendNote.reset()
-              }}
+              onChange={(event) => reply.edit(event.currentTarget.value)}
               placeholder={t('Or tell it something else…')}
               aria-label={t('Or tell it something else…')}
               maxLength={2000}
@@ -315,33 +134,41 @@ export function InboxActionBar(p: {
         <div className="inbox-foot-actions">
           <InboxSecondaryControls
             item={p.item}
-            tab={p.tab}
+            tab="open"
             busy={disabled}
-            skipPrimary={fallbackPrimary}
+            skipPrimary={primary}
             onAction={p.onAction}
           />
-          <InboxPrimaryControl
-            scope={p.scope}
-            item={p.item}
-            tab={p.tab}
-            disabled={disabled}
-            hasNote={hasNote}
-            sendingNote={sendNote.isPending}
-            approvingTaskId={p.approvingTaskId}
-            specTask={p.specTask}
-            pullUrl={p.pullUrl}
-            showDeliverableAccept={p.showDeliverableAccept}
-            fallbackPrimary={fallbackPrimary}
-            onAction={p.onAction}
-            onApprovePlan={p.onApprovePlan}
-            onAccepted={p.onAccepted}
-          />
+          {hasNote ? (
+            <Button
+              type="submit"
+              onKeyDown={preventRepeatedEnter}
+              variant="primary"
+              disabled={disabled || !note.trim()}
+            >
+              {reply.pending ? t('Submitting…') : t('Send', { ns: 'threads' })}
+            </Button>
+          ) : p.handoff ? (
+            <FactoryReviewControl
+              decision={p.decision}
+              handoff={p.handoff}
+              compact
+              busy={disabled}
+              onReviewed={p.onReviewed}
+            />
+          ) : primary ? (
+            <Button
+              variant="primary"
+              onKeyDown={preventRepeatedEnter}
+              disabled={disabled}
+              onClick={() => p.onAction(p.item, primary)}
+            >
+              {primary === 'open' ? t('Open thread') : t(OVERFLOW_SHELL_LABELS[primary], { ns: 'shell' })}
+            </Button>
+          ) : null}
         </div>
       </form>
-      <Notice
-        error={sendNote.error}
-        retry={sendNote.variables ? () => sendNote.mutate(sendNote.variables) : undefined}
-      />
+      <Notice error={reply.error} retry={reply.submit} />
     </div>
   )
 }

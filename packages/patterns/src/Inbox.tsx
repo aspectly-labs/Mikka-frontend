@@ -6,7 +6,7 @@ import { InboxDetailPane } from './InboxDetailPane'
 import { InboxListPane, InboxSuggestions } from './InboxListPane'
 import { InboxThreadPanel } from './InboxThreadPanel'
 import { TaskDetailDrawer } from './TaskDetailDrawer'
-import { resolveApproveRetry, useInboxController } from './useInboxController'
+import { useInboxController } from './useInboxController'
 
 type Props = {
   scope: string
@@ -25,7 +25,7 @@ function InboxThreadPanelSlot({
 }) {
   const { t } = useTranslation(['factory', 'shell'])
   const { selectedItem, activeKey } = c.data
-  const { flowQuery, threadQuery } = c.context
+  const { threadQuery } = c.context
   if (!c.compactPanel && c.panelOpen) {
     return (
       <InboxThreadPanel
@@ -36,7 +36,7 @@ function InboxThreadPanelSlot({
         threadData={threadQuery.error ? null : threadQuery.data}
         threadError={threadQuery.error}
         retryThread={() => void threadQuery.refetch()}
-        flowData={flowQuery.error ? null : flowQuery.data}
+        flowData={c.context.flow}
         inline
         onClosePanel={c.closePanel}
         onOpenThread={(item) => c.mutations.act(item, 'open')}
@@ -59,7 +59,7 @@ function InboxThreadPanelSlot({
         threadData={threadQuery.error ? null : threadQuery.data}
         threadError={threadQuery.error}
         retryThread={() => void threadQuery.refetch()}
-        flowData={flowQuery.error ? null : flowQuery.data}
+        flowData={c.context.flow}
         onOpenThread={(item) => {
           c.closePanel()
           c.mutations.act(item, 'open')
@@ -73,14 +73,7 @@ function InboxMasterDetail({ scope, workspace, account, open }: Omit<Props, 'sug
   const c = useInboxController(scope, workspace, open)
   const { list, items, selectedItem, activeKey, openCount } = c.data
   const { flowQuery, threadQuery, questionsQuery, activeQuestion } = c.context
-  const { thread, update, approvePlan, act, submitApprovePlan, onQuestionAnswered, onThreadReplied } =
-    c.mutations
-  const approveRetry = resolveApproveRetry(
-    approvePlan.error,
-    approvePlan.variables,
-    () => void list.refetch(),
-    submitApprovePlan,
-  )
+  const { act, error, retryError, onReviewed, onQuestionAnswered, onThreadReplied } = c.mutations
   const panelVisible = (!c.compactPanel && c.panelOpen) || (c.compactPanel && c.drawerOpen)
 
   return (
@@ -110,30 +103,29 @@ function InboxMasterDetail({ scope, workspace, account, open }: Omit<Props, 'sug
       )}
       {(!c.narrow || (c.mobileDetail && Boolean(selectedItem))) && (
         <InboxDetailPane
-          scope={scope}
+          decision={c.decision}
           account={account}
           tab={c.tab}
           item={selectedItem}
-          itemKey={activeKey}
+          itemKey={c.decisionKey}
           hasItems={items.length > 0}
           loading={list.isPending}
           narrow={c.narrow}
           showPanelToggle={c.compactPanel || !c.panelOpen}
-          busy={c.busy}
-          approvingTaskId={approvePlan.isPending ? (approvePlan.variables?.taskId ?? null) : null}
+          busy={c.busy || flowQuery.isRefetching || questionsQuery.isRefetching}
           confirmation={c.confirmation}
-          error={approvePlan.error ?? update.error ?? thread.error}
-          retryError={approveRetry}
-          flowData={flowQuery.error ? null : flowQuery.data}
+          error={error}
+          retryError={retryError}
+          flowData={c.context.flow}
           flowError={flowQuery.error}
           retryFlow={() => void flowQuery.refetch()}
           threadData={threadQuery.error ? null : threadQuery.data}
           threadError={panelVisible ? null : threadQuery.error}
           retryThread={() => void threadQuery.refetch()}
           activeQuestion={activeQuestion}
-          questionsLoading={questionsQuery.isPending}
-          questionsError={questionsQuery.error}
-          retryQuestions={() => void questionsQuery.refetch()}
+          questionsLoading={questionsQuery.isLoading || flowQuery.isLoading}
+          questionsError={questionsQuery.isEnabled ? questionsQuery.error : null}
+          retryQuestions={() => void Promise.all([flowQuery.refetch(), questionsQuery.refetch()])}
           replyRef={c.replyRef}
           noteContainerRef={c.noteContainerRef}
           questionControlRef={c.questionControlRef}
@@ -141,7 +133,7 @@ function InboxMasterDetail({ scope, workspace, account, open }: Omit<Props, 'sug
           onOpenPanel={c.openPanel}
           onOpenThreads={open}
           onAction={act}
-          onApprovePlan={submitApprovePlan}
+          onReviewed={onReviewed}
           onQuestionAnswered={onQuestionAnswered}
           onThreadReplied={onThreadReplied}
         />

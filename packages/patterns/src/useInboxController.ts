@@ -1,81 +1,67 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  api,
-  ApiError,
-  type FactoryFlowData,
-  type InboxCommand,
-  type InboxItem,
-  type InboxTab,
-} from '@mikka/client'
+import { useInfiniteQuery, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, type FactoryFlowData, type InboxCommand, type InboxItem, type InboxTab } from '@mikka/client'
 import { useIntentKey, useMedia, type OpenView } from './controls'
 import {
   inboxItemKey,
   resolveInboxAttentionKind,
-  resolveInboxPrimaryAction,
+  currentFactoryQuestions,
+  currentInboxFlow,
+  resolveFactoryHandoff,
   type InboxAttentionFilter,
 } from './FactoryProjection'
+import { decisionNeedsRefresh, type DecisionScope } from './FactoryHandoffCards'
 import type { InboxConfirmation } from './InboxDetailViews'
 import type { QuestionKeyboardHandle } from './InboxItemForms'
 import type { MasterTab } from './InboxListPane'
 import { useTaskStates } from './TasksPage'
 import { useInboxKeyboard } from './useInboxKeyboard'
 
-const NON_RETRYABLE_STATUSES = new Set([403, 404, 409, 422])
-
-function nextSnoozeDeadline(isError: boolean, prev: InboxCommand | undefined, item: InboxItem): string {
-  const now = Date.now()
-  if (
-    isError &&
-    prev?.action === 'snooze' &&
-    prev.id === item.id &&
-    prev.type === item.type &&
-    Date.parse(prev.until) > now
-  )
-    return prev.until
-  return new Date(now + 3600000).toISOString()
-}
+const updateLabels = {
+  snooze: 'Snoozed',
+  reopen: 'Reopened',
+  accept: 'Delegated',
+  dismiss: 'Marked done',
+  reject: 'Rejected',
+  undo_reject: 'Reopened',
+} as const satisfies Record<InboxCommand['action'], string>
 
 function useInboxMutations(
-  scope: string,
+  decision: DecisionScope,
+  threadId: InboxItem['threadId'],
   workspace: string,
   open: OpenView,
   selectTask: (id: string) => void,
-  onConfirmed: (next: InboxConfirmation) => void,
-  activeKeyRef: { current: string | null },
+  confirm: (title: string, detail?: string) => void,
 ) {
   const { t } = useTranslation('factory')
+  const { scope, mutationKey, intents } = decision
   const client = useQueryClient()
-  const intents = useIntentKey()
-  const invalidateFactory = (taskId: string, includeQuestions = false) =>
-    Promise.all([
-      client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
-      client.invalidateQueries({ queryKey: [scope, 'directory'] }),
-      client.invalidateQueries({ queryKey: [scope, 'factoryFlow', taskId] }),
-      client.invalidateQueries({ queryKey: [scope, 'factoryActivity', taskId] }),
-      ...(includeQuestions
-        ? [client.invalidateQueries({ queryKey: [scope, 'factoryQuestions', taskId] })]
-        : []),
-    ])
+  const snoozes = useRef(new Map<string, string>())
+  const invalidateFactory = (taskId: string) =>
+    Promise.all(
+      ['inbox', 'directory', 'factoryFlow', 'factoryActivity', 'factoryQuestions', 'factoryApproval'].map(
+        (name) =>
+          client.invalidateQueries({
+            queryKey: name === 'inbox' || name === 'directory' ? [scope, name] : [scope, name, taskId],
+          }),
+      ),
+    )
   const thread = useMutation({
+    mutationKey,
     mutationFn: (target: { threadId: string } | { runId: string }) => open(target),
   })
   const update = useMutation({
-    mutationFn: (command: InboxCommand) =>
-      api.actOnInbox(workspace, command, intents.keyFor(JSON.stringify(command))),
-    onSettled: async (_, error, command) => {
+    mutationKey,
+    networkMode: 'always',
+    mutationFn: ({ command, intent }: { command: InboxCommand; intent: string }) =>
+      api.actOnInbox(workspace, command, intents.keyFor(intent)),
+    onSettled: async (changed, error, { command, intent }) => {
       if (!error) {
-        intents.clear(JSON.stringify(command))
-        const title =
-          command.action === 'snooze'
-            ? t('Snoozed')
-            : command.action === 'reopen'
-              ? t('Reopened')
-              : command.action === 'accept'
-                ? t('Sent – it’ll take it from here')
-                : t('Marked done')
-        onConfirmed({ itemKey: activeKeyRef.current ?? command.type + ':' + command.id, title })
+        intents.clear(intent)
+        snoozes.current.delete(inboxItemKey(command))
+        if (changed) confirm(t(updateLabels[command.action]))
       }
       await Promise.all([
         client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
@@ -83,26 +69,9 @@ function useInboxMutations(
       ])
     },
   })
-  const approvePlan = useMutation({
-    mutationFn: ({ taskId, revision }: { taskId: string; revision: number }) => {
-      const key = intents.keyFor('approve_spec:' + taskId + ':' + revision)
-      return api.factoryApproveSpec(taskId, { binding: { taskId, revision }, eventId: key }, key)
-    },
-    onSettled: async (_, error, { taskId, revision }) => {
-      if (!error) {
-        intents.clear('approve_spec:' + taskId + ':' + revision)
-        onConfirmed({
-          itemKey: activeKeyRef.current ?? 'task:' + taskId,
-          title: t('Approved'),
-          detail: t('Sent – it’ll take it from here'),
-        })
-      }
-      await invalidateFactory(taskId)
-    },
-  })
 
   function act(item: InboxItem, action: InboxItem['actions'][number]) {
-    approvePlan.reset()
+    if (!item.actions.includes(action) || client.isMutating({ mutationKey })) return
     if (action === 'reply' || action === 'open') {
       update.reset()
       if (item.threadId) return thread.mutate({ threadId: item.threadId })
@@ -111,63 +80,71 @@ function useInboxMutations(
       return
     }
     thread.reset()
-    if (action !== 'snooze') return update.mutate({ id: item.id, type: item.type, action })
-    update.mutate({
-      id: item.id,
-      type: item.type,
-      action,
-      until: nextSnoozeDeadline(update.isError, update.variables, item),
-    })
+    const { id, type } = item
+    let command: InboxCommand
+    if (action === 'snooze') {
+      const key = inboxItemKey(item)
+      const prev = snoozes.current.get(key)
+      const now = Date.now()
+      const until = prev && Date.parse(prev) > now ? prev : new Date(now + 3600000).toISOString()
+      snoozes.current.set(key, until)
+      command = { id, type, action, until }
+    } else command = { id, type, action }
+    update.mutate({ command, intent: JSON.stringify([mutationKey, command]) })
+  }
+
+  function retryError() {
+    if (decisionNeedsRefresh(update.error)) {
+      update.reset()
+      return client.invalidateQueries({ queryKey: [scope, 'inbox'] })
+    }
+    if (update.error && update.variables) update.mutate(update.variables)
+    else if (thread.error && thread.variables) thread.mutate(thread.variables)
   }
 
   return {
-    thread,
-    update,
-    approvePlan,
     act,
-    submitApprovePlan(taskId: string, revision: number) {
-      thread.reset()
-      update.reset()
-      approvePlan.mutate({ taskId, revision })
-    },
+    error: update.error ?? thread.error,
+    retryError,
     resetErrors() {
-      approvePlan.reset()
       update.reset()
       thread.reset()
+    },
+    async onReviewed(taskId: string, receipt?: 'approved' | 'accepted') {
+      if (receipt) confirm(receipt === 'approved' ? t('Approved') : t('Accepted'))
+      await invalidateFactory(taskId)
     },
     async onQuestionAnswered(taskId: string, detail?: string) {
-      onConfirmed({
-        itemKey: activeKeyRef.current ?? 'task:' + taskId,
-        title: t('Sent – it’ll take it from here'),
-        detail,
-      })
-      await invalidateFactory(taskId, true)
+      confirm(t('Sent'), detail)
+      await invalidateFactory(taskId)
     },
     async onThreadReplied(detail?: string) {
-      onConfirmed({
-        itemKey: activeKeyRef.current ?? 'thread',
-        title: t('Sent – it’ll take it from here'),
-        detail,
-      })
+      confirm(t('Sent'), detail)
       await Promise.all([
         client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
         client.invalidateQueries({ queryKey: [scope, 'directory'] }),
+        client.invalidateQueries({ queryKey: [scope, 'thread', threadId] }),
       ])
     },
   }
 }
 
-function useConfirmationToast() {
+function useConfirmationToast(itemKey: string | null) {
   const [confirmation, setConfirmation] = useState<InboxConfirmation | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const current = useRef(itemKey)
+  current.current = itemKey
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current)
     },
     [],
   )
-  function flash(next: InboxConfirmation) {
-    setConfirmation(next)
+  // Capture the originating decision. Navigation can change the current row
+  // before the server acknowledges a submission.
+  function flash(title: string, detail?: string) {
+    if (!itemKey || current.current !== itemKey) return
+    setConfirmation({ itemKey, title, detail })
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setConfirmation(null), 2400)
   }
@@ -192,7 +169,7 @@ function useInboxData(
     queryFn: ({ signal, pageParam }) => api.inbox(workspace, apiTab, pageParam, signal),
     getNextPageParam: (page) => page.nextCursor,
   })
-  const allItems = list.data?.pages.flatMap((page) => page.items) ?? []
+  const allItems = list.error ? [] : (list.data?.pages.flatMap((page) => page.items) ?? [])
   const items =
     tab === 'open' && kindFilter !== 'all' && kindFilter !== 'snoozed'
       ? allItems.filter((item) => resolveInboxAttentionKind(item) === kindFilter)
@@ -220,33 +197,45 @@ function useSelectedInboxContext(scope: string, item: InboxItem | null) {
     enabled: Boolean(item?.threadId),
     retry: false,
   })
+  const flow = item && !flowQuery.error ? currentInboxFlow(item, flowQuery.data) : null
+  const handoff = resolveFactoryHandoff(flow, item)
   const questionsQuery = useQuery({
-    queryKey: [scope, 'factoryQuestions', item?.factoryTaskId],
+    queryKey: [scope, 'factoryQuestions', item?.factoryTaskId, item?.factoryRevision],
     queryFn: ({ signal }) => api.factoryPendingQuestions(item!.factoryTaskId!, signal),
-    enabled: Boolean(
-      item?.factoryTaskId && item.actions.includes('reply') && resolveInboxAttentionKind(item) === 'question',
-    ),
+    enabled: handoff?.kind === 'question',
     retry: false,
   })
-  const questions = questionsQuery.data?.questions ?? []
-  const activeQuestion = questions.find((q) => q.status === 'waiting_user' || q.status === 'open') ?? null
+  const activeQuestion =
+    handoff?.kind === 'question' && !questionsQuery.error
+      ? (currentFactoryQuestions(questionsQuery.data?.questions ?? [], handoff)[0] ?? null)
+      : null
   return {
     flowQuery,
+    flow,
     threadQuery,
     questionsQuery,
     activeQuestion,
   }
 }
 
-export function resolveApproveRetry(
-  error: unknown,
-  variables: { taskId: string; revision: number } | undefined,
-  refetch: () => void,
-  submit: (taskId: string, revision: number) => void,
+function inboxDecisionKey(
+  item: InboxItem | null,
+  question: ReturnType<typeof useSelectedInboxContext>['activeQuestion'],
 ) {
-  if (!error || !variables) return undefined
-  if (error instanceof ApiError && NON_RETRYABLE_STATUSES.has(error.status)) return refetch
-  return () => submit(variables.taskId, variables.revision)
+  if (!item) return null
+  return JSON.stringify([
+    inboxItemKey(item),
+    item.threadId,
+    item.runId,
+    item.factoryTaskId,
+    item.factoryRevision,
+    item.workStatus,
+    item.factoryStage,
+    item.needsYouKind,
+    question?.reference,
+    resolveInboxAttentionKind(item),
+    item.actions,
+  ])
 }
 
 export function useInboxController(scope: string, workspace: string, open: OpenView) {
@@ -260,18 +249,29 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [readKeys, setReadKeys] = useState<Set<string>>(() => new Set())
   const [task, selectTask] = useState<string>()
-  const [confirmation, flashConfirmation] = useConfirmationToast()
   const replyRef = useRef<HTMLTextAreaElement>(null)
   const noteContainerRef = useRef<HTMLDivElement>(null)
   const questionControlRef = useRef<QuestionKeyboardHandle | null>(null)
-  const activeKeyRef = useRef<string | null>(null)
 
   const data = useInboxData(scope, workspace, tab, kindFilter, selectedKey)
-  activeKeyRef.current = data.activeKey
   const context = useSelectedInboxContext(scope, data.selectedItem)
   const states = useTaskStates(scope, workspace, !!task)
-  const mutations = useInboxMutations(scope, workspace, open, selectTask, flashConfirmation, activeKeyRef)
-  const busy = mutations.update.isPending || mutations.thread.isPending || mutations.approvePlan.isPending
+  const decisionKey = inboxDecisionKey(data.selectedItem, context.activeQuestion)
+  const [confirmation, flashConfirmation] = useConfirmationToast(decisionKey)
+  const decision = {
+    scope,
+    mutationKey: [scope, 'inboxDecision', decisionKey ?? ''],
+    intents: useIntentKey(),
+  }
+  const mutations = useInboxMutations(
+    decision,
+    data.selectedItem?.threadId,
+    workspace,
+    open,
+    selectTask,
+    flashConfirmation,
+  )
+  const busy = useIsMutating({ mutationKey: decision.mutationKey }) > 0
 
   useEffect(() => {
     const key = data.activeKey
@@ -287,18 +287,6 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
     setSelectedKey(key)
   }
 
-  function runPrimary(item: InboxItem) {
-    const primary = resolveInboxPrimaryAction(item, tab)
-    if (primary === 'approve_spec' && item.factoryTaskId && item.factoryRevision) {
-      mutations.submitApprovePlan(item.factoryTaskId, item.factoryRevision)
-    } else if (primary === 'reply') {
-      if (questionControlRef.current) questionControlRef.current.submit()
-      else replyRef.current?.focus()
-    } else if (primary === 'open' || primary === 'accept' || primary === 'dismiss' || primary === 'reopen') {
-      mutations.act(item, primary)
-    }
-  }
-
   useInboxKeyboard({
     items: data.items,
     selectedItem: data.selectedItem,
@@ -312,7 +300,6 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
     onBackMobile: () => setMobileDetail(false),
     onSnooze: (item) => mutations.act(item, 'snooze'),
     onPickOption: (index) => questionControlRef.current?.pickIndex(index) ?? false,
-    onPrimary: runPrimary,
   })
 
   return {
@@ -327,6 +314,8 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
     task,
     selectTask,
     confirmation,
+    decision,
+    decisionKey,
     replyRef,
     noteContainerRef,
     questionControlRef,

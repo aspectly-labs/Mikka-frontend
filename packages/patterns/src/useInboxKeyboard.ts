@@ -17,15 +17,6 @@ function isInteractiveArrowContainer(target: EventTarget | null): boolean {
   )
 }
 
-function isInteractiveControl(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLButtonElement ||
-    target instanceof HTMLAnchorElement ||
-    (target instanceof HTMLElement &&
-      Boolean(target.closest('[role="radiogroup"], [role="combobox"], [role="tab"]')))
-  )
-}
-
 function hasOpenOverlay(): boolean {
   return Boolean(
     document.querySelector(
@@ -47,7 +38,6 @@ export function useInboxKeyboard(opts: {
   onBackMobile: () => void
   onSnooze: (item: InboxItem) => void
   onPickOption?: (index: number) => boolean
-  onPrimary: (item: InboxItem) => void
 }) {
   const latest = useRef(opts)
   latest.current = opts
@@ -88,13 +78,8 @@ export function useInboxKeyboard(opts: {
         return
       }
       const active = cur.selectedItem
-      if (!active || cur.busy) return
-      if (
-        cur.tab === 'open' &&
-        /^[1-9]$/.test(key) &&
-        (!cur.narrow || cur.mobileDetail) &&
-        cur.onPickOption?.(Number(key) - 1)
-      ) {
+      if (!active || cur.busy || event.repeat || (cur.narrow && !cur.mobileDetail)) return
+      if (cur.tab === 'open' && /^[1-9]$/.test(key) && cur.onPickOption?.(Number(key) - 1)) {
         event.preventDefault()
         return
       }
@@ -110,10 +95,6 @@ export function useInboxKeyboard(opts: {
           input.focus()
         }
         return
-      }
-      if (key === 'Enter' && !isInteractiveControl(event.target)) {
-        event.preventDefault()
-        cur.onPrimary(active)
       }
     }
     window.addEventListener('keydown', onKeyDown)
