@@ -27,14 +27,13 @@ export function DocumentViewer({
   return (
     <section
       data-slot="work-area-document-viewer"
-      className="work-area-viewer-card flex flex-col overflow-hidden rounded-lg border bg-card"
+      className="flex flex-col overflow-hidden rounded-lg border bg-card"
     >
       <ViewerHeader
         icon={<FileText aria-hidden="true" />}
         title={title}
         subtitle={subtitle}
         previewKind="document"
-        surface="flush"
         copyText={content}
         downloadUrl={downloadUrl}
         actions={actions}
@@ -67,14 +66,13 @@ export function CodeViewer({
   return (
     <section
       data-slot="work-area-code-viewer"
-      className="work-area-viewer-card flex flex-col overflow-hidden rounded-lg border bg-card"
+      className="flex flex-col overflow-hidden rounded-lg border bg-card"
     >
       <ViewerHeader
         icon={<FileCode2 aria-hidden="true" />}
         title={title}
         subtitle={subtitle}
         previewKind="code"
-        surface="flush"
         meta={
           <>
             <span
@@ -152,13 +150,12 @@ export function ImageViewer({
   return (
     <figure
       data-slot="work-area-image-viewer"
-      className="work-area-viewer-card flex flex-col overflow-hidden rounded-lg border bg-card"
+      className="flex flex-col overflow-hidden rounded-lg border bg-card"
     >
       <ViewerHeader
         icon={<Image aria-hidden="true" />}
         title={title}
         previewKind="image"
-        surface="flush"
         downloadUrl={downloadUrl}
         actions={
           <a

@@ -3,13 +3,11 @@ import { useTranslation } from 'react-i18next'
 import type { ThreadFileStatus } from '@mikka/client'
 import { Button, Disclosure, SegmentedControl } from '@mikka/ui'
 import { File, FileCode2, FileJson, FileSpreadsheet, FileText, Folder, FolderOpen, Image } from 'lucide-react'
-import { formatArtifactTimestamp } from './artifactHelpers'
 import { FileStatusBadge, threadFileStatusLabel } from './DiffViewer'
 import {
   buildFileTree,
   detectLanguageFromPath,
   fileExtension,
-  formatByteSize,
   hasNestedPaths,
   resolveFileTreeFocusIndex,
   type FileTreeNode,
@@ -57,7 +55,7 @@ function FileTypeIcon({ path }: { path: string }) {
     <span
       aria-hidden="true"
       data-preview-kind={kind === 'file' ? undefined : kind}
-      className="work-area-tree-icon inline-flex shrink-0 items-center text-muted-foreground"
+      className="inline-flex shrink-0 items-center text-muted-foreground"
     >
       {glyph}
     </span>
@@ -127,17 +125,6 @@ function handleFileTreeKeyDown(event: KeyboardEvent<HTMLElement>) {
   rows[targetIndex]?.focus()
 }
 
-function FileRowMetadata({ size, updatedAt }: { size?: number | null; updatedAt?: string | null }) {
-  const sizeLabel = formatByteSize(size)
-  if (!sizeLabel && !updatedAt) return null
-  return (
-    <span className="work-area-tree-meta flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
-      {sizeLabel && <span data-slot="file-tree-size">{sizeLabel}</span>}
-      {updatedAt && <span data-slot="file-tree-updated">{formatArtifactTimestamp(updatedAt)}</span>}
-    </span>
-  )
-}
-
 function FileTreeBranch({
   nodes,
   activePath,
@@ -160,13 +147,13 @@ function FileTreeBranch({
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
                     <span
                       aria-hidden="true"
-                      className="work-area-folder-closed work-area-tree-icon inline-flex shrink-0 items-center text-muted-foreground"
+                      className="work-area-folder-closed inline-flex shrink-0 items-center text-muted-foreground"
                     >
                       <Folder aria-hidden="true" />
                     </span>
                     <span
                       aria-hidden="true"
-                      className="work-area-folder-open work-area-tree-icon inline-flex shrink-0 items-center text-muted-foreground"
+                      className="work-area-folder-open inline-flex shrink-0 items-center text-muted-foreground"
                     >
                       <FolderOpen aria-hidden="true" />
                     </span>
@@ -201,7 +188,6 @@ function FileTreeBranch({
                 {node.name}
               </span>
               <span className="sr-only">{node.path}</span>
-              <FileRowMetadata size={node.size} updatedAt={node.updatedAt} />
               <span
                 data-slot="file-tree-status"
                 data-status={node.status}
@@ -234,6 +220,7 @@ export function FileTreeView({
   const tree = useMemo(() => buildFileTree(files), [files])
   return (
     <div
+      role="group"
       data-slot={slot ?? 'work-area-file-tree'}
       aria-label={t('File tree')}
       className="work-area-tree rounded-lg border bg-card p-1.5"
@@ -281,7 +268,6 @@ export function ChangedFilesView({
               <Button variant="row" title={file.path} onClick={() => onSelectFile?.(file)}>
                 <FileTypeIcon path={file.path} />
                 <code className="min-w-0 flex-1 truncate text-foreground">{file.path}</code>
-                <FileRowMetadata size={file.size} updatedAt={file.updatedAt} />
                 <FileStatusBadge status={file.status} />
               </Button>
             </li>

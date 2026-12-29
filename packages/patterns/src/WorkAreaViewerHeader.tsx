@@ -41,7 +41,6 @@ export function ViewerHeader({
   subtitle,
   meta,
   previewKind,
-  surface = 'card',
   copyText,
   downloadUrl,
   actions,
@@ -51,7 +50,6 @@ export function ViewerHeader({
   subtitle?: ReactNode
   meta?: ReactNode
   previewKind?: WorkAreaPreviewKind
-  surface?: 'card' | 'flush'
   copyText?: string
   downloadUrl?: string | null
   actions?: ReactNode
@@ -60,7 +58,6 @@ export function ViewerHeader({
   return (
     <header
       data-slot="work-area-viewer-header"
-      data-surface={surface}
       className="work-area-viewer-header flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">

@@ -197,14 +197,13 @@ export function CsvTableViewer({
   return (
     <section
       data-slot="work-area-csv-viewer"
-      className="work-area-viewer-card flex flex-col overflow-hidden rounded-lg border bg-card"
+      className="flex flex-col overflow-hidden rounded-lg border bg-card"
     >
       <ViewerHeader
         icon={<FileSpreadsheet aria-hidden="true" />}
         title={title}
         subtitle={subtitle}
         previewKind="csv"
-        surface="flush"
         meta={
           <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
             {formatBadge}

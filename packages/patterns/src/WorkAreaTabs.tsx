@@ -131,7 +131,7 @@ export function ArtifactChips({ items, slot }: { items: readonly ArtifactChipIte
             <span
               aria-hidden="true"
               data-preview-kind={item.previewKind}
-              className="work-area-chip-icon inline-flex shrink-0 items-center"
+              className="inline-flex shrink-0 items-center"
             >
               <Symbol aria-hidden="true" />
             </span>

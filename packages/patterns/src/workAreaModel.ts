@@ -1,10 +1,7 @@
 import type { ThreadFileStatus, ThreadFilesData } from '@mikka/client'
 import type { ParsedDiffFile } from './DiffViewer'
 
-export type WorkAreaFileEntry = ThreadFilesData['files'][number] & {
-  size?: number | null
-  updatedAt?: string | null
-}
+export type WorkAreaFileEntry = ThreadFilesData['files'][number]
 
 export const INSPECTOR_TAB_ID = 'inspector'
 
@@ -182,8 +179,6 @@ export type FileTreeFileNode = {
   path: string
   status: ThreadFileStatus
   committed?: boolean
-  size?: number | null
-  updatedAt?: string | null
 }
 
 export type FileTreeFolderNode = {
@@ -262,8 +257,6 @@ export function buildFileTree(
       path: file.path,
       status: file.status,
       committed: file.committed,
-      size: file.size,
-      updatedAt: file.updatedAt,
     })
   }
   const topFolders = Array.from(root.folders.values())

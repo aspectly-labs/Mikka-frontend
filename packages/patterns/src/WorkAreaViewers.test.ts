@@ -584,21 +584,13 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
       ),
     ).toBe(true)
 
-    // Finder-style FileTreeView renders optional size & modified metadata and wires keyboard handlers
+    // Finder-style FileTreeView exposes WAI-ARIA role="group" and wires keyboard handlers
     const finderTree = WorkAreaViewers.FileTreeView({
-      files: [
-        {
-          path: 'src/metrics.csv',
-          status: 'modified',
-          size: 43520,
-          updatedAt: '2026-12-28T16:30:00.000Z',
-        },
-      ],
-    })
+      files: [{ path: 'src/metrics.csv', status: 'modified' }],
+    }) as ElementNode
+    expect(finderTree.props?.role).toBe('group')
     const disclosures: ElementNode[] = []
     const buttons: ElementNode[] = []
-    const sizeSlots: string[] = []
-    const updatedSlots: string[] = []
     function walkTree(node: unknown) {
       if (!node || typeof node !== 'object') return
       if (Array.isArray(node)) {
@@ -608,8 +600,6 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
       const el = node as ElementNode
       if (el.type === Disclosure) disclosures.push(el)
       if (el.type === Button) buttons.push(el)
-      if (el.props?.['data-slot'] === 'file-tree-size') sizeSlots.push(collectText(el))
-      if (el.props?.['data-slot'] === 'file-tree-updated') updatedSlots.push(collectText(el))
       if (typeof el.type === 'function' && el.type !== Button && el.type !== Disclosure) {
         walkTree((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
         return
@@ -622,8 +612,6 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
     expect(typeof disclosures[0].props?.onTriggerKeyDown).toBe('function')
     expect(buttons).toHaveLength(1)
     expect(typeof buttons[0].props?.onKeyDown).toBe('function')
-    expect(sizeSlots).toEqual(['42.5 KB'])
-    expect(updatedSlots).toHaveLength(1)
 
     expect(resolveFileTreeFocusIndex(4, 0, 'ArrowDown')).toBe(1)
     expect(resolveFileTreeFocusIndex(4, 3, 'ArrowDown')).toBe(3)

@@ -559,6 +559,8 @@
   @apply border-border bg-card text-foreground shadow-xs;
 }
 .work-area-tab .btn:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
   height: 1.875rem;
   min-height: 1.875rem;
   font-size: 0.8125rem;
@@ -621,10 +623,7 @@
   @apply text-foreground;
 }
 
-.work-area-viewer-header[data-surface='card'] {
-  @apply rounded-lg border bg-card;
-}
-.work-area-viewer-header[data-surface='flush'] {
+.work-area-viewer-header {
   @apply border-b bg-muted/25;
 }
 @media (pointer: fine) {
@@ -816,6 +815,12 @@
 }
 
 @media (pointer: coarse) {
+  .work-area-tab {
+    max-width: 14rem;
+  }
+  .work-area-tab-label {
+    max-width: none;
+  }
   .work-area-tab .btn:first-child,
   .work-area-chips .btn,
   .work-area-table th .btn,
@@ -830,6 +835,7 @@
   }
   .work-area-tab .btn[data-variant='icon'] {
     position: static;
+    flex-shrink: 0;
     opacity: 1;
     @apply size-11;
   }
