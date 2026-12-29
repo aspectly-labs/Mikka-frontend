@@ -148,35 +148,47 @@ describe('RunningNowPill', () => {
     expect(result).toBeNull()
   })
 
-  it('projects only working and waiting threads from directory rows with working first', () => {
+  it('prefers canonical working and needs-you states over conflicting conversation flags', () => {
     const rows: ThreadRow[] = [
       makeThreadRow({ threadId: 't-idle', title: 'Done work', state: 'idle', at: '2026-12-29T04:09:00Z' }),
       makeThreadRow({
         threadId: 't-fail',
         title: 'Failed work',
-        state: 'failed',
+        state: 'idle',
+        workStatus: 'blocked',
         at: '2026-12-29T04:08:00Z',
       }),
       makeThreadRow({
         threadId: 't-wait',
         title: 'Approve schema',
-        state: 'waiting',
+        factoryStage: 'spec',
+        needsYouKind: 'spec_review',
+        state: 'idle',
+        workStatus: 'needs_you',
         at: '2026-12-29T04:07:00Z',
       }),
       makeThreadRow({
         threadId: 't-work-1',
         title: 'Older worker',
-        state: 'working',
+        state: 'idle',
+        workStatus: 'working',
         at: '2026-12-29T04:05:00Z',
       }),
       makeThreadRow({
         threadId: 't-work-2',
         title: 'Newer worker',
-        state: 'working',
+        state: 'idle',
+        workStatus: 'working',
         at: '2026-12-29T04:09:30Z',
       }),
     ]
+    rows.push(
+      makeThreadRow({ state: 'working', workStatus: 'archived' }),
+      makeThreadRow({ state: 'waiting', workStatus: 'waiting' }),
+    )
     const projected = projectRunningThreads(rows)
+    expect(projected[2]).toMatchObject({ stage: 'spec', needsYouLabel: 'Review plan' })
+    expect(projected[0].startedAt).toBeUndefined()
     expect(projected.map((item) => [item.threadId, item.status])).toEqual([
       ['t-work-2', 'working'],
       ['t-work-1', 'working'],
@@ -580,7 +592,8 @@ describe('AwaySummaryCard', () => {
       makeThreadRow({
         threadId: 't-working',
         title: 'Still active',
-        state: 'working',
+        state: 'idle',
+        workStatus: 'working',
         unread: true,
         botId: 'bot-1',
       }),
@@ -596,7 +609,8 @@ describe('AwaySummaryCard', () => {
       makeThreadRow({
         threadId: 't-blocked',
         title: 'Migration failed',
-        state: 'failed',
+        state: 'idle',
+        workStatus: 'blocked',
         unread: true,
         botId: 'bot-2',
         at: '2026-12-29T04:05:00Z',
@@ -604,13 +618,19 @@ describe('AwaySummaryCard', () => {
       makeThreadRow({
         threadId: 't-need',
         title: 'Approve PR #68',
-        state: 'waiting',
+        state: 'idle',
+        workStatus: 'needs_you',
         unread: true,
         botId: 'bot-1',
         at: '2026-12-29T04:03:00Z',
       }),
     ]
 
+    rows.push(
+      makeThreadRow({ unread: true, workStatus: 'waiting' }),
+      makeThreadRow({ unread: true, workStatus: 'archived' }),
+      makeThreadRow({ unread: true, workStatus: 'done', factoryStage: 'cancelled' }),
+    )
     const workspaceAll = projectAwaySummary(rows, { botId: null, language: 'en' })
     expect(workspaceAll.counts).toEqual({ completed: 1, needs_you: 1, blocked: 1 })
     expect(workspaceAll.items.map((item) => [item.threadId, item.bucket])).toEqual([

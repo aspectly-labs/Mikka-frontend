@@ -1,3 +1,4 @@
+import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
 import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -44,20 +45,30 @@ export { DiffViewSection, observeDiffView, readDocumentDiffView, useDiffView } f
 export { summarizeThreadGitStatus, type ThreadGitStatusSummary } from './InspectorFilesTab'
 export { pullState } from './InspectorPullsTab'
 
-function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView; pulls: boolean }) {
+function WorkspaceLinks({
+  scope,
+  botId,
+  open,
+  pulls,
+}: {
+  scope: string
+  botId: string
+  open: OpenView
+  pulls: boolean
+}) {
   const { t } = useTranslation('shell')
-  const filters = { search: '', state: pulls ? 'all' : 'waiting', pullState: pulls ? 'open' : 'all' }
+  const filters = pulls
+    ? { search: '', state: 'all', pullState: 'open', botId }
+    : factoryDirectoryFilters(botId)
   const { query: list } = useDirectory(scope, filters)
   const rows = (list.data ?? [])
-    .filter((item) => (pulls ? item.pulls?.some((p) => p.state === 'open') : item.state === 'waiting'))
+    .filter((item) => (pulls ? item.pulls?.some((p) => p.state === 'open') : item.workStatus === 'needs_you'))
     .slice(0, 4)
   return (
     <section className="flex flex-col gap-1">
       <Button variant="row" onClick={() => open(pulls ? 'pulls' : 'threads')}>
         {pulls ? <GitPullRequest aria-hidden="true" /> : <MessagesSquare aria-hidden="true" />}
-        <span className="min-w-0 flex-1 truncate font-medium">
-          {pulls ? t('Open PRs') : t('Waiting for a reply')}
-        </span>
+        <span className="min-w-0 flex-1 truncate font-medium">{pulls ? t('Open PRs') : t('Needs you')}</span>
         <span className="text-muted-foreground">
           <ChevronRight aria-hidden="true" />
         </span>
@@ -87,6 +98,7 @@ function WorkspaceLinks({ scope, open, pulls }: { scope: string; open: OpenView;
 }
 
 function BotSummarySection({
+  botId,
   scope,
   open,
   env,
@@ -95,6 +107,7 @@ function BotSummarySection({
 }: {
   scope: string
   open: OpenView
+  botId: string
   env?: Environment
   chat: { error: unknown; data?: Chat }
   onSelectArtifact: (artifact: ArtifactListRow) => void
@@ -103,8 +116,8 @@ function BotSummarySection({
   const artifacts = !chat.error && chat.data ? Object.values(chat.data.artifacts) : []
   return (
     <>
-      <WorkspaceLinks scope={scope} open={open} pulls={false} />
-      <WorkspaceLinks scope={scope} open={open} pulls />
+      <WorkspaceLinks botId={botId} scope={scope} open={open} pulls={false} />
+      <WorkspaceLinks botId={botId} scope={scope} open={open} pulls />
       {env && (
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">{t('Environment')}</h3>
@@ -218,6 +231,7 @@ export function ContextPanel({
             </Suspense>
           ) : (
             <BotSummarySection
+              botId={bot.id}
               scope={scope}
               open={open}
               env={env}

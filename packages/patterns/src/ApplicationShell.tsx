@@ -253,6 +253,8 @@ function Workspace({
   const nav = <NavigationSidebar scope={scope} account={account} ctrl={ctrl} />
   const runningNow = (
     <WorkspaceRunningNowPill
+      botId={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryId}
+      ready={!ctrl.factoryResolving}
       scope={scope}
       activeThreadId={ctrl.threadId}
       onOpenThread={(id) => void ctrl.select('thread:' + id)}

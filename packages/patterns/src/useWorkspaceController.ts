@@ -1,3 +1,4 @@
+import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
@@ -188,7 +189,6 @@ function useWorkspaceData(scope: string, workspace: string, active: string) {
   const threadId = active.startsWith('thread:') ? active.slice(7) : undefined
   const chatKey = bot ? 'bot:' + bot.id : active
   useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
-  useQuery({ queryKey: [scope, 'directory', undefined], enabled: false, notifyOnChangeProps: ['data'] })
   return { bots, environments, list, envs, homeBot, bot, threadId, chatKey }
 }
 
@@ -342,6 +342,14 @@ export function useWorkspaceController({
   const { active, tabs, recent, replace } = tabState
   const data = useWorkspaceData(scope, workspace, active)
   const factory = useActiveFactory(scope, data.list, data.bots.isPending, data.homeBot)
+  const directoryFilters = factoryDirectoryFilters(
+    factory.activeFactoryId === 'all' ? undefined : factory.activeFactoryId,
+  )
+  useQuery({
+    queryKey: [scope, 'directory', directoryFilters],
+    enabled: false,
+    notifyOnChangeProps: ['data'],
+  })
   const [modal, setModal] = useState<WorkspaceModal>()
   const [settingsNavSeq, setSettingsNavSeq] = useState(0)
   const [threadsSearchFocusSeq, setThreadsSearchFocusSeq] = useState(0)

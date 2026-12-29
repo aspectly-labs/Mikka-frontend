@@ -1,3 +1,4 @@
+import { factoryDirectoryFilters, directoryAttentionLabel } from './directoryProjection'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
@@ -65,10 +66,7 @@ export function countAwaySummaryBuckets(items: readonly AwaySummaryItem[]): Away
 }
 
 function describeAwayDetail(row: ThreadRow, bucket: AwaySummaryBucket, language: string): string | null {
-  const tf = i18n.getFixedT(language, 'factory')
-  const ts = i18n.getFixedT(language, 'shell')
-  if (bucket === 'needs_you') return row.pulls?.[0]?.title || ts('Waiting for a reply')
-  if (bucket === 'blocked') return tf('Execution failed')
+  if (bucket !== 'completed') return directoryAttentionLabel(row, language)
   const pullTitle = row.pulls?.[0]?.title
   if (pullTitle) return pullTitle
   if (row.taskTitle && row.taskTitle !== row.title) return row.taskTitle
@@ -83,10 +81,16 @@ export function projectAwaySummary(
   const botFilter = options?.botId ?? null
   const items: AwaySummaryItem[] = []
   for (const row of threads) {
-    if (!row.unread || row.state === 'working') continue
+    if (
+      !row.unread ||
+      row.workStatus === 'archived' ||
+      row.workStatus === 'working' ||
+      row.workStatus === 'waiting' ||
+      row.factoryStage === 'cancelled'
+    )
+      continue
     if (botFilter && row.botId !== botFilter) continue
-    const bucket: AwaySummaryBucket =
-      row.state === 'waiting' ? 'needs_you' : row.state === 'failed' ? 'blocked' : 'completed'
+    const bucket: AwaySummaryBucket = row.workStatus === 'done' ? 'completed' : row.workStatus
     items.push({
       id: row.directoryId,
       threadId: row.threadId,
@@ -343,7 +347,7 @@ export function WorkspaceAwaySummaryCard({
   onOpenInbox,
 }: WorkspaceAwaySummaryCardProps) {
   const { i18n: activeI18n } = useTranslation('factory')
-  const { rows } = useDirectory(scope)
+  const { rows } = useDirectory(scope, factoryDirectoryFilters(botId))
   const storageKey = scope + ':away:' + (botId ?? 'workspace')
   const [dismissed, setDismissed] = useState<{ key: string; signature: string | null }>(() => ({
     key: storageKey,

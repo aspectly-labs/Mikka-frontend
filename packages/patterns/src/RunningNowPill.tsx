@@ -1,3 +1,4 @@
+import { factoryDirectoryFilters, directoryAttentionLabel } from './directoryProjection'
 import { useEffect, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
@@ -5,6 +6,7 @@ import type { FactoryPublicStage, ThreadRow } from '@mikka/client'
 import { DropdownMenu } from '@mikka/ui'
 import { ChevronDown, ChevronRight, Inbox } from 'lucide-react'
 import { useDirectory } from './controls'
+import { WorkerMark } from './WorkerMark'
 import { factoryStageLabel } from './FactoryProjection'
 import { formatStepProgress, ProgressRing, stepProgressFraction } from './ProgressRing'
 
@@ -36,6 +38,8 @@ export type RunningNowPillProps = {
 }
 
 export type WorkspaceRunningNowPillProps = {
+  botId?: string
+  ready: boolean
   scope: string
   activeThreadId?: string
   onOpenThread: (threadId: string) => void
@@ -92,11 +96,13 @@ function timestampValue(value: string | null | undefined): number {
 export function projectRunningThreads(threads: readonly ThreadRow[]): RunningThreadItem[] {
   const projected: RunningThreadItem[] = []
   for (const row of threads) {
-    if (row.state !== 'working' && row.state !== 'waiting') continue
+    if (row.workStatus !== 'working' && row.workStatus !== 'needs_you') continue
     projected.push({
       threadId: row.threadId,
       title: row.title,
-      status: row.state === 'working' ? 'working' : 'needs_you',
+      status: row.workStatus,
+      stage: row.factoryStage,
+      needsYouLabel: row.workStatus === 'needs_you' ? directoryAttentionLabel(row) : undefined,
       updatedAt: row.at ?? null,
     })
   }
@@ -115,7 +121,8 @@ function buildItemMetaParts(item: RunningThreadItem, now: number, language: stri
   if (item.needsYouLabel) parts.push(item.needsYouLabel)
   const steps = formatStepProgress(item.completedSteps, item.totalSteps)
   if (steps) parts.push(steps)
-  const elapsed = formatElapsedDuration(item.startedAt ?? item.updatedAt, undefined, now, language)
+  const elapsed =
+    item.status === 'working' ? formatElapsedDuration(item.startedAt, undefined, now, language) : undefined
   if (elapsed) parts.push(elapsed)
   return parts
 }
@@ -139,6 +146,8 @@ function buildThreadMenuItem(
       <ProgressRing value={fraction} tone={isNeedsYou ? 'attention' : 'working'} />
     ) : isNeedsYou ? (
       <ProgressRing mode="waiting" tone="attention" />
+    ) : item.stage && item.stage !== 'handoff' ? (
+      <WorkerMark role={item.stage} working />
     ) : (
       <ProgressRing mode="spinning" tone="working" />
     )
@@ -261,13 +270,14 @@ export function RunningNowPill({
   const workingCount = items.filter((item) => item.status === 'working').length
   const needsYouCount = items.filter((item) => item.status === 'needs_you').length
   const hasWorking = workingCount > 0
+  const hasTimer = items.some((item) => item.status === 'working' && item.startedAt)
 
   useEffect(() => {
-    if (controlledNow !== undefined || !hasWorking) return
+    if (controlledNow !== undefined || !hasTimer) return
     setClockNow(Date.now())
     const timer = setInterval(() => setClockNow(Date.now()), 30000)
     return () => clearInterval(timer)
-  }, [controlledNow, hasWorking])
+  }, [controlledNow, hasTimer])
 
   if (items.length === 0) return null
 
@@ -340,6 +350,8 @@ export function RunningNowPill({
 }
 
 export function WorkspaceRunningNowPill({
+  botId,
+  ready,
   scope,
   activeThreadId,
   onOpenThread,
@@ -347,8 +359,8 @@ export function WorkspaceRunningNowPill({
   side = 'bottom',
   align = 'end',
 }: WorkspaceRunningNowPillProps) {
-  const { rows } = useDirectory(scope)
-  const items = projectRunningThreads(rows)
+  const { rows } = useDirectory(scope, factoryDirectoryFilters(botId), ready)
+  const items = projectRunningThreads(ready ? rows : [])
   if (items.length === 0) return null
   return (
     <RunningNowPill

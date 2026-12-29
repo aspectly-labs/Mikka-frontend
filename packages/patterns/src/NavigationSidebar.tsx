@@ -1,3 +1,4 @@
+import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -47,15 +48,7 @@ export function NavigationSidebar({
   const { statusText: copyStatus, copy } = useCopyFeedback('link', { duration: 1500, keepFailure: true })
   const hasFilters = stateFilter !== 'all'
   const botId = ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryId
-  const filters =
-    stateFilter === 'archived' || botId
-      ? {
-          search: '',
-          ...(stateFilter === 'archived' ? { workStatus: stateFilter } : {}),
-          botId,
-          pullState: 'all',
-        }
-      : undefined
+  const filters = factoryDirectoryFilters(botId, stateFilter === 'archived')
   const count = useQuery({
     queryKey: [scope, 'inbox', 'count', botId],
     queryFn: ({ signal }) => api.inboxCount(account.workspace.id, signal, botId),
