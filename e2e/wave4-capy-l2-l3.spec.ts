@@ -4,7 +4,8 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
 
-test.use({ baseURL: 'http://127.0.0.1:4182' })
+const WEB_URL = process.env.E2E_WEB_URL ?? 'http://127.0.0.1:4182'
+test.use({ baseURL: WEB_URL })
 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
@@ -548,7 +549,7 @@ async function mockWave4Workspace(
   }
 
   const context = page.context()
-  const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
+  const gateway = WEB_URL.replace(/^http/, 'ws') + '/mikka/v1/live/test/socket'
   await context.routeWebSocket(gateway + '**', () => {})
 
   await context.route('**/mikka/api/**', async (route) => {
@@ -1808,10 +1809,13 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=threads')
 
-  // 5A. Sidebar single-line workspace switcher header (ZERO 2-line wrap!)
+  // 5A. Icon Rail workspace trigger + Sidebar single-line active context header (ZERO 2-line wrap!)
   const switcherBtn = button(page, '切换工作区')
   await expect(switcherBtn).toBeVisible()
-  const labelMetrics = await switcherBtn.evaluate((btn) => {
+  await expect(switcherBtn).toHaveAttribute('title', '测试工作区')
+  const contextHeader = page.getByRole('button', { name: /^切换工厂:/ })
+  await expect(contextHeader).toBeVisible()
+  const labelMetrics = await contextHeader.evaluate((btn) => {
     const span = btn.querySelector('span.truncate')
     if (!span) return null
     const rect = span.getBoundingClientRect()
@@ -1820,16 +1824,16 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
     return { height: rect.height, lineHeight, text: span.textContent?.trim() ?? '' }
   })
   expect(labelMetrics).not.toBeNull()
-  expect(labelMetrics!.text).toBe('测试工作区')
-  expect(labelMetrics!.height, 'Workspace header title must stay on a single line').toBeLessThanOrEqual(
+  expect(labelMetrics!.text).toBe('Coordinator')
+  expect(labelMetrics!.height, 'Sidebar context header title must stay on a single line').toBeLessThanOrEqual(
     labelMetrics!.lineHeight * 1.4,
   )
 
-  // 5B. Directory L2: count summary, semantic status badges, ⋯ DropdownMenu (置顶 / 复制链接 / 归档)
+  // 5B. Directory L2 (Runs): count summary, canonical 6-state semantic badges, ⋯ DropdownMenu (置顶 / 复制链接 / 归档)
   const directory = page.locator('[data-slot="directory"]')
   await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('显示 3 条')
   await expect(directory.locator('[data-slot="directory-row"]')).toHaveCount(3)
-  await expect(directory.locator('[data-slot="thread-status-badge"]').first()).toHaveText('等待回应')
+  await expect(directory.locator('[data-slot="thread-status-badge"]').first()).toHaveText('需要你')
   await expect(directory.locator('[data-slot="pull-state-badge"]').first()).toHaveText('开放中')
 
   const firstMore = directory.getByRole('button', { name: '更多操作 实现 Checkpoint Diff 与沙箱控制' })

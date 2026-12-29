@@ -1,16 +1,49 @@
-import type { ThreadRow } from '@mikka/client'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { ThreadRow, UserWorkStatus } from '@mikka/client'
 import { DropdownMenu } from '@mikka/ui'
 import { GitPullRequest, MoreHorizontal, Pin } from 'lucide-react'
-import { pullState } from './ContextPanel'
-import { phases } from './SidebarHeader'
+import { pullStateLabels, workStatusLabels } from './SidebarHeader'
 import { buildThreadMenuItems, Phase, type OrganizeState } from './SidebarThreadList'
 import { ThreadLink, type OpenView } from './controls'
 
-function StateBadge(
-  props: { pull: true; state: keyof typeof pullState } | { pull?: false; state: ThreadRow['state'] },
-) {
+type PullState = keyof ReturnType<typeof pullStateLabels>
+
+function WorkStatusIcon({ state }: { state: UserWorkStatus }) {
+  if (state === 'working')
+    return (
+      <span className="inline-flex shrink-0 items-center text-status-working">
+        <Phase state={state} />
+      </span>
+    )
+  if (state === 'needs_you')
+    return (
+      <span className="inline-flex shrink-0 items-center text-status-attention">
+        <Phase state={state} />
+      </span>
+    )
+  if (state === 'blocked')
+    return (
+      <span className="inline-flex shrink-0 items-center text-destructive">
+        <Phase state={state} />
+      </span>
+    )
+  if (state === 'done')
+    return (
+      <span className="inline-flex shrink-0 items-center text-status-success">
+        <Phase state={state} />
+      </span>
+    )
+  return (
+    <span className="inline-flex shrink-0 items-center text-muted-foreground">
+      <Phase state={state} />
+    </span>
+  )
+}
+
+function StateBadge(props: { pull: true; state: PullState } | { pull?: false; state: UserWorkStatus }) {
   const { pull, state } = props
-  const label = pull ? pullState[state] : phases()[state]
+  const label = pull ? pullStateLabels()[state] : workStatusLabels()[state]
   const slot = pull ? 'pull-state-badge' : 'thread-status-badge'
   if (state === (pull ? 'open' : 'working'))
     return (
@@ -22,7 +55,7 @@ function StateBadge(
         {label}
       </span>
     )
-  if (state === (pull ? 'closed' : 'failed'))
+  if (state === (pull ? 'closed' : 'blocked'))
     return (
       <span
         data-slot={slot}
@@ -32,7 +65,7 @@ function StateBadge(
         {label}
       </span>
     )
-  if (pull && state === 'merged')
+  if (state === (pull ? 'merged' : 'done'))
     return (
       <span
         data-slot={slot}
@@ -42,7 +75,7 @@ function StateBadge(
         {label}
       </span>
     )
-  if (!pull && state === 'waiting')
+  if (!pull && state === 'needs_you')
     return (
       <span
         data-slot={slot}
@@ -67,6 +100,8 @@ export function DirectoryRow({
   item,
   pulls,
   filter,
+  botName,
+  time,
   open,
   organize,
   onCopyLink,
@@ -74,11 +109,14 @@ export function DirectoryRow({
   item: ThreadRow
   pulls: boolean
   filter: string
+  botName?: string
+  time: (at: string) => ReactNode
   open: OpenView
   organize: OrganizeState
   onCopyLink: (view: string) => void
 }) {
-  const title = item.title || '工作线程'
+  const { t } = useTranslation('shell')
+  const title = item.title || t('Work thread')
   const visiblePulls =
     item.pulls?.filter(
       (p) => p.url.startsWith('https://github.com/') && (!pulls || filter === 'linked' || p.state === filter),
@@ -93,26 +131,35 @@ export function DirectoryRow({
       <div className="flex min-w-0 items-center gap-1">
         <div className="min-w-0 flex-1">
           <ThreadLink item={item} open={open}>
-            <Phase state={item.state} />
+            <WorkStatusIcon state={item.workStatus} />
             <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+            {botName && (
+              <span
+                data-slot="directory-bot-badge"
+                className="hidden shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground sm:flex"
+              >
+                {botName}
+              </span>
+            )}
             {item.pinned && (
-              <span className="inline-flex shrink-0 items-center text-muted-foreground" title="已置顶">
+              <span className="inline-flex shrink-0 items-center text-muted-foreground" title={t('Pinned')}>
                 <Pin aria-hidden="true" />
-                <span className="sr-only">已置顶</span>
+                <span className="sr-only">{t('Pinned')}</span>
               </span>
             )}
             {item.unread && (
-              <span className="inline-flex shrink-0 items-center" title="未读">
-                <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
-                <span className="sr-only">未读</span>
+              <span className="inline-flex shrink-0 items-center" title={t('Unread')}>
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-status-working" />
+                <span className="sr-only">{t('Unread')}</span>
               </span>
             )}
-            <StateBadge state={item.state} />
+            {item.at && time(item.at)}
+            <StateBadge state={item.workStatus} />
           </ThreadLink>
         </div>
         <div className="shrink-0">
           <DropdownMenu
-            label={'更多操作 ' + title}
+            label={t('More actions for {{title}}', { title })}
             variant="icon"
             align="end"
             items={buildThreadMenuItems(item, organize, onCopyLink)}

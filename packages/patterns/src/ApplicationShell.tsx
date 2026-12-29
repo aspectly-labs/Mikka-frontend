@@ -19,14 +19,12 @@ import {
 import { SplitView } from '@mikka/ui'
 import { SendKeyContext } from './usePersonalPreferences'
 import { Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
-import { ConversationPanes } from './ConversationPanes'
 import { EnvironmentList } from './EnvironmentList'
+import { FactoryIconRail } from './FactoryIconRail'
 import { NavigationSidebar } from './NavigationSidebar'
 import { NewThread } from './NewThread'
 import { useScheduleActions } from './schedule'
-import { ThreadScreen } from './ThreadScreen'
 import {
-  SEED_DRAFT,
   useWorkspaceController,
   useWorkspaceTabs,
   type Drafts,
@@ -37,7 +35,7 @@ import {
 } from './useWorkspaceController'
 import { DesktopOffline } from './DesktopOffline'
 import { LinkedThread, WorkspaceLink } from './WorkspaceLink'
-import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
+import { WorkspaceConversation, WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
 const Inbox = lazy(() => import('./Inbox'))
@@ -232,51 +230,6 @@ type ShellWorkspaceProps = {
   ctrl: WorkspaceController
 }
 
-function WorkspaceConversation({ scope, account, drafts, ctrl }: ShellWorkspaceProps) {
-  const { t } = useTranslation('shell')
-  function conversation(key: string) {
-    return (
-      <ThreadScreen
-        key={key}
-        scope={scope}
-        account={account}
-        bot={key === ctrl.chatKey ? ctrl.bot : undefined}
-        bots={ctrl.list}
-        threadId={key.startsWith('thread:') ? key.slice(7) : undefined}
-        draft={drafts[key] ?? SEED_DRAFT}
-        update={ctrl.edit(key)}
-      />
-    )
-  }
-  if (ctrl.bots.isPending && !ctrl.threadId)
-    return (
-      <p role="status" className="m-auto">
-        {t('Loading Bot…')}
-      </p>
-    )
-  if (ctrl.bot || ctrl.threadId)
-    return (
-      <ConversationPanes
-        key={ctrl.chatKey}
-        owner={ctrl.chatKey}
-        scope={scope}
-        workspaceId={ctrl.workspace}
-        bot={ctrl.bot}
-        threadId={ctrl.threadId}
-        environments={ctrl.envs}
-        narrow={ctrl.narrow}
-        selection={ctrl.selection}
-        sideRequest={ctrl.sideRequest}
-        open={ctrl.select}
-        conversation={conversation}
-        title={ctrl.title}
-        create={() => ctrl.setModal('environment')}
-        onStartThread={(environmentId) => ctrl.createThread(environmentId)}
-      />
-    )
-  return conversation(ctrl.chatKey)
-}
-
 function WorkspaceScreen({
   scope,
   account,
@@ -348,7 +301,18 @@ function WorkspaceScreen({
   if (active === 'threads' || active === 'pulls')
     return (
       <Suspense fallback={LOADING_FALLBACK}>
-        <Directory key={active} scope={scope} pulls={active === 'pulls'} open={ctrl.select} />
+        <Directory
+          key={active}
+          scope={scope}
+          pulls={active === 'pulls'}
+          open={ctrl.select}
+          activeFactory={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryBot}
+          bots={ctrl.list}
+          focusSearchSeq={ctrl.runsSearchFocusSeq}
+          ready={!ctrl.factoryResolving}
+          onClearFactory={ctrl.activeFactoryId === 'all' ? undefined : () => ctrl.setActiveFactoryId('all')}
+          onNewRun={ctrl.startThread}
+        />
       </Suspense>
     )
   if (active === 'environments')
@@ -411,36 +375,52 @@ function Workspace({
       />
     )
   const expanded = !ctrl.narrow && ctrl.sidebar
+  const rail = <FactoryIconRail account={account} ctrl={ctrl} />
   const nav = <NavigationSidebar scope={scope} account={account} ctrl={ctrl} />
+  const drawerNav = (
+    <div className="flex min-h-0 flex-1 gap-2">
+      {rail}
+      <div className="min-w-0 flex-1">{nav}</div>
+    </div>
+  )
   return (
     <div className="flex h-dvh overflow-hidden bg-sidebar text-sidebar-foreground">
-      <SplitView
-        primary="workspace"
-        storageKey={scope + ':navigation'}
-        resizeLabel={t('Resize navigation')}
-        navigation={expanded ? <aside className="h-full p-2">{nav}</aside> : undefined}
-      >
-        <main className="flex h-full min-w-0 flex-col text-foreground">
-          <WorkspaceHeader scope={scope} ctrl={ctrl} />
-          <div
-            className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
-            data-new={ctrl.active.split(':')[0] === 'new' || undefined}
-          >
-            <SendKeyContext value={preferences.sendKey}>
-              <WorkspaceScreen
-                scope={scope}
-                account={account}
-                preferences={preferences}
-                drafts={drafts}
-                scheduleActions={scheduleActions}
-                tabState={tabState}
-                ctrl={ctrl}
-              />
-            </SendKeyContext>
-          </div>
-        </main>
-      </SplitView>
-      <WorkspaceModals scope={scope} preferences={preferences} tabState={tabState} ctrl={ctrl} nav={nav} />
+      {!ctrl.narrow && rail}
+      <div className="min-w-0 flex-1">
+        <SplitView
+          primary="workspace"
+          storageKey={scope + ':navigation'}
+          resizeLabel={t('Resize navigation')}
+          navigation={expanded ? <aside className="h-full p-2">{nav}</aside> : undefined}
+        >
+          <main className="flex h-full min-w-0 flex-col text-foreground">
+            <WorkspaceHeader scope={scope} ctrl={ctrl} />
+            <div
+              className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
+              data-new={ctrl.active.split(':')[0] === 'new' || undefined}
+            >
+              <SendKeyContext value={preferences.sendKey}>
+                <WorkspaceScreen
+                  scope={scope}
+                  account={account}
+                  preferences={preferences}
+                  drafts={drafts}
+                  scheduleActions={scheduleActions}
+                  tabState={tabState}
+                  ctrl={ctrl}
+                />
+              </SendKeyContext>
+            </div>
+          </main>
+        </SplitView>
+      </div>
+      <WorkspaceModals
+        scope={scope}
+        preferences={preferences}
+        tabState={tabState}
+        ctrl={ctrl}
+        nav={drawerNav}
+      />
     </div>
   )
 }

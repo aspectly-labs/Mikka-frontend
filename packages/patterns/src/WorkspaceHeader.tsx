@@ -1,15 +1,72 @@
 import { useTranslation } from 'react-i18next'
 import { Suspense, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { isDesktop, type Bot } from '@mikka/client'
+import { isDesktop, type Account, type Bot } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { Button, Input, Modal } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
 import { CommandPalette } from './CommandPalette'
+import { ConversationPanes } from './ConversationPanes'
 import { CreateResource, Notice, type PersonalPreferencesController } from './controls'
-import type { TabState, WorkspaceController } from './useWorkspaceController'
-import { PaletteTrigger, SidebarToggle } from './SidebarHeader'
+import { ThreadScreen } from './ThreadScreen'
+import { SEED_DRAFT, type Drafts, type TabState, type WorkspaceController } from './useWorkspaceController'
+import { SidebarToggle } from './SidebarHeader'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
+
+export function WorkspaceConversation({
+  scope,
+  account,
+  drafts,
+  ctrl,
+}: {
+  scope: string
+  account: Account
+  drafts: Drafts
+  ctrl: WorkspaceController
+}) {
+  const { t } = useTranslation('shell')
+  function conversation(key: string) {
+    return (
+      <ThreadScreen
+        key={key}
+        scope={scope}
+        account={account}
+        bot={key === ctrl.chatKey ? ctrl.bot : undefined}
+        bots={ctrl.list}
+        threadId={key.startsWith('thread:') ? key.slice(7) : undefined}
+        draft={drafts[key] ?? SEED_DRAFT}
+        update={ctrl.edit(key)}
+      />
+    )
+  }
+  if (ctrl.bots.isPending && !ctrl.threadId)
+    return (
+      <p role="status" className="m-auto">
+        {t('Loading Bot…')}
+      </p>
+    )
+  if (ctrl.bot || ctrl.threadId)
+    return (
+      <ConversationPanes
+        key={ctrl.chatKey}
+        owner={ctrl.chatKey}
+        scope={scope}
+        workspaceId={ctrl.workspace}
+        bot={ctrl.bot}
+        threadId={ctrl.threadId}
+        environments={ctrl.envs}
+        narrow={ctrl.narrow}
+        selection={ctrl.selection}
+        sideRequest={ctrl.sideRequest}
+        open={ctrl.select}
+        conversation={conversation}
+        title={ctrl.title}
+        create={() => ctrl.setModal('environment')}
+        onStartThread={(environmentId) => ctrl.createThread(environmentId)}
+      />
+    )
+  return conversation(ctrl.chatKey)
+}
 
 export function WorkspaceHeader({ scope, ctrl }: { scope: string; ctrl: WorkspaceController }) {
   const { t } = useTranslation('shell')
@@ -23,7 +80,7 @@ export function WorkspaceHeader({ scope, ctrl }: { scope: string; ctrl: Workspac
     !isDesktop() &&
     active === 'new' &&
     !recent &&
-    tabs.every((id) => id === 'new')
+    tabs.every((id) => id === 'home' || id === 'new')
   return (
     <>
       {!compact && (
@@ -41,7 +98,6 @@ export function WorkspaceHeader({ scope, ctrl }: { scope: string; ctrl: Workspac
             title={ctrl.title}
             add={() => ctrl.createThread()}
           />
-          {!ctrl.narrow && !ctrl.sidebar && <PaletteTrigger ctrl={ctrl} />}
         </header>
       )}
       {ctrl.connection !== 'connected' && ctrl.connection !== 'connecting' && (
@@ -157,7 +213,7 @@ export function WorkspaceModals({
               ctrl.client.setQueryData<Bot[]>([scope, 'bots'], (prev) =>
                 prev ? (prev.some((b) => b.id === created.id) ? prev : [...prev, created]) : [created],
               )
-              ctrl.selectFactory(created.id, created.environmentId)
+              ctrl.selectFactory(created.id)
             }
             void ctrl.client.invalidateQueries({ queryKey: [scope, 'bots'] })
             void ctrl.client.invalidateQueries({ queryKey: [scope, 'environments'] })

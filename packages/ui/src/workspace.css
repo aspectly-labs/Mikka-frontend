@@ -166,20 +166,30 @@
 .btn:is(:hover, :focus-visible) [data-hint] {
   @apply flex;
 }
-.workspace-nav .btn[aria-current] {
+.workspace-nav .btn[aria-current],
+.factory-rail .btn[aria-pressed='true'] {
   @apply bg-background text-foreground;
 }
-.nav-row [data-state='working'] {
-  @apply text-status-working;
-}
-.nav-row [data-state='needs_you'] {
-  @apply text-status-attention;
-}
-.nav-row [data-state='blocked'] {
-  @apply text-destructive;
-}
 .nav-row .btn[data-variant='row'] {
-  @apply px-2 py-1.5 hover:bg-background;
+  @apply px-2 py-1 hover:bg-background;
+}
+.factory-rail {
+  width: 2.75rem;
+}
+.factory-rail .btn[data-variant='icon'] {
+  @apply size-8;
+}
+.factory-rail .btn[aria-pressed='true']::before {
+  content: '';
+  inset: 6px auto 6px -6px;
+  width: 2px;
+  @apply absolute rounded-full bg-foreground;
+}
+.factory-rail [aria-pressed='true'] [data-slot='factory-avatar'] {
+  @apply bg-primary text-primary-foreground border-transparent;
+}
+.factory-rail [data-hint] {
+  inset-inline: 100% auto;
 }
 .workspace-tabs svg.lucide,
 .workspace-nav svg.lucide {
@@ -471,7 +481,7 @@
   [data-slot='segmented-control-item'][data-checked] {
   @apply bg-background;
 }
-[data-desktop-platform='darwin'] aside:has(> .workspace-nav) {
+[data-desktop-platform='darwin'] :is(.factory-rail, aside:has(> .workspace-nav)) {
   padding-top: 2.5rem;
   -webkit-app-region: drag;
 }
@@ -481,7 +491,7 @@
 [data-desktop-platform='darwin'] main > header:has(> .btn) {
   padding-left: 4.75rem;
 }
-[data-desktop-platform='darwin'] aside > .workspace-nav,
-[data-desktop-platform='darwin'] main > header :is(.btn, .workspace-tab) {
+[data-desktop-platform='darwin']
+  :is(.factory-rail .btn, aside > .workspace-nav, main > header :is(.btn, .workspace-tab)) {
   -webkit-app-region: no-drag;
 }

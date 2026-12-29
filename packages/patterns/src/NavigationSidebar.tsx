@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, updateDesktopTray, type Account } from '@mikka/client'
 import { Notice, useDirectory, useIntentKey, useViewLink } from './controls'
-import { SidebarFooter, SidebarHeader, type StateFilter } from './SidebarHeader'
+import { SidebarHeader, type StateFilter } from './SidebarHeader'
 import { SidebarThreadList, type OrganizeInput } from './SidebarThreadList'
 import { useCopyFeedback } from './useCopyFeedback'
 import type { WorkspaceController } from './useWorkspaceController'
@@ -43,16 +43,14 @@ export function NavigationSidebar({
   const { active, select: open, session } = ctrl
   const busy = session.isPending
   const viewLink = useViewLink()
-  const [term, setTerm] = useState('')
-  const [searching, setSearching] = useState(false)
   const [stateFilter, setStateFilter] = useState<StateFilter>('all')
   const { statusText: copyStatus, copy } = useCopyFeedback('link', { duration: 1500, keepFailure: true })
-  const hasFilters = Boolean(term.trim()) || stateFilter !== 'all'
+  const hasFilters = stateFilter !== 'all'
   const botId = ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryId
   const filters =
-    term.trim() || stateFilter === 'archived' || botId
+    stateFilter === 'archived' || botId
       ? {
-          search: term.trim(),
+          search: '',
           ...(stateFilter === 'archived' ? { workStatus: stateFilter } : {}),
           botId,
           pullState: 'all',
@@ -84,35 +82,22 @@ export function NavigationSidebar({
       aria-label={t('Workspace', { ns: 'personal' })}
       className="workspace-nav flex flex-col min-h-0 h-full"
     >
-      <SidebarHeader account={account} ctrl={ctrl} pending={count.isSuccess ? waiting : 0} />
+      <SidebarHeader ctrl={ctrl} pending={count.isSuccess ? waiting : 0} />
       <SidebarThreadList
         threads={visibleThreads}
         active={active}
-        searching={searching}
-        term={term}
         stateFilter={stateFilter}
         hasFilters={hasFilters}
         copyStatus={copyStatus}
         organize={organize}
         directory={directory}
-        onTermChange={setTerm}
         setStateFilter={setStateFilter}
-        toggleSearch={() => {
-          setSearching(!searching)
-          setTerm('')
-        }}
         open={open}
         openInSide={ctrl.bot || ctrl.threadId ? (item) => void ctrl.openSide(item) : undefined}
         startThread={ctrl.startThread}
         copyLink={(view) => copy(viewLink(view))}
       />
       <Notice error={count.error} retry={count.refetch} />
-      <SidebarFooter
-        email={account.accounts[0].email}
-        busy={busy}
-        open={open}
-        signOut={() => session.mutate(undefined)}
-      />
     </nav>
   )
 }

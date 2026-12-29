@@ -152,17 +152,17 @@ const SETTINGS_COMMANDS = [
 ] as const
 
 export const pages = [
-  ['new', 'New thread', SquarePen, 'new thread chat create 新建 线程 开始'],
+  ['new', 'New run', SquarePen, 'new run thread chat create 新建 运行 线程 开始'],
   ['inbox', 'Inbox', Inbox, 'inbox 收件箱 待处理 稍后处理 已完成'],
   ['suggestions', 'Today’s suggestions', Clock3, 'suggestions today 建议 今日'],
   ['tasks', 'Tasks', ListTodo, 'tasks issues planning todo 任务 规划'],
   ['pulls', 'Pull requests', GitPullRequest, 'pr pull pulls github merge 拉取请求 合并'],
   [
     'threads',
-    'Threads',
+    'Runs',
     MessagesSquare,
-    'threads directory conversations history 线程 列表 目录',
-    'All work threads',
+    'runs threads directory history 运行 运行记录 线程 列表 目录',
+    'All runs',
   ],
   ['automations', 'Automations', Clock3, 'automations schedules cron timer 自动化 定时 计划'],
   [
@@ -179,7 +179,7 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
     makeCommand(
       'action:create-thread',
       'actions',
-      t('New thread'),
+      t('New run'),
       'new-thread',
       pages[0][3].split(' '),
       actions.createThread,

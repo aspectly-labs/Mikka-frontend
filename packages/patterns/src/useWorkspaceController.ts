@@ -1,4 +1,3 @@
-import { i18n } from '@mikka/i18n'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
@@ -11,12 +10,10 @@ import {
   type Bot,
   type Connection,
   type Detail,
-  type ThreadRow,
 } from '@mikka/client'
 import type { CommandSettingsSectionId } from './commandRegistry'
 import type { Draft } from './Composer'
 import {
-  linkId,
   linkedResource,
   openView,
   useIntentKey,
@@ -26,16 +23,20 @@ import {
 } from './controls'
 import {
   applyWorkspaceTabReplace,
+  copyUrlToClipboard,
   dispatchDesktopMenuCommand,
   projectWorkspaceTabs,
   readStorage,
+  resolveDefaultView,
+  resolveViewTitle,
+  restoreWorkspaceTabs,
   useActiveFactory,
   useSidebarPreference,
   useWorkspaceShortcuts,
+  validView,
   writeStorage,
 } from './desktopMenuCommands'
 import { useWorkspaceLiveSync } from './liveInvalidation'
-import { pages } from './commandRegistryBuilders'
 import type { useScheduleActions } from './schedule'
 
 export type Drafts = Record<string, Draft>
@@ -44,24 +45,6 @@ export type ScheduleActions = ReturnType<typeof useScheduleActions>
 type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'palette'
 
 export const SEED_DRAFT: Draft = { text: '' }
-
-function valid(view: unknown): view is string {
-  if (typeof view !== 'string') return false
-  if (view === 'home' || view === 'settings' || pages.some(([key]) => key === view)) return true
-  const colon = view.indexOf(':')
-  return ['thread', 'bot', 'new'].includes(view.slice(0, colon)) && !!linkId(view.slice(colon + 1))
-}
-
-function restore(scope: string) {
-  try {
-    const saved = JSON.parse(readStorage(scope) ?? 'null')
-    if (Array.isArray(saved?.tabs) && saved.tabs.every(valid) && valid(saved.active))
-      return { active: saved.active, tabs: [...new Set<string>(saved.tabs)] }
-  } catch {
-    // boundary-fallback: browser localStorage may contain corrupt workspace tab JSON
-  }
-  return { active: 'new', tabs: ['new'] }
-}
 
 function workspaceDestination(workspaceId: unknown, label: string, current: string) {
   if (workspaceId === undefined) return
@@ -72,7 +55,8 @@ function workspaceDestination(workspaceId: unknown, label: string, current: stri
 
 export function useWorkspaceTabs(scope: string, workspace: string) {
   const { t } = useTranslation('shell')
-  const [initial] = useState(() => restore(scope))
+  const [initial] = useState(() => restoreWorkspaceTabs(scope))
+  const [storedFactory] = useState(() => readStorage(scope + ':factory'))
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
   const bots = useQuery<Bot[]>({ queryKey: [scope, 'bots'], enabled: false })
@@ -82,7 +66,7 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
   const app = search.app === 'slack' ? 'Slack' : search.app === 'github' ? 'GitHub' : undefined
   const plugin = search.section === 'plugins' && !!app
   const integrations = settings && (search.section === 'connections' || search.section === 'integrations')
-  const resource = settings || plugin || valid(search.view) ? undefined : linkedResource(search)
+  const resource = settings || plugin || validView(search.view) ? undefined : linkedResource(search)
   const linkedWorkspace =
     settings && search.section === 'billing'
       ? workspaceDestination(search.workspace, t('view billing'), workspace)
@@ -96,24 +80,34 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
           ? workspaceDestination(search.workspace, t('open link'), workspace)
           : undefined
   const navigate = useNavigate()
+  const defaultLand = !initial.restored && !plugin && !settings && !validView(search.view) && !resource
+  const defaultView = resolveDefaultView(storedFactory, bots.data ?? [], bots.isSuccess, homeBot)
   const rawActive =
-    plugin || settings ? 'settings' : valid(search.view) ? search.view : (resource?.view ?? initial.active)
+    plugin || settings
+      ? 'settings'
+      : validView(search.view)
+        ? search.view
+        : (resource?.view ?? (defaultLand ? defaultView : initial.active))
   const [order, setOrder] = useState(initial.tabs)
+  const [edited, setEdited] = useState(false)
   const [closed, setClosed] = useState<string[]>([])
-  const { tabs, active, recent, needsSync } = projectWorkspaceTabs(order, rawActive, closed, homeBotView)
+  const baseOrder = defaultLand && !edited ? [defaultView] : order
+  const { tabs, active, recent, needsSync } = projectWorkspaceTabs(baseOrder, rawActive, closed, homeBotView)
   const tabsKey = tabs.join('\0')
+  const canPersist = !defaultLand || bots.isSuccess || storedFactory === 'home' || storedFactory === 'all'
   useEffect(() => {
-    if (linkedWorkspace !== undefined) return
+    if (linkedWorkspace !== undefined || !canPersist) return
     const list = tabsKey.split('\0')
-    if (needsSync) {
+    if (needsSync || (defaultLand && !edited && tabsKey !== order.join('\0'))) {
       setOrder(list)
       return
     }
     writeStorage(scope, JSON.stringify({ active, tabs: list }))
-  }, [active, tabsKey, needsSync, scope, linkedWorkspace])
+  }, [active, tabsKey, needsSync, scope, linkedWorkspace, canPersist, defaultLand, edited, order])
   async function replace(remaining: string[], next: string) {
     const result = applyWorkspaceTabReplace(tabs, closed, remaining, next, rawActive, homeBotView)
     if (result.shouldNavigate) await navigate({ to: '/', search: { view: result.next }, replace: true })
+    setEdited(true)
     setClosed(result.closed)
     setOrder(result.order)
   }
@@ -175,38 +169,6 @@ export function useWorkspaceSession(
   })
 }
 
-function resolveViewTitle(
-  view: string,
-  drafts: Drafts,
-  homeBot: { name: string } | undefined,
-  list: { id: string; name: string }[],
-  scope: string,
-  client: QueryClient,
-) {
-  const t = i18n.getFixedT(null, 'shell')
-  if (view === 'new' || view.startsWith('new:'))
-    return drafts[view]?.text.trim().slice(0, 60) || t('New thread')
-  if (view === 'settings') return t('Settings')
-  const page = pages.find(([key]) => key === view)
-  if (page) return t(page[1])
-  if (view === 'home') return homeBot?.name ?? t('Bot chat')
-  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Bot chat')
-  const threadId = view.slice(7)
-  const history = client.getQueryState<Detail>([scope, 'thread', threadId])
-  if (history?.status === 'error') return t('Work thread')
-  if (history?.status === 'success' && history.data?.thread.detail.name)
-    return history.data.thread.detail.name
-  for (const [, data] of client.getQueriesData<{ pages?: { items?: ThreadRow[] }[] }>({
-    queryKey: [scope, 'directory'],
-  })) {
-    for (const pageData of data?.pages ?? []) {
-      const match = pageData.items?.find((row) => row.threadId === threadId)
-      if (match?.title) return match.title
-    }
-  }
-  return t('Work thread')
-}
-
 function useWorkspaceData(scope: string, workspace: string, active: string) {
   const bots = useQuery({
     queryKey: [scope, 'bots'],
@@ -234,12 +196,6 @@ type WorkspaceControllerArgs = {
   drafts: Drafts
   setDrafts: SetDrafts
   tabState: TabState
-}
-
-function copyUrlToClipboard(url: string) {
-  void navigator.clipboard?.writeText(url).catch(() => {
-    // boundary-fallback: clipboard write may be denied when window lacks focus or permission
-  })
 }
 
 function createDraftEditor(setDrafts: SetDrafts) {
@@ -323,6 +279,44 @@ function useWorkspaceActions(
   }
 }
 
+function createFactoryNavHandlers({
+  drafts,
+  actions,
+  setActiveFactoryId,
+  setRunsSearchFocusSeq,
+}: {
+  drafts: Drafts
+  actions: ReturnType<typeof useWorkspaceActions>
+  setActiveFactoryId: (next: string) => void
+  setRunsSearchFocusSeq: React.Dispatch<React.SetStateAction<number>>
+}) {
+  const hasNewDraft = Boolean(drafts.new?.text || drafts.new?.image || drafts.new?.pendingStart)
+  const startThread = () => {
+    if (hasNewDraft) return actions.createThread()
+    if (drafts.new?.createdThreadId) actions.edit('new')({ createdThreadId: undefined })
+    return actions.select('new')
+  }
+  const selectHome = () => {
+    setActiveFactoryId('all')
+    void actions.select('inbox')
+  }
+  const selectFactory = (botId: string) => {
+    if (botId === 'all' || botId === 'home') return selectHome()
+    setActiveFactoryId(botId)
+    if (
+      !hasNewDraft &&
+      (drafts.new?.environmentId || drafts.new?.repositoryKey || drafts.new?.createdThreadId)
+    )
+      actions.edit('new')({ environmentId: undefined, repositoryKey: undefined, createdThreadId: undefined })
+    void actions.select('bot:' + botId)
+  }
+  const openRunsSearch = () => {
+    setRunsSearchFocusSeq((n) => n + 1)
+    void actions.select('threads')
+  }
+  return { startThread, selectHome, selectFactory, openRunsSearch }
+}
+
 export function useWorkspaceController({
   scope,
   account,
@@ -338,6 +332,7 @@ export function useWorkspaceController({
   const factory = useActiveFactory(scope, data.list, data.bots.isPending, data.homeBot)
   const [modal, setModal] = useState<WorkspaceModal>()
   const [settingsNavSeq, setSettingsNavSeq] = useState(0)
+  const [runsSearchFocusSeq, setRunsSearchFocusSeq] = useState(0)
   const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
   const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
   const [connection, connect] = useState<Connection>('connecting')
@@ -364,21 +359,12 @@ export function useWorkspaceController({
     setSideRequest,
     factoryEnvId,
   )
-  const hasNewDraft = Boolean(drafts.new?.text || drafts.new?.image || drafts.new?.pendingStart)
-  const startThread = () => {
-    if (hasNewDraft) return actions.createThread()
-    if (drafts.new?.createdThreadId) actions.edit('new')({ createdThreadId: undefined })
-    return actions.select('new')
-  }
-  const selectFactory = (botId: string, environmentId?: string | null) => {
-    factory.setActiveFactoryId(botId)
-    const candidate = environmentId ?? data.list.find((b) => b.id === botId)?.environmentId ?? undefined
-    const envId = candidate && data.envs.some((env) => env.id === candidate) ? candidate : undefined
-    if (hasNewDraft) return actions.createThread(envId ?? null)
-    if (drafts.new?.environmentId || drafts.new?.repositoryKey || drafts.new?.createdThreadId)
-      actions.edit('new')({ environmentId: undefined, repositoryKey: undefined, createdThreadId: undefined })
-    void actions.select('new')
-  }
+  const factoryNav = createFactoryNavHandlers({
+    drafts,
+    actions,
+    setActiveFactoryId: factory.setActiveFactoryId,
+    setRunsSearchFocusSeq,
+  })
   const toggleTheme = () =>
     preferences.setTheme(
       preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark',
@@ -395,7 +381,7 @@ export function useWorkspaceController({
     openSettings: actions.menuContext.openSettings,
     createThread: actions.createThread,
     select: actions.select,
-    validView: valid,
+    validView,
     onMenuCommand: (command) => dispatchDesktopMenuCommand(command, actions.menuContext),
     busy: session.isPending,
     sidebarHidden: modal === 'account' || ((narrow || !navigation.sidebar) && modal !== 'nav'),
@@ -420,6 +406,7 @@ export function useWorkspaceController({
     setModal,
     close,
     settingsNavSeq,
+    runsSearchFocusSeq,
     workspaceIntentKey,
     setWorkspaceIntentKey,
     sideRequest,
@@ -434,8 +421,7 @@ export function useWorkspaceController({
     draft: drafts[data.chatKey] ?? SEED_DRAFT,
     edit: actions.edit,
     createThread: actions.createThread,
-    startThread,
-    selectFactory,
+    ...factoryNav,
     toggleTheme,
     openSettingsSection: actions.openSettingsSection,
     openCreateWorkspace,

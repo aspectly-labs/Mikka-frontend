@@ -1,23 +1,27 @@
-import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { ThreadRow } from '@mikka/client'
-import { Button, DropdownMenu, Input } from '@mikka/ui'
+import { Button, DropdownMenu } from '@mikka/ui'
 import {
   Archive,
   Check,
+  ChevronDown,
+  ChevronRight,
   Circle,
   CircleAlert,
   CirclePause,
   Copy,
+  ListFilter,
   LoaderCircle,
   MoreHorizontal,
   PanelRight,
   Pin,
+  Plus,
   SquarePen,
 } from 'lucide-react'
-import { Notice, ThreadLink, type OpenView, type useDirectory } from './controls'
-import { ThreadFilter, workStatusLabels, type StateFilter } from './SidebarHeader'
+import { Icon, Notice, ThreadLink, type OpenView, type useDirectory } from './controls'
+import { workStatusLabels, type StateFilter } from './SidebarHeader'
 
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
 export type OrganizeInput = { directoryId: string; field: 'pinned' | 'archived'; value: boolean }
@@ -98,42 +102,6 @@ export function buildThreadMenuItems(
   ]
 }
 
-function useActivityTime() {
-  const { t, i18n } = useTranslation('shell')
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60000)
-    return () => clearInterval(timer)
-  }, [])
-  const format = useMemo(() => {
-    const unit = (unit: string) =>
-      new Intl.NumberFormat(i18n.language, { style: 'unit', unit, unitDisplay: 'narrow' })
-    return {
-      minutes: unit('minute'),
-      hours: unit('hour'),
-      day: new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' }),
-      full: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }),
-    }
-  }, [i18n.language])
-  return (at: string) => {
-    const date = Date.parse(at)
-    const minutes = Math.floor((now - date) / 60000)
-    const label =
-      minutes < 1
-        ? t('Now')
-        : minutes < 60
-          ? format.minutes.format(minutes)
-          : minutes < 1440
-            ? format.hours.format(Math.floor(minutes / 60))
-            : format.day.format(date)
-    return (
-      <time className="shrink-0 text-xs text-muted-foreground" dateTime={at} title={format.full.format(date)}>
-        {label}
-      </time>
-    )
-  }
-}
-
 function SidebarRow({ children, label, items }: { children: ReactNode; label: string; items: MenuItems }) {
   return (
     <div className="nav-row flex items-center">
@@ -147,19 +115,41 @@ function SidebarRow({ children, label, items }: { children: ReactNode; label: st
   )
 }
 
+function SectionHeading({
+  title,
+  open,
+  toggle,
+  actions,
+}: {
+  title: string
+  open: boolean
+  toggle: () => void
+  actions?: ReactNode
+}) {
+  return (
+    <div className="mt-2 flex items-center">
+      <h2 className="min-w-0 flex-1">
+        <Button variant="row" onClick={toggle}>
+          <span className="inline-flex shrink-0 items-center text-muted-foreground">
+            {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+          </span>
+          <span className="truncate text-xs font-medium text-muted-foreground">{title}</span>
+        </Button>
+      </h2>
+      {actions}
+    </div>
+  )
+}
+
 type SidebarListProps = {
   threads: ThreadRow[]
   active: string
-  searching: boolean
-  term: string
   stateFilter: StateFilter
   hasFilters: boolean
   copyStatus: string
   organize: OrganizeState
   directory: DirectoryState
-  onTermChange: (next: string) => void
   setStateFilter: (next: StateFilter) => void
-  toggleSearch: () => void
   open: OpenView
   openInSide?: (item: ThreadRow) => void
   startThread: () => void
@@ -170,7 +160,6 @@ function SidebarThreadRow({
   item,
   active,
   statuses,
-  time,
   organize,
   open,
   openInSide,
@@ -179,18 +168,15 @@ function SidebarThreadRow({
   item: ThreadRow
   active: string
   statuses: ReturnType<typeof workStatusLabels>
-  time: (at: string) => ReactNode
   organize: OrganizeState
   open: OpenView
   openInSide?: (item: ThreadRow) => void
   copyLink: (view: string) => void
 }) {
   const { t } = useTranslation('shell')
-  const { title, workStatus, unread, pinned, taskTitle, identifier, at, pulls } = item
+  const { title, workStatus, unread, pinned } = item
   const label = title || t('Work thread')
   const status = statuses[workStatus]
-  const description =
-    workStatus === 'done' && ((taskTitle !== title && taskTitle) || pulls?.[0]?.title || identifier)
   return (
     <SidebarRow
       label={t('More thread actions')}
@@ -201,27 +187,28 @@ function SidebarThreadRow({
         open={open}
         active={active}
         label={label}
-        title={[label, status, description, pinned && t('Pinned'), unread && t('Unread')]
-          .filter(Boolean)
-          .join(' · ')}
+        title={[label, status, pinned && t('Pinned'), unread && t('Unread')].filter(Boolean).join(' · ')}
       >
-        <span data-state={workStatus} className="inline-flex shrink-0 items-center text-muted-foreground">
-          <Phase state={workStatus} />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-center gap-1.5">
-            <span className="flex-1 truncate font-medium">{label}</span>
-            {pinned && <Pin aria-label={t('Pinned')} />}
-            {unread ? (
-              <span role="img" aria-label={t('Unread')} className="size-1.5 rounded-full bg-status-working" />
-            ) : (
-              at && time(at)
-            )}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {workStatus === 'working' ? (
+          <span
+            role="img"
+            aria-label={status}
+            data-slot="sidebar-row-working"
+            className="inline-flex shrink-0 items-center text-status-working animate-spin"
+          >
+            <LoaderCircle aria-hidden="true" />
           </span>
-          <span data-state={workStatus} className="truncate text-xs text-muted-foreground">
-            {description || status}
-          </span>
-        </span>
+        ) : (
+          unread && (
+            <span
+              role="img"
+              aria-label={t('Unread')}
+              data-slot="sidebar-row-unread"
+              className="size-1.5 shrink-0 rounded-full bg-status-working"
+            />
+          )
+        )}
       </ThreadLink>
     </SidebarRow>
   )
@@ -232,21 +219,19 @@ export function SidebarThreadList(props: SidebarListProps) {
   const {
     threads,
     active,
-    searching,
-    term,
     stateFilter,
     hasFilters,
     copyStatus,
     organize,
     directory,
-    onTermChange,
     setStateFilter,
-    toggleSearch,
     open,
     openInSide,
+    startThread,
     copyLink,
   } = props
-  const time = useActivityTime()
+  const [pinnedOpen, setPinnedOpen] = useState(true)
+  const [recentsOpen, setRecentsOpen] = useState(true)
   const statuses = workStatusLabels()
   const renderRow = (item: ThreadRow) => (
     <SidebarThreadRow
@@ -254,7 +239,6 @@ export function SidebarThreadList(props: SidebarListProps) {
       item={item}
       active={active}
       statuses={statuses}
-      time={time}
       organize={organize}
       open={open}
       openInSide={openInSide}
@@ -267,24 +251,49 @@ export function SidebarThreadList(props: SidebarListProps) {
     <div className="min-h-0 flex-1 overflow-y-auto">
       {!hasFilters && pinnedRows.length > 0 && (
         <>
-          <div className="flex items-center pl-2 mt-3">
-            <h2 className="flex-1 text-xs font-medium text-muted-foreground">{t('Pinned')}</h2>
-          </div>
-          {pinnedRows.map(renderRow)}
+          <SectionHeading title={t('Pinned')} open={pinnedOpen} toggle={() => setPinnedOpen((v) => !v)} />
+          {pinnedOpen && pinnedRows.map(renderRow)}
         </>
       )}
-      <ThreadFilter value={stateFilter} change={setStateFilter} searching={searching} toggle={toggleSearch} />
-      {searching && (
-        <Input
-          autoFocus
-          type="search"
-          aria-label={t('Search threads')}
-          placeholder={t('Search threads')}
-          value={term}
-          maxLength={120}
-          onChange={(event) => onTermChange(event.currentTarget.value)}
-        />
-      )}
+      <SectionHeading
+        title={t('Recents')}
+        open={recentsOpen}
+        toggle={() => setRecentsOpen((v) => !v)}
+        actions={
+          <>
+            <Icon label={t('Start a run')} action={startThread}>
+              <Plus aria-hidden="true" />
+            </Icon>
+            <DropdownMenu
+              label={t('Filter by status')}
+              title={t('Filter by status')}
+              variant="icon"
+              align="end"
+              items={[
+                {
+                  kind: 'group',
+                  id: 'state-filter-group',
+                  label: t('Thread status'),
+                  items: [
+                    {
+                      kind: 'radio-group',
+                      id: 'state-filter-radio',
+                      value: stateFilter,
+                      onValueChange: (next) => setStateFilter(next as StateFilter),
+                      items: Object.entries({ all: t('All'), ...statuses }).map(([id, label]) => ({
+                        id,
+                        label,
+                      })),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <ListFilter aria-hidden="true" />
+            </DropdownMenu>
+          </>
+        }
+      />
       {stateFilter !== 'all' && (
         <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
           <span>{t('Status: {{status}}', { status: statuses[stateFilter] })}</span>
@@ -297,25 +306,29 @@ export function SidebarThreadList(props: SidebarListProps) {
         </p>
       )}
       <Notice error={organize.error} />
-      {recentRows.map(renderRow)}
-      <Notice error={directory.error} retry={directory.refetch} />
-      {directory.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
-      {directory.hasNextPage && (
-        <Button disabled={directory.isFetching} onClick={() => void directory.fetchNextPage()}>
-          {t('Load more')}
-        </Button>
+      {recentsOpen && (
+        <>
+          {recentRows.map(renderRow)}
+          <Notice error={directory.error} retry={directory.refetch} />
+          {directory.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
+          {directory.hasNextPage && (
+            <Button disabled={directory.isFetching} onClick={() => void directory.fetchNextPage()}>
+              {t('Load more')}
+            </Button>
+          )}
+          {directory.isSuccess &&
+            !threads.length &&
+            !directory.hasNextPage &&
+            (hasFilters ? (
+              <p className="p-3 text-muted-foreground">{t('No threads found')}</p>
+            ) : (
+              <Button variant="row" onClick={startThread}>
+                <SquarePen aria-hidden="true" />
+                {t('Start a thread')}
+              </Button>
+            ))}
+        </>
       )}
-      {directory.isSuccess &&
-        !threads.length &&
-        !directory.hasNextPage &&
-        (hasFilters ? (
-          <p className="p-3 text-muted-foreground">{t('No threads found')}</p>
-        ) : (
-          <Button variant="row" onClick={props.startThread}>
-            <SquarePen />
-            {t('Start a thread')}
-          </Button>
-        ))}
     </div>
   )
 }

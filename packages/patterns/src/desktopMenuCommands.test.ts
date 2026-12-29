@@ -257,3 +257,59 @@ describe('readStorage / writeStorage boundary fallbacks', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory -> Bot Chat, B5 reload gating)', () => {
+  const coordinator = { id: 'bot-coord', name: 'Coordinator', coordinator: true, environmentId: null }
+  const release = { id: 'bot-release', name: 'Release', coordinator: false, environmentId: 'env-1' }
+
+  it('defaults to primary Factory Bot Chat when bots exist and Inbox on Home or zero bots', async () => {
+    const { resolveActiveFactory, resolveDefaultView } = await import('./desktopMenuCommands')
+
+    // Pending initial load gates directory query (B5)
+    expect(resolveActiveFactory(null, [], true, undefined)).toEqual({
+      activeFactoryId: 'all',
+      activeFactoryBot: undefined,
+      factoryResolving: true,
+    })
+    // Resolved with bots -> selects homeBot and lands on 'home' (Bot Chat)
+    expect(resolveActiveFactory(null, [coordinator, release], false, coordinator)).toEqual({
+      activeFactoryId: 'bot-coord',
+      activeFactoryBot: coordinator,
+      factoryResolving: false,
+    })
+    expect(resolveDefaultView(null, [coordinator, release], true, coordinator)).toBe('home')
+
+    // Resolved with zero bots -> falls back to Home ('all') and lands on 'inbox'
+    expect(resolveActiveFactory(null, [], false, undefined)).toEqual({
+      activeFactoryId: 'all',
+      activeFactoryBot: undefined,
+      factoryResolving: false,
+    })
+    expect(resolveDefaultView(null, [], true, undefined)).toBe('inbox')
+
+    // Explicit Home ('home') never waits on bots and lands on 'inbox'
+    expect(resolveActiveFactory('home', [], true, undefined)).toEqual({
+      activeFactoryId: 'all',
+      activeFactoryBot: undefined,
+      factoryResolving: false,
+    })
+    expect(resolveDefaultView('home', [coordinator, release], true, coordinator)).toBe('inbox')
+
+    // Explicit secondary Factory gates on reload while pending, then lands on bot:<id>
+    expect(resolveActiveFactory('bot-release', [], true, undefined).factoryResolving).toBe(true)
+    expect(resolveActiveFactory('bot-release', [coordinator, release], false, coordinator)).toEqual({
+      activeFactoryId: 'bot-release',
+      activeFactoryBot: release,
+      factoryResolving: false,
+    })
+    expect(resolveDefaultView('bot-release', [coordinator, release], true, coordinator)).toBe(
+      'bot:bot-release',
+    )
+
+    // Deleted saved Factory gracefully falls back to homeBot -> 'home'
+    expect(resolveActiveFactory('bot-gone', [coordinator], false, coordinator).activeFactoryId).toBe(
+      'bot-coord',
+    )
+    expect(resolveDefaultView('bot-gone', [coordinator], true, coordinator)).toBe('home')
+  })
+})
