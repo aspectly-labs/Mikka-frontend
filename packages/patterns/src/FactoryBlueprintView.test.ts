@@ -142,6 +142,8 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
         {
           id: 'triage',
           name: 'Triage',
+          description:
+            'Clarify missing information or permissions, or answer straightforward questions directly.',
           internalStage: 'clarify',
           workerId: 'triager',
           scopeId: 'work',
@@ -150,22 +152,32 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
             {
               to: 'completed',
               when: 'Question answered directly without code changes',
-              rule: { outcomeIn: ['answer'] },
+              rule: { outcomeIn: ['answer'], directAnswer: true },
             },
-            { to: 'implement', when: 'Direct request needs no specification', rule: { needsSpec: false } },
-            { to: 'spec', when: 'Engineering work requires a specification' },
+            { to: 'implement', when: 'Answer outcome skips planning', rule: { outcomeIn: ['answer'] } },
+            {
+              to: 'implement',
+              when: 'Direct request needs no plan',
+              rule: { outcomeNotIn: ['answer'], needsSpec: false },
+            },
+            { to: 'spec', when: 'Engineering work requires a plan' },
           ],
         },
         {
           id: 'spec',
-          name: 'Spec',
+          name: 'Plan',
+          description: 'Author a concrete plan and acceptance criteria.',
           internalStage: 'spec',
           workerId: 'planner',
           gate: 'spec_approval',
           scopeId: 'work',
           skippable: true,
           to: [
-            { to: 'implement', when: 'Answer skips spec approval', rule: { outcomeIn: ['answer'] } },
+            {
+              to: 'implement',
+              when: 'Answer outcome skips specification approval',
+              rule: { outcomeIn: ['answer'] },
+            },
             { to: 'implement', when: 'Specification approved and ready to implement' },
           ],
         },
@@ -177,7 +189,11 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
           workerId: 'implementer',
           scopeId: 'work',
           to: [
-            { to: 'completed', when: 'Answer outcome completes directly', rule: { outcomeIn: ['answer'] } },
+            {
+              to: 'completed',
+              when: 'Answer outcome completes directly without review or handoff',
+              rule: { outcomeIn: ['answer'] },
+            },
             {
               to: 'handoff',
               when: 'Repair after review goes straight to handoff',
@@ -193,18 +209,29 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
         {
           id: 'review',
           name: 'Review',
+          description: 'Independently verify acceptance criteria on the immutable candidate.',
           internalStage: 'review',
           workerId: 'reviewer',
           scopeId: 'work',
           skippable: true,
           to: [
-            { to: 'implement', when: 'Changes requested by independent review' },
+            {
+              to: 'completed',
+              when: 'Answer outcome terminates without handoff',
+              rule: { outcomeIn: ['answer'] },
+            },
+            {
+              to: 'implement',
+              when: 'Independent review found issues requiring repair',
+              rule: { repair: true },
+            },
             { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
           ],
         },
         {
           id: 'handoff',
           name: 'Handoff',
+          description: 'Human review, approval, and publication or acceptance of the candidate.',
           internalStage: 'approval',
           internalStages: ['approval', 'publish', 'monitor'],
           gate: 'human_review',
@@ -219,10 +246,17 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
         {
           id: 'work',
           name: 'Work',
-          description: 'Triage, plan, implement, and review engineering work.',
+          description: 'Iterative triage, planning, implementation, and independent review loop.',
           entry: 'triage',
           stageIds: ['triage', 'spec', 'implement', 'review'],
-          to: [{ to: 'handoff', when: 'Work scope completed' }],
+          to: [
+            {
+              to: 'completed',
+              when: 'Question answered directly without human handoff',
+              rule: { outcomeIn: ['answer'] },
+            },
+            { to: 'handoff', when: 'Work scope completed with a candidate for human review' },
+          ],
         },
       ],
       gates: [
@@ -379,16 +413,23 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     expect(rework.label).toBe('Rework')
 
     const impToHandoff = graph.edges.find((e) => e.id === 'implement->handoff')!
+    const revToDone = graph.edges.find((e) => e.id === 'review->completed')!
     const impToDone = graph.edges.find((e) => e.id === 'implement->completed')!
     const triageToDone = graph.edges.find((e) => e.id === 'triage->completed')!
     expect(impToHandoff.label).toBe('After review')
     expect(impToDone.label).toBe('Direct answer')
     expect(triageToDone.sourceHandle).toBe('right-out')
-    expect(
-      Math.abs((impToDone.pathOptions?.offset ?? 0) - (impToHandoff.pathOptions?.offset ?? 0)),
-    ).toBeGreaterThanOrEqual(70)
+    // All 4 right bypass lanes occupy distinct non-overlapping horizontal channels (>= 40px apart)
+    const offsets = [
+      impToHandoff.pathOptions?.offset ?? 0,
+      revToDone.pathOptions?.offset ?? 0,
+      impToDone.pathOptions?.offset ?? 0,
+      triageToDone.pathOptions?.offset ?? 0,
+    ].sort((a, b) => a - b)
+    expect(new Set(offsets).size).toBe(4)
+    for (let i = 1; i < offsets.length; i++) expect(offsets[i] - offsets[i - 1]).toBeGreaterThanOrEqual(40)
 
-    // Level 1 Overview transitions stay strictly top-level (Scope-to-Scope, never flat internal edges)
+    // Level 1 Overview stays strictly top-level and puts Work -> Handoff before answer-only Work -> Completed
     expect(collectOverviewTransitions(layout).map((e) => e.id)).toEqual([
       'start->work',
       'work->handoff',
@@ -396,11 +437,15 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       'handoff->completed',
     ])
 
-    // Level 2 Scope transitions hold Work's internal & exit edges
+    // Level 2 Scope places non-answer edges before answer-only short-circuits per source
     const workTransitions = collectScopeTransitions(layout, 'work').map((e) => e.id)
-    expect(workTransitions).toContain('triage->spec')
-    expect(workTransitions).toContain('triage->implement')
-    expect(workTransitions).toContain('review->implement')
+    expect(workTransitions.indexOf('triage->spec')).toBeLessThan(workTransitions.indexOf('triage->completed'))
+    expect(workTransitions.indexOf('implement->review')).toBeLessThan(
+      workTransitions.indexOf('implement->completed'),
+    )
+    expect(workTransitions.indexOf('review->handoff')).toBeLessThan(
+      workTransitions.indexOf('review->completed'),
+    )
     expect(workTransitions).not.toContain('handoff->completed')
 
     // Scope selection highlights Work edges cleanly
@@ -565,7 +610,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(scopeConfigText).toContain('Triage')
     expect(scopeConfigText).toContain('Implement')
     const approvedIdx = scopeConfigText.indexOf('Specification approved and ready to implement')
-    const skipIdx = scopeConfigText.indexOf('Answer skips spec approval')
+    const skipIdx = scopeConfigText.indexOf('Answer outcome skips specification approval')
     expect(approvedIdx).toBeGreaterThan(-1)
     expect(skipIdx).toBeGreaterThan(approvedIdx)
 
@@ -574,7 +619,37 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(stateSlots[2].setter).toHaveBeenCalledWith({ kind: 'overview' })
   })
 
-  it('renders Level 3 Stage details where scoped Implement returns via ← Work to Scope details and top-level Handoff returns via ← Overview', () => {
+  it('renders Level 3 Stage details with grouped deduplicated non-answer-first target cards, ← Work back nav, and ← Overview for top-level Handoff', () => {
+    stateOverrides.push('diagram', null, { kind: 'stage', stageId: 'triage' })
+    const triageTree = FactoryBlueprintView({
+      scope: 's1',
+      workspaceId: WORKSPACE_ID,
+      open: vi.fn(async () => {}),
+      openWorkers: vi.fn(),
+    })
+    let triageConfigText = ''
+    let triageConfigEl: El | undefined
+    walk(triageTree, (el) => {
+      if (el.props?.['data-slot'] === 'blueprint-stage-config') {
+        triageConfigEl = el
+        triageConfigText = collectText(el)
+      }
+    })
+    const triageTargetBtns: string[] = []
+    walk(triageConfigEl, (el) => {
+      if (el.type === Button && el.props?.variant === 'outline') triageTargetBtns.push(collectText(el).trim())
+    })
+    // Two triage -> implement rules collapse into ONE Implement card; non-answer targets precede Completed
+    expect(triageTargetBtns).toEqual(['Implement', 'Plan'])
+    expect(triageConfigText.indexOf('Direct request needs no plan')).toBeLessThan(
+      triageConfigText.indexOf('Answer outcome skips planning'),
+    )
+    expect(triageConfigText.indexOf('Engineering work requires a plan')).toBeLessThan(
+      triageConfigText.indexOf('Question answered directly without code changes'),
+    )
+
+    stateOverrides.length = 0
+    stateSlots.length = 0
     stateOverrides.push('diagram', null, { kind: 'stage', stageId: 'implement' })
     const scopedTree = FactoryBlueprintView({
       scope: 's1',
@@ -597,6 +672,9 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(stageConfigText).not.toContain('Nested stages')
     expect(stageConfigText).not.toContain('outcome=')
     expect(stageConfigText).not.toContain('reviewed=')
+    expect(stageConfigText.indexOf('Candidate ready for independent review')).toBeLessThan(
+      stageConfigText.indexOf('Answer outcome completes directly'),
+    )
 
     const workBack = scopedBtns.find((b) => collectText(b).trim() === 'Work')
     expect(workBack).toBeDefined()
@@ -660,7 +738,6 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     const open = vi.fn(async () => {})
     stateOverrides.push('overview', 'runs', true)
     const tree = BlueprintInspector({
-      blueprint: bp,
       layout,
       selection: { kind: 'stage', stageId: 'implement' },
       stageNames: new Map(layout.allStages.map((s) => [s.id, s.name])),

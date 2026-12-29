@@ -83,6 +83,50 @@ export const filterStageRuns = (
 export const resolveBlueprintTarget = (to: string, scopeEntries: ReadonlyMap<string, string>) =>
   to === 'completed' ? 'completed' : (scopeEntries.get(to) ?? to)
 
+export const isAnswerOnlyTransition = (tr: BlueprintTransition) =>
+  tr.rule?.outcomeIn?.length === 1 && tr.rule.outcomeIn[0] === 'answer'
+
+export const isAnswerOnlyEdge = (transitions: readonly BlueprintTransition[]) =>
+  transitions.length > 0 && transitions.every(isAnswerOnlyTransition)
+
+export function orderTransitionReasons(transitions: readonly BlueprintTransition[]) {
+  const sorted = [...transitions].sort(
+    (a, b) => Number(isAnswerOnlyTransition(a)) - Number(isAnswerOnlyTransition(b)),
+  )
+  return [...new Set(sorted.map((tr) => tr.when.trim()).filter(Boolean))]
+}
+
+export function groupStageTransitions(
+  stage: BlueprintStage,
+  stageIds: ReadonlySet<string>,
+  scopeEntries: ReadonlyMap<string, string>,
+) {
+  const map = new Map<
+    string,
+    { key: string; targetId: string | null; rawTo: string; transitions: BlueprintTransition[] }
+  >()
+  for (const tr of stage.to) {
+    const targetId = resolveTransitionTargetStageId(tr.to, stageIds, scopeEntries)
+    const key = targetId ?? tr.to
+    const existing = map.get(key)
+    if (existing) existing.transitions.push(tr)
+    else map.set(key, { key, targetId, rawTo: tr.to, transitions: [tr] })
+  }
+  return [...map.values()].sort(
+    (a, b) => Number(isAnswerOnlyEdge(a.transitions)) - Number(isAnswerOnlyEdge(b.transitions)),
+  )
+}
+
+function sortOutgoingPerSource(edges: BlueprintTransitionSummary[]): BlueprintTransitionSummary[] {
+  const sourceOrder = new Map<string, number>()
+  for (const e of edges) if (!sourceOrder.has(e.sourceId)) sourceOrder.set(e.sourceId, sourceOrder.size)
+  return [...edges].sort(
+    (a, b) =>
+      sourceOrder.get(a.sourceId)! - sourceOrder.get(b.sourceId)! ||
+      Number(isAnswerOnlyEdge(a.transitions)) - Number(isAnswerOnlyEdge(b.transitions)),
+  )
+}
+
 export function appendScopeFallbacks(
   topNodes: readonly BlueprintTopNode[],
   scopeEntries: ReadonlyMap<string, string>,
@@ -130,7 +174,7 @@ export function collectOverviewTransitions(layout: BlueprintLayout): BlueprintTr
       }
     }
   }
-  return [...map.entries()].map(([id, item]) => ({ ...item, id, kind: 'spine' }))
+  return sortOutgoingPerSource([...map.entries()].map(([id, item]) => ({ ...item, id, kind: 'spine' })))
 }
 
 export function collectScopeTransitions(
@@ -151,7 +195,7 @@ export function collectScopeTransitions(
     for (const tr of stage.to) add(stage.id, resolveBlueprintTarget(tr.to, layout.scopeEntries), tr)
   }
   appendScopeFallbacks([top], layout.scopeEntries, add)
-  return [...map.entries()].map(([id, item]) => ({ ...item, id, kind: 'spine' }))
+  return sortOutgoingPerSource([...map.entries()].map(([id, item]) => ({ ...item, id, kind: 'spine' })))
 }
 
 export function summarizeBlueprintEdgeLabel(

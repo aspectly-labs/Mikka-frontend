@@ -30,7 +30,8 @@ const SAMPLE_BLUEPRINTS = {
         {
           id: 'triage',
           name: 'Triage',
-          description: 'Clarify missing context and route direct answers or engineering work.',
+          description:
+            'Clarify missing information or permissions, or answer straightforward questions directly.',
           internalStage: 'clarify',
           workerId: 'triager',
           scopeId: 'work',
@@ -39,16 +40,21 @@ const SAMPLE_BLUEPRINTS = {
             {
               to: 'completed',
               when: 'Question answered directly without code changes',
-              rule: { outcomeIn: ['answer'] },
+              rule: { outcomeIn: ['answer'], directAnswer: true },
             },
-            { to: 'implement', when: 'Direct request needs no specification', rule: { needsSpec: false } },
-            { to: 'spec', when: 'Engineering work requires a specification' },
+            { to: 'implement', when: 'Answer outcome skips planning', rule: { outcomeIn: ['answer'] } },
+            {
+              to: 'implement',
+              when: 'Direct request needs no plan',
+              rule: { outcomeNotIn: ['answer'], needsSpec: false },
+            },
+            { to: 'spec', when: 'Engineering work requires a plan' },
           ],
         },
         {
           id: 'spec',
-          name: 'Spec',
-          description: 'Author a concrete specification and acceptance criteria.',
+          name: 'Plan',
+          description: 'Author a concrete plan and acceptance criteria.',
           internalStage: 'spec',
           workerId: 'planner',
           gate: 'spec_approval',
@@ -66,12 +72,16 @@ const SAMPLE_BLUEPRINTS = {
         {
           id: 'implement',
           name: 'Implement',
-          description: 'Execute the requested change with full test verification.',
+          description: 'Execute the requested change or produce the answer.',
           internalStage: 'execute',
           workerId: 'implementer',
           scopeId: 'work',
           to: [
-            { to: 'completed', when: 'Answer outcome completes directly', rule: { outcomeIn: ['answer'] } },
+            {
+              to: 'completed',
+              when: 'Answer outcome completes directly without review or handoff',
+              rule: { outcomeIn: ['answer'] },
+            },
             {
               to: 'handoff',
               when: 'Repair after an earlier independent review goes straight to handoff',
@@ -87,20 +97,29 @@ const SAMPLE_BLUEPRINTS = {
         {
           id: 'review',
           name: 'Review',
-          description: 'Independently verify acceptance criteria on the candidate.',
+          description: 'Independently verify acceptance criteria on the immutable candidate.',
           internalStage: 'review',
           workerId: 'reviewer',
           scopeId: 'work',
           skippable: true,
           to: [
-            { to: 'implement', when: 'Changes requested by independent review' },
+            {
+              to: 'completed',
+              when: 'Answer outcome terminates without handoff',
+              rule: { outcomeIn: ['answer'] },
+            },
+            {
+              to: 'implement',
+              when: 'Independent review found issues requiring repair',
+              rule: { repair: true },
+            },
             { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
           ],
         },
         {
           id: 'handoff',
           name: 'Handoff',
-          description: 'Human review, approval, and publication or acceptance.',
+          description: 'Human review, approval, and publication or acceptance of the candidate.',
           internalStage: 'approval',
           internalStages: ['approval', 'publish', 'monitor'],
           gate: 'human_review',
@@ -115,10 +134,17 @@ const SAMPLE_BLUEPRINTS = {
         {
           id: 'work',
           name: 'Work',
-          description: 'Triage, plan, implement, and review engineering work.',
+          description: 'Iterative triage, planning, implementation, and independent review loop.',
           entry: 'triage',
           stageIds: ['triage', 'spec', 'implement', 'review'],
-          to: [{ to: 'handoff', when: 'Work scope completed' }],
+          to: [
+            {
+              to: 'completed',
+              when: 'Question answered directly without human handoff',
+              rule: { outcomeIn: ['answer'] },
+            },
+            { to: 'handoff', when: 'Work scope completed with a candidate for human review' },
+          ],
         },
       ],
       gates: [
@@ -420,15 +446,17 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   // English mode: zero CJK characters leaked inside the Blueprint view
   expect(await view.innerText()).not.toMatch(/[\u4e00-\u9fff]/)
 
-  // Level 1 Overview: lightweight indented tree + ONLY top-level Scope-to-Scope transitions
+  // Level 1 Overview: lightweight indented tree + ONLY top-level Scope-to-Scope edges (non-answer-first)
   const overview = view.locator('[data-slot="blueprint-overview"]')
   await expect(overview).toBeVisible()
   await expect(overview).toContainText('Stages')
   const overviewTransitions = view.locator('[data-slot="blueprint-overview-transitions"]')
-  await expect(overviewTransitions).toContainText('Start')
-  await expect(overviewTransitions).toContainText('Work')
-  await expect(overviewTransitions).toContainText('Handoff')
-  expect(await overviewTransitions.innerText()).not.toContain('Triage')
+  const overviewTransText = await overviewTransitions.innerText()
+  expect(overviewTransText).toContain('Start')
+  expect(overviewTransText).toContain('Work')
+  expect(overviewTransText).toContain('Handoff')
+  expect(overviewTransText).not.toContain('Triage')
+  expect(overviewTransText.indexOf('Handoff')).toBeLessThan(overviewTransText.indexOf('Completed'))
   await assertCleanA11y(page)
 
   // Zoom controls adjust viewport transform cleanly

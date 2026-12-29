@@ -248,7 +248,7 @@ function edgeRouting(
     return ['left-out', 'bottom', { offset: 32, borderRadius: 14 }]
   }
   if (raw.kind === 'rework') return ['left-out', 'left-in', { offset: 32 + lane * 26, borderRadius: 14 }]
-  return ['right-out', 'right-in', { offset: 60 + lane * 76, borderRadius: 14 }]
+  return ['right-out', 'right-in', { offset: 56 + lane * 44, borderRadius: 14 }]
 }
 
 function buildEdges(

@@ -36,6 +36,11 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
           scopeId: 'work',
           skippable: true,
           to: [
+            {
+              to: 'completed',
+              when: 'Question answered directly without code changes',
+              rule: { outcomeIn: ['answer'], directAnswer: true },
+            },
             { to: 'implement', when: 'Answer outcome skips specification', rule: { outcomeIn: ['answer'] } },
             { to: 'implement', when: 'Direct request needs no specification', rule: { needsSpec: false } },
             { to: 'spec', when: 'Engineering work requires a specification' },
@@ -87,6 +92,11 @@ const SAMPLE_BLUEPRINTS_RESPONSE = {
           skippable: true,
           to: [
             { to: 'completed', when: 'Answer outcome terminates', rule: { outcomeIn: ['answer'] } },
+            {
+              to: 'implement',
+              when: 'Independent review found issues requiring repair',
+              rule: { repair: true },
+            },
             { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
           ],
         },
@@ -188,7 +198,11 @@ describe('factory blueprint & workers client contract', () => {
     expect(result.activeBlueprintId).toBe('core')
     expect(result.blueprints[0].specVersion).toBe('0.2.0')
     expect(result.blueprints[0].scopes[0].stageIds).toEqual(['triage', 'spec', 'implement', 'review'])
-    expect(result.blueprints[0].stages[1].to[0].rule).toEqual({ outcomeIn: ['answer'] })
+    expect(result.blueprints[0].stages[1].to[0].rule).toEqual({
+      outcomeIn: ['answer'],
+      directAnswer: true,
+    })
+    expect(result.blueprints[0].stages[4].to[1].rule).toEqual({ repair: true })
     expect(result.humanReviewCount).toBe(2)
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]

@@ -1,12 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type {
-  BlueprintScope,
-  BlueprintStage,
-  BlueprintStageRun,
-  FactoryBlueprint,
-  FactoryWorker,
-} from '@mikka/client'
+import type { BlueprintScope, BlueprintStage, BlueprintStageRun, FactoryWorker } from '@mikka/client'
 import { Button, SectionTabs, SegmentedControl } from '@mikka/ui'
 import { ArrowRight, ArrowUpRight, Bot, Check, Play, ShieldCheck, Workflow } from 'lucide-react'
 import type { BlueprintSelection } from './BlueprintLayout'
@@ -16,21 +10,14 @@ import {
   collectOverviewTransitions,
   collectScopeTransitions,
   filterStageRuns,
+  groupStageTransitions,
+  orderTransitionReasons,
   resolveStageWorker,
-  resolveTransitionTargetStageId,
   type BlueprintLayout,
-  type BlueprintTransitionSummary,
 } from './blueprintMeta'
 import { BlueprintDetailShell, BlueprintRunsList, BlueprintStageRow } from './BlueprintRuns'
 import { Notice, type OpenView } from './controls'
 import { workerHarnessLabel } from './workerMeta'
-
-function orderTransitionReasons(transitions: readonly BlueprintTransitionSummary['transitions'][number][]) {
-  const isAnswerOnly = (tr: BlueprintTransitionSummary['transitions'][number]) =>
-    tr.rule?.outcomeIn?.length === 1 && tr.rule.outcomeIn[0] === 'answer'
-  const sorted = [...transitions].sort((a, b) => Number(isAnswerOnly(a)) - Number(isAnswerOnly(b)))
-  return [...new Set(sorted.map((tr) => tr.when.trim()).filter(Boolean))]
-}
 
 function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
   const { t } = useTranslation('factory')
@@ -185,7 +172,7 @@ function StageConfigTab({
 }) {
   const { t } = useTranslation('factory')
   const gate = stage.gate ? p.layout.gateById.get(stage.gate) : undefined
-  const stageIds = new Set(p.layout.stageById.keys())
+  const groups = groupStageTransitions(stage, new Set(p.layout.stageById.keys()), p.layout.scopeEntries)
   const routingMeta = worker
     ? [
         workerHarnessLabel(worker.routing.harness, t),
@@ -228,20 +215,25 @@ function StageConfigTab({
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">{t('Transitions')}</h3>
-          <span className="text-xs tabular-nums text-muted-foreground">{stage.to.length}</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{groups.length}</span>
         </div>
         <ol className="flex flex-col gap-2">
-          {stage.to.map((tr, idx) => {
-            const targetId = resolveTransitionTargetStageId(tr.to, stageIds, p.layout.scopeEntries)
+          {groups.map((group) => {
             const label =
-              tr.to === 'completed' ? t('Completed') : (p.stageNames.get(targetId ?? tr.to) ?? tr.to)
+              group.rawTo === 'completed'
+                ? t('Completed')
+                : (p.stageNames.get(group.targetId ?? group.rawTo) ?? group.rawTo)
+            const reasons = orderTransitionReasons(group.transitions)
             return (
               <li
-                key={tr.to + ':' + idx}
+                key={group.key}
                 className="flex flex-col items-start gap-1.5 rounded-lg border bg-card p-3 text-xs"
               >
-                {targetId ? (
-                  <Button variant="outline" onClick={() => p.onSelect({ kind: 'stage', stageId: targetId })}>
+                {group.targetId ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => p.onSelect({ kind: 'stage', stageId: group.targetId! })}
+                  >
                     <ArrowRight aria-hidden="true" />
                     {label}
                   </Button>
@@ -251,7 +243,11 @@ function StageConfigTab({
                     {label}
                   </span>
                 )}
-                <p className="text-muted-foreground wrap-anywhere">{tr.when}</p>
+                {reasons.map((when, idx) => (
+                  <p key={idx} className="text-muted-foreground wrap-anywhere">
+                    {when}
+                  </p>
+                ))}
               </li>
             )
           })}
@@ -278,7 +274,6 @@ function StageConfigTab({
 }
 
 export type BlueprintInspectorProps = {
-  blueprint: FactoryBlueprint
   layout: BlueprintLayout
   selection: BlueprintSelection
   stageNames: ReadonlyMap<string, string>

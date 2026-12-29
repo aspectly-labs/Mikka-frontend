@@ -45,7 +45,7 @@ import { BlueprintStageIcon } from './BlueprintRuns'
 
 const PRO_OPTIONS = { hideAttribution: true } as const
 const FIT_VIEW_OPTIONS = {
-  padding: { top: '20px', bottom: '80px', left: '164px', right: '80px' },
+  padding: { top: '20px', bottom: '80px', left: '84px', right: '148px' },
 } as const
 
 const HANDLE_SPECS: readonly [string, 'source' | 'target', Position][] = [

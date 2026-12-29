@@ -20,7 +20,14 @@ const os = opt(s)
 const ns = nsh(s)
 const sa = a(s)
 
-const transitionRule = o({ outcomeIn: opt(sa), outcomeNotIn: opt(sa), reviewed: opt(b), needsSpec: opt(b) })
+const transitionRule = o({
+  outcomeIn: opt(sa),
+  outcomeNotIn: opt(sa),
+  reviewed: opt(b),
+  needsSpec: opt(b),
+  repair: opt(b),
+  directAnswer: opt(b),
+})
 const transition = o({ to: s, when: s, rule: opt(transitionRule) })
 const stage = o({
   id: s,

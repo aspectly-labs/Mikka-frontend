@@ -250,7 +250,6 @@ export default function FactoryBlueprintView({
               resizeLabel={t('Resize details', { ns: 'shell' })}
               detail={
                 <BlueprintInspector
-                  blueprint={blueprint}
                   layout={layout}
                   selection={selection}
                   stageNames={stageNames}
