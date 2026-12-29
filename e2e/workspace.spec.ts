@@ -5987,6 +5987,64 @@ test.describe('Inbox decisions', () => {
     return page.locator('[data-slot="inbox-detail"]')
   }
 
+  test('Inbox character shortcuts stay inside the focused decision or list and leave typing and menus alone', async ({
+    page,
+  }) => {
+    const first = task('25', 'First proposal')
+    const second = task('26', 'Second proposal')
+    first.actions.push('snooze', 'reply')
+    const detail = await setup(page, [first, second])
+    const posts: unknown[] = []
+    await page.route('**/mikka/api/inbox**', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      posts.push(route.request().postDataJSON())
+      return route.fulfill({ json: { changed: true } })
+    })
+    await page.goto('/?view=inbox')
+    const list = page.locator('[data-slot="inbox-list-pane"]')
+    const heading = detail.getByRole('heading', { name: first.title })
+    await expect(heading).toBeVisible()
+    const sidebar = page.getByRole('navigation', { name: 'Workspace', exact: true })
+    const tabs = page.getByRole('navigation', { name: 'Workspace tabs' })
+    for (const target of [
+      sidebar.getByRole('button', { name: 'Threads', exact: true }),
+      tabs.getByRole('button', { name: 'Inbox', exact: true }),
+      list.getByRole('radio', { name: 'Open' }),
+    ]) {
+      await target.focus()
+      for (const key of ['l', 'Shift+KeyL', 'j', 'r', '/']) await page.keyboard.press(key)
+      await expect(target).toBeFocused()
+      await expect(heading).toBeVisible()
+    }
+    const filter = list.getByLabel('Filter by attention type')
+    await filter.click()
+    await expect(page.getByRole('listbox')).toBeVisible()
+    await page.keyboard.press('l')
+    await page.keyboard.press('Escape')
+    await expect(filter).toBeFocused()
+    await expect(page.locator('[role="listbox"]')).toBeHidden()
+    const rows = list.locator('[data-slot="inbox-item"] button')
+    await rows.first().focus()
+    await page.keyboard.press('j')
+    await expect(rows.last()).toBeFocused()
+    await expect(detail.getByRole('heading', { name: second.title })).toBeVisible()
+    await page.keyboard.press('k')
+    await expect(rows.first()).toBeFocused()
+    const reply = detail.getByRole('textbox')
+    await expect(reply).toBeVisible()
+    await page.keyboard.press('r')
+    await expect(reply).toBeFocused()
+    await page.keyboard.type('lLjkr/12')
+    await expect(reply).toHaveValue('lLjkr/12')
+    await expect(heading).toBeVisible()
+    expect(posts).toHaveLength(0)
+    await page.keyboard.press('Escape')
+    await expect(detail).toBeFocused()
+    await page.keyboard.press('l')
+    await expect.poll(() => posts.length).toBe(1)
+    expect(posts[0]).toMatchObject({ id: first.id, action: 'snooze' })
+  })
+
   async function mockInboxArtifacts(page: Page) {
     const state = {
       items: [

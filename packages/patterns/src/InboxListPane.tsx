@@ -173,6 +173,7 @@ export function InboxListPane(p: {
   return (
     <aside
       data-slot="inbox-list-pane"
+      tabIndex={-1}
       data-narrow={p.narrow || undefined}
       aria-label={t('Inbox items', { ns: 'factory' })}
       className="inbox-list-pane"

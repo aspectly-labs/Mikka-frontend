@@ -287,6 +287,7 @@ export function InboxDetailPane(p: DetailProps) {
   return (
     <section
       data-slot="inbox-detail"
+      tabIndex={-1}
       data-narrow={p.narrow || undefined}
       aria-label={t('Inbox detail', { ns: 'factory' })}
       className="capy-scroll inbox-detail-pane"

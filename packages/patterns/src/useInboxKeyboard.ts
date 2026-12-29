@@ -3,24 +3,11 @@ import type { InboxItem } from '@mikka/client'
 import { inboxItemKey } from './FactoryProjection'
 import type { MasterTab } from './InboxListPane'
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return (
-    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target.isContentEditable
-  )
-}
-
-function isInteractiveArrowContainer(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    Boolean(target.closest('[role="radiogroup"], [role="combobox"], [role="tablist"], nav'))
-  )
-}
-
 function hasOpenOverlay(): boolean {
+  // UI SDK can keep a dismissed picker mounted for typeahead.
   return Boolean(
     document.querySelector(
-      'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      ':is(dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]):not([hidden], [data-closed])',
     ),
   )
 }
@@ -42,39 +29,51 @@ export function useInboxKeyboard(opts: {
   const latest = useRef(opts)
   latest.current = opts
   useEffect(() => {
+    // Submitting a decision disables its focused button. Keep keyboard focus
+    // on that decision instead of dropping subsequent keystrokes on the page.
+    function onFocusOut({ target, relatedTarget }: FocusEvent) {
+      if (!relatedTarget && target instanceof HTMLButtonElement && target.disabled)
+        target.closest<HTMLElement>('[data-slot="inbox-detail"]')?.focus({ preventScroll: true })
+    }
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.isComposing)
         return
+      const { target, key } = event
+      if (!(target instanceof HTMLElement)) return
+      const pane = target.closest<HTMLElement>('[data-slot="inbox-list-pane"], [data-slot="inbox-detail"]')
+      // Mobile navigation can unmount the focused row. Only Escape works without Inbox focus.
+      if (!pane && !(key === 'Escape' && target === document.body)) return
       if (document.documentElement.dataset.recordingShortcut === 'true' || hasOpenOverlay()) return
       const cur = latest.current
-      if (isEditableTarget(event.target)) {
-        if (event.key === 'Escape' && event.target instanceof HTMLElement) {
+      if (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]')) {
+        if (key === 'Escape') {
           event.preventDefault()
-          event.target.blur()
+          pane?.focus()
         }
         return
       }
-      const key = event.key
       if (key === 'Escape' && cur.narrow && cur.mobileDetail) {
         event.preventDefault()
         cur.onBackMobile()
         return
       }
-      if (!cur.items.length) return
-      const index = cur.selectedItem
-        ? cur.items.findIndex((entry) => inboxItemKey(entry) === inboxItemKey(cur.selectedItem!))
-        : -1
-      if ((key === 'ArrowDown' || key === 'ArrowUp') && isInteractiveArrowContainer(event.target)) return
-      if (key === 'j' || key === 'J' || key === 'ArrowDown') {
-        event.preventDefault()
-        const next = cur.items[Math.min(cur.items.length - 1, Math.max(0, index + 1))]
-        if (next) cur.onSelectKey(inboxItemKey(next))
+      if (
+        !pane ||
+        !cur.items.length ||
+        target.closest('[role="radiogroup"], [role="combobox"], [role="tablist"], [aria-haspopup], nav')
+      )
         return
-      }
-      if (key === 'k' || key === 'K' || key === 'ArrowUp') {
+      const forward = key === 'j' || key === 'J' || key === 'ArrowDown'
+      if (forward || key === 'k' || key === 'K' || key === 'ArrowUp') {
         event.preventDefault()
-        const prev = cur.items[Math.max(0, index <= 0 ? 0 : index - 1)]
-        if (prev) cur.onSelectKey(inboxItemKey(prev))
+        const index = cur.selectedItem ? cur.items.indexOf(cur.selectedItem) : -1
+        const next = Math.max(0, Math.min(cur.items.length - 1, index + (forward ? 1 : -1)))
+        cur.onSelectKey(inboxItemKey(cur.items[next]))
+        const row = pane
+          .closest('[data-slot="inbox-layout"]')
+          ?.querySelectorAll<HTMLElement>('[data-slot="inbox-item"] button')[next]
+        const focusTarget = row ?? pane
+        focusTarget.focus()
         return
       }
       const active = cur.selectedItem
@@ -97,7 +96,11 @@ export function useInboxKeyboard(opts: {
         return
       }
     }
+    window.addEventListener('focusout', onFocusOut)
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('focusout', onFocusOut)
+      window.removeEventListener('keydown', onKeyDown)
+    }
   }, [])
 }
