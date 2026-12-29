@@ -333,7 +333,7 @@ function ArtifactDetailBody({
             {artifactDisplayKindLabel(detail.title, detail.kind, undefined, t)}
           </span>
           <span className="rounded-md border bg-card px-1.5 py-0.5 tabular-nums text-muted-foreground">
-            v{detail.latestVersion}
+            v{selectedVersion}
           </span>
           {detail.issueKey && (
             <span className="rounded-md border bg-card px-1.5 py-0.5 font-mono text-muted-foreground">
@@ -344,7 +344,7 @@ function ArtifactDetailBody({
         <Icon
           label={t('Refresh artifact')}
           action={s.reloadLatest}
-          disabled={s.detailQuery.isFetching || s.textQuery.isFetching}
+          disabled={ui.editing || s.detailQuery.isFetching || s.textQuery.isFetching}
         >
           <RefreshCw aria-hidden="true" />
         </Icon>
@@ -379,9 +379,13 @@ function ArtifactDetailBody({
 }
 
 export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetailDrawerProps) {
-  const { t } = useTranslation('inspector')
   const editor = useArtifactEditor(scope, artifactId)
   const s = useArtifactDetailState(scope, editor)
+  return <ArtifactDetailModal s={s} close={close} />
+}
+
+export function ArtifactDetailModal({ s, close }: { s: ArtifactDetailState; close: () => void }) {
+  const { t } = useTranslation('inspector')
   return (
     <Modal
       side="right"
@@ -390,10 +394,7 @@ export function ArtifactDetailDrawer({ scope, artifactId, close }: ArtifactDetai
       close={close}
     >
       <div data-slot="artifact-detail" className="flex flex-col gap-4 wrap-anywhere">
-        <Notice
-          error={toArtifactNoticeError(s.detailQuery.error)}
-          retry={() => void s.detailQuery.refetch()}
-        />
+        <Notice error={toArtifactNoticeError(s.detailQuery.error)} retry={s.detailQuery.refetch} />
         {(s.detailQuery.isPending || (!s.detailQuery.isFetchedAfterMount && s.detailQuery.isFetching)) && (
           <p role="status" className="text-xs text-muted-foreground">
             {t('Loading artifact…')}

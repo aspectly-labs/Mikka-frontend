@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ArtifactDetail } from '@mikka/client'
+import { Button } from '@mikka/ui'
 import { Check, Maximize2, RefreshCw } from 'lucide-react'
 import {
-  ArtifactDetailDrawer,
+  ArtifactDetailModal,
   ArtifactEditorBinding,
   ArtifactShareBinding,
   ArtifactEditTrigger,
@@ -207,11 +208,19 @@ type ArtifactTabProps = {
   tab: Extract<WorkAreaTab, { kind: 'artifact' }>
 }
 
-// Only the open tab owns edit and mutation state. Hidden tabs have no viewers or active reads.
-export default function WorkAreaArtifactPane({ scope, tab, active }: ArtifactTabProps & { active: boolean }) {
+// The keyed tab owns one mutation session. Only its visible view reads artifact data.
+export default function WorkAreaArtifactPane({
+  scope,
+  tab,
+  show,
+}: ArtifactTabProps & { show?: (body: ReactNode) => void }) {
   const editor = useArtifactEditor(scope, tab.artifactId)
-  if (!active && (editor.ui.createdShare || editor.ui.confirmRevoke)) editor.dispatch({ type: 'hideTab' })
-  return active ? <WorkAreaArtifactBody scope={scope} tab={tab} editor={editor} /> : null
+  if (!show && (editor.ui.createdShare || editor.ui.confirmRevoke)) editor.dispatch({ type: 'hideTab' })
+  useLayoutEffect(() => () => show?.(null), [show])
+  useLayoutEffect(() => {
+    show?.(<WorkAreaArtifactBody key={tab.id} scope={scope} tab={tab} editor={editor} />)
+  })
+  return null
 }
 
 function useClearUnavailableDraft(s: ArtifactDetailState) {
@@ -233,8 +242,14 @@ function WorkAreaArtifactBody({
 }: ArtifactTabProps & { editor: ReturnType<typeof useArtifactEditor> }) {
   const { t } = useTranslation('inspector')
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const expand = useRef<HTMLButtonElement>(null)
   const s = useArtifactDetailState(scope, editor)
   useClearUnavailableDraft(s)
+  function closeDrawer() {
+    setDrawerOpen(false)
+    requestAnimationFrame(() => expand.current?.focus({ preventScroll: true }))
+  }
+  if (drawerOpen) return <ArtifactDetailModal s={s} close={closeDrawer} />
   const { ui, dispatch, detail, selectedVersion, actions } = s
   const statusMessage = formatArtifactStatus(ui.status)
   const fetching = s.detailQuery.isFetching || s.textQuery.isFetching
@@ -261,9 +276,15 @@ function WorkAreaArtifactBody({
       : null
   const utilityIcons = (
     <>
-      <Icon label={t('Open in drawer')} action={() => setDrawerOpen(true)}>
+      <Button
+        ref={expand}
+        variant="icon"
+        title={t('Open in drawer')}
+        aria-label={t('Open in drawer')}
+        onClick={() => setDrawerOpen(true)}
+      >
         <Maximize2 aria-hidden="true" />
-      </Icon>
+      </Button>
       <Icon label={t('Refresh artifact')} action={s.reloadLatest} disabled={fetching || ui.editing}>
         <RefreshCw aria-hidden="true" />
       </Icon>
@@ -327,9 +348,6 @@ function WorkAreaArtifactBody({
           )}
           <ArtifactShareBinding s={s} detail={detail} />
         </>
-      )}
-      {drawerOpen && (
-        <ArtifactDetailDrawer scope={scope} artifactId={tab.artifactId} close={() => setDrawerOpen(false)} />
       )}
     </div>
   )

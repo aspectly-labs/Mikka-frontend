@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { Bot, Environment } from '@mikka/client'
 import { Modal, SplitView } from '@mikka/ui'
 import { PanelRight } from 'lucide-react'
-import { ContextPanel } from './ContextPanel'
+import { ContextPanel, useContextPanelState, WorkAreaArtifacts } from './ContextPanel'
 import { Icon, type OpenView } from './controls'
 
 type ConversationPaneContextValue = {
@@ -120,8 +120,10 @@ export function ConversationPanes(p: ConversationPanesProps) {
     }
   }
 
+  const state = useContextPanelState(scope, openInspector && !selectedWorkerStepId, threadId, bot)
   const panel = (
     <ContextPanel
+      state={state}
       scope={scope}
       bot={bot}
       threadId={threadId}
@@ -138,6 +140,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
     <ConversationPaneContext
       value={{ open, selectedWorkerStepId, selectWorkerStep, inspectorOpen: openInspector, toggleInspector }}
     >
+      <WorkAreaArtifacts key={state.workArea.resetKey} scope={scope} state={state} />
       <SplitView
         primary="conversation"
         resizeLabel={t('Resize details')}

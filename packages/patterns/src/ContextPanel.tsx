@@ -1,6 +1,6 @@
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { Bot, Chat, Detail, Environment } from '@mikka/client'
 import { Button } from '@mikka/ui'
@@ -152,56 +152,25 @@ function BotSummarySection({
   )
 }
 
-function WorkAreaArtifacts({
-  scope,
-  tabs,
-  active,
-}: {
-  scope: string
-  tabs: WorkAreaTab[]
-  active: WorkAreaTab | null
-}) {
-  const { t } = useTranslation('inspector')
-  return tabs.map(
-    (tab) =>
-      tab.kind === 'artifact' && (
-        <Suspense
-          key={tab.id}
-          fallback={
-            tab === active && (
-              <p role="status" className="text-xs text-muted-foreground">
-                {t('Loading…')}
-              </p>
-            )
-          }
-        >
-          <WorkAreaArtifactPane scope={scope} tab={tab} active={tab === active} />
-        </Suspense>
-      ),
-  )
+// The responsive layout can replace its whole panel. Keep the editor owners above it
+// and subscribe to the current tab only from the visible panel.
+function createArtifactView() {
+  let view: ReactNode = null
+  const listeners = new Set<() => void>()
+  return {
+    read: () => view,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    show(next: ReactNode) {
+      view = next
+      for (const listener of listeners) listener()
+    },
+  }
 }
 
-export function ContextPanel({
-  scope,
-  threadId,
-  bot,
-  environments,
-  open,
-  selectedWorkerStepId,
-  onCloseWorkerStep,
-  onSelectWorker,
-}: {
-  scope: string
-  threadId?: string
-  bot?: Bot
-  environments: Environment[]
-  open: OpenView
-  selectedWorkerStepId?: string | null
-  onCloseWorkerStep?: () => void
-  onSelectWorker?: (id: string) => void
-}) {
-  const { t } = useTranslation('shell')
-  const env = environments.find((e) => e.id === bot?.environmentId)
+export function useContextPanelState(scope: string, visible: boolean, threadId?: string, bot?: Bot) {
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
   const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
   const isThreadInspector = Boolean(threadId && !history.error && history.data)
@@ -214,11 +183,80 @@ export function ContextPanel({
         ? [scope, 'thread', threadId, denied, history.data?.thread.ownedByCurrentUser]
         : [scope, 'bot', bot?.id, denied],
     ),
+    visible,
   )
   const activeWorkAreaTab =
     workArea.activeId === INSPECTOR_TAB_ID
       ? null
       : (workArea.tabs.find((tab) => tab.id === workArea.activeId) ?? null)
+  const artifactView = useMemo(createArtifactView, [workArea.resetKey])
+  return {
+    chat,
+    history,
+    isThreadInspector,
+    workArea,
+    dispatchWorkArea,
+    activeWorkAreaTab,
+    artifactView,
+    activeArtifact:
+      visible && source.isSuccess && activeWorkAreaTab?.kind === 'artifact' ? activeWorkAreaTab : null,
+  }
+}
+
+type PanelState = ReturnType<typeof useContextPanelState>
+
+export function WorkAreaArtifacts({ scope, state }: { scope: string; state: PanelState }) {
+  const { workArea, activeArtifact, artifactView } = state
+  return workArea.tabs.map(
+    (tab) =>
+      tab.kind === 'artifact' && (
+        <Suspense key={tab.id} fallback={null}>
+          <WorkAreaArtifactPane
+            scope={scope}
+            tab={tab}
+            show={tab === activeArtifact ? artifactView.show : undefined}
+          />
+        </Suspense>
+      ),
+  )
+}
+
+function ActiveArtifact({ view }: { view: PanelState['artifactView'] }) {
+  const { t } = useTranslation('inspector')
+  const body = useSyncExternalStore(view.subscribe, view.read)
+  return (
+    body ?? (
+      <p role="status" className="text-xs text-muted-foreground">
+        {t('Loading…')}
+      </p>
+    )
+  )
+}
+
+export function ContextPanel({
+  state,
+  scope,
+  threadId,
+  bot,
+  environments,
+  open,
+  selectedWorkerStepId,
+  onCloseWorkerStep,
+  onSelectWorker,
+}: {
+  state: PanelState
+  scope: string
+  threadId?: string
+  bot?: Bot
+  environments: Environment[]
+  open: OpenView
+  selectedWorkerStepId?: string | null
+  onCloseWorkerStep?: () => void
+  onSelectWorker?: (id: string) => void
+}) {
+  const { t } = useTranslation('shell')
+  const env = environments.find((e) => e.id === bot?.environmentId)
+  const { chat, history, isThreadInspector, workArea, dispatchWorkArea, activeWorkAreaTab } = state
   const openWorkAreaTab = (tab: WorkAreaTab) => dispatchWorkArea({ type: 'open', tab })
   const openArtifactRow = (artifact: ArtifactListRow) => openWorkAreaTab(artifactToWorkAreaTab(artifact))
   const openFileRow = (file: WorkAreaFileEntry) => openWorkAreaTab(fileToWorkAreaTab(file))
@@ -253,12 +291,7 @@ export function ContextPanel({
             onCloseAll={() => dispatchWorkArea({ type: 'closeAll' })}
           />
         )}
-        <WorkAreaArtifacts
-          key={workArea.resetKey}
-          scope={scope}
-          tabs={workArea.tabs}
-          active={step || !source.isSuccess ? null : activeWorkAreaTab}
-        />
+        {state.activeArtifact && <ActiveArtifact view={state.artifactView} />}
         {bot && !threadId && !activeWorkAreaTab && (
           <BotSummarySection
             botId={bot.id}

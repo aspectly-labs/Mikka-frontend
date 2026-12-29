@@ -57,12 +57,12 @@ export function fileToWorkAreaTab(file: WorkAreaFileEntry): WorkAreaTab {
   }
 }
 
-export function useWorkAreaState(resetKey: string) {
+export function useWorkAreaState(resetKey: string, visible: boolean) {
   const [workArea, dispatch] = useReducer(workAreaReducer, resetKey, initialWorkAreaState)
   if (workArea.resetKey !== resetKey) dispatch({ type: 'reset', resetKey })
 
   useEffect(() => {
-    if (workArea.activeId === INSPECTOR_TAB_ID) return
+    if (!visible || workArea.activeId === INSPECTOR_TAB_ID) return
     const onKeyDown = (event: KeyboardEvent | globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       if (
@@ -81,7 +81,7 @@ export function useWorkAreaState(resetKey: string) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [workArea.activeId])
+  }, [visible, workArea.activeId])
 
   return [workArea, dispatch] as const
 }
