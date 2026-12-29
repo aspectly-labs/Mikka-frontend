@@ -237,14 +237,6 @@ export function formatAutomationTiming(definition: Schedule['definition']): stri
   return timing.kind
 }
 
-export function automationRowSubtitle(item: Schedule): string {
-  const base = AUTOMATION_STATUS_LABELS[item.status]
-  if (item.status === 'active' && item.next_at)
-    return pt('{{status}} · Next {{time}}', { status: base, time: formatShortTimestamp(item.next_at) })
-  if (item.definition.timing.kind === 'manual') return base + ' · ' + pt('Manual')
-  return base + ' · ' + formatAutomationTiming(item.definition)
-}
-
 export function filterAutomations(
   items: Schedule[],
   filters: { search: string; status: AutomationStatusFilter },

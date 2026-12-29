@@ -26,17 +26,21 @@ export function formatAutomationTrigger(definition: Schedule['definition']): str
 }
 
 export function formatRelativeTimestamp(iso: string | null | undefined, nowMs = Date.now()): string {
-  if (!iso) return i18n.t('Never', { ns: 'planning' })
+  if (iso === undefined) return '—'
+  if (iso === null) return i18n.t('Never', { ns: 'planning' })
   const parsed = Date.parse(iso)
   if (Number.isNaN(parsed)) return iso
   const diffSeconds = Math.round((parsed - nowMs) / 1000)
   if (Math.abs(diffSeconds) < 45) return i18n.t('Now', { ns: 'shell' })
   const rtf = new Intl.RelativeTimeFormat(i18n.language, { numeric: 'auto' })
-  const abs = Math.abs(diffSeconds)
-  if (abs < 3600) return rtf.format(Math.round(diffSeconds / 60), 'minute')
-  if (abs < 86400) return rtf.format(Math.round(diffSeconds / 3600), 'hour')
-  if (abs < 2592000) return rtf.format(Math.round(diffSeconds / 86400), 'day')
-  if (abs < 31536000) return rtf.format(Math.round(diffSeconds / 2592000), 'month')
+  const minutes = Math.round(diffSeconds / 60)
+  if (Math.abs(minutes) < 60) return rtf.format(minutes, 'minute')
+  const hours = Math.round(diffSeconds / 3600)
+  if (Math.abs(hours) < 24) return rtf.format(hours, 'hour')
+  const days = Math.round(diffSeconds / 86400)
+  if (Math.abs(days) < 30) return rtf.format(days, 'day')
+  const months = Math.round(diffSeconds / 2592000)
+  if (Math.abs(months) < 12) return rtf.format(months, 'month')
   return rtf.format(Math.round(diffSeconds / 31536000), 'year')
 }
 
@@ -72,7 +76,7 @@ export function AutomationToggleSwitch({
         <span
           aria-hidden="true"
           data-slot="automation-switch-track"
-          className="inline-flex w-10 items-center rounded-full border border-border bg-foreground/20 p-0.5"
+          className="inline-flex w-10 items-center rounded-full border border-transparent bg-muted-foreground p-0.5"
         >
           <span className="size-4 rounded-full bg-background shadow-sm" />
         </span>
@@ -146,12 +150,14 @@ function AutomationTableRow({ item, ...actions }: AutomationTableActions & { ite
         {formatAutomationTrigger(item.definition)}
       </td>
       <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
-        {item.last_run_at ? (
+        {typeof item.last_run_at === 'string' ? (
           <time dateTime={item.last_run_at} title={formatShortTimestamp(item.last_run_at)}>
             {formatRelativeTimestamp(item.last_run_at)}
           </time>
-        ) : (
+        ) : item.last_run_at === null ? (
           t('Never')
+        ) : (
+          '—'
         )}
       </td>
       <td className="whitespace-nowrap px-3 py-2">

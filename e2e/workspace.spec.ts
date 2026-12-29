@@ -1651,7 +1651,7 @@ test('a rejected manual run can submit the refreshed schedule version', async ({
   await page.getByRole('menuitem', { name: '立即运行', exact: true }).click()
   await expect.poll(() => attempts.map((a) => a.version)).toEqual([1, 2])
   expect(attempts[1].requestId).not.toBe(attempts[0].requestId)
-  await expect(page.getByText('已提交运行请求')).toBeVisible()
+  await expect(page.getByText('已请求新建线程')).toBeVisible()
 })
 
 test('a manual automation run retains its request across tabs and actions on other rows', async ({
@@ -1707,7 +1707,7 @@ test('a manual automation run retains its request across tabs and actions on oth
   await expect(page.getByRole('alert')).toBeVisible()
   await secondMenu.click()
   await page.getByRole('menuitem', { name: '立即运行', exact: true }).click()
-  await expect(page.getByText('已提交运行请求')).toBeVisible()
+  await expect(page.getByText('已请求新建线程')).toBeVisible()
   await page.reload()
   await firstMenu.click()
   await page.getByRole('menuitem', { name: '立即运行', exact: true }).click()

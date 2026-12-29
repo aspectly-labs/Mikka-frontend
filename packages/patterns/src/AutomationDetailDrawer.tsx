@@ -153,7 +153,7 @@ function AutomationHeaderActions({ s, change }: { s: DetailState; change: Schedu
       <Notice error={change.error ?? s.actions.pin.error} />
       {change.isSuccess && change.variables.requestId && change.variables.item.id === item.id && (
         <p role="status" className="text-xs text-status-success">
-          {t('Run requested')}
+          {t('Thread requested')}
         </p>
       )}
     </>

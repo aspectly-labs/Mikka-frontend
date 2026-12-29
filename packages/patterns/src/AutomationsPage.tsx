@@ -16,14 +16,6 @@ import {
   type useScheduleActions,
 } from './schedule'
 
-export {
-  AutomationsTable,
-  AutomationToggleSwitch,
-  formatAutomationTrigger,
-  formatRelativeTimestamp,
-} from './AutomationsTable'
-export { CreateAutomationModal } from './CreateAutomationModal'
-
 function AutomationsToolbar(props: {
   search: string
   statusFilter: AutomationStatusFilter
@@ -200,7 +192,7 @@ export function AutomationsPage({ account, scope, bots, environments, change }: 
             <Notice error={change.error ?? pin.error} />
             {change.isSuccess && change.variables.requestId && (
               <p role="status" className="text-xs text-status-success">
-                {t('Run requested')}
+                {t('Thread requested')}
               </p>
             )}
             {filteredRows.length ? (

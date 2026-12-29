@@ -10,13 +10,12 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 import { Button, DropdownMenu } from '@mikka/ui'
-import { AutomationsTable, formatAutomationTrigger, formatRelativeTimestamp } from './AutomationsPage'
+import { AutomationsTable, formatAutomationTrigger, formatRelativeTimestamp } from './AutomationsTable'
 import {
   AutomationStatusBadge,
   OccurrenceStatusBadge,
   TaskFactoryStageBadge,
   TaskPriorityBadge,
-  automationRowSubtitle,
   canSaveTaskTitle,
   describeTaskFactoryStage,
   filterAutomations,
@@ -337,9 +336,9 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     ).toEqual(['安全扫描'])
   })
 
-  it('preserves exact manual subtitle and formats compact zh-CN timestamps without AM/PM', () => {
+  it('formats manual/daily/cron/interval timings and compact zh-CN timestamps without AM/PM', () => {
     const manual = makeSchedule({ status: 'active', next_at: null })
-    expect(automationRowSubtitle(manual)).toBe('已启用 · 手动运行')
+    expect(formatAutomationTiming(manual.definition)).toBe('手动运行')
 
     const formatted = formatShortTimestamp('2026-12-26T09:00:00Z')
     expect(formatted).not.toMatch(/AM|PM/i)
@@ -352,7 +351,7 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
         timing: { kind: 'daily', time: '09:30', fold: 'earlier', gap: 'skip' },
       },
     })
-    expect(automationRowSubtitle(daily)).toBe('已暂停 · 每天 09:30')
+    expect(formatAutomationTiming(daily.definition)).toBe('每天 09:30')
     expect(
       formatAutomationTiming({
         ...daily.definition,
@@ -545,7 +544,9 @@ describe('Planning pure badge rendering', () => {
       expect(collectText(TaskPriorityBadge({ priority: 'high' }))).toBe('High')
       expect(collectText(AutomationStatusBadge({ status: 'paused' }))).toBe('Paused')
       expect(collectText(OccurrenceStatusBadge({ status: 'running' }))).toBe('Running')
-      expect(automationRowSubtitle(makeSchedule({ status: 'active', next_at: null }))).toBe('Active · Manual')
+      expect(formatAutomationTiming(makeSchedule({ status: 'active', next_at: null }).definition)).toBe(
+        'Manual',
+      )
       expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:02:15Z')).toBe('2m 15s')
       expect(
         summarizeIssueThread(makeThread({ ownedByCurrentUser: false, ownerName: 'Alex', detail: null }))
@@ -591,16 +592,22 @@ describe('Warp Automations 4-column table, switch toggle & drawer selection', ()
       }),
     ).toBe('每天 09:00')
 
+    expect(formatRelativeTimestamp(undefined, now)).toBe('—')
     expect(formatRelativeTimestamp(null, now)).toBe('从未')
     expect(formatRelativeTimestamp('2026-12-28T11:59:40Z', now)).toBe('刚刚')
     expect(formatRelativeTimestamp('2026-12-28T11:35:00Z', now)).toBe('25分钟前')
+    expect(formatRelativeTimestamp('2026-12-28T11:00:20Z', now)).toBe('1小时前')
     expect(formatRelativeTimestamp('2026-12-28T11:00:00Z', now)).toBe('1小时前')
+    expect(formatRelativeTimestamp('2026-12-27T12:20:00Z', now)).toBe('昨天')
     expect(formatRelativeTimestamp('2026-12-23T12:00:00Z', now)).toBe('5天前')
 
     await i18n.changeLanguage('en')
     try {
+      expect(formatRelativeTimestamp(undefined, now)).toBe('—')
       expect(formatRelativeTimestamp(null, now)).toBe('Never')
       expect(formatRelativeTimestamp('2026-12-28T11:35:00Z', now)).toBe('25 minutes ago')
+      expect(formatRelativeTimestamp('2026-12-28T11:00:20Z', now)).toBe('1 hour ago')
+      expect(formatRelativeTimestamp('2026-12-27T12:20:00Z', now)).toBe('yesterday')
       expect(formatRelativeTimestamp('2026-12-23T12:00:00Z', now)).toBe('5 days ago')
     } finally {
       await i18n.changeLanguage('zh-CN')
@@ -669,6 +676,13 @@ describe('Warp Automations 4-column table, switch toggle & drawer selection', ()
       expect(collectText(rows[0])).toContain('Slack: Mention')
       expect(collectText(rows[1])).toContain('Daily 09:00')
       expect(collectText(rows[1])).toContain('Never')
+      expect(collectText(rows[2])).toContain('—')
+      expect(collectText(rows[2])).not.toContain('Never')
+
+      const tracks = nodes.filter((el) => el.props?.['data-slot'] === 'automation-switch-track')
+      expect(tracks).toHaveLength(3)
+      expect(String(tracks[0]?.props?.className)).toContain('bg-primary')
+      expect(String(tracks[1]?.props?.className)).toContain('bg-muted-foreground')
 
       const switches = nodes.filter((el) => el.type === Button && el.props?.role === 'switch')
       expect(switches).toHaveLength(3)

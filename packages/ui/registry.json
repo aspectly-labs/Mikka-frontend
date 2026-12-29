@@ -18,7 +18,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/button.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Keep default, outline, ghost and icon sizing. Map variants through data attributes and shared CSS. Omit loading, spinner and click motion.",
+    "adaptation": "Keep default, outline, ghost, icon, row, send and switch roles/variants. Map variants through data attributes and shared CSS. Omit loading, spinner and click motion.",
     "test": "e2e/catalog.spec.ts"
   },
   "Modal": {

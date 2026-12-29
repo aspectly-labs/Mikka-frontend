@@ -15,7 +15,6 @@ export {
   TASK_PRIORITY_ITEMS,
   TASK_PRIORITY_LABELS,
   TASK_STATUS_LABELS,
-  automationRowSubtitle,
   canSaveTaskTitle,
   describeTaskFactoryStage,
   filterAutomations,

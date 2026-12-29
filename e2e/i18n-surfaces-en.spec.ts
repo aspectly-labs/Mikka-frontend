@@ -109,6 +109,7 @@ async function mockEnglishWorkspace(page: Page) {
               owner_id: userId,
               status: 'active',
               next_at: null,
+              last_run_at: null,
               definition: {
                 title: 'Nightly Regression',
                 timezone: 'UTC',
