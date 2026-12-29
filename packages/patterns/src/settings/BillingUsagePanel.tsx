@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import {
@@ -11,16 +11,17 @@ import {
   type WorkspaceUsage,
 } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
-import { ChevronDown } from 'lucide-react'
+import { AlertTriangle, ChevronDown } from 'lucide-react'
 import { Notice } from '../controls'
 import { BillingOverageCard, CreditLedgerTable } from './BillingOverageSection'
 import {
+  buildBotUsageRows,
   buildSpendCurveModel,
   buildUsageBreakdown,
   formatUsdCents,
   type SpendCurveModel,
 } from './billingMath'
-import { BillingSpendCurve, UsageBreakdownBar } from './BillingUsageChart'
+import { BillingDailyBars, BillingSpendCurve, BotUsageList, UsageBreakdownBar } from './BillingUsageChart'
 import {
   Block,
   CardList,
@@ -73,17 +74,21 @@ export function formatSpendStatusText(curve: SpendCurveModel, t: SettingsT) {
 
 function BillingOverviewHero({
   t,
+  locale,
   bill,
   cred,
   billingUsage,
   month,
 }: {
   t: SettingsT
+  locale: string
   bill: BillingView
   cred: CreditBilling
   billingUsage: BillingUsageSummary | undefined
   month: string
 }) {
+  const headingId = useId()
+  const [hoveredDay, setHoveredDay] = useState<number | null>(null)
   const curve = buildSpendCurveModel({ billing: bill, billingUsage, month })
   const planSummary =
     bill.entitlementPlan === 'free'
@@ -95,71 +100,95 @@ function BillingOverviewHero({
   const planAmount =
     formatUsdCents(bill.planPoints ?? 0) +
     (bill.planPointsLimit ? ' / ' + formatUsdCents(bill.planPointsLimit) : '')
-  const headline =
-    curve.planLimitPoints > 0
-      ? t('{{spent}} of {{limit}} included credit', {
-          spent: formatUsdCents(curve.spentPoints),
-          limit: formatUsdCents(curve.planLimitPoints),
-        })
-      : t('{{spent}} spent this month', { spent: formatUsdCents(curve.spentPoints) })
+  const includedPercent =
+    curve.planLimitPoints > 0 ? Math.round((curve.spentPoints / curve.planLimitPoints) * 100) : null
+  const heroMetaParts = [
+    bill.currentPeriodEnd ? t('Ends {{date}}', { date: bill.currentPeriodEnd.slice(0, 10) }) : '',
+    bill.overage?.enabled && bill.overage.monthlyCapPoints !== null
+      ? t('Overage on · Cap {{cap}}', { cap: formatUsdCents(bill.overage.monthlyCapPoints) })
+      : '',
+  ].filter(Boolean)
 
   return (
-    <div
+    <section
       data-slot="billing-hero"
       data-tone={curve.tone}
-      className="billing-hero flex flex-col gap-5 rounded-xl border bg-card p-5"
+      aria-labelledby={headingId}
+      className="billing-hero flex flex-col overflow-hidden rounded-xl border bg-card"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-col gap-4 p-5 pb-4">
         <div className="flex flex-col gap-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xl font-semibold tracking-tight tabular-nums text-foreground">
-              {headline}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
+              {t('Spent this month')}
+            </h2>
             <StatusPill tone={planTone} dot>
               {planSummary}
             </StatusPill>
           </div>
-          <p data-tone={curve.tone} className="billing-status text-xs text-muted-foreground">
-            {formatSpendStatusText(curve, t)}
+          <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <span className="text-3xl font-medium tracking-tight tabular-nums text-foreground">
+              {formatUsdCents(curve.spentPoints)}
+            </span>
+            {curve.planLimitPoints > 0 && includedPercent !== null && (
+              <span className="text-sm tabular-nums text-muted-foreground">
+                {t('of {{limit}} included credit · {{percent}}%', {
+                  limit: formatUsdCents(curve.planLimitPoints),
+                  percent: includedPercent,
+                })}
+              </span>
+            )}
+          </p>
+          <p
+            data-tone={curve.tone}
+            className="billing-status flex items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            {curve.tone !== 'calm' && <AlertTriangle aria-hidden="true" />}
+            <span>{formatSpendStatusText(curve, t)}</span>
           </p>
         </div>
-        <div className="flex flex-col items-end gap-0.5 text-right">
-          <span className="text-xs text-muted-foreground">{t('Available credits')}</span>
-          <span className="text-lg font-semibold tabular-nums text-foreground">
-            {formatUsdCents(cred.balancePoints)}
-          </span>
-        </div>
+
+        <BillingSpendCurve
+          model={curve}
+          t={t}
+          locale={locale}
+          hoveredDay={hoveredDay}
+          onHoverDay={setHoveredDay}
+        />
+        <BillingDailyBars
+          model={curve}
+          t={t}
+          locale={locale}
+          hoveredDay={hoveredDay}
+          onHoverDay={setHoveredDay}
+        />
       </div>
 
-      <BillingSpendCurve model={curve} t={t} />
+      <dl data-slot="billing-stats-strip" className="billing-stats-strip border-t">
+        <div className="billing-stat-cell">
+          <dt className="truncate text-xs text-muted-foreground">{t('Available credits')}</dt>
+          <dd className="truncate text-foreground">{formatUsdCents(cred.balancePoints)}</dd>
+        </div>
+        <div className="billing-stat-cell">
+          <dt className="truncate text-xs text-muted-foreground">{t('Plan left')}</dt>
+          <dd className="truncate text-foreground">{planAmount}</dd>
+        </div>
+        <div className="billing-stat-cell">
+          <dt className="truncate text-xs text-muted-foreground">{t('Top-up credits')}</dt>
+          <dd className="truncate text-foreground">{formatUsdCents(bill.purchasedPoints)}</dd>
+        </div>
+        <div className="billing-stat-cell">
+          <dt className="truncate text-xs text-muted-foreground">{t('Active members')}</dt>
+          <dd className="truncate text-foreground">{bill.members}</dd>
+        </div>
+      </dl>
 
-      <div className="grid grid-cols-1 gap-3 border-t pt-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-0.5 text-xs">
-          <span className="text-muted-foreground">{t('Current plan')}</span>
-          <span className="font-medium text-foreground">
-            {t('{{count, number}} active members', { count: bill.members })}
-            {bill.currentPeriodEnd
-              ? ' · ' + t('Ends {{date}}', { date: bill.currentPeriodEnd.slice(0, 10) })
-              : ''}
-          </span>
-          <span className="text-muted-foreground">
-            {t('Included credit resets monthly · Top-ups expire in 12 months')}
-          </span>
-        </div>
-        <div className="flex flex-col gap-0.5 text-xs sm:items-end sm:text-right">
-          <span className="text-muted-foreground">{t('Plan credits')}</span>
-          <span className="font-medium tabular-nums text-foreground">
-            {t('Plan {{amount}}', { amount: planAmount })} ·{' '}
-            {t('Top-up {{amount}}', { amount: formatUsdCents(bill.purchasedPoints) })}
-          </span>
-          <span className="text-muted-foreground">
-            {bill.overage?.enabled && bill.overage.monthlyCapPoints !== null
-              ? t('Overage on · Cap {{cap}}', { cap: formatUsdCents(bill.overage.monthlyCapPoints) })
-              : t('Overage off')}
-          </span>
-        </div>
-      </div>
-    </div>
+      {heroMetaParts.length > 0 && (
+        <p className="border-t bg-muted/30 px-5 py-2 text-xs text-muted-foreground">
+          {heroMetaParts.join(' · ')}
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -176,6 +205,7 @@ function renderMonthlyUsage(
   const breakdown = use
     ? buildUsageBreakdown({ billingUsage: denied ? undefined : billingUsage, workspaceUsage: use })
     : null
+  const botRows = use ? buildBotUsageRows(use.bots) : []
   return (
     <Block
       title={use?.scope === 'own' ? t('Personal usage') : t('Monthly usage')}
@@ -195,17 +225,9 @@ function renderMonthlyUsage(
             <StatCard label={t('Total runtime')} value={dur(use.totals.seconds, t)} />
           </div>
           {breakdown && <UsageBreakdownBar breakdown={breakdown} t={t} />}
-          {use.bots.length > 0 && (
+          {botRows.length > 0 && (
             <Block title={t('By Bot')}>
-              <CardList>
-                {use.bots.map((r) => (
-                  <Row key={r.id} title={r.name}>
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {t('{{count, number}} threads', { count: r.threads })} · {dur(r.seconds, t)}
-                    </span>
-                  </Row>
-                ))}
-              </CardList>
+              <BotUsageList rows={botRows} t={t} />
             </Block>
           )}
           {use.executionAccounts && use.executionAccounts.length > 0 && (
@@ -308,7 +330,7 @@ function renderOffers(
 }
 
 export function BillingUsagePanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const months = recentMonths()
   const [month, setMonth] = useState(months[0].id)
 
@@ -383,6 +405,7 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
       {account && (
         <BillingOverviewHero
           t={t}
+          locale={i18n.language}
           bill={account.billing}
           cred={account.credits}
           billingUsage={account.usage}

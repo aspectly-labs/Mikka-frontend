@@ -127,17 +127,7 @@ function IntegrationsFilterBar({
   return (
     <div className="settings-sticky">
       <div className="settings-sticky-bar">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <Input
-              type="search"
-              aria-label={t('Filter integrations')}
-              placeholder={t('Search integrations…')}
-              maxLength={80}
-              value={query}
-              onChange={(event) => onQueryChange(event.currentTarget.value)}
-            />
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="max-w-full overflow-x-auto">
             <SegmentedControl
               label={t('Integration category')}
@@ -149,6 +139,16 @@ function IntegrationsFilterBar({
                 { value: 'messaging', label: t('Messaging') },
                 { value: 'connected', label: t('Connected') },
               ]}
+            />
+          </div>
+          <div className="w-full sm:w-64">
+            <Input
+              type="search"
+              aria-label={t('Filter integrations')}
+              placeholder={t('Search integrations…')}
+              maxLength={80}
+              value={query}
+              onChange={(event) => onQueryChange(event.currentTarget.value)}
             />
           </div>
         </div>
@@ -171,14 +171,6 @@ function buildDirectoryItems(
       keywords: 'git repo pull request code ' + (ctrl.github.data?.login ?? ''),
     },
     {
-      id: 'slack',
-      name: 'Slack',
-      category: 'messaging',
-      description: t('Receive alerts and start threads from channels'),
-      connected: Boolean(ctrl.slack.data?.installation?.connected),
-      keywords: 'chat channels notifications ' + (ctrl.slack.data?.installation?.teamName ?? ''),
-    },
-    {
       id: 'linear',
       name: 'Linear',
       category: 'code_issues',
@@ -186,8 +178,22 @@ function buildDirectoryItems(
       connected: Boolean(ctrl.linear.data?.enabled && ctrl.linear.data.state === 'connected'),
       keywords: 'issues tasks oauth tracker',
     },
+    {
+      id: 'slack',
+      name: 'Slack',
+      category: 'messaging',
+      description: t('Receive alerts and start threads from channels'),
+      connected: Boolean(ctrl.slack.data?.installation?.connected),
+      keywords: 'chat channels notifications ' + (ctrl.slack.data?.installation?.teamName ?? ''),
+    },
   ]
 }
+
+const SECTION_ORDER: readonly { id: 'code_issues' | 'messaging'; labelKey: 'Code & Issues' | 'Messaging' }[] =
+  [
+    { id: 'code_issues', labelKey: 'Code & Issues' },
+    { id: 'messaging', labelKey: 'Messaging' },
+  ]
 
 function IntegrationsGrid({
   t,
@@ -210,37 +216,64 @@ function IntegrationsGrid({
   ctrl: ReturnType<typeof useIntegrationsController>
   onConfirmSlackUninstall: (open: boolean) => void
 }) {
+  const sections = SECTION_ORDER.map((sec) => ({
+    id: sec.id,
+    title: t(sec.labelKey),
+    items: visible.filter((item) => item.category === sec.id),
+  })).filter((sec) => sec.items.length > 0)
+
   return (
-    <div data-slot="integrations-grid" className="grid grid-cols-1 gap-3 md:grid-cols-2">
-      {visible.map((item) =>
-        item.id === 'github' ? (
-          <div key="github" className="flex flex-col">
-            {token ? (
-              <GitHubIntentCard token={token} email={email} handoff={ctrl.handoff} />
-            ) : !hasIntent ? (
-              renderGitHubCard(t, workspaceId, ctrl.github, ctrl.ghConnect, ctrl.disconnectGh, ctrl.handoff)
-            ) : (
-              <IntegrationCard
-                icon={<GitBranch />}
-                tileTone="neutral"
-                title="GitHub"
-                statusTone="attention"
-                statusLabel={t('Unavailable')}
-                description={t('Sync repositories, branches, and pull requests')}
-                meta={null}
-              />
+    <div data-slot="integrations-directory" className="flex flex-col gap-7 pt-1">
+      {sections.map((section) => (
+        <section key={section.id} data-slot="integrations-section" className="flex flex-col gap-3">
+          <h2 className="integrations-section-title">{section.title}</h2>
+          <div data-slot="integrations-grid" className="grid grid-cols-1 gap-x-8 gap-y-1 md:grid-cols-2">
+            {section.items.map((item) =>
+              item.id === 'github' ? (
+                <div key="github" className="flex flex-col">
+                  {token ? (
+                    <GitHubIntentCard token={token} email={email} handoff={ctrl.handoff} />
+                  ) : !hasIntent ? (
+                    renderGitHubCard(
+                      t,
+                      workspaceId,
+                      ctrl.github,
+                      ctrl.ghConnect,
+                      ctrl.disconnectGh,
+                      ctrl.handoff,
+                    )
+                  ) : (
+                    <IntegrationCard
+                      icon={<GitBranch />}
+                      tileTone="neutral"
+                      title="GitHub"
+                      statusTone="attention"
+                      statusLabel={t('Unavailable')}
+                      description={t('Sync repositories, branches, and pull requests')}
+                      meta={null}
+                    />
+                  )}
+                </div>
+              ) : item.id === 'slack' ? (
+                <div key="slack" className="flex flex-col">
+                  {renderSlackCard(
+                    t,
+                    ctrl.slack,
+                    ctrl.slackMut,
+                    onConfirmSlackUninstall,
+                    ctrl.handoff,
+                    outcome,
+                  )}
+                </div>
+              ) : (
+                <div key="linear" className="flex flex-col">
+                  {renderLinearCard(t, ctrl.linear, ctrl.linearConnect, ctrl.linearDisconnect)}
+                </div>
+              ),
             )}
           </div>
-        ) : item.id === 'slack' ? (
-          <div key="slack" className="flex flex-col">
-            {renderSlackCard(t, ctrl.slack, ctrl.slackMut, onConfirmSlackUninstall, ctrl.handoff, outcome)}
-          </div>
-        ) : (
-          <div key="linear" className="flex flex-col">
-            {renderLinearCard(t, ctrl.linear, ctrl.linearConnect, ctrl.linearDisconnect)}
-          </div>
-        ),
-      )}
+        </section>
+      ))}
     </div>
   )
 }

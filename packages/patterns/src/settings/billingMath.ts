@@ -6,6 +6,7 @@ export type SpendCurvePoint = {
   day: number
   date: string
   points: number
+  dailyPoints: number
   x: number
   y: number
   projected: boolean
@@ -22,12 +23,26 @@ export type SpendCurveModel = {
   projectedMonthEndPoints: number
   tone: SpendTone
   yMaxPoints: number
+  maxDailyPoints: number
   capLineY: number | null
+  tickDays: number[]
   actualPath: string
   actualAreaPath: string
   projectedPath: string | null
   points: SpendCurvePoint[]
   todayPoint: SpendCurvePoint | null
+}
+
+export type BotUsageTone = 'working' | 'attention' | 'success' | 'neutral'
+
+export type BotUsageRow = {
+  id: string
+  name: string
+  threads: number
+  seconds: number
+  percent: number
+  barWidth: number
+  tone: BotUsageTone
 }
 
 export type BreakdownKind = 'model' | 'machine' | 'subscription'
@@ -52,14 +67,23 @@ export type UsageBreakdownModel = {
 
 export const CHART_LEFT = 8
 export const CHART_RIGHT = 632
-export const CHART_TOP = 14
-export const CHART_BOTTOM = 108
+export const CHART_TOP = 22
+export const CHART_BOTTOM = 142
 export const CHART_WIDTH = CHART_RIGHT - CHART_LEFT
 export const CHART_HEIGHT = CHART_BOTTOM - CHART_TOP
+
+const BOT_TONES: readonly BotUsageTone[] = ['working', 'attention', 'success', 'neutral']
 
 export const formatUsdCents = (points: number) => '$' + (Math.max(0, points) / 100).toFixed(2)
 export const pad2 = (value: number) => String(value).padStart(2, '0')
 export const roundCoord = (value: number) => Math.round(value * 10) / 10
+
+export function formatShortMonthDay(month: string, day: number, locale: string) {
+  const match = /^(\d{4})-(\d{2})$/.exec(month)
+  if (!match) return month + '-' + pad2(day)
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, day))
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(date)
+}
 
 function parseMonth(raw: string | undefined, now: Date) {
   const match = raw ? /^(\d{4})-(\d{2})$/.exec(raw) : null
@@ -74,29 +98,94 @@ function parseMonth(raw: string | undefined, now: Date) {
   return { month, daysInMonth, todayDay }
 }
 
-function buildDailyCumulative(
+function buildDailySeries(
   month: string,
   todayDay: number,
   spentPoints: number,
   billingUsage: BillingUsageSummary | undefined,
-): number[] {
-  if (todayDay <= 0) return []
+): { cumulative: number[]; daily: number[] } {
+  if (todayDay <= 0) return { cumulative: [], daily: [] }
   const dailyRows = billingUsage?.daily
   if (dailyRows && dailyRows.length > 0 && billingUsage.month === month) {
     const byDate = new Map(dailyRows.map((row) => [row.date, Math.max(0, row.costMicroUsd)]))
     const cumulative: number[] = []
+    const daily: number[] = []
     let runningMicro = 0
     for (let day = 1; day <= todayDay; day++) {
-      runningMicro += byDate.get(month + '-' + pad2(day)) ?? 0
-      cumulative.push(Math.round(runningMicro / 10_000))
+      const dayMicro = byDate.get(month + '-' + pad2(day)) ?? 0
+      runningMicro += dayMicro
+      const prevCum = cumulative.at(-1) ?? 0
+      const nextCum = Math.round(runningMicro / 10_000)
+      cumulative.push(nextCum)
+      daily.push(Math.max(0, nextCum - prevCum))
     }
-    return cumulative
+    return { cumulative, daily }
   }
   const cumulative: number[] = []
+  const daily: number[] = []
   for (let day = 1; day <= todayDay; day++) {
-    cumulative.push(todayDay === 1 ? spentPoints : Math.round((spentPoints * day) / todayDay))
+    const prevCum = cumulative.at(-1) ?? 0
+    const nextCum = todayDay === 1 ? spentPoints : Math.round((spentPoints * day) / todayDay)
+    cumulative.push(nextCum)
+    daily.push(Math.max(0, nextCum - prevCum))
   }
-  return cumulative
+  return { cumulative, daily }
+}
+
+function buildSmoothPath(pts: readonly SpendCurvePoint[]): string {
+  const n = pts.length
+  if (n === 0) return ''
+  if (n === 1) return 'M ' + pts[0].x + ' ' + pts[0].y
+  if (n === 2) return 'M ' + pts[0].x + ' ' + pts[0].y + ' L ' + pts[1].x + ' ' + pts[1].y
+
+  const slopes: number[] = []
+  for (let i = 0; i < n - 1; i++) {
+    const dx = pts[i + 1].x - pts[i].x
+    slopes.push(dx > 0 ? (pts[i + 1].y - pts[i].y) / dx : 0)
+  }
+  const tangents = Array.from({ length: n }, () => 0)
+  tangents[0] = slopes[0]
+  tangents[n - 1] = slopes[n - 2]
+  for (let i = 1; i < n - 1; i++) {
+    tangents[i] = slopes[i - 1] * slopes[i] <= 0 ? 0 : (slopes[i - 1] + slopes[i]) / 2
+  }
+  for (let i = 0; i < n - 1; i++) {
+    if (slopes[i] === 0) {
+      tangents[i] = 0
+      tangents[i + 1] = 0
+      continue
+    }
+    const a = tangents[i] / slopes[i]
+    const b = tangents[i + 1] / slopes[i]
+    const mag = a * a + b * b
+    if (mag > 9) {
+      const scale = 3 / Math.sqrt(mag)
+      tangents[i] = scale * a * slopes[i]
+      tangents[i + 1] = scale * b * slopes[i]
+    }
+  }
+  const parts = ['M ' + pts[0].x + ' ' + pts[0].y]
+  for (let i = 0; i < n - 1; i++) {
+    const dx = (pts[i + 1].x - pts[i].x) / 3
+    const c1x = roundCoord(pts[i].x + dx)
+    const c1y = roundCoord(Math.min(CHART_BOTTOM, Math.max(CHART_TOP, pts[i].y + tangents[i] * dx)))
+    const c2x = roundCoord(pts[i + 1].x - dx)
+    const c2y = roundCoord(Math.min(CHART_BOTTOM, Math.max(CHART_TOP, pts[i + 1].y - tangents[i + 1] * dx)))
+    parts.push('C ' + c1x + ' ' + c1y + ' ' + c2x + ' ' + c2y + ' ' + pts[i + 1].x + ' ' + pts[i + 1].y)
+  }
+  return parts.join(' ')
+}
+
+function buildTickDays(daysInMonth: number): number[] {
+  if (daysInMonth <= 1) return [1]
+  const raw = [
+    1,
+    Math.round(daysInMonth / 4),
+    Math.round(daysInMonth / 2),
+    Math.round((daysInMonth * 3) / 4),
+    daysInMonth,
+  ]
+  return [...new Set(raw)].sort((a, b) => a - b)
 }
 
 function resolveSpendTone(spentPoints: number, projectedPoints: number, capPoints: number | null): SpendTone {
@@ -122,7 +211,7 @@ export function buildSpendCurveModel(input: {
     input.billingUsage && input.billingUsage.month === month
       ? Math.round(Math.max(0, input.billingUsage.costMicroUsd) / 10_000)
       : null
-  const dailyActual = buildDailyCumulative(
+  const { cumulative: dailyActual, daily: dailyDeltas } = buildDailySeries(
     month,
     todayDay,
     meteredFromSummary ?? includedUsed + overageSpent,
@@ -138,7 +227,9 @@ export function buildSpendCurveModel(input: {
   const projectedMonthEndPoints =
     todayDay > 0 && todayDay < daysInMonth ? Math.round((spentPoints / todayDay) * daysInMonth) : spentPoints
   const tone = resolveSpendTone(spentPoints, projectedMonthEndPoints, effectiveCapPoints)
-  const yMaxPoints = Math.max(spentPoints, projectedMonthEndPoints, effectiveCapPoints ?? 0, 100)
+  const yMaxPoints = Math.round(
+    Math.max(spentPoints, projectedMonthEndPoints, effectiveCapPoints ?? 0, 100) * 1.08,
+  )
   const xFor = (day: number) =>
     daysInMonth <= 1 ? CHART_LEFT : roundCoord(CHART_LEFT + ((day - 1) / (daysInMonth - 1)) * CHART_WIDTH)
   const yFor = (pts: number) =>
@@ -152,11 +243,20 @@ export function buildSpendCurveModel(input: {
       : todayDay > 0
         ? Math.round((spentPoints / todayDay) * day)
         : 0
-    points.push({ day, date: month + '-' + pad2(day), points: pts, x: xFor(day), y: yFor(pts), projected })
+    const dailyPoints = !projected ? (dailyDeltas[day - 1] ?? 0) : 0
+    points.push({
+      day,
+      date: month + '-' + pad2(day),
+      points: pts,
+      dailyPoints,
+      x: xFor(day),
+      y: yFor(pts),
+      projected,
+    })
   }
 
   const actualPts = points.filter((p) => !p.projected)
-  const actualPath = actualPts.map((p, idx) => (idx === 0 ? 'M ' : 'L ') + p.x + ' ' + p.y).join(' ')
+  const actualPath = buildSmoothPath(actualPts)
   const actualAreaPath =
     actualPts.length > 0
       ? actualPath +
@@ -176,6 +276,7 @@ export function buildSpendCurveModel(input: {
     todayPoint && lastPoint && todayDay < daysInMonth
       ? 'M ' + todayPoint.x + ' ' + todayPoint.y + ' L ' + lastPoint.x + ' ' + lastPoint.y
       : null
+  const maxDailyPoints = dailyDeltas.reduce((max, val) => Math.max(max, val), 0)
 
   return {
     month,
@@ -188,13 +289,36 @@ export function buildSpendCurveModel(input: {
     projectedMonthEndPoints,
     tone,
     yMaxPoints,
+    maxDailyPoints,
     capLineY: effectiveCapPoints !== null ? yFor(effectiveCapPoints) : null,
+    tickDays: buildTickDays(daysInMonth),
     actualPath,
     actualAreaPath,
     projectedPath,
     points,
     todayPoint,
   }
+}
+
+export function buildBotUsageRows(bots: readonly WorkspaceUsage['bots'][number][]): BotUsageRow[] {
+  if (bots.length === 0) return []
+  const useSeconds = bots.some((b) => b.seconds > 0)
+  const sorted = [...bots].sort((a, b) =>
+    useSeconds ? b.seconds - a.seconds || b.threads - a.threads : b.threads - a.threads,
+  )
+  const weights = sorted.map((b) => Math.max(0, useSeconds ? b.seconds : b.threads))
+  const topWeight = Math.max(...weights, 0)
+  const percents = allocatePercents(weights)
+  return sorted.map((bot, idx) => ({
+    id: bot.id,
+    name: bot.name,
+    threads: bot.threads,
+    seconds: bot.seconds,
+    percent: percents[idx] ?? 0,
+    barWidth:
+      topWeight > 0 && weights[idx] > 0 ? Math.max(4, Math.round((weights[idx] / topWeight) * 100)) : 0,
+    tone: BOT_TONES[idx % BOT_TONES.length],
+  }))
 }
 
 function allocatePercents(weights: number[]): number[] {

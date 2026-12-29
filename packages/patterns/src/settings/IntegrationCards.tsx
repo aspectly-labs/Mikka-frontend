@@ -8,10 +8,19 @@ import {
   type LinearStatus,
   type SlackConnection,
 } from '@mikka/client'
-import { Button } from '@mikka/ui'
-import { ExternalLink, GitBranch, Layers, MessageSquare } from 'lucide-react'
+import { Button, DropdownMenu } from '@mikka/ui'
+import {
+  Check,
+  CheckCircle2,
+  ExternalLink,
+  GitBranch,
+  Layers,
+  MessageSquare,
+  MoreHorizontal,
+  Plus,
+} from 'lucide-react'
 import { Notice } from '../controls'
-import { IconTile, StatusPill, type SettingsT, type Tone } from './shared'
+import type { SettingsT, Tone } from './shared'
 
 export type Mut<T> = { isPending: boolean; mutate: (arg: T) => void }
 export type Handoff = Mut<'github' | 'slack'> | undefined
@@ -24,6 +33,7 @@ export function IntegrationCard({
   statusLabel,
   description,
   meta,
+  footer,
   pending,
   pendingLabel,
   error,
@@ -37,48 +47,53 @@ export function IntegrationCard({
   statusLabel: string
   description: string
   meta: ReactNode
+  footer?: ReactNode
   pending?: boolean
   pendingLabel?: string
   error?: unknown
   onRetry?: () => void
   actions?: ReactNode
 }) {
+  const line2 = meta ?? description
+  const line2Title = typeof line2 === 'string' ? line2 : undefined
   return (
-    <article
-      data-slot="integration-card"
-      className="flex h-full flex-col justify-between gap-4 rounded-xl border bg-card p-4"
-    >
-      <div className="flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <IconTile tone={tileTone}>{icon}</IconTile>
-            <div className="flex flex-col gap-0.5 min-w-0">
-              <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-              <p className="text-xs text-muted-foreground">{description}</p>
-            </div>
-          </div>
-          <StatusPill tone={statusTone} dot>
-            {statusLabel}
-          </StatusPill>
-        </div>
-        {error ? (
-          <Notice error={error} retry={onRetry} />
-        ) : pending ? (
-          <div aria-busy="true" className="flex flex-col gap-1.5">
-            {pendingLabel && (
-              <span role="status" className="sr-only">
-                {pendingLabel}
+    <article data-slot="integration-card" className="flex flex-col gap-1.5">
+      <div className="integration-row">
+        <span aria-hidden="true" data-slot="icon-tile" data-tone={tileTone} className="integration-logo">
+          {icon}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h3 className="truncate text-sm font-medium text-foreground">{title}</h3>
+            {statusTone === 'success' && (
+              <span className="integration-badge" title={statusLabel}>
+                <CheckCircle2 aria-hidden="true" />
+                <span className="sr-only">{statusLabel}</span>
               </span>
             )}
-            <span aria-hidden="true" className="settings-skeleton-bar h-3.5 w-44" />
+            {statusTone === 'attention' && (
+              <span className="shrink-0 text-xs text-status-attention">{statusLabel}</span>
+            )}
           </div>
-        ) : meta ? (
-          <div className="text-xs text-muted-foreground wrap-anywhere">{meta}</div>
-        ) : null}
+          {pending ? (
+            <div aria-busy="true" className="flex items-center">
+              {pendingLabel && (
+                <span role="status" className="sr-only">
+                  {pendingLabel}
+                </span>
+              )}
+              <span aria-hidden="true" className="settings-skeleton-bar h-3 w-36" />
+            </div>
+          ) : (
+            <p className="truncate text-xs text-muted-foreground" title={line2Title}>
+              {line2}
+            </p>
+          )}
+        </div>
+        {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
       </div>
-      {actions && (
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">{actions}</div>
-      )}
+      {footer}
+      {error ? <Notice error={error} retry={onRetry} /> : null}
     </article>
   )
 }
@@ -108,12 +123,15 @@ export function GitHubIntentCard({
         : intent.state === 'otherAccount'
           ? t('Not connected')
           : t('Link expired')
-  const meta =
-    intent?.state === 'waiting'
+  const meta = !intent
+    ? null
+    : intent.state === 'waiting'
       ? email
-      : intent?.state === 'otherAccount'
+      : intent.state === 'otherAccount'
         ? t('Switch to {{account}}', { account: intent.appAccount })
-        : null
+        : intent.state === 'started'
+          ? t('Authorization started')
+          : t('Link expired')
   return (
     <IntegrationCard
       icon={<GitBranch />}
@@ -140,6 +158,61 @@ export function GitHubIntentCard({
       }
     />
   )
+}
+
+function renderToggle(
+  connected: boolean,
+  label: string,
+  disabled: boolean | undefined,
+  onClick?: () => void,
+  title?: string,
+) {
+  return (
+    <span className="integration-toggle" data-state={connected ? 'on' : 'off'}>
+      <Button variant="icon" aria-label={label} title={title ?? label} disabled={disabled} onClick={onClick}>
+        {connected ? <Check /> : <Plus />}
+      </Button>
+    </span>
+  )
+}
+
+function renderActionMenu(
+  label: string,
+  disabled: boolean,
+  items: { id: string; label: string; destructive?: boolean; action: () => void }[],
+) {
+  return (
+    <span className="integration-menu">
+      <DropdownMenu variant="icon" align="end" label={label} title={label} disabled={disabled} items={items}>
+        <MoreHorizontal />
+      </DropdownMenu>
+    </span>
+  )
+}
+
+function renderSlackOutcome(t: SettingsT, outcome: string | undefined, connected: boolean) {
+  if (outcome === 'failed') {
+    return (
+      <p role="alert" className="text-xs text-destructive">
+        {t('Slack connection failed. Check account and retry.')}
+      </p>
+    )
+  }
+  if (outcome === 'cancelled') {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        {t('Slack authorization cancelled')}
+      </p>
+    )
+  }
+  if (outcome === 'connected' && connected) {
+    return (
+      <p role="status" className="text-xs text-status-success">
+        {t('Slack connected')}
+      </p>
+    )
+  }
+  return null
 }
 
 export function renderGitHubCard(
@@ -174,42 +247,32 @@ export function renderGitHubCard(
       : null
   const actions =
     gh?.connected && gh.githubAccountId && gh.source !== 'cloud' ? (
-      <Button
-        variant="outline"
-        disabled={disconnectGh.isPending}
-        onClick={() => disconnectGh.mutate({ viewerId: gh.viewerId, accountId: gh.githubAccountId! })}
-      >
-        {t('Disconnect GitHub')}
-      </Button>
+      renderToggle(true, t('Disconnect GitHub'), disconnectGh.isPending, () =>
+        disconnectGh.mutate({ viewerId: gh.viewerId, accountId: gh.githubAccountId! }),
+      )
     ) : gh?.configured && !gh.connected ? (
       handoff || selectedWebServer() ? (
-        <Button
-          variant="outline"
-          disabled={handoff?.isPending || connect.isPending}
-          onClick={() => (handoff ? handoff.mutate('github') : connect.mutate(undefined))}
-        >
-          {t('Connect GitHub')}
-          <ExternalLink />
-        </Button>
+        renderToggle(false, t('Connect GitHub'), handoff?.isPending || connect.isPending, () =>
+          handoff ? handoff.mutate('github') : connect.mutate(undefined),
+        )
       ) : (
         <a
           href={api.githubConnectUrl(workspaceId)}
-          className="btn inline-flex items-center gap-2 rounded-lg border px-3 py-1 text-sm font-medium"
+          aria-label={t('Connect GitHub')}
+          title={t('Connect GitHub')}
+          className="integration-toggle-link"
         >
-          {t('Connect GitHub')}
-          <ExternalLink />
+          <Plus />
         </a>
       )
     ) : gh && !gh.configured ? (
-      <Button variant="outline" disabled>
-        {t('Connect GitHub')}
-      </Button>
+      renderToggle(false, t('Connect GitHub'), true, undefined, t('GitHub not configured'))
     ) : undefined
 
   return (
     <IntegrationCard
       icon={<GitBranch />}
-      tileTone={gh?.connected ? 'success' : 'working'}
+      tileTone={gh?.connected ? 'success' : gh?.configured === false ? 'neutral' : 'working'}
       title="GitHub"
       statusTone={statusTone}
       statusLabel={statusLabel}
@@ -253,64 +316,44 @@ export function renderSlackCard(
     : sl && !sl.configured
       ? t('Slack not configured')
       : null
-  const hasSlackMeta = Boolean(metaText || outcome)
+  const actions = !sl ? undefined : connected ? (
+    sl.installation!.canUninstall ? (
+      <>
+        {renderActionMenu(t('Slack actions'), slackMut.isPending, [
+          { id: 'unlink', label: t('Unlink account'), action: () => slackMut.mutate('unlink') },
+          {
+            id: 'uninstall',
+            label: t('Uninstall'),
+            destructive: true,
+            action: () => setConfirmSlackUninstall(true),
+          },
+        ])}
+        {renderToggle(true, t('Uninstall workspace Slack'), slackMut.isPending, () =>
+          setConfirmSlackUninstall(true),
+        )}
+      </>
+    ) : (
+      renderToggle(true, t('Unlink account'), slackMut.isPending, () => slackMut.mutate('unlink'))
+    )
+  ) : (
+    renderToggle(false, t('Connect Slack'), !sl.configured || slackMut.isPending || handoff?.isPending, () =>
+      handoff ? handoff.mutate('slack') : slackMut.mutate('connect'),
+    )
+  )
 
   return (
     <IntegrationCard
       icon={<MessageSquare />}
-      tileTone={connected ? 'success' : 'working'}
+      tileTone={connected ? 'success' : sl?.configured === false ? 'neutral' : 'working'}
       title="Slack"
       statusTone={statusTone}
       statusLabel={statusLabel}
       description={t('Receive alerts and start threads from channels')}
       pending={slack.isPending}
       pendingLabel={t('Loading integration status')}
-      meta={
-        hasSlackMeta ? (
-          <div className="flex flex-col gap-1">
-            {metaText && <span>{metaText}</span>}
-            {outcome === 'failed' && (
-              <span role="alert" className="text-destructive">
-                {t('Slack connection failed. Check account and retry.')}
-              </span>
-            )}
-            {outcome === 'cancelled' && <span role="status">{t('Slack authorization cancelled')}</span>}
-            {outcome === 'connected' && connected && <span role="status">{t('Slack connected')}</span>}
-          </div>
-        ) : null
-      }
-      actions={
-        sl ? (
-          connected ? (
-            <>
-              <Button
-                variant="outline"
-                disabled={slackMut.isPending}
-                onClick={() => slackMut.mutate('unlink')}
-              >
-                {t('Unlink account')}
-              </Button>
-              {sl.installation!.canUninstall && (
-                <Button
-                  aria-label={t('Uninstall workspace Slack')}
-                  disabled={slackMut.isPending}
-                  onClick={() => setConfirmSlackUninstall(true)}
-                >
-                  {t('Uninstall')}
-                </Button>
-              )}
-            </>
-          ) : (
-            <Button
-              variant="outline"
-              disabled={!sl.configured || slackMut.isPending || handoff?.isPending}
-              onClick={() => (handoff ? handoff.mutate('slack') : slackMut.mutate('connect'))}
-            >
-              {t('Connect Slack')}
-            </Button>
-          )
-        ) : undefined
-      }
+      meta={metaText}
+      footer={renderSlackOutcome(t, outcome, connected)}
+      actions={actions}
     />
   )
 }
@@ -334,29 +377,27 @@ export function renderLinearCard(
   const meta = !ln ? null : ln.enabled ? t('Enabled for OAuth task sync') : t('Linear sync is disabled')
   const actions = !ln ? undefined : connected ? (
     <>
-      <Button
-        variant="outline"
-        disabled={linearConnect.isPending}
-        onClick={() => linearConnect.mutate(undefined)}
-      >
-        {t('Reconnect')}
-      </Button>
-      <Button
-        aria-label={t('Disconnect Linear')}
-        disabled={linearDisconnect.isPending}
-        onClick={() => linearDisconnect.mutate(undefined)}
-      >
-        {t('Disconnect', { ns: 'auth' })}
-      </Button>
+      {renderActionMenu(t('Linear actions'), linearConnect.isPending || linearDisconnect.isPending, [
+        { id: 'reconnect', label: t('Reconnect'), action: () => linearConnect.mutate(undefined) },
+        {
+          id: 'disconnect',
+          label: t('Disconnect', { ns: 'auth' }),
+          destructive: true,
+          action: () => linearDisconnect.mutate(undefined),
+        },
+      ])}
+      {renderToggle(true, t('Disconnect Linear'), linearDisconnect.isPending, () =>
+        linearDisconnect.mutate(undefined),
+      )}
     </>
   ) : (
-    <Button
-      variant="outline"
-      disabled={!ln.enabled || linearConnect.isPending}
-      onClick={() => linearConnect.mutate(undefined)}
-    >
-      {t('Connect Linear')}
-    </Button>
+    renderToggle(
+      false,
+      t('Connect Linear'),
+      !ln.enabled || linearConnect.isPending,
+      () => linearConnect.mutate(undefined),
+      ln.enabled ? t('Connect Linear') : t('Linear sync is disabled'),
+    )
   )
 
   return (

@@ -1,13 +1,15 @@
+import { useState } from 'react'
 import type { api, SubscriptionConnection, SubscriptionProvider } from '@mikka/client'
-import { Building2, Cpu, KeyRound, Sparkles } from 'lucide-react'
+import { Button, Disclosure, Input, SegmentedControl } from '@mikka/ui'
+import { Building2, Cpu, KeyRound, Search, Sparkles } from 'lucide-react'
 import { Notice } from '../controls'
 import {
   agentLabel,
   Block,
+  CardList,
   EmptyStateCard,
-  IconTile,
+  Row,
   SettingsSkeleton,
-  StatCard,
   StatusPill,
   type SettingsT,
   type Tone,
@@ -93,35 +95,37 @@ const blockReasonLabel = (reason: string, t: SettingsT) =>
 export function renderCredentialBoundaries(t: SettingsT) {
   return (
     <Block title={t('Credential boundaries')}>
-      <div data-slot="credential-boundaries" className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="flex items-start gap-3 rounded-xl border bg-card p-4">
-          <IconTile tone="working">
-            <KeyRound />
-          </IconTile>
-          <div className="flex flex-col gap-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-foreground">{t('Personal credentials')}</span>
-              <StatusPill tone="working">{t('Personal')}</StatusPill>
+      <div data-slot="credential-boundaries">
+        <CardList>
+          <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+            <span aria-hidden="true" className="models-provider-tile">
+              <KeyRound />
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-foreground">{t('Personal credentials')}</span>
+                <StatusPill tone="working">{t('Personal')}</StatusPill>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t('Personal subscriptions and API keys serve only your own threads.')}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {t('Personal subscriptions and API keys serve only your own threads.')}
-            </p>
           </div>
-        </div>
-        <div className="flex items-start gap-3 rounded-xl border bg-card p-4">
-          <IconTile tone="neutral">
-            <Building2 />
-          </IconTile>
-          <div className="flex flex-col gap-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-foreground">{t('Workspace credentials')}</span>
-              <StatusPill tone="neutral">{t('Workspace', { ns: 'personal' })}</StatusPill>
+          <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+            <span aria-hidden="true" className="models-provider-tile">
+              <Building2 />
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-foreground">{t('Workspace credentials')}</span>
+                <StatusPill tone="neutral">{t('Workspace', { ns: 'personal' })}</StatusPill>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t('Workspace API keys and Mikka credits serve team threads in this workspace.')}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {t('Workspace API keys and Mikka credits serve team threads in this workspace.')}
-            </p>
           </div>
-        </div>
+        </CardList>
       </div>
     </Block>
   )
@@ -136,49 +140,163 @@ function ProviderModelCard({
   group: ProviderModelGroup
   cloudModels: Record<string, string>
 }) {
+  const readyCount = group.entries.filter((entry) => !entry.block).length
+  const nameBySlug = new Map(group.candidates.map((c) => [c.model, c.name]))
   return (
-    <article data-slot="provider-model-card" className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-      <div className="flex items-start justify-between gap-2 border-b pb-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <IconTile tone={group.subscriptionConnected ? 'success' : 'working'}>
-            {group.provider === 'claude' ? <Sparkles /> : <Cpu />}
-          </IconTile>
-          <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-sm font-medium text-foreground">{group.label}</span>
-            <span className="text-xs text-muted-foreground">
-              {t('{{count, number}} models', { count: group.entries.length })}
-            </span>
-          </div>
-        </div>
-        <StatusPill tone={group.subscriptionConnected ? 'success' : 'working'} dot>
-          {group.subscriptionConnected ? t('Subscription connected') : t('Cloud credits')}
-        </StatusPill>
-      </div>
-      <div className="flex flex-col gap-2">
-        {group.entries.map((entry) => {
-          const tone: Tone = entry.block
-            ? 'attention'
-            : cloudModels[entry.id] === 'ready'
-              ? 'success'
-              : 'working'
-          const badge = entry.block
-            ? t('Blocked · {{reason}}', { reason: blockReasonLabel(entry.block.reason, t) })
-            : cloudModels[entry.id] === 'ready'
-              ? t('Available on cloud')
-              : t('Connected')
-          return (
-            <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <code className="rounded-md bg-muted px-2 py-0.5 text-foreground wrap-anywhere">
-                {entry.model}
-              </code>
-              <StatusPill tone={tone} dot>
-                {badge}
+    <article
+      data-slot="provider-model-card"
+      className="models-provider-card overflow-hidden rounded-xl border bg-card"
+    >
+      <Disclosure
+        defaultOpen
+        trigger={
+          <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 pr-1">
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span aria-hidden="true" className="models-provider-tile">
+                {group.provider === 'claude' ? <Sparkles /> : <Cpu />}
+              </span>
+              <span className="truncate text-sm font-medium text-foreground">{group.label}</span>
+              <StatusPill tone="neutral">
+                {t('{{ready, number}}/{{total, number}} ready', {
+                  ready: readyCount,
+                  total: group.entries.length,
+                })}
               </StatusPill>
-            </div>
-          )
-        })}
-      </div>
+            </span>
+            <StatusPill tone={group.subscriptionConnected ? 'success' : 'working'} dot>
+              {group.subscriptionConnected ? t('Subscription connected') : t('Cloud credits')}
+            </StatusPill>
+          </span>
+        }
+      >
+        <div className="flex flex-col divide-y border-t">
+          {group.entries.map((entry) => {
+            const tone: Tone = entry.block
+              ? 'attention'
+              : cloudModels[entry.id] === 'ready'
+                ? 'success'
+                : 'working'
+            const badge = entry.block
+              ? t('Blocked · {{reason}}', { reason: blockReasonLabel(entry.block.reason, t) })
+              : cloudModels[entry.id] === 'ready'
+                ? t('Available on cloud')
+                : t('Connected')
+            const displayName = nameBySlug.get(entry.model) ?? entry.model
+            return (
+              <div
+                key={entry.id}
+                data-off={entry.block ? 'true' : undefined}
+                className="models-row flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+              >
+                <div className="models-row-label flex min-w-0 flex-col gap-0.5">
+                  <span className="text-sm font-medium text-foreground wrap-anywhere">{displayName}</span>
+                  {displayName !== entry.model && (
+                    <code className="text-xs text-muted-foreground wrap-anywhere">{entry.model}</code>
+                  )}
+                </div>
+                <StatusPill tone={tone} dot>
+                  {badge}
+                </StatusPill>
+              </div>
+            )
+          })}
+        </div>
+      </Disclosure>
     </article>
+  )
+}
+
+function ModelRoutingDirectory({
+  t,
+  data,
+  routingGroups,
+}: {
+  t: SettingsT
+  data: ModelOrderData
+  routingGroups: readonly ProviderModelGroup[]
+}) {
+  const [harnessFilter, setHarnessFilter] = useState('all')
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
+
+  const filteredGroups = routingGroups
+    .filter((group) => harnessFilter === 'all' || group.harness === harnessFilter)
+    .map((group) => {
+      if (!needle) return group
+      const nameBySlug = new Map(group.candidates.map((c) => [c.model, c.name]))
+      return {
+        ...group,
+        entries: group.entries.filter((entry) => {
+          const hay = (
+            entry.model +
+            ' ' +
+            (nameBySlug.get(entry.model) ?? '') +
+            ' ' +
+            group.label
+          ).toLowerCase()
+          return hay.includes(needle)
+        }),
+      }
+    })
+    .filter((group) => group.entries.length > 0)
+
+  return (
+    <Block title={t('Model routing')}>
+      {!routingGroups.length ? (
+        <EmptyStateCard icon={<Cpu />} title={t('No model entries')} />
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {routingGroups.length > 1 && (
+              <div className="max-w-full overflow-x-auto">
+                <SegmentedControl
+                  label={t('Filter models')}
+                  value={harnessFilter}
+                  onValueChange={setHarnessFilter}
+                  options={[
+                    { value: 'all', label: t('All') },
+                    ...routingGroups.map((g) => ({ value: g.harness, label: g.label })),
+                  ]}
+                />
+              </div>
+            )}
+            <div className="w-full sm:w-56">
+              <Input
+                type="search"
+                aria-label={t('Filter models')}
+                placeholder={t('Search models…')}
+                maxLength={80}
+                value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+              />
+            </div>
+          </div>
+          {!filteredGroups.length ? (
+            <EmptyStateCard
+              icon={<Search />}
+              title={t('No models match this filter')}
+              action={
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setHarnessFilter('all')
+                    setQuery('')
+                  }}
+                >
+                  {t('Clear filters')}
+                </Button>
+              }
+            />
+          ) : (
+            <div data-slot="provider-model-groups" className="flex flex-col gap-2.5">
+              {filteredGroups.map((group) => (
+                <ProviderModelCard key={group.harness} t={t} group={group} cloudModels={data.cloudModels} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </Block>
   )
 }
 
@@ -197,57 +315,49 @@ export function renderModelRouting(
     ? groupModelsByProvider(data, connections).filter((g) => g.entries.length > 0)
     : []
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <Notice error={order.error} retry={order.refetch} />
-      {order.isPending && <SettingsSkeleton label={t('Loading model routing')} variant="cards" count={2} />}
+      {order.isPending && <SettingsSkeleton label={t('Loading model routing')} variant="rows" count={3} />}
       {data && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <StatCard
-              label={t('Execution location')}
-              value={
-                (data.location === 'cloud' ? 'Mikka Cloud' : t('Local device')) +
-                ' · ' +
-                (data.cloudReady ? t('Cloud ready') : t('Cloud not ready'))
-              }
-            />
-            <StatCard
-              label={t('Defaults')}
-              value={t('{{agent}} · {{effort}} effort', {
-                agent: agentLabel(data.preferredHarness),
-                effort: effortLabel(data.defaultEffort, t),
-              })}
-            />
-          </div>
-          <Block title={t('Model routing')}>
-            {!routingGroups.length ? (
-              <EmptyStateCard icon={<Cpu />} title={t('No model entries')} />
-            ) : (
-              <div data-slot="provider-model-groups" className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {routingGroups.map((group) => (
-                  <ProviderModelCard key={group.harness} t={t} group={group} cloudModels={data.cloudModels} />
-                ))}
-              </div>
-            )}
+          <Block title={t('Defaults')}>
+            <CardList>
+              <Row
+                title={t('Execution location')}
+                meta={data.location === 'cloud' ? 'Mikka Cloud' : t('Local device')}
+              >
+                <StatusPill tone={data.cloudReady ? 'success' : 'attention'} dot>
+                  {data.cloudReady ? t('Cloud ready') : t('Cloud not ready')}
+                </StatusPill>
+              </Row>
+              <Row
+                title={t('Defaults')}
+                meta={t('{{agent}} · {{effort}} effort', {
+                  agent: agentLabel(data.preferredHarness),
+                  effort: effortLabel(data.defaultEffort, t),
+                })}
+              />
+            </CardList>
           </Block>
+          <ModelRoutingDirectory t={t} data={data} routingGroups={routingGroups} />
           <Block title={t('Available models · {{count, number}}', { count: data.candidates.length })}>
             {!data.candidates.length ? (
               <EmptyStateCard icon={<Cpu />} title={t('No model entries')} />
             ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <CardList>
                 {data.candidates.map((c) => (
                   <div
                     key={c.model + ':' + c.harness}
-                    className="flex items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3"
+                    className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2.5"
                   >
-                    <div className="flex flex-col gap-0.5 min-w-0">
+                    <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-sm font-medium text-foreground wrap-anywhere">{c.name}</span>
-                      <span className="text-xs text-muted-foreground wrap-anywhere">{c.model}</span>
+                      <code className="text-xs text-muted-foreground wrap-anywhere">{c.model}</code>
                     </div>
                     <StatusPill tone="neutral">{agentLabel(c.harness)}</StatusPill>
                   </div>
                 ))}
-              </div>
+              </CardList>
             )}
           </Block>
         </>

@@ -21,6 +21,7 @@ vi.mock('react-i18next', () => ({
 
 import { parseUsdCapPoints, CreditLedgerTable } from './BillingOverageSection'
 import {
+  buildBotUsageRows,
   buildSpendCurveModel,
   buildUsageBreakdown,
   CHART_BOTTOM,
@@ -29,8 +30,8 @@ import {
   CHART_TOP,
   formatUsdCents,
 } from './billingMath'
-import { Button } from '@mikka/ui'
-import { UsageBreakdownBar } from './BillingUsageChart'
+import { Button, DropdownMenu } from '@mikka/ui'
+import { BillingDailyBars, BotUsageList, UsageBreakdownBar } from './BillingUsageChart'
 import { formatSpendStatusText } from './BillingUsagePanel'
 import { IntegrationCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
 import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
@@ -162,9 +163,12 @@ describe('Billing spend curve & projection math', () => {
     expect(model.projectedMonthEndPoints).toBe(Math.round((500 / 15) * 31))
     expect(model.tone).toBe('calm')
     expect(model.actualPath.startsWith('M ')).toBe(true)
+    expect(model.actualPath).toContain(' C ')
     expect(model.actualAreaPath.endsWith(' Z')).toBe(true)
     expect(model.projectedPath).toMatch(/^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/)
     expect(model.capLineY).not.toBeNull()
+    expect(model.tickDays[0]).toBe(1)
+    expect(model.tickDays.at(-1)).toBe(31)
     expect(model.points).toHaveLength(31)
     for (const pt of model.points) {
       expect(pt.x).toBeGreaterThanOrEqual(CHART_LEFT)
@@ -195,12 +199,30 @@ describe('Billing spend curve & projection math', () => {
       now: new Date('2026-12-10T18:00:00Z'),
     })
     expect(model.points[0].points).toBe(200)
+    expect(model.points[0].dailyPoints).toBe(200)
     expect(model.points[1].points).toBe(200)
+    expect(model.points[1].dailyPoints).toBe(0)
     expect(model.points[2].points).toBe(500)
+    expect(model.points[2].dailyPoints).toBe(300)
     expect(model.points[9].points).toBe(900)
+    expect(model.points[9].dailyPoints).toBe(400)
+    expect(model.maxDailyPoints).toBe(400)
     expect(model.spentPoints).toBe(900)
     expect(model.projectedMonthEndPoints).toBe(Math.round((900 / 10) * 31))
     expect(model.tone).toBe('attention')
+  })
+
+  it('computes proportional By-Bot share rows sorted descending to 100%', () => {
+    const rows = buildBotUsageRows([
+      { id: 'bot-b', name: 'Cloud Platform', threads: 42, seconds: 340 * 60 },
+      { id: 'bot-a', name: 'Acme Engineering', threads: 106, seconds: 864 * 60 },
+    ])
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatchObject({ id: 'bot-a', barWidth: 100, tone: 'working' })
+    expect(rows[1]).toMatchObject({ id: 'bot-b', tone: 'attention' })
+    expect(rows[1].barWidth).toBeGreaterThanOrEqual(4)
+    expect(rows[1].barWidth).toBeLessThan(100)
+    expect(rows[0].percent + rows[1].percent).toBe(100)
   })
 
   it('handles zero-usage, completed past months, and free plan with no cap', () => {
@@ -596,8 +618,21 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       toolCount: 8,
     }
     const noopMut = { isPending: false, error: null, mutate: vi.fn() }
+    const curveModel = buildSpendCurveModel({
+      billing: BASE_BILLING,
+      month: '2026-12',
+      now: new Date('2026-12-15T12:00:00Z'),
+    })
+    const breakdownTree = UsageBreakdownBar({ breakdown, t })
+    const breakdownStrings = collectStrings(breakdownTree)
+    expect(breakdownStrings).toContain('Connected subscriptions')
+    expect(breakdownStrings).toContain('$0 model · machine billed')
+    expect(breakdownStrings).not.toContain('Connected subscriptions ($0 model)')
+
     const trees = [
-      UsageBreakdownBar({ breakdown, t }),
+      breakdownTree,
+      BillingDailyBars({ model: curveModel, t, locale: 'en', hoveredDay: 5, onHoverDay: vi.fn() }),
+      BotUsageList({ rows: buildBotUsageRows(SAMPLE_USAGE.bots), t }),
       CreditLedgerTable({ t, transactions }),
       SettingsSkeleton({ label: t('Loading billing overview'), variant: 'hero' }),
       renderInstalledSkills(t, [skill], false, false, vi.fn(), noopMut, noopMut),
@@ -686,7 +721,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     }
   })
 
-  it('renders mutually exclusive Linear actions and concise single-row Slack actions', () => {
+  it('renders mutually exclusive Linear actions and compact Slack toggle + DropdownMenu actions', () => {
     const tEn = i18n.getFixedT('en', 'settings')
     const tZh = i18n.getFixedT('zh-CN', 'settings')
     const collectButtons = (tree: unknown) => {
@@ -708,11 +743,27 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       })
       return buttons
     }
+    const collectMenuItems = (tree: unknown) => {
+      const items: { id: string; label: unknown; action?: () => void; destructive?: boolean }[] = []
+      walkElements(tree, (el) => {
+        if (el.type === DropdownMenu && Array.isArray(el.props?.items)) {
+          for (const item of el.props.items as {
+            id: string
+            label: unknown
+            action?: () => void
+            destructive?: boolean
+          }[]) {
+            items.push(item)
+          }
+        }
+      })
+      return items
+    }
 
     const connectMut = { isPending: false, mutate: vi.fn() }
     const disconnectMut = { isPending: false, mutate: vi.fn() }
 
-    // 1. Disabled Linear -> single disabled Connect Linear button
+    // 1. Disabled Linear -> single disabled Connect Linear toggle button
     const disabledCard = renderLinearCard(
       tEn,
       { isPending: false, data: { enabled: false, state: 'disabled' } },
@@ -722,7 +773,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     expect(disabledCard.props.statusLabel).toBe('Disabled')
     expect(disabledCard.props.statusTone).toBe('neutral')
     expect(collectButtons(disabledCard.props.actions)).toMatchObject([
-      { label: 'Connect Linear', disabled: true },
+      { ariaLabel: 'Connect Linear', disabled: true },
     ])
 
     // 2. Enabled (not yet connected) Linear -> Connect Linear ONLY (never Disconnect alongside Connect)
@@ -736,12 +787,13 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     expect(enabledCard.props.statusTone).toBe('working')
     const enabledButtons = collectButtons(enabledCard.props.actions)
     expect(enabledButtons).toHaveLength(1)
-    expect(enabledButtons[0]).toMatchObject({ label: 'Connect Linear', disabled: false })
+    expect(enabledButtons[0]).toMatchObject({ ariaLabel: 'Connect Linear', disabled: false })
+    expect(collectMenuItems(enabledCard.props.actions)).toHaveLength(0)
     enabledButtons[0].onClick?.()
     expect(connectMut.mutate).toHaveBeenCalledTimes(1)
     expect(disconnectMut.mutate).not.toHaveBeenCalled()
 
-    // 3. Connected Linear -> Reconnect + Disconnect (preserving aria-label and both real mutations)
+    // 3. Connected Linear -> compact DropdownMenu (Reconnect + Disconnect) + dark Disconnect Linear toggle
     const connectedCard = renderLinearCard(
       tEn,
       { isPending: false, data: { enabled: true, state: 'connected' } },
@@ -751,29 +803,32 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     expect(connectedCard.props.statusLabel).toBe('Connected')
     expect(connectedCard.props.statusTone).toBe('success')
     expect(connectedCard.props.tileTone).toBe('success')
-    const connectedButtons = collectButtons(connectedCard.props.actions)
-    expect(connectedButtons).toMatchObject([
-      { label: 'Reconnect', disabled: false },
-      { label: 'Disconnect', ariaLabel: 'Disconnect Linear', disabled: false },
+    const connectedMenu = collectMenuItems(connectedCard.props.actions)
+    expect(connectedMenu).toMatchObject([
+      { id: 'reconnect', label: 'Reconnect' },
+      { id: 'disconnect', label: 'Disconnect', destructive: true },
     ])
+    connectedMenu[0].action?.()
+    const connectedButtons = collectButtons(connectedCard.props.actions)
+    expect(connectedButtons).toMatchObject([{ ariaLabel: 'Disconnect Linear', disabled: false }])
     connectedButtons[0].onClick?.()
-    connectedButtons[1].onClick?.()
     expect(connectMut.mutate).toHaveBeenCalledTimes(2)
     expect(disconnectMut.mutate).toHaveBeenCalledTimes(1)
 
-    // 4. Connected Linear in zh-CN translates both Reconnect and Disconnect cleanly
+    // 4. Connected Linear in zh-CN translates menu + toggle labels cleanly
     const connectedZh = renderLinearCard(
       tZh,
       { isPending: false, data: { enabled: true, state: 'connected' } },
       connectMut,
       disconnectMut,
     )
-    expect(collectButtons(connectedZh.props.actions)).toMatchObject([
-      { label: '重新连接' },
-      { label: '断开', ariaLabel: '断开 Linear' },
+    expect(collectMenuItems(connectedZh.props.actions)).toMatchObject([
+      { id: 'reconnect', label: '重新连接' },
+      { id: 'disconnect', label: '断开' },
     ])
+    expect(collectButtons(connectedZh.props.actions)).toMatchObject([{ ariaLabel: '断开 Linear' }])
 
-    // 5. Connected Slack uses concise 'Uninstall' visible text with 'Uninstall workspace Slack' aria-label
+    // 5. Connected Slack with canUninstall -> DropdownMenu (Unlink + Uninstall) + dark Uninstall workspace Slack toggle
     const slackMut = { isPending: false, mutate: vi.fn() }
     const setConfirm = vi.fn()
     const slackCard = renderSlackCard(
@@ -799,22 +854,63 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       undefined,
       undefined,
     )
-    const slackButtons = collectButtons(slackCard.props.actions)
-    expect(slackButtons).toMatchObject([
-      { label: 'Unlink account', disabled: false },
-      { label: 'Uninstall', ariaLabel: 'Uninstall workspace Slack', disabled: false },
+    const slackMenu = collectMenuItems(slackCard.props.actions)
+    expect(slackMenu).toMatchObject([
+      { id: 'unlink', label: 'Unlink account' },
+      { id: 'uninstall', label: 'Uninstall', destructive: true },
     ])
-    slackButtons[1].onClick?.()
+    slackMenu[0].action?.()
+    expect(slackMut.mutate).toHaveBeenCalledWith('unlink')
+    const slackButtons = collectButtons(slackCard.props.actions)
+    expect(slackButtons).toMatchObject([{ ariaLabel: 'Uninstall workspace Slack', disabled: false }])
+    slackButtons[0].onClick?.()
     expect(setConfirm).toHaveBeenCalledWith(true)
+
+    // 6. Connected Slack without canUninstall -> single Unlink account toggle (no Uninstall workspace Slack button)
+    const memberSlack = renderSlackCard(
+      tEn,
+      {
+        isPending: false,
+        data: {
+          configured: true,
+          viewerId: 'u-2',
+          workspaceId: '00000000-0000-4000-8000-000000000001',
+          installation: {
+            teamName: 'Aspectly Labs',
+            connected: true,
+            enabled: true,
+            watched: ['C01ENG'],
+            canUninstall: false,
+          },
+          channels: [],
+        },
+      },
+      slackMut,
+      setConfirm,
+      undefined,
+      undefined,
+    )
+    expect(collectButtons(memberSlack.props.actions)).toMatchObject([
+      { ariaLabel: 'Unlink account', disabled: false },
+    ])
+    expect(collectMenuItems(memberSlack.props.actions)).toHaveLength(0)
   })
 
   it('translates upgraded Billing, Integrations, Skills/MCP, and Models labels cleanly into zh-CN', () => {
     const tZh = i18n.getFixedT('zh-CN', 'settings')
+    expect(tZh('Spent this month')).toBe('本月已消耗')
+    expect(tZh('Plan left')).toBe('套餐余量')
+    expect(tZh('Top-up credits')).toBe('充值余额')
+    expect(tZh('Active members')).toBe('活跃成员')
+    expect(tZh('Day by day')).toBe('每日消耗')
     expect(tZh('Usage breakdown by source')).toBe('按来源用量分布')
     expect(tZh('Overage protection')).toBe('超额用量保护')
     expect(tZh('Code & Issues')).toBe('代码与议题')
     expect(tZh('Uninstall')).toBe('卸载')
+    expect(tZh('Slack actions')).toBe('Slack 操作')
+    expect(tZh('Linear actions')).toBe('Linear 操作')
     expect(tZh('Personal only')).toBe('仅个人可用')
     expect(tZh('Credential boundaries')).toBe('密钥与订阅归属边界')
+    expect(tZh('Search models…')).toBe('搜索模型…')
   })
 })

@@ -182,7 +182,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
           {t('Serves your own threads only · $0 model charge on Mikka balance')}
         </p>
         <Notice error={subs.error ?? act.error} retry={subs.refetch} />
-        {subs.isPending && <SettingsSkeleton label={t('Loading subscriptions')} variant="cards" count={2} />}
+        {subs.isPending && <SettingsSkeleton label={t('Loading subscriptions')} variant="rows" count={2} />}
         {subs.data && !subs.data.enabled && (
           <p className="rounded-xl border bg-card p-4 text-xs text-muted-foreground">
             {t('Subscription hosting is disabled')}
