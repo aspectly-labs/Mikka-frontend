@@ -182,7 +182,8 @@
   @apply px-2 py-1.5 hover:bg-background;
 }
 .workspace-tabs svg.lucide,
-.workspace-nav svg.lucide {
+.workspace-nav svg.lucide,
+[data-slot='segmented-control-item'] svg.lucide {
   @apply size-4;
 }
 @media (pointer: fine) {

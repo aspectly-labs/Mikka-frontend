@@ -4,25 +4,125 @@ import type { BlueprintStage, BlueprintStageRun } from '@mikka/client'
 import { Button, SectionTabs } from '@mikka/ui'
 import {
   ArrowLeft,
+  ArrowUpRight,
+  Box,
+  Code2,
   FileDiff,
   FileText,
   ListFilter,
+  PanelRightClose,
   Search,
   ShieldCheck,
+  UserCheck,
   Workflow,
-  Wrench,
 } from 'lucide-react'
 import { blueprintStageName } from './blueprintMeta'
 import type { OpenView } from './controls'
 
-export function BlueprintStageIcon({ stageId }: { stageId: string }) {
+export function BlueprintTransitionRow({
+  fromLabel,
+  toLabel,
+  title,
+  onSelect,
+}: {
+  fromLabel: string
+  toLabel: string
+  title?: string
+  onSelect?: () => void
+}) {
+  const rowContent = (
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-foreground">
+      <span className="inline-flex shrink-0 items-center text-muted-foreground">
+        <ArrowUpRight aria-hidden="true" />
+      </span>
+      <span className="truncate font-medium">{fromLabel}</span>
+      <span className="text-muted-foreground">{' → '}</span>
+      <span className="truncate font-medium">{toLabel}</span>
+    </span>
+  )
+  return onSelect ? (
+    <li>
+      <Button variant="row" title={title} onClick={onSelect}>
+        {rowContent}
+      </Button>
+    </li>
+  ) : (
+    <li title={title} className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-foreground">
+      {rowContent}
+    </li>
+  )
+}
+
+function stageGlyph(stageId: string) {
+  if (stageId === 'scope') return <Box aria-hidden="true" />
   if (stageId === 'research') return <Search aria-hidden="true" />
   if (stageId === 'triage') return <ListFilter aria-hidden="true" />
   if (stageId === 'spec') return <FileText aria-hidden="true" />
-  if (stageId === 'implement') return <Wrench aria-hidden="true" />
+  if (stageId === 'implement') return <Code2 aria-hidden="true" />
   if (stageId === 'review') return <FileDiff aria-hidden="true" />
-  if (stageId === 'handoff') return <ShieldCheck aria-hidden="true" />
+  if (stageId === 'handoff') return <UserCheck aria-hidden="true" />
   return <Workflow aria-hidden="true" />
+}
+
+export function BlueprintStageIcon({ stageId }: { stageId: string }) {
+  const glyph = stageGlyph(stageId)
+  if (stageId === 'triage')
+    return <span className="inline-flex shrink-0 items-center text-status-working">{glyph}</span>
+  if (stageId === 'spec' || stageId === 'handoff')
+    return <span className="inline-flex shrink-0 items-center text-status-attention">{glyph}</span>
+  if (stageId === 'implement')
+    return <span className="inline-flex shrink-0 items-center text-diff-remove-fg">{glyph}</span>
+  if (stageId === 'review')
+    return <span className="inline-flex shrink-0 items-center text-diff-add-fg">{glyph}</span>
+  return <span className="inline-flex shrink-0 items-center text-muted-foreground">{glyph}</span>
+}
+
+export function BlueprintStageBadge({ stageId }: { stageId: string }) {
+  const glyph = stageGlyph(stageId)
+  if (stageId === 'triage')
+    return (
+      <span
+        data-slot="blueprint-stage-badge"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-status-working/10 text-status-working"
+      >
+        {glyph}
+      </span>
+    )
+  if (stageId === 'spec' || stageId === 'handoff')
+    return (
+      <span
+        data-slot="blueprint-stage-badge"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-status-attention"
+      >
+        {glyph}
+      </span>
+    )
+  if (stageId === 'implement')
+    return (
+      <span
+        data-slot="blueprint-stage-badge"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-diff-remove-bg text-diff-remove-fg"
+      >
+        {glyph}
+      </span>
+    )
+  if (stageId === 'review')
+    return (
+      <span
+        data-slot="blueprint-stage-badge"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-diff-add-bg text-diff-add-fg"
+      >
+        {glyph}
+      </span>
+    )
+  return (
+    <span
+      data-slot="blueprint-stage-badge"
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"
+    >
+      {glyph}
+    </span>
+  )
 }
 
 export function BlueprintStageRow({
@@ -52,8 +152,10 @@ export function BlueprintDetailShell({
   slot,
   ariaLabel,
   backLabel,
+  badge,
   title,
   onBack,
+  onCollapse,
   tab,
   onTabChange,
   configContent,
@@ -63,8 +165,10 @@ export function BlueprintDetailShell({
   slot: string
   ariaLabel: string
   backLabel: string
+  badge: ReactNode
   title: string
   onBack: () => void
+  onCollapse?: () => void
   tab: 'config' | 'runs'
   onTabChange: (next: 'config' | 'runs') => void
   configContent: ReactNode
@@ -76,16 +180,30 @@ export function BlueprintDetailShell({
     <aside
       aria-label={ariaLabel}
       data-slot={slot}
-      className="capy-scroll flex h-full flex-col gap-3 border-l bg-sidebar p-4"
+      className="capy-scroll flex h-full flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm"
     >
-      <div className="flex flex-col items-start gap-1">
+      <div className="flex items-center justify-between gap-2">
         <Button variant="ghost" onClick={onBack}>
           <ArrowLeft aria-hidden="true" />
           {backLabel}
         </Button>
-        <h2 className="px-2 text-base font-semibold text-foreground">{title}</h2>
+        {onCollapse && (
+          <Button
+            variant="icon"
+            aria-label={t('Hide details')}
+            title={t('Hide details')}
+            onClick={onCollapse}
+          >
+            <PanelRightClose aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-col items-start gap-2 px-1.5">
+        {badge}
+        <h2 className="text-base font-semibold text-foreground">{title}</h2>
       </div>
       <SectionTabs
+        variant="pill"
         value={tab}
         onValueChange={(next) => onTabChange(next as 'config' | 'runs')}
         label={t('Config') + ' / ' + t('Threads')}

@@ -31,6 +31,7 @@ export type EntryNodeData = { label: string; usedHandles: string[] }
 export type StageNodeData = {
   stage: BlueprintStage
   selected: boolean
+  inScope: boolean
   counts?: BlueprintStageCounts
   tiles: StageRunTiles
   gate?: BlueprintGate
@@ -286,6 +287,7 @@ function buildEdges(
           : primary
             ? 'var(--muted-foreground)'
             : 'var(--ring)'
+    const showLabel = raw.kind === 'rework' || (selection.kind === 'stage' && connected)
     return {
       id: raw.id,
       source: raw.sourceId,
@@ -294,19 +296,19 @@ function buildEdges(
       targetHandle,
       type: 'smoothstep',
       pathOptions,
-      animated: connected,
+      animated: selection.kind === 'stage' && connected,
       focusable: false,
       selectable: false,
       zIndex: connected ? 25 : primary ? 12 : 10,
-      label: connected || raw.kind === 'rework' ? edgeLabel(raw) : undefined,
-      labelBgPadding: [6, 3],
-      labelBgBorderRadius: 6,
-      labelBgStyle: { fill: 'var(--card)', stroke: 'var(--border)', strokeWidth: 1 },
-      labelStyle: { fill: 'var(--foreground)', fontSize: 11, fontWeight: 500 },
-      markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: stroke },
+      label: showLabel ? edgeLabel(raw) : undefined,
+      labelBgPadding: [4, 2],
+      labelBgBorderRadius: 4,
+      labelBgStyle: { fill: 'var(--card)', stroke: 'var(--border)', strokeWidth: 0.75 },
+      labelStyle: { fill: 'var(--muted-foreground)', fontSize: 10, fontWeight: 500 },
+      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },
       style: {
         stroke,
-        strokeWidth: connected ? 2.2 : primary ? 1.65 : 1.35,
+        strokeWidth: connected ? 1.8 : primary ? 1.4 : 1.2,
         strokeDasharray: raw.kind === 'rework' ? '6 4' : raw.kind === 'bypass' ? '4 4' : undefined,
         opacity: selection.kind !== 'overview' && !connected ? 0.35 : 1,
       },
@@ -354,6 +356,7 @@ export function buildBlueprintGraph(opts: BuildBlueprintGraphOptions): Blueprint
     data: {
       stage,
       selected: selection.kind === 'stage' && selection.stageId === stage.id,
+      inScope: Boolean(parentId),
       counts: stageCounts[stage.id],
       tiles: buildStageRunTiles(stageCounts[stage.id]),
       gate: stage.gate ? layout.gateById.get(stage.gate) : undefined,

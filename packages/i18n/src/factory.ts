@@ -137,4 +137,11 @@ export const factory = {
   'Scope details': '作用域详情',
   'Nested stages': '嵌套阶段',
   'Q&A': '快速问答',
+  'Hide details': '收起详情',
+  'Show details': '展开详情',
+  'Search workers': '搜索 Worker',
+  'No matching workers': '没有匹配的 Worker',
+  'No workers yet': '暂无 Worker',
+  Custom: '自定义',
+  'Worker actions': 'Worker 操作',
 } as const

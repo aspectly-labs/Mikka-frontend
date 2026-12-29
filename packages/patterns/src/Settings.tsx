@@ -370,6 +370,10 @@ export function Settings(props: SettingsProps) {
           <div className="mx-auto flex max-w-3xl flex-col gap-3 px-6 py-8 sm:px-8">
             <p className="text-muted-foreground">{t('No matching settings')}</p>
           </div>
+        ) : activeSection === 'workers' ? (
+          <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-8 sm:px-8">
+            {renderSettingsSection(activeSection, setSection, props)}
+          </div>
         ) : (
           <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8 sm:px-8">
             <header className="border-b pb-4">

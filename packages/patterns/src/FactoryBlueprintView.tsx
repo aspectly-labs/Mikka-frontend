@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type FactoryBlueprint } from '@mikka/client'
-import { Button, Picker, SegmentedControl, SplitView } from '@mikka/ui'
-import { Check, ChevronDown, Copy, Workflow } from 'lucide-react'
+import { Button, Picker, SegmentedControl } from '@mikka/ui'
+import { Check, ChevronDown, Code2, Copy, PanelRightOpen, Workflow } from 'lucide-react'
 import { BlueprintCanvas } from './BlueprintCanvas'
 import { BlueprintInspector } from './BlueprintInspector'
 import { collectBlueprintLayout, type BlueprintSelection } from './BlueprintLayout'
@@ -18,7 +18,7 @@ function BlueprintDefinition({ blueprint }: { blueprint: FactoryBlueprint }) {
   const { state, statusText, copy } = useCopyFeedback('text')
   const copied = state === 'copied'
   return (
-    <div data-slot="blueprint-definition" className="mx-auto max-w-4xl pb-4">
+    <div data-slot="blueprint-definition" className="mx-auto w-full max-w-4xl pb-4">
       <div className="code-block">
         <div className="code-block-header">
           <span className="font-mono">{blueprint.id + '.yaml · ' + blueprint.digest.slice(0, 12)}</span>
@@ -45,15 +45,11 @@ function BlueprintDefinition({ blueprint }: { blueprint: FactoryBlueprint }) {
 function BlueprintHeader({
   blueprint,
   blueprints,
-  mode,
   onSelectBlueprint,
-  onModeChange,
 }: {
   blueprint: FactoryBlueprint | null
   blueprints: FactoryBlueprint[]
-  mode: 'diagram' | 'definition'
   onSelectBlueprint: (id: string) => void
-  onModeChange: (next: 'diagram' | 'definition') => void
 }) {
   const { t } = useTranslation('factory')
   return (
@@ -68,28 +64,59 @@ function BlueprintHeader({
             {'v' + blueprint.specVersion}
           </span>
         )}
-        {blueprints.length > 1 && blueprint && (
-          <Picker
-            label={t('Factory blueprint')}
-            value={blueprint.id}
-            items={blueprints.map((b) => ({ id: b.id, label: b.name }))}
-            change={onSelectBlueprint}
-          >
-            <span className="truncate">{blueprint.name}</span>
-            <ChevronDown />
-          </Picker>
-        )}
       </div>
+      {blueprints.length > 1 && blueprint && (
+        <Picker
+          label={t('Factory blueprint')}
+          value={blueprint.id}
+          items={blueprints.map((b) => ({ id: b.id, label: b.name }))}
+          change={onSelectBlueprint}
+        >
+          <span className="truncate">{blueprint.name}</span>
+          <ChevronDown />
+        </Picker>
+      )}
+    </header>
+  )
+}
+
+function BlueprintModeBar({
+  mode,
+  inspectorOpen,
+  onModeChange,
+  onExpandInspector,
+}: {
+  mode: 'diagram' | 'definition'
+  inspectorOpen: boolean
+  onModeChange: (next: 'diagram' | 'definition') => void
+  onExpandInspector: () => void
+}) {
+  const { t } = useTranslation('factory')
+  return (
+    <div
+      data-slot="blueprint-mode-switcher"
+      className="flex items-center gap-1 rounded-xl border bg-card p-1 shadow-sm"
+    >
       <SegmentedControl
         label={t('Diagram') + ' / ' + t('Definition')}
         value={mode}
         onValueChange={(next) => onModeChange(next as 'diagram' | 'definition')}
         options={[
-          { value: 'diagram', label: t('Diagram') },
-          { value: 'definition', label: t('Definition') },
+          { value: 'diagram', label: t('Diagram'), icon: <Workflow aria-hidden="true" /> },
+          { value: 'definition', label: t('Definition'), icon: <Code2 aria-hidden="true" /> },
         ]}
       />
-    </header>
+      {!inspectorOpen && (
+        <Button
+          variant="icon"
+          aria-label={t('Show details')}
+          title={t('Show details')}
+          onClick={onExpandInspector}
+        >
+          <PanelRightOpen aria-hidden="true" />
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -195,10 +222,16 @@ export default function FactoryBlueprintView({
   const [selectedBlueprintId, setSelectedBlueprintId] = useState<string | null>(null)
   const [selection, setSelection] = useState<BlueprintSelection>({ kind: 'overview' })
   const [fitRequest, setFitRequest] = useState(0)
+  const [inspectorOpen, setInspectorOpen] = useState(true)
 
   const handleInspectorSelect = (next: BlueprintSelection) => {
     setSelection(next)
     if (next.kind === 'overview') setFitRequest((n) => n + 1)
+  }
+
+  const handleCanvasSelect = (next: BlueprintSelection) => {
+    setSelection(next)
+    if (next.kind !== 'overview') setInspectorOpen(true)
   }
 
   const blueprintsQuery = useQuery({
@@ -221,18 +254,24 @@ export default function FactoryBlueprintView({
   )
   const workers = workersQuery.data?.workers ?? []
   const reviewCount = data?.humanReviewCount ?? 0
+  const modeBar = (
+    <BlueprintModeBar
+      mode={mode}
+      inspectorOpen={inspectorOpen}
+      onModeChange={setMode}
+      onExpandInspector={() => setInspectorOpen(true)}
+    />
+  )
 
   return (
     <div data-slot="factory-blueprint-view" className="flex h-full min-h-0 flex-col bg-background">
       <BlueprintHeader
         blueprint={blueprint}
         blueprints={blueprints}
-        mode={mode}
         onSelectBlueprint={(id) => {
           setSelectedBlueprintId(id)
           setSelection({ kind: 'overview' })
         }}
-        onModeChange={setMode}
       />
       {blueprintsQuery.isError || blueprintsQuery.isPending || !blueprint || !layout ? (
         <BlueprintStatusPane
@@ -243,26 +282,8 @@ export default function FactoryBlueprintView({
         />
       ) : (
         <>
-          <div className="min-h-0 flex-1 overflow-hidden">
-            <SplitView
-              primary="conversation"
-              storageKey={scope + ':factory-blueprint'}
-              resizeLabel={t('Resize details', { ns: 'shell' })}
-              detail={
-                <BlueprintInspector
-                  layout={layout}
-                  selection={selection}
-                  stageNames={stageNames}
-                  recentRuns={data?.recentRuns ?? []}
-                  workers={workers}
-                  workersError={workersQuery.error}
-                  onRetryWorkers={workersQuery.refetch}
-                  onSelect={handleInspectorSelect}
-                  onOpenThread={open}
-                  onOpenWorkers={openWorkers}
-                />
-              }
-            >
+          <div className="flex min-h-0 flex-1 overflow-hidden bg-muted/50">
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               {mode === 'diagram' ? (
                 <BlueprintCanvas
                   blueprintId={blueprint.id}
@@ -271,17 +292,36 @@ export default function FactoryBlueprintView({
                   stageCounts={data?.stageCounts ?? {}}
                   workers={workers}
                   fitRequest={fitRequest}
+                  topRightOverlay={modeBar}
                   reviewBanner={
                     <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} floating />
                   }
-                  onSelect={setSelection}
+                  onSelect={handleCanvasSelect}
                 />
               ) : (
-                <div className="capy-scroll h-full p-4">
+                <div className="capy-scroll flex h-full flex-col gap-3 p-4">
+                  <div className="flex justify-end">{modeBar}</div>
                   <BlueprintDefinition blueprint={blueprint} />
                 </div>
               )}
-            </SplitView>
+            </div>
+            {inspectorOpen && (
+              <div className="flex min-h-0 w-full max-w-84 shrink-0 flex-col p-3">
+                <BlueprintInspector
+                  layout={layout}
+                  selection={selection}
+                  stageNames={stageNames}
+                  recentRuns={data?.recentRuns ?? []}
+                  workers={workers}
+                  workersError={workersQuery.error}
+                  onRetryWorkers={workersQuery.refetch}
+                  onCollapse={() => setInspectorOpen(false)}
+                  onSelect={handleInspectorSelect}
+                  onOpenThread={open}
+                  onOpenWorkers={openWorkers}
+                />
+              </div>
+            )}
           </div>
           {mode === 'definition' && (
             <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} />

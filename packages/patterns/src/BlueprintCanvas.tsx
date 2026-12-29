@@ -15,7 +15,18 @@ import {
 } from '@xyflow/react'
 import type { BlueprintStageCounts, FactoryWorker } from '@mikka/client'
 import { Button, DropdownMenu } from '@mikka/ui'
-import { ArrowUpRight, Bot, Check, MapIcon, Maximize2, Minus, Play, Plus, ShieldCheck } from 'lucide-react'
+import {
+  ArrowUpRight,
+  Bot,
+  Box,
+  Check,
+  MapIcon,
+  Maximize2,
+  Minus,
+  Play,
+  Plus,
+  ShieldCheck,
+} from 'lucide-react'
 import {
   blueprintGateLabel,
   blueprintStageName,
@@ -34,7 +45,7 @@ import { BlueprintStageIcon } from './BlueprintRuns'
 
 const PRO_OPTIONS = { hideAttribution: true } as const
 const FIT_VIEW_OPTIONS = {
-  padding: { top: '20px', bottom: '80px', left: '84px', right: '148px' },
+  padding: { top: '44px', bottom: '80px', left: '84px', right: '148px' },
 } as const
 
 const HANDLE_SPECS: readonly [string, 'source' | 'target', Position][] = [
@@ -93,7 +104,7 @@ function EntryNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'entry' }>
 
 function StageNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'stage' }>>) {
   const { t } = useTranslation('factory')
-  const { stage, selected, tiles, gate, worker, usedHandles, onSelect } = data
+  const { stage, selected, inScope, tiles, gate, worker, usedHandles, onSelect } = data
   const threadCountLabel = t('{{count, number}} threads', { count: tiles.total })
   const gateText = stage.gate ? blueprintGateLabel(gate, stage.gate, t) : null
   const customWorker = worker?.kind === 'custom' ? worker : null
@@ -163,6 +174,14 @@ function StageNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'stage' }>
         >
           {inner}
         </div>
+      ) : inScope ? (
+        <div
+          data-slot="blueprint-stage-card"
+          data-stage-id={stage.id}
+          className="flex w-full flex-col overflow-hidden rounded-xl border bg-muted/50"
+        >
+          {inner}
+        </div>
       ) : (
         <div
           data-slot="blueprint-stage-card"
@@ -183,6 +202,7 @@ function ScopeGroupNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'scop
       <Button variant="row" aria-pressed={data.selected} onClick={() => data.onSelect(data.scope.id)}>
         <span className="flex w-full min-w-0 items-center justify-between gap-2">
           <span className="inline-flex min-w-0 items-center gap-1.5">
+            <Box aria-hidden="true" />
             <span className="truncate text-xs font-semibold text-foreground">{data.scope.name}</span>
             {data.selected ? (
               <span className="shrink-0 text-xs text-foreground">
@@ -204,7 +224,7 @@ function ScopeGroupNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'scop
       data-slot="blueprint-scope"
       data-scope-id={data.scope.id}
       data-selected="true"
-      className="flex h-full w-full flex-col justify-between rounded-xl border border-status-working bg-muted/50 p-2"
+      className="flex h-full w-full flex-col justify-between rounded-xl border border-status-working bg-card p-2 shadow-sm"
     >
       {header}
     </div>
@@ -212,7 +232,7 @@ function ScopeGroupNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'scop
     <div
       data-slot="blueprint-scope"
       data-scope-id={data.scope.id}
-      className="flex h-full w-full flex-col justify-between rounded-xl border bg-muted/50 p-2"
+      className="flex h-full w-full flex-col justify-between rounded-xl border bg-card p-2 shadow-sm"
     >
       {header}
     </div>
@@ -250,6 +270,7 @@ export type BlueprintCanvasProps = {
   stageCounts: Record<string, BlueprintStageCounts>
   workers: readonly FactoryWorker[]
   reviewBanner: ReactNode
+  topRightOverlay?: ReactNode
   fitRequest?: number
   onSelect: (selection: BlueprintSelection) => void
 }
@@ -291,6 +312,7 @@ function BlueprintCanvasInner({
   stageCounts,
   workers,
   reviewBanner,
+  topRightOverlay,
   fitRequest,
   onSelect,
 }: BlueprintCanvasProps) {
@@ -339,7 +361,7 @@ function BlueprintCanvasInner({
   )
 
   return (
-    <div data-slot="blueprint-diagram" className="relative h-full w-full overflow-hidden bg-background">
+    <div data-slot="blueprint-diagram" className="relative h-full w-full overflow-hidden bg-muted/50">
       <ReactFlow
         nodes={graph.nodes}
         edges={graph.edges}
@@ -362,9 +384,9 @@ function BlueprintCanvasInner({
         <Background
           variant={BackgroundVariant.Dots}
           gap={20}
-          size={1.25}
+          size={1}
           color="var(--border)"
-          bgColor="var(--background)"
+          bgColor="transparent"
         />
         <Panel position="top-left">
           <div data-slot="blueprint-nav-map" className="flex rounded-lg border bg-card shadow-sm">
@@ -378,6 +400,7 @@ function BlueprintCanvasInner({
             </DropdownMenu>
           </div>
         </Panel>
+        {topRightOverlay && <Panel position="top-right">{topRightOverlay}</Panel>}
         <Panel position="bottom-left">{reviewBanner}</Panel>
         <Panel position="bottom-right">
           <ZoomToolbar
@@ -401,6 +424,7 @@ export function BlueprintCanvas(props: BlueprintCanvasProps) {
         stageCounts={props.stageCounts}
         workers={props.workers}
         reviewBanner={props.reviewBanner}
+        topRightOverlay={props.topRightOverlay}
         fitRequest={props.fitRequest}
         onSelect={props.onSelect}
       />

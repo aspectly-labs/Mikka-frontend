@@ -204,15 +204,29 @@ type MockWorker = {
 function initialWorkers(): MockWorker[] {
   return [
     {
-      id: 'researcher',
-      name: 'Researcher',
-      description: 'Gathers context before entering work.',
+      id: 'triager',
+      name: 'Triager',
+      description: 'Classifies incoming requests, clarifies scope, and answers simple questions.',
       kind: 'builtin',
-      capabilityRole: 'analyst',
-      stageIds: ['research'],
+      capabilityRole: 'classifier',
+      stageIds: ['triage'],
       conversationMode: 'isolated',
       routing: { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null },
-      instructions: 'Inspect repo context.',
+      instructions: 'Triage requests accurately.',
+      skills: [],
+      enabled: true,
+      archivedAt: null,
+    },
+    {
+      id: 'planner',
+      name: 'Planner',
+      description: 'Writes a concise implementation plan with acceptance criteria.',
+      kind: 'builtin',
+      capabilityRole: 'analyst',
+      stageIds: ['spec'],
+      conversationMode: 'isolated',
+      routing: { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null },
+      instructions: 'Draft concrete plans.',
       skills: [],
       enabled: true,
       archivedAt: null,
@@ -396,6 +410,7 @@ async function assertCleanA11y(page: Page) {
 test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Navigation map, zoom controls, Overview/Stage details, Definition YAML, and passes WCAG 2.2 AA in Light & Dark modes', async ({
   page,
 }) => {
+  test.slow()
   const { consoleErrors, pageErrors } = await setupWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=factory')
@@ -503,32 +518,54 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await zoomControls.getByRole('button', { name: 'Zoom out' }).click()
   await zoomControls.getByRole('button', { name: 'Fit graph' }).click()
 
-  // Level 2 Scope details: click Work Scope header on canvas -> Nested stages (4) + internal Work transitions
+  // Floating top-right Diagram/Definition switcher + floating collapsible right Inspector card
+  await expect(flow.locator('[data-slot="blueprint-mode-switcher"]')).toBeVisible()
+  const inspectorCard = view.locator('[data-slot="blueprint-inspector-card"]')
+  await expect(inspectorCard).toBeVisible()
+  await inspectorCard.getByRole('button', { name: 'Hide details' }).click()
+  await expect(inspectorCard).toHaveCount(0)
+  await flow.getByRole('button', { name: 'Show details' }).click()
+  await expect(inspectorCard).toBeVisible()
+
+  // Level 2 Scope details: click Work Scope header on canvas -> badge + Nested stages + compact 1-line transitions + calm edges (no Direct answer pills)
   await scope.locator('button').click()
   const scopeDetails = view.locator('[data-slot="blueprint-scope-details"]')
   await expect(scopeDetails).toBeVisible()
   await expect(scope).toHaveAttribute('data-selected', 'true')
+  await expect(scopeDetails.locator('[data-slot="blueprint-stage-badge"]')).toBeVisible()
   await expect(scopeDetails).toContainText('Nested stages')
-  await expect(scopeDetails).toContainText('Specification approved and ready to implement')
+  await expect(scopeDetails.locator('[data-slot="blueprint-scope-transitions"]')).toContainText(
+    'Plan → Implement',
+  )
+  await expect(
+    scopeDetails.locator('[data-slot="blueprint-scope-transitions"] button[title*="Specification approved"]'),
+  ).toHaveCount(1)
+  expect(await flow.locator('.react-flow__edgelabel-renderer').innerText()).not.toContain('Direct answer')
   await expect(scopeDetails.getByRole('tab', { name: /Threads/ })).toBeVisible()
   expect(await scopeDetails.innerText()).not.toMatch(/\bruns?\b/i)
   await assertCleanA11y(page)
 
-  // Level 3 Stage details from Scope: click Implement -> shows ← Work which navigates back to Work Scope details
-  await scopeDetails.getByRole('button', { name: 'Implement' }).click()
+  // Level 3 Stage details from Scope: click Implement -> colored badge, borderless Worker/Prompt, compact transitions, Human gates all above the fold
+  await scopeDetails.getByRole('button', { name: 'Implement', exact: true }).click()
   await expect(flow.locator('[data-stage-id="implement"]')).toHaveAttribute('data-selected', 'true')
   await assertCleanA11y(page)
+  const stageDetails = view.locator('[data-slot="blueprint-stage-details"]')
+  await expect(stageDetails.locator('[data-slot="blueprint-stage-badge"]')).toBeVisible()
   const inspector = view.locator('[data-slot="blueprint-stage-config"]')
   await expect(inspector).toContainText('implementer')
   await expect(inspector).toContainText('Codex · Persistent')
-  await expect(inspector).toContainText('Completed')
+  await expect(inspector).toContainText('Implement → Review')
+  await expect(inspector).toContainText('Implement → Completed')
   await expect(inspector).toContainText('Human gates')
+  const gatesBox = await inspector.getByRole('heading', { name: 'Human gates' }).boundingBox()
+  expect(gatesBox).not.toBeNull()
+  expect(gatesBox!.y + gatesBox!.height).toBeLessThanOrEqual(900)
   expect(await inspector.innerText()).not.toContain('Nested stages')
   expect(await inspector.innerText()).not.toMatch(/outcome=|reviewed=|needsSpec=/)
-  expect(await view.locator('[data-slot="blueprint-stage-details"]').innerText()).not.toMatch(/\bruns?\b/i)
+  expect(await stageDetails.innerText()).not.toMatch(/\bruns?\b/i)
 
   // Click ← Work returns cleanly to Level 2 Scope details, then ← Overview returns to Level 1 Overview
-  await view.locator('[data-slot="blueprint-stage-details"]').getByRole('button', { name: 'Work' }).click()
+  await stageDetails.getByRole('button', { name: 'Work' }).click()
   await expect(scopeDetails).toBeVisible()
   await scopeDetails.getByRole('button', { name: 'Overview' }).click()
   await expect(overview).toBeVisible()
@@ -537,15 +574,12 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await navMapTrigger.click()
   await page.getByRole('menuitem', { name: /Handoff/ }).click()
   await expect(flow.locator('[data-stage-id="handoff"]')).toHaveAttribute('data-selected', 'true')
-  await view
-    .locator('[data-slot="blueprint-stage-details"]')
-    .getByRole('button', { name: 'Overview' })
-    .click()
+  await stageDetails.getByRole('button', { name: 'Overview' }).click()
   await expect(overview).toBeVisible()
 
   // Click Implement on canvas -> transition jump to Review -> switch back & verify Threads tab
   await flow.locator('[data-stage-id="implement"] button').click()
-  await inspector.getByRole('button', { name: 'Review' }).click()
+  await inspector.getByRole('button', { name: 'Implement → Review' }).click()
   await expect(flow.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
   await expect(inspector).toContainText('reviewer')
   await view.getByRole('tab', { name: /Threads/ }).click()
@@ -562,7 +596,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await assertCleanA11y(page)
   await page.evaluate(() => document.documentElement.classList.remove('dark'))
 
-  // Switch to Definition YAML mode
+  // Switch to Definition YAML mode via floating top-right switcher
   await view.getByRole('radio', { name: 'Definition' }).click()
   const def = view.locator('[data-slot="blueprint-definition"]')
   await expect(def).toContainText('core.yaml')
@@ -573,7 +607,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(pageErrors).toEqual([])
 })
 
-test('Unified Workers Settings enforces builtin read-only, skills-preserving PATCH, zero-CJK ConfirmActionModal, and Stripe headers', async ({
+test('Unified Workers Settings renders 3-column Worker cards grid with search, colored badges, builtin read-only, skills-preserving PATCH, zero-CJK ConfirmActionModal, and Stripe headers', async ({
   page,
 }) => {
   const { workerRequests, consoleErrors, pageErrors } = await setupWorkspace(page)
@@ -582,9 +616,32 @@ test('Unified Workers Settings enforces builtin read-only, skills-preserving PAT
 
   const panel = page.locator('[data-slot="workers-panel"]')
   await expect(panel).toBeVisible()
-  await expect(panel.getByRole('heading', { name: 'Core stage workers' })).toBeVisible()
-  await expect(panel.getByRole('heading', { name: 'Custom workers' })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Workers', level: 1 })).toBeVisible()
   expect(await panel.innerText()).not.toMatch(/[\u4e00-\u9fff]/)
+
+  // 3-column colored-icon Worker cards grid (3 cards on row 1 at 1440x900)
+  const cards = panel.locator('[data-slot="worker-card"]')
+  await expect(cards).toHaveCount(5)
+  await expect(panel.locator('[data-slot="worker-icon-badge"]')).toHaveCount(5)
+  const cardBoxes = await cards.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return { x: Math.round(r.x), y: Math.round(r.y) }
+    }),
+  )
+  const row1 = cardBoxes.filter((b) => Math.abs(b.y - cardBoxes[0].y) <= 2)
+  expect(row1.length).toBe(3)
+  expect(new Set(row1.map((b) => b.x)).size).toBe(3)
+
+  // Live search filters Worker cards and clears cleanly
+  const searchInput = panel.getByRole('searchbox', { name: 'Search workers' })
+  await searchInput.fill('Docs')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText('Docs Helper')
+  await searchInput.fill('does-not-exist')
+  await expect(panel).toContainText('No matching workers')
+  await panel.getByRole('button', { name: 'Clear search' }).click()
+  await expect(cards).toHaveCount(5)
 
   // Builtin Reviewer opens read-only detail without Save button
   await panel.getByRole('button', { name: 'View Reviewer' }).click()
@@ -651,6 +708,9 @@ test('Unified Workers Settings enforces builtin read-only, skills-preserving PAT
   expect(delReq?.headers['idempotency-key']).toBeTruthy()
 
   await assertCleanA11y(page)
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await assertCleanA11y(page)
+  await page.evaluate(() => document.documentElement.classList.remove('dark'))
   expect(consoleErrors).toEqual([])
   expect(pageErrors).toEqual([])
 })

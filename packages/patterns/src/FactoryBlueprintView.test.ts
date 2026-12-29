@@ -448,7 +448,7 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     )
     expect(workTransitions).not.toContain('handoff->completed')
 
-    // Scope selection highlights Work edges cleanly
+    // Scope selection highlights Work edges cleanly WITHOUT noisy triple Direct answer pills
     const scopeGraph = buildBlueprintGraph({
       layout,
       selection: { kind: 'scope', scopeId: 'work' },
@@ -456,11 +456,15 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       resolveWorker: (stage) => resolveStageWorker(stage, SAMPLE_WORKERS),
       startLabel: 'Start',
       completedLabel: 'Completed',
-      edgeLabel: () => undefined,
+      edgeLabel: (e) => summarizeBlueprintEdgeLabel(e, layout.stageById, i18n.getFixedT('en', 'factory')),
       onSelect: vi.fn(),
     })
     expect(scopeGraph.edges.find((e) => e.id === 'triage->spec')?.data?.connected).toBe(true)
     expect(scopeGraph.edges.find((e) => e.id === 'handoff->completed')?.style?.opacity).toBe(0.35)
+    expect(scopeGraph.edges.find((e) => e.id === 'triage->completed')?.label).toBeUndefined()
+    expect(scopeGraph.edges.find((e) => e.id === 'implement->completed')?.label).toBeUndefined()
+    expect(scopeGraph.edges.find((e) => e.id === 'review->completed')?.label).toBeUndefined()
+    expect(scopeGraph.edges.find((e) => e.id === 'review->implement')?.label).toBe('Rework')
   })
 
   it('supports arbitrary OFS v0.2.0 blueprints with skippable pre-scope stages honestly without fabricating edges', () => {
@@ -607,7 +611,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(open).toHaveBeenCalledWith('inbox')
   })
 
-  it('renders Level 2 Scope details with ← Overview, Nested stages (4), and non-answer-first internal Work transitions', () => {
+  it('renders Level 2 Scope details with ← Overview, badge, Nested stages (4), and compact 1-line internal Work transitions with ordered tooltips', () => {
     stateOverrides.push('diagram', null, { kind: 'scope', scopeId: 'work' })
     const tree = FactoryBlueprintView({
       scope: 's1',
@@ -619,27 +623,46 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     const buttons: El[] = []
     let scopeDetailsText = ''
     let scopeConfigText = ''
+    let scopeTransitionsEl: El | undefined
+    let hasBadge = false
     walk(tree, (el) => {
       if (el.type === Button) buttons.push(el)
+      if (el.props?.['data-slot'] === 'blueprint-stage-badge') hasBadge = true
       if (el.props?.['data-slot'] === 'blueprint-scope-details') scopeDetailsText = collectText(el)
       if (el.props?.['data-slot'] === 'blueprint-scope-config') scopeConfigText = collectText(el)
+      if (el.props?.['data-slot'] === 'blueprint-scope-transitions') scopeTransitionsEl = el
     })
+    expect(hasBadge).toBe(true)
     expect(scopeDetailsText).toContain('Threads')
     expect(scopeDetailsText).not.toMatch(/\bruns?\b/i)
     expect(scopeConfigText).toContain('Nested stages')
     expect(scopeConfigText).toContain('Triage')
     expect(scopeConfigText).toContain('Implement')
-    const approvedIdx = scopeConfigText.indexOf('Specification approved and ready to implement')
-    const skipIdx = scopeConfigText.indexOf('Answer outcome skips specification approval')
-    expect(approvedIdx).toBeGreaterThan(-1)
-    expect(skipIdx).toBeGreaterThan(approvedIdx)
+
+    const transitionTitles: string[] = []
+    walk(scopeTransitionsEl, (el) => {
+      if (typeof el.props?.title === 'string') transitionTitles.push(el.props.title)
+    })
+    const specToImpTitle = transitionTitles.find((txt) =>
+      txt.includes('Specification approved and ready to implement'),
+    )
+    expect(specToImpTitle).toBeDefined()
+    expect(specToImpTitle!.indexOf('Specification approved and ready to implement')).toBeLessThan(
+      specToImpTitle!.indexOf('Answer outcome skips specification approval'),
+    )
 
     const backBtn = buttons.find((b) => collectText(b).trim() === 'Overview')
     ;(backBtn!.props!.onClick as () => void)()
     expect(stateSlots[2].setter).toHaveBeenCalledWith({ kind: 'overview' })
+
+    // Collapse toggle collapses the floating right inspector card
+    const hideBtn = buttons.find((b) => b.props?.['aria-label'] === 'Hide details')
+    expect(hideBtn).toBeDefined()
+    ;(hideBtn!.props!.onClick as () => void)()
+    expect(stateSlots[4].setter).toHaveBeenCalledWith(false)
   })
 
-  it('renders Level 3 Stage details with grouped deduplicated non-answer-first target cards, ← Work back nav, and ← Overview for top-level Handoff', () => {
+  it('renders Level 3 Stage details with colored badge, compact 1-line deduplicated transitions, ← Work back nav, and ← Overview for top-level Handoff', () => {
     stateOverrides.push('diagram', null, { kind: 'stage', stageId: 'triage' })
     const triageTree = FactoryBlueprintView({
       scope: 's1',
@@ -647,26 +670,26 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
       open: vi.fn(async () => {}),
       openWorkers: vi.fn(),
     })
-    let triageConfigText = ''
-    let triageConfigEl: El | undefined
+    let triageTransitionsEl: El | undefined
     walk(triageTree, (el) => {
-      if (el.props?.['data-slot'] === 'blueprint-stage-config') {
-        triageConfigEl = el
-        triageConfigText = collectText(el)
-      }
+      if (el.props?.['data-slot'] === 'blueprint-stage-transitions') triageTransitionsEl = el
     })
-    const triageTargetBtns: string[] = []
-    walk(triageConfigEl, (el) => {
-      if (el.type === Button && el.props?.variant === 'outline') triageTargetBtns.push(collectText(el).trim())
+    const triageTargetBtns: { label: string; title: string }[] = []
+    const triageStaticRows: { label: string; title: string }[] = []
+    const norm = (node: unknown) => collectText(node).replace(/\s+/g, ' ').trim()
+    walk(triageTransitionsEl, (el) => {
+      if (el.type === Button && el.props?.variant === 'row')
+        triageTargetBtns.push({ label: norm(el), title: String(el.props.title ?? '') })
+      if (el.type === 'li' && typeof el.props?.title === 'string')
+        triageStaticRows.push({ label: norm(el), title: el.props.title })
     })
-    // Two triage -> implement rules collapse into ONE Implement card; non-answer targets precede Completed
-    expect(triageTargetBtns).toEqual(['Implement', 'Plan'])
-    expect(triageConfigText.indexOf('Direct request needs no plan')).toBeLessThan(
-      triageConfigText.indexOf('Answer outcome skips planning'),
+    // Two triage -> implement rules collapse into ONE compact Implement row; non-answer targets precede Completed
+    expect(triageTargetBtns.map((b) => b.label)).toEqual(['Triage → Implement', 'Triage → Plan'])
+    expect(triageTargetBtns[0].title.indexOf('Direct request needs no plan')).toBeLessThan(
+      triageTargetBtns[0].title.indexOf('Answer outcome skips planning'),
     )
-    expect(triageConfigText.indexOf('Engineering work requires a plan')).toBeLessThan(
-      triageConfigText.indexOf('Question answered directly without code changes'),
-    )
+    expect(triageStaticRows.map((r) => r.label)).toEqual(['Triage → Completed'])
+    expect(triageStaticRows[0].title).toContain('Question answered directly without code changes')
 
     stateOverrides.length = 0
     stateSlots.length = 0
@@ -680,11 +703,16 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     const scopedBtns: El[] = []
     let stageDetailsText = ''
     let stageConfigText = ''
+    let stageTransitionsEl: El | undefined
+    let hasStageBadge = false
     walk(scopedTree, (el) => {
       if (el.type === Button) scopedBtns.push(el)
+      if (el.props?.['data-slot'] === 'blueprint-stage-badge') hasStageBadge = true
       if (el.props?.['data-slot'] === 'blueprint-stage-details') stageDetailsText = collectText(el)
       if (el.props?.['data-slot'] === 'blueprint-stage-config') stageConfigText = collectText(el)
+      if (el.props?.['data-slot'] === 'blueprint-stage-transitions') stageTransitionsEl = el
     })
+    expect(hasStageBadge).toBe(true)
     expect(stageDetailsText).toContain('Threads')
     expect(stageDetailsText).not.toMatch(/\bruns?\b/i)
     expect(stageConfigText).toContain('Worker')
@@ -696,9 +724,8 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(stageConfigText).not.toContain('Nested stages')
     expect(stageConfigText).not.toContain('outcome=')
     expect(stageConfigText).not.toContain('reviewed=')
-    expect(stageConfigText.indexOf('Candidate ready for independent review')).toBeLessThan(
-      stageConfigText.indexOf('Answer outcome completes directly'),
-    )
+    const stageTransText = collectText(stageTransitionsEl)
+    expect(stageTransText.indexOf('Review')).toBeLessThan(stageTransText.indexOf('Completed'))
 
     const workBack = scopedBtns.find((b) => collectText(b).trim() === 'Work')
     expect(workBack).toBeDefined()

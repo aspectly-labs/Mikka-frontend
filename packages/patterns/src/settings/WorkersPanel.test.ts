@@ -1,7 +1,7 @@
 import { i18n } from '@mikka/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, type FactoryWorker, type FactoryWorkersData } from '@mikka/client'
-import { Button, Input, Picker, Textarea } from '@mikka/ui'
+import { Button, DropdownMenu, Input, Picker, Textarea } from '@mikka/ui'
 
 type StateSlot = { value: unknown; setter: ReturnType<typeof vi.fn> }
 const stateOverrides: unknown[] = []
@@ -109,6 +109,7 @@ function walk(node: unknown, visit: (el: El) => void) {
   if (typeof el.type === 'function') {
     if (
       el.type === Button ||
+      el.type === DropdownMenu ||
       el.type === Input ||
       el.type === Picker ||
       el.type === Textarea ||
@@ -130,7 +131,8 @@ function collectText(node: unknown): string {
   if (Array.isArray(node)) return node.map(collectText).join(' ')
   const el = node as El
   if (typeof el.type === 'function') {
-    if (el.type === Button || el.type === Picker) return collectText(el.props?.children)
+    if (el.type === Button || el.type === DropdownMenu || el.type === Picker)
+      return collectText(el.props?.children)
     if (el.type === Input || el.type === Textarea || el.type === Notice || el.type === ConfirmActionModal)
       return ''
     return collectText((el.type as (p: Record<string, unknown>) => unknown)(el.props ?? {}))
@@ -172,24 +174,43 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     expect(updated.skills).toEqual(['builtin:security-audit'])
   })
 
-  it('renders Core Stage Workers and Custom Workers cleanly with WCAG 2.5.3 Label in Name (B6)', async () => {
-    stateOverrides.push(CUSTOM_ID, false)
+  it('renders 3-column Worker cards grid with colored icon badges, search filter, and WCAG 2.5.3 Label in Name (B6)', async () => {
+    stateOverrides.push(CUSTOM_ID, false, '')
     const enTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
     const buttons: El[] = []
+    let gridClass = ''
+    let badgeCount = 0
     walk(enTree, (el) => {
       if (el.type === Button) buttons.push(el)
+      if (el.props?.['data-slot'] === 'workers-grid') gridClass = String(el.props.className ?? '')
+      if (el.props?.['data-slot'] === 'worker-icon-badge') badgeCount += 1
     })
+    expect(gridClass).toContain('lg:grid-cols-3')
+    expect(badgeCount).toBe(2)
     const collapseBtn = buttons.find((b) => b.props?.['aria-label'] === 'Collapse Frontend Specialist')
     expect(collapseBtn).toBeDefined()
     expect(collapseBtn?.props?.['aria-pressed']).toBe(true)
-    expect(collectText(collapseBtn)).toBe('Collapse')
+    expect(collectText(collapseBtn)).toContain('Frontend Specialist')
+
+    // Search filters matching cards and renders empty state when nothing matches
+    stateOverrides.length = 0
+    stateOverrides.push(null, false, 'frontend')
+    const filteredTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
+    expect(collectText(filteredTree)).toContain('Frontend Specialist')
+    expect(collectText(filteredTree)).not.toContain('Independent code reviewer')
+
+    stateOverrides.length = 0
+    stateOverrides.push(null, false, 'nonexistent-worker')
+    const emptySearchTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
+    expect(collectText(emptySearchTree)).toContain('No matching workers')
+    expect(collectText(emptySearchTree)).toContain('Clear search')
 
     stateOverrides.length = 0
     const zhTree =
       (await i18n.changeLanguage('zh-CN'), WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID }))
     const zhText = collectText(zhTree)
-    expect(zhText).toContain('核心阶段 Worker')
-    expect(zhText).toContain('自定义 Worker')
+    expect(zhText).toContain('内置')
+    expect(zhText).toContain('自定义')
     expect(zhText).toContain('新建 Worker')
   })
 
