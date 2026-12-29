@@ -44,6 +44,10 @@ export {
 } from './toolCallHelpers'
 
 function ToolStatusIcon({ status }: { status: ToolCallStatus }) {
+  if (status === 'recorded')
+    return (
+      <Wrench data-slot="tool-status-icon" className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+    )
   if (status === 'running') {
     return (
       <span
@@ -300,23 +304,32 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
     formattedDuration === undefined &&
     !hasToolDetail(items[0])
 
+  const recorded = items.some((item) => item.status === 'recorded')
   const heading = isRunning
     ? formattedDuration
-      ? t('Running {{count, number}} tools · {{duration}}', {
-          count: summary.count,
+      ? t('Tools running · {{count, number}} · {{duration}}', {
+          count: summary.runningCount,
           duration: formattedDuration,
         })
-      : t('Running {{count, number}} tools', { count: summary.count })
+      : t('Tools running · {{count, number}}', { count: summary.runningCount })
     : isPlainSingle && summary.singleName
       ? summary.singleName
-      : formattedDuration
-        ? t('Ran {{count, number}} tools · {{duration}}', {
-            count: summary.count,
-            duration: formattedDuration,
-          })
-        : t('Ran {{count, number}} tools', { count: summary.count })
+      : recorded
+        ? t('Tool calls · {{count, number}}', { count: summary.count })
+        : formattedDuration
+          ? t('Tools run · {{count, number}} · {{duration}}', {
+              count: summary.count,
+              duration: formattedDuration,
+            })
+          : t('Tools run · {{count, number}}', { count: summary.count })
 
-  const groupStatus: ToolCallStatus = isRunning ? 'running' : hasError ? 'error' : 'completed'
+  const groupStatus: ToolCallStatus = isRunning
+    ? 'running'
+    : hasError
+      ? 'error'
+      : recorded
+        ? 'recorded'
+        : 'completed'
 
   return (
     <div data-slot="tool-trace" data-state={groupStatus} className="tool-call-group my-1.5">

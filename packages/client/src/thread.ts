@@ -148,7 +148,10 @@ const rows = {
       chunk: z.object({
         type: z.string(),
         delta: z.optional(z.string()),
+        id: z.optional(z.string()),
         toolName: z.optional(z.string()),
+        toolCallId: z.optional(z.string()),
+        preliminary: z.optional(z.boolean()),
         text: z.optional(z.string()),
       }),
     }),
@@ -300,8 +303,52 @@ export const intent = z.nullable(
   z.object({ state: z.nullable(z.enum(['armed', 'cancelled'])), outcome: z.nullable(outcome) }),
 )
 
+type Call = {
+  id: string
+  name: string
+  status: 'recorded' | 'running' | 'completed' | 'error'
+  startedAt: string
+  completedAt?: string
+}
+type Item = Pick<Message, 'from' | 'text' | 'tools'> & { toolCalls?: Call[] }
+
+// Only the host-scoped call id joins inputs to results. Never carry raw tool
+// arguments, output or hidden reasoning into a message or its detail pane.
+function collectCall(
+  calls: Map<string, Call>,
+  rows: Item[],
+  event: Detail['chunks'][number],
+  liveRun?: string,
+) {
+  const { type, toolName, toolCallId, preliminary } = event.chunk
+  const failed = type === 'tool-output-error' || type === 'tool-input-error' || type === 'tool-output-denied'
+  const complete = type === 'tool-output-available' && !preliminary
+  let call = toolCallId ? calls.get(toolCallId) : undefined
+  if (
+    !call &&
+    toolName?.trim() &&
+    ['tool-input-start', 'tool-input-available', 'tool-input-error'].includes(type)
+  ) {
+    const id = toolCallId || 'recorded-' + calls.size
+    const live = liveRun && toolCallId?.startsWith(liveRun + ':')
+    call = { id, name: toolName.trim(), startedAt: event.at, status: live ? 'running' : 'recorded' }
+    calls.set(id, call)
+    const last = rows.at(-1)
+    if (last?.from === 'coordinator' && !last.text) {
+      last.tools.push(call.name)
+      ;(last.toolCalls ??= []).push(call)
+    } else rows.push({ from: 'coordinator', text: '', tools: [call.name], toolCalls: [call] })
+  }
+  if (call && (failed || complete) && !call.completedAt) {
+    call.status = failed ? 'error' : 'completed'
+    call.completedAt = event.at
+  }
+}
+
 export function threadMessages(view: Detail) {
-  type Item = Pick<Message, 'from' | 'text' | 'tools'>
+  const calls = new Map<string, Call>()
+  const liveRun =
+    !view.thread.stopping && view.thread.status === 'running' ? view.thread.latestRunId : undefined
   const rows: Item[] = []
   if (view.thread.prompt) rows.push({ from: 'person', text: view.thread.prompt, tools: [] })
   const events = [...view.messages, ...view.chunks].sort((a, b) => a.at.localeCompare(b.at))
@@ -314,12 +361,8 @@ export function threadMessages(view: Detail) {
       })
       continue
     }
-    const { type, delta, toolName, text } = event.chunk
-    if (type === 'tool-input-start' && toolName) {
-      const last = rows.at(-1)
-      if (last?.from === 'coordinator' && !last.text) last.tools.push(toolName)
-      else rows.push({ from: 'coordinator', text: '', tools: [toolName] })
-    }
+    const { type, delta, text } = event.chunk
+    if (type.startsWith('tool-')) collectCall(calls, rows, event, liveRun)
     const content = type === 'text-delta' ? delta : type === 'text' ? text : undefined
     if (content) {
       const last = rows.at(-1)

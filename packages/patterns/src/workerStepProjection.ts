@@ -313,54 +313,30 @@ function collectStepEvents(
     })
 }
 
-function chunkWithinAttempt(at: string, multiAttempt: boolean, startMs: number, endMs: number): boolean {
-  if (!multiAttempt || !Number.isFinite(startMs)) return true
-  const atMs = Date.parse(at)
-  return !Number.isFinite(atMs) || (atMs >= startMs && (!Number.isFinite(endMs) || atMs <= endMs))
-}
-
-function collectStepToolNames(
-  activity: FactoryActivityData,
-  runId: string | null,
-  startedAt: string | null,
-  endedAt: string | null,
-  threadDetail: Detail | null | undefined,
-): string[] {
-  if (!runId || threadDetail?.thread.latestRunId !== runId) return []
-  const multiAttempt = activity.timeline.attempts.length > 1
-  const startMs = startedAt ? Date.parse(startedAt) : NaN
-  const endMs = endedAt ? Date.parse(endedAt) : NaN
-  const names: string[] = []
-  for (const row of threadDetail.chunks) {
-    if (row.chunk.type !== 'tool-input-start' || !row.chunk.toolName?.trim()) continue
-    if (!chunkWithinAttempt(row.at, multiAttempt, startMs, endMs)) continue
-    names.push(row.chunk.toolName.trim())
-  }
-  return names
-}
-
-function collectStepSummaryText(
-  activity: FactoryActivityData,
-  runId: string | null,
-  startedAt: string | null,
-  endedAt: string | null,
-  threadDetail: Detail | null | undefined,
-): string | null {
-  if (!runId || threadDetail?.thread.latestRunId !== runId) return null
-  const multiAttempt = activity.timeline.attempts.length > 1
-  const startMs = startedAt ? Date.parse(startedAt) : NaN
-  const endMs = endedAt ? Date.parse(endedAt) : NaN
+// History can contain overlapping attempts and later continuations. Join
+// only to the host-provided run prefix, never to a wall-clock interval.
+function stepEvidence(runId: string | null, detail?: Detail | null) {
+  const tools = new Map<string, string>()
   const parts: string[] = []
-  for (const row of threadDetail.chunks) {
-    if (!chunkWithinAttempt(row.at, multiAttempt, startMs, endMs)) continue
-    if (row.chunk.type === 'text' && row.chunk.text) parts.push(row.chunk.text)
-    else if (row.chunk.type === 'text-delta' && row.chunk.delta) parts.push(row.chunk.delta)
+  if (!runId || !detail) return { toolNames: [], summaryText: null }
+  const prefix = runId + ':'
+  for (const { chunk } of detail.chunks) {
+    if (
+      chunk.toolCallId?.startsWith(prefix) &&
+      chunk.toolName?.trim() &&
+      ['tool-input-start', 'tool-input-available', 'tool-input-error'].includes(chunk.type)
+    ) {
+      tools.set(chunk.toolCallId, chunk.toolName.trim())
+    }
+    if (!chunk.id?.startsWith(prefix)) continue
+    if (chunk.type === 'text' && chunk.text) parts.push(chunk.text)
+    if (chunk.type === 'text-delta' && chunk.delta) parts.push(chunk.delta)
   }
   const combined = parts
     .join('')
     .replace(/```diff[\s\S]*?```/g, '')
     .trim()
-  return combined ? combined.slice(0, 600) : null
+  return { toolNames: [...tools.values()], summaryText: combined ? combined.slice(0, 600) : null }
 }
 
 function resolveStepFailureReason(
@@ -392,7 +368,8 @@ export function projectWorkerStepDetail(
   const reviewVerdict =
     attempt.stage === 'review' &&
     review?.verdict &&
-    (!review.candidateId || !attempt.candidateId || review.candidateId === attempt.candidateId)
+    review.candidateId &&
+    review.candidateId === attempt.candidateId
       ? review.verdict
       : null
   const waits: WorkerStepWait[] = activity.timeline.waits
@@ -413,10 +390,9 @@ export function projectWorkerStepDetail(
     machineName: agent?.machine?.name?.trim() || agent?.machine?.kind?.trim() || null,
     reviewVerdict,
     failureReason: resolveStepFailureReason(step, threadDetail),
-    summaryText: collectStepSummaryText(activity, step.runId, step.startedAt, step.endedAt, threadDetail),
+    ...stepEvidence(step.runId, threadDetail),
     waits,
     events: collectStepEvents(activity, attempt.id, step.runId),
-    toolNames: collectStepToolNames(activity, step.runId, step.startedAt, step.endedAt, threadDetail),
     pullRequests: step.artifacts.filter((art) => art.kind === 'pull_request' && Boolean(art.url)),
     documents: step.artifacts.filter(
       (art) => art.kind !== 'pull_request' && Boolean(art.artifactId || art.url),

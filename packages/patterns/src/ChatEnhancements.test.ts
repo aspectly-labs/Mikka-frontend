@@ -255,7 +255,7 @@ describe('ToolCallCard & ToolCallGroup', () => {
     expect(intervalSpy).not.toHaveBeenCalled()
     const trace1 = findAll(tree1, (el) => el.props?.['data-slot'] === 'tool-trace')[0]
     expect(trace1.props?.['data-state']).toBe('running')
-    expect(collectText(tree1)).toContain('Running 2 tools · 2.0s')
+    expect(collectText(tree1)).toContain('Tools running · 1 · 2.0s')
     const disc1 = findAll(tree1, (el) => el.type === 'mock-disclosure')[0]
     expect(disc1.props?.__open).toBe(true)
 
@@ -267,7 +267,7 @@ describe('ToolCallCard & ToolCallGroup', () => {
     const tree2 = renderRoot(() => ToolCallGroup({ items: completedItems, durationMs: 4200 }))
     const trace2 = findAll(tree2, (el) => el.props?.['data-slot'] === 'tool-trace')[0]
     expect(trace2.props?.['data-state']).toBe('completed')
-    expect(collectText(tree2)).toContain('Ran 2 tools · 4.2s')
+    expect(collectText(tree2)).toContain('Tools run · 2 · 4.2s')
     const disc2 = findAll(tree2, (el) => el.type === 'mock-disclosure')[0]
     expect(disc2.props?.__open).toBe(false)
 

@@ -1164,7 +1164,7 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
     expect(onSelectStep).toHaveBeenCalledWith('att-1')
   })
 
-  it('projects real WorkerStepDetail fields scoped to attempt and matching latestRunId without cross-run leakage', async () => {
+  it('pairs WorkerStepDetail with its run even when two attempts overlap', async () => {
     await i18n.changeLanguage('en')
     const run1 = crypto.randomUUID()
     const run2 = crypto.randomUUID()
@@ -1335,21 +1335,42 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
         detail: { name: 'Review PR' },
       },
       chunks: [
-        { at: '2026-12-28T10:01:00Z', chunk: { type: 'tool-input-start', toolName: 'earlier_step_tool' } },
-        { at: '2026-12-28T10:04:00Z', chunk: { type: 'tool-input-start', toolName: 'run_tests' } },
-        { at: '2026-12-28T10:04:30Z', chunk: { type: 'tool-input-start', toolName: 'run_tests' } },
+        {
+          at: '2026-12-28T10:04:00Z',
+          chunk: { type: 'tool-input-start', toolCallId: run1 + ':a', toolName: 'earlier_step_tool' },
+        },
+        {
+          at: '2026-12-28T10:04:00Z',
+          chunk: { type: 'tool-input-start', toolCallId: run2 + ':a', toolName: 'run_tests' },
+        },
+        {
+          at: '2026-12-28T10:04:00Z',
+          chunk: { type: 'tool-input-available', toolCallId: run2 + ':a', toolName: 'run_tests' },
+        },
+        {
+          at: '2026-12-28T10:04:30Z',
+          chunk: { type: 'tool-input-available', toolCallId: run2 + ':b', toolName: 'run_tests' },
+        },
+        { at: '2026-12-28T10:04:30Z', chunk: { type: 'tool-input-start', toolName: 'unknown_origin' } },
+        {
+          at: '2026-12-28T10:04:30Z',
+          chunk: { type: 'text-delta', id: run1 + ':text', delta: 'Earlier attempt' },
+        },
+        { at: '2026-12-28T10:04:30Z', chunk: { type: 'text', id: run2 + ':text', text: 'Review summary' } },
+        { at: '2026-12-28T10:04:30Z', chunk: { type: 'text', text: 'Do not attribute' } },
       ],
       chunksAppend: false,
       chunkCursor: null,
       messages: [],
-      historyPage: { chain: threadId, before: null, count: 3, latest: null, append: false },
+      historyPage: { chain: threadId, before: null, count: 8, latest: null, append: false },
     }
 
     expect(projectWorkerStepDetail(null, 'att-2', detail)).toBeNull()
     expect(projectWorkerStepDetail(activity, 'missing', detail)).toBeNull()
 
     const step1 = projectWorkerStepDetail(activity, 'att-1', detail)!
-    expect(step1.toolNames).toEqual([])
+    expect(step1.toolNames).toEqual(['earlier_step_tool'])
+    expect(step1.summaryText).toBe('Earlier attempt')
     expect(step1.failureReason).toBeNull()
     expect(step1.reviewVerdict).toBeNull()
 
@@ -1369,6 +1390,10 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
       failureReason: 'Typecheck exited with 1 error',
       toolNames: ['run_tests', 'run_tests'],
     })
+    expect(step2.summaryText).toBe('Review summary')
+    const unbound = structuredClone(activity)
+    unbound.timeline.attempts[1].candidateId = null
+    expect(projectWorkerStepDetail(unbound, 'att-2', detail)?.reviewVerdict).toBeNull()
     expect(step2.waits).toHaveLength(1)
     expect(step2.waits[0].label).toBe('Failed')
     expect(step2.events).toHaveLength(1)

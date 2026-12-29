@@ -82,6 +82,39 @@ describe('thread detail factory identity upgrade', () => {
     expect(detail.safeParse(makeDetail({ factoryTaskId: 'not-a-uuid', issueId: null })).success).toBe(false)
   })
 
+  it('pairs streamed tools by run and call, with no success on partial output or a name alone', () => {
+    const toolCallId = IDS.run + ':a'
+    const chunks = [
+      { type: 'tool-input-start', toolCallId: IDS.attempt + ':a', toolName: 'old' },
+      { type: 'tool-input-start', toolCallId, toolName: 'read' },
+      { type: 'tool-input-available', toolCallId, toolName: 'read', input: 'private input' },
+      { type: 'tool-output-available', toolCallId, preliminary: true, output: 'private output' },
+      { type: 'tool-input-available', toolCallId: IDS.run + ':b', toolName: 'edit' },
+      { type: 'tool-output-error', toolCallId: IDS.run + ':b', errorText: 'private error' },
+      { type: 'tool-input-start', toolCallId: IDS.run + ':c', toolName: 'check' },
+      { type: 'tool-output-available', toolCallId: IDS.run + ':c', output: 'private output' },
+      { type: 'tool-input-start', toolName: 'legacy' },
+    ].map((chunk) => ({ at: { $mikka: 'date', value: ISO }, chunk }))
+    const view = detail.parse({
+      ...makeDetail({ issueId: null, factoryTaskId: null, status: 'running' }),
+      chunks,
+    })
+    expect(JSON.stringify(view.chunks)).not.toContain('private')
+    const trace = () =>
+      threadMessages(view)
+        .at(-1)
+        ?.toolCalls?.map(({ name, status }) => [name, status])
+    expect(trace()).toEqual([
+      ['old', 'recorded'],
+      ['read', 'running'],
+      ['edit', 'error'],
+      ['check', 'completed'],
+      ['legacy', 'recorded'],
+    ])
+    view.thread.status = 'failed'
+    expect(trace()?.[1]).toEqual(['read', 'recorded'])
+  })
+
   it('coalesces consecutive tool-input-start chunks into one coordinator trace row until text or another turn', () => {
     const view = detail.parse({
       ...makeDetail({ issueId: null, factoryTaskId: null }),
@@ -125,7 +158,7 @@ describe('thread detail factory identity upgrade', () => {
         },
       ],
     })
-    expect(threadMessages(view)).toEqual([
+    expect(threadMessages(view).map(({ from, text, tools }) => ({ from, text, tools }))).toEqual([
       { from: 'person', text: 'implement feature', tools: [] },
       { from: 'coordinator', text: 'Patched files.', tools: ['read', 'grep', 'edit'] },
       { from: 'coordinator', text: '', tools: ['bash', 'vitest'] },

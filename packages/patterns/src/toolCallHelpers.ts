@@ -1,6 +1,6 @@
 import { toEpochMs } from './ThinkingLoader'
 
-export type ToolCallStatus = 'running' | 'completed' | 'error'
+export type ToolCallStatus = 'recorded' | 'running' | 'completed' | 'error'
 
 export type ToolCallItem = {
   id: string
@@ -114,7 +114,7 @@ export function normalizeToolCalls(tools: readonly (string | ToolCallItem)[]): T
     const entry = tools[index]
     if (typeof entry === 'string') {
       const name = entry.trim()
-      if (name) result.push({ id: `tool-${index}-${name}`, name, status: 'completed' })
+      if (name) result.push({ id: `tool-${index}-${name}`, name, status: 'recorded' })
     } else if (entry.name.trim()) {
       result.push(entry)
     }

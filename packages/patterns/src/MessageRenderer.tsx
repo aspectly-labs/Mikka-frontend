@@ -45,7 +45,7 @@ export function summarizeToolTrace(tools: readonly string[]): ToolTraceSummary |
     label:
       groups.length === 1
         ? groups[0].label
-        : i18n.t('Ran {{count, number}} steps', { ns: 'threads', count: steps.length }),
+        : i18n.t('Tool calls · {{count, number}}', { ns: 'threads', count: steps.length }),
     steps,
     groups,
   }

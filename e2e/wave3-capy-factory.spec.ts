@@ -14,6 +14,7 @@ const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', c
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const QA_THREAD_ID = '00000000-0000-4000-8000-000000000014'
+const QA_TASK_ID = '00000000-0000-4000-8000-000000000016'
 const QA_RUN_ID = '00000000-0000-4000-8000-000000000015'
 const ISSUE_ID = '00000000-0000-4000-8000-000000000021'
 const FACTORY_TASK_ID = '00000000-0000-4000-8000-000000000022'
@@ -150,6 +151,7 @@ async function mockWave3Workspace(
     threadHasDiff?: boolean
     threadText?: string
     threadTools?: string[]
+    toolResults?: { type: string; toolCallId: string; preliminary?: boolean }[]
   },
 ) {
   let current = WORKSPACE
@@ -305,12 +307,17 @@ async function mockWave3Workspace(
   const threadChunks = [
     ...toolsList.map((toolName, index) => ({
       at: { $mikka: 'date', value: `2026-12-25T15:00:0${index + 1}.000Z` },
-      chunk: { type: 'tool-input-start', toolName },
+      chunk: { type: 'tool-input-start', toolName, toolCallId: RUN_ID + ':tool-' + index },
+    })),
+    ...(options?.toolResults ?? []).map((chunk) => ({
+      at: { $mikka: 'date', value: '2026-12-25T15:00:08.000Z' },
+      chunk,
     })),
     {
       at: { $mikka: 'date', value: '2026-12-25T15:00:09.000Z' },
       chunk: {
         type: 'text',
+        id: RUN_ID + ':text',
         text:
           options?.threadText ??
           (options?.threadHasDiff
@@ -671,7 +678,7 @@ async function mockWave3Workspace(
                 threadId: QA_THREAD_ID,
                 latestRunId: QA_RUN_ID,
                 issueId: null,
-                factoryTaskId: null,
+                factoryTaskId: QA_TASK_ID,
                 factoryFlow: replied,
                 continuation: null,
                 detail: { name: '快速解释 Diff 视图', agentName: 'Coordinator' },
@@ -1150,7 +1157,11 @@ test('Wave 3 Test 2: Minimal 44px headers render cleanly without top stage-stepp
   await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
   await assertAccessibleAndNoOverflow(page)
 
-  // Part B: Zero-tool WorkThread single minimal breadcrumb header
+  // The direct answer has a Factory identity, with no delegated review or acceptance gate.
+  const taskReads: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/factory/tasks/' + QA_TASK_ID)) taskReads.push(request.url())
+  })
   await page.goto('/?view=thread%3A' + QA_THREAD_ID)
   const threadHeader = page.locator('[data-slot="thread-header"]')
   await expect(threadHeader).toBeVisible()
@@ -1158,7 +1169,9 @@ test('Wave 3 Test 2: Minimal 44px headers render cleanly without top stage-stepp
   await expect(threadHeader).toHaveAttribute('data-outcome', 'answer')
   await expect(threadHeader).toHaveAttribute('data-stage', 'completed')
   await expect(threadHeader.getByRole('link')).toHaveCount(0)
+  await expect(page.getByText(/统一视图将增删行按顺序纵向合并/)).toBeVisible()
   await assertAccessibleAndNoOverflow(page)
+  expect(taskReads).toEqual([])
   errors.assertClean()
 })
 
@@ -1207,7 +1220,8 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
   // Neither text nor tool calls establish Factory completion.
   await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
   const trigger = trace.locator('[data-slot="collapsible-trigger"]')
-  await expect(trigger).toContainText('执行了 3 个步骤')
+  await expect(trigger).toContainText('工具调用 · 3')
+  await expect(trace).toHaveAttribute('data-state', 'recorded')
   await expect(trace.locator('[data-slot="tool-trace-steps"]')).not.toBeVisible()
 
   await trigger.click()
@@ -1271,7 +1285,7 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
   const threadTraces = page.locator('[data-slot="thread-screen"] [data-slot="tool-trace"]')
   await expect(threadTraces).toHaveCount(1)
   const threadTrigger = threadTraces.locator('[data-slot="collapsible-trigger"]')
-  await expect(threadTrigger).toContainText('执行了 3 个步骤')
+  await expect(threadTrigger).toContainText('工具调用 · 3')
   await threadTrigger.click()
   await expect(threadTraces.locator('[data-slot="tool-trace-step"]')).toHaveCount(3)
   await expect(threadTraces).toContainText('read_file')
@@ -1280,6 +1294,32 @@ test('Wave 3 Test 3: Capy MessageRenderer collapses multi-tool traces on BOTH Bo
 
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
+})
+
+test('WorkThread separates successful, failed and partial tool receipts, including repeated names', async ({
+  page,
+}) => {
+  await mockWave3Workspace(page, {
+    threadStatus: 'running',
+    initialFlowMode: 'implement',
+    threadTools: ['read_file', 'run_tests', 'run_tests'],
+    toolResults: [
+      { type: 'tool-output-available', toolCallId: RUN_ID + ':tool-0' },
+      { type: 'tool-output-error', toolCallId: RUN_ID + ':tool-1' },
+      { type: 'tool-output-available', toolCallId: RUN_ID + ':tool-2', preliminary: true },
+      { type: 'tool-output-available', toolCallId: QA_RUN_ID + ':tool-2' },
+    ],
+  })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const trace = page.locator('[data-slot="thread-screen"] [data-slot="tool-trace"]')
+  await expect(trace).toHaveAttribute('data-state', 'running')
+  await expect(trace.locator('[data-slot="tool-group-heading"]')).toContainText('正在执行 1 个工具')
+  await expect(trace.locator('[data-slot="tool-group-errors"]')).toContainText('1 个工具执行失败')
+  const calls = trace.locator('[data-slot="tool-trace-step"] [data-slot="tool-call-row"]')
+  await expect(calls).toHaveCount(3)
+  for (const [index, status] of ['completed', 'error', 'running'].entries()) {
+    await expect(calls.nth(index)).toHaveAttribute('data-status', status)
+  }
 })
 
 test('Wave 3 Test 4: Capy Right Rail Tabbed Inspector supports 总览/变更/文件/沙箱, inline Diff Split, Files, HTTP 503 retry, and setup.command-gated setup_rerun', async ({

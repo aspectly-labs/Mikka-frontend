@@ -153,7 +153,7 @@ describe('summarizeToolTrace', () => {
   it('groups consecutive identical tools within multi-tool sequences while preserving non-adjacent occurrences', () => {
     expect(summarizeToolTrace(['read_file', 'read_file', 'search_code', 'read_file'])).toEqual({
       count: 4,
-      label: '执行了 4 个步骤',
+      label: '工具调用 · 4',
       steps: ['read_file', 'read_file', 'search_code', 'read_file'],
       groups: [
         { name: 'read_file', count: 2, label: 'read_file ×2' },
@@ -166,7 +166,7 @@ describe('summarizeToolTrace', () => {
   it('summarizes multiple tool steps as 执行了 N 个步骤 while preserving order and duplicates', () => {
     expect(summarizeToolTrace(['read_file', 'search_code', 'read_file'])).toEqual({
       count: 3,
-      label: '执行了 3 个步骤',
+      label: '工具调用 · 3',
       steps: ['read_file', 'search_code', 'read_file'],
       groups: [
         { name: 'read_file', count: 1, label: 'read_file' },
@@ -176,7 +176,7 @@ describe('summarizeToolTrace', () => {
     })
   })
 
-  it('coalesces consecutive WorkThread tool-input-start chunks into a single 执行了 3 个步骤 Disclosure summary', () => {
+  it('coalesces consecutive WorkThread tool-input-start chunks into a single 工具调用 · 3 Disclosure summary', () => {
     const detail = makeWorkThreadDetail([
       { at: '2026-12-25T00:00:01Z', chunk: { type: 'tool-input-start', toolName: 'read_file' } },
       { at: '2026-12-25T00:00:02Z', chunk: { type: 'tool-input-start', toolName: 'search_code' } },
@@ -189,7 +189,7 @@ describe('summarizeToolTrace', () => {
     expect(coordinatorRows[0].text).toBe('已完成检查并修复。')
     expect(summarizeToolTrace(coordinatorRows[0].tools)).toEqual({
       count: 3,
-      label: '执行了 3 个步骤',
+      label: '工具调用 · 3',
       steps: ['read_file', 'search_code', 'run_tests'],
       groups: [
         { name: 'read_file', count: 1, label: 'read_file' },
@@ -217,7 +217,7 @@ describe('summarizeToolTrace', () => {
     })
     expect(summarizeToolTrace(coordinatorRows[1].tools)).toEqual({
       count: 2,
-      label: '执行了 2 个步骤',
+      label: '工具调用 · 2',
       steps: ['edit_file', 'run_tests'],
       groups: [
         { name: 'edit_file', count: 1, label: 'edit_file' },
@@ -230,7 +230,7 @@ describe('summarizeToolTrace', () => {
     await i18n.changeLanguage('en')
     expect(summarizeToolTrace(['read_file', 'search_code', 'run_tests'])).toEqual({
       count: 3,
-      label: 'Ran 3 steps',
+      label: 'Tool calls · 3',
       steps: ['read_file', 'search_code', 'run_tests'],
       groups: [
         { name: 'read_file', count: 1, label: 'read_file' },
@@ -363,7 +363,7 @@ describe('MessageRenderer markdown security and CodeBlock boundaries', () => {
 
     const normalized = normalizeToolCalls([' read_file ', '', 'run_tests'])
     expect(normalized).toHaveLength(2)
-    expect(normalized[0]).toMatchObject({ name: 'read_file', status: 'completed' })
-    expect(normalized[1]).toMatchObject({ name: 'run_tests', status: 'completed' })
+    expect(normalized[0]).toMatchObject({ name: 'read_file', status: 'recorded' })
+    expect(normalized[1]).toMatchObject({ name: 'run_tests', status: 'recorded' })
   })
 })
