@@ -17,7 +17,12 @@ type StageGlyph = {
 
 export function BlueprintStageIcon({ stageId, worker, working, large }: StageGlyph) {
   if (stageId === 'scope') return <Box aria-hidden="true" />
-  if (stageId === 'handoff') return <UserCheck aria-hidden="true" className="text-status-attention" />
+  if (stageId === 'handoff')
+    return (
+      <span className="inline-flex text-status-attention">
+        <UserCheck aria-hidden="true" />
+      </span>
+    )
   if (!worker && !['triage', 'spec', 'implement', 'review', 'verify'].includes(stageId))
     return <Workflow aria-hidden="true" />
   return <WorkerMark worker={worker} role={stageId} working={working} size={large ? 'lg' : 'sm'} />
@@ -29,7 +34,7 @@ export function BlueprintStageBadge(props: StageGlyph) {
       data-slot="blueprint-stage-badge"
       className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted"
     >
-      <BlueprintStageIcon {...props} large />
+      <BlueprintStageIcon stageId={props.stageId} worker={props.worker} working={props.working} large />
     </span>
   )
 }

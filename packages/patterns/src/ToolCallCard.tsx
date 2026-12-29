@@ -46,7 +46,12 @@ export {
 function ToolStatusIcon({ status }: { status: ToolCallStatus }) {
   if (status === 'recorded')
     return (
-      <Wrench data-slot="tool-status-icon" className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <span
+        data-slot="tool-status-icon"
+        className="inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground"
+      >
+        <Wrench aria-hidden />
+      </span>
     )
   if (status === 'running') {
     return (

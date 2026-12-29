@@ -238,14 +238,11 @@ export function ContextPanel({
     <aside
       aria-label={t('Context')}
       data-slot="context-panel"
-      className={
-        step
-          ? 'flex h-full min-h-0 flex-col bg-background'
-          : 'workspace-nav capy-scroll h-full overflow-y-auto'
-      }
+      data-step={step ? '' : undefined}
+      className="workspace-nav capy-scroll h-full overflow-y-auto data-step:flex data-step:min-h-0 data-step:flex-col data-step:overflow-hidden data-step:bg-background"
     >
       {step}
-      <div className={step ? 'hidden' : 'flex flex-col gap-4 p-3'}>
+      <div hidden={!!step} className="flex flex-col gap-4 p-3">
         {!step && workArea.tabs.length > 0 && (
           <WorkAreaTabs
             tabs={workArea.tabs}

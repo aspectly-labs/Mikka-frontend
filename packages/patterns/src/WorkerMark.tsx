@@ -23,14 +23,6 @@ function pixelBands(rows: string[]) {
 }
 
 const bands = new Map(Object.entries(glyphs).map(([id, rows]) => [id, pixelBands(rows)]))
-const colors: Record<WorkerColor, string> = {
-  blue: 'text-worker-blue',
-  teal: 'text-worker-teal',
-  emerald: 'text-worker-emerald',
-  violet: 'text-worker-violet',
-  pink: 'text-worker-pink',
-}
-
 export function workerMarkForRole(role?: string | null): { icon: WorkerIcon; color: WorkerColor } {
   switch (role) {
     case 'triager':
@@ -78,7 +70,6 @@ export function WorkerMark({
   const identity = workerMarkForRole(worker?.capabilityRole ?? role)
   const icon = mark?.icon ?? worker?.icon ?? identity.icon
   const color = mark?.color ?? worker?.color ?? identity.color
-  const width = size === 'lg' ? 'size-6' : size === 'md' ? 'size-5' : 'size-4'
   return (
     <svg
       data-slot="worker-mark"
@@ -89,7 +80,8 @@ export function WorkerMark({
       focusable="false"
       viewBox="0 0 27 27"
       fill="currentColor"
-      className={width + ' shrink-0 ' + colors[color]}
+      data-size={size}
+      className="shrink-0"
     >
       {bands.get(icon)!.map((path) => (
         <path key={path} d={path} />

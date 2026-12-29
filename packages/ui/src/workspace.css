@@ -3065,7 +3065,10 @@
 .work-area-table-shell[data-more-end]::after {
   opacity: 1;
 }
-.work-area-table-wrap {
+[data-slot='inbox-csv-preview'] {
+  @apply overflow-x-auto rounded-lg border;
+}
+[data-slot='work-area-table-wrap'] {
   max-height: 26rem;
   overflow: auto;
 }
@@ -3233,6 +3236,37 @@
 }
 .react-flow .react-flow__edge {
   cursor: pointer;
+}
+
+[data-slot='blueprint-inspector-overlay'] {
+  @apply absolute inset-0 z-40 bg-muted/50;
+}
+[data-slot='blueprint-inspector'] {
+  @apply w-full max-w-84 shrink-0;
+}
+[data-slot='worker-mark'][data-size='sm'] {
+  @apply size-4;
+}
+[data-slot='worker-mark'][data-size='md'] {
+  @apply size-5;
+}
+[data-slot='worker-mark'][data-size='lg'] {
+  @apply size-6;
+}
+[data-slot='worker-mark'][data-color='blue'] {
+  @apply text-worker-blue;
+}
+[data-slot='worker-mark'][data-color='teal'] {
+  @apply text-worker-teal;
+}
+[data-slot='worker-mark'][data-color='emerald'] {
+  @apply text-worker-emerald;
+}
+[data-slot='worker-mark'][data-color='violet'] {
+  @apply text-worker-violet;
+}
+[data-slot='worker-mark'][data-color='pink'] {
+  @apply text-worker-pink;
 }
 
 /* Bands brighten across the same shape. Selecting a stage never starts a worker. */

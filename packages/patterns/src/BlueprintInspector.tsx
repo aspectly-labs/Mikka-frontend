@@ -11,15 +11,14 @@ import { Button, SectionTabs } from '@mikka/ui'
 import { ArrowUpRight, Box, Check, PanelRightClose, Play, Settings2, ShieldCheck } from 'lucide-react'
 import { AgentBrandMark, harnessBrand } from './ProviderMark'
 import { WorkerMark } from './WorkerMark'
-import { TransitionList, BlueprintTransitionDetail } from './BlueprintTransitions'
-import type { BlueprintSelection, BlueprintThreadHistory } from './BlueprintLayout'
+import { TransitionList, BlueprintTransitionDetail, type BlueprintNavigation } from './BlueprintTransitions'
+import type { BlueprintThreadHistory } from './BlueprintLayout'
 import {
   blueprintGateLabel,
   blueprintStageName,
   collectScopeTransitions,
   filterStageRuns,
   resolveStageWorker,
-  type BlueprintLayout,
 } from './blueprintMeta'
 import {
   StageThreadsTab,
@@ -250,17 +249,12 @@ function StageConfigTab({
   )
 }
 
-export type BlueprintInspectorProps = {
-  layout: BlueprintLayout
-  selection: BlueprintSelection
-  stageNames: ReadonlyMap<string, string>
+export type BlueprintInspectorProps = BlueprintNavigation & {
   recentRuns: BlueprintStageRun[]
   stageCounts?: Record<string, BlueprintStageCounts>
   workers: FactoryWorker[]
   workersError?: unknown
   onRetryWorkers?: () => void
-  onCollapse?: () => void
-  onSelect: (selection: BlueprintSelection) => void
   onOpenThread: OpenView
   threadHistory?: BlueprintThreadHistory
   onOpenWorkers: (id?: string) => void

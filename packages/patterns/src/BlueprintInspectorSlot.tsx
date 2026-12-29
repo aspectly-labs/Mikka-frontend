@@ -35,29 +35,50 @@ export function BlueprintInspectorSlot({
     entry?.focus({ preventScroll: true })
     entry?.scrollIntoView({ block: 'nearest' })
   }, [])
+  useEffect(() => {
+    if (!open) return
+    function escape(event: KeyboardEvent) {
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        !(event.target instanceof Node) ||
+        !panelRef.current?.contains(event.target)
+      )
+        return
+      event.preventDefault()
+      if (selection.kind === 'transition') onSelect(selection.origin ?? { kind: 'overview' })
+      else if (selection.kind === 'overview') onCollapse?.()
+      else {
+        const scopeId = selection.kind === 'stage' && layout.stageById.get(selection.stageId)?.scopeId
+        onSelect(scopeId ? { kind: 'scope', scopeId } : { kind: 'overview' })
+      }
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [open, selection, onSelect, onCollapse, layout])
   if (!open) return null
   return (
     <div
       ref={panelRef}
       tabIndex={-1}
       data-slot={narrow ? 'blueprint-inspector-overlay' : 'blueprint-inspector'}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return
-        e.stopPropagation()
-        if (selection.kind === 'transition') onSelect(selection.origin ?? { kind: 'overview' })
-        else if (selection.kind === 'overview') onCollapse?.()
-        else {
-          const scopeId = selection.kind === 'stage' && layout.stageById.get(selection.stageId)?.scopeId
-          onSelect(scopeId ? { kind: 'scope', scopeId } : { kind: 'overview' })
-        }
-      }}
-      className={
-        narrow
-          ? 'absolute inset-0 z-40 flex flex-col bg-muted/50 p-3'
-          : 'flex min-h-0 w-full max-w-84 shrink-0 flex-col p-3'
-      }
+      className="flex min-h-0 flex-col p-3"
     >
-      <BlueprintInspector {...props} />
+      <BlueprintInspector
+        layout={layout}
+        selection={selection}
+        stageNames={props.stageNames}
+        recentRuns={props.recentRuns}
+        stageCounts={props.stageCounts}
+        workers={props.workers}
+        workersError={props.workersError}
+        onRetryWorkers={props.onRetryWorkers}
+        onCollapse={onCollapse}
+        onSelect={onSelect}
+        onOpenThread={props.onOpenThread}
+        threadHistory={props.threadHistory}
+        onOpenWorkers={props.onOpenWorkers}
+      />
     </div>
   )
 }

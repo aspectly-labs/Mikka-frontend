@@ -38,11 +38,7 @@ export function TableViewport({
         role="region"
         tabIndex={0}
         aria-label={title}
-        className={
-          preview
-            ? 'capy-scroll-x overflow-x-auto rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
-            : 'work-area-table-wrap capy-scroll capy-scroll-x bg-card'
-        }
+        className="capy-scroll-x bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {children}
       </div>

@@ -8,7 +8,6 @@ import {
   Panel,
   Position,
   ReactFlow,
-  ReactFlowProvider,
   useReactFlow,
   type NodeProps,
   type NodeTypes,
@@ -356,7 +355,7 @@ function useBlueprintNavigation({
   return { navItems, fitView, zoomIn, zoomOut }
 }
 
-function BlueprintCanvasInner(props: BlueprintCanvasProps) {
+export function BlueprintCanvas(props: BlueprintCanvasProps) {
   const { layout, selection, stageCounts, workers, reviewBanner, topRightOverlay, onSelect } = props
   const { t } = useTranslation('factory')
   const { navItems, fitView, zoomIn, zoomOut } = useBlueprintNavigation(props)
@@ -435,13 +434,5 @@ function BlueprintCanvasInner(props: BlueprintCanvasProps) {
         </Panel>
       </ReactFlow>
     </div>
-  )
-}
-
-export function BlueprintCanvas(props: BlueprintCanvasProps) {
-  return (
-    <ReactFlowProvider>
-      <BlueprintCanvasInner {...props} />
-    </ReactFlowProvider>
   )
 }

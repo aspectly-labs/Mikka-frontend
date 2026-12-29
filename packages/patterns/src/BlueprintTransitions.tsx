@@ -1,11 +1,18 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight, PanelRightClose } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@mikka/ui'
-import type { BlueprintInspectorProps } from './BlueprintInspector'
-import type { BlueprintPosition } from './BlueprintLayout'
-import type { BlueprintRoute } from './blueprintMeta'
+import type { BlueprintPosition, BlueprintSelection } from './BlueprintLayout'
+import type { BlueprintLayout, BlueprintRoute } from './blueprintMeta'
 
-function useRouteInfo(p: BlueprintInspectorProps) {
+export type BlueprintNavigation = {
+  layout: BlueprintLayout
+  selection: BlueprintSelection
+  stageNames: ReadonlyMap<string, string>
+  onCollapse?: () => void
+  onSelect: (selection: BlueprintSelection) => void
+}
+
+function useRouteInfo(p: BlueprintNavigation) {
   const { t } = useTranslation('factory')
   function label(id: string): string {
     if (id === 'start') return t('Start')
@@ -32,7 +39,7 @@ export function TransitionList({
   slot,
   current,
 }: {
-  p: BlueprintInspectorProps
+  p: BlueprintNavigation
   routes: BlueprintRoute[]
   slot: string
   current?: BlueprintRoute
@@ -63,7 +70,9 @@ export function TransitionList({
                   {numbered ? (
                     <span className="shrink-0 font-mono text-muted-foreground">{route.index + 1}</span>
                   ) : (
-                    <ArrowUpRight aria-hidden="true" className="text-muted-foreground" />
+                    <span className="inline-flex text-muted-foreground">
+                      <ArrowUpRight aria-hidden="true" />
+                    </span>
                   )}
                   <span className="truncate font-medium">{label(route.sourceId)}</span>
                   <span className="text-muted-foreground">{' → '}</span>
@@ -113,13 +122,7 @@ function TransitionConditions({ route }: { route: BlueprintRoute }) {
   )
 }
 
-export function BlueprintTransitionDetail({
-  p,
-  route,
-}: {
-  p: BlueprintInspectorProps
-  route: BlueprintRoute
-}) {
+export function BlueprintTransitionDetail({ p, route }: { p: BlueprintNavigation; route: BlueprintRoute }) {
   const { t } = useTranslation('factory')
   const { label, reason, origin } = useRouteInfo(p)
   const siblings = p.layout.routes.filter((item) => item.sourceId === route.sourceId)
@@ -166,7 +169,9 @@ export function BlueprintTransitionDetail({
           <span className="text-xs text-muted-foreground">{t('From')}</span>
           {endpoint(route.sourceId)}
         </div>
-        <ArrowRight aria-hidden="true" className="text-muted-foreground" />
+        <span className="inline-flex text-muted-foreground">
+          <ArrowRight aria-hidden="true" />
+        </span>
         <div className="flex min-w-0 flex-col items-start gap-1">
           <span className="text-xs text-muted-foreground">{t('To')}</span>
           {endpoint(route.targetId)}

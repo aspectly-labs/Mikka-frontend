@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ReactFlowProvider } from '@xyflow/react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type FactoryBlueprint } from '@mikka/client'
@@ -366,19 +367,21 @@ export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
               className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
             >
               {mode === 'diagram' ? (
-                <BlueprintCanvas
-                  blueprintId={blueprint.id}
-                  layout={layout}
-                  selection={selection}
-                  stageCounts={stageCounts}
-                  workers={workers}
-                  fitRequest={fitRequest}
-                  topRightOverlay={modeBar}
-                  reviewBanner={
-                    <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} floating />
-                  }
-                  onSelect={handleCanvasSelect}
-                />
+                <ReactFlowProvider>
+                  <BlueprintCanvas
+                    blueprintId={blueprint.id}
+                    layout={layout}
+                    selection={selection}
+                    stageCounts={stageCounts}
+                    workers={workers}
+                    fitRequest={fitRequest}
+                    topRightOverlay={modeBar}
+                    reviewBanner={
+                      <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} floating />
+                    }
+                    onSelect={handleCanvasSelect}
+                  />
+                </ReactFlowProvider>
               ) : (
                 <div className="capy-scroll flex h-full flex-col gap-3 p-4">
                   <div className="flex justify-end">{modeBar}</div>
