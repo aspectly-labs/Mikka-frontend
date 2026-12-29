@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { watchWorkspace } from '@mikka/client'
 import { refreshWorkspaceQueries, useWorkspaceLiveSync } from './liveInvalidation'
 
@@ -58,6 +58,30 @@ it('refreshes linked Bot Chat dispatches without requiring another chat message'
     expect(client.getQueryState(key)?.isInvalidated).toBe(true)
     expect(client.getQueryState(other)?.isInvalidated).toBe(false)
   }
+})
+
+it('refreshes a mounted directory once per Factory batch, including tasks without issues, within the workspace', async () => {
+  const client = new QueryClient()
+  const key = ['scope', 'directory', { botId: 'bot-a', search: '', pullState: 'all' }]
+  const other = ['other', 'directory', { botId: 'bot-a' }]
+  const data = { pages: [{ items: [] }], pageParams: [null] }
+  client.setQueryData(key, data)
+  client.setQueryData(other, data)
+  const queryFn = vi.fn(async () => data)
+  const stop = new QueryObserver(client, { queryKey: key, queryFn, staleTime: Infinity }).subscribe(() => {})
+  const task = { kind: 'factory_task', id: 'task' }
+  const issue = { kind: 'factory_issue', id: 'issue' }
+  for (const batch of [[task, issue], [task], [issue]]) {
+    queryFn.mockClear()
+    await refreshWorkspaceQueries(client, 'scope', 'workspace', batch)
+    expect(queryFn).toHaveBeenCalledOnce()
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false)
+  }
+  queryFn.mockClear()
+  await refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind: 'device_list', id: 'device' }])
+  expect(queryFn).not.toHaveBeenCalled()
+  stop()
+  client.clear()
 })
 
 it('invalidates factoryBlueprints on factory/run events and factoryWorkers on settings events', async () => {

@@ -148,7 +148,9 @@ function affectsQuery(
     const open = client.getQueriesData<Detail>({ queryKey: [scope, 'thread'], type: 'active' })
     return events.some(
       (e) =>
-        ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind) ||
+        // Directory rows have no Factory task ID. A Thread without an issue
+        // receives only factory_task, and a status change can move it into a filtered list.
+        ['thread', 'thread_list', 'run', 'task_run_list', 'factory_task', 'factory_issue'].includes(e.kind) ||
         (e.kind === 'issue_document' &&
           (open.some(([, d]) => d?.thread.issueId === e.id) ||
             rows?.pages.some((page) => page.items.some((row) => row.issueId === e.id)))),

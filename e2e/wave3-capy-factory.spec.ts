@@ -916,6 +916,65 @@ test('an unbound Thread follows its issue’s Factory changes without a second l
   expect(unexpectedLookups).toEqual([])
 })
 
+test('Thread approval and a Factory-only event batch refresh Running Now and the sidebar without navigating', async ({
+  page,
+}) => {
+  const { getLive, getThreadReads, factoryMutations } = await mockWave3Workspace(page, {
+    initialFlowMode: 'spec_review',
+  })
+  const header = page.locator('[data-slot="thread-header"]')
+  await page.route('**/mikka/api/live/ticket**', async (route) => {
+    await header.waitFor()
+    await route.fallback()
+  })
+  let completed = false
+  let reads = 0
+  const title = 'Release checklist'
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'task-runs.listConversations') return route.fallback()
+    reads++
+    const item = {
+      kind: 'run',
+      title,
+      id: RUN_ID,
+      threadId: THREAD_ID,
+      issueId: ISSUE_ID,
+      botId: BOT.id,
+      unread: false,
+      state: completed ? 'idle' : factoryMutations.length ? 'working' : 'waiting',
+      workStatus: completed ? 'done' : factoryMutations.length ? 'working' : 'needs_you',
+      factoryStage: completed ? 'completed' : factoryMutations.length ? 'implement' : 'spec',
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result: { items: [item], cursor: null } } })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const pill = page.locator('[data-slot="running-now-pill"]')
+  const row = page
+    .getByRole('navigation', { name: '工作区', exact: true })
+    .getByRole('button', { name: title, exact: true })
+  const working = row.locator('[data-slot="sidebar-row-working"]')
+  await expect(row).toBeVisible()
+  await expect(pill).toHaveAttribute('data-state', 'needs_you')
+  await expect.poll(getThreadReads).toBe(2)
+  await expect.poll(getLive).toBeDefined()
+  const before = reads
+  await page
+    .locator('[data-slot="factory-handoff"]')
+    .getByRole('button', { name: '批准方案', exact: true })
+    .click()
+  await expect(pill).toHaveAttribute('data-state', 'working')
+  await expect(working).toBeVisible()
+  expect(reads).toBe(before + 1)
+  completed = true
+  getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))
+  getLive().send(JSON.stringify({ kind: 'factory_issue', id: ISSUE_ID }))
+  await expect(pill).toHaveCount(0)
+  await expect(working).toHaveCount(0)
+  await expect(row).toBeVisible()
+  expect(reads).toBe(before + 2)
+})
+
 test('revoking task access clears the directory entry and tab title until access returns', async ({
   page,
 }) => {

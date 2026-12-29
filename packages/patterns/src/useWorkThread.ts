@@ -107,6 +107,7 @@ export function useWorkThread(
       client.invalidateQueries({ queryKey: key }),
       client.invalidateQueries({ queryKey: [scope, 'pulls', threadId] }),
       client.invalidateQueries({ queryKey: [scope, 'inbox'] }),
+      client.invalidateQueries({ queryKey: [scope, 'directory'] }),
     ]
     if (factoryTaskId) {
       tasks.push(
