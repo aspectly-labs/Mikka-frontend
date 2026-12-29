@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { threadMessages, type Detail } from '@mikka/client'
 import {
   codeBlockCopyLabel,
+  createMarkdownComponents,
   detectCodeLanguage,
   extractCodeBlockText,
+  isSafeMarkdownHref,
   summarizeToolTrace,
 } from './MessageRenderer'
+import { CodeBlock, splitCodeLines } from './CodeBlock'
+import { normalizeToolCalls } from './ToolCallCard'
 import { formatStatusAnnouncement } from './useCopyFeedback'
 import { COMPOSER_MAX_LENGTH, COMPOSER_WARN_LENGTH, getComposerCharCount } from './Composer'
 
@@ -222,5 +226,48 @@ describe('getComposerCharCount', () => {
       label: '10001 / 10000',
       overLimit: true,
     })
+  })
+})
+
+describe('MessageRenderer markdown security and CodeBlock boundaries', () => {
+  it('allows only http/https links and neutralizes unsafe protocols and images', () => {
+    expect(isSafeMarkdownHref('https://example.com/docs')).toBe(true)
+    expect(isSafeMarkdownHref('http://localhost:3000')).toBe(true)
+    const unsafeHref = ['java', 'script:alert(1)'].join('')
+    expect(isSafeMarkdownHref(unsafeHref)).toBe(false)
+    expect(isSafeMarkdownHref('data:text/html,<script>alert(1)</script>')).toBe(false)
+    expect(isSafeMarkdownHref('vbscript:msgbox(1)')).toBe(false)
+    expect(isSafeMarkdownHref('/relative/path')).toBe(false)
+    expect(isSafeMarkdownHref(undefined)).toBe(false)
+
+    const components = createMarkdownComponents('Data table')
+    const imgRender = components.img as (props: Record<string, unknown>) => unknown
+    expect(imgRender({ src: 'https://example.com/pixel.png', alt: 'tracker' })).toBeNull()
+
+    const linkRender = components.a as (props: { href?: string; children?: unknown }) => {
+      type: unknown
+      props: Record<string, unknown>
+    }
+    const safeLink = linkRender({ href: 'https://example.com', children: 'Docs' })
+    expect(safeLink.type).toBe('a')
+    expect(safeLink.props.target).toBe('_blank')
+    expect(safeLink.props.rel).toBe('noopener noreferrer')
+
+    const unsafeLink = linkRender({ href: unsafeHref, children: 'Click' })
+    expect(unsafeLink.type).toBe('span')
+    expect(unsafeLink.props.href).toBeUndefined()
+
+    const preRender = components.pre as (props: { children?: unknown }) => { type: unknown }
+    expect(preRender({ children: 'const ok = true' }).type).toBe(CodeBlock)
+  })
+
+  it('splits code block lines cleanly and normalizes legacy string tool traces', () => {
+    expect(splitCodeLines('')).toEqual([])
+    expect(splitCodeLines('line1\nline2\r\nline3')).toEqual(['line1', 'line2', 'line3'])
+
+    const normalized = normalizeToolCalls([' read_file ', '', 'run_tests'])
+    expect(normalized).toHaveLength(2)
+    expect(normalized[0]).toMatchObject({ name: 'read_file', status: 'completed' })
+    expect(normalized[1]).toMatchObject({ name: 'run_tests', status: 'completed' })
   })
 })
