@@ -136,5 +136,7 @@ export const factory = {
   Worker: 'Worker',
   Prompt: '提示词',
   'Human gates': '人工关卡',
+  'Scope details': '作用域详情',
+  'Nested stages': '嵌套阶段',
   'Q&A': '快速问答',
 } as const

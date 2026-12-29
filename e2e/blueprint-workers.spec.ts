@@ -25,24 +25,22 @@ const SAMPLE_BLUEPRINTS = {
       id: 'core',
       name: 'Core Factory',
       description: 'Unified Warp Factory lifecycle with visited-only stage skipping and human gates.',
-      entry: 'research',
+      entry: 'work',
       stages: [
-        {
-          id: 'research',
-          name: 'Research',
-          workerId: 'researcher',
-          skippable: true,
-          to: [{ to: 'work', when: 'Context gathered and task is ready to enter work scope' }],
-        },
         {
           id: 'triage',
           name: 'Triage',
+          description: 'Clarify missing context and route direct answers or engineering work.',
           internalStage: 'clarify',
           workerId: 'triager',
           scopeId: 'work',
           skippable: true,
           to: [
-            { to: 'implement', when: 'Answer outcome skips specification', rule: { outcomeIn: ['answer'] } },
+            {
+              to: 'completed',
+              when: 'Question answered directly without code changes',
+              rule: { outcomeIn: ['answer'] },
+            },
             { to: 'implement', when: 'Direct request needs no specification', rule: { needsSpec: false } },
             { to: 'spec', when: 'Engineering work requires a specification' },
           ],
@@ -50,6 +48,7 @@ const SAMPLE_BLUEPRINTS = {
         {
           id: 'spec',
           name: 'Spec',
+          description: 'Author a concrete specification and acceptance criteria.',
           internalStage: 'spec',
           workerId: 'planner',
           gate: 'spec_approval',
@@ -67,6 +66,7 @@ const SAMPLE_BLUEPRINTS = {
         {
           id: 'implement',
           name: 'Implement',
+          description: 'Execute the requested change with full test verification.',
           internalStage: 'execute',
           workerId: 'implementer',
           scopeId: 'work',
@@ -87,18 +87,20 @@ const SAMPLE_BLUEPRINTS = {
         {
           id: 'review',
           name: 'Review',
+          description: 'Independently verify acceptance criteria on the candidate.',
           internalStage: 'review',
           workerId: 'reviewer',
           scopeId: 'work',
           skippable: true,
           to: [
-            { to: 'completed', when: 'Answer outcome terminates', rule: { outcomeIn: ['answer'] } },
+            { to: 'implement', when: 'Changes requested by independent review' },
             { to: 'handoff', when: 'Independent review completed and ready for human handoff' },
           ],
         },
         {
           id: 'handoff',
           name: 'Handoff',
+          description: 'Human review, approval, and publication or acceptance.',
           internalStage: 'approval',
           internalStages: ['approval', 'publish', 'monitor'],
           gate: 'human_review',
@@ -113,6 +115,7 @@ const SAMPLE_BLUEPRINTS = {
         {
           id: 'work',
           name: 'Work',
+          description: 'Triage, plan, implement, and review engineering work.',
           entry: 'triage',
           stageIds: ['triage', 'spec', 'implement', 'review'],
           to: [{ to: 'handoff', when: 'Work scope completed' }],
@@ -123,14 +126,13 @@ const SAMPLE_BLUEPRINTS = {
         { id: 'human_review', kind: 'human_review', name: 'Human review', stageId: 'handoff' },
       ],
       digest: 'a'.repeat(64),
-      yaml: 'specVersion: 0.2.0\nid: core\nname: Core Factory\nentry: research\n',
+      yaml: 'specVersion: 0.2.0\nid: core\nname: Core Factory\nentry: work\n',
     },
   ],
   stageCounts: {
-    research: { active: 1, waiting: 0, failed: 0, total: 1 },
     triage: { active: 0, waiting: 0, failed: 0, total: 0 },
     spec: { active: 0, waiting: 1, failed: 0, total: 1 },
-    implement: { active: 2, waiting: 0, failed: 0, total: 2 },
+    implement: { active: 2, waiting: 1, failed: 1, total: 4 },
     review: { active: 1, waiting: 0, failed: 0, total: 1 },
     handoff: { active: 0, waiting: 2, failed: 0, total: 2 },
   },
@@ -390,7 +392,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   )
   expect(edgeBoxes.every((b) => b.w > 0 || b.h > 0)).toBe(true)
 
-  // Start entry node, parallel Research lane beside Work scope, terminal Completed node, live run tiles, and review bar
+  // 1-spine Start -> Work scope (4 nested stages) -> Handoff -> Completed with crisp square run tiles
   const entry = flow.locator('[data-slot="blueprint-entry-node"]')
   await expect(entry).toContainText('Start')
   expect(await entry.innerText()).not.toContain('Foreman')
@@ -398,9 +400,6 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(scope).toBeVisible()
   await expect(scope).toContainText('Work')
   await expect(scope).toContainText('4 nested stages')
-  const researchBox = await flow.locator('[data-stage-id="research"]').boundingBox()
-  const scopeBox = await scope.boundingBox()
-  expect(researchBox && scopeBox && researchBox.x + researchBox.width < scopeBox.x).toBe(true)
   await expect(flow.locator('[data-slot="blueprint-terminal-node"]')).toContainText('Completed')
   await expect(
     flow.locator('[data-stage-id="implement"] [data-slot="blueprint-run-tiles"] [data-tile-status="active"]'),
@@ -421,11 +420,15 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   // English mode: zero CJK characters leaked inside the Blueprint view
   expect(await view.innerText()).not.toMatch(/[\u4e00-\u9fff]/)
 
-  // Default Inspector shows Overview (Stages + Transitions) before any stage is selected
+  // Level 1 Overview: lightweight indented tree + ONLY top-level Scope-to-Scope transitions
   const overview = view.locator('[data-slot="blueprint-overview"]')
   await expect(overview).toBeVisible()
   await expect(overview).toContainText('Stages')
-  await expect(overview).toContainText('Transitions')
+  const overviewTransitions = view.locator('[data-slot="blueprint-overview-transitions"]')
+  await expect(overviewTransitions).toContainText('Start')
+  await expect(overviewTransitions).toContainText('Work')
+  await expect(overviewTransitions).toContainText('Handoff')
+  expect(await overviewTransitions.innerText()).not.toContain('Triage')
   await assertCleanA11y(page)
 
   // Zoom controls adjust viewport transform cleanly
@@ -437,21 +440,17 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await zoomControls.getByRole('button', { name: 'Zoom out' }).click()
   await zoomControls.getByRole('button', { name: 'Fit graph' }).click()
 
-  // Navigation map opens and jumps cleanly to Handoff stage
-  await flow.locator('[data-slot="blueprint-nav-map"] button').click()
-  await page.getByRole('menuitem', { name: /Handoff/ }).click()
-  await expect(flow.locator('[data-stage-id="handoff"]')).toHaveAttribute('data-selected', 'true')
-  await expect(view.locator('[data-slot="blueprint-stage-details"]')).toBeVisible()
+  // Level 2 Scope details: click Work Scope header on canvas -> Nested stages (4) + internal Work transitions
+  await scope.locator('button').click()
+  const scopeDetails = view.locator('[data-slot="blueprint-scope-details"]')
+  await expect(scopeDetails).toBeVisible()
+  await expect(scope).toHaveAttribute('data-selected', 'true')
+  await expect(scopeDetails).toContainText('Nested stages')
+  await expect(scopeDetails).toContainText('Specification approved and ready to implement')
+  await assertCleanA11y(page)
 
-  // Click ← Overview back button on Handoff to return to Overview
-  await view
-    .locator('[data-slot="blueprint-stage-details"]')
-    .getByRole('button', { name: 'Overview' })
-    .click()
-  await expect(overview).toBeVisible()
-
-  // Click Implement stage -> selected card gets data-selected="true" and Inspector shows Open Factory Stage details
-  await flow.locator('[data-stage-id="implement"] button').click()
+  // Level 3 Stage details from Scope: click Implement -> shows ← Work which navigates back to Work Scope details
+  await scopeDetails.getByRole('button', { name: 'Implement' }).click()
   await expect(flow.locator('[data-stage-id="implement"]')).toHaveAttribute('data-selected', 'true')
   await assertCleanA11y(page)
   const inspector = view.locator('[data-slot="blueprint-stage-config"]')
@@ -461,14 +460,28 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(inspector).toContainText('Human gates')
   expect(await inspector.innerText()).not.toContain('Nested stages')
   expect(await inspector.innerText()).not.toMatch(/outcome=|reviewed=|needsSpec=/)
-  await expect(
-    view.locator('[data-slot="blueprint-stage-details"]').getByRole('button', { name: 'Overview' }),
-  ).toBeVisible()
+
+  // Click ← Work returns cleanly to Level 2 Scope details, then ← Overview returns to Level 1 Overview
+  await view.locator('[data-slot="blueprint-stage-details"]').getByRole('button', { name: 'Work' }).click()
+  await expect(scopeDetails).toBeVisible()
+  await scopeDetails.getByRole('button', { name: 'Overview' }).click()
+  await expect(overview).toBeVisible()
+
+  // Navigation map opens and jumps cleanly to top-level Handoff stage -> ← Overview returns to Overview
+  await flow.locator('[data-slot="blueprint-nav-map"] button').click()
+  await page.getByRole('menuitem', { name: /Handoff/ }).click()
+  await expect(flow.locator('[data-stage-id="handoff"]')).toHaveAttribute('data-selected', 'true')
+  await view
+    .locator('[data-slot="blueprint-stage-details"]')
+    .getByRole('button', { name: 'Overview' })
+    .click()
+  await expect(overview).toBeVisible()
+
+  // Click Implement on canvas -> transition jump to Review -> switch back & verify Runs tab
+  await flow.locator('[data-stage-id="implement"] button').click()
   await inspector.getByRole('button', { name: 'Review' }).click()
   await expect(flow.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
   await expect(inspector).toContainText('reviewer')
-
-  // Switch back to Implement and check Runs tab shows stage title + non-color status text
   await flow.locator('[data-stage-id="implement"] button').click()
   await view.getByRole('tab', { name: /Runs/ }).click()
   const execs = view.locator('[data-slot="blueprint-stage-executions"]')

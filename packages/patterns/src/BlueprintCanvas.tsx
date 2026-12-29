@@ -16,24 +16,21 @@ import {
 import type { BlueprintStageCounts, FactoryWorker } from '@mikka/client'
 import { Button, DropdownMenu } from '@mikka/ui'
 import {
+  ArrowUpRight,
   Bot,
   Check,
   ChevronDown,
-  FileDiff,
-  FileText,
-  ListFilter,
   Maximize2,
   Minus,
   Play,
   Plus,
-  Search,
   ShieldCheck,
   Workflow,
-  Wrench,
 } from 'lucide-react'
 import {
   blueprintGateLabel,
   blueprintStageName,
+  buildBlueprintNavMapItems,
   resolveStageWorker,
   summarizeBlueprintEdgeLabel,
 } from './blueprintMeta'
@@ -41,23 +38,15 @@ import {
   buildBlueprintGraph,
   type BlueprintLayout,
   type BlueprintNode,
+  type BlueprintSelection,
   type StageTileStatus,
 } from './BlueprintLayout'
+import { BlueprintStageIcon } from './BlueprintRuns'
 
 const PRO_OPTIONS = { hideAttribution: true } as const
 const FIT_VIEW_OPTIONS = {
-  padding: { top: '20px', bottom: '80px', left: '24px', right: '24px' },
+  padding: { top: '20px', bottom: '80px', left: '164px', right: '80px' },
 } as const
-
-function StageIcon({ stageId }: { stageId: string }) {
-  if (stageId === 'research') return <Search aria-hidden="true" />
-  if (stageId === 'triage') return <ListFilter aria-hidden="true" />
-  if (stageId === 'spec') return <FileText aria-hidden="true" />
-  if (stageId === 'implement') return <Wrench aria-hidden="true" />
-  if (stageId === 'review') return <FileDiff aria-hidden="true" />
-  if (stageId === 'handoff') return <ShieldCheck aria-hidden="true" />
-  return <Workflow aria-hidden="true" />
-}
 
 const HANDLE_SPECS: readonly [string, 'source' | 'target', Position][] = [
   ['top', 'target', Position.Top],
@@ -90,14 +79,12 @@ function StageHandles({ used }: { used: readonly string[] }) {
 
 function RunTile({ status }: { status: StageTileStatus }) {
   if (status === 'failed')
-    return <span aria-hidden="true" data-tile-status="failed" className="size-2 rounded bg-destructive" />
+    return <span aria-hidden="true" data-tile-status="failed" className="size-2 bg-destructive" />
   if (status === 'waiting')
-    return (
-      <span aria-hidden="true" data-tile-status="waiting" className="size-2 rounded bg-status-attention" />
-    )
+    return <span aria-hidden="true" data-tile-status="waiting" className="size-2 bg-status-attention" />
   if (status === 'active')
-    return <span aria-hidden="true" data-tile-status="active" className="size-2 rounded bg-status-working" />
-  return <span aria-hidden="true" data-tile-status="done" className="size-2 rounded bg-foreground/20" />
+    return <span aria-hidden="true" data-tile-status="active" className="size-2 bg-status-working" />
+  return <span aria-hidden="true" data-tile-status="done" className="size-2 bg-foreground/20" />
 }
 
 function EntryNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'entry' }>>) {
@@ -126,7 +113,7 @@ function StageNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'stage' }>
       <span className="flex w-full min-w-0 flex-col items-start gap-1.5 py-2 text-left">
         <span className="flex w-full min-w-0 items-center justify-between gap-2">
           <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold text-foreground">
-            <StageIcon stageId={stage.id} />
+            <BlueprintStageIcon stageId={stage.id} />
             <span className="truncate">{blueprintStageName(stage, t)}</span>
             {gateText && (
               <span title={gateText} className="inline-flex shrink-0 items-center text-status-attention">
@@ -202,23 +189,43 @@ function StageNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'stage' }>
 
 function ScopeGroupNode({ data }: NodeProps<Extract<BlueprintNode, { type: 'scopeGroup' }>>) {
   const { t } = useTranslation('factory')
-  return (
+  const header = (
+    <div className="pointer-events-auto flex items-center justify-between gap-2">
+      <Button variant="row" aria-pressed={data.selected} onClick={() => data.onSelect(data.scope.id)}>
+        <span className="flex w-full min-w-0 items-center justify-between gap-2">
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-xs font-semibold text-foreground">{data.scope.name}</span>
+            {data.selected ? (
+              <span className="shrink-0 text-xs text-foreground">
+                {'· ' + t('{{count, number}} nested stages', { count: data.stageCount })}
+              </span>
+            ) : (
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {'· ' + t('{{count, number}} nested stages', { count: data.stageCount })}
+              </span>
+            )}
+          </span>
+          <ArrowUpRight aria-hidden="true" />
+        </span>
+      </Button>
+    </div>
+  )
+  return data.selected ? (
     <div
       data-slot="blueprint-scope"
       data-scope-id={data.scope.id}
-      className="flex h-full w-full flex-col justify-between rounded-xl border bg-muted/50 p-3"
+      data-selected="true"
+      className="flex h-full w-full flex-col justify-between rounded-xl border border-status-working bg-muted/50 p-2"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-xs font-semibold text-foreground">{data.scope.name}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {'· ' + t('{{count, number}} nested stages', { count: data.stageCount })}
-          </span>
-        </div>
-        <span className="shrink-0 rounded-md bg-card px-2 py-0.5 font-mono text-xs text-muted-foreground">
-          {t('Scope')}
-        </span>
-      </div>
+      {header}
+    </div>
+  ) : (
+    <div
+      data-slot="blueprint-scope"
+      data-scope-id={data.scope.id}
+      className="flex h-full w-full flex-col justify-between rounded-xl border bg-muted/50 p-2"
+    >
+      {header}
     </div>
   )
 }
@@ -247,47 +254,15 @@ const NODE_TYPES: NodeTypes = {
   terminal: TerminalNode,
 }
 
-function buildNavMapItems(
-  layout: BlueprintLayout,
-  stageCounts: Record<string, BlueprintStageCounts>,
-  t: (key: never) => string,
-  onOverview: () => void,
-  onFocusStage: (id: string) => void,
-) {
-  const stageEntry = (stage: BlueprintLayout['allStages'][number]) => {
-    const total = stageCounts[stage.id]?.total ?? 0
-    const name = blueprintStageName(stage, t)
-    return {
-      id: stage.id,
-      label: total > 0 ? name + ' · ' + total : name,
-      action: () => onFocusStage(stage.id),
-    }
-  }
-  return [
-    { id: 'overview', label: t('Overview' as never), action: onOverview },
-    { kind: 'separator' as const, id: 'sep-nav' },
-    ...layout.topNodes.map((top) =>
-      top.kind === 'stage'
-        ? stageEntry(top.stage)
-        : {
-            kind: 'group' as const,
-            id: 'group-' + top.scope.id,
-            label: top.scope.name,
-            items: top.stages.map(stageEntry),
-          },
-    ),
-  ]
-}
-
 export type BlueprintCanvasProps = {
   blueprintId: string
   layout: BlueprintLayout
-  selectedStageId: string | null
+  selection: BlueprintSelection
   stageCounts: Record<string, BlueprintStageCounts>
   workers: readonly FactoryWorker[]
   reviewBanner: ReactNode
   fitRequest?: number
-  onSelectStage: (stageId: string | null) => void
+  onSelect: (selection: BlueprintSelection) => void
 }
 
 function ZoomToolbar({
@@ -323,12 +298,12 @@ function ZoomToolbar({
 function BlueprintCanvasInner({
   blueprintId,
   layout,
-  selectedStageId,
+  selection,
   stageCounts,
   workers,
   reviewBanner,
   fitRequest,
-  onSelectStage,
+  onSelect,
 }: BlueprintCanvasProps) {
   const { t } = useTranslation('factory')
   const { fitView, zoomIn, zoomOut } = useReactFlow()
@@ -337,15 +312,15 @@ function BlueprintCanvasInner({
     () =>
       buildBlueprintGraph({
         layout,
-        selectedStageId,
+        selection,
         stageCounts,
         resolveWorker: (stage) => resolveStageWorker(stage, workers),
         startLabel: t('Start'),
         completedLabel: t('Completed'),
         edgeLabel: (edge) => summarizeBlueprintEdgeLabel(edge, layout.stageById, t),
-        onSelectStage: (id) => onSelectStage(id),
+        onSelect,
       }),
-    [layout, selectedStageId, stageCounts, workers, t, onSelectStage],
+    [layout, selection, stageCounts, workers, t, onSelect],
   )
 
   useEffect(() => {
@@ -354,20 +329,24 @@ function BlueprintCanvasInner({
 
   const navItems = useMemo(
     () =>
-      buildNavMapItems(
+      buildBlueprintNavMapItems(
         layout,
         stageCounts,
         t,
         () => {
-          onSelectStage(null)
+          onSelect({ kind: 'overview' })
           void fitView({ ...FIT_VIEW_OPTIONS, duration: 200 })
         },
-        (id) => {
-          onSelectStage(id)
-          void fitView({ nodes: [{ id }], duration: 200, padding: 1.1, maxZoom: 1.15 })
+        (scopeId) => {
+          onSelect({ kind: 'scope', scopeId })
+          void fitView({ nodes: [{ id: 'scope:' + scopeId }], duration: 200, padding: 0.25, maxZoom: 1.1 })
+        },
+        (stageId) => {
+          onSelect({ kind: 'stage', stageId })
+          void fitView({ nodes: [{ id: stageId }], duration: 200, padding: 1.1, maxZoom: 1.15 })
         },
       ),
-    [layout, stageCounts, t, onSelectStage, fitView],
+    [layout, stageCounts, t, onSelect, fitView],
   )
 
   return (
@@ -388,7 +367,7 @@ function BlueprintCanvasInner({
         edgesFocusable={false}
         elementsSelectable={false}
         proOptions={PRO_OPTIONS}
-        onPaneClick={() => onSelectStage(null)}
+        onPaneClick={() => onSelect({ kind: 'overview' })}
         aria-label={t('Blueprint diagram')}
       >
         <Background
@@ -426,12 +405,12 @@ export function BlueprintCanvas(props: BlueprintCanvasProps) {
       <BlueprintCanvasInner
         blueprintId={props.blueprintId}
         layout={props.layout}
-        selectedStageId={props.selectedStageId}
+        selection={props.selection}
         stageCounts={props.stageCounts}
         workers={props.workers}
         reviewBanner={props.reviewBanner}
         fitRequest={props.fitRequest}
-        onSelectStage={props.onSelectStage}
+        onSelect={props.onSelect}
       />
     </ReactFlowProvider>
   )

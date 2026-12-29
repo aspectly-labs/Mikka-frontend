@@ -6,7 +6,7 @@ import { Button, Picker, SegmentedControl, SplitView } from '@mikka/ui'
 import { Check, ChevronDown, Copy, Workflow } from 'lucide-react'
 import { BlueprintCanvas } from './BlueprintCanvas'
 import { BlueprintInspector } from './BlueprintInspector'
-import { collectBlueprintLayout, collectBlueprintTransitions } from './BlueprintLayout'
+import { collectBlueprintLayout, type BlueprintSelection } from './BlueprintLayout'
 import { blueprintStageName } from './blueprintMeta'
 import { Notice, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
@@ -108,7 +108,7 @@ function HumanReviewBar({
       <div className="flex items-center gap-2">
         {count > 0 ? (
           <>
-            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-status-attention" />
+            <span aria-hidden="true" className="size-2 shrink-0 bg-status-attention" />
             <span role="status" className="text-sm font-medium text-foreground">
               {t('{{count, number}} require human review', { count })}
             </span>
@@ -193,12 +193,12 @@ export default function FactoryBlueprintView({
   const { t } = useTranslation('factory')
   const [mode, setMode] = useState<'diagram' | 'definition'>('diagram')
   const [selectedBlueprintId, setSelectedBlueprintId] = useState<string | null>(null)
-  const [selectedStageId, setSelectedStageId] = useState<string | null>(null)
+  const [selection, setSelection] = useState<BlueprintSelection>({ kind: 'overview' })
   const [fitRequest, setFitRequest] = useState(0)
 
-  const handleInspectorSelect = (stageId: string | null) => {
-    setSelectedStageId(stageId)
-    if (stageId === null) setFitRequest((n) => n + 1)
+  const handleInspectorSelect = (next: BlueprintSelection) => {
+    setSelection(next)
+    if (next.kind === 'overview') setFitRequest((n) => n + 1)
   }
 
   const blueprintsQuery = useQuery({
@@ -215,12 +215,10 @@ export default function FactoryBlueprintView({
   const blueprint =
     blueprints.find((b) => b.id === (selectedBlueprintId ?? data?.activeBlueprintId)) ?? blueprints[0] ?? null
   const layout = useMemo(() => (blueprint ? collectBlueprintLayout(blueprint) : null), [blueprint])
-  const selectedStage = selectedStageId && layout ? (layout.stageById.get(selectedStageId) ?? null) : null
   const stageNames = useMemo(
     () => new Map((layout?.allStages ?? []).map((s) => [s.id, blueprintStageName(s, t)] as const)),
     [layout, t],
   )
-  const transitions = useMemo(() => (layout ? collectBlueprintTransitions(layout) : []), [layout])
   const workers = workersQuery.data?.workers ?? []
   const reviewCount = data?.humanReviewCount ?? 0
 
@@ -232,7 +230,7 @@ export default function FactoryBlueprintView({
         mode={mode}
         onSelectBlueprint={(id) => {
           setSelectedBlueprintId(id)
-          setSelectedStageId(null)
+          setSelection({ kind: 'overview' })
         }}
         onModeChange={setMode}
       />
@@ -254,15 +252,13 @@ export default function FactoryBlueprintView({
                 <BlueprintInspector
                   blueprint={blueprint}
                   layout={layout}
-                  transitions={transitions}
-                  stage={selectedStage}
+                  selection={selection}
                   stageNames={stageNames}
-                  stageCounts={data?.stageCounts ?? {}}
                   recentRuns={data?.recentRuns ?? []}
                   workers={workers}
                   workersError={workersQuery.error}
                   onRetryWorkers={workersQuery.refetch}
-                  onSelectStage={handleInspectorSelect}
+                  onSelect={handleInspectorSelect}
                   onOpenThread={open}
                   onOpenWorkers={openWorkers}
                 />
@@ -272,14 +268,14 @@ export default function FactoryBlueprintView({
                 <BlueprintCanvas
                   blueprintId={blueprint.id}
                   layout={layout}
-                  selectedStageId={selectedStage?.id ?? null}
+                  selection={selection}
                   stageCounts={data?.stageCounts ?? {}}
                   workers={workers}
                   fitRequest={fitRequest}
                   reviewBanner={
                     <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} floating />
                   }
-                  onSelectStage={setSelectedStageId}
+                  onSelect={setSelection}
                 />
               ) : (
                 <div className="capy-scroll h-full p-4">

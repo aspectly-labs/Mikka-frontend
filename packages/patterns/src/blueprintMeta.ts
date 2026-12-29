@@ -1,4 +1,36 @@
-import type { BlueprintGate, BlueprintStage, BlueprintStageRun, FactoryWorker } from '@mikka/client'
+import type {
+  BlueprintGate,
+  BlueprintScope,
+  BlueprintStage,
+  BlueprintStageRun,
+  BlueprintTransition,
+  FactoryWorker,
+} from '@mikka/client'
+
+export type BlueprintTopNode =
+  | { kind: 'stage'; stage: BlueprintStage }
+  | { kind: 'scope'; scope: BlueprintScope; stages: BlueprintStage[] }
+
+export type BlueprintLayout = {
+  allStages: BlueprintStage[]
+  stageById: Map<string, BlueprintStage>
+  scopeById: Map<string, BlueprintScope>
+  stageScopeId: Map<string, string>
+  scopeEntries: Map<string, string>
+  gateById: Map<string, BlueprintGate>
+  topNodes: BlueprintTopNode[]
+  hasTerminal: boolean
+}
+
+export type BlueprintEdgeKind = 'spine' | 'branch' | 'bypass' | 'rework'
+
+export type BlueprintTransitionSummary = {
+  id: string
+  sourceId: string
+  targetId: string
+  kind: BlueprintEdgeKind
+  transitions: BlueprintTransition[]
+}
 
 const STAGE_KEYS = {
   research: 'Research',
@@ -48,6 +80,80 @@ export const filterStageRuns = (
   showAll: boolean,
 ) => (showAll ? [...runs] : runs.filter((r) => r.stage === stage.id))
 
+export const resolveBlueprintTarget = (to: string, scopeEntries: ReadonlyMap<string, string>) =>
+  to === 'completed' ? 'completed' : (scopeEntries.get(to) ?? to)
+
+export function appendScopeFallbacks(
+  topNodes: readonly BlueprintTopNode[],
+  scopeEntries: ReadonlyMap<string, string>,
+  add: (sourceId: string, targetId: string, tr: BlueprintTransition) => void,
+) {
+  for (const top of topNodes) {
+    if (top.kind !== 'scope' || !top.stages.length) continue
+    const lastStage = top.stages[top.stages.length - 1]
+    const innerTargets = new Set(
+      top.stages.flatMap((s) => s.to.map((tr) => resolveBlueprintTarget(tr.to, scopeEntries))),
+    )
+    for (const tr of top.scope.to) {
+      const targetId = resolveBlueprintTarget(tr.to, scopeEntries)
+      if (!innerTargets.has(targetId)) add(lastStage.id, targetId, tr)
+    }
+  }
+}
+
+export function collectOverviewTransitions(layout: BlueprintLayout): BlueprintTransitionSummary[] {
+  const ownerOf = (id: string) =>
+    id === 'completed' ? 'completed' : layout.scopeById.has(id) ? id : (layout.stageScopeId.get(id) ?? id)
+  const map = new Map<string, { sourceId: string; targetId: string; transitions: BlueprintTransition[] }>()
+  const add = (sourceId: string, targetId: string, tr: BlueprintTransition) => {
+    if (sourceId === targetId) return
+    const key = sourceId + '->' + targetId
+    const existing = map.get(key)
+    if (existing) existing.transitions.push(tr)
+    else map.set(key, { sourceId, targetId, transitions: [tr] })
+  }
+  const firstTop = layout.topNodes[0]
+  if (firstTop) {
+    const firstId = firstTop.kind === 'scope' ? firstTop.scope.id : firstTop.stage.id
+    add('start', firstId, { to: firstId, when: '' })
+  }
+  for (const top of layout.topNodes) {
+    if (top.kind === 'stage') {
+      for (const tr of top.stage.to) add(top.stage.id, ownerOf(tr.to), tr)
+      continue
+    }
+    for (const tr of top.scope.to) add(top.scope.id, ownerOf(tr.to), tr)
+    for (const stage of top.stages) {
+      for (const tr of stage.to) {
+        const targetOwner = ownerOf(tr.to)
+        if (targetOwner !== top.scope.id) add(top.scope.id, targetOwner, tr)
+      }
+    }
+  }
+  return [...map.entries()].map(([id, item]) => ({ ...item, id, kind: 'spine' }))
+}
+
+export function collectScopeTransitions(
+  layout: BlueprintLayout,
+  scopeId: string,
+): BlueprintTransitionSummary[] {
+  const top = layout.topNodes.find((n) => n.kind === 'scope' && n.scope.id === scopeId)
+  if (!top || top.kind !== 'scope') return []
+  const map = new Map<string, { sourceId: string; targetId: string; transitions: BlueprintTransition[] }>()
+  const add = (sourceId: string, targetId: string, tr: BlueprintTransition) => {
+    if (sourceId === targetId) return
+    const key = sourceId + '->' + targetId
+    const existing = map.get(key)
+    if (existing) existing.transitions.push(tr)
+    else map.set(key, { sourceId, targetId, transitions: [tr] })
+  }
+  for (const stage of top.stages) {
+    for (const tr of stage.to) add(stage.id, resolveBlueprintTarget(tr.to, layout.scopeEntries), tr)
+  }
+  appendScopeFallbacks([top], layout.scopeEntries, add)
+  return [...map.entries()].map(([id, item]) => ({ ...item, id, kind: 'spine' }))
+}
+
 export function summarizeBlueprintEdgeLabel(
   edge: { kind: string; sourceId: string; targetId: string; transitions: BlueprintStage['to'] },
   stageById: ReadonlyMap<string, BlueprintStage>,
@@ -64,4 +170,44 @@ export function summarizeBlueprintEdgeLabel(
   if (edge.transitions.some((tr) => tr.rule?.needsSpec === false)) return t('Skip plan' as never)
   if (edge.transitions.some((tr) => tr.rule?.reviewed === true)) return t('After review' as never)
   return undefined
+}
+
+export function buildBlueprintNavMapItems(
+  layout: BlueprintLayout,
+  stageCounts: Record<string, { total: number } | undefined>,
+  t: (key: never) => string,
+  onOverview: () => void,
+  onFocusScope: (scopeId: string) => void,
+  onFocusStage: (id: string) => void,
+) {
+  const stageEntry = (stage: BlueprintStage) => {
+    const total = stageCounts[stage.id]?.total ?? 0
+    const name = blueprintStageName(stage, t)
+    return {
+      id: stage.id,
+      label: total > 0 ? name + ' · ' + total : name,
+      action: () => onFocusStage(stage.id),
+    }
+  }
+  return [
+    { id: 'overview', label: t('Overview' as never), action: onOverview },
+    { kind: 'separator' as const, id: 'sep-nav' },
+    ...layout.topNodes.map((top) =>
+      top.kind === 'stage'
+        ? stageEntry(top.stage)
+        : {
+            kind: 'group' as const,
+            id: 'group-' + top.scope.id,
+            label: top.scope.name,
+            items: [
+              {
+                id: 'scope:' + top.scope.id,
+                label: top.scope.name,
+                action: () => onFocusScope(top.scope.id),
+              },
+              ...top.stages.map(stageEntry),
+            ],
+          },
+    ),
+  ]
 }
