@@ -2,7 +2,7 @@ import { Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Detail } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import { CircleAlert, CircleCheck, ExternalLink, FileText, Wrench, X } from 'lucide-react'
+import { ArrowLeft, CircleAlert, CircleCheck, ExternalLink, FileText, Wrench, X } from 'lucide-react'
 import { Notice } from './controls'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { WorkerRoleBadge } from './WorkerTimeline'
@@ -303,11 +303,13 @@ export function WorkerStepPane({
   scope,
   history,
   stepId,
+  headerAction = 'close',
   onBack,
 }: {
   scope: string
   history: Detail
   stepId: string
+  headerAction?: 'close' | 'back' | 'none'
   onBack: () => void
 }) {
   const { t, i18n } = useTranslation(['factory', 'shell'])
@@ -328,19 +330,31 @@ export function WorkerStepPane({
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
+          {headerAction === 'back' && (
+            <Button
+              variant="icon"
+              aria-label={t('Back to thread inspector', { ns: 'inspector' })}
+              title={t('Back to thread inspector', { ns: 'inspector' })}
+              onClick={onBack}
+            >
+              <ArrowLeft aria-hidden="true" />
+            </Button>
+          )}
           <WorkerRoleBadge step={step} />
           <h2 className="truncate text-sm font-semibold text-foreground">
             {step ? step.workerTitle : t('Step details')}
           </h2>
         </div>
-        <Button
-          variant="icon"
-          aria-label={t('Close', { ns: 'shell' })}
-          title={t('Close', { ns: 'shell' })}
-          onClick={onBack}
-        >
-          <X aria-hidden="true" />
-        </Button>
+        {headerAction === 'close' && (
+          <Button
+            variant="icon"
+            aria-label={t('Close', { ns: 'shell' })}
+            title={t('Close', { ns: 'shell' })}
+            onClick={onBack}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        )}
       </header>
 
       <div className="capy-scroll flex-1 min-h-0 p-4">

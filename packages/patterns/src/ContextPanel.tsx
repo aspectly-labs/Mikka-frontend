@@ -1,16 +1,25 @@
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
-import { lazy, Suspense, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { Bot, Chat, Detail, Environment } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
-import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
+import { ConfirmActionModal, Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import { ArtifactSummaryList, type ArtifactListRow } from './InspectorFilesTab'
 import { WorkerStepPane } from './WorkerStepPane'
 import { ThreadInspectorTabs } from './ThreadInspectorTabs'
-import { isWorkAreaAccessDenied } from './workAreaModel'
+import { closingWorkAreaEdits, isWorkAreaAccessDenied, type WorkAreaCloseAction } from './workAreaModel'
 import {
   INSPECTOR_TAB_ID,
   WorkAreaTabs,
@@ -214,6 +223,7 @@ export function WorkAreaArtifacts({ scope, state }: { scope: string; state: Pane
           <WorkAreaArtifactPane
             scope={scope}
             tab={tab}
+            dispatch={state.dispatchWorkArea}
             show={tab === activeArtifact ? artifactView.show : undefined}
           />
         </Suspense>
@@ -233,6 +243,69 @@ function ActiveArtifact({ view }: { view: PanelState['artifactView'] }) {
   )
 }
 
+function focusPanelSelection(panel: RefObject<HTMLElement | null>) {
+  requestAnimationFrame(() => {
+    const current = panel.current?.querySelector<HTMLElement>(
+      '[data-slot="work-area-tab"] [aria-current="page"], [role="tab"][aria-selected="true"]',
+    )
+    const target = current ?? panel.current
+    target?.focus({ preventScroll: true })
+  })
+}
+
+function WorkAreaTabControls({ state, panel }: { state: PanelState; panel: RefObject<HTMLElement | null> }) {
+  const { t } = useTranslation('inspector')
+  const { workArea, dispatchWorkArea } = state
+  const [pending, setPending] = useState<WorkAreaCloseAction | null>(null)
+  const drafts = pending ? closingWorkAreaEdits(workArea.tabs, pending) : []
+  if (pending && !drafts.length) setPending(null)
+
+  function finish(action: WorkAreaCloseAction | null) {
+    setPending(null)
+    if (action) dispatchWorkArea(action)
+    focusPanelSelection(panel)
+  }
+
+  function requestClose(action: WorkAreaCloseAction) {
+    const edits = closingWorkAreaEdits(workArea.tabs, action)
+    if (edits.some((tab) => tab.edit === 'saving')) return
+    if (edits.length) setPending(action)
+    else finish(action)
+  }
+
+  return (
+    <>
+      <WorkAreaTabs
+        tabs={workArea.tabs}
+        activeId={workArea.activeId}
+        onSelect={(id) => dispatchWorkArea({ type: 'select', id })}
+        onClose={(id) => requestClose({ type: 'close', id })}
+        onCloseOthers={(id) => requestClose({ type: 'closeOthers', id })}
+        onCloseAll={() => requestClose({ type: 'closeAll' })}
+      />
+      {pending && drafts.length > 0 && (
+        <ConfirmActionModal
+          slot="work-area-discard-confirm"
+          title={t('Discard unsaved changes?')}
+          description={t('You will lose your edits to the following documents.')}
+          confirmLabel={t('Discard and close')}
+          pendingLabel={t('Saving…')}
+          isPending={drafts.some((tab) => tab.edit === 'saving')}
+          banner={
+            <ul className="flex flex-col gap-1 text-sm wrap-anywhere">
+              {drafts.map((tab) => (
+                <li key={tab.id}>{tab.title}</li>
+              ))}
+            </ul>
+          }
+          onCancel={() => finish(null)}
+          onConfirm={() => finish(pending)}
+        />
+      )}
+    </>
+  )
+}
+
 export function ContextPanel({
   state,
   scope,
@@ -241,6 +314,7 @@ export function ContextPanel({
   environments,
   open,
   selectedWorkerStepId,
+  stepAction,
   onCloseWorkerStep,
   onSelectWorker,
 }: {
@@ -251,10 +325,12 @@ export function ContextPanel({
   environments: Environment[]
   open: OpenView
   selectedWorkerStepId?: string | null
+  stepAction: 'close' | 'back' | 'none'
   onCloseWorkerStep?: () => void
   onSelectWorker?: (id: string) => void
 }) {
   const { t } = useTranslation('shell')
+  const panel = useRef<HTMLElement>(null)
   const env = environments.find((e) => e.id === bot?.environmentId)
   const { chat, history, isThreadInspector, workArea, dispatchWorkArea, activeWorkAreaTab } = state
   const openWorkAreaTab = (tab: WorkAreaTab) => dispatchWorkArea({ type: 'open', tab })
@@ -268,12 +344,18 @@ export function ContextPanel({
         scope={scope}
         history={history.data}
         stepId={selectedWorkerStepId}
-        onBack={onCloseWorkerStep}
+        headerAction={stepAction}
+        onBack={() => {
+          onCloseWorkerStep()
+          if (stepAction === 'back') focusPanelSelection(panel)
+        }}
       />
     ) : null
 
   return (
     <aside
+      ref={panel}
+      tabIndex={-1}
       aria-label={t('Context')}
       data-slot="context-panel"
       data-step={step ? '' : undefined}
@@ -282,14 +364,7 @@ export function ContextPanel({
       {step}
       <div hidden={!!step} className="flex flex-col gap-4 p-3">
         {!step && workArea.tabs.length > 0 && (
-          <WorkAreaTabs
-            tabs={workArea.tabs}
-            activeId={workArea.activeId}
-            onSelect={(id) => dispatchWorkArea({ type: 'select', id })}
-            onClose={(id) => dispatchWorkArea({ type: 'close', id })}
-            onCloseOthers={(id) => dispatchWorkArea({ type: 'closeOthers', id })}
-            onCloseAll={() => dispatchWorkArea({ type: 'closeAll' })}
-          />
+          <WorkAreaTabControls key={workArea.resetKey} state={state} panel={panel} />
         )}
         {state.activeArtifact && <ActiveArtifact view={state.artifactView} />}
         {bot && !threadId && !activeWorkAreaTab && (

@@ -50,7 +50,38 @@ async function assertAccessibleAndNoOverflow(page: Page) {
 
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: 'Team WS', kind: 'team' }
 
-async function mockWorkAreaWorkspace(page: Page, changesState: 'none' | 'tooLarge' | 'ready' = 'ready') {
+async function mockWorkAreaWorkspace(
+  page: Page,
+  changesState: 'none' | 'tooLarge' | 'ready' = 'ready',
+  includeSteps = false,
+) {
+  const attempts = (includeSteps ? [RUN_ID, '00000000-0000-4000-8000-000000000077'] : []).map(
+    (runId, index) => ({
+      id: 'attempt-' + index,
+      runId,
+      position: index + 1,
+      role: 'implement',
+      stage: 'implement',
+      title: 'Check worker ' + index,
+      status: 'passed',
+      candidateId: null,
+      revisionOf: null,
+      artifactIds: [],
+      plan: null,
+      createdAt: ISO,
+      startedAt: ISO,
+      endedAt: ISO,
+    }),
+  )
+  const agents = attempts.map(({ id, position, ...attempt }) => ({
+    ...attempt,
+    attemptId: id,
+    agentId: 'agent-' + id,
+    name: 'Worker ' + position,
+    harness: 'codex',
+    machine: null,
+    model: null,
+  }))
   const wave2 = createWave2FixtureState({
     userId: USER_ID,
     personalWorkspace: WORKSPACE,
@@ -250,8 +281,8 @@ async function mockWorkAreaWorkspace(page: Page, changesState: 'none' | 'tooLarg
             endedAt: ISO,
             endedAtSource: 'accepted',
           },
-          timeline: { attempts: [], computers: [], waits: [] },
-          agents: [],
+          timeline: { attempts, computers: [], waits: [] },
+          agents,
           artifacts: [],
           events: [],
         },
@@ -740,7 +771,7 @@ test('Work Area rechecks access and keeps the same draft across collapse and res
     const { action } = request.postDataJSON()
     if (action.startsWith('artifacts.getArtifact')) reads.push(action)
   })
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await page.evaluate(() => window.document.dispatchEvent(new Event('visibilitychange')))
   await page.keyboard.press('Escape')
   await toggle.click()
   await expect(content).toHaveValue('# Desktop edits')
@@ -819,6 +850,167 @@ test('Expanding an artifact preserves its version and shares a single editor wit
   await page.keyboard.press('Escape')
   await expect(editor).toHaveCount(0)
   await expect(panel.locator('[data-slot="artifact-markdown-preview"]')).toContainText('In the drawer')
+  errors.assertClean()
+})
+
+test('Single close and Delete ask before discarding edits, including empty content', async ({ page }) => {
+  const errors = attachErrorTracking(page)
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const panel = await openThreadFiles(page)
+  const tabs = panel.locator('[data-slot="work-area-tabs"]')
+  const tab = tabs.getByRole('button', { name: 'ingest-design.md', exact: true })
+  const close = tabs.getByRole('button', { name: '关闭 ingest-design.md' })
+  const dialog = page.getByRole('dialog', { name: '放弃未保存的更改？' })
+  const file = panel.getByRole('button', { name: /ingest-design/ })
+  await file.click()
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await panel.getByLabel('标题').fill('renamed.md')
+  await tab.press('Delete')
+  await expect(dialog).toContainText('ingest-design.md')
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(tab).toBeFocused()
+  await expect(panel.getByLabel('标题')).toHaveValue('renamed.md')
+  await panel.getByLabel('标题').fill('ingest-design.md')
+  await expect(tabs.locator('[data-slot="work-area-tab-edit"]')).toHaveCount(0)
+  await panel.getByLabel('Markdown 内容').fill('')
+  await close.click()
+  await dialog.getByRole('button', { name: '放弃更改并关闭' }).click()
+  await expect(tabs).toHaveCount(0)
+  await expect(panel.getByRole('tab', { name: /文件/ })).toBeFocused()
+  await file.click()
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await expect(panel.getByLabel('Markdown 内容')).toHaveValue(artifacts.get(DOC_ID)!.texts.get(2)!)
+  await close.click()
+  await expect(tabs).toHaveCount(0)
+  errors.assertClean()
+})
+
+test('Close others and Close all list only the drafts that will be discarded', async ({ page }) => {
+  const errors = attachErrorTracking(page)
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const panel = await openThreadFiles(page)
+  const tabs = panel.locator('[data-slot="work-area-tabs"]')
+  const inspector = tabs.getByRole('button', { name: '检查器', exact: true })
+  const files = panel.locator('[data-slot="thread-artifacts-list"]')
+  const dialog = page.getByRole('dialog', { name: '放弃未保存的更改？' })
+  const more = tabs.getByRole('button', { name: '更多标签页' })
+  const closeAll = page.getByRole('menuitem', { name: '关闭全部标签页' })
+  const discard = dialog.getByRole('button', { name: '放弃更改并关闭' })
+  const content = panel.getByLabel('Markdown 内容')
+  async function editFile(name: RegExp, value: string) {
+    await files.getByRole('button', { name }).click()
+    await panel.getByRole('button', { name: '编辑', exact: true }).click()
+    await content.fill(value)
+  }
+
+  await editFile(/ingest-design/, '# First draft')
+  await inspector.click()
+  await editFile(/load-test/, 'Service,Region')
+  await more.click()
+  await page.getByRole('menuitem', { name: '关闭其他标签页' }).click()
+  await expect(dialog.getByRole('listitem')).toHaveText(['ingest-design.md'])
+  await discard.click()
+  await expect(tabs.locator('[data-slot="work-area-tab-edit"]')).toHaveCount(1)
+  await expect(content).toHaveValue('Service,Region')
+  await inspector.click()
+  await editFile(/ingest-design/, '# Second draft')
+  await inspector.click()
+  await more.click()
+  await closeAll.click()
+  await expect(dialog.getByRole('listitem')).toHaveText(['load-test.csv', 'ingest-design.md'])
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await tabs.getByRole('button', { name: 'ingest-design.md', exact: true }).click()
+  await expect(content).toHaveValue('# Second draft')
+  await more.click()
+  await closeAll.click()
+  await discard.click()
+  await expect(tabs).toHaveCount(0)
+  await expect(panel.locator('[data-slot="artifact-editor"]')).toHaveCount(0)
+  expect(artifacts.get(DOC_ID)!.detail.latestVersion).toBe(2)
+  expect(artifacts.get(CSV_ID)!.detail.latestVersion).toBe(1)
+  errors.assertClean()
+})
+
+test('A pending save cannot be closed and clears its dirty status on success', async ({ page }) => {
+  await mockWorkAreaWorkspace(page)
+  const panel = await openThreadFiles(page)
+  const tabs = panel.locator('[data-slot="work-area-tabs"]')
+  const close = tabs.getByRole('button', { name: '关闭 ingest-design.md' })
+  let release!: () => void
+  const saving = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/rpc', async (route) => {
+    if (route.request().postDataJSON().action === 'artifacts.saveArtifactVersion') await saving
+    await route.fallback()
+  })
+  await panel.getByRole('button', { name: /ingest-design/ }).click()
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await panel.getByLabel('Markdown 内容').fill('# Keep the save')
+  await panel.getByRole('button', { name: '保存新版本' }).click()
+  try {
+    await expect(close).toBeDisabled()
+    await tabs.getByRole('button', { name: 'ingest-design.md', exact: true }).press('Delete')
+    await expect(tabs.getByRole('status')).toHaveText('保存中…')
+    await tabs.getByRole('button', { name: '检查器', exact: true }).click()
+    await tabs.getByRole('button', { name: '更多标签页' }).click()
+    await expect(page.getByRole('menuitem', { name: '关闭全部标签页' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+  } finally {
+    release()
+  }
+  await expect(close).toBeEnabled()
+  await expect(tabs.locator('[data-slot="work-area-tab-edit"]')).toHaveCount(0)
+  await close.click()
+  await expect(tabs).toHaveCount(0)
+  await panel.getByRole('button', { name: /ingest-design/ }).click()
+  await expect(panel.locator('[data-slot="artifact-markdown-preview"]')).toContainText('Keep the save')
+})
+
+test('Worker step drawer has one close button and Back only when opened from the inspector', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  await mockWorkAreaWorkspace(page, 'ready', true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const step = page.locator('[data-slot="worker-run-step"] [data-slot="button"]').first()
+  const drawer = page.getByRole('dialog', { name: '线程检查器' })
+  const close = drawer.getByRole('button', { name: '关闭', exact: true })
+  const back = drawer.getByRole('button', { name: '返回线程检查器' })
+  const detail = page.locator('[data-slot="worker-step-pane"]')
+  await step.click()
+  await expect(detail).toBeVisible()
+  await expect(close).toHaveCount(1)
+  await expect(back).toHaveCount(0)
+  await close.press('Enter')
+  await expect(drawer).toHaveCount(0)
+
+  await page.getByRole('button', { name: '线程上下文', exact: true }).click()
+  await drawer.locator('[data-slot="agent-lanes-trail"] [data-slot="collapsible-trigger"]').click()
+  await drawer.locator('[data-slot="agent-lane"] button').first().click()
+  await expect(detail).toBeVisible()
+  await expect(close).toHaveCount(1)
+  await back.press('Enter')
+  await expect(drawer.getByRole('tab', { name: '总览' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toHaveCount(0)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await step.click()
+  await expect(detail).toBeVisible()
+  await detail.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(detail).toHaveCount(0)
+
+  // A desktop step carried into a narrow viewport has no previous mobile inspector.
+  await page.getByRole('button', { name: '线程上下文', exact: true }).click()
+  await step.click()
+  await expect(detail).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(close).toHaveCount(1)
+  await expect(back).toHaveCount(0)
+  await close.press('Enter')
+  await expect(drawer).toHaveCount(0)
   errors.assertClean()
 })
 

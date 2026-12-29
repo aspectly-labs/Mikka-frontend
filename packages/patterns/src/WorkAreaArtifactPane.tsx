@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ArtifactDetail } from '@mikka/client'
 import { Button } from '@mikka/ui'
@@ -31,6 +31,7 @@ import {
   fileExtension,
   inferArtifactPreviewKind,
   isWorkAreaAccessDenied,
+  type WorkAreaAction,
   type WorkAreaTab,
 } from './workAreaModel'
 
@@ -213,8 +214,15 @@ export default function WorkAreaArtifactPane({
   scope,
   tab,
   show,
-}: ArtifactTabProps & { show?: (body: ReactNode) => void }) {
+  dispatch,
+}: ArtifactTabProps & { show?: (body: ReactNode) => void; dispatch: Dispatch<WorkAreaAction> }) {
   const editor = useArtifactEditor(scope, tab.artifactId)
+  const { ui, actions } = editor
+  const dirty = ui.editing && (ui.draftContent !== ui.editBaseContent || ui.draftTitle !== ui.editBaseTitle)
+  const edit = actions.save.isPending ? 'saving' : dirty ? 'unsaved' : undefined
+  useLayoutEffect(() => {
+    if (tab.edit !== edit) dispatch({ type: 'edit', id: tab.id, edit })
+  }, [dispatch, tab.id, tab.edit, edit])
   if (!show && (editor.ui.createdShare || editor.ui.confirmRevoke)) editor.dispatch({ type: 'hideTab' })
   useLayoutEffect(() => () => show?.(null), [show])
   useLayoutEffect(() => {

@@ -152,24 +152,32 @@ export function buildWorkAreaTabMenu(
   onClose: (id: string) => void,
   onCloseOthers?: (id: string) => void,
   onCloseAll?: () => void,
+  saving: readonly string[] = [],
 ) {
-  const items: { id: string; label: string; action: () => void }[] = [
-    { id: 'close', label: t('Close tab', { ns: 'shell' }), action: () => onClose(tabId) },
+  const items: { id: string; label: string; action: () => void; disabled: boolean }[] = [
+    {
+      id: 'close',
+      label: t('Close tab', { ns: 'shell' }),
+      action: () => onClose(tabId),
+      disabled: saving.includes(tabId),
+    },
   ]
   if (onCloseOthers && tabCount > 1) {
     items.push({
       id: 'others',
       label: t('Close other tabs', { ns: 'shell' }),
       action: () => onCloseOthers(tabId),
+      disabled: saving.some((id) => id !== tabId),
     })
   }
   if (onCloseAll && tabCount > 1) {
-    items.push({ id: 'all', label: t('Close all tabs'), action: onCloseAll })
+    items.push({ id: 'all', label: t('Close all tabs'), action: onCloseAll, disabled: saving.length > 0 })
   }
   return items
 }
 
 function buildWorkAreaStripMenu(
+  saving: readonly string[],
   activeId: string,
   tabs: readonly WorkAreaTab[],
   t: InspectorTranslate,
@@ -179,10 +187,10 @@ function buildWorkAreaStripMenu(
 ) {
   const activeTab = activeId !== INSPECTOR_TAB_ID ? tabs.find((tab) => tab.id === activeId) : undefined
   if (activeTab) {
-    return buildWorkAreaTabMenu(activeTab.id, tabs.length, t, onClose, onCloseOthers, onCloseAll)
+    return buildWorkAreaTabMenu(activeTab.id, tabs.length, t, onClose, onCloseOthers, onCloseAll, saving)
   }
   if (onCloseAll && tabs.length > 0) {
-    return [{ id: 'all', label: t('Close all tabs'), action: onCloseAll }]
+    return [{ id: 'all', label: t('Close all tabs'), action: onCloseAll, disabled: saving.length > 0 }]
   }
   return []
 }
@@ -229,6 +237,7 @@ function useWorkAreaStripOverflow(
 }
 
 function WorkAreaTabItem({
+  saving,
   tab,
   index,
   active,
@@ -241,6 +250,7 @@ function WorkAreaTabItem({
   onCloseAll,
   onKeyDown,
 }: {
+  saving: readonly string[]
   tab: WorkAreaTab
   index: number
   active: boolean
@@ -254,7 +264,9 @@ function WorkAreaTabItem({
   onKeyDown: (event: KeyboardEvent, index: number, id: string) => void
 }) {
   const Symbol = workAreaTabIcon(tab)
-  const menuItems = buildWorkAreaTabMenu(tab.id, tabCount, t, onClose, onCloseOthers, onCloseAll)
+  const menuItems = buildWorkAreaTabMenu(tab.id, tabCount, t, onClose, onCloseOthers, onCloseAll, saving)
+  const edit = tab.kind === 'artifact' ? tab.edit : undefined
+  const status = edit === 'saving' ? t('Saving…') : t('Unsaved', { ns: 'planning' })
   return (
     <DropdownMenu label={tab.title} context items={menuItems}>
       <div
@@ -269,14 +281,31 @@ function WorkAreaTabItem({
             else refs.current.delete(tab.id)
           }}
           aria-current={active ? 'page' : undefined}
-          title={tab.kind === 'file' ? tab.path : tab.title}
+          title={tab.kind === 'file' ? tab.path : edit ? tab.title + ' · ' + status : tab.title}
           onKeyDown={(event) => onKeyDown(event, index, tab.id)}
           onClick={() => onSelect(tab.id)}
         >
-          <Symbol aria-hidden="true" />
+          {edit ? (
+            <span
+              aria-hidden="true"
+              data-slot="work-area-tab-edit"
+              className="size-1.5 shrink-0 rounded-full bg-foreground"
+            />
+          ) : (
+            <Symbol aria-hidden="true" />
+          )}
           <span className="work-area-tab-label truncate">{truncateMiddle(tab.title, 16)}</span>
         </Button>
-        <Icon label={t('Close {{name}}', { ns: 'shell', name: tab.title })} action={() => onClose(tab.id)}>
+        {edit && (
+          <span className="sr-only" role="status">
+            {status}
+          </span>
+        )}
+        <Icon
+          label={t('Close {{name}}', { ns: 'shell', name: tab.title })}
+          action={() => onClose(tab.id)}
+          disabled={edit === 'saving'}
+        >
           <X aria-hidden="true" />
         </Icon>
       </div>
@@ -299,7 +328,8 @@ export function WorkAreaTabs({
   const allIds = [INSPECTOR_TAB_ID, ...tabs.map((tab) => tab.id)]
   const rootLabel = inspectorLabel ?? t('Inspector')
   const overflow = useWorkAreaStripOverflow(stripRef, refs, activeId, tabs.length)
-  const stripMenuItems = buildWorkAreaStripMenu(activeId, tabs, t, onClose, onCloseOthers, onCloseAll)
+  const saving = tabs.filter((tab) => tab.kind === 'artifact' && tab.edit === 'saving').map((tab) => tab.id)
+  const stripMenuItems = buildWorkAreaStripMenu(saving, activeId, tabs, t, onClose, onCloseOthers, onCloseAll)
 
   const focusTab = (id: string) => {
     if (typeof requestAnimationFrame === 'function') {
@@ -319,8 +349,6 @@ export function WorkAreaTabs({
     ) {
       event.preventDefault()
       onClose(id)
-      const fallback = allIds[index + 1] ?? allIds[index - 1] ?? INSPECTOR_TAB_ID
-      focusTab(fallback)
       return
     }
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
@@ -370,6 +398,7 @@ export function WorkAreaTabs({
         {tabs.map((tab, idx) => (
           <WorkAreaTabItem
             key={tab.id}
+            saving={saving}
             tab={tab}
             index={idx + 1}
             active={activeId === tab.id}

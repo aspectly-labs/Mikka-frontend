@@ -28,6 +28,7 @@ import {
   INSPECTOR_TAB_ID,
   artifactTabId,
   buildFileTree,
+  closingWorkAreaEdits,
   detectLanguageFromPath,
   extractCodeExcerpts,
   fileBaseName,
@@ -157,6 +158,26 @@ describe('Multi-tab WorkArea state reducer', () => {
 
     expect(workAreaReducer(state, { type: 'close', id: INSPECTOR_TAB_ID })).toBe(state)
     expect(workAreaReducer(state, { type: 'select', id: 'artifact:missing' })).toBe(state)
+  })
+
+  it('tracks the exact drafts affected by a close and clears their flags on save or scope reset', () => {
+    let state = initialWorkAreaState('workspace:thread')
+    for (const tab of [docTab, csvTab, fileTab]) state = workAreaReducer(state, { type: 'open', tab })
+    state = workAreaReducer(state, { type: 'edit', id: docTab.id, edit: 'unsaved' })
+    state = workAreaReducer(state, { type: 'edit', id: csvTab.id, edit: 'saving' })
+    state = workAreaReducer(state, { type: 'open', tab: docTab })
+    expect(closingWorkAreaEdits(state.tabs, { type: 'close', id: fileTab.id })).toEqual([])
+    expect(closingWorkAreaEdits(state.tabs, { type: 'close', id: docTab.id })).toEqual([
+      { ...docTab, edit: 'unsaved' },
+    ])
+    expect(closingWorkAreaEdits(state.tabs, { type: 'closeOthers', id: docTab.id })).toEqual([
+      { ...csvTab, edit: 'saving' },
+    ])
+    expect(closingWorkAreaEdits(state.tabs, { type: 'closeAll' })).toHaveLength(2)
+    state = workAreaReducer(state, { type: 'edit', id: csvTab.id, edit: undefined })
+    expect(closingWorkAreaEdits(state.tabs, { type: 'closeOthers', id: docTab.id })).toEqual([])
+    state = workAreaReducer(state, { type: 'reset', resetKey: 'other:thread' })
+    expect(closingWorkAreaEdits(state.tabs, { type: 'closeAll' })).toEqual([])
   })
 
   it('supports closeOthers, closeAll, reset, and tab builder helpers', () => {
@@ -697,5 +718,12 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
     expect(multiMenu.map((item) => item.id)).toEqual(['close', 'others', 'all'])
     multiMenu[1].action()
     expect(onCloseOthers).toHaveBeenCalledWith('artifact:a1')
+    const menu = (saving: string[]) =>
+      buildWorkAreaTabMenu('artifact:a1', 3, t, onClose, onCloseOthers, onCloseAll, saving)
+        .filter((item) => item.disabled)
+        .map((item) => item.id)
+    expect(menu(['artifact:a1'])).toEqual(['close', 'all'])
+    expect(menu(['artifact:a2'])).toEqual(['others', 'all'])
+    expect(menu(['artifact:a1', 'artifact:a2'])).toEqual(['close', 'others', 'all'])
   })
 })

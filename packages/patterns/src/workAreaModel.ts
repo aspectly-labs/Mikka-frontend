@@ -11,6 +11,8 @@ export const INSPECTOR_TAB_ID = 'inspector'
 
 export type WorkAreaPreviewKind = 'document' | 'csv' | 'code' | 'image' | 'html'
 
+export type WorkAreaEdit = 'unsaved' | 'saving' | undefined
+
 export type WorkAreaTab =
   | {
       id: string
@@ -21,6 +23,7 @@ export type WorkAreaTab =
       latestVersion?: number
       updatedAt?: string
       format?: string
+      edit?: WorkAreaEdit
     }
   | {
       id: string
@@ -46,13 +49,26 @@ export type WorkAreaState = {
   activeId: string
 }
 
-export type WorkAreaAction =
-  | { type: 'reset'; resetKey: string }
-  | { type: 'open'; tab: WorkAreaTab }
-  | { type: 'select'; id: string }
+export type WorkAreaCloseAction =
   | { type: 'close'; id: string }
   | { type: 'closeOthers'; id: string }
   | { type: 'closeAll' }
+
+export type WorkAreaAction =
+  | WorkAreaCloseAction
+  | { type: 'reset'; resetKey: string }
+  | { type: 'open'; tab: WorkAreaTab }
+  | { type: 'select'; id: string }
+  | { type: 'edit'; id: string; edit: WorkAreaEdit }
+
+export function closingWorkAreaEdits(tabs: readonly WorkAreaTab[], action: WorkAreaCloseAction) {
+  return tabs.filter((tab): tab is Extract<WorkAreaTab, { kind: 'artifact' }> => {
+    if (tab.kind !== 'artifact' || !tab.edit) return false
+    if (action.type === 'close') return tab.id === action.id
+    if (action.type === 'closeOthers') return tab.id !== action.id
+    return true
+  })
+}
 
 export const artifactTabId = (artifactId: string): string => 'artifact:' + artifactId
 export const fileTabId = (path: string): string => 'file:' + path
@@ -74,6 +90,13 @@ export function workAreaReducer(state: WorkAreaState, action: WorkAreaAction): W
           : [...state.tabs, action.tab]
       return { ...state, tabs, activeId: action.tab.id }
     }
+    case 'edit':
+      return {
+        ...state,
+        tabs: state.tabs.map((tab) =>
+          tab.id === action.id && tab.kind === 'artifact' ? { ...tab, edit: action.edit } : tab,
+        ),
+      }
     case 'select': {
       if (action.id === INSPECTOR_TAB_ID) return { ...state, activeId: INSPECTOR_TAB_ID }
       if (!state.tabs.some((tab) => tab.id === action.id)) return state

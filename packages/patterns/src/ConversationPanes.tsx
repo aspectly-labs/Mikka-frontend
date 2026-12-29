@@ -130,6 +130,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
       environments={environments}
       open={open}
       selectedWorkerStepId={selectedWorkerStepId}
+      stepAction={narrow ? (mobileOpen && !openedForStep ? 'back' : 'none') : 'close'}
       onCloseWorkerStep={closeWorkerStep}
       onSelectWorker={selectWorkerStep}
     />
