@@ -379,6 +379,18 @@ beforeEach(async () => {
   queryResults.set('factoryWorkers', { data: { workers: SAMPLE_WORKERS } satisfies FactoryWorkersData })
 })
 
+describe('stage worker bindings', () => {
+  it('respects an explicit, active worker ID even when another worker advertises the stage', () => {
+    const stage = SAMPLE_BLUEPRINTS.blueprints[0]!.stages[0]!
+    const [worker] = SAMPLE_WORKERS
+    expect(resolveStageWorker(stage, SAMPLE_WORKERS)).toBe(worker)
+    expect(resolveStageWorker({ ...stage, workerId: 'missing' }, SAMPLE_WORKERS)).toBeUndefined()
+    expect(resolveStageWorker({ ...stage, workerId: null }, SAMPLE_WORKERS)).toBeUndefined()
+    expect(resolveStageWorker(stage, [{ ...worker!, enabled: false }])).toBeUndefined()
+    expect(resolveStageWorker(stage, [{ ...worker!, archivedAt: '2026-12-25T00:00:00Z' }])).toBeUndefined()
+  })
+})
+
 describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OFS v0.2.0 support', () => {
   it('lays out single-spine Start -> Work [Triage..Review] -> Handoff -> Completed with non-overlapping channels and 3-level edge collectors', () => {
     const bp = SAMPLE_BLUEPRINTS.blueprints[0]

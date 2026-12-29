@@ -10,6 +10,7 @@ import {
   optional as opt,
   record,
   string,
+  uuid,
   type infer as Infer,
 } from 'zod/mini'
 import { factoryTaskStatus, userWorkStatus } from './factory-schemas'
@@ -87,6 +88,24 @@ const place = en(['inherit', 'cloud', 'device'])
 const role = en(['classifier', 'analyst', 'implementer', 'reviewer'])
 const mode = en(['isolated', 'persistent'])
 const routing = o({ harness, place: opt(place), provider: ns, model: ns, effort: nsh(effort) })
+
+export const agentProfiles = o({
+  catalog: opt(
+    o({
+      skills: a(
+        o({
+          id: s,
+          name: s,
+          description: s,
+          source: en(['official', 'personal', 'workspace', 'repository']),
+          available: b,
+        }),
+      ),
+    }),
+  ),
+  profiles: a(o({ id: uuid(), name: s, description: opt(s), enabled: opt(b) })),
+})
+export type AgentProfile = Infer<typeof agentProfiles>['profiles'][number]
 
 const workerIcon = en(['square', 'chevrons', 'lens', 'lines', 'check', 'stairs', 'diamond', 'arrow'])
 const workerColor = en(['blue', 'teal', 'emerald', 'violet', 'pink'])

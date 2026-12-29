@@ -90,7 +90,7 @@ const CUSTOM_WORKER: FactoryWorker = {
   conversationMode: 'isolated',
   routing: { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null },
   instructions: 'Follow design tokens',
-  skills: ['builtin:security-audit'],
+  skills: ['official:security-review'],
   enabled: true,
   version: 5,
   archivedAt: null,
@@ -170,8 +170,9 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     })
     expect('skills' in created).toBe(false)
 
-    const updated = buildWorkerPayload(initialWorkerDraft(CUSTOM_WORKER), CUSTOM_WORKER.skills)
-    expect(updated.skills).toEqual(['builtin:security-audit'])
+    const updated = buildWorkerPayload(initialWorkerDraft(CUSTOM_WORKER))
+    expect(updated.skills).toEqual(['official:security-review'])
+    expect(buildWorkerPayload({ ...initialWorkerDraft(CUSTOM_WORKER), skills: [] }).skills).toEqual([])
   })
 
   it('renders 3-column Worker cards grid with colored icon badges, search filter, and WCAG 2.5.3 Label in Name (B6)', async () => {
@@ -301,7 +302,7 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
       name: 'Frontend Specialist',
       description: 'UI & accessibility worker',
       instructions: 'Follow design tokens',
-      skills: ['builtin:security-audit'],
+      skills: ['official:security-review'],
       enabled: true,
       version: 5,
     })

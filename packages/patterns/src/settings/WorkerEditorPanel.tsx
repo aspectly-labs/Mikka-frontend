@@ -6,6 +6,7 @@ import { Button, Input, Textarea } from '@mikka/ui'
 import { Archive } from 'lucide-react'
 import { ConfirmActionModal, Notice } from '../controls'
 import { WorkerMark } from '../WorkerMark'
+import { WorkerSkills } from './WorkerSkills'
 import { WorkerMarkFields } from './WorkerMarkFields'
 import { AgentBrandMark, harnessBrand } from '../ProviderMark'
 import { workerSummaryMeta } from '../workerMeta'
@@ -17,6 +18,7 @@ export type WorkerDraft = {
   instructions: string
   enabled: boolean
   mark?: WorkerMarkInput
+  skills?: string[]
 }
 
 export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
@@ -25,18 +27,19 @@ export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
     description: worker?.description ?? '',
     instructions: worker?.instructions ?? '',
     enabled: worker?.enabled ?? true,
+    ...(worker?.skills?.length ? { skills: [...worker.skills] } : {}),
     ...(worker?.icon || worker?.color ? { mark: { icon: worker.icon, color: worker.color } } : {}),
   }
 }
 
-export function buildWorkerPayload(draft: WorkerDraft, skills?: readonly string[]): FactoryWorkerCreateInput {
+export function buildWorkerPayload(draft: WorkerDraft): FactoryWorkerCreateInput {
   const description = draft.description.trim()
   const instructions = draft.instructions.trim()
   return {
     name: draft.name.trim(),
     ...(description ? { description } : {}),
     ...(instructions ? { instructions } : {}),
-    ...(skills?.length ? { skills: [...skills] } : {}),
+    ...(draft.skills !== undefined ? { skills: draft.skills } : {}),
     enabled: draft.enabled,
     ...(draft.mark ? { mark: draft.mark } : {}),
   }
@@ -165,6 +168,7 @@ function CustomWorkerEditor({
   const [confirmArchive, setConfirmArchive] = useState(false)
   const invalidateKeys = [
     [scope, 'factoryWorkers', workspaceId],
+    [scope, 'agentProfiles'],
     [scope, 'factoryBlueprints', workspaceId],
   ] as const
 
@@ -202,7 +206,7 @@ function CustomWorkerEditor({
       onSubmit={(event) => {
         event.preventDefault()
         if (!draft.name.trim() || save.isPending || archive.isPending) return
-        save.mutate(buildWorkerPayload(draft, worker?.skills), { onSuccess: onDone })
+        save.mutate(buildWorkerPayload(draft), { onSuccess: onDone })
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
@@ -211,6 +215,12 @@ function CustomWorkerEditor({
       </div>
       <div inert={save.isPending || archive.isPending} className="flex min-w-0 flex-col gap-4">
         <WorkerFormFields draft={draft} onUpdate={update} />
+        <WorkerSkills
+          scope={scope}
+          workspaceId={workspaceId}
+          selected={draft.skills ?? []}
+          change={(skills) => update({ skills })}
+        />
       </div>
       <Notice error={save.error} />
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">

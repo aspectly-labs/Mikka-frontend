@@ -66,10 +66,7 @@ export const archivedBots = o({
 })
 export type ArchivedBot = Infer<typeof archivedBots>['bots'][number]
 
-export const agentProfiles = o({
-  profiles: a(o({ id: uuid, name: str, description: opt(str), enabled: opt(bool) })),
-})
-export type AgentProfile = Infer<typeof agentProfiles>['profiles'][number]
+export { agentProfiles, type AgentProfile } from './factory-blueprint'
 export const botInstructions = o({ instructions: str })
 
 export const subscriptionProvider = en(['codex', 'claude'])

@@ -42,6 +42,7 @@ function WorkspaceSettings({
         preferences={preferences}
         initialSection={tabState.settingsSection}
         initialWorker={tabState.settingsWorker}
+        factory={ctrl.factoryResolving ? undefined : ctrl.activeFactoryBot}
         bots={ctrl.list}
         environments={ctrl.envs}
         create={() => ctrl.setModal('environment')}

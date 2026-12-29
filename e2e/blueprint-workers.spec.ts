@@ -279,7 +279,7 @@ function initialWorkers(): MockWorker[] {
       conversationMode: 'isolated',
       routing: { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null },
       instructions: 'Keep docs concise.',
-      skills: ['builtin:security-audit'],
+      skills: ['official:security-review'],
       enabled: true,
       version: 2,
       archivedAt: null,
@@ -336,6 +336,38 @@ async function setupWorkspace(page: Page, opts?: { failBlueprints?: boolean }) {
         })
       }
       return route.fulfill({ json: SAMPLE_BLUEPRINTS })
+    }
+    if (path.endsWith('/factory/agent-profiles') && method === 'GET') {
+      return route.fulfill({
+        json: {
+          profiles: workers.filter((w) => w.kind === 'custom'),
+          catalog: {
+            skills: [
+              {
+                id: 'security-review',
+                name: 'Security review',
+                source: 'official',
+                description: 'Review the change',
+                available: true,
+              },
+              {
+                id: 'performance-investigation',
+                name: 'Performance investigation',
+                source: 'official',
+                description: 'Measure before changing',
+                available: true,
+              },
+              {
+                id: 'personal:' + THREAD_ID,
+                name: 'Disabled skill',
+                source: 'personal',
+                description: 'Disabled by owner',
+                available: false,
+              },
+            ],
+          },
+        },
+      })
     }
     if (path.endsWith('/factory/workers')) {
       if (method === 'GET') return route.fulfill({ json: { workers } })
@@ -781,6 +813,74 @@ test('a stage opens its actual worker and returns to the blueprint', async ({ pa
   await expect(page.locator('[data-slot="factory-blueprint-view"]')).toBeVisible()
 })
 
+test('Configure workers changes only the selected factory default for new Bot Chat tasks', async ({
+  page,
+}) => {
+  await setupWorkspace(page)
+  await page.goto('/?view=factory')
+  await page.getByRole('button', { name: 'Configure workers' }).click()
+  const section = page.locator('[data-slot="dispatch-default"]')
+  await expect(section).toContainText('New tasks from Coordinator')
+  const picker = section.getByRole('combobox', { name: 'Default worker' })
+  const save = section.getByRole('button', { name: 'Save default' })
+  const choose = async (label: string, expected: string | null) => {
+    await picker.click()
+    await expect(page.getByRole('option', { name: 'Implementer', exact: true })).toHaveCount(0)
+    await page.getByRole('option', { name: label, exact: true }).click()
+    await expect(save).toBeEnabled()
+    const request = page.waitForRequest(
+      (r) => r.method() === 'PATCH' && new URL(r.url()).pathname.endsWith('/bots/' + BOT.id),
+    )
+    await save.click()
+    const sent = await request
+    expect(sent.headers()['idempotency-key']).toBeTruthy()
+    expect(new URL(sent.url()).searchParams.get('workspaceId')).toBe(WORKSPACE.id)
+    expect(sent.postDataJSON()).toEqual({ defaultProfileId: expected })
+    await expect(picker).toBeEnabled()
+    await expect(picker).toHaveText(label)
+    await expect(save).toBeDisabled()
+  }
+  await expect(save).toBeDisabled()
+  await choose('Docs Helper', EXISTING_CUSTOM_ID)
+  await page.reload()
+  await expect(picker).toHaveText('Docs Helper')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(picker).toBeInViewport()
+  await expect.poll(() => section.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  await choose('Default profile', null)
+  await page.reload()
+  await expect(picker).toHaveText('Default profile')
+})
+
+test('Worker skill picker respects availability and sends an explicit empty list on removal', async ({
+  page,
+}) => {
+  const { workerRequests } = await setupWorkspace(page)
+  await page.goto('/?view=settings&section=workers')
+  const panel = page.locator('[data-slot="workers-panel"]')
+  const editor = panel.locator('[data-slot="worker-editor"]')
+  const open = panel.getByRole('button', { name: 'Configure Docs Helper' })
+  const save = editor.getByRole('button', { name: 'Save', exact: true })
+  await open.click()
+  const removeReview = editor.getByRole('button', { name: 'Remove skill Security review' })
+  await expect(removeReview).toBeVisible()
+  await editor.getByRole('combobox', { name: 'Add skill' }).click()
+  await expect(page.getByRole('option', { name: /Disabled skill|Security review/ })).toHaveCount(0)
+  await page.getByRole('option', { name: /Performance investigation/ }).click()
+  await expect(editor).toContainText('Measure before changing')
+  await removeReview.click()
+  await save.click()
+  await expect(editor).toHaveCount(0)
+  expect(workerRequests[0]?.body).toMatchObject({ skills: ['performance-investigation'] })
+  await open.click()
+  await editor.getByRole('button', { name: 'Remove skill Performance investigation' }).click()
+  await save.click()
+  await expect(editor).toHaveCount(0)
+  expect(workerRequests[1]?.body).toMatchObject({ skills: [] })
+  await open.click()
+  await expect(editor.locator('[data-slot="worker-skills"]')).toContainText('0/12')
+})
+
 test('saving one worker cannot close the next worker editor', async ({ page }) => {
   await setupWorkspace(page)
   let resume!: () => void
@@ -880,7 +980,7 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
     name: 'Docs Helper',
     description: 'Maintains docs & guides',
     instructions: 'Keep docs concise.',
-    skills: ['builtin:security-audit'],
+    skills: ['official:security-review'],
     enabled: true,
     version: 2,
   })

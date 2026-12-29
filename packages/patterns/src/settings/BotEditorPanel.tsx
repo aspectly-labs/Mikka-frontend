@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -12,6 +12,7 @@ import {
 import { Button, Input } from '@mikka/ui'
 import { Archive } from 'lucide-react'
 import { Notice } from '../controls'
+import { DispatchProfilePicker } from './DispatchProfile'
 import { executionAgents } from '../ProviderMark'
 import { Field, PickerField, renderConfirmModal, useAction, type SettingsT } from './shared'
 
@@ -32,13 +33,16 @@ function buildBotUpdatePatch(
   draft: BotFormDraft,
   detail: BotDetail,
   workspaceKind: 'personal' | 'team',
+  initialProfileId: string,
 ): BotUpdate {
   const patch: BotUpdate = {
     name: draft.name.trim(),
     alias: draft.alias.trim() || null,
     publicRole: draft.publicRole.trim(),
     defaultAgent: draft.defaultAgent === 'none' ? null : (draft.defaultAgent as 'claude_code' | 'codex'),
-    defaultProfileId: draft.defaultProfileId === 'none' ? null : draft.defaultProfileId,
+    ...(draft.defaultProfileId === initialProfileId
+      ? {}
+      : { defaultProfileId: draft.defaultProfileId === 'none' ? null : draft.defaultProfileId }),
     effort: draft.effort === 'none' ? null : (draft.effort as BotEffort),
     visibility: workspaceKind === 'personal' ? 'private' : draft.visibility,
   }
@@ -111,11 +115,6 @@ function renderBotConfigFields(
     ...environments.map((e) => ({ id: e.id, label: e.name })),
   ]
   const boundEnv = detail.environmentId ? environments.find((e) => e.id === detail.environmentId) : null
-  const enabledProfiles = profiles.filter((p) => p.enabled !== false || p.id === detail.defaultProfileId)
-  const profileItems = [
-    { id: 'none', label: t('Default profile') },
-    ...enabledProfiles.map((p) => ({ id: p.id, label: p.name })),
-  ]
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {detail.environmentId ? (
@@ -139,10 +138,10 @@ function renderBotConfigFields(
         items={agentChoices}
         change={(v) => onChange('defaultAgent', v)}
       />
-      <PickerField
+      <DispatchProfilePicker
         label={t('Default agent profile')}
         value={draft.defaultProfileId}
-        items={profileItems}
+        profiles={profiles}
         change={(v) => onChange('defaultProfileId', v)}
       />
       <PickerField
@@ -191,6 +190,7 @@ export function BotEditor({
 }: BotEditorProps) {
   const { t } = useTranslation('settings')
   const client = useQueryClient()
+  const initialProfileId = useRef(detail.defaultProfileId ?? 'none').current
   const [draft, setDraft] = useState<BotFormDraft>({
     name: detail.name,
     alias: detail.alias ?? '',
@@ -243,7 +243,7 @@ export function BotEditor({
       onSubmit={(event) => {
         event.preventDefault()
         if (!draft.name.trim() || save.isPending) return
-        save.mutate(buildBotUpdatePatch(draft, detail, workspaceKind))
+        save.mutate(buildBotUpdatePatch(draft, detail, workspaceKind, initialProfileId))
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">

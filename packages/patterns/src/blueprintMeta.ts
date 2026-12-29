@@ -70,12 +70,8 @@ export const blueprintGateLabel = (
       : gate?.name || gateId
 
 export function resolveStageWorker(stage: BlueprintStage, workers: readonly FactoryWorker[]) {
-  return workers.find(
-    (w) =>
-      w.enabled &&
-      !w.archivedAt &&
-      (stage.workerId ? w.id === stage.workerId : w.stageIds.includes(stage.id)),
-  )
+  // A matching skill or role is not evidence that this stage assigned a worker.
+  return workers.find((w) => w.id === stage.workerId && w.enabled && !w.archivedAt)
 }
 
 export const filterStageRuns = (

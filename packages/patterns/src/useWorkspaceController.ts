@@ -269,7 +269,11 @@ function useWorkspaceActions(
   const openSettingsTarget = (section: string, worker?: string) => {
     close()
     setSettingsNavSeq((n) => n + 1)
-    void navigate({ to: '/', search: { view: 'settings', section, worker } })
+    void navigate({
+      to: '/',
+      search: { view: 'settings', section, worker },
+      state: (prev) => ({ ...prev, factoryId: factory?.id ?? 'home' }),
+    })
   }
   const menuContext = {
     tabs: tabState.tabs,

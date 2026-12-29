@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { api, type FactoryWorker } from '@mikka/client'
-import { Button, DropdownMenu, Input } from '@mikka/ui'
-import { MoreVertical, Plus } from 'lucide-react'
+import { api, type Bot, type FactoryWorker } from '@mikka/client'
+import { Button, Input } from '@mikka/ui'
+import { Plus } from 'lucide-react'
 import { WorkerMark } from '../WorkerMark'
 import { Notice } from '../controls'
 import { workerRoleLabel, workerSummaryMeta } from '../workerMeta'
+import { FactoryDispatchDefault } from './DispatchProfile'
 import { WorkerEditorPanel } from './WorkerEditorPanel'
 
 function WorkerCard({
@@ -63,17 +64,6 @@ function WorkerCard({
           </span>
         </Button>
       </div>
-      <div data-slot="worker-card-actions" className="absolute top-0 right-0 z-10 p-2">
-        <DropdownMenu
-          variant="icon"
-          align="end"
-          label={t('Worker actions') + ' · ' + worker.name}
-          title={actionLabel}
-          items={[{ id: 'toggle', label: actionLabel, action: () => onToggle(worker.id) }]}
-        >
-          <MoreVertical aria-hidden="true" />
-        </DropdownMenu>
-      </div>
     </>
   )
 
@@ -110,14 +100,49 @@ function matchesWorkerQuery(worker: FactoryWorker, query: string): boolean {
   return haystack.includes(query)
 }
 
+function WorkersHeader({
+  search,
+  setSearch,
+  onCreate,
+}: {
+  search: string
+  setSearch: (value: string) => void
+  onCreate: () => void
+}) {
+  const { t } = useTranslation('factory')
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+      <h1 className="text-2xl font-semibold tracking-tight">{t('Workers', { ns: 'personal' })}</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-60 max-w-full">
+          <Input
+            type="search"
+            aria-label={t('Search workers')}
+            placeholder={t('Search workers')}
+            maxLength={80}
+            value={search}
+            onChange={(event) => setSearch(event.currentTarget.value)}
+          />
+        </div>
+        <Button variant="primary" onClick={onCreate}>
+          <Plus aria-hidden="true" />
+          {t('New worker')}
+        </Button>
+      </div>
+    </header>
+  )
+}
+
 export function WorkersPanel({
   scope,
   workspaceId,
   initialWorker,
+  factory,
 }: {
   scope: string
   workspaceId: string
   initialWorker?: string
+  factory?: Bot
 }) {
   const { t } = useTranslation('factory')
   const [selectedId, setSelectedId] = useState<string | null>(initialWorker ?? null)
@@ -129,7 +154,7 @@ export function WorkersPanel({
     queryFn: ({ signal }) => api.factoryWorkers(workspaceId, signal),
   })
 
-  const workers = workersQuery.data?.workers ?? []
+  const workers = workersQuery.isError ? [] : (workersQuery.data?.workers ?? [])
   const orderedWorkers = [
     ...workers.filter((w) => w.kind === 'builtin'),
     ...workers.filter((w) => w.kind === 'custom'),
@@ -151,31 +176,27 @@ export function WorkersPanel({
 
   return (
     <section data-slot="workers-panel" className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight">{t('Workers', { ns: 'personal' })}</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="w-60 max-w-full">
-            <Input
-              type="search"
-              aria-label={t('Search workers')}
-              placeholder={t('Search workers')}
-              maxLength={80}
-              value={search}
-              onChange={(event) => setSearch(event.currentTarget.value)}
-            />
-          </div>
-          <Button
-            variant="primary"
-            onClick={() => {
-              setSelectedId(null)
-              setCreating(true)
-            }}
-          >
-            <Plus aria-hidden="true" />
-            {t('New worker')}
-          </Button>
-        </div>
-      </header>
+      <WorkersHeader
+        search={search}
+        setSearch={setSearch}
+        onCreate={() => {
+          setSelectedId(null)
+          setCreating(true)
+        }}
+      />
+      {factory && workersQuery.isSuccess && (
+        <FactoryDispatchDefault
+          key={factory.id}
+          scope={scope}
+          workspaceId={workspaceId}
+          factory={factory}
+          workers={workers}
+          loading={workersQuery.isFetching}
+        />
+      )}
+      <p className="text-xs text-muted-foreground">
+        {t('Custom workers are reusable across your factories in this workspace.')}
+      </p>
       {workersQuery.isError ? (
         <Notice error={workersQuery.error} retry={workersQuery.refetch} />
       ) : workersQuery.isPending ? (
@@ -204,7 +225,11 @@ export function WorkersPanel({
         </div>
       )}
       {(creating || selectedWorker) && (
-        <div ref={detail} tabIndex={-1}>
+        <div
+          ref={detail}
+          tabIndex={-1}
+          className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <WorkerEditorPanel
             key={detailId}
             scope={scope}
