@@ -412,22 +412,52 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     expect(rework.targetHandle).toBe('left-in')
     expect(rework.label).toBe('Rework')
 
+    const triageToImp = graph.edges.find((e) => e.id === 'triage->implement')!
     const impToHandoff = graph.edges.find((e) => e.id === 'implement->handoff')!
     const revToDone = graph.edges.find((e) => e.id === 'review->completed')!
     const impToDone = graph.edges.find((e) => e.id === 'implement->completed')!
     const triageToDone = graph.edges.find((e) => e.id === 'triage->completed')!
-    expect(impToHandoff.label).toBe('After review')
-    expect(impToDone.label).toBe('Direct answer')
+    expect(triageToImp.label).toBe('Skip plan')
+    expect(impToHandoff.label).toBeUndefined()
+    expect(impToDone.label).toBeUndefined()
+    expect(revToDone.label).toBeUndefined()
     expect(triageToDone.sourceHandle).toBe('right-out')
-    // All 4 right bypass lanes occupy distinct non-overlapping horizontal channels (>= 40px apart)
+    // All 4 right bypass lanes clear Work container right border (48px) and stay >= 40px apart
     const offsets = [
       impToHandoff.pathOptions?.offset ?? 0,
       revToDone.pathOptions?.offset ?? 0,
       impToDone.pathOptions?.offset ?? 0,
       triageToDone.pathOptions?.offset ?? 0,
     ].sort((a, b) => a - b)
+    expect(offsets[0]).toBeGreaterThanOrEqual(84)
     expect(new Set(offsets).size).toBe(4)
     for (let i = 1; i < offsets.length; i++) expect(offsets[i] - offsets[i - 1]).toBeGreaterThanOrEqual(40)
+
+    // Direct answer label is scoped strictly to Triage -> Completed (or rule.directAnswer === true)
+    const triageGraph = buildBlueprintGraph({
+      layout,
+      selection: { kind: 'stage', stageId: 'triage' },
+      stageCounts: SAMPLE_BLUEPRINTS.stageCounts,
+      resolveWorker: (stage) => resolveStageWorker(stage, SAMPLE_WORKERS),
+      startLabel: 'Start',
+      completedLabel: 'Completed',
+      edgeLabel: (e) => summarizeBlueprintEdgeLabel(e, layout.stageById, i18n.getFixedT('en', 'factory')),
+      onSelect: vi.fn(),
+    })
+    expect(triageGraph.edges.find((e) => e.id === 'triage->completed')?.label).toBe('Direct answer')
+    expect(triageGraph.edges.find((e) => e.id === 'triage->implement')?.label).toBe('Skip plan')
+    expect(
+      summarizeBlueprintEdgeLabel(
+        {
+          kind: 'bypass',
+          sourceId: 'intake',
+          targetId: 'completed',
+          transitions: [{ to: 'completed', when: 'Direct answer', rule: { directAnswer: true } }],
+        },
+        layout.stageById,
+        i18n.getFixedT('en', 'factory'),
+      ),
+    ).toBe('Direct answer')
 
     // Level 1 Overview stays strictly top-level and puts Work -> Handoff before answer-only Work -> Completed
     expect(collectOverviewTransitions(layout).map((e) => e.id)).toEqual([

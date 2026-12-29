@@ -548,6 +548,20 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   // Level 3 Stage details from Scope: click Implement -> colored badge, borderless Worker/Prompt, compact transitions, Human gates all above the fold
   await scopeDetails.getByRole('button', { name: 'Implement', exact: true }).click()
   await expect(flow.locator('[data-stage-id="implement"]')).toHaveAttribute('data-selected', 'true')
+  const implementEdgeLabels = await flow
+    .locator('.react-flow__edge-text')
+    .evaluateAll((els) => els.map((el) => (el.textContent ?? '').trim()))
+  expect(implementEdgeLabels).toContain('Skip plan')
+  expect(implementEdgeLabels).toContain('Rework')
+  expect(implementEdgeLabels).not.toContain('Direct answer')
+  expect(implementEdgeLabels).not.toContain('After review')
+  const scopeBox = await scope.boundingBox()
+  const skipPlanPillBox = await flow
+    .locator('.react-flow__edge-textwrapper', { hasText: 'Skip plan' })
+    .boundingBox()
+  expect(scopeBox).not.toBeNull()
+  expect(skipPlanPillBox).not.toBeNull()
+  expect(skipPlanPillBox!.x).toBeGreaterThanOrEqual(scopeBox!.x + scopeBox!.width)
   await assertCleanA11y(page)
   const stageDetails = view.locator('[data-slot="blueprint-stage-details"]')
   await expect(stageDetails.locator('[data-slot="blueprint-stage-badge"]')).toBeVisible()
@@ -563,6 +577,19 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(await inspector.innerText()).not.toContain('Nested stages')
   expect(await inspector.innerText()).not.toMatch(/outcome=|reviewed=|needsSpec=/)
   expect(await stageDetails.innerText()).not.toMatch(/\bruns?\b/i)
+
+  // Selecting Triage shows Direct answer strictly on Triage -> Completed, clear of Work container border
+  await flow.locator('[data-stage-id="triage"] button').click()
+  const triageEdgeLabels = await flow
+    .locator('.react-flow__edge-text')
+    .evaluateAll((els) => els.map((el) => (el.textContent ?? '').trim()))
+  expect(triageEdgeLabels).toContain('Direct answer')
+  expect(triageEdgeLabels).toContain('Skip plan')
+  const directAnswerPillBox = await flow
+    .locator('.react-flow__edge-textwrapper', { hasText: 'Direct answer' })
+    .boundingBox()
+  expect(directAnswerPillBox).not.toBeNull()
+  expect(directAnswerPillBox!.x).toBeGreaterThanOrEqual(scopeBox!.x + scopeBox!.width)
 
   // Click ← Work returns cleanly to Level 2 Scope details, then ← Overview returns to Level 1 Overview
   await stageDetails.getByRole('button', { name: 'Work' }).click()
@@ -649,6 +676,16 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   const row1 = cardBoxes.filter((b) => Math.abs(b.y - cardBoxes[0].y) <= 2)
   expect(row1.length).toBe(3)
   expect(new Set(row1.map((b) => b.x)).size).toBe(3)
+  await expect(panel.locator('[data-worker-id="triager"]')).toContainText('Builtin · Classifier')
+  await expect(panel.locator('[data-worker-id="implementer"]')).toContainText('Builtin')
+  expect(await panel.locator('[data-worker-id="implementer"]').innerText()).not.toContain(
+    'Builtin · Implementer',
+  )
+  await expect(panel.locator('[data-worker-id="reviewer"]')).toContainText('Builtin')
+  expect(await panel.locator('[data-worker-id="reviewer"]').innerText()).not.toContain('Builtin · Reviewer')
+  await expect(panel.locator(`[data-worker-id="${EXISTING_CUSTOM_ID}"]`)).toContainText(
+    'Custom · Implementer',
+  )
 
   // Live search filters Worker cards and clears cleanly
   const searchInput = panel.getByRole('searchbox', { name: 'Search workers' })

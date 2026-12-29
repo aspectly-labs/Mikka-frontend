@@ -192,6 +192,39 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     expect(collapseBtn?.props?.['aria-pressed']).toBe(true)
     expect(collectText(collapseBtn)).toContain('Frontend Specialist')
 
+    const cards = new Map<string, string>()
+    walk(enTree, (el) => {
+      if (el.props?.['data-slot'] === 'worker-card' && typeof el.props['data-worker-id'] === 'string') {
+        cards.set(el.props['data-worker-id'], collectText(el))
+      }
+    })
+    expect(cards.get('reviewer')).toContain('Builtin')
+    expect(cards.get('reviewer')).not.toContain('Builtin · Reviewer')
+    expect(cards.get(CUSTOM_ID)).toContain('Custom · Implementer')
+
+    // Distinct builtin roles (e.g. Triager -> Classifier) and custom workers keep their role suffix
+    stateOverrides.length = 0
+    queryResults.set('factoryWorkers', {
+      data: {
+        workers: [
+          { ...BUILTIN_REVIEWER, id: 'triager', name: 'Triager', capabilityRole: 'classifier' },
+          { ...CUSTOM_WORKER, id: 'custom-imp', name: 'Implementer', capabilityRole: 'implementer' },
+        ],
+      } satisfies FactoryWorkersData,
+    })
+    const roleTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
+    const roleCards = new Map<string, string>()
+    walk(roleTree, (el) => {
+      if (el.props?.['data-slot'] === 'worker-card' && typeof el.props['data-worker-id'] === 'string') {
+        roleCards.set(el.props['data-worker-id'], collectText(el))
+      }
+    })
+    expect(roleCards.get('triager')).toContain('Builtin · Classifier')
+    expect(roleCards.get('custom-imp')).toContain('Custom · Implementer')
+    queryResults.set('factoryWorkers', {
+      data: { workers: [BUILTIN_REVIEWER, CUSTOM_WORKER] } satisfies FactoryWorkersData,
+    })
+
     // Search filters matching cards and renders empty state when nothing matches
     stateOverrides.length = 0
     stateOverrides.push(null, false, 'frontend')

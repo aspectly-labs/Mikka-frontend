@@ -210,9 +210,13 @@ export function summarizeBlueprintEdgeLabel(
     return hasAnswer ? t('Q&A' as never) : undefined
   }
   if (edge.kind !== 'bypass') return undefined
-  if (edge.targetId === 'completed') return t('Direct answer' as never)
+  if (
+    edge.targetId === 'completed' &&
+    (edge.sourceId === 'triage' || edge.transitions.some((tr) => tr.rule?.directAnswer === true))
+  ) {
+    return t('Direct answer' as never)
+  }
   if (edge.transitions.some((tr) => tr.rule?.needsSpec === false)) return t('Skip plan' as never)
-  if (edge.transitions.some((tr) => tr.rule?.reviewed === true)) return t('After review' as never)
   return undefined
 }
 

@@ -125,7 +125,6 @@ export const factory = {
   '{{count, number}} threads': '{{count, number}} 条线程',
   'Skip plan': '跳过方案',
   'Direct answer': '直接回答',
-  'After review': '审阅后直达',
   Rework: '返工',
   Start: '开始',
   Worker: 'Worker',

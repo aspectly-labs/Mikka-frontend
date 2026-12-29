@@ -85,10 +85,12 @@ function WorkerCard({
   const { t } = useTranslation('factory')
   const actionLabel = selected ? t('Collapse') : worker.kind === 'builtin' ? t('View') : t('Configure')
   const description = worker.description?.trim() || workerSummaryMeta(worker, t)
+  const kindLabel = worker.kind === 'builtin' ? t('Builtin') : t('Custom')
+  const roleLabel = workerRoleLabel(worker.capabilityRole, t)
   const footerTag =
-    (worker.kind === 'builtin' ? t('Builtin') : t('Custom')) +
-    ' · ' +
-    workerRoleLabel(worker.capabilityRole, t)
+    worker.kind === 'builtin' && worker.name.trim().toLowerCase() === roleLabel.trim().toLowerCase()
+      ? kindLabel
+      : kindLabel + ' · ' + roleLabel
 
   const content = (
     <>
