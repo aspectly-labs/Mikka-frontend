@@ -1,26 +1,24 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ArtifactDetail } from '@mikka/client'
-import { Button, Picker } from '@mikka/ui'
-import { Check, ChevronDown, Maximize2, Pencil, RefreshCw } from 'lucide-react'
+import { Button } from '@mikka/ui'
+import { Check, Maximize2, Pencil, RefreshCw } from 'lucide-react'
 import {
   ArtifactDetailDrawer,
+  ArtifactShareBinding,
   isArtifactEditable,
   useArtifactDetailState,
   type ArtifactDetailState,
 } from './ArtifactDetailDrawer'
-import { ArtifactMarkdownEditor, ArtifactShareSection } from './ArtifactDetailSections'
+import { ArtifactMarkdownEditor, renderArtifactVersionPicker } from './ArtifactDetailSections'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import {
   artifactDisplayKindLabel,
   formatArtifactStatus,
   formatArtifactTitle,
-  formatArtifactVersionOption,
   formatArtifactVersionSubtitle,
-  parseArtifactVersionSelection,
   safeArtifactDownloadUrl,
   safeArtifactFrameUrl,
-  sortArtifactVersions,
   toArtifactNoticeError,
 } from './artifactHelpers'
 import { Icon, Notice } from './controls'
@@ -85,18 +83,24 @@ function renderArtifactTextViewer({
   text,
   format,
   downloadUrl,
-  editAction,
+  kindLabel,
+  issueChip,
+  headerActions,
 }: {
   detail: ArtifactDetail
   selectedVersion: number
   text: string
   format?: string
   downloadUrl: string | null
-  editAction: ReactNode
+  kindLabel: string
+  issueChip: ReactNode
+  headerActions: ReactNode
 }) {
   const title = formatArtifactTitle(detail.title)
   const previewKind = inferArtifactPreviewKind(title, detail.kind, format)
-  const subtitle = formatArtifactVersionSubtitle(detail, selectedVersion)
+  const subtitle = formatArtifactVersionSubtitle(detail, selectedVersion, {
+    includeVersion: detail.versions.length <= 1,
+  })
   if (previewKind === 'csv') {
     return (
       <CsvTableViewer
@@ -104,9 +108,10 @@ function renderArtifactTextViewer({
         title={title}
         content={text}
         subtitle={subtitle}
+        meta={issueChip}
         delimiter={fileExtension(title) === 'tsv' ? '\t' : ','}
         downloadUrl={downloadUrl}
-        actions={editAction}
+        actions={headerActions}
       />
     )
   }
@@ -116,9 +121,10 @@ function renderArtifactTextViewer({
         title={title}
         content={text}
         subtitle={subtitle}
+        meta={issueChip}
         language={detectLanguageFromPath(title)}
         downloadUrl={downloadUrl}
-        actions={editAction}
+        actions={headerActions}
       />
     )
   }
@@ -127,8 +133,19 @@ function renderArtifactTextViewer({
       title={title}
       content={text}
       subtitle={subtitle}
+      meta={
+        <>
+          <span
+            data-slot="artifact-kind-badge"
+            className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground"
+          >
+            {kindLabel}
+          </span>
+          {issueChip}
+        </>
+      }
       downloadUrl={downloadUrl}
-      actions={editAction}
+      actions={headerActions}
     />
   )
 }
@@ -138,11 +155,19 @@ function WorkAreaArtifactTextSection({
   detail,
   selectedVersion,
   format,
+  kindLabel,
+  issueChip,
+  versionPicker,
+  utilityIcons,
 }: {
   s: ArtifactDetailState
   detail: ArtifactDetail
   selectedVersion: number
   format?: string
+  kindLabel: string
+  issueChip: ReactNode
+  versionPicker: ReactNode
+  utilityIcons: ReactNode
 }) {
   const { t } = useTranslation('inspector')
   const { ui, dispatch, textQuery, actions } = s
@@ -209,34 +234,31 @@ function WorkAreaArtifactTextSection({
           text,
           format,
           downloadUrl,
-          editAction: <ArtifactEditTrigger s={s} detail={detail} text={text} />,
+          kindLabel,
+          issueChip,
+          headerActions: (
+            <>
+              <ArtifactEditTrigger s={s} detail={detail} text={text} />
+              {versionPicker}
+              {utilityIcons}
+            </>
+          ),
         })}
     </section>
   )
 }
 
 function ArtifactMetaBar({
-  detail,
-  selectedVersion,
-  editing,
-  format,
-  fetching,
-  onSelectVersion,
-  onOpenDrawer,
-  onRefresh,
+  kindLabel,
+  versionNode,
+  issueChip,
+  utilityIcons,
 }: {
-  detail: ArtifactDetail
-  selectedVersion: number
-  editing: boolean
-  format?: string
-  fetching: boolean
-  onSelectVersion: (version: number) => void
-  onOpenDrawer: () => void
-  onRefresh: () => void
+  kindLabel: string
+  versionNode: ReactNode
+  issueChip: ReactNode
+  utilityIcons: ReactNode
 }) {
-  const { t } = useTranslation('inspector')
-  const sorted = sortArtifactVersions(detail.versions)
-  const isLatest = selectedVersion === detail.latestVersion
   return (
     <div
       data-slot="artifact-meta"
@@ -247,46 +269,12 @@ function ArtifactMetaBar({
           data-slot="artifact-kind-badge"
           className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground"
         >
-          {artifactDisplayKindLabel(detail.title, detail.kind, format, t)}
+          {kindLabel}
         </span>
-        {sorted.length > 1 ? (
-          <Picker
-            label={t('Switch artifact version')}
-            value={String(selectedVersion)}
-            disabled={editing}
-            items={sorted.map((v) => ({
-              id: String(v.version),
-              label: formatArtifactVersionOption(v, detail.latestVersion),
-            }))}
-            change={(next) => {
-              const parsed = parseArtifactVersionSelection(next)
-              if (parsed !== null) onSelectVersion(parsed)
-            }}
-          >
-            <span className="truncate tabular-nums">
-              {isLatest ? t('v{{version}} (latest)', { version: selectedVersion }) : `v${selectedVersion}`}
-            </span>
-            <ChevronDown aria-hidden="true" />
-          </Picker>
-        ) : (
-          <span className="rounded-md border bg-card px-1.5 py-0.5 tabular-nums text-muted-foreground">
-            v{selectedVersion}
-          </span>
-        )}
-        {detail.issueKey && (
-          <span className="rounded-md border bg-card px-1.5 py-0.5 font-mono text-muted-foreground">
-            {detail.issueKey}
-          </span>
-        )}
+        {versionNode}
+        {issueChip}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <Icon label={t('Open in drawer')} action={onOpenDrawer}>
-          <Maximize2 aria-hidden="true" />
-        </Icon>
-        <Icon label={t('Refresh artifact')} action={onRefresh} disabled={fetching}>
-          <RefreshCw aria-hidden="true" />
-        </Icon>
-      </div>
+      <div className="flex shrink-0 items-center gap-1">{utilityIcons}</div>
     </div>
   )
 }
@@ -303,6 +291,43 @@ function WorkAreaArtifactBody({
   const s = useArtifactDetailState(scope, tab.artifactId)
   const { ui, dispatch, detail, selectedVersion, actions } = s
   const statusMessage = formatArtifactStatus(ui.status)
+  const fetching = s.detailQuery.isFetching || s.textQuery.isFetching
+  const hasRichViewer =
+    detail?.kind === 'markdown' &&
+    selectedVersion !== null &&
+    !ui.editing &&
+    !s.textQuery.error &&
+    !s.textQuery.isPending &&
+    typeof s.textQuery.data === 'string'
+  const kindLabel = detail ? artifactDisplayKindLabel(detail.title, detail.kind, tab.format, t) : ''
+  const issueChip = detail?.issueKey ? (
+    <span className="rounded-md border bg-card px-1.5 py-0.5 font-mono text-muted-foreground">
+      {detail.issueKey}
+    </span>
+  ) : null
+  const versionPicker =
+    detail && selectedVersion !== null
+      ? renderArtifactVersionPicker({
+          detail,
+          selectedVersion,
+          editing: ui.editing,
+          onSelectVersion: (next) => {
+            actions.save.reset()
+            dispatch({ type: 'selectVersion', version: next === detail.latestVersion ? null : next })
+          },
+          t,
+        })
+      : null
+  const utilityIcons = (
+    <>
+      <Icon label={t('Open in drawer')} action={() => setDrawerOpen(true)}>
+        <Maximize2 aria-hidden="true" />
+      </Icon>
+      <Icon label={t('Refresh artifact')} action={s.reloadLatest} disabled={fetching}>
+        <RefreshCw aria-hidden="true" />
+      </Icon>
+    </>
+  )
 
   return (
     <div data-slot="artifact-detail" className="flex flex-col gap-3 wrap-anywhere">
@@ -319,19 +344,22 @@ function WorkAreaArtifactBody({
       )}
       {detail && selectedVersion !== null && (
         <>
-          <ArtifactMetaBar
-            detail={detail}
-            selectedVersion={selectedVersion}
-            editing={ui.editing}
-            format={tab.format}
-            fetching={s.detailQuery.isFetching || s.textQuery.isFetching}
-            onSelectVersion={(next) => {
-              actions.save.reset()
-              dispatch({ type: 'selectVersion', version: next === detail.latestVersion ? null : next })
-            }}
-            onOpenDrawer={() => setDrawerOpen(true)}
-            onRefresh={s.reloadLatest}
-          />
+          {!hasRichViewer && (
+            <ArtifactMetaBar
+              kindLabel={kindLabel}
+              versionNode={
+                detail.versions.length > 1 ? (
+                  versionPicker
+                ) : (
+                  <span className="rounded-md border bg-card px-1.5 py-0.5 tabular-nums text-muted-foreground">
+                    v{selectedVersion}
+                  </span>
+                )
+              }
+              issueChip={issueChip}
+              utilityIcons={utilityIcons}
+            />
+          )}
           {statusMessage && (
             <p role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
               <Check aria-hidden="true" />
@@ -344,6 +372,10 @@ function WorkAreaArtifactBody({
               detail={detail}
               selectedVersion={selectedVersion}
               format={tab.format}
+              kindLabel={kindLabel}
+              issueChip={issueChip}
+              versionPicker={versionPicker}
+              utilityIcons={utilityIcons}
             />
           ) : (
             <ArtifactHtmlPreview
@@ -352,35 +384,7 @@ function WorkAreaArtifactBody({
               downloadUrl={safeArtifactDownloadUrl(detail.id, selectedVersion)}
             />
           )}
-          <ArtifactShareSection
-            title={detail.title}
-            shared={Boolean(detail.shared || ui.createdShare)}
-            visibility={ui.visibility}
-            createdShare={ui.createdShare}
-            sharePending={actions.share.isPending}
-            shareError={actions.share.error}
-            revokePending={actions.revoke.isPending}
-            revokeError={actions.revoke.error}
-            confirmRevoke={ui.confirmRevoke}
-            onVisibilityChange={(visibility) => {
-              actions.share.reset()
-              dispatch({ type: 'setVisibility', visibility })
-            }}
-            onCreateShare={() => {
-              actions.share.reset()
-              dispatch({ type: 'startShare' })
-              actions.share.mutate({ artifactId: detail.id, visibility: ui.visibility, nonce: ui.shareNonce })
-            }}
-            onOpenRevokeConfirm={() => {
-              actions.revoke.reset()
-              dispatch({ type: 'setConfirmRevoke', open: true })
-            }}
-            onCloseRevokeConfirm={() => {
-              actions.revoke.reset()
-              dispatch({ type: 'setConfirmRevoke', open: false })
-            }}
-            onConfirmRevoke={() => actions.revoke.mutate({ artifactId: detail.id, nonce: ui.revokeNonce })}
-          />
+          <ArtifactShareBinding s={s} detail={detail} />
         </>
       )}
       {drawerOpen && (

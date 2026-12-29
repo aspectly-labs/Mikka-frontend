@@ -15,12 +15,14 @@ export function DocumentViewer({
   title,
   content,
   subtitle,
+  meta,
   downloadUrl,
   actions,
 }: {
   title: string
   content: string
   subtitle?: ReactNode
+  meta?: ReactNode
   downloadUrl?: string | null
   actions?: ReactNode
 }) {
@@ -33,6 +35,7 @@ export function DocumentViewer({
         icon={<FileText aria-hidden="true" />}
         title={title}
         subtitle={subtitle}
+        meta={meta}
         previewKind="document"
         copyText={content}
         downloadUrl={downloadUrl}
@@ -50,6 +53,7 @@ export function CodeViewer({
   content,
   language,
   subtitle,
+  meta,
   downloadUrl,
   actions,
 }: {
@@ -57,6 +61,7 @@ export function CodeViewer({
   content: string
   language?: string | null
   subtitle?: ReactNode
+  meta?: ReactNode
   downloadUrl?: string | null
   actions?: ReactNode
 }) {
@@ -84,6 +89,7 @@ export function CodeViewer({
             <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
               {t('{{count, number}} lines', { count: lines.length })}
             </span>
+            {meta}
           </>
         }
         copyText={content}

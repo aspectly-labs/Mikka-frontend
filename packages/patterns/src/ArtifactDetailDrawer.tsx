@@ -264,6 +264,41 @@ function ArtifactMarkdownBody({
   )
 }
 
+export function ArtifactShareBinding({ s, detail }: { s: ArtifactDetailState; detail: ArtifactDetail }) {
+  const { ui, dispatch, actions } = s
+  return (
+    <ArtifactShareSection
+      title={detail.title}
+      shared={Boolean(detail.shared || ui.createdShare)}
+      visibility={ui.visibility}
+      createdShare={ui.createdShare}
+      sharePending={actions.share.isPending}
+      shareError={actions.share.error}
+      revokePending={actions.revoke.isPending}
+      revokeError={actions.revoke.error}
+      confirmRevoke={ui.confirmRevoke}
+      onVisibilityChange={(visibility) => {
+        actions.share.reset()
+        dispatch({ type: 'setVisibility', visibility })
+      }}
+      onCreateShare={() => {
+        actions.share.reset()
+        dispatch({ type: 'startShare' })
+        actions.share.mutate({ artifactId: detail.id, visibility: ui.visibility, nonce: ui.shareNonce })
+      }}
+      onOpenRevokeConfirm={() => {
+        actions.revoke.reset()
+        dispatch({ type: 'setConfirmRevoke', open: true })
+      }}
+      onCloseRevokeConfirm={() => {
+        actions.revoke.reset()
+        dispatch({ type: 'setConfirmRevoke', open: false })
+      }}
+      onConfirmRevoke={() => actions.revoke.mutate({ artifactId: detail.id, nonce: ui.revokeNonce })}
+    />
+  )
+}
+
 function ArtifactDetailBody({
   s,
   detail,
@@ -327,35 +362,7 @@ function ArtifactDetailBody({
           downloadUrl={safeArtifactDownloadUrl(detail.id, selectedVersion)}
         />
       )}
-      <ArtifactShareSection
-        title={detail.title}
-        shared={Boolean(detail.shared || ui.createdShare)}
-        visibility={ui.visibility}
-        createdShare={ui.createdShare}
-        sharePending={actions.share.isPending}
-        shareError={actions.share.error}
-        revokePending={actions.revoke.isPending}
-        revokeError={actions.revoke.error}
-        confirmRevoke={ui.confirmRevoke}
-        onVisibilityChange={(visibility) => {
-          actions.share.reset()
-          dispatch({ type: 'setVisibility', visibility })
-        }}
-        onCreateShare={() => {
-          actions.share.reset()
-          dispatch({ type: 'startShare' })
-          actions.share.mutate({ artifactId: detail.id, visibility: ui.visibility, nonce: ui.shareNonce })
-        }}
-        onOpenRevokeConfirm={() => {
-          actions.revoke.reset()
-          dispatch({ type: 'setConfirmRevoke', open: true })
-        }}
-        onCloseRevokeConfirm={() => {
-          actions.revoke.reset()
-          dispatch({ type: 'setConfirmRevoke', open: false })
-        }}
-        onConfirmRevoke={() => actions.revoke.mutate({ artifactId: detail.id, nonce: ui.revokeNonce })}
-      />
+      <ArtifactShareBinding s={s} detail={detail} />
     </>
   )
 }

@@ -60,7 +60,7 @@ export function ViewerHeader({
       data-slot="work-area-viewer-header"
       className="work-area-viewer-header flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <div className="work-area-viewer-identity flex min-w-0 items-center gap-2.5">
         <span
           aria-hidden="true"
           data-preview-kind={previewKind}

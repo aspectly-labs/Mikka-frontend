@@ -522,6 +522,21 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
     expect(truncated).toContain('…')
     expect(truncated.endsWith('report.csv')).toBe(true)
 
+    // Never renders adjacent dot + ellipsis (4 consecutive dots) across dot-boundary filenames
+    for (const [input, max, expected] of [
+      ['ingest-design.md', 8, 'ing…n.md'],
+      ['ingest-design.spec.md', 20, 'ingest-des…n.spec.md'],
+      ['ingest-design.very-long-appendix-name', 24, 'ingest-design…ndix-name'],
+      ['a.b.c.d.e.f.g', 6, 'a…f.g'],
+      ['load-test-results.csv', 16, 'load-test…ts.csv'],
+    ] as const) {
+      const result = truncateMiddle(input, max)
+      expect(result).toBe(expected)
+      expect(result.length).toBeLessThanOrEqual(max)
+      expect(result).not.toMatch(/\.…|…\.|\.{4}|……/)
+    }
+    expect(truncateMiddle('ingest-design....md', 14)).not.toMatch(/\.…|…\.|\.{4}|……/)
+
     const onOpen = vi.fn()
     const chips = ArtifactChips({
       items: [
@@ -547,28 +562,30 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
   })
 
   it('renders editorial DocumentViewer subtitle, Finder file metadata, keyboard tree indices, and tab menu actions', () => {
-    const subtitle = formatArtifactVersionSubtitle(
-      {
-        versions: [
-          {
-            version: 2,
-            authorName: 'Codex',
-            authorColor: null,
-            authorShape: null,
-            authorHarness: 'codex',
-            createdAt: '2026-12-28T16:30:00.000Z',
-          },
-        ],
-      },
-      2,
-    )
+    const detailFixture = {
+      versions: [
+        {
+          version: 2,
+          authorName: 'Codex',
+          authorColor: null,
+          authorShape: null,
+          authorHarness: 'codex',
+          createdAt: '2026-12-28T16:30:00.000Z',
+        },
+      ],
+    }
+    const subtitle = formatArtifactVersionSubtitle(detailFixture, 2)
     expect(subtitle).toContain('v2')
     expect(subtitle).toContain('Codex')
+    const subtitleWithoutVersion = formatArtifactVersionSubtitle(detailFixture, 2, { includeVersion: false })
+    expect(subtitleWithoutVersion).not.toContain('v2')
+    expect(subtitleWithoutVersion).toContain('Codex')
 
     const docWithMeta = WorkAreaViewers.DocumentViewer({
       title: 'ingest-design.md',
       content: '# Heading',
       subtitle,
+      meta: 'MKA-88',
     })
     const docHeaderNodes: ElementNode[] = []
     walkElements(docWithMeta, (el) => {
@@ -583,6 +600,7 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
         (n) => n.props?.['data-slot'] === 'work-area-viewer-subtitle' && collectText(n).includes('v2'),
       ),
     ).toBe(true)
+    expect(docHeaderNodes.some((n) => collectText(n).includes('MKA-88'))).toBe(true)
 
     // Finder-style FileTreeView exposes WAI-ARIA role="group" and wires keyboard handlers
     const finderTree = WorkAreaViewers.FileTreeView({

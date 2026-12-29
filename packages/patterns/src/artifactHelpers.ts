@@ -128,9 +128,10 @@ export function formatArtifactVersionOption(
 export function formatArtifactVersionSubtitle(
   detail: Pick<ArtifactDetail, 'versions'>,
   selectedVersion: number,
+  options?: { includeVersion?: boolean },
 ): string {
   const active = detail.versions.find((v) => v.version === selectedVersion)
-  const parts = ['v' + selectedVersion]
+  const parts = options?.includeVersion === false ? [] : ['v' + selectedVersion]
   if (active) {
     parts.push(formatArtifactVersionAuthor(active))
     if (active.createdAt) parts.push(formatArtifactTimestamp(active.createdAt))

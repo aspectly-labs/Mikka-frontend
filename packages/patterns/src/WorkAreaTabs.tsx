@@ -193,24 +193,28 @@ function useWorkAreaStripOverflow(
   activeId: string,
   tabCount: number,
 ) {
-  const [hasMore, setHasMore] = useState(false)
-
-  useEffect(() => {
-    const strip = stripRef.current
-    const activeButton = refs.current.get(activeId)
-    if (!strip || !activeButton) return
-    const tabBox = (
-      activeButton.closest<HTMLElement>('[data-slot="work-area-tab"]') ?? activeButton
-    ).getBoundingClientRect()
-    const view = strip.getBoundingClientRect()
-    if (tabBox.left < view.left) strip.scrollLeft -= view.left - tabBox.left + 8
-    else if (tabBox.right > view.right - 16) strip.scrollLeft += tabBox.right - view.right + 24
-  }, [stripRef, refs, activeId, tabCount])
+  const [overflow, setOverflow] = useState({ start: false, end: false })
 
   useEffect(() => {
     const strip = stripRef.current
     if (!strip) return
-    const measure = () => setHasMore(strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1)
+    const measure = () => {
+      const offset = Math.abs(strip.scrollLeft)
+      const start = offset > 1
+      const end = strip.scrollWidth - strip.clientWidth - offset > 1
+      setOverflow((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
+    }
+    if (activeId !== INSPECTOR_TAB_ID) {
+      const activeButton = refs.current.get(activeId)
+      if (activeButton) {
+        const tabBox = (
+          activeButton.closest<HTMLElement>('[data-slot="work-area-tab"]') ?? activeButton
+        ).getBoundingClientRect()
+        const view = strip.getBoundingClientRect()
+        if (tabBox.left < view.left + 20) strip.scrollLeft -= view.left + 20 - tabBox.left + 4
+        else if (tabBox.right > view.right - 20) strip.scrollLeft += tabBox.right - view.right + 24
+      }
+    }
     measure()
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
     observer?.observe(strip)
@@ -219,9 +223,9 @@ function useWorkAreaStripOverflow(
       observer?.disconnect()
       strip.removeEventListener('scroll', measure)
     }
-  }, [stripRef, tabCount])
+  }, [stripRef, refs, activeId, tabCount])
 
-  return hasMore
+  return overflow
 }
 
 function WorkAreaTabItem({
@@ -270,7 +274,7 @@ function WorkAreaTabItem({
           onClick={() => onSelect(tab.id)}
         >
           <Symbol aria-hidden="true" />
-          <span className="work-area-tab-label truncate">{tab.title}</span>
+          <span className="work-area-tab-label truncate">{truncateMiddle(tab.title, 16)}</span>
         </Button>
         <Icon label={t('Close {{name}}', { ns: 'shell', name: tab.title })} action={() => onClose(tab.id)}>
           <X aria-hidden="true" />
@@ -294,7 +298,7 @@ export function WorkAreaTabs({
   const refs = useRef(new Map<string, HTMLButtonElement>())
   const allIds = [INSPECTOR_TAB_ID, ...tabs.map((tab) => tab.id)]
   const rootLabel = inspectorLabel ?? t('Inspector')
-  const hasMore = useWorkAreaStripOverflow(stripRef, refs, activeId, tabs.length)
+  const overflow = useWorkAreaStripOverflow(stripRef, refs, activeId, tabs.length)
   const stripMenuItems = buildWorkAreaStripMenu(activeId, tabs, t, onClose, onCloseOthers, onCloseAll)
 
   const focusTab = (id: string) => {
@@ -335,30 +339,34 @@ export function WorkAreaTabs({
       className="work-area-tabs flex items-center gap-1 rounded-lg border bg-muted/75 px-1.5 py-1.5"
     >
       <div
+        data-slot="work-area-tab"
+        data-tab-kind="inspector"
+        data-active={activeId === INSPECTOR_TAB_ID || undefined}
+        className="work-area-tab shrink-0"
+      >
+        <Button
+          ref={(node) => {
+            if (node) refs.current.set(INSPECTOR_TAB_ID, node)
+            else refs.current.delete(INSPECTOR_TAB_ID)
+          }}
+          aria-current={activeId === INSPECTOR_TAB_ID ? 'page' : undefined}
+          onKeyDown={(event) => handleKeyDown(event, 0, INSPECTOR_TAB_ID)}
+          onClick={() => onSelect(INSPECTOR_TAB_ID)}
+        >
+          <PanelRight aria-hidden="true" />
+          <span className="truncate">{rootLabel}</span>
+        </Button>
+      </div>
+      {tabs.length > 0 && (
+        <span aria-hidden="true" data-slot="work-area-tab-divider" className="h-4 w-px shrink-0 bg-border" />
+      )}
+      <div
         ref={stripRef}
         data-slot="work-area-tab-strip"
-        data-more={hasMore || undefined}
+        data-more-start={overflow.start || undefined}
+        data-more-end={overflow.end || undefined}
         className="work-area-tab-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
       >
-        <div
-          data-slot="work-area-tab"
-          data-tab-kind="inspector"
-          data-active={activeId === INSPECTOR_TAB_ID || undefined}
-          className="work-area-tab shrink-0"
-        >
-          <Button
-            ref={(node) => {
-              if (node) refs.current.set(INSPECTOR_TAB_ID, node)
-              else refs.current.delete(INSPECTOR_TAB_ID)
-            }}
-            aria-current={activeId === INSPECTOR_TAB_ID ? 'page' : undefined}
-            onKeyDown={(event) => handleKeyDown(event, 0, INSPECTOR_TAB_ID)}
-            onClick={() => onSelect(INSPECTOR_TAB_ID)}
-          >
-            <PanelRight aria-hidden="true" />
-            <span className="truncate">{rootLabel}</span>
-          </Button>
-        </div>
         {tabs.map((tab, idx) => (
           <WorkAreaTabItem
             key={tab.id}

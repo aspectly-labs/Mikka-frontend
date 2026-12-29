@@ -323,9 +323,17 @@ export function extractCodeFromDiffFile(file: ParsedDiffFile): string | null {
 
 export function truncateMiddle(label: string, max = 30): string {
   if (label.length <= max || max < 6) return label
-  const tail = Math.min(12, Math.floor(max / 2.5))
-  const head = Math.max(1, max - tail - 1)
-  return label.slice(0, head).trimEnd() + '…' + label.slice(-tail)
+  let tailLen = Math.min(12, Math.floor(max / 2.5))
+  let headLen = Math.max(1, max - tailLen - 1)
+  if (label[label.length - tailLen] === '.' && headLen > 1) {
+    tailLen += 1
+    headLen -= 1
+  }
+  const head = label.slice(0, headLen).replace(/[\s.…]+$/, '')
+  const tail = label.slice(-tailLen).replace(/^[\s.…]+/, '')
+  if (!head) return '…' + tail
+  if (!tail) return head + '…'
+  return head + '…' + tail
 }
 
 export function resolveFileTreeFocusIndex(count: number, currentIndex: number, key: string): number | null {

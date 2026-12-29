@@ -421,16 +421,19 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   await expect(panel.locator('[data-slot="work-area-code-lang"]')).toHaveText('tsx')
   await assertAccessibleAndNoOverflow(page)
 
-  // Return to Inspector via tab button, check kind badges (Markdown vs CSV), open ingest-design.md -> single "Open in drawer" button
+  // Return to Inspector via tab button, check kind badges (Markdown vs CSV), open ingest-design.md -> single unified header & single "Open in drawer" button
   await workAreaTabs.getByRole('button', { name: '检查器', exact: true }).click()
   const artifactButtons = panel.locator('[data-slot="thread-artifacts-list"] button')
   await expect(artifactButtons.first().locator('[data-slot="artifact-kind-badge"]')).toHaveText('Markdown')
   await expect(artifactButtons.nth(1).locator('[data-slot="artifact-kind-badge"]')).toHaveText('CSV')
   await artifactButtons.first().click()
   await expect(panel.locator('[data-slot="work-area-document-viewer"]')).toBeVisible()
-  await expect(panel.locator('[data-slot="artifact-meta"] [data-slot="artifact-kind-badge"]')).toHaveText(
-    'Markdown',
-  )
+  await expect(panel.locator('[data-slot="artifact-meta"]')).toHaveCount(0)
+  const docHeader = panel.locator('[data-slot="work-area-viewer-header"]')
+  await expect(docHeader.locator('[data-slot="artifact-kind-badge"]')).toHaveCount(1)
+  await expect(docHeader.locator('[data-slot="artifact-kind-badge"]')).toHaveText('Markdown')
+  await expect(docHeader).toContainText('MKA-88')
+  await expect(docHeader.locator('[data-slot="work-area-viewer-subtitle"]')).not.toContainText('v2')
   await expect(panel.getByRole('button', { name: '在抽屉中打开', exact: true })).toHaveCount(1)
 
   // Open in drawer opens modal; Escape closes modal WITHOUT leaving WorkArea tab
@@ -449,24 +452,88 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   await panel.locator('[data-slot="thread-artifacts-list"] button').first().click()
   await expect(workAreaTabs.locator('[data-slot="work-area-tab"]')).toHaveCount(3)
 
-  // Open load-test.csv -> CSV badge (not Markdown), CsvTableViewer with filter, Escape-inside-input guard, horizontal scroll cue, and numeric sorting
+  // Open load-test.csv -> single deduplicated CSV/v1 header, pinned Inspector tab, symmetric tab overflow masks, CSV scroll fade cue, filter/sort
   await workAreaTabs.getByRole('button', { name: '检查器', exact: true }).click()
   await panel.locator('[data-slot="thread-artifacts-list"] button').nth(1).click()
   await expect(workAreaTabs.locator('[data-slot="work-area-tab"]')).toHaveCount(4)
-  await expect(panel.locator('[data-slot="artifact-meta"] [data-slot="artifact-kind-badge"]')).toHaveText(
-    'CSV',
-  )
+
+  // Pinned Inspector tab sits outside scrolling tab strip behind hairline divider and never clips
+  const tabStrip = workAreaTabs.locator('[data-slot="work-area-tab-strip"]')
+  await expect(tabStrip.locator('[data-tab-kind="inspector"]')).toHaveCount(0)
+  await expect(workAreaTabs.locator('[data-slot="work-area-tab-divider"]')).toBeVisible()
+  const inspectorTab = workAreaTabs.locator('[data-tab-kind="inspector"]')
+  await expect(inspectorTab).toBeVisible()
+  const tabMetrics = await workAreaTabs.evaluate((nav) => {
+    const navRect = nav.getBoundingClientRect()
+    const inspRect = nav.querySelector('[data-tab-kind="inspector"]')!.getBoundingClientRect()
+    const strip = nav.querySelector<HTMLElement>('[data-slot="work-area-tab-strip"]')!
+    const labels = Array.from(nav.querySelectorAll('.work-area-tab-label')).map((el) => el.textContent ?? '')
+    return {
+      inspLeftInside: inspRect.left >= navRect.left,
+      inspWidth: inspRect.width,
+      stripOverflows: strip.scrollWidth > strip.clientWidth,
+      stripScrollLeft: strip.scrollLeft,
+      labels,
+    }
+  })
+  expect(tabMetrics.inspLeftInside).toBe(true)
+  expect(tabMetrics.inspWidth).toBeGreaterThan(50)
+  expect(tabMetrics.labels.every((label) => !/\.…|…\.|\.{4}|……/.test(label))).toBe(true)
+  if (tabMetrics.stripOverflows) {
+    await expect
+      .poll(() =>
+        tabStrip.evaluate((el) => ({
+          moreStart: el.hasAttribute('data-more-start'),
+          moreEnd: el.hasAttribute('data-more-end'),
+        })),
+      )
+      .toEqual({ moreStart: true, moreEnd: false })
+    await tabStrip.evaluate((el) => {
+      el.scrollLeft = 0
+    })
+    await expect
+      .poll(() =>
+        tabStrip.evaluate((el) => ({
+          moreStart: el.hasAttribute('data-more-start'),
+          moreEnd: el.hasAttribute('data-more-end'),
+        })),
+      )
+      .toEqual({ moreStart: false, moreEnd: true })
+  }
+
+  // Verify single deduplicated CSV/v1 ViewerHeader (no stacked ArtifactMetaBar)
+  await expect(panel.locator('[data-slot="artifact-meta"]')).toHaveCount(0)
+  await expect(panel.locator('[data-slot="artifact-kind-badge"]')).toHaveCount(1)
+  await expect(
+    panel.locator('[data-slot="work-area-viewer-header"] [data-slot="artifact-kind-badge"]'),
+  ).toHaveText('CSV')
+  const csvHeaderText = await panel.locator('[data-slot="work-area-viewer-header"]').innerText()
+  expect(csvHeaderText).toContain('MKA-88')
+  expect(csvHeaderText.match(/\bv1\b/g)).toHaveLength(1)
+  expect(csvHeaderText.match(/\bCSV\b/g)).toHaveLength(1)
+
   const csvViewer = panel.locator('[data-slot="work-area-csv-viewer"]')
   await expect(csvViewer).toBeVisible()
   await expect(csvViewer.locator('tbody tr')).toHaveCount(3)
 
-  // Verify CSV table overflows horizontally inside the WorkArea pane and displays right-edge scroll shadow cue
+  // Verify CSV table overflows horizontally inside the WorkArea pane and displays right-edge fade + scroll shadow cues
+  const tableShell = csvViewer.locator('[data-slot="work-area-table-shell"]')
   const tableWrap = csvViewer.locator('[data-slot="work-area-table-wrap"]')
   const dims = await tableWrap.evaluate((el) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,
   }))
   expect(dims.scrollWidth).toBeGreaterThan(dims.clientWidth)
+  await expect(tableShell).toHaveAttribute('data-more-end', 'true')
+  await expect(tableShell).not.toHaveAttribute('data-more-start')
+  await expect
+    .poll(() =>
+      tableShell.evaluate((el) => ({
+        beforeOpacity: Number.parseFloat(getComputedStyle(el, '::before').opacity),
+        afterOpacity: Number.parseFloat(getComputedStyle(el, '::after').opacity),
+      })),
+    )
+    .toEqual({ beforeOpacity: 0, afterOpacity: 1 })
   await expect
     .poll(() =>
       tableWrap.evaluate((el) => ({
@@ -476,10 +543,20 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
     )
     .toEqual({ beforeOpacity: 0, afterOpacity: 1 })
 
-  // Scrolling to right end flips scroll-shadow cue from right edge to left edge
+  // Scrolling to right end flips scroll fade & shadow cues from right edge to left edge
   await tableWrap.evaluate((el) => {
     el.scrollLeft = el.scrollWidth
   })
+  await expect(tableShell).toHaveAttribute('data-more-start', 'true')
+  await expect(tableShell).not.toHaveAttribute('data-more-end')
+  await expect
+    .poll(() =>
+      tableShell.evaluate((el) => ({
+        beforeOpacity: Number.parseFloat(getComputedStyle(el, '::before').opacity),
+        afterOpacity: Number.parseFloat(getComputedStyle(el, '::after').opacity),
+      })),
+    )
+    .toEqual({ beforeOpacity: 1, afterOpacity: 0 })
   await expect
     .poll(() =>
       tableWrap.evaluate((el) => ({
@@ -518,7 +595,14 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   await expect(workAreaTabs).toHaveCount(0)
   await expect(panel.locator('[data-slot="thread-files-list"]')).toBeVisible()
 
+  // Bot chat view right-rail Environment card renders human-readable owner/repo (no raw v2/github/ leak)
+  await page.goto('/?view=home')
+  await expect(panel).toContainText('WorkArea Env')
+  await expect(panel).toContainText('aspectly-labs/Mikka-frontend')
+  await expect(panel).not.toContainText('v2/github/')
+
   // Mobile 390x844 overflow & WCAG check on CSV WorkArea tab
+  await page.goto('/?view=thread%3A' + THREAD_ID)
   await page.setViewportSize({ width: 390, height: 844 })
   await page
     .getByRole('navigation', { name: '线程标签' })

@@ -5,6 +5,7 @@ import type { Bot, Chat, Detail, Environment } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
+import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import { ArtifactSummaryList, type ArtifactListRow } from './InspectorFilesTab'
 import { pages } from './commandRegistryBuilders'
 import { ThreadInspectorTabs } from './ThreadInspectorTabs'
@@ -146,7 +147,7 @@ function BotSummarySection({
             <p className="font-medium wrap-anywhere">{env.name}</p>
             {env.repositoryKeys.map((repo) => (
               <p key={repo} className="text-xs text-muted-foreground break-all">
-                {repo}
+                {formatRepositoryLabel(repo)}
               </p>
             ))}
           </div>
