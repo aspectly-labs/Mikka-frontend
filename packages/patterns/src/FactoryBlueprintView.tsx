@@ -1,17 +1,20 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { api, type FactoryBlueprint } from '@mikka/client'
+import { api, type BlueprintStageRun, type FactoryBlueprint, type FactoryWorker } from '@mikka/client'
 import { Button, Picker, SegmentedControl } from '@mikka/ui'
 import { Check, ChevronDown, Code2, Copy, PanelRightOpen, Workflow } from 'lucide-react'
 import { BlueprintCanvas } from './BlueprintCanvas'
 import { BlueprintInspector } from './BlueprintInspector'
-import { collectBlueprintLayout, type BlueprintSelection } from './BlueprintLayout'
+import { collectBlueprintLayout, type BlueprintLayout, type BlueprintSelection } from './BlueprintLayout'
 import { blueprintStageName } from './blueprintMeta'
 import { Notice, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
 
 export { collectBlueprintLayout, type BlueprintLayout, type BlueprintTopNode } from './BlueprintLayout'
+
+const NARROW_QUERY = '(max-width: 767px)'
+const isNarrowViewport = () => typeof matchMedia === 'function' && matchMedia(NARROW_QUERY).matches
 
 function BlueprintDefinition({ blueprint }: { blueprint: FactoryBlueprint }) {
   const { t } = useTranslation('factory')
@@ -211,6 +214,78 @@ function BlueprintStatusPane({
   )
 }
 
+function BlueprintInspectorSlot({
+  open,
+  narrow,
+  layout,
+  selection,
+  stageNames,
+  recentRuns,
+  workers,
+  workersError,
+  onRetryWorkers,
+  onCollapse,
+  onSelect,
+  onOpenThread,
+  onOpenWorkers,
+}: {
+  open: boolean
+  narrow: boolean
+  layout: BlueprintLayout
+  selection: BlueprintSelection
+  stageNames: ReadonlyMap<string, string>
+  recentRuns: BlueprintStageRun[]
+  workers: FactoryWorker[]
+  workersError?: unknown
+  onRetryWorkers: () => void
+  onCollapse: () => void
+  onSelect: (next: BlueprintSelection) => void
+  onOpenThread: OpenView
+  onOpenWorkers: () => void
+}) {
+  if (!open) return null
+  const panel = (
+    <BlueprintInspector
+      layout={layout}
+      selection={selection}
+      stageNames={stageNames}
+      recentRuns={recentRuns}
+      workers={workers}
+      workersError={workersError}
+      onRetryWorkers={onRetryWorkers}
+      onCollapse={onCollapse}
+      onSelect={onSelect}
+      onOpenThread={onOpenThread}
+      onOpenWorkers={onOpenWorkers}
+    />
+  )
+  return narrow ? (
+    <div
+      data-slot="blueprint-inspector-overlay"
+      className="absolute inset-0 z-40 flex flex-col bg-muted/50 p-3"
+    >
+      {panel}
+    </div>
+  ) : (
+    <div className="flex min-h-0 w-full max-w-84 shrink-0 flex-col p-3">{panel}</div>
+  )
+}
+
+function useNarrowBlueprint(setInspectorOpen: (open: boolean) => void) {
+  const [narrow, setNarrow] = useState(isNarrowViewport)
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return
+    const media = matchMedia(NARROW_QUERY)
+    const update = () => {
+      setNarrow(media.matches)
+      if (media.matches) setInspectorOpen(false)
+    }
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [setInspectorOpen])
+  return narrow
+}
+
 export default function FactoryBlueprintView({
   scope,
   workspaceId,
@@ -222,7 +297,8 @@ export default function FactoryBlueprintView({
   const [selectedBlueprintId, setSelectedBlueprintId] = useState<string | null>(null)
   const [selection, setSelection] = useState<BlueprintSelection>({ kind: 'overview' })
   const [fitRequest, setFitRequest] = useState(0)
-  const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [inspectorOpen, setInspectorOpen] = useState(() => !isNarrowViewport())
+  const narrow = useNarrowBlueprint(setInspectorOpen)
 
   const handleInspectorSelect = (next: BlueprintSelection) => {
     setSelection(next)
@@ -282,7 +358,7 @@ export default function FactoryBlueprintView({
         />
       ) : (
         <>
-          <div className="flex min-h-0 flex-1 overflow-hidden bg-muted/50">
+          <div className="relative flex min-h-0 flex-1 overflow-hidden bg-muted/50">
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               {mode === 'diagram' ? (
                 <BlueprintCanvas
@@ -305,23 +381,21 @@ export default function FactoryBlueprintView({
                 </div>
               )}
             </div>
-            {inspectorOpen && (
-              <div className="flex min-h-0 w-full max-w-84 shrink-0 flex-col p-3">
-                <BlueprintInspector
-                  layout={layout}
-                  selection={selection}
-                  stageNames={stageNames}
-                  recentRuns={data?.recentRuns ?? []}
-                  workers={workers}
-                  workersError={workersQuery.error}
-                  onRetryWorkers={workersQuery.refetch}
-                  onCollapse={() => setInspectorOpen(false)}
-                  onSelect={handleInspectorSelect}
-                  onOpenThread={open}
-                  onOpenWorkers={openWorkers}
-                />
-              </div>
-            )}
+            <BlueprintInspectorSlot
+              open={inspectorOpen}
+              narrow={narrow}
+              layout={layout}
+              selection={selection}
+              stageNames={stageNames}
+              recentRuns={data?.recentRuns ?? []}
+              workers={workers}
+              workersError={workersQuery.error}
+              onRetryWorkers={workersQuery.refetch}
+              onCollapse={() => setInspectorOpen(false)}
+              onSelect={handleInspectorSelect}
+              onOpenThread={open}
+              onOpenWorkers={openWorkers}
+            />
           </div>
           {mode === 'definition' && (
             <HumanReviewBar count={reviewCount} onOpenInbox={() => void open('inbox')} />

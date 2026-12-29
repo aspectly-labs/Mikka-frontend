@@ -780,6 +780,23 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     })
     expect(notice?.props?.error).toBe(err)
     expect(notice?.props?.retry).toBe(refetch)
+
+    // Narrow viewport (<= 767px) renders open Inspector as full-width overlay instead of crushing canvas
+    stateOverrides.length = 0
+    stateSlots.length = 0
+    queryResults.set('factoryBlueprints', { data: SAMPLE_BLUEPRINTS })
+    stateOverrides.push('diagram', null, { kind: 'overview' }, 0, true, true)
+    const narrowTree = FactoryBlueprintView({
+      scope: 's1',
+      workspaceId: WORKSPACE_ID,
+      open: vi.fn(async () => {}),
+      openWorkers: vi.fn(),
+    })
+    let overlayFound = false
+    walk(narrowTree, (el) => {
+      if (el.props?.['data-slot'] === 'blueprint-inspector-overlay') overlayFound = true
+    })
+    expect(overlayFound).toBe(true)
   })
 
   it('opens thread or tasks from BlueprintInspector Threads tab, renders empty Threads copy, and translates cleanly in zh-CN', async () => {

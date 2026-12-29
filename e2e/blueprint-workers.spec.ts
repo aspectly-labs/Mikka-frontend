@@ -601,8 +601,24 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   const def = view.locator('[data-slot="blueprint-definition"]')
   await expect(def).toContainText('core.yaml')
   await expect(def).toContainText('specVersion: 0.2.0')
-
   await assertCleanA11y(page)
+
+  // Narrow mobile viewport (390x844): inspector collapses so canvas stays full-width, and opens as overlay
+  await view.getByRole('radio', { name: 'Diagram' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(inspectorCard).toHaveCount(0)
+  const narrowCanvasBox = await flow.boundingBox()
+  expect(narrowCanvasBox).not.toBeNull()
+  expect(narrowCanvasBox!.width).toBeGreaterThanOrEqual(320)
+  await flow.getByRole('button', { name: 'Show details' }).click()
+  const overlay = view.locator('[data-slot="blueprint-inspector-overlay"]')
+  await expect(overlay).toBeVisible()
+  await overlay.getByRole('button', { name: 'Hide details' }).click()
+  await expect(overlay).toHaveCount(0)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+  ).toBe(true)
+
   expect(consoleErrors).toEqual([])
   expect(pageErrors).toEqual([])
 })
@@ -610,6 +626,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
 test('Unified Workers Settings renders 3-column Worker cards grid with search, colored badges, builtin read-only, skills-preserving PATCH, zero-CJK ConfirmActionModal, and Stripe headers', async ({
   page,
 }) => {
+  test.slow()
   const { workerRequests, consoleErrors, pageErrors } = await setupWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=settings&section=workers')
@@ -650,12 +667,13 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   await expect(builtin).toContainText('Isolated for independent review')
   await expect(builtin.getByRole('button', { name: 'Save' })).toHaveCount(0)
 
-  // Edit existing custom worker (PATCH) retains attached skills
+  // Edit existing custom worker (PATCH) retains attached skills and passes a11y while card is selected
   await panel.getByRole('button', { name: 'Configure Docs Helper' }).click()
   await expect(panel.getByRole('button', { name: 'Collapse Docs Helper' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
+  await assertCleanA11y(page)
   const editor = panel.locator('[data-slot="worker-editor"]')
   await expect(editor.locator('[data-slot="worker-routing-readonly"]')).toContainText('Context mode')
   await expect(editor.locator('[data-slot="worker-routing-readonly"]')).toContainText(
