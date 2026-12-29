@@ -9,6 +9,8 @@ export const factory = {
   Replied: '已回复',
   Merged: '已合并',
   Accepted: '已验收',
+  Rejected: '已拒绝',
+  Delegated: '已委派',
   'Automated review passed': '自动审阅已通过',
   'Automated review requested changes': '自动审阅建议修改',
   'Automated review needs your input': '自动审阅需要你判断',

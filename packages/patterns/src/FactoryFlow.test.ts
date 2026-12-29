@@ -807,7 +807,11 @@ describe('Inbox attention classification helpers', () => {
     expect(formatRelativeInboxTime('2026-12-28T11:56:00Z', 'zh-CN', base)).toBe('4分钟前')
     expect(inboxItemKey({ id: 't1', type: 'task' })).toBe('task:t1')
     expect(
-      inboxItemKey({ id: 't1', type: 'task', completion: { id: 'r1', at: '2026-12-28T12:00:00Z' } }),
+      inboxItemKey({
+        id: 't1',
+        type: 'task',
+        completion: { id: 'r1', at: '2026-12-28T12:00:00Z', action: 'dismissed', runId: null },
+      }),
     ).toBe('r1')
     expect(
       resolveInboxPrimaryAction(

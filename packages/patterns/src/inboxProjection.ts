@@ -168,10 +168,31 @@ export function parseCsvPreview(text: string, delimiter = ',', maxRows = 40): st
   return rows
 }
 
+const RECEIPT_LABELS = {
+  answered: 'Answered',
+  approved: 'Approved',
+  merged: 'Merged',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
+  dismissed: 'Marked done',
+} as const satisfies Record<NonNullable<InboxItem['completion']>['action'], string>
+
+export function inboxCompletionLabel(item: Pick<InboxItem, 'type' | 'completion'>) {
+  const action = item.completion?.action
+  const label =
+    action === 'accepted' && item.type === 'suggestion'
+      ? 'Delegated'
+      : action
+        ? RECEIPT_LABELS[action]
+        : 'Done'
+  return i18n.t(label, { ns: 'factory' })
+}
+
 export function resolveInboxAttentionKind(
-  item: Pick<InboxItem, 'attentionKind' | 'needsYouKind' | 'factoryStage' | 'reason'>,
+  item: Pick<InboxItem, 'attentionKind' | 'needsYouKind' | 'factoryStage' | 'reason' | 'completion'>,
 ): InboxAttentionKind | null {
-  if (item.attentionKind) return item.attentionKind
+  if (item.completion) return item.completion.action === 'answered' ? 'answered_question' : null
+  if (item.attentionKind !== undefined) return item.attentionKind
   if (item.needsYouKind) return item.needsYouKind
   if (item.reason === 'needsReply' || item.reason === 'confirm') return 'question'
   if (item.reason === 'review') return item.factoryStage === 'spec' ? 'spec_review' : 'pr_review'

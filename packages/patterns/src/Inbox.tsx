@@ -25,7 +25,7 @@ function InboxThreadPanelSlot({
 }) {
   const { t } = useTranslation(['factory', 'shell'])
   const { selectedItem, activeKey } = c.data
-  const { flowQuery, threadQuery, decidedQuestions } = c.context
+  const { flowQuery, threadQuery } = c.context
   if (!c.compactPanel && c.panelOpen) {
     return (
       <InboxThreadPanel
@@ -37,7 +37,6 @@ function InboxThreadPanelSlot({
         threadError={threadQuery.error}
         retryThread={() => void threadQuery.refetch()}
         flowData={flowQuery.error ? null : flowQuery.data}
-        decidedQuestions={decidedQuestions}
         inline
         onClosePanel={c.closePanel}
         onOpenThread={(item) => c.mutations.act(item, 'open')}
@@ -61,7 +60,6 @@ function InboxThreadPanelSlot({
         threadError={threadQuery.error}
         retryThread={() => void threadQuery.refetch()}
         flowData={flowQuery.error ? null : flowQuery.data}
-        decidedQuestions={decidedQuestions}
         onOpenThread={(item) => {
           c.closePanel()
           c.mutations.act(item, 'open')
@@ -74,7 +72,7 @@ function InboxThreadPanelSlot({
 function InboxMasterDetail({ scope, workspace, account, open }: Omit<Props, 'suggestions'>) {
   const c = useInboxController(scope, workspace, open)
   const { list, items, selectedItem, activeKey, openCount } = c.data
-  const { flowQuery, threadQuery, questionsQuery, activeQuestion, latestAnsweredQuestion } = c.context
+  const { flowQuery, threadQuery, questionsQuery, activeQuestion } = c.context
   const { thread, update, approvePlan, act, submitApprovePlan, onQuestionAnswered, onThreadReplied } =
     c.mutations
   const approveRetry = resolveApproveRetry(
@@ -133,7 +131,6 @@ function InboxMasterDetail({ scope, workspace, account, open }: Omit<Props, 'sug
           threadError={panelVisible ? null : threadQuery.error}
           retryThread={() => void threadQuery.refetch()}
           activeQuestion={activeQuestion}
-          latestAnsweredQuestion={latestAnsweredQuestion}
           questionsLoading={questionsQuery.isPending}
           questionsError={questionsQuery.error}
           retryQuestions={() => void questionsQuery.refetch()}

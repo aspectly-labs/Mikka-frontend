@@ -5,7 +5,6 @@ import { Button } from '@mikka/ui'
 import { ArrowLeft, PanelRight } from 'lucide-react'
 import { Notice, type OpenView } from './controls'
 import {
-  factoryCompletionLabel,
   factoryStageLabel,
   projectWarpFactory,
   resolveInboxAttentionKind,
@@ -42,9 +41,7 @@ function deriveDecisionPresentation(
   flowData: FactoryFlowData | null | undefined,
   threadData: Detail | null | undefined,
   activeQuestion: FactoryPendingQuestion | null,
-  latestAnsweredQuestion: FactoryPendingQuestion | null,
   fallbackTitle: string,
-  doneFallback: string,
 ) {
   const kind = resolveInboxAttentionKind(item)
   const flow = projectWarpFactory(flowData ?? null)
@@ -78,15 +75,7 @@ function deriveDecisionPresentation(
   const showQuestionHeading = Boolean(isFactoryQuestion && activeQuestion?.question?.trim())
   const heading = showQuestionHeading ? activeQuestion!.question.trim() : item.title || fallbackTitle
   const metaLabel = showQuestionHeading ? item.title || item.source : item.source
-  const context = resolveContextText(
-    heading,
-    isFactoryQuestion ? activeQuestion : latestAnsweredQuestion,
-    threadData,
-  )
-  const chosenLabel =
-    latestAnsweredQuestion?.recordedAnswer?.trim() ||
-    (flow.completion ? factoryCompletionLabel(flow.completion) : null) ||
-    doneFallback
+  const context = resolveContextText(heading, isFactoryQuestion ? activeQuestion : null, threadData)
   return {
     kind,
     flow,
@@ -98,7 +87,6 @@ function deriveDecisionPresentation(
     heading,
     metaLabel,
     context,
-    chosenLabel,
   }
 }
 
@@ -124,7 +112,6 @@ type DetailProps = {
   threadError: unknown
   retryThread: () => void
   activeQuestion: FactoryPendingQuestion | null
-  latestAnsweredQuestion: FactoryPendingQuestion | null
   questionsLoading: boolean
   questionsError: unknown
   retryQuestions: () => void
@@ -228,9 +215,7 @@ function InboxItemDecisionBody(
     p.flowData,
     p.threadData,
     p.activeQuestion,
-    p.latestAnsweredQuestion,
     t('Untitled thread'),
-    t('Done', { ns: 'factory' }),
   )
   const reviewVerdict = view.flow.reviewVerdict
     ? t(reviewVerdictLabels[view.flow.reviewVerdict], { ns: 'factory' })
@@ -259,16 +244,7 @@ function InboxItemDecisionBody(
         metaLabel={view.metaLabel}
       />
       {tab === 'done' ? (
-        <InboxDoneView
-          item={item}
-          context={view.context}
-          chosenLabel={view.chosenLabel}
-          stageLabel={view.stageLabel}
-          reviewVerdict={reviewVerdict}
-          pullUrl={view.flow.pullUrl}
-          busy={busy}
-          onAction={onAction}
-        />
+        <InboxDoneView item={item} busy={busy} onAction={onAction} />
       ) : inPlaceSent ? (
         <InboxSentView title={inPlaceSent.title} detail={inPlaceSent.detail} />
       ) : (
@@ -382,7 +358,6 @@ export function InboxDetailPane(p: DetailProps) {
         threadError={p.threadError}
         retryThread={p.retryThread}
         activeQuestion={p.activeQuestion}
-        latestAnsweredQuestion={p.latestAnsweredQuestion}
         questionsLoading={p.questionsLoading}
         questionsError={p.questionsError}
         retryQuestions={p.retryQuestions}

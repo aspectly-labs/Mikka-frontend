@@ -6,7 +6,6 @@ import {
   type ArtifactListItem,
   type Detail,
   type FactoryFlowData,
-  type FactoryPendingQuestion,
   type FactoryPublicStage,
   type InboxItem,
 } from '@mikka/client'
@@ -16,7 +15,6 @@ import { Notice } from './controls'
 import {
   factoryCompletionLabel,
   factoryStageLabel,
-  formatLongRelativeInboxTime,
   formatShortInboxDate,
   middleTruncate,
   projectWarpFactory,
@@ -210,36 +208,6 @@ function ThreadArtifactsSection({
   )
 }
 
-function ThreadDecidedSection({ questions }: { questions: FactoryPendingQuestion[] }) {
-  const { t, i18n } = useTranslation('factory')
-  if (!questions.length) return null
-  return (
-    <section className="inbox-task-section" aria-label={t('Decided')}>
-      <h3 className="inbox-task-label">{t('Decided')}</h3>
-      <ul data-slot="inbox-decided-list" className="inbox-decided-card">
-        {questions.slice(0, 3).map((q) => (
-          <li key={q.questionId} className="inbox-decided-item">
-            <Check aria-hidden="true" />
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <span
-                className="block truncate text-xs font-medium text-foreground"
-                dir="auto"
-                title={q.question}
-              >
-                {q.question}
-              </span>
-              <span className="block truncate text-xs text-muted-foreground" dir="auto">
-                {(q.recordedAnswer?.trim() || t('Answered')) +
-                  (q.createdAt ? ' · ' + formatLongRelativeInboxTime(q.createdAt, i18n.language) : '')}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 function ThreadSummaryTab(p: {
   item: InboxItem
   tab: 'open' | 'done'
@@ -250,7 +218,6 @@ function ThreadSummaryTab(p: {
   artifacts: ArtifactListItem[]
   artifactsError: unknown
   retryArtifacts: () => void
-  decidedQuestions: FactoryPendingQuestion[]
   onOpenArtifact: (art: ArtifactListItem) => void
   onOpenThread: (item: InboxItem) => void
 }) {
@@ -293,8 +260,7 @@ function ThreadSummaryTab(p: {
         onRetry={p.retryArtifacts}
         onOpenArtifact={p.onOpenArtifact}
       />
-      <ThreadDecidedSection questions={p.decidedQuestions} />
-      {(p.item.threadId || p.item.runId) && (
+      {p.item.actions.includes('open') && (p.item.threadId || p.item.runId) && (
         <div className="inbox-open-thread border-t pt-3">
           <Button variant="ghost" onClick={() => p.onOpenThread(p.item)}>
             <ExternalLink aria-hidden="true" />
@@ -314,7 +280,6 @@ export function InboxThreadPanel(p: {
   threadError: unknown
   retryThread: () => void
   flowData: FactoryFlowData | null | undefined
-  decidedQuestions: FactoryPendingQuestion[]
   inline?: boolean
   onClosePanel?: () => void
   onOpenThread: (item: InboxItem) => void
@@ -323,7 +288,9 @@ export function InboxThreadPanel(p: {
   const [openTabs, setOpenTabs] = useState<ArtifactListItem[]>([])
   const [activeTabId, setActiveTabId] = useState<string>('thread')
 
-  const runId = p.item?.runId ?? p.threadData?.thread.latestRunId ?? null
+  const runId = p.item?.completion
+    ? p.item.completion.runId
+    : (p.item?.runId ?? p.threadData?.thread.latestRunId ?? null)
   const artifactsQuery = useQuery({
     queryKey: [p.scope, 'runArtifacts', runId],
     queryFn: ({ signal }) => api.listRunArtifacts(runId!, signal),
@@ -370,7 +337,6 @@ export function InboxThreadPanel(p: {
             artifacts={artifactsQuery.data ?? []}
             artifactsError={artifactsQuery.error}
             retryArtifacts={() => void artifactsQuery.refetch()}
-            decidedQuestions={p.decidedQuestions}
             onOpenArtifact={(art) => {
               setOpenTabs((prev) => (prev.some((entry) => entry.id === art.id) ? prev : [...prev, art]))
               setActiveTabId(art.id)

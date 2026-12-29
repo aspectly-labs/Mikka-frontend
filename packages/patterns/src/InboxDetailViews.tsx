@@ -19,6 +19,7 @@ import {
   formatInboxTime,
   formatLongRelativeInboxTime,
   inboxBlockReasonLabel,
+  inboxCompletionLabel,
   type InboxAttentionKind,
 } from './FactoryProjection'
 import { InboxSecondaryControls } from './InboxActions'
@@ -72,7 +73,7 @@ export function InboxDetailHeader({
     <header>
       <p className="inbox-meta">
         <span className="inbox-meta-glyph">
-          <InboxKindGlyph kind={tab === 'done' ? 'answered_question' : kind} />
+          <InboxKindGlyph kind={kind} />
         </span>
         <InboxMetaPill kind={kind} tab={tab} />
         <span className="inbox-meta-text">
@@ -313,20 +314,10 @@ export function InboxFactsCard({
 
 export function InboxDoneView({
   item,
-  context,
-  chosenLabel,
-  stageLabel,
-  reviewVerdict,
-  pullUrl,
   busy,
   onAction,
 }: {
   item: InboxItem
-  context: string | null
-  chosenLabel: string
-  stageLabel: string | null
-  reviewVerdict: string | null
-  pullUrl?: string
   busy: boolean
   onAction: (item: InboxItem, action: InboxItem['actions'][number]) => void
 }) {
@@ -335,16 +326,11 @@ export function InboxDoneView({
   const canReopen = item.actions.includes('reopen')
   return (
     <div data-slot="inbox-done" className="inbox-done">
-      {context && (
-        <p className="inbox-context" dir="auto">
-          {context}
-        </p>
-      )}
       <div className="inbox-chosen">
         <div className="inbox-chosen-row">
           <Check aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground" dir="auto">
-            {chosenLabel}
+            {inboxCompletionLabel(item)}
           </span>
           {completedAt && (
             <time
@@ -356,23 +342,6 @@ export function InboxDoneView({
             </time>
           )}
         </div>
-        {(stageLabel || reviewVerdict || pullUrl) && (
-          <dl data-slot="inbox-facts" className="border-t px-4 py-1 divide-y divide-border">
-            {stageLabel && (
-              <div className="inbox-fact-row">
-                <dt>{t('Stage', { ns: 'factory' })}</dt>
-                <dd>{stageLabel}</dd>
-              </div>
-            )}
-            {reviewVerdict && (
-              <div className="inbox-fact-row">
-                <dt>{t('Review', { ns: 'factory' })}</dt>
-                <dd>{reviewVerdict}</dd>
-              </div>
-            )}
-            {pullUrl && <PullFactRow pullUrl={pullUrl} />}
-          </dl>
-        )}
       </div>
       <div className="flex items-center gap-2">
         {canReopen && (

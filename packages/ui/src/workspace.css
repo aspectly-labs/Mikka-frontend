@@ -1679,31 +1679,6 @@
   width: 0.8125rem;
   height: 0.8125rem;
 }
-.inbox-decided-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-  overflow: hidden;
-  margin: 0 -0.5rem;
-  padding: 0.25rem;
-  list-style: none;
-  @apply rounded-xl border bg-card shadow-xs divide-y divide-border;
-}
-.inbox-decided-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  min-width: 0;
-  overflow: hidden;
-  padding: 0.5rem;
-}
-.inbox-decided-item svg.lucide {
-  width: 0.875rem;
-  height: 0.875rem;
-  margin-top: 0.125rem;
-  flex: none;
-  @apply text-status-success;
-}
 .inbox-art-head {
   display: flex;
   align-items: center;

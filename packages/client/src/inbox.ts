@@ -1,5 +1,5 @@
 import * as z from 'zod/mini'
-import { factoryNeedsYouKind, factoryPublicStage } from './factory-schemas'
+import { factoryNeedsYouKind, factoryPublicStage, userWorkStatus } from './factory-schemas'
 import { mutateRpc, rest } from './transport'
 
 const attentionKind = z.enum([
@@ -22,6 +22,7 @@ const item = z.object({
   factoryTaskId: z.nullish(z.uuid()),
   factoryRevision: z.nullish(z.int().check(z.positive())),
   factoryStage: z.nullish(factoryPublicStage),
+  workStatus: z.optional(userWorkStatus),
   attentionKind: z.nullish(attentionKind),
   needsYouKind: z.nullish(factoryNeedsYouKind),
   occurredAt: z.optional(z.string()),
@@ -43,7 +44,14 @@ const item = z.object({
   actions: z.array(
     z.enum(['open', 'reply', 'accept', 'reject', 'undo_reject', 'snooze', 'reopen', 'dismiss']),
   ),
-  completion: z.optional(z.object({ id: z.uuid(), at: z.string() })),
+  completion: z.optional(
+    z.object({
+      id: z.uuid(),
+      action: z.enum(['answered', 'approved', 'merged', 'accepted', 'rejected', 'dismissed']),
+      at: z.string(),
+      runId: z.nullable(z.uuid()),
+    }),
+  ),
 })
 const page = z.object({ items: z.array(item), nextCursor: z.nullable(z.string()) })
 const counts = z.object({ count: z.number() })

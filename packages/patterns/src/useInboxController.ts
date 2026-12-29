@@ -205,6 +205,9 @@ function useInboxData(
 }
 
 function useSelectedInboxContext(scope: string, item: InboxItem | null) {
+  // Done rows join a historical receipt to today's source. Neither the latest
+  // Thread nor the pending-question endpoint describes that past decision.
+  if (item?.completion) item = null
   const flowQuery = useQuery<FactoryFlowData | null>({
     queryKey: [scope, 'factoryFlow', item?.factoryTaskId],
     queryFn: ({ signal }) => api.factoryFlow(item!.factoryTaskId!, signal),
@@ -220,21 +223,18 @@ function useSelectedInboxContext(scope: string, item: InboxItem | null) {
   const questionsQuery = useQuery({
     queryKey: [scope, 'factoryQuestions', item?.factoryTaskId],
     queryFn: ({ signal }) => api.factoryPendingQuestions(item!.factoryTaskId!, signal),
-    enabled: Boolean(item?.factoryTaskId),
+    enabled: Boolean(
+      item?.factoryTaskId && item.actions.includes('reply') && resolveInboxAttentionKind(item) === 'question',
+    ),
     retry: false,
   })
   const questions = questionsQuery.data?.questions ?? []
   const activeQuestion = questions.find((q) => q.status === 'waiting_user' || q.status === 'open') ?? null
-  const decidedQuestions = questions.filter(
-    (q) => q.status === 'answered' || q.status === 'resolved' || Boolean(q.recordedAnswer),
-  )
   return {
     flowQuery,
     threadQuery,
     questionsQuery,
     activeQuestion,
-    decidedQuestions,
-    latestAnsweredQuestion: decidedQuestions[0] ?? null,
   }
 }
 

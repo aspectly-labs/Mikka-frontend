@@ -4080,7 +4080,12 @@ test('inbox uses the active workspace, opaque cursors, receipts and only the act
       const items = [directoryId, id].map((receipt) => ({
         ...entry,
         actions: [],
-        completion: { id: receipt, at: new Date().toISOString() },
+        completion: {
+          id: receipt,
+          at: new Date().toISOString(),
+          action: receipt === directoryId ? 'approved' : 'dismissed',
+          runId: null,
+        },
       }))
       return route.fulfill({ json: { items, nextCursor: null } })
     }
@@ -4117,6 +4122,9 @@ test('inbox uses the active workspace, opaque cursors, receipts and only the act
   await expect(inbox).toHaveText('')
   await listPane.getByText('已处理', { exact: true }).click()
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(2)
+  await expect(detailPane.locator('[data-slot="inbox-done"]')).toContainText('已批准')
+  await listPane.getByText('已标为处理').click()
+  await expect(detailPane.locator('[data-slot="inbox-done"]')).toContainText('已标为处理')
   await accessible(page)
   refused = true
   await listPane.getByText('待处理', { exact: true }).click()
@@ -4469,6 +4477,8 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
                   snoozedUntil: null,
                   completion: {
                     id: '00000000-0000-4000-8000-000000000088',
+                    action: 'dismissed',
+                    runId: directoryId,
                     at: '2026-12-28T09:00:00Z',
                   },
                   actions: ['open', 'reopen'],

@@ -10,6 +10,7 @@ import {
   INBOX_ATTENTION_BADGE,
   INBOX_PENDING_ATTENTION_KINDS,
   inboxBlockReasonLabel,
+  inboxCompletionLabel,
   inboxItemKey,
   resolveInboxAttentionKind,
   type InboxAttentionFilter,
@@ -34,11 +35,13 @@ function InboxRow({
   onSelect: () => void
 }) {
   const { t, i18n } = useTranslation(['shell', 'factory'])
-  const kind = tab === 'done' ? 'answered_question' : resolveInboxAttentionKind(item)
+  const kind = resolveInboxAttentionKind(item)
   const at = item.completion?.at ?? item.occurredAt
   const context =
-    inboxBlockReasonLabel(item.reason) ??
-    (item.factoryStage ? factoryStageLabel(item.factoryStage) : item.source)
+    tab === 'done'
+      ? inboxCompletionLabel(item)
+      : (inboxBlockReasonLabel(item.reason) ??
+        (item.factoryStage ? factoryStageLabel(item.factoryStage) : item.source))
   const title = item.title || t('Untitled thread')
 
   return (

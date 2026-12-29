@@ -43,6 +43,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 })
 
 import { Notice } from './controls'
+import { inboxCompletionLabel, resolveInboxAttentionKind } from './inboxProjection'
 import { InlineArtifactViewer } from './InboxArtifactViewer'
 import { InboxDetailPane } from './InboxDetailPane'
 
@@ -149,7 +150,6 @@ function baseDetailProps(
     threadError: null,
     retryThread: vi.fn(),
     activeQuestion: null,
-    latestAnsweredQuestion: null,
     questionsLoading: false,
     questionsError: null,
     retryQuestions: vi.fn(),
@@ -286,7 +286,12 @@ describe('Inbox error and loading boundaries (B1 / B2)', () => {
           baseDetailProps(
             {
               ...specItem,
-              completion: { id: '00000000-0000-4000-8000-000000000088', at: '2026-12-28T09:00:00Z' },
+              completion: {
+                id: '00000000-0000-4000-8000-000000000088',
+                at: '2026-12-28T09:00:00Z',
+                action: 'dismissed',
+                runId: null,
+              },
               actions: ['open', 'reopen'],
             },
             { tab: 'done', questionsError: doneErr },
@@ -330,5 +335,25 @@ describe('Inbox error and loading boundaries (B1 / B2)', () => {
       },
     )
     expect(errors).toEqual([threadErr])
+  })
+})
+
+describe('Done receipts', () => {
+  it.each([
+    ['answered', 'Answered'],
+    ['approved', 'Approved'],
+    ['accepted', 'Accepted'],
+    ['merged', 'Merged'],
+    ['dismissed', 'Marked done'],
+    ['rejected', 'Rejected'],
+  ] as const)('uses %s history independently of the current question', (action, label) => {
+    const item = {
+      type: 'task' as const,
+      completion: { action, id: 'receipt', at: '2026-12-29T08:15:00Z', runId: null },
+      reason: 'needsReply' as const,
+      attentionKind: 'question' as const,
+    }
+    expect(inboxCompletionLabel(item)).toBe(label)
+    expect(resolveInboxAttentionKind(item)).toBe(action === 'answered' ? 'answered_question' : null)
   })
 })

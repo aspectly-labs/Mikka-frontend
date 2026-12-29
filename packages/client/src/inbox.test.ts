@@ -158,3 +158,30 @@ describe('inboxApi schema & strict query contract', () => {
     expect(calls[1].headers['Idempotency-Key']).toBe('idem-accept-1')
   })
 })
+
+it('retains the original completion action and run independently of current Inbox work', async () => {
+  const completion = {
+    id: crypto.randomUUID(),
+    action: 'dismissed',
+    at: '2026-12-29T10:00:00Z',
+    runId: RUN_ID,
+  }
+  const current = {
+    id: ITEM_ID,
+    type: 'task',
+    title: 'Review',
+    source: 'agent',
+    workStatus: 'done',
+    runId: crypto.randomUUID(),
+    reason: 'review',
+    actions: ['reopen'],
+    threadId: THREAD_ID,
+    snoozedUntil: null,
+    completion,
+  }
+  vi.stubGlobal('fetch', async () => Response.json({ items: [current], nextCursor: null }))
+  const result = await api.inbox(WS_ID, 'done', null)
+  expect(result.items[0]).toMatchObject(current)
+  completion.action = 'invalid'
+  await expect(api.inbox(WS_ID, 'done', null)).rejects.toThrow()
+})
