@@ -553,6 +553,16 @@
 .away-summary .btn[data-variant='row'] {
   @apply gap-2 rounded-lg px-2 py-1.5 text-xs;
 }
+.away-summary .btn[data-variant='ghost'],
+.away-summary .btn[data-variant='outline'] {
+  @apply gap-1.5 px-2 py-1 text-xs;
+}
+.away-summary .btn[data-variant='ghost'] {
+  @apply text-muted-foreground hover:text-foreground;
+}
+.away-summary .btn[data-variant='outline'] {
+  @apply border;
+}
 @media (pointer: fine) {
   .running-now-pill .btn {
     @apply min-h-7 py-1;
@@ -562,6 +572,10 @@
   }
   .away-summary .btn[data-variant='row'] {
     @apply min-h-8;
+  }
+  .away-summary .btn[data-variant='ghost'],
+  .away-summary .btn[data-variant='outline'] {
+    @apply min-h-7;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

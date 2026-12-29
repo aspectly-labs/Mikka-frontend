@@ -106,7 +106,7 @@
     "license": "Apache-2.0",
     "presentation": "https://www.shadcn.io/r/ui-sdk/collapsible.json",
     "presentationLicense": "https://www.shadcn.io/terms",
-    "adaptation": "Controlled or uncontrolled collapsible disclosure with accessible trigger, rotating chevron indicator, and animated --collapsible-panel-height.",
+    "adaptation": "Controlled or uncontrolled collapsible disclosure with accessible trigger, optional sibling header trailing slot, rotating chevron indicator, and animated --collapsible-panel-height.",
     "test": "e2e/workspace.spec.ts"
   },
   "SegmentedControl": {

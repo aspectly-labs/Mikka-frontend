@@ -142,15 +142,20 @@ function AwaySummaryRow({
   item,
   onOpenThread,
   onOpenInbox,
+  showRowInbox,
 }: {
   item: AwaySummaryItem
   onOpenThread: (threadId: string) => void
   onOpenInbox?: () => void
+  showRowInbox: boolean
 }) {
   const { t } = useTranslation('factory')
   const title = item.title || t('Work thread', { ns: 'shell' })
   const bucketLabel = t(BUCKET_LABEL_KEYS[item.bucket])
   const jumpToInbox = item.actionKind === 'inbox' && Boolean(onOpenInbox)
+  const renderInboxButton =
+    item.bucket === 'needs_you' && showRowInbox && !jumpToInbox && Boolean(onOpenInbox)
+  const showRespondHint = item.bucket === 'needs_you' && !renderInboxButton
   const handleRowClick = () => {
     if (jumpToInbox && onOpenInbox) onOpenInbox()
     else onOpenThread(item.threadId)
@@ -168,8 +173,16 @@ function AwaySummaryRow({
           <BucketIcon bucket={item.bucket} label={bucketLabel} />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
           {item.detail && (
-            <span data-slot="away-summary-detail" className="hidden truncate text-muted-foreground sm:inline">
+            <span
+              data-slot="away-summary-detail"
+              className="hidden max-w-48 shrink truncate text-muted-foreground sm:inline"
+            >
               {item.detail}
+            </span>
+          )}
+          {showRespondHint && (
+            <span data-slot="away-summary-cta" className="shrink-0 font-medium text-status-attention">
+              {t('Respond')}
             </span>
           )}
           <span className="shrink-0 text-muted-foreground">
@@ -177,7 +190,7 @@ function AwaySummaryRow({
           </span>
         </Button>
       </div>
-      {item.bucket === 'needs_you' && !jumpToInbox && onOpenInbox && (
+      {renderInboxButton && onOpenInbox && (
         <Button variant="outline" aria-label={t('Open Inbox')} onClick={onOpenInbox}>
           <Inbox aria-hidden="true" />
           <span>{t('Inbox', { ns: 'shell' })}</span>
@@ -206,6 +219,9 @@ export function AwaySummaryCard({
   const counts = countAwaySummaryBuckets(items)
   const visibleItems = items.slice(0, Math.max(1, maxVisible))
   const overflowCount = Math.max(0, items.length - visibleItems.length)
+  const visibleNeedsYouCount = visibleItems.filter((item) => item.bucket === 'needs_you').length
+  const showRowInbox = Boolean(onOpenInbox) && counts.needs_you === 1 && visibleNeedsYouCount === 1
+  const showFooterInbox = Boolean(onOpenInbox) && counts.needs_you > 0 && !showRowInbox
 
   const handleDismiss = () => {
     if (controlledDismissed === undefined) setLocalDismissed(true)
@@ -233,47 +249,56 @@ export function AwaySummaryCard({
     </span>
   )
 
+  const dismissAction = (
+    <Button variant="ghost" aria-label={t('Dismiss')} onClick={handleDismiss}>
+      <X aria-hidden="true" />
+      <span>{t('Dismiss')}</span>
+    </Button>
+  )
+
   return (
     <section
       aria-label={t('While you were away')}
       data-slot="away-summary-card"
       className="away-summary rounded-xl border bg-card p-1.5 text-xs text-card-foreground"
     >
-      <div className="flex items-start gap-1">
-        <div className="min-w-0 flex-1">
-          <Disclosure defaultOpen={defaultOpen} open={open} onOpenChange={onOpenChange} trigger={trigger}>
-            <div className="flex flex-col gap-1 pt-1">
-              <ul className="flex flex-col gap-0.5">
-                {visibleItems.map((item) => (
-                  <AwaySummaryRow
-                    key={item.id}
-                    item={item}
-                    onOpenThread={onOpenThread}
-                    onOpenInbox={onOpenInbox}
-                  />
-                ))}
-              </ul>
-              {(overflowCount > 0 || (counts.needs_you > 0 && onOpenInbox)) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t px-2 pt-1.5">
-                  <span className="text-muted-foreground">
-                    {overflowCount > 0 ? t('{{count, number}} more', { count: overflowCount }) : ''}
-                  </span>
-                  {counts.needs_you > 0 && onOpenInbox && (
-                    <Button variant="ghost" onClick={onOpenInbox}>
-                      <Inbox aria-hidden="true" />
-                      <span>{t('Review in Inbox')}</span>
-                    </Button>
-                  )}
-                </div>
+      <Disclosure
+        defaultOpen={defaultOpen}
+        open={open}
+        onOpenChange={onOpenChange}
+        trigger={trigger}
+        trailing={dismissAction}
+      >
+        <div className="flex flex-col gap-1 pt-1">
+          <ul className="flex flex-col gap-0.5">
+            {visibleItems.map((item) => (
+              <AwaySummaryRow
+                key={item.id}
+                item={item}
+                onOpenThread={onOpenThread}
+                onOpenInbox={onOpenInbox}
+                showRowInbox={showRowInbox}
+              />
+            ))}
+          </ul>
+          {(overflowCount > 0 || showFooterInbox) && (
+            <div
+              data-slot="away-summary-footer"
+              className="flex flex-wrap items-center justify-between gap-2 border-t px-2 pt-1.5"
+            >
+              <span className="text-muted-foreground">
+                {overflowCount > 0 ? t('{{count, number}} more', { count: overflowCount }) : ''}
+              </span>
+              {showFooterInbox && (
+                <Button variant="ghost" onClick={onOpenInbox}>
+                  <Inbox aria-hidden="true" />
+                  <span>{t('Review in Inbox')}</span>
+                </Button>
               )}
             </div>
-          </Disclosure>
+          )}
         </div>
-        <Button variant="ghost" aria-label={t('Dismiss')} onClick={handleDismiss}>
-          <X aria-hidden="true" />
-          <span>{t('Dismiss')}</span>
-        </Button>
-      </div>
+      </Disclosure>
     </section>
   )
 }

@@ -280,10 +280,9 @@ export function RunningNowPill({
   const pillLabel = hasWorking
     ? t('Working · {{count, number}}', { count: workingCount })
     : t('Needs you · {{count, number}}', { count: needsYouCount })
-  const accessibleLabel =
-    hasWorking && needsYouCount > 0
-      ? pillLabel + ' · ' + t('Needs you · {{count, number}}', { count: needsYouCount })
-      : pillLabel
+  const secondaryLabel =
+    hasWorking && needsYouCount > 0 ? t('{{count, number}} needs you', { count: needsYouCount }) : null
+  const accessibleLabel = secondaryLabel ? pillLabel + ' · ' + secondaryLabel : pillLabel
   const menuItems = buildRunningNowMenuItems(items, {
     activeThreadId,
     onOpenThread,
@@ -324,13 +323,15 @@ export function RunningNowPill({
         <span data-slot="running-now-label" className="tabular-nums font-medium">
           {pillLabel}
         </span>
-        {hasWorking && needsYouCount > 0 && (
+        {secondaryLabel && (
           <span
             data-slot="running-now-secondary"
-            className="inline-flex shrink-0 items-center gap-1 tabular-nums text-status-attention"
+            className="inline-flex shrink-0 items-center gap-1.5 tabular-nums font-medium text-status-attention"
           >
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-status-attention" />
-            <span>{needsYouCount}</span>
+            <span aria-hidden="true" className="text-muted-foreground">
+              ·
+            </span>
+            <span>{secondaryLabel}</span>
           </span>
         )}
         <ChevronDown aria-hidden="true" />

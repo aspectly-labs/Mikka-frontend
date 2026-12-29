@@ -77,6 +77,7 @@ function walkElements(node: unknown, visit: (el: ElementNode) => void) {
     return
   }
   if (el.props?.trigger !== undefined) walkElements(el.props.trigger, visit)
+  if (el.props?.trailing !== undefined) walkElements(el.props.trailing, visit)
   if (el.props?.children !== undefined) walkElements(el.props.children, visit)
 }
 
@@ -90,6 +91,7 @@ function collectText(node: unknown): string {
   }
   const parts: string[] = []
   if (el.props?.trigger !== undefined) parts.push(collectText(el.props.trigger))
+  if (el.props?.trailing !== undefined) parts.push(collectText(el.props.trailing))
   if (el.props?.children !== undefined) parts.push(collectText(el.props.children))
   return parts.join('')
 }
@@ -239,11 +241,11 @@ describe('RunningNowPill', () => {
 
     const secondary = findElements(tree, (el) => el.props?.['data-slot'] === 'running-now-secondary')
     expect(secondary).toHaveLength(1)
-    expect(collectText(secondary[0])).toContain('1')
+    expect(collectText(secondary[0])).toContain('1 needs you')
 
     const menu = findElements(tree, (el) => el.type === DropdownMenu)[0]
     expect(menu).toBeDefined()
-    expect(menu.props?.label).toBe('Working · 2 · Needs you · 1')
+    expect(menu.props?.label).toBe('Working · 2 · 1 needs you')
     expect(menu.props?.title).toBe('Active threads')
     const menuItems = menu.props?.items as ReturnType<typeof buildRunningNowMenuItems>
     expect(menuItems.map((entry) => entry.kind ?? 'item')).toEqual([
@@ -286,6 +288,26 @@ describe('RunningNowPill', () => {
     expect(inboxJump.label).toBe('Open Inbox')
     inboxJump.action()
     expect(onOpenInbox).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders localized combined working and needs-you labels in zh-CN', async () => {
+    await i18n.changeLanguage('zh-CN')
+    const tree = RunningNowPill({
+      items: [
+        { threadId: 't-w1', title: '执行中线程', status: 'working', startedAt: '2026-12-29T04:08:00Z' },
+        { threadId: 't-n1', title: '待确认 1', status: 'needs_you', startedAt: '2026-12-29T04:07:00Z' },
+        { threadId: 't-n2', title: '待确认 2', status: 'needs_you', startedAt: '2026-12-29T04:06:00Z' },
+      ],
+      onOpenThread: vi.fn(),
+      onOpenInbox: vi.fn(),
+      now: NOW,
+    })
+
+    const secondary = findElements(tree, (el) => el.props?.['data-slot'] === 'running-now-secondary')
+    expect(secondary).toHaveLength(1)
+    expect(collectText(secondary[0])).toContain('2 个需要你')
+    const menu = findElements(tree, (el) => el.type === DropdownMenu)[0]
+    expect(menu.props?.label).toBe('执行中 · 1 · 2 个需要你')
   })
 
   it('renders quiet Needs you indicator in zh-CN when no thread is actively working', async () => {
@@ -584,7 +606,7 @@ describe('AwaySummaryCard', () => {
     expect(bot1Only.items.map((item) => item.threadId)).toEqual(['t-need', 't-done'])
   })
 
-  it('renders bucket counts, jump actions for thread and Inbox, overflow count, and Dismiss handler', () => {
+  it('puts Dismiss in Disclosure header trailing slot (full-width panel) and deduplicates Inbox CTA when >1 needs_you items exist', () => {
     const onOpenThread = vi.fn()
     const onOpenInbox = vi.fn()
     const onDismiss = vi.fn()
@@ -626,31 +648,104 @@ describe('AwaySummaryCard', () => {
     expect(text).toContain('Review in Inbox')
     expect(text).toContain('Dismiss')
 
+    // Disclosure is the direct child of section (no outer right-gutter flex wrapper) and keeps Dismiss strictly as a sibling via trailing
+    const section = tree as ElementNode
+    const disclosure = section.props?.children as ElementNode
+    expect(disclosure.type).toBe(Disclosure)
+    expect(findElements(disclosure.props?.trigger, (el) => el.type === Button)).toHaveLength(0)
+    const trailingDismiss = findElements(
+      disclosure.props?.trailing,
+      (el) => el.type === Button && el.props?.['aria-label'] === 'Dismiss',
+    )
+    expect(trailingDismiss).toHaveLength(1)
+
+    // Verify Disclosure itself renders collapsible-header (trigger + sibling trailing) above full-width collapsible-panel
+    const renderedDisclosure = Disclosure(
+      disclosure.props as Parameters<typeof Disclosure>[0],
+    ) as unknown as ElementNode
+    const collapsibleChildren = renderedDisclosure.props?.children as ElementNode[]
+    expect(collapsibleChildren).toHaveLength(2)
+    expect(collapsibleChildren[0].props?.['data-slot']).toBe('collapsible-header')
+    expect(collapsibleChildren[1].props?.['data-slot']).toBe('collapsible-panel')
+    const headerChildren = collapsibleChildren[0].props?.children as ElementNode[]
+    expect(headerChildren).toHaveLength(2)
+    const headerTrigger = headerChildren[0].props?.children as ElementNode
+    expect(headerTrigger.props?.['data-slot']).toBe('collapsible-trigger')
+    expect(findElements(headerTrigger.props?.children, (el) => el.type === Button)).toHaveLength(0)
+    const headerTrailing = headerChildren[1]
+    expect(headerTrailing.props?.['data-slot']).toBe('collapsible-trailing')
+    expect(findElements(headerTrailing, (el) => el.type === Button)).toHaveLength(1)
+
     const rows = findElements(tree, (el) => el.props?.['data-slot'] === 'away-summary-row')
     expect(rows).toHaveLength(3)
 
-    const inboxRowBtn = findElements(rows[0], (el) => el.type === Button)[0]
-    expect(inboxRowBtn.props?.['aria-label']).toBeUndefined()
-    expect(collectText(inboxRowBtn)).toContain('Needs you')
-    expect(collectText(inboxRowBtn)).toContain('Confirm release window')
-    clickButton(inboxRowBtn)
+    const inboxRowButtons = findElements(rows[0], (el) => el.type === Button)
+    expect(inboxRowButtons).toHaveLength(1)
+    expect(inboxRowButtons[0].props?.['aria-label']).toBeUndefined()
+    expect(collectText(inboxRowButtons[0])).toContain('Needs you')
+    expect(collectText(inboxRowButtons[0])).toContain('Confirm release window')
+    expect(collectText(inboxRowButtons[0])).toContain('Respond')
+    clickButton(inboxRowButtons[0])
     expect(onOpenInbox).toHaveBeenCalledTimes(1)
 
+    // When >1 needs_you items exist, per-row Inbox buttons are omitted in favor of inline Respond + single footer Review in Inbox
     const waitRowButtons = findElements(rows[1], (el) => el.type === Button)
+    expect(waitRowButtons).toHaveLength(1)
+    expect(collectText(waitRowButtons[0])).toContain('Respond')
+    clickButton(waitRowButtons[0])
+    expect(onOpenThread).toHaveBeenCalledWith('t-wait')
+
+    const footer = findElements(tree, (el) => el.props?.['data-slot'] === 'away-summary-footer')[0]
+    expect(footer).toBeDefined()
+    const footerInboxBtn = findElements(footer, (el) => el.type === Button)[0]
+    expect(collectText(footerInboxBtn)).toContain('Review in Inbox')
+    clickButton(footerInboxBtn)
+    expect(onOpenInbox).toHaveBeenCalledTimes(2)
+
+    clickButton(trailingDismiss[0])
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    expect(recordedStateSetters[0]).toHaveBeenCalledWith(true)
+  })
+
+  it('keeps concise per-row Inbox CTA and drops redundant footer Review in Inbox when 1 needs_you row is visible', () => {
+    const onOpenThread = vi.fn()
+    const onOpenInbox = vi.fn()
+    const items: AwaySummaryItem[] = [
+      {
+        id: 'n1',
+        threadId: 't-wait',
+        title: 'Approve rollout checklist',
+        bucket: 'needs_you',
+        detail: 'PR #68',
+      },
+      {
+        id: 'b1',
+        threadId: 't-block',
+        title: 'Migration check',
+        bucket: 'blocked',
+        detail: 'Execution failed',
+      },
+      { id: 'c1', threadId: 't-done', title: 'Docs updated', bucket: 'completed', detail: 'Merged' },
+    ]
+
+    const tree = AwaySummaryCard({
+      items,
+      onOpenThread,
+      onOpenInbox,
+    })
+    expect(tree).not.toBeNull()
+    expect(collectText(tree)).not.toContain('Review in Inbox')
+    expect(findElements(tree, (el) => el.props?.['data-slot'] === 'away-summary-footer')).toHaveLength(0)
+
+    const rows = findElements(tree, (el) => el.props?.['data-slot'] === 'away-summary-row')
+    const waitRowButtons = findElements(rows[0], (el) => el.type === Button)
     expect(waitRowButtons).toHaveLength(2)
     clickButton(waitRowButtons[0])
     expect(onOpenThread).toHaveBeenCalledWith('t-wait')
+    expect(waitRowButtons[1].props?.['aria-label']).toBe('Open Inbox')
+    expect(collectText(waitRowButtons[1])).toBe('Inbox')
     clickButton(waitRowButtons[1])
-    expect(onOpenInbox).toHaveBeenCalledTimes(2)
-
-    const dismissButton = findElements(
-      tree,
-      (el) => el.type === Button && el.props?.['aria-label'] === 'Dismiss',
-    )[0]
-    expect(dismissButton).toBeDefined()
-    clickButton(dismissButton)
-    expect(onDismiss).toHaveBeenCalledTimes(1)
-    expect(recordedStateSetters[0]).toHaveBeenCalledWith(true)
+    expect(onOpenInbox).toHaveBeenCalledTimes(1)
   })
 
   it('localizes AwaySummaryCard cleanly in zh-CN and omits zero-count buckets', async () => {
