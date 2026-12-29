@@ -1,0 +1,565 @@
+import { i18n } from '@mikka/i18n'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type {
+  BillingUsageSummary,
+  BillingView,
+  CreditBilling,
+  InstalledSkill,
+  McpServer,
+  SkillSearchResult,
+  SubscriptionConnection,
+  WorkspaceMcpServer,
+  WorkspaceUsage,
+} from '@mikka/client'
+
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(null, ns ?? null),
+    i18n,
+  }),
+}))
+
+import { parseUsdCapPoints, CreditLedgerTable } from './BillingOverageSection'
+import {
+  buildSpendCurveModel,
+  buildUsageBreakdown,
+  CHART_BOTTOM,
+  CHART_LEFT,
+  CHART_RIGHT,
+  CHART_TOP,
+  formatUsdCents,
+} from './billingMath'
+import { UsageBreakdownBar } from './BillingUsageChart'
+import { formatSpendStatusText } from './BillingUsagePanel'
+import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
+import {
+  groupModelsByProvider,
+  renderCredentialBoundaries,
+  renderModelRouting,
+  type ModelOrderData,
+} from './ModelRoutingSection'
+import { renderProviderCards } from './ModelSubscriptionSections'
+import { renderInstalledSkills, renderMcpServers, renderSkillsCatalog } from './SkillsMcpSections'
+import { SettingsSkeleton } from './shared'
+
+const HAN_RE = /[\u4e00-\u9fff]/
+
+type ElementNode = {
+  type: unknown
+  props?: Record<string, unknown>
+}
+
+function walkElements(node: unknown, visit: (el: ElementNode) => void) {
+  if (!node || typeof node !== 'object') return
+  if (Array.isArray(node)) {
+    for (const child of node) walkElements(child, visit)
+    return
+  }
+  const el = node as ElementNode
+  visit(el)
+  if (el.props?.children !== undefined) walkElements(el.props.children, visit)
+}
+
+function collectStrings(node: unknown, out: string[] = []): string[] {
+  if (typeof node === 'string' || typeof node === 'number') {
+    out.push(String(node))
+    return out
+  }
+  if (!node || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const item of node) collectStrings(item, out)
+    return out
+  }
+  const el = node as ElementNode
+  if (el.props) {
+    for (const attr of ['aria-label', 'placeholder', 'title', 'label']) {
+      const val = el.props[attr]
+      if (typeof val === 'string') out.push(val)
+    }
+    for (const nested of ['children', 'sub', 'meta', 'value', 'action']) {
+      if (el.props[nested] !== undefined) collectStrings(el.props[nested], out)
+    }
+  }
+  return out
+}
+
+const BASE_BILLING: BillingView = {
+  configured: true,
+  resourceCheckoutAvailable: true,
+  billingModel: 'resource_v1',
+  entitlementPlan: 'pro',
+  entitlementExpiresAt: '2027-01-25T00:00:00.000Z',
+  plan: 'Pro',
+  status: 'active',
+  live: true,
+  seats: 2,
+  members: 2,
+  currentPeriodEnd: '2027-01-25T00:00:00.000Z',
+  hasCustomer: true,
+  planPoints: 1500,
+  planPointsLimit: 2000,
+  purchasedPoints: 1000,
+}
+
+const SAMPLE_USAGE: WorkspaceUsage = {
+  month: '2026-12',
+  scope: 'workspace',
+  totals: { threads: 18, seconds: 2460 },
+  bots: [{ id: 'bot-1', name: 'Coordinator', threads: 18, seconds: 2460 }],
+  executionAccounts: [
+    {
+      id: 'ea-sub',
+      kind: 'subscription',
+      ownerName: 'Alex',
+      lane: 'model',
+      runs: 14,
+      seconds: 1200,
+      chargedByMikka: false,
+    },
+    {
+      id: 'ea-e2b',
+      kind: 'e2b',
+      ownerName: 'Alex',
+      lane: 'runtime',
+      runs: 6,
+      seconds: 800,
+      chargedByMikka: false,
+    },
+    {
+      id: 'ea-api',
+      kind: 'api_key',
+      ownerName: 'Alex',
+      lane: 'model',
+      runs: 4,
+      seconds: 460,
+      chargedByMikka: false,
+    },
+  ],
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+})
+
+afterAll(async () => {
+  await i18n.changeLanguage('en')
+})
+
+describe('Billing spend curve & projection math', () => {
+  it('computes calm mid-month cumulative curve, linear projection, and SVG bounds', () => {
+    const model = buildSpendCurveModel({
+      billing: BASE_BILLING,
+      month: '2026-12',
+      now: new Date('2026-12-15T12:00:00Z'),
+    })
+    expect(model.daysInMonth).toBe(31)
+    expect(model.todayDay).toBe(15)
+    expect(model.spentPoints).toBe(500)
+    expect(model.planLimitPoints).toBe(2000)
+    expect(model.effectiveCapPoints).toBe(2000)
+    expect(model.projectedMonthEndPoints).toBe(Math.round((500 / 15) * 31))
+    expect(model.tone).toBe('calm')
+    expect(model.actualPath.startsWith('M ')).toBe(true)
+    expect(model.actualAreaPath.endsWith(' Z')).toBe(true)
+    expect(model.projectedPath).toMatch(/^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/)
+    expect(model.capLineY).not.toBeNull()
+    expect(model.points).toHaveLength(31)
+    for (const pt of model.points) {
+      expect(pt.x).toBeGreaterThanOrEqual(CHART_LEFT)
+      expect(pt.x).toBeLessThanOrEqual(CHART_RIGHT)
+      expect(pt.y).toBeGreaterThanOrEqual(CHART_TOP)
+      expect(pt.y).toBeLessThanOrEqual(CHART_BOTTOM)
+    }
+    const t = i18n.getFixedT('en', 'settings')
+    expect(formatSpendStatusText(model, t)).toBe('On track for $10.33 by month end')
+  })
+
+  it('accumulates real backend daily microUSD rows accurately', () => {
+    const billingUsage: BillingUsageSummary = {
+      month: '2026-12',
+      costMicroUsd: 9_000_000,
+      reservedMicroUsd: 0,
+      unknownCalls: 0,
+      daily: [
+        { date: '2026-12-01', costMicroUsd: 2_000_000, reservedMicroUsd: 0, unknownCalls: 0 },
+        { date: '2026-12-03', costMicroUsd: 3_000_000, reservedMicroUsd: 0, unknownCalls: 0 },
+        { date: '2026-12-10', costMicroUsd: 4_000_000, reservedMicroUsd: 0, unknownCalls: 0 },
+      ],
+    }
+    const model = buildSpendCurveModel({
+      billing: BASE_BILLING,
+      billingUsage,
+      month: '2026-12',
+      now: new Date('2026-12-10T18:00:00Z'),
+    })
+    expect(model.points[0].points).toBe(200)
+    expect(model.points[1].points).toBe(200)
+    expect(model.points[2].points).toBe(500)
+    expect(model.points[9].points).toBe(900)
+    expect(model.spentPoints).toBe(900)
+    expect(model.projectedMonthEndPoints).toBe(Math.round((900 / 10) * 31))
+    expect(model.tone).toBe('attention')
+  })
+
+  it('handles zero-usage, completed past months, and free plan with no cap', () => {
+    const zeroModel = buildSpendCurveModel({
+      billing: { ...BASE_BILLING, planPoints: 2000, planPointsLimit: 2000 },
+      month: '2026-12',
+      now: new Date('2026-12-10T00:00:00Z'),
+    })
+    expect(zeroModel.spentPoints).toBe(0)
+    expect(zeroModel.projectedMonthEndPoints).toBe(0)
+    expect(zeroModel.tone).toBe('calm')
+    expect(formatSpendStatusText(zeroModel, i18n.getFixedT('en', 'settings'))).toBe(
+      'No credit spend recorded yet this month',
+    )
+    expect(formatSpendStatusText(zeroModel, i18n.getFixedT('zh-CN', 'settings'))).toBe('本月暂无额度消耗')
+
+    const pastModel = buildSpendCurveModel({
+      billing: BASE_BILLING,
+      month: '2026-11',
+      now: new Date('2026-12-15T00:00:00Z'),
+    })
+    expect(pastModel.daysInMonth).toBe(30)
+    expect(pastModel.todayDay).toBe(30)
+    expect(pastModel.projectedPath).toBeNull()
+
+    const freeModel = buildSpendCurveModel({
+      billing: { ...BASE_BILLING, entitlementPlan: 'free', planPoints: 0, planPointsLimit: null },
+      month: '2026-12',
+      now: new Date('2026-12-15T00:00:00Z'),
+    })
+    expect(freeModel.effectiveCapPoints).toBeNull()
+    expect(freeModel.capLineY).toBeNull()
+    expect(freeModel.tone).toBe('calm')
+  })
+
+  it('computes approaching-cap warning and overage-cap exceeded states cleanly', () => {
+    const approaching = buildSpendCurveModel({
+      billing: {
+        ...BASE_BILLING,
+        planPoints: 300,
+        planPointsLimit: 2000,
+        overage: {
+          enabled: false,
+          monthlyCapPoints: null,
+          spentOveragePoints: 0,
+          remainingOveragePoints: null,
+          revision: 0,
+        },
+      },
+      month: '2026-12',
+      now: new Date('2026-12-28T00:00:00Z'),
+    })
+    expect(approaching.spentPoints).toBe(1700)
+    expect(approaching.tone).toBe('attention')
+    expect(formatSpendStatusText(approaching, i18n.getFixedT('en', 'settings'))).toContain(
+      'approaching $20.00 cap',
+    )
+
+    const withOverageUnder = buildSpendCurveModel({
+      billing: {
+        ...BASE_BILLING,
+        planPoints: 0,
+        planPointsLimit: 2000,
+        overage: {
+          enabled: true,
+          monthlyCapPoints: 1500,
+          spentOveragePoints: 400,
+          remainingOveragePoints: 1100,
+          revision: 2,
+        },
+      },
+      month: '2026-12',
+      now: new Date('2026-12-28T00:00:00Z'),
+    })
+    expect(withOverageUnder.effectiveCapPoints).toBe(3500)
+    expect(withOverageUnder.spentPoints).toBe(2400)
+    expect(withOverageUnder.tone).toBe('calm')
+
+    const overCap = buildSpendCurveModel({
+      billing: {
+        ...BASE_BILLING,
+        planPoints: 0,
+        planPointsLimit: 2000,
+        overage: {
+          enabled: true,
+          monthlyCapPoints: 1000,
+          spentOveragePoints: 1000,
+          remainingOveragePoints: 0,
+          revision: 3,
+        },
+      },
+      month: '2026-12',
+      now: new Date('2026-12-20T00:00:00Z'),
+    })
+    expect(overCap.effectiveCapPoints).toBe(3000)
+    expect(overCap.spentPoints).toBe(3000)
+    expect(overCap.tone).toBe('over')
+    expect(formatSpendStatusText(overCap, i18n.getFixedT('en', 'settings'))).toBe(
+      'Monthly cap $30.00 reached',
+    )
+  })
+
+  it('validates overage cap USD input strictly', () => {
+    expect(parseUsdCapPoints('25')).toBe(2500)
+    expect(parseUsdCapPoints('$12.50')).toBe(1250)
+    expect(parseUsdCapPoints('0')).toBeNull()
+    expect(parseUsdCapPoints('-10')).toBeNull()
+    expect(parseUsdCapPoints('abc')).toBeNull()
+    expect(parseUsdCapPoints('10.125')).toBeNull()
+    expect(formatUsdCents(-50)).toBe('$0.00')
+  })
+})
+
+describe('Stacked usage breakdown math', () => {
+  it('returns empty basis when no usage exists', () => {
+    const empty = buildUsageBreakdown({
+      workspaceUsage: { month: '2026-12', scope: 'workspace', totals: { threads: 0, seconds: 0 }, bots: [] },
+    })
+    expect(empty.basis).toBe('empty')
+    expect(empty.segments.every((s) => s.percent === 0 && s.width === 0)).toBe(true)
+  })
+
+  it('tiles model, E2B machine, and $0 connected subscription segments to 100%', () => {
+    const breakdown = buildUsageBreakdown({ workspaceUsage: SAMPLE_USAGE })
+    expect(breakdown.basis).toBe('runtime')
+    const sum = breakdown.segments.reduce((acc, s) => acc + s.percent, 0)
+    expect(sum).toBe(100)
+    let cursor = 0
+    for (const seg of breakdown.segments) {
+      expect(seg.x).toBe(cursor)
+      cursor += seg.width
+    }
+    expect(cursor).toBe(100)
+    const sub = breakdown.segments.find((s) => s.kind === 'subscription')
+    expect(sub?.zeroModelCharge).toBe(true)
+    expect(sub?.costPoints).toBe(0)
+    expect(sub?.runs).toBe(14)
+  })
+
+  it('uses backend category costs when available without subscription runs', () => {
+    const billingUsage: BillingUsageSummary = {
+      month: '2026-12',
+      costMicroUsd: 10_000_000,
+      reservedMicroUsd: 0,
+      unknownCalls: 0,
+      categories: {
+        byCategory: {
+          model: { receipts: 12, costMicroUsd: 7_500_000 },
+          machine: { receipts: 4, costMicroUsd: 2_500_000, activeSeconds: 600 },
+        },
+      },
+    }
+    const breakdown = buildUsageBreakdown({ billingUsage })
+    expect(breakdown.basis).toBe('cost')
+    expect(breakdown.segments.find((s) => s.kind === 'model')?.percent).toBe(75)
+    expect(breakdown.segments.find((s) => s.kind === 'machine')?.percent).toBe(25)
+    expect(breakdown.segments.find((s) => s.kind === 'subscription')?.percent).toBe(0)
+  })
+})
+
+describe('Integrations directory filtering & provider model grouping', () => {
+  const items: IntegrationDirectoryItem[] = [
+    {
+      id: 'github',
+      name: 'GitHub',
+      category: 'code_issues',
+      description: 'Sync repositories, branches, and pull requests',
+      connected: true,
+      keywords: 'aspectly-dev git',
+    },
+    {
+      id: 'slack',
+      name: 'Slack',
+      category: 'messaging',
+      description: 'Receive alerts and start threads from channels',
+      connected: false,
+      keywords: 'channels chat',
+    },
+    {
+      id: 'linear',
+      name: 'Linear',
+      category: 'code_issues',
+      description: 'Sync issues and status updates via OAuth',
+      connected: false,
+      keywords: 'issues oauth',
+    },
+  ]
+
+  it('filters by category, connected status, and search query', () => {
+    expect(filterIntegrations(items, 'all', '').map((i) => i.id)).toEqual(['github', 'slack', 'linear'])
+    expect(filterIntegrations(items, 'code_issues', '').map((i) => i.id)).toEqual(['github', 'linear'])
+    expect(filterIntegrations(items, 'messaging', '').map((i) => i.id)).toEqual(['slack'])
+    expect(filterIntegrations(items, 'connected', '').map((i) => i.id)).toEqual(['github'])
+    expect(filterIntegrations(items, 'all', 'aspectly-dev').map((i) => i.id)).toEqual(['github'])
+    expect(filterIntegrations(items, 'code_issues', 'oauth').map((i) => i.id)).toEqual(['linear'])
+    expect(filterIntegrations(items, 'all', 'nonexistent')).toEqual([])
+  })
+
+  it('groups routing entries and candidates by provider with active subscription status', () => {
+    const order: ModelOrderData = {
+      location: 'cloud',
+      preferredHarness: 'claude_code',
+      defaultEffort: 'medium',
+      cloudReady: true,
+      readyDeviceIds: [],
+      entries: [
+        { id: 'e1', model: 'claude-sonnet-4', harness: 'claude_code', block: null },
+        { id: 'e2', model: 'gpt-5-codex', harness: 'codex', block: { reason: 'quota' } },
+      ],
+      candidates: [
+        { model: 'claude-sonnet-4', name: 'Claude Sonnet 4', harness: 'claude_code' },
+        { model: 'gpt-5-codex', name: 'GPT-5 Codex', harness: 'codex' },
+      ],
+      cloudModels: { e1: 'ready', e2: 'ready' },
+    }
+    const connections: SubscriptionConnection[] = [
+      {
+        id: '00000000-0000-4000-8000-000000000001',
+        provider: 'claude',
+        state: 'connected',
+        revision: 1,
+        account: 'alex@example.test',
+        paused: false,
+        lastErrorCode: null,
+        activeAttempt: null,
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000002',
+        provider: 'codex',
+        state: 'connected',
+        revision: 1,
+        account: 'paused@example.test',
+        paused: true,
+        lastErrorCode: null,
+        activeAttempt: null,
+      },
+    ]
+    const groups = groupModelsByProvider(order, connections)
+    expect(groups).toHaveLength(2)
+    expect(groups[0]).toMatchObject({ harness: 'claude_code', subscriptionConnected: true })
+    expect(groups[1]).toMatchObject({ harness: 'codex', subscriptionConnected: false })
+  })
+})
+
+describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
+  it('renders Billing, Skills/MCP, Models, and Skeletons in English with zero CJK leaks and zero inline styles', () => {
+    const t = i18n.getFixedT('en', 'settings')
+    const breakdown = buildUsageBreakdown({ workspaceUsage: SAMPLE_USAGE })
+    const transactions: CreditBilling['transactions'] = [
+      {
+        id: 'tx-1',
+        date: '2026-12-01T00:00:00Z',
+        type: 'subscription',
+        points: 2000,
+        amountCents: 2000,
+        currency: 'usd',
+        status: 'succeeded',
+      },
+    ]
+    const skill: InstalledSkill = {
+      id: '00000000-0000-4000-8000-000000000010',
+      name: 'Security Audit',
+      source: 'aspectly/skills',
+      slug: 'security-audit',
+      sourceKind: 'skills.sh',
+      enabled: true,
+      createdAt: '2026-12-01T00:00:00Z',
+    }
+    const catalogItem: SkillSearchResult = {
+      id: 'cat-1',
+      name: 'React Perf',
+      slug: 'react-perf',
+      source: 'vercel/skills',
+      installs: 3200,
+      url: 'https://skills.sh/vercel/skills/react-perf',
+    }
+    const personalMcp: McpServer = {
+      id: '00000000-0000-4000-8000-000000000011',
+      name: 'Context7',
+      url: 'https://mcp.context7.com/mcp',
+      transport: 'http',
+      enabled: true,
+      revision: 1,
+      authKind: 'none',
+      createdAt: '2026-12-01T00:00:00Z',
+    }
+    const wsMcp: WorkspaceMcpServer = {
+      id: '00000000-0000-4000-8000-000000000012',
+      workspaceId: '00000000-0000-4000-8000-000000000001',
+      serverKey: 'sentry',
+      name: 'Sentry',
+      url: 'https://mcp.sentry.io/sse',
+      transport: 'sse',
+      environmentId: null,
+      connectionMode: 'shared',
+      authKind: 'oauth',
+      enabled: true,
+      revision: 1,
+      connected: true,
+      toolCount: 8,
+    }
+    const noopMut = { isPending: false, error: null, mutate: vi.fn() }
+    const trees = [
+      UsageBreakdownBar({ breakdown, t }),
+      CreditLedgerTable({ t, transactions }),
+      SettingsSkeleton({ label: t('Loading billing overview'), variant: 'hero' }),
+      renderInstalledSkills(t, [skill], false, false, vi.fn(), noopMut, noopMut),
+      renderSkillsCatalog(
+        t,
+        '',
+        vi.fn(),
+        { data: { data: [catalogItem] }, error: null, isPending: false, isError: false, refetch: vi.fn() },
+        new Set(),
+        noopMut,
+      ),
+      renderMcpServers(t, false, [personalMcp], [wsMcp], noopMut, noopMut, false, vi.fn(), vi.fn()),
+      renderCredentialBoundaries(t),
+      renderProviderCards(
+        t,
+        [
+          { provider: 'claude', available: true },
+          { provider: 'codex', available: true },
+        ],
+        [],
+        'ws-1',
+        noopMut,
+      ),
+      renderModelRouting(t, {
+        data: {
+          location: 'cloud',
+          preferredHarness: 'claude_code',
+          defaultEffort: 'medium',
+          cloudReady: true,
+          readyDeviceIds: [],
+          entries: [{ id: 'e1', model: 'claude-sonnet-4', harness: 'claude_code', block: null }],
+          candidates: [{ model: 'claude-sonnet-4', name: 'Claude Sonnet 4', harness: 'claude_code' }],
+          cloudModels: { e1: 'ready' },
+        },
+        error: null,
+        isPending: false,
+        refetch: vi.fn(),
+      }),
+    ]
+
+    for (const tree of trees) {
+      const strings = collectStrings(tree)
+      for (const text of strings) {
+        expect(text).not.toMatch(HAN_RE)
+      }
+      walkElements(tree, (el) => {
+        expect(el.props?.style).toBeUndefined()
+      })
+    }
+  })
+
+  it('translates upgraded Billing, Integrations, Skills/MCP, and Models labels cleanly into zh-CN', () => {
+    const tZh = i18n.getFixedT('zh-CN', 'settings')
+    expect(tZh('Usage breakdown by source')).toBe('按来源用量分布')
+    expect(tZh('Overage protection')).toBe('超额用量保护')
+    expect(tZh('Code & Issues')).toBe('代码与议题')
+    expect(tZh('Personal only')).toBe('仅个人可用')
+    expect(tZh('Credential boundaries')).toBe('密钥与订阅归属边界')
+  })
+})

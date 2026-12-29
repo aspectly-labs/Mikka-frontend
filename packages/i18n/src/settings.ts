@@ -1,8 +1,10 @@
+import { settingsBilling } from './settings-billing'
+
 export const settings = {
+  ...settingsBilling,
   // Models & subscriptions
   'Connected subscriptions': '已连接模型订阅',
   'Refresh status': '刷新状态',
-  'Loading subscriptions…': '正在加载订阅连接…',
   'Subscription hosting is disabled': '当前环境未启用模型订阅托管服务',
   'Disconnecting stops active tasks on this subscription.':
     '断开后将停止使用此订阅执行的运行任务并清除连接记录',
@@ -44,7 +46,6 @@ export const settings = {
   Reconnect: '重新连接',
   Resume: '恢复',
   Pause: '暂停',
-  'Loading model routing…': '正在加载模型路由…',
   'Execution location': '运行位置',
   'Local device': '本地设备',
   'Cloud ready': '云端就绪',
@@ -58,7 +59,6 @@ export const settings = {
   'Available models · {{count, number}}': '候选模型 · {{count, number}}',
 
   // Integrations
-  'Checking connection…': '正在检查连接…',
   'Connected account': '已连接账号',
   '{{count, number}} repositories': '{{count, number}} 个仓库',
   'GitHub not configured': '服务端未配置 GitHub 集成',
@@ -72,7 +72,6 @@ export const settings = {
   'Unlink account': '解绑个人账号',
   'Uninstall workspace Slack': '卸载工作区 Slack',
   'Connect Slack': '连接 Slack',
-  'Checking status…': '正在检查状态…',
   'Enabled for OAuth task sync': '已启用，可发起 OAuth 授权同步任务',
   'Linear sync is disabled': '当前环境未启用 Linear 同步',
   'Connect Linear': '连接 Linear',
@@ -141,7 +140,6 @@ export const settings = {
   'Personal usage': '个人用量明细',
   'Monthly usage': '月度用量明细',
   'Usage month': '用量月份',
-  'Loading usage…': '正在加载用量明细…',
   'Threads this month': '本月线程数',
   'Total runtime': '累计运行时长',
   'By Bot': '按 Bot 统计',
@@ -168,7 +166,6 @@ export const settings = {
   'Refresh billing': '刷新账单',
   'Manage billing and invoices': '管理账单与发票',
   'Billing requires workspace admin access': '账单管理仅限工作区管理员查看',
-  'Loading billing and balance…': '正在加载账单与余额…',
   'Billing is disabled on this server.': '当前服务器未启用付款。',
   'Billing is read-only.': '当前账单为只读。',
   'Manage billing in your organization billing workspace.': '请前往组织的付款工作区订阅或充值。',
@@ -233,14 +230,12 @@ export const settings = {
   'Add MCP': '添加 MCP',
   'Deleting unbinds this MCP from all environments.': '删除后将解除该 MCP 服务器在所有环境中的绑定',
   'Installed skills · {{count, number}}': '已安装技能 · {{count, number}}',
-  'Loading skills…': '正在加载技能…',
   'No matching skills': '暂无匹配技能',
   Disabled: '已停用',
   Remove: '移除',
   'Skills catalog': '技能目录',
   'Search skills catalog': '搜索技能目录',
   'Type 2+ chars to search…': '输入 2 个以上字符检索目录…',
-  'Searching skills catalog…': '正在检索技能目录…',
   'No matching skills in catalog': '未找到匹配的目录技能',
   '{{count, number}} installs': '{{count, number}} 次安装',
   Installed: '已安装',
@@ -252,7 +247,6 @@ export const settings = {
   Delete: '删除',
   'Environment: {{name}} · Select personal MCP servers':
     '当前环境：{{name}} · 勾选分配给此 Bot 环境的个人 MCP',
-  'Loading environment bindings…': '正在读取环境绑定…',
   Assigned: '已分配',
   Unassigned: '未分配',
   'Add a personal MCP server first': '请先添加个人 MCP 服务器',

@@ -4,6 +4,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import {
   api,
   ApiError,
+  type BillingUsageSummary,
   type BillingView,
   type CreditBilling,
   type ExecutionAccountKind,
@@ -12,22 +13,30 @@ import {
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { Notice } from '../controls'
-import { Block, CardList, Row, StatCard, useAction, type SettingsT } from './shared'
+import { BillingOverageCard, CreditLedgerTable } from './BillingOverageSection'
+import {
+  buildSpendCurveModel,
+  buildUsageBreakdown,
+  formatUsdCents,
+  type SpendCurveModel,
+} from './billingMath'
+import { BillingSpendCurve, UsageBreakdownBar } from './BillingUsageChart'
+import {
+  Block,
+  CardList,
+  Row,
+  SettingsSkeleton,
+  StatCard,
+  StatusPill,
+  useAction,
+  type SettingsT,
+} from './shared'
 
 const planLabel = (p: string) => (p === 'enterprise' ? 'Enterprise' : p === 'pro' ? 'Pro' : 'Free')
-const usd = (pts: number) => '$' + (pts / 100).toFixed(2)
 const dur = (sec: number, t: SettingsT) =>
   sec < 60
     ? t('{{count, number}}s', { count: sec })
     : t('{{count, number}} min', { count: Math.round(sec / 60) })
-const txLabel = (kind: string, t: SettingsT) =>
-  kind === 'subscription'
-    ? t('Plan credits')
-    : kind === 'topup'
-      ? t('Credit top-up')
-      : kind === 'refund'
-        ? t('Refund')
-        : t('Verification credit')
 
 const ACCOUNT_KIND_KEYS = {
   api_key: 'API key',
@@ -46,36 +55,110 @@ function recentMonths() {
   })
 }
 
-function renderBillingSummary(t: SettingsT, bill: BillingView, cred: CreditBilling) {
+export function formatSpendStatusText(curve: SpendCurveModel, t: SettingsT) {
+  if (curve.tone === 'over' && curve.effectiveCapPoints !== null) {
+    return t('Monthly cap {{cap}} reached', { cap: formatUsdCents(curve.effectiveCapPoints) })
+  }
+  if (curve.tone === 'attention' && curve.effectiveCapPoints !== null) {
+    return t('Projected {{projected}} — approaching {{cap}} cap', {
+      projected: formatUsdCents(curve.projectedMonthEndPoints),
+      cap: formatUsdCents(curve.effectiveCapPoints),
+    })
+  }
+  if (curve.spentPoints === 0) return t('No credit spend recorded yet this month')
+  return t('On track for {{projected}} by month end', {
+    projected: formatUsdCents(curve.projectedMonthEndPoints),
+  })
+}
+
+function BillingOverviewHero({
+  t,
+  bill,
+  cred,
+  billingUsage,
+  month,
+}: {
+  t: SettingsT
+  bill: BillingView
+  cred: CreditBilling
+  billingUsage: BillingUsageSummary | undefined
+  month: string
+}) {
+  const curve = buildSpendCurveModel({ billing: bill, billingUsage, month })
   const planSummary =
     bill.entitlementPlan === 'free'
       ? 'Free'
       : t(bill.live ? '{{plan}} · Active' : '{{plan}} · Not renewing', {
           plan: planLabel(bill.entitlementPlan),
         })
+  const planTone = bill.entitlementPlan === 'free' ? 'neutral' : bill.live ? 'success' : 'attention'
   const planAmount =
-    usd(bill.planPoints ?? 0) + (bill.planPointsLimit ? ' / ' + usd(bill.planPointsLimit) : '')
+    formatUsdCents(bill.planPoints ?? 0) +
+    (bill.planPointsLimit ? ' / ' + formatUsdCents(bill.planPointsLimit) : '')
+  const headline =
+    curve.planLimitPoints > 0
+      ? t('{{spent}} of {{limit}} included credit', {
+          spent: formatUsdCents(curve.spentPoints),
+          limit: formatUsdCents(curve.planLimitPoints),
+        })
+      : t('{{spent}} spent this month', { spent: formatUsdCents(curve.spentPoints) })
+
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <StatCard
-        label={t('Current plan')}
-        value={planSummary}
-        sub={
-          t('{{count, number}} active members', { count: bill.members }) +
-          (bill.currentPeriodEnd
-            ? ' · ' + t('Ends {{date}}', { date: bill.currentPeriodEnd.slice(0, 10) })
-            : '')
-        }
-      />
-      <StatCard
-        label={t('Available credits')}
-        value={usd(cred.balancePoints)}
-        sub={
-          t('Plan {{amount}}', { amount: planAmount }) +
-          ' · ' +
-          t('Top-up {{amount}}', { amount: usd(bill.purchasedPoints) })
-        }
-      />
+    <div
+      data-slot="billing-hero"
+      data-tone={curve.tone}
+      className="billing-hero flex flex-col gap-5 rounded-xl border bg-card p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xl font-semibold tracking-tight tabular-nums text-foreground">
+              {headline}
+            </span>
+            <StatusPill tone={planTone} dot>
+              {planSummary}
+            </StatusPill>
+          </div>
+          <p data-tone={curve.tone} className="billing-status text-xs text-muted-foreground">
+            {formatSpendStatusText(curve, t)}
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-0.5 text-right">
+          <span className="text-xs text-muted-foreground">{t('Available credits')}</span>
+          <span className="text-lg font-semibold tabular-nums text-foreground">
+            {formatUsdCents(cred.balancePoints)}
+          </span>
+        </div>
+      </div>
+
+      <BillingSpendCurve model={curve} t={t} />
+
+      <div className="grid grid-cols-1 gap-3 border-t pt-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-0.5 text-xs">
+          <span className="text-muted-foreground">{t('Current plan')}</span>
+          <span className="font-medium text-foreground">
+            {t('{{count, number}} active members', { count: bill.members })}
+            {bill.currentPeriodEnd
+              ? ' · ' + t('Ends {{date}}', { date: bill.currentPeriodEnd.slice(0, 10) })
+              : ''}
+          </span>
+          <span className="text-muted-foreground">
+            {t('Included credit resets monthly · Top-ups expire in 12 months')}
+          </span>
+        </div>
+        <div className="flex flex-col gap-0.5 text-xs sm:items-end sm:text-right">
+          <span className="text-muted-foreground">{t('Plan credits')}</span>
+          <span className="font-medium tabular-nums text-foreground">
+            {t('Plan {{amount}}', { amount: planAmount })} ·{' '}
+            {t('Top-up {{amount}}', { amount: formatUsdCents(bill.purchasedPoints) })}
+          </span>
+          <span className="text-muted-foreground">
+            {bill.overage?.enabled && bill.overage.monthlyCapPoints !== null
+              ? t('Overage on · Cap {{cap}}', { cap: formatUsdCents(bill.overage.monthlyCapPoints) })
+              : t('Overage off')}
+          </span>
+        </div>
+      </div>
     </div>
   )
 }
@@ -86,9 +169,13 @@ function renderMonthlyUsage(
   months: { id: string; label: string }[],
   onMonthChange: (next: string) => void,
   usage: UseQueryResult<WorkspaceUsage>,
+  billingUsage: BillingUsageSummary | undefined,
   denied: boolean,
 ) {
   const use = usage.isSuccess && (!denied || usage.data.scope === 'own') ? usage.data : undefined
+  const breakdown = use
+    ? buildUsageBreakdown({ billingUsage: denied ? undefined : billingUsage, workspaceUsage: use })
+    : null
   return (
     <Block
       title={use?.scope === 'own' ? t('Personal usage') : t('Monthly usage')}
@@ -100,19 +187,20 @@ function renderMonthlyUsage(
       }
     >
       <Notice error={usage.error} retry={usage.refetch} />
-      {usage.isPending && <p role="status">{t('Loading usage…')}</p>}
+      {usage.isPending && <SettingsSkeleton label={t('Loading monthly usage')} variant="rows" count={2} />}
       {use && (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <StatCard label={t('Threads this month')} value={use.totals.threads} />
             <StatCard label={t('Total runtime')} value={dur(use.totals.seconds, t)} />
           </div>
+          {breakdown && <UsageBreakdownBar breakdown={breakdown} t={t} />}
           {use.bots.length > 0 && (
             <Block title={t('By Bot')}>
               <CardList>
                 {use.bots.map((r) => (
                   <Row key={r.id} title={r.name}>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs tabular-nums text-muted-foreground">
                       {t('{{count, number}} threads', { count: r.threads })} · {dur(r.seconds, t)}
                     </span>
                   </Row>
@@ -131,7 +219,7 @@ function renderMonthlyUsage(
                     }
                     meta={a.ownerName}
                   >
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs tabular-nums text-muted-foreground">
                       {t('{{count, number}} executions', { count: a.runs })} · {dur(a.seconds, t)}
                     </span>
                   </Row>
@@ -141,23 +229,6 @@ function renderMonthlyUsage(
           )}
         </>
       )}
-    </Block>
-  )
-}
-
-function renderCreditTransactions(t: SettingsT, transactions: CreditBilling['transactions']) {
-  if (!transactions.length) return null
-  return (
-    <Block title={t('Recent credit activity')}>
-      <CardList>
-        {transactions.map((tx) => (
-          <Row key={tx.id} title={txLabel(tx.type, t)}>
-            <span className="text-xs text-muted-foreground">
-              {tx.date.slice(0, 10)} · {usd(tx.points)}
-            </span>
-          </Row>
-        ))}
-      </CardList>
     </Block>
   )
 }
@@ -187,7 +258,7 @@ function renderOffers(
             seatModel === 'per_seat'
               ? '{{amount}}/seat/month, includes {{credit}} credit'
               : '{{amount}}/workspace/month, includes {{credit}} credit',
-            { amount: usd(amountCents), credit: usd(includedCreditCents) },
+            { amount: formatUsdCents(amountCents), credit: formatUsdCents(includedCreditCents) },
           )
           const intro =
             offer?.planId === plan.id && Date.parse(offer.endsAt) > Date.now()
@@ -196,7 +267,10 @@ function renderOffers(
                   offer.introInterval === 'week'
                     ? 'First week {{amount}}, includes {{credit}} credit'
                     : 'First month {{amount}}, includes {{credit}} credit',
-                  { amount: usd(offer.introAmountCents), credit: usd(offer.introCreditCents) },
+                  {
+                    amount: formatUsdCents(offer.introAmountCents),
+                    credit: formatUsdCents(offer.introCreditCents),
+                  },
                 )
               : ''
           return (
@@ -305,8 +379,16 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
 
       {denied && <p>{t('Billing requires workspace admin access')}</p>}
       <Notice error={!denied && errors.find(Boolean)} />
-      {billing.isPending && <p role="status">{t('Loading billing and balance…')}</p>}
-      {account && renderBillingSummary(t, account.billing, account.credits)}
+      {billing.isPending && <SettingsSkeleton label={t('Loading billing overview')} variant="hero" />}
+      {account && (
+        <BillingOverviewHero
+          t={t}
+          bill={account.billing}
+          cred={account.credits}
+          billingUsage={account.usage}
+          month={month}
+        />
+      )}
       {bill &&
         (!bill.configured ? (
           <p>{t('Billing is disabled on this server.')}</p>
@@ -315,6 +397,16 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
         ) : !purchase ? (
           <p>{t('Manage billing in your organization billing workspace.')}</p>
         ) : null)}
+      {account && bill?.configured && bill.overage && (
+        <BillingOverageCard
+          t={t}
+          scope={scope}
+          workspaceId={workspaceId}
+          overage={bill.overage}
+          canEdit={Boolean(account.canManageRecharge)}
+          disabled={busy}
+        />
+      )}
       {prices && bill && renderOffers(t, bill, prices, busy, payment.mutate)}
       {payment.data && showLink && (
         <div
@@ -327,8 +419,8 @@ export function BillingUsagePanel({ scope, workspaceId }: { scope: string; works
           </a>
         </div>
       )}
-      {renderMonthlyUsage(t, month, months, setMonth, usage, denied)}
-      {account && renderCreditTransactions(t, account.credits.transactions)}
+      {renderMonthlyUsage(t, month, months, setMonth, usage, account?.usage, denied)}
+      {account && <CreditLedgerTable t={t} transactions={account.credits.transactions} />}
     </section>
   )
 }

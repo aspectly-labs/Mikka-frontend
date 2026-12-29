@@ -471,3 +471,181 @@
   [data-slot='segmented-control-item'][data-checked] {
   @apply bg-background;
 }
+
+.settings-sticky-scope {
+  overflow-anchor: none;
+}
+.settings-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  container-type: scroll-state;
+  container-name: settings-filter;
+}
+.settings-sticky-bar {
+  @apply flex flex-col gap-2.5 bg-background/95 py-2 backdrop-blur-sm;
+  transition: opacity 0.15s;
+}
+@container settings-filter scroll-state(stuck: top) {
+  .settings-sticky-bar {
+    @apply border-b shadow-xs;
+  }
+}
+.settings-pill {
+  @apply inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium bg-muted text-muted-foreground;
+}
+.settings-pill[data-tone='success'] {
+  @apply bg-status-success/15 text-status-success border-status-success/30;
+}
+.settings-pill[data-tone='working'],
+.settings-pill[data-tone='calm'] {
+  @apply bg-status-working/15 text-status-working border-status-working/30;
+}
+.settings-pill[data-tone='attention'] {
+  @apply bg-status-attention/15 text-status-attention border-status-attention/30;
+}
+.settings-pill[data-tone='over'],
+.settings-pill[data-tone='destructive'] {
+  @apply bg-destructive/15 text-destructive border-destructive/30;
+}
+.settings-dot {
+  @apply inline-block size-1.5 shrink-0 rounded-full bg-muted-foreground;
+}
+.settings-dot[data-tone='success'] {
+  @apply bg-status-success;
+}
+.settings-dot[data-tone='working'],
+.settings-dot[data-tone='calm'] {
+  @apply bg-status-working;
+}
+.settings-dot[data-tone='attention'] {
+  @apply bg-status-attention;
+}
+.settings-dot[data-tone='over'],
+.settings-dot[data-tone='destructive'] {
+  @apply bg-destructive;
+}
+.settings-tile {
+  @apply flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted text-foreground;
+}
+.settings-tile[data-tone='working'] {
+  @apply bg-status-working/10 text-status-working border-status-working/25;
+}
+.settings-tile[data-tone='success'] {
+  @apply bg-status-success/10 text-status-success border-status-success/25;
+}
+.settings-tile[data-tone='attention'] {
+  @apply bg-status-attention/10 text-status-attention border-status-attention/25;
+}
+.settings-tile svg.lucide {
+  @apply size-4;
+}
+.settings-skeleton-bar {
+  @apply block rounded-md bg-muted;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settings-skeleton-bar {
+    animation: settings-skeleton-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes settings-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.billing-hero[data-tone='attention'] {
+  @apply border-status-attention/40;
+}
+.billing-hero[data-tone='over'] {
+  @apply border-destructive/40;
+}
+.billing-status[data-tone='attention'] {
+  @apply text-status-attention;
+}
+.billing-status[data-tone='over'] {
+  @apply text-destructive;
+}
+.billing-curve-grid {
+  @apply stroke-border;
+  stroke-width: 1;
+}
+.billing-curve-cap {
+  @apply stroke-status-attention;
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+}
+.billing-curve-actual {
+  @apply stroke-status-working fill-none;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.billing-curve-area {
+  @apply fill-status-working/10;
+}
+.billing-curve-projected {
+  @apply stroke-status-working fill-none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-dasharray: 4 4;
+}
+.billing-curve-dot {
+  @apply fill-status-working stroke-card;
+  stroke-width: 2;
+}
+.billing-curve-cursor {
+  @apply stroke-muted-foreground;
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+.billing-curve-hit {
+  @apply fill-transparent;
+}
+.billing-curve[data-tone='attention'] .billing-curve-actual,
+.billing-curve[data-tone='attention'] .billing-curve-projected {
+  @apply stroke-status-attention;
+}
+.billing-curve[data-tone='attention'] .billing-curve-area {
+  @apply fill-status-attention/10;
+}
+.billing-curve[data-tone='attention'] .billing-curve-dot {
+  @apply fill-status-attention;
+}
+.billing-curve[data-tone='over'] .billing-curve-actual,
+.billing-curve[data-tone='over'] .billing-curve-projected {
+  @apply stroke-destructive;
+}
+.billing-curve[data-tone='over'] .billing-curve-area {
+  @apply fill-destructive/10;
+}
+.billing-curve[data-tone='over'] .billing-curve-dot {
+  @apply fill-destructive;
+}
+.billing-stack-track {
+  @apply fill-muted;
+}
+.billing-stack-seg[data-kind='model'] {
+  @apply fill-status-working;
+}
+.billing-stack-seg[data-kind='machine'] {
+  @apply fill-status-attention;
+}
+.billing-stack-seg[data-kind='subscription'] {
+  @apply fill-status-success;
+}
+.settings-table {
+  @apply w-full border-collapse text-left text-xs;
+}
+.settings-table th {
+  @apply border-b bg-muted/50 px-3 py-2 font-medium text-muted-foreground;
+}
+.settings-table td {
+  @apply border-b px-3 py-2.5 text-foreground;
+}
+.settings-table tbody tr:last-child td {
+  @apply border-b-0;
+}

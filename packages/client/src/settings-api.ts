@@ -255,6 +255,15 @@ export const settingsApi = {
       idempotencyKey,
     })
   },
+  saveBillingOverage: (
+    workspaceId: string,
+    policy: { enabled: boolean; monthlyCapPoints: number | null; expectedRevision: number },
+    idempotencyKey: string,
+  ) =>
+    rest(cfg.overagePolicy, billingPath(workspaceId), {
+      body: { action: 'overage', accountWorkspaceId: workspaceId, policy },
+      idempotencyKey,
+    }),
   workspaceDetail: (workspace: string, signal?: AbortSignal) =>
     rest(cfg.workspaceDetail, 'workspace?workspace=' + encodeURIComponent(workspace), { signal }),
   inviteMembers: (workspaceId: string, emails: string[], role: cfg.MemberRole, idempotencyKey?: string) =>
