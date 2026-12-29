@@ -825,10 +825,23 @@
   width: 15px;
   height: 15px;
 }
+.billing-day-nav .btn[data-variant='icon'] {
+  @apply rounded-md text-muted-foreground hover:bg-muted hover:text-foreground;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+.billing-day-nav svg.lucide {
+  width: 14px;
+  height: 14px;
+}
 @media (pointer: coarse) {
   .integration-toggle .btn[data-variant='icon'],
   .integration-toggle-link,
-  .integration-menu .btn[data-variant='icon'] {
+  .integration-menu .btn[data-variant='icon'],
+  .billing-day-nav .btn[data-variant='icon'] {
     width: 44px;
     height: 44px;
     min-height: 44px;
@@ -849,8 +862,8 @@
   width: 15px;
   height: 15px;
 }
-.models-row[data-off='true'] .models-row-label {
-  opacity: 0.55;
+.models-row[data-off='true'] .models-row-label > span {
+  @apply text-muted-foreground;
 }
 .settings-table {
   @apply w-full border-collapse text-left text-xs;

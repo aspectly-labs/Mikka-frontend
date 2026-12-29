@@ -21,7 +21,8 @@ import {
   formatUsdCents,
   type SpendCurveModel,
 } from './billingMath'
-import { BillingDailyBars, BillingSpendCurve, BotUsageList, UsageBreakdownBar } from './BillingUsageChart'
+import { BotUsageList, UsageBreakdownBar } from './BillingBreakdownCards'
+import { BillingSpendExplorer } from './BillingUsageChart'
 import {
   Block,
   CardList,
@@ -88,7 +89,6 @@ function BillingOverviewHero({
   month: string
 }) {
   const headingId = useId()
-  const [hoveredDay, setHoveredDay] = useState<number | null>(null)
   const curve = buildSpendCurveModel({ billing: bill, billingUsage, month })
   const planSummary =
     bill.entitlementPlan === 'free'
@@ -148,20 +148,7 @@ function BillingOverviewHero({
           </p>
         </div>
 
-        <BillingSpendCurve
-          model={curve}
-          t={t}
-          locale={locale}
-          hoveredDay={hoveredDay}
-          onHoverDay={setHoveredDay}
-        />
-        <BillingDailyBars
-          model={curve}
-          t={t}
-          locale={locale}
-          hoveredDay={hoveredDay}
-          onHoverDay={setHoveredDay}
-        />
+        <BillingSpendExplorer model={curve} t={t} locale={locale} />
       </div>
 
       <dl data-slot="billing-stats-strip" className="billing-stats-strip border-t">

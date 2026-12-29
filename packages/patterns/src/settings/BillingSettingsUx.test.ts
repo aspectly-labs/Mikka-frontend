@@ -31,7 +31,8 @@ import {
   formatUsdCents,
 } from './billingMath'
 import { Button, DropdownMenu } from '@mikka/ui'
-import { BillingDailyBars, BotUsageList, UsageBreakdownBar } from './BillingUsageChart'
+import { BotUsageList, UsageBreakdownBar } from './BillingBreakdownCards'
+import { BillingDailyBars } from './BillingUsageChart'
 import { formatSpendStatusText } from './BillingUsagePanel'
 import { IntegrationCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
 import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
@@ -176,11 +177,15 @@ describe('Billing spend curve & projection math', () => {
       expect(pt.y).toBeGreaterThanOrEqual(CHART_TOP)
       expect(pt.y).toBeLessThanOrEqual(CHART_BOTTOM)
     }
+    expect(model.hasDailySeries).toBe(false)
+    expect(model.maxDailyPoints).toBe(0)
+    expect(model.points.every((pt) => pt.dailyPoints === 0)).toBe(true)
     const t = i18n.getFixedT('en', 'settings')
+    expect(BillingDailyBars({ model, t, activeDay: null, onHoverDay: vi.fn() })).toBeNull()
     expect(formatSpendStatusText(model, t)).toBe('On track for $10.33 by month end')
   })
 
-  it('accumulates real backend daily microUSD rows accurately', () => {
+  it('accumulates real backend daily microUSD rows accurately and rejects mismatched-month daily rows', () => {
     const billingUsage: BillingUsageSummary = {
       month: '2026-12',
       costMicroUsd: 9_000_000,
@@ -192,12 +197,14 @@ describe('Billing spend curve & projection math', () => {
         { date: '2026-12-10', costMicroUsd: 4_000_000, reservedMicroUsd: 0, unknownCalls: 0 },
       ],
     }
+    const t = i18n.getFixedT('en', 'settings')
     const model = buildSpendCurveModel({
       billing: BASE_BILLING,
       billingUsage,
       month: '2026-12',
       now: new Date('2026-12-10T18:00:00Z'),
     })
+    expect(model.hasDailySeries).toBe(true)
     expect(model.points[0].points).toBe(200)
     expect(model.points[0].dailyPoints).toBe(200)
     expect(model.points[1].points).toBe(200)
@@ -210,6 +217,18 @@ describe('Billing spend curve & projection math', () => {
     expect(model.spentPoints).toBe(900)
     expect(model.projectedMonthEndPoints).toBe(Math.round((900 / 10) * 31))
     expect(model.tone).toBe('attention')
+    expect(BillingDailyBars({ model, t, activeDay: 3, onHoverDay: vi.fn() })).not.toBeNull()
+
+    const mismatched = buildSpendCurveModel({
+      billing: BASE_BILLING,
+      billingUsage: { ...billingUsage, month: '2026-11' },
+      month: '2026-12',
+      now: new Date('2026-12-10T18:00:00Z'),
+    })
+    expect(mismatched.hasDailySeries).toBe(false)
+    expect(mismatched.maxDailyPoints).toBe(0)
+    expect(mismatched.points.every((pt) => pt.dailyPoints === 0)).toBe(true)
+    expect(BillingDailyBars({ model: mismatched, t, activeDay: null, onHoverDay: vi.fn() })).toBeNull()
   })
 
   it('computes proportional By-Bot share rows sorted descending to 100%', () => {
@@ -620,6 +639,13 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     const noopMut = { isPending: false, error: null, mutate: vi.fn() }
     const curveModel = buildSpendCurveModel({
       billing: BASE_BILLING,
+      billingUsage: {
+        month: '2026-12',
+        costMicroUsd: 5_000_000,
+        reservedMicroUsd: 0,
+        unknownCalls: 0,
+        daily: [{ date: '2026-12-05', costMicroUsd: 5_000_000, reservedMicroUsd: 0, unknownCalls: 0 }],
+      },
       month: '2026-12',
       now: new Date('2026-12-15T12:00:00Z'),
     })
@@ -631,7 +657,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
 
     const trees = [
       breakdownTree,
-      BillingDailyBars({ model: curveModel, t, locale: 'en', hoveredDay: 5, onHoverDay: vi.fn() }),
+      BillingDailyBars({ model: curveModel, t, activeDay: 5, onHoverDay: vi.fn() }),
       BotUsageList({ rows: buildBotUsageRows(SAMPLE_USAGE.bots), t }),
       CreditLedgerTable({ t, transactions }),
       SettingsSkeleton({ label: t('Loading billing overview'), variant: 'hero' }),

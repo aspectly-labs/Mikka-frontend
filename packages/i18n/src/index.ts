@@ -39,7 +39,6 @@ void i18n.init({
       settings: {
         '{{count, number}} repositories_one': '{{count, number}} repository',
         'Watching {{count, number}} channels_one': 'Watching {{count, number}} channel',
-        '{{count, number}} active members_one': '{{count, number}} active member',
         '{{count, number}} threads_one': '{{count, number}} thread',
         '{{count, number}} executions_one': '{{count, number}} execution',
         '{{count, number}} installs_one': '{{count, number}} install',

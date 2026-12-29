@@ -16,6 +16,7 @@ export type SpendCurveModel = {
   month: string
   daysInMonth: number
   todayDay: number
+  hasDailySeries: boolean
   spentPoints: number
   planLimitPoints: number
   overageCapPoints: number
@@ -103,33 +104,28 @@ function buildDailySeries(
   todayDay: number,
   spentPoints: number,
   billingUsage: BillingUsageSummary | undefined,
-): { cumulative: number[]; daily: number[] } {
-  if (todayDay <= 0) return { cumulative: [], daily: [] }
+): { cumulative: number[]; daily: number[]; hasDailySeries: boolean } {
   const dailyRows = billingUsage?.daily
-  if (dailyRows && dailyRows.length > 0 && billingUsage.month === month) {
+  const hasDailySeries = Boolean(dailyRows && dailyRows.length > 0 && billingUsage?.month === month)
+  if (todayDay <= 0) return { cumulative: [], daily: [], hasDailySeries }
+  if (hasDailySeries && dailyRows) {
     const byDate = new Map(dailyRows.map((row) => [row.date, Math.max(0, row.costMicroUsd)]))
     const cumulative: number[] = []
     const daily: number[] = []
     let runningMicro = 0
     for (let day = 1; day <= todayDay; day++) {
-      const dayMicro = byDate.get(month + '-' + pad2(day)) ?? 0
-      runningMicro += dayMicro
-      const prevCum = cumulative.at(-1) ?? 0
-      const nextCum = Math.round(runningMicro / 10_000)
-      cumulative.push(nextCum)
-      daily.push(Math.max(0, nextCum - prevCum))
+      runningMicro += byDate.get(month + '-' + pad2(day)) ?? 0
+      const prev = cumulative.at(-1) ?? 0
+      const next = Math.round(runningMicro / 10_000)
+      cumulative.push(next)
+      daily.push(Math.max(0, next - prev))
     }
-    return { cumulative, daily }
+    return { cumulative, daily, hasDailySeries: true }
   }
-  const cumulative: number[] = []
-  const daily: number[] = []
-  for (let day = 1; day <= todayDay; day++) {
-    const prevCum = cumulative.at(-1) ?? 0
-    const nextCum = todayDay === 1 ? spentPoints : Math.round((spentPoints * day) / todayDay)
-    cumulative.push(nextCum)
-    daily.push(Math.max(0, nextCum - prevCum))
-  }
-  return { cumulative, daily }
+  const cumulative = Array.from({ length: todayDay }, (_, i) =>
+    todayDay === 1 ? spentPoints : Math.round((spentPoints * (i + 1)) / todayDay),
+  )
+  return { cumulative, daily: [], hasDailySeries: false }
 }
 
 function buildSmoothPath(pts: readonly SpendCurvePoint[]): string {
@@ -211,12 +207,11 @@ export function buildSpendCurveModel(input: {
     input.billingUsage && input.billingUsage.month === month
       ? Math.round(Math.max(0, input.billingUsage.costMicroUsd) / 10_000)
       : null
-  const { cumulative: dailyActual, daily: dailyDeltas } = buildDailySeries(
-    month,
-    todayDay,
-    meteredFromSummary ?? includedUsed + overageSpent,
-    input.billingUsage,
-  )
+  const {
+    cumulative: dailyActual,
+    daily: dailyDeltas,
+    hasDailySeries,
+  } = buildDailySeries(month, todayDay, meteredFromSummary ?? includedUsed + overageSpent, input.billingUsage)
   const spentPoints = dailyActual.at(-1) ?? meteredFromSummary ?? includedUsed + overageSpent
   const overageCapPoints =
     input.billing.overage?.enabled && input.billing.overage.monthlyCapPoints
@@ -243,7 +238,7 @@ export function buildSpendCurveModel(input: {
       : todayDay > 0
         ? Math.round((spentPoints / todayDay) * day)
         : 0
-    const dailyPoints = !projected ? (dailyDeltas[day - 1] ?? 0) : 0
+    const dailyPoints = !projected && hasDailySeries ? (dailyDeltas[day - 1] ?? 0) : 0
     points.push({
       day,
       date: month + '-' + pad2(day),
@@ -276,12 +271,13 @@ export function buildSpendCurveModel(input: {
     todayPoint && lastPoint && todayDay < daysInMonth
       ? 'M ' + todayPoint.x + ' ' + todayPoint.y + ' L ' + lastPoint.x + ' ' + lastPoint.y
       : null
-  const maxDailyPoints = dailyDeltas.reduce((max, val) => Math.max(max, val), 0)
+  const maxDailyPoints = hasDailySeries ? dailyDeltas.reduce((max, val) => Math.max(max, val), 0) : 0
 
   return {
     month,
     daysInMonth,
     todayDay,
+    hasDailySeries,
     spentPoints,
     planLimitPoints,
     overageCapPoints,
