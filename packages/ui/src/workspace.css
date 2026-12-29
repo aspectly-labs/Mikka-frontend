@@ -35,7 +35,7 @@
   .btn {
     @apply inline-flex shrink-0 items-center justify-center gap-2 min-w-0 max-w-full min-h-9 px-3 rounded-lg font-medium cursor-pointer;
   }
-  .btn:is(:hover, [aria-haspopup][aria-expanded='true']) {
+  .btn:where(:hover, [aria-haspopup][aria-expanded='true']) {
     @apply bg-muted text-foreground;
   }
   .btn:is(:disabled, [aria-disabled='true']) {
@@ -164,7 +164,8 @@
   mask-composite: intersect;
 }
 [data-hint] {
-  @apply hidden absolute left-full z-50 bg-sidebar pointer-events-none;
+  left: 100%;
+  @apply hidden absolute z-50 bg-sidebar pointer-events-none;
 }
 .btn:is(:hover, :focus-visible) [data-hint] {
   @apply flex;
@@ -181,7 +182,7 @@
 .factory-rail .btn {
   @apply size-8;
 }
-.factory-rail .btn[aria-pressed='true']::before {
+.factory-rail [aria-pressed='true']::before {
   content: '';
   inset: 6px auto 6px -5px;
   width: 2px;
