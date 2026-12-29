@@ -22,6 +22,11 @@ export const settingsBilling = {
   'Cumulative monthly spend curve showing {{spent}} spent so far and {{projected}} projected by month end':
     '月度累计消耗曲线，目前已消耗 {{spent}}，预计月底 {{projected}}',
   'Usage breakdown by source': '按来源用量分布',
+  'Share of recorded costs': '已记录费用占比',
+  'Share of recorded executions': '已记录执行次数占比',
+  'Share of recorded time': '已记录时长占比',
+  'Showing recorded sources only': '仅显示已记录的来源',
+  'Source details are unavailable': '暂无来源信息',
   'Model usage': '模型调用',
   'Connected subscription': '已连接订阅',
   '$0 model charge on Mikka': '模型不消耗 Mikka 余额',

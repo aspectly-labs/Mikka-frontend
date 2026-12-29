@@ -122,7 +122,7 @@ const BASE_BILLING: BillingView = {
   purchasedPoints: 1000,
 }
 
-const SAMPLE_USAGE: WorkspaceUsage = {
+const SAMPLE_USAGE = {
   month: '2026-12',
   scope: 'workspace',
   totals: { threads: 18, seconds: 2460 },
@@ -156,7 +156,7 @@ const SAMPLE_USAGE: WorkspaceUsage = {
       chargedByMikka: false,
     },
   ],
-}
+} satisfies WorkspaceUsage
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
@@ -532,7 +532,7 @@ describe('Stacked usage breakdown math', () => {
   it('tiles model, E2B machine, and $0 connected subscription segments to 100%', () => {
     const breakdown = buildUsageBreakdown({ workspaceUsage: SAMPLE_USAGE })
     expect(breakdown.basis).toBe('runtime')
-    const sum = breakdown.segments.reduce((acc, s) => acc + s.percent, 0)
+    const sum = breakdown.segments.reduce((acc, s) => acc + (s.percent ?? 0), 0)
     expect(sum).toBe(100)
     let cursor = 0
     for (const seg of breakdown.segments) {
@@ -546,7 +546,10 @@ describe('Stacked usage breakdown math', () => {
     expect(sub?.runs).toBe(14)
   })
 
-  it('uses backend category costs when available without subscription runs', () => {
+  it.each([
+    undefined,
+    { month: '2026-12', scope: 'workspace' as const, totals: { threads: 3, seconds: 900 }, bots: [] },
+  ])('uses backend category costs without assigning Bot durations to them (%#)', (workspaceUsage) => {
     const billingUsage: BillingUsageSummary = {
       month: '2026-12',
       costMicroUsd: 10_000_000,
@@ -559,11 +562,18 @@ describe('Stacked usage breakdown math', () => {
         },
       },
     }
-    const breakdown = buildUsageBreakdown({ billingUsage })
+    const breakdown = buildUsageBreakdown({ billingUsage, workspaceUsage })
     expect(breakdown.basis).toBe('cost')
+    expect(breakdown.totalSeconds).toBe(workspaceUsage?.totals.seconds ?? 0)
+    expect(breakdown.segments.find((s) => s.kind === 'model')?.seconds).toBe(0)
     expect(breakdown.segments.find((s) => s.kind === 'model')?.percent).toBe(75)
     expect(breakdown.segments.find((s) => s.kind === 'machine')?.percent).toBe(25)
     expect(breakdown.segments.find((s) => s.kind === 'subscription')?.percent).toBe(0)
+    const rendered = collectStrings(UsageBreakdownBar({ breakdown, t: i18n.getFixedT('en', 'settings') }))
+    expect(rendered).toContain('Share of recorded costs')
+    expect(rendered).toContain('$7.50')
+    expect(rendered).toContain('$2.50')
+    expect(rendered.join(' ')).not.toContain('15 min')
   })
 
   it('ignores billingUsage categories when billing month differs from selected workspaceUsage month', () => {
@@ -646,7 +656,7 @@ describe('Stacked usage breakdown math', () => {
       ],
     }
     const breakdown = buildUsageBreakdown({ billingUsage, workspaceUsage })
-    expect(breakdown.basis).toBe('runtime')
+    expect(breakdown.basis).toBe('executions')
     // Coherent runs: model=10 (56%), machine=2 (11%), subscription=6 (33%) — never mixes cents or fabricates seconds!
     expect(breakdown.segments.find((s) => s.kind === 'model')).toMatchObject({
       runs: 10,
@@ -700,7 +710,7 @@ describe('Stacked usage breakdown math', () => {
       ],
     }
     const breakdown = buildUsageBreakdown({ billingUsage, workspaceUsage })
-    expect(breakdown.basis).toBe('runtime')
+    expect(breakdown.basis).toBe('executions')
     const model = breakdown.segments.find((s) => s.kind === 'model')
     const machine = breakdown.segments.find((s) => s.kind === 'machine')
     const sub = breakdown.segments.find((s) => s.kind === 'subscription')
@@ -718,25 +728,92 @@ describe('Stacked usage breakdown math', () => {
     expect(breakdown.totalSeconds).toBe(25_620)
 
     const rendered = collectStrings(UsageBreakdownBar({ breakdown, t: tEn })).join(' | ')
+    expect(rendered).toContain('Share of recorded executions')
     expect(rendered).toContain('184 executions')
     expect(rendered).not.toContain('0s')
     expect(rendered).toContain('96 executions · 433 min')
     expect(rendered).toContain('53 executions · 189 min')
+  })
 
-    // Duration-only segment (runs === 0 && seconds > 0) omits '0 executions'
-    const durationOnly = buildUsageBreakdown({
+  const durationOnly: WorkspaceUsage = {
+    month: '2026-12',
+    scope: 'workspace',
+    totals: { threads: 2, seconds: 300 },
+    bots: [{ id: 'bot-1', name: 'Acme Engineering', threads: 2, seconds: 300 }],
+  }
+
+  it.each([durationOnly, { ...durationOnly, executionAccounts: [] }])(
+    'keeps total runtime separate when no source is recorded (%#)',
+    (workspaceUsage) => {
+      const breakdown = buildUsageBreakdown({ workspaceUsage })
+      expect(breakdown).toMatchObject({ basis: 'partial', totalSeconds: 300 })
+      expect(
+        breakdown.segments.every(
+          (s) => s.seconds === 0 && s.percent === null && s.width === 0 && s.costPoints === null,
+        ),
+      ).toBe(true)
+      const labels = (locale: string) =>
+        collectStrings(UsageBreakdownBar({ breakdown, t: i18n.getFixedT(locale, 'settings') })).join(' ')
+      expect(labels('en')).toContain('5 min')
+      expect(labels('en')).toContain('Source details are unavailable')
+      expect(labels('en')).not.toMatch(/No usage|Model usage|Connected subscriptions|0 executions|%|\$/)
+      expect(labels('zh-CN')).toContain('5 分钟')
+      expect(labels('zh-CN')).toContain('暂无来源信息')
+    },
+  )
+
+  it('shows only the observed duration for a partially attributed month without estimating a share', () => {
+    const runtime = { ...SAMPLE_USAGE.executionAccounts[1], seconds: 120, runs: 1 }
+    const breakdown = buildUsageBreakdown({
+      workspaceUsage: { ...durationOnly, executionAccounts: [runtime] },
+    })
+    expect(breakdown).toMatchObject({ basis: 'partial', totalSeconds: 300 })
+    expect(breakdown.segments.find((s) => s.kind === 'machine')).toMatchObject({
+      seconds: 120,
+      costPoints: null,
+      percent: null,
+      width: 0,
+    })
+    const rendered = collectStrings(
+      UsageBreakdownBar({ breakdown, t: i18n.getFixedT('en', 'settings') }),
+    ).join(' ')
+    expect(rendered).toContain('5 min')
+    expect(rendered).toContain('Showing recorded sources only')
+    expect(rendered).toContain('Runtime')
+    expect(rendered).toContain('2 min')
+    expect(rendered).not.toMatch(/No usage|Model usage|Connected subscriptions|3 min|%|\$/)
+  })
+
+  it('keeps overlapping model and runtime durations out of the Bot total', () => {
+    const accounts = SAMPLE_USAGE.executionAccounts.slice(0, 2).map((account) => ({
+      ...account,
+      seconds: 300,
+      runs: 2,
+    }))
+    const breakdown = buildUsageBreakdown({
+      workspaceUsage: { ...durationOnly, executionAccounts: accounts },
+    })
+    expect(breakdown.totalSeconds).toBe(300)
+    expect(breakdown.segments.every((s) => s.percent === null)).toBe(true)
+    expect(breakdown.segments.filter((s) => s.seconds === 300)).toHaveLength(2)
+  })
+
+  it('does not assign a full share to one source when the other has only a duration', () => {
+    const breakdown = buildUsageBreakdown({
       workspaceUsage: {
-        month: '2026-12',
-        scope: 'workspace',
-        totals: { threads: 2, seconds: 300 },
-        bots: [{ id: 'bot-1', name: 'Acme Engineering', threads: 2, seconds: 300 }],
+        ...durationOnly,
+        executionAccounts: [
+          { ...SAMPLE_USAGE.executionAccounts[0], runs: 2, seconds: 0 },
+          { ...SAMPLE_USAGE.executionAccounts[1], runs: 0, seconds: 300 },
+        ],
       },
     })
-    const durationRendered = collectStrings(UsageBreakdownBar({ breakdown: durationOnly, t: tEn })).join(
-      ' | ',
-    )
-    expect(durationRendered).toContain('5 min')
-    expect(durationRendered).not.toContain('0 executions')
+    const rendered = collectStrings(
+      UsageBreakdownBar({ breakdown, t: i18n.getFixedT('en', 'settings') }),
+    ).join(' ')
+    expect(rendered).toContain('2 executions')
+    expect(rendered).toContain('5 min')
+    expect(rendered).not.toMatch(/0 executions|0s|%/)
   })
 
   it('formats attribution titles without repeating Model across middot for subscriptions', () => {

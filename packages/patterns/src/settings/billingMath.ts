@@ -50,7 +50,7 @@ export type BreakdownKind = 'model' | 'machine' | 'subscription'
 
 export type UsageBreakdownSegment = {
   kind: BreakdownKind
-  percent: number
+  percent: number | null
   x: number
   width: number
   runs: number
@@ -60,7 +60,7 @@ export type UsageBreakdownSegment = {
 }
 
 export type UsageBreakdownModel = {
-  basis: 'cost' | 'runtime' | 'empty'
+  basis: 'cost' | 'runtime' | 'executions' | 'partial' | 'empty'
   segments: UsageBreakdownSegment[]
   totalRuns: number
   totalSeconds: number
@@ -329,9 +329,7 @@ function tallyAccounts(workspaceUsage: WorkspaceUsage | undefined) {
       modelSec += acc.seconds
     }
   }
-  const totalSeconds = Math.max(workspaceUsage?.totals.seconds ?? 0, subSec + machineSec + modelSec)
-  if (accounts.length === 0 && totalSeconds > 0) modelSec = totalSeconds
-  return { subRuns, subSec, machineRuns, machineSec, modelRuns, modelSec, totalSeconds }
+  return { subRuns, subSec, machineRuns, machineSec, modelRuns, modelSec }
 }
 
 export function buildUsageBreakdown(input: {
@@ -349,26 +347,35 @@ export function buildUsageBreakdown(input: {
   const machineRuns = cats ? Math.max(tally.machineRuns, cats.machine.receipts) : tally.machineRuns
   const modelSec = tally.modelSec
   const machineSec = Math.max(tally.machineSec, Math.round(Math.max(0, cats?.machine.activeSeconds ?? 0)))
+  // Bot totals and the viewer's accounts cover different runs. Model and runtime
+  // accounts can also overlap, so neither a sum nor a remainder is a Bot duration.
+  const totalSeconds = input.workspaceUsage?.totals.seconds ?? 0
+  const recordedSeconds = modelSec + machineSec + tally.subSec
+  const totalRuns = modelRuns + machineRuns + tally.subRuns
 
+  const hasSubscription = tally.subSec > 0 || tally.subRuns > 0
   const hasCostWeights = modelCost !== null && machineCost !== null && modelCost + machineCost > 0
   const allActiveHaveSeconds =
     (modelRuns === 0 || modelSec > 0) &&
     (machineRuns === 0 || machineSec > 0) &&
     (tally.subRuns === 0 || tally.subSec > 0)
+  const allActiveHaveRuns =
+    (modelSec === 0 || modelRuns > 0) &&
+    (machineSec === 0 || machineRuns > 0) &&
+    (tally.subSec === 0 || tally.subRuns > 0)
   let basis: UsageBreakdownModel['basis'] = 'empty'
   let weights: [number, number, number] = [0, 0, 0]
-  if (hasCostWeights && tally.subSec === 0 && tally.subRuns === 0) {
+  if (hasCostWeights && !hasSubscription) {
     basis = 'cost'
     weights = [modelCost, machineCost, 0]
-  } else if (allActiveHaveSeconds && modelSec + machineSec + tally.subSec > 0) {
+  } else if (allActiveHaveSeconds && recordedSeconds > 0 && recordedSeconds === totalSeconds) {
     basis = 'runtime'
     weights = [modelSec, machineSec, tally.subSec]
-  } else if (modelRuns + machineRuns + tally.subRuns > 0) {
-    basis = 'runtime'
+  } else if (!allActiveHaveSeconds && allActiveHaveRuns && recordedSeconds >= totalSeconds) {
+    basis = 'executions'
     weights = [modelRuns, machineRuns, tally.subRuns]
-  } else if (hasCostWeights) {
-    basis = 'cost'
-    weights = [modelCost, machineCost, 0]
+  } else if (totalSeconds > 0 || recordedSeconds > 0 || totalRuns > 0) {
+    basis = 'partial'
   }
 
   const rawEntries: Omit<UsageBreakdownSegment, 'percent' | 'x' | 'width'>[] = [
@@ -384,32 +391,18 @@ export function buildUsageBreakdown(input: {
       kind: 'subscription',
       runs: tally.subRuns,
       seconds: tally.subSec,
-      costPoints: 0,
-      zeroModelCharge: true,
+      costPoints: hasSubscription ? 0 : null,
+      zeroModelCharge: hasSubscription,
     },
   ]
 
-  if (basis === 'empty') {
-    return {
-      basis: 'empty',
-      segments: rawEntries.map((item) => ({ ...item, percent: 0, x: 0, width: 0 })),
-      totalRuns: 0,
-      totalSeconds: tally.totalSeconds,
-    }
-  }
-
-  const percents = allocatePercents(weights)
+  const percents = basis === 'partial' ? null : allocatePercents(weights)
   let cursor = 0
   const segments = rawEntries.map((item, idx) => {
-    const pct = percents[idx]
-    const seg: UsageBreakdownSegment = { ...item, percent: pct, x: cursor, width: pct }
-    cursor += pct
+    const percent = percents?.[idx] ?? null
+    const seg: UsageBreakdownSegment = { ...item, percent, x: cursor, width: percent ?? 0 }
+    cursor += seg.width
     return seg
   })
-  return {
-    basis,
-    segments,
-    totalRuns: modelRuns + machineRuns + tally.subRuns,
-    totalSeconds: tally.totalSeconds,
-  }
+  return { basis, segments, totalRuns, totalSeconds }
 }
