@@ -3039,6 +3039,31 @@ test('key caps on Apple keyboards expose Meta in ARIA and the command glyph visu
   await expect(page.getByRole('combobox', { name: '搜索命令与页面' })).toBeFocused()
 })
 
+test('saving one Bot leaves another Bot’s unsaved configuration open', async ({ page }) => {
+  const { wave2 } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
+  const pending = deferred()
+  await page.route('**/bots/*?*', async (route) => {
+    if (route.request().method() === 'PATCH') await pending.promise
+    await route.fallback()
+  })
+  await page.goto('/?view=settings')
+  await page.getByRole('button', { name: 'Bot 管理', exact: true }).click()
+  await page.getByRole('button', { name: '配置 发布检查 Bot' }).click()
+  const name = page.getByLabel('Bot 名称')
+  await name.fill('已保存的发布 Bot')
+  const request = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/bots/'))
+  await button(page, '保存配置').click()
+  const body = (await request).postDataJSON()
+  expect(body).not.toHaveProperty('defaultProfileId')
+  await page.getByRole('button', { name: '配置 Coordinator', exact: true }).click()
+  await expect(name).toHaveValue('Coordinator')
+  await name.fill('未提交的新名称')
+  pending.resolve()
+  await expect(page.locator('.settings-shell').getByText('已保存的发布 Bot', { exact: true })).toBeVisible()
+  await expect(name).toHaveValue('未提交的新名称')
+  expect(wave2.mutations.filter((m) => m.method === 'PATCH' && m.path.includes('/bots/'))).toHaveLength(1)
+})
+
 test('Wave 2: Bot Configuration CRUD supports effort max, locked bound env, profile filtering, archiving, and confirmed deletion', async ({
   page,
 }) => {

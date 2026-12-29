@@ -215,7 +215,6 @@ export function BotEditor({
       client.setQueryData([scope, 'botDetail', bot.id], updated)
       await client.invalidateQueries({ queryKey: [scope, 'bots'] })
       rotate()
-      onSaved()
     },
   })
   const archive = useAction(
@@ -225,33 +224,33 @@ export function BotEditor({
       [scope, 'bots'],
       [scope, 'archivedBots'],
     ],
-    onSaved,
   )
   const remove = useAction(
     () => 'bot:delete:' + bot.id,
     (_, key) => api.deleteBot(workspaceId, bot.id, key),
     [[scope, 'bots']],
-    () => {
-      setConfirmDelete(false)
-      onSaved()
-    },
   )
+  const pending = save.isPending || archive.isPending || remove.isPending
 
   return (
     <form
       className="flex flex-col gap-4 rounded-xl border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!draft.name.trim() || save.isPending) return
-        save.mutate(buildBotUpdatePatch(draft, detail, workspaceKind, initialProfileId))
+        if (!draft.name.trim() || pending) return
+        save.mutate(buildBotUpdatePatch(draft, detail, workspaceKind, initialProfileId), {
+          onSuccess: onSaved,
+        })
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
         <h3 className="font-semibold">{t('Configure Bot · {{name}}', { name: detail.name })}</h3>
         <Button onClick={onSaved}>{t('Collapse')}</Button>
       </div>
-      {renderBotIdentityFields(t, draft, update)}
-      {renderBotConfigFields(t, draft, detail, workspaceKind, environments, profiles, update)}
+      <div inert={pending} className="flex flex-col gap-4">
+        {renderBotIdentityFields(t, draft, update)}
+        {renderBotConfigFields(t, draft, detail, workspaceKind, environments, profiles, update)}
+      </div>
       <Notice error={save.error ?? archive.error ?? remove.error} />
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -259,19 +258,19 @@ export function BotEditor({
             <>
               <Button
                 variant="outline"
-                disabled={archive.isPending}
-                onClick={() => archive.mutate(undefined)}
+                disabled={pending}
+                onClick={() => archive.mutate(undefined, { onSuccess: onSaved })}
               >
                 <Archive />
                 {t('Archive Bot')}
               </Button>
-              <Button disabled={remove.isPending} onClick={() => setConfirmDelete(true)}>
+              <Button disabled={pending} onClick={() => setConfirmDelete(true)}>
                 {t('Delete Bot')}
               </Button>
             </>
           )}
         </div>
-        <Button type="submit" variant="primary" disabled={save.isPending}>
+        <Button type="submit" variant="primary" disabled={pending}>
           {t('Save changes')}
         </Button>
       </div>
@@ -283,7 +282,7 @@ export function BotEditor({
           remove.error,
           remove.isPending,
           () => setConfirmDelete(false),
-          () => remove.mutate(undefined),
+          () => remove.mutate(undefined, { onSuccess: onSaved }),
         )}
     </form>
   )
