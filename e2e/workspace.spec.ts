@@ -5543,7 +5543,7 @@ test.describe('Workspace shell', () => {
             version: 1,
             ok: true,
             result: [
-              bot,
+              { ...bot, environmentId: envId },
               { id: extraBotId, name: '发布检查 Bot', coordinator: false, environmentId: envId },
               ...createdBots,
             ],

@@ -1,4 +1,6 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
+import { useLocation } from '@tanstack/react-router'
+import type { BlueprintThreadReturn } from './BlueprintLayout'
 import type { Account } from '@mikka/client'
 import { LOADING_FALLBACK } from './AuthControls'
 import type { PersonalPreferencesController } from './controls'
@@ -87,6 +89,9 @@ export function WorkspaceScreen({
   tabState: TabState
 }) {
   const { active } = ctrl
+  const entry = useLocation({ select: (location) => location.state.__TSR_key })
+  const [lastThread, setLastThread] = useState<{ key: string; snapshot: BlueprintThreadReturn }>()
+  const key = scope + ':' + ctrl.activeFactoryId + ':' + entry
   if (tabState.resource?.directoryId)
     return <LinkedThread scope={scope} directoryId={tabState.resource.directoryId} />
   if (active === 'settings')
@@ -174,6 +179,10 @@ export function WorkspaceScreen({
       <Suspense fallback={LOADING_FALLBACK}>
         <FactoryBlueprintView
           key={ctrl.activeFactoryId}
+          threadHistory={{
+            previous: lastThread?.key === key ? lastThread.snapshot : undefined,
+            remember: (snapshot) => setLastThread({ key, snapshot }),
+          }}
           botId={ctrl.activeFactoryId === 'all' ? undefined : ctrl.activeFactoryId}
           scope={scope}
           workspaceId={ctrl.workspace}

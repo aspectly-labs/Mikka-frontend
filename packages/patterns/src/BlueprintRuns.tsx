@@ -184,7 +184,12 @@ export function BlueprintRunsList(p: {
           </>
         )
         return run.threadId ? (
-          <Button key={run.id} variant="row" onClick={() => void p.onOpenThread('thread:' + run.threadId)}>
+          <Button
+            key={run.id}
+            variant="row"
+            data-thread-view={'thread:' + run.threadId}
+            onClick={() => void p.onOpenThread('thread:' + run.threadId)}
+          >
             {row}
           </Button>
         ) : (

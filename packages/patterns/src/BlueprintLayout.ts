@@ -28,6 +28,12 @@ export type BlueprintSelection =
   | BlueprintPosition
   | { kind: 'transition'; routeId: string; origin?: BlueprintPosition }
 
+export type BlueprintThreadReturn = { selection: BlueprintSelection; showAll: boolean; thread: string }
+export type BlueprintThreadHistory = {
+  previous?: BlueprintThreadReturn
+  remember: (snapshot: BlueprintThreadReturn) => void
+}
+
 export type StageTileStatus = 'failed' | 'waiting' | 'active' | 'done'
 export type StageRunTiles = { tiles: StageTileStatus[]; overflow: number; total: number }
 

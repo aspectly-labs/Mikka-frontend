@@ -656,7 +656,8 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await flow.locator('[data-stage-id="implement"] button').click()
   const execs = view.locator('[data-slot="blueprint-stage-executions"]')
   await expect(execs).toContainText('Implement')
-  await expect(execs).toContainText('In progress')
+  await expect(execs.locator('[data-state="working"]')).toHaveText('Working')
+  await expect(execs.getByRole('button', { name: /Implement blueprint diagram/ })).toBeEnabled()
   await expect(execs).toContainText('Implement blueprint diagram')
   expect(await view.innerText()).not.toMatch(/\bruns?\b/i)
 
@@ -690,6 +691,28 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
 
   expect(consoleErrors).toEqual([])
   expect(pageErrors).toEqual([])
+})
+
+test('a recent Blueprint entry opens its own thread, and Back restores the Factory', async ({ page }) => {
+  await setupWorkspace(page)
+  await page.goto('/?view=factory')
+  const view = page.locator('[data-slot="factory-blueprint-view"]')
+  await view.locator('[data-stage-id="implement"] button').click()
+  await view.getByRole('tab', { name: /Threads/ }).click()
+  const read = page.waitForRequest(
+    (req) =>
+      new URL(req.url()).pathname.endsWith('/rpc') && req.postDataJSON()?.action === 'agents.getIssueThread',
+  )
+  await view.getByRole('button', { name: /Implement blueprint diagram/ }).press('Enter')
+  expect((await read).postDataJSON().args[1]).toBe(THREAD_ID)
+  await expect.poll(() => new URL(page.url()).searchParams.get('view')).toBe('thread:' + THREAD_ID)
+  await page.goBack()
+  await expect(view).toBeVisible()
+  await expect(view.locator('[data-stage-id="implement"]')).toHaveAttribute('data-selected', 'true')
+  await expect(view.getByRole('button', { name: /Implement blueprint diagram/ })).toBeFocused()
+  await expect(
+    page.getByRole('button', { name: BOT.name, exact: true }).and(page.locator('[aria-pressed]')),
+  ).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('Blueprint preserves rule priority, selected Bot, keyboard return and activity motion', async ({

@@ -12,7 +12,7 @@ import { ArrowUpRight, Box, Check, PanelRightClose, Play, Settings2, ShieldCheck
 import { AgentBrandMark, harnessBrand } from './ProviderMark'
 import { WorkerMark } from './WorkerMark'
 import { TransitionList, BlueprintTransitionDetail } from './BlueprintTransitions'
-import type { BlueprintSelection } from './BlueprintLayout'
+import type { BlueprintSelection, BlueprintThreadHistory } from './BlueprintLayout'
 import {
   blueprintGateLabel,
   blueprintStageName,
@@ -262,14 +262,25 @@ export type BlueprintInspectorProps = {
   onCollapse?: () => void
   onSelect: (selection: BlueprintSelection) => void
   onOpenThread: OpenView
+  threadHistory?: BlueprintThreadHistory
   onOpenWorkers: (id?: string) => void
 }
 
 export function BlueprintInspector(p: BlueprintInspectorProps) {
   const { t } = useTranslation('factory')
-  const [overviewTab, setOverviewTab] = useState<'overview' | 'runs'>('overview')
-  const [detailTab, setDetailTab] = useState<'config' | 'runs'>('config')
-  const [showAll, setShowAll] = useState(false)
+  const previous = p.threadHistory?.previous
+  const [overviewTab, setOverviewTab] = useState<'overview' | 'runs'>(
+    previous?.selection.kind === 'overview' ? 'runs' : 'overview',
+  )
+  const [detailTab, setDetailTab] = useState<'config' | 'runs'>(
+    previous && previous.selection.kind !== 'overview' ? 'runs' : 'config',
+  )
+  const [showAll, setShowAll] = useState(previous?.showAll ?? false)
+  const onOpenThread: OpenView = (target) => {
+    if (typeof target === 'string')
+      p.threadHistory?.remember({ selection: p.selection, showAll, thread: target })
+    return p.onOpenThread(target)
+  }
 
   if (p.selection.kind === 'transition') {
     const { routeId } = p.selection
@@ -304,7 +315,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
               runs={runs}
               stageNames={p.stageNames}
               showStage
-              onOpenThread={p.onOpenThread}
+              onOpenThread={onOpenThread}
             />
           }
         />
@@ -350,7 +361,7 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
               stageNames={p.stageNames}
               showAll={showAll}
               onShowAllChange={setShowAll}
-              onOpenThread={p.onOpenThread}
+              onOpenThread={onOpenThread}
             />
           }
         />
@@ -358,7 +369,9 @@ export function BlueprintInspector(p: BlueprintInspectorProps) {
     }
   }
 
-  return <BlueprintOverview p={p} overviewTab={overviewTab} setOverviewTab={setOverviewTab} />
+  return (
+    <BlueprintOverview p={{ ...p, onOpenThread }} overviewTab={overviewTab} setOverviewTab={setOverviewTab} />
+  )
 }
 
 function BlueprintOverview({

@@ -6,7 +6,11 @@ import { Button, Picker, SegmentedControl } from '@mikka/ui'
 import { Check, ChevronDown, Code2, Copy, PanelRightOpen, Workflow } from 'lucide-react'
 import { BlueprintCanvas } from './BlueprintCanvas'
 import { BlueprintInspectorSlot } from './BlueprintInspectorSlot'
-import { collectBlueprintLayout, type BlueprintSelection } from './BlueprintLayout'
+import {
+  collectBlueprintLayout,
+  type BlueprintSelection,
+  type BlueprintThreadHistory,
+} from './BlueprintLayout'
 import { blueprintStageName } from './blueprintMeta'
 import { Notice, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
@@ -179,6 +183,7 @@ export type FactoryBlueprintViewProps = {
   workspaceId: string
   botId?: string
   open: OpenView
+  threadHistory?: BlueprintThreadHistory
   openWorkers: (id?: string) => void
 }
 
@@ -230,10 +235,10 @@ function useNarrowBlueprint(setInspectorOpen: (open: boolean) => void) {
   return narrow
 }
 
-function useBlueprintSelection() {
-  const [selection, setSelection] = useState<BlueprintSelection>({ kind: 'overview' })
+function useBlueprintSelection(previous?: BlueprintSelection) {
+  const [selection, setSelection] = useState<BlueprintSelection>(previous ?? { kind: 'overview' })
   const [fitRequest, setFitRequest] = useState(0)
-  const [inspectorOpen, setInspectorOpen] = useState(() => !isNarrowViewport())
+  const [inspectorOpen, setInspectorOpen] = useState(() => !!previous || !isNarrowViewport())
   const narrow = useNarrowBlueprint(setInspectorOpen)
 
   const handleInspectorSelect = (next: BlueprintSelection) => {
@@ -313,7 +318,7 @@ export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
     narrow,
     handleCanvasSelect,
     handleInspectorSelect,
-  } = useBlueprintSelection()
+  } = useBlueprintSelection(props.threadHistory?.previous?.selection)
   const {
     blueprintsQuery,
     workersQuery,
@@ -395,6 +400,7 @@ export default function FactoryBlueprintView(props: FactoryBlueprintViewProps) {
               onCollapse={() => setInspectorOpen(false)}
               onSelect={handleInspectorSelect}
               onOpenThread={open}
+              threadHistory={props.threadHistory}
               onOpenWorkers={openWorkers}
             />
           </div>

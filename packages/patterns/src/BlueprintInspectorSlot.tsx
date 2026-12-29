@@ -27,6 +27,14 @@ export function BlueprintInspectorSlot({
     panel?.querySelector('aside')?.scrollTo({ top: 0 })
     panel?.focus({ preventScroll: true })
   }, [selection, open, narrow])
+  const previousThread = useRef(props.threadHistory?.previous?.thread)
+  useEffect(() => {
+    if (!previousThread.current) return
+    const entries = panelRef.current?.querySelectorAll<HTMLElement>('[data-thread-view]') ?? []
+    const entry = Array.from(entries).find((el) => el.dataset.threadView === previousThread.current)
+    entry?.focus({ preventScroll: true })
+    entry?.scrollIntoView({ block: 'nearest' })
+  }, [])
   if (!open) return null
   return (
     <div
