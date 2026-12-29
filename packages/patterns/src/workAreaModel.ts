@@ -1,7 +1,10 @@
 import type { ThreadFileStatus, ThreadFilesData } from '@mikka/client'
 import type { ParsedDiffFile } from './DiffViewer'
 
-export type WorkAreaFileEntry = ThreadFilesData['files'][number]
+export type WorkAreaFileEntry = ThreadFilesData['files'][number] & {
+  size?: number | null
+  updatedAt?: string | null
+}
 
 export const INSPECTOR_TAB_ID = 'inspector'
 
@@ -179,6 +182,8 @@ export type FileTreeFileNode = {
   path: string
   status: ThreadFileStatus
   committed?: boolean
+  size?: number | null
+  updatedAt?: string | null
 }
 
 export type FileTreeFolderNode = {
@@ -257,6 +262,8 @@ export function buildFileTree(
       path: file.path,
       status: file.status,
       committed: file.committed,
+      size: file.size,
+      updatedAt: file.updatedAt,
     })
   }
   const topFolders = Array.from(root.folders.values())
@@ -319,4 +326,20 @@ export function extractCodeFromDiffFile(file: ParsedDiffFile): string | null {
     }
   }
   return lines.length > 0 ? lines.join('\n') : null
+}
+
+export function truncateMiddle(label: string, max = 30): string {
+  if (label.length <= max || max < 6) return label
+  const tail = Math.min(12, Math.floor(max / 2.5))
+  const head = Math.max(1, max - tail - 1)
+  return label.slice(0, head).trimEnd() + '…' + label.slice(-tail)
+}
+
+export function resolveFileTreeFocusIndex(count: number, currentIndex: number, key: string): number | null {
+  if (count <= 0) return null
+  if (key === 'Home') return 0
+  if (key === 'End') return count - 1
+  if (key === 'ArrowDown') return Math.min(count - 1, Math.max(0, currentIndex) + 1)
+  if (key === 'ArrowUp') return Math.max(0, (currentIndex < 0 ? count : currentIndex) - 1)
+  return null
 }

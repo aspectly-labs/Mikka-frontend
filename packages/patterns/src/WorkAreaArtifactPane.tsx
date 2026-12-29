@@ -1,26 +1,26 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ArtifactDetail } from '@mikka/client'
-import { Button } from '@mikka/ui'
-import { Check, Maximize2, Pencil, RefreshCw } from 'lucide-react'
+import { Button, Picker } from '@mikka/ui'
+import { Check, ChevronDown, Maximize2, Pencil, RefreshCw } from 'lucide-react'
 import {
   ArtifactDetailDrawer,
   isArtifactEditable,
   useArtifactDetailState,
   type ArtifactDetailState,
 } from './ArtifactDetailDrawer'
-import {
-  ArtifactMarkdownEditor,
-  ArtifactShareSection,
-  ArtifactVersionSection,
-} from './ArtifactDetailSections'
+import { ArtifactMarkdownEditor, ArtifactShareSection } from './ArtifactDetailSections'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import {
   artifactDisplayKindLabel,
   formatArtifactStatus,
   formatArtifactTitle,
+  formatArtifactVersionOption,
+  formatArtifactVersionSubtitle,
+  parseArtifactVersionSelection,
   safeArtifactDownloadUrl,
   safeArtifactFrameUrl,
+  sortArtifactVersions,
   toArtifactNoticeError,
 } from './artifactHelpers'
 import { Icon, Notice } from './controls'
@@ -96,12 +96,14 @@ function renderArtifactTextViewer({
 }) {
   const title = formatArtifactTitle(detail.title)
   const previewKind = inferArtifactPreviewKind(title, detail.kind, format)
+  const subtitle = formatArtifactVersionSubtitle(detail, selectedVersion)
   if (previewKind === 'csv') {
     return (
       <CsvTableViewer
         key={selectedVersion}
         title={title}
         content={text}
+        subtitle={subtitle}
         delimiter={fileExtension(title) === 'tsv' ? '\t' : ','}
         downloadUrl={downloadUrl}
         actions={editAction}
@@ -113,13 +115,22 @@ function renderArtifactTextViewer({
       <CodeViewer
         title={title}
         content={text}
+        subtitle={subtitle}
         language={detectLanguageFromPath(title)}
         downloadUrl={downloadUrl}
         actions={editAction}
       />
     )
   }
-  return <DocumentViewer title={title} content={text} downloadUrl={downloadUrl} actions={editAction} />
+  return (
+    <DocumentViewer
+      title={title}
+      content={text}
+      subtitle={subtitle}
+      downloadUrl={downloadUrl}
+      actions={editAction}
+    />
+  )
 }
 
 function WorkAreaArtifactTextSection({
@@ -206,30 +217,62 @@ function WorkAreaArtifactTextSection({
 
 function ArtifactMetaBar({
   detail,
+  selectedVersion,
+  editing,
   format,
   fetching,
+  onSelectVersion,
   onOpenDrawer,
   onRefresh,
 }: {
   detail: ArtifactDetail
+  selectedVersion: number
+  editing: boolean
   format?: string
   fetching: boolean
+  onSelectVersion: (version: number) => void
   onOpenDrawer: () => void
   onRefresh: () => void
 }) {
   const { t } = useTranslation('inspector')
+  const sorted = sortArtifactVersions(detail.versions)
+  const isLatest = selectedVersion === detail.latestVersion
   return (
-    <div data-slot="artifact-meta" className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+    <div
+      data-slot="artifact-meta"
+      className="work-area-meta-bar flex flex-wrap items-center justify-between gap-2 text-xs"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span
           data-slot="artifact-kind-badge"
           className="rounded-md bg-muted px-1.5 py-0.5 font-medium text-foreground"
         >
           {artifactDisplayKindLabel(detail.title, detail.kind, format, t)}
         </span>
-        <span className="rounded-md border bg-card px-1.5 py-0.5 tabular-nums text-muted-foreground">
-          v{detail.latestVersion}
-        </span>
+        {sorted.length > 1 ? (
+          <Picker
+            label={t('Switch artifact version')}
+            value={String(selectedVersion)}
+            disabled={editing}
+            items={sorted.map((v) => ({
+              id: String(v.version),
+              label: formatArtifactVersionOption(v, detail.latestVersion),
+            }))}
+            change={(next) => {
+              const parsed = parseArtifactVersionSelection(next)
+              if (parsed !== null) onSelectVersion(parsed)
+            }}
+          >
+            <span className="truncate tabular-nums">
+              {isLatest ? t('v{{version}} (latest)', { version: selectedVersion }) : `v${selectedVersion}`}
+            </span>
+            <ChevronDown aria-hidden="true" />
+          </Picker>
+        ) : (
+          <span className="rounded-md border bg-card px-1.5 py-0.5 tabular-nums text-muted-foreground">
+            v{selectedVersion}
+          </span>
+        )}
         {detail.issueKey && (
           <span className="rounded-md border bg-card px-1.5 py-0.5 font-mono text-muted-foreground">
             {detail.issueKey}
@@ -278,8 +321,14 @@ function WorkAreaArtifactBody({
         <>
           <ArtifactMetaBar
             detail={detail}
+            selectedVersion={selectedVersion}
+            editing={ui.editing}
             format={tab.format}
             fetching={s.detailQuery.isFetching || s.textQuery.isFetching}
+            onSelectVersion={(next) => {
+              actions.save.reset()
+              dispatch({ type: 'selectVersion', version: next === detail.latestVersion ? null : next })
+            }}
             onOpenDrawer={() => setDrawerOpen(true)}
             onRefresh={s.reloadLatest}
           />
@@ -289,15 +338,6 @@ function WorkAreaArtifactBody({
               {statusMessage}
             </p>
           )}
-          <ArtifactVersionSection
-            detail={detail}
-            selectedVersion={selectedVersion}
-            editing={ui.editing}
-            onSelectVersion={(next) => {
-              actions.save.reset()
-              dispatch({ type: 'selectVersion', version: next === detail.latestVersion ? null : next })
-            }}
-          />
           {detail.kind === 'markdown' ? (
             <WorkAreaArtifactTextSection
               s={s}

@@ -1,7 +1,16 @@
-import { useEffect, useReducer, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useReducer, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, DropdownMenu } from '@mikka/ui'
-import { Code2, FileCode2, FileSpreadsheet, FileText, Image, PanelRight, X } from 'lucide-react'
+import {
+  Code2,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
+  Image,
+  MoreHorizontal,
+  PanelRight,
+  X,
+} from 'lucide-react'
 import { formatArtifactTitle } from './artifactHelpers'
 import { Icon } from './controls'
 import {
@@ -11,9 +20,11 @@ import {
   fileTabId,
   inferArtifactPreviewKind,
   initialWorkAreaState,
+  truncateMiddle,
   workAreaReducer,
   type WorkAreaAction,
   type WorkAreaFileEntry,
+  type WorkAreaPreviewKind,
   type WorkAreaState,
   type WorkAreaTab,
 } from './workAreaModel'
@@ -85,7 +96,14 @@ export type WorkAreaTabsProps = {
   onCloseAll?: () => void
 }
 
-export function previewKindIcon(preview: ReturnType<typeof inferArtifactPreviewKind>) {
+export type ArtifactChipItem = {
+  key: string
+  title: string
+  previewKind: WorkAreaPreviewKind
+  onOpen: () => void
+}
+
+export function previewKindIcon(preview: WorkAreaPreviewKind) {
   if (preview === 'html') return Code2
   if (preview === 'csv') return FileSpreadsheet
   if (preview === 'code') return FileCode2
@@ -102,10 +120,35 @@ function workAreaTabIcon(tab: WorkAreaTab) {
   return previewKindIcon(preview)
 }
 
-function buildWorkAreaTabMenu(
+export function ArtifactChips({ items, slot }: { items: readonly ArtifactChipItem[]; slot?: string }) {
+  if (items.length === 0) return null
+  return (
+    <div data-slot={slot ?? 'work-area-artifact-chips'} className="work-area-chips flex flex-wrap gap-1.5">
+      {items.map((item) => {
+        const Symbol = previewKindIcon(item.previewKind)
+        return (
+          <Button key={item.key} variant="ghost" title={item.title} onClick={item.onOpen}>
+            <span
+              aria-hidden="true"
+              data-preview-kind={item.previewKind}
+              className="work-area-chip-icon inline-flex shrink-0 items-center"
+            >
+              <Symbol aria-hidden="true" />
+            </span>
+            <span className="truncate">{truncateMiddle(item.title, 30)}</span>
+          </Button>
+        )
+      })}
+    </div>
+  )
+}
+
+type InspectorTranslate = ReturnType<typeof useTranslation<'inspector'>>['t']
+
+export function buildWorkAreaTabMenu(
   tabId: string,
   tabCount: number,
-  t: ReturnType<typeof useTranslation<'inspector'>>['t'],
+  t: InspectorTranslate,
   onClose: (id: string) => void,
   onCloseOthers?: (id: string) => void,
   onCloseAll?: () => void,
@@ -126,6 +169,117 @@ function buildWorkAreaTabMenu(
   return items
 }
 
+function buildWorkAreaStripMenu(
+  activeId: string,
+  tabs: readonly WorkAreaTab[],
+  t: InspectorTranslate,
+  onClose: (id: string) => void,
+  onCloseOthers?: (id: string) => void,
+  onCloseAll?: () => void,
+) {
+  const activeTab = activeId !== INSPECTOR_TAB_ID ? tabs.find((tab) => tab.id === activeId) : undefined
+  if (activeTab) {
+    return buildWorkAreaTabMenu(activeTab.id, tabs.length, t, onClose, onCloseOthers, onCloseAll)
+  }
+  if (onCloseAll && tabs.length > 0) {
+    return [{ id: 'all', label: t('Close all tabs'), action: onCloseAll }]
+  }
+  return []
+}
+
+function useWorkAreaStripOverflow(
+  stripRef: RefObject<HTMLDivElement | null>,
+  refs: RefObject<Map<string, HTMLButtonElement>>,
+  activeId: string,
+  tabCount: number,
+) {
+  const [hasMore, setHasMore] = useState(false)
+
+  useEffect(() => {
+    const strip = stripRef.current
+    const activeButton = refs.current.get(activeId)
+    if (!strip || !activeButton) return
+    const tabBox = (
+      activeButton.closest<HTMLElement>('[data-slot="work-area-tab"]') ?? activeButton
+    ).getBoundingClientRect()
+    const view = strip.getBoundingClientRect()
+    if (tabBox.left < view.left) strip.scrollLeft -= view.left - tabBox.left + 8
+    else if (tabBox.right > view.right - 16) strip.scrollLeft += tabBox.right - view.right + 24
+  }, [stripRef, refs, activeId, tabCount])
+
+  useEffect(() => {
+    const strip = stripRef.current
+    if (!strip) return
+    const measure = () => setHasMore(strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1)
+    measure()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    observer?.observe(strip)
+    strip.addEventListener('scroll', measure, { passive: true })
+    return () => {
+      observer?.disconnect()
+      strip.removeEventListener('scroll', measure)
+    }
+  }, [stripRef, tabCount])
+
+  return hasMore
+}
+
+function WorkAreaTabItem({
+  tab,
+  index,
+  active,
+  tabCount,
+  t,
+  refs,
+  onSelect,
+  onClose,
+  onCloseOthers,
+  onCloseAll,
+  onKeyDown,
+}: {
+  tab: WorkAreaTab
+  index: number
+  active: boolean
+  tabCount: number
+  t: InspectorTranslate
+  refs: RefObject<Map<string, HTMLButtonElement>>
+  onSelect: (id: string) => void
+  onClose: (id: string) => void
+  onCloseOthers?: (id: string) => void
+  onCloseAll?: () => void
+  onKeyDown: (event: KeyboardEvent, index: number, id: string) => void
+}) {
+  const Symbol = workAreaTabIcon(tab)
+  const menuItems = buildWorkAreaTabMenu(tab.id, tabCount, t, onClose, onCloseOthers, onCloseAll)
+  return (
+    <DropdownMenu label={tab.title} context items={menuItems}>
+      <div
+        data-slot="work-area-tab"
+        data-tab-kind={tab.kind}
+        data-active={active || undefined}
+        className="work-area-tab shrink-0"
+      >
+        <Button
+          ref={(node) => {
+            if (node) refs.current.set(tab.id, node)
+            else refs.current.delete(tab.id)
+          }}
+          aria-current={active ? 'page' : undefined}
+          title={tab.kind === 'file' ? tab.path : tab.title}
+          onKeyDown={(event) => onKeyDown(event, index, tab.id)}
+          onClick={() => onSelect(tab.id)}
+        >
+          <Symbol aria-hidden="true" />
+          <span className="work-area-tab-label truncate">{tab.title}</span>
+        </Button>
+        <Icon label={t('Close {{name}}', { ns: 'shell', name: tab.title })} action={() => onClose(tab.id)}>
+          <X aria-hidden="true" />
+        </Icon>
+      </div>
+    </DropdownMenu>
+  )
+}
+
 export function WorkAreaTabs({
   tabs,
   activeId,
@@ -136,20 +290,29 @@ export function WorkAreaTabs({
   onCloseAll,
 }: WorkAreaTabsProps) {
   const { t } = useTranslation('inspector')
+  const stripRef = useRef<HTMLDivElement>(null)
   const refs = useRef(new Map<string, HTMLButtonElement>())
   const allIds = [INSPECTOR_TAB_ID, ...tabs.map((tab) => tab.id)]
   const rootLabel = inspectorLabel ?? t('Inspector')
+  const hasMore = useWorkAreaStripOverflow(stripRef, refs, activeId, tabs.length)
+  const stripMenuItems = buildWorkAreaStripMenu(activeId, tabs, t, onClose, onCloseOthers, onCloseAll)
 
   const focusTab = (id: string) => {
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => refs.current.get(id)?.focus())
+      requestAnimationFrame(() => refs.current.get(id)?.focus({ preventScroll: true }))
     }
   }
 
   function handleKeyDown(event: KeyboardEvent, index: number, id: string) {
     if (event.nativeEvent.isComposing) return
     const { key } = event
-    if (key === 'Delete' && id !== INSPECTOR_TAB_ID && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (
+      (key === 'Delete' || key === 'Backspace') &&
+      id !== INSPECTOR_TAB_ID &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
       event.preventDefault()
       onClose(id)
       const fallback = allIds[index + 1] ?? allIds[index - 1] ?? INSPECTOR_TAB_ID
@@ -169,62 +332,62 @@ export function WorkAreaTabs({
     <nav
       data-slot="work-area-tabs"
       aria-label={t('Work area tabs')}
-      className="work-area-tabs capy-scroll flex items-center gap-1 overflow-x-auto border-b pb-2"
+      className="work-area-tabs flex items-center gap-1 rounded-lg border bg-muted/75 px-1.5 py-1.5"
     >
       <div
-        data-slot="work-area-tab"
-        data-tab-kind="inspector"
-        data-active={activeId === INSPECTOR_TAB_ID || undefined}
-        className="work-area-tab shrink-0"
+        ref={stripRef}
+        data-slot="work-area-tab-strip"
+        data-more={hasMore || undefined}
+        className="work-area-tab-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
       >
-        <Button
-          ref={(node) => {
-            if (node) refs.current.set(INSPECTOR_TAB_ID, node)
-            else refs.current.delete(INSPECTOR_TAB_ID)
-          }}
-          aria-current={activeId === INSPECTOR_TAB_ID ? 'page' : undefined}
-          onKeyDown={(event) => handleKeyDown(event, 0, INSPECTOR_TAB_ID)}
-          onClick={() => onSelect(INSPECTOR_TAB_ID)}
+        <div
+          data-slot="work-area-tab"
+          data-tab-kind="inspector"
+          data-active={activeId === INSPECTOR_TAB_ID || undefined}
+          className="work-area-tab shrink-0"
         >
-          <PanelRight aria-hidden="true" />
-          <span className="truncate">{rootLabel}</span>
-        </Button>
+          <Button
+            ref={(node) => {
+              if (node) refs.current.set(INSPECTOR_TAB_ID, node)
+              else refs.current.delete(INSPECTOR_TAB_ID)
+            }}
+            aria-current={activeId === INSPECTOR_TAB_ID ? 'page' : undefined}
+            onKeyDown={(event) => handleKeyDown(event, 0, INSPECTOR_TAB_ID)}
+            onClick={() => onSelect(INSPECTOR_TAB_ID)}
+          >
+            <PanelRight aria-hidden="true" />
+            <span className="truncate">{rootLabel}</span>
+          </Button>
+        </div>
+        {tabs.map((tab, idx) => (
+          <WorkAreaTabItem
+            key={tab.id}
+            tab={tab}
+            index={idx + 1}
+            active={activeId === tab.id}
+            tabCount={tabs.length}
+            t={t}
+            refs={refs}
+            onSelect={onSelect}
+            onClose={onClose}
+            onCloseOthers={onCloseOthers}
+            onCloseAll={onCloseAll}
+            onKeyDown={handleKeyDown}
+          />
+        ))}
       </div>
-      {tabs.map((tab, idx) => {
-        const active = activeId === tab.id
-        const Symbol = workAreaTabIcon(tab)
-        const menuItems = buildWorkAreaTabMenu(tab.id, tabs.length, t, onClose, onCloseOthers, onCloseAll)
-        return (
-          <DropdownMenu key={tab.id} label={tab.title} context items={menuItems}>
-            <div
-              data-slot="work-area-tab"
-              data-tab-kind={tab.kind}
-              data-active={active || undefined}
-              className="work-area-tab shrink-0"
-            >
-              <Button
-                ref={(node) => {
-                  if (node) refs.current.set(tab.id, node)
-                  else refs.current.delete(tab.id)
-                }}
-                aria-current={active ? 'page' : undefined}
-                title={tab.kind === 'file' ? tab.path : tab.title}
-                onKeyDown={(event) => handleKeyDown(event, idx + 1, tab.id)}
-                onClick={() => onSelect(tab.id)}
-              >
-                <Symbol aria-hidden="true" />
-                <span className="work-area-tab-label truncate">{tab.title}</span>
-              </Button>
-              <Icon
-                label={t('Close {{name}}', { ns: 'shell', name: tab.title })}
-                action={() => onClose(tab.id)}
-              >
-                <X aria-hidden="true" />
-              </Icon>
-            </div>
+      {stripMenuItems.length > 0 && (
+        <div data-slot="work-area-tab-menu" className="work-area-tab-menu shrink-0">
+          <DropdownMenu
+            label={t('More tabs', { ns: 'shell' })}
+            variant="icon"
+            align="end"
+            items={stripMenuItems}
+          >
+            <MoreHorizontal aria-hidden="true" />
           </DropdownMenu>
-        )
-      })}
+        </div>
+      )}
     </nav>
   )
 }

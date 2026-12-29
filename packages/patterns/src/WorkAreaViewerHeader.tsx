@@ -5,7 +5,7 @@ import { Button } from '@mikka/ui'
 import { Check, Copy } from 'lucide-react'
 import { artifactAction } from './ArtifactHtmlPreview'
 import { useCopyFeedback } from './useCopyFeedback'
-import { safeWorkAreaDownloadUrl } from './workAreaModel'
+import { safeWorkAreaDownloadUrl, type WorkAreaPreviewKind } from './workAreaModel'
 
 function CopyContentButton({ text, label }: { text: string; label?: string }) {
   const { t } = useTranslation('inspector')
@@ -38,38 +38,61 @@ function CopyContentButton({ text, label }: { text: string; label?: string }) {
 export function ViewerHeader({
   icon,
   title,
+  subtitle,
   meta,
+  previewKind,
+  surface = 'card',
   copyText,
   downloadUrl,
   actions,
 }: {
   icon: ReactNode
   title: string
+  subtitle?: ReactNode
   meta?: ReactNode
+  previewKind?: WorkAreaPreviewKind
+  surface?: 'card' | 'flush'
   copyText?: string
   downloadUrl?: string | null
   actions?: ReactNode
 }) {
   const safeDownload = safeWorkAreaDownloadUrl(downloadUrl)
   return (
-    <div
+    <header
       data-slot="work-area-viewer-header"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs"
+      data-surface={surface}
+      className="work-area-viewer-header flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
     >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-        <span aria-hidden="true" className="inline-flex shrink-0 text-muted-foreground">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          data-preview-kind={previewKind}
+          className="work-area-viewer-tile inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
+        >
           {icon}
         </span>
-        <span className="min-w-0 truncate font-medium text-foreground" title={title}>
-          {title}
-        </span>
-        {meta}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="min-w-0 truncate text-sm font-medium text-foreground" title={title}>
+              {title}
+            </span>
+            {meta}
+          </div>
+          {subtitle && (
+            <div
+              data-slot="work-area-viewer-subtitle"
+              className="truncate text-xs tabular-nums text-muted-foreground"
+            >
+              {subtitle}
+            </div>
+          )}
+        </div>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-1">
+      <div className="work-area-viewer-actions flex shrink-0 flex-wrap items-center gap-1">
         {copyText !== undefined && <CopyContentButton text={copyText} />}
         {safeDownload && artifactAction(safeDownload, 'download', connectedAssets())}
         {actions}
       </div>
-    </div>
+    </header>
   )
 }

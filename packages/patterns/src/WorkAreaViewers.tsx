@@ -14,24 +14,34 @@ export { FileTreeView } from './WorkAreaFileTree'
 export function DocumentViewer({
   title,
   content,
+  subtitle,
   downloadUrl,
   actions,
 }: {
   title: string
   content: string
+  subtitle?: ReactNode
   downloadUrl?: string | null
   actions?: ReactNode
 }) {
   return (
-    <section data-slot="work-area-document-viewer" className="flex flex-col gap-2">
+    <section
+      data-slot="work-area-document-viewer"
+      className="work-area-viewer-card flex flex-col overflow-hidden rounded-lg border bg-card"
+    >
       <ViewerHeader
         icon={<FileText aria-hidden="true" />}
         title={title}
+        subtitle={subtitle}
+        previewKind="document"
+        surface="flush"
         copyText={content}
         downloadUrl={downloadUrl}
         actions={actions}
       />
-      <ArtifactMarkdownReader content={content} />
+      <div data-slot="work-area-doc-body" className="work-area-doc-body px-5 py-5">
+        <ArtifactMarkdownReader content={content} />
+      </div>
     </section>
   )
 }
@@ -40,12 +50,14 @@ export function CodeViewer({
   title,
   content,
   language,
+  subtitle,
   downloadUrl,
   actions,
 }: {
   title: string
   content: string
   language?: string | null
+  subtitle?: ReactNode
   downloadUrl?: string | null
   actions?: ReactNode
 }) {
@@ -53,19 +65,25 @@ export function CodeViewer({
   const lines = content ? content.replace(/\r\n/g, '\n').split('\n') : ['']
   const langLabel = language ?? detectLanguageFromPath(title) ?? t('Plain text')
   return (
-    <section data-slot="work-area-code-viewer" className="flex flex-col gap-2">
+    <section
+      data-slot="work-area-code-viewer"
+      className="work-area-viewer-card flex flex-col overflow-hidden rounded-lg border bg-card"
+    >
       <ViewerHeader
         icon={<FileCode2 aria-hidden="true" />}
         title={title}
+        subtitle={subtitle}
+        previewKind="code"
+        surface="flush"
         meta={
           <>
             <span
               data-slot="work-area-code-lang"
-              className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-foreground"
+              className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground"
             >
               {langLabel}
             </span>
-            <span className="shrink-0 tabular-nums text-muted-foreground">
+            <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
               {t('{{count, number}} lines', { count: lines.length })}
             </span>
           </>
@@ -79,7 +97,7 @@ export function CodeViewer({
         role="region"
         tabIndex={0}
         aria-label={title}
-        className="work-area-code-body capy-scroll overflow-x-auto rounded-lg border bg-card"
+        className="work-area-code-body capy-scroll overflow-x-auto bg-card"
       >
         <table className="work-area-code-table">
           <tbody>
@@ -132,10 +150,15 @@ export function ImageViewer({
     )
   }
   return (
-    <figure data-slot="work-area-image-viewer" className="flex flex-col gap-2">
+    <figure
+      data-slot="work-area-image-viewer"
+      className="work-area-viewer-card flex flex-col overflow-hidden rounded-lg border bg-card"
+    >
       <ViewerHeader
         icon={<Image aria-hidden="true" />}
         title={title}
+        previewKind="image"
+        surface="flush"
         downloadUrl={downloadUrl}
         actions={
           <a
@@ -151,7 +174,7 @@ export function ImageViewer({
           </a>
         }
       />
-      <div className="overflow-hidden rounded-lg border bg-muted/40 p-3">
+      <div className="flex items-center justify-center bg-muted/35 p-4">
         <img
           src={safeSrc}
           alt={alt || title}
@@ -163,7 +186,7 @@ export function ImageViewer({
       {(contentType || sizeLabel || createdAt) && (
         <figcaption
           data-slot="work-area-image-meta"
-          className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground"
+          className="flex flex-wrap items-center gap-2 border-t bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
         >
           {contentType && <span className="font-mono text-foreground">{contentType}</span>}
           {sizeLabel && <span className="tabular-nums">{sizeLabel}</span>}

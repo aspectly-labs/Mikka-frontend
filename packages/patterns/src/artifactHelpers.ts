@@ -125,6 +125,19 @@ export function formatArtifactVersionOption(
   return tag + ' · ' + formatArtifactVersionAuthor(version)
 }
 
+export function formatArtifactVersionSubtitle(
+  detail: Pick<ArtifactDetail, 'versions'>,
+  selectedVersion: number,
+): string {
+  const active = detail.versions.find((v) => v.version === selectedVersion)
+  const parts = ['v' + selectedVersion]
+  if (active) {
+    parts.push(formatArtifactVersionAuthor(active))
+    if (active.createdAt) parts.push(formatArtifactTimestamp(active.createdAt))
+  }
+  return parts.join(' · ')
+}
+
 export function safeArtifactFrameUrl(artifactId: string, version: number): string | null {
   try {
     return artifactFrameUrl(artifactId, version)

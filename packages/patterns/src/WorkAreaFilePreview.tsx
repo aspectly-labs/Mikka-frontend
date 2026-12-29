@@ -29,7 +29,7 @@ export function WorkAreaFilePreview({
 
   return (
     <div data-slot="work-area-file-preview" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
+      <div className="work-area-file-bar flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <FileCode2 aria-hidden="true" />
           <code className="min-w-0 truncate text-foreground" title={tab.path}>

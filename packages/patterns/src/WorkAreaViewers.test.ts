@@ -36,19 +36,22 @@ import {
   imageTabId,
   inferArtifactPreviewKind,
   initialWorkAreaState,
+  resolveFileTreeFocusIndex,
   safeWorkAreaDownloadUrl,
   safeWorkAreaImageUrl,
+  truncateMiddle,
   workAreaReducer,
   type FileTreeFolderNode,
   type WorkAreaTab,
 } from './workAreaModel'
+import { formatArtifactVersionSubtitle } from './artifactHelpers'
 import {
   detectNumericColumns,
   filterAndSortTabularRows,
   parseNumericValue,
   parseTabularData,
 } from './workAreaTabular'
-import { artifactToWorkAreaTab, fileToWorkAreaTab } from './WorkAreaTabs'
+import { ArtifactChips, artifactToWorkAreaTab, buildWorkAreaTabMenu, fileToWorkAreaTab } from './WorkAreaTabs'
 import { ViewerHeader } from './WorkAreaViewerHeader'
 import { ImageViewer, WorkAreaViewers } from './WorkAreaViewers'
 
@@ -505,5 +508,141 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
       src: ['java', 'script:void(0)'].join(''),
     })
     expect(collectText(blockedZh)).toContain('已被拦截')
+    expect(i18n.t('{{count, number}} cols', { ns: 'inspector', count: 5 })).toBe('5 列')
+    await i18n.changeLanguage('en')
+    expect(i18n.t('{{count, number}} cols', { ns: 'inspector', count: 1 })).toBe('1 col')
+    expect(i18n.t('{{count, number}} cols', { ns: 'inspector', count: 4 })).toBe('4 cols')
+  })
+
+  it('renders ArtifactChips with middle-truncated labels, preview kinds, and click selection', () => {
+    expect(truncateMiddle('short.md', 30)).toBe('short.md')
+    const longName = 'production-quarterly-load-test-metrics-report.csv'
+    const truncated = truncateMiddle(longName, 30)
+    expect(truncated.length).toBeLessThanOrEqual(30)
+    expect(truncated).toContain('…')
+    expect(truncated.endsWith('report.csv')).toBe(true)
+
+    const onOpen = vi.fn()
+    const chips = ArtifactChips({
+      items: [
+        { key: 'a1', title: longName, previewKind: 'csv', onOpen },
+        { key: 'a2', title: 'worker.ts', previewKind: 'code', onOpen: vi.fn() },
+      ],
+    })
+    const buttons: ElementNode[] = []
+    const kinds: string[] = []
+    walkElements(chips, (el) => {
+      if (el.type === Button) buttons.push(el)
+      if (typeof el.props?.['data-preview-kind'] === 'string') {
+        kinds.push(el.props['data-preview-kind'])
+      }
+    })
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0].props?.title).toBe(longName)
+    expect(collectText(buttons[0])).toBe(truncated)
+    expect(kinds).toEqual(['csv', 'code'])
+    const handler = buttons[0].props?.onClick
+    if (typeof handler === 'function') handler()
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders editorial DocumentViewer subtitle, Finder file metadata, keyboard tree indices, and tab menu actions', () => {
+    const subtitle = formatArtifactVersionSubtitle(
+      {
+        versions: [
+          {
+            version: 2,
+            authorName: 'Codex',
+            authorColor: null,
+            authorShape: null,
+            authorHarness: 'codex',
+            createdAt: '2026-12-28T16:30:00.000Z',
+          },
+        ],
+      },
+      2,
+    )
+    expect(subtitle).toContain('v2')
+    expect(subtitle).toContain('Codex')
+
+    const docWithMeta = WorkAreaViewers.DocumentViewer({
+      title: 'ingest-design.md',
+      content: '# Heading',
+      subtitle,
+    })
+    const docHeaderNodes: ElementNode[] = []
+    walkElements(docWithMeta, (el) => {
+      if (el.type === ViewerHeader) {
+        docHeaderNodes.push(el)
+        const rendered = ViewerHeader(el.props as Parameters<typeof ViewerHeader>[0])
+        walkElements(rendered, (child) => docHeaderNodes.push(child))
+      }
+    })
+    expect(
+      docHeaderNodes.some(
+        (n) => n.props?.['data-slot'] === 'work-area-viewer-subtitle' && collectText(n).includes('v2'),
+      ),
+    ).toBe(true)
+
+    // Finder-style FileTreeView renders optional size & modified metadata and wires keyboard handlers
+    const finderTree = WorkAreaViewers.FileTreeView({
+      files: [
+        {
+          path: 'src/metrics.csv',
+          status: 'modified',
+          size: 43520,
+          updatedAt: '2026-12-28T16:30:00.000Z',
+        },
+      ],
+    })
+    const disclosures: ElementNode[] = []
+    const buttons: ElementNode[] = []
+    const sizeSlots: string[] = []
+    const updatedSlots: string[] = []
+    function walkTree(node: unknown) {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) {
+        for (const item of node) walkTree(item)
+        return
+      }
+      const el = node as ElementNode
+      if (el.type === Disclosure) disclosures.push(el)
+      if (el.type === Button) buttons.push(el)
+      if (el.props?.['data-slot'] === 'file-tree-size') sizeSlots.push(collectText(el))
+      if (el.props?.['data-slot'] === 'file-tree-updated') updatedSlots.push(collectText(el))
+      if (typeof el.type === 'function' && el.type !== Button && el.type !== Disclosure) {
+        walkTree((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
+        return
+      }
+      if (el.props?.trigger) walkTree(el.props.trigger)
+      if (el.props?.children !== undefined) walkTree(el.props.children)
+    }
+    walkTree(finderTree)
+    expect(disclosures).toHaveLength(1)
+    expect(typeof disclosures[0].props?.onTriggerKeyDown).toBe('function')
+    expect(buttons).toHaveLength(1)
+    expect(typeof buttons[0].props?.onKeyDown).toBe('function')
+    expect(sizeSlots).toEqual(['42.5 KB'])
+    expect(updatedSlots).toHaveLength(1)
+
+    expect(resolveFileTreeFocusIndex(4, 0, 'ArrowDown')).toBe(1)
+    expect(resolveFileTreeFocusIndex(4, 3, 'ArrowDown')).toBe(3)
+    expect(resolveFileTreeFocusIndex(4, 2, 'ArrowUp')).toBe(1)
+    expect(resolveFileTreeFocusIndex(4, 0, 'ArrowUp')).toBe(0)
+    expect(resolveFileTreeFocusIndex(4, 2, 'Home')).toBe(0)
+    expect(resolveFileTreeFocusIndex(4, 1, 'End')).toBe(3)
+    expect(resolveFileTreeFocusIndex(4, 1, 'Enter')).toBeNull()
+    expect(resolveFileTreeFocusIndex(0, 0, 'ArrowDown')).toBeNull()
+
+    const onClose = vi.fn()
+    const onCloseOthers = vi.fn()
+    const onCloseAll = vi.fn()
+    const t = i18n.getFixedT('en', 'inspector')
+    const singleMenu = buildWorkAreaTabMenu('artifact:a1', 1, t, onClose, onCloseOthers, onCloseAll)
+    expect(singleMenu.map((item) => item.id)).toEqual(['close'])
+    const multiMenu = buildWorkAreaTabMenu('artifact:a1', 3, t, onClose, onCloseOthers, onCloseAll)
+    expect(multiMenu.map((item) => item.id)).toEqual(['close', 'others', 'all'])
+    multiMenu[1].action()
+    expect(onCloseOthers).toHaveBeenCalledWith('artifact:a1')
   })
 })

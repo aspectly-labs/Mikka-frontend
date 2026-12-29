@@ -2,12 +2,12 @@ import { useTranslation } from 'react-i18next'
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Detail, type FactoryActivityData } from '@mikka/client'
-import { Button } from '@mikka/ui'
-import { FileSpreadsheet, FileText, History, Image } from 'lucide-react'
+import { History } from 'lucide-react'
 import { StagePill, useThreadFactory } from './FactoryFlow'
 import { Notice } from './controls'
 import { resolveStageState, stageLabels } from './FactoryProjection'
 import { InspectorPullsSection } from './InspectorPullsTab'
+import { ArtifactChips } from './WorkAreaTabs'
 import { artifactTabId, imageTabId, inferArtifactPreviewKind, type WorkAreaTab } from './workAreaModel'
 
 type ActivityArtifact = FactoryActivityData['artifacts'][number]
@@ -79,35 +79,26 @@ function OverviewArtifactsSection({
     .map((art) => {
       const kindKey = EVIDENCE_KIND_LABELS[art.kind as keyof typeof EVIDENCE_KIND_LABELS]
       const tab = toOverviewWorkAreaTab(art, kindKey ? t(kindKey) : t('Document'))
-      return tab ? { key: art.id, tab } : null
+      if (!tab) return null
+      const previewKind =
+        tab.kind === 'image'
+          ? 'image'
+          : tab.kind === 'artifact'
+            ? inferArtifactPreviewKind(tab.title, tab.artifactKind ?? 'markdown', tab.format)
+            : 'document'
+      return {
+        key: art.id,
+        title: tab.title,
+        previewKind,
+        onOpen: () => onOpenWorkAreaTab(tab),
+      }
     })
-    .filter((entry): entry is { key: string; tab: WorkAreaTab } => entry !== null)
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
   if (!items.length) return null
   return (
     <section data-slot="overview-artifacts" className="flex flex-col gap-2">
       <h3 className="text-xs font-medium text-muted-foreground">{t('Artifacts', { ns: 'inspector' })}</h3>
-      <div className="flex flex-wrap gap-1.5">
-        {items.map(({ key, tab }) => {
-          const preview =
-            tab.kind === 'image'
-              ? 'image'
-              : tab.kind === 'artifact'
-                ? inferArtifactPreviewKind(tab.title, tab.artifactKind ?? 'markdown', tab.format)
-                : 'document'
-          return (
-            <Button key={key} variant="outline" onClick={() => onOpenWorkAreaTab(tab)}>
-              {preview === 'image' ? (
-                <Image aria-hidden="true" />
-              ) : preview === 'csv' ? (
-                <FileSpreadsheet aria-hidden="true" />
-              ) : (
-                <FileText aria-hidden="true" />
-              )}
-              <span className="truncate">{tab.title}</span>
-            </Button>
-          )
-        })}
-      </div>
+      <ArtifactChips items={items} slot="overview-artifact-chips" />
     </section>
   )
 }

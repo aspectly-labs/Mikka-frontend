@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Input } from '@mikka/ui'
-import { ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet, Search, X } from 'lucide-react'
+import { Icon } from './controls'
 import { ViewerHeader } from './WorkAreaViewerHeader'
 import {
   detectNumericColumns,
@@ -32,7 +33,7 @@ function CsvDataTable({
       role="region"
       tabIndex={0}
       aria-label={title}
-      className="work-area-table-wrap capy-scroll capy-scroll-x rounded-lg border bg-card"
+      className="work-area-table-wrap capy-scroll capy-scroll-x bg-card"
     >
       <table className="work-area-table">
         <caption className="sr-only">{title}</caption>
@@ -75,11 +76,18 @@ function CsvDataTable({
           ) : (
             rows.map((row, rowIdx) => (
               <tr key={rowIdx}>
-                {headers.map((_, colIdx) => (
-                  <td key={colIdx} data-numeric={numericColumns[colIdx] ? 'true' : undefined}>
-                    {row[colIdx] ?? ''}
-                  </td>
-                ))}
+                {headers.map((_, colIdx) => {
+                  const value = row[colIdx] ?? ''
+                  return (
+                    <td
+                      key={colIdx}
+                      data-numeric={numericColumns[colIdx] ? 'true' : undefined}
+                      title={value.length > 48 ? value : undefined}
+                    >
+                      {value}
+                    </td>
+                  )
+                })}
               </tr>
             ))
           )}
@@ -89,16 +97,65 @@ function CsvDataTable({
   )
 }
 
+function CsvFilterBar({
+  query,
+  rowBadge,
+  colBadge,
+  onQueryChange,
+}: {
+  query: string
+  rowBadge: string
+  colBadge: string
+  onQueryChange: (next: string) => void
+}) {
+  const { t } = useTranslation('inspector')
+  return (
+    <div
+      data-slot="work-area-csv-toolbar"
+      className="work-area-csv-toolbar flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-3 py-2"
+    >
+      <div className="work-area-search-wrap flex min-w-0 flex-1 items-center gap-1.5">
+        <span aria-hidden="true" className="work-area-search-icon inline-flex shrink-0 text-muted-foreground">
+          <Search aria-hidden="true" />
+        </span>
+        <Input
+          type="search"
+          aria-label={t('Filter table rows')}
+          placeholder={t('Filter rows…')}
+          maxLength={120}
+          value={query}
+          onChange={(event) => onQueryChange(event.currentTarget.value)}
+        />
+        {query && (
+          <Icon label={t('Clear filter')} action={() => onQueryChange('')}>
+            <X aria-hidden="true" />
+          </Icon>
+        )}
+      </div>
+      <div
+        data-slot="work-area-csv-summary"
+        className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-muted-foreground"
+      >
+        <span>{rowBadge}</span>
+        <span aria-hidden="true">·</span>
+        <span>{colBadge}</span>
+      </div>
+    </div>
+  )
+}
+
 export function CsvTableViewer({
   title,
   content,
   delimiter,
+  subtitle,
   downloadUrl,
   actions,
 }: {
   title: string
   content: string
   delimiter?: ',' | '\t'
+  subtitle?: ReactNode
   downloadUrl?: string | null
   actions?: ReactNode
 }) {
@@ -114,12 +171,14 @@ export function CsvTableViewer({
     () => filterAndSortTabularRows(parsed.rows, query, sort, numericColumns),
     [parsed.rows, query, sort, numericColumns],
   )
+  const formatBadge = parsed.delimiter === '\t' ? t('TSV') : t('CSV')
   const rowBadge = query.trim()
     ? t('{{shown, number}} / {{total, number}} rows', {
         shown: visibleRows.length,
         total: parsed.rows.length,
       })
     : t('{{count, number}} rows', { count: parsed.rows.length })
+  const colBadge = t('{{count, number}} cols', { count: parsed.headers.length })
   const sortStatus =
     sort && parsed.headers[sort.column] !== undefined
       ? t(sort.direction === 'asc' ? 'Sorted by {{column}}, ascending' : 'Sorted by {{column}}, descending', {
@@ -136,31 +195,30 @@ export function CsvTableViewer({
   }
 
   return (
-    <section data-slot="work-area-csv-viewer" className="flex flex-col gap-2">
+    <section
+      data-slot="work-area-csv-viewer"
+      className="work-area-viewer-card flex flex-col overflow-hidden rounded-lg border bg-card"
+    >
       <ViewerHeader
         icon={<FileSpreadsheet aria-hidden="true" />}
         title={title}
+        subtitle={subtitle}
+        previewKind="csv"
+        surface="flush"
         meta={
-          <span className="rounded-md bg-muted px-1.5 py-0.5 tabular-nums text-foreground">{rowBadge}</span>
+          <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+            {formatBadge}
+          </span>
         }
         copyText={content}
         downloadUrl={downloadUrl}
         actions={actions}
       />
       {parsed.headers.length === 0 ? (
-        <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-          {t('No tabular data')}
-        </p>
+        <p className="p-5 text-center text-xs text-muted-foreground">{t('No tabular data')}</p>
       ) : (
         <>
-          <Input
-            type="search"
-            aria-label={t('Filter table rows')}
-            placeholder={t('Filter rows…')}
-            maxLength={120}
-            value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
-          />
+          <CsvFilterBar query={query} rowBadge={rowBadge} colBadge={colBadge} onQueryChange={setQuery} />
           <span role="status" className="sr-only">
             {sortStatus}
           </span>

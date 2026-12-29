@@ -325,6 +325,8 @@ export const inspector = {
   'Filter table rows': '筛选表格行',
   '{{count, number}} rows': '{{count, number}} 行',
   '{{shown, number}} / {{total, number}} rows': '显示 {{shown, number}} / {{total, number}} 行',
+  '{{count, number}} cols': '{{count, number}} 列',
+  'Clear filter': '清除筛选',
   'No matching rows': '未找到匹配的行',
   'No tabular data': '暂无表格数据',
   'Sorted by {{column}}, ascending': '已按「{{column}}」升序排列',
@@ -344,4 +346,5 @@ export const inspector = {
   Diff: '变更',
   Code: '代码',
   CSV: 'CSV',
+  TSV: 'TSV',
 } as const
