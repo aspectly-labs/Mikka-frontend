@@ -150,7 +150,7 @@ export function WorkspaceScreen({
           focusSearchSeq={ctrl.threadsSearchFocusSeq}
           onSearchFocused={ctrl.clearThreadsSearchFocus}
           ready={!ctrl.factoryResolving}
-          onClearFactory={ctrl.activeFactoryId === 'all' ? undefined : () => ctrl.setActiveFactoryId('all')}
+          onClearFactory={ctrl.activeFactoryId === 'all' ? undefined : () => ctrl.openAll(active)}
           onNewThread={ctrl.startThread}
         />
       </Suspense>

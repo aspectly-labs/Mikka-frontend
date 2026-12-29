@@ -650,7 +650,9 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(flow.locator('[data-stage-id="review"]')).toHaveAttribute('data-selected', 'true')
   await expect(inspector).toContainText('Reviewer')
   await view.getByRole('tab', { name: /Threads/ }).click()
-  await expect(view.locator('[data-slot="blueprint-stage-executions"]')).toContainText('No threads yet')
+  await expect(view.locator('[data-slot="blueprint-stage-executions"]')).toContainText(
+    'No recent threads in this stage',
+  )
   await flow.locator('[data-stage-id="implement"] button').click()
   const execs = view.locator('[data-slot="blueprint-stage-executions"]')
   await expect(execs).toContainText('Implement')

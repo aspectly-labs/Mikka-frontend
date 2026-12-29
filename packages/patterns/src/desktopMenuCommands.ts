@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { i18n } from '@mikka/i18n'
 import {
@@ -194,19 +195,16 @@ export function projectSessionTabs({
 
 export function useActiveFactory(scope: string, list: Bot[], pending: boolean, view: string, homeBot?: Bot) {
   const [stored, setStored] = useState<string | null>(() => readStorage(scope + ':factory'))
-  const resolved = resolveActiveFactory(stored, list, pending, homeBot, view)
-  const selectedChat = view === 'home' || view.startsWith('bot:') ? resolved.activeFactoryBot?.id : undefined
+  const entry = useLocation({ select: (location) => (location.state as { factoryId?: string }).factoryId })
+  const resolved = resolveActiveFactory(entry ?? stored, list, pending, homeBot, view)
+  const chat = view === 'home' || view.startsWith('bot:')
+  const selected = chat ? resolved.activeFactoryBot?.id : entry
   useEffect(() => {
-    if (!selectedChat) return
-    setStored(selectedChat)
-    writeStorage(scope + ':factory', selectedChat)
-  }, [scope, selectedChat])
-  const setActiveFactoryId = (next: string) => {
-    const value = next === 'all' || next === 'home' ? 'home' : next
-    setStored(value)
-    writeStorage(scope + ':factory', value)
-  }
-  return { ...resolved, setActiveFactoryId }
+    if (!selected || (selected !== 'home' && selected !== resolved.activeFactoryId)) return
+    setStored(selected)
+    writeStorage(scope + ':factory', selected)
+  }, [scope, selected, resolved.activeFactoryId])
+  return resolved
 }
 
 export function canonicalView(id: string, homeBotView?: string) {

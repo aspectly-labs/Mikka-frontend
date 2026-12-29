@@ -232,10 +232,19 @@ function useWorkspaceActions(
     },
     [active],
   )
-  const select = openView(selection, (view, inspectPull) => {
+  const show = (view: string, inspectPull?: boolean, factoryId = factory?.id ?? 'home') => {
     close()
-    void navigate({ to: '/', search: { view, section: inspectPull ? 'pulls' : undefined } })
-  })
+    void navigate({
+      to: '/',
+      search: { view, section: inspectPull ? 'pulls' : undefined },
+      state: (prev) => ({ ...prev, factoryId }),
+    })
+  }
+  const select = openView(selection, show)
+  const openAll = (view: string) => {
+    selection.current++
+    show(view, false, 'home')
+  }
   const edit = createDraftEditor(setDrafts)
   const createThread = (environmentId?: string) => {
     const view = 'new:' + crypto.randomUUID()
@@ -278,6 +287,7 @@ function useWorkspaceActions(
   }
   return {
     select,
+    openAll,
     edit,
     createThread,
     openSettingsSection: (section: CommandSettingsSectionId, worker?: string) =>
@@ -289,12 +299,10 @@ function useWorkspaceActions(
 function createFactoryNavHandlers({
   drafts,
   actions,
-  setActiveFactoryId,
   setThreadsSearchFocusSeq,
 }: {
   drafts: Drafts
   actions: ReturnType<typeof useWorkspaceActions>
-  setActiveFactoryId: (next: string) => void
   setThreadsSearchFocusSeq: React.Dispatch<React.SetStateAction<number>>
 }) {
   const hasNewDraft = Boolean(drafts.new?.text || drafts.new?.image || drafts.new?.pendingStart)
@@ -303,13 +311,9 @@ function createFactoryNavHandlers({
     if (drafts.new?.createdThreadId) actions.edit('new')({ createdThreadId: undefined })
     return actions.select('new')
   }
-  const selectHome = () => {
-    setActiveFactoryId('all')
-    void actions.select('inbox')
-  }
+  const selectHome = () => actions.openAll('inbox')
   const selectFactory = (botId: string) => {
     if (botId === 'all' || botId === 'home') return selectHome()
-    setActiveFactoryId(botId)
     if (
       !hasNewDraft &&
       (drafts.new?.factoryId !== undefined ||
@@ -368,18 +372,11 @@ export function useWorkspaceController({
 
   const logoutForm = useRef<HTMLFormElement>(null)
   const session = useWorkspaceSession(client, { close, logoutForm })
-  const actions = useWorkspaceActions(
-    tabState,
-    drafts,
-    setDrafts,
-    close,
-    setSettingsNavSeq,
-    factory.activeFactoryBot,
-  )
+  const selected = factory.activeFactoryBot
+  const actions = useWorkspaceActions(tabState, drafts, setDrafts, close, setSettingsNavSeq, selected)
   const factoryNav = createFactoryNavHandlers({
     drafts,
     actions,
-    setActiveFactoryId: factory.setActiveFactoryId,
     setThreadsSearchFocusSeq,
   })
   const toggleTheme = () =>
@@ -432,6 +429,7 @@ export function useWorkspaceController({
     connection,
     narrow,
     select: actions.select,
+    openAll: actions.openAll,
     session,
     logoutForm,
     draft: drafts[data.chatKey] ?? SEED_DRAFT,

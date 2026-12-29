@@ -497,6 +497,32 @@ describe('ThreadHeader rendering & useThreadFactory', () => {
     ).toBe('answer')
   })
 
+  it('uses a native turn’s attached status without opening a Task question or approval endpoint', () => {
+    const thread: import('@mikka/client').Detail['thread'] = {
+      ...owningThread(makeServerFlow()),
+      id: crypto.randomUUID(),
+      latestRunId: crypto.randomUUID(),
+      threadId: crypto.randomUUID(),
+      issueId: null,
+      factoryTaskId: crypto.randomUUID(),
+      prompt: 'A question',
+      status: 'succeeded',
+      stopping: false,
+      replyAvailable: true,
+      detail: { name: 'Question' },
+      factoryFlow: {
+        stage: 'completed',
+        stages: ['triage', 'completed'],
+        workStatus: 'done',
+        completion: 'answered',
+      },
+    }
+    const native = useThreadFactory('scope', thread, 'screen')
+    expect(lastQueryOptions.current?.enabled).toBe(false)
+    expect(native.serverFlow).toBeNull()
+    expect(native.flow.stage).toBe('completed')
+  })
+
   it('does not show another thread, task, issue or revision while queries change', () => {
     const flow = makeServerFlow({ threadId: crypto.randomUUID(), botId: crypto.randomUUID() })
     const thread = {

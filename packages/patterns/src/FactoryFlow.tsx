@@ -58,14 +58,16 @@ export function useThreadFactory(
   mode: 'screen' | 'inspector',
 ) {
   useTranslation('factory')
-  const factoryTaskId = thread?.factoryTaskId
+  // Native turns carry their current Factory snapshot in thread history.
+  // Only issue-backed work has the separate worker activity and gate APIs.
+  const factoryTaskId = thread?.issueId === null && thread.factoryFlow ? null : thread?.factoryTaskId
   const task = useQuery({
     queryKey: [scope, 'factoryFlow', factoryTaskId],
     queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
     enabled: mode === 'screen' && !!thread?.ownedByCurrentUser && !!factoryTaskId,
     retry: false,
   })
-  const result = factoryTaskId && thread.ownedByCurrentUser && !task.error ? task.data : null
+  const result = factoryTaskId && thread?.ownedByCurrentUser && !task.error ? task.data : null
   const serverFlow =
     result &&
     thread &&
@@ -74,7 +76,7 @@ export function useThreadFactory(
     (!result.threadId || result.threadId === thread.threadId)
       ? result
       : null
-  const flowError = factoryTaskId && thread.ownedByCurrentUser ? task.error : null
+  const flowError = factoryTaskId && thread?.ownedByCurrentUser ? task.error : null
   return {
     issueId: thread?.issueId,
     factoryTaskId,
