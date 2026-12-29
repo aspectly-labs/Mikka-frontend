@@ -3963,6 +3963,198 @@ test('GitHub and Slack handoffs use the selected installation and its mount', as
   await expect.poll(() => starts).toEqual([server + '/api/integrations/github/connect?intent=' + githubToken])
 })
 
+test('Integration refetch removes GitHub from Connected and login search until a successful retry', async ({
+  page,
+}) => {
+  await mockWorkspace(page)
+  let denied = false
+  let disconnects = 0
+  await page.route('**/mikka/api/integrations/github**', (route) => {
+    if (route.request().method() === 'DELETE') disconnects++
+    if (denied)
+      return route.fulfill({
+        status: 403,
+        headers: { 'x-request-id': 'github-denied' },
+        json: { error: 'forbidden' },
+      })
+    return route.fallback()
+  })
+  await page.goto('/settings?section=integrations')
+  const category = page.getByLabel('集成分类')
+  const search = page.getByLabel('筛选外部集成')
+  const login = page.getByText('aspectly-dev · 2 个仓库')
+  await expect(login).toBeVisible()
+  await category.getByText('已连接', { exact: true }).click()
+  await search.fill('aspectly-dev')
+  await button(page, 'GitHub 操作').click()
+  const disconnect = page.getByRole('menuitem', { name: '断开 GitHub' })
+  await expect(disconnect).toBeVisible()
+  denied = true
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(login).toHaveCount(0)
+  await expect(disconnect).toHaveCount(0)
+  await expect(page.getByText('没有匹配的集成')).toBeVisible()
+  const alert = page.getByRole('alert').filter({ hasText: 'github-denied' })
+  await expect(alert).toBeVisible()
+  await category.getByText('全部', { exact: true }).click()
+  await expect(page.getByText('没有匹配的集成')).toBeVisible()
+  await search.fill('')
+  await expect(button(page, 'GitHub 操作')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '连接 GitHub' })).toHaveCount(0)
+  await category.getByText('已连接', { exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(0)
+  denied = false
+  await alert.getByRole('button', { name: '重试' }).click()
+  await expect(login).toBeVisible()
+  await expect(alert).toHaveCount(0)
+  expect(disconnects).toBe(0)
+})
+
+test('Integration refetch revokes an active GitHub intent and keeps Retry available outside its filter', async ({
+  page,
+}) => {
+  // Open the live socket only after the initial intent succeeds, so its refresh sees the refusal.
+  const { promise: ticketReady, resolve: connect } = deferred()
+  await mockWorkspace(page, true, undefined, { ticketReady })
+  let denied = false
+  let connections = 0
+  await page.route('**/mikka/api/integrations/github', (route) => {
+    connections++
+    return route.fallback()
+  })
+  await page.route('**/mikka/api/integrations/github/connect/intent?*', (route) =>
+    denied
+      ? route.fulfill({
+          status: 403,
+          headers: { 'x-request-id': 'intent-denied' },
+          json: { error: 'forbidden' },
+        })
+      : route.fulfill({ json: { state: 'waiting' } }),
+  )
+  await page.goto(githubReturn + '&intent=' + githubToken)
+  const proceed = button(page, '继续连接 GitHub')
+  const card = page.locator('[data-slot="integration-card"]').filter({ hasText: 'GitHub' })
+  await expect(proceed).toBeVisible()
+  await expect(card).toContainText('test@example.test')
+  denied = true
+  const refusal = page.waitForResponse(
+    (response) => response.url().includes('/github/connect/intent?') && response.status() === 403,
+  )
+  connect()
+  await refusal
+  const alert = page.getByRole('alert').filter({ hasText: 'intent-denied' })
+  await expect(alert).toBeVisible()
+  await expect(proceed).toHaveCount(0)
+  await expect(card).not.toContainText('test@example.test')
+  const search = page.getByLabel('筛选外部集成')
+  await search.fill('slack')
+  await expect(card).toHaveCount(0)
+  denied = false
+  await alert.getByRole('button', { name: '重试' }).click()
+  await expect(alert).toHaveCount(0)
+  await search.fill('')
+  await expect(proceed).toBeVisible()
+  expect(connections).toBe(0)
+
+  // Populate the normal connection in this tab, then return to the intent.
+  await page
+    .locator('[data-slot="workspace-tab-bar"]')
+    .getByRole('button', { name: '设置', exact: true })
+    .click()
+  await expect(page).toHaveURL(/view=settings/)
+  await page
+    .getByRole('complementary', { name: '设置分组' })
+    .getByRole('button', { name: '外部集成', exact: true })
+    .click()
+  await expect(page.getByText('aspectly-dev · 2 个仓库')).toBeVisible()
+  const reads = connections
+  await page.goBack()
+  await expect(proceed).toBeVisible()
+  await page.getByLabel('集成分类').getByText('已连接', { exact: true }).click()
+  await expect(card).toHaveCount(0)
+  await page.getByLabel('集成分类').getByText('全部', { exact: true }).click()
+  await search.fill('aspectly-dev')
+  await expect(card).toHaveCount(0)
+  expect(connections).toBe(reads)
+})
+
+test('Integration refetch closes Slack confirmation and removes Slack and Linear actions and handoff links', async ({
+  page,
+}) => {
+  const { wave2 } = await mockWorkspace(page)
+  let denied = false
+  await page.route('**/mikka/api/integrations/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    const linear = path.endsWith('/linear/status')
+    if (denied && (linear || path.endsWith('/slack')))
+      return route.fulfill({
+        status: 403,
+        headers: { 'x-request-id': linear ? 'linear-denied' : 'slack-denied' },
+        json: { error: 'forbidden' },
+      })
+    if (linear) return route.fulfill({ json: { enabled: true, state: 'connected' } })
+    return route.fallback()
+  })
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'linear-sync.startLinearOAuth') return route.fallback()
+    return route.fulfill({
+      json: { version: 1, ok: true, result: { url: 'https://linear.app/oauth/authorize' } },
+    })
+  })
+  await page.goto('/settings?section=integrations')
+  const uninstall = button(page, '确认卸载')
+  const slack = page.getByText('Aspectly Labs · 监听 2 个频道')
+  const linear = page.getByText('已启用，可发起 OAuth 授权同步任务')
+  const retry = async (name: string) =>
+    page
+      .getByRole('alert')
+      .filter({ hasText: name + '-denied' })
+      .getByRole('button', { name: '重试' })
+      .click()
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(slack).toBeVisible()
+  await expect(linear).toBeVisible()
+  await button(page, 'Slack 操作').click()
+  await page.getByRole('menuitem', { name: '卸载', exact: true }).click()
+  await expect(uninstall).toBeVisible()
+  denied = true
+  await refresh()
+  await expect(uninstall).toHaveCount(0)
+  await expect(slack).toHaveCount(0)
+  await expect(linear).toHaveCount(0)
+  await expect(button(page, 'Slack 操作')).toHaveCount(0)
+  await expect(button(page, 'Linear 操作')).toHaveCount(0)
+  expect(wave2.mutations.filter((m) => m.path.endsWith('/integrations/slack'))).toHaveLength(0)
+  denied = false
+  await retry('slack')
+  await retry('linear')
+  await expect(slack).toBeVisible()
+  await expect(linear).toBeVisible()
+  await expect(uninstall).toHaveCount(0)
+  await button(page, 'Slack 操作').click()
+  await page.getByRole('menuitem', { name: '卸载', exact: true }).click()
+  await uninstall.click()
+  await button(page, '连接 Slack').click()
+  await button(page, 'Linear 操作').click()
+  await page.getByRole('menuitem', { name: '重新连接', exact: true }).click()
+  const slackLink = page.getByRole('link', { name: '继续完成 Slack 授权' })
+  const linearLink = page.getByRole('link', { name: '打开 Linear 授权页' })
+  await expect(slackLink).toBeVisible()
+  await expect(linearLink).toBeVisible()
+  denied = true
+  await refresh()
+  await expect(slackLink).toHaveCount(0)
+  await expect(linearLink).toHaveCount(0)
+  await expect(button(page, '连接 Slack')).toHaveCount(0)
+  denied = false
+  await retry('slack')
+  await retry('linear')
+  await expect(button(page, '连接 Slack')).toBeVisible()
+  await expect(linear).toBeVisible()
+  await expect(slackLink).toHaveCount(0)
+  await expect(linearLink).toHaveCount(0)
+})
+
 test('GitHub browser handoff waits for owner confirmation after login', async ({ page }) => {
   await mockWorkspace(page)
   const starts: string[] = []

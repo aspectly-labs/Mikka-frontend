@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
 import {
   api,
   selectedWebServer,
@@ -74,15 +73,15 @@ export function IntegrationCard(props: {
   )
 }
 
-export function GitHubIntentCard(props: { token: string; email: string; handoff: Handoff }) {
-  const { token, email, handoff } = props
+export function GitHubIntentCard(props: {
+  token: string
+  email: string
+  handoff: Handoff
+  intent?: Awaited<ReturnType<typeof api.githubIntent>>
+  pending: boolean
+}) {
+  const { token, email, handoff, intent } = props
   const { t } = useTranslation('settings')
-  const query = useQuery({
-    queryKey: ['githubIntent', token, email],
-    queryFn: ({ signal }) => api.githubIntent(token, signal),
-    gcTime: 0,
-  })
-  const intent = query.data
   const statusLabel = !intent
     ? t('Checking')
     : intent.state === 'waiting'
@@ -108,10 +107,8 @@ export function GitHubIntentCard(props: { token: string; email: string; handoff:
       statusTone={intent?.state === 'waiting' ? 'attention' : 'neutral'}
       statusLabel={statusLabel}
       description={t('Sync repositories, branches, and pull requests')}
-      pending={!intent && !query.error}
+      pending={props.pending}
       pendingLabel={t('Loading integration status')}
-      error={query.error}
-      onRetry={() => void query.refetch()}
       meta={meta}
       actions={
         intent?.state === 'waiting' ? (
@@ -226,7 +223,7 @@ export function renderGitHubCard(
   handoff: Handoff,
 ) {
   const gh = github.data
-  const error = github.error ?? disconnectGh.error ?? connect.error
+  const error = gh && (disconnectGh.error ?? connect.error)
   const status = connectionStatus(t, github.isPending, Boolean(gh?.connected), gh?.configured)
   const meta = gh?.connected
     ? (gh.login || t('Connected account')) +

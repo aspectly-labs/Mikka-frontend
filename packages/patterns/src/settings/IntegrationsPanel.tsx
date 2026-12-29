@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearch } from '@tanstack/react-router'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import { api, isDesktop, openDesktopIntegration } from '@mikka/client'
 import { Button, Input, SegmentedControl } from '@mikka/ui'
 import { Search } from 'lucide-react'
@@ -42,6 +42,27 @@ export function filterIntegrations(
   })
 }
 
+// TanStack keeps the last successful payload on a failed refetch and on disabled
+// observers. Cards, filters and actions must all use the same current read.
+function useIntegrationStatus<T>(options: UseQueryOptions<T>) {
+  const query = useQuery(options)
+  return {
+    data: query.isEnabled && query.isSuccess ? query.data : undefined,
+    isPending: query.isEnabled && query.isPending,
+    error: query.isEnabled ? query.error : null,
+    refetch: query.refetch,
+  }
+}
+
+function renderReadError(name: string, read: { error: unknown; refetch: () => unknown }) {
+  return read.error ? (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="font-medium">{name}</span>
+      <Notice error={read.error} retry={() => void read.refetch()} />
+    </div>
+  ) : null
+}
+
 function useIntegrationsController(
   scope: string,
   workspaceId: string,
@@ -50,6 +71,7 @@ function useIntegrationsController(
   onSlackDone: (intent: string, uninstalled: boolean) => void,
   onLinearUrl: (url: string) => void,
 ) {
+  const client = useQueryClient()
   const browser = useMutation({
     mutationFn: (app: 'github' | 'slack') => openDesktopIntegration(app, workspaceId, token),
   })
@@ -57,22 +79,32 @@ function useIntegrationsController(
   const slackKey = [scope, 'slack']
   const linearKey = [scope, 'linear']
 
-  const github = useQuery({
+  const intent = useIntegrationStatus({
+    queryKey: [scope, 'githubIntent', token],
+    queryFn: token ? ({ signal }) => api.githubIntent(token, signal) : skipToken,
+    gcTime: 0,
+  })
+  const github = useIntegrationStatus({
     queryKey: ghKey,
     queryFn: ({ signal }) => api.githubConnection(signal),
     enabled: !token && !hasIntent,
   })
-  const slack = useQuery({
+  const slack = useIntegrationStatus({
     queryKey: slackKey,
     queryFn: ({ signal }) => api.slackConnection(workspaceId, signal),
   })
-  const linear = useQuery({ queryKey: linearKey, queryFn: ({ signal }) => api.linearStatus(signal) })
+  const linear = useIntegrationStatus({
+    queryKey: linearKey,
+    queryFn: ({ signal }) => api.linearStatus(signal),
+  })
 
   const ghConnect = useAction(
     () => 'github:connect',
     (_, key) => api.githubHandoff(key),
     undefined,
-    (address) => location.assign(address),
+    (address) => {
+      if (client.getQueryState(ghKey)?.status === 'success') location.assign(address)
+    },
   )
   const disconnectGh = useAction(
     ({ accountId }: { viewerId: string; accountId: string }) => 'gh:disc:' + accountId,
@@ -101,6 +133,7 @@ function useIntegrationsController(
     browser,
     handoff: isDesktop() ? browser : undefined,
     github,
+    intent,
     slack,
     linear,
     ghConnect,
@@ -232,7 +265,13 @@ function IntegrationsGrid({
               item.id === 'github' ? (
                 <div key="github" className="flex flex-col">
                   {token ? (
-                    <GitHubIntentCard token={token} email={email} handoff={ctrl.handoff} />
+                    <GitHubIntentCard
+                      token={token}
+                      email={email}
+                      handoff={ctrl.handoff}
+                      intent={ctrl.intent.data}
+                      pending={ctrl.intent.isPending}
+                    />
                   ) : !hasIntent ? (
                     renderGitHubCard(
                       t,
@@ -307,6 +346,11 @@ export function IntegrationsPanel({
     },
     setLinearUrl,
   )
+  const installation = ctrl.slack.data?.installation
+  if (confirmSlackUninstall && (!installation?.connected || !installation.canUninstall))
+    setConfirmSlackUninstall(false)
+  if (slackIntent && !ctrl.slack.data?.configured) setSlackIntent('')
+  if (linearUrl && !ctrl.linear.data?.enabled) setLinearUrl('')
   const visible = filterIntegrations(buildDirectoryItems(t, ctrl), category, query)
 
   return (
@@ -318,14 +362,12 @@ export function IntegrationsPanel({
         onQueryChange={setQuery}
         onCategoryChange={setCategory}
       />
+      {renderReadError('GitHub', hasIntent ? ctrl.intent : ctrl.github)}
+      {renderReadError('Slack', ctrl.slack)}
+      {renderReadError('Linear', ctrl.linear)}
       <Notice
         error={
-          ctrl.browser.error ??
-          ctrl.slack.error ??
-          ctrl.linear.error ??
-          ctrl.slackMut.error ??
-          ctrl.linearConnect.error ??
-          ctrl.linearDisconnect.error
+          ctrl.browser.error ?? ctrl.slackMut.error ?? ctrl.linearConnect.error ?? ctrl.linearDisconnect.error
         }
         retry={() => {
           ctrl.browser.reset()
