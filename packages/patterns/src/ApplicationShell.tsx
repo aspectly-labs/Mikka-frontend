@@ -37,6 +37,7 @@ import {
 import { DesktopOffline } from './DesktopOffline'
 import { LinkedThread, WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
+import { WorkspaceRunningNowPill } from './RunningNowPill'
 
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
 const Inbox = lazy(() => import('./Inbox'))
@@ -402,6 +403,14 @@ function Workspace({
     )
   const expanded = !ctrl.narrow && ctrl.sidebar
   const nav = <NavigationSidebar scope={scope} account={account} ctrl={ctrl} />
+  const runningNow = (
+    <WorkspaceRunningNowPill
+      scope={scope}
+      activeThreadId={ctrl.threadId}
+      onOpenThread={(id) => void ctrl.select('thread:' + id)}
+      onOpenInbox={() => void ctrl.select('inbox')}
+    />
+  )
   return (
     <div className="flex h-dvh overflow-hidden bg-sidebar text-sidebar-foreground">
       <SplitView
@@ -411,7 +420,7 @@ function Workspace({
         navigation={expanded ? <aside className="h-full p-2">{nav}</aside> : undefined}
       >
         <main className="flex h-full min-w-0 flex-col text-foreground">
-          <WorkspaceHeader scope={scope} tabState={tabState} ctrl={ctrl} />
+          <WorkspaceHeader scope={scope} tabState={tabState} ctrl={ctrl} trailing={runningNow} />
           <div
             className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
             data-new={ctrl.active.split(':')[0] === 'new' || undefined}

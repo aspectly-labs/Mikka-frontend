@@ -1,6 +1,7 @@
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import {
   api,
   ApiError,
@@ -14,6 +15,7 @@ import {
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ArrowDown, LoaderCircle, ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
+import { WorkspaceAwaySummaryCard } from './AwaySummaryCard'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { BotModelPicker } from './ModelPicker'
 import { MessageRenderer } from './MessageRenderer'
@@ -275,6 +277,7 @@ export function BotChat({
   bots,
   draft,
   update,
+  onOpen,
 }: {
   account: Account
   scope: string
@@ -282,8 +285,10 @@ export function BotChat({
   bots: Bot[]
   draft: Draft
   update: (patch: Partial<Draft>, completedId?: string) => void
+  onOpen?: (view: string) => void
 }) {
   const { t } = useTranslation('threads')
+  const navigate = useNavigate()
   const online = useComposerOnline()
   const [pinned, pin] = useState(true)
   const queries = useBotChatQueries(scope, bot.id)
@@ -299,6 +304,10 @@ export function BotChat({
         {t('Loading chat…')}
       </p>
     )
+  const openTarget = (view: string) => {
+    if (onOpen) onOpen(view)
+    else void navigate({ to: '/', search: { view } })
+  }
   const visible = pending && pendingTurn(chat.items, pending.id, reply)
   const working = turn.isPending || chat.working || retry.isPending
   const empty = !chat.items.length && !working && !chat.error
@@ -307,6 +316,12 @@ export function BotChat({
       {chat.factoryFlow && !visible?.showPerson && !retry.isPending && (
         <FactoryFlowBar flow={projectWarpFactory(chat.factoryFlow)} />
       )}
+      <WorkspaceAwaySummaryCard
+        scope={scope}
+        botId={bot.coordinator ? null : bot.id}
+        onOpenThread={(id) => openTarget('thread:' + id)}
+        onOpenInbox={() => openTarget('inbox')}
+      />
       {!empty && renderBotMessageLog(t, scroll, queries, bot.name, chat, visible, pending, working, pin)}
       {!pinned && (
         <div className="mx-auto">

@@ -471,3 +471,122 @@
   [data-slot='segmented-control-item'][data-checked] {
   @apply bg-background;
 }
+
+.popup:has([data-slot='running-now-item']) {
+  min-width: min(19rem, calc(100vw - 1rem));
+  max-width: min(24rem, calc(100vw - 1rem));
+}
+.choice:has([data-slot='running-now-item']) {
+  @apply items-start break-normal;
+}
+.running-now-pill .btn {
+  @apply rounded-full px-2.5 text-xs gap-1.5;
+}
+.running-now-pill[data-state='working'] .btn[data-variant='outline'] {
+  @apply border-status-working/40;
+}
+.running-now-pill[data-state='needs_you'] .btn[data-variant='outline'] {
+  @apply border-status-attention/40;
+}
+.running-now-pill svg.lucide,
+.agent-lanes svg.lucide,
+.away-summary svg.lucide {
+  @apply size-3.5;
+}
+.agent-lane-list[data-parallel='true'] {
+  @apply grid grid-cols-1 sm:grid-cols-2;
+}
+.agent-lane .btn[data-variant='row'] {
+  @apply flex-wrap items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2 whitespace-normal hover:bg-muted;
+}
+.agent-lane .btn[data-variant='row'][aria-pressed='true'] {
+  @apply border-status-working bg-muted text-foreground;
+}
+.agent-role-badge {
+  @apply inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground;
+}
+.agent-role-badge[data-role='plan'] {
+  @apply border-status-attention bg-background text-status-attention;
+}
+.agent-role-badge[data-role='implement'] {
+  @apply border-status-working bg-background text-status-working;
+}
+.agent-role-badge[data-role='review'] {
+  @apply border-status-success bg-background text-status-success;
+}
+.agent-role-badge[data-role='fix'] {
+  @apply border-destructive bg-background text-destructive;
+}
+.agent-role-badge[data-role='worker'] {
+  @apply border-border bg-secondary text-secondary-foreground;
+}
+.agent-lane-dot {
+  @apply size-1.5 rounded-full bg-muted-foreground;
+}
+.agent-lane-dot[data-status='working'] {
+  @apply bg-status-working;
+}
+.agent-lane-dot[data-status='completed'] {
+  @apply bg-status-success;
+}
+.agent-lane-dot[data-status='needs_you'] {
+  @apply bg-status-attention;
+}
+.agent-lane-dot[data-status='blocked'] {
+  @apply bg-destructive;
+}
+.agent-lane-status {
+  @apply inline-flex shrink-0 text-muted-foreground;
+}
+.agent-lane-status[data-status='working'] {
+  @apply text-status-working;
+}
+.agent-lane-status[data-status='completed'] {
+  @apply text-status-success;
+}
+.agent-lane-status[data-status='needs_you'] {
+  @apply text-status-attention;
+}
+.agent-lane-status[data-status='blocked'] {
+  @apply text-destructive;
+}
+.away-summary .btn[data-variant='row'] {
+  @apply gap-2 rounded-lg px-2 py-1.5 text-xs;
+}
+@media (pointer: fine) {
+  .running-now-pill .btn {
+    @apply min-h-7 py-1;
+  }
+  .agent-lane .btn[data-variant='row'] {
+    @apply min-h-0;
+  }
+  .away-summary .btn[data-variant='row'] {
+    @apply min-h-8;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .running-now-dot[data-state='working'],
+  .agent-lane-dot[data-status='working'] {
+    animation: mikka-pulse-dot 2s ease-in-out infinite;
+  }
+  .agent-lane-spin,
+  .agent-lane-status[data-status='working'] {
+    animation: mikka-lane-spin 1.2s linear infinite;
+  }
+}
+@keyframes mikka-pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+@keyframes mikka-lane-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

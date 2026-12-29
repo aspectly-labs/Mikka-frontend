@@ -1,0 +1,319 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@mikka/i18n'
+import type { ThreadRow } from '@mikka/client'
+import { Button, Disclosure } from '@mikka/ui'
+import { Check, ChevronRight, CircleAlert, Inbox, OctagonAlert, X } from 'lucide-react'
+import { useDirectory } from './controls'
+
+export type AwaySummaryBucket = 'completed' | 'needs_you' | 'blocked'
+
+export type AwaySummaryItem = {
+  id: string
+  threadId: string
+  title: string
+  bucket: AwaySummaryBucket
+  detail?: string | null
+  updatedAt?: string | null
+  actionKind?: 'thread' | 'inbox'
+}
+
+export type AwaySummaryCounts = Record<AwaySummaryBucket, number>
+
+export type AwaySummaryProjection = {
+  items: AwaySummaryItem[]
+  counts: AwaySummaryCounts
+  signature: string
+}
+
+export type AwaySummaryCardProps = {
+  items: readonly AwaySummaryItem[]
+  onOpenThread: (threadId: string) => void
+  onOpenInbox?: () => void
+  onDismiss?: () => void
+  dismissed?: boolean
+  defaultOpen?: boolean
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  maxVisible?: number
+}
+
+export type WorkspaceAwaySummaryCardProps = {
+  scope: string
+  botId?: string | null
+  onOpenThread: (threadId: string) => void
+  onOpenInbox: () => void
+}
+
+const BUCKET_ORDER: Record<AwaySummaryBucket, number> = {
+  needs_you: 0,
+  blocked: 1,
+  completed: 2,
+}
+
+function timestampValue(value: string | null | undefined): number {
+  if (!value) return 0
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+export function countAwaySummaryBuckets(items: readonly AwaySummaryItem[]): AwaySummaryCounts {
+  const counts: AwaySummaryCounts = { completed: 0, needs_you: 0, blocked: 0 }
+  for (const item of items) counts[item.bucket]++
+  return counts
+}
+
+function describeAwayDetail(row: ThreadRow, bucket: AwaySummaryBucket, language: string): string | null {
+  const tf = i18n.getFixedT(language, 'factory')
+  const ts = i18n.getFixedT(language, 'shell')
+  if (bucket === 'needs_you') return row.pulls?.[0]?.title || ts('Waiting for a reply')
+  if (bucket === 'blocked') return tf('Execution failed')
+  const pullTitle = row.pulls?.[0]?.title
+  if (pullTitle) return pullTitle
+  if (row.taskTitle && row.taskTitle !== row.title) return row.taskTitle
+  return row.identifier ?? null
+}
+
+export function projectAwaySummary(
+  threads: readonly ThreadRow[],
+  options?: { botId?: string | null; language?: string },
+): AwaySummaryProjection {
+  const language = options?.language ?? i18n.language
+  const botFilter = options?.botId ?? null
+  const items: AwaySummaryItem[] = []
+  for (const row of threads) {
+    if (!row.unread || row.state === 'working') continue
+    if (botFilter && row.botId !== botFilter) continue
+    const bucket: AwaySummaryBucket =
+      row.state === 'waiting' ? 'needs_you' : row.state === 'failed' ? 'blocked' : 'completed'
+    items.push({
+      id: row.directoryId,
+      threadId: row.threadId,
+      title: row.title,
+      bucket,
+      detail: describeAwayDetail(row, bucket, language),
+      updatedAt: row.at ?? null,
+      actionKind: 'thread',
+    })
+  }
+  items.sort((a, b) => {
+    if (BUCKET_ORDER[a.bucket] !== BUCKET_ORDER[b.bucket]) {
+      return BUCKET_ORDER[a.bucket] - BUCKET_ORDER[b.bucket]
+    }
+    return timestampValue(b.updatedAt) - timestampValue(a.updatedAt)
+  })
+  const counts = countAwaySummaryBuckets(items)
+  const signature = items
+    .map((item) => item.threadId + ':' + item.bucket + ':' + (item.updatedAt ?? ''))
+    .join('|')
+  return { items, counts, signature }
+}
+
+function BucketIcon({ bucket }: { bucket: AwaySummaryBucket }) {
+  if (bucket === 'needs_you')
+    return (
+      <span className="inline-flex shrink-0 text-status-attention">
+        <CircleAlert aria-hidden="true" />
+      </span>
+    )
+  if (bucket === 'blocked')
+    return (
+      <span className="inline-flex shrink-0 text-destructive">
+        <OctagonAlert aria-hidden="true" />
+      </span>
+    )
+  return (
+    <span className="inline-flex shrink-0 text-status-success">
+      <Check aria-hidden="true" />
+    </span>
+  )
+}
+
+function AwaySummaryRow({
+  item,
+  onOpenThread,
+  onOpenInbox,
+}: {
+  item: AwaySummaryItem
+  onOpenThread: (threadId: string) => void
+  onOpenInbox?: () => void
+}) {
+  const { t } = useTranslation('factory')
+  const title = item.title || t('Work thread', { ns: 'shell' })
+  const jumpToInbox = item.actionKind === 'inbox' && Boolean(onOpenInbox)
+  const handleRowClick = () => {
+    if (jumpToInbox && onOpenInbox) onOpenInbox()
+    else onOpenThread(item.threadId)
+  }
+
+  return (
+    <li
+      data-slot="away-summary-row"
+      data-bucket={item.bucket}
+      data-thread-id={item.threadId}
+      className="flex min-w-0 items-center gap-1"
+    >
+      <div className="min-w-0 flex-1">
+        <Button variant="row" aria-label={title} onClick={handleRowClick}>
+          <BucketIcon bucket={item.bucket} />
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
+          {item.detail && (
+            <span data-slot="away-summary-detail" className="hidden truncate text-muted-foreground sm:inline">
+              {item.detail}
+            </span>
+          )}
+          <span className="shrink-0 text-muted-foreground">
+            <ChevronRight aria-hidden="true" />
+          </span>
+        </Button>
+      </div>
+      {item.bucket === 'needs_you' && !jumpToInbox && onOpenInbox && (
+        <Button variant="outline" aria-label={t('Open Inbox')} onClick={onOpenInbox}>
+          <Inbox aria-hidden="true" />
+          <span>{t('Inbox', { ns: 'shell' })}</span>
+        </Button>
+      )}
+    </li>
+  )
+}
+
+export function AwaySummaryCard({
+  items,
+  onOpenThread,
+  onOpenInbox,
+  onDismiss,
+  dismissed: controlledDismissed,
+  defaultOpen = true,
+  open,
+  onOpenChange,
+  maxVisible = 5,
+}: AwaySummaryCardProps) {
+  const { t } = useTranslation('factory')
+  const [localDismissed, setLocalDismissed] = useState(false)
+  const isDismissed = controlledDismissed ?? localDismissed
+  if (isDismissed || items.length === 0) return null
+
+  const counts = countAwaySummaryBuckets(items)
+  const visibleItems = items.slice(0, Math.max(1, maxVisible))
+  const overflowCount = Math.max(0, items.length - visibleItems.length)
+
+  const handleDismiss = () => {
+    if (controlledDismissed === undefined) setLocalDismissed(true)
+    onDismiss?.()
+  }
+
+  const trigger = (
+    <span data-slot="away-summary-counts" className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className="font-medium text-foreground">{t('While you were away')}</span>
+      {counts.completed > 0 && (
+        <span data-slot="away-count-completed" className="tabular-nums text-status-success">
+          {t('Completed · {{count, number}}', { count: counts.completed })}
+        </span>
+      )}
+      {counts.needs_you > 0 && (
+        <span data-slot="away-count-needs-you" className="tabular-nums text-status-attention">
+          {t('Needs you · {{count, number}}', { count: counts.needs_you })}
+        </span>
+      )}
+      {counts.blocked > 0 && (
+        <span data-slot="away-count-blocked" className="tabular-nums text-destructive">
+          {t('Blocked · {{count, number}}', { count: counts.blocked })}
+        </span>
+      )}
+    </span>
+  )
+
+  return (
+    <section
+      aria-label={t('While you were away')}
+      data-slot="away-summary-card"
+      className="away-summary rounded-xl border bg-card p-1.5 text-xs text-card-foreground"
+    >
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <Disclosure defaultOpen={defaultOpen} open={open} onOpenChange={onOpenChange} trigger={trigger}>
+            <div className="flex flex-col gap-1 pt-1">
+              <ul className="flex flex-col gap-0.5">
+                {visibleItems.map((item) => (
+                  <AwaySummaryRow
+                    key={item.id}
+                    item={item}
+                    onOpenThread={onOpenThread}
+                    onOpenInbox={onOpenInbox}
+                  />
+                ))}
+              </ul>
+              {(overflowCount > 0 || (counts.needs_you > 0 && onOpenInbox)) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t px-2 pt-1.5">
+                  <span className="text-muted-foreground">
+                    {overflowCount > 0 ? t('{{count, number}} more', { count: overflowCount }) : ''}
+                  </span>
+                  {counts.needs_you > 0 && onOpenInbox && (
+                    <Button variant="ghost" onClick={onOpenInbox}>
+                      <Inbox aria-hidden="true" />
+                      <span>{t('Review in Inbox')}</span>
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </Disclosure>
+        </div>
+        <Button variant="ghost" aria-label={t('Dismiss')} onClick={handleDismiss}>
+          <X aria-hidden="true" />
+          <span>{t('Dismiss')}</span>
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+function readDismissedSignature(storageKey: string): string | null {
+  try {
+    return sessionStorage.getItem(storageKey)
+  } catch {
+    // boundary-fallback: browser sessionStorage may be blocked in restricted contexts
+    return null
+  }
+}
+
+function writeDismissedSignature(storageKey: string, signature: string) {
+  try {
+    sessionStorage.setItem(storageKey, signature)
+  } catch {
+    // boundary-fallback: browser sessionStorage can throw on quota exceeded or blocked storage
+  }
+}
+
+export function WorkspaceAwaySummaryCard({
+  scope,
+  botId = null,
+  onOpenThread,
+  onOpenInbox,
+}: WorkspaceAwaySummaryCardProps) {
+  const { i18n: activeI18n } = useTranslation('factory')
+  const { rows } = useDirectory(scope)
+  const storageKey = scope + ':away:' + (botId ?? 'workspace')
+  const [dismissed, setDismissed] = useState<{ key: string; signature: string | null }>(() => ({
+    key: storageKey,
+    signature: readDismissedSignature(storageKey),
+  }))
+  const dismissedSignature =
+    dismissed.key === storageKey ? dismissed.signature : readDismissedSignature(storageKey)
+  const summary = projectAwaySummary(rows, { botId, language: activeI18n.language })
+  if (summary.items.length === 0 || dismissedSignature === summary.signature) return null
+
+  return (
+    <div data-slot="away-summary-container" className="mx-auto w-full max-w-4xl px-5 pt-3 sm:px-7">
+      <AwaySummaryCard
+        items={summary.items}
+        onOpenThread={onOpenThread}
+        onOpenInbox={onOpenInbox}
+        onDismiss={() => {
+          setDismissed({ key: storageKey, signature: summary.signature })
+          writeDismissedSignature(storageKey, summary.signature)
+        }}
+      />
+    </div>
+  )
+}
