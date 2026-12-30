@@ -58,8 +58,8 @@ it.each(['threadModels', 'models', 'modelOrder', 'subscriptions'])(
 )
 
 it.each([
-  ['integration_settings', ['github', 'githubIntent']],
-  ['workspace_settings', ['slack', 'linear']],
+  ['integration_settings', ['github', 'githubIntent', 'linear']],
+  ['workspace_settings', ['slack']],
 ] as const)(
   'refreshes the matching integrations only in the current workspace on %s',
   async (kind, expected) => {
@@ -201,4 +201,23 @@ it('invalidates factoryBlueprints on factory/run events and factoryWorkers on se
       arg.predicate(client.getQueryCache().find({ queryKey: ['scope', 'factoryWorkers', workspace] })!),
   )
   expect(workersInvalidated).toBe(true)
+})
+
+it('refreshes issue-less thread queries on matching factory_task events only', async () => {
+  const client = new QueryClient()
+  const key = ['scope', 'thread', 'thread-1']
+  client.setQueryData(key, {
+    thread: { id: 'thread-1', threadId: 'thread-1', issueId: null, factoryTaskId: 'task-1' },
+  })
+  const observer = client.getQueryCache().find({ queryKey: key })!
+  const reset = vi.spyOn(client, 'resetQueries')
+  await refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind: 'factory_task', id: 'task-other' }])
+  expect(
+    reset.mock.calls.some(([arg]) => typeof arg?.predicate === 'function' && arg.predicate(observer)),
+  ).toBe(false)
+  reset.mockClear()
+  await refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind: 'factory_task', id: 'task-1' }])
+  expect(
+    reset.mock.calls.some(([arg]) => typeof arg?.predicate === 'function' && arg.predicate(observer)),
+  ).toBe(true)
 })

@@ -80,6 +80,48 @@ function foremanMessages(view: Detail) {
   return turns
 }
 
+function appendTextBlock(
+  blocks: Map<Item, Map<string | undefined, TextUIPart>>,
+  row: Item,
+  event: Detail['chunks'][number],
+  liveRun?: string,
+) {
+  const { type, id, text, delta } = event.chunk
+  const parts = blocks.get(row) ?? new Map<string | undefined, TextUIPart>()
+  blocks.set(row, parts)
+  const partId = type === 'text' && !id ? '#' + parts.size : id
+  let part = parts.get(partId)
+  if (!part) {
+    part = { type: 'text', text: '' }
+    parts.set(partId, part)
+    const ordered = (row.parts ??= [])
+    ordered.push(part)
+  }
+  const streaming =
+    (type === 'text-delta' || type === 'data-plan-delta') &&
+    !event.copied &&
+    liveRun &&
+    id?.startsWith(liveRun + ':')
+  part.text = type === 'text' && id && text ? text : part.text + (delta ?? text ?? '')
+  part.state = streaming ? 'streaming' : 'done'
+}
+
+// A proposed plan can differ from the finished item. Resolve after
+// merging pages, even when the final text arrived in a later fetch.
+function collectFinalizedIds(chunks: Detail['chunks'], liveRun?: string) {
+  const finalized = new Set<string>()
+  if (!liveRun) return finalized
+  for (const { chunk, copied } of chunks) {
+    if (
+      !copied &&
+      chunk.id &&
+      (chunk.type === 'text' || chunk.type === 'text-delta' || chunk.type === 'text-end')
+    )
+      finalized.add(chunk.id)
+  }
+  return finalized
+}
+
 export function threadMessages(view: Detail) {
   const models = new Map(view.thread.attempts?.map((attempt) => [attempt.runId, attempt.modelLabel]))
   // A fork keeps the original content under the child run's namespace.
@@ -95,41 +137,10 @@ export function threadMessages(view: Detail) {
   // IDs are scoped by the host to a run. A new part starts its own Markdown
   // document. Leading whitespace may be intentional code within the same part.
   const blocks = new Map<Item, Map<string | undefined, TextUIPart>>()
-  function textBlock(row: Item, event: Detail['chunks'][number]) {
-    const { type, id, text, delta } = event.chunk
-    const parts = blocks.get(row) ?? new Map<string | undefined, TextUIPart>()
-    blocks.set(row, parts)
-    const partId = type === 'text' && !id ? '#' + parts.size : id
-    let part = parts.get(partId)
-    if (!part) {
-      part = { type: 'text', text: '' }
-      parts.set(partId, part)
-      const ordered = (row.parts ??= [])
-      ordered.push(part)
-    }
-    const streaming =
-      (type === 'text-delta' || type === 'data-plan-delta') &&
-      !event.copied &&
-      liveRun &&
-      id?.startsWith(liveRun + ':')
-    part.text = type === 'text' && id && text ? text : part.text + (delta ?? text ?? '')
-    part.state = streaming ? 'streaming' : 'done'
-  }
   if (view.thread.prompt)
     rows.push({ id: view.thread.threadId, from: 'person', text: view.thread.prompt, tools: [] })
   const turns = foremanMessages(view)
-  // A proposed plan can differ from the finished item. Resolve after
-  // merging pages, even when the final text arrived in a later fetch.
-  const finalized = new Set<string>()
-  if (liveRun)
-    for (const { chunk, copied } of view.chunks) {
-      if (
-        !copied &&
-        chunk.id &&
-        (chunk.type === 'text' || chunk.type === 'text-delta' || chunk.type === 'text-end')
-      )
-        finalized.add(chunk.id)
-    }
+  const finalized = collectFinalizedIds(view.chunks, liveRun)
   const events = [...turns, ...view.messages, ...view.chunks].sort(
     (a, b) => Date.parse(a.at) - Date.parse(b.at),
   )
@@ -199,7 +210,7 @@ export function threadMessages(view: Detail) {
         if (group?.type === 'data-tools') group.data.push(call)
         else parts.push({ type: 'data-tools', data: [call] })
       }
-      if (content) textBlock(last, event)
+      if (content) appendTextBlock(blocks, last, event, liveRun)
       if (event.delivery) last.delivery = event.delivery
       if (event.documents?.length) last.documents = event.documents
     }

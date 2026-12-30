@@ -154,10 +154,9 @@ function affectsQuery(
       (e) =>
         e.kind === 'workspace_settings' || (key === 'environmentSnapshot' && e.kind === 'computer_state'),
     )
-  if (key === 'github' || key === 'githubIntent')
+  if (key === 'github' || key === 'githubIntent' || key === 'linear')
     return events.some((e) => e.kind === 'integration_settings' && e.id === workspace)
-  if (key === 'slack' || key === 'linear')
-    return events.some((e) => e.kind === 'workspace_settings' && e.id === workspace)
+  if (key === 'slack') return events.some((e) => e.kind === 'workspace_settings' && e.id === workspace)
   if (SETTINGS_QUERY_KEYS.has(key)) return affectsSettings(key, workspace, events)
   if (key === 'directory') {
     const rows = client.getQueryData<Directory>(queryKey)
@@ -211,12 +210,14 @@ function affectsQuery(
       .flatMap(([, list]) => list?.pages ?? [])
       .flatMap((page) => page.items)
       .find((row) => row.threadId === id)?.issueId
+  const taskId = thread?.thread.factoryTaskId
   return events.some(
     (e) =>
       (key === 'thread' &&
         thread?.thread.quota?.paused &&
         e.kind === 'model_settings' &&
         e.id === workspace) ||
+      (key === 'thread' && e.kind === 'factory_task' && Boolean(taskId && e.id === taskId)) ||
       (key === 'thread' &&
         (!issue || e.id === issue) &&
         (e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind))) ||
