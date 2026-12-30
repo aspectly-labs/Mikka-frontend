@@ -154,6 +154,10 @@ function affectsQuery(
       (e) =>
         e.kind === 'workspace_settings' || (key === 'environmentSnapshot' && e.kind === 'computer_state'),
     )
+  if (key === 'github' || key === 'githubIntent')
+    return events.some((e) => e.kind === 'integration_settings' && e.id === workspace)
+  if (key === 'slack' || key === 'linear')
+    return events.some((e) => e.kind === 'workspace_settings' && e.id === workspace)
   if (SETTINGS_QUERY_KEYS.has(key)) return affectsSettings(key, workspace, events)
   if (key === 'directory') {
     const rows = client.getQueryData<Directory>(queryKey)

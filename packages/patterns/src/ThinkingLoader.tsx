@@ -58,32 +58,10 @@ function isSafeSourceHref(href: string | undefined): href is string {
   return Boolean(href && /^https?:\/\//i.test(href.trim()))
 }
 
-function useLiveElapsedMs(
-  active: boolean,
-  startedAt?: number | string,
-  durationMs?: number,
-): number | undefined {
-  const startMs = toEpochMs(startedAt)
-  const sawActive = useRef(active)
-  const settledMs = useRef<number | undefined>(undefined)
-  if (active) sawActive.current = true
-  const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    if (!active || startMs === undefined || durationMs !== undefined) return
-    const timer = setInterval(() => setNow(Date.now()), 250)
-    return () => clearInterval(timer)
-  }, [active, startMs, durationMs])
-
-  if (durationMs !== undefined && Number.isFinite(durationMs)) return Math.max(0, durationMs)
-  if (startMs === undefined) return undefined
-  if (active) {
-    const elapsed = Math.max(0, now - startMs)
-    settledMs.current = elapsed
-    return elapsed
-  }
-  if (!sawActive.current) return undefined
-  return settledMs.current
+function thinkingDuration(active: boolean, startedAt?: number | string, durationMs?: number) {
+  if (durationMs !== undefined && Number.isFinite(durationMs)) return formatThinkingDuration(durationMs)
+  const start = active ? toEpochMs(startedAt) : undefined
+  return start === undefined ? undefined : formatThinkingDuration(Date.now() - start)
 }
 
 function ThinkingPixelMark() {
@@ -132,8 +110,7 @@ export function ThinkingLoader({
   durationMs,
 }: ThinkingLoaderProps) {
   const { t } = useTranslation('threads')
-  const elapsed = useLiveElapsedMs(!done, startedAt, durationMs)
-  const formatted = elapsed !== undefined ? formatThinkingDuration(elapsed) : undefined
+  const formatted = thinkingDuration(!done, startedAt, durationMs)
   const activeText = label ?? t(resolveThinkingPhaseKey(phase))
   const settledText =
     doneLabel ?? (formatted ? t('Worked for {{duration}}', { duration: formatted }) : t('Done'))
@@ -343,8 +320,7 @@ export function ThinkingState({
   const [open, setOpen] = useState(defaultOpen ?? working)
   const userToggled = useRef(false)
   const wasWorking = useRef(working)
-  const elapsed = useLiveElapsedMs(working, startedAt, durationMs)
-  const formatted = elapsed !== undefined ? formatThinkingDuration(elapsed) : undefined
+  const formatted = thinkingDuration(working, startedAt, durationMs)
 
   useEffect(() => {
     if (wasWorking.current && !working && !userToggled.current) setOpen(false)

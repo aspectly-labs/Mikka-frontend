@@ -115,6 +115,20 @@ function deferred<T>() {
 const account = { currentAccountId: 'first', workspace: { id: 'local' } }
 const key = ['scope', 'thread', 'draft']
 
+it('keeps a stale conversation idle on focus and refreshes it on invalidation', async () => {
+  const client = createSessionClient()
+  const read = vi.fn(async () => 'history')
+  const observer = new QueryObserver(client, { queryKey: key, queryFn: read })
+  const unsubscribe = observer.subscribe(vi.fn())
+  await observer.refetch({ cancelRefetch: false })
+  expect(observer.getCurrentResult().isStale).toBe(true)
+  client.getQueryCache().onFocus()
+  expect(read).toHaveBeenCalledOnce()
+  await client.invalidateQueries({ queryKey: key })
+  expect(read).toHaveBeenCalledTimes(2)
+  unsubscribe()
+})
+
 it.each([
   ['thread 401', 'home'],
   ['account 401', 'home'],

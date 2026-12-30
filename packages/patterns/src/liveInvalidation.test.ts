@@ -57,6 +57,36 @@ it.each(['threadModels', 'models', 'modelOrder', 'subscriptions'])(
   },
 )
 
+it.each([
+  ['integration_settings', ['github', 'githubIntent']],
+  ['workspace_settings', ['slack', 'linear']],
+] as const)(
+  'refreshes the matching integrations only in the current workspace on %s',
+  async (kind, expected) => {
+    const client = new QueryClient()
+    const keys = [
+      ['scope', 'github'],
+      ['scope', 'githubIntent', 'pending'],
+      ['scope', 'slack'],
+      ['scope', 'linear'],
+      ['scope', 'directory'],
+      ['scope', 'inbox'],
+      ['other', 'github'],
+      ['other', 'linear'],
+    ]
+    for (const key of keys) client.setQueryData(key, {})
+    const refreshed = () => keys.filter((key) => client.getQueryState(key)?.isInvalidated)
+    await refreshWorkspaceQueries(client, 'scope', 'workspace', [
+      { kind, id: 'other' },
+      { kind: 'device_list', id: 'workspace' },
+      { kind: 'model_settings', id: 'workspace' },
+    ])
+    expect(refreshed()).toEqual([])
+    await refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind, id: 'workspace' }])
+    expect(refreshed().map(([, key]) => key)).toEqual(expected)
+  },
+)
+
 it('refreshes linked Bot Chat dispatches without requiring another chat message', async () => {
   const client = new QueryClient()
   const key = ['scope', 'chat', 'bot-a']

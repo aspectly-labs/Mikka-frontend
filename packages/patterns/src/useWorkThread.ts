@@ -54,27 +54,6 @@ function useThreadRead(
   }, [scope, pending, log, mutate])
 }
 
-function useThreadHistory(scope: string, threadId: string) {
-  const client = useQueryClient()
-  const history = useQuery({
-    ...threadQuery(scope, threadId),
-    refetchInterval: ({ state: { data } }) =>
-      data?.foreman &&
-      (data.foreman.turns.at(-1)?.outcome === null ||
-        data.delivery?.queued.some((m) => m.status !== 'failed'))
-        ? 1200
-        : false,
-  })
-  const view = history.data
-  const settled = view?.foreman?.turns.at(-1)?.finishedAt
-  useEffect(() => {
-    if (!settled) return
-    for (const section of ['directory', 'inbox'])
-      void client.invalidateQueries({ queryKey: [scope, section] })
-  }, [client, scope, settled])
-  return history
-}
-
 function nativeInputs(thread: Detail['thread'] | undefined, scope: string, account: Account) {
   if (!thread?.ownedByCurrentUser || !thread.latestRunId || !thread.inputRequests?.length) return
   return {
@@ -189,7 +168,7 @@ export function useWorkThread(
 ) {
   const client = useQueryClient()
   const key = [scope, 'thread', threadId]
-  const history = useThreadHistory(scope, threadId)
+  const history = useQuery(threadQuery(scope, threadId))
   const view = history.data
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
   const { issueId, factoryTaskId, ...projection } = useThreadFactory(

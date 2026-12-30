@@ -50,6 +50,7 @@ function useIntegrationStatus<T>(options: UseQueryOptions<T>) {
     data: query.isEnabled && query.isSuccess ? query.data : undefined,
     isPending: query.isEnabled && query.isPending,
     error: query.isEnabled ? query.error : null,
+    dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
   }
 }
@@ -349,8 +350,11 @@ export function IntegrationsPanel({
   const installation = ctrl.slack.data?.installation
   if (confirmSlackUninstall && (!installation?.connected || !installation.canUninstall))
     setConfirmSlackUninstall(false)
-  if (slackIntent && !ctrl.slack.data?.configured) setSlackIntent('')
-  if (linearUrl && !ctrl.linear.data?.enabled) setLinearUrl('')
+  if (slackIntent && (!ctrl.slack.data?.configured || installation?.connected)) setSlackIntent('')
+  // Reconnect starts from a connected account. Only a later status read can confirm the new handoff.
+  const linearConnected =
+    ctrl.linear.data?.state === 'connected' && ctrl.linear.dataUpdatedAt > ctrl.linearConnect.submittedAt
+  if (linearUrl && (!ctrl.linear.data?.enabled || linearConnected)) setLinearUrl('')
   const visible = filterIntegrations(buildDirectoryItems(t, ctrl), category, query)
 
   return (

@@ -511,7 +511,7 @@ async function setupWorkspace(
     await expect.poll(() => sockets.size).toBeGreaterThan(0)
     for (const socket of sockets) socket.send(JSON.stringify({ kind: 'device_list', id: USER_ID, rev: 1 }))
   }
-  return { workerRequests, consoleErrors, pageErrors, pausePlan, replaceAgent, personalWorkers }
+  return { workerRequests, consoleErrors, pageErrors, pausePlan, replaceAgent, personalWorkers, sockets }
 }
 
 async function assertCleanA11y(page: Page) {
@@ -1741,7 +1741,7 @@ test('a delayed built-in Worker save refreshes the list without closing the next
 })
 
 test('Worker edits survive a failed list refresh and clear on access denial', async ({ page }) => {
-  const { workerRequests } = await setupWorkspace(page)
+  const { workerRequests, sockets } = await setupWorkspace(page)
   await page.goto('/?view=settings&section=workers&worker=' + EXISTING_CUSTOM_ID)
   const panel = page.locator('[data-slot="workers-panel"]')
   const name = panel.locator('input[name="workerName"]')
@@ -1756,7 +1756,9 @@ test('Worker edits survive a failed list refresh and clear on access denial', as
     await page.route(path, (route) =>
       route.fulfill({ status, headers: { 'x-request-id': 'workers-refresh' } }),
     )
-    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await expect.poll(() => sockets.size).toBe(1)
+    for (const socket of sockets)
+      socket.send(JSON.stringify({ kind: 'workspace_settings', id: WORKSPACE.id }))
     await expect(error).toBeVisible()
     await page.unroute(path)
     await expect(page.getByRole('dialog')).toBeHidden()

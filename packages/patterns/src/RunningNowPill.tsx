@@ -1,5 +1,5 @@
 import { factoryDirectoryFilters, directoryAttentionLabel } from './directoryProjection'
-import { useEffect, useState, type ComponentProps } from 'react'
+import { useEffect, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { FactoryPublicStage, ThreadRow } from '@mikka/client'
@@ -264,26 +264,15 @@ export function RunningNowPill({
   activeThreadId,
   side = 'bottom',
   align = 'end',
-  now: controlledNow,
+  now = Date.now(),
   onLoadMore,
 }: RunningNowPillProps) {
   const { t, i18n: activeI18n } = useTranslation('factory')
-  const [clockNow, setClockNow] = useState(() => controlledNow ?? Date.now())
   const workingCount = items.filter((item) => item.status === 'working').length
   const needsYouCount = items.filter((item) => item.status === 'needs_you').length
   const hasWorking = workingCount > 0
-  const hasTimer = items.some((item) => item.status === 'working' && item.startedAt)
-
-  useEffect(() => {
-    if (controlledNow !== undefined || !hasTimer) return
-    setClockNow(Date.now())
-    const timer = setInterval(() => setClockNow(Date.now()), 30000)
-    return () => clearInterval(timer)
-  }, [controlledNow, hasTimer])
-
   if (items.length === 0) return null
 
-  const now = controlledNow ?? clockNow
   const primaryState: RunningThreadStatus = hasWorking ? 'working' : 'needs_you'
   const primaryLabel = hasWorking
     ? t('Working · {{count, number}}', { count: workingCount })

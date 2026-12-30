@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState, deepSeekModel } from './fixtures'
 
@@ -102,7 +102,15 @@ async function mockWorkAreaWorkspace(
     getCurrentWorkspace: () => WORKSPACE,
   })
   const gateway = 'ws://127.0.0.1:4196/mikka/v1/live/test/socket'
-  await page.context().routeWebSocket(gateway + '**', () => {})
+  const sockets = new Set<WebSocketRoute>()
+  await page.context().routeWebSocket(gateway + '**', (socket) => {
+    sockets.add(socket)
+    socket.onClose(() => sockets.delete(socket))
+  })
+  async function notify(kind: 'workspace_settings' | 'bot_list') {
+    await expect.poll(() => sockets.size).toBe(1)
+    for (const socket of sockets) socket.send(JSON.stringify({ kind, id: WORKSPACE.id }))
+  }
 
   const artifacts = new Map([
     [
@@ -484,7 +492,11 @@ async function mockWorkAreaWorkspace(
     }
     return route.fulfill({ json: { version: 1, ok: true, result: responses[action] } })
   })
-  return artifacts
+  return {
+    artifacts,
+    refreshAccount: () => notify('workspace_settings'),
+    refreshBots: () => notify('bot_list'),
+  }
 }
 
 async function openThreadFiles(page: Page) {
@@ -805,7 +817,7 @@ test('Mobile WorkArea opens CSV in the inspector drawer with zero overflow and W
 test('Work Area keeps independent edits and sends the original base version after tab switches', async ({
   page,
 }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const panel = await openThreadFiles(page)
   const files = panel.locator('[data-slot="thread-artifacts-list"]')
   const tabs = panel.locator('[data-slot="work-area-tabs"]')
@@ -976,7 +988,7 @@ function warnsOnRefresh(page: Page) {
 }
 
 test('Work Area restores an unsaved document after Back to current account', async ({ page }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const { panel, tabs, title, content, editor } = await startWorkspaceDraft(page)
   await openAddAccount(page)
   await expect(tabs).toHaveCount(0)
@@ -991,11 +1003,11 @@ test('Work Area restores an unsaved document after Back to current account', asy
 
 const switcher = '**/mikka/api/workspace/switcher'
 
-async function failAccountCheck(page: Page, status: number) {
+async function failAccountCheck(page: Page, status: number, refreshAccount: () => Promise<void>) {
   await page.route(switcher, (route) =>
     route.fulfill({ status, headers: { 'x-request-id': 'account-refresh' } }),
   )
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await refreshAccount()
   const error = page.getByRole('alert').filter({ hasText: 'account-refresh' })
   await expect(error).toBeVisible()
   await expect(page.locator('[data-slot="workspace-tab-bar"]')).toHaveCount(0)
@@ -1007,9 +1019,9 @@ async function failAccountCheck(page: Page, status: number) {
 
 test('Work Area restores a draft after account failure outlasts the thread cache', async ({ page }) => {
   await page.clock.install()
-  await mockWorkAreaWorkspace(page)
+  const { refreshAccount } = await mockWorkAreaWorkspace(page)
   const { title, content } = await startWorkspaceDraft(page)
-  const retry = await failAccountCheck(page, 503)
+  const retry = await failAccountCheck(page, 503, refreshAccount)
   await page.clock.fastForward('06:00')
   await expect.poll(() => warnsOnRefresh(page)).toBe(true)
   await retry.click()
@@ -1023,9 +1035,9 @@ test('Work Area restores a draft after account failure outlasts the thread cache
 test('Work Area drops the draft when another account in the same workspace answers the retry', async ({
   page,
 }) => {
-  await mockWorkAreaWorkspace(page)
+  const { refreshAccount } = await mockWorkAreaWorkspace(page)
   const { editor } = await startWorkspaceDraft(page)
-  const recheck = await failAccountCheck(page, 503)
+  const recheck = await failAccountCheck(page, 503, refreshAccount)
   const other = crypto.randomUUID()
   await page.route(switcher, (route) =>
     route.fulfill({
@@ -1042,7 +1054,7 @@ test('Work Area drops the draft when another account in the same workspace answe
   await expect(editor).toHaveCount(0)
   await expect.poll(() => warnsOnRefresh(page)).toBe(false)
   await page.unroute(switcher)
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await refreshAccount()
   await expect(page.getByRole('button', { name: /workarea@example.com/ })).toBeVisible()
   await expect(editor).toHaveCount(0)
   await expect.poll(() => warnsOnRefresh(page)).toBe(false)
@@ -1051,9 +1063,9 @@ test('Work Area drops the draft when another account in the same workspace answe
 test('Work Area forgets edits on account denial even if the same workspace becomes available again', async ({
   page,
 }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts, refreshAccount } = await mockWorkAreaWorkspace(page)
   const { panel, content, editor } = await startWorkspaceDraft(page)
-  const retry = await failAccountCheck(page, 403)
+  const retry = await failAccountCheck(page, 403, refreshAccount)
   await expect.poll(() => warnsOnRefresh(page)).toBe(false)
   await retry.click()
   await panel.getByRole('tab', { name: /文件/ }).click()
@@ -1064,7 +1076,7 @@ test('Work Area forgets edits on account denial even if the same workspace becom
 })
 
 test('Work Area releases a pending save completed while Add account is open', async ({ page }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const { editor, panel } = await startWorkspaceDraft(page)
   let release!: () => void
   const held = new Promise<void>((resolve) => {
@@ -1095,7 +1107,7 @@ test('Work Area releases a pending save completed while Add account is open', as
 })
 
 test('Workspace tabs and browser history restore only the originating Work Area draft', async ({ page }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const { panel, tabs, thread, inbox, editor, title, content } = await startWorkspaceDraft(page)
   await inbox.click()
   await expect(panel).toHaveCount(0)
@@ -1151,7 +1163,7 @@ test('Workspace tabs and browser history restore only the originating Work Area 
 test('Workspace tabs block Close others during a save and release the draft when it succeeds', async ({
   page,
 }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const { tabs, thread, inbox, panel, editor } = await startWorkspaceDraft(page)
   let release!: () => void
   const held = new Promise<void>((resolve) => {
@@ -1196,7 +1208,7 @@ test('Workspace tabs block Close others during a save and release the draft when
 test('Workspace tabs clear a draft on revoked write access and report the failing request', async ({
   page,
 }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const { panel, inbox, thread, editor } = await startWorkspaceDraft(page)
   await page.route('**/rpc', async (route) => {
     if (route.request().postDataJSON().action !== 'artifacts.saveArtifactVersion') return route.fallback()
@@ -1215,7 +1227,7 @@ test('Workspace tabs clear a draft on revoked write access and report the failin
 })
 
 test('Workspace tabs wait for fresh thread access and forget a revoked draft', async ({ page }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const { panel, inbox, thread, editor, content } = await startWorkspaceDraft(page)
   await inbox.click()
   await expect(editor).toHaveCount(0)
@@ -1262,7 +1274,7 @@ test('Work Area rechecks access and keeps the same draft across collapse and res
   page,
 }) => {
   const errors = attachErrorTracking(page)
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const panel = await openThreadFiles(page)
   const toggle = page.getByRole('button', { name: '线程上下文', exact: true })
   const editor = page.locator('[data-slot="artifact-editor"]')
@@ -1365,7 +1377,7 @@ test('Expanding an artifact preserves its version and shares a single editor wit
 
 test('Single close and Delete ask before discarding edits, including empty content', async ({ page }) => {
   const errors = attachErrorTracking(page)
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const panel = await openThreadFiles(page)
   const tabs = panel.locator('[data-slot="work-area-tabs"]')
   const tab = tabs.getByRole('button', { name: 'ingest-design.md', exact: true })
@@ -1398,7 +1410,7 @@ test('Single close and Delete ask before discarding edits, including empty conte
 
 test('Close others and Close all list only the drafts that will be discarded', async ({ page }) => {
   const errors = attachErrorTracking(page)
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const panel = await openThreadFiles(page)
   const tabs = panel.locator('[data-slot="work-area-tabs"]')
   const inspector = tabs.getByRole('button', { name: '检查器', exact: true })
@@ -1525,7 +1537,7 @@ test('Worker step drawer has one close button and Back only when opened from the
 })
 
 test('Work Area drops a draft when the artifact is no longer accessible', async ({ page }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts } = await mockWorkAreaWorkspace(page)
   const panel = await openThreadFiles(page)
   await panel.getByRole('button', { name: /ingest-design/ }).click()
   await panel.getByRole('button', { name: '编辑', exact: true }).click()
@@ -1572,7 +1584,7 @@ for (const state of ['none', 'tooLarge'] as const) {
 test('Bot home retains a Markdown draft through a failed Bot refresh and drops it on denial', async ({
   page,
 }) => {
-  const artifacts = await mockWorkAreaWorkspace(page)
+  const { artifacts, refreshBots } = await mockWorkAreaWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=home')
   const panel = page.locator('[data-slot="context-panel"]')
@@ -1590,7 +1602,7 @@ test('Bot home retains a Markdown draft through a failed Bot refresh and drops i
       if (route.request().postDataJSON().action !== 'bots.listBotsForWorkspace') return route.fallback()
       return route.fulfill({ status, headers: { 'x-request-id': 'bots-refresh' } })
     })
-    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await refreshBots()
     await expect(error).toBeVisible()
     await page.unroute('**/rpc')
     await expect(content).toBeHidden()

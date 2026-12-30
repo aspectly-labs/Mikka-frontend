@@ -13,10 +13,7 @@ export function useBotChatQueries(scope: string, botId: string) {
   const client = useQueryClient()
   const query = chatQuery(scope, botId)
   const { queryKey } = query
-  const history = useQuery({
-    ...query,
-    refetchInterval: (query) => (query.state.data?.deviceTurn ? 1200 : false),
-  })
+  const history = useQuery(query)
   const denied = history.error instanceof ApiError && [401, 403].includes(history.error.status)
   const chat = denied ? undefined : history.data
   const before = chat?.historyBefore
@@ -27,7 +24,7 @@ export function useBotChatQueries(scope: string, botId: string) {
     queryFn: async ({ pageParam, signal, queryKey: olderKey }) => {
       const held = client.getQueryData<Chat>(queryKey)
       const { sources, artifacts, ...page } = await api.older(botId, pageParam, signal)
-      // Join any poll that started without this page's IDs before adding them to future access checks.
+      // Join any refresh that started without this page's IDs before adding them to future access checks.
       while (!signal.aborted && client.isFetching({ queryKey, exact: true }))
         await history.refetch({ cancelRefetch: false })
       signal.throwIfAborted()
