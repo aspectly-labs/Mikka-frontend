@@ -1,11 +1,9 @@
 import * as fac from './factory'
 import { requestImage, rest, restOrNull, rpc } from './transport'
 
-const workerPath = (workspaceId: string, workerId?: string) =>
-  'factory/workers' +
-  (workerId ? '/' + encodeURIComponent(workerId) : '') +
-  '?workspaceId=' +
-  encodeURIComponent(workspaceId)
+const workersPath = (workspaceId: string) => 'factory/workers?workspaceId=' + encodeURIComponent(workspaceId)
+const workerPath = (workspaceId: string, workerId: string) =>
+  'factory/workers/' + encodeURIComponent(workerId) + '?workspaceId=' + encodeURIComponent(workspaceId)
 
 export const factoryApi = {
   async taskPresentationForIssue(
@@ -87,9 +85,9 @@ export const factoryApi = {
     return rest(fac.factoryBlueprintsData, 'factory/blueprints?' + query, { signal })
   },
   factoryWorkers: (workspaceId: string, signal?: AbortSignal) =>
-    rest(fac.factoryWorkersData, workerPath(workspaceId), { signal }),
+    rest(fac.factoryWorkersData, workersPath(workspaceId), { signal }),
   createFactoryWorker: (workspaceId: string, body: fac.FactoryWorkerCreateInput, idempotencyKey?: string) =>
-    rest(fac.factoryWorkerResponse, workerPath(workspaceId), { body, idempotencyKey }),
+    rest(fac.factoryWorkerResponse, workersPath(workspaceId), { body, idempotencyKey }),
   updateFactoryWorker: (
     workspaceId: string,
     workerId: string,

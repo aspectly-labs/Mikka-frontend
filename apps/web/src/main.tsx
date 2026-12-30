@@ -25,11 +25,11 @@ import '@mikka/ui/workspace.css'
 function SessionRoot() {
   const { client, revision, switching } = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const { state, href } = useLocation()
-  const { __TSR_index: index, __TSR_key: key } = state
-  const expired = href !== '/' && visits.expired(index, key)
+  const key = state.__TSR_key
+  const expired = href !== '/' && visits.expired(key)
   useLayoutEffect(() => {
-    if (key && !switching && !expired) visits.remember(index, key)
-  }, [key, index, switching, expired])
+    if (key && !switching && !expired) visits.remember(key)
+  }, [key, switching, expired])
   return (
     <QueryClientProvider key={revision} client={client}>
       <LanguageProvider>
@@ -107,8 +107,15 @@ const routeTree = root.addChildren([
   ]),
 ])
 const container = document.getElementById('root')!
+// A document revived by Back can contain a previous account's entire UI.
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) container.hidden = true
+})
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) location.reload()
+})
 const router = createRouter({ routeTree, basepath: container.dataset.base, scrollRestoration: true })
-const visits = createSessionHistory()
+const visits = createSessionHistory(() => router.state.location.state.__TSR_key)
 const session = createSessionBoundary(() => {
   visits.retire()
   return router.navigate({ to: '/', search: {}, replace: true })

@@ -1,20 +1,25 @@
 import { QueryClient, QueryCache, MutationCache } from '@tanstack/react-query'
 import { ApiError, onSessionChanged, selectedWebServer, type Account } from '@mikka/client'
 
-// Keep opaque router keys and one scope digest per tab. The document may
-// have been closed when the selected server, account or workspace changed.
-export function createSessionHistory() {
+// History indices restart at zero in each document. Only a router key
+// identifies a visit when a tab reloads or follows a new link.
+export function createSessionHistory(current: () => string | undefined) {
   const slot = 'mikka:history'
   let saved: string | undefined
-  let restoring = true
-  let visits = new Map<number, { key: string; retired?: boolean }>()
+  const visits = new Map<string, boolean>()
   try {
     const [scope, entries] = JSON.parse(sessionStorage.getItem(slot) ?? '[]')
-    visits = new Map(entries)
+    // An open tab can still contain visits recorded by index. Keep their
+    // original router keys so an upgrade cannot reclassify a private URL.
+    for (const [key, value] of entries ?? []) {
+      if (typeof key === 'number') visits.set(value.key, Boolean(value.retired))
+      else visits.set(key, value)
+    }
     saved = scope
   } catch {
     // boundary-fallback: sessionStorage can be blocked or contain invalid JSON
   }
+  let restoring = visits.has(current() ?? '')
   function save() {
     try {
       sessionStorage.setItem(slot, JSON.stringify([saved, [...visits]]))
@@ -22,31 +27,37 @@ export function createSessionHistory() {
       // boundary-fallback: blocked or full storage still permits in-memory protection
     }
   }
+  function retire(keep?: string) {
+    for (const key of visits.keys()) if (key !== keep) visits.set(key, true)
+  }
   return {
     async enter(scope: string, signal: AbortSignal, change: () => void) {
+      const destination = current()
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope))
       signal.throwIfAborted()
       const next = btoa(String.fromCharCode(...new Uint8Array(digest)))
-      const different = restoring && saved && saved !== next
+      const replay = restoring
       restoring = false
-      if (different) change()
-      else if (saved !== next) {
-        saved = next
-        save()
+      if (saved === next) return
+      if (saved) {
+        if (replay || destination !== current()) return change()
+        // A fresh link or confirmed workspace switch keeps only its own destination.
+        retire(destination)
       }
+      saved = next
+      save()
     },
-    expired(index: number, key?: string) {
-      const visit = visits.get(index)
-      return visit?.retired && visit.key === key
+    expired(key?: string) {
+      return key && visits.get(key)
     },
-    remember(index: number, key: string) {
-      if (visits.get(index)?.key === key) return
-      visits.set(index, { key })
+    remember(key: string) {
+      if (visits.has(key)) return
+      visits.set(key, false)
       save()
     },
     retire() {
       saved = undefined
-      for (const [index, visit] of visits) visits.set(index, { ...visit, retired: true })
+      retire()
       save()
     },
   }

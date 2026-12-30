@@ -7,32 +7,32 @@ afterEach(() => vi.unstubAllGlobals())
 it('retires both directions across reloads without blocking new entries in reused history slots', () => {
   const data = new Map<string, string>()
   vi.stubGlobal('sessionStorage', { getItem: data.get.bind(data), setItem: data.set.bind(data) })
-  const first = createSessionHistory()
-  first.remember(1, 'back')
-  first.remember(3, 'forward')
-  const refreshed = createSessionHistory()
-  expect(refreshed.expired(1, 'back')).toBeFalsy()
+  const first = createSessionHistory(() => 'router-key')
+  first.remember('back')
+  first.remember('forward')
+  const refreshed = createSessionHistory(() => 'router-key')
+  expect(refreshed.expired('back')).toBeFalsy()
   refreshed.retire()
-  const next = createSessionHistory()
-  expect(next.expired(1, 'back')).toBe(true)
-  expect(next.expired(3, 'forward')).toBe(true)
-  expect(next.expired(3, 'new')).toBeFalsy()
-  next.remember(3, 'new')
-  expect(createSessionHistory().expired(3, 'new')).toBeFalsy()
+  const next = createSessionHistory(() => 'router-key')
+  expect(next.expired('back')).toBe(true)
+  expect(next.expired('forward')).toBe(true)
+  expect(next.expired('new')).toBeFalsy()
+  next.remember('new')
+  expect(createSessionHistory(() => 'router-key').expired('new')).toBeFalsy()
 })
 
 it('checks a restored route against the first confirmed scope before exposing the thread', async () => {
   const data = new Map<string, string>()
   vi.stubGlobal('sessionStorage', { getItem: data.get.bind(data), setItem: data.set.bind(data) })
-  const previous = createSessionHistory()
+  const previous = createSessionHistory(() => 'router-key')
   const changed = vi.fn()
   const scope = JSON.stringify(['https://team.test/a', 'alice', 'engineering'])
   const signal = new AbortController().signal
   await previous.enter(scope, signal, changed)
-  previous.remember(1, 'router-key')
+  previous.remember('router-key')
   expect(JSON.stringify([...data])).not.toMatch(/team\.test|alice|engineering/)
-  await createSessionHistory().enter(scope, signal, changed)
-  const restored = createSessionHistory()
+  await createSessionHistory(() => 'router-key').enter(scope, signal, changed)
+  const restored = createSessionHistory(() => 'router-key')
   await expect(restored.enter('cancelled', AbortSignal.abort(), changed)).rejects.toMatchObject({
     name: 'AbortError',
   })
@@ -41,15 +41,64 @@ it('checks a restored route against the first confirmed scope before exposing th
   expect(changed).toHaveBeenCalledOnce()
 })
 
+it('keeps a fresh link and a confirmed workspace change while retiring earlier entries', async () => {
+  const data = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', { getItem: data.get.bind(data), setItem: data.set.bind(data) })
+  const signal = new AbortController().signal
+  const change = vi.fn()
+  const previous = createSessionHistory(() => 'previous')
+  previous.remember('previous')
+  await previous.enter('a', signal, change)
+  let key = 'link'
+  const next = createSessionHistory(() => key)
+  next.remember(key)
+  await next.enter('b', signal, change)
+  expect(next.expired('previous')).toBe(true)
+  expect(next.expired('link')).toBeFalsy()
+  key = 'confirmed'
+  next.remember(key)
+  await next.enter('c', signal, change)
+  expect(next.expired('link')).toBe(true)
+  expect(next.expired('confirmed')).toBeFalsy()
+  expect(change).not.toHaveBeenCalled()
+})
+
+it('recognizes old router keys across an upgrade instead of replaying them as new links', async () => {
+  const entries = [
+    [0, { key: 'thread' }],
+    [1, { key: 'prior', retired: true }],
+  ]
+  const slot = JSON.stringify(['prior scope', entries])
+  vi.stubGlobal('sessionStorage', { getItem: () => slot, setItem: vi.fn() })
+  const history = createSessionHistory(() => 'thread')
+  const change = vi.fn()
+  expect(history.expired('prior')).toBe(true)
+  await history.enter('second', new AbortController().signal, change)
+  expect(change).toHaveBeenCalledOnce()
+})
+
+it('does not promote an older visit while a new workspace is still being verified', async () => {
+  const slot = JSON.stringify(['first', [['private', false]]])
+  vi.stubGlobal('sessionStorage', { getItem: () => slot, setItem: vi.fn() })
+  let key = 'new'
+  const history = createSessionHistory(() => key)
+  history.remember(key)
+  const pending = history.enter('second', new AbortController().signal, history.retire)
+  key = 'private'
+  await pending
+  expect(history.expired('private')).toBe(true)
+  expect(history.expired('new')).toBe(true)
+})
+
 it('still retires in-memory entries when the browser blocks storage', () => {
   const blocked = () => {
     throw new DOMException('Storage blocked', 'SecurityError')
   }
   vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked })
-  const history = createSessionHistory()
-  history.remember(1, 'private')
+  const history = createSessionHistory(() => 'router-key')
+  history.remember('private')
   history.retire()
-  expect(history.expired(1, 'private')).toBe(true)
+  expect(history.expired('private')).toBe(true)
 })
 
 function deferred<T>() {

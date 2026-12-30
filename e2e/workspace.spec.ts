@@ -692,6 +692,26 @@ test('site cookie expiry then another login clears the thread without a session 
   expect(leaked).toEqual([])
 })
 
+test('switching workspaces retires the old thread even on Back in the same account', async ({ page }) => {
+  await mockWorkspace(page)
+  await page.goto('/?view=thread%3A' + id)
+  await expect(page.getByText('检查文档内容')).toBeVisible()
+  await page.locator('[data-slot="factory-rail"]').getByRole('button', { name: '设置' }).click()
+  await expect(page).toHaveURL(/view=settings/)
+  await button(page, '切换工作区').click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(button(page, '切换工作区')).toHaveAttribute('title', teamWorkspace.name)
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.postData()?.includes(id) || request.url().includes(id)) requests.push(request.url())
+  })
+  await page.goBack()
+  await expect(page).toHaveURL('/')
+  await expect(button(page, '切换工作区')).toHaveAttribute('title', teamWorkspace.name)
+  await expect(page.getByText('检查文档内容')).toHaveCount(0)
+  expect(requests).toEqual([])
+})
+
 test('sign-in restores the requested thread and workspace changes survive reload until logout', async ({
   page,
 }) => {
@@ -3687,12 +3707,22 @@ test('device appearance follows the server and account across workspaces and fai
       },
     }),
   )
-  await page.reload()
-  await expect(reset).toBeEnabled()
+  async function reopenAppearance() {
+    await page.reload()
+    await expect(page).toHaveURL('/')
+    await expect(button(page, '切换工作区')).toHaveAttribute('title', teamWorkspace.name)
+    await expect(reset).toHaveCount(0)
+    await page.locator('[data-slot="factory-rail"]').getByRole('button', { name: '设置' }).click()
+    await page
+      .getByRole('complementary', { name: '设置分组' })
+      .getByRole('button', { name: '外观', exact: true })
+      .click()
+    await expect(reset).toBeEnabled()
+  }
+  await reopenAppearance()
   await expect(root).toHaveClass(/dark/)
   accountId = '00000000-0000-4000-8000-000000000022'
-  await page.reload()
-  await expect(reset).toBeEnabled()
+  await reopenAppearance()
   await expect(root).not.toHaveClass(/dark/)
   await page.unroute(switcher)
   const personal = '**/mikka/api/settings/personal?*'

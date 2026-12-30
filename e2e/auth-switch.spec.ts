@@ -207,6 +207,41 @@ async function visitFirstThread(page: Page) {
   return readers
 }
 
+test('a new link opens on the selected server without reviving the previous document on Back', async ({
+  page,
+}) => {
+  const readers = await visitFirstThread(page)
+  await page.evaluate((server) => sessionStorage.setItem('fixture:next-server', server), two)
+  await page.goto('/settings?section=appearance')
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  await expect(page).toHaveURL(/section=appearance/)
+  await expect(page.getByRole('complementary', { name: 'Settings groups' })).toBeVisible()
+  await page.goBack()
+  expect(await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.name)).toContain(
+    'view=thread',
+  )
+  // The old document is retired. Only the destination account can restore its own Settings tab.
+  await expect(page.getByRole('button', { name: 'Account menu: two@example.test' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  await expect(page).toHaveURL('/?view=settings&section=appearance')
+  expect(readers).toEqual(new Set(['one']))
+})
+
+test('a frozen document rechecks the active server before it can expose the previous account', async ({
+  page,
+}) => {
+  const readers = await visitFirstThread(page)
+  await page.evaluate((server) => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    sessionStorage.setItem('fixture:next-server', server)
+  }, two)
+  await expect(page.locator('#root')).toBeHidden()
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await expect(page.getByRole('button', { name: 'Account menu: two@example.test' })).toBeVisible()
+  await expect(page).toHaveURL('/')
+  expect(readers).toEqual(new Set(['one']))
+})
+
 test('reloading an open thread with a different signed-in server never replays its URL', async ({ page }) => {
   const readers = await visitFirstThread(page)
   await page.evaluate((server) => sessionStorage.setItem('fixture:next-server', server), two)

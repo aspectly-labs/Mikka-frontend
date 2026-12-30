@@ -210,10 +210,9 @@ export const coreApi = {
     }
   },
   async olderThread(threadId: string, before: work.Position | string, signal?: AbortSignal) {
-    const action = 'agents.getOlderIssueThread'
     return typeof before === 'string'
-      ? rpc(olderTurns, action, [null, threadId, { turnId: before }], signal)
-      : rpc(work.older, action, [null, threadId, before], signal)
+      ? rpc(olderTurns, 'agents.getOlderIssueThread', [null, threadId, { turnId: before }], signal)
+      : rpc(work.older, 'agents.getOlderIssueThread', [null, threadId, before], signal)
   },
   threadModelMenu: (threadId: string, expectedLatestRunId: string, signal?: AbortSignal) =>
     rpc(work.threadModelMenu, 'agents.getThreadModelMenu', [{ threadId, expectedLatestRunId }], signal),
