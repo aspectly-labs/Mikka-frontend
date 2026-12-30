@@ -13,6 +13,7 @@ import { TurnChanges } from './TurnChanges'
 import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { agentLabel, harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
+import { replyDraft, threadReplyTarget } from './replyDraft'
 import { useMachineSelection } from './NewThreadPickers'
 import { useDiffView } from './InspectorDiffTab'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
@@ -307,32 +308,32 @@ function WorkComposer({
     scope,
     account.workspace.id,
     !!target && !fixed && menu.models.isSuccess && !menu.local,
-    draft.machineId ?? prior,
+    { draft, update },
+    prior,
   )
   const firstChoice = target && view.foreman?.turnId === null ? menu.picked : undefined
-  const change = (patch: Partial<Draft>) => {
+  const { edit: change, review } = replyDraft(draft, threadReplyTarget(view), reply.error, (patch) => {
     reply.reset()
     stop.reset()
     queue.change.reset()
-    update({ foremanModel: draft.foremanModel ?? firstChoice, ...patch, submissionId: undefined })
-  }
+    update({ foremanModel: draft.foremanModel ?? firstChoice, ...patch })
+  })
   const worker = useWorkerPicker(scope, view, working, draft, change, sending, reply.error)
   return (
     <Composer
       online={online}
       draft={draft}
       update={change}
+      review={review}
       welcome={false}
       working={working}
       activeReply={working ? action : undefined}
-      sendDisabled={
-        !worker.ready ||
-        (!!target && (!menu.ready || (!menu.local && !fixed && !!draft.machineId && !machine.target)))
-      }
+      sendDisabled={!worker.ready || (!!target && !menu.ready) || !machine.ready}
       context={machine.picker(sending || stop.isPending, change)}
       dock={
         <>
           {menu.notice}
+          {machine.notice}
           {worker.notice}
           <Notice error={queue.change.error} />
           {queue.change.data?.status === 'tooLate' && (
@@ -377,7 +378,7 @@ function WorkComposer({
       submit={() =>
         submitReply({
           ...draft,
-          machineId: target && menu.local && !fixed ? menu.device?.connectionId : draft.machineId,
+          machineId: target && menu.local && !fixed ? menu.device?.connectionId : machine.override,
           foremanModel: worker.choice ? menu.picked : (draft.foremanModel ?? firstChoice),
           modelChoice: worker.choice,
         })

@@ -443,6 +443,7 @@ async function mockWorkspace(
         chat: {
           botId: bot.id,
           items: [],
+          expectedQuestionId: null,
           working: false,
           enabled: options?.chatEnabled ?? true,
           error: null,
@@ -957,6 +958,131 @@ for (const location of ['cloud', 'local']) {
     await expect(machine).toHaveText('开发机')
   })
 }
+
+test.describe('Draft machines', () => {
+  test.use({ locale: 'en-US' })
+
+  const [first, replacement, other] = [1, 2, 3].map((digit) => ({
+    id: '00000000-0000-4000-8000-0000' + digit + '1234567',
+    name: 'Studio',
+    harnesses: ['codex'],
+  }))
+
+  async function open(page: Page, view: 'new' | 'thread' | 'saved', initial?: Promise<void>) {
+    const { sockets } = await mockWorkspace(page)
+    const history = eveHistory([eveTurn('Ready?', 'answer', 'Yes.')], deepSeekModel, {
+      kind: 'device',
+      deviceId: first.id,
+    })
+    const order = {
+      location: 'local',
+      cloudReady: false,
+      threadDevices: view === 'saved' ? [replacement] : [first],
+      preferredHarness: 'codex',
+      defaultEffort: 'medium',
+      entries: [],
+      candidates: [],
+      cloudModels: {},
+    }
+    const sends: Request[] = []
+    const source = { failed: false }
+    await page.route('**/mikka/api/rpc', async (route) => {
+      const request = route.request()
+      const { action } = request.postDataJSON()
+      const ok = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+      if (action === 'agents.getIssueThread' && view === 'saved') return ok(history)
+      if (action === 'agents.getIssueThread' && view === 'thread')
+        return ok({ ...history, foreman: { ...history.foreman, machine: null } })
+      if (action === 'model-order.getModelOrder') {
+        await initial
+        return source.failed ? route.fulfill({ status: 503 }) : ok(order)
+      }
+      if (action === 'agents.startThread' || action === 'agents.replyToThread') {
+        sends.push(request)
+        return ok({ threadId: id, duplicate: false, sent: true })
+      }
+      return route.fallback()
+    })
+    await page.goto('/?view=' + (view === 'new' ? view : 'thread%3A' + id))
+    const composer = page.locator('[data-slot="composer"]')
+    await expect(composer.getByLabel('Choose model')).toHaveText(deepSeekModel.name)
+    await expect.poll(() => sockets.size).toBe(1)
+    const refresh = () => {
+      for (const socket of sockets) socket.send(JSON.stringify({ kind: 'device_list', id: workspace.id }))
+    }
+    const machine = composer.getByRole('combobox', { name: 'Machine' })
+    const input = composer.getByRole('textbox')
+    return { order, source, input, machine, refresh, send: button(page, 'Send'), sends }
+  }
+
+  for (const view of ['new', 'thread'] as const) {
+    test(view + ' keeps the implicit device until a same-name replacement is chosen', async ({ page }) => {
+      const ui = await open(page, view)
+      await expect(ui.machine).toHaveText('Studio')
+      await ui.input.fill('Check the build.')
+      await expect(ui.send).toBeEnabled()
+      ui.order.threadDevices = [replacement]
+      ui.refresh()
+      await expect(ui.machine).toHaveText('Device unavailable')
+      await expect(ui.send).toBeDisabled()
+      await ui.input.press('Enter')
+      await expect(ui.input).toHaveValue('Check the build.')
+      expect(ui.sends).toHaveLength(0)
+      ui.order.threadDevices = [other, replacement]
+      ui.refresh()
+      await ui.machine.click()
+      await expect(page.getByRole('option', { name: 'Studio …31234567' })).toBeVisible()
+      await page.getByRole('option', { name: 'Studio …21234567' }).click()
+      await expect(ui.machine).toHaveText('Studio …21234567')
+      ui.source.failed = true
+      ui.refresh()
+      const retry = button(page, 'Retry')
+      await expect(retry).toBeVisible()
+      await expect(ui.send).toBeDisabled()
+      await expect(ui.input).toHaveValue('Check the build.')
+      ui.order.threadDevices = [replacement, other]
+      ui.source.failed = false
+      await retry.click()
+      await expect(retry).toHaveCount(0)
+      await expect(ui.machine).toHaveText('Studio …21234567')
+      await ui.send.click()
+      await expect.poll(() => ui.sends.length).toBe(1)
+      expect(ui.sends[0].postDataJSON().args[0].machine).toEqual({ kind: 'device', deviceId: replacement.id })
+    })
+  }
+
+  test('a missing saved device cannot be replaced by the only online device on a reply', async ({ page }) => {
+    const ui = await open(page, 'saved')
+    await expect(ui.machine).toHaveText('Device unavailable')
+    await ui.input.fill('Check the release.')
+    await expect(ui.send).toBeDisabled()
+    await ui.machine.click()
+    await page.getByRole('option', { name: 'Studio' }).click()
+    await ui.send.click()
+    await expect.poll(() => ui.sends.length).toBe(1)
+    expect(ui.sends[0].postDataJSON().args[0].machine).toEqual({ kind: 'device', deviceId: replacement.id })
+  })
+
+  test('a machine loaded after typing stays on Cloud until the user chooses a device', async ({ page }) => {
+    const pending = deferred()
+    const ui = await open(page, 'new', pending.promise)
+    ui.order.location = 'cloud'
+    ui.order.cloudReady = true
+    await ui.input.fill('Prepare a fix.')
+    pending.resolve()
+    await expect(ui.machine).toHaveText('Mikka Cloud')
+    ui.order.cloudReady = false
+    ui.refresh()
+    await expect(ui.machine).toHaveText('Mikka Cloud unavailable')
+    await expect(ui.send).toBeDisabled()
+    await expect(ui.input).toHaveValue('Prepare a fix.')
+    await ui.machine.click()
+    await page.getByRole('option', { name: 'Studio' }).click()
+    await ui.send.click()
+    await expect.poll(() => ui.sends.length).toBe(1)
+    expect(ui.sends[0].postDataJSON().args[0].machine).toEqual({ kind: 'device', deviceId: first.id })
+  })
+})
 
 test('a workspace without a ready machine can still ask its Foreman', async ({ page }) => {
   await mockWorkspace(page, true, { location: 'cloud', cloudReady: false })
@@ -2407,6 +2533,7 @@ test.describe('Eve account selection', () => {
         expectedOwnerId: user,
         expectedWorkspaceId: workspace.id,
         expectedModelId,
+        expectedQuestionId: null,
       })),
     )
     const ids = requests.map((request) => request.headers()['idempotency-key'])
@@ -2757,6 +2884,7 @@ test('a long Bot conversation keeps its reading position when toggling the inspe
     const chat = {
       botId: bot.id,
       items,
+      expectedQuestionId: null,
       working: false,
       enabled: true,
       error: null,
@@ -5849,6 +5977,7 @@ test('stopping a Bot shows the saved reply and also marks empty stopped replies 
       chat: {
         botId: bot.id,
         items,
+        expectedQuestionId: null,
         working: !stopped,
         enabled: true,
         error: null,
@@ -5910,7 +6039,14 @@ test('Bot citations use current task access without rewriting links or code', as
       return route.fulfill({ json: { version: 1, ok: true, result } })
     }
     if (action !== 'coordinator.syncCoordinatorChat') return route.fallback()
-    const state = { botId: bot.id, version: 'a'.repeat(32), working: false, enabled: true, error: null }
+    const state = {
+      botId: bot.id,
+      version: 'a'.repeat(32),
+      working: false,
+      expectedQuestionId: null,
+      enabled: true,
+      error: null,
+    }
     const authorized = Object.entries({ ...sources, ...history }).filter(([id]) =>
       args[2]?.sourceIds.includes(id),
     )
@@ -6261,6 +6397,65 @@ test.describe('Workspace shell', () => {
     await expect(home).toBeFocused()
   })
 
+  test('bare entry keeps Home Inbox scoped to Home through Factory changes and history traversal', async ({
+    page,
+  }) => {
+    await mockWorkspace(page, true, undefined, { withExtraBot: true })
+    const rail = page.getByRole('navigation', { name: 'Factories', exact: true })
+    const home = rail.getByRole('button', { name: 'Home', exact: true })
+    const factory = rail.getByRole('button', { name: /发布检查 Bot/ })
+    const tabs = page.getByRole('navigation', { name: 'Workspace tabs' })
+    const inbox = tabs.getByRole('button', { name: 'Inbox', exact: true })
+    await page.goto('/')
+    await home.click()
+    await expect(inbox).toHaveAttribute('aria-current', 'page')
+    await page.goto('/')
+    await expect(inbox).toHaveAttribute('aria-current', 'page')
+    await factory.click()
+    await expect(factory).toHaveAttribute('aria-pressed', 'true')
+    await inbox.click()
+    await expect(home).toHaveAttribute('aria-pressed', 'true')
+    await expect(page).toHaveURL('/?view=inbox&factory=home')
+    await page.goBack()
+    await expect(factory).toHaveAttribute('aria-pressed', 'true')
+    await page.goBack()
+    await expect(home).toHaveAttribute('aria-pressed', 'true')
+    await page.goForward()
+    await expect(factory).toHaveAttribute('aria-pressed', 'true')
+
+    // On a bare Bot landing, Back must resolve the Bot before considering
+    // the saved destination of the Inbox tab we are leaving.
+    await page.goto('/')
+    await expect(factory).toHaveAttribute('aria-pressed', 'true')
+    await inbox.click()
+    await expect(home).toHaveAttribute('aria-pressed', 'true')
+    await page.goBack()
+    await expect(factory).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('bare entry retains the unavailable Factory instead of opening another Factory’s Threads', async ({
+    page,
+  }) => {
+    await mockWorkspace(page, true, undefined, { withExtraBot: true })
+    await page.goto('/')
+    const rail = page.getByRole('navigation', { name: 'Factories', exact: true })
+    await rail.getByRole('button', { name: /发布检查 Bot/ }).click()
+    await page
+      .getByRole('navigation', { name: 'Workspace', exact: true })
+      .getByRole('button', { name: 'Threads', exact: true })
+      .click()
+    await expect(page.locator('[data-slot="directory"]')).toBeVisible()
+    const target = page.url()
+    await page.route('**/mikka/api/rpc', (route) => {
+      if (route.request().postDataJSON().action !== 'bots.listBotsForWorkspace') return route.fallback()
+      return route.fulfill({ json: { version: 1, ok: true, result: [bot] } })
+    })
+    await page.goto('/')
+    await expect(page.getByRole('alert')).toHaveText('This factory is unavailable.')
+    await expect(page).toHaveURL(target)
+    await expect(page.locator('[data-slot="directory"]')).toHaveCount(0)
+  })
+
   test('sidebar create actions always open fresh drafts and preserve existing ones', async ({ page }) => {
     await mockWorkspace(page)
     await page.route('**/mikka/api/rpc', (route) => {
@@ -6490,6 +6685,7 @@ test.describe('Workspace shell', () => {
               chat: {
                 botId: args[0],
                 items: [],
+                expectedQuestionId: null,
                 working: false,
                 enabled: true,
                 error: null,
@@ -7669,6 +7865,92 @@ test.describe('Inbox decisions', () => {
     expect(writes).toHaveLength(1)
   })
 
+  for (const latestRunId of [null, directoryId]) {
+    test(`Inbox answers the exact Bot question ${latestRunId ? 'after a Worker' : 'before dispatch'}`, async ({
+      page,
+    }) => {
+      const { sockets } = await mockWorkspace(page)
+      const ask = eveTurn('Check the release.', 'question', 'Which milestone?')
+      const followUp = eveTurn('Explain the changes.', 'question', 'Which audience?')
+      const turns = [ask]
+      const replies: Request[] = []
+      const artifacts: string[] = []
+      const item = {
+        id: ask.id,
+        type: 'conversation',
+        source: 'foreman',
+        threadId: id,
+        botId: bot.id,
+        runId: null,
+        factoryTaskId: null,
+        title: 'Release notes',
+        attentionKind: 'question',
+        reason: 'needsReply',
+        workStatus: 'needs_you',
+        snoozedUntil: null,
+        actions: ['open', 'reply', 'dismiss', 'snooze'],
+      }
+      const items = [item]
+      await page.route('**/mikka/api/inbox**', (route) =>
+        route.fulfill({
+          json: new URL(route.request().url()).searchParams.has('count')
+            ? { count: items.length }
+            : { items, nextCursor: null },
+        }),
+      )
+      await page.route('**/mikka/api/rpc', (route) => {
+        const { action, args } = route.request().postDataJSON()
+        const ok = (result: unknown) => route.fulfill({ json: { version: 1, ok: true, result } })
+        if (action === 'agents.getIssueThread')
+          return ok(eveHistory(turns, deepSeekModel, { kind: 'cloud' }, { latestRunId }))
+        if (action === 'artifacts.listRunArtifacts') {
+          artifacts.push(args[0])
+          return ok([])
+        }
+        if (action !== 'agents.replyToThread') return route.fallback()
+        replies.push(route.request())
+        items.pop()
+        turns.push(eveTurn(args[0].text, 'answer', 'Ready.'))
+        return ok({ sent: true, threadId: id, duplicate: false })
+      })
+      await page.goto('/?view=inbox')
+      const detail = page.locator('[data-slot="inbox-detail"]')
+      const field = detail.getByRole('textbox', { name: 'Answer question' })
+      await expect(detail.getByRole('heading', { name: ask.response! })).toBeVisible()
+      await expect(page.locator('[data-slot="inbox-layout"]')).not.toContainText('foreman')
+      let active = ask
+      if (latestRunId) {
+        await field.fill('January')
+        turns.push(followUp)
+        // The selected thread refreshes before its Inbox row. The new question cannot accept the old draft.
+        for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread', id, rev: 1 }))
+        await expect(field).toHaveCount(0)
+        await expect(detail.getByRole('button', { name: 'Open thread' })).toBeVisible()
+        item.id = followUp.id
+        for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread_list', id, rev: 2 }))
+        await expect(detail.getByRole('heading', { name: followUp.response! })).toBeVisible()
+        await expect(field).toHaveValue('')
+        await expect(detail).toContainText(followUp.message)
+        active = followUp
+      }
+      const text = latestRunId ? 'Maintainers' : 'February'
+      await field.fill(text)
+      await field.press('Control+Enter')
+      await expect(field).toHaveCount(0)
+      expect(replies).toHaveLength(1)
+      expect(replies[0].postDataJSON().args[0]).toEqual({
+        expectedOwnerId: user,
+        expectedWorkspaceId: workspace.id,
+        threadId: id,
+        text,
+        expectedTurnId: active.id,
+        ...(latestRunId ? { expectedLatestRunId: latestRunId } : {}),
+        requestId: replies[0].headers()['idempotency-key'],
+      })
+      expect(artifacts).toEqual([])
+    })
+  }
+
   test('a live worker question replies only to that turn and refreshes a replaced target without resending', async ({
     page,
   }) => {
@@ -8249,6 +8531,145 @@ test.describe('Paired device Eve', () => {
     ])
   }
 
+  test('Bot draft from before a question needs confirmation after another tab changes the conversation', async ({
+    page,
+  }) => {
+    const ui = await pairedComposer(page)
+    let expectedQuestionId: string | null = null
+    const starts: Request[] = []
+    await page.route('**/mikka/api/rpc', async (route) => {
+      const request = route.request()
+      const { action } = request.postDataJSON()
+      if (action === 'agents.startThread') {
+        starts.push(request)
+        return route.fulfill(ok({ threadId: id, duplicate: false }))
+      }
+      if (action !== 'coordinator.syncCoordinatorChat') return route.fallback()
+      const items = expectedQuestionId
+        ? [
+            {
+              from: 'coordinator',
+              text: 'Which platform?',
+              position: 1,
+              tools: [],
+              createdAt: new Date().toISOString(),
+            },
+          ]
+        : []
+      return route.fulfill(
+        ok({
+          chat: {
+            botId: bot.id,
+            enabled: true,
+            working: false,
+            error: null,
+            expectedQuestionId,
+            items,
+            sources: {},
+            artifacts: {},
+          },
+        }),
+      )
+    })
+    await page.goto('/?view=bot%3A' + bot.id)
+    await ui.visible('Qwen-8B · Studio')
+    await ui.input.fill('Use the preview channel')
+    await expect.poll(() => ui.sockets.size).toBeGreaterThan(0)
+    expectedQuestionId = crypto.randomUUID()
+    for (const socket of ui.sockets) socket.send(JSON.stringify({ kind: 'bot_chat', id: bot.id, rev: 1 }))
+    await expect(page.getByText('Which platform?')).toBeVisible()
+    await expect(button(page, 'Send')).toBeDisabled()
+    await ui.input.press('Enter')
+    await ui.model.click()
+    await page.getByRole('option', { name: 'Qwen-32B · Studio' }).click()
+    await ui.visible('Qwen-32B · Studio')
+    await ui.input.fill('Use the preview channel on Linux')
+    await expect(button(page, 'Send')).toBeDisabled()
+    expect(starts).toHaveLength(0)
+    await button(page, 'Use draft here').click()
+    await expect(ui.input).toHaveValue('Use the preview channel on Linux')
+    expect(starts).toHaveLength(0)
+    await button(page, 'Send').click()
+    await expect(ui.input).toHaveValue('')
+    expect(starts).toHaveLength(1)
+    expectTurn(starts[0], {
+      surface: 'bot',
+      botId: bot.id,
+      message: 'Use the preview channel on Linux',
+      foremanModel: { id: large.id },
+      expectedQuestionId,
+    })
+    ui.assertDeviceOnly()
+  })
+
+  test('Bot retains a stale hosted answer without retrying it against the next question', async ({
+    page,
+  }) => {
+    await mockWorkspace(page)
+    const first = crypto.randomUUID(),
+      second = crypto.randomUUID()
+    const posts: Request[] = []
+    await page.route('**/mikka/api/rpc', async (route) => {
+      if (route.request().postDataJSON().action !== 'coordinator.syncCoordinatorChat') return route.fallback()
+      const expectedQuestionId = posts.length ? second : first
+      const items = [
+        {
+          from: 'coordinator',
+          text: posts.length ? 'Preview or stable?' : 'Which platform?',
+          position: 1,
+          tools: [],
+          createdAt: new Date().toISOString(),
+        },
+      ]
+      return route.fulfill(
+        ok({
+          chat: {
+            botId: bot.id,
+            enabled: true,
+            working: false,
+            error: null,
+            expectedQuestionId,
+            items,
+            sources: {},
+            artifacts: {},
+          },
+        }),
+      )
+    })
+    await page.route('**/mikka/api/agents**', (route) => {
+      posts.push(route.request())
+      const code = posts.length === 1 ? 'threadReplaced' : 'gatewayBusy'
+      return route.fulfill({
+        status: posts.length === 1 ? 409 : 503,
+        headers: { 'x-request-id': code },
+        json: { ok: false, code, error: code },
+      })
+    })
+    await page.goto('/?view=bot%3A' + bot.id)
+    await expect(page.getByText('Which platform?')).toBeVisible()
+    const input = page.getByRole('textbox', { name: 'Message', exact: true })
+    await input.fill('Linux preview')
+    await button(page, 'Send').click()
+    await expect(page.getByText('Preview or stable?')).toBeVisible()
+    await expect(input).toHaveValue('Linux preview')
+    await expect(button(page, 'Retry')).toHaveCount(0)
+    await expect(button(page, 'Send')).toBeDisabled()
+    await input.press('Enter')
+    await button(page, 'Use draft here').click()
+    expect(posts).toHaveLength(1)
+    await button(page, 'Send').click()
+    await button(page, 'Retry').click()
+    await expect.poll(() => posts.length).toBe(3)
+    expect(posts.map((post) => post.postDataJSON().clientContext.expectedQuestionId)).toEqual([
+      first,
+      second,
+      second,
+    ])
+    const ids = posts.map((post) => post.headers()['idempotency-key'])
+    expect(ids[1]).not.toBe(ids[0])
+    expect(ids[1]).toBe(ids[2])
+  })
+
   function dispatchHistory(runId: string, turns: ReturnType<typeof eveTurn>[] = []) {
     const prompt = 'Check the release notes'
     const base = eveHistory(turns.length ? turns : [eveTurn(prompt, 'execution')], small, machine, {
@@ -8476,6 +8897,147 @@ test.describe('Paired device Eve', () => {
         },
       ],
     ])
+  })
+
+  test('Work draft keeps the Foreman question across a refused send and reviews the changed turn', async ({
+    page,
+  }) => {
+    const ui = await pairedComposer(page)
+    const turns = [eveTurn('Prepare a release', 'question', 'Which channel?')]
+    const replies: Request[] = []
+    await page.route('**/mikka/api/rpc', (route) => {
+      const request = route.request()
+      const { action } = request.postDataJSON()
+      if (action === 'agents.getIssueThread') return route.fulfill(ok(eveHistory(turns, small, machine)))
+      if (action !== 'agents.replyToThread') return route.fallback()
+      replies.push(request)
+      if (replies.length === 1) {
+        turns.push(eveTurn('Stable', 'question', 'Which platform?'))
+        return route.fulfill({
+          status: 409,
+          headers: { 'x-request-id': 'new-question' },
+          json: { error: { code: 'threadReplaced' } },
+        })
+      }
+      turns.push(eveTurn(request.postDataJSON().args[0].text, 'answer', 'Ready.'))
+      return route.fulfill(ok({ sent: true, threadId: id, duplicate: false }))
+    })
+    await page.goto('/?view=thread%3A' + id)
+    await ui.visible('Qwen-8B · Studio')
+    const text = 'Preview for Linux'
+    await ui.send(text)
+    await expect(page.getByText('Which platform?')).toBeVisible()
+    await expect(ui.input).toHaveValue(text)
+    await expect(button(page, 'Send')).toBeDisabled()
+    await ui.input.press('Enter')
+    await button(page, 'Use draft here').click()
+    expect(replies).toHaveLength(1)
+    await button(page, 'Send').click()
+    await expect(page.getByText('Ready.', { exact: true })).toBeVisible()
+    await expect(ui.input).toHaveValue('')
+    expect(replies).toHaveLength(2)
+    replies.forEach((r, i) => expectTurn(r, { threadId: id, text, expectedTurnId: turns[i].id, machine }))
+    expect(replies[0].headers()['idempotency-key']).not.toBe(replies[1].headers()['idempotency-key'])
+    ui.assertDeviceOnly()
+  })
+
+  test('Work draft never turns queued guidance into an answer or follows a different Worker question', async ({
+    page,
+  }) => {
+    const ui = await pairedComposer(page)
+    const replies: Request[] = []
+    let run = crypto.randomUUID()
+    let waiting = false
+    let streaming = false
+    const view = dispatchHistory(run)
+    await page.route('**/mikka/api/rpc', (route) => {
+      const request = route.request()
+      const { action } = request.postDataJSON()
+      if (action === 'agents.getIssueThread')
+        return route.fulfill(
+          ok({
+            ...view,
+            thread: {
+              ...view.thread,
+              latestRunId: run,
+              status: streaming ? 'running' : 'preparing',
+              detail: {
+                ...view.thread.detail,
+                name: streaming ? 'Reviewing release notes' : 'Preparing release notes',
+              },
+              question: !waiting ? null : replies.length ? 'resuming' : 'waiting',
+            },
+            delivery: { modes: ['queue', 'steer'], queued: [] },
+          }),
+        )
+      if (action !== 'agents.replyToThread') return route.fallback()
+      replies.push(request)
+      return route.fulfill(ok({ sent: true, runId: run, continued: true }))
+    })
+    await page.goto('/?view=thread%3A' + id)
+    await expect(ui.input).toBeEditable()
+    await ui.input.fill('Prefer the stable channel.')
+    await expect(button(page, 'Queue')).toBeEnabled()
+    await expect.poll(() => ui.sockets.size).toBeGreaterThan(0)
+    const refresh = (rev: number) => {
+      for (const socket of ui.sockets) socket.send(JSON.stringify({ kind: 'thread', id, rev }))
+    }
+    streaming = true
+    refresh(1)
+    await expect(page.locator('[data-slot="thread-header"]')).toContainText('Reviewing release notes')
+    await expect(button(page, 'Queue')).toBeEnabled()
+    await expect(button(page, 'Use draft here')).toHaveCount(0)
+    waiting = true
+    refresh(2)
+    await expect(button(page, 'Send')).toBeDisabled()
+    await expect(button(page, 'Stop')).toBeEnabled()
+    await button(page, 'Use draft here').click()
+    await expect(button(page, 'Send')).toBeEnabled()
+    run = crypto.randomUUID()
+    refresh(3)
+    await expect(button(page, 'Send')).toBeDisabled()
+    await ui.input.press('Enter')
+    await expect(ui.input).toHaveValue('Prefer the stable channel.')
+    await ui.input.fill('Use stable for Linux too.')
+    await expect(button(page, 'Send')).toBeDisabled()
+    await button(page, 'Use draft here').click()
+    expect(replies).toHaveLength(0)
+    await button(page, 'Send').click()
+    await expect(ui.input).not.toBeEditable()
+    expect(replies).toHaveLength(1)
+    expectTurn(replies[0], { threadId: id, expectedLatestRunId: run, text: 'Use stable for Linux too.' })
+    ui.assertDeviceOnly()
+  })
+
+  test('Work draft stays attached to the original completed turn until cleared or confirmed', async ({
+    page,
+  }) => {
+    const ui = await pairedComposer(page)
+    const turns = [eveTurn('Prepare a release', 'answer', 'Preview ready.')]
+    const replies: Request[] = []
+    await page.route('**/mikka/api/rpc', (route) => {
+      const request = route.request()
+      const { action } = request.postDataJSON()
+      if (action === 'agents.getIssueThread') return route.fulfill(ok(eveHistory(turns, small, machine)))
+      if (action !== 'agents.replyToThread') return route.fallback()
+      replies.push(request)
+      return route.fulfill(ok({ sent: true, threadId: id, duplicate: false }))
+    })
+    await page.goto('/?view=thread%3A' + id)
+    await ui.visible('Qwen-8B · Studio')
+    await ui.input.fill('Try the stable channel')
+    await expect.poll(() => ui.sockets.size).toBeGreaterThan(0)
+    turns.push(eveTurn('Stable', 'answer', 'Stable ready.'))
+    for (const socket of ui.sockets) socket.send(JSON.stringify({ kind: 'thread', id, rev: 1 }))
+    await expect(page.getByText('Stable ready.', { exact: true })).toBeVisible()
+    await expect(button(page, 'Send')).toBeDisabled()
+    await ui.input.clear()
+    await expect(button(page, 'Use draft here')).toHaveCount(0)
+    const text = 'What changed?'
+    await ui.send(text)
+    await expect(ui.input).toHaveValue('')
+    expect(replies).toHaveLength(1)
+    expectTurn(replies[0], { threadId: id, text, expectedTurnId: turns[1].id, machine })
   })
 
   test('a dispatched Worker question goes straight to the waiting Worker without queueing', async ({
@@ -8810,6 +9372,9 @@ test.describe('Paired device Eve', () => {
     )
     await expect(ui.input).toHaveValue(text)
     await chooseHigh()
+    await expect(button(page, 'Send')).toBeDisabled()
+    await button(page, 'Use draft here').click()
+    expect(replies).toHaveLength(0)
     await button(page, 'Send').click()
     await expect(ui.input).toHaveValue('')
     expect(replies).toHaveLength(1)
@@ -9020,6 +9585,7 @@ test.describe('Paired device Eve', () => {
               chat: {
                 botId: bot.id,
                 enabled: true,
+                expectedQuestionId: null,
                 working: false,
                 error: null,
                 items,
@@ -9078,6 +9644,7 @@ test.describe('Paired device Eve', () => {
       const state = {
         botId: bot.id,
         enabled: true,
+        expectedQuestionId: null,
         working: true,
         error: null,
         version: 'a'.repeat(32),
@@ -9197,6 +9764,7 @@ test.describe('Paired device Eve', () => {
     const home = crypto.randomUUID()
     const attemptId = crypto.randomUUID()
     const childRun = crypto.randomUUID()
+    const child = dispatchHistory(childRun)
     const syncing = deferred()
     const release = deferred()
     const starts: Request[] = []
@@ -9232,6 +9800,25 @@ test.describe('Paired device Eve', () => {
       }
       if (action === 'agents.findThreadIssue' && args[0] === childRun)
         return route.fulfill(ok({ threadId: id }))
+      if (action === 'agents.getIssueThread') {
+        expect(args[1]).toBe(id)
+        return route.fulfill(
+          ok({
+            ...child,
+            thread: {
+              ...child.thread,
+              status: 'succeeded',
+              replyAvailable: true,
+              prompt: 'Publish the release notes.',
+            },
+            foreman: {
+              ...child.foreman,
+              target: 'foreman',
+              machine: { kind: 'device', deviceId: laptop.connectionId },
+            },
+          }),
+        )
+      }
       if (action !== 'coordinator.syncCoordinatorChat') return route.fallback()
       if (working) {
         syncing.resolve()
@@ -9242,6 +9829,7 @@ test.describe('Paired device Eve', () => {
           chat: {
             botId: bot.id,
             enabled: true,
+            expectedQuestionId: null,
             working,
             error: null,
             items,
@@ -9283,19 +9871,21 @@ test.describe('Paired device Eve', () => {
     await expect(card).toContainText('Publish the release notes')
     ui.assertDeviceOnly()
     await card.getByRole('button', { name: 'Open thread' }).click()
-    await expect(page.locator('[data-slot="thread-screen"]')).toContainText('检查文档内容')
+    await expect(page.locator('[data-slot="thread-screen"]')).toContainText('Publish the release notes.')
+    await ui.visible('Qwen-8B · Laptop')
     const messages = ['Count release notes.', 'Check the older notes.', 'Publish the release notes.']
     expect(starts).toHaveLength(messages.length)
     starts.forEach((request, i) =>
       expectTurn(request, {
         surface: 'bot',
+        expectedQuestionId: null,
         botId: bot.id,
         message: messages[i],
         foremanModel: { id: mobile.id },
       }),
     )
     expect(new Set(starts.map((r) => r.headers()['idempotency-key'])).size).toBe(messages.length)
-    ui.assertDeviceOnly(directoryId)
+    ui.assertDeviceOnly(childRun)
   })
 
   test('New chat and clarifying replies stay on the device and stop the current Eve turn', async ({

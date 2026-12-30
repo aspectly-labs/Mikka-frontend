@@ -12,6 +12,7 @@ import {
   inboxBlockReasonLabel,
   inboxCompletionLabel,
   inboxItemKey,
+  inboxSourceLabel,
   resolveInboxAttentionKind,
   type InboxAttentionFilter,
 } from './FactoryProjection'
@@ -42,7 +43,7 @@ function InboxRow({
     tab === 'done'
       ? inboxCompletionLabel(item)
       : (inboxBlockReasonLabel(item.reason) ??
-        (item.factoryStage ? factoryStageLabel(item.factoryStage) : item.source))
+        (item.factoryStage ? factoryStageLabel(item.factoryStage) : inboxSourceLabel(item.source)))
   const title = item.title || t('Untitled thread')
 
   return (

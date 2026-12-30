@@ -26,11 +26,12 @@ function InboxThreadPanelSlot({
 }) {
   const { t } = useTranslation(['factory', 'shell'])
   const { selectedItem } = c.data
-  const { flow, threadQuery, approval } = c.context
-  const thread = threadQuery.error ? null : threadQuery.data
+  const { flow, threadQuery, approval, thread } = c.context
   const runId = selectedItem?.completion
     ? selectedItem.completion.runId
-    : (selectedItem?.runId ?? thread?.thread.latestRunId ?? null)
+    : selectedItem?.source === 'foreman'
+      ? null
+      : (selectedItem?.runId ?? thread?.thread.latestRunId ?? null)
   const evidenceKey = JSON.stringify([
     scope,
     c.tab,
@@ -124,7 +125,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           flowData={c.context.flow}
           flowError={flowQuery.error}
           retryFlow={() => void flowQuery.refetch()}
-          threadData={threadQuery.error ? null : threadQuery.data}
+          threadData={c.context.thread}
           threadError={panelVisible ? null : threadQuery.error}
           retryThread={() => void threadQuery.refetch()}
           activeQuestion={activeQuestion}

@@ -18,6 +18,7 @@ import { Notice } from './controls'
 import {
   factoryCompletionLabel,
   inboxCompletionLabel,
+  inboxSourceLabel,
   type FactoryStageState,
   type FactoryProgress,
   factoryStageLabel,
@@ -95,6 +96,7 @@ function ThreadProperties({
   startedAt?: string
 }) {
   const { t, i18n } = useTranslation('factory')
+  const source = inboxSourceLabel(item.source)
   return (
     <dl className="inbox-task-props">
       <div>
@@ -108,8 +110,8 @@ function ThreadProperties({
         <div>
           <dt>{t('Source')}</dt>
           <dd>
-            <span className="truncate" dir="auto" title={item.source}>
-              {item.source === 'agent' ? t('Agent') : item.source}
+            <span className="truncate" dir="auto" title={source}>
+              {source}
             </span>
           </dd>
         </div>

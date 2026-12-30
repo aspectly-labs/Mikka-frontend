@@ -88,7 +88,7 @@ export function useWorkspaceTabs(scope: string, workspace: string, drafts: Draft
       order: order.map(receipt),
       closed: closed.filter((id) => receipt(id) === id),
     })
-  const locations = useTabLocations(scope, active, search, initial.locations)
+  const locations = useTabLocations(active, search, initial)
   const redirected = requested !== explicitView
   useLayoutEffect(() => {
     if (redirected && explicitView) void navigate({ to: '/', search: { view: explicitView }, replace: true })
@@ -111,7 +111,7 @@ export function useWorkspaceTabs(scope: string, workspace: string, drafts: Draft
     active,
     tabsKey,
     orderKey,
-    locations.entry,
+    search, // The history key can change before the new section or Worker is matched.
     needsSync,
     scope,
     linkedWorkspace,
@@ -135,6 +135,7 @@ export function useWorkspaceTabs(scope: string, workspace: string, drafts: Draft
     workAreas,
     visit: locations.visit,
     entry: locations.entry,
+    resume: locations.resume,
     replace: workAreas.replace,
     settingsSection: plugin ? 'integrations' : resource?.billing ? 'billing' : search.section,
     settingsWorker:

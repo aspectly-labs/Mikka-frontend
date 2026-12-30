@@ -1339,6 +1339,7 @@ async function mockWave4Workspace(
         chat: {
           botId: BOT.id,
           items: [],
+          expectedQuestionId: null,
           working: false,
           enabled: true,
           error: null,

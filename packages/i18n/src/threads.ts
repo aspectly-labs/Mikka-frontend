@@ -1,5 +1,7 @@
 export const threads = {
   'Choose factory': '选择工厂',
+  'The conversation changed while you were drafting.': '你起草回复时，对话有了新进展。',
+  'Use draft here': '在此使用草稿',
   'New factory': '新建工厂',
   'This draft’s factory changed. Choose a factory to continue.': '该草稿所属的工厂已变更，请重新选择工厂。',
   'Prioritize tasks': '梳理待办',

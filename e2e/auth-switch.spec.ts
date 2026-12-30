@@ -109,6 +109,7 @@ async function connect(page: Page, secondReady?: Promise<void>) {
         chat: {
           botId: bot.id,
           items: [],
+          expectedQuestionId: null,
           working: false,
           enabled: true,
           error: null,

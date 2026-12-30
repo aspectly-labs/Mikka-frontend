@@ -841,6 +841,40 @@ test('a stage opens its actual worker and returns to the blueprint', async ({ pa
   await expect(stage).toContainText('Inherit task settings · Isolated')
 })
 
+test('bare entry restores the active Worker and its Factory without overriding explicit settings links', async ({
+  page,
+}) => {
+  await setupWorkspace(page)
+  await page.goto('/?view=settings&factory=' + BOT.id)
+  await expect(page.getByRole('button', { name: 'Switch factory: ' + WORKSPACE.name })).toBeVisible()
+  await page.getByRole('button', { name: 'Workers', exact: true }).click()
+  await page.getByRole('button', { name: 'Configure Implementer' }).click()
+  const detail = page.locator('[data-slot="worker-builtin-detail"]')
+  await expect(detail).toContainText('Implementer')
+  const target = page.url()
+  const length = await page.evaluate(() => history.length)
+
+  await page.goto('/')
+  await expect(detail).toContainText('Implementer')
+  await expect(page).toHaveURL(target)
+  expect(await page.evaluate(() => history.length)).toBe(length + 1)
+
+  await page.getByRole('button', { name: 'Home', exact: true }).click()
+  await expect(page).toHaveURL('/?view=inbox&factory=home')
+  await page.goto('/')
+  const tabs = page.getByRole('navigation', { name: 'Workspace tabs' })
+  await tabs.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page).toHaveURL(target)
+  await expect(detail).toContainText('Implementer')
+
+  await page.goto('/?view=settings&factory=home&section=workers')
+  await expect(page.getByRole('button', { name: 'Configure Implementer' })).toBeVisible()
+  await expect(detail).toHaveCount(0)
+  await page.goto('/settings')
+  await expect(page.getByRole('heading', { name: 'General', exact: true })).toBeVisible()
+  await expect(page).toHaveURL('/settings')
+})
+
 test('per-worker harness, model and supported effort survive a reload without changing the other workers', async ({
   page,
 }) => {

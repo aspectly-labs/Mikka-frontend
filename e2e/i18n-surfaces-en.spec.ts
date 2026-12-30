@@ -151,6 +151,7 @@ async function mockEnglishWorkspace(page: Page) {
           chat: {
             botId: bot.id,
             items: [],
+            expectedQuestionId: null,
             working: false,
             enabled: true,
             error: null,

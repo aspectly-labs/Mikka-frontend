@@ -47,6 +47,7 @@ export type Environment = z.infer<typeof environments>['environments'][number]
 
 export type ThreadStart = {
   surface?: 'bot'
+  expectedQuestionId?: string | null
   delivery?: 'pull_request' | 'plan'
   expectedOwnerId: string
   expectedWorkspaceId: string
@@ -81,6 +82,7 @@ const chatState = {
   botId: z.uuid(),
   enabled: z.boolean(),
   working: z.boolean(),
+  expectedQuestionId: z.nullable(z.uuid()),
   deviceTurn: z.optional(z.object({ threadId: z.uuid(), attemptId: z.uuid() })),
   error: z.nullable(z.string()),
 }

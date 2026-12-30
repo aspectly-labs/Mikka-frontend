@@ -46,6 +46,7 @@ type MentionItem = NonNullable<Submission['mentions']>[number]
 export type Draft = Extras & {
   text: string
   submissionId?: string
+  replyTarget?: string | null
   environmentId?: string
   factoryId?: string | null
   delivery?: ThreadStart['delivery']
@@ -299,6 +300,7 @@ type ComposerProps = {
   stop?: () => void
   disabled?: boolean
   sendDisabled?: boolean
+  review?: { error: unknown; confirm: () => void }
   working?: boolean
   activeReply?: 'send' | 'steer' | 'queue'
   examples?: readonly (readonly [string, LucideIcon, string])[]
@@ -311,7 +313,7 @@ type ComposerProps = {
 export function Composer(props: ComposerProps) {
   const { t } = useTranslation('threads')
   const { online, draft, update, welcome, submit, commands, bots, disabled, sendDisabled } = props
-  const { working, activeReply, examples, placeholder, context, dock } = props
+  const { working, activeReply, examples, placeholder, context, dock, review } = props
   const sendKey = useContext(SendKeyContext)
   const hints = messageKeys[sendKey].map((binding) => shortcutHint(binding))
   const { image, text, mentions = [] } = draft
@@ -332,7 +334,13 @@ export function Composer(props: ComposerProps) {
   }
   const readOnly = Boolean(disabled || (working && !activeReply))
   const ready =
-    online && !readOnly && !sendDisabled && !reading && !!text.trim() && text.length <= COMPOSER_MAX_LENGTH
+    online &&
+    !readOnly &&
+    !review &&
+    !sendDisabled &&
+    !reading &&
+    !!text.trim() &&
+    text.length <= COMPOSER_MAX_LENGTH
   return (
     <div
       data-slot="composer"
@@ -349,6 +357,12 @@ export function Composer(props: ComposerProps) {
         </div>
       )}
       {dock}
+      {!readOnly && review && (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          {!review.error && t('The conversation changed while you were drafting.')}
+          <Button onClick={review.confirm}>{t('Use draft here')}</Button>
+        </div>
+      )}
       <PromptInput
         files={image ? [{ type: 'file', mediaType: image.mediaType, url: image.data }] : []}
         onSubmit={(input) => {

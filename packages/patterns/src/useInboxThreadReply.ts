@@ -10,13 +10,21 @@ export function useInboxThreadReply(
   busy: boolean,
   refreshThread: (label?: string) => Promise<void>,
   expectedLatestRunId?: string,
+  expectedTurnId?: string,
 ) {
   const [draft, setDraft] = useState('')
   const reply = useMutation({
     mutationKey,
     networkMode: 'always',
     mutationFn: ({ text, intent }: { text: string; intent: string }) =>
-      api.replyToThread(threadId!, account, text, intents.keyFor(intent), expectedLatestRunId),
+      api.replyToThread(
+        threadId!,
+        account,
+        text,
+        intents.keyFor(intent),
+        expectedLatestRunId,
+        expectedTurnId ? { expectedTurnId } : undefined,
+      ),
     onSuccess: async (_, { text, intent }) => {
       intents.clear(intent)
       setDraft('')
@@ -29,7 +37,10 @@ export function useInboxThreadReply(
   function submit() {
     const text = draft.trim()
     if (!threadId || !text || disabled) return
-    reply.mutate({ text, intent: JSON.stringify([mutationKey, 'reply', expectedLatestRunId, text]) })
+    reply.mutate({
+      text,
+      intent: JSON.stringify([mutationKey, 'reply', expectedLatestRunId, expectedTurnId, text]),
+    })
   }
   function edit(text: string) {
     setDraft(text)

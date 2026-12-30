@@ -20,6 +20,8 @@ This follows the interaction patterns in [OpenVetta's edit viewer](https://githu
 
 ## R03 size checks
 
+The web build uses Vite's [Terser option](https://vite.dev/config/build-options.html#build-minify) with two compression passes. It preserves the complete Streamdown parser and keeps the current web limit. In a paired build of the same chat and Inbox code, changing chunk groups alone increased the compressed size. Terser reduced the total from 725,175 to 721,210 bytes. The [BSD-2-Clause notice](../../packages/ui/notices/LICENSE.terser.txt) is retained for the build tool. The tool itself does not ship to the browser.
+
 The full response renderer loads on demand. The production integration build measured 145,160 gzip bytes for that chunk. Charging the full renderer to the web total preserves visibility into the cost of a complete conversation. The initial HTML and its module preloads have their own limit so the total allowance cannot move the entire renderer onto the startup path.
 
 | Build output | Measured gzip bytes | Limit |

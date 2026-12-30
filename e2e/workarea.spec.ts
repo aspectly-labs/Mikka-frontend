@@ -448,6 +448,7 @@ async function mockWorkAreaWorkspace(
         chat: {
           botId: BOT.id,
           items: [],
+          expectedQuestionId: null,
           working: false,
           enabled: true,
           error: null,

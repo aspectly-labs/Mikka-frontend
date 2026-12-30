@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { api, ApiError, describeError, isUpgradeRequired, watchWorkspace, type Chat } from './index'
 import { reconcile } from './core-api'
 import { appendText, pendingTurn, send } from './stream'
-import { modelMenu, switcher } from './contracts'
+import { chatPoll, modelMenu, switcher } from './contracts'
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -20,6 +20,7 @@ it('localizes API errors at display time and preserves server messages', async (
 
 const previous = {
   botId: 'a',
+  expectedQuestionId: null,
   working: true,
   enabled: true,
   error: null,
@@ -129,6 +130,33 @@ describe('Stripe client contract', () => {
     vi.unstubAllGlobals()
   })
 
+  it('requires explicit Bot question state and clears the binding on an unchanged history refresh', () => {
+    const botId = crypto.randomUUID(),
+      version = 'a'.repeat(32)
+    const active = {
+      ...previous,
+      botId,
+      version,
+      working: false,
+      expectedQuestionId: crypto.randomUUID(),
+      continuation: { after: 1, cursor: 2, prefix: 'b'.repeat(32) },
+    }
+    const update = {
+      botId,
+      version,
+      enabled: true,
+      working: false,
+      error: null,
+      unchanged: true,
+      metadata: { artifacts: {}, sources: {} },
+    }
+    expect(chatPoll.safeParse({ ...active, expectedQuestionId: undefined }).success).toBe(false)
+    expect(chatPoll.safeParse({ ...update, expectedQuestionId: 'unknown' }).success).toBe(false)
+    const current = reconcile(active, chatPoll.parse({ ...update, expectedQuestionId: null }))
+    expect(current.expectedQuestionId).toBeNull()
+    expect(current.items).toEqual(active.items)
+  })
+
   it('polls only the loaded bot version and refreshes live state and artifact access without replacing pages', async () => {
     const botId = crypto.randomUUID(),
       artifactId = crypto.randomUUID(),
@@ -144,7 +172,14 @@ describe('Stripe client contract', () => {
       sources: { [sourceId]: { kind: 'issue', title: 'Task' } },
       artifacts: { [artifactId]: { id: artifactId, title: 'note', kind: 'text', latestVersion: 1 } },
     }
-    const state = { botId, version, enabled: false, working: false, error: 'interrupted' }
+    const state = {
+      botId,
+      version,
+      enabled: false,
+      working: false,
+      expectedQuestionId: null,
+      error: 'interrupted',
+    }
     const unchanged = { ...state, unchanged: true as const, metadata: { artifacts: {}, sources: {} } }
     const request = vi
       .fn()
@@ -172,6 +207,7 @@ describe('Stripe client contract', () => {
       id: crypto.randomUUID(),
       botId: 'a',
       expectedModelId: crypto.randomUUID(),
+      expectedQuestionId: null,
       owner: 'b',
       workspace: 'c',
       text: 'test',
@@ -541,6 +577,7 @@ describe('Stripe client contract', () => {
       version,
       enabled: true,
       working: false,
+      expectedQuestionId: null,
       error: null,
       unchanged: true as const,
       metadata: { artifacts: {}, sources: {} },

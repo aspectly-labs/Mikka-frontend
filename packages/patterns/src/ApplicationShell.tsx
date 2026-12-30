@@ -204,6 +204,7 @@ function WorkspaceState({
   const [drafts, setDrafts] = useState<Drafts>({})
   const scheduleActions = useScheduleActions(scope, workspace)
   const tabState = useWorkspaceTabs(scope, workspace, drafts)
+  if (tabState.resume) return <Navigate to="/" search={tabState.resume} replace />
   return children(drafts, setDrafts, scheduleActions, tabState)
 }
 

@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, prepend, threadMessages, type Account, type Detail, type Position } from '@mikka/client'
+import {
+  api,
+  ApiError,
+  prepend,
+  threadMessages,
+  type Account,
+  type Detail,
+  type Position,
+} from '@mikka/client'
 import type { Draft } from './Composer'
+import { clearedReply } from './replyDraft'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
 import { useIntentKey } from './controls'
@@ -233,18 +242,11 @@ export function useWorkThread(
         current.thread.latestRunId ?? undefined,
         replyChoices(current, draft),
       ),
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'threadReplaced') return invalidateFactory()
+    },
     onSuccess: async (_, { requestId }) => {
-      update(
-        {
-          text: '',
-          submissionId: undefined,
-          foremanModel: undefined,
-          machineId: undefined,
-          modelChoice: undefined,
-          modelChoiceScope: undefined,
-        },
-        requestId,
-      )
+      update(clearedReply, requestId)
       scrollToEnd()
       await invalidateFactory()
     },

@@ -1,8 +1,10 @@
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Account, type Bot, type Environment, type ThreadStart } from '@mikka/client'
 import { Picker } from '@mikka/ui'
 import { ChevronDown, Cloud, GitPullRequest, Monitor } from 'lucide-react'
+import { accountSuffixes } from './accountLabels'
 import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import type { Draft } from './Composer'
 import { Notice, type OpenView } from './controls'
@@ -37,7 +39,7 @@ function useMachineOrder(scope: string, workspace: string, enabled: boolean) {
     cloud: {
       id: 'cloud',
       label: unavailable ? t('Mikka Cloud unavailable') : 'Mikka Cloud',
-      disabled: !order.isSuccess || unavailable,
+      disabled: unavailable,
     },
   }
 }
@@ -71,10 +73,22 @@ function DeliveryPicker({ draft, change, locked, repositories }: Selection & { r
   )
 }
 
-export function useMachineSelection(scope: string, workspace: string, enabled: boolean, requested?: string) {
+export function useMachineSelection(
+  scope: string,
+  workspace: string,
+  enabled: boolean,
+  { draft, update }: Pick<StartProps['editor'], 'draft' | 'update'>,
+  prior?: string,
+) {
   const { t } = useTranslation('threads')
   const { order, cloud } = useMachineOrder(scope, workspace, enabled)
   const devices = order.data?.threadDevices ?? []
+  const suffix = accountSuffixes(
+    devices,
+    (device) => device.name,
+    (device) => device.id,
+  )
+  const requested = draft.machineId ?? prior
   const machineId =
     requested ??
     (order.data?.location === 'local' && devices.length === 1
@@ -82,9 +96,18 @@ export function useMachineSelection(scope: string, workspace: string, enabled: b
       : order.data?.cloudReady && order.data.location === 'cloud'
         ? 'cloud'
         : '')
-  const deviceId = machineId && machineId !== 'cloud' ? machineId : undefined
+  // The order can arrive after the first edit. Keep the displayed ID with the draft across refreshes.
+  const pin =
+    enabled &&
+    !draft.machineId &&
+    !draft.submissionId &&
+    (draft.text || draft.foremanModel || draft.repositoryKey || draft.delivery) &&
+    machineId
+  useEffect(() => {
+    if (pin) update({ machineId: pin })
+  }, [pin, update])
   const machines: Choice[] = [
-    ...devices.map(({ id, name }) => ({ id, label: name })),
+    ...devices.map((device) => ({ id: device.id, label: device.name + suffix(device) })),
     ...(order.data?.location === 'cloud' || order.data?.cloudReady || machineId === 'cloud' ? [cloud] : []),
   ]
   const machine = machines.find((item) => item.id === machineId) ?? {
@@ -96,13 +119,13 @@ export function useMachineSelection(scope: string, workspace: string, enabled: b
         ? t('No machines available')
         : t('Choose machine'),
   }
-  const target: ThreadStart['machine'] = machine.disabled
-    ? undefined
-    : deviceId
-      ? { kind: 'device', deviceId }
+  const loaded = order.isSuccess && !order.isFetching
+  const target: ThreadStart['machine'] =
+    !enabled || !loaded || machine.disabled
+      ? undefined
       : machineId === 'cloud'
         ? { kind: 'cloud' }
-        : undefined
+        : { kind: 'device', deviceId: machineId }
   const picker = (locked: boolean, change: Selection['change']) =>
     enabled &&
     (machines.length > 0 || !!requested) && (
@@ -110,7 +133,7 @@ export function useMachineSelection(scope: string, workspace: string, enabled: b
         label={t('Machine')}
         value={machine.id}
         items={machines}
-        disabled={locked}
+        disabled={locked || !loaded}
         change={(machineId) => change({ machineId })}
       >
         {machine.id === 'cloud' ? <Cloud /> : <Monitor />}
@@ -118,7 +141,14 @@ export function useMachineSelection(scope: string, workspace: string, enabled: b
         <ChevronDown />
       </Picker>
     )
-  return { order, picker, target }
+  return {
+    target,
+    picker,
+    ready: !enabled || !machineId || !!target,
+    // An unchanged saved machine is inherited by the server on replies.
+    override: target && machineId !== prior ? machineId : undefined,
+    notice: enabled && <Notice error={order.error} retry={order.refetch} />,
+  }
 }
 
 export function useThreadPickers(
@@ -137,11 +167,11 @@ export function useThreadPickers(
     choice: draft.foremanModel,
     error,
   })
-  const { order, picker, target } = useMachineSelection(
+  const machine = useMachineSelection(
     props.scope,
     props.account.workspace.id,
     menu.models.isSuccess && !menu.local,
-    draft.machineId,
+    props.editor,
   )
   const deviceId = menu.device?.connectionId
   const env = environments.find((e) => e.id === draft.environmentId)
@@ -150,19 +180,19 @@ export function useThreadPickers(
   const repositoryKey = draft.repositoryKey
   const needsRepo = !!draft.delivery && !repositoryKey
   return {
-    machine: deviceId ? { kind: 'device' as const, deviceId } : target,
+    machine: deviceId ? { kind: 'device' as const, deviceId } : machine.target,
     foremanModel: menu.picked,
     repositoryKey,
     ready:
       menu.ready &&
-      (menu.local || !draft.machineId || !!target) &&
-      (!draft.delivery || !!target || !!deviceId) &&
+      machine.ready &&
+      (!draft.delivery || !!machine.target || !!deviceId) &&
       (!draft.environmentId || !!env) &&
       !repoMissing &&
       !needsRepo,
     context: (
       <>
-        {picker(locked, change)}
+        {machine.picker(locked, change)}
         {(repositories.length > 0 || draft.delivery || repoMissing) && (
           <>
             <DeliveryPicker draft={draft} locked={locked} change={change} repositories={repositories} />
@@ -209,7 +239,7 @@ export function useThreadPickers(
         {needsRepo && <p role="status">{t('Choose a repository for the pull request.')}</p>}
         {draft.environmentId && !env && <p role="status">{t('Environment unavailable')}</p>}
         {repoMissing && env && <p role="status">{t('Choose another repository before sending.')}</p>}
-        {!menu.local && <Notice error={order.error} retry={order.refetch} />}
+        {machine.notice}
       </>
     ),
   }

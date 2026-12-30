@@ -79,6 +79,8 @@ export default defineConfig(({ mode }) => {
     ],
     publicDir: '../../packages/ui/notices',
     build: {
+      minify: 'terser',
+      terserOptions: { maxWorkers: 2, ecma: 2022, compress: { passes: 2 } },
       license: { fileName: 'licenses.md' },
       rolldownOptions: {
         output: {

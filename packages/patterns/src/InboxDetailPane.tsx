@@ -6,6 +6,7 @@ import { ArrowLeft, PanelRight } from 'lucide-react'
 import { Notice, type OpenView } from './controls'
 import {
   currentWorkerPrompt,
+  inboxSourceLabel,
   factoryStageLabel,
   projectWarpFactory,
   resolveInboxAttentionKind,
@@ -57,15 +58,20 @@ function deriveDecisionPresentation(
     threadData.thread.ownedByCurrentUser &&
     threadData.thread.replyAvailable,
   )
-  const runId = currentWorkerPrompt(item, flowData, threadData?.thread)
+  const turn = item.source === 'foreman' ? threadData?.foreman?.turns.at(-1) : undefined
+  const runId = turn
+    ? (threadData?.thread.latestRunId ?? undefined)
+    : currentWorkerPrompt(item, flowData, threadData?.thread)
   const isFactoryQuestion = handoff?.kind === 'question'
   const isThreadQuestion = Boolean(
     tab === 'open' && kind === 'question' && (!item.factoryTaskId || runId) && canReply,
   )
-  const showQuestionHeading = Boolean(isFactoryQuestion && activeQuestion?.question?.trim())
-  const heading = showQuestionHeading ? activeQuestion!.question.trim() : item.title || fallbackTitle
-  const metaLabel = showQuestionHeading ? item.title || item.source : item.source
-  const context = resolveContextText(heading, isFactoryQuestion ? activeQuestion : null, threadData)
+  const question = isFactoryQuestion ? activeQuestion?.question?.trim() : turn?.response?.trim()
+  const heading = question || item.title || fallbackTitle
+  const metaLabel = (question && item.title) || inboxSourceLabel(item.source)
+  const context = turn
+    ? turn.message !== metaLabel && turn.message !== heading && turn.message
+    : resolveContextText(heading, isFactoryQuestion ? activeQuestion : null, threadData)
   return {
     kind,
     flow,
@@ -74,6 +80,7 @@ function deriveDecisionPresentation(
     canReply,
     isFactoryQuestion,
     isThreadQuestion,
+    turnId: turn?.id,
     runId,
     heading,
     metaLabel,
@@ -165,6 +172,7 @@ function InboxOpenDecisionControl(p: {
         busy={busy}
         threadId={item.threadId}
         expectedLatestRunId={view.runId}
+        expectedTurnId={view.turnId}
         account={p.account}
         replyRef={p.replyRef}
         secondaryActions={secondary}

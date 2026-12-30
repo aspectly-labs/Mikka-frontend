@@ -854,6 +854,7 @@ async function mockWave3Workspace(
           botId: BOT.id,
           items: options?.botItems ?? [],
           factoryFlow: options?.botFlow,
+          expectedQuestionId: null,
           working: options?.botFlow?.workStatus === 'working',
           enabled: true,
           error: null,

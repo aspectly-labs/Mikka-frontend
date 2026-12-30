@@ -1,5 +1,5 @@
 import { i18n } from '@mikka/i18n'
-import type { FactoryReviewSummary, InboxItem, ReviewCheckCounts } from '@mikka/client'
+import type { Detail, FactoryReviewSummary, InboxItem, ReviewCheckCounts } from '@mikka/client'
 
 export type InboxAttentionKind = NonNullable<InboxItem['attentionKind']>
 export type InboxAttentionFilter = 'all' | 'snoozed' | InboxAttentionKind
@@ -29,6 +29,30 @@ const INBOX_SPECIFIC_BLOCK_REASONS = {
 
 export function inboxItemKey(item: Pick<InboxItem, 'id' | 'type' | 'completion'>): string {
   return item.completion?.id ?? item.type + ':' + item.id
+}
+
+export function inboxSourceLabel(source: string) {
+  return source === 'foreman'
+    ? i18n.t('Bot', { ns: 'shell' })
+    : source === 'agent'
+      ? i18n.t('Agent', { ns: 'factory' })
+      : source
+}
+
+// The list and detail can refresh in either order. The turn is also the
+// decision identity when a Bot asks another question in the same thread.
+export function currentInboxThread(item: InboxItem | null, detail: Detail | undefined) {
+  if (item?.source !== 'foreman') return detail
+  const owner = detail?.foreman
+  const last = owner?.turns.at(-1)
+  if (
+    detail?.thread.threadId === item.threadId &&
+    owner?.target === 'foreman' &&
+    owner.turnId === item.id &&
+    last?.id === item.id &&
+    last.outcome === 'question'
+  )
+    return detail
 }
 
 export function formatInboxTime(iso: string, language: string): string {

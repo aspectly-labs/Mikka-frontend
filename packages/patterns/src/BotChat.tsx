@@ -1,11 +1,12 @@
+import { clearedReply, replyDraft } from './replyDraft'
 import { factoryName } from './factoryIdentity'
+import { useBotChatQueries } from './useBotChatQueries'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { useEffect, useRef, useState } from 'react'
-import { useQuery, useMutation, useQueryClient, useInfiniteQuery, useIsMutating } from '@tanstack/react-query'
+import { useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query'
 import { WorkspaceAwaySummaryCard } from './AwaySummaryCard'
 import {
   api,
-  ApiError,
   send,
   follow,
   pendingTurn,
@@ -37,57 +38,6 @@ const examples = [
   ['Catch up', MessagesSquare, 'Summarize recent threads and flag any that need my reply.'],
   ['Review open PRs', GitPullRequest, 'Summarize open PRs, unresolved review comments, and failed checks.'],
 ] as const
-
-function earlierMetadata<T>(held: Record<string, T>, current: Record<string, T>, page?: Record<string, T>) {
-  const merged = { ...current }
-  // A refresh can revoke a grant by omitting it. Only add IDs the refresh didn't check.
-  for (const id in page) if (!(id in held) && !(id in current)) merged[id] = page[id]
-  return merged
-}
-
-function useBotChatQueries(scope: string, botId: string) {
-  const client = useQueryClient()
-  const queryKey = [scope, 'chat', botId]
-  const history = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => api.history(botId, signal, client.getQueryData<Chat>(queryKey)),
-    refetchInterval: (query) => (query.state.data?.deviceTurn ? 1200 : false),
-  })
-  const denied = history.error instanceof ApiError && [401, 403].includes(history.error.status)
-  const chat = denied ? undefined : history.data
-  const before = chat?.historyBefore
-  const older = useInfiniteQuery({
-    queryKey: [scope, 'older', botId, before],
-    initialPageParam: before ?? 0,
-    enabled: false,
-    queryFn: async ({ pageParam, signal, queryKey: olderKey }) => {
-      const held = client.getQueryData<Chat>(queryKey)
-      const { sources, artifacts, ...page } = await api.older(botId, pageParam, signal)
-      // Join any poll that started without this page's IDs before adding them to future access checks.
-      while (!signal.aborted && client.isFetching({ queryKey, exact: true }))
-        await history.refetch({ cancelRefetch: false })
-      signal.throwIfAborted()
-      const current = client.getQueryState<Chat>(queryKey)
-      if (!held || current?.status !== 'success' || !current.data || current.data.historyBefore !== before) {
-        // History owns its error. Discard the page so retry doesn't restore it or a stale denial.
-        await client.cancelQueries({ queryKey: olderKey, exact: true })
-        return page
-      }
-      client.setQueryData(queryKey, {
-        ...current.data,
-        sources: earlierMetadata(held.sources, current.data.sources, sources),
-        artifacts: earlierMetadata(held.artifacts, current.data.artifacts, artifacts),
-      })
-      return page
-    },
-    getNextPageParam: (page) => page.historyBefore ?? undefined,
-  })
-  const commands = useQuery({
-    queryKey: [scope, 'commands', botId],
-    queryFn: ({ signal }) => api.commands(botId, signal),
-  })
-  return [queryKey, history, chat, before, older, commands] as const
-}
 
 function useBotChatTurn(
   botId: string,
@@ -121,6 +71,7 @@ function useBotChatTurn(
                 requestId: input.id,
                 expectedOwnerId: input.owner,
                 expectedWorkspaceId: input.workspace,
+                expectedQuestionId: input.expectedQuestionId,
                 message: input.text,
                 foremanModel: { id: input.expectedModelId },
               })
@@ -128,16 +79,7 @@ function useBotChatTurn(
           : await send(input, AbortSignal.any([session.signal, AbortSignal.timeout(45000)]))
         accepted = true
         // Admission can finish after the tab closes. Clear only the submitted draft.
-        update(
-          {
-            text: '',
-            image: undefined,
-            mentions: undefined,
-            submissionId: undefined,
-            foremanModel: undefined,
-          },
-          input.id,
-        )
+        update(clearedReply, input.id)
         // Device Stop needs the attempt ID from the first history refresh.
         if (delivery && !session.signal.aborted) {
           setAdmitting(false)
@@ -268,6 +210,33 @@ function renderBotMessageLog(
   )
 }
 
+function botDraft(
+  draft: Draft,
+  update: BotChatProps['update'],
+  menu: ReturnType<typeof useForemanMenu>,
+  turnState: TurnTuple,
+  current: string | null,
+) {
+  const [, , failed, setFailed, , turn] = turnState
+  const retryInput =
+    failed &&
+    failed.expectedQuestionId === current &&
+    failed.expectedModelId === menu.selected?.id &&
+    failed.text === draft.text.trim()
+      ? failed
+      : undefined
+  const editor = replyDraft(draft, current, turn.error, (patch) => {
+    turn.reset()
+    setFailed(undefined)
+    const text = patch.text ?? draft.text
+    update({
+      ...patch,
+      foremanModel: text ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked) : undefined,
+    })
+  })
+  return { ...editor, retryInput }
+}
+
 function renderBotChatNotices(
   t: Translate,
   chat: Chat,
@@ -339,7 +308,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
   const queries = useBotChatQueries(scope, bot.id)
   const [queryKey, history, chat, , , commands] = queries
   const turnState = useBotChatTurn(bot.id, queryKey, history.refetch, chat?.deviceTurn, update)
-  const [reply, pending, failed, setFailed, admitting, turn, submit, stop, retry] = turnState
+  const [reply, pending, , , admitting, turn, submit, stop, retry] = turnState
   const menu = useForemanMenu(scope, account.workspace.id, bot.id, {
     sharedId: draft.foremanModel?.id,
     error: turn.error ?? retry.error,
@@ -363,21 +332,8 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
   const visible = pending && pendingTurn(chat.items, pending.id, reply)
   const working = turn.isPending || chat.working || retry.isPending
   const empty = !chat.items.length && !working && !chat.error
-  const retryInput =
-    failed && failed.expectedModelId === selected?.id && failed.text === draft.text.trim()
-      ? failed
-      : undefined
+  const { edit, retryInput, review } = botDraft(draft, update, menu, turnState, chat.expectedQuestionId)
   const canSend = ready && !changingModel && chat.enabled
-  function edit(patch: Partial<Draft>) {
-    turn.reset()
-    setFailed(undefined)
-    update({
-      ...patch,
-      submissionId: undefined,
-      foremanModel:
-        (patch.text ?? draft.text) ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked) : undefined,
-    })
-  }
   return (
     <div className="flex flex-col min-h-0 flex-1">
       {header}
@@ -415,6 +371,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
           sendDisabled={!canSend || (local && !!(draft.image || draft.mentions?.length))}
           draft={pending ? { text: '' } : draft}
           update={edit}
+          review={review}
           model={
             <ForemanModelPicker
               botId={bot.id}
@@ -433,6 +390,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
                 owner: account.currentAccountId,
                 local,
                 expectedModelId: selected.id,
+                expectedQuestionId: chat.expectedQuestionId,
                 workspace: account.workspace.id,
                 text: draft.text.trim(),
                 ...extras,

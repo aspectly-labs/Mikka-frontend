@@ -362,6 +362,7 @@ function FactoryQuestionReplyForm({
 
 export function ThreadReplyDecision({
   expectedLatestRunId,
+  expectedTurnId,
   decision,
   busy,
   threadId,
@@ -374,13 +375,22 @@ export function ThreadReplyDecision({
   busy: boolean
   threadId: string
   expectedLatestRunId?: string
+  expectedTurnId?: string
   account: Account
   replyRef: RefObject<HTMLTextAreaElement | null>
   secondaryActions: ReactNode
   refreshThread: (label?: string) => Promise<void>
 }) {
   const { t } = useTranslation(['factory', 'threads'])
-  const reply = useInboxThreadReply(decision, threadId, account, busy, refreshThread, expectedLatestRunId)
+  const reply = useInboxThreadReply(
+    decision,
+    threadId,
+    account,
+    busy,
+    refreshThread,
+    expectedLatestRunId,
+    expectedTurnId,
+  )
   return (
     <form
       data-slot="inbox-thread-reply"
