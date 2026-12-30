@@ -22,7 +22,6 @@ import {
   type DecisionScope,
 } from './factoryDecision'
 import type { InboxConfirmation } from './InboxDetailViews'
-import type { QuestionKeyboardHandle } from './InboxItemForms'
 import type { MasterTab } from './InboxListPane'
 import { useTaskStates } from './TasksPage'
 import { useInboxKeyboard } from './useInboxKeyboard'
@@ -279,9 +278,6 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [readKeys, setReadKeys] = useState<Set<string>>(() => new Set())
   const [task, selectTask] = useState<string>()
-  const replyRef = useRef<HTMLTextAreaElement>(null)
-  const noteContainerRef = useRef<HTMLDivElement>(null)
-  const questionControlRef = useRef<QuestionKeyboardHandle | null>(null)
 
   const data = useInboxData(scope, workspace, tab, kindFilter, selectedKey, botId)
   const context = useSelectedInboxContext(scope, data.selectedItem)
@@ -327,16 +323,10 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
   useInboxKeyboard({
     items: data.items,
     selectedItem: data.selectedItem,
-    tab,
     narrow,
     mobileDetail,
-    busy,
-    replyRef,
-    noteContainerRef,
     onSelectKey: selectKey,
     onBackMobile: backToList,
-    onSnooze: (item) => mutations.act(item, 'snooze'),
-    onPickOption: (index) => questionControlRef.current?.pickIndex(index) ?? false,
   })
 
   return {
@@ -353,9 +343,6 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
     confirmation,
     decision,
     decisionKey,
-    replyRef,
-    noteContainerRef,
-    questionControlRef,
     states,
     busy,
     data,

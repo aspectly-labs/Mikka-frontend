@@ -149,12 +149,53 @@ function InboxListHeader({
   )
 }
 
+function InboxShortcuts({ navigate, optionCount }: { navigate: boolean; optionCount: number }) {
+  const { t } = useTranslation(['shell', 'factory'])
+  const lastKey = Math.min(optionCount, 9)
+  return (
+    <div
+      data-slot="inbox-shortcuts"
+      data-navigate={navigate || undefined}
+      className="hidden sm:flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t px-3 py-2 text-xs text-muted-foreground pointer-coarse:hidden"
+    >
+      {navigate && (
+        <span className="inline-flex items-center gap-1">
+          <Kbd>J</Kbd>
+          <Kbd>K</Kbd>
+          {t('Navigate', { ns: 'factory' })}
+        </span>
+      )}
+      {lastKey > 0 && (
+        <span data-inbox-key="1" className="inline-flex items-center gap-1">
+          <Kbd>1</Kbd>
+          {lastKey > 1 && (
+            <>
+              <span aria-hidden="true">–</span>
+              <Kbd>{String(lastKey)}</Kbd>
+            </>
+          )}
+          {t('Pick', { ns: 'factory' })}
+        </span>
+      )}
+      <span data-inbox-key="L" className="inline-flex items-center gap-1">
+        <Kbd>L</Kbd>
+        {t('Later', { ns: 'factory' })}
+      </span>
+      <span data-inbox-key="R" className="inline-flex items-center gap-1">
+        <Kbd>R</Kbd>
+        {t('Reply')}
+      </span>
+    </div>
+  )
+}
+
 export function InboxListPane(p: {
   narrow: boolean
   tab: MasterTab
   kindFilter: InboxAttentionFilter
   openCount: number
   items: InboxItem[]
+  optionCount: number
   activeKey: string | null
   readKeys: ReadonlySet<string>
   sendingKey: string | null
@@ -227,30 +268,7 @@ export function InboxListPane(p: {
           </div>
         )}
       </div>
-      <div
-        data-slot="inbox-shortcuts"
-        className="hidden sm:flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t px-3 py-2 text-xs text-muted-foreground pointer-coarse:hidden"
-      >
-        <span className="inline-flex items-center gap-1">
-          <Kbd>J</Kbd>
-          <Kbd>K</Kbd>
-          <span>{t('Navigate', { ns: 'factory' })}</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <Kbd>1</Kbd>
-          <span aria-hidden="true">–</span>
-          <Kbd>3</Kbd>
-          <span>{t('Pick', { ns: 'factory' })}</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <Kbd>L</Kbd>
-          <span>{t('Later', { ns: 'factory' })}</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <Kbd>R</Kbd>
-          <span>{t('Reply')}</span>
-        </span>
-      </div>
+      <InboxShortcuts navigate={p.items.length > 1} optionCount={p.optionCount} />
     </aside>
   )
 }

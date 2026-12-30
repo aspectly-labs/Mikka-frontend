@@ -21,6 +21,7 @@ type TextareaProps = Pick<
   | 'defaultValue'
   | 'placeholder'
   | 'aria-label'
+  | 'aria-keyshortcuts'
   | 'aria-labelledby'
   | 'aria-describedby'
   | 'aria-invalid'

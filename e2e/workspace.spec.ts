@@ -5379,6 +5379,17 @@ test('Organization access is independent of workspace roles and clears private r
   expect(page.url()).not.toContain(path)
 })
 
+async function expectUnusedInboxKeys(detail: Locator, keys: string[]) {
+  const intercepted = await detail.evaluate(
+    (pane, keys) =>
+      keys.filter(
+        (key) => !pane.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })),
+      ),
+    keys,
+  )
+  expect(intercepted).toEqual([])
+}
+
 test('inbox uses the active workspace, opaque cursors, receipts and only the actions offered by the server', async ({
   page,
 }) => {
@@ -5459,6 +5470,7 @@ test('inbox uses the active workspace, opaque cursors, receipts and only the act
   await listPane.getByText('已处理', { exact: true }).click()
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(2)
   await expect(detailPane.locator('[data-slot="inbox-done"]')).toContainText('已批准')
+  await expect(listPane.locator('[data-slot="inbox-shortcuts"] kbd:visible')).toHaveText(['J', 'K'])
   await listPane.getByText('已标为处理').click()
   await expect(detailPane.locator('[data-slot="inbox-done"]')).toContainText('已标为处理')
   await accessible(page)
@@ -5901,6 +5913,11 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   await page.keyboard.press('ArrowDown')
   await expect(doneRadio).toBeChecked()
   await expect(detailPane.getByRole('heading', { name: 'Completed deployment plan' })).toBeVisible()
+  const shortcuts = listPane.locator('[data-slot="inbox-shortcuts"]')
+  await expect(shortcuts).toBeHidden()
+  const title = threadPane.locator('.inbox-ptab-name')
+  await expect(title).toHaveText('Completed deployment plan')
+  expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.keyboard.press('ArrowUp')
   await expect(openRadio).toBeChecked()
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
@@ -5912,6 +5929,8 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
   await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('推荐')
   await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('Zero extra branch')
+  await expect(shortcuts.locator('kbd:visible')).toHaveText(['J', 'K', '1', '2', 'R'])
+  await expectUnusedInboxKeys(detailPane, ['3', 'l'])
   const checked = detailPane.locator('[data-slot="inbox-options"] [aria-pressed="true"]')
   await expect(checked).toHaveCount(0)
   await expect(detailPane.getByRole('button', { name: '发送', exact: true })).toBeDisabled()
@@ -8136,6 +8155,9 @@ test.describe('Inbox decisions', () => {
       const detail = page.locator('[data-slot="inbox-detail"]')
       const field = detail.getByRole('textbox', { name: 'Answer question' })
       await expect(detail.getByRole('heading', { name: ask.response! })).toBeVisible()
+      const hints = page.locator('[data-slot="inbox-shortcuts"] kbd:visible')
+      await expect(hints).toHaveText(['L', 'R'])
+      await expectUnusedInboxKeys(detail, ['1', 'j', 'k'])
       await expect(page.locator('[data-slot="inbox-layout"]')).not.toContainText('foreman')
       let active = ask
       if (latestRunId) {
@@ -8145,6 +8167,8 @@ test.describe('Inbox decisions', () => {
         for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread', id, rev: 1 }))
         await expect(field).toHaveCount(0)
         await expect(detail.getByRole('button', { name: 'Open thread' })).toBeVisible()
+        await expect(hints).toHaveText(['L'])
+        await expectUnusedInboxKeys(detail, ['r', '/'])
         item.id = followUp.id
         for (const socket of sockets) socket.send(JSON.stringify({ kind: 'thread_list', id, rev: 2 }))
         await expect(detail.getByRole('heading', { name: followUp.response! })).toBeVisible()
@@ -8204,6 +8228,8 @@ test.describe('Inbox decisions', () => {
     const alert = form.getByRole('alert')
     await expect(alert).toContainText('The thread has newer activity.')
     await expect(send).toBeDisabled()
+    await expect(page.locator('[data-slot="inbox-shortcuts"]')).toBeHidden()
+    await expectUnusedInboxKeys(detail, ['r', '/'])
     expect(replies).toEqual([
       expect.objectContaining({
         threadId: id,

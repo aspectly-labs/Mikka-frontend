@@ -25,6 +25,7 @@ export function Input({
   | 'onChange'
   | 'placeholder'
   | 'aria-label'
+  | 'aria-keyshortcuts'
   | 'aria-describedby'
   | 'disabled'
 >) {

@@ -92,6 +92,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           kindFilter={c.kindFilter}
           openCount={openCount}
           items={items}
+          optionCount={activeQuestion?.options.length ?? 0}
           activeKey={activeKey}
           readKeys={c.readKeys}
           sendingKey={c.busy && activeKey ? activeKey : null}
@@ -132,9 +133,6 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           questionsLoading={questionsQuery.isLoading || flowQuery.isLoading}
           questionsError={questionsQuery.isEnabled ? questionsQuery.error : null}
           retryQuestions={() => void Promise.all([flowQuery.refetch(), questionsQuery.refetch()])}
-          replyRef={c.replyRef}
-          noteContainerRef={c.noteContainerRef}
-          questionControlRef={c.questionControlRef}
           onBack={c.backToList}
           onOpenPanel={c.openPanel}
           onOpenThreads={open}

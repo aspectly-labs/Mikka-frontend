@@ -1,4 +1,3 @@
-import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Account, Detail, FactoryFlowData, FactoryPendingQuestion, InboxItem } from '@mikka/client'
 import { Button } from '@mikka/ui'
@@ -23,7 +22,7 @@ import {
   InboxSentView,
   type InboxConfirmation,
 } from './InboxDetailViews'
-import { FactoryQuestionDecision, ThreadReplyDecision, type QuestionKeyboardHandle } from './InboxItemForms'
+import { FactoryQuestionDecision, ThreadReplyDecision } from './InboxItemForms'
 
 export type { InboxConfirmation } from './InboxDetailViews'
 
@@ -114,9 +113,6 @@ type DetailProps = {
   questionsLoading: boolean
   questionsError: unknown
   retryQuestions: () => void
-  replyRef: RefObject<HTMLTextAreaElement | null>
-  noteContainerRef: RefObject<HTMLDivElement | null>
-  questionControlRef: RefObject<QuestionKeyboardHandle | null>
   onBack?: () => void
   onOpenPanel: () => void
   onOpenThreads: OpenView
@@ -138,9 +134,6 @@ function InboxOpenDecisionControl(p: {
   questionsLoading: boolean
   questionsError: unknown
   retryQuestions: () => void
-  replyRef: RefObject<HTMLTextAreaElement | null>
-  noteContainerRef: RefObject<HTMLDivElement | null>
-  questionControlRef: RefObject<QuestionKeyboardHandle | null>
   onAction: (item: InboxItem, action: InboxItem['actions'][number]) => void
   onReviewed: OnReviewed
   onQuestionAnswered: (taskId: string, label?: string) => Promise<void>
@@ -159,9 +152,6 @@ function InboxOpenDecisionControl(p: {
         error={p.questionsError}
         question={p.activeQuestion}
         retryLoad={p.retryQuestions}
-        replyRef={p.replyRef}
-        noteContainerRef={p.noteContainerRef}
-        questionControlRef={p.questionControlRef}
         secondaryActions={secondary}
         onAnswered={p.onQuestionAnswered}
       />
@@ -177,7 +167,6 @@ function InboxOpenDecisionControl(p: {
         expectedLatestRunId={view.runId}
         expectedTurnId={view.turnId}
         account={p.account}
-        replyRef={p.replyRef}
         secondaryActions={secondary}
         refreshThread={p.refreshThread}
       />
@@ -192,7 +181,6 @@ function InboxOpenDecisionControl(p: {
       busy={busy}
       handoff={view.handoff}
       expectedLatestRunId={view.handoff && view.canReply ? view.runId : undefined}
-      noteContainerRef={p.noteContainerRef}
       onAction={onAction}
       onReviewed={p.onReviewed}
       refreshThread={p.refreshThread}
@@ -271,9 +259,6 @@ function InboxItemDecisionBody(
             questionsLoading={p.questionsLoading}
             questionsError={p.questionsError}
             retryQuestions={p.retryQuestions}
-            replyRef={p.replyRef}
-            noteContainerRef={p.noteContainerRef}
-            questionControlRef={p.questionControlRef}
             onAction={onAction}
             onReviewed={p.onReviewed}
             onQuestionAnswered={p.onQuestionAnswered}
@@ -355,9 +340,6 @@ export function InboxDetailPane(p: DetailProps) {
         questionsLoading={p.questionsLoading}
         questionsError={p.questionsError}
         retryQuestions={p.retryQuestions}
-        replyRef={p.replyRef}
-        noteContainerRef={p.noteContainerRef}
-        questionControlRef={p.questionControlRef}
         onBack={p.onBack}
         onOpenPanel={p.onOpenPanel}
         onAction={p.onAction}

@@ -1,4 +1,3 @@
-import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Account, InboxItem } from '@mikka/client'
 import { Button, DropdownMenu, Input } from '@mikka/ui'
@@ -89,7 +88,6 @@ export function InboxActionBar(p: {
   busy: boolean
   handoff: ReviewHandoff | null
   expectedLatestRunId?: string
-  noteContainerRef: RefObject<HTMLDivElement | null>
   onAction: (item: InboxItem, action: InboxAction) => void
   onReviewed: OnReviewed
   refreshThread: (label?: string) => Promise<void>
@@ -116,8 +114,9 @@ export function InboxActionBar(p: {
         }}
       >
         {p.expectedLatestRunId && (
-          <div ref={p.noteContainerRef} className="inbox-reply-box">
+          <div className="inbox-reply-box">
             <Input
+              aria-keyshortcuts="R /"
               onKeyDown={preventRepeatedEnter}
               value={note}
               onChange={(event) => reply.edit(event.currentTarget.value)}

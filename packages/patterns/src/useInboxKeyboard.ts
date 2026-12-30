@@ -1,23 +1,15 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef } from 'react'
 import type { InboxItem } from '@mikka/client'
 import { inboxItemKey } from './FactoryProjection'
-import type { MasterTab } from './InboxListPane'
-
 import { shortcutIsReserved } from './shortcutGuards'
 
 export function useInboxKeyboard(opts: {
   items: InboxItem[]
   selectedItem: InboxItem | null
-  tab: MasterTab
   narrow: boolean
   mobileDetail: boolean
-  busy: boolean
-  replyRef: RefObject<HTMLTextAreaElement | null>
-  noteContainerRef: RefObject<HTMLDivElement | null>
   onSelectKey: (key: string) => void
   onBackMobile: () => void
-  onSnooze: (item: InboxItem) => void
-  onPickOption?: (index: number) => boolean
 }) {
   const latest = useRef(opts)
   latest.current = opts
@@ -56,38 +48,28 @@ export function useInboxKeyboard(opts: {
         target.closest('[role="radiogroup"], [role="combobox"], [role="tablist"], [aria-haspopup], nav')
       )
         return
+      const layout = pane.closest('[data-slot="inbox-layout"]')
       const forward = key === 'j' || key === 'J' || key === 'ArrowDown'
       if (forward || key === 'k' || key === 'K' || key === 'ArrowUp') {
-        event.preventDefault()
         const index = cur.selectedItem ? cur.items.indexOf(cur.selectedItem) : -1
         const next = Math.max(0, Math.min(cur.items.length - 1, index + (forward ? 1 : -1)))
+        if (next === index) return
+        event.preventDefault()
         cur.onSelectKey(inboxItemKey(cur.items[next]))
-        const row = pane
-          .closest('[data-slot="inbox-layout"]')
-          ?.querySelectorAll<HTMLElement>('[data-slot="inbox-item"] button')[next]
+        const row = layout?.querySelectorAll<HTMLElement>('[data-slot="inbox-item"] button')[next]
         const focusTarget = row ?? pane
         focusTarget.focus()
         return
       }
-      const active = cur.selectedItem
-      if (!active || cur.busy || event.repeat || (cur.narrow && !cur.mobileDetail)) return
-      if (cur.tab === 'open' && /^[1-9]$/.test(key) && cur.onPickOption?.(Number(key) - 1)) {
-        event.preventDefault()
-        return
-      }
-      if ((key === 'l' || key === 'L') && cur.tab === 'open' && active.actions.includes('snooze')) {
-        event.preventDefault()
-        cur.onSnooze(active)
-        return
-      }
-      if (key === 'r' || key === 'R' || key === '/') {
-        const input = cur.replyRef.current ?? cur.noteContainerRef.current?.querySelector('input') ?? null
-        if (input) {
-          event.preventDefault()
-          input.focus()
-        }
-        return
-      }
+      // Use the rendered decision's enabled controls, including their live busy and stale states.
+      if (event.repeat || !/^[1-9lr/]$/i.test(key)) return
+      const control = layout?.querySelector<HTMLElement>(
+        `[data-slot="inbox-detail"] [aria-keyshortcuts~="${key}" i]:enabled`,
+      )
+      if (!control) return
+      event.preventDefault()
+      if (control instanceof HTMLButtonElement) control.click()
+      else control.focus()
     }
     window.addEventListener('focusout', onFocusOut)
     window.addEventListener('keydown', onKeyDown)

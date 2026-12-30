@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type RefObject } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInboxThreadReply } from './useInboxThreadReply'
 import type { Account, FactoryPendingQuestion } from '@mikka/client'
@@ -8,10 +8,6 @@ import { preventRepeatedEnter, selectAnswer, selectedAnswerText } from './decisi
 import { useFactoryAnswer } from './FactoryHandoffCards'
 import type { DecisionScope } from './factoryDecision'
 import { formatQuestionAnswerSubmission } from './FactoryProjection'
-
-export type QuestionKeyboardHandle = {
-  pickIndex: (index: number) => boolean
-}
 
 function SelectionHint() {
   const { t } = useTranslation('threads')
@@ -104,13 +100,11 @@ function FactoryQuestionOptions({
 }
 
 function FreeAnswerTextarea({
-  replyRef,
   draft,
   disabled,
   onChange,
   onSubmitShortcut,
 }: {
-  replyRef: RefObject<HTMLTextAreaElement | null>
   draft: string
   disabled: boolean
   onChange: (next: string) => void
@@ -119,7 +113,7 @@ function FreeAnswerTextarea({
   const { t } = useTranslation('factory')
   return (
     <Textarea
-      ref={replyRef}
+      aria-keyshortcuts="R /"
       rows={3}
       value={draft}
       onChange={(event) => onChange(event.currentTarget.value)}
@@ -148,7 +142,6 @@ function QuestionFooterBar({
   submission,
   pending,
   disabled,
-  noteContainerRef,
   secondaryActions,
   onDraftChange,
 }: {
@@ -157,7 +150,6 @@ function QuestionFooterBar({
   submission: string
   pending: boolean
   disabled: boolean
-  noteContainerRef: RefObject<HTMLDivElement | null>
   secondaryActions: ReactNode
   onDraftChange: (next: string) => void
 }) {
@@ -165,8 +157,9 @@ function QuestionFooterBar({
   return (
     <div className="inbox-foot">
       {hasOptions && (
-        <div ref={noteContainerRef} className="inbox-reply-box">
+        <div className="inbox-reply-box">
           <Input
+            aria-keyshortcuts="R /"
             onKeyDown={preventRepeatedEnter}
             value={draft}
             onChange={(event) => onDraftChange(event.currentTarget.value)}
@@ -200,9 +193,6 @@ export function FactoryQuestionDecision({
   error,
   question,
   retryLoad,
-  replyRef,
-  noteContainerRef,
-  questionControlRef,
   secondaryActions,
   onAnswered,
 }: {
@@ -213,9 +203,6 @@ export function FactoryQuestionDecision({
   error: unknown
   question: FactoryPendingQuestion | null
   retryLoad: () => void
-  replyRef: RefObject<HTMLTextAreaElement | null>
-  noteContainerRef: RefObject<HTMLDivElement | null>
-  questionControlRef: RefObject<QuestionKeyboardHandle | null>
   secondaryActions: ReactNode
   onAnswered: (taskId: string, label?: string) => Promise<void>
 }) {
@@ -241,9 +228,6 @@ export function FactoryQuestionDecision({
       decision={decision}
       busy={busy}
       question={question}
-      replyRef={replyRef}
-      noteContainerRef={noteContainerRef}
-      questionControlRef={questionControlRef}
       secondaryActions={secondaryActions}
       onAnswered={(label) => onAnswered(taskId, label)}
     />
@@ -254,18 +238,12 @@ function FactoryQuestionReplyForm({
   decision,
   busy,
   question,
-  replyRef,
-  noteContainerRef,
-  questionControlRef,
   secondaryActions,
   onAnswered,
 }: {
   decision: DecisionScope
   busy: boolean
   question: FactoryPendingQuestion
-  replyRef: RefObject<HTMLTextAreaElement | null>
-  noteContainerRef: RefObject<HTMLDivElement | null>
-  questionControlRef: RefObject<QuestionKeyboardHandle | null>
   secondaryActions: ReactNode
   onAnswered: (label: string) => Promise<void>
 }) {
@@ -301,20 +279,6 @@ function FactoryQuestionReplyForm({
     if (!disabled) answer.send(submission)
   }
 
-  useEffect(() => {
-    questionControlRef.current = {
-      pickIndex(index: number) {
-        const target = options[index]
-        if (!target || disabled) return false
-        pickOption(target.value)
-        return true
-      },
-    }
-    return () => {
-      questionControlRef.current = null
-    }
-  })
-
   return (
     <div data-slot="inbox-question-panel" className="inbox-answer">
       <form
@@ -334,7 +298,6 @@ function FactoryQuestionReplyForm({
           />
         ) : (
           <FreeAnswerTextarea
-            replyRef={replyRef}
             draft={draft}
             disabled={disabled}
             onChange={changeDraft}
@@ -347,7 +310,6 @@ function FactoryQuestionReplyForm({
           submission={submission}
           pending={answer.pending}
           disabled={disabled}
-          noteContainerRef={noteContainerRef}
           secondaryActions={secondaryActions}
           onDraftChange={changeDraft}
         />
@@ -368,7 +330,6 @@ export function ThreadReplyDecision({
   busy,
   threadId,
   account,
-  replyRef,
   secondaryActions,
   refreshThread,
 }: {
@@ -378,7 +339,6 @@ export function ThreadReplyDecision({
   expectedLatestRunId?: string
   expectedTurnId?: string
   account: Account
-  replyRef: RefObject<HTMLTextAreaElement | null>
   secondaryActions: ReactNode
   refreshThread: (label?: string) => Promise<void>
 }) {
@@ -402,7 +362,6 @@ export function ThreadReplyDecision({
       }}
     >
       <FreeAnswerTextarea
-        replyRef={replyRef}
         draft={reply.draft}
         disabled={reply.disabled}
         onChange={reply.edit}
