@@ -215,7 +215,6 @@ type WorkerEditorProps = {
 function saveCustomWorker(
   workspaceId: string,
   worker: FactoryWorker | null,
-  version: number | undefined,
   draft: WorkerDraft,
   routing: FactoryWorkerCreateInput['routing'],
   intentId: string,
@@ -233,7 +232,7 @@ function saveCustomWorker(
     instructions: '',
     ...payload,
     ...(draft.routing ? { routing } : {}),
-    version: version ?? worker.version,
+    version: worker.version,
   }
   return api.updateFactoryWorker(workspaceId, worker.id, patch, intentId)
 }
@@ -248,9 +247,8 @@ function CustomWorkerEditor({
 }: WorkerEditorProps) {
   const { t } = useTranslation('factory')
   const client = useQueryClient()
-  // Seed unsaved draft once per identity, while tracking live server version across 409 conflicts.
+  // Never adopt a newer version under an unsaved draft; let 409 conflict protection guard concurrent edits.
   const worker = useRef(currentWorker).current
-  const liveVersion = currentWorker?.version ?? worker?.version
   const [draft, setDraft] = useState<WorkerDraft>(() => initialWorkerDraft(worker))
   const [intentId, setIntentId] = useState(() => crypto.randomUUID())
   const [confirmArchive, setConfirmArchive] = useState(false)
@@ -263,7 +261,7 @@ function CustomWorkerEditor({
 
   const save = useMutation({
     mutationFn: (routing: FactoryWorkerCreateInput['routing']) =>
-      saveCustomWorker(workspaceId, worker, liveVersion, draft, routing, intentId),
+      saveCustomWorker(workspaceId, worker, draft, routing, intentId),
     onSuccess: () => Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey }))),
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409) {
@@ -274,7 +272,7 @@ function CustomWorkerEditor({
 
   const archive = useAction(
     () => 'worker:archive:' + (worker?.id ?? ''),
-    (_, key) => api.archiveFactoryWorker(workspaceId, worker!.id, key, liveVersion),
+    (_, key) => api.archiveFactoryWorker(workspaceId, worker!.id, key, worker?.version),
     invalidateKeys,
   )
 

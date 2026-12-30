@@ -353,20 +353,12 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
   return (
     <div className="flex flex-col min-h-0 flex-1">
       <BotHeader name={name} />
-      {empty ? (
-        <div className="flex flex-col min-h-0 flex-1 overflow-auto">
-          {awayCard}
-          {notices}
-          {composer}
-        </div>
-      ) : (
-        <>
-          {awayCard}
-          {renderBotMessageLog(t, queries, bot.name, chat, visible, pending, working, open)}
-          {notices}
-          {composer}
-        </>
-      )}
+      <div className="flex flex-col min-h-0 flex-1 overflow-auto">
+        {awayCard}
+        {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, pending, working, open)}
+        {notices}
+        {composer}
+      </div>
     </div>
   )
 }

@@ -109,8 +109,12 @@ function affectsChat(chat: Chat | undefined, events: readonly WorkspaceLiveEvent
 function affectsSettings(key: string, workspace: string, events: readonly WorkspaceLiveEvent[]) {
   return events.some(
     (e) =>
-      e.kind === 'device_list' ||
-      e.kind === 'workspace_settings' ||
+      (e.kind === 'device_list' &&
+        (MODEL_QUERY_KEYS.includes(key) ||
+          key === 'devices' ||
+          key === 'factoryWorkers' ||
+          key === 'agentProfiles')) ||
+      (e.kind === 'workspace_settings' && (!e.id || e.id === workspace)) ||
       (e.kind === 'model_settings' && e.id === workspace && MODEL_QUERY_KEYS.includes(key)) ||
       (e.kind === 'integration_settings' && e.id === workspace && (key === 'mcp' || key === 'skills')) ||
       (key === 'billing' && e.kind === 'hosted_billing' && (!e.id || e.id === workspace)),

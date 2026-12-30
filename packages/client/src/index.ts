@@ -24,6 +24,7 @@ export {
   openDesktopIntegration,
   browserLogin,
   browserSignIn,
+  markSamlLogoutPending,
   type DesktopMenuCommand,
   type Provider,
 } from './desktop'

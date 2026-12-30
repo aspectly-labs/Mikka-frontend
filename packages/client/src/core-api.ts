@@ -2,6 +2,7 @@ import * as z from 'zod/mini'
 import {
   authenticateDesktop,
   consumeOAuthPending,
+  consumeSamlLogoutPending,
   cookieSessionChanged,
   desktop,
   desktopLoginTarget,
@@ -88,7 +89,12 @@ export const coreApi = {
   // Workspace RPC can be routed to a different, selected self-hosted account.
   handoffSession: (signal?: AbortSignal) =>
     rest(browserSession, 'auth/get-session?disableCookieCache=true', { signal }).then((s) => {
-      if (s) consumeOAuthPending(true)
+      if (s) {
+        consumeOAuthPending(true)
+        consumeSamlLogoutPending(false)
+      } else {
+        consumeSamlLogoutPending(true)
+      }
       return s
     }),
   async signInConfig(signal: AbortSignal) {
@@ -298,10 +304,12 @@ export const coreApi = {
       if (user && account.currentAccountId !== user)
         throw new ApiError(409, host ? 'desktop_session_changed' : 'web_connection_session_changed')
       consumeOAuthPending(!host && !selection.userId)
+      consumeSamlLogoutPending(false)
       return account
     } catch (error) {
       if (ApiError.isSessionExpired(error)) {
         consumeOAuthPending(false)
+        consumeSamlLogoutPending(!host && !selection.userId)
         return null
       }
       throw error
@@ -355,7 +363,6 @@ export const coreApi = {
     const apiBase = normBase || '/mikka'
     const target = descriptor?.target
     if (target?.protocol === 'saml') {
-      cookieSessionChanged(undefined)
       return { action: apiBase + '/api/auth/sso/saml2/logout/' + target.providerId }
     }
     let destination: URL | null = null

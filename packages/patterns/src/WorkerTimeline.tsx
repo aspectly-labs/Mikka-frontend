@@ -247,11 +247,13 @@ export function ThreadStatusStrip({
     ? t('Stopping…', { ns: 'threads' })
     : queued
       ? t('Queued')
-      : stageLabel && duration
-        ? t('{{stage}} in progress · {{duration}} elapsed', { stage: stageLabel, duration })
-        : stageLabel
-          ? t('{{stage}} in progress', { stage: stageLabel })
-          : t('Working…', { ns: 'threads' })
+      : stageLabel
+        ? t('{{stage}} in progress', { stage: stageLabel })
+        : t('Working…', { ns: 'threads' })
+  const visibleLabel =
+    !stopping && !queued && stageLabel && duration
+      ? t('{{stage}} in progress · {{duration}} elapsed', { stage: stageLabel, duration })
+      : statusLabel
   const workerName = activeStep ? workerDisplayName(activeStep) : null
 
   return (
@@ -259,13 +261,18 @@ export function ThreadStatusStrip({
       data-slot="thread-status-strip"
       className="mb-2 flex items-center justify-between gap-2 rounded-xl border bg-card px-3 py-1.5 text-xs shadow-sm"
     >
-      <div role="status" className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+      <div className="flex min-w-0 items-center gap-2 font-medium text-foreground">
         {stopping || queued ? (
           <Clock aria-hidden="true" />
         ) : (
           <WorkerMark role={activeStep?.role ?? effectiveStage} working={!!activeStep} />
         )}
-        <span className="truncate tabular-nums">{statusLabel}</span>
+        <span role="status" className="sr-only">
+          {statusLabel}
+        </span>
+        <span aria-hidden="true" className="truncate tabular-nums">
+          {visibleLabel}
+        </span>
       </div>
       {!queued && activeStep && workerName && (
         <Button

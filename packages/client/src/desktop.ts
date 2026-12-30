@@ -176,6 +176,7 @@ export function cookieSessionChanged<T>(result: T) {
 }
 
 const OAUTH_PENDING_KEY = 'mikka:oauth-pending'
+const SAML_LOGOUT_PENDING_KEY = 'mikka:saml-logout-pending'
 export function markOAuthPending() {
   try {
     globalThis.sessionStorage?.setItem(OAUTH_PENDING_KEY, '1')
@@ -187,6 +188,22 @@ export function consumeOAuthPending(notify: boolean) {
   try {
     if (!globalThis.sessionStorage?.getItem(OAUTH_PENDING_KEY)) return
     globalThis.sessionStorage.removeItem(OAUTH_PENDING_KEY)
+    if (notify) cookieSessionChanged(undefined)
+  } catch {
+    // boundary-fallback: browser sessionStorage may throw when storage is restricted
+  }
+}
+export function markSamlLogoutPending() {
+  try {
+    globalThis.sessionStorage?.setItem(SAML_LOGOUT_PENDING_KEY, '1')
+  } catch {
+    // boundary-fallback: browser sessionStorage may throw when storage is restricted
+  }
+}
+export function consumeSamlLogoutPending(notify: boolean) {
+  try {
+    if (!globalThis.sessionStorage?.getItem(SAML_LOGOUT_PENDING_KEY)) return
+    globalThis.sessionStorage.removeItem(SAML_LOGOUT_PENDING_KEY)
     if (notify) cookieSessionChanged(undefined)
   } catch {
     // boundary-fallback: browser sessionStorage may throw when storage is restricted

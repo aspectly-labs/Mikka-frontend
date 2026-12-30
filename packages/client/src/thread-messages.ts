@@ -14,7 +14,8 @@ export type ToolCall = {
   output?: unknown
   error?: string
 }
-export type MessagePart = TextUIPart | ReasoningUIPart | DataUIPart<{ tools: ToolCall[] }>
+export type ReasoningPart = ReasoningUIPart & { id?: string }
+export type MessagePart = TextUIPart | ReasoningPart | DataUIPart<{ tools: ToolCall[] }>
 type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
@@ -68,14 +69,9 @@ function extractToolSummary(input: unknown): string | undefined {
 function boundPayload(value: unknown, limit = PAYLOAD_MAX): unknown {
   if (value === undefined || value === null) return undefined
   if (typeof value === 'string') return value.length > limit ? value.slice(0, limit) + '…' : value
-  try {
-    const serialized = JSON.stringify(value)
-    if (serialized === undefined) return undefined
-    return serialized.length <= limit ? value : serialized.slice(0, limit) + '…'
-  } catch {
-    // boundary-fallback: arbitrary tool payloads may contain circular references or BigInt values
-    return String(value).slice(0, limit)
-  }
+  const serialized = JSON.stringify(value)
+  if (serialized === undefined) return undefined
+  return serialized.length <= limit ? value : serialized.slice(0, limit) + '…'
 }
 
 function nonZeroExitCode(output: unknown) {
@@ -166,16 +162,37 @@ function foremanMessages(view: Detail) {
 
 type FoldState = {
   blocks: Map<Item, Map<string | undefined, TextUIPart>>
-  textByKey: Map<string, TextUIPart>
-  reasoningByKey: Map<string, ReasoningUIPart>
+  reasoningBlocks: Map<Item, Map<string | undefined, ReasoningPart>>
+  textByKey: Map<string, TextUIPart[]>
+  reasoningByKey: Map<string, ReasoningPart[]>
 }
 
 function createFoldState(): FoldState {
-  return { blocks: new Map(), textByKey: new Map(), reasoningByKey: new Map() }
+  return {
+    blocks: new Map(),
+    reasoningBlocks: new Map(),
+    textByKey: new Map(),
+    reasoningByKey: new Map(),
+  }
 }
 
 function scopeKey(copied: boolean | undefined, id: string | undefined) {
   return id ? (copied ? 'copy:' : '') + id : undefined
+}
+
+function trackKeyedPart<T extends { state?: 'streaming' | 'done' }>(
+  index: Map<string, T[]>,
+  key: string | undefined,
+  part: T,
+) {
+  if (!key) return
+  const list = index.get(key)
+  if (list) {
+    for (const prior of list) prior.state = 'done'
+    list.push(part)
+  } else {
+    index.set(key, [part])
+  }
 }
 
 function appendTextBlock(state: FoldState, row: Item, event: Detail['chunks'][number], liveRun?: string) {
@@ -187,8 +204,7 @@ function appendTextBlock(state: FoldState, row: Item, event: Detail['chunks'][nu
   if (!part) {
     part = { type: 'text', text: '' }
     parts.set(partId, part)
-    const key = scopeKey(event.copied, partId)
-    if (key) state.textByKey.set(key, part)
+    trackKeyedPart(state.textByKey, scopeKey(event.copied, partId), part)
     ;(row.parts ??= []).push(part)
   }
   const streaming =
@@ -207,11 +223,14 @@ function appendReasoningBlock(
   liveRun?: string,
 ) {
   const { type, id, text, delta } = event.chunk
-  const key = scopeKey(event.copied, id ?? '#reasoning-' + (row.parts?.length ?? 0))!
-  let part = state.reasoningByKey.get(key)
+  const parts = state.reasoningBlocks.get(row) ?? new Map<string | undefined, ReasoningPart>()
+  state.reasoningBlocks.set(row, parts)
+  const partId = type === 'reasoning' && !id ? '#' + parts.size : id
+  let part = parts.get(partId)
   if (!part) {
-    part = { type: 'reasoning', text: '' }
-    state.reasoningByKey.set(key, part)
+    part = { type: 'reasoning', text: '', ...(id ? { id } : {}) }
+    parts.set(partId, part)
+    trackKeyedPart(state.reasoningByKey, scopeKey(event.copied, partId), part)
     ;(row.parts ??= []).push(part)
   }
   const streaming =
@@ -251,11 +270,9 @@ function applyEndMarker(state: FoldState, event: Detail['chunks'][number]) {
   const key = scopeKey(event.copied, event.chunk.id)
   if (!key) return
   if (event.chunk.type === 'text-end') {
-    const part = state.textByKey.get(key)
-    if (part) part.state = 'done'
+    for (const part of state.textByKey.get(key) ?? []) part.state = 'done'
   } else if (event.chunk.type === 'reasoning-end') {
-    const part = state.reasoningByKey.get(key)
-    if (part) part.state = 'done'
+    for (const part of state.reasoningByKey.get(key) ?? []) part.state = 'done'
   }
 }
 

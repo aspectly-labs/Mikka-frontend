@@ -222,34 +222,36 @@ function SplitHunk({ hunk, review }: HunkProps) {
         </div>
       )}
       {rows.length > 0 && (
-        <div className="grid grid-cols-2 gap-1 border-b bg-sidebar text-xs text-muted-foreground">
-          <span className="px-2 py-1 font-medium">{t('Before')}</span>
-          <span className="px-2 py-1 font-medium">{t('After')}</span>
-        </div>
-      )}
-      {rows.length > 0 && (
         <div
           tabIndex={0}
           role="region"
           aria-label={t('Diff hunk', { ns: 'inspector' })}
-          className="flex flex-col overflow-x-auto py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          {rows.map((row, index) => {
-            const before = row.left?.kind === 'remove' && row.left.oldLine
-            const after = row.right?.newLine
-            const left = before ? review?.(before, 'old', String(before)) : null
-            const right = after ? review?.(after, 'new', String(after)) : null
-            return (
-              <Fragment key={(row.left?.oldLine ?? '') + ':' + (after ?? '') + ':' + index}>
-                <div data-diff-split-row="true" className="grid min-w-full w-max grid-cols-2 gap-1">
-                  <SplitCell line={row.left} side="before" action={left?.trigger} />
-                  <SplitCell line={row.right} side="after" action={right?.trigger} />
-                </div>
-                {left?.inline}
-                {right?.inline}
-              </Fragment>
-            )
-          })}
+          <div className="flex min-w-full w-max flex-col">
+            <div className="grid grid-cols-2 gap-1 border-b bg-sidebar text-xs text-muted-foreground">
+              <span className="px-2 py-1 font-medium">{t('Before')}</span>
+              <span className="px-2 py-1 font-medium">{t('After')}</span>
+            </div>
+            <div className="flex flex-col py-0.5">
+              {rows.map((row, index) => {
+                const before = row.left?.kind === 'remove' && row.left.oldLine
+                const after = row.right?.newLine
+                const left = before ? review?.(before, 'old', String(before)) : null
+                const right = after ? review?.(after, 'new', String(after)) : null
+                return (
+                  <Fragment key={(row.left?.oldLine ?? '') + ':' + (after ?? '') + ':' + index}>
+                    <div data-diff-split-row="true" className="grid grid-cols-2 gap-1">
+                      <SplitCell line={row.left} side="before" action={left?.trigger} />
+                      <SplitCell line={row.right} side="after" action={right?.trigger} />
+                    </div>
+                    {left?.inline}
+                    {right?.inline}
+                  </Fragment>
+                )
+              })}
+            </div>
+          </div>
         </div>
       )}
       {Boolean(hunk.unchangedAfter && hunk.unchangedAfter > 0) && (

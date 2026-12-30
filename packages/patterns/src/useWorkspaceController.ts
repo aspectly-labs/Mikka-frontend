@@ -5,7 +5,14 @@ import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import { api, serverLink, type Account, type Bot, type Connection } from '@mikka/client'
+import {
+  api,
+  markSamlLogoutPending,
+  serverLink,
+  type Account,
+  type Bot,
+  type Connection,
+} from '@mikka/client'
 import type { Draft } from './Composer'
 import {
   linkedResource,
@@ -194,6 +201,7 @@ export function useWorkspaceSession(
       if (step?.action) {
         const form = logoutForm?.current
         if (form) {
+          markSamlLogoutPending()
           form.action = step.action
           form.submit()
         }

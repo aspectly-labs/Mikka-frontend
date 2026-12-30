@@ -393,7 +393,7 @@ export function StageWorkerSettings({
 }) {
   const { t } = useTranslation('factory')
   const client = useQueryClient()
-  const initialRouting = useRef(worker.routing).current
+  const initial = useRef(worker).current
   const [route, setRoute] = useState<RoutingDraft>()
   const [intent, setIntent] = useState(() => crypto.randomUUID())
   const invalidateKeys = [
@@ -403,7 +403,7 @@ export function StageWorkerSettings({
   ] as const
   const save = useMutation({
     mutationFn: (routing: Assignment) =>
-      api.updateFactoryWorker(workspaceId, worker.id, { version: worker.version ?? 1, routing }, intent),
+      api.updateFactoryWorker(workspaceId, initial.id, { version: initial.version ?? 1, routing }, intent),
     onSuccess: () => Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey }))),
     onError: (err) => {
       if (err instanceof ApiError && err.status === 409) {
@@ -414,7 +414,7 @@ export function StageWorkerSettings({
   const { fields, assignment } = useWorkerRouting(
     scope,
     workspaceId,
-    route ?? editableRoute(initialRouting),
+    route ?? editableRoute(initial.routing),
     save.error,
     (next) => {
       setRoute(next)
