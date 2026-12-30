@@ -743,14 +743,14 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
 
   // Selecting Triage shows Direct answer strictly on Triage -> Handoff, clear of Work container border
   await flow.locator('[data-stage-id="triage"] button').click()
+  const directAnswerPill = flow.locator('.react-flow__edge-textwrapper', { hasText: 'Direct answer' })
+  await expect(directAnswerPill).toBeVisible()
   const triageEdgeLabels = await flow
     .locator('.react-flow__edge-text')
     .evaluateAll((els) => els.map((el) => (el.textContent ?? '').trim()))
   expect(triageEdgeLabels).toContain('Direct answer')
   expect(triageEdgeLabels).toContain('Skip plan')
-  const directAnswerPillBox = await flow
-    .locator('.react-flow__edge-textwrapper', { hasText: 'Direct answer' })
-    .boundingBox()
+  const directAnswerPillBox = await directAnswerPill.boundingBox()
   expect(directAnswerPillBox).not.toBeNull()
   expect(directAnswerPillBox!.x).toBeGreaterThanOrEqual(scopeBox!.x + scopeBox!.width)
 
@@ -1078,7 +1078,7 @@ test('First sign-in guides each worker independently, resumes setup and leaves E
   ])
   await page.reload()
   await page.getByRole('button', { name: 'View Triager' }).click()
-  await expect(detail).toContainText('Eve answers')
+  await expect(detail).toContainText('Mikka answers')
   await expect(detail.getByRole('combobox')).toHaveCount(0)
   await expect(save).toHaveCount(0)
   await page.getByRole('button', { name: 'Configure Implementer' }).click()

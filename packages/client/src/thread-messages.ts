@@ -1,15 +1,20 @@
-import type { DataUIPart, TextUIPart } from 'ai'
+import type { DataUIPart, ReasoningUIPart, TextUIPart } from 'ai'
 import type { Message } from './contracts'
 import type { Detail, ReportedDelivery } from './thread'
 
-type Call = {
+export type ToolCall = {
   id: string
   name: string
+  summary?: string
   status: 'recorded' | 'running' | 'completed' | 'error'
   startedAt: string
   completedAt?: string
+  durationMs?: number
+  args?: unknown
+  output?: unknown
+  error?: string
 }
-export type MessagePart = TextUIPart | DataUIPart<{ tools: Call[] }>
+export type MessagePart = TextUIPart | ReasoningUIPart | DataUIPart<{ tools: ToolCall[] }>
 type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
@@ -18,12 +23,77 @@ type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   childThreadId?: string
 }
 
-// Only the host-scoped call id joins inputs to results. Never carry raw tool
-// arguments, output or hidden reasoning into a message or its detail pane.
-function collectCall(calls: Map<string, Call>, event: Detail['chunks'][number], liveRun?: string) {
-  const { type, toolName, toolCallId, preliminary } = event.chunk
-  const failed = type === 'tool-output-error' || type === 'tool-input-error' || type === 'tool-output-denied'
+const SUMMARY_KEYS = [
+  'command',
+  'cmd',
+  'file_path',
+  'path',
+  'notebook_path',
+  'file',
+  'pattern',
+  'url',
+  'query',
+  'title',
+  'description',
+] as const
+const SUMMARY_MAX = 160
+const PAYLOAD_MAX = 4096
+const ERROR_MAX = 2048
+
+function clipText(value: string, limit: number) {
+  const clean = value.replace(/\s+/g, ' ').trim()
+  if (!clean) return undefined
+  return clean.length > limit ? clean.slice(0, limit - 1) + '…' : clean
+}
+
+function extractToolSummary(input: unknown): string | undefined {
+  if (typeof input === 'string') return clipText(input, SUMMARY_MAX)
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined
+  const record = input as Record<string, unknown>
+  for (const key of SUMMARY_KEYS) {
+    const candidate = record[key]
+    if (typeof candidate === 'string') {
+      const clipped = clipText(candidate, SUMMARY_MAX)
+      if (clipped) return clipped
+    }
+  }
+  if (Array.isArray(record.files)) {
+    const files = record.files.filter((entry): entry is string => typeof entry === 'string' && !!entry.trim())
+    if (files.length)
+      return clipText(files.length > 1 ? `${files[0]} (+${files.length - 1})` : files[0], SUMMARY_MAX)
+  }
+  return undefined
+}
+
+function boundPayload(value: unknown, limit = PAYLOAD_MAX): unknown {
+  if (value === undefined || value === null) return undefined
+  if (typeof value === 'string') return value.length > limit ? value.slice(0, limit) + '…' : value
+  try {
+    const serialized = JSON.stringify(value)
+    if (serialized === undefined) return undefined
+    return serialized.length <= limit ? value : serialized.slice(0, limit) + '…'
+  } catch {
+    // boundary-fallback: arbitrary tool payloads may contain circular references or BigInt values
+    return String(value).slice(0, limit)
+  }
+}
+
+function nonZeroExitCode(output: unknown) {
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return false
+  const code = (output as Record<string, unknown>).exitCode
+  return typeof code === 'number' && Number.isFinite(code) && code !== 0
+}
+
+// The backend already masks sensitive fields before emitting chunk history.
+// Bound serialized payloads and keep the host-scoped call id as the join key.
+function collectCall(calls: Map<string, ToolCall>, event: Detail['chunks'][number], liveRun?: string) {
+  const { type, toolName, toolCallId, preliminary, input, output, errorText, toolDurationMs } = event.chunk
   const complete = type === 'tool-output-available' && !preliminary
+  const failed =
+    type === 'tool-output-error' ||
+    type === 'tool-input-error' ||
+    type === 'tool-output-denied' ||
+    (complete && nonZeroExitCode(output))
   const existing = toolCallId ? calls.get(toolCallId) : undefined
   let call = existing
   if (
@@ -36,7 +106,21 @@ function collectCall(calls: Map<string, Call>, event: Detail['chunks'][number], 
     call = { id, name: toolName.trim(), startedAt: event.at, status: live ? 'running' : 'recorded' }
     calls.set(id, call)
   }
-  if (call && (failed || complete) && !call.completedAt) {
+  if (!call) return undefined
+  if (input !== undefined) {
+    const bounded = boundPayload(input)
+    if (bounded !== undefined) call.args = bounded
+    call.summary ??= extractToolSummary(input)
+  }
+  if (output !== undefined) {
+    const bounded = boundPayload(output)
+    if (bounded !== undefined) call.output = bounded
+  }
+  if (errorText) call.error = boundPayload(errorText, ERROR_MAX) as string
+  if (typeof toolDurationMs === 'number' && Number.isFinite(toolDurationMs) && toolDurationMs >= 0) {
+    call.durationMs = toolDurationMs
+  }
+  if ((failed || complete) && !call.completedAt) {
     call.status = failed ? 'error' : 'completed'
     call.completedAt = event.at
   }
@@ -80,22 +164,32 @@ function foremanMessages(view: Detail) {
   return turns
 }
 
-function appendTextBlock(
-  blocks: Map<Item, Map<string | undefined, TextUIPart>>,
-  row: Item,
-  event: Detail['chunks'][number],
-  liveRun?: string,
-) {
+type FoldState = {
+  blocks: Map<Item, Map<string | undefined, TextUIPart>>
+  textByKey: Map<string, TextUIPart>
+  reasoningByKey: Map<string, ReasoningUIPart>
+}
+
+function createFoldState(): FoldState {
+  return { blocks: new Map(), textByKey: new Map(), reasoningByKey: new Map() }
+}
+
+function scopeKey(copied: boolean | undefined, id: string | undefined) {
+  return id ? (copied ? 'copy:' : '') + id : undefined
+}
+
+function appendTextBlock(state: FoldState, row: Item, event: Detail['chunks'][number], liveRun?: string) {
   const { type, id, text, delta } = event.chunk
-  const parts = blocks.get(row) ?? new Map<string | undefined, TextUIPart>()
-  blocks.set(row, parts)
+  const parts = state.blocks.get(row) ?? new Map<string | undefined, TextUIPart>()
+  state.blocks.set(row, parts)
   const partId = type === 'text' && !id ? '#' + parts.size : id
   let part = parts.get(partId)
   if (!part) {
     part = { type: 'text', text: '' }
     parts.set(partId, part)
-    const ordered = (row.parts ??= [])
-    ordered.push(part)
+    const key = scopeKey(event.copied, partId)
+    if (key) state.textByKey.set(key, part)
+    ;(row.parts ??= []).push(part)
   }
   const streaming =
     (type === 'text-delta' || type === 'data-plan-delta') &&
@@ -104,6 +198,77 @@ function appendTextBlock(
     id?.startsWith(liveRun + ':')
   part.text = type === 'text' && id && text ? text : part.text + (delta ?? text ?? '')
   part.state = streaming ? 'streaming' : 'done'
+}
+
+function appendReasoningBlock(
+  state: FoldState,
+  row: Item,
+  event: Detail['chunks'][number],
+  liveRun?: string,
+) {
+  const { type, id, text, delta } = event.chunk
+  const key = scopeKey(event.copied, id ?? '#reasoning-' + (row.parts?.length ?? 0))!
+  let part = state.reasoningByKey.get(key)
+  if (!part) {
+    part = { type: 'reasoning', text: '' }
+    state.reasoningByKey.set(key, part)
+    ;(row.parts ??= []).push(part)
+  }
+  const streaming =
+    (type === 'reasoning-start' || type === 'reasoning-delta') &&
+    !event.copied &&
+    liveRun &&
+    id?.startsWith(liveRun + ':')
+  part.text = type === 'reasoning' && id && text ? text : part.text + (delta ?? text ?? '')
+  part.state = streaming ? 'streaming' : 'done'
+}
+
+function appendToolCall(row: Item, call: ToolCall) {
+  row.tools.push(call.name)
+  // Only adjacent calls share a disclosure. Their results update existing cards without moving them.
+  const parts = (row.parts ??= [])
+  const group = parts.at(-1)
+  if (group?.type === 'data-tools') group.data.push(call)
+  else parts.push({ type: 'data-tools', data: [call] })
+}
+
+function extractChunkContent(event: Detail['chunks'][number], finalized: ReadonlySet<string>) {
+  const { type, delta, text, id } = event.chunk
+  const draft = type === 'data-plan-delta' && !event.copied && Boolean(id && !finalized.has(id))
+  const content = type === 'text-delta' || draft ? delta : type === 'text' ? text : undefined
+  const reasoning =
+    type === 'reasoning-delta'
+      ? delta
+      : type === 'reasoning'
+        ? text
+        : type === 'reasoning-start'
+          ? ''
+          : undefined
+  return { content, reasoning }
+}
+
+function applyEndMarker(state: FoldState, event: Detail['chunks'][number]) {
+  const key = scopeKey(event.copied, event.chunk.id)
+  if (!key) return
+  if (event.chunk.type === 'text-end') {
+    const part = state.textByKey.get(key)
+    if (part) part.state = 'done'
+  } else if (event.chunk.type === 'reasoning-end') {
+    const part = state.reasoningByKey.get(key)
+    if (part) part.state = 'done'
+  }
+}
+
+function finalizeRowParts(row: Item, textParts?: Map<string | undefined, TextUIPart>) {
+  if (row.parts) {
+    row.parts = row.parts.filter((part) => (part.type === 'data-tools' ? true : Boolean(part.text.trim())))
+  }
+  if (textParts) {
+    row.text = [...textParts.values()]
+      .map((part) => part.text)
+      .filter((value) => value.trim())
+      .join('\n\n')
+  }
 }
 
 // A proposed plan can differ from the finished item. Resolve after
@@ -137,53 +302,34 @@ export function projectRunParts(
     )
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   const finalized = collectFinalizedIds(scoped)
-  const calls = new Map<string, Call>()
-  const blocks = new Map<Item, Map<string | undefined, TextUIPart>>()
+  const calls = new Map<string, ToolCall>()
+  const state = createFoldState()
   const row: Item = { id: runId, from: 'coordinator', text: '', tools: [] }
   for (const event of scoped) {
-    const { type, delta, text } = event.chunk
-    const call = type.startsWith('tool-') ? collectCall(calls, event, liveRun) : undefined
-    const draft = type === 'data-plan-delta' && Boolean(event.chunk.id && !finalized.has(event.chunk.id))
-    const content = type === 'text-delta' || draft ? delta : type === 'text' ? text : undefined
-    if (type === 'text-end') {
-      const part = blocks.get(row)?.get(event.chunk.id)
-      if (part) part.state = 'done'
-    }
-    if (call) {
-      row.tools.push(call.name)
-      const parts = (row.parts ??= [])
-      const group = parts.at(-1)
-      if (group?.type === 'data-tools') group.data.push(call)
-      else parts.push({ type: 'data-tools', data: [call] })
-    }
-    if (content) appendTextBlock(blocks, row, event, liveRun)
+    const call = event.chunk.type.startsWith('tool-') ? collectCall(calls, event, liveRun) : undefined
+    const { content, reasoning } = extractChunkContent(event, finalized)
+    applyEndMarker(state, event)
+    if (call) appendToolCall(row, call)
+    if (reasoning !== undefined) appendReasoningBlock(state, row, event, liveRun)
+    if (content) appendTextBlock(state, row, event, liveRun)
   }
-  const parts = (row.parts ?? []).filter((part) => part.type !== 'text' || part.text.trim())
-  const textParts = blocks.get(row)
-  const text = textParts
-    ? [...textParts.values()]
-        .map((part) => part.text)
-        .filter((value) => value.trim())
-        .join('\n\n')
-    : ''
-  return { parts, text, tools: row.tools }
+  finalizeRowParts(row, state.blocks.get(row))
+  return { parts: row.parts ?? [], text: row.text, tools: row.tools }
 }
 
 export function threadMessages(view: Detail) {
   const models = new Map(view.thread.attempts?.map((attempt) => [attempt.runId, attempt.modelLabel]))
   // A fork keeps the original content under the child run's namespace.
   // Its calls, text streams and model attribution must stay separate.
-  const calls = new Map<string, Call>()
-  const copies = new Map<string, Call>()
+  const calls = new Map<string, ToolCall>()
+  const copies = new Map<string, ToolCall>()
   let copied: boolean | undefined
   const liveRun =
     !view.thread.stopping && view.thread.status === 'running'
       ? (view.thread.latestRunId ?? undefined)
       : undefined
   const rows: Item[] = []
-  // IDs are scoped by the host to a run. A new part starts its own Markdown
-  // document. Leading whitespace may be intentional code within the same part.
-  const blocks = new Map<Item, Map<string | undefined, TextUIPart>>()
+  const state = createFoldState()
   if (view.thread.prompt)
     rows.push({ id: view.thread.threadId, from: 'person', text: view.thread.prompt, tools: [] })
   const turns = foremanMessages(view)
@@ -205,21 +351,14 @@ export function threadMessages(view: Detail) {
       })
       continue
     }
-    const { type, delta, text } = event.chunk
-    const call = type.startsWith('tool-')
+    const call = event.chunk.type.startsWith('tool-')
       ? event.copied
         ? collectCall(copies, event)
         : collectCall(calls, event, liveRun)
       : undefined
-    const draft =
-      type === 'data-plan-delta' && !event.copied && Boolean(event.chunk.id && !finalized.has(event.chunk.id))
-    const content = type === 'text-delta' || draft ? delta : type === 'text' ? text : undefined
-    if (type === 'text-end') {
-      const last = rows.at(-1)
-      const part = last && blocks.get(last)?.get(event.chunk.id)
-      if (part) part.state = 'done'
-    }
-    if (call || content || event.delivery || event.documents?.length) {
+    const { content, reasoning } = extractChunkContent(event, finalized)
+    applyEndMarker(state, event)
+    if (call || content || reasoning !== undefined || event.delivery || event.documents?.length) {
       // A CLI can announce text, run tools and then submit a result. They
       // share a reply until a person, another run or a final receipt intervenes.
       let last = rows.at(-1)
@@ -244,32 +383,20 @@ export function threadMessages(view: Detail) {
         }
         rows.push(last)
       }
-      if (call) {
-        last.tools.push(call.name)
-        // Only adjacent calls share a disclosure. Their results update the
-        // existing cards without moving them across the assistant's prose.
-        const parts = (last.parts ??= [])
-        const group = parts.at(-1)
-        if (group?.type === 'data-tools') group.data.push(call)
-        else parts.push({ type: 'data-tools', data: [call] })
-      }
-      if (content) appendTextBlock(blocks, last, event, liveRun)
+      if (call) appendToolCall(last, call)
+      if (reasoning !== undefined) appendReasoningBlock(state, last, event, liveRun)
+      if (content) appendTextBlock(state, last, event, liveRun)
       if (event.delivery) last.delivery = event.delivery
       if (event.documents?.length) last.documents = event.documents
     }
   }
-  for (const [row, parts] of blocks) {
-    row.parts = row.parts?.filter((part) => part.type !== 'text' || part.text.trim())
-    row.text = [...parts.values()]
-      .map((part) => part.text)
-      .filter((text) => text.trim())
-      .join('\n\n')
-  }
+  for (const row of rows) finalizeRowParts(row, state.blocks.get(row))
   return rows.filter(
     (row) =>
       row.from !== 'coordinator' ||
       row.text.trim() ||
       row.tools.length ||
+      row.parts?.length ||
       row.delivery ||
       row.documents ||
       row.childThreadId,

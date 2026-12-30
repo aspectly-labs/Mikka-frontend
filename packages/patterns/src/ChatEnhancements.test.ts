@@ -97,9 +97,8 @@ import {
   type DecisionPrompt,
 } from './DecisionCard'
 import { MessageActions } from './MessageActions'
-import { MessageRenderer } from './MessageRenderer'
+import { MessageRenderer, ReasoningBlock } from './MessageRenderer'
 import { AgentBrandMark, harnessBrand, modelBrand } from './ProviderMark'
-import { formatThinkingDuration, ThinkingLoader, ThinkingState } from './ThinkingLoader'
 import {
   computeGroupDurationMs,
   computeToolDurationMs,
@@ -378,121 +377,54 @@ describe('ToolCallCard & ToolCallGroup', () => {
   })
 })
 
-describe('ThinkingLoader & ThinkingState', () => {
-  it('scopes role="status" to thinking-label, hides live elapsed from AT, and avoids historical wall-clock age', async () => {
-    expect(formatThinkingDuration(12000)).toBe('12s')
-    expect(formatThinkingDuration(75000)).toBe('1m 15s')
+describe('ReasoningBlock', () => {
+  it('returns null when reasoning text is empty or whitespace-only', () => {
+    expect(renderRoot(() => ReasoningBlock({ text: '' }))).toBeNull()
+    expect(renderRoot(() => ReasoningBlock({ text: '   \n\t  ', streaming: true }))).toBeNull()
+  })
 
-    const activeTree = renderRoot(() =>
-      ThinkingLoader({ phase: 'inspecting', done: false, durationMs: 4000 }),
+  it('opens with shimmer while streaming, auto-folds on completion, and localizes headings', async () => {
+    const streamingTree = renderRoot(() =>
+      ReasoningBlock({ text: 'Checking boundary schema.', streaming: true }),
     )
-    const pill = findAll(activeTree, (el) => el.props?.['data-slot'] === 'thinking-loader')[0]
-    const label = findAll(activeTree, (el) => el.props?.['data-slot'] === 'thinking-label')[0]
-    const elapsed = findAll(activeTree, (el) => el.props?.['data-slot'] === 'thinking-elapsed')[0]
-    expect(pill.props?.['data-state']).toBe('working')
-    expect(pill.props?.role).toBeUndefined()
-    expect(label.props?.role).toBe('status')
-    expect(label.props?.['aria-live']).toBe('polite')
-    expect(label.props?.['data-shimmer']).toBe('')
-    expect(elapsed.props?.['aria-hidden']).toBe('true')
-    expect(collectText(activeTree)).toContain('Inspecting files…')
-    expect(findAll(activeTree, (el) => el.props?.['data-slot'] === 'thinking-spinner')).toHaveLength(1)
+    const root = findAll(streamingTree, (el) => el.props?.['data-slot'] === 'reasoning-block')[0]
+    const heading = findAll(streamingTree, (el) => el.props?.['data-slot'] === 'reasoning-heading')[0]
+    const disc = findAll(streamingTree, (el) => el.type === 'mock-disclosure')[0]
+    expect(root.props?.['data-state']).toBe('streaming')
+    expect(heading.props?.['data-shimmer']).toBe('')
+    expect(heading.props?.['data-text']).toBe('Thinking…')
+    expect(disc.props?.__open).toBe(true)
+    expect(collectText(streamingTree)).toContain('Checking boundary schema.')
 
-    resetHooks()
-    const doneTree = renderRoot(() => ThinkingLoader({ done: true, durationMs: 12000 }))
-    const donePill = findAll(doneTree, (el) => el.props?.['data-slot'] === 'thinking-loader')[0]
-    const doneLabel = findAll(doneTree, (el) => el.props?.['data-slot'] === 'thinking-label')[0]
-    expect(donePill.props?.['data-state']).toBe('done')
-    expect(doneLabel.props?.['data-shimmer']).toBeUndefined()
-    expect(findAll(doneTree, (el) => el.props?.['data-slot'] === 'thinking-check')).toHaveLength(1)
-    expect(collectText(doneTree)).toContain('Worked for 12s')
-
-    resetHooks()
-    const historicalStart = Date.now() - 120 * 60 * 1000
-    const historicalLoader = renderRoot(() => ThinkingLoader({ done: true, startedAt: historicalStart }))
-    expect(collectText(historicalLoader)).toBe('Done')
-    expect(collectText(historicalLoader)).not.toContain('120m')
-
-    resetHooks()
-    const historicalState = renderRoot(() =>
-      ThinkingState({
-        working: false,
-        startedAt: historicalStart,
-        steps: [{ id: 's1', label: 'Checked' }],
-      }),
+    renderRoot(() => ReasoningBlock({ text: 'Checking boundary schema.', streaming: false }))
+    const foldedTree = renderRoot(() =>
+      ReasoningBlock({ text: 'Checking boundary schema.', streaming: false }),
     )
-    expect(collectText(historicalState)).toContain('Worked')
-    expect(collectText(historicalState)).not.toContain('120m')
+    const doneRoot = findAll(foldedTree, (el) => el.props?.['data-slot'] === 'reasoning-block')[0]
+    const doneHeading = findAll(foldedTree, (el) => el.props?.['data-slot'] === 'reasoning-heading')[0]
+    const doneDisc = findAll(foldedTree, (el) => el.type === 'mock-disclosure')[0]
+    expect(doneRoot.props?.['data-state']).toBe('done')
+    expect(doneHeading.props?.['data-shimmer']).toBeUndefined()
+    expect(doneDisc.props?.__open).toBe(false)
+    expect(collectText(foldedTree)).toContain('Finished thinking')
 
     await i18n.changeLanguage('zh-CN')
     resetHooks()
-    const zhTree = renderRoot(() => ThinkingLoader({ phase: 'checking', done: false }))
-    expect(collectText(zhTree)).toContain('正在执行检查…')
-  })
-
-  it('reveals reasoning steps in borderless ThinkingState and folds on completion', () => {
-    const steps = [
-      { id: 's1', kind: 'search' as const, label: 'Searched workspace symbols', detail: '14 matches' },
-      { id: 's2', kind: 'file' as const, label: 'Read MessageRenderer.tsx' },
-      { id: 's3', kind: 'check' as const, label: 'Verified safe links', status: 'done' as const },
-    ]
-    const openTree = renderRoot(() =>
-      ThinkingState({ working: true, phase: 'thinking', steps, reasoning: 'Checking XSS guard.' }),
-    )
-    expect(findAll(openTree, (el) => el.props?.['data-slot'] === 'thinking-step')).toHaveLength(3)
-    expect(collectText(openTree)).toContain('Checking XSS guard.')
-
-    renderRoot(() => ThinkingState({ working: false, durationMs: 12000, steps }))
-    const foldedTree = renderRoot(() => ThinkingState({ working: false, durationMs: 12000, steps }))
-    const disc = findAll(foldedTree, (el) => el.type === 'mock-disclosure')[0]
-    expect(disc.props?.__open).toBe(false)
-    expect(collectText(foldedTree)).toContain('Worked for 12s')
-  })
-
-  it('renders 3x3 pixel mark, safe source chips with +N more overflow toggle, and settled Finished thinking row', () => {
-    const unsafeHref = ['java', 'script:alert(1)'].join('')
-    const sources = [
-      { label: 'Docs', href: 'https://mikka.dev/docs' },
-      { label: 'Unsafe', href: unsafeHref },
-      { label: 'Reference', href: 'https://mikka.dev/reference' },
-      { label: 'Guide' },
-      { label: 'Changelog', href: 'https://mikka.dev/changelog' },
-      { label: 'Extra 1', href: 'https://mikka.dev/extra-1' },
-      { label: 'Extra 2', href: 'https://mikka.dev/extra-2' },
-    ]
-    const steps = [{ id: 'search-1', kind: 'search' as const, label: 'Searched docs', sources }]
-    const workingTree = renderRoot(() => ThinkingState({ working: true, steps }))
-    const mark = findAll(workingTree, (el) => el.props?.['data-slot'] === 'thinking-spinner')[0]
-    expect(findAll(mark, (el) => el.props?.className === 'thinking-pixel')).toHaveLength(9)
-    expect(findAll(workingTree, (el) => el.props?.['data-slot'] === 'thinking-source')).toHaveLength(5)
-    const unsafeChip = findAll(
-      workingTree,
-      (el) => el.props?.['data-slot'] === 'thinking-source' && collectText(el) === 'Unsafe',
-    )[0]
-    expect(unsafeChip.type).toBe('span')
-    expect(unsafeChip.props?.href).toBeUndefined()
-    const safeChip = findAll(
-      workingTree,
-      (el) => el.props?.['data-slot'] === 'thinking-source' && collectText(el) === 'Docs',
-    )[0]
-    expect(safeChip.type).toBe('a')
-    expect(safeChip.props?.rel).toBe('noopener noreferrer')
-
-    const moreBtn = findAll(
-      workingTree,
-      (el) => el.type === 'mock-button' && collectText(el) === '+2 more',
-    )[0]
-    callHandler(moreBtn, 'onClick')
-    const expandedTree = renderRoot(() => ThinkingState({ working: true, steps }))
-    expect(findAll(expandedTree, (el) => el.props?.['data-slot'] === 'thinking-source')).toHaveLength(7)
-
+    const zhStreaming = renderRoot(() => ReasoningBlock({ text: '正在检查差异。', streaming: true }))
+    expect(collectText(zhStreaming)).toContain('思考中…')
     resetHooks()
-    const doneExpanded = renderRoot(() =>
-      ThinkingState({ working: false, defaultOpen: true, durationMs: 74000, steps }),
-    )
-    expect(collectText(doneExpanded)).toContain('Worked for 1m 14s')
-    expect(findAll(doneExpanded, (el) => el.props?.['data-slot'] === 'thinking-done-step')).toHaveLength(1)
-    expect(collectText(doneExpanded)).toContain('Finished thinking')
+    const zhDone = renderRoot(() => ReasoningBlock({ text: '正在检查差异。', streaming: false }))
+    expect(collectText(zhDone)).toContain('思考完成')
+  })
+
+  it('preserves user toggle state when streaming completes', () => {
+    const initial = renderRoot(() => ReasoningBlock({ text: 'Step 1', streaming: true }))
+    const disc = findAll(initial, (el) => el.type === 'mock-disclosure')[0]
+    callHandler(disc, 'onOpenChange', true)
+    renderRoot(() => ReasoningBlock({ text: 'Step 1', streaming: false }))
+    const settled = renderRoot(() => ReasoningBlock({ text: 'Step 1', streaming: false }))
+    const settledDisc = findAll(settled, (el) => el.type === 'mock-disclosure')[0]
+    expect(settledDisc.props?.__open).toBe(true)
   })
 })
 
@@ -531,7 +463,7 @@ describe('MessageActions', () => {
     expect(collectText(findAll(tree2, (el) => el.props?.role === 'status')[0])).toBe('Copy failed')
   })
 
-  it('integrates ThinkingState, ToolCallGroup, and MessageActions inside MessageRenderer', () => {
+  it('integrates ReasoningBlock, ToolCallGroup, and MessageActions inside MessageRenderer', () => {
     const onRetry = vi.fn()
     const tree = renderRoot(() =>
       MessageRenderer({
@@ -542,8 +474,8 @@ describe('MessageActions', () => {
           text: 'All checks passed.',
           modelLabel: 'gpt-5',
           tools: [],
-          thinking: { active: false, durationMs: 9000, steps: [{ id: 's1', label: 'Checked diffs' }] },
           parts: [
+            { type: 'reasoning', text: 'Checked diffs.', state: 'done' },
             {
               type: 'data-tools',
               data: [{ id: 't1', name: 'pnpm_test', status: 'completed', startedAt: '2026-12-28T11:22:33Z' }],
@@ -556,7 +488,7 @@ describe('MessageActions', () => {
     const footer = findAll(tree, (el) => el.props?.['data-slot'] === 'message-footer')[0]
     expect(collectText(footer)).toContain('gpt-5')
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'message-turn')).toHaveLength(1)
-    expect(findAll(tree, (el) => el.props?.['data-slot'] === 'thinking-state')).toHaveLength(1)
+    expect(findAll(tree, (el) => el.props?.['data-slot'] === 'reasoning-block')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'tool-trace')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'message-actions')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'provider-mark')).toHaveLength(0)

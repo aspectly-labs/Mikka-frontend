@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Detail, type FactoryActivityData } from '@mikka/client'
+import { api, threadMessages, type Detail, type FactoryActivityData } from '@mikka/client'
 import { AgentLanesTrail, projectFactoryAgentsToLanes } from './AgentLanesTrail'
 import { History } from 'lucide-react'
 import { StagePill, useFactoryActivity, useThreadFactory } from './FactoryFlow'
@@ -205,7 +205,10 @@ export function InspectorOverviewTab({
     refetchOnMount: false,
   })
   const activityQuery = useFactoryActivity(scope, serverFlow)
-  const toolCount = history.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
+  const toolCount = useMemo(
+    () => threadMessages(history).reduce((sum, row) => sum + row.tools.length, 0),
+    [history],
+  )
 
   return (
     <div data-slot="inspector-overview" className="flex flex-col gap-4">

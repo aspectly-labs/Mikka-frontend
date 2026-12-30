@@ -66,14 +66,16 @@ export function TurnChanges({ scope, threadId, delivery, owned, layout }: Props)
     if (log && box.top >= log.top && box.top < log.bottom && box.bottom > log.bottom)
       el.scrollIntoView({ block: box.height > log.height ? 'start' : 'nearest' })
   }, [open, changes.isPending])
+  const patchPaths = patch ? new Set(patch.files.map((file) => file.path)) : null
   const files =
     open &&
     saved &&
     patch &&
+    patchPaths &&
     patch.files.length === fileCount &&
     patch.additions === delivery.additions &&
     patch.deletions === delivery.deletions &&
-    delivery.files.every((path, i) => patch.files[i]?.path === path)
+    delivery.files.every((path) => patchPaths.has(path))
       ? changedFilesToDiffFiles(patch.files)
       : null
   return (
@@ -98,7 +100,7 @@ export function TurnChanges({ scope, threadId, delivery, owned, layout }: Props)
               )}
               <span className="ml-auto flex shrink-0 gap-1.5 tabular-nums">
                 {!!delivery.additions && <span className="text-diff-add-fg">+{delivery.additions}</span>}
-                {!!delivery.deletions && <span className="text-diff-remove-fg">−{delivery.deletions}</span>}
+                {!!delivery.deletions && <span className="text-diff-remove-fg">-{delivery.deletions}</span>}
               </span>
             </>
           }

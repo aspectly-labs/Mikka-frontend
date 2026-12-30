@@ -126,8 +126,8 @@ export function useWorkspaceTabs(scope: string, workspace: string, drafts: Draft
       setGroups((prev) => ({ ...prev, [factory]: { order: tabs, closed } }))
   }, [ready, resource?.directoryId, factory, tabs, order, closed])
   useEffect(() => {
-    if (ready && !resource?.directoryId) writeStorage(scope + ':factory', factory)
-  }, [ready, resource?.directoryId, scope, factory])
+    if (ready && !resource?.directoryId && !target.transientFactory) writeStorage(scope + ':factory', factory)
+  }, [ready, resource?.directoryId, target.transientFactory, scope, factory])
   async function replace(remaining: string[], next: string) {
     const result = applyWorkspaceTabReplace(tabs, closed, remaining, next, rawActive, homeBotView)
     if (result.shouldNavigate) await locations.visit(result.next, true)
@@ -165,6 +165,7 @@ export function useWorkspaceSession(
   }: { close?: () => void; stayOnPage?: boolean; logoutForm?: RefObject<HTMLFormElement | null> } = {},
 ) {
   const navigate = useNavigate()
+  const router = useRouter()
   const intents = useIntentKey()
   const refresh = async () => {
     close?.()
@@ -182,7 +183,7 @@ export function useWorkspaceSession(
           target.accountId,
           intents.keyFor('switch:' + target.accountId + ':' + target.id),
         )
-      else return api.signOut(intents.keyFor('signOut'))
+      else return api.signOut(intents.keyFor('signOut'), router.basepath)
     },
     onSuccess: (step, target) => {
       // A sign-out can finish after the transport already switched profiles.

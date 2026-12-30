@@ -50,10 +50,12 @@ export function useWorkspaceTarget(
   const missing = view.startsWith('bot:')
     ? !resolved.activeFactoryBot
     : !threadId && bound === undefined && !!entry && entry !== 'home' && entry !== resolved.activeFactoryId
+  const transientFactory = Boolean(threadId && thread.isSuccess && !thread.data.thread.ownedByCurrentUser)
   return {
     ...resolved,
     factoryResolving: !ready || resolved.factoryResolving || resolvingDetail || missing,
     factoryMissing: ready && !resolvingDetail && missing,
+    transientFactory,
     issue,
     automation,
     task,

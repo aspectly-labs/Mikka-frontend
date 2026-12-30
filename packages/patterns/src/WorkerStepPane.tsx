@@ -15,8 +15,7 @@ import {
   type WorkerRunTone,
   type WorkerStepDetail,
 } from './FactoryProjection'
-import { SafeMarkdown } from './MessageRenderer'
-import { ToolCallGroup } from './ToolCallCard'
+import { renderMessageParts } from './MessageRenderer'
 import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { AgentBrandMark, harnessBrand } from './ProviderMark'
 
@@ -191,15 +190,7 @@ function StepTranscriptBody({
           data-slot="worker-step-summary"
           className="message flex min-w-0 flex-col gap-3 text-sm leading-6 text-foreground"
         >
-          {step.parts.map((part, index) =>
-            part.type === 'data-tools' ? (
-              <ToolCallGroup key={part.data[0].id} items={part.data} />
-            ) : (
-              <SafeMarkdown key={index} streaming={part.state === 'streaming'}>
-                {part.text}
-              </SafeMarkdown>
-            ),
-          )}
+          {renderMessageParts(step.parts, step.id)}
         </div>
       )}
       {step.reviewVerdict && (

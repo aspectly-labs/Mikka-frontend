@@ -198,6 +198,7 @@ function renderThreadMessageList(
   pane: ReturnType<typeof useConversationPane>,
   resolvedDiffView: DiffView,
   working: boolean,
+  showComposer: boolean,
 ) {
   const [older, , reply, stop] = state.mutations
   const { rows, projection, handoff, workerRuns, activityError, refetchActivity, invalidateFactory } = state
@@ -207,7 +208,7 @@ function renderThreadMessageList(
   const hasActivity = workerRuns.length || activityError || projection.flowError || handoff || state.native
   const isEmpty = !rows.length && !hasActivity && projection.flow.outcome !== 'delivery'
   return (
-    <Conversation label={t('Thread messages')} viewport={state.log}>
+    <Conversation label={t('Thread messages')} viewport={state.log} streaming={working}>
       {before && (
         <ConversationItem messageId="older">
           <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
@@ -272,7 +273,7 @@ function renderThreadMessageList(
               t={t}
               thread={thread}
               isEmpty={isEmpty}
-              working={working}
+              working={working && !showComposer}
               error={lostConnection(reply.error) ? stop.error : (reply.error ?? stop.error)}
             />
           )}
@@ -408,7 +409,7 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
     )
   const { thread } = view
   const working = ACTIVE_THREAD_STATUSES.has(thread.status) || !!state.native
-  const showComposer = thread.ownedByCurrentUser && (state.action || working)
+  const showComposer = Boolean(thread.ownedByCurrentUser && (state.action || working))
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <ThreadHeader
@@ -424,7 +425,7 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
           </>
         }
       />
-      {renderThreadMessageList(t, scope, state, view, pane, resolvedDiffView, working && !showComposer)}
+      {renderThreadMessageList(t, scope, state, view, pane, resolvedDiffView, working, showComposer)}
       {showComposer ? (
         <WorkComposer
           scope={scope}

@@ -1,10 +1,9 @@
 import { i18n } from '@mikka/i18n'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { threadMessages, type Detail } from '@mikka/client'
-import { summarizeToolTrace } from './MessageRenderer'
 import { markdownLinks } from './ai-elements/links'
 import { isSafeArtifactMarkdownHref as isSafeMarkdownHref } from './artifactHelpers'
-import { normalizeToolCalls } from './ToolCallCard'
+import { normalizeToolCalls, summarizeToolGroup } from './ToolCallCard'
 import { formatStatusAnnouncement } from './useCopyFeedback'
 import { COMPOSER_MAX_LENGTH, COMPOSER_WARN_LENGTH, getComposerCharCount } from './Composer'
 
@@ -36,57 +35,41 @@ function makeWorkThreadDetail(chunks: Detail['chunks']): Detail {
   }
 }
 
-describe('summarizeToolTrace', () => {
+describe('summarizeToolGroup & threadMessages parts', () => {
   it('returns null when tools are empty or whitespace-only', () => {
-    expect(summarizeToolTrace([])).toBeNull()
-    expect(summarizeToolTrace(['', '   '])).toBeNull()
+    expect(summarizeToolGroup(normalizeToolCalls([]))).toBeNull()
+    expect(summarizeToolGroup(normalizeToolCalls(['', '   ']))).toBeNull()
   })
 
   it('uses the single trimmed tool name when exactly one tool ran', () => {
-    expect(summarizeToolTrace(['  read_file  '])).toEqual({
+    expect(summarizeToolGroup(normalizeToolCalls(['  read_file  ']))).toEqual({
       count: 1,
-      label: 'read_file',
-      steps: ['read_file'],
-      groups: [{ name: 'read_file', count: 1, label: 'read_file' }],
+      runningCount: 0,
+      errorCount: 0,
+      isRunning: false,
+      hasError: false,
+      singleName: 'read_file',
     })
   })
 
-  it('collapses consecutive identical single-tool calls into tool ×N label and single group', () => {
-    expect(summarizeToolTrace(['read_file', ' read_file ', 'read_file'])).toEqual({
+  it('counts running, errored, and multi-tool sequences accurately', () => {
+    expect(
+      summarizeToolGroup([
+        { id: '1', name: 'read_file', status: 'completed' },
+        { id: '2', name: 'search_code', status: 'running' },
+        { id: '3', name: 'run_tests', status: 'error' },
+      ]),
+    ).toEqual({
       count: 3,
-      label: 'read_file ×3',
-      steps: ['read_file', 'read_file', 'read_file'],
-      groups: [{ name: 'read_file', count: 3, label: 'read_file ×3' }],
+      runningCount: 1,
+      errorCount: 1,
+      isRunning: true,
+      hasError: true,
+      singleName: null,
     })
   })
 
-  it('groups consecutive identical tools within multi-tool sequences while preserving non-adjacent occurrences', () => {
-    expect(summarizeToolTrace(['read_file', 'read_file', 'search_code', 'read_file'])).toEqual({
-      count: 4,
-      label: '工具调用 · 4',
-      steps: ['read_file', 'read_file', 'search_code', 'read_file'],
-      groups: [
-        { name: 'read_file', count: 2, label: 'read_file ×2' },
-        { name: 'search_code', count: 1, label: 'search_code' },
-        { name: 'read_file', count: 1, label: 'read_file' },
-      ],
-    })
-  })
-
-  it('summarizes multiple tool steps as 执行了 N 个步骤 while preserving order and duplicates', () => {
-    expect(summarizeToolTrace(['read_file', 'search_code', 'read_file'])).toEqual({
-      count: 3,
-      label: '工具调用 · 3',
-      steps: ['read_file', 'search_code', 'read_file'],
-      groups: [
-        { name: 'read_file', count: 1, label: 'read_file' },
-        { name: 'search_code', count: 1, label: 'search_code' },
-        { name: 'read_file', count: 1, label: 'read_file' },
-      ],
-    })
-  })
-
-  it('coalesces consecutive WorkThread tool-input-start chunks into a single 工具调用 · 3 Disclosure summary', () => {
+  it('coalesces consecutive WorkThread tool-input-start chunks into a single data-tools part', () => {
     const detail = makeWorkThreadDetail([
       { at: '2026-12-25T00:00:01Z', chunk: { type: 'tool-input-start', toolName: 'read_file' } },
       { at: '2026-12-25T00:00:02Z', chunk: { type: 'tool-input-start', toolName: 'search_code' } },
@@ -97,20 +80,26 @@ describe('summarizeToolTrace', () => {
     const coordinatorRows = rows.filter((row) => row.from === 'coordinator')
     expect(coordinatorRows).toHaveLength(1)
     expect(coordinatorRows[0].text).toBe('已完成检查并修复。')
-    expect(summarizeToolTrace(coordinatorRows[0].tools)).toEqual({
+    expect(coordinatorRows[0].tools).toEqual(['read_file', 'search_code', 'run_tests'])
+    const toolParts = coordinatorRows[0].parts?.filter((p) => p.type === 'data-tools') ?? []
+    expect(toolParts).toHaveLength(1)
+    expect(summarizeToolGroup(toolParts[0].data)).toEqual({
       count: 3,
-      label: '工具调用 · 3',
-      steps: ['read_file', 'search_code', 'run_tests'],
-      groups: [
-        { name: 'read_file', count: 1, label: 'read_file' },
-        { name: 'search_code', count: 1, label: 'search_code' },
-        { name: 'run_tests', count: 1, label: 'run_tests' },
-      ],
+      runningCount: 0,
+      errorCount: 0,
+      isRunning: false,
+      hasError: false,
+      singleName: null,
     })
   })
 
-  it('keeps interleaved prose in separate text parts under one thread reply', () => {
+  it('keeps interleaved reasoning, tools, and prose in separate parts under one thread reply', () => {
     const detail = makeWorkThreadDetail([
+      {
+        at: '2026-12-25T00:00:00Z',
+        chunk: { type: 'reasoning-delta', id: 'r1', delta: 'Inspecting workspace.' },
+      },
+      { at: '2026-12-25T00:00:00Z', chunk: { type: 'reasoning-end', id: 'r1' } },
       { at: '2026-12-25T00:00:01Z', chunk: { type: 'tool-input-start', toolName: 'read_file' } },
       { at: '2026-12-25T00:00:02Z', chunk: { type: 'text', text: '先读取文件，再运行验证。' } },
       { at: '2026-12-25T00:00:03Z', chunk: { type: 'tool-input-start', toolName: 'edit_file' } },
@@ -120,29 +109,22 @@ describe('summarizeToolTrace', () => {
     const coordinatorRows = threadMessages(detail).filter((row) => row.from === 'coordinator')
     expect(coordinatorRows).toHaveLength(1)
     expect(
-      coordinatorRows[0].parts?.map((p) => (p.type === 'text' ? p.text : p.data.map((call) => call.name))),
-    ).toEqual([['read_file'], '先读取文件，再运行验证。', ['edit_file', 'run_tests'], '全部通过。'])
+      coordinatorRows[0].parts?.map((p) =>
+        p.type === 'text'
+          ? p.text
+          : p.type === 'reasoning'
+            ? { reasoning: p.text, state: p.state }
+            : p.data.map((call) => call.name),
+      ),
+    ).toEqual([
+      { reasoning: 'Inspecting workspace.', state: 'done' },
+      ['read_file'],
+      '先读取文件，再运行验证。',
+      ['edit_file', 'run_tests'],
+      '全部通过。',
+    ])
     expect(coordinatorRows[0].text).toEqual('先读取文件，再运行验证。\n\n全部通过。')
-    expect(summarizeToolTrace(coordinatorRows[0].tools)).toMatchObject({
-      count: 3,
-      label: '工具调用 · 3',
-      steps: ['read_file', 'edit_file', 'run_tests'],
-    })
-  })
-
-  it('localizes tool summaries in English', async () => {
-    await i18n.changeLanguage('en')
-    expect(summarizeToolTrace(['read_file', 'search_code', 'run_tests'])).toEqual({
-      count: 3,
-      label: 'Tool calls · 3',
-      steps: ['read_file', 'search_code', 'run_tests'],
-      groups: [
-        { name: 'read_file', count: 1, label: 'read_file' },
-        { name: 'search_code', count: 1, label: 'search_code' },
-        { name: 'run_tests', count: 1, label: 'run_tests' },
-      ],
-    })
-    expect(summarizeToolTrace(['read_file', 'read_file', 'read_file'])?.label).toBe('read_file ×3')
+    expect(coordinatorRows[0].tools).toEqual(['read_file', 'edit_file', 'run_tests'])
   })
 })
 

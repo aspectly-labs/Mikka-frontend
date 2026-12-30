@@ -100,7 +100,7 @@ export const settingsApi = {
       ? rest(z.object({ joined: z.literal(true) }), 'organization-invitations/accept', {
           body: { token },
           idempotencyKey,
-        })
+        }).then(cookieSessionChanged)
       : mutateRpc(workspaceResult, 'workspace.acceptWorkspaceInvitation', [token], idempotencyKey).then(
           cookieSessionChanged,
         ),

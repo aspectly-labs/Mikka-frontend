@@ -793,7 +793,7 @@ for (const protocol of ['oidc', 'saml'])
       if (protocol === 'saml') {
         expect(request.isNavigationRequest()).toBeTruthy()
         expect([...new URLSearchParams(request.postData()!)]).toEqual([
-          ['callbackURL', new URL(request.url()).origin + '/mikka/sign-in?login=1'],
+          ['callbackURL', new URL(request.url()).origin + '/sign-in?login=1'],
         ])
         session.expire()
         return route.fulfill({ status: 302, headers: { location: '/sign-in?login=1' } })

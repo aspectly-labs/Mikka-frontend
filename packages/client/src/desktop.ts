@@ -175,6 +175,24 @@ export function cookieSessionChanged<T>(result: T) {
   return result
 }
 
+const OAUTH_PENDING_KEY = 'mikka:oauth-pending'
+export function markOAuthPending() {
+  try {
+    globalThis.sessionStorage?.setItem(OAUTH_PENDING_KEY, '1')
+  } catch {
+    // boundary-fallback: browser sessionStorage may throw when storage is restricted
+  }
+}
+export function consumeOAuthPending(notify: boolean) {
+  try {
+    if (!globalThis.sessionStorage?.getItem(OAUTH_PENDING_KEY)) return
+    globalThis.sessionStorage.removeItem(OAUTH_PENDING_KEY)
+    if (notify) cookieSessionChanged(undefined)
+  } catch {
+    // boundary-fallback: browser sessionStorage may throw when storage is restricted
+  }
+}
+
 export function onSessionChanged(listener: () => void) {
   if (isDesktop()) return preload()?.bundled?.onSessionChanged(listener)
   const unsubscribe = webTransport()?.subscribe(listener)
@@ -276,7 +294,7 @@ const webQuery = z.object({
   web_callback: z.string().check(z.maxLength(2048)),
 })
 
-function handoff(query: URLSearchParams) {
+function handoff(query: URLSearchParams, apiBase: string) {
   const input = Object.fromEntries(query)
   const invalid = { kind: 'invalid' } as const
   if (query.size !== Object.keys(input).length || query.has('oauth') || query.has('error')) return invalid
@@ -298,7 +316,7 @@ function handoff(query: URLSearchParams) {
     return {
       kind: 'confirm',
       target: 'web',
-      path: '/mikka/api/web/return?' + new URLSearchParams({ state, callback }),
+      path: apiBase + '/api/web/return?' + new URLSearchParams({ state, callback }),
     } as const
   }
   const parsed = desktopQuery.safeParse(input)
@@ -317,7 +335,7 @@ function handoff(query: URLSearchParams) {
     target: 'desktop',
     provider: parsed.data.continue,
     addAccount: !!addAccount,
-    path: '/mikka/api/desktop/return?' + params,
+    path: apiBase + '/api/desktop/return?' + params,
   } as const
 }
 
@@ -326,7 +344,11 @@ const slackReturn =
 const invitation = /^\/(invite|organization-invite)\/([a-f0-9]{64})$/
 
 export function browserLogin(pathname: string, search: string, base = '') {
-  const path = pathname.replace(/^\/mikka(?=\/)/, '').replace(/^\/(?:en|zh-CN)(?=\/)/, '')
+  const normBase = base.replace(/\/$/, '')
+  const apiBase = normBase || '/mikka'
+  const stripped =
+    normBase && pathname.startsWith(normBase + '/') ? pathname.slice(normBase.length) : pathname
+  const path = stripped.replace(/^\/mikka(?=\/)/, '').replace(/^\/(?:en|zh-CN)(?=\/)/, '')
   if (path === '/device' || path === '/oauth/consent')
     return { kind: path === '/device' ? 'device' : 'consent', path: path + search, search } as const
   const invite = invitation.exec(path)
@@ -340,7 +362,7 @@ export function browserLogin(pathname: string, search: string, base = '') {
   if (/^\/(?:invite|organization-invite)(?:\/|$)/.test(path)) return { kind: 'invalid' } as const
   if (path !== '/sign-in' && path !== '/sign-up') return null
   const query = new URLSearchParams(search)
-  if (query.has('desktop') || query.has('web')) return handoff(query)
+  if (query.has('desktop') || query.has('web')) return handoff(query, apiBase)
   if (path === '/sign-in' && query.has('sig') && query.has('client_id')) {
     if (query.getAll('sig').length !== 1 || query.getAll('client_id').length !== 1)
       return { kind: 'invalid' } as const
@@ -351,15 +373,15 @@ export function browserLogin(pathname: string, search: string, base = '') {
         name.startsWith('ba_')
       )
         query.delete(name)
-    return { kind: 'login', path: '/mikka/api/auth/oauth2/authorize?' + query } as const
+    return { kind: 'login', path: apiBase + '/api/auth/oauth2/authorize?' + query } as const
   }
   const targets = query.getAll('next')
   const next = targets.length === 1 ? targets[0] : '/'
   // API destinations stay under the backend mount even when the UI is served at /.
   if (next === '/api/integrations/composio/callback' || (path === '/sign-in' && slackReturn.test(next)))
-    return { kind: 'login', path: '/mikka' + next } as const
+    return { kind: 'login', path: apiBase + next } as const
   const allowed = invitation.test(next) || /^\/(?:settings)?(?:\?[\w&=:%.-]+)?$/.test(next)
-  return { kind: 'login', path: base + (allowed ? next : '/') } as const
+  return { kind: 'login', path: normBase + (allowed ? next : '/') } as const
 }
 
 export function browserSignIn(mode: BrowserSignIn['mode'], addAccount: boolean, provider?: Provider) {

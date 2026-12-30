@@ -24,12 +24,27 @@ type Agents = Awaited<ReturnType<typeof api.deviceAgents>>
 type Order = Awaited<ReturnType<typeof api.modelOrder>>
 type Candidate = Omit<Order['candidates'][number], 'source'> & { source: Assignment['source'] }
 type Target = { id: string; name: string; harness: Harness; models: Candidate[] }
+type MachineOption = {
+  id: string
+  label: string
+  targets: Target[]
+  icon: ReturnType<typeof Monitor>
+  disabled?: boolean
+}
 
 export type OpenSettings = (section: 'computers' | 'models') => void
 export type RoutingDraft = Partial<Pick<Assignment, 'harness' | 'model' | 'source' | 'effort' | 'place'>> & {
   deviceId?: string
   agentId?: string
 }
+
+const efforts = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Maximum',
+} as const
 
 export function editableRoute(route?: WorkerRouting): RoutingDraft {
   return route && route.place !== 'inherit' ? route : {}
@@ -46,43 +61,61 @@ function workerCandidates(order?: Order) {
   return order.candidates.filter((item) => !blocked.has(item.harness + workerKey(item)))
 }
 
-function machineOptions(devices: Devices, agents: Agents, candidates: Candidate[]) {
+function buildDeviceTargets(device: Devices[number], agents: Agents, candidates: Candidate[]) {
+  return agents.flatMap<Target>(({ deviceId, harness, id, name }) => {
+    if (deviceId !== device.id || (harness !== 'codex' && harness !== 'claude_code' && harness !== 'cursor'))
+      return []
+    const info = device.harnesses.find((h) => h.harness === harness)
+    if (!info?.installed) return []
+    const subscriptions = !!info.subscriptionBroker && !info.subscriptionPreflight
+    const brand = agentLabel(harness)
+    const label = name.toLowerCase().includes(brand.toLowerCase()) ? name : brand + ' · ' + name
+    const models: Candidate[] =
+      harness === 'cursor'
+        ? []
+        : candidates.filter(
+            (item) => item.harness === harness && (item.source.kind === 'api_key' || subscriptions),
+          )
+    for (const { model, efforts: modelEfforts, defaultEffort } of info.localModels ?? []) {
+      models.push({
+        harness,
+        model,
+        name: model,
+        source: { kind: 'local_cli' },
+        provider: 'local_cli',
+        capabilities: { efforts: modelEfforts, ...(defaultEffort ? { defaultEffort } : {}) },
+      })
+    }
+    return [{ id, harness, name: label, models }]
+  })
+}
+
+function machineOptions(
+  devices: Devices,
+  agents: Agents,
+  candidates: Candidate[],
+  offlineLabel: string,
+  disabledLabel: string,
+): MachineOption[] {
   const label = pickerLabels(
     devices,
     (item) => item.name,
     (item) => item.id,
   )
-  const options = devices.flatMap((device) => {
-    if (!device.enabled || !device.online) return []
-    const targets = agents.flatMap<Target>(({ deviceId, harness, id, name }) => {
-      if (
-        deviceId !== device.id ||
-        (harness !== 'codex' && harness !== 'claude_code' && harness !== 'cursor')
-      )
-        return []
-      const info = device.harnesses.find((h) => h.harness === harness)
-      if (!info?.installed) return []
-      const subscriptions = !!info.subscriptionBroker && !info.subscriptionPreflight
-      const brand = agentLabel(harness)
-      const label = name.toLowerCase().includes(brand.toLowerCase()) ? name : brand + ' · ' + name
-      const models: Candidate[] =
-        harness === 'cursor'
-          ? []
-          : candidates.filter(
-              (item) => item.harness === harness && (item.source.kind === 'api_key' || subscriptions),
-            )
-      for (const { model, efforts } of info.localModels ?? []) {
-        models.push({
-          harness,
-          model,
-          name: model,
-          source: { kind: 'local_cli' },
-          provider: 'local_cli',
-          capabilities: { efforts },
-        })
-      }
-      return [{ id, harness, name: label, models }]
-    })
+  const options: MachineOption[] = devices.flatMap((device) => {
+    if (!device.enabled || !device.online) {
+      const status = !device.enabled ? disabledLabel : offlineLabel
+      return [
+        {
+          id: device.id,
+          label: label(device) + ' · ' + status,
+          targets: [],
+          icon: <Monitor />,
+          disabled: true,
+        },
+      ]
+    }
+    const targets = buildDeviceTargets(device, agents, candidates)
     return targets.length ? [{ id: device.id, label: label(device), targets, icon: <Monitor /> }] : []
   })
   const cloud = (['codex', 'claude_code'] as const).filter((harness) =>
@@ -143,7 +176,7 @@ function useModelFields(
     <>
       <PickerField
         label={t('Worker model')}
-        value={offered && !invalidEffort ? key : ''}
+        value={offered ? key : ''}
         placeholder={value.model ?? t('Choose model', { ns: 'threads' })}
         items={items}
         disabled={!models.size}
@@ -166,7 +199,11 @@ function useModelFields(
       {(missingAccount || (ready && offered && invalidEffort)) && (
         <p role="alert" className="text-xs text-destructive">
           {missingAccount
-            ? t('Execution account unavailable. Reconnect or select an account.', { ns: 'threads' })
+            ? target?.harness === 'cursor' && !models.size
+              ? t(
+                  'Cursor has no local CLI models reported on this device yet. Sign in to Cursor CLI and reconnect the daemon.',
+                )
+              : t('Execution account unavailable. Reconnect or select an account.', { ns: 'threads' })
             : t('The execution model or effort is unavailable. Choose again.', { ns: 'threads' })}
         </p>
       )}
@@ -174,14 +211,6 @@ function useModelFields(
   )
   return { offered, fields }
 }
-
-const efforts = {
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  xhigh: 'Extra high',
-  max: 'Maximum',
-} as const
 
 function assignmentFor(
   route: RoutingDraft,
@@ -212,7 +241,14 @@ function assignmentFor(
   return { ...choice, harness: target.harness, place: 'device', deviceId: route.deviceId, agentId: target.id }
 }
 
-function useWorkerCatalog(scope: string, workspaceId: string, cloud: boolean, error: unknown) {
+function useWorkerCatalog(
+  scope: string,
+  workspaceId: string,
+  cloud: boolean,
+  error: unknown,
+  offlineLabel: string,
+  disabledLabel: string,
+) {
   const order = useQuery({
     queryKey: [scope, 'modelOrder'],
     queryFn: ({ signal }) => api.modelOrder(workspaceId, signal),
@@ -238,6 +274,8 @@ function useWorkerCatalog(scope: string, workspaceId: string, cloud: boolean, er
     devices.isSuccess ? devices.data : [],
     agents.isSuccess ? agents.data : [],
     candidates,
+    offlineLabel,
+    disabledLabel,
   )
   const ready = (cloud ? [order] : [order, devices, agents]).every(
     (q) => q.isSuccess && q.fetchStatus === 'idle',
@@ -255,9 +293,17 @@ export function useWorkerRouting(
 ) {
   const { t } = useTranslation('factory')
   const cloud = value.place === 'cloud'
-  const { queries, machines, rejected, ready } = useWorkerCatalog(scope, workspaceId, cloud, error)
+  const { queries, machines, rejected, ready } = useWorkerCatalog(
+    scope,
+    workspaceId,
+    cloud,
+    error,
+    t('Offline', { ns: 'inspector' }),
+    t('Disabled', { ns: 'personal' }),
+  )
+  const selectableMachines = machines.filter((item) => !item.disabled)
   const machineId = cloud ? 'cloud' : value.deviceId
-  const machine = machines.find((item) => item.id === machineId)
+  const machine = machines.find((item) => item.id === machineId && !item.disabled)
   const targets = machine?.targets ?? []
   const selected =
     rejected === 'agentHarnessMissing'
@@ -271,7 +317,7 @@ export function useWorkerRouting(
     (a) => a.name,
     (a) => a.id,
   )
-  const missingMachine = ready && !machine && (machineId || !machines.length)
+  const missingMachine = ready && !machine && (machineId || !selectableMachines.length)
   const missingAgent = ready && machine && value.harness && !selected
   const fields = (
     <div data-slot="worker-routing" className="grid min-w-0 grid-cols-1 gap-3 border-t pt-3">
@@ -283,7 +329,10 @@ export function useWorkerRouting(
         }
         items={machines}
         disabled={!machines.length}
-        change={(id) => change(id === 'cloud' ? { place: 'cloud' } : { place: 'device', deviceId: id })}
+        change={(id) => {
+          const picked = machines.find((item) => item.id === id && !item.disabled)
+          if (picked) change(id === 'cloud' ? { place: 'cloud' } : { place: 'device', deviceId: id })
+        }}
       />
       <PickerField
         label={t('Agent')}
@@ -296,11 +345,12 @@ export function useWorkerRouting(
         }))}
         disabled={!targets.length}
         change={(id) => {
-          const { harness } = targets.find((item) => item.id === id)!
+          const target = targets.find((item) => item.id === id)
+          if (!target) return
           change(
             value.place === 'cloud'
-              ? { place: 'cloud', harness }
-              : { place: 'device', deviceId: value.deviceId, agentId: id, harness },
+              ? { place: 'cloud', harness: target.harness }
+              : { place: 'device', deviceId: value.deviceId, agentId: id, harness: target.harness },
           )
         }}
       />
@@ -309,7 +359,7 @@ export function useWorkerRouting(
         <p role="alert" className="text-xs text-destructive">
           {missingAgent
             ? t('The selected agent is unavailable on this machine.')
-            : t('Connect an online device with Codex or Claude Code, or choose another machine.')}
+            : t('Connect an online device with Codex, Claude Code, or Cursor, or choose another machine.')}
         </p>
       )}
       {queries.map((query, index) => (
@@ -343,18 +393,28 @@ export function StageWorkerSettings({
 }) {
   const { t } = useTranslation('factory')
   const client = useQueryClient()
-  const initial = useRef(worker).current
+  const initialRouting = useRef(worker.routing).current
   const [route, setRoute] = useState<RoutingDraft>()
   const [intent, setIntent] = useState(() => crypto.randomUUID())
+  const invalidateKeys = [
+    [scope, 'factoryWorkers', workspaceId],
+    [scope, 'factoryBlueprints', workspaceId],
+    [scope, 'agentProfiles'],
+  ] as const
   const save = useMutation({
     mutationFn: (routing: Assignment) =>
-      api.updateFactoryWorker(workspaceId, initial.id, { version: initial.version ?? 1, routing }, intent),
-    onSuccess: () => client.invalidateQueries({ queryKey: [scope, 'factoryWorkers', workspaceId] }),
+      api.updateFactoryWorker(workspaceId, worker.id, { version: worker.version ?? 1, routing }, intent),
+    onSuccess: () => Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey }))),
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 409) {
+        void client.invalidateQueries({ queryKey: [scope, 'factoryWorkers', workspaceId] })
+      }
+    },
   })
   const { fields, assignment } = useWorkerRouting(
     scope,
     workspaceId,
-    route ?? editableRoute(initial.routing),
+    route ?? editableRoute(initialRouting),
     save.error,
     (next) => {
       setRoute(next)

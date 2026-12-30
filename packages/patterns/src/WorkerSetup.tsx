@@ -132,10 +132,10 @@ export function WorkerSetup({
   factoryId?: string
   open: (worker?: string) => void
 }) {
-  const { query, bot, pending } = useWorkerSetup(scope, workspaceId, factoryId)
+  const { query, bot, pending, reviewConflict } = useWorkerSetup(scope, workspaceId, factoryId)
   if (query.isError) return <Notice error={query.error} retry={query.refetch} />
   if (bot.isError) return <Notice error={bot.error} retry={bot.refetch} />
-  return <WorkerSetupBanner pending={pending} open={open} />
+  return <WorkerSetupBanner pending={pending} reviewConflict={reviewConflict} open={open} />
 }
 
 export function WorkerSetupBanner({
@@ -151,12 +151,15 @@ export function WorkerSetupBanner({
   const next = pending[0]
   if (!next && reviewConflict)
     return (
-      <section data-slot="review-device-warning" className="flex flex-wrap items-center gap-2">
+      <section
+        data-slot="review-device-warning"
+        className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-3"
+      >
         <p role="status" className="min-w-0 flex-1 basis-52 text-sm text-status-attention">
           {workerSetupFailure('executionReviewDeviceMismatch')}
         </p>
         {open && (
-          <Button onClick={() => open(reviewConflict.id)}>
+          <Button variant="outline" onClick={() => open(reviewConflict.id)}>
             {t('Set up {{name}}', { name: reviewConflict.name })}
           </Button>
         )}
@@ -174,7 +177,7 @@ export function WorkerSetupBanner({
         </h2>
         <p className="text-xs leading-5 text-muted-foreground">
           {next.id
-            ? t('Choose a machine, agent, model and account for each role. Eve answers incoming requests.')
+            ? t('Choose a machine, agent, model and account for each role. Mikka answers incoming requests.')
             : t('The default {{name}} is unavailable. Choose another worker.', { name: next.name })}
         </p>
       </div>

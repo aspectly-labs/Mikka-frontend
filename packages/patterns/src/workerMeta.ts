@@ -15,7 +15,7 @@ export function workerRoleLabel(role: WorkerCapabilityRole, t: FactoryTranslate)
 }
 
 export function workerRoutingMeta(worker: FactoryWorker, t: FactoryTranslate): string {
-  if (worker.capabilityRole === 'classifier') return 'Eve'
+  if (worker.capabilityRole === 'classifier') return 'Mikka'
   const { harness, model, effort } = worker.routing
   const engine = harness === 'inherit' ? t('Not configured' as never) : agentLabel(harness)
   const mode = worker.conversationMode === 'isolated' ? 'Isolated' : 'Persistent'

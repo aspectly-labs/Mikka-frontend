@@ -79,13 +79,13 @@ export default function Servers({ servers, manage, addAccount }: Props) {
   const queryKey = ['servers']
   const state = useQuery({ queryKey, queryFn: () => servers.state() })
   const change = useMutation({
-    mutationFn: (operation: Promise<ServerState>) => operation,
-    onSuccess: async (next) => {
+    mutationFn: ({ run }: { run: Promise<ServerState>; openSignIn: boolean }) => run,
+    onSuccess: async (next, { openSignIn }) => {
       await client.cancelQueries({ queryKey })
       client.setQueryData(queryKey, next)
       await client.invalidateQueries({ queryKey: ['signInConfig'] })
       setDialog(undefined)
-      if (!leaving) addAccount?.()
+      if (openSignIn) addAccount?.()
     },
   })
   const close = () => {
@@ -97,9 +97,10 @@ export default function Servers({ servers, manage, addAccount }: Props) {
   const shown = manage ? current : target
   // Web opens its authentication popup synchronously in this click.
   const choose = (server: ServerInfo, userId?: string) =>
-    change.mutate(
-      userId ? servers.select(server.url, userId) : servers.select(server.cloud ? null : server.url),
-    )
+    change.mutate({
+      run: userId ? servers.select(server.url, userId) : servers.select(server.cloud ? null : server.url),
+      openSignIn: !userId,
+    })
   const label = (server: ServerInfo) => (server.cloud ? 'Mikka Cloud' : server.name || server.url)
   const edit = (
     <Button variant="outline" onClick={() => setDialog('choose')}>
@@ -178,7 +179,7 @@ export default function Servers({ servers, manage, addAccount }: Props) {
           isPending={change.isPending}
           banner={<Notice error={change.error} />}
           onCancel={close}
-          onConfirm={() => change.mutate(servers.disconnect(leaving.url))}
+          onConfirm={() => change.mutate({ run: servers.disconnect(leaving.url), openSignIn: false })}
         />
       )}
     </>

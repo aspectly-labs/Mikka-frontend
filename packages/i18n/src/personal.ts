@@ -69,11 +69,9 @@ export const personal = {
   Bots: 'Bot 管理',
   'agent profile model environment archive': '模型 环境 归档 配置',
   Workers: 'Worker',
-  'workers blueprint stage harness claude codex eve reviewer': '蓝图 阶段 路由 审阅 隔离 持久',
+  'workers blueprint stage harness claude codex mikka reviewer': '蓝图 阶段 路由 审阅 隔离 持久',
   'Skills and MCP': '技能与 MCP',
   'plugins tools server catalog': '插件 工具 服务器',
-  Threads: '线程',
-  'warp factory triage plan implement review handoff bot': '分诊 方案 实现 审阅 交给你',
   'Workspace general': '工作区常规',
   'workspace switch create': '工作区 切换 创建',
   'Members and roles': '成员与角色',
@@ -84,10 +82,5 @@ export const personal = {
   'Settings section': '设置分区',
   'No matching settings': '未找到匹配设置',
   'Clear search': '清除搜索',
-  'How threads work': '线程如何推进',
-  'Threads show only the stages they reach, from triage through planning, implementation, review, handoff and completion.':
-    '每条线程均按实际进展呈现分诊 → 方案 → 实现 → 审阅 → 交给你 → 完成，未经过阶段自动跳过',
-  'Manage Bots': '管理 Bot',
-  'Workspace Bots · {{count, number}}': '工作区 Bot · {{count, number}}',
   'No Bots yet': '暂无 Bot',
 } as const

@@ -93,7 +93,7 @@ export function SectionTabs({
           key={item.value}
           value={item.value}
           data-slot="tabs-panel"
-          className="flex min-w-0 flex-col gap-3 outline-none"
+          className="flex min-w-0 flex-col gap-3 outline-none [&[hidden]]:hidden"
         >
           {item.content}
         </TabsPanel>

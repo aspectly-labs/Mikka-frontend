@@ -245,14 +245,14 @@ beforeEach(async () => {
 })
 
 describe('stage worker bindings', () => {
-  it('keeps an unconfigured worker distinct from the Eve foreman', () => {
+  it('keeps an unconfigured worker distinct from the Mikka foreman', () => {
     const worker = SAMPLE_WORKERS[1]!
     const translate = (key: string) => key
     const unconfigured = { ...worker, routing: SAMPLE_WORKERS[0].routing }
     expect(workerRoutingMeta(worker, translate)).toBe('Codex · gpt-5 · high · Persistent')
     expect(workerSummaryMeta(unconfigured, translate)).toBe('Implementer · Not configured · Persistent')
     expect(workerRoutingMeta(unconfigured, i18n.getFixedT('zh-CN', 'factory'))).toContain('未配置')
-    expect(workerRoutingMeta(SAMPLE_WORKERS[0]!, translate)).toBe('Eve')
+    expect(workerRoutingMeta(SAMPLE_WORKERS[0]!, translate)).toBe('Mikka')
   })
   it('links to the selected workers for this factory without rewriting roles or historical runs', () => {
     const definition = SAMPLE_BLUEPRINTS.blueprint!

@@ -20,16 +20,7 @@ export {
 } from './FeedbackPatterns'
 export { AgentBrandMark, type AgentBrandMarkProps, type ProviderBrand } from './ProviderMark'
 export { MessageActions, type MessageActionsProps } from './MessageActions'
-export {
-  ThinkingLoader,
-  ThinkingState,
-  type ThinkingLoaderProps,
-  type ThinkingPhase,
-  type ThinkingSource,
-  type ThinkingStateProps,
-  type ThinkingStep,
-  type ThinkingStepKind,
-} from './ThinkingLoader'
+export { ReasoningBlock, type ReasoningBlockProps } from './MessageRenderer'
 export {
   ToolCallCard,
   ToolCallGroup,

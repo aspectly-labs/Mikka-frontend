@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { FactoryPublicStage as FactoryStage, Message } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ChevronRight, CircleAlert, CircleCheck, Clock, UserCheck } from 'lucide-react'
+import { toEpochMs } from './toolCallHelpers'
 import { WorkerMark } from './WorkerMark'
 import {
   factoryCompletionLabel,
@@ -215,9 +217,32 @@ export function ThreadStatusStrip({
   onSelectStep: (stepId: string) => void
 }) {
   const { t } = useTranslation(['factory', 'threads'])
+  const baseDurationMs = activeStep?.durationMs ?? null
+  const startMs = toEpochMs(activeStep?.startedAt)
+  const needsTick = Boolean(
+    !stopping &&
+    !queued &&
+    activeStep &&
+    !activeStep.endedAt &&
+    (baseDurationMs !== null || startMs !== undefined),
+  )
+  const [tickOffsetMs, setTickOffsetMs] = useState(0)
+  useEffect(() => {
+    setTickOffsetMs(0)
+    if (!needsTick) return
+    const mountedAt = Date.now()
+    const timer = setInterval(() => setTickOffsetMs(Date.now() - mountedAt), 1000)
+    return () => clearInterval(timer)
+  }, [needsTick, activeStep?.id, baseDurationMs, startMs])
   const effectiveStage = stage ?? activeStep?.stage ?? null
   const stageLabel = effectiveStage ? factoryStageLabel(effectiveStage) : null
-  const duration = activeStep ? formatWorkerDuration(activeStep.durationMs) : null
+  const liveDurationMs =
+    baseDurationMs !== null
+      ? baseDurationMs + (needsTick ? tickOffsetMs : 0)
+      : needsTick && startMs !== undefined
+        ? Math.max(0, Date.now() - startMs)
+        : null
+  const duration = activeStep ? formatWorkerDuration(liveDurationMs) : null
   const statusLabel = stopping
     ? t('Stopping…', { ns: 'threads' })
     : queued

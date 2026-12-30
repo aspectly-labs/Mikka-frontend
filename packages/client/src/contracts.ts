@@ -235,3 +235,31 @@ export const modelOrder = z.object({
 })
 export type Models = z.infer<typeof modelMenu>
 export const envelope = z.object({ version: z.literal(1), ok: z.literal(true), result: z.unknown() })
+export const devicesList = z.array(
+  z.object({
+    id: z.uuid(),
+    name: z.string(),
+    enabled: z.boolean(),
+    online: z.optional(z.boolean()),
+    harnesses: z.array(
+      z.object({
+        harness: z.string(),
+        installed: z.boolean(),
+        localModels: z.optional(
+          z.array(
+            z.object({
+              model: z.string(),
+              efforts: z.array(z.string()),
+              defaultEffort: z.nullable(z.string()),
+            }),
+          ),
+        ),
+        subscriptionBroker: z.optional(z.boolean()),
+        subscriptionPreflight: z.optional(z.string()),
+      }),
+    ),
+  }),
+)
+export const deviceAgentsList = z.array(
+  z.object({ id: z.uuid(), name: z.string(), deviceId: z.nullable(z.uuid()), harness: z.string() }),
+)

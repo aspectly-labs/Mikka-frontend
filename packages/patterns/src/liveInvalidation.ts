@@ -13,7 +13,14 @@ import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query'
 export type WorkspaceLiveEvent = { kind: string; id: string; rev?: number }
 
 const ISSUE_DETAIL_KINDS = new Set(['issue_document', 'issue_members', 'issue_relations', 'issue_threads'])
-const MODEL_QUERY_KEYS = ['modelOrder', 'models', 'threadModels', 'subscriptions']
+const MODEL_QUERY_KEYS = [
+  'modelOrder',
+  'models',
+  'threadModels',
+  'subscriptions',
+  'factoryWorkers',
+  'agentProfiles',
+]
 const SETTINGS_QUERY_KEYS = new Set([
   ...MODEL_QUERY_KEYS,
   'personalSettings',
@@ -21,8 +28,8 @@ const SETTINGS_QUERY_KEYS = new Set([
   'skills',
   'mcp',
   'billing',
-  'factoryWorkers',
 ])
+const INTEGRATION_SETTINGS_KEYS = new Set(['github', 'githubIntent', 'linear'])
 const FACTORY_TASK_KEYS = new Set(['factoryFlow', 'factoryActivity', 'factoryApproval', 'factoryQuestions'])
 const BLUEPRINT_EVENT_KINDS = new Set([
   'factory_task',
@@ -31,6 +38,10 @@ const BLUEPRINT_EVENT_KINDS = new Set([
   'task_run_list',
   'issue_list',
   'pending_actions',
+  'bot_list',
+  'workspace_settings',
+  'device_list',
+  'model_settings',
 ])
 const THREAD_RESOURCE_KEYS = new Set([
   'threadFiles',
@@ -100,94 +111,40 @@ function affectsSettings(key: string, workspace: string, events: readonly Worksp
     (e) =>
       e.kind === 'device_list' ||
       e.kind === 'workspace_settings' ||
-      (e.kind === 'model_settings' && e.id === workspace && MODEL_QUERY_KEYS.includes(key)),
+      (e.kind === 'model_settings' && e.id === workspace && MODEL_QUERY_KEYS.includes(key)) ||
+      (e.kind === 'integration_settings' && e.id === workspace && (key === 'mcp' || key === 'skills')) ||
+      (key === 'billing' && e.kind === 'hosted_billing' && (!e.id || e.id === workspace)),
   )
 }
 
-function affectsQuery(
+function affectsTasksQuery(
+  client: QueryClient,
+  queryKey: readonly unknown[],
+  workspace: string,
+  events: readonly WorkspaceLiveEvent[],
+) {
+  const [, key, id] = queryKey
+  if (key === 'tasks' && id && events.some((e) => e.id === id && ISSUE_DETAIL_KINDS.has(e.kind))) return true
+  if (key === 'tasks' && events.some((event) => event.kind === 'factory_task')) return true
+  const list = key === 'tasks' && id === 'list' ? client.getQueryData<TaskList>(queryKey) : undefined
+  return events.some((event) => {
+    if (event.kind !== 'issue_list') return event.kind === 'workspace_settings'
+    if (!list?.pages.length || list.pages.length !== list.pageParams.length) return true
+    return list.pages.some(
+      (page) => page?.workspaceId !== workspace || page.reset || !covers(page.live, event),
+    )
+  })
+}
+
+function affectsThreadOrResource(
   client: QueryClient,
   queryKey: readonly unknown[],
   workspace: string,
   events: readonly WorkspaceLiveEvent[],
 ) {
   const [scope, key, id] = queryKey
-  if (typeof key !== 'string') return false
-  if (!events.length) return true
-  if (key === 'inbox')
-    return events.some((e) =>
-      [
-        'issue_list',
-        'pending_actions',
-        'thread_list',
-        'task_run_list',
-        'bot_chat_list',
-        'bot_chat',
-        'factory_task',
-      ].includes(e.kind),
-    )
-  if (key === 'suggestions') return events.some((e) => e.kind === 'pending_actions')
-  if (key === 'devices') return events.some((e) => e.kind === 'device_list')
-  if (key === 'tasks' && id && events.some((e) => e.id === id && ISSUE_DETAIL_KINDS.has(e.kind))) return true
-  if (key === 'tasks' || key === 'states') {
-    if (key === 'tasks' && events.some((event) => event.kind === 'factory_task')) return true
-    const list = key === 'tasks' && id === 'list' ? client.getQueryData<TaskList>(queryKey) : undefined
-    return events.some((event) => {
-      if (event.kind !== 'issue_list') return event.kind === 'workspace_settings'
-      if (!list?.pages.length || list.pages.length !== list.pageParams.length) return true
-      for (const page of list.pages) {
-        if (page?.workspaceId !== workspace || page.reset || !covers(page.live, event)) return true
-      }
-      return false
-    })
-  }
-  if (key === 'schedules' || key === 'automationDetail') return events.some((e) => e.kind === 'schedule_list')
-  if (key === 'automationHistory')
-    return events.some((e) => ['schedule_list', 'task_run_list', 'issue_list'].includes(e.kind))
-  if (key === 'issueThreads')
-    return events.some(
-      (e) =>
-        (e.kind === 'issue_threads' && (!id || !e.id || e.id === id)) ||
-        ['issue_list', 'run', 'thread_list', 'task_run_list'].includes(e.kind),
-    )
-  if (key === 'environmentSnapshot' || key === 'environmentInstructions')
-    return events.some(
-      (e) =>
-        e.kind === 'workspace_settings' || (key === 'environmentSnapshot' && e.kind === 'computer_state'),
-    )
-  if (key === 'github' || key === 'githubIntent' || key === 'linear')
-    return events.some((e) => e.kind === 'integration_settings' && e.id === workspace)
-  if (key === 'slack') return events.some((e) => e.kind === 'workspace_settings' && e.id === workspace)
-  if (SETTINGS_QUERY_KEYS.has(key)) return affectsSettings(key, workspace, events)
-  if (key === 'directory') {
-    const rows = client.getQueryData<Directory>(queryKey)
-    const open = client.getQueriesData<Detail>({ queryKey: [scope, 'thread'], type: 'active' })
-    return events.some(
-      (e) =>
-        // Directory rows have no Factory task ID. A Thread without an issue
-        // receives only factory_task, and a status change can move it into a filtered list.
-        ['thread_list', 'run', 'task_run_list', 'factory_task', 'factory_issue'].includes(e.kind) ||
-        (e.kind === 'issue_document' &&
-          (open.some(([, d]) => d?.thread.issueId === e.id) ||
-            rows?.pages.some((page) => page.items.some((row) => row.issueId === e.id)))),
-    )
-  }
-  if (key === 'bots' || key === 'environments' || key === 'archivedBots' || key === 'botDetail')
-    return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
-  if (key === 'chat') return affectsChat(client.getQueryData<Chat>(queryKey), events)
-  if (key === 'factoryBlueprints') return events.some((e) => BLUEPRINT_EVENT_KINDS.has(e.kind))
-  if (FACTORY_TASK_KEYS.has(key))
-    return events.some(
-      (e) => (e.kind === 'factory_task' && (!id || !e.id || e.id === id)) || matchesIssueOrFactoryEvent(e),
-    )
-  if (key === 'taskPresentation')
-    return events.some(
-      (e) =>
-        ((e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind)) && (!id || !e.id || e.id === id)) ||
-        ['factory_task', 'run', 'issue_list'].includes(e.kind),
-    )
-  if (key !== 'thread' && key !== 'pulls' && !THREAD_RESOURCE_KEYS.has(key)) return false
   const thread = client.getQueryData<Detail>([scope, 'thread', id])
-  if (THREAD_RESOURCE_KEYS.has(key)) {
+  if (typeof key === 'string' && THREAD_RESOURCE_KEYS.has(key)) {
     const detail =
       thread ??
       client
@@ -213,6 +170,7 @@ function affectsQuery(
   const taskId = thread?.thread.factoryTaskId
   return events.some(
     (e) =>
+      (key === 'pulls' && e.kind === 'pull_request_status') ||
       (key === 'thread' &&
         thread?.thread.quota?.paused &&
         e.kind === 'model_settings' &&
@@ -223,6 +181,125 @@ function affectsQuery(
         (e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind))) ||
       (matchesThreadEvent(e, id, workspace, thread) && (key !== 'thread' || !covers(thread?.live, e))),
   )
+}
+
+function affectsArtifactOrBilling(
+  key: string,
+  id: unknown,
+  workspace: string,
+  events: readonly WorkspaceLiveEvent[],
+) {
+  if (key === 'usage')
+    return events.some(
+      (e) =>
+        (e.kind === 'hosted_billing' || e.kind === 'workspace_settings') && (!e.id || e.id === workspace),
+    )
+  if (key === 'artifact' || key === 'artifactText')
+    return events.some((e) => e.kind === 'artifact' && (!id || !e.id || e.id === id))
+  if (key === 'runArtifacts')
+    return events.some((e) => e.kind === 'artifact' || (e.kind === 'run' && (!id || !e.id || e.id === id)))
+  if (key === 'pullDetail')
+    return events.some((e) => e.kind === 'pull_request_status' || e.kind === 'run' || e.kind === 'thread')
+  return undefined
+}
+
+function affectsDirectory(
+  client: QueryClient,
+  queryKey: readonly unknown[],
+  events: readonly WorkspaceLiveEvent[],
+) {
+  const [scope] = queryKey
+  const rows = client.getQueryData<Directory>(queryKey)
+  const open = client.getQueriesData<Detail>({ queryKey: [scope, 'thread'], type: 'active' })
+  return events.some(
+    (e) =>
+      // Directory rows have no Factory task ID. A Thread without an issue
+      // receives only factory_task, and a status change can move it into a filtered list.
+      [
+        'thread_list',
+        'run',
+        'task_run_list',
+        'factory_task',
+        'factory_issue',
+        'pull_request_status',
+      ].includes(e.kind) ||
+      (e.kind === 'issue_document' &&
+        (open.some(([, d]) => d?.thread.issueId === e.id) ||
+          rows?.pages.some((page) => page.items.some((row) => row.issueId === e.id)))),
+  )
+}
+
+function affectsQuery(
+  client: QueryClient,
+  queryKey: readonly unknown[],
+  workspace: string,
+  events: readonly WorkspaceLiveEvent[],
+) {
+  const [, key, id] = queryKey
+  if (typeof key !== 'string') return false
+  if (!events.length) return true
+  const direct = affectsArtifactOrBilling(key, id, workspace, events)
+  if (direct !== undefined) return direct
+  if (key === 'inbox')
+    return events.some((e) =>
+      [
+        'issue_list',
+        'pending_actions',
+        'thread_list',
+        'task_run_list',
+        'bot_chat_list',
+        'bot_chat',
+        'factory_task',
+      ].includes(e.kind),
+    )
+  if (key === 'suggestions')
+    return events.some(
+      (e) => e.kind === 'pending_actions' || (e.kind === 'integration_settings' && e.id === workspace),
+    )
+  if (key === 'devices') return events.some((e) => e.kind === 'device_list')
+  if (key === 'tasks' || key === 'states') return affectsTasksQuery(client, queryKey, workspace, events)
+  if (key === 'schedules' || key === 'automationDetail') return events.some((e) => e.kind === 'schedule_list')
+  if (key === 'automationHistory')
+    return events.some((e) => ['schedule_list', 'task_run_list', 'issue_list'].includes(e.kind))
+  if (key === 'issueThreads')
+    return events.some(
+      (e) =>
+        (e.kind === 'issue_threads' && (!id || !e.id || e.id === id)) ||
+        ['issue_list', 'run', 'thread_list', 'task_run_list'].includes(e.kind),
+    )
+  if (key === 'environmentSnapshot' || key === 'environmentInstructions')
+    return events.some(
+      (e) =>
+        e.kind === 'workspace_settings' || (key === 'environmentSnapshot' && e.kind === 'computer_state'),
+    )
+  if (INTEGRATION_SETTINGS_KEYS.has(key))
+    return events.some((e) => e.kind === 'integration_settings' && e.id === workspace)
+  if (key === 'slack') return events.some((e) => e.kind === 'workspace_settings' && e.id === workspace)
+  if (SETTINGS_QUERY_KEYS.has(key)) return affectsSettings(key, workspace, events)
+  if (key === 'directory') return affectsDirectory(client, queryKey, events)
+  if (key === 'environments')
+    return events.some(
+      (e) =>
+        e.kind === 'bot_list' ||
+        e.kind === 'workspace_settings' ||
+        (e.kind === 'integration_settings' && e.id === workspace),
+    )
+  if (key === 'bots' || key === 'archivedBots' || key === 'botDetail')
+    return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
+  if (key === 'chat') return affectsChat(client.getQueryData<Chat>(queryKey), events)
+  if (key === 'factoryBlueprints') return events.some((e) => BLUEPRINT_EVENT_KINDS.has(e.kind))
+  if (FACTORY_TASK_KEYS.has(key))
+    return events.some(
+      (e) => (e.kind === 'factory_task' && (!id || !e.id || e.id === id)) || matchesIssueOrFactoryEvent(e),
+    )
+  if (key === 'taskPresentation')
+    return events.some(
+      (e) =>
+        ((e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind)) && (!id || !e.id || e.id === id)) ||
+        ['factory_task', 'run', 'issue_list'].includes(e.kind),
+    )
+  if (key !== 'thread' && key !== 'pulls' && !THREAD_RESOURCE_KEYS.has(key)) return false
+  return affectsThreadOrResource(client, queryKey, workspace, events)
 }
 
 export function refreshWorkspaceQueries(
@@ -255,6 +332,7 @@ export function useWorkspaceLiveSync(
   const workspace = account.workspace.id
   const home = account.accounts[0].choices.find((choice) => choice.kind === 'personal')?.id
   useEffect(() => {
+    let liveStatus: Connection = 'connecting'
     const refreshAccount = () => void client.invalidateQueries({ queryKey: ['account'] })
     function membership(events: WorkspaceLiveEvent[]) {
       if (events.some((e) => e.kind === 'workspace_settings' && e.id === home)) refreshAccount()
@@ -265,16 +343,35 @@ export function useWorkspaceLiveSync(
         if (workspace === home) membership(events)
         return refreshWorkspaceQueries(client, scope, workspace, events)
       },
-      connect,
+      (status) => {
+        liveStatus = status
+        connect(status)
+      },
     )
-    // Suspended members only get the personal notification. Recheck access missed during a team handshake.
+    // Suspended members only get the personal notification, and local devices live on the personal channel.
     const stopHome =
       home && home !== workspace
-        ? watchWorkspace(home, membership, (status) => {
-            if (status === 'connected' || status === 'unavailable') refreshAccount()
-          })
+        ? watchWorkspace(
+            home,
+            (events) => {
+              membership(events)
+              const deviceEvents = events.filter((e) => e.kind === 'device_list')
+              if (deviceEvents.length) return refreshWorkspaceQueries(client, scope, workspace, deviceEvents)
+            },
+            (status) => {
+              if (status === 'connected' || status === 'unavailable') refreshAccount()
+            },
+          )
         : undefined
+    // Refetch on window focus only when live push is unavailable (never poll).
+    const onFocus = () => {
+      if (liveStatus === 'unavailable' && globalThis.document?.visibilityState !== 'hidden') {
+        void refreshWorkspaceQueries(client, scope, workspace, [])
+      }
+    }
+    globalThis.window?.addEventListener('focus', onFocus)
     return () => {
+      globalThis.window?.removeEventListener('focus', onFocus)
       stop()
       stopHome?.()
     }
