@@ -48,7 +48,7 @@ export function TraceTitle({ children, title }: { children: ReactNode; title?: s
 
 export function TraceDescription({ children }: { children: ReactNode }) {
   return (
-    <span data-slot="trace-description" className="shrink-0 text-muted-foreground/70 tabular-nums">
+    <span data-slot="trace-description" className="shrink-0 text-muted-foreground tabular-nums">
       {children}
     </span>
   )

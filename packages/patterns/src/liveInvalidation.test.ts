@@ -77,6 +77,43 @@ it('refreshes linked Bot Chat dispatches without requiring another chat message'
   }
 })
 
+it('reads the streaming thread without repolling the sidebar and Factory panels for each chunk', async () => {
+  const client = new QueryClient()
+  const reads: string[] = []
+  const watch = (key: string, id: string, data: object) => {
+    const queryKey = ['scope', key, id]
+    client.setQueryData(queryKey, data)
+    return new QueryObserver(client, {
+      queryKey,
+      staleTime: Infinity,
+      queryFn: async () => {
+        reads.push(key)
+        return data
+      },
+    }).subscribe(() => {})
+  }
+  const panels = ['factoryFlow', 'factoryActivity', 'factoryApproval', 'factoryQuestions']
+  const stops = [
+    watch('thread', 'conversation', { thread: { latestRunId: 'attempt' } }),
+    watch('thread', 'other', { thread: { latestRunId: 'another' } }),
+    watch('directory', 'all', { pages: [] }),
+    watch('issueThreads', 'issue', {}),
+    watch('taskPresentation', 'issue', {}),
+    ...panels.map((key) => watch(key, 'task', {})),
+  ]
+  const send = (kind: string, id: string) =>
+    refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind, id }])
+  await send('thread', 'attempt')
+  await send('thread', 'conversation')
+  expect(reads.splice(0)).toEqual(['thread', 'thread'])
+  await send('thread_list', 'workspace')
+  expect(reads.splice(0)).toEqual(['directory', 'issueThreads'])
+  await send('factory_task', 'task')
+  expect(reads).toEqual(['directory', 'taskPresentation', ...panels])
+  for (const stop of stops) stop()
+  client.clear()
+})
+
 it('refreshes a mounted directory once per Factory batch, including tasks without issues, within the workspace', async () => {
   const client = new QueryClient()
   const key = ['scope', 'directory', { botId: 'bot-a', search: '', pullState: 'all' }]

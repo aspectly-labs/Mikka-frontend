@@ -107,13 +107,29 @@ export function threadMessages(view: Detail) {
       const ordered = (row.parts ??= [])
       ordered.push(part)
     }
-    const streaming = type === 'text-delta' && !event.copied && liveRun && id?.startsWith(liveRun + ':')
+    const streaming =
+      (type === 'text-delta' || type === 'data-plan-delta') &&
+      !event.copied &&
+      liveRun &&
+      id?.startsWith(liveRun + ':')
     part.text = type === 'text' && id && text ? text : part.text + (delta ?? text ?? '')
     part.state = streaming ? 'streaming' : 'done'
   }
   if (view.thread.prompt)
     rows.push({ id: view.thread.threadId, from: 'person', text: view.thread.prompt, tools: [] })
   const turns = foremanMessages(view)
+  // A proposed plan can differ from the finished item. Resolve after
+  // merging pages, even when the final text arrived in a later fetch.
+  const finalized = new Set<string>()
+  if (liveRun)
+    for (const { chunk, copied } of view.chunks) {
+      if (
+        !copied &&
+        chunk.id &&
+        (chunk.type === 'text' || chunk.type === 'text-delta' || chunk.type === 'text-end')
+      )
+        finalized.add(chunk.id)
+    }
   const events = [...turns, ...view.messages, ...view.chunks].sort(
     (a, b) => Date.parse(a.at) - Date.parse(b.at),
   )
@@ -137,7 +153,13 @@ export function threadMessages(view: Detail) {
         ? collectCall(copies, event)
         : collectCall(calls, event, liveRun)
       : undefined
-    const content = type === 'text-delta' ? delta : type === 'text' ? text : undefined
+    const draft =
+      type === 'data-plan-delta' &&
+      !event.copied &&
+      liveRun &&
+      event.chunk.id?.startsWith(liveRun + ':') &&
+      !finalized.has(event.chunk.id)
+    const content = type === 'text-delta' || draft ? delta : type === 'text' ? text : undefined
     if (type === 'text-end') {
       const last = rows.at(-1)
       const part = last && blocks.get(last)?.get(event.chunk.id)

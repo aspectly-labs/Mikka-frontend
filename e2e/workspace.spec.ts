@@ -9325,7 +9325,7 @@ test.describe('Paired device Eve', () => {
   async function nativeThread(page: Page, inputRequests: { requestId: string }[], blocking = false) {
     const ui = await pairedComposer(page)
     const runId = crypto.randomUUID()
-    const view = dispatchHistory(runId, [eveTurn('Prepare release notes', 'execution')])
+    const view = dispatchHistory(runId, [eveTurn('校对文档', 'execution')])
     const thread = {
       ...view.thread,
       inputRequests,
@@ -9416,6 +9416,16 @@ test.describe('Paired device Eve', () => {
     await expect(parts).toHaveCount(3)
     await expect(parts.nth(1)).toHaveAttribute('data-slot', 'tool-trace')
     await expect(parts.last()).toHaveText('测试也通过了。')
+    const plan = ui.runId + ':plan'
+    publish({ type: 'data-plan-delta', id: plan, delta: '建议修改文档的第二节' })
+    await expect(reply.getByText('建议修改文档的第二节')).toBeVisible()
+    publish(
+      { type: 'text-start', id: plan },
+      { type: 'text-delta', id: plan, delta: '建议修改文档的第三节。' },
+      { type: 'text-end', id: plan },
+    )
+    await expect(reply.getByText('建议修改文档的第三节。')).toBeVisible()
+    await expect(reply.getByText('建议修改文档的第二节')).toHaveCount(0)
   })
 
   test('Codex requests keep streaming and the ordinary draft live, answering each call by its original ids', async ({

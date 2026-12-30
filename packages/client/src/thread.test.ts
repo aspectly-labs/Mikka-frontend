@@ -200,6 +200,18 @@ it('reads the authoritative queue and drops its previous contents on an append w
 it('groups deltas by AI SDK part without using another part as Markdown indentation', () => {
   const render = (...chunks: (typeof view.chunks)[number]['chunk'][]) =>
     threadMessages({ ...view, chunks: chunks.map((chunk) => ({ at: position.at, chunk })) }).at(-1)
+  const proposal = { type: 'data-plan-delta', id: id + ':plan', delta: 'Draft' }
+  expect(render(proposal, { ...proposal, delta: ' fragment' })?.parts).toEqual([
+    { type: 'text', text: 'Draft fragment', state: 'streaming' },
+  ])
+  expect(
+    render(
+      proposal,
+      { type: 'text-delta', id: proposal.id, delta: 'Revised' },
+      { type: 'text-end', id: proposal.id },
+    )?.text,
+  ).toBe('Revised')
+  expect(render(proposal, { type: 'text-end', id: proposal.id })?.text).not.toContain('Draft')
   const empty = { type: 'text-delta', id: id + ':empty', delta: '\n\t\u00a0\u3000' }
   const result = { type: 'text', id: id + ':result', text: 'Inspected' }
   expect(render(empty, result)?.text).toBe('Inspected')

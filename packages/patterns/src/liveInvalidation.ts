@@ -59,7 +59,6 @@ function matchesThreadEvent(
 function matchesIssueOrFactoryEvent(event: WorkspaceLiveEvent) {
   return (
     event.kind === 'factory_issue' ||
-    event.kind === 'thread' ||
     event.kind === 'run' ||
     event.kind === 'issue_list' ||
     ISSUE_DETAIL_KINDS.has(event.kind)
@@ -148,7 +147,7 @@ function affectsQuery(
     return events.some(
       (e) =>
         (e.kind === 'issue_threads' && (!id || !e.id || e.id === id)) ||
-        ['issue_list', 'thread', 'run', 'thread_list', 'task_run_list'].includes(e.kind),
+        ['issue_list', 'run', 'thread_list', 'task_run_list'].includes(e.kind),
     )
   if (key === 'environmentSnapshot' || key === 'environmentInstructions')
     return events.some(
@@ -163,7 +162,7 @@ function affectsQuery(
       (e) =>
         // Directory rows have no Factory task ID. A Thread without an issue
         // receives only factory_task, and a status change can move it into a filtered list.
-        ['thread', 'thread_list', 'run', 'task_run_list', 'factory_task', 'factory_issue'].includes(e.kind) ||
+        ['thread_list', 'run', 'task_run_list', 'factory_task', 'factory_issue'].includes(e.kind) ||
         (e.kind === 'issue_document' &&
           (open.some(([, d]) => d?.thread.issueId === e.id) ||
             rows?.pages.some((page) => page.items.some((row) => row.issueId === e.id)))),
@@ -181,7 +180,7 @@ function affectsQuery(
     return events.some(
       (e) =>
         ((e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind)) && (!id || !e.id || e.id === id)) ||
-        ['factory_task', 'thread', 'run', 'issue_list'].includes(e.kind),
+        ['factory_task', 'run', 'issue_list'].includes(e.kind),
     )
   if (key !== 'thread' && key !== 'pulls' && !THREAD_RESOURCE_KEYS.has(key)) return false
   const thread = client.getQueryData<Detail>([scope, 'thread', id])
