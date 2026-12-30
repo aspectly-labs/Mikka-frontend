@@ -5,6 +5,7 @@ import { api, type ArchivedBot, type Bot, type Environment } from '@mikka/client
 import { Button } from '@mikka/ui'
 import { Bot as BotIcon, Plus } from 'lucide-react'
 import { Notice } from '../controls'
+import { useBotDetail, useWorkspaceWorkers } from '../WorkerSetup'
 import { BotEditor } from './BotEditorPanel'
 import { Block, CardList, Row, useAction } from './shared'
 
@@ -49,16 +50,8 @@ export function BotsPanel({
   const { t } = useTranslation('settings')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selectedBot = bots.find((b) => b.id === selectedId) ?? null
-  const detail = useQuery({
-    queryKey: [scope, 'botDetail', selectedId],
-    queryFn: ({ signal }) => api.botDetail(selectedId!, workspaceId, signal),
-    enabled: Boolean(selectedId),
-  })
-  const profiles = useQuery({
-    queryKey: [scope, 'agentProfiles'],
-    queryFn: ({ signal }) => api.agentProfiles(workspaceId, signal),
-    enabled: Boolean(selectedId),
-  })
+  const detail = useBotDetail(scope, workspaceId, selectedBot?.id)
+  const workers = useWorkspaceWorkers(scope, workspaceId, !!selectedBot)
   const archived = useQuery({
     queryKey: [scope, 'archivedBots'],
     queryFn: ({ signal }) => api.archivedBots(workspaceId, signal),
@@ -123,6 +116,7 @@ export function BotsPanel({
 
       {selectedBot && detail.isPending && <p role="status">{t('Loading Bot settings…')}</p>}
       {selectedBot && <Notice error={detail.error} retry={detail.refetch} />}
+      {selectedBot && <Notice error={workers.error} retry={workers.refetch} />}
       {selectedBot && detail.data && (
         <BotEditor
           key={detail.data.id}
@@ -132,7 +126,7 @@ export function BotsPanel({
           bot={selectedBot}
           detail={detail.data}
           environments={environments}
-          profiles={profiles.data?.profiles ?? []}
+          workers={workers.isSuccess ? workers.data.workers : undefined}
           onSaved={() => setSelectedId(null)}
         />
       )}

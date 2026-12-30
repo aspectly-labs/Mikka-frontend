@@ -34,7 +34,7 @@ import {
 import {
   buildAutomationUpdateDefinition,
   canEditAutomationPrompt,
-  extractOccurrenceTask,
+  occurrenceReceipt,
   formatAutomationTiming,
   formatOccurrenceDuration,
   formatShortTimestamp,
@@ -154,7 +154,6 @@ function makeSchedule(overrides: Partial<Schedule> = {}): Schedule {
         kind: 'dispatch_task',
         botId: null,
         prompt: '检查最近 24 小时的构建失败并汇总',
-        agent: 'codex',
       },
       eachRun: 'new_task',
       misfire: 'skip',
@@ -362,7 +361,7 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
       definition: {
         ...makeSchedule().definition,
         title: '夜间回归',
-        task: { kind: 'dispatch_task', botId: null, prompt: '运行 Playwright 测试', agent: 'codex' },
+        task: { kind: 'dispatch_task', botId: null, prompt: '运行 Playwright 测试' },
       },
     })
     const deleted = makeSchedule({ status: 'active', deleted: true })
@@ -410,30 +409,52 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     ).toBe('每 30 分钟')
   })
 
-  it('preserves ALL backend schedule definition fields (events, webhook, notify, singleThreadId, model, etc.) on update', () => {
+  it('renames an interval automation without touching the runner’s instructions, trigger, or existing thread', () => {
+    const item = makeSchedule({
+      run_as_user_id: 'user-2',
+      definition: {
+        ...makeSchedule().definition,
+        timing: { kind: 'interval', start: '2024-01-01T00:00:00Z', minutes: 30 },
+        task: { kind: 'dispatch_task', botId: crypto.randomUUID(), prompt: 'Review PRs' },
+        eachRun: 'existing_thread',
+        singleThreadId: crypto.randomUUID(),
+      },
+    })
+    const renamed = buildAutomationUpdateDefinition(item, { title: '  Renamed  ', prompt: 'Review PRs' })
+    expect(renamed).toEqual({ ...item.definition, title: 'Renamed' })
+    expect(renamed.task).toBe(item.definition.task)
+  })
+
+  it('does not invent a dispatch task for non-editable definitions', () => {
+    const item = makeSchedule({ definition: { ...makeSchedule().definition, task: { kind: 'unsupported' } } })
+    expect(canEditAutomationPrompt(item.definition)).toBe(false)
+    expect(buildAutomationUpdateDefinition(item, { title: 'Renamed', prompt: 'Changed' }).task).toEqual({
+      kind: 'unsupported',
+    })
+  })
+
+  it('preserves event, webhook, delivery and worker settings when editing an event automation', () => {
     const envId = crypto.randomUUID()
     const botId = crypto.randomUUID()
-    const singleThreadId = crypto.randomUUID()
     const richSchedule = makeSchedule({
       definition: {
         title: '旧标题',
         description: '保留说明',
         timezone: 'Asia/Shanghai',
-        timing: { kind: 'daily', time: '08:00', customTimingMeta: 'keep-me' },
+        timing: { kind: 'daily', time: '08:00', fold: 'later', gap: 'skip', customTimingMeta: 'keep-me' },
         task: {
           kind: 'dispatch_task',
           botId,
           prompt: '旧指令',
           agent: 'claude_code',
           title: '模板任务标题',
-          destination: { kind: 'team', teamId: 'team-1' },
-          profileId: 'profile-sec',
-          outcome: 'delivery',
+          destination: { kind: 'cloud' },
+          profileId: 'default',
+          outcome: 'deliverable',
           customTaskMeta: 42,
         },
         environmentId: envId,
-        singleThreadId,
-        eachRun: 'existing_thread',
+        eachRun: 'new_task',
         model: { id: 'claude-sonnet-4-6', effort: 'high' },
         machineSize: 'large',
         runs: { pin: true },
@@ -456,35 +477,9 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     })
 
     expect(updated).toEqual({
+      ...richSchedule.definition,
       title: '新标题',
-      description: '保留说明',
-      timezone: 'Asia/Shanghai',
-      timing: { kind: 'daily', time: '08:00', fold: 'earlier', gap: 'skip', customTimingMeta: 'keep-me' },
-      task: {
-        kind: 'dispatch_task',
-        botId,
-        prompt: '第一行\n第二行',
-        agent: 'claude_code',
-        title: '模板任务标题',
-        destination: { kind: 'team', teamId: 'team-1' },
-        profileId: 'profile-sec',
-        outcome: 'delivery',
-        customTaskMeta: 42,
-      },
-      environmentId: envId,
-      singleThreadId,
-      eachRun: 'existing_thread',
-      model: { id: 'claude-sonnet-4-6', effort: 'high' },
-      machineSize: 'large',
-      runs: { pin: true },
-      misfire: 'catch_up_once',
-      maxLatenessMinutes: 120,
-      maxConcurrent: 2,
-      maxRunsPerDay: 10,
-      events: [{ source: 'github', event: 'pull_request_opened', repositories: ['v2/github.com/org/repo'] }],
-      webhook: { batchMinutes: 5 },
-      notify: { slack: { channel: 'C01234567', locale: 'zh-CN', quiet: true } },
-      futureBackendFlag: 'preserve-unknown',
+      task: { ...richSchedule.definition.task, prompt: '第一行\n第二行' },
     })
   })
 
@@ -519,15 +514,30 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     })
   })
 
-  it('extracts occurrence dispatched tasks, formats durations, and maps status metadata', () => {
-    expect(extractOccurrenceTask({ id: 't1', title: '巡检报告', identifier: 'DEV-44' })).toEqual({
-      id: 't1',
+  it('links only a recipient’s private thread and keeps event tasks separate from thread ids', () => {
+    const threadId = crypto.randomUUID()
+    const thread = { threadId, title: 'Weekly report', requestedBy: 'runner', continued: true as const }
+    expect(occurrenceReceipt(thread, 'runner')).toEqual({ title: thread.title, view: { threadId } })
+    expect(occurrenceReceipt(thread, 'creator')).toBeNull()
+    expect(occurrenceReceipt(null, 'runner')).toBeNull()
+    const event = {
+      id: crypto.randomUUID(),
       title: '巡检报告',
       identifier: 'DEV-44',
+      requestedBy: 'runner',
+      eventId: crypto.randomUUID(),
+      status: 'todo',
+    }
+    expect(occurrenceReceipt(event, 'runner')).toEqual({ title: 'DEV-44 · 巡检报告', view: null })
+    expect(occurrenceStatusMeta('succeeded', thread)).toEqual({ label: '已交给工厂', tone: 'neutral' })
+    expect(occurrenceStatusMeta('succeeded', event)).toEqual({ label: '已派发', tone: 'neutral' })
+    expect(occurrenceStatusMeta('succeeded', { text: 'Reminder' })).toEqual({
+      label: '已完成',
+      tone: 'success',
     })
-    expect(extractOccurrenceTask({ id: 't1' })).toBeNull()
-    expect(extractOccurrenceTask(null)).toBeNull()
+  })
 
+  it('formats durations and maps scheduling status without claiming the task succeeded', () => {
     expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:00:42Z')).toBe('42 秒')
     expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:02:00Z')).toBe('2 分钟')
     expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:02:15Z')).toBe('2 分 15 秒')
@@ -535,7 +545,7 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     expect(formatOccurrenceDuration(null, '2026-12-25T10:00:00Z')).toBeNull()
 
     expect(occurrenceStatusMeta('running')).toEqual({ label: '运行中', tone: 'working' })
-    expect(occurrenceStatusMeta('succeeded')).toEqual({ label: '成功', tone: 'success' })
+    expect(occurrenceStatusMeta('succeeded')).toEqual({ label: '调度完成', tone: 'neutral' })
     expect(occurrenceStatusMeta('failed')).toEqual({ label: '失败', tone: 'destructive' })
     expect(occurrenceStatusMeta('skipped')).toEqual({ label: '已跳过', tone: 'muted' })
   })
@@ -588,6 +598,7 @@ describe('Planning pure badge rendering', () => {
       expect(collectText(TaskPriorityBadge({ priority: 'high' }))).toBe('High')
       expect(collectText(AutomationStatusBadge({ status: 'paused' }))).toBe('Paused')
       expect(collectText(OccurrenceStatusBadge({ status: 'running' }))).toBe('Running')
+      expect(i18n.t('{{count, number}} attempts', { ns: 'planning', count: 2 })).toBe('2 attempts')
       expect(formatAutomationTiming(makeSchedule({ status: 'active', next_at: null }).definition)).toBe(
         'Manual',
       )
@@ -603,7 +614,7 @@ describe('Planning pure badge rendering', () => {
 })
 
 describe('Warp Automations 4-column table, switch toggle & drawer selection', () => {
-  it('formats schedule, event, and webhook triggers plus relative last-thread timestamps', async () => {
+  it('formats schedule, event, and webhook triggers plus relative trigger timestamps', async () => {
     const now = Date.parse('2026-12-28T12:00:00Z')
     expect(
       formatAutomationTrigger({
@@ -658,7 +669,7 @@ describe('Warp Automations 4-column table, switch toggle & drawer selection', ()
     }
   })
 
-  it('renders semantic 4-column table with Thread-only headers, accessible role="switch" toggles, and row actions', async () => {
+  it('renders semantic 4-column table with trigger timestamps, accessible role="switch" toggles, and row actions', async () => {
     const ownedActive = makeSchedule({
       owner_id: 'user-1',
       status: 'active',
@@ -713,7 +724,7 @@ describe('Warp Automations 4-column table, switch toggle & drawer selection', ()
       const headers = nodes
         .filter((el) => el.type === 'th' && el.props?.scope === 'col')
         .map((el) => collectText(el))
-      expect(headers).toEqual(['Automation', 'Trigger', 'Last thread', 'Enabled', 'Row actions'])
+      expect(headers).toEqual(['Automation', 'Trigger', 'Last triggered', 'Enabled', 'Row actions'])
       expect(collectText(tree)).not.toContain('Last run')
 
       const rows = nodes.filter((el) => el.type === 'tr' && el.props?.['data-slot'] === 'automation-row')

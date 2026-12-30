@@ -113,7 +113,6 @@ describe('alias-aware workspace tab state (order / closed / recent)', () => {
       tabs: ['home', 'thread:a'],
       active: 'home',
       recent: 'thread:b',
-      needsSync: false,
     })
 
     // Drag-reorder tabs while on /?view=bot:<coordinatorId>: closed/recent stay intact, URL does not rewrite.
@@ -139,23 +138,22 @@ describe('alias-aware workspace tab state (order / closed / recent)', () => {
     expect(closed).toEqual(['thread:a', 'thread:b'])
     expect(projectWorkspaceTabs(order, homeBotView, closed, homeBotView).recent).toBe('thread:a')
 
-    // Cold reload before bots loaded: order had both home and homeBotView; once bots resolve, dedupe without corrupting closed.
-    const coldProj = projectWorkspaceTabs(
+    // Two aliases for the same open Bot must not change the reopen shortcut.
+    const aliases = projectWorkspaceTabs(
       ['home', homeBotView, 'thread:c'],
       homeBotView,
       ['thread:b'],
       homeBotView,
     )
-    expect(coldProj).toEqual({
+    expect(aliases).toEqual({
       tabs: ['home', 'thread:c'],
       active: 'home',
       recent: 'thread:b',
-      needsSync: true,
     })
 
     // Closing home while active on /?view=bot:<coordinatorId> navigates away and records canonical 'home' in closed.
     const closeHome = applyWorkspaceTabReplace(
-      coldProj.tabs,
+      aliases.tabs,
       ['thread:b'],
       ['thread:c'],
       'thread:c',
@@ -339,93 +337,28 @@ describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory ->
     expect(resolveDefaultView('bot-gone', [coordinator], true, coordinator)).toBe('home')
   })
 
-  it('preserves first-session open tabs when navigating back to / after settling (V2-B1)', async () => {
-    const { projectSessionTabs } = await import('./desktopMenuCommands')
+  it('keeps the landing tab when going back to / within a Factory', async () => {
+    const { projectWorkspaceTabs, resolveDefaultView } = await import('./desktopMenuCommands')
+    for (const bots of [[coordinator, release], []]) {
+      const home = resolveDefaultView(null, bots, true, bots[0])
+      const initial = projectWorkspaceTabs([], home, [])
+      const tasks = projectWorkspaceTabs(initial.tabs, 'tasks', [])
+      const threads = projectWorkspaceTabs(tasks.tabs, 'threads', [])
+      const back = projectWorkspaceTabs(threads.tabs, home, [])
+      expect(back.active).toBe(bots.length ? 'home' : 'inbox')
+      expect(back.tabs).toEqual([home, 'tasks', 'threads'])
+    }
+  })
 
-    // 1. Fresh session resolves default landing to Coordinator ('home')
-    const initial = projectSessionTabs({
-      settled: false,
-      explicitView: undefined,
-      landingView: 'home',
-      storedFactory: null,
-      bots: [coordinator, release],
-      botsResolved: true,
-      homeBot: coordinator,
-      order: ['home'],
-      closed: [],
-    })
-    expect(initial.tabs).toEqual(['home'])
-    expect(initial.active).toBe('home')
-    expect(initial.canPersist).toBe(true)
-
-    // 2. Settled session opens 'tasks' and 'threads' tabs
-    const afterTasks = projectSessionTabs({
-      settled: true,
-      explicitView: 'tasks',
-      landingView: initial.defaultView,
-      storedFactory: null,
-      bots: [coordinator, release],
-      botsResolved: true,
-      homeBot: coordinator,
-      order: initial.tabs,
-      closed: [],
-    })
-    expect(afterTasks.tabs).toEqual(['home', 'tasks'])
-
-    const afterThreads = projectSessionTabs({
-      settled: true,
-      explicitView: 'threads',
-      landingView: initial.defaultView,
-      storedFactory: null,
-      bots: [coordinator, release],
-      botsResolved: true,
-      homeBot: coordinator,
-      order: afterTasks.tabs,
-      closed: [],
-    })
-    expect(afterThreads.tabs).toEqual(['home', 'tasks', 'threads'])
-
-    // 3. Browser Back to `/` (no explicit ?view=) MUST preserve all open tabs
-    const backAtRoot = projectSessionTabs({
-      settled: true,
-      explicitView: undefined,
-      landingView: initial.defaultView,
-      storedFactory: null,
-      bots: [coordinator, release],
-      botsResolved: true,
-      homeBot: coordinator,
-      order: afterThreads.tabs,
-      closed: [],
-    })
-    expect(backAtRoot.tabs).toEqual(['home', 'tasks', 'threads'])
-    expect(backAtRoot.active).toBe('home')
-
-    // 4. Zero-bots fresh session settles on 'inbox' and also preserves open tabs on Back to `/`
-    const zeroInit = projectSessionTabs({
-      settled: false,
-      explicitView: undefined,
-      landingView: 'home',
-      storedFactory: null,
-      bots: [],
-      botsResolved: true,
-      homeBot: undefined,
-      order: ['home'],
-      closed: [],
-    })
-    expect(zeroInit.tabs).toEqual(['inbox'])
-    const zeroBack = projectSessionTabs({
-      settled: true,
-      explicitView: undefined,
-      landingView: zeroInit.defaultView,
-      storedFactory: null,
-      bots: [],
-      botsResolved: true,
-      homeBot: undefined,
-      order: ['inbox', 'tasks'],
-      closed: [],
-    })
-    expect(zeroBack.tabs).toEqual(['inbox', 'tasks'])
-    expect(zeroBack.active).toBe('inbox')
+  it('selects a verified task Factory, never a previous selection or an unrelated URL hint', async () => {
+    const { taskFactory } = await import('./desktopMenuCommands')
+    const a = coordinator.id,
+      b = release.id
+    expect(taskFactory([a], b)).toBe(a)
+    expect(taskFactory([b])).toBe(b)
+    expect(taskFactory([a, b], b)).toBe(b)
+    expect(taskFactory([a, b])).toBe('home')
+    expect(taskFactory([], b)).toBe('home')
   })
 
   it('resolves Thread-only tab titles in en and zh-CN with zero Run terminology', async () => {

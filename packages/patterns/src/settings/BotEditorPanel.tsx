@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -8,11 +8,12 @@ import {
   type BotEffort,
   type BotUpdate,
   type Environment,
+  type FactoryWorker,
 } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { Archive } from 'lucide-react'
 import { Notice } from '../controls'
-import { DispatchProfilePicker } from './DispatchProfile'
+import { useDispatchDefaults } from './DispatchProfile'
 import { executionAgents } from '../ProviderMark'
 import { Field, PickerField, renderConfirmModal, useAction, type SettingsT } from './shared'
 
@@ -22,7 +23,6 @@ type BotFormDraft = {
   publicRole: string
   environmentId: string
   defaultAgent: string
-  defaultProfileId: string
   effort: string
   visibility: 'private' | 'shared'
 }
@@ -33,16 +33,12 @@ function buildBotUpdatePatch(
   draft: BotFormDraft,
   detail: BotDetail,
   workspaceKind: 'personal' | 'team',
-  initialProfileId: string,
 ): BotUpdate {
   const patch: BotUpdate = {
     name: draft.name.trim(),
     alias: draft.alias.trim() || null,
     publicRole: draft.publicRole.trim(),
     defaultAgent: draft.defaultAgent === 'none' ? null : (draft.defaultAgent as 'claude_code' | 'codex'),
-    ...(draft.defaultProfileId === initialProfileId
-      ? {}
-      : { defaultProfileId: draft.defaultProfileId === 'none' ? null : draft.defaultProfileId }),
     effort: draft.effort === 'none' ? null : (draft.effort as BotEffort),
     visibility: workspaceKind === 'personal' ? 'private' : draft.visibility,
   }
@@ -94,7 +90,7 @@ function renderBotConfigFields(
   detail: BotDetail,
   workspaceKind: 'personal' | 'team',
   environments: Environment[],
-  profiles: { id: string; name: string; enabled?: boolean }[],
+  defaults: ReactNode,
   onChange: DraftUpdater,
 ) {
   const agentChoices = [{ id: 'none', label: t('Workspace default') }, ...executionAgents]
@@ -138,12 +134,6 @@ function renderBotConfigFields(
         items={agentChoices}
         change={(v) => onChange('defaultAgent', v)}
       />
-      <DispatchProfilePicker
-        label={t('Default agent profile')}
-        value={draft.defaultProfileId}
-        profiles={profiles}
-        change={(v) => onChange('defaultProfileId', v)}
-      />
       <PickerField
         label={t('Reasoning effort', { ns: 'threads' })}
         value={draft.effort}
@@ -163,6 +153,7 @@ function renderBotConfigFields(
           <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">{t('Private')}</span>
         </div>
       )}
+      {defaults}
     </div>
   )
 }
@@ -174,7 +165,7 @@ export type BotEditorProps = {
   bot: Bot
   detail: BotDetail
   environments: Environment[]
-  profiles: { id: string; name: string; enabled?: boolean }[]
+  workers?: FactoryWorker[]
   onSaved: () => void
 }
 
@@ -185,25 +176,24 @@ export function BotEditor({
   bot,
   detail,
   environments,
-  profiles,
+  workers,
   onSaved,
 }: BotEditorProps) {
   const { t } = useTranslation('settings')
   const client = useQueryClient()
-  const initialProfileId = useRef(detail.defaultProfileId ?? 'none').current
   const [draft, setDraft] = useState<BotFormDraft>({
     name: detail.name,
     alias: detail.alias ?? '',
     publicRole: detail.publicRole ?? '',
     environmentId: detail.environmentId ?? 'none',
     defaultAgent: detail.defaultAgent ?? 'none',
-    defaultProfileId: detail.defaultProfileId ?? 'none',
     effort: detail.effort ?? 'none',
     visibility: detail.visibility ?? 'private',
   })
   const [intentId, setIntentId] = useState(() => crypto.randomUUID())
   const [confirmDelete, setConfirmDelete] = useState(false)
   const rotate = () => setIntentId(crypto.randomUUID())
+  const defaults = useDispatchDefaults(detail, workers ?? [], rotate)
   const update: DraftUpdater = (key, value) => {
     setDraft((prev) => ({ ...prev, [key]: value }))
     rotate()
@@ -231,16 +221,20 @@ export function BotEditor({
     [[scope, 'bots']],
   )
   const pending = save.isPending || archive.isPending || remove.isPending
+  const blocked = pending || defaults.invalid
 
   return (
     <form
       className="flex flex-col gap-4 rounded-xl border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!draft.name.trim() || pending) return
-        save.mutate(buildBotUpdatePatch(draft, detail, workspaceKind, initialProfileId), {
-          onSuccess: onSaved,
-        })
+        if (!draft.name.trim() || blocked) return
+        save.mutate(
+          { ...buildBotUpdatePatch(draft, detail, workspaceKind), ...defaults.patch },
+          {
+            onSuccess: onSaved,
+          },
+        )
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
@@ -249,7 +243,15 @@ export function BotEditor({
       </div>
       <div inert={pending} className="flex flex-col gap-4">
         {renderBotIdentityFields(t, draft, update)}
-        {renderBotConfigFields(t, draft, detail, workspaceKind, environments, profiles, update)}
+        {renderBotConfigFields(
+          t,
+          draft,
+          detail,
+          workspaceKind,
+          environments,
+          workers && defaults.fields,
+          update,
+        )}
       </div>
       <Notice error={save.error ?? archive.error ?? remove.error} />
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -270,7 +272,7 @@ export function BotEditor({
             </>
           )}
         </div>
-        <Button type="submit" variant="primary" disabled={pending}>
+        <Button type="submit" variant="primary" disabled={blocked}>
           {t('Save changes')}
         </Button>
       </div>

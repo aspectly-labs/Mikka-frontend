@@ -173,6 +173,17 @@ const SAMPLE_WORKER = {
   archivedAt: null,
 }
 
+const LOCAL = {
+  place: 'device',
+  deviceId: ISSUE_ID,
+  agentId: THREAD_ID,
+  harness: 'codex',
+  model: 'gpt-5',
+  provider: null,
+  source: { kind: 'api_key', keyId: TASK_ID },
+  effort: 'high',
+} as const
+
 function jsonResponse(body: unknown, status = 200, requestId = 'req-bp-1') {
   return new Response(JSON.stringify(body), {
     status,
@@ -241,6 +252,37 @@ describe('factory blueprint & workers client contract', () => {
     ).toBe(false)
   })
 
+  it('distinguishes unset roles, device assignments and hosted assignments at the boundary', () => {
+    const parse = (routing: unknown) =>
+      factoryWorkersData.safeParse({ workers: [{ ...SAMPLE_WORKER, routing }] })
+    expect(parse(LOCAL).data?.workers[0].routing).toEqual(LOCAL)
+    expect(parse(SAMPLE_WORKER.routing).success).toBe(true)
+    expect(
+      parse({
+        place: 'cloud',
+        harness: 'claude_code',
+        provider: null,
+        source: LOCAL.source,
+        model: 'm',
+        effort: null,
+      }).success,
+    ).toBe(true)
+    for (const patch of [
+      { place: 'cloud' },
+      { place: 'inherit' },
+      { source: undefined },
+      { agentId: undefined },
+      { deviceId: undefined },
+      { deviceId: 'bad-id' },
+      { agentId: 'bad-id' },
+      { harness: 'eve_factory' },
+      { provider: 'openai' },
+      { model: '' },
+      { effort: 'default' },
+    ])
+      expect(parse({ ...LOCAL, ...patch }).success).toBe(false)
+  })
+
   it('propagates 500, 401, 403, and 426 errors with X-Request-Id without swallowing', async () => {
     for (const [status, code] of [
       [500, 'internal_error'],
@@ -265,7 +307,29 @@ describe('factory blueprint & workers client contract', () => {
     }
   })
 
-  it('sends content-only POST/PATCH payloads and supports both versioned and bodyless DELETE with Idempotency-Key', async () => {
+  it('rejects another factory’s defaults on both reads and updates', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ id: ISSUE_ID, name: 'Other', defaultPlannerId: WORKER_ID })),
+    )
+    await expect(api.botDetail(TASK_ID, WORKSPACE_ID)).rejects.toThrow()
+    await expect(api.updateBot(TASK_ID, WORKSPACE_ID, { defaultPlannerId: WORKER_ID })).rejects.toThrow()
+  })
+
+  it('round-trips an independent default planner ID and clears only that role', async () => {
+    const bot = { id: ISSUE_ID, name: 'Factory', defaultPlannerId: WORKER_ID, defaultProfileId: TASK_ID }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(bot))
+      .mockResolvedValueOnce(jsonResponse({ ...bot, defaultPlannerId: null }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await api.botDetail(bot.id, WORKSPACE_ID)).toEqual(bot)
+    const updated = await api.updateBot(bot.id, WORKSPACE_ID, { defaultPlannerId: null }, 'clear-planner')
+    expect(updated).toEqual({ ...bot, defaultPlannerId: null })
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ defaultPlannerId: null })
+  })
+
+  it('sends explicit POST routing, preserves it on a content-only PATCH and supports both versioned and bodyless DELETE with Idempotency-Key', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse({ workers: [SAMPLE_WORKER] }))
@@ -282,6 +346,8 @@ describe('factory blueprint & workers client contract', () => {
       WORKSPACE_ID,
       {
         name: 'Security Reviewer',
+        capabilityRole: 'implementer',
+        routing: LOCAL,
         description: 'Independent security review pass',
         instructions: 'Focus on auth boundaries',
         skills: ['builtin:security-audit'],
@@ -292,6 +358,7 @@ describe('factory blueprint & workers client contract', () => {
     const [postUrl, postInit] = fetchMock.mock.calls[1] as [string, RequestInit]
     expect(postUrl).toBe('/mikka/api/factory/workers?workspaceId=' + WORKSPACE_ID)
     expect(postInit.method).toBe('POST')
+    expect(JSON.parse(String(postInit.body))).toMatchObject({ capabilityRole: 'implementer', routing: LOCAL })
     expect((postInit.headers as Record<string, string>)['Idempotency-Key']).toBe('idem-create-1')
 
     await api.updateFactoryWorker(

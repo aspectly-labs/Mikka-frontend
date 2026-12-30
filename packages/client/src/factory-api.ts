@@ -36,9 +36,9 @@ export const factoryApi = {
     restOrNull(fac.factoryApprovalEvidence, 'factory/tasks/' + encodeURIComponent(taskId) + '/approval', {
       signal,
     }),
-  factoryApproveSpec: (taskId: string, input: fac.FactorySpecApprovalInput, idempotencyKey?: string) =>
+  factorySubmitPlan: (taskId: string, input: fac.FactoryPlanInput, idempotencyKey?: string) =>
     rest(fac.factorySpecApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/flow', {
-      body: { operation: 'approve_spec', input },
+      body: { operation: 'feedback' in input ? 'revise_spec' : 'approve_spec', input },
       idempotencyKey: idempotencyKey ?? input.eventId,
     }),
   factorySubmitApproval: <Op extends fac.FactoryApprovalOperation>(

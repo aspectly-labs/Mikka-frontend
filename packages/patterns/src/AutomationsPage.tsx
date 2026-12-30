@@ -4,7 +4,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { api, type Account, type Bot, type Environment } from '@mikka/client'
 import { Button, Input, SegmentedControl } from '@mikka/ui'
 import { Plus } from 'lucide-react'
-import { Notice, useIntentKey } from './controls'
+import { Notice, useIntentKey, type OpenView } from './controls'
 import { AutomationDetailDrawer } from './AutomationDetailDrawer'
 import { AutomationsTable } from './AutomationsTable'
 import { CreateAutomationModal } from './CreateAutomationModal'
@@ -110,6 +110,7 @@ function useAutomationPin(scope: string, workspace: string) {
 }
 
 type AutomationsPageProps = {
+  open: OpenView
   factory?: Bot
   account: Account
   scope: string
@@ -119,6 +120,7 @@ type AutomationsPageProps = {
 }
 
 export function AutomationsPage({
+  open,
   factory,
   account,
   scope,
@@ -131,15 +133,16 @@ export function AutomationsPage({
   const [create, setCreate] = useState(false)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<AutomationStatusFilter>('all')
-  const [selected, setSelected] = usePlanningSelection('automation')
+  const [selected, setSelected] = usePlanningSelection('automation', factory?.id ?? 'home')
   const list = useInfiniteQuery({
-    queryKey: [scope, 'schedules'],
+    queryKey: [scope, 'schedules', factory?.id],
     initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) => api.schedules(workspace, pageParam, signal),
+    queryFn: ({ signal, pageParam }) => api.schedules(workspace, pageParam, signal, factory?.id),
     getNextPageParam: (p) => p.nextCursor ?? undefined,
   })
   const pin = useAutomationPin(scope, workspace)
   const rows = list.data ? list.data.pages.flatMap((p) => p.schedules) : []
+  const changedHere = rows.some((item) => item.id === change.variables?.item.id)
   const hasActiveFilter = Boolean(search.trim()) || statusFilter !== 'all'
   const filteredRows = filterAutomations(rows, { search, status: statusFilter })
   const clearFilters = () => {
@@ -161,6 +164,7 @@ export function AutomationsPage({
       <div className="flex min-w-0 flex-1 flex-col gap-4 p-6">
         {selected && (
           <AutomationDetailDrawer
+            open={open}
             key={selected}
             scope={scope}
             account={account}
@@ -198,17 +202,17 @@ export function AutomationsPage({
                 onStatus={setStatusFilter}
               />
             )}
-            <Notice error={change.error ?? pin.error} />
-            {change.isSuccess && change.variables.requestId && (
+            <Notice error={(changedHere && change.error) || pin.error} />
+            {changedHere && change.isSuccess && change.variables.requestId && (
               <p role="status" className="text-xs text-status-success">
-                {t('Thread requested')}
+                {t('Run requested')}
               </p>
             )}
             {filteredRows.length ? (
               <AutomationsTable
                 rows={filteredRows}
                 currentAccountId={account.currentAccountId}
-                pending={change.isPending}
+                pending={changedHere && change.isPending}
                 pinPending={pin.isPending}
                 onSelect={setSelected}
                 onToggle={(item) => change.mutate({ item })}

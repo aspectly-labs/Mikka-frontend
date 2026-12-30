@@ -1,3 +1,4 @@
+import { billingRefusalKey } from '@mikka/client'
 import { i18n } from '@mikka/i18n'
 import type {
   Detail,
@@ -6,10 +7,10 @@ import type {
   FactoryPublicStage as FactoryStage,
   ReviewVerdict,
 } from '@mikka/client'
+import { agentRoleLabel } from './agentLanesProjection'
 import { INBOX_ATTENTION_BADGE } from './inboxProjection'
 
 export type WorkerRunTone = 'working' | 'attention' | 'success' | 'destructive' | 'neutral' | 'muted'
-type WorkerRunRole = 'plan' | 'implement' | 'review' | 'fix'
 
 export type WorkerRunArtifact = { id: string; title: string } & (
   | { artifactId: string; version: number; kind: 'plan' | 'acceptance' | 'document'; url?: never }
@@ -21,8 +22,8 @@ export type WorkerRunStep = {
   position: number
   runId: string | null
   stage: FactoryStage
-  role: WorkerRunRole | null
-  title: string
+  role: FactoryActivityData['timeline']['attempts'][number]['role']
+  title: string | null
   agentName: string | null
   harnessId: string | null
   harness: string | null
@@ -53,7 +54,6 @@ export type WorkerStepWait = {
 }
 
 export type WorkerStepDetail = WorkerRunStep & {
-  roleLabel: string | null
   stageLabel: string
   workerTitle: string
   machineName: string | null
@@ -84,20 +84,6 @@ const activityStageLabels = {
   approval: 'Approval',
   publish: 'Publish',
 } as const
-
-const workerRoleLabels = {
-  plan: 'Plan',
-  implement: 'Implement',
-  review: 'Review',
-  fix: 'Fix',
-} as const satisfies Record<WorkerRunRole, string>
-
-const workerRoleTitles = {
-  plan: 'Planner',
-  implement: 'Implementer',
-  review: 'Reviewer',
-  fix: 'Fixer',
-} as const satisfies Record<WorkerRunRole, string>
 
 const workerStatusLabels = {
   pending: 'Pending',
@@ -131,25 +117,8 @@ export const PULL_URL_PATTERN = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\
 export const factoryStageLabel = (stage: FactoryStage): string =>
   i18n.t(stageLabels[stage], { ns: 'factory' })
 
-const workerRoleLabel = (role: WorkerRunRole): string => i18n.t(workerRoleLabels[role], { ns: 'factory' })
-
 export function workerDisplayName(step: Pick<WorkerRunStep, 'agentName' | 'role' | 'stage'>): string {
-  if (step.agentName?.trim()) return step.agentName.trim()
-  if (step.role) return i18n.t(workerRoleTitles[step.role], { ns: 'factory' })
-  if (step.stage === 'triage') return i18n.t('Triager', { ns: 'factory' })
-  if (step.stage === 'spec') return i18n.t('Planner', { ns: 'factory' })
-  if (step.stage === 'implement') return i18n.t('Implementer', { ns: 'factory' })
-  if (step.stage === 'review') return i18n.t('Reviewer', { ns: 'factory' })
-  return factoryStageLabel(step.stage)
-}
-
-export function workerTraceLabel(step: WorkerRunStep): string {
-  const duration = formatWorkerDuration(step.durationMs)
-  if (!duration) return workerStatusLabel(step.status)
-  return i18n.t(step.tone === 'working' ? '{{duration}} elapsed' : 'Worked for {{duration}}', {
-    ns: 'factory',
-    duration,
-  })
+  return step.role ? agentRoleLabel(step.role) : step.agentName || factoryStageLabel(step.stage)
 }
 
 export function workerStatusLabel(status: string): string {
@@ -267,10 +236,7 @@ export function projectWorkerRuns(activity: FactoryActivityData | null | undefin
         runId,
         stage: attempt.stage,
         role,
-        title:
-          attempt.title?.trim() ||
-          agent?.title?.trim() ||
-          (role ? workerRoleLabel(role) : factoryStageLabel(attempt.stage)),
+        title: endedAt ? attempt.title?.trim() || null : null,
         agentName: agent?.name?.trim() || null,
         harnessId: agent?.harness ?? null,
         harness: formatHarness(agent?.harness),
@@ -322,7 +288,8 @@ function stepEvidence(runId: string | null, detail?: Detail | null) {
   const parts: string[] = []
   if (!runId || !detail) return { toolNames: [], summaryText: null }
   const prefix = runId + ':'
-  for (const { chunk } of detail.chunks) {
+  for (const { chunk, copied } of detail.chunks) {
+    if (copied) continue
     if (
       chunk.toolCallId?.startsWith(prefix) &&
       chunk.toolName?.trim() &&
@@ -348,6 +315,8 @@ function resolveStepFailureReason(
   if (step.status !== 'failed' && step.status !== 'blocked') return null
   if (!step.runId || threadDetail?.thread.latestRunId !== step.runId) return null
   const thread = threadDetail.thread
+  const billing = billingRefusalKey(thread.error)
+  if (billing) return i18n.t(billing, { ns: 'threads' })
   return (
     thread.failureDetails?.providerMessage?.trim() ||
     thread.failureDetails?.detail?.trim() ||
@@ -386,7 +355,6 @@ export function projectWorkerStepDetail(
     }))
   return {
     ...step,
-    roleLabel: step.role ? workerRoleLabel(step.role) : null,
     stageLabel: factoryStageLabel(step.stage),
     workerTitle: workerDisplayName(step),
     machineName: agent?.machine?.name?.trim() || agent?.machine?.kind?.trim() || null,

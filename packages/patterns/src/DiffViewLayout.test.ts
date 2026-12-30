@@ -265,9 +265,7 @@ describe('DiffViewPresentation layout rendering, inline toggle, and semantic tok
 
     const splitRows = elements.filter((el) => el.props?.['data-diff-split-row'] === 'true')
     expect(splitRows).toHaveLength(4)
-    expect(splitRows.every((row) => String(row.props?.className ?? '').includes('@md:grid-cols-2'))).toBe(
-      true,
-    )
+    expect(splitRows.every((row) => String(row.props?.className ?? '').includes('grid-cols-2'))).toBe(true)
 
     const beforeCells = elements.filter((el) => el.props?.['data-diff-side'] === 'before')
     const afterCells = elements.filter((el) => el.props?.['data-diff-side'] === 'after')

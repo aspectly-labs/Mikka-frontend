@@ -178,7 +178,7 @@ function StageConfigTab({
   const gate = stage.gate ? p.layout.gateById.get(stage.gate) : undefined
   const transitions = p.layout.routes.filter((route) => route.sourceId === stage.id)
   const routingMeta = worker ? workerRoutingMeta(worker, t) : null
-  const workerTag = worker?.name ?? stage.workerId
+  const workerTag = worker?.name ?? (stage.workerId ? t('Not configured') : null)
 
   return (
     <div data-slot="blueprint-stage-config" className="flex flex-col gap-4">

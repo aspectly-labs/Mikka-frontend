@@ -44,11 +44,17 @@ function InboxRow({
       ? inboxCompletionLabel(item)
       : (inboxBlockReasonLabel(item.reason) ??
         (item.factoryStage ? factoryStageLabel(item.factoryStage) : inboxSourceLabel(item.source)))
-  const title = item.title || t('Untitled thread')
+  const title = item.question || item.title || t('Untitled thread')
+  const thread = item.question && item.title !== item.question && item.title
 
   return (
     <li data-slot="inbox-item" data-sending={sending || undefined} className="inbox-row">
-      <Button variant="row" aria-pressed={selected} title={title} onClick={onSelect}>
+      <Button
+        variant="row"
+        aria-pressed={selected}
+        title={thread ? `${thread} · ${title}` : title}
+        onClick={onSelect}
+      >
         <span className="inbox-row-grid">
           <span className="inbox-row-glyph">
             <InboxKindGlyph kind={kind} />
@@ -59,7 +65,7 @@ function InboxRow({
             </span>
             <span className="inbox-row-meta">
               <span className="inbox-row-source" dir="auto">
-                {context}
+                {thread || context}
               </span>
               {at && (
                 <>

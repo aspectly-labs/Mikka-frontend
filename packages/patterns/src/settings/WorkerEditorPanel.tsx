@@ -6,18 +6,27 @@ import { Button, Input, Textarea } from '@mikka/ui'
 import { Archive } from 'lucide-react'
 import { ConfirmActionModal, Notice } from '../controls'
 import { WorkerMark } from '../WorkerMark'
+import { workerRoleLabel } from '../workerMeta'
+import { dispatchRoles } from '../WorkerSetup'
 import { WorkerSkills } from './WorkerSkills'
 import { WorkerMarkFields } from './WorkerMarkFields'
-import { StageWorkerSettings, useWorkerRouting } from './WorkerRoutingFields'
+import {
+  editableRoute,
+  StageWorkerSettings,
+  useWorkerRouting,
+  type OpenSettings,
+  type RoutingDraft,
+} from './WorkerRoutingFields'
 import { Field, PickerField, useAction } from './shared'
 
 export type WorkerDraft = {
+  role?: FactoryWorkerCreateInput['capabilityRole']
   name: string
   description: string
   instructions: string
   enabled: boolean
   mark?: WorkerMarkInput
-  routing?: FactoryWorker['routing']
+  routing?: RoutingDraft
   skills?: string[]
 }
 
@@ -32,7 +41,7 @@ export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
   }
 }
 
-export function buildWorkerPayload(draft: WorkerDraft): FactoryWorkerCreateInput {
+export function buildWorkerPayload(draft: WorkerDraft) {
   const description = draft.description.trim()
   const instructions = draft.instructions.trim()
   return {
@@ -42,18 +51,21 @@ export function buildWorkerPayload(draft: WorkerDraft): FactoryWorkerCreateInput
     ...(draft.skills !== undefined ? { skills: draft.skills } : {}),
     enabled: draft.enabled,
     ...(draft.mark ? { mark: draft.mark } : {}),
-    ...(draft.routing ? { routing: draft.routing } : {}),
   }
 }
 
 function BuiltinWorkerSummary({
   worker,
   onDone,
+  onSaved,
+  openSettings,
   workspaceId,
   scope,
 }: {
   worker: FactoryWorker
   onDone: () => void
+  onSaved: () => void
+  openSettings: OpenSettings
   workspaceId: string
   scope: string
 }) {
@@ -72,9 +84,17 @@ function BuiltinWorkerSummary({
       </div>
       {worker.description && <p className="text-sm text-muted-foreground">{worker.description}</p>}
       {worker.capabilityRole === 'classifier' ? (
-        <p className="text-xs text-muted-foreground">{t('Uses the model selected in the conversation.')}</p>
+        <p className="text-xs text-muted-foreground">
+          {t('Eve answers and clarifies requests before assigning work.')}
+        </p>
       ) : (
-        <StageWorkerSettings scope={scope} workspaceId={workspaceId} worker={worker} onDone={onDone} />
+        <StageWorkerSettings
+          scope={scope}
+          workspaceId={workspaceId}
+          worker={worker}
+          onSaved={onSaved}
+          openSettings={openSettings}
+        />
       )}
       {worker.capabilityRole === 'reviewer' && (
         <p data-slot="reviewer-isolation-note" className="text-xs text-muted-foreground">
@@ -91,9 +111,11 @@ function BuiltinWorkerSummary({
 }
 
 function WorkerFormFields({
+  worker,
   draft,
   onUpdate,
 }: {
+  worker: FactoryWorker | null
   draft: WorkerDraft
   onUpdate: (patch: Partial<WorkerDraft>) => void
 }) {
@@ -121,6 +143,23 @@ function WorkerFormFields({
         </Field>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {worker ? (
+          <div className="flex items-center justify-between gap-2 text-xs font-medium">
+            {t('Role')}
+            <span className="text-muted-foreground">{workerRoleLabel(worker.capabilityRole, t)}</span>
+          </div>
+        ) : (
+          <PickerField
+            label={t('Role')}
+            value={draft.role ?? 'implementer'}
+            items={dispatchRoles.map(({ role }) => ({
+              id: role,
+              label: workerRoleLabel(role, t),
+              icon: <WorkerMark role={role} />,
+            }))}
+            change={(value) => onUpdate({ role: value as WorkerDraft['role'] })}
+          />
+        )}
         <PickerField
           label={t('Status')}
           value={draft.enabled ? 'enabled' : 'disabled'}
@@ -130,10 +169,8 @@ function WorkerFormFields({
           ]}
           change={(v) => onUpdate({ enabled: v === 'enabled' })}
         />
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          {t('Isolated for each assignment')}
-        </div>
       </div>
+      <p className="text-xs text-muted-foreground">{t('Isolated for each assignment')}</p>
       <WorkerMarkFields mark={draft.mark} onChange={(mark) => onUpdate({ mark })} />
       <Field label={t('Instructions')}>
         <Textarea
@@ -154,9 +191,42 @@ type WorkerEditorProps = {
   workspaceId: string
   worker: FactoryWorker | null
   onDone: () => void
+  onSaved?: () => void
+  openSettings: OpenSettings
 }
 
-function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone, stale }: WorkerEditorProps) {
+function saveCustomWorker(
+  workspaceId: string,
+  worker: FactoryWorker | null,
+  draft: WorkerDraft,
+  routing: FactoryWorkerCreateInput['routing'],
+  intentId: string,
+) {
+  const payload = buildWorkerPayload(draft)
+  if (!worker)
+    return api.createFactoryWorker(
+      workspaceId,
+      { ...payload, capabilityRole: draft.role ?? 'implementer', routing },
+      intentId,
+    )
+  const patch = {
+    description: '',
+    instructions: '',
+    ...payload,
+    ...(draft.routing ? { routing } : {}),
+    version: worker.version,
+  }
+  return api.updateFactoryWorker(workspaceId, worker.id, patch, intentId)
+}
+
+function CustomWorkerEditor({
+  scope,
+  workspaceId,
+  worker: currentWorker,
+  onDone,
+  stale,
+  openSettings,
+}: WorkerEditorProps) {
   const { t } = useTranslation('factory')
   const client = useQueryClient()
   // The editor is keyed by identity. Never adopt a newer version under an unsaved draft.
@@ -172,15 +242,8 @@ function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone,
   ] as const
 
   const save = useMutation({
-    mutationFn: (payload: FactoryWorkerCreateInput) =>
-      worker
-        ? api.updateFactoryWorker(
-            workspaceId,
-            worker.id,
-            { description: '', instructions: '', ...payload, version: worker.version },
-            intentId,
-          )
-        : api.createFactoryWorker(workspaceId, payload, intentId),
+    mutationFn: (routing: FactoryWorkerCreateInput['routing']) =>
+      saveCustomWorker(workspaceId, worker, draft, routing, intentId),
     onSuccess: async () => {
       await Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey })))
     },
@@ -200,9 +263,10 @@ function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone,
   const routing = useWorkerRouting(
     scope,
     workspaceId,
-    draft.routing ?? worker?.routing,
+    draft.routing ?? editableRoute(worker?.routing),
     save.error,
     (routing) => update({ routing }),
+    openSettings,
   )
 
   return (
@@ -211,8 +275,8 @@ function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone,
       className="flex flex-col gap-4 rounded-xl border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!routing.ready || !draft.name.trim() || save.isPending || archive.isPending) return
-        save.mutate(buildWorkerPayload(draft), { onSuccess: onDone })
+        if (!routing.assignment || !draft.name.trim() || save.isPending || archive.isPending) return
+        save.mutate(routing.assignment, { onSuccess: onDone })
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
@@ -220,7 +284,7 @@ function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone,
         <Button onClick={onDone}>{t('Collapse')}</Button>
       </div>
       <div inert={save.isPending || archive.isPending} className="flex min-w-0 flex-col gap-4">
-        <WorkerFormFields draft={draft} onUpdate={update} />
+        <WorkerFormFields worker={worker} draft={draft} onUpdate={update} />
         {routing.fields}
         <WorkerSkills
           scope={scope}
@@ -246,7 +310,7 @@ function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone,
         <Button
           type="submit"
           variant="primary"
-          disabled={!routing.ready || save.isPending || archive.isPending}
+          disabled={!routing.assignment || save.isPending || archive.isPending}
         >
           {save.isPending ? t('Saving…') : t('Save')}
         </Button>
@@ -278,6 +342,8 @@ export function WorkerEditorPanel(props: WorkerEditorProps) {
         scope={props.scope}
         workspaceId={props.workspaceId}
         onDone={props.onDone}
+        onSaved={props.onSaved ?? props.onDone}
+        openSettings={props.openSettings}
         worker={props.worker}
       />
     )
@@ -288,6 +354,7 @@ export function WorkerEditorPanel(props: WorkerEditorProps) {
       workspaceId={props.workspaceId}
       worker={props.worker}
       onDone={props.onDone}
+      openSettings={props.openSettings}
     />
   )
 }

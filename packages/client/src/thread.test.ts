@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { api } from './index'
+import { api, nativeAnswer } from './index'
 import { detail, directory, mergeHistory, prepend, type Position } from './thread'
 import { threadMessages } from './thread-messages'
 import { olderTurns } from './thread-foreman'
@@ -31,6 +31,27 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('keeps one link after a follow-up starts a new task, separate from later output', () => {
+  const childThreadId = crypto.randomUUID()
+  const turn = {
+    id,
+    message: 'Add chat login',
+    response: null,
+    childThreadId,
+    at: position.at,
+    finishedAt: position.at,
+    outcome: 'execution',
+  }
+  const parsed = detail.parse({
+    ...view,
+    foreman: { target: 'foreman', turnId: id, model: null, turns: [turn] },
+    chunks: [{ ...chunk, at: { $mikka: 'date', value: '2026-12-01T08:01:00Z' } }],
+  })
+  const rows = threadMessages(parsed)
+  expect(rows.map((row) => row.text)).toEqual(['question', turn.message, '', 'ok'])
+  expect(rows.filter((row) => row.childThreadId).map((row) => row.childThreadId)).toEqual([childThreadId])
+})
+
 it('takes the latest quota and live owner from each history response without retaining revoked keys', () => {
   const key = { keyId: crypto.randomUUID(), provider: 'openai', name: null, last4: '4321', model: 'gpt-5' }
   const paused = { runId: id, subscription: 'codex', plan: null, resetsAt: position.at, keys: [key] }
@@ -55,10 +76,74 @@ it('takes the latest quota and live owner from each history response without ret
   }
 })
 
+it('keeps native request fields and original answer keys, then drops answered requests on append', () => {
+  const options = [
+    { label: '  Basic ', description: '', preview: '<button>OK</button>' },
+    { label: 'Plus', description: 'New features' },
+  ]
+  const field = { header: 'Release', question: 'Which build?', options }
+  const codex = {
+    method: 'item/tool/requestUserInput',
+    requestId: 'rpc/12',
+    params: {
+      threadId: 'sdk-thread',
+      turnId: 'turn',
+      itemId: 'item',
+      isBlocking: false,
+      questions: [
+        { ...field, id: 'choice', isOther: false },
+        { id: '__proto__', question: 'Notes?', options: null },
+      ],
+    },
+  }
+  const claude = {
+    method: 'AskUserQuestion',
+    requestId: 'tool/12',
+    params: { questions: [{ ...field, multiSelect: true }], metadata: { source: 'plan' } },
+  }
+  const read = (inputRequests: unknown[], append = false) =>
+    detail.parse({
+      ...view,
+      thread: { ...view.thread, inputRequests },
+      historyPage: { ...view.historyPage, append },
+    })
+  const held = read([codex, claude])
+  const requests = held.thread.inputRequests!
+  expect(requests).toEqual([codex, claude])
+  const picked = options.map((o) => o.label)
+  const response = nativeAnswer(requests[0], [[picked[0]], ['  exact  ']])
+  expect(response).toEqual({
+    method: codex.method,
+    requestId: codex.requestId,
+    answers: { choice: { answers: ['  Basic '] }, ['__proto__']: { answers: ['  exact  '] } },
+  })
+  expect(nativeAnswer(requests[1], [picked])).toEqual({
+    method: claude.method,
+    requestId: claude.requestId,
+    answers: { [field.question]: '  Basic , Plus' },
+  })
+  const next = mergeHistory(held, read([claude], true))
+  expect(next.thread.inputRequests).toEqual([claude])
+  expect(
+    mergeHistory(next, { ...view, historyPage: { ...view.historyPage, append: true } }).thread.inputRequests,
+  ).toBeUndefined()
+  const [first] = codex.params.questions
+  const extended = Array.from({ length: 4 }, (_, i) => ({ id: String(i), question: 'x'.repeat(5000) }))
+  expect(
+    read([{ ...codex, params: { ...codex.params, questions: extended } }]).thread.inputRequests?.[0].params
+      .questions,
+  ).toEqual(extended)
+  expect(() => read([{ ...codex, params: { ...codex.params, isBlocking: 'false' } }])).toThrow()
+  for (const questions of [[first, first], [{ ...first, isSecret: true }]])
+    expect(() => read([{ ...codex, params: { ...codex.params, questions } }])).toThrow()
+  expect(() =>
+    read([{ ...claude, params: { questions: [...claude.params.questions, ...claude.params.questions] } }]),
+  ).toThrow()
+})
+
 it('keeps the dispatch prompt before the first Eve turn and requires its worker anchor', () => {
   const foreman = {
     target: 'foreman',
-    machine: { kind: 'cloud' },
     turnId: null,
     model: null,
     choice: null,
@@ -97,7 +182,7 @@ it('reads the authoritative queue and drops its previous contents on an append w
     requestId: crypto.randomUUID(),
     failureCode: null,
   }
-  const delivery = { modes: ['queue', 'steer', 'interrupt'], queued: [item] }
+  const delivery = { modes: ['queue', 'steer'], queued: [item] }
   const held = detail.parse({ ...view, delivery })
   expect(held.delivery).toEqual(delivery)
   const append = { ...view, historyPage: { ...view.historyPage, append: true } }
@@ -107,7 +192,9 @@ it('reads the authoritative queue and drops its previous contents on an append w
       detail.safeParse({ ...view, delivery: { ...delivery, queued: [{ ...item, ...invalid }] } }).success,
     ).toBe(false)
   }
-  expect(detail.safeParse({ ...view, delivery: { ...delivery, modes: ['sendNow'] } }).success).toBe(false)
+  for (const mode of ['sendNow', 'interrupt']) {
+    expect(detail.safeParse({ ...view, delivery: { ...delivery, modes: [mode] } }).success).toBe(false)
+  }
 })
 
 it('groups deltas by AI SDK part without using another part as Markdown indentation', () => {

@@ -44,6 +44,7 @@ export const botDetail = o({
   alias: nsh(str),
   environmentId: nsh(uuid),
   defaultAgent: nsh(en(['claude_code', 'codex'])),
+  defaultPlannerId: nsh(uuid),
   defaultProfileId: nsh(uuid),
   effort: nsh(botEffort),
   visibility: opt(en(['shared', 'private'])),
@@ -58,6 +59,7 @@ export type BotUpdate = {
   alias?: string | null
   environmentId?: string | null
   defaultAgent?: 'claude_code' | 'codex' | null
+  defaultPlannerId?: string | null
   defaultProfileId?: string | null
   effort?: BotEffort | null
   visibility?: 'shared' | 'private'

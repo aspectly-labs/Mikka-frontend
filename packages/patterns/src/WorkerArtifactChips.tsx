@@ -24,7 +24,7 @@ export function WorkerArtifactChips({
   if (!items.length) return null
   const selected = selection && items.find((doc) => documentKey(doc) === selection)
   return (
-    <div data-slot={slot} className="flex flex-wrap items-center gap-1.5">
+    <div data-slot={slot} className="flex min-w-0 flex-wrap items-center gap-1.5">
       {items.map((art) =>
         art.artifactId ? (
           <Button key={documentKey(art)} variant="outline" onClick={() => setSelection(documentKey(art))}>

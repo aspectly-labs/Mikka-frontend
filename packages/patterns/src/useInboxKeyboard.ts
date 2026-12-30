@@ -45,6 +45,7 @@ export function useInboxKeyboard(opts: {
       if (
         !pane ||
         !cur.items.length ||
+        (key.startsWith('Arrow') && target.matches('[data-slot="specification-preview"]')) ||
         target.closest('[role="radiogroup"], [role="combobox"], [role="tablist"], [aria-haspopup], nav')
       )
         return

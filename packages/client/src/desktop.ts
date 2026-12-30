@@ -163,8 +163,27 @@ export function desktop() {
   return host
 }
 
+// A site cookie is shared across windows. Connected servers and Electron
+// have separate sessions. Broadcast only invalidation, never account data.
+const cookieSession =
+  globalThis.window && !isDesktop() ? new BroadcastChannel('mikka:cookie-session') : undefined
+
+export function cookieSessionChanged<T>(result: T) {
+  if (!selectedWebServer()) cookieSession?.postMessage(null)
+  return result
+}
+
 export function onSessionChanged(listener: () => void) {
-  return isDesktop() ? preload()?.bundled?.onSessionChanged(listener) : webTransport()?.subscribe(listener)
+  if (isDesktop()) return preload()?.bundled?.onSessionChanged(listener)
+  const unsubscribe = webTransport()?.subscribe(listener)
+  const changed = () => {
+    if (!selectedWebServer()) listener()
+  }
+  cookieSession?.addEventListener('message', changed)
+  return () => {
+    cookieSession?.removeEventListener('message', changed)
+    unsubscribe?.()
+  }
 }
 
 export function updateDesktopTray(state?: { waiting: number; rows: ThreadRow[] | null; hasMore: boolean }) {

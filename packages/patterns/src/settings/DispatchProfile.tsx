@@ -1,115 +1,107 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Bot, type FactoryWorker } from '@mikka/client'
+import { useQueryClient } from '@tanstack/react-query'
+import { api, type BotDetail, type BotUpdate, type FactoryWorker } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Notice } from '../controls'
+import { pickerLabels } from '../accountLabels'
 import { WorkerMark } from '../WorkerMark'
+import { canDispatch, dispatchRoles } from '../WorkerSetup'
 import { PickerField, useAction } from './shared'
 
-type ProfileOption = { id: string; name: string; enabled?: boolean }
+type Field = (typeof dispatchRoles)[number]['key']
+type Choices = Partial<Record<Field, { from: string; to: string }>>
 
-export function DispatchProfilePicker({
-  label,
-  profiles,
-  value,
-  change,
-  disabled,
-}: {
-  label: string
-  profiles: readonly ProfileOption[]
-  value: string
-  change: (id: string) => void
-  disabled?: boolean
-}) {
-  const { t } = useTranslation('settings')
-  const items: { id: string; label: string; disabled?: boolean }[] = [
-    { id: 'none', label: t('Default profile') },
-    ...profiles.filter((p) => p.enabled !== false).map((p) => ({ id: p.id, label: p.name })),
-  ]
-  const unavailable = !items.some((item) => item.id === value)
-  if (unavailable) items.push({ id: value, label: t('Unavailable'), disabled: true })
-  return <PickerField label={label} value={value} items={items} change={change} disabled={disabled} />
+export function useDispatchDefaults(
+  detail: BotDetail,
+  workers: readonly FactoryWorker[],
+  onEdit: () => void,
+  disabled = false,
+) {
+  const { t } = useTranslation('factory')
+  const [choices, setChoices] = useState<Choices>({})
+  const patch: Pick<BotUpdate, Field> = {}
+  let invalid = false
+  const fields = dispatchRoles.map(({ key, role, label }) => {
+    const current = detail[key] ?? 'none'
+    const choice = choices[key]
+    const value = choice?.from === current ? choice.to : current
+    const options = workers.filter((w) => canDispatch(w, role))
+    const name = pickerLabels(
+      options,
+      (w) => w.name,
+      (w) => w.id,
+    )
+    const items = [
+      { id: 'none', label: t('Builtin'), icon: <WorkerMark role={role} /> },
+      ...options.map((w) => ({ id: w.id, label: name(w), icon: <WorkerMark worker={w} /> })),
+    ]
+    const available = items.some((item) => item.id === value)
+    // Unrelated edits must never clear or resubmit a saved, unavailable assignment.
+    if (value !== current) {
+      if (available) patch[key] = value === 'none' ? null : value
+      else invalid = true
+    }
+    return (
+      <PickerField
+        key={key}
+        label={t(label)}
+        value={available ? value : ''}
+        placeholder={t('Unavailable', { ns: 'settings' })}
+        items={items}
+        disabled={disabled}
+        change={(to) => {
+          setChoices((prev) => ({ ...prev, [key]: { from: current, to } }))
+          onEdit()
+        }}
+      />
+    )
+  })
+  return { fields, patch, invalid, clear: () => setChoices({}) }
 }
 
 type DefaultProps = {
   scope: string
   workspaceId: string
-  factory: Bot
+  name: string
+  detail: BotDetail
   workers: readonly FactoryWorker[]
   loading: boolean
 }
 
-export function FactoryDispatchDefault({ scope, workspaceId, factory, workers, loading }: DefaultProps) {
+export function FactoryDispatchDefault({ scope, workspaceId, name, detail, workers, loading }: DefaultProps) {
   const { t } = useTranslation('factory')
   const client = useQueryClient()
-  const id = factory.id
+  const id = detail.id
   const key = [scope, 'botDetail', id] as const
-  const bot = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => api.botDetail(id, workspaceId, signal),
-    retry: false,
-  })
-  const [choice, setChoice] = useState<{ from: string; to: string } | null>(null)
   const save = useAction(
-    (next: string) => JSON.stringify(['default-worker', workspaceId, id, next]),
-    (next, token) =>
-      api.updateBot(id, workspaceId, { defaultProfileId: next === 'none' ? null : next }, token),
-    [[scope, 'bots']],
+    (patch: BotUpdate) => JSON.stringify(['default-worker', workspaceId, id, patch]),
+    (patch, token) => api.updateBot(id, workspaceId, patch, token),
+    [
+      [scope, 'bots'],
+      [scope, 'factoryBlueprints', workspaceId, id],
+    ],
     (updated) => {
-      if (updated.id === id) client.setQueryData(key, updated)
+      clear()
+      client.setQueryData(key, updated)
       void client.invalidateQueries({ queryKey: key })
-      setChoice(null)
     },
   )
-  if (bot.error) return <Notice error={bot.error} retry={bot.refetch} />
-  if (bot.isPending)
-    return (
-      <span role="status" className="text-xs text-muted-foreground">
-        {t('Loading…', { ns: 'common' })}
-      </span>
-    )
-  if (bot.data.id !== id) return <span role="alert">{t('Unavailable', { ns: 'settings' })}</span>
-  const current = bot.data.defaultProfileId ?? 'none'
-  const selected = choice?.from === current ? choice.to : current
-  const profiles = workers.filter((w) => w.kind === 'custom' && !w.archivedAt)
-  const available = profiles.find((w) => w.id === selected && w.enabled)
-  const busy = save.isPending || bot.isFetching || loading
-  const canSave = !busy && current !== selected && (selected === 'none' || Boolean(available))
+  const busy = save.isPending || loading
+  const { fields, patch, invalid, clear } = useDispatchDefaults(detail, workers, save.reset, busy)
   return (
-    <section data-slot="dispatch-default" className="flex flex-col gap-2 border-b pb-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-52">
-          <h2 className="truncate text-sm font-semibold">
-            {t('New tasks from {{name}}', { name: factory.name })}
-          </h2>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            {t('Bot uses this worker unless a task specifies another.')}
-          </p>
-        </div>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          {available && <WorkerMark worker={available} size="md" />}
-          <DispatchProfilePicker
-            label={t('Default worker')}
-            profiles={profiles}
-            value={selected}
-            disabled={busy}
-            change={(next) => {
-              save.reset()
-              setChoice({ from: current, to: next })
-            }}
-          />
-          <Button
-            disabled={!canSave}
-            variant="outline"
-            onClick={() => {
-              if (canSave) save.mutate(selected)
-            }}
-          >
-            {save.isPending ? t('Saving…') : t('Save default')}
-          </Button>
-        </div>
+    <section data-slot="dispatch-default" className="flex flex-col gap-3 border-b pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="truncate text-sm font-semibold">{t('New tasks from {{name}}', { name })}</h2>
+        <Button
+          disabled={busy || invalid || !Object.keys(patch).length}
+          variant="outline"
+          onClick={() => save.mutate(patch)}
+        >
+          {save.isPending ? t('Saving…') : t('Save default')}
+        </Button>
       </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{fields}</div>
       <Notice error={save.error} />
     </section>
   )

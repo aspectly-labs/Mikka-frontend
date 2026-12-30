@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearch } from '@tanstack/react-router'
-import { selectedScope, carriesFactory } from './workspaceRoutes'
 import type { QueryClient } from '@tanstack/react-query'
 import { i18n } from '@mikka/i18n'
 import {
@@ -36,7 +34,6 @@ export function resolveViewTitle(
   list: { id: string; name: string }[],
   scope: string,
   client: QueryClient,
-  threadTitles?: Record<string, string>,
 ) {
   const t = i18n.getFixedT(null, 'shell')
   if (view === 'new' || view.startsWith('new:'))
@@ -51,7 +48,6 @@ export function resolveViewTitle(
   if (history?.status === 'error') return t('Work thread')
   if (history?.status === 'success' && history.data?.thread.detail.name)
     return history.data.thread.detail.name
-  if (threadTitles) return threadTitles[threadId] || t('Work thread')
   for (const [, data] of client.getQueriesData<{ pages?: { items?: ThreadRow[] }[] }>({
     queryKey: [scope, 'directory'],
   })) {
@@ -115,24 +111,6 @@ export function validView(view: unknown): view is string {
   return ['thread', 'bot', 'new'].includes(view.slice(0, colon)) && !!linkId(view.slice(colon + 1))
 }
 
-export function restoreWorkspaceTabs(scope: string) {
-  try {
-    const saved = JSON.parse(readStorage(scope) ?? 'null')
-    if (Array.isArray(saved?.tabs) && saved.tabs.every(validView) && validView(saved.active))
-      return {
-        restored: true,
-        active: saved.active as string,
-        tabs: [...new Set<string>(saved.tabs)],
-        locations: saved.locations as Record<string, Record<string, unknown>> | undefined,
-      }
-  } catch {
-    // boundary-fallback: browser localStorage may contain corrupt workspace tab JSON
-  }
-  const storedFactory = readStorage(scope + ':factory')
-  const initial = storedFactory === 'home' || storedFactory === 'all' ? 'inbox' : 'home'
-  return { restored: false, active: initial, tabs: [initial] }
-}
-
 export function resolveActiveFactory(
   stored: string | null,
   list: readonly Bot[],
@@ -181,75 +159,10 @@ export function resolveDefaultView(
   return homeBot ? 'home' : 'inbox'
 }
 
-export function projectSessionTabs({
-  settled,
-  explicitView,
-  landingView,
-  storedFactory,
-  bots,
-  botsResolved,
-  homeBot,
-  order,
-  closed,
-}: {
-  settled: boolean
-  explicitView?: string
-  landingView: string
-  storedFactory: string | null
-  bots: readonly Bot[]
-  botsResolved: boolean
-  homeBot?: Bot
-  order: readonly string[]
-  closed: readonly string[]
-}) {
-  const defaultLand = !settled && !explicitView
-  const defaultView = resolveDefaultView(storedFactory, bots, botsResolved, homeBot)
-  const rawActive = explicitView ?? (defaultLand ? defaultView : landingView)
-  const homeBotView = homeBot ? 'bot:' + homeBot.id : undefined
-  const baseOrder = defaultLand ? [defaultView] : order
-  const projected = projectWorkspaceTabs(baseOrder, rawActive, closed, homeBotView)
-  const canPersist = !defaultLand || botsResolved || storedFactory === 'home' || storedFactory === 'all'
-  return { ...projected, defaultLand, defaultView, rawActive, homeBotView, canPersist }
-}
-
-export function useActiveFactory(
-  scope: string,
-  list: Bot[],
-  pending: boolean,
-  view: string,
-  homeBot?: Bot,
-  boundFactory?: string | null,
-) {
-  const [stored, setStored] = useState<string | null>(() => readStorage(scope + ':factory'))
-  const search = useSearch({ strict: false }) as Record<string, unknown>
-  const entry = carriesFactory(view) ? selectedScope(search.factory) : undefined
-  const pinned =
-    view.startsWith('thread:') || ((view === 'new' || view.startsWith('new:')) && boundFactory !== undefined)
-  const missing = !pinned && entry !== undefined && entry !== 'home' && !list.some((b) => b.id === entry)
-  const resolved = resolveActiveFactory(
-    missing ? 'home' : (entry ?? stored),
-    list,
-    pending,
-    homeBot,
-    view,
-    boundFactory,
-  )
-  const scoped =
-    view === 'home' ||
-    view.startsWith('bot:') ||
-    view.startsWith('thread:') ||
-    ((view === 'new' || view.startsWith('new:')) && boundFactory !== undefined)
-  const selected = scoped ? resolved.activeFactoryBot?.id : entry
-  useEffect(() => {
-    if (!selected || (selected !== 'home' && selected !== resolved.activeFactoryId)) return
-    setStored(selected)
-    writeStorage(scope + ':factory', selected)
-  }, [scope, selected, resolved.activeFactoryId])
-  return {
-    ...resolved,
-    factoryResolving: resolved.factoryResolving || (missing && pending),
-    factoryMissing: missing && !pending,
-  }
+// Only the issuer can confirm which of this reader's Factories owns an
+// issue. An unbound or ambiguous link belongs to the aggregate Home page.
+export function taskFactory(botIds: string[], requested?: string) {
+  return requested && botIds.includes(requested) ? requested : botIds.length === 1 ? botIds[0] : 'home'
 }
 
 export function canonicalView(id: string, homeBotView?: string) {
@@ -267,11 +180,7 @@ export function projectWorkspaceTabs(
   const tabs = normalizedOrder.includes(active) ? normalizedOrder : [...normalizedOrder, active]
   const normalizedClosed = [...new Set(closed.map((id) => canonicalView(id, homeBotView)))]
   const recent = normalizedClosed.find((id) => !tabs.includes(id))
-  const needsSync =
-    normalizedOrder.length !== order.length ||
-    normalizedOrder.some((id, index) => id !== order[index]) ||
-    !normalizedOrder.includes(active)
-  return { tabs, active, recent, needsSync }
+  return { tabs, active, recent }
 }
 
 export function applyWorkspaceTabReplace(

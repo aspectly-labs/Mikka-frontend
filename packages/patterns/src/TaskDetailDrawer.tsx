@@ -5,6 +5,7 @@ import { api, type IssuePriority, type IssueStatus } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { Check, ChevronDown, ExternalLink, Pencil } from 'lucide-react'
 import { Notice, useIntentKey, type OpenView } from './controls'
+import { taskQuery } from './conversationQueries'
 import { SemanticPill, TaskFactoryStageBadge, TaskPriorityBadge } from './PlanningBadges'
 import {
   TASK_PRIORITY_ITEMS,
@@ -244,14 +245,27 @@ function TaskPropertiesCard(p: {
   )
 }
 
-function TaskLinkedThreads({ scope, id, open }: { scope: string; id: string; open?: OpenView }) {
+function TaskLinkedThreads({
+  scope,
+  id,
+  open,
+  botId,
+}: {
+  scope: string
+  id: string
+  open?: OpenView
+  botId?: string
+}) {
   const { t } = useTranslation('planning')
   const threads = useQuery({
     queryKey: [scope, 'issueThreads', id],
     queryFn: ({ signal }) => api.issueThreads(id, signal),
     retry: false,
   })
-  const items = threads.data?.threads ?? []
+  const items =
+    threads.data?.threads.filter(
+      (item) => !botId || !item.ownedByCurrentUser || item.detail?.botId === botId,
+    ) ?? []
   return (
     <div data-slot="task-threads" className="flex flex-col gap-2 border-t pt-3">
       <div className="flex items-center justify-between gap-2">
@@ -317,6 +331,8 @@ export function TaskDetailDrawer(p: {
   workspace: string
   id: string
   states: StateOption[]
+  botId?: string
+  resolved?: boolean
   listTask?: TaskListRow
   open?: OpenView
   close: () => void
@@ -325,10 +341,7 @@ export function TaskDetailDrawer(p: {
   const { scope, workspace, id, states, listTask, open, close } = p
   const [draftTitle, setDraftTitle] = useState<string | null>(null)
   const [statusKey, setStatusKey] = useState<TaskStatusKey | null>(null)
-  const detail = useQuery({
-    queryKey: [scope, 'tasks', id],
-    queryFn: ({ signal }) => api.taskDetail(id, signal),
-  })
+  const detail = useQuery({ ...taskQuery(scope, id), enabled: !p.resolved })
   const presentation = useQuery({
     queryKey: [scope, 'taskPresentation', id],
     queryFn: ({ signal }) => api.taskPresentationForIssue(workspace, id, signal),
@@ -423,7 +436,7 @@ export function TaskDetailDrawer(p: {
               mutations={mutations}
               clearStatus={() => setStatusKey(null)}
             />
-            <TaskLinkedThreads scope={scope} id={id} open={open} />
+            <TaskLinkedThreads scope={scope} id={id} open={open} botId={p.botId} />
           </>
         )}
       </div>

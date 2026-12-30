@@ -254,6 +254,42 @@ describe('ToolCallCard & ToolCallGroup', () => {
     expect(formatToolPayload(circular)).toBe('[object Object]')
   })
 
+  it('keeps escapes, whitespace and punctuation intact when highlighting a tool payload', () => {
+    const key = String.raw`"文件\"名"`
+    const value = String.raw`"true: 3 \\路径\\"`
+    const line = `  {${key}\t : [${value} , -1.25e+3, 4E-2, false, null]}`
+    expect(tokenizeJsonLine(line)).toEqual([
+      { kind: 'plain', text: '  {' },
+      { kind: 'key', text: key },
+      { kind: 'plain', text: '\t :' },
+      { kind: 'plain', text: ' [' },
+      { kind: 'string', text: value },
+      { kind: 'plain', text: ' , ' },
+      { kind: 'number', text: '-1.25e+3' },
+      { kind: 'plain', text: ', ' },
+      { kind: 'number', text: '4E-2' },
+      { kind: 'plain', text: ', ' },
+      { kind: 'keyword', text: 'false' },
+      { kind: 'plain', text: ', ' },
+      { kind: 'keyword', text: 'null' },
+      { kind: 'plain', text: ']}' },
+    ])
+  })
+
+  it('leaves unfinished strings plain and preserves every character as a line arrives', () => {
+    const partial = String.raw`"step \"1\" true` + '\\'
+    const line = `["", null, ${partial}`
+    expect(tokenizeJsonLine(line).at(-1)).toEqual({ kind: 'plain', text: partial })
+    for (let i = 0; i <= line.length; i++) {
+      const prefix = line.slice(0, i)
+      expect(
+        tokenizeJsonLine(prefix)
+          .map((token) => token.text)
+          .join(''),
+      ).toBe(prefix)
+    }
+  })
+
   it('shows Running N tools with gated live timer then folds into Ran N tools · 4.2s once completed', () => {
     const intervalSpy = vi.spyOn(globalThis, 'setInterval')
     const runningItems: ToolCallItem[] = [

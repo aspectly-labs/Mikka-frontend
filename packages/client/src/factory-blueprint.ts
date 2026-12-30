@@ -1,20 +1,23 @@
 import {
   array as a,
   boolean,
+  discriminatedUnion,
   enum as en,
   literal as lit,
+  minLength,
   nullable,
   nullish as nsh,
   number,
   object as o,
   optional as opt,
   record,
+  strictObject,
   string,
   uuid,
   type infer as Infer,
 } from 'zod/mini'
 import { factoryTaskStatus, userWorkStatus } from './factory-schemas'
-import { workerSource } from './contracts'
+import { managedSource, workerSource } from './contracts'
 
 const s = string()
 const b = boolean()
@@ -42,6 +45,16 @@ const stage = o({
   workerId: ns,
   gate: ns,
   scopeId: ns,
+  intake: opt(
+    o({
+      harness: lit('eve'),
+      onMissingInput: lit('wait'),
+      answer: s,
+      question: s,
+      research: s,
+      execution: s,
+    }),
+  ),
   skippable: opt(b),
   to: a(transition),
 })
@@ -76,24 +89,34 @@ const stageRun = o({
 
 export const factoryBlueprintsData = o({
   blueprint,
+  workerAssignments: opt(o({ spec: s, implement: s })),
   stageCounts: record(s, counts),
   recentRuns: a(stageRun),
   needsYouCount: n,
 })
 
 const effort = en(['low', 'medium', 'high', 'xhigh', 'max'])
-const harness = en(['inherit', 'claude_code', 'codex', 'eve_factory'])
-const place = en(['inherit', 'cloud', 'device'])
 const role = en(['classifier', 'analyst', 'implementer', 'reviewer'])
 const mode = en(['isolated', 'persistent'])
-const routing = o({
-  harness,
-  place: opt(place),
-  provider: ns,
-  model: ns,
-  effort: nsh(effort),
-  source: opt(workerSource),
-})
+// The server projects untouched roles as 'inherit'. Only explicit routes are writable.
+const assignment = {
+  harness: en(['claude_code', 'codex']),
+  provider: lit(null),
+  model: string().check(minLength(1)),
+  source: workerSource,
+  effort: nullable(effort),
+}
+const routing = discriminatedUnion('place', [
+  strictObject({
+    place: lit('inherit'),
+    harness: lit('inherit'),
+    provider: lit(null),
+    model: lit(null),
+    effort: lit(null),
+  }),
+  strictObject({ place: lit('device'), deviceId: uuid(), agentId: uuid(), ...assignment }),
+  strictObject({ place: lit('cloud'), ...assignment, source: managedSource }),
+])
 
 export const agentProfiles = o({
   catalog: opt(
@@ -157,8 +180,8 @@ export type FactoryBlueprintsData = Infer<typeof factoryBlueprintsData>
 
 export type WorkerKind = Infer<typeof worker>['kind']
 export type WorkerCapabilityRole = Infer<typeof role>
-export type WorkerHarness = Infer<typeof harness>
-export type WorkerPlace = Infer<typeof place>
+export type WorkerHarness = WorkerRouting['harness']
+export type WorkerPlace = WorkerRouting['place']
 export type WorkerConversationMode = Infer<typeof mode>
 export type WorkerEffort = Infer<typeof effort>
 export type WorkerRouting = Infer<typeof routing>
@@ -167,16 +190,23 @@ export type FactoryWorkersData = Infer<typeof factoryWorkersData>
 export type FactoryWorkerResponse = Infer<typeof factoryWorkerResponse>
 export type FactoryWorkerArchiveResponse = Infer<typeof factoryWorkerArchiveResponse>
 
-export type FactoryWorkerCreateInput = {
+type WorkerContent = {
   name: string
   description?: string
   instructions?: string
   skills?: string[]
   enabled?: boolean
   mark?: WorkerMarkInput
-  routing?: WorkerRouting
+}
+
+export type FactoryWorkerCreateInput = WorkerContent & {
+  capabilityRole: 'analyst' | 'implementer'
+  routing: Exclude<WorkerRouting, { place: 'inherit' }>
 }
 
 export type FactoryWorkerUpdateInput =
-  | (FactoryWorkerCreateInput & { version?: number })
-  | { version: number; routing: WorkerRouting }
+  | (WorkerContent & {
+      version?: number
+      routing?: FactoryWorkerCreateInput['routing']
+    })
+  | { version: number; routing: FactoryWorkerCreateInput['routing'] }

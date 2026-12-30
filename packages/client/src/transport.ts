@@ -1,6 +1,6 @@
 import * as z from 'zod/mini'
 import { desktop, isDesktop } from './desktop'
-import { ApiError } from './error'
+import { ApiError, billingRefusalCode } from './error'
 import { webTransport } from './servers'
 import { envelope } from './contracts'
 
@@ -41,6 +41,16 @@ function fetchApi(
   })
 }
 
+const contractSource = z.object({ error: z.object({ sourceCode: z.string() }) })
+const modelRefusal = z.object({ params: z.object({ reason: z.string() }) })
+
+function billingSource(code: string, body: unknown) {
+  const source = contractSource.safeParse(body).data?.error.sourceCode
+  const reason =
+    code === 'threadModelUnavailable' ? modelRefusal.safeParse(body).data?.params.reason : undefined
+  return billingRefusalCode(source ?? reason)
+}
+
 async function readFailure(response: Response) {
   const failure = await response.json().catch(() => null) // boundary-fallback: non-JSON HTTP error body
   const code =
@@ -65,6 +75,7 @@ async function readFailure(response: Response) {
       response.headers?.get('x-request-id') || bodyRequestId,
       '',
       isDesktop() && response.headers.get('x-mikka-session-active') === '1',
+      billingSource(code, failure),
     ),
   }
 }
@@ -133,7 +144,10 @@ const rpcFailure = z.object({
 export async function rest<T>(schema: { parse(data: unknown): T }, path: string, options?: RestOptions) {
   const { data, requestId } = await request(path, options)
   const failed = restFailure.safeParse(data)
-  if (failed.success) throw new ApiError(400, failed.data.code ?? failed.data.error ?? '', requestId)
+  if (failed.success) {
+    const code = failed.data.code ?? failed.data.error ?? ''
+    throw new ApiError(400, code, requestId, '', false, billingSource(code, data))
+  }
   return schema.parse(data)
 }
 
@@ -175,7 +189,7 @@ export async function rpc<T>(
     if (code === 'authRequired') status = 401
     else if (code === 'botNotFound' || code === 'workspaceAccessDenied') status = 403
     else if (code === 'update_required' || code === 'hosted_api_upgrade_required') status = 426
-    throw new ApiError(status, code, rid, serverMessage)
+    throw new ApiError(status, code, rid, serverMessage, false, billingSource(code, result))
   }
   return schema.parse(result)
 }

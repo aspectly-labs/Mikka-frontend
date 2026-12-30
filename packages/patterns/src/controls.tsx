@@ -189,7 +189,7 @@ const directoryRows = ({ pages }: { pages: { items: ThreadRow[] }[] }) => pages.
 export function useDirectory(scope: string, filters?: Parameters<typeof api.directory>[2], enabled = true) {
   const query = useInfiniteQuery({
     enabled,
-    queryKey: [scope, 'directory', filters],
+    queryKey: [scope, 'directory', { search: '', state: 'all', pullState: 'all', ...filters }],
     select: directoryRows,
     initialPageParam: null as Cursor,
     queryFn: ({ signal, pageParam }) => api.directory(pageParam, signal, filters),

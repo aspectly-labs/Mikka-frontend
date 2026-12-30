@@ -6,15 +6,14 @@ import {
   ApiError,
   type AutomationDefinitionInput,
   type AutomationOccurrenceStatus,
-  type AutomationTaskInput,
-  type AutomationTimingInput,
+  type AutomationResult,
   type IssuePriority,
   type IssueStatus,
   type IssueThread,
   type Schedule,
   type TaskPresentationView,
 } from '@mikka/client'
-import { workspaceRoute, selectedScope } from './workspaceRoutes'
+import { workspaceRoute } from './workspaceRoutes'
 import { useNavigate, useSearch, useRouter, useLocation } from '@tanstack/react-router'
 import { linkId, useIntentKey } from './controls'
 import {
@@ -24,7 +23,7 @@ import {
   factoryStageLabel,
 } from './FactoryProjection'
 
-export function usePlanningSelection(key: 'issue' | 'automation') {
+export function usePlanningSelection(key: 'issue' | 'automation', factory: string) {
   const search = useSearch({ strict: false }) as Record<string, unknown>
   const navigate = useNavigate()
   const selected = linkId(search[key])
@@ -35,7 +34,7 @@ export function usePlanningSelection(key: 'issue' | 'automation') {
     const view = key === 'issue' ? 'tasks' : 'automations'
     void navigate({
       to: '/',
-      search: workspaceRoute(view, selectedScope(search.factory), { [key]: id }),
+      search: workspaceRoute(view, factory, { [key]: id }),
       replace: !!selected,
       resetScroll: false,
       state: (prev) => ({ ...prev, overlay: id && (!selected || overlay === key) ? key : undefined }),
@@ -214,7 +213,7 @@ export function getAutomationPrompt(definition: Schedule['definition']): string 
 
 export function canEditAutomationPrompt(definition: Schedule['definition']): boolean {
   const kind = definition.task?.kind
-  return !kind || kind === 'dispatch_task' || kind === 'agent_read' || kind === 'reminder'
+  return kind === 'dispatch_task' || kind === 'agent_read' || kind === 'reminder'
 }
 
 export function formatShortTimestamp(iso: string | null | undefined): string {
@@ -259,13 +258,21 @@ export function filterAutomations(
   return [...matched.filter((item) => item.pinned), ...matched.filter((item) => !item.pinned)]
 }
 
-export function occurrenceStatusMeta(status: AutomationOccurrenceStatus): {
+export function occurrenceStatusMeta(
+  status: AutomationOccurrenceStatus,
+  result?: AutomationResult | null,
+): {
   label: string
   tone: SemanticTone
 } {
   if (status === 'running') return { label: pt('Running'), tone: 'working' }
   if (status === 'pending') return { label: pt('Queued'), tone: 'attention' }
-  if (status === 'succeeded') return { label: pt('Succeeded'), tone: 'success' }
+  if (status === 'succeeded') {
+    if (!result) return { label: pt('Schedule complete'), tone: 'neutral' }
+    if ('threadId' in result) return { label: pt('Sent to Factory'), tone: 'neutral' }
+    if ('eventId' in result && result.eventId) return { label: pt('Dispatched'), tone: 'neutral' }
+    return { label: pt('Done'), tone: 'success' }
+  }
   if (status === 'failed') return { label: i18n.t('Failed', { ns: 'shell' }), tone: 'destructive' }
   return {
     label: status === 'skipped' ? pt('Skipped') : i18n.t('Cancelled', { ns: 'factory' }),
@@ -277,52 +284,22 @@ export function buildAutomationUpdateDefinition(
   item: Schedule,
   patch: { title: string; prompt: string },
 ): AutomationDefinitionInput {
-  const def = item.definition
-  const rawTiming = def.timing
-  const timing: AutomationTimingInput =
-    rawTiming.kind === 'daily' && rawTiming.time
-      ? { ...rawTiming, kind: 'daily', time: rawTiming.time, fold: rawTiming.fold ?? 'earlier', gap: 'skip' }
-      : { ...rawTiming }
-
-  const rawTask = def.task
-  const trimmedPrompt = patch.prompt.trim()
-  let task: AutomationTaskInput
-  if (rawTask?.kind === 'reminder') task = { ...rawTask, kind: 'reminder', text: trimmedPrompt }
-  else if (rawTask?.kind === 'agent_read') {
-    task = {
-      ...rawTask,
-      kind: 'agent_read',
-      prompt: trimmedPrompt,
-      allowedActions: rawTask.allowedActions ?? [],
-    }
-  } else if (rawTask?.kind === 'issue_snapshot' && rawTask.issueId) {
-    task = { ...rawTask, kind: 'issue_snapshot', issueId: rawTask.issueId }
-  } else {
-    task = { ...rawTask, kind: 'dispatch_task', botId: rawTask?.botId ?? null, prompt: trimmedPrompt }
-  }
-
-  return {
-    ...def,
-    title: patch.title.trim(),
-    timezone: def.timezone,
-    timing,
-    task,
-    misfire: def.misfire ?? 'skip',
-    maxLatenessMinutes: def.maxLatenessMinutes ?? 60,
-  }
+  const next = { ...item.definition, title: patch.title.trim() }
+  const { task } = next
+  const prompt = patch.prompt.trim()
+  if (!task || !canEditAutomationPrompt(next) || prompt === getAutomationPrompt(next).trim()) return next
+  next.task = task.kind === 'reminder' ? { ...task, text: prompt } : { ...task, prompt }
+  return next
 }
 
-export function extractOccurrenceTask(
-  result: unknown,
-): { id: string; title: string; identifier: string | null } | null {
-  if (!result || typeof result !== 'object') return null
-  const record = result as Record<string, unknown>
-  if (typeof record.id !== 'string' || typeof record.title !== 'string') return null
-  return {
-    id: record.id,
-    title: record.title,
-    identifier: typeof record.identifier === 'string' ? record.identifier : null,
+export function occurrenceReceipt(result: AutomationResult | null | undefined, accountId: string) {
+  if (!result || !('title' in result)) return null
+  if ('threadId' in result) {
+    if (result.requestedBy !== accountId) return null
+    return { title: result.title, view: { threadId: result.threadId } }
   }
+  const title = result.identifier ? result.identifier + ' · ' + result.title : result.title
+  return { title, view: null }
 }
 
 export function formatOccurrenceDuration(startedAt: string | null, finishedAt: string | null): string | null {

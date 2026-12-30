@@ -10,8 +10,8 @@ const LAZY_BLUEPRINT_LIMITS = { js: 98000, css: 3700 }
 
 for (const [app, limits] of Object.entries({
   catalog: { js: 155000, css: 6500 },
-  // Includes the full Streamdown renderer and CJK plugin, even when lazy.
-  web: { js: 725000, css: 29000 },
+  // ADR 0004 includes the lazy line review, Streamdown and CJK support in the web total.
+  web: { js: 732000, css: 29000 },
 })) {
   for (const [ext, limit] of Object.entries(limits)) {
     const allFiles = globSync('apps/' + app + '/dist/**/*.' + ext)

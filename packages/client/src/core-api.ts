@@ -1,11 +1,18 @@
 import * as z from 'zod/mini'
-import { authenticateDesktop, desktop, desktopUser, desktopLoginTarget, type Provider } from './desktop'
+import {
+  cookieSessionChanged,
+  authenticateDesktop,
+  desktop,
+  desktopUser,
+  desktopLoginTarget,
+  type Provider,
+} from './desktop'
 import { ApiError, isUpgradeRequired } from './error'
 import { accountSelection, selectedWebServer, webTransport } from './servers'
 import { modelApi } from './model-api'
 import * as work from './thread'
 import { olderTurns } from './thread-foreman'
-import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
+import { type Account, type Chat, type ThreadStart } from './contracts'
 import { bot, chatPage, chatPoll, commands, environments, switcher } from './contracts'
 import { mutateRpc, request, requestImage, rest, rpc } from './transport'
 
@@ -116,7 +123,24 @@ export const coreApi = {
           id: z.uuid(),
           name: z.string(),
           enabled: z.boolean(),
-          harnesses: z.array(z.object({ harness: z.string(), installed: z.boolean() })),
+          online: z.optional(z.boolean()),
+          harnesses: z.array(
+            z.object({
+              harness: z.string(),
+              installed: z.boolean(),
+              localModels: z.optional(
+                z.array(
+                  z.object({
+                    model: z.string(),
+                    efforts: z.array(z.string()),
+                    defaultEffort: z.nullable(z.string()),
+                  }),
+                ),
+              ),
+              subscriptionBroker: z.optional(z.boolean()),
+              subscriptionPreflight: z.optional(z.string()),
+            }),
+          ),
         }),
       ),
       'agents.listDevices',
@@ -219,20 +243,14 @@ export const coreApi = {
   async replyToThread(
     threadId: string,
     account: Account,
-    text: string,
-    requestId: string,
-    expectedLatestRunId?: string,
-    target?: work.ReplyTarget,
+    ...[reply, key, expectedLatestRunId, target]: work.ThreadReplyArgs
   ) {
-    const input = {
-      threadId,
-      ...(expectedLatestRunId ? { expectedLatestRunId } : {}),
-      ...target,
-      ...work.replyScope(account),
-      text,
-      requestId,
-    }
-    const data = await mutateRpc(work.threadReplyResult, 'agents.replyToThread', [input], requestId)
+    const scope = { threadId, expectedLatestRunId, ...work.replyScope(account) }
+    const input =
+      typeof reply === 'string'
+        ? { ...scope, ...target, text: reply, requestId: key }
+        : { ...scope, nativeAnswer: reply }
+    const data = await mutateRpc(work.threadReplyResult, 'agents.replyToThread', [input], key)
     if ('blocked' in data && data.blocked) throw new ApiError(400, data.blocked.reason)
     return data
   },
@@ -326,13 +344,13 @@ export const coreApi = {
       idempotencyKey,
       turnstileToken: signup ? turnstileToken : undefined,
     }).catch(loginFailure)
-    return 'user' in result ? result.user.id : result
+    return 'user' in result ? cookieSessionChanged(result.user.id) : result
   },
   async verifyTwoFactor(method: 'totp' | 'backup-code', code: string) {
     const { user } = await rest(signedIn, 'auth/two-factor/verify-' + method, { body: { code } }).catch(
       loginFailure,
     )
-    return user.id
+    return cookieSessionChanged(user.id)
   },
   async signOut(idempotencyKey?: string) {
     const host = desktop()
@@ -378,20 +396,10 @@ export const coreApi = {
         throw new ApiError(502, 'invalid_provider_url')
     } else await request('auth/sign-out', { body: {}, idempotencyKey })
     if (directory?.getSnapshot() !== session) return
+    cookieSessionChanged(undefined)
     await directory?.switchServer(null)
     if (destination && !selectedWebServer()) return { url: destination.href }
   },
-  createWorkspace: (name: string, idempotencyKey?: string) =>
-    mutateRpc(workspaceResult, 'workspace.createWorkspace', [name], idempotencyKey),
-  workspaceLink: (slug: string, signal: AbortSignal) =>
-    rpc(z.nullable(z.object({ workspaceId: z.uuid() })), 'desktop.workspaceLink', [slug], signal),
-  switchWorkspace: (id: string, accountId?: string, idempotencyKey?: string) =>
-    mutateRpc(
-      z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.literal(id) }) }),
-      'workspace.switchWorkspace',
-      [accountId ? { workspaceId: id, accountId } : id],
-      idempotencyKey,
-    ),
   bots: (workspaceId: string, signal?: AbortSignal) =>
     rpc(z.array(bot), 'bots.listBotsForWorkspace', [workspaceId], signal),
   environments: (workspaceId: string, signal?: AbortSignal) =>

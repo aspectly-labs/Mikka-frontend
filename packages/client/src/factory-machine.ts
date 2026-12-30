@@ -15,7 +15,7 @@ import {
   type infer as Infer,
 } from 'zod/mini'
 import {
-  factoryFlowData,
+  factoryTaskFlow,
   factoryNeedsYouKind,
   factoryPublicStage,
   factoryTaskStatus,
@@ -169,7 +169,7 @@ export const factoryActivityData = o({
   version: lit(1),
   observedAt: str,
   liveWorkspaceId: nsh(str),
-  task: extend(factoryFlowData, {
+  task: extend(factoryTaskFlow, {
     status: factoryTaskStatus,
     createdAt: nul(str),
     startedAt: nul(str),

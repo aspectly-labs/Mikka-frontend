@@ -873,7 +873,6 @@ describe('Integrations directory filtering & provider model grouping', () => {
       preferredHarness: 'claude_code',
       defaultEffort: 'medium',
       cloudReady: true,
-      threadDevices: [],
       entries: [
         { id: 'e1', model: 'claude-sonnet-4', ...claudeRoute, block: null },
         { id: 'e2', model: 'gpt-5-codex', ...codexRoute, block: { reason: 'quota' } },
@@ -1054,7 +1053,6 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
           preferredHarness: 'claude_code',
           defaultEffort: 'medium',
           cloudReady: true,
-          threadDevices: [],
           entries: [{ id: 'e1', model: 'claude-sonnet-4', ...claudeRoute, block: null }],
           candidates: [{ model: 'claude-sonnet-4', name: 'Claude Sonnet 4', ...claudeRoute }],
           cloudModels: { e1: 'ready' },
@@ -1347,7 +1345,6 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       preferredHarness: 'claude_code',
       defaultEffort: 'high',
       cloudReady: true,
-      threadDevices: [],
       entries: [
         { id: 'e1', model: 'claude-opus-4-5', ...claudeRoute, block: null },
         { id: 'e2', model: 'gpt-5-codex', ...codexRoute, block: null },
@@ -1392,7 +1389,6 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       defaultEffort: 'medium',
       cloudReady: false,
       cloudModels: {},
-      threadDevices: [],
       entries: [
         { id: 'e1', ...route, source: selected.source, block: null },
         { id: 'e2', ...route, source: revoked.source, block: { reason: 'removed' } },

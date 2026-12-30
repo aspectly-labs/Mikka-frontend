@@ -1,4 +1,4 @@
-import { ApiError, type Detail, type Models } from '@mikka/client'
+import { ApiError, billingRefusalKey, type Detail, type Models } from '@mikka/client'
 import { pickerLabels } from './accountLabels'
 
 type Option = Models['groups'][number]['options'][number]
@@ -14,8 +14,9 @@ const reasons = {
 } as const
 
 export function modelRejected(error: unknown) {
+  if (!(error instanceof ApiError)) return false
   return (
-    error instanceof ApiError &&
+    !!billingRefusalKey(error.sourceCode || error.code) ||
     [
       'executionModelUnknown',
       'threadModelUnavailable',
@@ -54,7 +55,8 @@ function selectionProblem(data: Models, selected: Option | undefined, choice: Ch
     return
   }
   const reason = selected.unavailable?.reason
-  if (reason === 'points') return 'No credits left. Add credits or choose another account.' as const
+  const billing = billingRefusalKey(reason === 'points' ? 'points_exhausted' : reason)
+  if (billing) return billing
   if (reason === 'quota' || selected.availability === 'exhausted') return exhausted
   if (reason === 'gatewayNotConfigured')
     return 'The model gateway is not configured. Choose a subscription or contact your administrator.' as const
@@ -76,26 +78,19 @@ function boundOption(options: Option[], choice: NonNullable<Choice>) {
 
 // Only a new selection may use the server's default. A thread with a missing
 // binding (null) cannot infer an account from a matching model name.
-export function foremanSelection(
-  data?: Models,
-  choice?: Choice,
-  pinnedDevice?: string,
-  expectedUnavailableDeviceId?: string,
-) {
+export function foremanSelection(data?: Models, choice?: Choice, expectedUnavailableDeviceId?: string) {
   const current = data && 'name' in data.current ? data.current : undefined
   const unavailableDeviceId = data && 'kind' in data.current ? data.current.unavailableDeviceId : undefined
   // Only a deliberate New chat model pick can replace this exact saved device.
   // Clear the displayed value on mismatch so the same account can be selected again.
   const deviceChanged = unavailableDeviceId !== expectedUnavailableDeviceId
   if (deviceChanged) choice = null
-  const all = data?.groups.flatMap((group) => group.options) ?? []
-  const matches = (item: Option) =>
-    !pinnedDevice || item.route?.source !== 'device' || item.route.connectionId === pinnedDevice
-  const options = all.filter(matches)
+  const options = data?.groups.flatMap((group) => group.options) ?? []
   const listed = current && options.find((item) => item.id === current.id)
   // The server can resolve a saved subscription separately from its catalogue.
   // Keep a blocked route visible, but never infer permission from its name.
-  const saved = current && !listed && matches(current) && (current.available || blocked(current))
+  const saved =
+    current && !listed && current.route?.source !== 'device' && (current.available || blocked(current))
   if (choice === undefined && current && !listed && !saved) choice = null
   const offered = choice && boundOption(saved ? [...options, current] : options, choice)
   const initial = listed && blocked(listed) ? listed : current
@@ -106,7 +101,7 @@ export function foremanSelection(
         ? current
         : offered || undefined
   const device = selected?.route?.source === 'device' ? selected.route : undefined
-  const local = !!device || all.some((item) => item.route?.source === 'device')
+  const local = !!device || options.some((item) => item.route?.source === 'device')
   const problem =
     data &&
     (deviceChanged

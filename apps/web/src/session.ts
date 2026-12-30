@@ -64,11 +64,15 @@ export function createSessionHistory(current: () => string | undefined) {
 }
 
 export function createSessionClient(identityChanged?: () => void) {
+  let principal: string | undefined
+  let workspace: string | undefined
+  let expiredWorkspace: string | undefined
   function checkSession(error: unknown) {
     const rejected =
       error instanceof ApiError &&
       (error.code === 'web_connection_session_changed' || error.code === 'desktop_session_changed')
     if ((ApiError.isSessionExpired(error) || rejected) && client.getQueryData(['account'])) {
+      expiredWorkspace = workspace
       void client.cancelQueries({ queryKey: ['account'] })
       client.setQueryData(['account'], null)
     }
@@ -92,22 +96,25 @@ export function createSessionClient(identityChanged?: () => void) {
       queries: { retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status < 500) },
     },
   })
-  let principal: string | undefined
-  let workspace: string | undefined
   client.getQueryCache().subscribe((event) => {
     if (event.type !== 'updated' || event.action.type !== 'success' || event.query.queryKey[0] !== 'account')
       return
     const account = client.getQueryData<Account | null>(['account'])
     const next = account && JSON.stringify([selectedWebServer(), account.currentAccountId])
-    if ((principal && next && principal !== next) || (workspace && workspace !== account?.workspace.id)) {
+    // api.account maps a 401 to null. The manual clear at sign-in must preserve
+    // that scope, while a confirmed workspace link can keep its destination.
+    if (!account && workspace && !event.action.manual) expiredWorkspace = workspace
+    const previous = account ? (workspace ?? expiredWorkspace) : workspace
+    if ((principal && next && principal !== next) || (previous && previous !== account?.workspace.id)) {
       client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'account' })
       client.getMutationCache().clear()
       // A cookie may have changed in another window, without a transport event.
       if (account) identityChanged?.()
     }
-    // An expired cookie can be followed by a different login without a transport event.
-    // A confirmed workspace link may clear the account and resume under the same owner.
-    if (next) principal = next
+    if (next) {
+      principal = next
+      expiredWorkspace = undefined
+    }
     workspace = account?.workspace.id
   })
   return client

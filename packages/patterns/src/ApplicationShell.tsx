@@ -20,6 +20,7 @@ import { SplitView } from '@mikka/ui'
 import { SendKeyContext } from './usePersonalPreferences'
 import { Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
 import { WorkspaceScreen } from './WorkspaceScreen'
+import { WorkerSetup } from './WorkerSetup'
 import { isWorkAreaAccessDenied } from './workAreaModel'
 import { FactoryIconRail } from './FactoryIconRail'
 import { NavigationSidebar } from './NavigationSidebar'
@@ -212,7 +213,6 @@ function WorkspaceState({
   const [drafts, setDrafts] = useState<Drafts>({})
   const scheduleActions = useScheduleActions(scope, workspace)
   const tabState = useWorkspaceTabs(scope, workspace, drafts)
-  if (tabState.resume) return <Navigate to="/" search={tabState.resume} replace />
   return (
     <>
       {tabState.workAreas.editors}
@@ -283,6 +283,18 @@ function Workspace({
         >
           <main className="flex h-full min-w-0 flex-col text-foreground">
             <WorkspaceHeader scope={scope} ctrl={ctrl} trailing={runningNow} />
+            {!ctrl.factoryResolving &&
+              !ctrl.threadId &&
+              !tabState.resource &&
+              (ctrl.active !== 'settings' ||
+                ['models', 'computers'].includes(tabState.settingsSection ?? '')) && (
+                <WorkerSetup
+                  factoryId={ctrl.activeFactoryBot?.id}
+                  scope={scope}
+                  workspaceId={ctrl.workspace}
+                  open={(id) => ctrl.openSettingsSection('workers', id)}
+                />
+              )}
             <div className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background">
               <SendKeyContext value={preferences.sendKey}>
                 <WorkspaceScreen

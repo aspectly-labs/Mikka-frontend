@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { api, isContractMismatch } from '@mikka/client'
+import { api, isContractMismatch, type FactoryFlowData } from '@mikka/client'
 import { Button, Modal, Textarea } from '@mikka/ui'
 import { ExternalLink } from 'lucide-react'
 import { ConfirmActionModal, Notice } from './controls'
@@ -29,6 +29,8 @@ type ReviewProps = {
 type Candidate = NonNullable<ReturnType<typeof resolveDeliverableBinding>>
 type Pull = NonNullable<ReturnType<typeof resolveMergeTarget>>['target']
 type Choice = { binding: Candidate; target?: Pull }
+type ReviewActionProps = ReviewProps &
+  ({ choice: Choice; plan?: never } | { choice?: never; plan: NonNullable<FactoryFlowData['specification']> })
 
 function useReview({ decision, handoff, busy, onReviewed }: ReviewProps) {
   const { scope, intents } = decision
@@ -108,12 +110,31 @@ function ChangeRequest({
   )
 }
 
-function ReviewActions(p: ReviewProps & { choice?: Choice }) {
+function ReviewReceipt({ review }: { review: ReturnType<typeof useReview> }) {
+  const { t } = useTranslation('factory')
+  return (
+    <>
+      <span role="status" className="text-xs text-muted-foreground">
+        {review.result && review.result !== 'merging'
+          ? t(reviewResults[review.result])
+          : t('Awaiting confirmation')}
+      </span>
+      {review.uncertain && (
+        <Button type="button" disabled={review.submitting} onClick={review.retry}>
+          {t('Refresh')}
+        </Button>
+      )}
+    </>
+  )
+}
+
+function ReviewActions(p: ReviewActionProps) {
   const { t } = useTranslation('factory')
   const [dialog, setDialog] = useState<'merge' | 'reject'>()
   const review = useReview(p)
-  const { choice, compact } = p
+  const { choice, compact, plan } = p
   const pull = choice?.target
+  const digest = plan?.digest
   const close = () => setDialog(undefined)
   const submit = (input: ReviewRequest) => {
     if (review.blocked) return
@@ -122,20 +143,7 @@ function ReviewActions(p: ReviewProps & { choice?: Choice }) {
   }
 
   if (review.uncertain || (review.result && review.result !== 'merging'))
-    return (
-      <>
-        <span role="status" className="text-xs text-muted-foreground">
-          {review.result && review.result !== 'merging'
-            ? t(reviewResults[review.result])
-            : t('Awaiting confirmation')}
-        </span>
-        {review.uncertain && (
-          <Button type="button" disabled={review.submitting} onClick={review.retry}>
-            {t('Refresh')}
-          </Button>
-        )}
-      </>
-    )
+    return <ReviewReceipt review={review} />
   const error = <Notice error={review.error} retry={review.submitting ? undefined : review.retry} />
   if (choice && pull && (pull.status === 'merging' || review.result === 'merging'))
     return (
@@ -153,43 +161,50 @@ function ReviewActions(p: ReviewProps & { choice?: Choice }) {
         {error}
       </>
     )
-  if (!choice)
-    return (
-      <>
-        {!compact && <span className="text-xs font-medium">{t('Approve the plan to start work')}</span>}
-        <Button
-          type="button"
-          variant="primary"
-          disabled={review.blocked}
-          onKeyDown={preventRepeatedEnter}
-          onClick={() => submit({ operation: 'approve_spec' })}
-        >
-          {review.pending ? t('Approving…') : t('Approve plan')}
-        </Button>
-        {error}
-      </>
-    )
-  const { binding } = choice
   return (
     <>
-      {!pull && !compact && (
-        <span className="text-xs font-medium">{t('The deliverable is ready for acceptance')}</span>
+      {plan?.digest === null ? (
+        <span role="status" className="text-xs text-muted-foreground">
+          {t('This plan is too large to approve. Narrow its scope.')}
+        </span>
+      ) : (
+        !pull &&
+        !compact && (
+          <span className="text-xs font-medium">
+            {plan ? t('Approve the plan to start work') : t('The deliverable is ready for acceptance')}
+          </span>
+        )
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={review.blocked} onClick={() => setDialog('reject')}>
           {t('Request changes')}
         </Button>
-        <Button
-          type="button"
-          variant="primary"
-          disabled={review.blocked}
-          onKeyDown={preventRepeatedEnter}
-          onClick={() => (pull ? setDialog('merge') : submit({ operation: 'accept', binding }))}
-        >
-          {review.pending ? t('Submitting…') : pull ? t('Merge PR') : t('Accept')}
-        </Button>
+        {digest && (
+          <Button
+            type="button"
+            variant="primary"
+            disabled={review.blocked}
+            onKeyDown={preventRepeatedEnter}
+            onClick={() => submit({ operation: 'approve_spec', specificationDigest: digest })}
+          >
+            {review.pending ? t('Submitting…') : t('Approve plan')}
+          </Button>
+        )}
+        {choice && (
+          <Button
+            type="button"
+            variant="primary"
+            disabled={review.blocked}
+            onKeyDown={preventRepeatedEnter}
+            onClick={() =>
+              pull ? setDialog('merge') : submit({ operation: 'accept', binding: choice.binding })
+            }
+          >
+            {review.pending ? t('Submitting…') : pull ? t('Merge PR') : t('Accept')}
+          </Button>
+        )}
       </div>
-      {dialog === 'merge' && pull && (
+      {dialog === 'merge' && choice && pull && (
         <ConfirmActionModal
           slot="factory-confirm-merge"
           title={t('Merge {{pull}}?', { pull: pull.label })}
@@ -198,17 +213,42 @@ function ReviewActions(p: ReviewProps & { choice?: Choice }) {
           pendingLabel={t('Submitting…')}
           isPending={review.submitting}
           onCancel={close}
-          onConfirm={() => submit({ operation: 'merge', binding, target: pull })}
+          onConfirm={() => submit({ operation: 'merge', binding: choice.binding, target: pull })}
         />
       )}
       {dialog === 'reject' && (
         <ChangeRequest
           busy={review.blocked}
           close={close}
-          confirm={(note) => submit({ operation: 'reject', binding, note })}
+          confirm={(note) =>
+            submit(
+              plan
+                ? {
+                    operation: 'revise_spec',
+                    runId: plan.runId,
+                    specificationDigest: plan.digest,
+                    feedback: note,
+                  }
+                : { operation: 'reject', binding: choice.binding, note },
+            )
+          }
         />
       )}
       {error}
+    </>
+  )
+}
+
+function ReviewUnavailable({ busy, refresh }: { busy?: boolean; refresh: () => void }) {
+  const { t } = useTranslation('factory')
+  return (
+    <>
+      <span role="status" className="text-xs text-muted-foreground">
+        {t('Review unavailable')}
+      </span>
+      <Button type="button" disabled={busy} onClick={refresh}>
+        {t('Refresh')}
+      </Button>
     </>
   )
 }
@@ -238,14 +278,7 @@ function CandidateReview(p: ReviewProps & { handoff: Extract<ReviewHandoff, { ki
   if (!choice) {
     if (pullUrl) return null
     return (
-      <>
-        <span role="status" className="text-xs text-muted-foreground">
-          {t('Review unavailable')}
-        </span>
-        <Button type="button" disabled={evidence.isFetching} onClick={() => void p.onReviewed(taskId)}>
-          {t('Refresh')}
-        </Button>
-      </>
+      <ReviewUnavailable busy={p.busy || evidence.isFetching} refresh={() => void p.onReviewed(taskId)} />
     )
   }
   return (
@@ -264,10 +297,13 @@ function CandidateReview(p: ReviewProps & { handoff: Extract<ReviewHandoff, { ki
 export function FactoryReviewControl(p: ReviewProps) {
   const { t } = useTranslation('factory')
   const { handoff } = p
-  if (handoff.kind === 'spec_review')
+  if (handoff.kind === 'spec_review') {
+    const plan = handoff.specification
+    if (!plan) return <ReviewUnavailable busy={p.busy} refresh={() => void p.onReviewed(handoff.taskId)} />
     return (
       <ReviewActions
-        key={JSON.stringify(handoff)}
+        key={JSON.stringify([handoff.taskId, handoff.revision, plan.runId, plan.digest])}
+        plan={plan}
         handoff={handoff}
         decision={p.decision}
         compact={p.compact}
@@ -275,6 +311,7 @@ export function FactoryReviewControl(p: ReviewProps) {
         busy={p.busy}
       />
     )
+  }
   return (
     <>
       {handoff.pullUrl && (

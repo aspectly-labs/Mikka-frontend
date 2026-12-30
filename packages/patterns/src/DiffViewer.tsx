@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { ThreadFileStatus } from '@mikka/client'
@@ -22,47 +23,8 @@ export const threadFileStatusLabel = (status: ThreadFileStatus): string =>
 export function FileStatusBadge({ status, slot }: { status: ThreadFileStatus; slot?: string }) {
   const { t } = useTranslation('inspector')
   const label = t(THREAD_FILE_STATUS_KEYS[status])
-  if (status === 'added')
-    return (
-      <span
-        data-slot={slot}
-        className="shrink-0 rounded bg-diff-add-bg px-1.5 py-0.5 text-xs font-medium text-diff-add-fg"
-      >
-        {label}
-      </span>
-    )
-  if (status === 'deleted')
-    return (
-      <span
-        data-slot={slot}
-        className="shrink-0 rounded bg-diff-remove-bg px-1.5 py-0.5 text-xs font-medium text-diff-remove-fg"
-      >
-        {label}
-      </span>
-    )
-  if (status === 'renamed')
-    return (
-      <span
-        data-slot={slot}
-        className="shrink-0 rounded border bg-background px-1.5 py-0.5 text-xs font-medium text-status-working"
-      >
-        {label}
-      </span>
-    )
-  if (status === 'untracked')
-    return (
-      <span
-        data-slot={slot}
-        className="shrink-0 rounded border bg-background px-1.5 py-0.5 text-xs font-medium text-status-attention"
-      >
-        {label}
-      </span>
-    )
   return (
-    <span
-      data-slot={slot}
-      className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground"
-    >
+    <span className="work-area-tree-status" data-slot={slot} data-status={status}>
       {label}
     </span>
   )
@@ -92,14 +54,17 @@ function DiffUnchangedDivider({ count, edge }: { count: number; edge: 'before' |
   )
 }
 
-function UnifiedDiffLine({ line }: { line: DiffLine }) {
-  const marker =
-    line.oldLine !== undefined && line.newLine !== undefined
-      ? line.oldLine + ':' + line.newLine
-      : String(line.oldLine ?? line.newLine ?? '')
+type LineReview = (
+  line: number,
+  side: 'old' | 'new',
+  label: string,
+) => { trigger: ReactNode; inline: ReactNode }
+type HunkProps = { hunk: DiffHunk; review?: LineReview }
+
+function UnifiedDiffLine({ line, action }: { line: DiffLine; action?: ReactNode }) {
   const body = (
     <>
-      <span className="w-10 shrink-0 select-none text-right tabular-nums">{marker}</span>
+      {action}
       <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
         {line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : line.kind === 'meta' ? '' : ' '}
       </span>{' '}
@@ -134,7 +99,7 @@ function UnifiedDiffLine({ line }: { line: DiffLine }) {
   )
 }
 
-function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
+function UnifiedHunk({ hunk, review }: HunkProps) {
   const { t } = useTranslation('inspector')
   return (
     <div data-slot="diff-hunk" data-diff-hunk="unified" className="flex flex-col border-t">
@@ -153,12 +118,27 @@ function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
           aria-label={t('Diff hunk')}
           className="flex flex-col overflow-x-auto divide-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          {hunk.lines.map((line, index) => (
-            <UnifiedDiffLine
-              key={line.kind + ':' + (line.oldLine ?? '') + ':' + (line.newLine ?? '') + ':' + index}
-              line={line}
-            />
-          ))}
+          {hunk.lines.map((line, index) => {
+            const label =
+              line.oldLine && line.newLine
+                ? line.oldLine + ':' + line.newLine
+                : String(line.oldLine ?? line.newLine ?? '')
+            const num = line.newLine ?? line.oldLine
+            const action = num ? review?.(num, line.newLine ? 'new' : 'old', label) : null
+            return (
+              <Fragment key={line.kind + ':' + label + ':' + index}>
+                <UnifiedDiffLine
+                  line={line}
+                  action={
+                    action?.trigger ?? (
+                      <span className="w-10 shrink-0 select-none text-right tabular-nums">{label}</span>
+                    )
+                  }
+                />
+                {action?.inline}
+              </Fragment>
+            )
+          })}
         </div>
       )}
       {Boolean(hunk.unchangedAfter && hunk.unchangedAfter > 0) && (
@@ -168,7 +148,15 @@ function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
   )
 }
 
-function SplitCell({ line, side }: { line: DiffLine | null; side: 'before' | 'after' }) {
+function SplitCell({
+  line,
+  side,
+  action,
+}: {
+  line: DiffLine | null
+  side: 'before' | 'after'
+  action?: ReactNode
+}) {
   if (!line)
     return (
       <div
@@ -182,7 +170,7 @@ function SplitCell({ line, side }: { line: DiffLine | null; side: 'before' | 'af
   const num = side === 'before' ? line.oldLine : line.newLine
   const body = (
     <>
-      <span className="w-8 shrink-0 select-none text-right tabular-nums">{num !== undefined ? num : ''}</span>
+      {action ?? <span className="w-8 shrink-0 select-none text-right tabular-nums">{num ?? ''}</span>}
       <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
         {line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : line.kind === 'meta' ? '' : ' '}
       </span>{' '}
@@ -220,7 +208,7 @@ function SplitCell({ line, side }: { line: DiffLine | null; side: 'before' | 'af
   )
 }
 
-function SplitHunk({ hunk }: { hunk: DiffHunk }) {
+function SplitHunk({ hunk, review }: HunkProps) {
   const { t } = useTranslation('personal')
   const rows = toSplitDiffRows(hunk.lines)
   return (
@@ -234,23 +222,29 @@ function SplitHunk({ hunk }: { hunk: DiffHunk }) {
         </div>
       )}
       {rows.length > 0 && (
-        <div className="grid grid-cols-1 gap-1 border-b bg-sidebar text-xs text-muted-foreground @md:grid-cols-2">
+        <div className="grid grid-cols-2 gap-1 border-b bg-sidebar text-xs text-muted-foreground">
           <span className="px-2 py-1 font-medium">{t('Before')}</span>
           <span className="px-2 py-1 font-medium">{t('After')}</span>
         </div>
       )}
       {rows.length > 0 && (
         <div className="flex flex-col divide-y">
-          {rows.map((row, index) => (
-            <div
-              key={(row.left?.oldLine ?? '') + ':' + (row.right?.newLine ?? '') + ':' + index}
-              data-diff-split-row="true"
-              className="grid grid-cols-1 gap-1 @md:grid-cols-2"
-            >
-              <SplitCell line={row.left} side="before" />
-              <SplitCell line={row.right} side="after" />
-            </div>
-          ))}
+          {rows.map((row, index) => {
+            const before = row.left?.kind === 'remove' && row.left.oldLine
+            const after = row.right?.newLine
+            const left = before ? review?.(before, 'old', String(before)) : null
+            const right = after ? review?.(after, 'new', String(after)) : null
+            return (
+              <Fragment key={(row.left?.oldLine ?? '') + ':' + (after ?? '') + ':' + index}>
+                <div data-diff-split-row="true" className="grid grid-cols-2 gap-1">
+                  <SplitCell line={row.left} side="before" action={left?.trigger} />
+                  <SplitCell line={row.right} side="after" action={right?.trigger} />
+                </div>
+                {left?.inline}
+                {right?.inline}
+              </Fragment>
+            )
+          })}
         </div>
       )}
       {Boolean(hunk.unchangedAfter && hunk.unchangedAfter > 0) && (
@@ -260,7 +254,15 @@ function SplitHunk({ hunk }: { hunk: DiffHunk }) {
   )
 }
 
-export function DiffFileContent({ file, layout }: { file: ParsedDiffFile; layout: DiffView }) {
+export function DiffFileContent({
+  file,
+  layout,
+  review,
+}: {
+  file: ParsedDiffFile
+  layout: DiffView
+  review?: LineReview
+}) {
   const { t } = useTranslation('inspector')
   return (
     <>
@@ -309,9 +311,9 @@ export function DiffFileContent({ file, layout }: { file: ParsedDiffFile; layout
       ) : (
         file.hunks.map((hunk, hunkIdx) =>
           layout === 'split' ? (
-            <SplitHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} />
+            <SplitHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} review={review} />
           ) : (
-            <UnifiedHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} />
+            <UnifiedHunk key={hunk.header + ':' + hunkIdx} hunk={hunk} review={review} />
           ),
         )
       )}
@@ -323,10 +325,12 @@ export function DiffFileCard({
   file,
   layout,
   defaultOpen = true,
+  children,
 }: {
   file: ParsedDiffFile
   layout: DiffView
   defaultOpen?: boolean
+  children?: ReactNode
 }) {
   const { t } = useTranslation('inspector')
   return (
@@ -362,7 +366,7 @@ export function DiffFileCard({
           </span>
         }
       >
-        <DiffFileContent file={file} layout={layout} />
+        {children ?? <DiffFileContent file={file} layout={layout} />}
       </Disclosure>
     </article>
   )

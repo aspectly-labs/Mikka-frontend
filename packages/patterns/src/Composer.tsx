@@ -20,6 +20,7 @@ import {
 } from '@mikka/client'
 import { messageKeys, SendKeyContext, shortcutHint } from './usePersonalPreferences'
 import { Icon, Logo } from './controls'
+import { SendFailure } from './SendFailure'
 
 export const COMPOSER_WARN_LENGTH = 8000
 export const COMPOSER_MAX_LENGTH = 10000
@@ -50,7 +51,7 @@ export type Draft = Extras & {
   environmentId?: string
   factoryId?: string | null
   delivery?: ThreadStart['delivery']
-  machineId?: string
+  needsSpec?: boolean
   foremanModel?: ThreadStart['foremanModel']
   expectedUnavailableDeviceId?: string
   modelChoice?: ModelChoice
@@ -185,12 +186,11 @@ function renderComposerToolbar(
 
 function renderComposerMeta(
   t: Translate,
-  online: boolean,
-  working: boolean | undefined,
-  activeReply: ComposerProps['activeReply'],
+  { online, working, activeReply, retrySend }: ComposerProps,
   charCount: ComposerCharCount | null,
   hints?: ReturnType<typeof shortcutHint>[],
 ) {
+  if (retrySend) return <SendFailure online={online} retry={retrySend} />
   const showHints = Boolean(hints && (!working || activeReply))
   if (online && !showHints && !charCount) return null
   return (
@@ -295,6 +295,7 @@ type ComposerProps = {
   update: (patch: Partial<Draft>) => void
   welcome: boolean
   submit: (extras: Extras) => void
+  retrySend?: () => void
   commands?: Command[]
   bots?: Bot[]
   model?: ReactNode
@@ -366,9 +367,8 @@ export function Composer(props: ComposerProps) {
       )}
       <PromptInput
         files={image ? [{ type: 'file', mediaType: image.mediaType, url: image.data }] : []}
-        onSubmit={(input) => {
-          if (ready && input.text === text)
-            submit({ image, mentions: trimMentionsForSubmit(input.text, mentions) })
+        onSubmit={({ text: message }) => {
+          if (ready && message === text) submit({ image, mentions: trimMentionsForSubmit(text, mentions) })
         }}
       >
         <PromptInputBody>
@@ -376,6 +376,7 @@ export function Composer(props: ComposerProps) {
           <PromptInputTextarea
             label={t('Message')}
             inputRef={input}
+            maxLength={COMPOSER_MAX_LENGTH}
             sendKey={sendKey}
             text={text}
             change={(next) => update({ text: next, mentions: moveMentions(next) })}
@@ -414,14 +415,7 @@ export function Composer(props: ComposerProps) {
       {context && (
         <div className="mt-1 flex flex-wrap items-center gap-x-1 text-muted-foreground">{context}</div>
       )}
-      {renderComposerMeta(
-        t,
-        online,
-        working,
-        activeReply,
-        getComposerCharCount(text.length),
-        context ? undefined : hints,
-      )}
+      {renderComposerMeta(t, props, getComposerCharCount(text.length), context ? undefined : hints)}
       {examples &&
         !working &&
         renderComposerExamples(examples, disabled, Boolean(text || image), (prompt) => {

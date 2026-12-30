@@ -193,7 +193,7 @@ describe('workspace live queries', () => {
       sources: { [issueId]: { kind: 'issue', title: 'Task' }, [runId]: { kind: 'run', name: 'Work' } },
       artifacts: { card: { id: 'card', title: 'Report', kind: 'markdown', latestVersion: 1 } },
     })
-    if (list) client.setQueryData([scope, 'tasks'], list)
+    if (list) client.setQueryData([scope, 'tasks', 'list', 'bot'], list)
     const stop = new QueryObserver(client, {
       queryKey: [scope, 'thread', threadId],
       queryFn: () => detail,
@@ -304,7 +304,7 @@ describe('workspace live queries', () => {
   })
 
   it('requires every cached task page to cover every home and selected-workspace list event', () => {
-    const query = [scope, 'tasks']
+    const query = [scope, 'tasks', 'list', 'bot']
     const events = [workspace, 'home'].map((id) => ({ kind: 'issue_list', id, rev: 2 }))
     const page = {
       workspaceId: workspace,
@@ -325,7 +325,8 @@ describe('workspace live queries', () => {
     expect(check(query, [], list)).toBe(true)
     expect(check(query, [{ kind: 'issue_list', id: workspace }], list)).toBe(true)
     expect(check(query, [...events, { kind: 'workspace_settings', id: workspace }], list)).toBe(true)
-    expect(check([...query, issueId], events, list)).toBe(true)
+    expect(check([scope, 'tasks', issueId], events, list)).toBe(true)
+    expect(check(query, [{ kind: 'factory_task', id: issueId }], list)).toBe(true)
     expect(check([scope, 'states'], events, list)).toBe(true)
   })
 

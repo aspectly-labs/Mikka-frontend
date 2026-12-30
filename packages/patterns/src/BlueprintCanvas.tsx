@@ -45,6 +45,8 @@ const HANDLE_SPECS: readonly [string, 'source' | 'target', Position][] = [
   ['right-in', 'target', Position.Right],
   ['left-out', 'source', Position.Left],
   ['left-in', 'target', Position.Left],
+  ['loop-out', 'source', Position.Left],
+  ['loop-in', 'target', Position.Left],
 ]
 
 function StageHandles({ used }: { used: readonly string[] }) {

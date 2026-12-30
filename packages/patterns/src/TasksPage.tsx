@@ -212,18 +212,28 @@ export function useTaskStates(scope: string, workspace: string, enabled = true) 
   })
 }
 
-export function TasksPage({ scope, workspace, open }: { scope: string; workspace: string; open?: OpenView }) {
+export function TasksPage({
+  scope,
+  workspace,
+  open,
+  botId,
+}: {
+  scope: string
+  workspace: string
+  open?: OpenView
+  botId?: string
+}) {
   const { t } = useTranslation('planning')
-  const [selected, select] = usePlanningSelection('issue')
+  const [selected, select] = usePlanningSelection('issue', botId ?? 'home')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
   const [priorityFilter, setPriorityFilter] = useState<TaskPriorityFilter>('all')
   const client = useQueryClient()
-  const queryKey = [scope, 'tasks']
+  const queryKey = [scope, 'tasks', 'list', botId]
   const list = useInfiniteQuery({
     queryKey,
     initialPageParam: null as TaskCursor,
-    queryFn: ({ signal, pageParam }) => api.tasks(workspace, pageParam, signal),
+    queryFn: ({ signal, pageParam }) => api.tasks(workspace, pageParam, signal, botId),
     getNextPageParam: (p) => p.next ?? undefined,
   })
   const states = useTaskStates(scope, workspace)
@@ -269,6 +279,8 @@ export function TasksPage({ scope, workspace, open }: { scope: string; workspace
           scope={scope}
           workspace={workspace}
           id={selected}
+          botId={botId}
+          resolved
           states={options}
           listTask={rows.find((item) => item.id === selected)}
           open={open}

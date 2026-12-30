@@ -116,7 +116,7 @@ export function parseUnifiedDiff(
   raw: string,
   fallbackPath: string = i18n.t('Diff snippet', { ns: 'inspector' }),
 ): ParsedDiffFile[] {
-  const normalized = raw.replace(/\r\n/g, '\n').trim()
+  const normalized = raw.replace(/\r\n/g, '\n').replace(/\n+$/, '')
   if (!normalized) return []
   const rawLines = normalized.split('\n')
   const files: ParsedDiffFile[] = []
@@ -167,7 +167,7 @@ export function parseUnifiedDiff(
       hasStructuredHeader = true
       continue
     }
-    if (line.startsWith('--- ')) {
+    if (!currentHunk && line.startsWith('--- ')) {
       hasStructuredHeader = true
       pendingOldPath = stripDiffPrefix(line.slice(4))
       if (!currentFile || currentFile.hunks.length > 0) {
@@ -179,7 +179,7 @@ export function parseUnifiedDiff(
       }
       continue
     }
-    if (line.startsWith('+++ ')) {
+    if (!currentHunk && line.startsWith('+++ ')) {
       hasStructuredHeader = true
       const nextPath = stripDiffPrefix(line.slice(4)) || pendingOldPath || fallbackPath
       ensureFile(nextPath).path = nextPath
@@ -198,13 +198,13 @@ export function parseUnifiedDiff(
       if (currentHunk) currentHunk.lines.push({ kind: 'meta', text: line })
       continue
     }
-    if (line.startsWith('+') && !line.startsWith('+++')) {
+    if (line.startsWith('+') && (currentHunk || !line.startsWith('+++'))) {
       const hunk = ensureHunk()
       ensureFile().additions++
       hunk.lines.push({ kind: 'add', text: line.slice(1), newLine: newLine++ })
       continue
     }
-    if (line.startsWith('-') && !line.startsWith('---')) {
+    if (line.startsWith('-') && (currentHunk || !line.startsWith('---'))) {
       const hunk = ensureHunk()
       ensureFile().deletions++
       hunk.lines.push({ kind: 'remove', text: line.slice(1), oldLine: oldLine++ })

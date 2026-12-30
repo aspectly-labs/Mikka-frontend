@@ -39,7 +39,7 @@ void i18n.init({
       },
       planning: {
         '{{count, number}} items_one': '{{count, number}} item',
-        '{{count, number}} retries_one': '{{count, number}} retry',
+        '{{count, number}} attempts_one': '{{count, number}} attempt',
         '{{count, number}} linked repos_one': '{{count, number}} linked repo',
       },
       settings: {

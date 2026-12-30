@@ -4,20 +4,17 @@ import type {
   BlueprintScope,
   BlueprintStage,
   BlueprintStageCounts,
-  FactoryBlueprint,
   FactoryWorker,
 } from '@mikka/client'
 import {
-  collectRoutes,
   detectSideBranch,
   type BlueprintRoute,
   type BlueprintEdgeKind,
   type BlueprintLayout,
-  type BlueprintTopNode,
   type BlueprintTransitionSummary,
 } from './blueprintMeta'
 
-export type { BlueprintLayout, BlueprintTopNode }
+export type { BlueprintLayout }
 
 export type BlueprintPosition =
   | { kind: 'overview' }
@@ -98,57 +95,6 @@ const sized = (width: number, height: number, zIndex: number, interactive = fals
   style: interactive ? { width, pointerEvents: 'all' as const } : { width, height },
   zIndex,
 })
-
-export function collectBlueprintLayout(blueprint: FactoryBlueprint): BlueprintLayout {
-  const stageById = new Map(blueprint.stages.map((s) => [s.id, s]))
-  const gateById = new Map(blueprint.gates.map((g) => [g.id, g]))
-  const scopeById = new Map(blueprint.scopes.map((sc) => [sc.id, sc]))
-  const stageScopeId = new Map<string, string>()
-  const scopeStages = new Map<string, BlueprintStage[]>()
-  for (const scope of blueprint.scopes) {
-    const nested = scope.stageIds.map((id) => stageById.get(id)).filter((s): s is BlueprintStage => !!s)
-    for (const s of nested) stageScopeId.set(s.id, scope.id)
-    scopeStages.set(scope.id, nested)
-  }
-
-  const topNodes: BlueprintTopNode[] = []
-  const visited = new Set<string>()
-  const queue = [blueprint.entry]
-  const pushTop = (id: string) => {
-    if (!id || id === 'completed' || visited.has(id)) return
-    const scope = scopeById.get(id)
-    if (scope) {
-      visited.add(id)
-      const stages = scopeStages.get(id) ?? []
-      topNodes.push({ kind: 'scope', scope, stages })
-      for (const tr of scope.to) queue.push(tr.to)
-      for (const s of stages) for (const tr of s.to) if (!stageScopeId.has(tr.to)) queue.push(tr.to)
-      return
-    }
-    const stage = stageById.get(id)
-    if (stage && !stageScopeId.has(stage.id)) {
-      visited.add(id)
-      topNodes.push({ kind: 'stage', stage })
-      for (const tr of stage.to) queue.push(tr.to)
-    }
-  }
-  while (queue.length) pushTop(queue.shift()!)
-  for (const stage of blueprint.stages) if (!stageScopeId.has(stage.id)) pushTop(stage.id)
-  for (const scope of blueprint.scopes) pushTop(scope.id)
-  const hasTerminal =
-    blueprint.stages.some((s) => s.to.some((tr) => tr.to === 'completed')) ||
-    blueprint.scopes.some((sc) => sc.to.some((tr) => tr.to === 'completed'))
-  return {
-    allStages: blueprint.stages,
-    stageById,
-    scopeById,
-    stageScopeId,
-    routes: collectRoutes(blueprint.entry, topNodes),
-    gateById,
-    topNodes,
-    hasTerminal,
-  }
-}
 
 export function buildStageRunTiles(counts?: BlueprintStageCounts, maxTiles = 8): StageRunTiles {
   if (!counts || counts.total <= 0) return { tiles: [], overflow: 0, total: 0 }
@@ -253,6 +199,8 @@ function edgeRouting(
   lane: number,
 ): [string, string, SmoothStepPathOptions] {
   if (raw.routeIds[0].startsWith('start:')) return ['entry-out', 'top', { offset: 5 }]
+  // A plan revision returns to the same node. Separate endpoints keep the loop open.
+  if (raw.sourceId === raw.targetId) return ['loop-out', 'loop-in', { offset: 42, borderRadius: 12 }]
   if (raw.kind === 'spine') return ['bottom', 'top', { offset: 12, borderRadius: 8 }]
   if (raw.kind === 'branch') {
     if (raw.sourceId === 'start') return ['left-out', 'top', { offset: 28, borderRadius: 14 }]

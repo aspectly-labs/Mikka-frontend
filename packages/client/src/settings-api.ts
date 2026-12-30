@@ -1,7 +1,7 @@
 import { i18n } from '@mikka/i18n'
 import * as z from 'zod/mini'
 import { workspaceResult } from './contracts'
-import { serverLink } from './desktop'
+import { cookieSessionChanged, serverLink } from './desktop'
 import { selectedWebServer } from './servers'
 import * as cfg from './settings'
 import { mutateRpc, rest, rpc } from './transport'
@@ -38,6 +38,7 @@ const githubResumeUrl = (intent: string) =>
 const invitationFields = { inviterName: z.nullable(z.string()), role: cfg.memberRole }
 
 const billingPath = (workspaceId: string) => 'workspaces/' + encodeURIComponent(workspaceId) + '/billing'
+const botDetailFor = (botId: string) => cfg.botDetail.check(z.refine(({ id }) => id === botId))
 const botPath = (botId: string, workspaceId: string) =>
   'bots/' + encodeURIComponent(botId) + '?workspaceId=' + encodeURIComponent(workspaceId)
 const botInstructionsPath = (botId: string, workspaceId: string) =>
@@ -100,7 +101,9 @@ export const settingsApi = {
           body: { token },
           idempotencyKey,
         })
-      : mutateRpc(workspaceResult, 'workspace.acceptWorkspaceInvitation', [token], idempotencyKey),
+      : mutateRpc(workspaceResult, 'workspace.acceptWorkspaceInvitation', [token], idempotencyKey).then(
+          cookieSessionChanged,
+        ),
   personalSettings: (workspaceId: string, signal?: AbortSignal) =>
     rest(cfg.personalSettings, 'settings/personal?workspaceId=' + encodeURIComponent(workspaceId), {
       signal,
@@ -117,9 +120,9 @@ export const settingsApi = {
       idempotencyKey,
     }),
   botDetail: (botId: string, workspaceId: string, signal?: AbortSignal) =>
-    rest(cfg.botDetail, botPath(botId, workspaceId), { signal }),
+    rest(botDetailFor(botId), botPath(botId, workspaceId), { signal }),
   updateBot: (botId: string, workspaceId: string, patch: cfg.BotUpdate, idempotencyKey?: string) =>
-    rest(cfg.botDetail, botPath(botId, workspaceId), { method: 'PATCH', body: patch, idempotencyKey }),
+    rest(botDetailFor(botId), botPath(botId, workspaceId), { method: 'PATCH', body: patch, idempotencyKey }),
   archiveBot: (workspaceId: string, botId: string, archived: boolean, idempotencyKey?: string) =>
     mutateRpc(
       z.object({ id: z.uuid(), archived: z.boolean() }),

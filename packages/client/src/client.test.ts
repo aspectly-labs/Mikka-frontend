@@ -314,6 +314,39 @@ describe('Stripe client contract', () => {
     expect(caught).toMatchObject({ status: 403, code: 'workspaceAccessDenied', requestId: 'req_rpc_456' })
   })
 
+  it('localizes the billing source while keeping the HTTP contract and request ID', async () => {
+    const error = { code: 'UPSTREAM_UNAVAILABLE', sourceCode: 'usage_cost_unavailable', requestId: 'rid' }
+    vi.stubGlobal('fetch', async () => Response.json({ error }, { status: 503 }))
+    const caught = await api.setZone('UTC', 'idem-zone-1').catch((error: unknown) => error)
+    expect(caught).toMatchObject({ ...error, status: 503 })
+    expect(describeError(caught)).toBe('暂时无法确认价格，请稍后重试。')
+    await i18n.changeLanguage('en')
+    expect(describeError(caught)).toBe('Pricing is unavailable. Try again later.')
+    expect(describeError(new ApiError(409, 'platform_paused'))).toContain('temporarily unavailable')
+    expect(describeError(new ApiError(409, 'points_exhausted'))).toContain('credits')
+  })
+
+  it('only accepts known billing reasons on model selection failures', async () => {
+    const attempt = async (reason: string, error = 'threadModelUnavailable') => {
+      const result = { error, params: { reason } }
+      vi.stubGlobal('fetch', async () => Response.json({ version: 1, ok: true, result }))
+      return api
+        .setConversationOrganization(crypto.randomUUID(), 'pinned', true, 'idem-pin-1')
+        .catch((error: unknown) => error)
+    }
+    const budget = await attempt('usage_budget_exhausted')
+    expect(budget).toMatchObject({ code: 'threadModelUnavailable', sourceCode: 'usage_budget_exhausted' })
+    expect(describeError(budget)).toContain('预算')
+    for (const failure of [
+      await attempt('private: points_exhausted'),
+      await attempt('constructor'),
+      await attempt('points_exhausted', 'workspaceAccessDenied'),
+    ]) {
+      expect(failure).toMatchObject({ sourceCode: '' })
+      expect(describeError(failure)).not.toMatch(/private|constructor|充值|点数|额度/)
+    }
+  })
+
   it('detects HTTP 426 and upgrade-required error codes and fails closed', async () => {
     vi.stubGlobal(
       'fetch',

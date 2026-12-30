@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { chatQuery, threadQuery } from './conversationQueries'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import type { Environment } from '@mikka/client'
@@ -54,6 +55,7 @@ function readInspectorPreference(storageKey: string, defaultOpen: boolean): bool
 }
 
 type ConversationPanesProps = WorkAreaOwner & {
+  workspaceId: string
   inspectPull?: boolean
   environments: Environment[]
   narrow: boolean
@@ -143,6 +145,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
     <ContextPanel
       key={pullEntry}
       state={state}
+      workspaceId={p.workspaceId}
       scope={scope}
       bot={bot}
       threadId={threadId}
@@ -198,7 +201,7 @@ function VisibleConversation({
   children,
 }: {
   scope: string
-  queryKey: readonly unknown[]
+  queryKey: readonly [string, 'thread' | 'chat', string | undefined]
   hasEdits: boolean
   narrow: boolean
   inspector: ReactNode
@@ -206,7 +209,8 @@ function VisibleConversation({
   children: ReactNode
 }) {
   const { t } = useTranslation('shell')
-  const source = useQuery({ queryKey, enabled: false })
+  const query = queryKey[1] === 'thread' ? threadQuery(scope, queryKey[2]) : chatQuery(scope, queryKey[2])
+  const source = useQuery<unknown>({ ...query, enabled: false })
   const panel =
     !hasEdits || (source.isSuccess && source.isFetchedAfterMount) ? (
       inspector

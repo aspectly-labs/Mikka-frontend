@@ -27,9 +27,6 @@ export type ToolGroupSummary = {
   singleName: string | null
 }
 
-const JSON_TOKEN_PATTERN =
-  /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
-
 export function formatToolDuration(ms: number): string {
   const safe = Math.max(0, ms)
   if (safe < 1000) return `${Math.round(safe)}ms`
@@ -86,22 +83,31 @@ export function formatToolPayload(value: unknown): string {
 
 export function tokenizeJsonLine(line: string): JsonToken[] {
   const tokens: JsonToken[] = []
-  let lastIndex = 0
-  for (const match of line.matchAll(JSON_TOKEN_PATTERN)) {
-    const index = match.index ?? 0
-    if (index > lastIndex) tokens.push({ kind: 'plain', text: line.slice(lastIndex, index) })
-    const [full, quoted, colon, keyword] = match
-    if (quoted !== undefined) {
-      tokens.push({ kind: colon ? 'key' : 'string', text: quoted })
-      if (colon) tokens.push({ kind: 'plain', text: colon })
-    } else if (keyword !== undefined) {
-      tokens.push({ kind: 'keyword', text: keyword })
-    } else {
-      tokens.push({ kind: 'number', text: full })
-    }
-    lastIndex = index + full.length
+  const next = /"|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
+  let start = 0
+  function emit(kind: JsonTokenKind, end: number) {
+    if (end > start) tokens.push({ kind, text: line.slice(start, end) })
+    start = end
   }
-  if (lastIndex < line.length) tokens.push({ kind: 'plain', text: line.slice(lastIndex) })
+
+  for (let match = next.exec(line); match; match = next.exec(line)) {
+    emit('plain', match.index)
+    if (match[0] !== '"') {
+      emit(match[1] ? 'keyword' : 'number', next.lastIndex)
+      continue
+    }
+
+    // Consume escaped pairs together. An unfinished string stays plain until its closing quote arrives.
+    let end = next.lastIndex
+    while (end < line.length && line[end] !== '"') end += line[end] === '\\' ? 2 : 1
+    if (end >= line.length) break
+    next.lastIndex = end + 1
+    while (next.lastIndex < line.length && /\s/.test(line[next.lastIndex])) next.lastIndex++
+    const key = line[next.lastIndex] === ':'
+    emit(key ? 'key' : 'string', end + 1)
+    if (key) emit('plain', ++next.lastIndex)
+  }
+  emit('plain', line.length)
   return tokens
 }
 

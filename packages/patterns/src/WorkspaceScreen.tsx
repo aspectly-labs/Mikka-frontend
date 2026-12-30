@@ -5,7 +5,7 @@ import { useLocation } from '@tanstack/react-router'
 import type { BlueprintThreadReturn } from './BlueprintLayout'
 import type { Account } from '@mikka/client'
 import { LOADING_FALLBACK } from './AuthControls'
-import type { PersonalPreferencesController } from './controls'
+import { Notice, type PersonalPreferencesController } from './controls'
 import { EnvironmentList } from './EnvironmentList'
 import type { Drafts, ScheduleActions, TabState, WorkspaceController } from './useWorkspaceController'
 import { LinkedThread } from './WorkspaceLink'
@@ -127,6 +127,8 @@ function useWorkspacePage({
   const key = scope + ':' + ctrl.activeFactoryId + ':' + entry
   if (tabState.resource?.directoryId)
     return <LinkedThread scope={scope} directoryId={tabState.resource.directoryId} />
+  if (tabState.target.issue && tabState.target.task.isError)
+    return <Notice error={tabState.target.task.error} retry={tabState.target.task.refetch} />
   if (ctrl.factoryMissing) return <MissingFactory home={ctrl.selectHome} />
   if (active === 'settings')
     return (
@@ -145,11 +147,7 @@ function useWorkspacePage({
   }
   if (
     ctrl.factoryResolving &&
-    (active === 'factory' ||
-      active === 'inbox' ||
-      active === 'automations' ||
-      active === 'new' ||
-      active.startsWith('new:'))
+    (['factory', 'inbox', 'tasks', 'automations', 'new'].includes(active) || active.startsWith('new:'))
   )
     return LOADING_FALLBACK
   if (active === 'new' || active.startsWith('new:'))

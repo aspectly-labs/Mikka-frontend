@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { threadQuery } from './conversationQueries'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -55,10 +56,8 @@ function useThreadRead(
 
 function useThreadHistory(scope: string, threadId: string) {
   const client = useQueryClient()
-  const key = [scope, 'thread', threadId]
   const history = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => api.thread(threadId, () => client.getQueryData<Detail>(key), signal),
+    ...threadQuery(scope, threadId),
     refetchInterval: ({ state: { data } }) =>
       data?.foreman &&
       (data.foreman.turns.at(-1)?.outcome === null ||
@@ -74,6 +73,17 @@ function useThreadHistory(scope: string, threadId: string) {
       void client.invalidateQueries({ queryKey: [scope, section] })
   }, [client, scope, settled])
   return history
+}
+
+function nativeInputs(thread: Detail['thread'] | undefined, scope: string, account: Account) {
+  if (!thread?.ownedByCurrentUser || !thread.latestRunId || !thread.inputRequests?.length) return
+  return {
+    scope,
+    account,
+    threadId: thread.threadId,
+    runId: thread.latestRunId,
+    requests: thread.inputRequests,
+  }
 }
 
 function replyAction({ thread, foreman, delivery }: Detail): 'send' | 'steer' | 'queue' | undefined {
@@ -104,7 +114,10 @@ function quotaForAccount(view: Detail | undefined, account: Account) {
 
 type StopTarget = Parameters<typeof api.stopThread>[1]
 function stopTarget(view?: Detail): StopTarget | undefined {
-  if (!view?.thread.ownedByCurrentUser || !ACTIVE_THREAD_STATUSES.has(view.thread.status)) return
+  if (!view?.thread.ownedByCurrentUser) return
+  if (view.thread.inputRequests?.length && view.thread.latestRunId)
+    return { expectedLatestRunId: view.thread.latestRunId }
+  if (!ACTIVE_THREAD_STATUSES.has(view.thread.status)) return
   if (view.foreman?.target === 'foreman') {
     if (view.foreman.turnId) return { expectedTurnId: view.foreman.turnId }
   } else if (view.thread.latestRunId) return { expectedLatestRunId: view.thread.latestRunId }
@@ -130,12 +143,6 @@ function replyChoices(current: Detail, draft: Draft): Parameters<typeof api.repl
         expectedTurnId: current.foreman.turnId,
         foremanModel: draft.foremanModel,
         workerModel: draft.modelChoice,
-        machine:
-          !current.thread.latestRunId && draft.machineId
-            ? draft.machineId === 'cloud'
-              ? { kind: 'cloud' }
-              : { kind: 'device', deviceId: draft.machineId }
-            : undefined,
       }
     : draft.modelChoice
       ? { modelChoice: draft.modelChoice }
@@ -274,6 +281,7 @@ export function useWorkThread(
     quota: paused && { paused, scope, refresh: invalidateFactory, waiting: history.isFetching },
     action,
     stopTarget: stopTarget(view),
+    native: nativeInputs(view?.thread, scope, account),
     queue,
     view,
     rows,

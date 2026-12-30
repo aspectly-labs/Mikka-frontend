@@ -8,15 +8,14 @@ export const clearedReply: Draft = {
   submissionId: undefined,
   replyTarget: undefined,
   foremanModel: undefined,
-  machineId: undefined,
   modelChoice: undefined,
   modelChoiceScope: undefined,
 }
 
-// A Worker can request input once per execution. Streaming, queue availability
-// and progress alone do not change the intended recipient.
+// Native requests have their own replies and leave the ordinary draft's recipient unchanged.
 export function threadReplyTarget({ thread, foreman }: Detail) {
-  const waiting = thread.question === 'waiting' || thread.status === 'waiting_input'
+  const waiting =
+    !thread.inputRequests?.length && (thread.question === 'waiting' || thread.status === 'waiting_input')
   return JSON.stringify([thread.latestRunId, foreman?.turnId, waiting])
 }
 

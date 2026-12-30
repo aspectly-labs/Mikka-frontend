@@ -59,6 +59,8 @@ export type {
 } from './pull-detail'
 export type * from './plan'
 export type * from './workspace'
+export type { ReviewTarget, ReviewReference, ReviewFile, ReviewLine } from './task-review'
+export const loadTaskReview = () => import('./task-review')
 export type {
   BlueprintGate,
   BlueprintGateKind,
@@ -143,11 +145,12 @@ export {
   type ThreadRow,
   type ReportedDelivery,
 } from './thread'
+export { nativeAnswer, type NativeQuestion, type NativeAnswer } from './native-question'
 export { threadMessages, type MessageTextPart } from './thread-messages'
 export type * from './contracts'
 export { send, follow, pendingTurn, type Submission } from './stream'
-export { ApiError, isUpgradeRequired } from './error'
-export { describeError, isContractMismatch } from './errors'
+export { ApiError, billingRefusalKey, isUpgradeRequired } from './error'
+export { describeError, isContractMismatch, workerSetupMessage } from './errors'
 export { watchWorkspace, type Connection } from './live'
 export { isValidHeadSha } from './core-api'
 

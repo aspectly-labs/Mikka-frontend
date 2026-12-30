@@ -28,6 +28,7 @@ import {
   resolveDeliverableBinding,
   resolveFactoryHandoff,
   resolveInboxAttentionKind,
+  resolveInboxPrimaryAction,
   resolveStageState,
 } from './FactoryProjection'
 import {
@@ -267,6 +268,7 @@ function ThreadSummaryTab(p: {
                   : t('Waiting')))
   const startedAt = p.item.completion?.at ?? p.threadData?.messages[0]?.at ?? p.threadData?.chunks[0]?.at
   const goal = p.threadData?.thread.prompt?.trim() || null
+  const showOpen = p.tab === 'open' || resolveInboxPrimaryAction(p.item, p.tab) !== 'open'
 
   return (
     <div data-slot="inbox-thread-summary" className="inbox-task-body">
@@ -285,7 +287,7 @@ function ThreadSummaryTab(p: {
         onRetry={p.retryArtifacts}
         onOpenArtifact={p.onOpenArtifact}
       />
-      {p.item.actions.includes('open') && (p.item.threadId || p.item.runId) && (
+      {showOpen && p.item.actions.includes('open') && (p.item.threadId || p.item.runId) && (
         <div className="inbox-open-thread border-t pt-3">
           <Button variant="ghost" onClick={() => p.onOpenThread(p.item)}>
             <ExternalLink aria-hidden="true" />

@@ -138,6 +138,7 @@ function MessageImage({
 
 type MessageProps = {
   imageScope?: string
+  factory?: string
   sources?: Chat['sources']
   item: MessageItem
   name: string
@@ -153,6 +154,7 @@ type MessageProps = {
 export function MessageRenderer({
   item,
   imageScope,
+  factory,
   name,
   brand = 'mikka',
   showIdentity = false,
@@ -198,7 +200,7 @@ export function MessageRenderer({
       const source = issue ? sources?.[issue] : undefined
       text =
         source?.kind === 'issue' ? (
-          <Link to="/" search={{ view: 'tasks', issue }}>
+          <Link to="/" search={{ view: 'tasks', factory, issue }}>
             {source.title}
           </Link>
         ) : (

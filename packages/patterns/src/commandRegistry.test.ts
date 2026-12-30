@@ -225,7 +225,7 @@ describe('commandRegistry', () => {
 
   it('uses Thread-only command labels and minimal Factory/Home sidebar nav slices', async () => {
     expect(FACTORY_NAV_IDS).toEqual(['threads', 'factory', 'automations'])
-    expect(HOME_NAV_IDS).toEqual(['threads'])
+    expect(HOME_NAV_IDS).toEqual(['threads', 'automations'])
 
     const zh = createFixture().items
     expect(zh.find((i) => i.id === 'action:create-thread')?.label).toBe('新对话')

@@ -191,7 +191,7 @@ export function PickerField({
   placeholder?: string
 }) {
   return (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
       <span className="text-xs font-medium">{label}</span>
       <Picker disabled={disabled} label={label} value={value} items={items} change={change}>
         <span className="truncate">{items.find((i) => i.id === value)?.label ?? placeholder}</span>

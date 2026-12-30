@@ -2,6 +2,7 @@ import {
   array as a,
   boolean,
   enum as en,
+  extend,
   int,
   literal as lit,
   nullable as nul,
@@ -12,6 +13,7 @@ import {
   pick,
   positive,
   record,
+  regex,
   string,
   uuid as zuuid,
   type infer as Infer,
@@ -228,7 +230,7 @@ export const factoryFlowPullRequest = o({
 })
 export type FactoryFlowPullRequest = Infer<typeof factoryFlowPullRequest>
 
-export const factoryFlowData = o({
+export const factoryTaskFlow = o({
   version: lit(2),
   id: uuid,
   issueId: nul(uuid),
@@ -245,7 +247,21 @@ export const factoryFlowData = o({
   acceptance: nsh(factoryFlowAcceptance),
   pullRequest: nsh(factoryFlowPullRequest),
 })
-export const factoryTurn = pick(factoryFlowData, {
+// Only the current task's GET /flow includes the plan for review.
+const specificationGroups = a(o({ heading: str, items: a(str) }))
+export const factoryFlowData = extend(factoryTaskFlow, {
+  specification: opt(
+    o({
+      runId: uuid,
+      digest: nul(str.check(regex(/^[0-9a-f]{64}$/))),
+      title: nul(str),
+      summary: nul(str),
+      sections: specificationGroups,
+      criteria: specificationGroups,
+    }),
+  ),
+})
+export const factoryTurn = pick(factoryTaskFlow, {
   stage: true,
   stages: true,
   needsYou: true,
@@ -254,10 +270,10 @@ export const factoryTurn = pick(factoryFlowData, {
 })
 export type FactoryFlowData = Infer<typeof factoryFlowData>
 
-export type FactorySpecApprovalInput = {
-  binding: FactoryRevisionBinding
-  eventId: string
-}
+export type FactoryPlanInput = { binding: FactoryRevisionBinding; eventId: string } & (
+  | { specificationDigest: string }
+  | { specificationDigest: string | null; runId: string; feedback: string }
+)
 
 export const factorySpecApprovalResult = o({
   binding: factoryBinding,

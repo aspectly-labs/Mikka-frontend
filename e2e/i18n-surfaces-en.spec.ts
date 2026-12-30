@@ -188,7 +188,7 @@ test('Planning, Directory, and Settings L3 surfaces render cleanly in English wi
   await expect(page.getByRole('heading', { name: 'Automations', exact: true })).toBeVisible()
   await expect(page.getByRole('columnheader', { name: 'Automation', exact: true })).toBeVisible()
   await expect(page.getByRole('columnheader', { name: 'Trigger', exact: true })).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: 'Last thread', exact: true })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Last triggered', exact: true })).toBeVisible()
   await expect(page.getByRole('columnheader', { name: 'Enabled', exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Manual', exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Never', exact: true })).toBeVisible()

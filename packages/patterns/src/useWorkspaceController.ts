@@ -1,5 +1,5 @@
 import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
-import { useWorkspaceData } from './useWorkspaceData'
+import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
@@ -10,6 +10,7 @@ import type { Draft } from './Composer'
 import {
   linkedResource,
   openView,
+  useDirectory,
   useIntentKey,
   useMedia,
   useReportZone,
@@ -19,11 +20,10 @@ import {
   applyWorkspaceTabReplace,
   copyUrlToClipboard,
   dispatchDesktopMenuCommand,
-  projectSessionTabs,
+  projectWorkspaceTabs,
+  resolveDefaultView,
   readStorage,
   resolveViewTitle,
-  restoreWorkspaceTabs,
-  useActiveFactory,
   useSidebarPreference,
   useWorkspaceShortcuts,
   validView,
@@ -43,13 +43,15 @@ export const SEED_DRAFT: Draft = { text: '' }
 
 export function useWorkspaceTabs(scope: string, workspace: string, drafts: Drafts) {
   const { t } = useTranslation('shell')
-  const [initial] = useState(() => restoreWorkspaceTabs(scope))
   const [storedFactory] = useState(() => readStorage(scope + ':factory'))
-  const [settled, setSettled] = useState(initial.restored)
-  const [landingView, setLandingView] = useState(initial.active)
+  const [groups, setGroups] = useState<Record<string, { order: string[]; closed: string[] }>>({})
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
-  const bots = useQuery<Bot[]>({ queryKey: [scope, 'bots'], enabled: false })
+  const bots = useQuery<Bot[]>({
+    queryKey: [scope, 'bots'],
+    queryFn: ({ signal }) => api.bots(workspace, signal),
+    enabled: false,
+  })
   // Keep the home tab's owner while a failed refresh hides Bot actions.
   const homeBot = bots.data?.find((b) => b.coordinator) ?? bots.data?.[0]
   const settings = pathname.endsWith('/settings')
@@ -73,69 +75,76 @@ export function useWorkspaceTabs(scope: string, workspace: string, drafts: Draft
   const requested = plugin || settings ? 'settings' : validView(search.view) ? search.view : resource?.view
   const receipt = (view: string) =>
     isDraft(view) && drafts[view]?.createdThreadId ? 'thread:' + drafts[view].createdThreadId : view
-  const explicitView = requested && receipt(requested)
-  const [order, setOrder] = useState(initial.tabs)
-  const [closed, setClosed] = useState<string[]>([])
-  const { tabs, active, recent, needsSync, defaultLand, defaultView, rawActive, homeBotView, canPersist } =
-    projectSessionTabs({
-      settled,
-      explicitView,
-      landingView: receipt(landingView),
-      storedFactory,
-      bots: bots.data ?? [],
-      botsResolved: bots.isSuccess,
-      homeBot,
-      order: order.map(receipt),
-      closed: closed.filter((id) => receipt(id) === id),
-    })
-  const locations = useTabLocations(active, search, initial)
-  const redirected = requested !== explicitView
-  useLayoutEffect(() => {
-    if (redirected && explicitView) void navigate({ to: '/', search: { view: explicitView }, replace: true })
-  }, [explicitView, redirected, navigate])
-  const tabsKey = tabs.join('\0')
-  const orderKey = order.join('\0')
-  useEffect(() => {
-    if (linkedWorkspace !== undefined || !canPersist) return
-    const list = tabsKey.split('\0')
-    if (!settled) {
-      setSettled(true)
-      if (defaultLand) setLandingView(defaultView)
-    }
-    if (needsSync || tabsKey !== orderKey) {
-      setOrder(list)
-      return
-    }
-    writeStorage(scope, JSON.stringify({ active, tabs: list, locations: locations.snapshot(list) }))
-  }, [
-    active,
-    tabsKey,
-    orderKey,
-    search, // The history key can change before the new section or Worker is matched.
-    needsSync,
+  const list = bots.data ?? []
+  const landing = resolveDefaultView(storedFactory, list, bots.isSuccess, homeBot)
+  const rawActive = receipt(requested ?? landing)
+  const target = useWorkspaceTarget(
     scope,
-    linkedWorkspace,
-    canPersist,
-    settled,
-    defaultLand,
-    defaultView,
-  ])
+    workspace,
+    rawActive,
+    search,
+    storedFactory,
+    list,
+    bots.isSuccess && linkedWorkspace === undefined,
+    homeBot,
+    drafts[rawActive],
+  )
+  const factory = target.activeFactoryBot?.id ?? 'home'
+  const ready = !target.factoryResolving
+  const group = ready ? groups[factory] : undefined
+  const homeBotView = homeBot && 'bot:' + homeBot.id
+  const order = group?.order ?? []
+  // Choosing a different Factory moves a draft. Its old tab and reopen
+  // shortcut must leave the original Factory, even after sending it.
+  function belongs(view: string) {
+    const draft = isDraft(view) && drafts[view]
+    return !draft || draft.factoryId === undefined || (draft.factoryId ?? 'home') === factory
+  }
+  const closed = (group?.closed ?? []).filter((id) => belongs(id) && receipt(id) === id)
+  const { tabs, active, recent } = projectWorkspaceTabs(
+    order.filter(belongs).map(receipt),
+    rawActive,
+    closed,
+    homeBotView,
+  )
+  const locations = useTabLocations(active, search, ready ? factory : undefined)
+  const redirect = requested && requested !== rawActive
+  const { issue, automation } = target
+  const correctScope = ready && (issue || automation) && factory !== search.factory
+  useLayoutEffect(() => {
+    if (redirect || correctScope)
+      void navigate({
+        to: '/',
+        search: workspaceRoute(rawActive, factory, { issue, automation }),
+        state: (previous) => previous,
+        replace: true,
+      })
+  }, [redirect, correctScope, rawActive, issue, automation, factory, navigate])
+  useEffect(() => {
+    if (!ready || resource?.directoryId) return
+    if (tabs.length !== order.length || tabs.some((view, i) => view !== order[i]))
+      setGroups((prev) => ({ ...prev, [factory]: { order: tabs, closed } }))
+  }, [ready, resource?.directoryId, factory, tabs, order, closed])
+  useEffect(() => {
+    if (ready && !resource?.directoryId) writeStorage(scope + ':factory', factory)
+  }, [ready, resource?.directoryId, scope, factory])
   async function replace(remaining: string[], next: string) {
     const result = applyWorkspaceTabReplace(tabs, closed, remaining, next, rawActive, homeBotView)
-    if (result.shouldNavigate) await locations.visit(result.next, undefined, true)
-    setSettled(true)
-    setClosed(result.closed)
-    setOrder(result.order)
+    if (result.shouldNavigate) await locations.visit(result.next, true)
+    setGroups((prev) => ({ ...prev, [factory]: { closed: result.closed, order: result.order } }))
   }
-  const workAreas = useWorkspaceWorkAreas(scope, bots, tabs, active, homeBotView, replace)
+  const inactive = Object.entries(groups).flatMap(([id, value]) =>
+    ready && id === factory ? [] : value.order,
+  )
+  const workAreas = useWorkspaceWorkAreas(scope, bots, tabs, inactive, active, homeBotView, replace)
   return {
     tabs,
     active,
     recent,
     workAreas,
+    target,
     visit: locations.visit,
     entry: locations.entry,
-    resume: locations.resume,
     replace: workAreas.replace,
     settingsSection: plugin ? 'integrations' : resource?.billing ? 'billing' : search.section,
     settingsWorker:
@@ -247,7 +256,7 @@ function useWorkspaceActions(
   const selectTab = async (view: string) => {
     selection.current++
     close()
-    await tabState.visit(view, factory?.id ?? 'home')
+    await tabState.visit(view)
   }
   const createThread = () => {
     const draft = tabState.tabs.find(
@@ -328,25 +337,19 @@ export function useWorkspaceController({
   const client = useQueryClient()
   const workspace = account.workspace.id
   const { active, tabs, recent, replace } = tabState
-  const data = useWorkspaceData(scope, account, active, tabs)
+  const data = useWorkspaceData(scope, account, active)
   const draft = drafts[data.chatKey] ?? SEED_DRAFT
-  const boundFactory = data.threadId ? data.threadFactoryId : (draft.pendingStart?.botId ?? draft.factoryId)
-  const factory = useActiveFactory(
-    scope,
-    data.factories,
-    data.bots.isPending,
-    active,
-    data.homeFactory,
-    boundFactory,
-  )
+  const { activeFactoryId, factoryResolving, factoryMissing } = tabState.target
+  const factory = {
+    activeFactoryId,
+    factoryResolving,
+    factoryMissing,
+    activeFactoryBot: data.factories.find((bot) => bot.id === activeFactoryId),
+  }
   const directoryFilters = factoryDirectoryFilters(
     factory.activeFactoryId === 'all' ? undefined : factory.activeFactoryId,
   )
-  useQuery({
-    queryKey: [scope, 'directory', directoryFilters],
-    enabled: false,
-    notifyOnChangeProps: ['data'],
-  })
+  useDirectory(scope, directoryFilters, false)
   const [modal, setModal] = useState<WorkspaceModal>()
   const [threadsSearchFocusSeq, setThreadsSearchFocusSeq] = useState(0)
   const clearThreadsSearchFocus = useCallback(() => setThreadsSearchFocusSeq(0), [])
@@ -377,7 +380,7 @@ export function useWorkspaceController({
     setModal('workspace')
   }
   const title = (view: string) =>
-    resolveViewTitle(view, drafts, data.homeFactory, data.factories, scope, client, data.threadTitles)
+    resolveViewTitle(view, drafts, data.homeFactory, data.factories, scope, client)
 
   useWorkspaceShortcuts({
     toggleSidebar: navigation.toggleSidebar,

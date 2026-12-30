@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
-import { api, type Bot, type FactoryWorker } from '@mikka/client'
+import type { Bot, FactoryWorker } from '@mikka/client'
+import { useWorkerSetup, WorkerSetupBanner } from '../WorkerSetup'
 import { Button, Input } from '@mikka/ui'
 import { Plus } from 'lucide-react'
 import { WorkerMark } from '../WorkerMark'
@@ -26,7 +26,6 @@ function WorkerCard({
     : worker.capabilityRole === 'classifier'
       ? t('View')
       : t('Configure')
-  const description = worker.description?.trim() || workerSummaryMeta(worker, t)
   const kindLabel = worker.kind === 'builtin' ? t('Builtin') : t('Custom')
   const roleLabel = workerRoleLabel(worker.capabilityRole, t)
   const footerTag = worker.routing.model
@@ -52,13 +51,18 @@ function WorkerCard({
           </span>
           <span className="flex w-full min-w-0 flex-col gap-1">
             <span className="truncate text-sm font-semibold text-foreground">{worker.name}</span>
-            <span className="line-clamp-2 whitespace-normal text-xs leading-5 text-muted-foreground">
-              {description}
-            </span>
+            {worker.description && (
+              <span className="line-clamp-2 whitespace-normal text-xs leading-5 text-muted-foreground">
+                {worker.description}
+              </span>
+            )}
           </span>
         </span>
         <span className="flex w-full items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
           <span className="truncate">{footerTag}</span>
+          {worker.capabilityRole !== 'classifier' && worker.routing.place === 'inherit' && (
+            <span className="shrink-0 text-status-attention">{t('Not configured')}</span>
+          )}
           {!worker.enabled && (
             <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               {t('Disabled', { ns: 'personal' })}
@@ -89,12 +93,13 @@ function WorkerCard({
   )
 }
 
-function matchesWorkerQuery(worker: FactoryWorker, query: string): boolean {
+function matchesWorkerQuery(worker: FactoryWorker, query: string, role: string): boolean {
   const haystack = [
     worker.name,
     worker.description ?? '',
     worker.id,
     worker.capabilityRole,
+    role,
     ...worker.stageIds,
   ]
     .join(' ')
@@ -135,36 +140,47 @@ function WorkersHeader({
   )
 }
 
+function filterWorkers(
+  workers: FactoryWorker[],
+  filter: string,
+  label: (role: FactoryWorker['capabilityRole']) => string,
+) {
+  const orderedWorkers = [
+    ...workers.filter((w) => w.kind === 'builtin'),
+    ...workers.filter((w) => w.kind === 'custom'),
+  ]
+  return filter
+    ? orderedWorkers.filter((w) => matchesWorkerQuery(w, filter, label(w.capabilityRole)))
+    : orderedWorkers
+}
+
 export function WorkersPanel({
   scope,
   workspaceId,
   initialWorker: selectedId,
   openWorker,
+  openSettings,
   factory,
 }: {
   scope: string
   workspaceId: string
   initialWorker?: string
   openWorker: (id?: string) => void
+  openSettings: (section: 'computers' | 'models') => void
   factory?: Bot
 }) {
   const { t } = useTranslation('factory')
   const creating = selectedId === 'new'
   const [search, setSearch] = useState('')
 
-  const workersQuery = useQuery({
-    queryKey: [scope, 'factoryWorkers', workspaceId],
-    queryFn: ({ signal }) => api.factoryWorkers(workspaceId, signal),
-  })
-
-  const { data, isError, error } = workersQuery
-  const workers = data?.workers ?? []
-  const orderedWorkers = [
-    ...workers.filter((w) => w.kind === 'builtin'),
-    ...workers.filter((w) => w.kind === 'custom'),
-  ]
-  const query = search.trim().toLowerCase()
-  const visibleWorkers = query ? orderedWorkers.filter((w) => matchesWorkerQuery(w, query)) : orderedWorkers
+  const { query, bot, workers, defaults, pending, reviewConflict } = useWorkerSetup(
+    scope,
+    workspaceId,
+    factory?.id,
+  )
+  const { isError, error } = query
+  const filter = search.trim().toLowerCase()
+  const visibleWorkers = filterWorkers(workers, filter, (role) => workerRoleLabel(role, t))
   const selectedWorker = workers.find((w) => w.id === selectedId) ?? null
   const detail = useRef<HTMLDivElement>(null)
   const detailId = creating ? 'new-worker' : selectedWorker?.id
@@ -173,9 +189,6 @@ export function WorkersPanel({
     detail.current?.focus({ preventScroll: true })
     detail.current?.scrollIntoView({ block: 'nearest' })
   }, [detailId, isError])
-  const toggleWorker = (id: string) => {
-    openWorker(selectedId === id ? undefined : id)
-  }
 
   return (
     <section data-slot="workers-panel" className="flex flex-col gap-6">
@@ -184,46 +197,11 @@ export function WorkersPanel({
         setSearch={setSearch}
         onCreate={isError ? undefined : () => openWorker('new')}
       />
-      {factory && workersQuery.isSuccess && (
-        <FactoryDispatchDefault
-          key={factory.id}
-          scope={scope}
-          workspaceId={workspaceId}
-          factory={factory}
-          workers={workers}
-          loading={workersQuery.isFetching}
-        />
-      )}
-      <p className="text-xs text-muted-foreground">
-        {t('Custom workers are reusable across your factories in this workspace.')}
-      </p>
-      {isError ? (
-        <Notice error={error} retry={workersQuery.refetch} />
-      ) : workersQuery.isPending ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t('Loading…', { ns: 'common' })}
-        </p>
-      ) : visibleWorkers.length > 0 ? (
-        <div data-slot="workers-grid" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleWorkers.map((worker) => (
-            <WorkerCard
-              key={worker.id}
-              worker={worker}
-              selected={selectedId === worker.id}
-              onToggle={toggleWorker}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-          <span>{query ? t('No matching workers') : t('No workers yet')}</span>
-          {query && (
-            <Button variant="outline" onClick={() => setSearch('')}>
-              {t('Clear search', { ns: 'personal' })}
-            </Button>
-          )}
-        </div>
-      )}
+      <WorkerSetupBanner
+        pending={pending}
+        reviewConflict={reviewConflict}
+        open={detailId || !(pending[0] ?? reviewConflict)?.id ? undefined : openWorker}
+      />
       {detailId && !isWorkAreaAccessDenied(error) && (
         <div
           hidden={isError}
@@ -237,8 +215,58 @@ export function WorkersPanel({
             scope={scope}
             workspaceId={workspaceId}
             worker={creating ? null : selectedWorker}
+            openSettings={openSettings}
             onDone={() => openWorker()}
+            onSaved={() =>
+              openWorker(
+                pending.some((w) => w.id === selectedId)
+                  ? pending.find((w) => w.id !== selectedId)?.id
+                  : undefined,
+              )
+            }
           />
+        </div>
+      )}
+      {bot.isError && <Notice error={bot.error} retry={bot.refetch} />}
+      {factory && defaults && query.isSuccess && (
+        <FactoryDispatchDefault
+          key={factory.id}
+          scope={scope}
+          workspaceId={workspaceId}
+          name={factory.name}
+          detail={defaults}
+          workers={workers}
+          loading={query.isFetching || bot.isFetching}
+        />
+      )}
+      <p className="text-xs text-muted-foreground">
+        {t('Custom workers are reusable across your factories in this workspace.')}
+      </p>
+      {isError ? (
+        <Notice error={error} retry={query.refetch} />
+      ) : query.isPending ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('Loading…', { ns: 'common' })}
+        </p>
+      ) : visibleWorkers.length > 0 ? (
+        <div data-slot="workers-grid" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {visibleWorkers.map((worker) => (
+            <WorkerCard
+              key={worker.id}
+              worker={worker}
+              selected={selectedId === worker.id}
+              onToggle={(id) => openWorker(selectedId === id ? undefined : id)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+          <span>{filter ? t('No matching workers') : t('No workers yet')}</span>
+          {filter && (
+            <Button variant="outline" onClick={() => setSearch('')}>
+              {t('Clear search', { ns: 'personal' })}
+            </Button>
+          )}
         </div>
       )}
     </section>

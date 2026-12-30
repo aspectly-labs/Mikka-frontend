@@ -1,6 +1,12 @@
 import { useTranslation } from 'react-i18next'
 import type { ReactNode } from 'react'
-import type { AutomationOccurrenceStatus, IssuePriority, Schedule, TaskPresentationView } from '@mikka/client'
+import type {
+  AutomationOccurrenceStatus,
+  AutomationResult,
+  IssuePriority,
+  Schedule,
+  TaskPresentationView,
+} from '@mikka/client'
 import { ArrowDown, ArrowUp, CircleAlert, Minus } from 'lucide-react'
 import {
   AUTOMATION_STATUS_LABELS,
@@ -128,8 +134,14 @@ export function AutomationStatusBadge({ status }: { status: Schedule['status'] }
   return <SemanticPill slot="automation-status-badge" label={AUTOMATION_STATUS_LABELS[status]} tone={tone} />
 }
 
-export function OccurrenceStatusBadge({ status }: { status: AutomationOccurrenceStatus }) {
+export function OccurrenceStatusBadge({
+  status,
+  result,
+}: {
+  status: AutomationOccurrenceStatus
+  result?: AutomationResult | null
+}) {
   useTranslation('planning')
-  const meta = occurrenceStatusMeta(status)
+  const meta = occurrenceStatusMeta(status, result)
   return <SemanticPill slot="occurrence-status-badge" label={meta.label} tone={meta.tone} />
 }

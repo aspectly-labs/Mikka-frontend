@@ -32,7 +32,7 @@ it('distinguishes unpinned namesake devices only while both are visible', () => 
   expect(options.map(label)).toEqual(['qwen · Laptop …2abcdef', 'qwen · Laptop …1abcdef'])
   expect(label(selected!)).toBe('qwen · Laptop …2abcdef')
   expect(picked?.id).toBe(b.id)
-  const pinned = foremanSelection(data, undefined, a.route.connectionId)
+  const pinned = foremanSelection({ current: a, groups: [{ options: [a] }] })
   expect(pinned.options.map(foremanLabels(pinned.options, pinned.selected))).toEqual(['qwen · Laptop'])
 })
 
@@ -65,20 +65,14 @@ it('uses the subscription entry across binding rotations without exposing the mo
   expect(label(rotated)).toBe(label(options[0]))
 })
 
-it('never presents the default from another machine in a thread bound to the original device', () => {
+it('does not replace a thread’s unavailable device with a same-name model from another device', () => {
   const a = local('a')
   const b = local('b')
-  const stale = { current: b, groups: [{ options: [b] }] }
-  for (const choice of [undefined, { id: a.id }, { id: b.id }]) {
-    const menu = foremanSelection(stale, choice, 'a')
-    expect(menu).toMatchObject({ selected: undefined, available: false, options: [], picked: undefined })
-    expect(menu.problem).toContain('unavailable')
-  }
-  expect(foremanSelection({ current: b, groups: [{ options: [a, b] }] }, { id: a.id }, 'a')).toMatchObject({
-    available: true,
-    options: [a],
-    selected: a,
-  })
+  const bound = { current: a, groups: [{ options: [a] }] }
+  const other = foremanSelection(bound, { id: b.id })
+  expect(other).toMatchObject({ selected: undefined, available: false, options: [a], picked: undefined })
+  expect(other.problem).toContain('unavailable')
+  expect(foremanSelection(bound, { id: a.id })).toMatchObject({ available: true, options: [a], selected: a })
 })
 
 it('uses only the server default for a new thread, preserving compatible effort and Pro', () => {
@@ -156,7 +150,7 @@ it('never treats a current route on a different device as an authorized saved ch
   const current = { ...local('other'), available: true }
   const data = { current, groups: [{ options: [local('pinned')] }] }
   for (const choice of [undefined, { id: current.id }])
-    expect(foremanSelection(data, choice, 'pinned')).toMatchObject({
+    expect(foremanSelection(data, choice)).toMatchObject({
       selected: undefined,
       available: false,
       picked: undefined,
@@ -177,7 +171,7 @@ it('replaces only the unavailable device explicitly acknowledged for this accoun
   const missing = { current, groups }
   const choice = { id: original.id, effort: 'high' }
   for (const stale of [undefined, crypto.randomUUID()]) {
-    expect(foremanSelection(missing, choice, undefined, stale)).toMatchObject({
+    expect(foremanSelection(missing, choice, stale)).toMatchObject({
       available: false,
       selected: undefined,
       picked: undefined,
@@ -185,13 +179,13 @@ it('replaces only the unavailable device explicitly acknowledged for this accoun
       deviceChanged: true,
     })
   }
-  expect(foremanSelection(missing, undefined, undefined, device).available).toBe(false)
-  expect(foremanSelection(missing, choice, undefined, device)).toMatchObject({
+  expect(foremanSelection(missing, undefined, device).available).toBe(false)
+  expect(foremanSelection(missing, choice, device)).toMatchObject({
     available: true,
     selected: original,
     picked: choice,
   })
-  expect(foremanSelection(menu, choice, undefined, device)).toMatchObject({
+  expect(foremanSelection(menu, choice, device)).toMatchObject({
     available: false,
     selected: undefined,
     picked: undefined,
@@ -236,3 +230,25 @@ it.each(['quota', 'points'])(
     expect(foremanSelection(exhausted, { id: alternate.id }).available).toBe(true)
   },
 )
+
+it.each([
+  ['usage_budget_exhausted', 'budget'],
+  ['platform_paused', 'temporarily unavailable'],
+  ['billing_authorization_revoked', 'authorization'],
+  ['billing_scope_missing', 'billing account'],
+  ['usage_cost_unavailable', 'Pricing'],
+  ['verification_required', 'Verify'],
+])('keeps the selected account blocked and explains %s without suggesting a purchase', (reason, message) => {
+  const current = {
+    ...original,
+    available: false,
+    unavailable: { reason },
+    availability: 'exhausted' as const,
+  }
+  const result = foremanSelection({ current, groups })
+  expect(result.problem).toContain(message)
+  expect(result.problem).not.toMatch(/credits|top up|choose another/i)
+  expect(result.selected).toEqual(current)
+  expect(result.available).toBe(false)
+  expect(result.picked).toBeUndefined()
+})

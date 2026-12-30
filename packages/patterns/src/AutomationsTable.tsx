@@ -152,7 +152,7 @@ export function AutomationsTable({ rows, ...actions }: AutomationTableActions & 
                 {t('Trigger')}
               </th>
               <th scope="col" className="whitespace-nowrap px-4 py-3 font-medium">
-                {t('Last thread')}
+                {t('Last triggered')}
               </th>
               <th scope="col" className="whitespace-nowrap px-4 py-3 font-medium">
                 {t('Enabled')}

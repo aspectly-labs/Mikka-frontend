@@ -34,6 +34,18 @@ const PR_URL = 'https://github.com/aspectly-labs/Mikka-frontend/pull/42'
 const DIGEST = 'b'.repeat(64)
 const ZONE = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
 
+const REVIEW_PLAN = {
+  runId: RUN_ID,
+  digest: 'c'.repeat(64),
+  title: '文件差异检查器',
+  summary: '在同一个检查器里查看文件改动，保留当前选择。',
+  sections: [{ heading: '布局', items: ['宽屏下对照显示修改前后的内容。', '窄屏下合并为单列。'] }],
+  criteria: [
+    { heading: '切换文件', items: ['用方向键切换文件时，焦点留在文件树中。'] },
+    { heading: '调整窗口', items: ['改变窗口宽度后，选中的文件保持不变。'] },
+  ],
+}
+
 const SAMPLE_CHANGES = {
   state: 'ready',
   changes: {
@@ -175,6 +187,7 @@ async function mockWave3Workspace(
     attemptStatus?: 'running' | 'passed'
     activityAgents?: unknown[]
     activityArtifacts?: unknown[]
+    laterAttempts?: unknown[]
     threadHasDiff?: boolean
     threadText?: string
     documents?: { id: string; title: string; version: number }[]
@@ -261,7 +274,8 @@ async function mockWave3Workspace(
               revision: 2,
               stage: 'spec',
               stages: ['triage', 'spec'],
-              needsYou: { kind: 'spec_review', since: ISO },
+              threadId: THREAD_ID,
+              needsYou: { kind: 'spec_review', since: ISO, runId: RUN_ID },
               workStatus: 'needs_you',
               review: null,
               acceptance: null,
@@ -381,7 +395,12 @@ async function mockWave3Workspace(
     // Live Warp Factory Flow GET & POST
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/flow')) {
       if (method === 'GET') {
-        return route.fulfill({ json: flowState })
+        return route.fulfill({
+          json: {
+            ...flowState,
+            specification: flowMode === 'spec_review' && flowState.stage === 'spec' ? REVIEW_PLAN : undefined,
+          },
+        })
       }
       if (method === 'POST') {
         specApproveAttempts++
@@ -535,9 +554,10 @@ async function mockWave3Workspace(
                 runId: RUN_ID,
                 candidateId: CANDIDATE_ID,
                 position: 1,
-                stage: 'implement',
-                role: 'implement',
-                title: '实现 Capy 检查器与语义 Diff',
+                stage: flowMode === 'spec_review' ? 'spec' : 'implement',
+                role: flowMode === 'spec_review' ? 'plan' : 'implement',
+                title:
+                  flowMode === 'spec_review' ? '已整理实现步骤与验收条件' : '实现 Capy 检查器与语义 Diff',
                 revisionOf: null,
                 status: attemptStatus,
                 artifactIds: [],
@@ -546,6 +566,7 @@ async function mockWave3Workspace(
                 startedAt: ISO,
                 endedAt: attemptRunning ? null : '2026-12-25T15:02:15.000Z',
               },
+              ...(options?.laterAttempts ?? []),
             ],
             computers: [],
             waits: [],
@@ -1124,6 +1145,8 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await expect(header).toHaveAttribute('data-source', 'server')
   await button(page, '线程上下文').click()
   await expect(overview).toContainText('方案待审')
+  const preview = page.locator('[data-slot="specification-preview"]')
+  await expect(preview).toContainText(REVIEW_PLAN.summary)
   // A socket-open refresh must finish before we revoke the grant mid-session.
   await expect.poll(getLive).toBeDefined()
   await expect.poll(getThreadReads).toBeGreaterThanOrEqual(2)
@@ -1132,6 +1155,8 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await refresh()
   await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(header.getByRole('link')).toHaveCount(0)
+  await expect(preview).toHaveCount(0)
+  await expect(button(page, '批准方案')).toHaveCount(0)
   await expect(overview.locator('[data-slot="inspector-stage-badge"]')).toHaveCount(0)
   await expect(overview.locator('[data-slot="factory-activity-timeline"]')).toHaveCount(0)
   await page.unroute(flow)
@@ -1162,6 +1187,7 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
+  await expect(preview).toHaveCount(0)
 })
 
 async function mockDecisionInbox(page: Page, kind: 'spec_review' | 'pr_review' | 'question') {
@@ -1270,6 +1296,101 @@ test('a pending Inbox answer blocks only that exact question in the Thread', asy
   expect(posts).toEqual([WEB_URL + '/mikka/api/factory/questions/' + QUESTION_ID])
 })
 
+for (const entry of ['thread', 'inbox'] as const) {
+  test(`${entry} cannot approve a missing or mismatched plan and refresh only reads the current plan`, async ({
+    page,
+  }) => {
+    const { flowState, factoryMutations, detail } = await mockDecisionInbox(page, 'spec_review')
+    const path = '**/factory/tasks/' + FACTORY_TASK_ID + '/flow'
+    if (entry === 'thread') await page.setViewportSize({ width: 390, height: 844 })
+    let specification: typeof REVIEW_PLAN | undefined =
+      entry === 'thread' ? undefined : { ...REVIEW_PLAN, runId: crypto.randomUUID() }
+    await page.route(path, (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ json: { ...flowState, specification } })
+        : route.fallback(),
+    )
+    const target = entry === 'thread' ? page.locator('[data-slot="factory-handoff"]') : detail
+    await page.goto(entry === 'thread' ? '/?view=thread%3A' + THREAD_ID : '/?view=inbox')
+    const approve = target.getByRole('button', { name: '批准方案' })
+    await expect(target.getByText('暂时无法审阅')).toBeVisible()
+    await expect(approve).toHaveCount(0)
+    await expect(target).not.toContainText(REVIEW_PLAN.summary)
+    const refresh = target.getByRole('button', { name: '刷新', exact: true })
+    await expect(refresh).toBeEnabled()
+    const longPath = 'src/' + 'editor'.repeat(120) + '.tsx'
+    specification = {
+      ...REVIEW_PLAN,
+      sections: [{ heading: '兼容性', items: ['在 <input> 内保留原始字符。', longPath] }],
+    }
+    await refresh.press('Enter')
+    await expect(target.getByText(REVIEW_PLAN.summary)).toBeVisible()
+    const preview = target.getByRole('region', { name: '方案', exact: true })
+    await expect(preview.getByText('在 <input> 内保留原始字符。')).toBeVisible()
+    await expect(preview.getByText(longPath)).toHaveCount(1)
+    expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await preview.press('PageDown')
+    await expect.poll(() => preview.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    await expect(approve).toBeEnabled()
+    expect(factoryMutations).toEqual([])
+  })
+
+  test(`${entry} requires a new approval when only the plan changes and keeps oversized plans readable`, async ({
+    page,
+  }) => {
+    const { flowState, detail, getLive } = await mockDecisionInbox(page, 'spec_review')
+    const writes: { digest: string; key: string }[] = []
+    let digest: string | null = REVIEW_PLAN.digest
+    let summary = REVIEW_PLAN.summary
+    await page.route('**/factory/tasks/' + FACTORY_TASK_ID + '/flow', (route) => {
+      const request = route.request()
+      if (request.method() === 'GET')
+        return route.fulfill({ json: { ...flowState, specification: { ...REVIEW_PLAN, digest, summary } } })
+      const key = request.headers()['idempotency-key']
+      const { input } = request.postDataJSON()
+      expect(input.eventId).toBe(key)
+      writes.push({ digest: input.specificationDigest, key })
+      return route.fulfill({
+        status: writes.length === 1 ? 503 : 409,
+        headers: { 'X-Request-Id': 'req_plan_' + writes.length },
+        json: { error: writes.length === 1 ? 'internal' : 'factoryStale' },
+      })
+    })
+    const target = entry === 'thread' ? page.locator('[data-slot="factory-handoff"]') : detail
+    await page.goto(entry === 'thread' ? '/?view=thread%3A' + THREAD_ID : '/?view=inbox')
+    await expect.poll(getLive).toBeDefined()
+    const approve = target.getByRole('button', { name: '批准方案' })
+    const preview = target.getByRole('region', { name: '方案', exact: true })
+    const alert = target.getByRole('alert')
+    await expect(preview).toContainText(summary)
+    await approve.click()
+    await expect(alert).toContainText('req_plan_1')
+    expect(writes[0].digest).toBe(REVIEW_PLAN.digest)
+    expect(writes[0].key).toBeTruthy()
+
+    digest = 'd'.repeat(64)
+    summary = '只检查当前文件。'
+    getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))
+    await expect(preview).toContainText(summary)
+    await expect(alert).toHaveCount(0)
+    await expect(approve).toBeEnabled()
+    expect(writes).toHaveLength(1)
+    await approve.click()
+    await expect(alert).toContainText('req_plan_2')
+    expect(writes[1].digest).toBe(digest)
+    expect(writes[1].key).not.toBe(writes[0].key)
+
+    digest = null
+    summary = '检查所有文件的历史版本。'
+    await alert.getByRole('button', { name: '重试' }).click()
+    await expect(preview).toContainText(summary)
+    await expect(target.getByText('方案过大，无法批准。请缩小范围。')).toBeVisible()
+    await expect(approve).toHaveCount(0)
+    await expect(alert).toHaveCount(0)
+    expect(writes).toHaveLength(2)
+  })
+}
+
 test('Inbox review notes require the current thread target and send the exact expected turn', async ({
   page,
 }) => {
@@ -1282,6 +1403,8 @@ test('Inbox review notes require the current thread target and send the exact ex
   item.runId = RUN_ID
   await page.reload()
   await note.fill('请补充窄屏支持')
+  await expect(detail.getByRole('button', { name: '批准方案' })).toHaveCount(0)
+  await expect(detail.getByText(REVIEW_PLAN.summary)).toBeVisible()
   await note.press('Enter')
   await expect.poll(() => replyMutations.length).toBe(1)
   expect(replyMutations[0].body).toEqual({
@@ -1326,8 +1449,10 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   const workerTimeline = page.locator('[data-slot="worker-run-timeline"]')
   await expect(workerTimeline).toBeVisible()
   await expect(workerTimeline.locator('[data-slot="worker-run-step"]')).toHaveCount(1)
-  await expect(workerTimeline).toContainText('已启动 1 个工作单元')
-  await expect(workerTimeline).toContainText('实现 Capy 检查器与语义 Diff')
+  await expect(workerTimeline.getByRole('button', { name: /规划员/ })).toContainText(
+    '已整理实现步骤与验收条件',
+  )
+  await expect(workerTimeline).not.toContainText('已启动 1 个工作单元')
 
   const reads = getThreadReads()
   await button(page, '线程上下文').click()
@@ -1339,6 +1464,17 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
 
   const handoff = page.locator('[data-slot="thread-screen"] [data-slot="factory-handoff"]')
   await expect(handoff).toHaveAttribute('data-handoff-kind', 'spec_review')
+  const preview = handoff.getByRole('region', { name: '方案', exact: true })
+  await expect(preview).toContainText(REVIEW_PLAN.title)
+  await expect(preview).toContainText(REVIEW_PLAN.summary)
+  await expect(preview).toContainText('布局')
+  await expect(preview).toContainText('验收条件')
+  for (const group of [...REVIEW_PLAN.sections, ...REVIEW_PLAN.criteria]) {
+    await expect(preview.getByText(group.heading, { exact: true })).toBeVisible()
+    for (const item of group.items) await expect(preview.getByText(item, { exact: true })).toBeVisible()
+  }
+  await expect(preview).not.toContainText(RUN_ID)
+  await expect(page.getByText(REVIEW_PLAN.summary)).toHaveCount(1)
   await expect(handoff.getByRole('button', { name: '批准方案', exact: true })).toBeVisible()
 
   // First click hits transient 503 -> surfaces Request ID + retry; retry reuses EXACT Idempotency-Key
@@ -1351,10 +1487,12 @@ test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec
   expect(factoryMutations[0].idempotencyKey).toBeTruthy()
   expect(factoryMutations[1].apiVersion).toBe('1')
   expect(factoryMutations[1].idempotencyKey).toBe(factoryMutations[0].idempotencyKey)
+  expect(factoryMutations[1].body).toEqual(factoryMutations[0].body)
   expect(factoryMutations[0].body).toEqual({
     operation: 'approve_spec',
     input: {
       binding: { taskId: FACTORY_TASK_ID, revision: 2 },
+      specificationDigest: REVIEW_PLAN.digest,
       eventId: factoryMutations[0].idempotencyKey,
     },
   })
@@ -1394,7 +1532,7 @@ test('ThreadScreen surfaces factoryActivity HTTP 503 via Notice with Request ID 
   await button(page, '重试').click()
   const timeline = page.locator('[data-slot="worker-run-timeline"]')
   await expect(timeline).toBeVisible()
-  await expect(timeline).toContainText('已启动 1 个工作单元')
+  await expect(timeline.getByRole('button', { name: /规划员/ })).toBeVisible()
   expect(activityAttempts).toBeGreaterThan(beforeRetry)
   errors.assertClean()
 })
@@ -1772,6 +1910,207 @@ test('WorkThread separates successful, failed and partial tool receipts, includi
   }
 })
 
+async function openReviewPanel(page: Page, failure?: 'conflict' | 'lost', width = 1440) {
+  await mockWave3Workspace(page, { initialFlowMode: 'implement', threadStatus: 'running' })
+  const reviewRef = { snapshotId: '00000000-0000-4000-8000-000000000285', sourceVersion: DIGEST }
+  const path = 'src/login.ts'
+  const submitted: { body: Record<string, unknown>; key: string }[] = []
+  const files: string[] = []
+  let current = true
+  await page.route('**/api/tasks/' + ISSUE_ID + '/review**', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (req.method() === 'POST') {
+      submitted.push({ body: req.postDataJSON(), key: req.headers()['idempotency-key'] })
+      if (failure === 'lost' && submitted.length === 1) return route.abort('failed')
+      if (failure === 'conflict' && submitted.length === 1)
+        return route.fulfill({
+          status: 409,
+          headers: { 'x-request-id': 'req_snapshot' },
+          json: { error: 'workspace_snapshot_outdated' },
+        })
+      return route.fulfill({ json: { state: 'sent', agent: { state: 'accepted' }, github: null } })
+    }
+    expect(url.searchParams.get('workspaceId')).toBe(WORKSPACE.id)
+    if (url.pathname.endsWith('/file')) {
+      const name = url.searchParams.get('path')!
+      files.push(name)
+      expect(url.searchParams.get('snapshotId')).toBe(reviewRef.snapshotId)
+      expect(url.searchParams.get('sourceVersion')).toBe(reviewRef.sourceVersion)
+      return route.fulfill({
+        json: {
+          reviewRef,
+          file: {
+            path: name,
+            format: 'text',
+            patch: '@@ -41,2 +41,2 @@\n export function login() {\n-  return false\n+  return true\n',
+          },
+        },
+      })
+    }
+    const file = { path, additions: 1, deletions: 1, status: 'modified' }
+    return route.fulfill({
+      json: {
+        summary: { taskId: ISSUE_ID, activeRunId: current ? RUN_ID : QA_RUN_ID },
+        diff: { reviewRef, source: { kind: 'machine' }, files: [file, { ...file, path: 'src/other.ts' }] },
+      },
+    })
+  })
+  await page.setViewportSize({ width, height: width < 600 ? 844 : 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await button(page, '线程上下文').click()
+  const panel = page.locator('[data-slot="context-panel"]')
+  const tabs = panel.getByRole('tablist', { name: '线程检查器' })
+  const changes = tabs.getByRole('tab', { name: /变更/ })
+  await changes.click()
+  const review = panel.locator('[data-slot="agent-review"]')
+  const old = '评论 src/login.ts 原第 42 行'
+  const next = '评论 src/login.ts 第 42 行'
+  await expect(review.getByRole('button', { name: old })).toBeVisible()
+  return {
+    review,
+    panel,
+    changes,
+    tabs,
+    files,
+    submitted,
+    reviewRef,
+    path,
+    old,
+    next,
+    switchRun: () => {
+      current = false
+    },
+  }
+}
+
+test('line feedback stays with the executing worker across inspector tabs and layouts', async ({ page }) => {
+  const { review, tabs, changes, submitted, reviewRef, path, old, next, files } = await openReviewPanel(page)
+  expect(files).toEqual([path])
+  await review.getByRole('button', { name: old }).click()
+  const before = review.getByRole('textbox', { name: old })
+  await expect(before).toBeFocused()
+  await before.fill('保留未登录时的分支。')
+  await review.getByText('分栏对比', { exact: true }).click()
+  await expect(before).toHaveValue('保留未登录时的分支。')
+  await review.getByRole('button', { name: next }).click()
+  const after = review.getByRole('textbox', { name: next })
+  await after.fill('有有效会话时才能返回 true。')
+  await review.getByRole('textbox', { name: '评审备注' }).fill('改完补一条测试。')
+  await tabs.getByRole('tab', { name: /总览/ }).click()
+  await changes.click()
+  await expect(before).toHaveValue('保留未登录时的分支。')
+  await expect(after).toHaveValue('有有效会话时才能返回 true。')
+  await expect(review.getByText('−42', { exact: true })).toBeVisible()
+  await expect(review.getByText('+42', { exact: true })).toBeVisible()
+  if (process.env.MIKKA_REVIEW_SCREENSHOT)
+    await page.screenshot({ path: process.env.MIKKA_REVIEW_SCREENSHOT })
+  await review.getByRole('button', { name: /发给 Agent/ }).click()
+  await expect(review.getByText('已发给 Agent')).toBeVisible()
+  await expect(review.getByRole('textbox')).toHaveCount(0)
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0].key).toBeTruthy()
+  expect(submitted[0].body).toEqual({
+    workspaceId: WORKSPACE.id,
+    reviewRef,
+    targetRunId: RUN_ID,
+    idempotencyKey: submitted[0].key,
+    comments: [
+      { path, side: 'old', line: 42, body: '保留未登录时的分支。' },
+      { path, side: 'new', line: 42, body: '有有效会话时才能返回 true。' },
+    ],
+    note: '改完补一条测试。',
+    attachedChecks: [],
+  })
+})
+
+test('line feedback fits a narrow inspector and can be removed without sending', async ({ page }) => {
+  const { review, next, submitted } = await openReviewPanel(page, undefined, 390)
+  await review.getByRole('button', { name: next }).click()
+  await review.getByRole('textbox', { name: next }).fill('检查登录后的跳转。')
+  await expect(review.getByText('+42', { exact: true })).toBeVisible()
+  const send = review.getByRole('button', { name: /发给 Agent/ })
+  await expect(send).toBeInViewport()
+  expect(await review.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  if (process.env.MIKKA_REVIEW_SCREENSHOT)
+    await page.screenshot({ path: process.env.MIKKA_REVIEW_SCREENSHOT.replace('.png', '-mobile.png') })
+  await review.getByRole('button', { name: '移除评论' }).click()
+  await expect(send).toHaveCount(0)
+  expect(submitted).toHaveLength(0)
+})
+
+test('line feedback distinguishes an unavailable workspace from an empty diff', async ({ page }) => {
+  const { review, panel, submitted } = await openReviewPanel(page)
+  let available = false
+  await page.route('**/api/tasks/' + ISSUE_ID + '/review?**', (route) =>
+    route.fulfill({
+      json: {
+        summary: { taskId: ISSUE_ID, activeRunId: RUN_ID },
+        diff: {
+          reviewRef: available
+            ? { snapshotId: '00000000-0000-4000-8000-000000000285', sourceVersion: DIGEST }
+            : null,
+          files: [],
+        },
+      },
+    }),
+  )
+  await review.getByRole('button', { name: '刷新文件列表' }).click()
+  await expect(panel.getByText('暂时无法读取当前变更。')).toBeVisible()
+  available = true
+  await panel.getByRole('button', { name: '刷新文件列表' }).click()
+  await expect(panel.getByText('当前线程暂无变更文件')).toBeVisible()
+  expect(submitted).toHaveLength(0)
+})
+
+test('line feedback waits for an explicit send and reuses its receipt key after losing a response', async ({
+  page,
+}) => {
+  const { review, submitted, next, changes } = await openReviewPanel(page, 'lost')
+  await review.getByRole('button', { name: next }).click()
+  const comment = review.getByRole('textbox', { name: next })
+  await comment.fill('检查已登录用户。')
+  const send = review.getByRole('button', { name: /发给 Agent/ })
+  await page.context().setOffline(true)
+  await expect(send).toBeDisabled()
+  await expect(comment).toBeEditable()
+  await page.context().setOffline(false)
+  await expect(send).toBeEnabled()
+  expect(submitted).toHaveLength(0)
+  await send.click()
+  await expect(review.getByRole('alert')).toBeVisible()
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0].key).toBeTruthy()
+  await button(page, '线程上下文').click()
+  await expect(review).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  await changes.click()
+  await expect(comment).toHaveValue('检查已登录用户。')
+  await send.click()
+  await expect(review.getByText('已发给 Agent')).toBeVisible()
+  expect(submitted).toHaveLength(2)
+  expect(submitted[1]).toEqual(submitted[0])
+})
+
+test('stale review keeps comments for the author and never resends them to a different worker', async ({
+  page,
+}) => {
+  const { review, panel, submitted, next, switchRun } = await openReviewPanel(page, 'conflict')
+  await review.getByRole('button', { name: next }).click()
+  await review.getByRole('textbox', { name: next }).fill('检查过期会话。')
+  await review.getByRole('button', { name: /发给 Agent/ }).click()
+  await expect(review.getByRole('alert')).toContainText('发送未确认')
+  await expect(review.getByRole('button', { name: '复制请求编号' })).toBeVisible()
+  await expect(review.getByRole('textbox', { name: next })).toHaveValue('检查过期会话。')
+  await expect(review.getByRole('button', { name: '刷新文件列表' })).toBeDisabled()
+  switchRun()
+  await review.getByRole('button', { name: '放弃评论' }).click()
+  await review.getByRole('button', { name: '刷新文件列表' }).click()
+  await expect(panel.getByText(/这份变更已过期/)).toBeVisible()
+  await expect(review).toHaveCount(0)
+  expect(submitted).toHaveLength(1)
+})
+
 test('Wave 3 Test 4: Capy Right Rail Tabbed Inspector supports 总览/变更/文件/沙箱, inline Diff Split, Files, HTTP 503 retry, and setup.command-gated setup_rerun', async ({
   page,
 }) => {
@@ -1974,8 +2313,43 @@ test('a replacement question clears the draft and a missing pending list cannot 
 test('PR review confirms a specific head, then checks an uncertain merge without a second write', async ({
   page,
 }) => {
-  const { flowState } = await mockWave3Workspace(page, { initialFlowMode: 'handoff_pr' })
   const url = PR_URL
+  const approval = {
+    id: 'approval',
+    position: 2,
+    stage: 'handoff',
+    role: null,
+    runId: null,
+    candidateId: CANDIDATE_ID,
+    title: null,
+    revisionOf: null,
+    status: 'pending',
+    artifactIds: [],
+    plan: null,
+    createdAt: ISO,
+    startedAt: null,
+    endedAt: null as string | null,
+  }
+  const laterAttempts = [approval]
+  const threadText = '实现 Capy 检查器与语义 Diff'
+  const { flowState } = await mockWave3Workspace(page, {
+    initialFlowMode: 'handoff_pr',
+    laterAttempts,
+    threadText,
+    activityArtifacts: [
+      {
+        id: 'pr',
+        kind: 'pull_request',
+        title: 'Inspector',
+        url,
+        state: 'open',
+        runId: RUN_ID,
+        attemptId: ATTEMPT_ID,
+        candidateId: CANDIDATE_ID,
+        createdAt: ISO,
+      },
+    ],
+  })
   const binding = {
     taskId: FACTORY_TASK_ID,
     issueId: ISSUE_ID,
@@ -2015,6 +2389,9 @@ test('PR review confirms a specific head, then checks an uncertain merge without
       return route.fulfill({ status: 202, json: { status: 'merging', mergeId, pullRequestUrl: url } })
     }
     expect(operation).toBe('check_merge')
+    approval.status = 'passed'
+    approval.endedAt = ISO
+    laterAttempts.push({ ...approval, id: 'publish', position: 3 })
     Object.assign(flowState, {
       revision: 7,
       stage: 'completed',
@@ -2031,6 +2408,16 @@ test('PR review confirms a specific head, then checks an uncertain merge without
   const card = page.locator('[data-handoff-kind="pr_review"]')
   const merge = card.getByRole('button', { name: '合并 PR' })
   await expect(merge).toBeEnabled()
+  const screen = page.locator('[data-slot="thread-screen"]')
+  const timeline = screen.locator('[data-slot="worker-run-timeline"]')
+  const receipt = screen.locator('[data-slot="thread-delivery"]')
+  const link = screen.locator('a[href="' + url + '"]')
+  await expect(timeline.getByRole('button', { name: /实现员/ })).toBeVisible()
+  await expect(timeline).not.toContainText(threadText)
+  await expect(screen.getByText(threadText, { exact: true })).toHaveCount(1)
+  await expect(link).toHaveCount(1)
+  await expect(card.getByRole('link', { name: '在 GitHub 审阅' })).toHaveAttribute('href', url)
+  await expect(receipt).toHaveCount(0)
   await expect(card.getByRole('button', { name: '确认验收' })).toHaveCount(0)
   await merge.click()
   const dialog = page.getByRole('dialog', { name: /确认合并/ })
@@ -2043,12 +2430,23 @@ test('PR review confirms a specific head, then checks an uncertain merge without
   await merge.click()
   await dialog.getByRole('button', { name: '确认合并', exact: true }).click()
   await expect(card.getByText('正在等待 GitHub 确认合并结果')).toBeVisible()
+  await expect(receipt).toHaveCount(0)
   await expect(merge).toHaveCount(0)
   await expect(card.getByRole('button', { name: '要求修改' })).toHaveCount(0)
   await page.reload()
   await card.getByRole('button', { name: '检查合并结果' }).click()
   await expect(card).toHaveCount(0)
   await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-outcome', 'delivery')
+  await expect(receipt.getByRole('status')).toHaveText('已合并')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await expect(timeline.getByRole('button', { name: /实现员/ })).toBeVisible()
+  await expect(timeline).not.toContainText('交给你')
+  await expect(receipt.getByRole('status')).toHaveText('已合并')
+  await expect(link).toHaveCount(1)
+  await expect(receipt.getByRole('link')).toHaveAttribute('href', url)
+  await expect(card).toHaveCount(0)
+  await assertAccessibleAndNoOverflow(page)
   expect(ops).toEqual(['merge', 'check_merge'])
 })
 
@@ -2139,6 +2537,7 @@ test('Wave 3 Test 6: Real QuestionHandoff & Deliverable ApprovalHandoff (pullReq
     },
   })
   await expect(aHeader).toHaveAttribute('data-stage', 'completed')
+  await expect(page.locator('[data-slot="thread-delivery"]')).toHaveText('已验收')
   await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
@@ -2318,8 +2717,13 @@ test('Work thread live steer composer stays editable while running with docked s
   await expect(mark).toHaveAttribute('data-icon', 'chevrons')
   await expect(mark).toHaveAttribute('data-motion', 'working')
   await expect(statusStrip).toContainText('2m 15s')
-  await statusStrip.getByRole('button', { name: /查看工作单元/ }).click()
+  const row = page.locator('[data-slot="worker-run-step"]')
+  await expect(row.getByRole('button', { name: /实现员/ })).toContainText('进行中')
+  await expect(row.locator('[data-slot="worker-mark"]')).toHaveAttribute('data-motion', 'working')
+  await expect(row).not.toContainText('2m 15s')
+  await statusStrip.getByRole('button', { name: /查看工作单元.*实现员/ }).click()
   await expect(page.locator('[data-slot="worker-step-pane"]')).toBeVisible()
+  await expect(page.locator('[data-slot="worker-step-pane"]')).not.toContainText('2m 15s')
   await page
     .locator('[data-slot="worker-step-pane"]')
     .getByRole('button', { name: '关闭', exact: true })
@@ -2383,23 +2787,21 @@ test('Timeline, step drawer and Overview show the recorded version or an explici
   await mockWave3Workspace(page, {
     initialFlowMode: 'handoff_pr',
     documents: [{ id, title: '当时的报告', version: 2 }],
-    activityArtifacts: [
-      {
-        id: 'doc-step',
-        artifactId: id,
-        kind: 'acceptance',
-        format: 'markdown',
-        title: '当时的报告',
-        runId: RUN_ID,
-        attemptId: ATTEMPT_ID,
-        candidateId: CANDIDATE_ID,
-        version: 2,
-        size: 512,
-        createdAt: ISO,
-        url: 'https://example.test/art-1',
-        downloadUrl: 'https://example.test/art-1/dl',
-      },
-    ],
+    activityArtifacts: [2, 1].map((version) => ({
+      id: 'doc-step-' + version,
+      artifactId: id,
+      kind: version === 2 ? 'acceptance' : 'document',
+      format: 'markdown',
+      title: '当时的报告',
+      runId: RUN_ID,
+      attemptId: ATTEMPT_ID,
+      candidateId: CANDIDATE_ID,
+      version,
+      size: 512,
+      createdAt: ISO,
+      url: 'https://example.test/art-1',
+      downloadUrl: 'https://example.test/art-1/dl',
+    })),
   })
   let present = true
   const reads: number[] = []
@@ -2426,7 +2828,7 @@ test('Timeline, step drawer and Overview show the recorded version or an explici
     if (action === 'artifacts.getArtifactText' && args[0] === id) {
       reads.push(args[1])
       return route.fulfill({
-        json: { version: 1, ok: true, result: args[1] === 2 ? 'v2 evidence' : 'wrong version' },
+        json: { version: 1, ok: true, result: 'v' + args[1] + ' evidence' },
       })
     }
     return route.fallback()
@@ -2440,9 +2842,10 @@ test('Timeline, step drawer and Overview show the recorded version or an explici
   await expect(page.getByRole('dialog')).not.toContainText('新版标题')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  const disclosure = page.locator('[data-slot="worker-worked-disclosure"]').first()
-  await disclosure.locator('[data-slot="collapsible-trigger"]').click()
-  await disclosure.getByRole('button', { name: /当时的报告.*v2/ }).click()
+  const timeline = page.locator('[data-slot="worker-run-timeline"]')
+  await expect(timeline.locator('[data-slot="collapsible-trigger"]')).toHaveCount(0)
+  await expect(timeline.getByRole('button', { name: /当时的报告/ })).toHaveCount(1)
+  await timeline.getByRole('button', { name: /当时的报告.*v2/ }).click()
   const drawer = page.getByRole('dialog')
   await expect(drawer).toContainText('v2 evidence')
   await expect(drawer).toContainText('当时的报告')
@@ -2452,7 +2855,8 @@ test('Timeline, step drawer and Overview show the recorded version or an explici
   const step = page.locator('[data-slot="worker-run-step"] [data-slot="button"]').first()
   await step.click()
   const pane = page.locator('[data-slot="worker-step-pane"]')
-  await pane.locator('[data-slot="worker-step-artifacts"] button').first().click()
+  await expect(pane.getByRole('button', { name: /当时的报告.*v1/ })).toBeEnabled()
+  await pane.getByRole('button', { name: /当时的报告.*v2/ }).click()
   await expect(drawer).toContainText('v2 evidence')
   await expect(drawer).toContainText('当时的报告')
   await expect(drawer).not.toContainText('新版标题')
@@ -2471,6 +2875,11 @@ test('Timeline, step drawer and Overview show the recorded version or an explici
   await expect(detail).not.toContainText('v2 evidence')
   expect(reads.length).toBeGreaterThan(2)
   expect(new Set(reads)).toEqual(new Set([2]))
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await step.click()
+  await pane.getByRole('button', { name: /当时的报告.*v1/ }).click()
+  await expect(drawer).toContainText('v1 evidence')
+  expect(reads.at(-1)).toBe(1)
   errors.assertClean()
 })
 
@@ -2480,6 +2889,12 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
   const errors = attachErrorTracking(page)
   const ART_ID = '00000000-0000-4000-8000-000000000099'
   const workerMarkdown = [
+    '| 文件 | 状态 |',
+    '| --- | --- |',
+    '| 日志 | ~~待查~~已查 |',
+    '',
+    '- [x] 验证通过',
+    '',
     'Updated `src/webhooks/retryQueue.ts` (`0.00%` errors) — see [docs](https://example.test/guide) and [blocked](javascript:alert(1)). <script>window.__xss=1</script>',
     '',
     '```ts',
@@ -2560,26 +2975,32 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
 
   const timeline = page.locator('[data-slot="worker-run-timeline"]')
   await expect(timeline).toBeVisible()
-  await expect(timeline).toContainText('已启动 1 个工作单元')
+  await expect(timeline).not.toContainText('Coder')
+  await expect(timeline.getByRole('button', { name: /实现方案文档.*v1/ })).toBeVisible()
+  await expect(timeline.getByText(/2m 15s/)).toHaveCount(1)
   await expect(timeline.locator('[data-slot="worker-stage-summary"]')).toContainText('已完成，用时')
   await expect(timeline.locator('[data-slot="worker-runtime"]')).toContainText(
     'Claude Code · claude-opus-4-5',
   )
-  const stepButton = timeline.locator('[data-slot="worker-run-step"] [data-slot="button"]').first()
+  const stepButton = timeline.getByRole('button', { name: /实现员/ })
   await expect(stepButton).toHaveAttribute('aria-pressed', 'false')
 
-  // Clicking the worker row auto-opens the clean Warp Split Pane with prompt bubble, expandable tools, artifacts/PRs, and footer
-  await stepButton.click()
+  // Open the step from the keyboard. The recorded document has its own action.
+  await stepButton.press('Enter')
   await expect(stepButton).toHaveAttribute('aria-pressed', 'true')
   const pane = page.locator('[data-slot="worker-step-pane"]')
   await expect(pane).toBeVisible()
-  await expect(pane).toContainText('Coder')
+  await expect(pane.getByRole('heading', { name: /实现员/ })).toBeVisible()
+  await expect(pane).not.toContainText('2m 15s')
   await expect(pane.locator('[data-slot="worker-step-prompt"]')).toContainText('实现 Capy 检查器与语义 Diff')
   await expect(pane.locator('[data-slot="worker-step-runtime"]')).toContainText(
     'Coder · Claude Code · claude-opus-4-5 · Mikka Cloud',
   )
   const summary = pane.locator('[data-slot="worker-step-summary"]')
   await expect(summary).toBeVisible()
+  await expect(summary.getByRole('cell', { name: '日志' })).toBeVisible()
+  await expect(summary.locator('del')).toHaveText('待查')
+  await expect(summary.getByRole('checkbox', { name: '任务完成' })).toBeChecked()
   await expect(summary.locator('code', { hasText: 'src/webhooks/retryQueue.ts' })).toBeVisible()
   await expect(summary.locator('[data-slot="code-block"]')).toBeVisible()
   await expect(summary.locator('[data-streamdown="code-block-header"]')).toHaveText('ts')

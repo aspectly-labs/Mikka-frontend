@@ -14,6 +14,7 @@ import {
 } from './FactoryProjection'
 import type { DecisionScope, OnReviewed } from './factoryDecision'
 import { InboxActionBar, InboxSecondaryControls } from './InboxActions'
+import { SpecificationPreview } from './FactoryHandoffCards'
 import {
   InboxDetailHeader,
   InboxDoneView,
@@ -68,9 +69,11 @@ function deriveDecisionPresentation(
         : undefined
   const isFactoryQuestion = handoff?.kind === 'question'
   const isThreadQuestion = Boolean(tab === 'open' && kind === 'question' && (turn || runId) && canReply)
-  const question = isFactoryQuestion ? activeQuestion?.question?.trim() : turn?.response?.trim()
+  const question = isFactoryQuestion
+    ? activeQuestion?.question?.trim()
+    : item.question || turn?.response?.trim()
   const heading = question || item.title || fallbackTitle
-  const metaLabel = (question && item.title) || inboxSourceLabel(item.source)
+  const metaLabel = (question && question !== item.title && item.title) || inboxSourceLabel(item.source)
   const context = turn
     ? turn.message !== metaLabel && turn.message !== heading && turn.message
     : resolveContextText(heading, isFactoryQuestion ? activeQuestion : null, threadData)
@@ -239,13 +242,20 @@ function InboxItemDecisionBody(
               {view.context}
             </p>
           )}
-          {!view.isFactoryQuestion && !view.isThreadQuestion && (
-            <InboxFactsCard
-              item={item}
-              flowData={p.flowData}
-              stageLabel={view.stageLabel}
-              reviewVerdict={reviewVerdict}
-            />
+          {view.handoff?.kind === 'spec_review' && view.handoff.specification ? (
+            <div className="inbox-answer rounded-xl border bg-card p-3">
+              <SpecificationPreview plan={view.handoff.specification} />
+            </div>
+          ) : (
+            !view.isFactoryQuestion &&
+            !view.isThreadQuestion && (
+              <InboxFactsCard
+                item={item}
+                flowData={p.flowData}
+                stageLabel={view.stageLabel}
+                reviewVerdict={reviewVerdict}
+              />
+            )
           )}
           <InboxOpenDecisionControl
             decision={p.decision}

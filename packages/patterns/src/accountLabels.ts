@@ -35,6 +35,7 @@ export function pickerLabels<T>(items: readonly T[], label: (item: T) => string,
 }
 
 export function workerAccount(source: ModelChoice['source']) {
+  if (source.kind === 'local_cli') return source.kind
   return source.kind + ':' + (source.kind === 'api_key' ? source.keyId : source.connectionId)
 }
 

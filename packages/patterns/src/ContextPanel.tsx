@@ -1,6 +1,8 @@
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
 import {
+  lazy,
+  Suspense,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -9,8 +11,9 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { chatQuery, threadQuery } from './conversationQueries'
 import { useQuery } from '@tanstack/react-query'
-import type { Bot, Chat, Detail, Environment } from '@mikka/client'
+import type { Bot, Chat, Environment } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
@@ -18,7 +21,6 @@ import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import { ArtifactSummaryList, type ArtifactListRow } from './InspectorFilesTab'
 import { WorkerStepPane } from './WorkerStepPane'
 import { DiscardWorkAreaChanges, type useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
-import { ThreadInspectorTabs } from './ThreadInspectorTabs'
 import { closingWorkAreaEdits, isWorkAreaAccessDenied, type WorkAreaCloseAction } from './workAreaModel'
 import {
   INSPECTOR_TAB_ID,
@@ -29,6 +31,8 @@ import {
   type WorkAreaFileEntry,
   type WorkAreaTab,
 } from './WorkAreaTabs'
+
+const ThreadInspectorTabs = lazy(() => import('./ThreadInspectorTabs'))
 
 export {
   DiffViewPresentation,
@@ -187,8 +191,8 @@ export function useContextPanelState(
   { scope, owner, active, workAreas, threadId, bot }: WorkAreaOwner,
   visible: boolean,
 ) {
-  const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
-  const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
+  const chat = useQuery({ ...chatQuery(scope, bot?.id), enabled: false })
+  const history = useQuery({ ...threadQuery(scope, threadId), enabled: false })
   const isThreadInspector = Boolean(threadId && !history.error && history.data)
   const source = threadId ? history : chat
   const denied = isWorkAreaAccessDenied(source.error)
@@ -296,6 +300,7 @@ function WorkAreaTabControls({ state, panel }: { state: PanelState; panel: RefOb
 
 export function ContextPanel({
   state,
+  workspaceId,
   scope,
   threadId,
   bot,
@@ -307,6 +312,7 @@ export function ContextPanel({
   onSelectWorker,
 }: {
   state: PanelState
+  workspaceId: string
   scope: string
   threadId?: string
   bot?: Bot
@@ -366,17 +372,26 @@ export function ContextPanel({
           />
         )}
         {!step && isThreadInspector && history.data && threadId && (
-          <ThreadInspectorTabs
-            scope={scope}
-            threadId={threadId}
-            history={history.data}
-            activeWorkAreaTab={activeWorkAreaTab}
-            onReturnToInspector={() => dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })}
-            onSelectWorker={onSelectWorker}
-            onOpenWorkAreaTab={openWorkAreaTab}
-            onOpenArtifact={openArtifactRow}
-            onOpenFile={openFileRow}
-          />
+          <Suspense
+            fallback={
+              <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+                {t('Loading…', { ns: 'inspector' })}
+              </p>
+            }
+          >
+            <ThreadInspectorTabs
+              workspaceId={workspaceId}
+              scope={scope}
+              threadId={threadId}
+              history={history.data}
+              activeWorkAreaTab={activeWorkAreaTab}
+              onReturnToInspector={() => dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })}
+              onSelectWorker={onSelectWorker}
+              onOpenWorkAreaTab={openWorkAreaTab}
+              onOpenArtifact={openArtifactRow}
+              onOpenFile={openFileRow}
+            />
+          </Suspense>
         )}
         {threadId &&
           !bot &&

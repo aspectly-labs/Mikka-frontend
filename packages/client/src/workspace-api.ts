@@ -1,4 +1,6 @@
 import * as z from 'zod/mini'
+import { workspaceResult } from './contracts'
+import { cookieSessionChanged } from './desktop'
 import * as plan from './plan'
 import * as ws from './workspace'
 import { mutateRpc, rest, rpc } from './transport'
@@ -28,16 +30,6 @@ const instructionsPath = (workspaceId: string, environmentId: string) =>
   '/instructions'
 
 export const workspaceApi = {
-  async threadTitles(ids: string[], signal?: AbortSignal) {
-    const labels = z.array(z.object({ threadId: z.uuid(), title: z.string() }))
-    const titles = new Map<string, string>()
-    for (let i = 0; i < ids.length; i += 100) {
-      const batch = ids.slice(i, i + 100)
-      const result = await rpc(labels, 'task-runs.readThreadTitles', [batch], signal)
-      for (const row of result) if (batch.includes(row.threadId)) titles.set(row.threadId, row.title)
-    }
-    return Object.fromEntries(titles)
-  },
   threadTurnChanges: (threadId: string, turnRunId: string, signal?: AbortSignal) =>
     rpc(ws.threadChangesResult, 'agents.getThreadTurnChanges', [null, threadId, turnRunId], signal),
   threadChanges: (threadId: string, signal?: AbortSignal) =>
@@ -63,13 +55,14 @@ export const workspaceApi = {
   threadGitStatus: (runId: string, signal?: AbortSignal) =>
     rpc(ws.threadGitStatus, 'agents.getThreadGitStatus', [null, runId], signal),
 
-  searchTasks(workspaceId: string, q: string, cursor: string | null, signal: AbortSignal) {
+  searchTasks(workspaceId: string, q: string, cursor: string | null, signal: AbortSignal, botId?: string) {
     const params = new URLSearchParams({ source: 'tasks', workspaceId, q })
+    if (botId) params.set('botId', botId)
     if (cursor) params.set('cursor', cursor)
     return rest(plan.taskSearch, 'search?' + params, { signal })
   },
-  tasks: (workspaceId: string, after: plan.TaskCursor, signal?: AbortSignal) =>
-    rpc(plan.tasks(workspaceId), 'issues.listWorkspaceTaskPage', [{ workspaceId, after }], signal),
+  tasks: (workspaceId: string, after: plan.TaskCursor, signal?: AbortSignal, botId?: string) =>
+    rpc(plan.tasks(workspaceId), 'issues.listWorkspaceTaskPage', [{ workspaceId, after, botId }], signal),
   taskDetail: (id: string, signal?: AbortSignal) => rpc(plan.taskDetail(id), 'issues.getIssue', [id], signal),
   states: (workspace: string, signal?: AbortSignal) =>
     rpc(plan.states, 'issue-states.getIssueStates', [workspace], signal),
@@ -115,8 +108,13 @@ export const workspaceApi = {
   issueThreads: (issueId: string, signal?: AbortSignal) =>
     rpc(plan.issueThreads, 'agents.pollIssueThreads', [issueId], signal),
 
-  schedules: (workspace: string, cursor: string | null, signal?: AbortSignal) =>
-    rpc(plan.schedules, 'automations.listAutomations', [cursor ? { cursor } : {}, workspace], signal),
+  schedules: (workspace: string, cursor: string | null, signal?: AbortSignal, botId?: string) =>
+    rpc(
+      plan.schedules,
+      'automations.listAutomations',
+      [{ ...(cursor && { cursor }), ...(botId && { botId }) }, workspace],
+      signal,
+    ),
   createSchedule: (workspace: string, requestId: string, input: plan.NewSchedule) =>
     mutateRpc(
       z.object({ schedule: plan.schedule, replayed: z.boolean() }),
@@ -130,7 +128,7 @@ export const workspaceApi = {
             timing: input.time
               ? { kind: 'daily', time: input.time, fold: 'earlier', gap: 'skip' }
               : { kind: 'manual' },
-            task: { kind: 'dispatch_task', agent: input.agent, botId: input.botId, prompt: input.prompt },
+            task: { kind: 'dispatch_task', botId: input.botId, prompt: input.prompt },
             ...(input.environmentId && { environmentId: input.environmentId }),
             eachRun: 'new_task',
             misfire: 'skip',
@@ -231,4 +229,17 @@ export const workspaceApi = {
         idempotencyKey,
       },
     ),
+  createWorkspace: (name: string, idempotencyKey?: string) =>
+    mutateRpc(workspaceResult, 'workspace.createWorkspace', [name], idempotencyKey).then(
+      cookieSessionChanged,
+    ),
+  workspaceLink: (slug: string, signal: AbortSignal) =>
+    rpc(z.nullable(z.object({ workspaceId: z.uuid() })), 'desktop.workspaceLink', [slug], signal),
+  switchWorkspace: (id: string, accountId?: string, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.literal(id) }) }),
+      'workspace.switchWorkspace',
+      [accountId ? { workspaceId: id, accountId } : id],
+      idempotencyKey,
+    ).then(cookieSessionChanged),
 }

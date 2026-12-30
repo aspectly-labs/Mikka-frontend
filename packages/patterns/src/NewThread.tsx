@@ -6,6 +6,7 @@ import { ChevronDown } from 'lucide-react'
 import { Composer, submissionRejected, useComposerOnline, type Draft } from './Composer'
 import { useThreadPickers, type StartProps } from './NewThreadPickers'
 import { Notice } from './controls'
+import { lostConnection } from './SendFailure'
 
 // A pinned draft never switches to another Bot that happens to share an environment.
 export function draftTarget(draft: Draft, active?: Pick<Bot, 'id' | 'environmentId'>) {
@@ -64,7 +65,6 @@ function useNewThreadDraft(props: NewThreadProps) {
         selected.id !== botId && {
           foremanModel: undefined,
           expectedUnavailableDeviceId: undefined,
-          machineId: undefined,
         }),
       factoryId: selected?.id ?? botId ?? null,
       environmentId: selected ? (selected.environmentId ?? undefined) : effectiveEnvId,
@@ -123,15 +123,16 @@ export function NewThread(props: NewThreadProps) {
       message: draft.text.trim(),
       botId: botId!,
       environmentId: effectiveEnvId,
-      machine: choices.machine,
       repositoryKey: choices.repositoryKey,
       delivery: draft.delivery,
+      needsSpec: draft.needsSpec,
       foremanModel: choices.foremanModel,
       expectedUnavailableDeviceId: draft.expectedUnavailableDeviceId,
     }
     update({ submissionId: input.requestId, pendingStart: input })
     launch.mutate({ input, replay: !!draft.pendingStart })
   }
+  const disconnected = !!draft.pendingStart && lostConnection(launch.error)
   const targetPicker = props.factories.length ? (
     (stale || !factory || props.factories.length > 1) && (
       <Picker
@@ -139,7 +140,9 @@ export function NewThread(props: NewThreadProps) {
         value={stale ? '' : (botId ?? '')}
         disabled={locked}
         items={props.factories.map((bot) => ({ id: bot.id, label: bot.name }))}
-        change={(factoryId) => change({ factoryId, repositoryKey: undefined, delivery: undefined })}
+        change={(factoryId) =>
+          change({ factoryId, repositoryKey: undefined, delivery: undefined, needsSpec: undefined })
+        }
       >
         <span className="truncate">{factory && !stale ? factory.name : t('Choose factory')}</span>
         <ChevronDown />
@@ -160,6 +163,7 @@ export function NewThread(props: NewThreadProps) {
           update={(patch) => change({ ...patch, foremanModel: draft.foremanModel ?? choices.foremanModel })}
           welcome={false}
           submit={start}
+          retrySend={disconnected && !busy ? start : undefined}
           placeholder={t('Describe a task or ask a question…')}
           disabled={locked}
           sendDisabled={!factory || !choices.ready || stale}
@@ -173,8 +177,8 @@ export function NewThread(props: NewThreadProps) {
         />
         {stale && <p role="status">{t('This draft’s factory changed. Choose a factory to continue.')}</p>}
         {choices.notices}
-        <Notice error={launch.error} />
-        {draft.pendingStart && !busy && (
+        {!disconnected && <Notice error={launch.error} />}
+        {draft.pendingStart && !busy && !disconnected && (
           <div role="status" className="flex flex-wrap items-center gap-2">
             {t('Thread creation is unconfirmed.')}
             <Button disabled={!online} onClick={start}>

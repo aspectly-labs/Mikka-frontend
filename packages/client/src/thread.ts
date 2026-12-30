@@ -9,6 +9,7 @@ import {
   type UserWorkStatus,
 } from './factory-schemas'
 import { ApiError } from './error'
+import { nativeQuestion, type NativeAnswer } from './native-question'
 import { foreman, type olderTurns } from './thread-foreman'
 
 const LEGACY_WORK_STATUS: Record<'working' | 'waiting' | 'idle' | 'failed', UserWorkStatus> = {
@@ -215,10 +216,13 @@ export type ReplyTarget =
       expectedTurnId: string | null
       foremanModel?: ThreadStart['foremanModel'] | null
       workerModel?: ModelChoice
-      machine?: ThreadStart['machine']
     }
   | { modelChoice: ModelChoice }
   | { delivery: 'queue' }
+
+export type ThreadReplyArgs =
+  | [text: string, key: string, expectedLatestRunId?: string, target?: ReplyTarget]
+  | [nativeAnswer: NativeAnswer, key: string, expectedLatestRunId: string]
 
 export type QueueChange = {
   issueId: string | null
@@ -245,7 +249,7 @@ const quotaPause = z.extend(recoveryResult, {
     .check(z.refine((keys) => new Set(keys.map((key) => key.keyId)).size === keys.length)),
 })
 const delivery = z.object({
-  modes: z.array(z.enum(['queue', 'steer', 'interrupt'])),
+  modes: z.array(z.enum(['queue', 'steer'])),
   queued: z.array(
     z.object({
       id: z.uuid(),
@@ -305,6 +309,7 @@ export const detail = z
       quota: z.nullish(z.object({ paused: z.nullable(quotaPause) })),
       stopRequestedAt: z.nullish(date),
       question: z.nullish(z.enum(['waiting', 'resuming'])),
+      inputRequests: z.optional(z.array(nativeQuestion)),
       prompt: z.string(),
       status: z.string(),
       stopping: z.boolean(),

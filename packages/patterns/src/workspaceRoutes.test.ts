@@ -1,40 +1,37 @@
 import { describe, expect, it } from 'vitest'
-import { resumeTab } from './workspaceRoutes'
+import { selectedScope, workspaceRoute } from './workspaceRoutes'
 
-describe('workspace tab restoration', () => {
+describe('workspace navigation', () => {
   const factory = '00000000-0000-4000-8000-000000000003'
-  const settings = { factory, section: 'workers', worker: 'implementer' }
-  const locations = {
-    settings: { ...settings, view: 'threads', query: 'temporary filter' },
-    inbox: { factory: 'home' },
-    tasks: { factory, issue: factory },
-  }
+  const issue = '00000000-0000-4000-8000-000000000004'
 
-  it('uses only the original active tab’s navigable details at the bare root', () => {
-    const resume = (active: string) => resumeTab('/', { active, locations })
-    expect(resume('settings')).toEqual({ view: 'settings', ...settings })
-    expect(resume('inbox')).toEqual({ view: 'inbox', factory: 'home' })
-    expect(resume('tasks')).toEqual({ view: 'tasks', factory, issue: factory })
-    expect(resume('bot:' + factory)).toBeUndefined()
-    expect(resumeTab('/', { active: 'inbox' })).toBeUndefined()
-  })
-
-  it('does not supply missing parameters to explicit or partial links', () => {
-    for (const href of [
-      '/settings',
-      '/?view=settings',
-      '/?factory=home',
-      '/?section=workers',
-      '/?bot=' + factory,
-      '/w/team',
-    ]) {
-      expect(resumeTab(href, { active: 'settings', locations })).toBeUndefined()
+  it('keeps the current Factory and only the target view’s navigable details', () => {
+    const detail = {
+      factory: 'home',
+      section: 'workers',
+      worker: 'implementer',
+      issue,
+      query: 'temporary filter',
     }
+    expect(workspaceRoute('settings', factory, detail)).toEqual({
+      view: 'settings',
+      factory,
+      section: 'workers',
+      worker: 'implementer',
+    })
+    expect(workspaceRoute('tasks', factory, detail)).toEqual({ view: 'tasks', factory, issue })
+    expect(workspaceRoute('inbox', 'home', detail)).toEqual({ view: 'inbox', factory: 'home' })
+    expect(workspaceRoute('new:' + issue, factory, detail)).toEqual({ view: 'new:' + issue, factory })
   })
 
-  it('retains invalid scope as unavailable and discards Workers from unrelated sections', () => {
-    const saved = { ...settings, section: 'account', factory: 'missing' }
-    expect(resumeTab('/', { active: 'settings', locations: { settings: saved } })).toEqual({
+  it('resolves Bot and thread links without borrowing a Factory from the previous page', () => {
+    for (const view of ['home', 'bot:' + factory, 'thread:' + issue])
+      expect(workspaceRoute(view, factory)).toEqual({ view })
+  })
+
+  it('keeps malformed scopes unavailable and drops Workers from unrelated sections', () => {
+    const detail = { section: 'account', worker: 'implementer' }
+    expect(workspaceRoute('settings', selectedScope('missing'), detail)).toEqual({
       view: 'settings',
       factory: 'unavailable',
       section: 'account',

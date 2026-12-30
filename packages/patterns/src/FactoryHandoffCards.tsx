@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { api, type FactoryPendingQuestion } from '@mikka/client'
+import { api, type FactoryFlowData, type FactoryPendingQuestion } from '@mikka/client'
 import { Notice, useIntentKey } from './controls'
 import { DecisionCard, toDecisionPrompt } from './DecisionCard'
 import { currentFactoryQuestions, reviewVerdictLabels, type FactoryHandoffAction } from './FactoryProjection'
@@ -139,7 +139,55 @@ function QuestionForm({
   )
 }
 
-export function FactoryHandoff({
+type Specification = NonNullable<FactoryFlowData['specification']>
+
+function planGroups(groups: Specification['sections']) {
+  return groups.map(({ heading, items }, index) => (
+    <div key={index}>
+      <p className="font-medium" dir="auto">
+        {heading}
+      </p>
+      <ul className="list-disc pl-5">
+        {items.map((item, i) => (
+          <li key={i} dir="auto">
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ))
+}
+
+export function SpecificationPreview({ plan }: { plan: Specification }) {
+  const { t } = useTranslation('factory')
+  return (
+    <section
+      key={plan.digest}
+      data-slot="specification-preview"
+      aria-label={t('Plan')}
+      tabIndex={0}
+      className="capy-scroll flex max-h-80 min-w-0 w-full flex-col gap-2 overscroll-contain py-1 text-sm leading-5 whitespace-pre-wrap wrap-anywhere"
+    >
+      {plan.title && (
+        <h3 className="font-semibold" dir="auto">
+          {plan.title}
+        </h3>
+      )}
+      {plan.summary && <p dir="auto">{plan.summary}</p>}
+      {planGroups(plan.sections)}
+      {plan.criteria.length > 0 && (
+        <>
+          <h3 className="border-t pt-2 text-xs font-medium text-muted-foreground">
+            {t('Acceptance criteria')}
+          </h3>
+          {planGroups(plan.criteria)}
+        </>
+      )}
+    </section>
+  )
+}
+
+export default function FactoryHandoff({
   busy,
   scope,
   handoff,
@@ -159,6 +207,9 @@ export function FactoryHandoff({
     )
   return (
     <div key={key} data-slot="factory-handoff" data-handoff-kind={handoff.kind} className="factory-handoff">
+      {handoff.kind === 'spec_review' && handoff.specification && (
+        <SpecificationPreview plan={handoff.specification} />
+      )}
       {handoff.kind === 'pr_review' && handoff.reviewVerdict && (
         <span className="text-xs text-muted-foreground">{t(reviewVerdictLabels[handoff.reviewVerdict])}</span>
       )}

@@ -1,14 +1,16 @@
 import { useTranslation } from 'react-i18next'
-import type { FactoryPublicStage as FactoryStage } from '@mikka/client'
-import { Button, Disclosure } from '@mikka/ui'
+import type { FactoryPublicStage as FactoryStage, Message } from '@mikka/client'
+import { Button } from '@mikka/ui'
 import { ChevronRight, CircleAlert, CircleCheck, Clock, UserCheck } from 'lucide-react'
 import { WorkerMark } from './WorkerMark'
 import {
+  factoryCompletionLabel,
   factoryStageLabel,
   formatWorkerDuration,
   workerDisplayName,
-  workerTraceLabel,
   workerStatusLabel,
+  type FactoryProjection,
+  type WorkerRunArtifact,
   type WorkerRunStep,
 } from './FactoryProjection'
 import { WorkerArtifactChips } from './WorkerArtifactChips'
@@ -17,39 +19,11 @@ import { AgentBrandMark, harnessBrand } from './ProviderMark'
 export function WorkerRoleBadge({ step }: { step: WorkerRunStep | null }) {
   if (!step) return null
   if (!step.runId && step.stage === 'handoff') return <UserCheck aria-hidden="true" />
-  return <WorkerMark role={step.role ?? step.stage} working={step.tone === 'working' && !!step.runId} />
-}
-
-function StageSummaryLine({ step, duration }: { step: WorkerRunStep; duration: string | null }) {
-  const { t } = useTranslation('factory')
-  if (step.tone === 'working' || step.status === 'pending') return null
-  const stageName = factoryStageLabel(step.stage)
-  const detail =
-    step.tone === 'success'
-      ? duration
-        ? t('Completed in {{duration}}', { duration })
-        : t('Completed')
-      : workerStatusLabel(step.status)
   return (
-    <div data-slot="worker-stage-summary" className="flex flex-wrap items-center gap-2 pl-2 pt-0.5 text-xs">
-      <span className="font-semibold text-foreground">{stageName}</span>
-      <span className="tabular-nums text-muted-foreground">{detail}</span>
-      {step.tone === 'success' && (
-        <span aria-hidden="true" className="inline-flex text-status-success">
-          <CircleCheck />
-        </span>
-      )}
-      {step.tone === 'destructive' && (
-        <span aria-hidden="true" className="inline-flex text-destructive">
-          <CircleAlert />
-        </span>
-      )}
-      {step.tone === 'attention' && (
-        <span aria-hidden="true" className="inline-flex text-status-attention">
-          <CircleAlert />
-        </span>
-      )}
-    </div>
+    <WorkerMark
+      role={step.role ?? step.stage}
+      working={step.tone === 'working' && !!step.runId && !step.endedAt}
+    />
   )
 }
 
@@ -61,115 +35,155 @@ function WorkerStepTimelineItem({
 }: {
   step: WorkerRunStep
   selected: boolean
-  onSelectStep?: (stepId: string) => void
+  onSelectStep: (stepId: string) => void
   scope: string
 }) {
   const { t } = useTranslation('factory')
-  const duration = formatWorkerDuration(step.durationMs)
   const runtime = [step.harness, step.model].filter(Boolean).join(' · ')
-  const chips = step.artifacts.filter((art) => art.artifactId || art.url)
-  const name = step.runId ? workerDisplayName(step) : factoryStageLabel(step.stage)
-  const rowContent = (
-    <>
-      <WorkerRoleBadge step={step} />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-semibold text-foreground">{name}</span>
-          {step.title !== name && (
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">{step.title}</span>
-          )}
-        </span>
-        {runtime && (
-          <span
-            data-slot="worker-runtime"
-            className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
-          >
-            {step.harnessId && <AgentBrandMark brand={harnessBrand(step.harnessId)} />}
-            <span className="whitespace-normal wrap-anywhere">{runtime}</span>
-          </span>
-        )}
-      </span>
-      {onSelectStep && (
-        <span aria-hidden="true" className="shrink-0 text-muted-foreground">
-          <ChevronRight />
-        </span>
-      )}
-    </>
-  )
+  const chips = step.artifacts
+  const name = workerDisplayName(step)
+  const duration = step.tone === 'success' && formatWorkerDuration(step.durationMs)
+  const status = duration ? t('Completed in {{duration}}', { duration }) : workerStatusLabel(step.status)
+  const hasPlan = step.role === 'plan' && chips.some((art) => art.kind === 'plan')
+  const summary = !hasPlan && step.title !== name && step.title
 
   return (
-    <li data-slot="worker-run-step" data-stage-id={step.stage} className="flex flex-col gap-1.5 py-1 text-xs">
-      <Disclosure
-        defaultOpen
-        trigger={
-          <span className="inline-flex min-w-0 items-center gap-2 text-muted-foreground">
-            <span className="truncate">
-              {step.runId && step.startedAt
-                ? t('Launched {{count, number}} worker', { count: 1 })
-                : workerStatusLabel(step.status)}
+    <li
+      data-slot="worker-run-step"
+      data-stage-id={step.stage}
+      className="flex min-w-0 flex-wrap items-center gap-1"
+    >
+      <div className="min-w-0 flex-auto">
+        <Button variant="row" aria-pressed={selected} onClick={() => onSelectStep(step.id)}>
+          <WorkerRoleBadge step={step} />
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-xs text-muted-foreground">
+            <span className="truncate text-sm font-medium text-foreground">{name}</span>
+            {summary && <span className="min-w-0 flex-auto truncate">{summary}</span>}
+            {runtime && (
+              <span data-slot="worker-runtime" className="flex min-w-0 items-center gap-1">
+                {step.harnessId && <AgentBrandMark brand={harnessBrand(step.harnessId)} />}
+                <span className="truncate">{runtime}</span>
+              </span>
+            )}
+            <span
+              data-slot="worker-stage-summary"
+              className="ml-auto inline-flex items-center gap-1 tabular-nums"
+            >
+              {status}
+              {step.tone === 'success' && (
+                <span aria-hidden="true" className="inline-flex text-status-success">
+                  <CircleCheck />
+                </span>
+              )}
+              {step.tone === 'destructive' && (
+                <span aria-hidden="true" className="inline-flex text-destructive">
+                  <CircleAlert />
+                </span>
+              )}
+              {step.tone === 'attention' && (
+                <span aria-hidden="true" className="inline-flex text-status-attention">
+                  <CircleAlert />
+                </span>
+              )}
             </span>
           </span>
-        }
-      >
-        <div className="ml-2 mt-1 flex flex-col gap-1 border-l pl-3">
-          {onSelectStep ? (
-            <Button variant="row" aria-pressed={selected} onClick={() => onSelectStep(step.id)}>
-              {rowContent}
-            </Button>
-          ) : (
-            <div className="flex items-center gap-2.5 py-1">{rowContent}</div>
-          )}
-        </div>
-      </Disclosure>
-
-      {chips.length > 0 ? (
-        <div data-slot="worker-worked-disclosure" className="w-fit max-w-full">
-          <Disclosure
-            trigger={
-              <span className="truncate tabular-nums text-muted-foreground">{workerTraceLabel(step)}</span>
-            }
-          >
-            <div className="ml-2 mt-1 flex flex-col gap-2 border-l pl-3 pb-1 text-xs">
-              <WorkerArtifactChips scope={scope} items={chips} slot="worker-timeline-artifacts" />
-            </div>
-          </Disclosure>
-        </div>
-      ) : step.tone === 'working' && duration ? (
-        <span className="pl-2 text-muted-foreground tabular-nums">{workerTraceLabel(step)}</span>
-      ) : null}
-
-      <StageSummaryLine step={step} duration={duration} />
+          <span aria-hidden="true" className="inline-flex text-muted-foreground">
+            <ChevronRight />
+          </span>
+        </Button>
+      </div>
+      <WorkerArtifactChips scope={scope} items={chips} slot="worker-timeline-artifacts" />
     </li>
   )
 }
 
 export function WorkerRunTimeline({
   scope,
+  flow,
   runs,
+  messages = [],
   selectedStepId,
   onSelectStep,
 }: {
   scope: string
+  flow?: FactoryProjection
   runs: readonly WorkerRunStep[]
+  messages?: readonly Pick<Message, 'from' | 'text'>[]
   selectedStepId?: string | null
-  onSelectStep?: (stepId: string) => void
+  onSelectStep: (stepId: string) => void
 }) {
-  if (runs.length === 0) return null
+  const completion = flow?.outcome === 'delivery' && flow.completion
+  const merged = flow?.mergedUrl
+  // Approval and publication share the public handoff stage. The decision
+  // or its receipt speaks for these gates. Keep failed attempts and repairs.
+  const hasDecision = flow?.needsYouKind === 'pr_review' || flow?.mergeIssue || flow?.completion
+  const steps = runs.filter((step) => {
+    if (step.stage !== 'handoff' || step.runId) return true
+    if (step.tone === 'success') return !hasDecision && step === runs.at(-1)
+    return !hasDecision || (step.status !== 'pending' && step.status !== 'waiting')
+  })
+  if (!steps.length && !completion) return null
+
+  const replies = new Set<string>()
+  for (const row of messages) if (row.from === 'coordinator') replies.add(row.text.trim())
+
+  // A previous submission of the same report may have kind "document".
+  // Only the timeline groups versions. The drawer uses the full attempt.
+  const report = flow?.acceptance
+  const documents = new Map<string, WorkerRunArtifact>()
+  for (const step of steps) {
+    for (const item of step.artifacts) {
+      const { artifactId, version } = item
+      if (!artifactId) continue
+      if (artifactId === report?.artifactId) {
+        if (step.runId === report.runId && version === report.version) documents.set(artifactId, item)
+      } else if (version > (documents.get(artifactId)?.version ?? 0)) documents.set(artifactId, item)
+    }
+  }
+  const pull = flow?.pullUrl ?? merged ?? flow?.mergeIssue?.url
+  const chips = (step: WorkerRunStep) =>
+    step.artifacts.filter((art) =>
+      art.artifactId
+        ? documents.get(art.artifactId) === art
+        : art.url && (art.kind !== 'pull_request' || !pull),
+    )
 
   return (
-    <div data-slot="worker-run-timeline" className="flex flex-col gap-2">
-      <ol data-slot="worker-run-steps" className="flex flex-col gap-3">
-        {runs.map((step) => (
-          <WorkerStepTimelineItem
-            key={step.id}
-            step={step}
-            selected={selectedStepId === step.id}
-            onSelectStep={onSelectStep}
-            scope={scope}
-          />
-        ))}
-      </ol>
-    </div>
+    <ol data-slot="worker-run-timeline" className="flex min-w-0 flex-col gap-1">
+      {steps.map((step) => (
+        <WorkerStepTimelineItem
+          key={step.id}
+          step={{
+            ...step,
+            title: step.title && replies.has(step.title) ? null : step.title,
+            artifacts: chips(step),
+          }}
+          selected={selectedStepId === step.id}
+          onSelectStep={onSelectStep}
+          scope={scope}
+        />
+      ))}
+      {completion && (
+        <li data-slot="thread-delivery" className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-1">
+          <span
+            role="status"
+            className="inline-flex items-center gap-2 text-sm font-medium text-status-success"
+          >
+            <CircleCheck aria-hidden="true" />
+            {factoryCompletionLabel(completion)}
+          </span>
+          {merged && (
+            <WorkerArtifactChips
+              scope={scope}
+              slot="worker-timeline-artifacts"
+              items={[
+                { id: merged, kind: 'pull_request', title: 'PR #' + merged.split('/')[6], url: merged },
+              ]}
+            />
+          )}
+        </li>
+      )}
+    </ol>
   )
 }
 
@@ -224,7 +238,7 @@ export function ThreadStatusStrip({
         {stopping || queued ? (
           <Clock aria-hidden="true" />
         ) : (
-          <WorkerMark role={activeStep?.role ?? effectiveStage} working={effectiveStage !== 'handoff'} />
+          <WorkerMark role={activeStep?.role ?? effectiveStage} working={!!activeStep} />
         )}
         <span className="truncate tabular-nums">{statusLabel}</span>
       </div>

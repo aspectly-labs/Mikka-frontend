@@ -1,3 +1,4 @@
+import { useWorkspaceWorkers } from './WorkerSetup'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useTranslation } from 'react-i18next'
@@ -7,16 +8,10 @@ import { Button, SegmentedControl } from '@mikka/ui'
 import { Check, Code2, Copy, PanelRightOpen, Workflow } from 'lucide-react'
 import { BlueprintCanvas } from './BlueprintCanvas'
 import { BlueprintInspectorSlot } from './BlueprintInspectorSlot'
-import {
-  collectBlueprintLayout,
-  type BlueprintSelection,
-  type BlueprintThreadHistory,
-} from './BlueprintLayout'
-import { blueprintStageName } from './blueprintMeta'
+import { type BlueprintSelection, type BlueprintThreadHistory } from './BlueprintLayout'
+import { blueprintStageName, collectBlueprintLayout } from './blueprintMeta'
 import { Notice, type OpenView } from './controls'
 import { useCopyFeedback } from './useCopyFeedback'
-
-export { collectBlueprintLayout, type BlueprintLayout, type BlueprintTopNode } from './BlueprintLayout'
 
 const NARROW_QUERY = '(max-width: 960px)'
 const isNarrowViewport = () => typeof matchMedia === 'function' && matchMedia(NARROW_QUERY).matches
@@ -250,14 +245,14 @@ function useBlueprintData({ scope, workspaceId, botId }: FactoryBlueprintViewPro
     queryKey: [scope, 'factoryBlueprints', workspaceId, botId],
     queryFn: ({ signal }) => api.factoryBlueprints(workspaceId, signal, botId),
   })
-  const workersQuery = useQuery({
-    queryKey: [scope, 'factoryWorkers', workspaceId],
-    queryFn: ({ signal }) => api.factoryWorkers(workspaceId, signal),
-  })
+  const workersQuery = useWorkspaceWorkers(scope, workspaceId)
 
   const data = blueprintsQuery.data
   const blueprint = data?.blueprint ?? null
-  const layout = useMemo(() => (blueprint ? collectBlueprintLayout(blueprint) : null), [blueprint])
+  const layout = useMemo(
+    () => (blueprint ? collectBlueprintLayout(blueprint, data?.workerAssignments) : null),
+    [blueprint, data?.workerAssignments],
+  )
   const stageNames = useMemo(
     () => new Map((layout?.allStages ?? []).map((s) => [s.id, blueprintStageName(s, t)] as const)),
     [layout, t],

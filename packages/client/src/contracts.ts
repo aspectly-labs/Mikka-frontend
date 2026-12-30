@@ -47,14 +47,14 @@ export type Environment = z.infer<typeof environments>['environments'][number]
 
 export type ThreadStart = {
   expectedQuestionId?: string | null
-  delivery?: 'pull_request' | 'plan'
+  delivery?: 'pull_request' | 'report'
+  needsSpec?: boolean
   expectedOwnerId: string
   expectedWorkspaceId: string
   requestId: string
   message: string
   botId: string
   environmentId?: string | null
-  machine?: { kind: 'cloud' } | { kind: 'device'; deviceId: string }
   foremanModel?: { id: string; effort?: string }
   repositoryKey?: string
 } & (
@@ -196,10 +196,11 @@ export const modelMenu = z.object({
   ]),
   groups: z.array(z.object({ options: z.array(option) })),
 })
-export const workerSource = z.discriminatedUnion('kind', [
+export const managedSource = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('api_key'), keyId: z.uuid() }),
   z.object({ kind: z.literal('subscription'), connectionId: z.uuid() }),
 ])
+export const workerSource = z.union([managedSource, z.object({ kind: z.literal('local_cli') })])
 export const modelOrder = z.object({
   location: z.enum(['cloud', 'local']),
   preferredHarness: z.string(),
@@ -212,7 +213,7 @@ export const modelOrder = z.object({
       harness: z.string(),
       provider: z.string(),
       // A stored routing row names a subscription or API key. Credits are menu-only.
-      source: workerSource,
+      source: managedSource,
       block: z.nullable(z.object({ reason: z.string() })),
     }),
   ),
@@ -222,7 +223,8 @@ export const modelOrder = z.object({
       name: z.string(),
       harness: z.string(),
       provider: z.string(),
-      source: workerSource,
+      source: managedSource,
+      workerCloudAvailable: z.optional(z.boolean()),
       accountLabel: z.optional(z.string()),
       capabilities: z.optional(
         z.object({ efforts: z.array(z.string()), defaultEffort: z.optional(z.string()) }),
@@ -230,9 +232,6 @@ export const modelOrder = z.object({
     }),
   ),
   cloudModels: z.record(z.string(), z.string()),
-  threadDevices: z.array(
-    z.object({ id: z.uuid(), name: z.string(), harnesses: z.array(z.enum(['codex', 'claude_code'])) }),
-  ),
 })
 export type Models = z.infer<typeof modelMenu>
 export const envelope = z.object({ version: z.literal(1), ok: z.literal(true), result: z.unknown() })

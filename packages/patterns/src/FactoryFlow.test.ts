@@ -41,6 +41,9 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-query')>()
   return {
     ...actual,
+    useQueryClient: () => ({}),
+    useMutation: () => ({ mutate: vi.fn(), isPending: false }),
+    useMutationState: () => [],
     useQuery: (opts: {
       queryKey: readonly unknown[]
       queryFn?: (ctx: { signal: AbortSignal }) => Promise<unknown>
@@ -54,6 +57,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 })
 
 import { ThreadHeader, useFactoryActivity, useThreadFactory } from './FactoryFlow'
+import FactoryHandoff, { SpecificationPreview } from './FactoryHandoffCards'
 import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
 import {
   factoryCompletionLabel,
@@ -77,7 +81,6 @@ import {
   resolveInboxPrimaryAction,
   resolveStageState,
   workerDisplayName,
-  workerTraceLabel,
   workerStatusLabel,
 } from './FactoryProjection'
 import { InboxKindGlyph } from './InboxDetailViews'
@@ -228,11 +231,20 @@ describe('Factory conversation turns', () => {
 
 describe('projectWarpFactory (live backend serverFlow authority)', () => {
   it('projects real spec stage with spec_review handoff without fabricating later stages', () => {
+    const specification = {
+      runId: crypto.randomUUID(),
+      digest: 'a'.repeat(64),
+      title: '快速搜索',
+      summary: '记录第一版范围。',
+      sections: [{ heading: '文档', items: ['更新 NOTES.md。', '补充键盘操作。'] }],
+      criteria: [{ heading: '检索', items: ['按回车打开首项。'] }],
+    }
     const serverFlow = makeServerFlow({
       stage: 'spec',
       stages: ['triage', 'spec'],
       workStatus: 'needs_you',
       needsYou: { kind: 'spec_review', since: '2026-12-25T07:00:00Z' },
+      specification,
     })
     const flow = projectWarpFactory(serverFlow)
     expect(flow.source).toBe('server')
@@ -249,7 +261,35 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
       taskId: serverFlow.id,
       issueId: serverFlow.issueId,
       revision: serverFlow.revision,
+      specification,
     })
+    expect(collectText(SpecificationPreview({ plan: specification }))).toBe(
+      '快速搜索记录第一版范围。文档更新 NOTES.md。补充键盘操作。验收条件检索按回车打开首项。',
+    )
+  })
+
+  it('only offers revision for a complete but oversized plan', async () => {
+    const handoff = {
+      taskId: crypto.randomUUID(),
+      issueId: crypto.randomUUID(),
+      revision: 3,
+      kind: 'spec_review' as const,
+      specification: {
+        runId: crypto.randomUUID(),
+        digest: null,
+        title: null,
+        summary: 'Full details',
+        sections: [],
+        criteria: [{ heading: 'Checks', items: ['Last item'] }],
+      },
+    }
+    const render = () =>
+      collectText(FactoryHandoff({ scope: 'workspace', handoff, busy: false, onMutated: vi.fn() }))
+    expect(render()).toBe('Full details验收条件ChecksLast item方案过大，无法批准。请缩小范围。要求修改')
+    await i18n.changeLanguage('en')
+    expect(render()).toBe(
+      'Full detailsAcceptance criteriaChecksLast itemThis plan is too large to approve. Narrow its scope.Request changes',
+    )
   })
 
   it('projects real review stage with working state and review verdict', () => {
@@ -298,6 +338,7 @@ describe('projectWarpFactory (live backend serverFlow authority)', () => {
     expect(merged.stage).toBe('completed')
     expect(merged.completion).toBe('merged')
     expect(merged.pullUrl).toBeUndefined()
+    expect(merged.mergedUrl).toBe(mergedFlow.pullRequest?.url)
     expect(factoryCompletionLabel('merged')).toBe('已合并')
 
     const acceptedFlow = makeServerFlow({
@@ -532,6 +573,8 @@ describe('ThreadHeader rendering & useThreadFactory', () => {
     expect(prLink?.props?.['data-variant']).toBe('outline')
     expect(collectText(prLink)).toBe('Review PR')
     expect(elements.filter((el) => el.props?.['data-slot'] === 'inline-toggle')).toHaveLength(1)
+    const inline = ThreadHeader({ flow: projectWarpFactory(handoffFlow), reviewing: true, trailing: marker })
+    expect(collectText(inline)).not.toContain('Review PR')
 
     const noPrTree = ThreadHeader({
       contextName: 'Acme Engineering',
@@ -678,6 +721,132 @@ describe('ThreadHeader rendering & useThreadFactory', () => {
 })
 
 describe('projectWorkerRuns & WorkerRunTimeline', () => {
+  it('shows only confirmed delivery receipts, even when there is no worker activity', () => {
+    const url = 'https://github.com/owner/repo/pull/42'
+    const render = (input: Partial<FactoryFlowData>) => {
+      const flow = projectWarpFactory(makeServerFlow({ stage: 'completed', workStatus: 'done', ...input }))
+      return WorkerRunTimeline({ scope: 'scope', runs: [], onSelectStep: vi.fn(), flow })
+    }
+    const pullRequest = { url, state: 'merged' }
+    expect(render({ completion: 'answered' })).toBeNull()
+    expect(render({ pullRequest })).toBeNull()
+    expect(render({ stage: 'handoff', pullRequest, completion: 'merged' })).toBeNull()
+    expect(render({ stage: 'cancelled', completion: 'accepted' })).toBeNull()
+    expect(collectText(render({ completion: 'accepted' }))).toBe('已验收')
+    expect(collectText(render({ completion: 'delivered' }))).toBe('已交付')
+    expect(collectText(render({ completion: 'merged', pullRequest }))).toBe('已合并PR #42')
+    expect(
+      collectText(
+        render({ completion: 'merged', pullRequest: { ...pullRequest, url: 'https://example.com/pull/42' } }),
+      ),
+    ).toBe('已合并')
+    for (const mergeIssue of ['different_head', 'unverified_head'] as const)
+      expect(render({ completion: 'merged', pullRequest: { ...pullRequest, mergeIssue } })).toBeNull()
+  })
+
+  it('keeps failed handoffs and separate worker summaries while grouping approvals and report versions', () => {
+    const url = 'https://github.com/owner/repo/pull/12'
+    const report = {
+      artifactId: 'report',
+      version: 2,
+      runId: 'run',
+      candidateId: 'candidate',
+      counts: {},
+      media: [],
+    }
+    const base = {
+      stage: 'handoff' as const,
+      role: null,
+      runId: null,
+      title: null,
+      agentName: null,
+      harnessId: null,
+      harness: null,
+      model: null,
+      startedAt: null,
+      endedAt: null,
+      durationMs: null,
+      artifacts: [],
+      status: 'passed',
+      tone: 'success' as const,
+    }
+    const step = {
+      ...base,
+      id: 'worker',
+      position: 1,
+      stage: 'implement' as const,
+      role: 'implement' as const,
+      title: 'Updated notes',
+      runId: report.runId,
+      artifacts: [
+        { id: 'v2', kind: 'acceptance' as const, artifactId: 'report', title: 'Test results', version: 2 },
+        { id: 'v1', kind: 'document' as const, artifactId: 'report', title: 'Test results', version: 1 },
+        { id: 'pr', kind: 'pull_request' as const, title: 'Updated notes', url },
+      ],
+    }
+    const runs = [
+      step,
+      { ...base, id: 'rejected', position: 2, status: 'failed', tone: 'destructive' as const },
+      {
+        ...base,
+        id: 'fix',
+        position: 3,
+        stage: 'implement' as const,
+        role: 'fix' as const,
+        runId: 'fix',
+        title: 'Revised settings',
+      },
+      { ...base, id: 'approval', position: 4 },
+      { ...base, id: 'publish', position: 5 },
+    ]
+    const render = (input: Partial<FactoryFlowData>) =>
+      collectText(
+        WorkerRunTimeline({
+          scope: 'scope',
+          runs,
+          onSelectStep: vi.fn(),
+          flow: projectWarpFactory(makeServerFlow(input)),
+          messages: [
+            { from: 'coordinator', text: 'Updated notes' },
+            { from: 'person', text: 'Revised settings' },
+          ],
+        }),
+      )
+    const merged = render({
+      stage: 'completed',
+      workStatus: 'done',
+      completion: 'merged',
+      pullRequest: { url, state: 'merged' },
+      acceptance: report,
+    })
+    expect(merged).toContain('修复员Revised settings')
+    expect(merged).toContain('交给你失败')
+    expect(merged).not.toMatch(/交给你已通过|Updated notes|v1/)
+    expect(merged).toContain('Test resultsv2')
+    expect(merged.match(/已合并/g)).toHaveLength(1)
+    expect(step.artifacts).toHaveLength(3)
+    const pending = render({ stage: 'handoff', pullRequest: { url, state: 'open' } })
+    expect(pending).toContain('Test resultsv2')
+    expect(pending).not.toMatch(/已合并|Updated notes|v1/)
+    expect(render({ acceptance: { ...report, version: 3 } })).not.toContain('Test results')
+  })
+
+  it('uses the Blueprint role before the configured name, including repairs of an implementation', async () => {
+    const names = () =>
+      (['plan', 'implement', 'review', 'fix'] as const).map((role) =>
+        workerDisplayName({
+          role,
+          stage: role === 'plan' ? 'spec' : role === 'review' ? 'review' : 'implement',
+          agentName: 'Default Agent',
+        }),
+      )
+    expect(names()).toEqual(['规划员', '实现员', '审阅员', '修复员'])
+    await i18n.changeLanguage('en')
+    expect(names()).toEqual(['Planner', 'Implementer', 'Reviewer', 'Fixer'])
+    expect(workerDisplayName({ role: null, stage: 'triage', agentName: 'Coordinator' })).toBe('Coordinator')
+    expect(workerDisplayName({ role: null, stage: 'handoff', agentName: null })).toBe('Handoff')
+  })
+
   it('merges attempts, agents, and artifacts in position order with formatted harnesses, durations, and strict URL validation', async () => {
     const activity: import('@mikka/client').FactoryActivityData = {
       version: 1,
@@ -704,7 +873,7 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
             position: 2,
             stage: 'implement',
             role: 'implement',
-            title: null,
+            title: 'The person approved the completed specification',
             revisionOf: null,
             status: 'running',
             artifactIds: ['doc-1'],
@@ -749,7 +918,7 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
           startedAt: '2026-12-28T10:00:00Z',
           endedAt: '2026-12-28T10:00:45Z',
           agentId: 'ag-1',
-          name: 'Architect',
+          name: 'Design team',
           harness: 'claude_code',
           model: 'claude-sonnet-4-6',
           machine: null,
@@ -769,7 +938,7 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
           startedAt: '2026-12-28T10:04:00Z',
           endedAt: null,
           agentId: 'ag-2',
-          name: 'Coder',
+          name: 'Default Agent',
           harness: 'codex',
           model: 'gpt-5.3-codex',
           machine: null,
@@ -839,7 +1008,7 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
       id: 'att-1',
       position: 1,
       title: 'Draft implementation plan',
-      agentName: 'Architect',
+      agentName: 'Design team',
       harnessId: 'claude_code',
       harness: 'Claude Code',
       model: 'claude-sonnet-4-6',
@@ -853,8 +1022,8 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
     expect(runs[1]).toMatchObject({
       id: 'att-2',
       position: 2,
-      title: '实现',
-      agentName: 'Coder',
+      title: null,
+      agentName: 'Default Agent',
       harnessId: 'codex',
       harness: 'Codex',
       model: 'gpt-5.3-codex',
@@ -875,25 +1044,42 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
     expect(formatWorkerDuration(90_000)).toBe('1m 30s')
     expect(formatWorkerDuration(3_720_000)).toBe('1h 2m')
 
-    expect(WorkerRunTimeline({ scope: 'scope', runs: [] })).toBeNull()
+    const onSelectStep = vi.fn()
+    expect(WorkerRunTimeline({ scope: 'scope', runs: [], onSelectStep })).toBeNull()
 
     await i18n.changeLanguage('en')
     const enRuns = projectWorkerRuns(activity)
-    expect(enRuns[1].title).toBe('Implement')
-    const tree = WorkerRunTimeline({ scope: 'scope', runs: enRuns }) as ElementNode
-    const textParts: string[] = []
-    walkTree(tree, (el) => {
-      if (el.props?.trigger) textParts.push(collectText(el.props.trigger))
-    })
-    const allText = textParts.join(' ') + ' ' + collectText(tree)
-    expect(allText).toContain('Launched 1 worker')
-    expect(allText).not.toContain('Worker runs')
-    expect(allText).toContain('Worked for 45s')
-    expect(allText).toContain('1m 30s elapsed')
+    const tree = WorkerRunTimeline({ scope: 'scope', runs: enRuns, onSelectStep })
+    const allText = collectText(tree)
+    expect(allText).not.toMatch(/Launched|Worker runs|Worked for|elapsed|1m 30s/)
     expect(allText).toContain('Completed in 45s')
-    expect(allText).toContain('Architect')
+    expect(allText.match(/45s/g)).toHaveLength(1)
+    expect(allText).toContain('Planner')
+    expect(allText).toContain('Implementer')
+    expect(allText).toContain('In progress')
+    expect(allText).not.toMatch(/Design team|Default Agent|approved the completed specification/)
+    expect(allText).not.toContain('Draft implementation plan')
+    expect(projectWorkerStepDetail(activity, 'att-1')).toMatchObject({
+      workerTitle: 'Planner',
+      agentName: 'Design team',
+      title: 'Draft implementation plan',
+    })
+    expect(projectWorkerStepDetail(activity, 'att-2')?.title).toBeNull()
+    const marks: ElementNode[] = []
+    const triggers: ElementNode[] = []
+    walkTree(tree, (el) => {
+      if (el.props?.['data-slot'] === 'worker-mark') marks.push(el)
+      if (el.props?.trigger) triggers.push(el)
+    })
+    expect(marks.map((el) => [el.props?.['data-icon'], el.props?.['data-motion']])).toEqual([
+      ['lines', undefined],
+      ['chevrons', 'working'],
+    ])
+    expect(triggers).toHaveLength(0)
     expect(allText).toContain('Claude Code · claude-sonnet-4-6')
-    expect(allText).toContain('Architecture Plan')
+    expect(allText).toContain('Codex · gpt-5.3-codex')
+    expect(allText).toMatch(/Architecture Plan\s*v1/)
+    expect(allText).not.toMatch(/Spoofed PR link|Credentialed screenshot/)
     expect(allText).toContain('PR #42')
     const unstarted = projectWorkerRuns({
       ...activity,
@@ -913,7 +1099,7 @@ describe('projectWorkerRuns & WorkerRunTimeline', () => {
       },
     })
     expect(unstarted[0].durationMs).toBeNull()
-    const waitingText = collectText(WorkerRunTimeline({ scope: 'scope', runs: unstarted }))
+    const waitingText = collectText(WorkerRunTimeline({ scope: 'scope', runs: unstarted, onSelectStep }))
     expect(waitingText).toContain('Pending')
     expect(waitingText).not.toMatch(/Launched|Working…|elapsed/)
     const queued = projectWorkerRuns({
@@ -1041,7 +1227,7 @@ describe('Inbox attention classification helpers', () => {
       stage: 'implement' as const,
       role: 'implement' as const,
       title: 'Add saved carts',
-      agentName: null,
+      agentName: 'Default Agent',
       harnessId: 'claude_code',
       harness: 'Claude Code',
       model: 'claude-opus-4-5',
@@ -1053,7 +1239,6 @@ describe('Inbox attention classification helpers', () => {
       artifacts: [],
     }
     expect(workerDisplayName(step)).toBe('Implementer')
-    expect(workerTraceLabel(step)).toBe('2m 15s elapsed')
     const tree = ThreadStatusStrip({
       stage: 'implement',
       stopping: false,
@@ -1062,6 +1247,7 @@ describe('Inbox attention classification helpers', () => {
     }) as ElementNode
     expect(collectText(tree)).toContain('Implement in progress · 2m 15s elapsed')
     expect(collectText(tree)).toContain('Implementer')
+    expect(collectText(tree)).not.toContain('Default Agent')
     const buttons: ElementNode[] = []
     walkTree(tree, (el) => {
       if (typeof el.type === 'function' && (el.type as { name?: string }).name === 'Button') buttons.push(el)
@@ -1394,6 +1580,16 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
         },
         {
           at: '2026-12-28T10:04:00Z',
+          copied: true,
+          chunk: { type: 'tool-input-start', toolCallId: run2 + ':copied', toolName: 'previous_worker' },
+        },
+        {
+          at: '2026-12-28T10:04:00Z',
+          copied: true,
+          chunk: { type: 'text-delta', id: run2 + ':old', delta: 'Previous reply'.repeat(60) },
+        },
+        {
+          at: '2026-12-28T10:04:00Z',
           chunk: { type: 'tool-input-start', toolCallId: run2 + ':a', toolName: 'run_tests' },
         },
         {
@@ -1437,12 +1633,14 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
       model: 'claude-opus-4-5',
       machineName: 'Mikka Cloud · Node 24',
       stageLabel: 'Review',
-      roleLabel: 'Review',
+      workerTitle: 'Reviewer',
       durationMs: 135_000,
       reviewVerdict: 'changes_requested',
       failureReason: 'Typecheck exited with 1 error',
       toolNames: ['run_tests', 'run_tests'],
     })
+    const denied = { ...detail, thread: { ...detail.thread, error: 'usage_budget_exhausted · ref req_id' } }
+    expect(projectWorkerStepDetail(activity, 'att-2', denied)?.failureReason).toContain('budget')
     expect(step2.summaryText).toBe('Review summary')
     const unbound = structuredClone(activity)
     unbound.timeline.attempts[1].candidateId = null
@@ -1547,6 +1745,9 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
     }
     scan(tree)
     expect(foundIcons).toMatchObject([{ 'data-icon': 'check', 'data-motion': 'working' }])
+    foundIcons.length = 0
+    scan(ThreadStatusStrip({ stage: 'review', stopping: false, activeStep: null, onSelectStep: vi.fn() }))
+    expect(foundIcons).toMatchObject([{ 'data-icon': 'check', 'data-motion': undefined }])
     for (const mode of ['stopping', 'queued'] as const) {
       const paused = ThreadStatusStrip({
         stage: 'review',
@@ -1677,7 +1878,7 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
     expect(detailStep.tone).toBe('success')
     expect(detailStep.events[0]).toMatchObject({ title: 'Implement · Completed', tone: 'success' })
 
-    const timelineTree = WorkerRunTimeline({ scope: 'scope', runs }) as ElementNode
+    const timelineTree = WorkerRunTimeline({ scope: 'scope', runs, onSelectStep: vi.fn() }) as ElementNode
     const timelineIcons: unknown[] = []
     const collectIcons = (node: unknown) => {
       if (!node || typeof node !== 'object') return
@@ -1689,7 +1890,7 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
       if (el.type === CircleCheck || el.type === CircleAlert) timelineIcons.push(el.type)
       if (typeof el.type === 'function') {
         const name = (el.type as { name?: string }).name
-        if (name === 'WorkerStepTimelineItem' || name === 'StageSummaryLine' || name === 'WorkerStepFooter') {
+        if (name === 'WorkerStepTimelineItem' || name === 'WorkerStepFooter') {
           collectIcons((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
           return
         }
@@ -1701,6 +1902,7 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
     expect(timelineIcons).not.toContain(CircleAlert)
     const timelineText = collectText(timelineTree)
     expect(timelineText).toContain('Completed in 1m 30s')
+    expect(timelineText).toContain('Attach listener before connect()')
     expect(timelineText).not.toContain('succeeded')
 
     queryOverride.current = (queryKey) => ({
@@ -1734,6 +1936,9 @@ describe('3-pane Inbox helpers & ThreadStatusStrip role icon', () => {
       },
     }) as ElementNode
     queryOverride.current = null
+    expect(collectText(paneTree)).toContain('Started ')
+    expect(collectText(paneTree)).toContain('Stage events')
+    expect(collectText(paneTree)).not.toContain('1m 30s')
     const paneIcons: unknown[] = []
     let footerText = ''
     const walkPane = (node: unknown) => {

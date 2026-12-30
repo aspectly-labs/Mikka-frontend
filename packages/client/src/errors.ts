@@ -1,9 +1,22 @@
 import { i18n } from '@mikka/i18n'
 import * as z from 'zod/mini'
-import { ApiError, isUpgradeRequired } from './error'
+import { ApiError, billingRefusalKey, isUpgradeRequired } from './error'
 import { WORKSPACE_ERROR_MESSAGES } from './workspace-api'
 
+const workerMessages = {
+  workerSetupRequired: 'Set up the required worker before starting this task.',
+  executionReviewDeviceMismatch:
+    'A local reviewer can only check changes made on its own device. Check the implementer and reviewer settings.',
+} as const
+
+export function workerSetupMessage(code?: string | null) {
+  return code === 'executionReviewDeviceMismatch' || code === 'workerSetupRequired'
+    ? workerMessages[code]
+    : undefined
+}
+
 const ERROR_MESSAGES = {
+  ...workerMessages,
   dangerous_passthrough: 'This command cannot be sent to the agent. Remove it and try again.',
   terminal_only: 'This command only runs in the terminal.',
   host_owned: 'This command is handled by the app. Send a regular message instead.',
@@ -56,6 +69,8 @@ const ERROR_MESSAGES = {
   factoryAcceptanceUnavailable: 'Acceptance confirmation is unavailable in this environment.',
   factoryStopped: 'This task has stopped.',
   factoryReplayMismatch: 'Request does not match the recorded action. Refresh and try again.',
+  factoryRecoveryExecutorUnavailable:
+    'The original Worker is unavailable. Check its device and account, then try again.',
   factoryRecoveryBudgetExceeded: 'Automatic recovery limit reached. Manual intervention required.',
   githubMergeAuthorizationRequired: 'Connect your GitHub account before merging.',
   githubMergeForbidden: 'You do not have GitHub merge permission for this repository.',
@@ -74,6 +89,10 @@ export function isContractMismatch(error: unknown) {
 export function describeError(error: unknown) {
   if (isUpgradeRequired(error)) return i18n.t('Refresh the page to update Mikka.')
   if (error instanceof ApiError) {
+    const key = billingRefusalKey(error.sourceCode) ?? billingRefusalKey(error.code)
+    if (key) return i18n.t(key, { ns: 'threads' })
+    if (error.code === 'workspace_snapshot_outdated' || error.code === 'reviewNotSent')
+      return i18n.t('Review not sent. Check the current changes before retrying.', { ns: 'inspector' })
     if (error.code === 'keyboardShortcutConflict')
       return i18n.t('This shortcut is already in use. Choose another key combination.', { ns: 'personal' })
     if (error.code === 'invitationNotFound')

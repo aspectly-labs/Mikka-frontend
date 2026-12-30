@@ -6,7 +6,8 @@ type Bound = FactoryBinding & { candidateId: string }
 type Pull = NonNullable<ReturnType<typeof resolveMergeTarget>>['target']
 
 export type ReviewRequest =
-  | { operation: 'approve_spec' }
+  | { operation: 'approve_spec'; specificationDigest: string }
+  | { operation: 'revise_spec'; specificationDigest: string | null; runId: string; feedback: string }
   | { operation: 'accept'; binding: Bound }
   | { operation: 'merge' | 'check_merge'; binding: Bound; target: Pull }
   | { operation: 'reject'; binding: Bound; note: string }
@@ -22,9 +23,12 @@ export async function submitReview(
 ): Promise<ReviewReceipt> {
   const advanced = (binding: FactoryBinding) =>
     binding.taskId === taskId && binding.issueId === issueId && binding.revision > revision
-  if (request.operation === 'approve_spec') {
-    const result = await api.factoryApproveSpec(taskId, { binding: { taskId, revision }, eventId })
-    return result.stage === 'implement' && advanced(result.binding) ? 'approved' : undefined
+  if (request.operation === 'approve_spec' || request.operation === 'revise_spec') {
+    const { operation, ...plan } = request
+    const result = await api.factorySubmitPlan(taskId, { binding: { taskId, revision }, eventId, ...plan })
+    if (!advanced(result.binding)) return
+    if (operation === 'revise_spec') return result.stage === 'spec' ? 'changes' : undefined
+    return result.stage === 'implement' ? 'approved' : undefined
   }
   const { binding } = request
   const candidate = (next: FactoryBinding) => advanced(next) && next.candidateId === binding.candidateId

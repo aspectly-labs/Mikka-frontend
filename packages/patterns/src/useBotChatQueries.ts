@@ -1,3 +1,4 @@
+import { chatQuery } from './conversationQueries'
 import { useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query'
 import { api, ApiError, type Chat } from '@mikka/client'
 
@@ -10,10 +11,10 @@ function earlierMetadata<T>(held: Record<string, T>, current: Record<string, T>,
 
 export function useBotChatQueries(scope: string, botId: string) {
   const client = useQueryClient()
-  const queryKey = [scope, 'chat', botId]
+  const query = chatQuery(scope, botId)
+  const { queryKey } = query
   const history = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => api.history(botId, signal, client.getQueryData<Chat>(queryKey)),
+    ...query,
     refetchInterval: (query) => (query.state.data?.deviceTurn ? 1200 : false),
   })
   const denied = history.error instanceof ApiError && [401, 403].includes(history.error.status)

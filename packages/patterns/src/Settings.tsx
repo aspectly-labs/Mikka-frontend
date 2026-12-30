@@ -311,6 +311,7 @@ function renderSettingsSection(
           factory={props.factory}
           initialWorker={props.initialWorker}
           openWorker={(id) => props.selectSection('workers', id)}
+          openSettings={setSection}
         />
       )
     case 'skills-mcp':

@@ -3140,6 +3140,12 @@
   }
 }
 
+.react-flow .react-flow__handle[data-handleid='loop-in'] {
+  top: 20%;
+}
+.react-flow .react-flow__handle[data-handleid='loop-out'] {
+  top: 80%;
+}
 .react-flow .react-flow__handle[data-handleid='entry-out'] {
   top: 44px;
   bottom: auto;

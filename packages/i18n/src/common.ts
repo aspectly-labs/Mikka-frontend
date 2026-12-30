@@ -29,6 +29,9 @@ export const common = {
   'Thread unavailable': '线程不可用',
   'Thread ID mismatch. Reopen it from the thread list.': '线程编号不匹配，请从线程列表重新打开',
   'Device unavailable. Choose another device.': '设备不可用，请重新选择',
+  'Set up the required worker before starting this task.': '请先配置这项任务需要的 Worker。',
+  'A local reviewer can only check changes made on its own device. Check the implementer and reviewer settings.':
+    '本地审查员只能检查本机生成的改动。请核对实现者和审查员的设备设置。',
   'The selected agent is not installed on this device.': '设备缺少所选 Agent',
   'Selected model is unavailable.': '所选模型不可用',
   'Execution account unavailable. Reconnect or select an account.': '执行账号不可用。请重新连接或选择账号。',
@@ -75,6 +78,8 @@ export const common = {
   'This task has stopped.': '该任务已停止，无法继续操作',
   'Request does not match the recorded action. Refresh and try again.':
     '操作请求与已记录内容不一致，请刷新后重试',
+  'The original Worker is unavailable. Check its device and account, then try again.':
+    '原 Worker 暂时不可用。请检查其设备和账号后重试。',
   'Automatic recovery limit reached. Manual intervention required.': '自动修复次数已达上限，请人工处理',
   'Connect your GitHub account before merging.': '请先连接 GitHub 账号后再合并',
   'You do not have GitHub merge permission for this repository.': '没有该仓库的 GitHub 合并权限',

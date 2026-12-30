@@ -6,6 +6,7 @@ const turns = z
       id: z.uuid(),
       message: z.string(),
       response: z.nullable(z.string()),
+      childThreadId: z.optional(z.uuid()),
       outcome: z.nullable(z.enum(['answer', 'question', 'execution', 'failed', 'cancelled'])),
       at: z.string(),
       finishedAt: z.nullable(z.string()),
@@ -23,12 +24,6 @@ export const foreman = z
   .object({
     turnId: turnCursor,
     target: z.enum(['foreman', 'worker']),
-    machine: z.nullish(
-      z.discriminatedUnion('kind', [
-        z.object({ kind: z.literal('cloud') }),
-        z.object({ kind: z.literal('device'), deviceId: z.uuid() }),
-      ]),
-    ),
     model: z.nullable(z.string()),
     effort: z.nullish(z.string()),
     choice: z.nullish(

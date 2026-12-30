@@ -4,17 +4,20 @@ import { useQuery } from '@tanstack/react-query'
 import { api, type Detail } from '@mikka/client'
 import { SectionTabs } from '@mikka/ui'
 import { changedFilesToDiffFiles } from './diffParsing'
+import { useThreadFactory } from './FactoryFlow'
 import { InspectorDiffTab } from './InspectorDiffTab'
 import { InspectorFilesTab, ThreadGitStatusSection, type ArtifactListRow } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
 import { SandboxInspector } from './SandboxInspector'
 import type { WorkAreaFileEntry, WorkAreaTab } from './workAreaModel'
 
+const AgentReview = lazy(() => import('./AgentReview'))
 const WorkAreaPreview = lazy(() => import('./WorkAreaFilePreview'))
 
 type InspectorTabId = 'overview' | 'diff' | 'files' | 'setup'
 
 export type ThreadInspectorTabsProps = {
+  workspaceId: string
   scope: string
   threadId: string
   history: Detail
@@ -27,6 +30,7 @@ export type ThreadInspectorTabsProps = {
 }
 
 function useThreadInspectorData(
+  workspaceId: string,
   scope: string,
   threadId: string,
   history: Detail,
@@ -35,6 +39,12 @@ function useThreadInspectorData(
 ) {
   const owned = Boolean(history.thread.ownedByCurrentUser)
   const latestRunId = history.thread.latestRunId
+  const { status, stopping } = history.thread
+  const { issueId, serverFlow } = useThreadFactory(scope, history.thread, 'inspector')
+  const target =
+    owned && latestRunId && issueId && status === 'running' && !stopping && serverFlow?.stage === 'implement'
+      ? { workspaceId, issueId, runId: latestRunId }
+      : null
   const filesQuery = useQuery({
     queryKey: [scope, 'threadFiles', latestRunId],
     queryFn: ({ signal }) => api.threadFiles(latestRunId!, signal),
@@ -47,7 +57,7 @@ function useThreadInspectorData(
     enabled:
       owned &&
       !!latestRunId &&
-      ((!activeWorkAreaTab && inspectorTab === 'diff') || activeWorkAreaTab?.kind === 'file'),
+      ((!activeWorkAreaTab && !target && inspectorTab === 'diff') || activeWorkAreaTab?.kind === 'file'),
     retry: false,
   })
   const { i18n } = useTranslation()
@@ -59,7 +69,7 @@ function useThreadInspectorData(
     [owned, changesQuery.error, changesQuery.data, i18n.language],
   )
   const diffBadge = checkpointDiffs.length || undefined
-  return { owned, latestRunId, filesQuery, changesQuery, checkpointDiffs, diffBadge }
+  return { target, owned, latestRunId, filesQuery, changesQuery, checkpointDiffs, diffBadge }
 }
 
 function useInspectorTabItems({
@@ -84,7 +94,7 @@ function useInspectorTabItems({
   onOpenFile: (file: WorkAreaFileEntry) => void
 }) {
   const { t } = useTranslation('shell')
-  const { owned, latestRunId, filesQuery, changesQuery, checkpointDiffs, diffBadge } = data
+  const { target, owned, latestRunId, filesQuery, changesQuery, checkpointDiffs, diffBadge } = data
   const overview = {
     value: 'overview',
     label: t('Overview'),
@@ -105,7 +115,11 @@ function useInspectorTabItems({
       value: 'diff',
       label: t('Changes'),
       badge: diffBadge,
-      content: (
+      content: target ? (
+        <Suspense fallback={<p role="status">{t('Loading…', { ns: 'inspector' })}</p>}>
+          <AgentReview key={scope + ':' + latestRunId} scope={scope} target={target} threadId={threadId} />
+        </Suspense>
+      ) : (
         <InspectorDiffTab
           owned={owned}
           changesData={changesQuery.data}
@@ -159,7 +173,8 @@ function useInspectorTabItems({
   ]
 }
 
-export function ThreadInspectorTabs({
+export default function ThreadInspectorTabs({
+  workspaceId,
   scope,
   threadId,
   history,
@@ -177,7 +192,7 @@ export function ThreadInspectorTabs({
     setPrevThreadId(threadId)
     setInspectorTab('overview')
   }
-  const data = useThreadInspectorData(scope, threadId, history, inspectorTab, activeWorkAreaTab)
+  const data = useThreadInspectorData(workspaceId, scope, threadId, history, inspectorTab, activeWorkAreaTab)
 
   const items = useInspectorTabItems({
     scope,

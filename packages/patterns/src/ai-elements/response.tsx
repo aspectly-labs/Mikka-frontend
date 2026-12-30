@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cjk } from '@streamdown/cjk'
 import { Streamdown, defaultComponents, defaultRehypePlugins, type Components } from 'streamdown/core'
+import { Input } from '@mikka/ui'
 import type { Chat } from '@mikka/client'
 import { CodeBlock } from './code-block'
 import { markdownLinks } from './links'
@@ -11,6 +12,11 @@ const safe = Object.values(defaultRehypePlugins)
 
 const components: Components = {
   ...markdownLinks,
+  // GFM emits a disabled checkbox adjacent to the item text without a label.
+  input: function TaskMarker({ checked }) {
+    const { t } = useTranslation('threads')
+    return <Input type="checkbox" disabled checked={checked} aria-label={t('Task complete')} />
+  },
   code: (props) => {
     if (!('data-block' in props)) return <defaultComponents.code>{props.children}</defaultComponents.code>
     const language = props.className?.match(/(?:^|\s)language-(\S+)/)?.[1] ?? ''

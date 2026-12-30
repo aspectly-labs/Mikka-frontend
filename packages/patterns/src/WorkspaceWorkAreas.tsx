@@ -67,6 +67,7 @@ export function useWorkspaceWorkAreas(
   scope: string,
   bots: { data?: Bot[]; error: unknown },
   tabs: string[],
+  inactive: string[],
   active: string,
   homeBotView: string | undefined,
   replace: (remaining: string[], next: string) => Promise<void>,
@@ -93,9 +94,11 @@ export function useWorkspaceWorkAreas(
     })
   }, [])
 
+  // A Factory switch hides tabs without closing their edited documents.
+  const retained = [...tabs, ...inactive]
   const open = [...areas].filter(
     ([id]) =>
-      tabs.includes(canonicalView(id, homeBotView)) &&
+      retained.includes(canonicalView(id, homeBotView)) &&
       (id.startsWith('thread:') ||
         (!isWorkAreaAccessDenied(bots.error) && bots.data?.some((bot) => 'bot:' + bot.id === id))),
   )
@@ -113,6 +116,7 @@ export function useWorkspaceWorkAreas(
 
   const closing = (remaining: string[]) =>
     edits.flatMap(({ owner, documents }) =>
+      !tabs.includes(canonicalView(owner, homeBotView)) ||
       remaining.includes(canonicalView(owner, homeBotView))
         ? []
         : documents.map((tab) => ({ ...tab, id: JSON.stringify([owner, tab.id]) })),

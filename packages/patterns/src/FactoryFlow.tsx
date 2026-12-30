@@ -148,12 +148,14 @@ export function ThreadHeader({
   threadName,
   executor,
   flow,
+  reviewing,
   trailing,
 }: {
   contextName?: string | null
   threadName?: string | null
   executor?: ProviderBrand
   flow: FactoryProjection
+  reviewing?: boolean
   trailing?: ReactNode
 }) {
   const { t } = useTranslation(['factory', 'shell'])
@@ -199,7 +201,7 @@ export function ThreadHeader({
         </span>
       </nav>
       <div className="flex shrink-0 items-center gap-1.5">
-        {flow.pullUrl && (
+        {flow.pullUrl && !reviewing && (
           <a
             href={flow.pullUrl}
             target="_blank"

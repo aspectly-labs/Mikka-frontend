@@ -256,7 +256,6 @@ const CHECKPOINT_READY_CHANGES = {
 }
 
 const PRESERVED_SCHEDULE_FIELDS = {
-  singleThreadId: THREAD_ID,
   events: [
     {
       source: 'github',
@@ -271,7 +270,7 @@ const PRESERVED_SCHEDULE_FIELDS = {
   runs: { pin: true },
   maxConcurrent: 2,
   maxRunsPerDay: 5,
-  eachRun: 'existing_thread',
+  eachRun: 'new_task',
 } as const
 
 async function mockWave4Workspace(
@@ -382,9 +381,9 @@ async function mockWave4Workspace(
           botId: BOT.id,
           prompt: '运行全量前端验证并汇总结果',
           agent: 'codex',
-          destination: 'pull_request',
-          profileId: 'prof-1',
-          outcome: 'pr',
+          destination: { kind: 'cloud' },
+          profileId: 'default',
+          outcome: 'pull_request',
         },
         environmentId: ENV_1_ID,
         ...PRESERVED_SCHEDULE_FIELDS,
@@ -411,7 +410,6 @@ async function mockWave4Workspace(
           kind: 'dispatch_task',
           botId: BOT.id,
           prompt: '检查过期依赖并列出安全风险',
-          agent: 'claude_code',
         },
         eachRun: 'new_task',
         misfire: 'skip',
@@ -430,7 +428,14 @@ async function mockWave4Workspace(
         status: 'succeeded',
         attempts: 1,
         error: null,
-        result: { id: TASK_1_ID, title: '每日回归巡检报告', identifier: 'DEV-44' },
+        result: {
+          id: TASK_1_ID,
+          title: '每日回归巡检报告',
+          identifier: 'DEV-44',
+          status: 'todo',
+          requestedBy: USER_ID,
+          eventId: crypto.randomUUID(),
+        },
       },
       {
         id: OCC_2_ID,
@@ -971,6 +976,7 @@ async function mockWave4Workspace(
           result: {
             issue: {
               id: found.id,
+              botIds: [BOT.id],
               title: found.title,
               issuedIdentifier: found.issuedIdentifier,
               status: found.status,
@@ -1588,6 +1594,96 @@ test('Wave 4 Test 2: Tasks L2 search/filters + TaskDetail L3 drawer (Warp Factor
   errors.assertClean()
 })
 
+test('An automation creator can rename without changing the runner, timing, or instructions', async ({
+  page,
+}) => {
+  await mockWave4Workspace(page)
+  const definition = {
+    title: '巡检',
+    timezone: 'UTC',
+    timing: { kind: 'interval', start: '2024-01-01T00:00:00.000Z', minutes: 30 },
+    task: { kind: 'dispatch_task', botId: BOT.id, prompt: '汇总本周新增的问题' },
+    eachRun: 'same_task',
+    misfire: 'skip',
+    maxLatenessMinutes: 60,
+  }
+  const item = {
+    id: AUTO_2_ID,
+    version: 1,
+    owner_id: USER_ID,
+    owner_name: 'Alex',
+    run_as_user_id: crypto.randomUUID(),
+    run_as_name: 'Rui',
+    status: 'paused',
+    next_at: null,
+    definition,
+  }
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'automations.getAutomation' && args[0] === item.id)
+      return route.fulfill({ json: { version: 1, ok: true, result: { automation: item } } })
+    if (action === 'automations.updateAutomation') {
+      expect(args[0]).toEqual({
+        scheduleId: item.id,
+        version: 1,
+        definition: { ...definition, title: '每周巡检' },
+      })
+      item.version++
+      item.definition = args[0].definition
+      return route.fulfill({ json: { version: 1, ok: true, result: { schedule: item } } })
+    }
+    return route.fallback()
+  })
+  await page.goto('/?view=automations&automation=' + item.id)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('创建者 · Alex')
+  await expect(dialog).toContainText('执行人')
+  await expect(dialog).toContainText('Rui')
+  await expect(dialog.getByLabel('自动化工作内容')).not.toBeEditable()
+  await dialog.getByLabel('自动化标题').fill('每周巡检')
+  await dialog.getByRole('button', { name: '保存更改' }).click()
+  await expect(dialog.getByText('已保存更改')).toBeVisible()
+  await expect(dialog).toContainText('Rui')
+})
+
+test('An automation opens the recipient’s private Factory thread and returns to the same drawer', async ({
+  page,
+}) => {
+  await mockWave4Workspace(page)
+  const receipt = { threadId: THREAD_ID, requestedBy: USER_ID, title: '每周巡检结果', continued: true }
+  const row = {
+    id: OCC_1_ID,
+    due_at: ISO,
+    started_at: ISO,
+    finished_at: ISO,
+    status: 'succeeded',
+    attempts: 1,
+    error: null,
+  }
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'automations.automationHistory' || args[0] !== AUTO_2_ID) return route.fallback()
+    const occurrences = [
+      { ...row, result: receipt },
+      { ...row, id: OCC_2_ID, result: null },
+    ]
+    return route.fulfill({ json: { version: 1, ok: true, result: { occurrences } } })
+  })
+  const location = '/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_2_ID
+  await page.goto(location)
+  const rows = page.getByRole('dialog').locator('[data-slot="automation-history-item"]')
+  await expect(rows.first()).toContainText('已交给工厂')
+  await expect(rows.nth(1)).toContainText('调度完成')
+  await expect(rows.nth(1).getByRole('button')).toHaveCount(0)
+  const link = rows.first().getByRole('button', { name: receipt.title, exact: true })
+  await link.click()
+  await expect(page.locator('[data-slot="thread-screen"]')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp('thread%3A' + THREAD_ID))
+  await page.goBack()
+  await expect(page).toHaveURL(location)
+  await expect(link).toBeVisible()
+})
+
 test('Automation links read off-page details directly and never fall back to a revoked list row', async ({
   page,
 }) => {
@@ -1623,7 +1719,7 @@ test('Automation links read off-page details directly and never fall back to a r
   const historyReads = history.length
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  await expect(page).toHaveURL('/?view=automations')
+  await expect(page).toHaveURL('/?view=automations&factory=' + BOT.id)
   await expect(page.getByRole('button', { name: '加载更多', exact: true })).toBeVisible()
   revoked = false
   await page.goto('/?view=automations&automation=' + crypto.randomUUID())
@@ -1650,7 +1746,7 @@ test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automatio
   await expect(autoPage.locator('[data-slot="automations-toolbar"]')).toHaveCount(0)
   await expect(autoPage.getByRole('columnheader', { name: '自动化', exact: true })).toBeVisible()
   await expect(autoPage.getByRole('columnheader', { name: '触发方式', exact: true })).toBeVisible()
-  await expect(autoPage.getByRole('columnheader', { name: '最近线程', exact: true })).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '上次触发', exact: true })).toBeVisible()
   await expect(autoPage.getByRole('columnheader', { name: '启用', exact: true })).toBeVisible()
   await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(2)
   await expect(autoPage.locator('[data-slot="automation-row"]').first()).toContainText('每周依赖巡检')
@@ -1673,7 +1769,7 @@ test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automatio
 
   // Open L3 Automation Detail & History Drawer for 每日回归检查
   await autoPage.getByRole('button', { name: '每日回归检查', exact: true }).click()
-  await expect(page).toHaveURL('/?view=automations&automation=' + AUTO_1_ID)
+  await expect(page).toHaveURL('/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_1_ID)
   const dialog = page.getByRole('dialog')
   const detail = dialog.locator('[data-slot="automation-detail"]')
   await expect(detail).toBeVisible()
@@ -1687,6 +1783,9 @@ test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automatio
   const historyItems = historySection.locator('[data-slot="automation-history-item"]')
   await expect(historyItems).toHaveCount(2)
   await expect(historyItems.first()).toContainText('DEV-44 · 每日回归巡检报告')
+  await expect(historyItems.first()).toContainText('已派发')
+  await expect(historyItems.first().getByRole('button')).toHaveCount(0)
+  await expect(historyItems.nth(1)).toContainText('尝试 2 次')
   await expect(historyItems.nth(1)).toContainText('沙箱构建超时，请检查依赖缓存')
   await expect(historySection).not.toContainText(/\b(?:AM|PM)\b/)
 
@@ -1721,9 +1820,9 @@ test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automatio
       botId: BOT.id,
       prompt: multilinePrompt,
       agent: 'codex',
-      destination: 'pull_request',
-      profileId: 'prof-1',
-      outcome: 'pr',
+      destination: { kind: 'cloud' },
+      profileId: 'default',
+      outcome: 'pull_request',
     },
   })
   await assertAccessibleAndNoOverflow(page)
@@ -1787,7 +1886,7 @@ test('Automations L2 toolbar appears when >5 automations exist, filters by searc
       title: row.title,
       timezone: 'UTC',
       timing: { kind: 'manual' },
-      task: { kind: 'dispatch_task', botId: BOT.id, prompt: row.title, agent: 'codex' },
+      task: { kind: 'dispatch_task', botId: BOT.id, prompt: row.title },
     },
   }))
   await page.route('**/mikka/api/rpc', async (route) => {

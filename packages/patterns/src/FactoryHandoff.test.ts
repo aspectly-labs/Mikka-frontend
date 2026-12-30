@@ -290,6 +290,67 @@ it('checks Inbox grants and revision separately from Thread ownership', () => {
   expect(resolveFactoryHandoff(spec, { ...item, factoryRevision: 6 })).toBeNull()
 })
 
+it('offers only the current readable plan to an authorized Thread or Inbox decision', () => {
+  const runId = crypto.randomUUID()
+  const specification = {
+    runId,
+    digest: 'a'.repeat(64),
+    title: 'Keyboard search',
+    summary: null,
+    sections: [{ heading: 'Query', items: ['Search by title.'] }],
+    criteria: [{ heading: 'Selection', items: ['Enter opens the first result.'] }],
+  }
+  const spec: FactoryFlowData = {
+    ...review,
+    stage: 'spec',
+    stages: ['triage', 'spec'],
+    needsYou: { kind: 'spec_review', since: 'today', runId },
+    specification,
+  }
+  const item: InboxItem = {
+    ...row,
+    factoryStage: 'spec',
+    attentionKind: 'spec_review',
+    needsYouKind: 'spec_review',
+  }
+  const summary = { ...specification, title: null, summary: 'Filter results by title.', sections: [] }
+  const oversized = { ...specification, digest: null }
+  for (const source of [thread, item]) {
+    expect(resolveFactoryHandoff(spec, source)).toMatchObject({ kind: 'spec_review', specification })
+    expect(resolveFactoryHandoff({ ...spec, specification: oversized }, source)).toMatchObject({
+      specification: oversized,
+    })
+    expect(resolveFactoryHandoff({ ...spec, specification: summary }, source)).toMatchObject({
+      specification: summary,
+    })
+    for (const unavailable of [
+      undefined,
+      { ...specification, runId: crypto.randomUUID() },
+      { ...specification, sections: [] },
+      { ...specification, summary: ' ', sections: [{ heading: 'Title only', items: ['\n'] }] },
+    ]) {
+      expect(resolveFactoryHandoff({ ...spec, specification: unavailable }, source)).toEqual({
+        kind: 'spec_review',
+        taskId,
+        issueId,
+        revision: 7,
+        specification: undefined,
+      })
+    }
+    for (const patch of [
+      { threadId: crypto.randomUUID() },
+      { id: crypto.randomUUID() },
+      { issueId: crypto.randomUUID() },
+      { workStatus: 'working' },
+      { stage: 'implement' },
+    ] satisfies Partial<FactoryFlowData>[]) {
+      expect(resolveFactoryHandoff({ ...spec, ...patch }, source)).toBeNull()
+    }
+  }
+  expect(resolveFactoryHandoff(spec, { ...thread, ownedByCurrentUser: false })).toBeNull()
+  expect(resolveFactoryHandoff({ ...review, specification }, thread)).not.toHaveProperty('specification')
+})
+
 it('filters the pending feed by the complete question reference before enabling replies', () => {
   const questionId = crypto.randomUUID()
   const runId = crypto.randomUUID()

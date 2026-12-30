@@ -180,12 +180,11 @@ test('a delayed same-ID server switch clears private settings, language, tabs an
   await expect(html).toHaveAttribute('data-chat-font', 'readable')
   await expect(page.locator('[data-slot="workspace-tab-bar"]')).toBeVisible()
   expect(page.url()).not.toContain('section=account')
-  const [oldTabs, freshTabs] = await page.evaluate(
-    (keys) => keys.map((key) => JSON.parse(localStorage.getItem(key)!).tabs),
-    [scope(one), scope(two)],
-  )
-  expect(oldTabs).toContain('settings')
-  expect(freshTabs).not.toContain('settings')
+  await expect(page.locator('[data-slot="workspace-tab"]')).toHaveCount(1)
+  await expect(page.getByRole('navigation', { name: 'Workspace tabs' })).not.toContainText('Settings')
+  expect(
+    await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), [scope(one), scope(two)]),
+  ).toEqual([null, null])
   await page.goBack()
   await expect(page).toHaveURL('/')
   await expect(html).toHaveAttribute('data-chat-font', 'readable')
@@ -220,10 +219,10 @@ test('a new link opens on the selected server without reviving the previous docu
   expect(await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.name)).toContain(
     'view=thread',
   )
-  // The old document is retired. Only the destination account can restore its own Settings tab.
+  // The old document is retired. A fresh window starts without either account’s previous tabs.
   await expect(page.getByRole('button', { name: 'Account menu: two@example.test' })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
-  await expect(page).toHaveURL('/?view=settings&section=appearance')
+  await expect(page).toHaveURL('/')
   expect(readers).toEqual(new Set(['one']))
 })
 

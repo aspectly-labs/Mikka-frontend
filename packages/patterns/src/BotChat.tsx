@@ -1,4 +1,6 @@
+import { lostConnection } from './SendFailure'
 import { clearedReply, replyDraft } from './replyDraft'
+import { workerSetupFailure } from './WorkerSetup'
 import { factoryName } from './factoryIdentity'
 import { useBotChatQueries } from './useBotChatQueries'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
@@ -7,6 +9,7 @@ import { useMutation, useQueryClient, useIsMutating } from '@tanstack/react-quer
 import { WorkspaceAwaySummaryCard } from './AwaySummaryCard'
 import {
   api,
+  billingRefusalKey,
   send,
   follow,
   pendingTurn,
@@ -169,6 +172,7 @@ function renderBotMessageLog(
               name={botName}
               imageScope={scope}
               sources={chat.sources}
+              factory={chat.botId}
               item={item}
               attachment={
                 item.from === 'coordinator' && <BotReplyAttachments item={item} chat={chat} open={open} />
@@ -255,7 +259,8 @@ function renderBotChatNotices(
     <div className="mx-auto w-full max-w-3xl px-5">
       {chat.error && !working && (
         <div role="alert" className="text-destructive">
-          {t('Reply interrupted')}
+          {workerSetupFailure(chat.error, chat.botId) ??
+            t(billingRefusalKey(chat.error) ?? 'Reply interrupted')}
           {!local && (
             <Button disabled={!online || !chat.enabled} onClick={() => retry.mutate()}>
               {t('Regenerate')}
@@ -267,7 +272,7 @@ function renderBotChatNotices(
       <Notice error={retry.error} />
       {!chat.enabled && <p role="alert">{t('This bot cannot send messages right now.')}</p>}
       <Notice error={history.error} retry={history.refetch} />
-      {(!chat.error || failed) && (
+      {(!chat.error || failed) && !(retryInput && lostConnection(turn.error)) && (
         <Notice error={turn.error} retry={online && retryInput ? () => submit(retryInput) : undefined} />
       )}
       <Notice error={stop.error} />
@@ -373,6 +378,11 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
           disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
           sendDisabled={!canSend || (local && !!(draft.image || draft.mentions?.length))}
           draft={pending ? { text: '' } : draft}
+          retrySend={
+            retryInput && canSend && !working && lostConnection(turn.error)
+              ? () => submit(retryInput)
+              : undefined
+          }
           update={edit}
           review={review}
           model={

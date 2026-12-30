@@ -4,6 +4,8 @@ import { useInboxThreadReply } from './useInboxThreadReply'
 import type { Account, FactoryPendingQuestion } from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
 import { Notice } from './controls'
+import { SendFailure, lostConnection } from './SendFailure'
+import { useComposerOnline } from './Composer'
 import { preventRepeatedEnter, selectAnswer, selectedAnswerText } from './decisionHelpers'
 import { useFactoryAnswer } from './FactoryHandoffCards'
 import type { DecisionScope } from './factoryDecision'
@@ -343,6 +345,7 @@ export function ThreadReplyDecision({
   refreshThread: (label?: string) => Promise<void>
 }) {
   const { t } = useTranslation(['factory', 'threads'])
+  const online = useComposerOnline()
   const reply = useInboxThreadReply(
     decision,
     threadId,
@@ -382,7 +385,11 @@ export function ThreadReplyDecision({
       </div>
       {reply.error && (
         <div className="mt-3">
-          <Notice error={reply.error} retry={reply.retry} />
+          {lostConnection(reply.error) && reply.retry ? (
+            <SendFailure online={online} retry={reply.retry} />
+          ) : (
+            <Notice error={reply.error} retry={reply.retry} />
+          )}
         </div>
       )}
     </form>

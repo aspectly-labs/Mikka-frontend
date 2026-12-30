@@ -72,7 +72,6 @@ it('keeps the exact worker source in candidates and saved settings without expos
     cloudReady: false,
     entries: [],
     cloudModels: {},
-    threadDevices: [],
   }
   const invalid = { kind: 'api_key', keyId: 'removed' }
   expect(
@@ -113,9 +112,12 @@ it('keeps the exact worker source in candidates and saved settings without expos
     enabled: true,
   }
   const parse = (routing: unknown) => factoryWorkersData.safeParse({ workers: [{ ...worker, routing }] })
-  expect(parse(route).data?.workers[0].routing).toEqual(route)
-  expect(parse({ ...route, source: invalid }).success).toBe(false)
-  expect(parse({ harness: 'inherit' }).data?.workers[0].routing).toEqual({ harness: 'inherit' })
+  const saved = { ...route, place: 'cloud', provider: null, effort: null }
+  expect(parse(saved).data?.workers[0].routing).toEqual(saved)
+  expect(parse({ ...saved, source: invalid }).success).toBe(false)
+  expect(parse(route).success).toBe(false)
+  const unset = { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null }
+  expect(parse(unset).data?.workers[0].routing).toEqual(unset)
 })
 
 it('reasoning options and a worker continuation use only the exact active route', () => {

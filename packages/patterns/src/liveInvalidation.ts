@@ -130,8 +130,8 @@ function affectsQuery(
   if (key === 'devices') return events.some((e) => e.kind === 'device_list')
   if (key === 'tasks' && id && events.some((e) => e.id === id && ISSUE_DETAIL_KINDS.has(e.kind))) return true
   if (key === 'tasks' || key === 'states') {
-    const list =
-      key === 'tasks' && queryKey.length === 2 ? client.getQueryData<TaskList>(queryKey) : undefined
+    if (key === 'tasks' && events.some((event) => event.kind === 'factory_task')) return true
+    const list = key === 'tasks' && id === 'list' ? client.getQueryData<TaskList>(queryKey) : undefined
     return events.some((event) => {
       if (event.kind !== 'issue_list') return event.kind === 'workspace_settings'
       if (!list?.pages.length || list.pages.length !== list.pageParams.length) return true
@@ -156,10 +156,6 @@ function affectsQuery(
         e.kind === 'workspace_settings' || (key === 'environmentSnapshot' && e.kind === 'computer_state'),
     )
   if (SETTINGS_QUERY_KEYS.has(key)) return affectsSettings(key, workspace, events)
-  if (key === 'threadTitles')
-    return events.some((event) =>
-      ['thread_list', 'thread', 'issue_document', 'workspace_settings'].includes(event.kind),
-    )
   if (key === 'directory') {
     const rows = client.getQueryData<Directory>(queryKey)
     const open = client.getQueriesData<Detail>({ queryKey: [scope, 'thread'], type: 'active' })

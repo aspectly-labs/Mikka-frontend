@@ -150,6 +150,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           scope={scope}
           workspace={workspace}
           id={c.task}
+          botId={botId}
           states={c.states.data}
           open={open}
           close={() => c.selectTask(undefined)}

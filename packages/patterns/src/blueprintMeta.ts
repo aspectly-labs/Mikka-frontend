@@ -5,6 +5,7 @@ import type {
   BlueprintStageRun,
   BlueprintTransition,
   FactoryWorker,
+  FactoryBlueprint,
 } from '@mikka/client'
 
 export type BlueprintTopNode =
@@ -82,7 +83,70 @@ export const filterStageRuns = (
 
 // A connector can carry several rules. Only the drawing shares a path.
 // The inspector always uses the declared source and position in the ordered list.
-export function collectRoutes(entry: string, nodes: BlueprintTopNode[]): BlueprintRoute[] {
+export function collectBlueprintLayout(
+  blueprint: FactoryBlueprint,
+  assignments?: { spec: string; implement: string },
+): BlueprintLayout {
+  // Preserve the signed definition and historical runs. Only the stage's
+  // configuration link and current worker use this factory's assignments.
+  const stages = assignments
+    ? blueprint.stages.map((stage) =>
+        stage.id === 'spec' || stage.id === 'implement'
+          ? { ...stage, workerId: assignments[stage.id] }
+          : stage,
+      )
+    : blueprint.stages
+  const stageById = new Map(stages.map((s) => [s.id, s]))
+  const gateById = new Map(blueprint.gates.map((g) => [g.id, g]))
+  const scopeById = new Map(blueprint.scopes.map((sc) => [sc.id, sc]))
+  const stageScopeId = new Map<string, string>()
+  const scopeStages = new Map<string, BlueprintStage[]>()
+  for (const scope of blueprint.scopes) {
+    const nested = scope.stageIds.map((id) => stageById.get(id)).filter((s): s is BlueprintStage => !!s)
+    for (const s of nested) stageScopeId.set(s.id, scope.id)
+    scopeStages.set(scope.id, nested)
+  }
+
+  const topNodes: BlueprintTopNode[] = []
+  const visited = new Set<string>()
+  const queue = [blueprint.entry]
+  const pushTop = (id: string) => {
+    if (!id || id === 'completed' || visited.has(id)) return
+    const scope = scopeById.get(id)
+    if (scope) {
+      visited.add(id)
+      const stages = scopeStages.get(id) ?? []
+      topNodes.push({ kind: 'scope', scope, stages })
+      for (const tr of scope.to) queue.push(tr.to)
+      for (const s of stages) for (const tr of s.to) if (!stageScopeId.has(tr.to)) queue.push(tr.to)
+      return
+    }
+    const stage = stageById.get(id)
+    if (stage && !stageScopeId.has(stage.id)) {
+      visited.add(id)
+      topNodes.push({ kind: 'stage', stage })
+      for (const tr of stage.to) queue.push(tr.to)
+    }
+  }
+  while (queue.length) pushTop(queue.shift()!)
+  for (const stage of blueprint.stages) if (!stageScopeId.has(stage.id)) pushTop(stage.id)
+  for (const scope of blueprint.scopes) pushTop(scope.id)
+  const hasTerminal =
+    blueprint.stages.some((s) => s.to.some((tr) => tr.to === 'completed')) ||
+    blueprint.scopes.some((sc) => sc.to.some((tr) => tr.to === 'completed'))
+  return {
+    allStages: stages,
+    stageById,
+    scopeById,
+    stageScopeId,
+    routes: collectRoutes(blueprint.entry, topNodes),
+    gateById,
+    topNodes,
+    hasTerminal,
+  }
+}
+
+function collectRoutes(entry: string, nodes: BlueprintTopNode[]): BlueprintRoute[] {
   const routes: BlueprintRoute[] = []
   function start(targetId: string, scopeId?: string) {
     const sourceId = scopeId ? 'start:' + scopeId : 'start'
@@ -128,6 +192,8 @@ export function summarizeBlueprintEdgeLabel(
   stageById: ReadonlyMap<string, BlueprintStage>,
   t: (key: never) => string,
 ): string | undefined {
+  if (edge.sourceId === edge.targetId && stageById.get(edge.sourceId)?.gate === 'spec_approval')
+    return t('Revise plan' as never)
   if (edge.kind === 'rework') return t((edge.sourceId === 'handoff' ? 'Revise' : 'Rework') as never)
   if (edge.kind === 'branch' && edge.sourceId === 'start') {
     const stage = stageById.get(edge.targetId)
@@ -135,7 +201,7 @@ export function summarizeBlueprintEdgeLabel(
     return hasAnswer ? t('Q&A' as never) : undefined
   }
   if (edge.kind !== 'bypass') return undefined
-  if (edge.targetId === 'completed' && edge.transitions.some((tr) => tr.rule?.directAnswer === true)) {
+  if (edge.transitions.some((tr) => tr.rule?.directAnswer === true)) {
     return t('Direct answer' as never)
   }
   if (edge.transitions.length === 1) {

@@ -1,19 +1,18 @@
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Account, type Bot, type Environment, type Schedule } from '@mikka/client'
+import type { Account, Bot, Environment, Schedule } from '@mikka/client'
+import { automationQuery } from './conversationQueries'
 import { Button, Input, Modal, Textarea } from '@mikka/ui'
-import { Check, Clock3, Pause, Pin, Play, RefreshCw, Trash2 } from 'lucide-react'
-import { Notice } from './controls'
-import { HarnessLabel } from './ProviderMark'
-import { AutomationStatusBadge, OccurrenceStatusBadge } from './PlanningBadges'
+import { Check, Clock3, Pause, Pin, Play, Trash2 } from 'lucide-react'
+import { Notice, type OpenView } from './controls'
+import { AutomationHistorySection } from './AutomationHistorySection'
+import { formatAutomationTrigger } from './AutomationsTable'
+import { AutomationStatusBadge } from './PlanningBadges'
 import {
   buildAutomationUpdateDefinition,
   canEditAutomationPrompt,
-  extractOccurrenceTask,
-  formatAutomationTiming,
-  formatOccurrenceDuration,
   formatShortTimestamp,
   getAutomationPrompt,
   useAutomationDetailActions,
@@ -23,27 +22,15 @@ import {
 const t = i18n.getFixedT(null, 'planning')
 
 const EACH_RUN_KEYS = {
-  new_task: 'New task per run',
-  same_task: 'Reuse same task',
+  new_task: 'New thread per run',
+  same_task: 'Reuse same thread',
   existing_thread: 'Append to thread',
 } as const satisfies Record<NonNullable<Schedule['definition']['eachRun']>, string>
 
 function useAutomationDetailState(scope: string, account: Account, scheduleId: string) {
   const workspace = account.workspace.id
-  const detail = useQuery({
-    queryKey: [scope, 'automationDetail', scheduleId],
-    queryFn: ({ signal }) => api.automationDetail(scheduleId, workspace, signal),
-    retry: false,
-    gcTime: 0,
-  })
+  const detail = useQuery({ ...automationQuery(scope, workspace, scheduleId), enabled: false })
   const item = detail.isSuccess ? detail.data.automation : null
-  const history = useQuery({
-    queryKey: [scope, 'automationHistory', scheduleId],
-    enabled: !!item,
-    gcTime: 0,
-    queryFn: ({ signal }) => api.automationHistory(scheduleId, workspace, signal),
-    retry: false,
-  })
   const actions = useAutomationDetailActions(scope, workspace, scheduleId)
   type Draft = { baseVersion: number; basePrompt: string; title: string; prompt: string }
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -52,9 +39,14 @@ function useAutomationDetailState(scope: string, account: Account, scheduleId: s
   if (!item) return { detail, item }
   const serverTitle = item.definition.title
   const serverPrompt = getAutomationPrompt(item.definition)
-  const promptEditable = canEditAutomationPrompt(item.definition)
+  const delegated = item.run_as_user_id && item.run_as_user_id !== item.owner_id
+  const promptEditable = !delegated && canEditAutomationPrompt(item.definition)
   const isOwner = item.owner_id === account.currentAccountId
-  const editable = isOwner && !item.deleted && (item.status === 'active' || item.status === 'paused')
+  const editable =
+    isOwner &&
+    !(delegated && item.definition.notify?.slack.postAsRunner) &&
+    !item.deleted &&
+    (item.status === 'active' || item.status === 'paused')
   const activeDraft =
     draft && draft.baseVersion === item.version && draft.basePrompt === serverPrompt ? draft : null
   const currentTitle = activeDraft ? activeDraft.title : serverTitle
@@ -74,7 +66,6 @@ function useAutomationDetailState(scope: string, account: Account, scheduleId: s
   }
   return {
     detail,
-    history,
     actions,
     item,
     isOwner,
@@ -151,10 +142,10 @@ function AutomationHeaderActions({ s, change }: { s: DetailState; change: Schedu
           </Button>
         </div>
       )}
-      <Notice error={change.error ?? s.actions.pin.error} />
+      <Notice error={(change.variables?.item.id === item.id && change.error) || s.actions.pin.error} />
       {change.isSuccess && change.variables.requestId && change.variables.item.id === item.id && (
         <p role="status" className="text-xs text-status-success">
-          {t('Thread requested')}
+          {t('Run requested')}
         </p>
       )}
     </>
@@ -173,16 +164,22 @@ function AutomationScheduleInfo(p: { item: Schedule; bots: Bot[]; environments: 
   const envName = item.definition.environmentId
     ? (environments.find((e) => e.id === item.definition.environmentId)?.name ?? t('Selected environment'))
     : t('Default environment', { ns: 'threads' })
-  const agent = taskDef?.agent
+  const { events, webhook, eachRun } = item.definition
+  const runMode = events || webhook ? 'New task per run' : eachRun && EACH_RUN_KEYS[eachRun]
   const nextRun =
     item.status === 'active' && item.next_at ? formatShortTimestamp(item.next_at) : t('Not scheduled')
-  const entries: [string, ReactNode][] = [
+  const entries: [string, string | null][] = [
     [t('Time zone', { ns: 'personal' }), item.definition.timezone],
     [t('Next run'), nextRun],
     [t('Bot'), botName],
-    [t('Execution agent', { ns: 'threads' }), agent && <HarnessLabel harness={agent} />],
+    [
+      t('Run as'),
+      item.run_as_user_id && item.run_as_user_id !== item.owner_id
+        ? (item.run_as_name ?? t('Member unavailable'))
+        : null,
+    ],
     [t('Environment', { ns: 'shell' }), taskDef?.kind === 'dispatch_task' ? envName : null],
-    [t('Run mode'), item.definition.eachRun ? t(EACH_RUN_KEYS[item.definition.eachRun]) : null],
+    [t('Run mode'), runMode ? t(runMode) : null],
   ]
   const rows = entries.filter(([, value]) => value != null)
   return (
@@ -194,7 +191,7 @@ function AutomationScheduleInfo(p: { item: Schedule; bots: Bot[]; environments: 
         <span className="text-muted-foreground">{t('Schedule')}</span>
         <span className="inline-flex items-center gap-1 font-medium text-foreground">
           <Clock3 aria-hidden="true" />
-          {formatAutomationTiming(item.definition)}
+          {formatAutomationTrigger(item.definition)}
         </span>
       </div>
       {rows.map(([label, value]) => (
@@ -246,7 +243,7 @@ function AutomationEditorForm({ s }: { s: DetailState }) {
           onChange={(e) => s.setEditor({ title: e.currentTarget.value, prompt: s.currentPrompt })}
         />
       </label>
-      {s.promptEditable && (
+      {(s.promptEditable || s.serverPrompt) && (
         <label className="grid gap-1 text-xs font-medium text-muted-foreground">
           {t('Instructions')}
           <Textarea
@@ -255,6 +252,7 @@ function AutomationEditorForm({ s }: { s: DetailState }) {
             required
             maxLength={8000}
             disabled={update.isPending}
+            readOnly={!s.promptEditable}
             value={s.currentPrompt}
             onChange={(e) => s.setEditor({ title: s.currentTitle, prompt: e.currentTarget.value })}
           />
@@ -285,75 +283,6 @@ function AutomationEditorForm({ s }: { s: DetailState }) {
         </Button>
       </div>
     </form>
-  )
-}
-
-function AutomationHistorySection({ history }: { history: DetailState['history'] }) {
-  const occurrences = history.isSuccess ? history.data.occurrences : []
-  const refreshLabel = t('Refresh history')
-  return (
-    <div data-slot="automation-history" className="flex flex-col gap-2 border-t pt-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h3 className="text-xs font-semibold text-muted-foreground">{t('Execution history')}</h3>
-          {history.isSuccess && (
-            <span className="text-xs text-muted-foreground">
-              {t('{{count, number}} items', { count: occurrences.length })}
-            </span>
-          )}
-        </div>
-        <Button
-          variant="icon"
-          aria-label={refreshLabel}
-          title={refreshLabel}
-          disabled={history.isFetching}
-          onClick={() => void history.refetch()}
-        >
-          <RefreshCw aria-hidden="true" />
-        </Button>
-      </div>
-      <Notice error={history.error} retry={history.refetch} />
-      {history.isPending && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {t('Loading history…')}
-        </p>
-      )}
-      {history.isSuccess && !occurrences.length && (
-        <p className="text-xs text-muted-foreground">{t('No executions yet')}</p>
-      )}
-      {occurrences.map((occ) => {
-        const duration = formatOccurrenceDuration(occ.started_at, occ.finished_at)
-        const dispatched = extractOccurrenceTask(occ.result)
-        const meta = [
-          duration ? t('Duration {{duration}}', { duration }) : '',
-          occ.attempts > 1 ? t('{{count, number}} retries', { count: occ.attempts }) : '',
-        ]
-          .filter(Boolean)
-          .join(' · ')
-        return (
-          <div
-            key={occ.id}
-            data-slot="automation-history-item"
-            className="flex flex-col gap-1.5 rounded-lg border bg-card p-2.5 text-xs"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <OccurrenceStatusBadge status={occ.status} />
-              <span className="tabular-nums text-muted-foreground">
-                {formatShortTimestamp(occ.started_at ?? occ.due_at)}
-              </span>
-            </div>
-            {meta && <p className="text-muted-foreground">{meta}</p>}
-            {dispatched && (
-              <p className="text-foreground">
-                {dispatched.identifier ? dispatched.identifier + ' · ' : ''}
-                {dispatched.title}
-              </p>
-            )}
-            {occ.error && <p className="text-destructive">{occ.error}</p>}
-          </div>
-        )
-      })}
-    </div>
   )
 }
 
@@ -405,6 +334,7 @@ export function AutomationDetailDrawer(p: {
   bots: Bot[]
   environments: Environment[]
   scheduleId: string
+  open: OpenView
   change: ScheduleActions
   close: () => void
 }) {
@@ -437,7 +367,12 @@ export function AutomationDetailDrawer(p: {
                 )}
               </div>
             )}
-            <AutomationHistorySection history={s.history} />
+            <AutomationHistorySection
+              scope={p.scope}
+              account={p.account}
+              scheduleId={p.scheduleId}
+              open={p.open}
+            />
             {s.isOwner && !s.item.deleted && <AutomationDeleteSection s={s} close={p.close} />}
           </>
         )}

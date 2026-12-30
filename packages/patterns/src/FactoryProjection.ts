@@ -31,6 +31,8 @@ export type FactoryProjection = {
   completion?: FactoryCompletion
   reviewVerdict?: ReviewVerdict | null
   pullUrl?: string
+  mergedUrl?: string
+  acceptance?: FactoryProgress['acceptance']
   mergeIssue?: { kind: 'different_head' | 'unverified_head'; url?: string }
   working: boolean
   source: 'server' | 'unavailable'
@@ -44,7 +46,7 @@ type HandoffSource =
 
 export type FactoryHandoffAction = ReviewTarget &
   (
-    | { kind: 'spec_review' }
+    | { kind: 'spec_review'; specification: FactoryFlowData['specification'] }
     | { kind: 'question' }
     | {
         kind: 'pr_review'
@@ -112,15 +114,16 @@ export function projectWarpFactory(serverFlow: FactoryProgress | null | undefine
     }
   const { stage, stages } = serverFlow
   const terminal = stage === 'completed' || stage === 'cancelled'
-  const completion: FactoryCompletion | undefined =
-    stage === 'completed' ? (serverFlow.completion ?? undefined) : undefined
   const needsYouKind: FactoryNeedsYouKind | undefined = terminal
     ? undefined
     : (serverFlow.needsYou?.kind ?? undefined)
   const pr = serverFlow.pullRequest
   const validUrl = pr && PULL_URL_PATTERN.test(pr.url) ? pr.url : undefined
   const mergeIssue =
-    !terminal && pr?.state === 'merged' && pr.mergeIssue ? { kind: pr.mergeIssue, url: validUrl } : undefined
+    stage !== 'cancelled' && pr?.state === 'merged' && pr.mergeIssue
+      ? { kind: pr.mergeIssue, url: validUrl }
+      : undefined
+  const completion = stage === 'completed' && !mergeIssue ? serverFlow.completion : null
   const pullUrl =
     !terminal && !pr?.mergeIssue && (pr?.state === 'open' || pr?.state === 'draft') ? validUrl : undefined
   const needsYou = needsYouKind ? needsYouLabel(needsYouKind, pullUrl, serverFlow) : undefined
@@ -149,6 +152,8 @@ export function projectWarpFactory(serverFlow: FactoryProgress | null | undefine
       ? { reviewVerdict: serverFlow.review.verdict }
       : {}),
     ...(pullUrl ? { pullUrl } : {}),
+    ...(completion === 'merged' && pr?.state === 'merged' ? { mergedUrl: validUrl } : {}),
+    ...(serverFlow.acceptance ? { acceptance: serverFlow.acceptance } : {}),
     ...(mergeIssue ? { mergeIssue } : {}),
     working: !terminal && !needsYouKind && serverFlow.workStatus === 'working',
     source: 'server',
@@ -229,7 +234,15 @@ export function resolveFactoryHandoff(
     return null
 
   const target = { taskId: flow.id, issueId: flow.issueId, revision: flow.revision }
-  if (kind === 'spec_review' && flow.stage === 'spec') return { ...target, kind }
+  if (kind === 'spec_review' && flow.stage === 'spec') {
+    // Keep an oversized plan readable. Only approval requires a non-null digest.
+    const plan = flow.specification
+    const current =
+      plan &&
+      (!flow.needsYou.runId || flow.needsYou.runId === plan.runId) &&
+      (plan.summary?.trim() || plan.sections.some(({ items }) => items.some((item) => item.trim())))
+    return { ...target, kind, specification: current ? plan : undefined }
+  }
   if (kind === 'question') return flow.needsYou.runId ? null : { ...target, kind }
   if (kind !== 'pr_review' || flow.stage !== 'handoff') return null
 

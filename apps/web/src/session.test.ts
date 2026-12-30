@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { ApiError } from '@mikka/client'
+import { QueryObserver, type QueryFunctionContext } from '@tanstack/react-query'
+import { api, ApiError } from '@mikka/client'
 import { createSessionBoundary, createSessionClient, createSessionHistory } from './session'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -113,6 +114,94 @@ function deferred<T>() {
 
 const account = { currentAccountId: 'first', workspace: { id: 'local' } }
 const key = ['scope', 'thread', 'draft']
+
+it.each([
+  ['thread 401', 'home'],
+  ['account 401', 'home'],
+  ['same workspace', 'private'],
+  ['confirmed link', 'link'],
+])('opens the correct destination after %s', async (step, destination) => {
+  const first = { id: crypto.randomUUID(), name: 'First', kind: 'team' }
+  const second = { ...first, id: crypto.randomUUID(), name: 'Second' }
+  let active = first
+  let expired = false
+  const request = vi.fn(async () =>
+    expired
+      ? new Response(null, { status: 401 })
+      : Response.json({
+          currentAccountId: 'owner',
+          workspace: active,
+          accounts: [
+            {
+              id: 'owner',
+              email: 'owner@example.test',
+              choices: active === first ? [first, second] : [second],
+            },
+          ],
+        }),
+  )
+  vi.stubGlobal('fetch', request)
+  let route = 'private'
+  const visits = createSessionHistory(() => route)
+  const home = vi.fn(async () => {
+    visits.retire()
+    route = 'home'
+  })
+  const session = createSessionBoundary(home)
+  const client = session.getSnapshot().client
+  visits.remember('previous')
+  visits.remember(route)
+  const options = {
+    queryKey: ['account'],
+    staleTime: Infinity,
+    queryFn: async ({ signal }: QueryFunctionContext) => {
+      const current = await api.account(signal)
+      if (current) await visits.enter(current.workspace.id, signal, session.change)
+      signal.throwIfAborted()
+      return current
+    },
+  }
+  await client.fetchQuery(options)
+  const observer = new QueryObserver(client, options)
+  const unsubscribe = observer.subscribe(vi.fn())
+  client.setQueryData(key, 'private draft')
+  if (step === 'confirmed link') {
+    route = 'link'
+    visits.remember(route)
+    request.mockResolvedValueOnce(
+      Response.json({ version: 1, ok: true, result: { ok: true, data: { workspaceId: second.id } } }),
+    )
+    await api.switchWorkspace(second.id)
+  } else {
+    expired = true
+    if (step === 'account 401') await observer.refetch()
+    else
+      await expect(
+        client.fetchQuery({
+          queryKey: ['thread'],
+          queryFn: ({ signal }) => api.thread('private', undefined, signal),
+        }),
+      ).rejects.toMatchObject({ status: 401 })
+    expect(client.getQueryData(['account'])).toBeNull()
+    expect(client.getQueryData(key)).toBeUndefined()
+    expired = false
+  }
+  // Both signedIn and a confirmed WorkspaceLink clear and reset the account query.
+  await client.cancelQueries()
+  client.setQueryData(['account'], null)
+  if (step !== 'same workspace') active = second
+  await client.resetQueries({ queryKey: ['account'] })
+  unsubscribe()
+  expect(route).toBe(destination)
+  expect(home).toHaveBeenCalledTimes(destination === 'home' ? 1 : 0)
+  expect(session.getSnapshot().client === client).toBe(destination !== 'home')
+  expect(client.getQueryData(key)).toBeUndefined()
+  if (destination !== 'home') expect(client.getQueryData(['account'])).toMatchObject({ workspace: active })
+  expect(Boolean(visits.expired('private'))).toBe(active === second)
+  expect(Boolean(visits.expired('previous'))).toBe(active === second)
+  expect(visits.expired(route)).toBeFalsy()
+})
+
 it('rotates the cookie session after a 401 and a different login without a transport event', async () => {
   const home = deferred<void>()
   const navigate = vi.fn(() => home.promise)

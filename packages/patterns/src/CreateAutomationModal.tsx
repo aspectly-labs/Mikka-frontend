@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { workspaceRoute } from './workspaceRoutes'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Environment } from '@mikka/client'
 import { Button, Input, Modal, Textarea } from '@mikka/ui'
 import { Notice, localZone } from './controls'
-import { executionAgents } from './ProviderMark'
 import { Field, PickerField } from './settings/shared'
 
 // Keep the selected Bot and its environment together, including across a live list refresh.
@@ -36,7 +37,6 @@ function initialDraft(factory?: Bot) {
     requestId: crypto.randomUUID(),
     selected: factory,
     env: 'default',
-    agent: 'codex',
     title: '',
     prompt: '',
     time: '',
@@ -47,8 +47,9 @@ export function CreateAutomationModal(props: Props) {
   const { scope, workspace, factory, bots, environments, close } = props
   const { t } = useTranslation('planning')
   const client = useQueryClient()
+  const navigate = useNavigate()
   const [draft, setDraft] = useState(() => initialDraft(factory))
-  const { title, prompt, selected, env, time, agent } = draft
+  const { title, prompt, selected, env, time } = draft
   const { bot, environmentId, available } = automationTarget(
     bots,
     environments,
@@ -63,7 +64,6 @@ export function CreateAutomationModal(props: Props) {
         title: title.trim(),
         prompt: prompt.trim(),
         botId,
-        agent: agent === 'codex' ? 'codex' : 'claude_code',
         environmentId,
         time,
         timezone,
@@ -86,7 +86,14 @@ export function CreateAutomationModal(props: Props) {
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault()
-          if (ready) create.mutate(bot.id, { onSuccess: close })
+          if (ready)
+            create.mutate(bot.id, {
+              onSuccess: () => {
+                close()
+                if (factory && factory.id !== bot.id)
+                  void navigate({ to: '/', search: workspaceRoute('automations', bot.id) })
+              },
+            })
         }}
       >
         <Field label={t('Title', { ns: 'threads' })}>
@@ -121,13 +128,6 @@ export function CreateAutomationModal(props: Props) {
             {t('This draft’s factory changed. Choose a factory to continue.', { ns: 'threads' })}
           </p>
         )}
-        <PickerField
-          label={t('Execution agent', { ns: 'threads' })}
-          value={agent}
-          items={executionAgents}
-          disabled={busy}
-          change={(agent) => edit({ agent })}
-        />
         <PickerField
           label={t('Environment', { ns: 'shell' })}
           value={environmentId ?? 'default'}

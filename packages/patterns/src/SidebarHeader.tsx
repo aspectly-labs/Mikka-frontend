@@ -14,7 +14,7 @@ type MenuItems = ComponentProps<typeof DropdownMenu>['items']
 type NavPageId = (typeof pages)[number][0]
 
 export const FACTORY_NAV_IDS: readonly NavPageId[] = ['threads', 'factory', 'automations']
-export const HOME_NAV_IDS: readonly NavPageId[] = ['threads']
+export const HOME_NAV_IDS: readonly NavPageId[] = ['threads', 'automations']
 const NAV_PAGE_MAP = new Map(pages.map((entry) => [entry[0], entry]))
 
 function factoryItems(ctrl: WorkspaceController): MenuItems {

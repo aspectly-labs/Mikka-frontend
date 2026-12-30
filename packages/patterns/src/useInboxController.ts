@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePageState } from './workspaceRoutes'
 import { useTranslation } from 'react-i18next'
+import { threadQuery as threadOptions } from './conversationQueries'
 import { useInfiniteQuery, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type FactoryFlowData, type InboxCommand, type InboxItem, type InboxTab } from '@mikka/client'
 import { useIntentKey, useMedia, type OpenView } from './controls'
@@ -202,8 +203,7 @@ function useSelectedInboxContext(scope: string, item: InboxItem | null) {
     retry: false,
   })
   const threadQuery = useQuery({
-    queryKey: [scope, 'thread', item?.threadId],
-    queryFn: ({ signal }) => api.thread(item!.threadId!, undefined, signal),
+    ...threadOptions(scope, item?.threadId),
     enabled: Boolean(item?.threadId),
     retry: false,
   })
@@ -242,7 +242,7 @@ function useSelectedInboxContext(scope: string, item: InboxItem | null) {
 
 function inboxDecisionKey(
   item: InboxItem | null,
-  { activeQuestion, approval }: ReturnType<typeof useSelectedInboxContext>,
+  { activeQuestion, approval, flow }: ReturnType<typeof useSelectedInboxContext>,
 ) {
   if (!item) return null
   return JSON.stringify([
@@ -254,6 +254,7 @@ function inboxDecisionKey(
     item.workStatus,
     item.factoryStage,
     item.needsYouKind,
+    flow?.specification?.digest,
     activeQuestion?.reference,
     approval?.binding,
     approval?.mergeTarget,

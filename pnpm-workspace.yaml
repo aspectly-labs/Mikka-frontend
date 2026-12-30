@@ -8,3 +8,8 @@ onlyBuiltDependencies: []
 
 overrides:
   'dependency-cruiser@17.4.3>semver': 7.8.6
+
+# Streamdown is the only consumer. Keep GitHub Markdown parsing intact and
+# omit its unused Markdown writer in the browser. See ADR 0004.
+patchedDependencies:
+  remark-gfm@4.0.1: patches/remark-gfm@4.0.1.patch

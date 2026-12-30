@@ -16,6 +16,7 @@ type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   documents?: Detail['chunks'][number]['documents']
   parts?: TextUIPart[]
   foreman?: boolean
+  childThreadId?: string
 }
 
 // Only the host-scoped call id joins inputs to results. Never carry raw tool
@@ -48,6 +49,38 @@ function runOf(id?: string) {
   return colon && colon > 0 ? id?.slice(0, colon) : undefined
 }
 
+function foremanMessages(view: Detail) {
+  const turns: { at: string; row: Item }[] = []
+  for (const turn of view.foreman?.turns ?? []) {
+    turns.push({ at: turn.at, row: { id: turn.id, from: 'person', text: turn.message, tools: [] } })
+    if (turn.outcome === 'execution' && turn.childThreadId && turn.finishedAt) {
+      turns.push({
+        at: turn.finishedAt,
+        row: {
+          id: turn.id + ':work',
+          childThreadId: turn.childThreadId,
+          foreman: true,
+          from: 'coordinator',
+          text: '',
+          tools: [],
+        },
+      })
+    } else if (turn.response && turn.finishedAt)
+      turns.push({
+        at: turn.finishedAt,
+        row: {
+          id: turn.id + ':reply',
+          foreman: true,
+          from: 'coordinator',
+          text: turn.response,
+          tools: [],
+          modelLabel: turn.modelLabel,
+        },
+      })
+  }
+  return turns
+}
+
 export function threadMessages(view: Detail) {
   const models = new Map(view.thread.attempts?.map((attempt) => [attempt.runId, attempt.modelLabel]))
   // A fork keeps the original content under the child run's namespace.
@@ -78,22 +111,7 @@ export function threadMessages(view: Detail) {
   }
   if (view.thread.prompt)
     rows.push({ id: view.thread.threadId, from: 'person', text: view.thread.prompt, tools: [] })
-  const turns: { at: string; row: Item }[] = []
-  for (const turn of view.foreman?.turns ?? []) {
-    turns.push({ at: turn.at, row: { id: turn.id, from: 'person', text: turn.message, tools: [] } })
-    if (turn.response && turn.finishedAt)
-      turns.push({
-        at: turn.finishedAt,
-        row: {
-          id: turn.id + ':reply',
-          foreman: true,
-          from: 'coordinator',
-          text: turn.response,
-          tools: [],
-          modelLabel: turn.modelLabel,
-        },
-      })
-  }
+  const turns = foremanMessages(view)
   const events = [...turns, ...view.messages, ...view.chunks].sort(
     (a, b) => Date.parse(a.at) - Date.parse(b.at),
   )
@@ -165,6 +183,11 @@ export function threadMessages(view: Detail) {
   }
   return rows.filter(
     (row) =>
-      row.from !== 'coordinator' || row.text.trim() || row.tools.length || row.delivery || row.documents,
+      row.from !== 'coordinator' ||
+      row.text.trim() ||
+      row.tools.length ||
+      row.delivery ||
+      row.documents ||
+      row.childThreadId,
   )
 }

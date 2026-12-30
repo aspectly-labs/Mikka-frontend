@@ -62,13 +62,20 @@ export function Planning({ factory, bots, automation, scope, account, environmen
         bots={bots}
         environments={environments}
         change={automation}
+        open={open}
       />
     )
   return (
     <div data-slot="tasks-page" className="capy-scroll h-full overflow-y-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
         <h1 className="text-xl font-semibold">{t('Tasks')}</h1>
-        <TasksPage scope={scope} workspace={account.workspace.id} open={open} />
+        <TasksPage
+          key={factory?.id}
+          botId={factory?.id}
+          scope={scope}
+          workspace={account.workspace.id}
+          open={open}
+        />
       </div>
     </div>
   )

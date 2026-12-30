@@ -1,7 +1,16 @@
 import { useTranslation } from 'react-i18next'
 import type { FactoryFlowData, InboxItem } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { Check, CircleAlert, FileText, Inbox as InboxIcon, ListChecks, RotateCcw, Split } from 'lucide-react'
+import {
+  Check,
+  CircleAlert,
+  ExternalLink,
+  FileText,
+  Inbox as InboxIcon,
+  ListChecks,
+  RotateCcw,
+  Split,
+} from 'lucide-react'
 import { Notice, type OpenView } from './controls'
 import {
   formatInboxChangesFact,
@@ -10,6 +19,7 @@ import {
   formatLongRelativeInboxTime,
   inboxBlockReasonLabel,
   inboxCompletionLabel,
+  resolveInboxPrimaryAction,
   type InboxAttentionKind,
 } from './FactoryProjection'
 import { InboxSecondaryControls } from './InboxActions'
@@ -284,7 +294,10 @@ export function InboxDoneView({
 }) {
   const { t, i18n } = useTranslation(['shell', 'factory'])
   const completedAt = item.completion?.at ?? item.occurredAt
-  const canReopen = item.actions.includes('reopen')
+  const answer = item.completion?.action === 'answered' && item.completion.answer
+  const primary = resolveInboxPrimaryAction(item, 'done') ?? undefined
+  const reopen = primary === 'reopen'
+  const Icon = reopen ? RotateCcw : ExternalLink
   return (
     <div data-slot="inbox-done" className="inbox-done">
       <div className="inbox-chosen">
@@ -303,24 +316,29 @@ export function InboxDoneView({
             </time>
           )}
         </div>
+        {answer && (
+          <p dir="auto" className="px-4 pb-4 text-sm leading-6 whitespace-pre-wrap wrap-anywhere">
+            {answer}
+          </p>
+        )}
       </div>
       <div className="flex items-center gap-2">
-        {canReopen && (
+        {primary && (
           <Button
             variant="outline"
-            title={t('Move to pending')}
+            title={reopen ? t('Move to pending') : undefined}
             disabled={busy}
-            onClick={() => onAction(item, 'reopen')}
+            onClick={() => onAction(item, primary)}
           >
-            <RotateCcw aria-hidden="true" />
-            {t('Reopen', { ns: 'factory' })}
+            <Icon aria-hidden="true" />
+            {t(reopen ? 'Reopen' : 'Open thread', { ns: 'factory' })}
           </Button>
         )}
         <InboxSecondaryControls
           item={item}
           tab="done"
           busy={busy}
-          skipPrimary={canReopen ? 'reopen' : undefined}
+          skipPrimary={primary}
           onAction={onAction}
         />
       </div>

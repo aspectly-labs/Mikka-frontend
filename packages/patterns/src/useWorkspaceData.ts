@@ -1,9 +1,66 @@
 import { useMemo } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Account, type Detail } from '@mikka/client'
+import { useQuery } from '@tanstack/react-query'
+import { api, type Account, type Bot } from '@mikka/client'
+import { automationQuery, taskQuery, threadQuery } from './conversationQueries'
 import { factoryList } from './factoryIdentity'
+import { resolveActiveFactory, taskFactory } from './desktopMenuCommands'
+import { carriesFactory, selectedScope } from './workspaceRoutes'
+import { linkId } from './viewNavigation'
+import type { Draft } from './Composer'
 
-export function useWorkspaceData(scope: string, account: Account, active: string, tabs: string[]) {
+// Resolve the URL against the server before reading a tab group, browsing
+// the directory or saving the selected Factory. The thread pane owns the
+// history read. Deep links share their one detail query with the drawer.
+export function useWorkspaceTarget(
+  scope: string,
+  workspace: string,
+  view: string,
+  search: Record<string, unknown>,
+  stored: string | null,
+  bots: Bot[],
+  ready: boolean,
+  homeBot?: Bot,
+  draft?: Draft,
+) {
+  const threadId = view.startsWith('thread:') ? view.slice(7) : undefined
+  const thread = useQuery({ ...threadQuery(scope, threadId), enabled: false })
+  const issue = view === 'tasks' ? linkId(search.issue) : undefined
+  const task = useQuery({ ...taskQuery(scope, issue), enabled: !!issue && ready })
+  const automation = view === 'automations' ? linkId(search.automation) : undefined
+  const detail = useQuery({
+    ...automationQuery(scope, workspace, automation),
+    enabled: !!automation && ready,
+  })
+  const requested = carriesFactory(view) ? selectedScope(search.factory) : undefined
+  let entry = issue && task.isSuccess ? taskFactory(task.data.issue.botIds, requested) : requested
+  if (automation && detail.isSuccess && detail.data.automation) {
+    const target = detail.data.automation.definition.task
+    const bot = target?.kind === 'dispatch_task' ? linkId(target.botId) : undefined
+    // Shared automations can point at someone else's Bot. Open those
+    // and unassigned personal schedules in workspace Home.
+    entry = bots.find((b) => b.id === bot)?.id ?? 'home'
+  }
+  const bound = threadId
+    ? thread.isSuccess
+      ? (thread.data.thread.detail.botId ?? null)
+      : undefined
+    : (draft?.pendingStart?.botId ?? draft?.factoryId)
+  const resolved = resolveActiveFactory(entry ?? stored, bots, !ready, homeBot, view, bound)
+  const resolvingDetail = !!(issue && !task.isSuccess) || !!(automation && detail.isPending)
+  const missing = view.startsWith('bot:')
+    ? !resolved.activeFactoryBot
+    : !threadId && bound === undefined && !!entry && entry !== 'home' && entry !== resolved.activeFactoryId
+  return {
+    ...resolved,
+    factoryResolving: !ready || resolved.factoryResolving || resolvingDetail || missing,
+    factoryMissing: ready && !resolvingDetail && missing,
+    issue,
+    automation,
+    task,
+  }
+}
+
+export function useWorkspaceData(scope: string, account: Account, active: string) {
   const workspace = account.workspace.id
   const bots = useQuery({
     queryKey: [scope, 'bots'],
@@ -20,30 +77,7 @@ export function useWorkspaceData(scope: string, account: Account, active: string
   const bot = active === 'home' ? homeBot : list.find((b) => 'bot:' + b.id === active)
   const threadId = active.startsWith('thread:') ? active.slice(7) : undefined
   const chatKey = bot ? 'bot:' + bot.id : active
-  // Observe the same detail entry as WorkThread. Do not issue a second read
-  // or let a previously selected Factory supply a deep link's scope.
-  const thread = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
-  const threadFactoryId = thread.isPending
-    ? undefined
-    : thread.isError
-      ? null
-      : (thread.data.thread.detail.botId ?? null)
   const homeFactory = factories.find((factory) => factory.id === homeBot?.id)
-  const client = useQueryClient()
-  // A restored tab may be outside this Factory's recent list. Ask for titles
-  // only for cold tabs, never mount their history, live stream or work area.
-  const coldThreads = tabs
-    .filter((tab) => tab !== active && tab.startsWith('thread:'))
-    .map((tab) => tab.slice(7))
-    .filter((id) => !client.getQueryData<Detail>([scope, 'thread', id]))
-    .sort()
-  const titles = useQuery({
-    queryKey: [scope, 'threadTitles', coldThreads],
-    queryFn: ({ signal }) => api.threadTitles(coldThreads, signal),
-    enabled: coldThreads.length > 0,
-    staleTime: 30_000,
-    retry: false,
-  })
   return {
     bots,
     environments,
@@ -54,8 +88,6 @@ export function useWorkspaceData(scope: string, account: Account, active: string
     homeFactory,
     bot,
     threadId,
-    threadFactoryId,
-    threadTitles: titles.isSuccess ? titles.data : undefined,
     chatKey,
   }
 }

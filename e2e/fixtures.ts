@@ -76,6 +76,7 @@ export function createWave2FixtureState(opts: {
     alias?: string | null
     environmentId?: string | null
     defaultAgent?: 'claude_code' | 'codex' | null
+    defaultPlannerId?: string | null
     defaultProfileId?: string | null
     effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null
     visibility?: 'shared' | 'private'
@@ -87,6 +88,7 @@ export function createWave2FixtureState(opts: {
       alias: 'coord',
       environmentId: opts.environment ? envId : null,
       defaultAgent: 'claude_code',
+      defaultPlannerId: null,
       defaultProfileId: null,
       effort: 'medium',
       visibility: 'private',
@@ -381,6 +383,47 @@ export function createWave2FixtureState(opts: {
       suggestionMethods.push(method)
       if (method === 'GET') await fulfill(route, { groups: [] })
       else await route.fulfill({ status: 204 })
+      return true
+    }
+    if (path.endsWith('/factory/workers') && method === 'GET') {
+      const workers = [
+        ['triager', 'Triager', 'classifier', 'triage'],
+        ['planner', 'Planner', 'analyst', 'spec'],
+        ['implementer', 'Implementer', 'implementer', 'implement'],
+        ['reviewer', 'Reviewer', 'reviewer', 'review'],
+      ].map(([id, name, capabilityRole, stage]) => ({
+        id,
+        name,
+        kind: 'builtin',
+        capabilityRole,
+        stageIds: [stage],
+        enabled: true,
+        conversationMode: id === 'implementer' ? 'persistent' : 'isolated',
+        routing:
+          id === 'triager'
+            ? { place: 'inherit', harness: 'inherit', provider: null, model: null, effort: null }
+            : {
+                place: 'cloud',
+                harness: claudeRoute.harness,
+                source: claudeRoute.source,
+                provider: null,
+                model: 'cloud-model',
+                effort: null,
+              },
+      }))
+      if (opts.extraBot)
+        workers.push(
+          { ...workers[1], kind: 'custom', id: '00000000-0000-4000-8000-000000000092', name: '交付规划师' },
+          { ...workers[2], kind: 'custom', id: profileId, name: '代码审查专家' },
+          {
+            ...workers[2],
+            kind: 'custom',
+            id: '00000000-0000-4000-8000-000000000097',
+            name: '已停用配置档',
+            enabled: false,
+          },
+        )
+      await fulfill(route, { workers })
       return true
     }
     if (path.endsWith('/factory/questions') && method === 'GET') {

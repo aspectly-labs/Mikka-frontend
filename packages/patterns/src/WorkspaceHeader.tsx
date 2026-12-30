@@ -61,6 +61,7 @@ export function WorkspaceConversation({
             active={owner === active}
             workAreas={ctrl.workAreas}
             scope={scope}
+            workspaceId={account.workspace.id}
             bot={bot}
             threadId={threadId}
             inspectPull={ctrl.inspectPull}
@@ -132,21 +133,16 @@ export function WorkspaceHeader({
   )
 }
 
-export function WorkspaceModals({
-  account,
-  scope,
-  preferences,
-  tabState,
-  ctrl,
-  nav,
-}: {
+type WorkspaceModalsProps = {
   scope: string
   preferences: PersonalPreferencesController
   tabState: TabState
   ctrl: WorkspaceController
   nav: ReactNode
   account: Account
-}) {
+}
+
+export function WorkspaceModals({ account, scope, preferences, tabState, ctrl, nav }: WorkspaceModalsProps) {
   const { t } = useTranslation('shell')
   const navigate = useNavigate()
   const artifact = tabState.resource?.artifact
@@ -162,8 +158,10 @@ export function WorkspaceModals({
           />
         </Suspense>
       )}
-      {ctrl.modal === 'palette' && (
+      {ctrl.modal === 'palette' && !ctrl.factoryResolving && (
         <CommandPalette
+          key={ctrl.activeFactoryId}
+          botId={ctrl.activeFactoryBot?.id}
           workspace={ctrl.workspace}
           scope={scope}
           bots={ctrl.factories}

@@ -59,7 +59,7 @@ function DecisionOptionProsCons({
   )
 }
 
-function DecisionOptionRow({
+export function DecisionOptionRow({
   option,
   index,
   selected,
@@ -67,15 +67,15 @@ function DecisionOptionRow({
   onSelect,
   onMove,
 }: {
-  option: DecisionOption
+  option: Omit<DecisionOption, 'id'> & { preview?: string }
   index: number
   selected: boolean
   disabled?: boolean
   onSelect: () => void
-  onMove: (key: string) => boolean
+  onMove?: (key: string) => boolean
 }) {
   const { t } = useTranslation('threads')
-  const hasKeycap = index < 5
+  const hasKeycap = !!onMove && index < 5
 
   return (
     <div
@@ -91,7 +91,7 @@ function DecisionOptionRow({
         aria-keyshortcuts={hasKeycap ? String(index + 1) : undefined}
         onKeyDown={(event) => {
           if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-          else if (onMove(event.key)) event.preventDefault()
+          else if (onMove?.(event.key)) event.preventDefault()
         }}
         onClick={onSelect}
       >
@@ -101,7 +101,7 @@ function DecisionOptionRow({
           </span>
           <span className="decision-opt-body">
             <span className="decision-opt-head">
-              <span className="decision-opt-title whitespace-normal wrap-anywhere">{option.label}</span>
+              <span className="decision-opt-title whitespace-pre-wrap wrap-anywhere">{option.label}</span>
               {option.recommended && (
                 <span data-slot="decision-recommended" className="decision-rec-badge shrink-0">
                   {t('Recommended')}
@@ -109,9 +109,12 @@ function DecisionOptionRow({
               )}
             </span>
             {option.description && (
-              <span className="decision-opt-summary whitespace-normal wrap-anywhere">
+              <span className="decision-opt-summary whitespace-pre-wrap wrap-anywhere">
                 {option.description}
               </span>
+            )}
+            {option.preview && (
+              <code className="text-xs whitespace-pre-wrap wrap-anywhere">{option.preview}</code>
             )}
             <DecisionOptionProsCons pros={option.pros} cons={option.cons} open={selected} />
           </span>

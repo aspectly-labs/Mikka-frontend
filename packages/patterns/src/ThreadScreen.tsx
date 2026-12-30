@@ -1,31 +1,35 @@
 import { lazy, Suspense } from 'react'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
+import { Link } from '@tanstack/react-router'
 import { Button } from '@mikka/ui'
 import { Clock } from 'lucide-react'
-import type { Account, Bot, Detail } from '@mikka/client'
+import { billingRefusalKey, type Account, type Bot, type Detail } from '@mikka/client'
+import { lostConnection } from './SendFailure'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { AgentSteeringBar } from './AgentSteeringBar'
+import { workerSetupFailure } from './WorkerSetup'
 import { WorkerMark } from './WorkerMark'
 import { ModelSettingsLink, ForemanModelPicker, useWorkerPicker, useForemanMenu } from './ModelPicker'
 import { Conversation, ConversationItem, ConversationProvider, ScrollToLatest } from './ai-elements/chat'
-import { MessageRenderer, type MessageItem } from './MessageRenderer'
+import { MessageRenderer } from './MessageRenderer'
 import { TurnChanges } from './TurnChanges'
 import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { agentLabel, harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
 import { replyDraft, threadReplyTarget } from './replyDraft'
-import { useDraftDefaults, useMachineSelection } from './NewThreadPickers'
+import { useDraftDefaults } from './NewThreadPickers'
 import { useDiffView } from './InspectorDiffTab'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { threadContextName } from './factoryIdentity'
 import { MergeIssueNotice, ThreadHeader } from './FactoryFlow'
-import { FactoryHandoff } from './FactoryHandoffCards'
 import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { Notice, type DiffView } from './controls'
 import { useWorkThread, type WorkThreadState } from './useWorkThread'
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
+const FactoryHandoff = lazy(() => import('./FactoryHandoffCards'))
+const NativeQuestions = lazy(() => import('./NativeQuestions'))
 const QuotaRecovery = lazy(() => import('./QuotaRecovery'))
 
 type Props = {
@@ -38,24 +42,17 @@ type Props = {
 
 export function ThreadScreen(p: Props & { bot?: Bot; threadId?: string }) {
   const { t } = useTranslation('threads')
-  const { account, scope, bot, bots, threadId, draft, update } = p
+  const { bot, threadId, account, scope, bots, draft, update } = p
   if (bot)
     return (
       <ConversationProvider key={bot.id}>
-        <BotChat account={account} scope={scope} bot={bot} bots={bots} draft={draft} update={update} />
+        <BotChat account={account} scope={scope} bots={bots} draft={draft} update={update} bot={bot} />
       </ConversationProvider>
     )
   if (threadId)
     return (
       <ConversationProvider key={threadId}>
-        <WorkThread
-          bots={bots}
-          threadId={threadId}
-          account={account}
-          scope={scope}
-          draft={draft}
-          update={update}
-        />
+        <WorkThread screen={p} threadId={threadId} />
       </ConversationProvider>
     )
   return <p className="m-auto text-muted-foreground">{t('Select a bot or work thread')}</p>
@@ -105,7 +102,9 @@ function ThreadStreamStatus({
 }) {
   const blocked = thread.issueId === null && thread.factoryFlow?.workStatus === 'blocked'
   const interrupted = thread.status === 'stopped' || thread.status === 'cancelled'
-  const failureSummary = threadFailure(t, thread)
+  const billing = billingRefusalKey(thread.error)
+  const setup = workerSetupFailure(thread.error, thread.ownedByCurrentUser ? thread.detail.botId : null)
+  const failureSummary = setup ?? (billing ? t(billing) : threadFailure(t, thread))
   return (
     <>
       {isEmpty && !blocked && !working && !interrupted && thread.status !== 'failed' && (
@@ -123,7 +122,11 @@ function ThreadStreamStatus({
       )}
       {interrupted && (
         <p role="status" data-slot="thread-interrupted" className="text-xs text-muted-foreground">
-          {thread.stopRequestedAt || thread.status === 'stopped' ? t('Stopped') : t('Interrupted')}
+          {billing
+            ? failureSummary
+            : thread.stopRequestedAt || thread.status === 'stopped'
+              ? t('Stopped')
+              : t('Interrupted')}
         </p>
       )}
       {blocked && !interrupted && thread.status !== 'failed' && (
@@ -150,18 +153,18 @@ function ThreadMessage({
   item,
   scope,
   thread,
-  name,
   diffView,
 }: {
-  item: MessageItem
+  item: WorkThreadState['rows'][number]
   scope: string
   thread: Detail['thread']
-  name: string
   diffView: DiffView
 }) {
+  const brand = harnessBrand(thread.detail.harness)
+  const name = thread.detail.profile?.name ?? thread.detail.agentName
   return (
     <MessageRenderer
-      name={name}
+      name={item.foreman ? 'Mikka' : (name ?? (brand === 'neutral' ? 'Mikka' : agentLabel(brand)))}
       item={item}
       attachment={
         <>
@@ -198,14 +201,11 @@ function renderThreadMessageList(
 ) {
   const [older, , reply, stop] = state.mutations
   const { rows, projection, handoff, workerRuns, activityError, refetchActivity, invalidateFactory } = state
+  const busy = projection.refreshingFlow || state.history.isRefetching
   const { thread } = view
   const before = view.foreman?.before ?? view.historyPage.before
-  const brand = harnessBrand(thread.detail.harness)
-  const agentName =
-    thread.detail.profile?.name ??
-    thread.detail.agentName ??
-    (brand === 'neutral' ? 'Mikka' : agentLabel(brand))
-  const isEmpty = !rows.length && !workerRuns.length && !activityError && !projection.flowError && !handoff
+  const hasActivity = workerRuns.length || activityError || projection.flowError || handoff || state.native
+  const isEmpty = !rows.length && !hasActivity && projection.flow.outcome !== 'delivery'
   return (
     <Conversation label={t('Thread messages')} viewport={state.log}>
       {before && (
@@ -222,41 +222,46 @@ function renderThreadMessageList(
       )}
       {rows.map((item, i) => {
         const id = item.id ?? item.toolCalls?.[0]?.id ?? item.delivery?.turnRunId ?? item.from + ':' + i
+        if (item.childThreadId)
+          return (
+            <ConversationItem key={id} messageId={id}>
+              <Link to="/" search={{ view: 'thread:' + item.childThreadId }}>
+                <span className="font-medium underline underline-offset-4">{t('Open new task')}</span>
+              </Link>
+            </ConversationItem>
+          )
         return (
           <ConversationItem key={id} messageId={id} scrollAnchor={item.from === 'person'}>
-            <ThreadMessage
-              item={item}
-              scope={scope}
-              thread={thread}
-              name={item.foreman ? 'Mikka' : agentName}
-              diffView={resolvedDiffView}
-            />
+            <ThreadMessage item={item} scope={scope} thread={thread} diffView={resolvedDiffView} />
           </ConversationItem>
         )
       })}
       <ConversationItem messageId="activity">
         <div className="flex min-w-0 flex-col gap-3 empty:hidden">
-          {activityError ? (
-            <Notice error={activityError} retry={refetchActivity} />
-          ) : (
-            workerRuns.length > 0 && (
-              <WorkerRunTimeline
-                scope={scope}
-                runs={workerRuns}
-                selectedStepId={pane.selectedWorkerStepId}
-                onSelectStep={pane.selectWorkerStep}
-              />
-            )
-          )}
+          {activityError && <Notice error={activityError} retry={refetchActivity} />}
+          <WorkerRunTimeline
+            scope={scope}
+            flow={projection.flow}
+            runs={workerRuns}
+            messages={rows}
+            selectedStepId={pane.selectedWorkerStepId}
+            onSelectStep={pane.selectWorkerStep}
+          />
           {projection.flowError && <Notice error={projection.flowError} retry={projection.refetchFlow} />}
           {!projection.flowError && <MergeIssueNotice flow={projection.flow} />}
           {!projection.flowError && handoff && (
-            <FactoryHandoff
-              scope={scope}
-              handoff={handoff}
-              busy={projection.refreshingFlow || state.history.isRefetching}
-              onMutated={invalidateFactory}
-            />
+            <Suspense fallback={null}>
+              <FactoryHandoff scope={scope} handoff={handoff} busy={busy} onMutated={invalidateFactory} />
+            </Suspense>
+          )}
+          {state.native && (
+            <Suspense fallback={null}>
+              <NativeQuestions
+                target={state.native}
+                refresh={invalidateFactory}
+                stopping={thread.stopping || stop.isPending}
+              />
+            </Suspense>
           )}
           {state.quota ? (
             <Suspense fallback={t('Loading thread…')}>
@@ -268,7 +273,7 @@ function renderThreadMessageList(
               thread={thread}
               isEmpty={isEmpty}
               working={working}
-              error={reply.error ?? stop.error}
+              error={lostConnection(reply.error) ? stop.error : (reply.error ?? stop.error)}
             />
           )}
         </div>
@@ -294,25 +299,14 @@ function WorkComposer({
   const activeStatus = resolveActiveThreadStatus(state.projection.flow.stage, state.workerRuns)
   const [, sending, reply, stop, submitReply] = state.mutations
   const target = view.foreman?.target === 'foreman' ? (view.thread.detail.botId ?? undefined) : undefined
-  const place = view.foreman?.machine
-  const prior = place?.kind === 'device' ? place.deviceId : place?.kind
-  const fixed = !!view.thread.latestRunId
   const choice = draft.foremanModel ?? (view.foreman?.turnId ? (view.foreman.choice ?? null) : undefined)
   const menu = useForemanMenu(scope, account.workspace.id, target, {
     choice,
     threadId: view.thread.threadId,
-    pinnedDevice: fixed && place?.kind === 'device' ? place.deviceId : undefined,
     error: reply.error,
   })
-  const machine = useMachineSelection(
-    scope,
-    account.workspace.id,
-    !!target && !fixed && menu.models.isSuccess && !menu.local,
-    draft,
-    prior,
-  )
   const firstChoice = target && view.foreman?.turnId === null ? menu.picked : undefined
-  useDraftDefaults({ draft, update }, firstChoice, machine.machineId)
+  useDraftDefaults({ draft, update }, firstChoice)
   const { edit: change, review } = replyDraft(draft, threadReplyTarget(view), reply.error, (patch) => {
     reply.reset()
     stop.reset()
@@ -329,12 +323,10 @@ function WorkComposer({
       welcome={false}
       working={working}
       activeReply={working ? action : undefined}
-      sendDisabled={!worker.ready || (!!target && !menu.ready) || !machine.ready}
-      context={machine.picker(sending || stop.isPending, change)}
+      sendDisabled={!worker.ready || (!!target && !menu.ready)}
       dock={
         <>
           {menu.notice}
-          {machine.notice}
           {worker.notice}
           <Notice error={queue.change.error} />
           {queue.change.data?.status === 'tooLate' && (
@@ -348,7 +340,7 @@ function WorkComposer({
             onCancel={queue.onCancel}
             disabled={!online || sending || stop.isPending}
           />
-          {working && (
+          {working && thread.status !== 'waiting_input' && (
             <ThreadStatusStrip
               stage={activeStatus.stage}
               stopping={thread.stopping}
@@ -376,10 +368,14 @@ function WorkComposer({
           {worker.picker}
         </>
       }
+      retrySend={
+        lostConnection(reply.error) && !sending && !review && action && reply.variables
+          ? () => reply.mutate(reply.variables!)
+          : undefined
+      }
       submit={() =>
         submitReply({
           ...draft,
-          machineId: target && menu.local && !fixed ? menu.device?.connectionId : machine.override,
           foremanModel: worker.choice ? menu.picked : (draft.foremanModel ?? firstChoice),
           modelChoice: worker.choice,
         })
@@ -388,7 +384,8 @@ function WorkComposer({
   )
 }
 
-function WorkThread({ threadId, scope, account, bots, draft, update }: Props & { threadId: string }) {
+function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
+  const { scope, account, bots, draft, update } = screen
   const { t } = useTranslation('threads')
   const resolvedDiffView = useDiffView()
   const pane = useConversationPane()
@@ -410,7 +407,7 @@ function WorkThread({ threadId, scope, account, bots, draft, update }: Props & {
       </div>
     )
   const { thread } = view
-  const working = ACTIVE_THREAD_STATUSES.has(thread.status)
+  const working = ACTIVE_THREAD_STATUSES.has(thread.status) || !!state.native
   const showComposer = thread.ownedByCurrentUser && (state.action || working)
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
@@ -419,6 +416,7 @@ function WorkThread({ threadId, scope, account, bots, draft, update }: Props & {
         threadName={thread.detail.name}
         executor={harnessBrand(thread.detail.harness)}
         flow={projection.flow}
+        reviewing={state.handoff?.kind === 'pr_review'}
         trailing={
           <>
             <ScrollToLatest />

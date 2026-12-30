@@ -84,7 +84,8 @@ vi.mock('@xyflow/react', () => ({
   ],
 }))
 
-import FactoryBlueprintView, { collectBlueprintLayout } from './FactoryBlueprintView'
+import FactoryBlueprintView from './FactoryBlueprintView'
+import { collectBlueprintLayout } from './blueprintMeta'
 import { buildBlueprintGraph, buildStageRunTiles } from './BlueprintLayout'
 import {
   collectScopeTransitions,
@@ -122,7 +123,14 @@ const SAMPLE_WORKERS: FactoryWorker[] = [
     capabilityRole: 'implementer',
     stageIds: ['implement'],
     conversationMode: 'persistent',
-    routing: { harness: 'codex', place: 'cloud', provider: null, model: 'gpt-5', effort: 'high' },
+    routing: {
+      harness: 'codex',
+      place: 'cloud',
+      provider: null,
+      model: 'gpt-5',
+      source: { kind: 'api_key', keyId: THREAD_ID },
+      effort: 'high',
+    },
     enabled: true,
     archivedAt: null,
   },
@@ -158,7 +166,7 @@ const SAMPLE_BLUEPRINTS: FactoryBlueprintsData = {
       title: 'Triage intake',
       stage: 'triage',
       internalStage: 'clarify',
-      transitionIds: ['start', 'start:work', 'triage:0', 'work:0'],
+      transitionIds: ['start', 'start:work', 'triage:0', 'work:2', 'handoff:1'],
       status: 'passed',
       workStatus: 'done',
       workerId: 'triager',
@@ -237,28 +245,28 @@ beforeEach(async () => {
 })
 
 describe('stage worker bindings', () => {
-  it('distinguishes native continuity from a fresh Eve context on both worker surfaces', () => {
+  it('keeps an unconfigured worker distinct from the Eve foreman', () => {
     const worker = SAMPLE_WORKERS[1]!
     const translate = (key: string) => key
-    const inherited = {
-      ...worker,
-      routing: { ...worker.routing, harness: 'inherit' as const, model: null, effort: null },
-    }
+    const unconfigured = { ...worker, routing: SAMPLE_WORKERS[0].routing }
     expect(workerRoutingMeta(worker, translate)).toBe('Codex · gpt-5 · high · Persistent')
-    expect(workerSummaryMeta(inherited, translate)).toBe(
-      'Implementer · Inherit task settings · CLI can resume, Eve starts fresh',
-    )
-    expect(workerRoutingMeta(inherited, i18n.getFixedT('zh-CN', 'factory'))).toContain('沿用任务设置')
-    expect(
-      workerRoutingMeta({ ...inherited, routing: { ...inherited.routing, provider: 'openai' } }, translate),
-    ).toBe('Eve Factory · Isolated')
-    expect(
-      workerRoutingMeta(
-        { ...inherited, routing: { ...inherited.routing, harness: 'eve_factory' } },
-        translate,
-      ),
-    ).toBe('Eve Factory · Isolated')
+    expect(workerSummaryMeta(unconfigured, translate)).toBe('Implementer · Not configured · Persistent')
+    expect(workerRoutingMeta(unconfigured, i18n.getFixedT('zh-CN', 'factory'))).toContain('未配置')
     expect(workerRoutingMeta(SAMPLE_WORKERS[0]!, translate)).toBe('Eve')
+  })
+  it('links to the selected workers for this factory without rewriting roles or historical runs', () => {
+    const definition = SAMPLE_BLUEPRINTS.blueprint!
+    const overrides = { spec: 'planner-b', implement: 'author-c' }
+    const a = collectBlueprintLayout(definition)
+    const b = collectBlueprintLayout(definition, overrides)
+    for (const [stage, workerId] of Object.entries(overrides)) {
+      expect(b.stageById.get(stage)?.workerId).toBe(workerId)
+      expect(b.allStages.find((s) => s.id === stage)?.workerId).toBe(workerId)
+      expect(resolveStageWorker(b.stageById.get(stage)!, SAMPLE_WORKERS)).toBeUndefined()
+    }
+    expect(a.stageById.get('implement')?.workerId).toBe('implementer')
+    expect(b.stageById.get('review')).toBe(a.stageById.get('review'))
+    expect(definition.stages.find((s) => s.id === 'spec')?.workerId).toBe('planner')
   })
   it('respects an explicit, active worker ID even when another worker advertises the stage', () => {
     const stage = SAMPLE_BLUEPRINTS.blueprint!.stages[0]!
@@ -309,6 +317,13 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       'review->handoff',
       'handoff->completed',
     ])
+    const revision = graph.edges.find((e) => e.id === 'spec->spec')!
+    expect(revision).toMatchObject({
+      sourceHandle: 'loop-out',
+      targetHandle: 'loop-in',
+      label: 'Revise plan',
+      data: { kind: 'rework', routeIds: ['spec:1'] },
+    })
     const rework = graph.edges.find((e) => e.id === 'review->implement')!
     expect(rework.data?.kind).toBe('rework')
     expect(rework.sourceHandle).toBe('left-out')
@@ -319,26 +334,26 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     const impToHandoff = graph.edges.find((e) => e.id === 'implement->handoff')!
     const ownerChanges = graph.edges.find((e) => e.id === 'handoff->implement')!
     const impToDone = graph.edges.find((e) => e.id === 'implement->completed')!
-    const triageToDone = graph.edges.find((e) => e.id === 'triage->completed')!
+    const triageToHandoff = graph.edges.find((e) => e.id === 'triage->handoff')!
     expect(triageToImp.label).toBe('Skip plan')
     expect(impToHandoff.label).toBe('Human review')
     expect(impToDone.label).toBeUndefined()
     expect(ownerChanges.data?.kind).toBe('rework')
     expect(ownerChanges.label).toBe('Revise')
     expect(graph.edges.some((e) => e.id === 'review->completed')).toBe(false)
-    expect(triageToDone.sourceHandle).toBe('right-out')
+    expect(triageToHandoff.sourceHandle).toBe('right-out')
     // All 4 right bypass lanes clear Work container right border (48px) and stay >= 40px apart
     const offsets = [
       triageToImp.pathOptions?.offset ?? 0,
       impToHandoff.pathOptions?.offset ?? 0,
       impToDone.pathOptions?.offset ?? 0,
-      triageToDone.pathOptions?.offset ?? 0,
+      triageToHandoff.pathOptions?.offset ?? 0,
     ].sort((a, b) => a - b)
     expect(offsets[0]).toBeGreaterThanOrEqual(84)
     expect(new Set(offsets).size).toBe(4)
     for (let i = 1; i < offsets.length; i++) expect(offsets[i] - offsets[i - 1]).toBeGreaterThanOrEqual(40)
 
-    // Direct answer label is scoped strictly to Triage -> Completed (or rule.directAnswer === true)
+    // Direct answer label is scoped strictly to Triage -> Handoff (or rule.directAnswer === true)
     const triageGraph = buildBlueprintGraph({
       layout,
       selection: { kind: 'stage', stageId: 'triage' },
@@ -349,7 +364,7 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       edgeLabel: (e) => summarizeBlueprintEdgeLabel(e, layout.stageById, i18n.getFixedT('en', 'factory')),
       onSelect: vi.fn(),
     })
-    expect(triageGraph.edges.find((e) => e.id === 'triage->completed')?.label).toBe('Direct answer')
+    expect(triageGraph.edges.find((e) => e.id === 'triage->handoff')?.label).toBe('Direct answer')
     expect(triageGraph.edges.find((e) => e.id === 'triage->implement')?.label).toBe('Skip plan')
     expect(
       summarizeBlueprintEdgeLabel(
@@ -376,6 +391,7 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       'triage:2',
       'triage:3',
       'spec:0',
+      'spec:1',
       'implement:0',
       'implement:1',
       'implement:2',
@@ -386,7 +402,9 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
       'handoff:1',
     ])
     const work = collectScopeTransitions(layout, 'work')
-    expect(work).toHaveLength(15)
+    expect(work).toHaveLength(16)
+    expect(work.find((route) => route.id === 'spec:0')?.condition?.rule?.repair).toBe(false)
+    expect(work.find((route) => route.id === 'spec:1')?.condition?.rule?.repair).toBe(true)
     expect(work.find((route) => route.id === 'implement:1')?.condition?.rule?.directDelivery).toBe(true)
     expect(triageToImp.data?.routeIds).toEqual(['triage:1', 'triage:2'])
     const selected = buildBlueprintGraph({
@@ -434,7 +452,7 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     expect(scopeGraph.edges.find((e) => e.id === 'start->scope:work')?.data?.connected).toBe(true)
     expect(scopeGraph.edges.find((e) => e.id === 'triage->spec')?.data?.connected).toBe(true)
     expect(scopeGraph.edges.find((e) => e.id === 'handoff->completed')?.style?.opacity).toBe(0.35)
-    expect(scopeGraph.edges.find((e) => e.id === 'triage->completed')?.label).toBeUndefined()
+    expect(scopeGraph.edges.find((e) => e.id === 'triage->handoff')?.label).toBeUndefined()
     expect(scopeGraph.edges.find((e) => e.id === 'implement->completed')?.label).toBeUndefined()
     expect(scopeGraph.edges.find((e) => e.id === 'review->completed')?.label).toBeUndefined()
     expect(scopeGraph.edges.find((e) => e.id === 'review->implement')?.label).toBe('Rework')
@@ -611,7 +629,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(overviewTransitionsText).toContain('Handoff')
     expect(overviewTransitionsText).toContain('Triage')
     expect(overviewTransitionsText).toContain('Implement')
-    expect(overviewTransitionsText).toContain('If the question can be answered immediately')
+    expect(overviewTransitionsText).toContain('If the reply is ready to deliver')
     expect(implementCardText).toContain('4 threads')
     expect(implementCardText).not.toContain('Implementer')
     expect(specCardText).toContain('1 thread')
@@ -672,9 +690,10 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     walk(scopeTransitionsEl, (el) => {
       if (typeof el.props?.title === 'string') transitionTitles.push(el.props.title)
     })
-    expect(transitionTitles).toHaveLength(15)
+    expect(transitionTitles).toHaveLength(16)
     expect(transitionTitles[8]).toBe('Once the owner approves the plan')
-    expect(transitionTitles[0]).toBe('If the answer needs no approval')
+    expect(transitionTitles[9]).toBe('If the owner requests changes to the plan')
+    expect(transitionTitles[0]).toBe('If a worker has returned a researched answer')
 
     const backBtn = buttons.find((b) => collectText(b).trim() === 'Overview')
     ;(backBtn!.props!.onClick as () => void)()
@@ -706,7 +725,8 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(rules.map((el) => el.props?.title)).toEqual(
       SAMPLE_BLUEPRINTS.blueprint.stages[0].to.map((edge) => edge.when),
     )
-    expect(collectText(rules[0])).toContain('Completed')
+    expect(collectText(rules[0])).toContain('Handoff')
+    expect(collectText(rules[1])).toContain('read-only investigation')
     expect(collectText(rules[2])).toContain('If the work can start without a plan')
     ;(rules[2].props!.onClick as () => void)()
     expect(stateSlots[1].setter).toHaveBeenCalledWith({

@@ -6,6 +6,7 @@ const item = z.object({
   id: z.uuid(),
   type: z.enum(['task', 'conversation', 'suggestion']),
   title: z.string(),
+  question: z.optional(z.string()),
   source: z.string(),
   runId: z.nullable(z.uuid()),
   threadId: z.nullish(z.uuid()),
@@ -39,6 +40,7 @@ const item = z.object({
     z.object({
       id: z.uuid(),
       action: z.enum(['answered', 'approved', 'merged', 'accepted', 'rejected', 'dismissed']),
+      answer: z.optional(z.string()),
       at: z.string(),
       runId: z.nullable(z.uuid()),
     }),

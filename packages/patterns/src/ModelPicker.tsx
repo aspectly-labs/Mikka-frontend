@@ -114,14 +114,12 @@ export function useForemanMenu(
   {
     choice,
     threadId,
-    pinnedDevice,
     expectedUnavailableDeviceId,
     sharedId,
     error,
   }: {
     choice?: NonNullable<Detail['foreman']>['choice']
     threadId?: string
-    pinnedDevice?: string
     expectedUnavailableDeviceId?: string
     sharedId?: string
     error: unknown
@@ -139,12 +137,7 @@ export function useForemanMenu(
     if (botId && modelRejected(error)) void refetch()
   }, [botId, error, refetch])
   const changed = sharedId && models.data?.current.id && sharedId !== models.data.current.id
-  const selection = foremanSelection(
-    models.data,
-    changed ? null : choice,
-    pinnedDevice,
-    expectedUnavailableDeviceId,
-  )
+  const selection = foremanSelection(models.data, changed ? null : choice, expectedUnavailableDeviceId)
   const loaded = models.isSuccess && models.fetchStatus === 'idle'
   const ready = loaded && selection.available
   const notice = loaded && !selection.available && (!selection.local || selection.problem) && (
@@ -391,7 +384,8 @@ export function useWorkerPicker(
   const { selected, problem } = workerOffer(available, choice, rejected)
   const label = pickerLabels(
     available.options,
-    (option) => option.model + ' · ' + option.label,
+    (option) =>
+      option.model + ' · ' + (option.source.kind === 'local_cli' ? t('Device login') : option.label),
     (option) => workerAccount(option.source),
   )
   const ready = settled && !problem

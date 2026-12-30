@@ -13,7 +13,6 @@ type Route = {
 }
 type PageState = { owner: string; data: Record<string, unknown> }
 type Tab = { search: Route; state?: PageState }
-type SavedTabs = { active: string; locations?: Record<string, Search> }
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
@@ -49,40 +48,28 @@ export function selectedScope(value: unknown) {
   return linkId(value) ?? 'unavailable'
 }
 
-function tabRoute(view: string, detail?: Search, factory?: string) {
-  return workspaceRoute(view, selectedScope(detail?.factory) ?? factory, detail)
-}
-
-// On Back the URL may reach / while the previous view is still matched.
-// Only the original landing tab can supply a destination for that entry.
-export function resumeTab(href: string, { active, locations }: SavedTabs) {
-  const stored = locations?.[active]
-  if (href === '/' && stored) return tabRoute(active, stored)
-}
-
-// Persist only navigable IDs in tab storage. Search text, list selection and
-// scroll positions belong to the browser history entry that owns them.
-export function useTabLocations(active: string, search: Search, initial: SavedTabs) {
+// These destinations exist only in this window. A reload or copied link
+// starts with the route itself, with no tabs from another window.
+export function useTabLocations(active: string, search: Search, factory?: string) {
   const visits = useRef(new Map<string, Tab>())
-  const { href, state } = useLocation()
+  const { state } = useLocation()
   const navigate = useNavigate()
-  const resume = resumeTab(href, initial)
   useLayoutEffect(() => {
-    const route = resume ?? tabRoute(active, search)
-    visits.current.set(route.view, { search: route, state: state.page })
-  }, [active, resume, search, state.page])
-  function destination(view: string, factory?: string): Tab {
-    return visits.current.get(view) ?? { search: tabRoute(view, initial.locations?.[view], factory) }
+    if (!factory) return
+    const route = workspaceRoute(active, factory, search)
+    visits.current.set(factory + ':' + active, { search: route, state: state.page })
+  }, [factory, active, search, state.page])
+  async function visit(view: string, replace = false) {
+    if (!factory || (view === active && !replace)) return
+    const tab = visits.current.get(factory + ':' + view)
+    await navigate({
+      to: '/',
+      search: tab?.search ?? workspaceRoute(view, factory),
+      state: { page: tab?.state },
+      replace,
+    })
   }
-  function snapshot(tabs: string[]) {
-    return Object.fromEntries(tabs.filter(carriesFactory).map((view) => [view, destination(view).search]))
-  }
-  async function visit(view: string, factory?: string, replace = false) {
-    if (view === active && !replace) return
-    const tab = destination(view, factory)
-    await navigate({ to: '/', search: tab.search, state: { page: tab.state }, replace })
-  }
-  return { visit, snapshot, entry: state.__TSR_key, resume }
+  return { visit, entry: state.__TSR_key }
 }
 
 // Persist only serializable, non-authoritative presentation state. A restored
