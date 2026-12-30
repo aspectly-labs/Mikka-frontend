@@ -30,6 +30,51 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('keeps the dispatch prompt before the first Eve turn and requires its worker anchor', () => {
+  const foreman = {
+    target: 'foreman',
+    machine: { kind: 'cloud' },
+    turnId: null,
+    model: null,
+    choice: null,
+    effort: null,
+    turns: [],
+  }
+  const parsed = detail.parse({
+    ...view,
+    thread: { ...view.thread, issueId: crypto.randomUUID(), status: 'succeeded' },
+    foreman,
+  })
+  expect(threadMessages(parsed).map((message) => message.text)).toEqual([view.thread.prompt])
+  expect(detail.safeParse({ ...view, foreman: { ...foreman, turnId: id } }).success).toBe(false)
+  expect(detail.safeParse({ ...view, foreman, thread: { ...view.thread, latestRunId: null } }).success).toBe(
+    false,
+  )
+  const turn = { id, message: 'hello', response: null, at: position.at, finishedAt: null, outcome: null }
+  expect(detail.safeParse({ ...view, foreman: { ...foreman, turns: [turn] } }).success).toBe(false)
+})
+
+it('reads the authoritative queue and drops its previous contents on an append without delivery access', () => {
+  const item = {
+    id,
+    text: 'Check the changelog',
+    status: 'queued',
+    requestId: crypto.randomUUID(),
+    failureCode: null,
+  }
+  const delivery = { modes: ['queue', 'steer', 'interrupt'], queued: [item] }
+  const held = detail.parse({ ...view, delivery })
+  expect(held.delivery).toEqual(delivery)
+  const append = { ...view, historyPage: { ...view.historyPage, append: true } }
+  expect(mergeHistory(held, append).delivery).toBeUndefined()
+  for (const invalid of [{ status: 'delivered' }, { id: 'other' }, { canSendNow: 'true' }]) {
+    expect(
+      detail.safeParse({ ...view, delivery: { ...delivery, queued: [{ ...item, ...invalid }] } }).success,
+    ).toBe(false)
+  }
+  expect(detail.safeParse({ ...view, delivery: { ...delivery, modes: ['sendNow'] } }).success).toBe(false)
+})
+
 it('groups deltas by AI SDK part without using another part as Markdown indentation', () => {
   const render = (...chunks: (typeof view.chunks)[number]['chunk'][]) =>
     threadMessages({ ...view, chunks: chunks.map((chunk) => ({ at: position.at, chunk })) }).at(-1)

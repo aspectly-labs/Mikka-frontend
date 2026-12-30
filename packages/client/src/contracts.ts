@@ -149,12 +149,19 @@ const option = z.object({
   available: z.optional(z.boolean()),
   unavailable: z.optional(z.object({ reason: z.string() })),
   route: z.optional(
-    z.object({
-      source: z.enum(['credits', 'subscription', 'byok', 'device']),
-      connectionId: z.optional(z.string()),
-      label: z.optional(z.string()),
-      service: z.optional(z.string()),
-    }),
+    z.union([
+      z.object({
+        source: z.enum(['credits', 'subscription', 'byok']),
+        label: z.optional(z.string()),
+        service: z.optional(z.string()),
+      }),
+      z.object({
+        source: z.literal('device'),
+        connectionId: z.string().check(z.minLength(1)),
+        label: z.optional(z.string()),
+        service: z.optional(z.string()),
+      }),
+    ]),
   ),
 })
 export const modelMenu = z.object({

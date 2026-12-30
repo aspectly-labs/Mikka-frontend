@@ -219,13 +219,7 @@ export const coreApi = {
     text: string,
     requestId: string,
     expectedLatestRunId?: string,
-    target?:
-      | {
-          expectedTurnId: string
-          foremanModel?: ThreadStart['foremanModel'] | null
-          machine?: ThreadStart['machine']
-        }
-      | { modelChoice: work.ModelChoice },
+    target?: work.ReplyTarget,
   ) {
     const data = await mutateRpc(
       work.threadReplyResult,
@@ -235,8 +229,7 @@ export const coreApi = {
           threadId,
           ...(expectedLatestRunId ? { expectedLatestRunId } : {}),
           ...target,
-          expectedOwnerId: account.currentAccountId,
-          expectedWorkspaceId: account.workspace.id,
+          ...work.replyScope(account),
           text,
           requestId,
         },
@@ -246,6 +239,13 @@ export const coreApi = {
     if ('blocked' in data && data.blocked) throw new ApiError(400, data.blocked.reason)
     return data
   },
+  changeQueuedThreadReply: (account: Account, change: work.QueueChange, key: string) =>
+    mutateRpc(
+      work.queueChangeResult,
+      'agents.changeQueuedThreadReply',
+      [{ ...change, ...work.replyScope(account) }],
+      key,
+    ),
   async stopDeviceTurn(turn: NonNullable<Chat['deviceTurn']>, key: string) {
     const result = await mutateRpc(
       z.object({ stoppedTurnId: z.uuid() }),
@@ -255,15 +255,15 @@ export const coreApi = {
     )
     return { stopped: result.stoppedTurnId === turn.attemptId }
   },
-  stopThread: (threadId: string, current: work.Detail, idempotencyKey?: string) =>
+  stopThread: (
+    threadId: string,
+    target: { expectedTurnId: string } | { expectedLatestRunId: string },
+    idempotencyKey?: string,
+  ) =>
     mutateRpc(
       z.object({ stoppedRunIds: z.array(z.string()) }),
       'agents.stopThread',
-      [
-        current.foreman?.target === 'foreman'
-          ? { threadId, expectedTurnId: current.foreman.turnId }
-          : { threadId, expectedLatestRunId: current.thread.latestRunId },
-      ],
+      [{ threadId, ...target }],
       idempotencyKey,
     ),
   pulls: (threadId: string, signal?: AbortSignal) =>

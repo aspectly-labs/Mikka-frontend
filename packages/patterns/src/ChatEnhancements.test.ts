@@ -964,6 +964,25 @@ describe('DecisionCard', () => {
 })
 
 describe('AgentSteeringBar', () => {
+  it('reserves immediate steering for eligible queued messages and leaves delivery receipts read-only', () => {
+    const items = [
+      { id: 'a', text: 'Queued', status: 'queued' },
+      { id: 'b', text: 'Compact', status: 'queued', canSendNow: false },
+      { id: 'c', text: 'On its way', status: 'delivering', canSendNow: true },
+      { id: 'd', text: 'Stopped', status: 'failed', canSendNow: true },
+    ] as const
+    const props = { items, onCancel: vi.fn(), onSteerNow: vi.fn(), onClearAll: vi.fn() }
+    const tree = renderRoot(() => AgentSteeringBar(props))
+    expect(collectText(tree)).toContain('Sending…')
+    expect(collectText(tree)).toContain('Delivery failed')
+    expect(collectText(tree)).not.toContain('Steer now')
+    expect(collectText(tree)).not.toContain('Clear all')
+    const cancel = findAll(tree, (el) => el.props?.['aria-label'] === 'Cancel queued message')
+    expect(cancel).toHaveLength(2)
+    callHandler(cancel[1], 'onClick')
+    expect(props.onCancel).toHaveBeenCalledWith('b')
+  })
+
   it('returns null when empty and renders queued chips with Steer now, Cancel, and Clear all actions', async () => {
     const onSteerNow = vi.fn()
     const onCancel = vi.fn()
@@ -972,9 +991,9 @@ describe('AgentSteeringBar', () => {
     expect(renderRoot(() => AgentSteeringBar({ items: [], onSteerNow, onCancel }))).toBeNull()
 
     const items = [
-      { id: 's1', text: 'Keep existing API contract' },
-      { id: 's2', text: 'Skip snapshot updates', steering: true },
-    ]
+      { id: 's1', text: 'Keep existing API contract', status: 'queued', canSendNow: true },
+      { id: 's2', text: 'Skip snapshot updates', status: 'queued', canSendNow: true, steering: true },
+    ] as const
     const tree = renderRoot(() => AgentSteeringBar({ items, onSteerNow, onCancel, onClearAll }))
     expect(collectText(tree)).toContain('Queued for next step')
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'steering-chip')).toHaveLength(2)

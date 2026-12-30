@@ -213,6 +213,7 @@ describe('Stripe client contract', () => {
     const intentKey = crypto.randomUUID()
     const payload = {
       requestId: intentKey,
+      botId: crypto.randomUUID(),
       expectedOwnerId: 'owner-1',
       expectedWorkspaceId: crypto.randomUUID(),
       message: 'fix bug',

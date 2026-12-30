@@ -3,6 +3,7 @@ import { Button } from '@mikka/ui'
 import { Clock } from 'lucide-react'
 import type { Account, Bot, Detail } from '@mikka/client'
 import { Composer, useComposerOnline, type Draft } from './Composer'
+import { AgentSteeringBar } from './AgentSteeringBar'
 import { WorkerMark } from './WorkerMark'
 import { ModelSettingsLink, ForemanModelPicker, WorkerModelPicker, useForemanMenu } from './ModelPicker'
 import { Conversation, ConversationItem, ConversationProvider, ScrollToLatest } from './ai-elements/chat'
@@ -61,6 +62,9 @@ function threadFailure(t: Translate, thread: Detail['thread']) {
   switch (thread.error) {
     case 'threadModelUnavailable':
       return t('Model unavailable')
+    case 'agentHarnessMissing':
+      return t('The selected agent is not installed on this device.', { ns: 'common' })
+    case 'agentNoDevice':
     case 'executionPlaceInvalid':
       return t('Device unavailable')
     case 'coordinatorUnavailable':
@@ -277,7 +281,7 @@ function WorkComposer({
   const online = useComposerOnline()
   const pane = useConversationPane()
   const { thread } = view
-  const canSteer = thread.replyAvailable
+  const { action, queue, stopTarget } = state
   const activeStatus = resolveActiveThreadStatus(state.projection.flow.stage, state.workerRuns)
   const [, sending, reply, stop, submitReply] = state.mutations
   const target = view.foreman?.target === 'foreman' ? (view.thread.detail.botId ?? undefined) : undefined
@@ -300,6 +304,7 @@ function WorkComposer({
   const change = (patch: Partial<Draft>) => {
     reply.reset()
     stop.reset()
+    queue.change.reset()
     update({ ...patch, submissionId: undefined })
   }
   return (
@@ -309,28 +314,38 @@ function WorkComposer({
       update={change}
       welcome={false}
       working={working}
-      allowSteer={canSteer}
+      activeReply={working ? action : undefined}
       sendDisabled={
         !!target && (!menu.ready || (!menu.local && !fixed && !!draft.machineId && !machine.target))
       }
       context={machine.picker(sending || stop.isPending, change)}
       dock={
-        working ? (
-          <ThreadStatusStrip
-            stage={activeStatus.stage}
-            stopping={thread.stopping}
-            queued={thread.status === 'queued'}
-            activeStep={activeStatus.activeStep}
-            onSelectStep={pane.selectWorkerStep}
+        <>
+          <Notice error={queue.change.error} />
+          {queue.change.data?.status === 'tooLate' && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {t('Too late to change this message.')}
+            </p>
+          )}
+          <AgentSteeringBar
+            items={queue.items}
+            onSteerNow={queue.onSteerNow}
+            onCancel={queue.onCancel}
+            disabled={!online || sending || stop.isPending}
           />
-        ) : undefined
+          {working && (
+            <ThreadStatusStrip
+              stage={activeStatus.stage}
+              stopping={thread.stopping}
+              queued={thread.status === 'queued'}
+              activeStep={activeStatus.activeStep}
+              onSelectStep={pane.selectWorkerStep}
+            />
+          )}
+        </>
       }
-      placeholder={working && canSteer ? t('Follow up or steer…', { ns: 'factory' }) : undefined}
       disabled={sending || stop.isPending || thread.stopping}
-      stop={() => {
-        reply.reset()
-        stop.mutate(view)
-      }}
+      stop={stopTarget ? () => stop.mutate(stopTarget) : undefined}
       model={
         view.foreman?.target === 'foreman' && thread.detail.botId ? (
           <ForemanModelPicker
@@ -342,6 +357,7 @@ function WorkComposer({
             change={(foremanModel) => change({ foremanModel })}
           />
         ) : (
+          !view.foreman &&
           !working &&
           thread.issueId && (
             <WorkerModelPicker
@@ -355,9 +371,13 @@ function WorkComposer({
         )
       }
       submit={() =>
-        submitReply(
-          target && menu.local && !fixed ? { ...draft, machineId: menu.device?.connectionId } : draft,
-        )
+        submitReply({
+          ...draft,
+          machineId: target && menu.local && !fixed ? menu.device?.connectionId : draft.machineId,
+          foremanModel:
+            draft.foremanModel ??
+            (view.foreman?.turnId === null && menu.selected ? { id: menu.selected.id } : undefined),
+        })
       }
     />
   )
@@ -386,8 +406,7 @@ function WorkThread({ threadId, scope, account, bots, draft, update }: Props & {
     )
   const { thread } = view
   const working = ACTIVE_THREAD_STATUSES.has(thread.status)
-  const canSteer = thread.replyAvailable
-  const showComposer = thread.ownedByCurrentUser && (canSteer || working)
+  const showComposer = thread.ownedByCurrentUser && (state.action || working)
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <ThreadHeader

@@ -1,5 +1,5 @@
 import * as z from 'zod/mini'
-import { revisions } from './contracts'
+import { revisions, type Account, type ThreadStart } from './contracts'
 import {
   attentionKind,
   factoryNeedsYouKind,
@@ -206,20 +206,20 @@ export const threadModelMenu = z.nullable(
   }),
 )
 export type ModelChoice = { model: string; source: z.infer<typeof source>; effort?: string }
-const foreman = z.object({
-  turnId: z.uuid(),
-  target: z.enum(['foreman', 'worker']),
-  machine: z.nullish(
-    z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('cloud') }),
-      z.object({ kind: z.literal('device'), deviceId: z.uuid() }),
-    ]),
-  ),
-  model: z.string(),
-  effort: z.nullish(z.string()),
-  choice: z.nullish(z.object({ id: z.string(), effort: z.optional(z.string()) })),
-  turns: z
-    .array(
+const foreman = z
+  .object({
+    turnId: z.nullable(z.uuid()),
+    target: z.enum(['foreman', 'worker']),
+    machine: z.nullish(
+      z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('cloud') }),
+        z.object({ kind: z.literal('device'), deviceId: z.uuid() }),
+      ]),
+    ),
+    model: z.nullable(z.string()),
+    effort: z.nullish(z.string()),
+    choice: z.nullish(z.object({ id: z.string(), effort: z.optional(z.string()) })),
+    turns: z.array(
       z.object({
         id: z.uuid(),
         message: z.string(),
@@ -228,8 +228,41 @@ const foreman = z.object({
         at: z.string(),
         finishedAt: z.nullable(z.string()),
       }),
-    )
-    .check(z.minLength(1)),
+    ),
+  })
+  .check(z.refine(({ turnId, turns }) => (turnId === null) === (turns.length === 0)))
+export function replyScope(account: Account) {
+  return { expectedOwnerId: account.currentAccountId, expectedWorkspaceId: account.workspace.id }
+}
+
+export type ReplyTarget =
+  | {
+      expectedTurnId: string | null
+      foremanModel?: ThreadStart['foremanModel'] | null
+      machine?: ThreadStart['machine']
+    }
+  | { modelChoice: ModelChoice }
+  | { delivery: 'queue' }
+
+export type QueueChange = {
+  issueId: string | null
+  runId: string
+  messageId: string
+  action: 'cancel' | 'sendNow'
+}
+export const queueChangeResult = z.object({ status: z.enum(['cancelled', 'sent', 'tooLate']) })
+const delivery = z.object({
+  modes: z.array(z.enum(['queue', 'steer', 'interrupt'])),
+  queued: z.array(
+    z.object({
+      id: z.uuid(),
+      text: z.string(),
+      status: z.enum(['queued', 'delivering', 'failed']),
+      failureCode: z.nullable(z.string()),
+      requestId: z.string(),
+      canSendNow: z.optional(z.boolean()),
+    }),
+  ),
 })
 export const threadReplyResult = z.union([
   z.object({ sent: z.literal(true), threadId: z.uuid(), duplicate: z.boolean() }),
@@ -255,6 +288,7 @@ export const detail = z
   .object({
     ...rows,
     foreman: z.optional(foreman),
+    delivery: z.optional(delivery),
     readReceipts: z.optional(z.array(receipt)),
     chunksAppend: z.boolean(),
     chunkCursor: z.nullable(
@@ -273,7 +307,7 @@ export const detail = z
       issueId: z.nullable(z.uuid()),
       factoryTaskId: z.nullable(z.uuid()),
       factoryFlow: z.optional(factoryTurn),
-      latestRunId: z.nullable(z.string()),
+      latestRunId: z.nullable(z.uuid()),
       stopRequestedAt: z.nullish(date),
       question: z.nullish(z.enum(['waiting', 'resuming'])),
       prompt: z.string(),
@@ -312,7 +346,10 @@ export const detail = z
       append: z.boolean(),
     }),
   })
-  .check(z.refine(withinPage))
+  .check(
+    z.refine(withinPage),
+    z.refine(({ foreman, thread }) => foreman?.turnId !== null || !!thread.latestRunId),
+  )
 export type Detail = z.infer<typeof detail>
 export function mergeHistory(previous: Detail | undefined, next: Detail): Detail {
   if (!next.historyPage.append) return next

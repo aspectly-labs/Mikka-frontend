@@ -10,7 +10,12 @@ test.use({ baseURL: WEB_URL })
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
+const BOT = {
+  id: '00000000-0000-4000-8000-000000000003',
+  name: 'Coordinator',
+  factoryName: null,
+  coordinator: true as const,
+}
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const DIR_2_ID = '00000000-0000-4000-8000-000000000014'
@@ -538,6 +543,7 @@ async function mockWave4Workspace(
     stage: 'handoff',
     stages: ['triage', 'spec', 'implement', 'review', 'handoff'],
     needsYou: { kind: 'pr_review', since: ISO },
+    approvalTarget: { candidateId: CANDIDATE_ID, attemptId: ATTEMPT_ID },
     workStatus: 'needs_you',
     review: {
       verdict: 'passed',
@@ -636,6 +642,34 @@ async function mockWave4Workspace(
     // Live Warp Factory Flow & Activity
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/flow') && method === 'GET') {
       return route.fulfill({ json: flowState })
+    }
+    if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/approval') && method === 'GET') {
+      return route.fulfill({
+        json: {
+          binding: {
+            taskId: FACTORY_TASK_ID,
+            issueId: TASK_1_ID,
+            attemptId: ATTEMPT_ID,
+            revision: flowState.revision,
+            candidateId: CANDIDATE_ID,
+          },
+          evidenceDigest: 'd'.repeat(64),
+          mergeTarget: { url: flowState.pullRequest.url, sha: SHA, status: 'ready' },
+          manifest: {
+            candidateId: CANDIDATE_ID,
+            candidate: {
+              sha: SHA,
+              repository: 'aspectly-labs/Mikka-frontend',
+              environment: 'cloud',
+              scope: 'workspace',
+              kind: 'repository',
+            },
+            artifacts: [],
+            reviewHistory: [],
+          },
+          evidence: [],
+        },
+      })
     }
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/activity') && method === 'GET') {
       return route.fulfill({
@@ -744,6 +778,8 @@ async function mockWave4Workspace(
 
     if (await wave2.handleRest(route, path)) return
 
+    if (method !== 'POST' || !path.endsWith('/rpc'))
+      throw new Error('Unexpected request ' + method + ' ' + path)
     const { action, args } = request.postDataJSON() as { action: string; args: unknown[] }
     const rpcHandled = wave2.handleRpc(request, action, args)
     if (rpcHandled) {
@@ -1281,6 +1317,7 @@ async function mockWave4Workspace(
     }
 
     const responses: Record<string, unknown> = {
+      'agents.getThreadModelMenu': null,
       'agents.listDevices': [
         { id: RUN_ID, name: '开发机', enabled: true, harnesses: [{ harness: 'codex', installed: true }] },
       ],
@@ -2111,6 +2148,7 @@ test('Wave 4 Test 6: Full WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mob
   const mobileHeader = page.locator('[data-slot="thread-header"]')
   await expect(mobileHeader).toHaveAttribute('data-stage', 'handoff')
   await expect(mobileHeader).toBeVisible()
+  await expect(button(page, '合并 PR')).toBeEnabled()
   await assertAccessibleAndNoOverflow(page)
   await page.screenshot({
     path: join(screenshotDir, 'mobile-390-light-factory-progress.png'),

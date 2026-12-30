@@ -10,7 +10,12 @@ test.use({ baseURL: WEB_URL })
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
+const BOT = {
+  id: '00000000-0000-4000-8000-000000000003',
+  name: 'Coordinator',
+  factoryName: null,
+  coordinator: true as const,
+}
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const QA_THREAD_ID = '00000000-0000-4000-8000-000000000014'
@@ -25,6 +30,7 @@ const QUESTION_ID = '00000000-0000-4000-8000-000000000027'
 const APPROVAL_ID = '00000000-0000-4000-8000-000000000028'
 const ISO = '2026-12-25T15:00:00.000Z'
 const SHA = 'a'.repeat(40)
+const PR_URL = 'https://github.com/aspectly-labs/Mikka-frontend/pull/42'
 const DIGEST = 'b'.repeat(64)
 const ZONE = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
 
@@ -198,6 +204,7 @@ async function mockWave3Workspace(
           stage: 'handoff',
           stages: ['triage', 'spec', 'implement', 'review', 'handoff'],
           needsYou: { kind: 'pr_review', since: ISO },
+          approvalTarget: { candidateId: CANDIDATE_ID, attemptId: ATTEMPT_ID },
           workStatus: 'needs_you',
           review: {
             verdict: 'passed',
@@ -214,7 +221,7 @@ async function mockWave3Workspace(
             },
           },
           acceptance: null,
-          pullRequest: { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42', state: 'open' },
+          pullRequest: { url: PR_URL, state: 'open' },
         }
       : flowMode === 'question'
         ? {
@@ -460,6 +467,7 @@ async function mockWave3Workspace(
           json: {
             binding,
             evidenceDigest: DIGEST,
+            mergeTarget: flowMode === 'handoff_pr' ? { url: PR_URL, sha: SHA, status: 'ready' } : undefined,
             manifest: {
               candidateId: CANDIDATE_ID,
               candidate: {
@@ -467,7 +475,7 @@ async function mockWave3Workspace(
                 repository: 'aspectly-labs/Mikka-frontend',
                 environment: 'cloud',
                 scope: 'workspace',
-                kind: 'deliverable',
+                kind: flowMode === 'handoff_pr' ? 'repository' : 'deliverable',
               },
               artifacts: [],
               reviewHistory: [],
@@ -801,7 +809,7 @@ async function mockWave3Workspace(
               repo: 'aspectly-labs/Mikka-frontend',
               number: 42,
               title: 'feat: Wave 3 Capy Inspector & Live Warp Factory',
-              url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42',
+              url: PR_URL,
               state: 'open',
               headSha: SHA,
               autoMerge: false,
@@ -813,6 +821,7 @@ async function mockWave3Workspace(
     }
 
     const responses: Record<string, unknown> = {
+      'agents.getThreadModelMenu': null,
       'agents.listDevices': [
         {
           id: RUN_ID,
@@ -1767,57 +1776,85 @@ test('a replacement question clears the draft and a missing pending list cannot 
   await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
 })
 
-test('PR review confirms a specific head, then checks an uncertain merge without a second write', async ({ page }) => {
+test('PR review confirms a specific head, then checks an uncertain merge without a second write', async ({
+  page,
+}) => {
   const { flowState } = await mockWave3Workspace(page, { initialFlowMode: 'handoff_pr' })
-  const url = 'https://github.com/aspectly-labs/Mikka-frontend/pull/42'
+  const url = PR_URL
   const binding = {
-    taskId: FACTORY_TASK_ID, issueId: ISSUE_ID, revision:4,
-    candidateId:CANDIDATE_ID, attemptId:ATTEMPT_ID,
+    taskId: FACTORY_TASK_ID,
+    issueId: ISSUE_ID,
+    revision: 4,
+    candidateId: CANDIDATE_ID,
+    attemptId: ATTEMPT_ID,
   }
-  flowState.approvalTarget = {candidateId:CANDIDATE_ID,attemptId:ATTEMPT_ID}
   const mergeId = crypto.randomUUID()
-  const ops:string[]=[]
+  const ops: string[] = []
   let state: 'ready' | 'merging' = 'ready'
-  await page.route('**/factory/tasks/' + FACTORY_TASK_ID + '/approval', async route=>{
+  await page.route('**/factory/tasks/' + FACTORY_TASK_ID + '/approval', async (route) => {
     const request = route.request()
-    if(request.method()==='GET') return route.fulfill({json:{
-      binding, evidenceDigest:DIGEST, mergeTarget:{url,sha:SHA,status:state}, evidence:[],
-      manifest:{candidateId:CANDIDATE_ID,candidate:{sha:SHA,repository:'aspectly-labs/Mikka-frontend',environment:'cloud',scope:'workspace'},artifacts:[]}
-    }})
-    const {operation,input}=request.postDataJSON()
-    expect(input).toEqual({binding,eventId:request.headers()['idempotency-key']})
+    if (request.method() === 'GET')
+      return route.fulfill({
+        json: {
+          binding,
+          evidenceDigest: DIGEST,
+          mergeTarget: { url, sha: SHA, status: state },
+          evidence: [],
+          manifest: {
+            candidateId: CANDIDATE_ID,
+            candidate: {
+              sha: SHA,
+              repository: 'aspectly-labs/Mikka-frontend',
+              environment: 'cloud',
+              scope: 'workspace',
+            },
+            artifacts: [],
+          },
+        },
+      })
+    const { operation, input } = request.postDataJSON()
+    expect(input).toEqual({ binding, eventId: request.headers()['idempotency-key'] })
     ops.push(operation)
-    if(operation==='merge'){
-      state='merging'
-      return route.fulfill({status:202,json:{status:'merging',mergeId,pullRequestUrl:url}})
+    if (operation === 'merge') {
+      state = 'merging'
+      return route.fulfill({ status: 202, json: { status: 'merging', mergeId, pullRequestUrl: url } })
     }
     expect(operation).toBe('check_merge')
-    Object.assign(flowState,{revision:7,stage:'completed',workStatus:'done',completion:'merged',needsYou:undefined,pullRequest:{url,state:'merged'}})
-    return route.fulfill({json:{status:'merged',mergeId,pullRequestUrl:url,binding:{...binding,revision:7}}})
+    Object.assign(flowState, {
+      revision: 7,
+      stage: 'completed',
+      workStatus: 'done',
+      completion: 'merged',
+      needsYou: undefined,
+      pullRequest: { url, state: 'merged' },
+    })
+    return route.fulfill({
+      json: { status: 'merged', mergeId, pullRequestUrl: url, binding: { ...binding, revision: 7 } },
+    })
   })
-  await page.goto('/?view=thread%3A'+THREAD_ID)
-  const card=page.locator('[data-handoff-kind="pr_review"]')
-  const merge=card.getByRole('button',{name:'合并 PR'})
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const card = page.locator('[data-handoff-kind="pr_review"]')
+  const merge = card.getByRole('button', { name: '合并 PR' })
   await expect(merge).toBeEnabled()
-  await expect(card.getByRole('button',{name:'确认验收'})).toHaveCount(0)
+  await expect(card.getByRole('button', { name: '确认验收' })).toHaveCount(0)
   await merge.click()
-  const dialog=page.getByRole('dialog',{name:/确认合并/})
+  const dialog = page.getByRole('dialog', { name: /确认合并/ })
   await expect(dialog).toContainText('aspectly-labs/Mikka-frontend#42')
   await expect(dialog).toContainText(SHA)
-  await expect(dialog.getByRole('button',{name:'取消'})).toBeFocused()
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   expect(ops).toEqual([])
   await merge.click()
-  await dialog.getByRole('button',{name:'确认合并',exact:true}).click()
+  await dialog.getByRole('button', { name: '确认合并', exact: true }).click()
   await expect(card.getByText('正在等待 GitHub 确认合并结果')).toBeVisible()
   await expect(merge).toHaveCount(0)
-  await expect(card.getByRole('button',{name:'要求修改'})).toHaveCount(0)
+  await expect(card.getByRole('button', { name: '要求修改' })).toHaveCount(0)
   await page.reload()
-  await card.getByRole('button',{name:'检查合并结果'}).click()
+  await card.getByRole('button', { name: '检查合并结果' }).click()
   await expect(card).toHaveCount(0)
-  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-outcome','delivery')
-  expect(ops).toEqual(['merge','check_merge'])
+  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-outcome', 'delivery')
+  expect(ops).toEqual(['merge', 'check_merge'])
 })
 
 test('a PR handoff without an approval binding cannot reuse cached deliverable evidence', async ({
@@ -1829,7 +1866,7 @@ test('a PR handoff without an approval binding cannot reuse cached deliverable e
   await page.goto('/?view=thread%3A' + THREAD_ID)
   const card = page.locator('[data-handoff-kind="pr_review"]')
   await expect(card.getByRole('button', { name: '确认验收' })).toBeVisible()
-  flowState.pullRequest = { url: 'https://github.com/aspectly-labs/Mikka-frontend/pull/42', state: 'open' }
+  flowState.pullRequest = { url: PR_URL, state: 'open' }
   flowState.revision = 6
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
   await expect(card.getByRole('link', { name: '在 GitHub 审阅' })).toBeVisible()
@@ -1943,12 +1980,21 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
     ],
   })
 
+  async function openHandoff() {
+    const [flow] = await Promise.all([
+      page.waitForResponse('**/factory/tasks/' + FACTORY_TASK_ID + '/flow'),
+      page.goto('/?view=thread%3A' + THREAD_ID),
+    ])
+    expect(flow.ok()).toBe(true)
+    const header = page.locator('[data-slot="thread-header"]')
+    await expect(header).toHaveAttribute('data-source', 'server')
+    await expect(header).toHaveAttribute('data-stage', 'handoff')
+    await expect(button(page, '合并 PR')).toBeEnabled()
+  }
+
   // 1. Desktop 1440x900 Light: WorkThread + minimal ThreadHeader + Right Rail Inspector
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/?view=thread%3A' + THREAD_ID)
-  const header = page.locator('[data-slot="thread-header"]')
-  await expect(header).toHaveAttribute('data-source', 'server')
-  await expect(header).toHaveAttribute('data-stage', 'handoff')
+  await openHandoff()
 
   await expect(page.locator('[data-slot="thread-screen"] [data-slot="diff-viewer"]')).toHaveCount(0)
   await button(page, '线程上下文').click()
@@ -1979,9 +2025,8 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
   await assertAccessibleAndNoOverflow(page)
 
   // 3. Desktop 1440x900 Dark: WorkThread + minimal ThreadHeader + Right Rail Inspector
-  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await openHandoff()
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
   await expect(page.locator('[data-slot="thread-screen"] [data-slot="diff-viewer"]')).toHaveCount(0)
   await expect(
     page.locator('[data-slot="context-panel"] [data-slot="factory-activity-timeline"]'),
@@ -2023,8 +2068,7 @@ test('Wave 3 Test 7: WCAG 2.2 AA accessibility audit + zero overflow + Desktop 1
   await expect(page.locator('html')).not.toHaveClass(/dark/)
 
   // 6. Mobile 390x844 Light: WorkThread + minimal ThreadHeader + zero horizontal overflow
-  await page.goto('/?view=thread%3A' + THREAD_ID)
-  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
+  await openHandoff()
   await assertAccessibleAndNoOverflow(page)
   await page.screenshot({
     path: join(screenshotDir, 'mobile-390-light-thread-factory.png'),
@@ -2401,7 +2445,8 @@ test('Bot Chat opens authorized dispatches after a reply and suppresses unlinked
 }) => {
   const errors = attachErrorTracking(page)
   const documentId = '00000000-0000-4000-8000-000000000099'
-  await mockWave3Workspace(page, {
+  // Keep the RPC handler installed while opening a thread triggers its own reads.
+  const history: NonNullable<Parameters<typeof mockWave3Workspace>[1]> = {
     botFlow: replied,
     botItems: [
       { position: 0, from: 'person', text: '帮我实现实时引导和步骤检查', tools: [], createdAt: ISO },
@@ -2423,7 +2468,8 @@ test('Bot Chat opens authorized dispatches after a reply and suppresses unlinked
     botArtifacts: {
       [documentId]: { id: documentId, title: '交互方案.md', kind: 'markdown', latestVersion: 1 },
     },
-  })
+  }
+  await mockWave3Workspace(page, history)
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
@@ -2453,38 +2499,39 @@ test('Bot Chat opens authorized dispatches after a reply and suppresses unlinked
   // Open thread jumps directly to thread:<THREAD_ID>
   await card.getByRole('button', { name: '打开线程', exact: true }).click()
   await expect(page).toHaveURL(new RegExp('view=thread%3A' + THREAD_ID))
+  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-stage', 'spec')
 
   // The coordinator's own reply is complete, the two dispatched threads are not.
-  await page.context().unroute('**/mikka/api/**')
-  await mockWave3Workspace(page, {
-    botFlow: replied,
-    botItems: [
-      {
-        position: 1,
-        from: 'coordinator',
-        text: '两个线程已启动。',
-        tools: ['dispatch_run'],
-        threads: [RUN_ID, QA_RUN_ID, RUN_ID],
-        createdAt: ISO,
-      },
-    ],
-    botSources: {
-      [RUN_ID]: { kind: 'run', name: '生成变更', status: 'running', harness: 'codex' },
-      [QA_RUN_ID]: { kind: 'run', name: '审阅变更', status: 'waiting_input', harness: 'claude_code' },
+  history.botItems = [
+    {
+      position: 1,
+      from: 'coordinator',
+      text: '两个线程已启动。',
+      tools: ['dispatch_run'],
+      threads: [RUN_ID, QA_RUN_ID, RUN_ID],
+      createdAt: ISO,
     },
-  })
+  ]
+  history.botSources = {
+    [RUN_ID]: { kind: 'run', name: '生成变更', status: 'running', harness: 'codex' },
+    [QA_RUN_ID]: { kind: 'run', name: '审阅变更', status: 'waiting_input', harness: 'claude_code' },
+  }
   await page.goto('/?view=home')
   await expect(card).toHaveCount(2)
   await expect(card.first()).toContainText('进行中')
   await expect(card.last().locator('[data-provider="claude_code"]')).toBeVisible()
   await card.first().getByRole('button', { name: '打开线程', exact: true }).click()
   await expect(page).toHaveURL(new RegExp('view=thread%3A' + THREAD_ID))
+  await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-stage', 'spec')
 
   // Pure Q&A Bot reply suppresses Dispatched Thread card completely
-  await page.context().unroute('**/mikka/api/**')
-  await mockWave3Workspace(page, { botFlow: replied })
+  history.botItems = [
+    { position: 0, from: 'person', text: '目标用户是谁？', tools: [], createdAt: ISO },
+    { position: 1, from: 'coordinator', text: '第一次使用工作区的用户。', tools: [], createdAt: ISO },
+  ]
   await page.goto('/?view=home')
   await expect(page.locator('[data-slot="bot-header"]')).toBeVisible()
+  await expect(later).toBeVisible()
   await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
   await expect(page.locator('[data-slot="bot-dispatched-work"]')).toHaveCount(0)
   errors.assertClean()

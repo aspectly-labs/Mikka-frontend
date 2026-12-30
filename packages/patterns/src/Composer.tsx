@@ -102,6 +102,16 @@ function readImageAttachment(
   reader.readAsDataURL(blob)
 }
 
+function submitLabel(t: Translate, activeReply: ComposerProps['activeReply']) {
+  if (activeReply === 'queue') return t('Queue')
+  return activeReply === 'steer' ? t('Steer', { ns: 'factory' }) : t('Send')
+}
+
+function messagePlaceholder(t: Translate, activeReply: ComposerProps['activeReply']) {
+  if (activeReply === 'queue') return t('Add a message for the next step…')
+  return activeReply === 'steer' ? t('Follow up or steer…', { ns: 'factory' }) : t('Write a message…')
+}
+
 function renderComposerToolbar(
   t: Translate,
   props: ComposerProps,
@@ -112,7 +122,7 @@ function renderComposerToolbar(
   onOpenTrigger: (trigger: '@' | '/') => void,
   sendShortcut: string,
 ) {
-  const { context, model, working, allowSteer, stop, allowImages, bots, commands, draft } = props
+  const { context, model, working, activeReply, stop, allowImages, bots, commands, draft } = props
   const stopDisabled = props.disabled || (working && !props.online)
   const toolDisabled = props.disabled || working
   return (
@@ -152,16 +162,18 @@ function renderComposerToolbar(
         </div>
         {working && stop && (
           <PromptInputSubmit status="streaming" label={t('Stop')} disabled={stopDisabled} onStop={stop}>
-            {allowSteer && t('Stop')}
+            {activeReply && t('Stop')}
           </PromptInputSubmit>
         )}
-        {(!working || !stop || allowSteer) && (
+        {(!working || !stop || activeReply) && (
           <PromptInputSubmit
             status="ready"
-            label={working && allowSteer ? t('Steer', { ns: 'factory' }) : t('Send')}
+            label={submitLabel(t, activeReply)}
             shortcut={sendShortcut}
             disabled={!ready}
-          />
+          >
+            {activeReply === 'queue' && t('Queue')}
+          </PromptInputSubmit>
         )}
       </div>
     </PromptInputFooter>
@@ -172,17 +184,17 @@ function renderComposerMeta(
   t: Translate,
   online: boolean,
   working: boolean | undefined,
-  allowSteer: boolean | undefined,
+  activeReply: ComposerProps['activeReply'],
   charCount: ComposerCharCount | null,
   hints?: ReturnType<typeof shortcutHint>[],
 ) {
-  const showHints = Boolean(hints && (!working || allowSteer))
+  const showHints = Boolean(hints && (!working || activeReply))
   if (online && !showHints && !charCount) return null
   return (
     <div data-slot="composer-meta" className="flex items-center justify-between gap-2 px-2">
       {!online && (
         <span role="status" className="mt-1.5 text-xs text-muted-foreground">
-          {working && !allowSteer
+          {working && !activeReply
             ? t('You’re offline.')
             : t('You’re offline. Send your message when you’re back online.')}
         </span>
@@ -192,8 +204,7 @@ function renderComposerMeta(
           data-slot="composer-shortcut-hint"
           className="mt-1.5 hidden sm:flex items-center gap-1 pointer-coarse:hidden text-xs text-muted-foreground"
         >
-          <KbdGroup keys={hints[0].labels} />{' '}
-          {working && allowSteer ? t('Steer', { ns: 'factory' }) : t('Send')} ·{' '}
+          <KbdGroup keys={hints[0].labels} /> {submitLabel(t, activeReply)} ·{' '}
           <KbdGroup keys={hints[1].labels} /> {t('New line')}
         </span>
       )}
@@ -288,7 +299,7 @@ type ComposerProps = {
   disabled?: boolean
   sendDisabled?: boolean
   working?: boolean
-  allowSteer?: boolean
+  activeReply?: 'send' | 'steer' | 'queue'
   examples?: readonly (readonly [string, LucideIcon, string])[]
   allowImages?: boolean
   placeholder?: string
@@ -299,7 +310,7 @@ type ComposerProps = {
 export function Composer(props: ComposerProps) {
   const { t } = useTranslation('threads')
   const { online, draft, update, welcome, submit, commands, bots, disabled, sendDisabled } = props
-  const { working, allowSteer, examples, placeholder, context, dock } = props
+  const { working, activeReply, examples, placeholder, context, dock } = props
   const sendKey = useContext(SendKeyContext)
   const hints = messageKeys[sendKey].map((binding) => shortcutHint(binding))
   const { image, text, mentions = [] } = draft
@@ -318,7 +329,7 @@ export function Composer(props: ComposerProps) {
     update({ image: undefined })
     readImageAttachment(blob, setReading, (loaded) => update({ image: loaded }), setImageError)
   }
-  const readOnly = Boolean(disabled || (working && !allowSteer))
+  const readOnly = Boolean(disabled || (working && !activeReply))
   const ready =
     online && !readOnly && !sendDisabled && !reading && !!text.trim() && text.length <= COMPOSER_MAX_LENGTH
   return (
@@ -353,7 +364,7 @@ export function Composer(props: ComposerProps) {
             text={text}
             change={(next) => update({ text: next, mentions: moveMentions(next) })}
             readOnly={readOnly}
-            placeholder={placeholder ?? t('Write a message…')}
+            placeholder={placeholder ?? messagePlaceholder(t, activeReply)}
             commands={actions}
             mentions={choices}
             mention={(start, id, label) =>
@@ -391,7 +402,7 @@ export function Composer(props: ComposerProps) {
         t,
         online,
         working,
-        allowSteer,
+        activeReply,
         getComposerCharCount(text.length),
         context ? undefined : hints,
       )}

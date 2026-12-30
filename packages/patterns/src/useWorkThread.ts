@@ -3,7 +3,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/
 import { api, prepend, threadMessages, type Account, type Detail, type Position } from '@mikka/client'
 import type { Draft } from './Composer'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
-import { projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
+import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
 import { useIntentKey } from './controls'
 
 import { useMessageScroller, useMessageScrollerScrollable } from './ai-elements/chat'
@@ -50,7 +50,12 @@ function useThreadHistory(scope: string, threadId: string) {
   const history = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => api.thread(threadId, client.getQueryData<Detail>(key), signal),
-    refetchInterval: (query) => (query.state.data?.foreman?.turns.at(-1)?.outcome === null ? 1200 : false),
+    refetchInterval: ({ state: { data } }) =>
+      data?.foreman &&
+      (data.foreman.turns.at(-1)?.outcome === null ||
+        data.delivery?.queued.some((m) => m.status !== 'failed'))
+        ? 1200
+        : false,
   })
   const view = history.data
   const settled = view?.foreman?.turns.at(-1)?.finishedAt
@@ -62,7 +67,39 @@ function useThreadHistory(scope: string, threadId: string) {
   return history
 }
 
+function replyAction({ thread, foreman, delivery }: Detail): 'send' | 'steer' | 'queue' | undefined {
+  if (!thread.ownedByCurrentUser || !thread.replyAvailable || thread.stopping) return
+  const working = ACTIVE_THREAD_STATUSES.has(thread.status)
+  if (!foreman) return working ? 'steer' : 'send'
+  if (foreman.target === 'foreman') return !working && thread.detail.botId ? 'send' : undefined
+  if (!thread.latestRunId || thread.question === 'resuming') return
+  if (thread.question === 'waiting' || thread.status === 'waiting_input') return 'send'
+  if (working && delivery?.modes.includes('queue')) return 'queue'
+}
+
+type StopTarget = Parameters<typeof api.stopThread>[1]
+function stopTarget(view?: Detail): StopTarget | undefined {
+  if (!view?.thread.ownedByCurrentUser || !ACTIVE_THREAD_STATUSES.has(view.thread.status)) return
+  if (view.foreman?.target === 'foreman') {
+    if (view.foreman.turnId) return { expectedTurnId: view.foreman.turnId }
+  } else if (view.thread.latestRunId) return { expectedLatestRunId: view.thread.latestRunId }
+}
+
+function useStopThread(threadId: string, reset: () => void, refresh: () => Promise<void>) {
+  const intents = useIntentKey()
+  const key = (target: StopTarget) => 'stop:' + JSON.stringify(target)
+  return useMutation({
+    networkMode: 'always',
+    onMutate: reset,
+    mutationFn: (target: StopTarget) => api.stopThread(threadId, target, intents.keyFor(key(target))),
+    onSuccess: (_, target) => intents.clear(key(target)),
+    onSettled: refresh,
+  })
+}
+
 function replyChoices(current: Detail, draft: Draft): Parameters<typeof api.replyToThread>[5] {
+  if (current.foreman?.target === 'worker')
+    return replyAction(current) === 'queue' ? { delivery: 'queue' } : undefined
   return current.foreman?.target === 'foreman'
     ? {
         expectedTurnId: current.foreman.turnId,
@@ -79,6 +116,38 @@ function replyChoices(current: Detail, draft: Draft): Parameters<typeof api.repl
       : undefined
 }
 
+function useThreadQueue(
+  account: Account,
+  current: Detail | undefined,
+  mutationKey: string[],
+  refresh: () => Promise<void>,
+) {
+  const client = useQueryClient()
+  const intents = useIntentKey()
+  type Change = Parameters<typeof api.changeQueuedThreadReply>[1]
+  const intent = ({ action, runId, messageId }: Change) => [action, runId, messageId].join(':')
+  const change = useMutation({
+    networkMode: 'always',
+    mutationKey,
+    mutationFn: (input: Change) => api.changeQueuedThreadReply(account, input, intents.keyFor(intent(input))),
+    onSuccess: (_, input) => intents.clear(intent(input)),
+    onSettled: refresh,
+  })
+  const apply = (messageId: string, action: Change['action']) => {
+    const runId = current?.thread.latestRunId
+    const item = current?.delivery?.queued.find((m) => m.id === messageId)
+    if (!runId || item?.status !== 'queued' || client.isMutating({ mutationKey })) return
+    if (action === 'sendNow' && (!current.delivery?.modes.includes('steer') || !item.canSendNow)) return
+    change.mutate({ issueId: current.thread.issueId, runId, messageId, action })
+  }
+  return {
+    change,
+    items: current?.delivery?.queued ?? [],
+    onCancel: (id: string) => apply(id, 'cancel'),
+    onSteerNow: current?.delivery?.modes.includes('steer') ? (id: string) => apply(id, 'sendNow') : undefined,
+  }
+}
+
 export function useWorkThread(
   threadId: string,
   scope: string,
@@ -86,7 +155,6 @@ export function useWorkThread(
   update: (patch: Partial<Draft>, completedId?: string) => void,
 ) {
   const client = useQueryClient()
-  const intents = useIntentKey()
   const key = [scope, 'thread', threadId]
   const history = useThreadHistory(scope, threadId)
   const view = history.data
@@ -135,6 +203,8 @@ export function useWorkThread(
   })
   const mutationKey = [scope, 'reply', threadId]
   const sending = useIsMutating({ mutationKey }) > 0
+  const action = view && replyAction(view)
+  const queue = useThreadQueue(account, action === 'queue' ? view : undefined, mutationKey, invalidateFactory)
   const reply = useMutation({
     networkMode: 'always',
     mutationKey,
@@ -162,19 +232,17 @@ export function useWorkThread(
       await invalidateFactory()
     },
   })
-  const stopKey = (current: Detail) =>
-    'stop:' + (current.foreman?.target === 'foreman' ? current.foreman.turnId : current.thread.latestRunId)
-  const stop = useMutation({
-    networkMode: 'always',
-    mutationFn: (current: Detail) => api.stopThread(threadId, current, intents.keyFor(stopKey(current))),
-    onSuccess: (_, current) => intents.clear(stopKey(current)),
-    onSettled: async () => {
-      await invalidateFactory()
+  const stop = useStopThread(
+    threadId,
+    () => {
+      reply.reset()
+      queue.change.reset()
     },
-  })
+    invalidateFactory,
+  )
   const submitReply = (draft: Draft) => {
-    if (!view?.thread.replyAvailable || !view.thread.ownedByCurrentUser || client.isMutating({ mutationKey }))
-      return
+    if (!view || !action || client.isMutating({ mutationKey })) return
+    queue.change.reset()
     stop.reset()
     const requestId = draft.submissionId ?? crypto.randomUUID()
     update({ submissionId: requestId })
@@ -183,6 +251,9 @@ export function useWorkThread(
 
   return {
     history,
+    action,
+    stopTarget: stopTarget(view),
+    queue,
     view,
     rows,
     projection,

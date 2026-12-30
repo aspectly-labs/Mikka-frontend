@@ -62,7 +62,9 @@ export function Modal({
           </DialogClose>
         </div>
         {description && (
-          <DialogDescription className="wrap-anywhere text-sm text-muted-foreground">{description}</DialogDescription>
+          <DialogDescription className="wrap-anywhere text-sm text-muted-foreground">
+            {description}
+          </DialogDescription>
         )}
         {children}
       </DialogContent>

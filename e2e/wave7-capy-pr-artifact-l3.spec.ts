@@ -10,7 +10,12 @@ test.use({ baseURL: WEB_URL })
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
+const BOT = {
+  id: '00000000-0000-4000-8000-000000000003',
+  name: 'Coordinator',
+  factoryName: null,
+  coordinator: true as const,
+}
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const TASK_ID = '00000000-0000-4000-8000-000000000041'

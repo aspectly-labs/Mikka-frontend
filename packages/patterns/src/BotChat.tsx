@@ -112,7 +112,8 @@ function useBotChatTurn(
           : await send(input, AbortSignal.any([session.signal, AbortSignal.timeout(45000)]))
         session.signal.throwIfAborted()
         accepted = true
-        setAdmitting(false)
+        // Device Stop needs the attempt ID from the first history refresh.
+        if (delivery) setAdmitting(false)
         update({ text: '', image: undefined, mentions: undefined, submissionId: undefined }, input.id)
         if (delivery) await follow(delivery, session.signal, setReply)
       } catch (error) {

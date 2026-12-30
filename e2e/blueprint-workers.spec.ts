@@ -564,7 +564,7 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   await expect(stageDetails.locator('[data-slot="blueprint-stage-badge"]')).toBeVisible()
   const inspector = view.locator('[data-slot="blueprint-stage-config"]')
   await expect(inspector).toContainText('Implementer')
-  await expect(inspector).toContainText('Codex · Persistent')
+  await expect(inspector).toContainText('Codex · gpt-5 · high · Persistent')
   await expect(inspector).toContainText('Implement → Review')
   await expect(inspector).toContainText('Implement → Completed')
   await expect(inspector).toContainText('Human gates')
@@ -669,9 +669,7 @@ test('a recent Blueprint entry opens its own thread, and Back restores the Facto
   await expect(view).toBeVisible()
   await expect(view.locator('[data-stage-id="implement"]')).toHaveAttribute('data-selected', 'true')
   await expect(view.getByRole('button', { name: /Implement blueprint diagram/ })).toBeFocused()
-  await expect(
-    page.getByRole('button', { name: BOT.name, exact: true }).and(page.locator('[aria-pressed]')),
-  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Switch factory: ' + WORKSPACE.name })).toBeVisible()
 })
 
 test('Blueprint routes open only threads that took that rule, and restore the route on Back', async ({

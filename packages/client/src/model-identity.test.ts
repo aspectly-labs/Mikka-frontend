@@ -18,6 +18,11 @@ it('parses the model identity and service, without retaining account details', (
   const parsed = modelMenu.parse(menu)
   expect(parsed.current).toEqual(option)
   expect(parsed.groups[0].options[0]).toEqual(option)
+  const device = { ...option, route: { source: 'device', connectionId: 'laptop', label: 'Laptop' } }
+  expect(modelMenu.parse({ ...menu, current: device }).current).toEqual(device)
+  expect(modelMenu.safeParse({ ...menu, current: { ...device, route: { source: 'device' } } }).success).toBe(
+    false,
+  )
   expect(modelMenu.safeParse({ ...menu, current: { ...option, provider: 123 } }).success).toBe(false)
 })
 

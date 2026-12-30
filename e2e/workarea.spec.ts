@@ -686,15 +686,27 @@ test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, File
   await expect(panel).toContainText('WorkArea Env')
   await expect(panel).toContainText('aspectly-labs/Mikka-frontend')
   await expect(panel).not.toContainText('v2/github/')
+  errors.assertClean()
+})
 
-  // Mobile 390x844 overflow & WCAG check on CSV WorkArea tab
-  await page.goto('/?view=thread%3A' + THREAD_ID)
+test('Mobile WorkArea opens CSV in the inspector drawer with zero overflow and WCAG 2.2 AA', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  await mockWorkAreaWorkspace(page)
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
   await page.getByRole('button', { name: '线程上下文', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: '线程检查器' })).toBeVisible()
+  const panel = page.getByRole('dialog', { name: '线程检查器' })
+  await expect(panel).toBeVisible()
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
-  await panel.locator('[data-slot="thread-artifacts-list"] button').nth(1).click()
+  await panel
+    .locator('[data-slot="thread-artifacts-list"]')
+    .getByRole('button', { name: /load-test/ })
+    .click()
+  const csvViewer = panel.locator('[data-slot="work-area-csv-viewer"]')
   await expect(csvViewer).toBeVisible()
+  await expect(csvViewer.locator('tbody tr')).toHaveCount(3)
   await assertAccessibleAndNoOverflow(page)
 
   errors.assertClean()
