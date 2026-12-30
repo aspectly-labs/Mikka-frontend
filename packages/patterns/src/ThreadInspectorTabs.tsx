@@ -37,14 +37,17 @@ function useThreadInspectorData(
   const latestRunId = history.thread.latestRunId
   const filesQuery = useQuery({
     queryKey: [scope, 'threadFiles', latestRunId],
-    queryFn: ({ signal }) => api.threadFiles(latestRunId, signal),
+    queryFn: ({ signal }) => api.threadFiles(latestRunId!, signal),
     enabled: owned && Boolean(latestRunId) && inspectorTab === 'files' && !activeWorkAreaTab,
     retry: false,
   })
   const changesQuery = useQuery({
     queryKey: [scope, 'threadChanges', threadId, latestRunId, history.thread.status],
     queryFn: ({ signal }) => api.threadChanges(threadId, signal),
-    enabled: owned && ((!activeWorkAreaTab && inspectorTab === 'diff') || activeWorkAreaTab?.kind === 'file'),
+    enabled:
+      owned &&
+      !!latestRunId &&
+      ((!activeWorkAreaTab && inspectorTab === 'diff') || activeWorkAreaTab?.kind === 'file'),
     retry: false,
   })
   const { i18n } = useTranslation()
@@ -82,20 +85,22 @@ function useInspectorTabItems({
 }) {
   const { t } = useTranslation('shell')
   const { owned, latestRunId, filesQuery, changesQuery, checkpointDiffs, diffBadge } = data
+  const overview = {
+    value: 'overview',
+    label: t('Overview'),
+    content: (
+      <InspectorOverviewTab
+        scope={scope}
+        threadId={threadId}
+        history={history}
+        onSelectWorker={onSelectWorker}
+        onOpenWorkAreaTab={onOpenWorkAreaTab}
+      />
+    ),
+  }
+  if (!latestRunId) return [overview]
   return [
-    {
-      value: 'overview',
-      label: t('Overview'),
-      content: (
-        <InspectorOverviewTab
-          scope={scope}
-          threadId={threadId}
-          history={history}
-          onSelectWorker={onSelectWorker}
-          onOpenWorkAreaTab={onOpenWorkAreaTab}
-        />
-      ),
-    },
+    overview,
     {
       value: 'diff',
       label: t('Changes'),

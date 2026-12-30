@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { Button } from '@mikka/ui'
 import { lazy, Suspense, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import type { BlueprintThreadReturn } from './BlueprintLayout'
@@ -5,11 +7,11 @@ import type { Account } from '@mikka/client'
 import { LOADING_FALLBACK } from './AuthControls'
 import type { PersonalPreferencesController } from './controls'
 import { EnvironmentList } from './EnvironmentList'
-import { NewThread } from './NewThread'
 import type { Drafts, ScheduleActions, TabState, WorkspaceController } from './useWorkspaceController'
 import { LinkedThread } from './WorkspaceLink'
 import { WorkspaceConversation } from './WorkspaceHeader'
 
+const NewThread = lazy(() => import('./NewThread').then((m) => ({ default: m.NewThread })))
 const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
 const Inbox = lazy(() => import('./Inbox'))
 const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
@@ -36,7 +38,8 @@ function WorkspaceSettings({
   return (
     <Suspense fallback={LOADING_FALLBACK}>
       <Settings
-        key={[tabState.settingsSection, tabState.settingsWorker, ctrl.settingsNavSeq].join(':')}
+        key={ctrl.activeFactoryId}
+        selectSection={ctrl.openSettingsSection}
         account={account}
         scope={scope}
         preferences={preferences}
@@ -69,7 +72,6 @@ function WorkspaceEnvironments({
           create={() => ctrl.setModal('environment')}
           scope={scope}
           workspaceId={account.workspace.id}
-          onStartThread={(environmentId) => ctrl.createThread(environmentId)}
         />
       </div>
     </div>
@@ -99,6 +101,18 @@ export function WorkspaceScreen(props: WorkspaceScreenProps) {
   )
 }
 
+function MissingFactory({ home }: { home: () => void }) {
+  const { t } = useTranslation('shell')
+  return (
+    <div className="m-auto flex flex-col gap-2">
+      <p role="alert">{t('This factory is unavailable.')}</p>
+      <Button variant="outline" onClick={home}>
+        {t('Home')}
+      </Button>
+    </div>
+  )
+}
+
 function useWorkspacePage({
   scope,
   account,
@@ -113,6 +127,7 @@ function useWorkspacePage({
   const key = scope + ':' + ctrl.activeFactoryId + ':' + entry
   if (tabState.resource?.directoryId)
     return <LinkedThread scope={scope} directoryId={tabState.resource.directoryId} />
+  if (ctrl.factoryMissing) return <MissingFactory home={ctrl.selectHome} />
   if (active === 'settings')
     return (
       <WorkspaceSettings
@@ -126,7 +141,6 @@ function useWorkspacePage({
   const editor = {
     draft: ctrl.draft,
     update: ctrl.edit(ctrl.chatKey),
-    createEnvironment: () => ctrl.setModal('environment'),
     open: ctrl.select,
   }
   if (
@@ -136,23 +150,20 @@ function useWorkspacePage({
     return LOADING_FALLBACK
   if (active === 'new' || active.startsWith('new:'))
     return (
-      <NewThread
-        key={active}
-        account={account}
-        scope={scope}
-        environments={ctrl.envs}
-        activeFactory={ctrl.activeFactoryBot}
-        onCreated={(threadId) => {
-          const next = 'thread:' + threadId
-          void tabState.replace(
-            tabState.tabs.map((tab) => (tab === active ? next : tab)),
-            next,
-          )
-        }}
-        factories={ctrl.factories}
-        createFactory={() => ctrl.setModal('bot')}
-        editor={editor}
-      />
+      <Suspense fallback={LOADING_FALLBACK}>
+        <NewThread
+          key={active}
+          account={account}
+          scope={scope}
+          environments={ctrl.envs}
+          activeFactory={ctrl.activeFactoryBot}
+          draftKey={active}
+          selectFactory={ctrl.changeDraftFactory}
+          factories={ctrl.factories}
+          createFactory={() => ctrl.setModal('bot')}
+          editor={editor}
+        />
+      </Suspense>
     )
   if (active === 'tasks' || active === 'automations')
     return (
@@ -162,9 +173,8 @@ function useWorkspacePage({
           account={account}
           scope={scope}
           environments={ctrl.envs}
-          editor={editor}
+          open={ctrl.select}
           bots={ctrl.list}
-          bot={ctrl.homeBot}
           automation={active === 'automations' ? scheduleActions : undefined}
         />
       </Suspense>
@@ -182,7 +192,6 @@ function useWorkspacePage({
           onSearchFocused={ctrl.clearThreadsSearchFocus}
           ready={!ctrl.factoryResolving}
           onClearFactory={ctrl.activeFactoryId === 'all' ? undefined : () => ctrl.openAll(active)}
-          onNewThread={ctrl.startThread}
         />
       </Suspense>
     )

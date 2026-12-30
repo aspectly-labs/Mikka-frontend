@@ -171,7 +171,7 @@ const SETTINGS_COMMANDS = [
 ] as const
 
 export const pages = [
-  ['new', 'New thread', SquarePen, 'new thread chat create 新建 线程 开始'],
+  ['new', 'New chat', SquarePen, 'new thread chat create 新建 线程 新对话 开始'],
   ['inbox', 'Inbox', Inbox, 'inbox 收件箱 待处理 稍后处理 已完成'],
   ['suggestions', 'Today’s suggestions', Clock3, 'suggestions today 建议 今日'],
   ['tasks', 'Tasks', ListTodo, 'tasks issues planning todo 任务 规划'],
@@ -199,7 +199,7 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
     makeCommand(
       'action:create-thread',
       'actions',
-      t('New thread'),
+      t('New chat'),
       'new-thread',
       pages[0][3].split(' '),
       actions.createThread,

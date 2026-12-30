@@ -166,6 +166,9 @@ export type FactoryWorkerCreateInput = {
   skills?: string[]
   enabled?: boolean
   mark?: WorkerMarkInput
+  routing?: WorkerRouting
 }
 
-export type FactoryWorkerUpdateInput = FactoryWorkerCreateInput & { version?: number }
+export type FactoryWorkerUpdateInput =
+  | (FactoryWorkerCreateInput & { version?: number })
+  | { version: number; routing: WorkerRouting }

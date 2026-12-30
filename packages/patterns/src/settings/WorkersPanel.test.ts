@@ -176,8 +176,13 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
   })
 
   it('renders 3-column Worker cards grid with colored icon badges, search filter, and WCAG 2.5.3 Label in Name (B6)', async () => {
-    stateOverrides.push(CUSTOM_ID, false, '')
-    const enTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
+    const openWorker = vi.fn()
+    const enTree = WorkersPanel({
+      scope: 's1',
+      workspaceId: WORKSPACE_ID,
+      openWorker,
+      initialWorker: CUSTOM_ID,
+    })
     const buttons: El[] = []
     let gridClass = ''
     let badgeCount = 0
@@ -192,6 +197,9 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     expect(collapseBtn).toBeDefined()
     expect(collapseBtn?.props?.['aria-pressed']).toBe(true)
     expect(collectText(collapseBtn)).toContain('Frontend Specialist')
+    const collapse = collapseBtn?.props?.onClick as () => void
+    collapse()
+    expect(openWorker).toHaveBeenCalledWith(undefined)
 
     const cards = new Map<string, string>()
     walk(enTree, (el) => {
@@ -213,7 +221,7 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
         ],
       } satisfies FactoryWorkersData,
     })
-    const roleTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
+    const roleTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID, openWorker: vi.fn() })
     const roleCards = new Map<string, string>()
     walk(roleTree, (el) => {
       if (el.props?.['data-slot'] === 'worker-card' && typeof el.props['data-worker-id'] === 'string') {
@@ -228,27 +236,28 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
 
     // Search filters matching cards and renders empty state when nothing matches
     stateOverrides.length = 0
-    stateOverrides.push(null, false, 'frontend')
-    const filteredTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
+    stateOverrides.push('frontend')
+    const filteredTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID, openWorker: vi.fn() })
     expect(collectText(filteredTree)).toContain('Frontend Specialist')
     expect(collectText(filteredTree)).not.toContain('Independent code reviewer')
 
     stateOverrides.length = 0
-    stateOverrides.push(null, false, 'nonexistent-worker')
-    const emptySearchTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
+    stateOverrides.push('nonexistent-worker')
+    const emptySearchTree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID, openWorker: vi.fn() })
     expect(collectText(emptySearchTree)).toContain('No matching workers')
     expect(collectText(emptySearchTree)).toContain('Clear search')
 
     stateOverrides.length = 0
     const zhTree =
-      (await i18n.changeLanguage('zh-CN'), WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID }))
+      (await i18n.changeLanguage('zh-CN'),
+      WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID, openWorker: vi.fn() }))
     const zhText = collectText(zhTree)
     expect(zhText).toContain('内置')
     expect(zhText).toContain('自定义')
     expect(zhText).toContain('新建 Worker')
   })
 
-  it('renders builtin workers read-only with reviewer isolation notice and without Save/Archive buttons', () => {
+  it('allows the Reviewer to choose a harness without editing isolation or archiving the role', () => {
     const tree = WorkerEditorPanel({
       scope: 's1',
       workspaceId: WORKSPACE_ID,
@@ -256,9 +265,10 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
       onDone: vi.fn(),
     })
     const text = collectText(tree)
-    expect(text).toContain('Builtin · Read-only')
+    expect(text).toContain('Builtin')
+    expect(text).toContain('Harness')
     expect(text).toContain('Isolated for independent review')
-    expect(text).not.toContain('Save')
+    expect(text).toContain('Save')
     expect(text).not.toContain('Archive worker')
   })
 
@@ -277,18 +287,16 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
 
     let formEl: El | undefined
     let nameInput: El | undefined
-    let readonlyNote = ''
+    let route = ''
     let confirmModal: El | undefined
     walk(tree, (el) => {
       if (el.type === 'form') formEl = el
       if (el.type === Input && el.props?.name === 'workerName') nameInput = el
-      if (el.type === 'div' && el.props?.['data-slot'] === 'worker-routing-readonly')
-        readonlyNote = collectText(el)
+      if (el.type === 'div' && el.props?.['data-slot'] === 'worker-routing') route = collectText(el)
       if (el.type === ConfirmActionModal) confirmModal = el
     })
-    expect(readonlyNote).toContain('Context mode')
-    expect(readonlyNote).not.toContain('Conversation')
-    expect(readonlyNote).toContain('Inherited · Content-only')
+    expect(route).toContain('Harness')
+    expect(route).toContain('Workspace default')
     expect(nameInput?.props?.pattern).toBe('.*\\S.*')
     expect(confirmModal?.props?.slot).toBe('worker-archive-confirm')
 
@@ -352,7 +360,7 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     const refetch = vi.fn()
     queryResults.set('factoryWorkers', { isError: true, error: err, refetch })
 
-    const tree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID })
+    const tree = WorkersPanel({ scope: 's1', workspaceId: WORKSPACE_ID, openWorker: vi.fn() })
     let notice: El | undefined
     walk(tree, (el) => {
       if (el.type === Notice) notice = el

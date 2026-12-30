@@ -33,7 +33,12 @@ async function mockEnglishWorkspace(page: Page) {
   const userId = '00000000-0000-4000-8000-000000000001'
   const personal = { id: '00000000-0000-4000-8000-000000000002', name: 'Personal Space', kind: 'personal' }
   const team = { id: '00000000-0000-4000-8000-000000000006', name: 'Engineering Team', kind: 'team' }
-  const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
+  const bot = {
+    id: '00000000-0000-4000-8000-000000000003',
+    name: 'Coordinator',
+    factoryName: null,
+    coordinator: true as const,
+  }
   const env = {
     id: '00000000-0000-4000-8000-000000000090',
     name: 'Production Build',
@@ -177,11 +182,7 @@ test('Planning, Directory, and Settings L3 surfaces render cleanly in English wi
   await expect(page.getByText('Urgent', { exact: true })).toBeVisible()
   await expectNoHanIn(page, '[data-slot="tasks-page"]')
 
-  await page.getByRole('button', { name: 'New task', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
-  await expectNoHanIn(page, '[role="dialog"]')
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
-
+  await expect(page.getByRole('button', { name: /New task|Create and dispatch/ })).toHaveCount(0)
   await page.goto('/?view=automations')
   await expect(page.getByRole('heading', { name: 'Automations', exact: true })).toBeVisible()
   await expect(page.getByRole('columnheader', { name: 'Automation', exact: true })).toBeVisible()

@@ -122,7 +122,7 @@ const SAMPLE_WORKERS: FactoryWorker[] = [
     capabilityRole: 'implementer',
     stageIds: ['implement'],
     conversationMode: 'persistent',
-    routing: { harness: 'codex', place: 'cloud', provider: null, model: null, effort: 'high' },
+    routing: { harness: 'codex', place: 'cloud', provider: null, model: 'gpt-5', effort: 'high' },
     enabled: true,
     archivedAt: null,
   },
@@ -240,8 +240,11 @@ describe('stage worker bindings', () => {
   it('distinguishes native continuity from a fresh Eve context on both worker surfaces', () => {
     const worker = SAMPLE_WORKERS[1]!
     const translate = (key: string) => key
-    const inherited = { ...worker, routing: { ...worker.routing, harness: 'inherit' as const } }
-    expect(workerRoutingMeta(worker, translate)).toBe('Codex · Persistent')
+    const inherited = {
+      ...worker,
+      routing: { ...worker.routing, harness: 'inherit' as const, model: null, effort: null },
+    }
+    expect(workerRoutingMeta(worker, translate)).toBe('Codex · gpt-5 · high · Persistent')
     expect(workerSummaryMeta(inherited, translate)).toBe(
       'Implementer · Workspace default · CLI can resume, Eve starts fresh',
     )
@@ -254,7 +257,7 @@ describe('stage worker bindings', () => {
         translate,
       ),
     ).toBe('Eve Factory · Isolated')
-    expect(workerRoutingMeta(SAMPLE_WORKERS[0]!, translate)).toBe('Workspace default · Isolated')
+    expect(workerRoutingMeta(SAMPLE_WORKERS[0]!, translate)).toBe('Eve')
   })
   it('respects an explicit, active worker ID even when another worker advertises the stage', () => {
     const stage = SAMPLE_BLUEPRINTS.blueprint!.stages[0]!
@@ -737,7 +740,7 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     expect(stageDetailsText).not.toMatch(/\bruns?\b/i)
     expect(stageConfigText).toContain('Worker')
     expect(stageConfigText).toContain('Implementer')
-    expect(stageConfigText).toContain('Codex · Persistent')
+    expect(stageConfigText).toContain('Codex · gpt-5 · high · Persistent')
     expect(stageConfigText).toContain('Description')
     expect(stageConfigText).not.toContain('Prompt')
     expect(stageConfigText).toContain('Completed')

@@ -146,14 +146,16 @@ export function InboxActionBar(p: {
             </Button>
           )}
           {p.handoff ? (
-            <div hidden={hasNote} className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-              <FactoryReviewControl
-                decision={p.decision}
-                handoff={p.handoff}
-                compact
-                busy={disabled || hasNote}
-                onReviewed={p.onReviewed}
-              />
+            <div hidden={hasNote}>
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                <FactoryReviewControl
+                  decision={p.decision}
+                  handoff={p.handoff}
+                  compact
+                  busy={disabled || hasNote}
+                  onReviewed={p.onReviewed}
+                />
+              </div>
             </div>
           ) : primary && !hasNote ? (
             <Button

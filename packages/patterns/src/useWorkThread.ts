@@ -44,6 +44,41 @@ function useThreadRead(
   }, [scope, pending, log, mutate])
 }
 
+function useThreadHistory(scope: string, threadId: string) {
+  const client = useQueryClient()
+  const key = [scope, 'thread', threadId]
+  const history = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => api.thread(threadId, client.getQueryData<Detail>(key), signal),
+    refetchInterval: (query) => (query.state.data?.foreman?.turns.at(-1)?.outcome === null ? 1200 : false),
+  })
+  const view = history.data
+  const settled = view?.foreman?.turns.at(-1)?.finishedAt
+  useEffect(() => {
+    if (!settled) return
+    for (const section of ['directory', 'inbox'])
+      void client.invalidateQueries({ queryKey: [scope, section] })
+  }, [client, scope, settled])
+  return history
+}
+
+function replyChoices(current: Detail, draft: Draft): Parameters<typeof api.replyToThread>[5] {
+  return current.foreman?.target === 'foreman'
+    ? {
+        expectedTurnId: current.foreman.turnId,
+        foremanModel: draft.foremanModel,
+        machine:
+          !current.thread.latestRunId && draft.machineId
+            ? draft.machineId === 'cloud'
+              ? { kind: 'cloud' }
+              : { kind: 'device', deviceId: draft.machineId }
+            : undefined,
+      }
+    : draft.modelChoice
+      ? { modelChoice: draft.modelChoice }
+      : undefined
+}
+
 export function useWorkThread(
   threadId: string,
   scope: string,
@@ -53,10 +88,7 @@ export function useWorkThread(
   const client = useQueryClient()
   const intents = useIntentKey()
   const key = [scope, 'thread', threadId]
-  const history = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => api.thread(threadId, client.getQueryData<Detail>(key), signal),
-  })
+  const history = useThreadHistory(scope, threadId)
   const view = history.data
   const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
   const { issueId, factoryTaskId, ...projection } = useThreadFactory(
@@ -106,19 +138,36 @@ export function useWorkThread(
   const reply = useMutation({
     networkMode: 'always',
     mutationKey,
-    mutationFn: ({ requestId, text }: { requestId: string; text: string }) =>
-      api.replyToThread(threadId, account, text, requestId),
+    mutationFn: ({ requestId, draft, current }: { requestId: string; draft: Draft; current: Detail }) =>
+      api.replyToThread(
+        threadId,
+        account,
+        draft.text.trim(),
+        requestId,
+        current.thread.latestRunId ?? undefined,
+        replyChoices(current, draft),
+      ),
     onSuccess: async (_, { requestId }) => {
-      update({ text: '', submissionId: undefined }, requestId)
+      update(
+        {
+          text: '',
+          submissionId: undefined,
+          foremanModel: undefined,
+          machineId: undefined,
+          modelChoice: undefined,
+        },
+        requestId,
+      )
       scrollToEnd()
       await invalidateFactory()
     },
   })
+  const stopKey = (current: Detail) =>
+    'stop:' + (current.foreman?.target === 'foreman' ? current.foreman.turnId : current.thread.latestRunId)
   const stop = useMutation({
     networkMode: 'always',
-    mutationFn: (current: Detail) =>
-      api.stopThread(threadId, current, intents.keyFor('stop:' + current.thread.latestRunId)),
-    onSuccess: (_, current) => intents.clear('stop:' + current.thread.latestRunId),
+    mutationFn: (current: Detail) => api.stopThread(threadId, current, intents.keyFor(stopKey(current))),
+    onSuccess: (_, current) => intents.clear(stopKey(current)),
     onSettled: async () => {
       await invalidateFactory()
     },
@@ -129,7 +178,7 @@ export function useWorkThread(
     stop.reset()
     const requestId = draft.submissionId ?? crypto.randomUUID()
     update({ submissionId: requestId })
-    reply.mutate({ requestId, text: draft.text.trim() })
+    reply.mutate({ requestId, draft, current: view })
   }
 
   return {

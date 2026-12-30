@@ -14,7 +14,8 @@ import {
   type Schedule,
   type TaskPresentationView,
 } from '@mikka/client'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { workspaceRoute, selectedScope } from './workspaceRoutes'
+import { useNavigate, useSearch, useRouter, useLocation } from '@tanstack/react-router'
 import { linkId, useIntentKey } from './controls'
 import {
   ACTIVE_THREAD_STATUSES,
@@ -27,9 +28,18 @@ export function usePlanningSelection(key: 'issue' | 'automation') {
   const search = useSearch({ strict: false }) as Record<string, unknown>
   const navigate = useNavigate()
   const selected = linkId(search[key])
+  const overlay = useLocation({ select: (l) => l.state.overlay })
+  const router = useRouter()
   function select(id?: string) {
+    if (!id && overlay === key) return router.history.back()
     const view = key === 'issue' ? 'tasks' : 'automations'
-    void navigate({ to: '/', search: { view, [key]: id }, replace: true })
+    void navigate({
+      to: '/',
+      search: workspaceRoute(view, selectedScope(search.factory), { [key]: id }),
+      replace: !!selected,
+      resetScroll: false,
+      state: (prev) => ({ ...prev, overlay: id && (!selected || overlay === key) ? key : undefined }),
+    })
   }
   return [selected, select] as const
 }

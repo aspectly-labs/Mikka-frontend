@@ -21,11 +21,11 @@ export function linkedResource(search: Record<string, unknown>) {
   const directoryId = linkId(search.thread)
   const artifact = linkId(search.artifact)
   if (directoryId) return { view: 'threads', directoryId }
-  if (artifact) return { view: 'new', artifact }
+  if (artifact) return { view: 'home', artifact }
   if (bot) return { view: 'bot:' + bot }
   if (linkId(search.issue)) return { view: 'tasks' }
   if (search.section === 'automations' || linkId(search.automation)) return { view: 'automations' }
-  if (search.topup === 'success' || search.topup === 'cancelled') return { view: 'new' }
+  if (search.topup === 'success' || search.topup === 'cancelled') return { view: 'settings', billing: true }
 }
 
 export function openView(

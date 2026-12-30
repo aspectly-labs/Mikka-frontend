@@ -16,10 +16,8 @@ import {
   LoaderCircle,
   MoreHorizontal,
   Pin,
-  Plus,
-  SquarePen,
 } from 'lucide-react'
-import { Icon, Notice, ThreadLink, type OpenView, type useDirectory } from './controls'
+import { Notice, ThreadLink, type OpenView, type useDirectory } from './controls'
 import { workStatusLabels, type StateFilter } from './SidebarHeader'
 
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
@@ -134,7 +132,6 @@ type SidebarListProps = {
   directory: DirectoryState
   setStateFilter: (next: StateFilter) => void
   open: OpenView
-  startThread: () => void
   copyLink: (view: string) => void
 }
 
@@ -203,7 +200,6 @@ export function SidebarThreadList(props: SidebarListProps) {
     directory,
     setStateFilter,
     open,
-    startThread,
     copyLink,
   } = props
   const [pinnedOpen, setPinnedOpen] = useState(true)
@@ -230,15 +226,12 @@ export function SidebarThreadList(props: SidebarListProps) {
           {pinnedOpen && pinnedRows.map(renderRow)}
         </>
       )}
-      <SectionHeading
-        title={t('Recents')}
-        open={recentsOpen}
-        toggle={() => setRecentsOpen((v) => !v)}
-        actions={
-          <>
-            <Icon label={t('New thread')} action={startThread}>
-              <Plus aria-hidden="true" />
-            </Icon>
+      {(recentRows.length > 0 || hasFilters || directory.hasNextPage) && (
+        <SectionHeading
+          title={t('Recents')}
+          open={recentsOpen}
+          toggle={() => setRecentsOpen((v) => !v)}
+          actions={
             <DropdownMenu
               label={t('Filter by status')}
               title={t('Filter by status')}
@@ -266,9 +259,9 @@ export function SidebarThreadList(props: SidebarListProps) {
             >
               <ListFilter aria-hidden="true" />
             </DropdownMenu>
-          </>
-        }
-      />
+          }
+        />
+      )}
       {stateFilter !== 'all' && (
         <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
           <span>{t('Status: {{status}}', { status: statuses[stateFilter] })}</span>
@@ -291,17 +284,9 @@ export function SidebarThreadList(props: SidebarListProps) {
               {t('Load more')}
             </Button>
           )}
-          {directory.isSuccess &&
-            !threads.length &&
-            !directory.hasNextPage &&
-            (hasFilters ? (
-              <p className="p-3 text-muted-foreground">{t('No threads found')}</p>
-            ) : (
-              <Button variant="row" onClick={startThread}>
-                <SquarePen aria-hidden="true" />
-                {t('Start a thread')}
-              </Button>
-            ))}
+          {hasFilters && directory.isSuccess && !threads.length && !directory.hasNextPage && (
+            <p className="p-3 text-muted-foreground">{t('No threads found')}</p>
+          )}
         </>
       )}
     </div>

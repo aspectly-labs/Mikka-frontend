@@ -1,3 +1,5 @@
+import type { ChatStatus, FileUIPart } from 'ai'
+export type { ChatStatus, FileUIPart }
 import { artifactsApi } from './artifacts-api'
 import { inboxApi } from './inbox'
 export type { InboxItem, InboxCommand, InboxTab } from './inbox'
@@ -134,6 +136,7 @@ export type {
 export {
   prepend,
   type Detail,
+  type ModelChoice,
   type Position,
   type Cursor,
   type Pull,
@@ -146,7 +149,7 @@ export { send, follow, pendingTurn, type Submission } from './stream'
 export { ApiError, isUpgradeRequired } from './error'
 export { describeError, isContractMismatch } from './errors'
 export { watchWorkspace, type Connection } from './live'
-export { isValidHeadSha, threadModels } from './core-api'
+export { isValidHeadSha } from './core-api'
 
 export const api = {
   ...coreApi,

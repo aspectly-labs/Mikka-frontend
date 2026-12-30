@@ -82,6 +82,7 @@ type SettingsProps = {
   scope: string
   preferences: PersonalPreferencesController
   initialSection?: string
+  selectSection: (section: string, worker?: string) => void
   initialWorker?: string
   factory?: Bot
   bots: Bot[]
@@ -309,6 +310,7 @@ function renderSettingsSection(
           workspaceId={workspaceId}
           factory={props.factory}
           initialWorker={props.initialWorker}
+          openWorker={(id) => props.selectSection('workers', id)}
         />
       )
     case 'skills-mcp':
@@ -327,7 +329,8 @@ function renderSettingsSection(
 export function Settings(props: SettingsProps) {
   const { t } = useTranslation('personal')
   const narrow = useMedia('(max-width: 767px)')
-  const [section, setSection] = useState<SectionId>(() => resolveInitialSection(props.initialSection))
+  const section = resolveInitialSection(props.initialSection)
+  const setSection = props.selectSection
   const [search, setSearch] = useState('')
   const navRefs = useRef(new Map<SectionId, HTMLButtonElement>())
 
@@ -374,7 +377,7 @@ export function Settings(props: SettingsProps) {
         setSection,
         navRefs,
       )}
-      <div className="flex-1 min-w-0 overflow-y-auto">
+      <div data-scroll-restoration-id="settings" className="flex-1 min-w-0 overflow-y-auto">
         {!hasMatches ? (
           <div className="mx-auto flex max-w-3xl flex-col gap-3 px-6 py-8 sm:px-8">
             <p className="text-muted-foreground">{t('No matching settings')}</p>

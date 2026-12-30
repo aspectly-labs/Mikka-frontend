@@ -20,12 +20,17 @@ function WorkerCard({
   onToggle: (id: string) => void
 }) {
   const { t } = useTranslation('factory')
-  const actionLabel = selected ? t('Collapse') : worker.kind === 'builtin' ? t('View') : t('Configure')
+  const actionLabel = selected
+    ? t('Collapse')
+    : worker.capabilityRole === 'classifier'
+      ? t('View')
+      : t('Configure')
   const description = worker.description?.trim() || workerSummaryMeta(worker, t)
   const kindLabel = worker.kind === 'builtin' ? t('Builtin') : t('Custom')
   const roleLabel = workerRoleLabel(worker.capabilityRole, t)
-  const footerTag =
-    worker.kind === 'builtin' && worker.name.trim().toLowerCase() === roleLabel.trim().toLowerCase()
+  const footerTag = worker.routing.model
+    ? workerSummaryMeta(worker, t)
+    : worker.kind === 'builtin' && worker.name.trim().toLowerCase() === roleLabel.trim().toLowerCase()
       ? kindLabel
       : kindLabel + ' · ' + roleLabel
 
@@ -133,16 +138,18 @@ export function WorkersPanel({
   scope,
   workspaceId,
   initialWorker,
+  openWorker,
   factory,
 }: {
   scope: string
   workspaceId: string
   initialWorker?: string
+  openWorker: (id?: string) => void
   factory?: Bot
 }) {
   const { t } = useTranslation('factory')
-  const [selectedId, setSelectedId] = useState<string | null>(initialWorker ?? null)
-  const [creating, setCreating] = useState(false)
+  const selectedId = initialWorker
+  const creating = selectedId === 'new'
   const [search, setSearch] = useState('')
 
   const workersQuery = useQuery({
@@ -166,8 +173,7 @@ export function WorkersPanel({
     detail.current?.scrollIntoView({ block: 'nearest' })
   }, [detailId])
   const toggleWorker = (id: string) => {
-    setCreating(false)
-    setSelectedId((prev) => (prev === id ? null : id))
+    openWorker(selectedId === id ? undefined : id)
   }
 
   return (
@@ -176,8 +182,7 @@ export function WorkersPanel({
         search={search}
         setSearch={setSearch}
         onCreate={() => {
-          setSelectedId(null)
-          setCreating(true)
+          openWorker('new')
         }}
       />
       {factory && workersQuery.isSuccess && (
@@ -232,8 +237,7 @@ export function WorkersPanel({
             workspaceId={workspaceId}
             worker={creating ? null : selectedWorker}
             onDone={() => {
-              setCreating(false)
-              setSelectedId(null)
+              openWorker()
             }}
           />
         </div>

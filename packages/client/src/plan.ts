@@ -126,31 +126,21 @@ export const states = z.object({
     }),
   ),
 })
-export const receipt = z.object({
-  version: z.literal(1),
-  taskId: z.uuid(),
-  identifier: z.string().check(z.minLength(1)),
-})
-export const dispatchReceipt = z.nullable(
-  z.extend(receipt, { dispatch: z.object({ sourceEventId: z.uuid(), botId: z.uuid() }) }),
-)
-
 export type SaveTaskInput = {
-  id?: string
-  revision?: number
-  workspaceId?: string
+  id: string
+  revision: number
+  workspaceId: string
   title: string
-  /** Persisted only when creating a task; existing task updates preserve the collaborative document server-side. */
   content?: TaskDocument | string
   status: z.infer<typeof status>
   stateId?: string | null
   priority: IssuePriority
 }
 
-export const savedTask = (expectedId?: string) =>
+export const savedTask = (expectedId: string) =>
   z.object({
     issue: z.object({
-      id: expectedId ? z.literal(expectedId) : z.uuid(),
+      id: z.literal(expectedId),
       title: z.string(),
       issuedIdentifier: z.nullish(z.string()),
       status,

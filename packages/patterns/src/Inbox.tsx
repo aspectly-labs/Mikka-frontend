@@ -134,7 +134,7 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           replyRef={c.replyRef}
           noteContainerRef={c.noteContainerRef}
           questionControlRef={c.questionControlRef}
-          onBack={() => c.setMobileDetail(false)}
+          onBack={c.backToList}
           onOpenPanel={c.openPanel}
           onOpenThreads={open}
           onAction={act}

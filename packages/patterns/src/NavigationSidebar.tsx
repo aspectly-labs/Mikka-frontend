@@ -90,7 +90,6 @@ export function NavigationSidebar({
         directory={directory}
         setStateFilter={setStateFilter}
         open={open}
-        startThread={ctrl.startThread}
         copyLink={(view) => copy(viewLink(view))}
       />
       <Notice error={count.error} retry={count.refetch} />

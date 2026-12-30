@@ -5,6 +5,8 @@ Read [ADR 0001](docs/adr/0001-greenfield-ui-stack.md), [ADR 0002](docs/adr/0002-
 
 ## 1. Scope and boundaries
 
+- [ADR 0005](docs/adr/0005-sign-in-before-work.md) requires sign-in before any workspace, model selection, harness setup or Factory action, including on a personal device.
+
 - Greenfield frontend. No compatibility with the old frontend's component APIs, routes, layout state, local caches, style system, or historical shims. Old code may be consulted as requirements evidence, not copied as architecture. No dual frontend implementation or transition layer. This does not authorize deleting historical repositories or data.
 - Independently buildable and deployable Vite frontend; the existing backend owns domain logic, durable execution, permissions, resources, storage and billing. No server source, private infrastructure configuration, DB access or secret keys in browser code.
 - The frontend consumes only a versioned, public API/event contract and a typed client. Contract discovery and actual backend behavior are required before integration; do not invent endpoints, payloads, capabilities, or mock success. Request upstream changes if the current interface conflicts with the approved domain. See [Mikka #4066](https://github.com/aspectly-labs/Mikka/issues/4066).

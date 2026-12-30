@@ -46,14 +46,16 @@ export const environments = z.object({
 export type Environment = z.infer<typeof environments>['environments'][number]
 
 export type ThreadStart = {
+  surface?: 'bot'
+  delivery?: 'pull_request' | 'plan'
   expectedOwnerId: string
   expectedWorkspaceId: string
   requestId: string
   message: string
-  botId?: string
+  botId: string
   environmentId?: string | null
-  machine?: { kind: 'cloud' } | { kind: 'device'; deviceId: string; agentId?: string }
-  model?: { id: string; effort?: string }
+  machine?: { kind: 'cloud' } | { kind: 'device'; deviceId: string }
+  foremanModel?: { id: string; effort?: string }
   repositoryKey?: string
 }
 
@@ -78,6 +80,7 @@ const chatState = {
   botId: z.uuid(),
   enabled: z.boolean(),
   working: z.boolean(),
+  deviceTurn: z.optional(z.object({ threadId: z.uuid(), attemptId: z.uuid() })),
   error: z.nullable(z.string()),
 }
 const chatVersion = z.string().check(z.regex(/^[0-9a-f]{32}$/))
@@ -142,17 +145,25 @@ const option = z.object({
   modelId: z.string(),
   provider: z.string(),
   entryId: z.optional(z.string()),
+  capabilities: z.optional(z.object({ efforts: z.array(z.string()), defaultEffort: z.nullish(z.string()) })),
   available: z.optional(z.boolean()),
   unavailable: z.optional(z.object({ reason: z.string() })),
   route: z.optional(
     z.object({
-      source: z.enum(['credits', 'subscription', 'byok']),
+      source: z.enum(['credits', 'subscription', 'byok', 'device']),
+      connectionId: z.optional(z.string()),
       label: z.optional(z.string()),
       service: z.optional(z.string()),
     }),
   ),
 })
 export const modelMenu = z.object({
+  chat: z.optional(
+    z.object({
+      effort: z.nullish(z.string()),
+      modes: z.optional(z.object({ pro: z.optional(z.boolean()) })),
+    }),
+  ),
   current: z.union([
     option,
     z.object({
@@ -201,12 +212,4 @@ export const modelOrder = z.object({
   ),
 })
 export type Models = z.infer<typeof modelMenu>
-export type ThreadModel = {
-  id: string
-  label: string
-  harness: string
-  provider: string
-  efforts: string[]
-  defaultEffort?: string
-}
 export const envelope = z.object({ version: z.literal(1), ok: z.literal(true), result: z.unknown() })

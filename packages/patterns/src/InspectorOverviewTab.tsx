@@ -196,7 +196,7 @@ export function InspectorOverviewTab({
   const pulls = useQuery({
     queryKey: [scope, 'pulls', threadId],
     queryFn: ({ signal }) => api.pulls(threadId, signal),
-    enabled: owned,
+    enabled: owned && !!history.thread.latestRunId,
     refetchOnMount: false,
   })
   const activityQuery = useFactoryActivity(scope, serverFlow)
@@ -253,7 +253,7 @@ export function InspectorOverviewTab({
           )}
         </section>
       )}
-      {owned && (
+      {owned && history.thread.latestRunId && (
         <InspectorPullsSection
           scope={scope}
           threadId={threadId}

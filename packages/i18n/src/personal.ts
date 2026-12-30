@@ -5,7 +5,7 @@ export const personal = {
   'Search threads and workspaces': '搜索线程与工作区',
   'Open settings': '打开设置',
   'Toggle sidebar': '切换左侧导航栏',
-  'New thread': '新建线程',
+  'New chat': '新对话',
   'Switch between light and dark mode': '切换浅色与深色模式',
   Disabled: '已禁用',
   'This shortcut is already in use. Choose another key combination.': '快捷键与现有绑定冲突，请更换组合键',

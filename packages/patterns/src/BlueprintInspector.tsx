@@ -189,7 +189,7 @@ function StageConfigTab({
             {worker && (
               <Button variant="ghost" onClick={() => p.onOpenWorkers(worker.id)}>
                 <span className="text-xs font-medium text-muted-foreground">
-                  {worker.kind === 'builtin' ? t('View details') : t('Configure')}
+                  {worker.capabilityRole === 'classifier' ? t('View details') : t('Configure')}
                 </span>
               </Button>
             )}

@@ -81,10 +81,10 @@ export function FactoryDispatchDefault({ scope, workspaceId, factory, workers, l
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-52">
           <h2 className="truncate text-sm font-semibold">
-            {t('New tasks from {{name}}', { name: bot.data.name })}
+            {t('New tasks from {{name}}', { name: factory.name })}
           </h2>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            {t('Factory chat uses this worker when a new task has no worker specified.')}
+            {t('Bot uses this worker unless a task specifies another.')}
           </p>
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">

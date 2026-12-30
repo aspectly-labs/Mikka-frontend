@@ -1,4 +1,4 @@
-import { createContext, useEffect, useRef, useState } from 'react'
+import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, serverLink, type Account, type PersonalSettingsPatch } from '@mikka/client'
 
@@ -49,7 +49,7 @@ export const SHORTCUT_ACTIONS = [
   },
   { action: 'settings.open', label: 'Open settings', defaultBinding: 'Mod+Comma', editable: false },
   { action: 'sidebar.toggle', label: 'Toggle sidebar', defaultBinding: 'Mod+KeyB', editable: true },
-  { action: 'task.create', label: 'New thread', defaultBinding: 'KeyC', editable: false },
+  { action: 'task.create', label: 'New chat', defaultBinding: 'KeyC', editable: false },
   {
     action: 'theme.toggle',
     label: 'Switch between light and dark mode',
@@ -225,15 +225,21 @@ function resolvePreferences(
 }
 
 function useSyncPreferenceDom(dark: boolean, theme: ThemeMode, chatFont: ChatFont, diffView: DiffView) {
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && dark))
-  }, [dark, theme])
-  useEffect(() => {
-    document.documentElement.dataset.chatFont = chatFont
-  }, [chatFont])
-  useEffect(() => {
-    document.documentElement.dataset.diffView = diffView
-  }, [diffView])
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('dark', theme === 'dark' || (theme === 'system' && dark))
+    root.dataset.chatFont = chatFont
+    root.dataset.diffView = diffView
+    return () => {
+      root.classList.toggle('dark', dark)
+      delete root.dataset.chatFont
+      delete root.dataset.diffView
+    }
+  }, [dark, theme, chatFont, diffView])
+}
+
+export function preferenceOwner(ownerId?: string) {
+  return JSON.stringify([serverLink('/mikka'), ownerId ?? null])
 }
 
 function readLocal(owner?: string) {
@@ -247,7 +253,7 @@ function readLocal(owner?: string) {
 
 export function usePersonalPreferences(scope?: string, account?: Account) {
   const workspaceId = account?.workspace.id
-  const owner = account && JSON.stringify([serverLink('/mikka'), account.currentAccountId])
+  const owner = account && preferenceOwner(account.currentAccountId)
   const client = useQueryClient()
   const intents = useIntentKey()
   const dark = useMedia('(prefers-color-scheme:dark)')
@@ -295,6 +301,7 @@ export function usePersonalPreferences(scope?: string, account?: Account) {
         : api.patchPersonalSettings(workspaceId!, body, key)
     },
     onSuccess: (data, { intent }) => {
+      if (!client.getQueryState(queryKey)) return
       intents.clear(owner + ':' + intent)
       client.setQueryData(queryKey, data)
       if (intent === 'reset:appearance:local')

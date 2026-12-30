@@ -2,7 +2,7 @@ import { i18n } from '@mikka/i18n'
 import { useTranslation } from 'react-i18next'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Button, DropdownMenu } from '@mikka/ui'
-import { MessageCircle, ChevronDown, MessageSquare, Settings, X, Plus } from 'lucide-react'
+import { MessageCircle, ChevronDown, MessageSquare, Settings, X } from 'lucide-react'
 import { Icon, useMedia } from './controls'
 import { pages } from './commandRegistryBuilders'
 
@@ -12,10 +12,10 @@ function symbol(view: string) {
   return pages.find(([key]) => key === view.split(':')[0])?.[2] ?? MessageCircle
 }
 
-// Each slot includes the gap before the next tab or the add button.
+// Each slot includes the gap before tabs.
 function layout(tabs: string[], active: string, width: number, touch: boolean) {
   if (!tabs.length) return { visible: [] as string[], hidden: [] as string[], selected: 0, other: 0 }
-  const available = width - (touch ? 44 : 28)
+  const available = width
   // Touch tabs reserve a permanent close target. Compact desktop tabs prioritize the title.
   const slot = (touch || width < 480 ? 144 : 66) + 6
   const capacity = (space: number) => Math.max(1, 1 + Math.floor((space - 156) / slot))
@@ -196,7 +196,6 @@ export function WorkspaceTabBar({
   replace,
   recent,
   title,
-  add,
 }: {
   tabs: string[]
   active: string
@@ -204,7 +203,6 @@ export function WorkspaceTabBar({
   replace: (tabs: string[], active: string) => void
   recent?: string
   title: (id: string) => string
-  add: () => void
 }) {
   const { t } = useTranslation('shell')
   const strip = useRef<HTMLElement>(null)
@@ -270,9 +268,6 @@ export function WorkspaceTabBar({
             navigate,
           )
         })}
-      <Icon label={t('New tab')} action={add}>
-        <Plus aria-hidden="true" />
-      </Icon>
       {hidden.length > 0 && (
         <DropdownMenu
           label={t('More tabs')}

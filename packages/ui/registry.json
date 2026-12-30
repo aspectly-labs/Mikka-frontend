@@ -76,7 +76,7 @@
     "adaptation": "Use horizontal groups with a scoped pixel width for navigation and a percentage split for resources. Use the SDK controller for double-click reset and keyboard steps.",
     "test": "e2e/workspace.spec.ts"
   },
-  "MessageInput": {
+  "PromptInputTextarea": {
     "file": "trigger-menu.tsx",
     "primitive": "@ui-sdk/react/trigger-menu",
     "primitiveExport": "TriggerMenu",

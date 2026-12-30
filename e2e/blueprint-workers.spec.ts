@@ -8,7 +8,12 @@ test.use({ baseURL: process.env.E2E_WEB_URL || 'http://127.0.0.1:4182', locale: 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: 'Aspectly Labs', kind: 'personal' }
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: 'Platform Team', kind: 'team' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
+const BOT = {
+  id: '00000000-0000-4000-8000-000000000003',
+  name: 'Coordinator',
+  factoryName: null,
+  coordinator: true as const,
+}
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const TASK_ID = '00000000-0000-4000-8000-000000000022'
 const ISSUE_ID = '00000000-0000-4000-8000-000000000021'
@@ -131,7 +136,7 @@ function initialWorkers(): MockWorker[] {
       capabilityRole: 'implementer',
       stageIds: ['implement'],
       conversationMode: 'persistent',
-      routing: { harness: 'codex', place: 'cloud', provider: null, model: null, effort: 'high' },
+      routing: { harness: 'codex', place: 'inherit', provider: null, model: 'gpt-5', effort: 'high' },
       instructions: 'Implement cleanly.',
       skills: [],
       enabled: true,
@@ -286,6 +291,7 @@ async function setupWorkspace(page: Page, opts?: { failBlueprints?: boolean }) {
       if (method === 'PATCH' && idx >= 0 && body) {
         workers[idx] = {
           ...workers[idx],
+          routing: (body.routing as MockWorker['routing']) ?? workers[idx].routing,
           name: String(body.name ?? workers[idx].name),
           description: String(body.description ?? ''),
           instructions: String(body.instructions ?? ''),
@@ -305,6 +311,39 @@ async function setupWorkspace(page: Page, opts?: { failBlueprints?: boolean }) {
     if (await wave2.handleRest(route, path)) return
     if (path.endsWith('/rpc')) {
       const { action, args } = req.postDataJSON() as { action: string; args: unknown[] }
+      if (action === 'model-order.getModelOrder')
+        return route.fulfill({
+          json: {
+            version: 1,
+            ok: true,
+            result: {
+              location: 'local',
+              preferredHarness: 'codex',
+              defaultEffort: 'medium',
+              cloudReady: false,
+              cloudModels: {},
+              entries: [],
+              threadDevices: [],
+              candidates: [
+                {
+                  model: 'gpt-5',
+                  name: 'GPT-5',
+                  harness: 'codex',
+                  provider: 'openai',
+                  capabilities: { efforts: ['low', 'high'] },
+                },
+                { model: 'claude-a', name: 'Claude A', harness: 'claude_code', provider: 'anthropic' },
+                {
+                  model: 'claude-b',
+                  name: 'Claude B',
+                  harness: 'claude_code',
+                  provider: 'anthropic',
+                  capabilities: { efforts: ['high', 'max'] },
+                },
+              ],
+            },
+          },
+        })
       const handled = wave2.handleRpc(req, action, args)
       if (handled) return route.fulfill({ json: { version: 1, ok: true, result: handled.result } })
       const defaults: Record<string, unknown> = {
@@ -731,14 +770,47 @@ test('a stage opens its actual worker and returns to the blueprint', async ({ pa
   await page.locator('[data-stage-id="implement"] button').click()
   const stage = page.locator('[data-slot="blueprint-stage-config"]')
   await expect(stage.locator('img[data-provider="codex"]')).toBeVisible()
-  await stage.getByRole('button', { name: 'View details' }).click()
+  await stage.getByRole('button', { name: 'Configure' }).click()
   await expect(page).toHaveURL(/section=workers&worker=implementer/)
   const detail = page.locator('[data-slot="worker-builtin-detail"]')
   await expect(detail.getByRole('heading', { name: 'Implementer', exact: true })).toBeInViewport()
-  await expect(detail.locator('img[data-provider="codex"]')).toBeVisible()
-  await expect(detail).toContainText('Read-only')
+  await expect(detail.locator('img[data-provider="codex"]:visible')).toBeVisible()
+  await expect(detail.getByRole('combobox', { name: 'Reasoning effort' })).toContainText('High')
   await page.goBack()
   await expect(page.locator('[data-slot="factory-blueprint-view"]')).toBeVisible()
+})
+
+test('per-worker harness, model and supported effort survive a reload without changing the other workers', async ({
+  page,
+}) => {
+  const { workerRequests } = await setupWorkspace(page)
+  await page.goto('/?view=settings&section=workers&worker=implementer')
+  const detail = page.locator('[data-slot="worker-builtin-detail"]')
+  const choose = async (label: string, option: string) => {
+    await detail.getByRole('combobox', { name: label, exact: true }).click()
+    await page.getByRole('option', { name: option, exact: true }).click()
+  }
+  await expect(detail.locator('img[data-provider="codex"]:visible')).toHaveCount(1)
+  await choose('Harness', 'Claude Code')
+  await expect(detail.getByRole('combobox', { name: 'Reasoning effort' })).toHaveCount(0)
+  await choose('Worker model', 'Claude B')
+  await choose('Reasoning effort', 'Maximum')
+  await detail.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(detail).toHaveCount(0)
+  expect(
+    workerRequests.filter((request) => request.method === 'PATCH').map((request) => request.body),
+  ).toEqual([
+    {
+      version: 1,
+      routing: { harness: 'claude_code', model: 'claude-b', effort: 'max', place: 'inherit', provider: null },
+    },
+  ])
+  await page.reload()
+  await page.getByRole('button', { name: 'Configure Implementer' }).click()
+  await expect(detail.getByRole('combobox', { name: 'Worker model' })).toContainText('Claude B')
+  await expect(detail.getByRole('combobox', { name: 'Reasoning effort' })).toContainText('Maximum')
+  await page.getByRole('button', { name: 'Configure Reviewer' }).click()
+  await expect(detail.getByRole('combobox', { name: 'Harness' })).toContainText('Workspace default')
 })
 
 test('Configure workers changes only the selected factory default for new Bot Chat tasks', async ({
@@ -748,7 +820,7 @@ test('Configure workers changes only the selected factory default for new Bot Ch
   await page.goto('/?view=factory')
   await page.getByRole('button', { name: 'Configure workers' }).click()
   const section = page.locator('[data-slot="dispatch-default"]')
-  await expect(section).toContainText('New tasks from '+WORKSPACE.name)
+  await expect(section).toContainText('New tasks from ' + WORKSPACE.name)
   const picker = section.getByRole('combobox', { name: 'Default worker' })
   const save = section.getByRole('button', { name: 'Save default' })
   const choose = async (label: string, expected: string | null) => {
@@ -834,7 +906,7 @@ test('saving one worker cannot close the next worker editor', async ({ page }) =
   await expect(name).toHaveValue('Unsaved notes helper')
 })
 
-test('Unified Workers Settings renders 3-column Worker cards grid with search, colored badges, builtin read-only, skills-preserving PATCH, zero-CJK ConfirmActionModal, and Stripe headers', async ({
+test('Unified Workers Settings renders 3-column Worker cards grid with search, colored badges, built-in routing, skills-preserving PATCH, zero-CJK ConfirmActionModal, and Stripe headers', async ({
   page,
 }) => {
   test.slow()
@@ -861,7 +933,7 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   expect(row1.length).toBe(3)
   expect(new Set(row1.map((b) => b.x)).size).toBe(3)
   await expect(panel.locator('[data-worker-id="triager"]')).toContainText('Builtin · Classifier')
-  await expect(panel.locator('[data-worker-id="implementer"]')).toContainText('Builtin')
+  await expect(panel.locator('[data-worker-id="implementer"]')).toContainText('Codex · gpt-5')
   expect(await panel.locator('[data-worker-id="implementer"]').innerText()).not.toContain(
     'Builtin · Implementer',
   )
@@ -885,12 +957,12 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   await panel.getByRole('button', { name: 'Clear search' }).click()
   await expect(cards).toHaveCount(5)
 
-  // Builtin Reviewer opens read-only detail without Save button
-  await panel.getByRole('button', { name: 'View Reviewer' }).click()
+  // Reviewer execution is editable, isolation is fixed.
+  await panel.getByRole('button', { name: 'Configure Reviewer' }).click()
   const builtin = panel.locator('[data-slot="worker-builtin-detail"]')
-  await expect(builtin).toContainText('Builtin · Read-only')
+  await expect(builtin).toContainText('Harness')
   await expect(builtin).toContainText('Isolated for independent review')
-  await expect(builtin.getByRole('button', { name: 'Save' })).toHaveCount(0)
+  await expect(builtin.getByRole('button', { name: 'Save' })).toBeDisabled()
 
   // Edit existing custom worker (PATCH) retains attached skills and passes a11y while card is selected
   await panel.getByRole('button', { name: 'Configure Docs Helper' }).click()
@@ -900,10 +972,7 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   )
   await assertCleanA11y(page)
   const editor = panel.locator('[data-slot="worker-editor"]')
-  await expect(editor.locator('[data-slot="worker-routing-readonly"]')).toContainText('Context mode')
-  await expect(editor.locator('[data-slot="worker-routing-readonly"]')).toContainText(
-    'Inherited · Content-only',
-  )
+  await expect(editor.locator('[data-slot="worker-routing"]')).toContainText('Workspace default')
   await editor.locator('input[name="workerDescription"]').fill('Maintains docs & guides')
   await editor.getByRole('button', { name: 'Save' }).click()
 

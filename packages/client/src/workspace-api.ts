@@ -63,8 +63,6 @@ export const workspaceApi = {
   threadGitStatus: (runId: string, signal?: AbortSignal) =>
     rpc(ws.threadGitStatus, 'agents.getThreadGitStatus', [null, runId], signal),
 
-  receipt: (workspaceId: string, botId: string, requestId: string) =>
-    rpc(plan.dispatchReceipt, 'issues.getDispatchedTaskReceipt', [{ workspaceId, botId, requestId }]),
   searchTasks(workspaceId: string, q: string, cursor: string | null, signal: AbortSignal) {
     const params = new URLSearchParams({ source: 'tasks', workspaceId, q })
     if (cursor) params.set('cursor', cursor)
@@ -75,25 +73,6 @@ export const workspaceApi = {
   taskDetail: (id: string, signal?: AbortSignal) => rpc(plan.taskDetail(id), 'issues.getIssue', [id], signal),
   states: (workspace: string, signal?: AbortSignal) =>
     rpc(plan.states, 'issue-states.getIssueStates', [workspace], signal),
-  createTask: (workspaceId: string, requestId: string, title: string, botId?: string) =>
-    mutateRpc(
-      z.extend(plan.receipt, { dispatch: z.null() }),
-      'issues.createTaskOnly',
-      [
-        {
-          version: 1,
-          intent: 'create_only',
-          workspaceId,
-          requestId,
-          title,
-          content: plan.EMPTY_TASK_DOCUMENT,
-          status: 'todo',
-          priority: 'normal',
-          ...(botId && { assignee: { kind: 'bot', id: botId } }),
-        },
-      ],
-      requestId,
-    ),
   moveTask: (id: string, revision: number, stateId: string, status: string, idempotencyKey?: string) =>
     mutateRpc(
       z.object({ issue: z.object({ id: z.literal(id), status: z.literal(status) }) }),
@@ -113,9 +92,9 @@ export const workspaceApi = {
       'issues.saveIssue',
       [
         {
-          ...(input.id !== undefined && { id: input.id }),
-          ...(input.revision !== undefined && { revision: input.revision }),
-          ...(input.workspaceId !== undefined && { workspaceId: input.workspaceId }),
+          id: input.id,
+          revision: input.revision,
+          workspaceId: input.workspaceId,
           title: input.title,
           content,
           status: input.status,

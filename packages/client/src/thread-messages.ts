@@ -15,6 +15,7 @@ type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id'> & {
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
   parts?: TextUIPart[]
+  foreman?: boolean
 }
 
 // Only the host-scoped call id joins inputs to results. Never carry raw tool
@@ -50,7 +51,9 @@ function runOf(id?: string) {
 export function threadMessages(view: Detail) {
   const calls = new Map<string, Call>()
   const liveRun =
-    !view.thread.stopping && view.thread.status === 'running' ? view.thread.latestRunId : undefined
+    !view.thread.stopping && view.thread.status === 'running'
+      ? (view.thread.latestRunId ?? undefined)
+      : undefined
   const rows: Item[] = []
   // IDs are scoped by the host to a run. A new part starts its own Markdown
   // document. Leading whitespace may be intentional code within the same part.
@@ -70,8 +73,23 @@ export function threadMessages(view: Detail) {
   }
   if (view.thread.prompt)
     rows.push({ id: view.thread.threadId, from: 'person', text: view.thread.prompt, tools: [] })
-  const events = [...view.messages, ...view.chunks].sort((a, b) => a.at.localeCompare(b.at))
+  const turns: { at: string; row: Item }[] = []
+  for (const turn of view.foreman?.turns ?? []) {
+    turns.push({ at: turn.at, row: { id: turn.id, from: 'person', text: turn.message, tools: [] } })
+    if (turn.response && turn.finishedAt)
+      turns.push({
+        at: turn.finishedAt,
+        row: { id: turn.id + ':reply', foreman: true, from: 'coordinator', text: turn.response, tools: [] },
+      })
+  }
+  const events = [...turns, ...view.messages, ...view.chunks].sort(
+    (a, b) => Date.parse(a.at) - Date.parse(b.at),
+  )
   for (const event of events) {
+    if ('row' in event) {
+      rows.push(event.row)
+      continue
+    }
     if ('mine' in event) {
       rows.push({
         id: event.id,
@@ -98,6 +116,7 @@ export function threadMessages(view: Detail) {
       const prior = runOf(last?.id)
       if (
         last?.from !== 'coordinator' ||
+        last.foreman ||
         last.delivery ||
         last.documents ||
         (run && prior && run !== prior)

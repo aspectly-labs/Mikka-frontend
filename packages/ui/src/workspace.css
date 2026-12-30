@@ -148,20 +148,6 @@
   content: '';
   @apply absolute inset-y-0 w-2;
 }
-.workspace-canvas[data-new] {
-  @apply relative;
-}
-.workspace-canvas[data-new]::before {
-  content: '';
-  @apply absolute inset-x-0 top-0 pointer-events-none bg-status-working/10;
-  height: 35%;
-  mask-image:
-    radial-gradient(currentColor 0.75px, transparent 1px), linear-gradient(currentColor, transparent);
-  mask-size:
-    8px 8px,
-    100% 100%;
-  mask-composite: intersect;
-}
 [data-hint] {
   left: 100%;
   @apply hidden absolute z-50 bg-sidebar pointer-events-none;

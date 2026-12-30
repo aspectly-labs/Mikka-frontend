@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react-router'
+import { Navigate, useNavigate, useLocation, useMatches, useRouter } from '@tanstack/react-router'
 import { Auth, BrowserLogin, LOADING_FALLBACK } from './AuthControls'
 import {
   api,
@@ -13,7 +13,7 @@ import {
   isSiteLink,
   isDesktop,
   localDeviceSetup,
-  onSessionChanged,
+  serverLink,
   type Account,
 } from '@mikka/client'
 import { SplitView } from '@mikka/ui'
@@ -38,23 +38,14 @@ import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
 export function ApplicationShell() {
   const { t } = useTranslation('shell')
-  const { pathname } = useLocation()
+  const { pathname, publicHref, searchStr } = useLocation()
   const base = useRouter().basepath.replace(/\/$/, '')
-  const siteOnly = isSiteLink()
-  const reloadSite = siteOnly && selectedWebServer()
-  useEffect(() => {
-    if (reloadSite) location.reload()
-  }, [reloadSite])
-  const login = isDesktop() ? null : browserLogin(pathname, location.search, base)
+  const siteOnly = isSiteLink(publicHref)
+  const login = isDesktop() ? null : browserLogin(pathname, searchStr, base)
   const [upgradeError, setUpgradeError] = useState<unknown>(null)
   const client = useQueryClient()
 
   useEffect(() => {
-    const unsubscribe = onSessionChanged(() => {
-      void client.cancelQueries()
-      client.setQueryData(['account'], null)
-      void client.resetQueries({ queryKey: ['account'] })
-    })
     let upgradeRequested = false
     const check = (error: unknown) => {
       if (!isUpgradeRequired(error)) return
@@ -74,7 +65,6 @@ export function ApplicationShell() {
       if (event.type === 'updated' && event.action.type === 'error') check(event.action.error)
     })
     return () => {
-      unsubscribe?.()
       unsubQuery()
       unsubMutation()
     }
@@ -91,8 +81,8 @@ export function ApplicationShell() {
     )
   }
 
-  // A history entry can outlive the account that opened this document.
-  if (reloadSite) return LOADING_FALLBACK
+  // A link for the issuing site cannot authorize a change of server.
+  if ((siteOnly || login) && selectedWebServer()) return <Navigate to="/" search={{}} replace />
   if (login?.kind === 'invalid')
     return (
       <main role="alert" className="p-6">
@@ -137,7 +127,9 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
   useEffect(() => {
     if (account?.currentAccountId && setup) register()
   }, [account?.currentAccountId, register, setup])
-  const scope = account ? 'mikka:' + account.currentAccountId + ':' + account.workspace.id : undefined
+  const scope = account
+    ? JSON.stringify([serverLink('/mikka'), account.currentAccountId, account.workspace.id])
+    : undefined
   const preferences = usePersonalPreferences(scope, account ?? undefined)
   if (
     isDesktop() &&
@@ -156,14 +148,12 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
   )
   if (session.isPending) return LOADING_FALLBACK
   async function signedIn(user: string) {
-    await client.cancelQueries()
+    void client.cancelQueries()
+    client.setQueryData(['account'], null)
     expectedUser.current = user
     if (account && account.currentAccountId !== user) {
       await navigate({ to: '/', search: { view: undefined }, replace: true })
     }
-    // Authentication may already have changed the browser's identity. Drop the
-    // previous scope before reading it back, including when the read fails.
-    client.setQueryData(['account'], null)
     await client.resetQueries({ queryKey: ['account'] })
   }
   if (!account || !scope) return failure ?? <Auth siteOnly={siteOnly} done={signedIn} />
@@ -213,7 +203,7 @@ function WorkspaceState({
 }) {
   const [drafts, setDrafts] = useState<Drafts>({})
   const scheduleActions = useScheduleActions(scope, workspace)
-  const tabState = useWorkspaceTabs(scope, workspace)
+  const tabState = useWorkspaceTabs(scope, workspace, drafts)
   return children(drafts, setDrafts, scheduleActions, tabState)
 }
 
@@ -279,10 +269,7 @@ function Workspace({
         >
           <main className="flex h-full min-w-0 flex-col text-foreground">
             <WorkspaceHeader scope={scope} ctrl={ctrl} trailing={runningNow} />
-            <div
-              className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
-              data-new={ctrl.active.split(':')[0] === 'new' || undefined}
-            >
+            <div className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background">
               <SendKeyContext value={preferences.sendKey}>
                 <WorkspaceScreen
                   scope={scope}

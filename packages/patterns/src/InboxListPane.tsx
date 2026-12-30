@@ -186,7 +186,7 @@ export function InboxListPane(p: {
         onFilterChange={p.onFilterChange}
         onOpenSuggestions={p.onOpenSuggestions}
       />
-      <div className="capy-scroll inbox-rows">
+      <div data-scroll-restoration-id="inbox" className="capy-scroll inbox-rows">
         <Notice error={p.error} retry={p.onRefetch} />
         {p.isPending && (
           <p role="status" className="px-3 py-2.5 text-xs text-muted-foreground">

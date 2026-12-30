@@ -1,9 +1,9 @@
 import * as z from 'zod/mini'
 import { authenticateDesktop, desktop, desktopUser, desktopLoginTarget, type Provider } from './desktop'
 import { ApiError, isUpgradeRequired } from './error'
-import { selectedWebServer, webTransport } from './servers'
+import { accountSelection, selectedWebServer, webTransport } from './servers'
 import * as work from './thread'
-import { type Account, type Chat, type ThreadModel, type ThreadStart, workspaceResult } from './contracts'
+import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
 import { bot, chatPage, chatPoll, commands, environments, modelMenu, modelOrder, switcher } from './contracts'
 import { mutateRpc, request, rest, rpc } from './transport'
 
@@ -12,7 +12,7 @@ export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatP
     if (!previous?.continuation || previous.botId !== next.botId || previous.version !== next.version)
       throw new ApiError(409)
     const { unchanged: _, metadata, ...state } = next
-    return { ...previous, ...state, factoryFlow: next.factoryFlow, ...metadata }
+    return { ...previous, ...state, factoryFlow: next.factoryFlow, deviceTurn: next.deviceTurn, ...metadata }
   }
   if (next.after === undefined) return next
   if (
@@ -30,35 +30,6 @@ export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatP
     items: [...prefix, ...next.items],
     artifacts: next.metadataRefresh ? next.artifacts : { ...previous.artifacts, ...next.artifacts },
   }
-}
-
-// A start request can identify a model, but cannot select a particular credential.
-export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?: string[]) {
-  const choices = new Map<string, ThreadModel>()
-  for (const candidate of order.candidates) {
-    const { model, harness, provider, capabilities } = candidate
-    if (choices.has(model) && harness !== order.preferredHarness) continue
-    if (deviceHarnesses && !deviceHarnesses.includes(harness)) continue
-    const entries = order.entries.filter(
-      (e) => e.model === model && e.harness === harness && e.provider === provider,
-    )
-    const ready = entries.filter((entry) => !entry.block)
-    if (entries.length && !ready.length) continue
-    const cloud = order.cloudReady && ready.some((entry) => order.cloudModels[entry.id] === 'ready')
-    if (!deviceHarnesses && !cloud) continue
-    const efforts = capabilities?.efforts ?? []
-    choices.set(model, {
-      id: model,
-      label: candidate.name,
-      harness,
-      provider,
-      efforts,
-      defaultEffort: efforts.includes(order.defaultEffort)
-        ? order.defaultEffort
-        : capabilities?.defaultEffort,
-    })
-  }
-  return Array.from(choices.values())
 }
 
 const requiredText = z.string().check(z.minLength(1))
@@ -240,12 +211,21 @@ export const coreApi = {
   },
   olderThread: (threadId: string, before: work.Position, signal?: AbortSignal) =>
     rpc(work.older, 'agents.getOlderIssueThread', [null, threadId, before], signal),
+  threadModelMenu: (threadId: string, expectedLatestRunId: string, signal?: AbortSignal) =>
+    rpc(work.threadModelMenu, 'agents.getThreadModelMenu', [{ threadId, expectedLatestRunId }], signal),
   async replyToThread(
     threadId: string,
     account: Account,
     text: string,
     requestId: string,
     expectedLatestRunId?: string,
+    target?:
+      | {
+          expectedTurnId: string
+          foremanModel?: ThreadStart['foremanModel'] | null
+          machine?: ThreadStart['machine']
+        }
+      | { modelChoice: work.ModelChoice },
   ) {
     const data = await mutateRpc(
       work.threadReplyResult,
@@ -254,6 +234,7 @@ export const coreApi = {
         {
           threadId,
           ...(expectedLatestRunId ? { expectedLatestRunId } : {}),
+          ...target,
           expectedOwnerId: account.currentAccountId,
           expectedWorkspaceId: account.workspace.id,
           text,
@@ -262,14 +243,27 @@ export const coreApi = {
       ],
       requestId,
     )
-    if (data.blocked) throw new ApiError(400, data.blocked.reason)
+    if ('blocked' in data && data.blocked) throw new ApiError(400, data.blocked.reason)
     return data
+  },
+  async stopDeviceTurn(turn: NonNullable<Chat['deviceTurn']>, key: string) {
+    const result = await mutateRpc(
+      z.object({ stoppedTurnId: z.uuid() }),
+      'agents.stopThread',
+      [{ threadId: turn.threadId, expectedTurnId: turn.attemptId }],
+      key,
+    )
+    return { stopped: result.stoppedTurnId === turn.attemptId }
   },
   stopThread: (threadId: string, current: work.Detail, idempotencyKey?: string) =>
     mutateRpc(
       z.object({ stoppedRunIds: z.array(z.string()) }),
       'agents.stopThread',
-      [{ threadId, expectedLatestRunId: current.thread.latestRunId }],
+      [
+        current.foreman?.target === 'foreman'
+          ? { threadId, expectedTurnId: current.foreman.turnId }
+          : { threadId, expectedLatestRunId: current.thread.latestRunId },
+      ],
       idempotencyKey,
     ),
   pulls: (threadId: string, signal?: AbortSignal) =>
@@ -298,11 +292,14 @@ export const coreApi = {
   image: (message: string, index: number) =>
     '/mikka/api/mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }),
   async account(signal?: AbortSignal) {
+    const host = desktop()
+    const selection = accountSelection(host ? undefined : webTransport(), signal)
+    if (selection.expired) return null
     try {
-      const host = desktop()
-      const user = host ? await desktopUser(host) : webTransport()?.getSnapshot().account?.user.id
+      const user = host ? await desktopUser(host) : selection.userId
       if (host && !user) return null
-      const account = await rest(switcher, 'workspace/switcher', { signal })
+      signal?.throwIfAborted()
+      const account = await rest(switcher, 'workspace/switcher', { signal }).finally(selection.verify)
       if (user && account.currentAccountId !== user)
         throw new ApiError(409, host ? 'desktop_session_changed' : 'web_connection_session_changed')
       return account
@@ -444,6 +441,8 @@ export const coreApi = {
   commands: (id: string, signal?: AbortSignal) => rpc(commands, 'coordinator.getBotCommands', [id], signal),
   models: (id: string, workspaceId: string, signal?: AbortSignal) =>
     rpc(modelMenu, 'execution-settings.getBotModelMenu', [id, workspaceId], signal),
+  chooseEffort: (id: string, effort: string | null, idempotencyKey?: string) =>
+    mutateRpc(modelMenu, 'execution-settings.setChatModelOptions', [id, { effort }], idempotencyKey),
   chooseModel: (id: string, option: string, idempotencyKey?: string) =>
     mutateRpc(modelMenu, 'execution-settings.chooseBotModel', [id, option], idempotencyKey),
 }

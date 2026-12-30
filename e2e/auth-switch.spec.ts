@@ -1,0 +1,231 @@
+import { expect, test, type Page } from '@playwright/test'
+import { createWave2FixtureState, deepSeekModel } from './fixtures'
+
+const web = process.env.E2E_WEB_URL ?? process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182'
+test.use({ baseURL: web, locale: 'en-US', colorScheme: 'light' })
+
+const owner = '00000000-0000-4000-8000-000000000001'
+const workspaceId = '00000000-0000-4000-8000-000000000002'
+const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+const one = web + '/one/mikka'
+const two = web + '/two/mikka'
+const scope = (server: string) => JSON.stringify([server, owner, workspaceId])
+
+async function connect(page: Page, secondReady?: Promise<void>) {
+  // Only the directory knows the selected installation. Both installations
+  // return the same primary keys and use different paths on one origin.
+  await page.addInitScript(
+    ({ owner, one, two }) => {
+      const users = [one, two].map((server, i) => ({
+        server,
+        user: { id: owner, email: (i ? 'two' : 'one') + '@example.test' },
+      }))
+      const listeners = new Set<() => void>()
+      let account: (typeof users)[number] | null = users[0]
+      let expiredServer: string | null = null
+      let version = 1
+      function select(next: typeof account) {
+        expiredServer = next ? null : account!.server
+        account = next
+        version++
+        for (const notify of listeners) notify()
+      }
+      const directory = Object.assign(() => true, {
+        getSnapshot: () => ({ version, account, expiredServer }),
+        getServers: () =>
+          users
+            .filter(({ server }) => server !== expiredServer)
+            .map((item) => ({
+              url: item.server,
+              name: item.user.email,
+              accounts: [item],
+              version: '1',
+              signIn: null,
+            })),
+        subscribe(listener: () => void) {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+        siteLinkKind: (url: URL) => (url.pathname === '/w/other' ? 'authentication' : null),
+        liveAllowed: () => false,
+        async switchServer(url: string, id: string) {
+          const target = users.find((item) => item.server === url && item.user.id === id)
+          if (!target) throw new Error('Unexpected server selection')
+          select(target)
+        },
+        async signOut() {
+          select(null)
+        },
+      })
+      Reflect.set(window, Symbol.for('mikka.web.server-transport'), directory)
+      const send = window.fetch
+      window.fetch = (path, options) => {
+        if (typeof path !== 'string' || !path.startsWith('/mikka/api/')) return send(path, options)
+        return send(account ? account.server + path.slice('/mikka'.length) : path, options)
+      }
+    },
+    { owner, one, two },
+  )
+
+  const traffic: string[] = []
+  const profiles = [one, two].map((url, i) => {
+    const workspace = {
+      id: workspaceId,
+      name: i ? 'Second installation' : 'First installation',
+      kind: 'personal',
+    }
+    const fixture = createWave2FixtureState({
+      userId: owner,
+      personalWorkspace: workspace,
+      teamWorkspace: workspace,
+      coordinatorBot: bot,
+      getCurrentWorkspace: () => workspace,
+    })
+    const prefs = fixture.getPersonalValues()
+    prefs.appearanceColorScheme = { value: i ? 'light' : 'dark', source: 'personal' }
+    prefs.chatFont = { value: i ? 'readable' : 'sans', source: 'personal' }
+    return { url, workspace, fixture, email: (i ? 'two' : 'one') + '@example.test' }
+  })
+  await page.route('**/mikka/api/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    traffic.push(path)
+    const profile = profiles.find(({ url }) => request.url().startsWith(url + '/api/'))
+    if (!profile) return route.fulfill({ status: 403 })
+    const { url, workspace, fixture, email } = profile
+    if (path.endsWith('/switcher')) {
+      if (url === two) await secondReady
+      return route.fulfill({
+        json: { currentAccountId: owner, workspace, accounts: [{ id: owner, email, choices: [workspace] }] },
+      })
+    }
+    if (await fixture.handleRest(route, path)) return
+    if (!path.endsWith('/rpc')) return route.fulfill({ status: 503 })
+    const { action, args } = request.postDataJSON()
+    const defaults: Record<string, unknown> = {
+      'preferences.reportTimeZone': { timeZone: 'UTC', detected: 'UTC', source: 'auto' },
+      'task-runs.listConversations': { items: [], cursor: null },
+      'coordinator.syncCoordinatorChat': {
+        chat: {
+          botId: bot.id,
+          items: [],
+          working: false,
+          enabled: true,
+          error: null,
+          sources: {},
+          artifacts: {},
+        },
+      },
+      'coordinator.getBotCommands': { commands: [] },
+      'execution-settings.getBotModelMenu': { current: deepSeekModel, groups: [] },
+    }
+    const result = fixture.handleRpc(request, action, args)?.result ?? defaults[action]
+    if (result === undefined) return route.fulfill({ status: 404 })
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  return traffic
+}
+
+test('a delayed same-ID server switch clears private settings, language, tabs and the old route', async ({
+  page,
+}) => {
+  let release!: () => void
+  const traffic = await connect(
+    page,
+    new Promise<void>((resolve) => {
+      release = resolve
+    }),
+  )
+  const html = page.locator('html')
+  await page.goto('/?view=settings')
+  await page.getByLabel('Language', { exact: true }).click()
+  await page.getByRole('option', { name: '简体中文' }).click()
+  await page.reload()
+  await expect(html).toHaveAttribute('lang', 'zh-CN')
+  await expect(html).toHaveAttribute('data-chat-font', 'sans')
+  await expect(html).toHaveClass(/dark/)
+  await page.getByRole('button', { name: '账号资料', exact: true }).click()
+  await page.getByRole('button', { name: '更改服务器' }).click()
+  await page.getByRole('button', { name: 'two@example.test' }).click()
+  await expect.poll(() => traffic.includes('/two/mikka/api/workspace/switcher')).toBe(true)
+  await expect(html).toHaveAttribute('lang', 'en')
+  await expect(html).not.toHaveClass(/dark/)
+  await expect(html).not.toHaveAttribute('data-chat-font', 'sans')
+  await expect(page.locator('[data-slot="workspace-tab-bar"]')).toHaveCount(0)
+  await expect(page.getByText('one@example.test')).toHaveCount(0)
+  expect(traffic.filter((path) => path.startsWith('/two/')).every((path) => path.endsWith('/switcher'))).toBe(
+    true,
+  )
+  release()
+  await expect(html).toHaveAttribute('data-chat-font', 'readable')
+  await expect(page.locator('[data-slot="workspace-tab-bar"]')).toBeVisible()
+  expect(page.url()).not.toContain('section=account')
+  const [oldTabs, freshTabs] = await page.evaluate(
+    (keys) => keys.map((key) => JSON.parse(localStorage.getItem(key)!).tabs),
+    [scope(one), scope(two)],
+  )
+  expect(oldTabs).toContain('settings')
+  expect(freshTabs).not.toContain('settings')
+  await page.goBack()
+  await expect(page).toHaveURL('/')
+  await expect(html).toHaveAttribute('data-chat-font', 'readable')
+  expect(traffic.some((path) => path.startsWith('/mikka/'))).toBe(false)
+})
+
+test('a signed-out server stays pinned even after its directory entry is removed', async ({ page }) => {
+  const traffic = await connect(page)
+  await page.goto('/settings?section=account')
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Sign in with your browser' })).toBeVisible()
+  await expect(page.getByText(one, { exact: true })).toBeVisible()
+  await expect(page.locator('[data-slot="workspace-tab-bar"]')).toHaveCount(0)
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+  await page.getByRole('button', { name: 'Change server' }).click()
+  await page.getByRole('button', { name: 'two@example.test' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  expect(traffic.some((path) => path.startsWith('/mikka/'))).toBe(false)
+})
+
+test('a rejected profile request closes the active workspace without opening the site', async ({ page }) => {
+  const traffic = await connect(page)
+  let expire!: () => void
+  const response = new Promise<void>((resolve) => {
+    expire = resolve
+  })
+  await page.route('**/one/mikka/api/settings/personal**', async (route) => {
+    await response
+    await route.fulfill({ status: 401 })
+  })
+  await page.goto('/settings?section=account')
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
+  expire()
+  await expect(page.getByRole('button', { name: 'Sign in with your browser' })).toBeVisible()
+  await expect(page.locator('[data-slot="workspace-tab-bar"]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0)
+  expect(traffic.every((path) => path.startsWith('/one/mikka/'))).toBe(true)
+})
+
+test('an unavailable server never falls back to the site or reads private settings', async ({ page }) => {
+  const traffic = await connect(page)
+  await page.route('**/one/mikka/api/workspace/switcher', (route) => route.fulfill({ status: 503 }))
+  await page.goto('/?view=settings')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.locator('[data-slot="workspace-tab-bar"]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0)
+  expect(traffic).toEqual([])
+})
+
+test('a site-only link cannot select the site, reload repeatedly or open its workspace on another server', async ({
+  page,
+}) => {
+  let documents = 0
+  page.on('request', (request) => {
+    if (request.resourceType() === 'document') documents++
+  })
+  const traffic = await connect(page)
+  await page.goto('/w/other')
+  await expect(page.locator('[data-slot="workspace-tab-bar"]')).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/')
+  expect(documents).toBe(1)
+  expect(traffic.every((path) => path.startsWith('/one/mikka/'))).toBe(true)
+})

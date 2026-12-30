@@ -2,53 +2,39 @@ import { useTranslation } from 'react-i18next'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type ThreadStart } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
+import { ChevronDown } from 'lucide-react'
 import { Composer, submissionRejected, useComposerOnline, type Draft } from './Composer'
 import { useThreadPickers, type StartProps } from './NewThreadPickers'
 import { Notice } from './controls'
 
-// Undefined follows the selected Factory until the first edit. Null is an
-// explicit environment/default selection and must survive leaving the tab.
+// A pinned draft never switches to another Bot that happens to share an environment.
 export function draftTarget(draft: Draft, active?: Pick<Bot, 'id' | 'environmentId'>) {
-  if (draft.pendingStart)
-    return { botId: draft.pendingStart.botId, environmentId: draft.pendingStart.environmentId ?? undefined }
-  if (draft.factoryId !== undefined)
-    return { botId: draft.factoryId ?? undefined, environmentId: draft.environmentId }
-  const environmentId = draft.environmentId ?? active?.environmentId ?? undefined
-  return {
-    botId: environmentId === (active?.environmentId ?? undefined) ? active?.id : undefined,
-    environmentId,
-  }
-}
-
-export function factoryForEnvironment(factories: Bot[], environmentId?: string, preferred?: string) {
-  if (!environmentId)
-    return factories.find((f) => f.coordinator) ?? (factories.length === 1 ? factories[0] : undefined)
-  const matches = factories.filter((f) => f.environmentId === environmentId)
-  return matches.length === 1 ? matches[0] : matches.find((f) => f.id === preferred)
+  const target = draft.pendingStart
+  if (target) return { botId: target.botId, environmentId: target.environmentId ?? undefined }
+  return draft.factoryId !== undefined
+    ? { botId: draft.factoryId ?? undefined, environmentId: draft.environmentId }
+    : { botId: active?.id, environmentId: active?.environmentId ?? undefined }
 }
 
 type NewThreadProps = StartProps & {
+  draftKey: string
   factories: Bot[]
   createFactory: () => void
-  onCreated: (threadId: string) => void
+  selectFactory: (factoryId: string) => void
 }
 
 function useNewThreadDraft(props: NewThreadProps) {
   const { scope, editor, activeFactory } = props
   const { draft, update } = editor
   const target = draftTarget(draft, activeFactory)
-  const factory = target.botId
-    ? props.factories.find((bot) => bot.id === target.botId)
-    : factoryForEnvironment(props.factories, target.environmentId)
-  const botId = target.botId ?? factory?.id
-  const effectiveEnvId =
-    target.environmentId ?? (target.botId ? undefined : (factory?.environmentId ?? undefined))
-  const stale = !!target.botId && (!factory || (factory.environmentId ?? undefined) !== effectiveEnvId)
+  const factory = props.factories.find((bot) => bot.id === target.botId)
+  const { botId, environmentId: effectiveEnvId } = target
+  const stale = !!botId && (!factory || (factory.environmentId ?? undefined) !== effectiveEnvId)
   const effectiveDraft: Draft =
     effectiveEnvId === draft.environmentId ? draft : { ...draft, environmentId: effectiveEnvId }
   const online = useComposerOnline()
   const client = useQueryClient()
-  const mutationKey = [scope, 'startThread']
+  const mutationKey = [scope, 'startThread', props.draftKey]
   const busy = useIsMutating({ mutationKey }) > 0
   const locked = busy || !!draft.pendingStart
   const launch = useMutation({
@@ -60,7 +46,7 @@ function useNewThreadDraft(props: NewThreadProps) {
         { text: '', submissionId: undefined, pendingStart: undefined, createdThreadId: threadId },
         input.requestId,
       )
-      void client.invalidateQueries({ queryKey: [scope, 'directory'] })
+      for (const key of ['directory', 'tasks']) void client.invalidateQueries({ queryKey: [scope, key] })
     },
     onError: (error, { input, replay }) => {
       if (!replay && submissionRejected(error)) update({ pendingStart: undefined }, input.requestId)
@@ -68,25 +54,24 @@ function useNewThreadDraft(props: NewThreadProps) {
   })
   function change(patch: Partial<Draft>) {
     launch.reset()
-    const selecting = 'environmentId' in patch
     const selected = patch.factoryId
       ? props.factories.find((entry) => entry.id === patch.factoryId)
-      : selecting
-        ? factoryForEnvironment(props.factories, patch.environmentId, botId)
-        : undefined
+      : undefined
+    if (selected) props.selectFactory(selected.id)
     update({
       ...patch,
-      factoryId: selecting || patch.factoryId ? (selected?.id ?? null) : (botId ?? null),
-      environmentId: selected
-        ? (selected.environmentId ?? undefined)
-        : selecting
-          ? patch.environmentId
-          : effectiveEnvId,
+      ...(selected && selected.id !== botId && { foremanModel: undefined, machineId: undefined }),
+      factoryId: selected?.id ?? botId ?? null,
+      environmentId: selected ? (selected.environmentId ?? undefined) : effectiveEnvId,
       submissionId: undefined,
       createdThreadId: undefined,
     })
   }
-  const choices = useThreadPickers({ ...props, editor: { ...editor, draft: effectiveDraft } }, locked, change)
+  const choices = useThreadPickers(
+    { ...props, activeFactory: factory, editor: { ...editor, draft: effectiveDraft } },
+    locked,
+    change,
+  )
   return {
     factory,
     botId,
@@ -124,69 +109,62 @@ export function NewThread(props: NewThreadProps) {
   function start() {
     if (client.isMutating({ mutationKey }) || (!draft.pendingStart && (!factory || stale || !choices.ready)))
       return
+    if (!draft.pendingStart && !botId) return
     const input: ThreadStart = draft.pendingStart ?? {
       requestId: draft.submissionId ?? crypto.randomUUID(),
       expectedOwnerId: account.currentAccountId,
       expectedWorkspaceId: account.workspace.id,
       message: draft.text.trim(),
-      botId,
+      botId: botId!,
       environmentId: effectiveEnvId,
-      machine: choices.deviceId
-        ? { kind: 'device', deviceId: choices.deviceId, agentId: choices.agentId }
-        : { kind: 'cloud' },
-      repositoryKey: draft.repositoryKey,
-      model: draft.model,
+      machine: choices.machine,
+      repositoryKey: choices.repositoryKey,
+      delivery: draft.delivery,
+      foremanModel: choices.foremanModel,
     }
     update({ submissionId: input.requestId, pendingStart: input })
-    launch.mutate(
-      { input, replay: !!draft.pendingStart },
-      { onSuccess: ({ threadId }) => props.onCreated(threadId) },
-    )
+    launch.mutate({ input, replay: !!draft.pendingStart })
   }
+  const targetPicker = props.factories.length ? (
+    (stale || !factory || props.factories.length > 1) && (
+      <Picker
+        label={t('Choose factory')}
+        value={stale ? '' : (botId ?? '')}
+        disabled={locked}
+        items={props.factories.map((bot) => ({ id: bot.id, label: bot.name }))}
+        change={(factoryId) => change({ factoryId, repositoryKey: undefined, delivery: undefined })}
+      >
+        <span className="truncate">{factory && !stale ? factory.name : t('Choose factory')}</span>
+        <ChevronDown />
+      </Picker>
+    )
+  ) : (
+    <Button disabled={locked} onClick={props.createFactory}>
+      {t('New factory')}
+    </Button>
+  )
   return (
     <div className="h-full overflow-y-auto">
-      <h1 className="sr-only">{t('New thread')}</h1>
       <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center gap-3 px-4 py-8 sm:px-7">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {props.factories.length ? (
-            <Picker
-              label={t('Choose factory')}
-              value={stale ? '' : (botId ?? '')}
-              disabled={locked}
-              items={props.factories.map((bot) => ({ id: bot.id, label: bot.name }))}
-              change={(factoryId) => change({ factoryId, repositoryKey: undefined })}
-            >
-              {factory && !stale ? t('Factory · {{name}}', { name: factory.name }) : t('Choose factory')}
-            </Picker>
-          ) : (
-            <Button disabled={locked} onClick={props.createFactory}>
-              {t('New factory')}
-            </Button>
-          )}
-          {stale && (
-            <span role="status">{t('This draft’s factory changed. Choose a factory to continue.')}</span>
-          )}
-        </div>
+        <h1 className="mb-2 text-xl font-semibold tracking-tight">{t('New chat')}</h1>
         <Composer
           online={online}
           draft={draft}
           update={change}
           welcome={false}
           submit={start}
-          placeholder={t('Ask anything…')}
+          placeholder={t('Describe a task or ask a question…')}
           disabled={locked}
           sendDisabled={!factory || !choices.ready || stale}
-          context={choices.context}
+          context={
+            <>
+              {targetPicker}
+              {choices.context}
+            </>
+          }
           model={choices.model}
         />
-        {factory && !stale && !locked && (
-          <div className="flex flex-wrap items-center justify-center gap-x-2 text-xs text-muted-foreground">
-            <span>{t('Answers and files appear directly in this thread.')}</span>
-            <Button variant="ghost" onClick={() => open('bot:' + factory.id)}>
-              {t('Start a PR task in Factory chat')}
-            </Button>
-          </div>
-        )}
+        {stale && <p role="status">{t('This draft’s factory changed. Choose a factory to continue.')}</p>}
         {choices.notices}
         <Notice error={launch.error} />
         {draft.pendingStart && !busy && (
@@ -197,9 +175,6 @@ export function NewThread(props: NewThreadProps) {
             </Button>
             <Button onClick={() => open('threads')}>{t('View threads')}</Button>
           </div>
-        )}
-        {draft.createdThreadId && (
-          <Button onClick={() => open('thread:' + draft.createdThreadId)}>{t('Open created thread')}</Button>
         )}
       </div>
     </div>

@@ -6,7 +6,12 @@ test.use({ baseURL: process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182' })
 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: 'WorkArea WS', kind: 'personal' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', factoryName: null, coordinator: true as const }
+const BOT = {
+  id: '00000000-0000-4000-8000-000000000003',
+  name: 'Coordinator',
+  factoryName: null,
+  coordinator: true as const,
+}
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const TASK_ID = '00000000-0000-4000-8000-000000000041'
@@ -818,7 +823,7 @@ for (const previous of ['collapsed', 'draft', 'step']) {
     }
     await page
       .getByRole('navigation', { name: '工作区', exact: true })
-      .getByRole('button', { name: '对话', exact: true })
+      .getByRole('button', { name: 'Bot', exact: true })
       .click()
     const pull = panel.getByRole('button', { name: 'Review ingest changes' })
     await expect(pull).toBeVisible()

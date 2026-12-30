@@ -186,12 +186,62 @@ const rows = {
 const cursor = { chain: z.string(), before: z.nullable(position) }
 const withinPage = (page: { chunks: unknown[]; messages: unknown[] }) =>
   page.chunks.length + page.messages.length <= 500
-export const threadReplyResult = z.object({
-  sent: z.literal(true),
-  runId: z.uuid(),
-  continued: z.boolean(),
-  blocked: z.optional(z.object({ reason: z.enum(['dangerous_passthrough', 'terminal_only', 'host_owned']) })),
+const source = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('api_key'), keyId: z.uuid() }),
+  z.object({ kind: z.literal('subscription'), connectionId: z.uuid() }),
+])
+export const threadModelMenu = z.nullable(
+  z.object({
+    current: z.object({ model: z.string(), source: z.nullable(source), effort: z.nullable(z.string()) }),
+    options: z.array(
+      z.object({
+        model: z.string(),
+        source,
+        provider: z.string(),
+        label: z.string(),
+        efforts: z.array(z.string()),
+        defaultEffort: z.nullable(z.string()),
+      }),
+    ),
+  }),
+)
+export type ModelChoice = { model: string; source: z.infer<typeof source>; effort?: string }
+const foreman = z.object({
+  turnId: z.uuid(),
+  target: z.enum(['foreman', 'worker']),
+  machine: z.nullish(
+    z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('cloud') }),
+      z.object({ kind: z.literal('device'), deviceId: z.uuid() }),
+    ]),
+  ),
+  model: z.string(),
+  effort: z.nullish(z.string()),
+  choice: z.nullish(z.object({ id: z.string(), effort: z.optional(z.string()) })),
+  turns: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        message: z.string(),
+        response: z.nullable(z.string()),
+        outcome: z.nullable(z.enum(['answer', 'question', 'execution', 'failed', 'cancelled'])),
+        at: z.string(),
+        finishedAt: z.nullable(z.string()),
+      }),
+    )
+    .check(z.minLength(1)),
 })
+export const threadReplyResult = z.union([
+  z.object({ sent: z.literal(true), threadId: z.uuid(), duplicate: z.boolean() }),
+  z.object({
+    sent: z.literal(true),
+    runId: z.uuid(),
+    continued: z.boolean(),
+    blocked: z.optional(
+      z.object({ reason: z.enum(['dangerous_passthrough', 'terminal_only', 'host_owned']) }),
+    ),
+  }),
+])
 
 export const older = z.object({ ...cursor, ...rows }).check(z.refine(withinPage))
 const receipt = z.object({
@@ -204,6 +254,7 @@ export type ReadReceipt = z.infer<typeof receipt>
 export const detail = z
   .object({
     ...rows,
+    foreman: z.optional(foreman),
     readReceipts: z.optional(z.array(receipt)),
     chunksAppend: z.boolean(),
     chunkCursor: z.nullable(
@@ -222,7 +273,7 @@ export const detail = z
       issueId: z.nullable(z.uuid()),
       factoryTaskId: z.nullable(z.uuid()),
       factoryFlow: z.optional(factoryTurn),
-      latestRunId: z.string(),
+      latestRunId: z.nullable(z.string()),
       stopRequestedAt: z.nullish(date),
       question: z.nullish(z.enum(['waiting', 'resuming'])),
       prompt: z.string(),

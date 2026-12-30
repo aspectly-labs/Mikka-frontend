@@ -1,18 +1,39 @@
-import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { isDesktop, type Account } from '@mikka/client'
 import { I18nextProvider, useTranslation } from 'react-i18next'
 import { i18n, systemLanguage } from '@mikka/i18n'
 import { Picker } from '@mikka/ui'
 import { ChevronDown, Languages } from 'lucide-react'
-import { readStored, writeStored } from './usePersonalPreferences'
+import { preferenceOwner, readStored, writeStored } from './usePersonalPreferences'
 
-const key = 'mikka:language'
 const languages = ['system', 'en', 'zh-CN'] as const
 type Mode = (typeof languages)[number]
 const Preference = createContext<[Mode, (mode: Mode) => void] | null>(null)
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const state = useState(() => readStored(key, languages, 'system'))
-  const [mode] = state
+  const client = useQueryClient()
+  const owner = useSyncExternalStore(
+    client.getQueryCache().subscribe,
+    () => client.getQueryData<Account>(['account'])?.currentAccountId,
+  )
+  // An unpaired desktop can still show sign-in while its bridge is unavailable.
+  const key = !owner && isDesktop() ? undefined : 'mikka:language:' + preferenceOwner(owner)
+  const readLanguage = () => ({ key, mode: readStored(key, languages, 'system') })
+  const [preference, setPreference] = useState(readLanguage)
+  if (preference.key !== key) setPreference(readLanguage())
+  const { mode } = preference
+  function change(next: Mode) {
+    setPreference({ key, mode: next })
+    if (key) writeStored(key, next)
+  }
   useLayoutEffect(() => {
     function apply() {
       const language = mode === 'system' ? systemLanguage(navigator.language) : mode
@@ -26,7 +47,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, [mode])
   return (
     <I18nextProvider i18n={i18n}>
-      <Preference value={state}>{children}</Preference>
+      <Preference value={[mode, change]}>{children}</Preference>
     </I18nextProvider>
   )
 }
@@ -40,10 +61,7 @@ export function LanguagePicker() {
       label={t('Language')}
       value={mode}
       items={languages.map((id) => ({ id, label: labels[id] }))}
-      change={(id) => {
-        setMode(id as Mode)
-        writeStored(key, id)
-      }}
+      change={(id) => setMode(id as Mode)}
     >
       <Languages />
       {labels[mode]}

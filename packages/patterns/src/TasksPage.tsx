@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import { useState } from 'react'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Bot, type IssuePriority, type TaskCursor } from '@mikka/client'
-import { Button, Input, Modal, Picker, SegmentedControl } from '@mikka/ui'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, type IssuePriority, type TaskCursor } from '@mikka/client'
+import { Button, Input, Picker, SegmentedControl } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { Notice, type OpenView } from './controls'
 import { TaskDetailDrawer, useTaskMove } from './TaskDetailDrawer'
@@ -57,75 +57,6 @@ export function filterTasks<
     if (!query) return true
     return ((item.issuedIdentifier ?? '') + ' ' + item.title).toLowerCase().includes(query)
   })
-}
-
-export function CreateTaskModal({
-  scope,
-  workspace,
-  bots,
-  close,
-}: {
-  scope: string
-  workspace: string
-  bots: Bot[]
-  close: () => void
-}) {
-  const { t } = useTranslation('threads')
-  const client = useQueryClient()
-  const [title, setTitle] = useState('')
-  const [bot, setBot] = useState('none')
-  const [requestId, reset] = useState(() => crypto.randomUUID())
-  const create = useMutation({
-    mutationFn: () => api.createTask(workspace, requestId, title.trim(), bot === 'none' ? undefined : bot),
-    onSuccess: () => client.invalidateQueries({ queryKey: [scope, 'tasks'] }),
-  })
-  const edit = (value: string, set: (v: string) => void) => {
-    set(value)
-    reset(crypto.randomUUID())
-    create.reset()
-  }
-  return (
-    <Modal title={t('New task')} closeLabel={t('Close', { ns: 'shell' })} close={close}>
-      <form
-        className="grid gap-4"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (!create.isPending && title.trim()) create.mutate(undefined, { onSuccess: close })
-        }}
-      >
-        <label className="grid gap-1.5">
-          {t('Title')}
-          <Input
-            value={title}
-            disabled={create.isPending}
-            required
-            maxLength={200}
-            onChange={(e) => edit(e.currentTarget.value, setTitle)}
-          />
-        </label>
-        <div className="flex items-center justify-between gap-3">
-          {t('Assign to bot')}
-          <Picker
-            label={t('Assign to bot')}
-            disabled={create.isPending}
-            value={bot}
-            items={[
-              { id: 'none', label: t('Unassigned') },
-              ...bots.map((b) => ({ id: b.id, label: b.name })),
-            ]}
-            change={(id) => edit(id, setBot)}
-          >
-            <span className="truncate">{bots.find((b) => b.id === bot)?.name ?? t('Unassigned')}</span>
-            <ChevronDown aria-hidden="true" />
-          </Picker>
-        </div>
-        <Notice error={create.error} />
-        <Button variant="primary" type="submit" disabled={create.isPending || !title.trim()}>
-          {create.isPending ? t('Creating…') : t('Create')}
-        </Button>
-      </form>
-    </Modal>
-  )
 }
 
 function TasksToolbar(props: {

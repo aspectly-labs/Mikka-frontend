@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { usePageState } from './workspaceRoutes'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type FactoryFlowData, type InboxCommand, type InboxItem, type InboxTab } from '@mikka/client'
@@ -9,6 +10,7 @@ import {
   currentFactoryQuestions,
   currentInboxFlow,
   resolveFactoryHandoff,
+  INBOX_PENDING_ATTENTION_KINDS,
   type InboxAttentionFilter,
 } from './FactoryProjection'
 import { decisionNeedsRefresh, reviewResults, type ReviewResult, type DecisionScope } from './factoryDecision'
@@ -255,10 +257,15 @@ function inboxDecisionKey(
 export function useInboxController(scope: string, workspace: string, open: OpenView, botId?: string) {
   const narrow = useMedia('(max-width: 639px)')
   const compactPanel = useMedia('(max-width: 1023px)')
-  const [tab, setTab] = useState<MasterTab>('open')
-  const [kindFilter, setKindFilter] = useState<InboxAttentionFilter>('all')
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
-  const [mobileDetail, setMobileDetail] = useState(false)
+  const [page, updatePage, closeDetail] = usePageState([scope, botId, 'inbox'].join(':'))
+  const tab: MasterTab = page.tab === 'done' ? 'done' : 'open'
+  const kindFilter: InboxAttentionFilter =
+    page.kind === 'snoozed'
+      ? 'snoozed'
+      : (INBOX_PENDING_ATTENTION_KINDS.find((kind) => kind === page.kind) ?? 'all')
+  const selectedKey = typeof page.item === 'string' ? page.item : null
+  const mobileDetail = page.detail === true
+  const backToList = () => closeDetail({ detail: false })
   const [panelOpen, setPanelOpen] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [readKeys, setReadKeys] = useState<Set<string>>(() => new Set())
@@ -289,8 +296,9 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
 
   // Keep the decision being edited when a live update inserts an earlier row.
   useEffect(() => {
-    if (data.activeKey && (!narrow || mobileDetail)) setSelectedKey(data.activeKey)
-  }, [data.activeKey, narrow, mobileDetail])
+    if (data.activeKey && data.activeKey !== selectedKey && (!narrow || mobileDetail))
+      updatePage({ item: data.activeKey })
+  }, [data.activeKey, selectedKey, narrow, mobileDetail, updatePage])
 
   useEffect(() => {
     const key = data.activeKey
@@ -301,9 +309,9 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
     return () => clearTimeout(timer)
   }, [data.activeKey, tab, narrow, mobileDetail])
 
-  function selectKey(key: string) {
+  function selectKey(key: string, detail = false) {
     if (key !== data.activeKey) mutations.resetErrors()
-    setSelectedKey(key)
+    updatePage({ item: key, detail: detail || mobileDetail }, detail && !mobileDetail)
   }
 
   useInboxKeyboard({
@@ -316,7 +324,7 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
     replyRef,
     noteContainerRef,
     onSelectKey: selectKey,
-    onBackMobile: () => setMobileDetail(false),
+    onBackMobile: backToList,
     onSnooze: (item) => mutations.act(item, 'snooze'),
     onPickOption: (index) => questionControlRef.current?.pickIndex(index) ?? false,
   })
@@ -343,24 +351,17 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
     data,
     context,
     mutations,
-    setMobileDetail,
+    backToList,
     openPanel: () => (compactPanel ? setDrawerOpen(true) : setPanelOpen(true)),
     closePanel: () => (compactPanel ? setDrawerOpen(false) : setPanelOpen(false)),
     changeTab: (next: MasterTab) => {
       mutations.resetErrors()
-      setTab(next)
-      setSelectedKey(null)
-      setMobileDetail(false)
+      updatePage({ tab: next, item: null, detail: false })
     },
     changeFilter: (next: InboxAttentionFilter) => {
       mutations.resetErrors()
-      setKindFilter(next)
-      setSelectedKey(null)
-      setMobileDetail(false)
+      updatePage({ kind: next, item: null, detail: false })
     },
-    selectRow: (key: string) => {
-      selectKey(key)
-      if (narrow) setMobileDetail(true)
-    },
+    selectRow: (key: string) => selectKey(key, narrow),
   }
 }

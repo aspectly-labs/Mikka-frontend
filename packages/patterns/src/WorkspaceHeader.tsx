@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { isDesktop, type Account, type Bot } from '@mikka/client'
+import { type Account, type Bot } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { Button, Input, Modal } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
@@ -94,41 +94,21 @@ export function WorkspaceHeader({
   trailing?: ReactNode
 }) {
   const { t } = useTranslation('shell')
-  // Selecting a draft in the strip must keep the tab and its keyboard focus mounted.
-  const [keepTabs, setKeepTabs] = useState(false)
   const { tabs, active, recent, replace } = ctrl
-  const compact =
-    !keepTabs &&
-    !ctrl.narrow &&
-    ctrl.sidebar &&
-    !isDesktop() &&
-    active === 'new' &&
-    !recent &&
-    tabs.every((id) => id === 'home' || id === 'new')
   return (
     <>
-      {!compact ? (
-        <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1 pr-2">
-          {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
-          <WorkspaceTabBar
-            active={active}
-            tabs={tabs}
-            replace={replace}
-            recent={recent}
-            select={(view) => {
-              if (view === 'new') setKeepTabs(true)
-              void ctrl.select(view)
-            }}
-            title={ctrl.title}
-            add={() => ctrl.createThread()}
-          />
-          {trailing}
-        </header>
-      ) : (
-        trailing && (
-          <div className="flex shrink-0 items-center justify-end px-2 pt-2 empty:hidden">{trailing}</div>
-        )
-      )}
+      <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1 pr-2">
+        {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
+        <WorkspaceTabBar
+          active={active}
+          tabs={tabs}
+          replace={replace}
+          recent={recent}
+          select={(view) => void ctrl.selectTab(view)}
+          title={ctrl.title}
+        />
+        {trailing}
+      </header>
       {ctrl.workAreas.confirmation}
       {ctrl.connection !== 'connected' && ctrl.connection !== 'connecting' && (
         <div role="status" className="flex justify-center items-center gap-2 text-xs text-muted-foreground">

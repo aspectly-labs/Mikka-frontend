@@ -20,7 +20,8 @@ function workerHarnessLabel(harness: WorkerHarness, t: FactoryTranslate): string
 }
 
 export function workerRoutingMeta(worker: FactoryWorker, t: FactoryTranslate): string {
-  const { harness, provider } = worker.routing
+  if (worker.capabilityRole === 'classifier') return 'Eve'
+  const { harness, provider, model, effort } = worker.routing
   const engine = provider ? 'eve_factory' : harness
   const mode =
     worker.conversationMode === 'isolated' || engine === 'eve_factory'
@@ -28,7 +29,7 @@ export function workerRoutingMeta(worker: FactoryWorker, t: FactoryTranslate): s
       : engine === 'inherit'
         ? 'CLI can resume, Eve starts fresh'
         : 'Persistent'
-  return [workerHarnessLabel(engine, t), t(mode as never)].join(' · ')
+  return [workerHarnessLabel(engine, t), model, effort, t(mode as never)].filter(Boolean).join(' · ')
 }
 
 export function workerSummaryMeta(worker: FactoryWorker, t: FactoryTranslate): string {

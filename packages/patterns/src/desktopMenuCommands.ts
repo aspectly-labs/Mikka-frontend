@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLocation } from '@tanstack/react-router'
+import { useSearch } from '@tanstack/react-router'
+import { selectedScope, carriesFactory } from './workspaceRoutes'
 import type { QueryClient } from '@tanstack/react-query'
 import { i18n } from '@mikka/i18n'
 import {
@@ -39,12 +40,12 @@ export function resolveViewTitle(
 ) {
   const t = i18n.getFixedT(null, 'shell')
   if (view === 'new' || view.startsWith('new:'))
-    return drafts[view]?.text.trim().slice(0, 60) || t('New thread')
+    return drafts[view]?.text.trim().slice(0, 60) || t('New chat')
   if (view === 'settings') return t('Settings')
   const page = pages.find(([key]) => key === view)
   if (page) return t(page[1])
-  if (view === 'home') return homeBot?.name ?? t('Factory chat')
-  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Factory chat')
+  if (view === 'home') return homeBot?.name ?? t('Bot')
+  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Bot')
   const threadId = view.slice(7)
   const history = client.getQueryState<Detail>([scope, 'thread', threadId])
   if (history?.status === 'error') return t('Work thread')
@@ -119,7 +120,12 @@ export function restoreWorkspaceTabs(scope: string) {
   try {
     const saved = JSON.parse(readStorage(scope) ?? 'null')
     if (Array.isArray(saved?.tabs) && saved.tabs.every(validView) && validView(saved.active))
-      return { restored: true, active: saved.active, tabs: [...new Set<string>(saved.tabs)] }
+      return {
+        restored: true,
+        active: saved.active as string,
+        tabs: [...new Set<string>(saved.tabs)],
+        locations: saved.locations as Record<string, Record<string, unknown>> | undefined,
+      }
   } catch {
     // boundary-fallback: browser localStorage may contain corrupt workspace tab JSON
   }
@@ -216,8 +222,19 @@ export function useActiveFactory(
   boundFactory?: string | null,
 ) {
   const [stored, setStored] = useState<string | null>(() => readStorage(scope + ':factory'))
-  const entry = useLocation({ select: (location) => (location.state as { factoryId?: string }).factoryId })
-  const resolved = resolveActiveFactory(entry ?? stored, list, pending, homeBot, view, boundFactory)
+  const search = useSearch({ strict: false }) as Record<string, unknown>
+  const entry = carriesFactory(view) ? selectedScope(search.factory) : undefined
+  const pinned =
+    view.startsWith('thread:') || ((view === 'new' || view.startsWith('new:')) && boundFactory !== undefined)
+  const missing = !pinned && entry !== undefined && entry !== 'home' && !list.some((b) => b.id === entry)
+  const resolved = resolveActiveFactory(
+    missing ? 'home' : (entry ?? stored),
+    list,
+    pending,
+    homeBot,
+    view,
+    boundFactory,
+  )
   const scoped =
     view === 'home' ||
     view.startsWith('bot:') ||
@@ -229,7 +246,11 @@ export function useActiveFactory(
     setStored(selected)
     writeStorage(scope + ':factory', selected)
   }, [scope, selected, resolved.activeFactoryId])
-  return resolved
+  return {
+    ...resolved,
+    factoryResolving: resolved.factoryResolving || (missing && pending),
+    factoryMissing: missing && !pending,
+  }
 }
 
 export function canonicalView(id: string, homeBotView?: string) {

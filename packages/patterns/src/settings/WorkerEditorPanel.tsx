@@ -8,8 +8,7 @@ import { ConfirmActionModal, Notice } from '../controls'
 import { WorkerMark } from '../WorkerMark'
 import { WorkerSkills } from './WorkerSkills'
 import { WorkerMarkFields } from './WorkerMarkFields'
-import { AgentBrandMark, harnessBrand } from '../ProviderMark'
-import { workerSummaryMeta } from '../workerMeta'
+import { StageWorkerSettings, WorkerRoutingFields } from './WorkerRoutingFields'
 import { Field, PickerField, useAction } from './shared'
 
 export type WorkerDraft = {
@@ -18,6 +17,7 @@ export type WorkerDraft = {
   instructions: string
   enabled: boolean
   mark?: WorkerMarkInput
+  routing?: FactoryWorker['routing']
   skills?: string[]
 }
 
@@ -42,10 +42,21 @@ export function buildWorkerPayload(draft: WorkerDraft): FactoryWorkerCreateInput
     ...(draft.skills !== undefined ? { skills: draft.skills } : {}),
     enabled: draft.enabled,
     ...(draft.mark ? { mark: draft.mark } : {}),
+    ...(draft.routing ? { routing: draft.routing } : {}),
   }
 }
 
-function BuiltinWorkerSummary({ worker, onDone }: { worker: FactoryWorker; onDone: () => void }) {
+function BuiltinWorkerSummary({
+  worker,
+  onDone,
+  workspaceId,
+  scope,
+}: {
+  worker: FactoryWorker
+  onDone: () => void
+  workspaceId: string
+  scope: string
+}) {
   const { t } = useTranslation('factory')
   return (
     <div data-slot="worker-builtin-detail" className="flex flex-col gap-3 rounded-xl border bg-card p-4">
@@ -54,25 +65,17 @@ function BuiltinWorkerSummary({ worker, onDone }: { worker: FactoryWorker; onDon
           <WorkerMark worker={worker} size="md" />
           <h3 className="font-semibold">{worker.name}</h3>
           <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-            {t('Builtin') + ' · ' + t('Read-only')}
+            {worker.capabilityRole === 'classifier' ? t('Builtin') + ' · ' + t('Read-only') : t('Builtin')}
           </span>
         </div>
         <Button onClick={onDone}>{t('Collapse')}</Button>
       </div>
       {worker.description && <p className="text-sm text-muted-foreground">{worker.description}</p>}
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {harnessBrand(worker.routing.harness) !== 'neutral' && (
-          <AgentBrandMark brand={harnessBrand(worker.routing.harness)} />
-        )}
-        {workerSummaryMeta(worker, t)}
-      </p>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        {worker.stageIds.map((id) => (
-          <span key={id} className="rounded-md bg-muted px-2 py-0.5 font-mono">
-            {id}
-          </span>
-        ))}
-      </div>
+      {worker.capabilityRole === 'classifier' ? (
+        <p className="text-xs text-muted-foreground">{t('Uses the model selected in the conversation.')}</p>
+      ) : (
+        <StageWorkerSettings scope={scope} workspaceId={workspaceId} worker={worker} onDone={onDone} />
+      )}
       {worker.capabilityRole === 'reviewer' && (
         <p data-slot="reviewer-isolation-note" className="text-xs text-muted-foreground">
           {t('Isolated for independent review')}
@@ -127,11 +130,8 @@ function WorkerFormFields({
           ]}
           change={(v) => onUpdate({ enabled: v === 'enabled' })}
         />
-        <div data-slot="worker-routing-readonly" className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium">{t('Harness') + ' · ' + t('Context mode')}</span>
-          <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
-            {t('Inherited · Content-only') + ' · ' + t('Isolated')}
-          </span>
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          {t('Isolated for each assignment')}
         </div>
       </div>
       <WorkerMarkFields mark={draft.mark} onChange={(mark) => onUpdate({ mark })} />
@@ -215,6 +215,12 @@ function CustomWorkerEditor({
       </div>
       <div inert={save.isPending || archive.isPending} className="flex min-w-0 flex-col gap-4">
         <WorkerFormFields draft={draft} onUpdate={update} />
+        <WorkerRoutingFields
+          scope={scope}
+          workspaceId={workspaceId}
+          value={draft.routing ?? worker?.routing}
+          change={(routing) => update({ routing })}
+        />
         <WorkerSkills
           scope={scope}
           workspaceId={workspaceId}
@@ -267,7 +273,14 @@ export function WorkerEditorPanel(props: {
   onDone: () => void
 }) {
   if (props.worker?.kind === 'builtin')
-    return <BuiltinWorkerSummary worker={props.worker} onDone={props.onDone} />
+    return (
+      <BuiltinWorkerSummary
+        scope={props.scope}
+        workspaceId={props.workspaceId}
+        onDone={props.onDone}
+        worker={props.worker}
+      />
+    )
   return (
     <CustomWorkerEditor
       key={`${props.scope}:${props.workspaceId}:${props.worker?.id ?? 'new'}`}

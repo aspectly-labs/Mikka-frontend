@@ -11,7 +11,9 @@ import {
 } from '@ui-sdk/react/trigger-menu'
 type SendKey = 'enter' | 'modEnter'
 type Choice = { value: string; label: string; description?: string }
-export function MessageInput({
+// PromptInputTextarea keyboard handling adapted from Vercel AI Elements (Apache-2.0).
+// Retain the shared trigger controller, configurable send chord and IME safeguards.
+export function PromptInputTextarea({
   label,
   text,
   change,
@@ -20,7 +22,6 @@ export function MessageInput({
   commands,
   mentions,
   mention,
-  send,
   sendKey,
   controls,
   inputRef,
@@ -34,7 +35,6 @@ export function MessageInput({
   commands?: Choice[]
   mentions?: Choice[]
   mention: (start: number, id: string, label: string) => void
-  send: () => void
   sendKey: SendKey
   controls: (open: (trigger: string) => void) => React.ReactNode
 }) {
@@ -65,6 +65,8 @@ export function MessageInput({
       >
         <TriggerMenuInput
           ref={inputRef}
+          name="message"
+          data-slot="prompt-input-textarea"
           value={text}
           aria-label={label}
           rows={1}
@@ -82,7 +84,9 @@ export function MessageInput({
               !event.defaultPrevented
             ) {
               event.preventDefault()
-              send()
+              const form = event.currentTarget.form
+              const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]')
+              if (button && !button.disabled) form?.requestSubmit(button)
             }
           }}
         />

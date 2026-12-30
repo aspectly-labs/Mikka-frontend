@@ -1,12 +1,12 @@
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { api, threadModels, type Account, type Bot, type Environment } from '@mikka/client'
+import { api, type Account, type Bot, type Environment, type ThreadStart } from '@mikka/client'
 import { Picker } from '@mikka/ui'
-import { ChevronDown, Cloud, Folder, Monitor } from 'lucide-react'
+import { ChevronDown, Cloud, GitPullRequest, Monitor } from 'lucide-react'
+import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import type { Draft } from './Composer'
 import { Notice, type OpenView } from './controls'
-import { ModelPicker, ModelSettingsLink } from './ModelPicker'
-import { AgentBrandMark, harnessBrand, providerBrand } from './ProviderMark'
+import { ForemanModelPicker, ModelSettingsLink, useForemanMenu } from './ModelPicker'
 
 export type StartProps = {
   scope: string
@@ -16,7 +16,6 @@ export type StartProps = {
   editor: {
     draft: Draft
     update: (patch: Partial<Draft>, completedId?: string) => void
-    createEnvironment: () => void
     open: OpenView
   }
 }
@@ -24,10 +23,11 @@ export type StartProps = {
 type Choice = { id: string; label: string; disabled?: boolean }
 type Selection = { locked: boolean; change: (patch: Partial<Draft>) => void; draft: Draft }
 
-export function useMachineOrder(scope: string, workspace: string) {
+function useMachineOrder(scope: string, workspace: string, enabled: boolean) {
   const { t } = useTranslation('threads')
   const order = useQuery({
     queryKey: [scope, 'modelOrder'],
+    enabled,
     queryFn: ({ signal }) => api.modelOrder(workspace, signal),
   })
   // Local workspaces skip the cloud readiness probe. Explicit Cloud still goes to the server.
@@ -42,128 +42,51 @@ export function useMachineOrder(scope: string, workspace: string) {
   }
 }
 
-type ExecutionProps = {
-  selection: Selection
-  environments: Environment[]
-  create: () => void
-  env?: Environment
-  machine: Choice
-  machines: Choice[]
-}
-
-export function ExecutionPickers(props: ExecutionProps) {
+function DeliveryPicker({ draft, change, locked, repositories }: Selection & { repositories: string[] }) {
   const { t } = useTranslation('threads')
-  const { selection, env, machine, machines, environments, create } = props
-  const { draft, change, locked } = selection
+  const options = [
+    { id: 'direct', label: t('Automatic') },
+    { id: 'pull_request', label: t('Create a pull request') },
+    { id: 'plan', label: t('Approve plan first') },
+  ]
   return (
-    <>
-      <Picker
-        label={t('Machine')}
-        value={machine.id}
-        items={machines}
-        disabled={locked}
-        change={(machineId) => change({ model: undefined, agentId: undefined, machineId })}
-      >
-        {machine.id === 'cloud' ? <Cloud /> : <Monitor />}
-        <span className="truncate">{machine.label}</span>
-        <ChevronDown />
-      </Picker>
-      <Picker
-        label={t('Environment')}
-        value={draft.environmentId ?? 'default'}
-        disabled={locked}
-        items={[
-          { id: 'default', label: t('Default environment') },
-          ...environments.map((e) => ({ id: e.id, label: e.name })),
-          { id: 'create', label: t('New environment') },
-        ]}
-        change={(id) =>
-          id === 'create'
-            ? create()
-            : change({ repositoryKey: undefined, environmentId: id === 'default' ? undefined : id })
-        }
-      >
-        <Folder />
-        <span className="truncate">
-          {env?.name ?? (draft.environmentId ? t('Environment unavailable') : t('Default environment'))}
-        </span>
-        <ChevronDown />
-      </Picker>
-    </>
+    <Picker
+      label={t('Delivery')}
+      value={draft.delivery ?? 'direct'}
+      disabled={locked}
+      items={options}
+      change={(id) => {
+        const delivery = id === 'pull_request' || id === 'plan' ? id : undefined
+        change({
+          delivery,
+          repositoryKey:
+            draft.repositoryKey ?? (delivery && repositories.length === 1 ? repositories[0] : undefined),
+        })
+      }}
+    >
+      {draft.delivery && <GitPullRequest />}
+      <span className="truncate">{options.find((o) => o.id === (draft.delivery ?? 'direct'))?.label}</span>
+      <ChevronDown />
+    </Picker>
   )
 }
 
-type Models = ReturnType<typeof threadModels>
-type ModelProps = { selection: Selection; models: Models; model?: Models[number] }
-
-function ModelChoices({ selection, models, model }: ModelProps) {
+export function useMachineSelection(scope: string, workspace: string, enabled: boolean, requested?: string) {
   const { t } = useTranslation('threads')
-  const { draft, change, locked } = selection
-  return (
-    <>
-      <ModelPicker
-        value={draft.model?.id ?? 'default'}
-        label={draft.model ? (model?.label ?? t('Model unavailable')) : t('Default model')}
-        items={[
-          { id: 'default', label: t('Default model') },
-          ...models.map(({ id, label, provider }) => ({ id, label, brand: providerBrand(provider) })),
-        ]}
-        disabled={locked || (!models.length && !draft.model)}
-        change={(id) => change({ model: id === 'default' ? undefined : { id } })}
-      />
-      {model && model.efforts.length > 0 && (
-        <Picker
-          label={t('Reasoning effort')}
-          value={draft.model?.effort ?? 'default'}
-          disabled={locked}
-          items={[
-            { id: 'default', label: t('Default effort') },
-            ...model.efforts.map((id) => ({ id, label: id })),
-          ]}
-          change={(effort) =>
-            change({ model: { id: model.id, effort: effort === 'default' ? undefined : effort } })
-          }
-        >
-          <span className="truncate">
-            {draft.model?.effort ?? model.defaultEffort ?? t('Default effort')}
-          </span>
-          <ChevronDown />
-        </Picker>
-      )}
-    </>
-  )
-}
-
-export function useThreadPickers(props: StartProps, locked: boolean, change: Selection['change']) {
-  const { t } = useTranslation('threads')
-  const { scope, account, environments, editor } = props
-  const { draft, createEnvironment } = editor
-  const { order, cloud } = useMachineOrder(scope, account.workspace.id)
+  const { order, cloud } = useMachineOrder(scope, workspace, enabled)
   const devices = order.data?.threadDevices ?? []
-  const deviceId = draft.machineId !== 'cloud' ? draft.machineId : undefined
-  const deviceAgents = useQuery({
-    queryKey: [scope, 'devices', 'agents'],
-    queryFn: ({ signal }) => api.deviceAgents(signal),
-    enabled: !!deviceId,
-  })
-  const device = devices.find((d) => d.id === deviceId)
-  const installed = new Set<string>(device?.harnesses)
-  const available = (deviceAgents.data ?? []).filter(
-    (a) => a.deviceId === deviceId && installed.has(a.harness),
-  )
-  const agent = draft.agentId
-    ? available.find((a) => a.id === draft.agentId)
-    : (available.find((a) => a.harness === order.data?.preferredHarness) ?? available[0])
-  const agents = available.map(({ id, name, harness }) => ({
-    id,
-    label: name,
-    icon: <AgentBrandMark brand={harnessBrand(harness)} />,
-  }))
-  const gatewayMissing =
-    !!order.data?.entries.length &&
-    order.data.entries.every((entry) => entry.block?.reason === 'gatewayNotConfigured')
-  const machines: Choice[] = [cloud, ...devices.map(({ id, name }) => ({ id, label: name }))]
-  const machineId = draft.machineId ?? (order.data?.cloudReady ? 'cloud' : '')
+  const machineId =
+    requested ??
+    (order.data?.location === 'local' && devices.length === 1
+      ? devices[0].id
+      : order.data?.cloudReady && order.data.location === 'cloud'
+        ? 'cloud'
+        : '')
+  const deviceId = machineId && machineId !== 'cloud' ? machineId : undefined
+  const machines: Choice[] = [
+    ...devices.map(({ id, name }) => ({ id, label: name })),
+    ...(order.data?.location === 'cloud' || order.data?.cloudReady || machineId === 'cloud' ? [cloud] : []),
+  ]
   const machine = machines.find((item) => item.id === machineId) ?? {
     id: machineId,
     disabled: true,
@@ -173,82 +96,120 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
         ? t('No machines available')
         : t('Choose machine'),
   }
-  const models =
-    order.data && machineId
-      ? threadModels(order.data, deviceId ? (agent ? [agent.harness] : []) : undefined)
-      : []
-  const model = models.find((m) => m.id === draft.model?.id)
+  const target: ThreadStart['machine'] = machine.disabled
+    ? undefined
+    : deviceId
+      ? { kind: 'device', deviceId }
+      : machineId === 'cloud'
+        ? { kind: 'cloud' }
+        : undefined
+  const picker = (locked: boolean, change: Selection['change']) =>
+    enabled &&
+    (machines.length > 0 || !!requested) && (
+      <Picker
+        label={t('Machine')}
+        value={machine.id}
+        items={machines}
+        disabled={locked}
+        change={(machineId) => change({ machineId })}
+      >
+        {machine.id === 'cloud' ? <Cloud /> : <Monitor />}
+        <span className="truncate">{machine.label}</span>
+        <ChevronDown />
+      </Picker>
+    )
+  return { order, picker, target }
+}
+
+export function useThreadPickers(props: StartProps, locked: boolean, change: Selection['change']) {
+  const { t } = useTranslation('threads')
+  const {
+    activeFactory,
+    environments,
+    editor: { draft },
+  } = props
+  const menu = useForemanMenu(props.scope, props.account.workspace.id, activeFactory?.id, draft.foremanModel)
+  const { order, picker, target } = useMachineSelection(
+    props.scope,
+    props.account.workspace.id,
+    menu.models.isSuccess && !menu.local,
+    draft.machineId,
+  )
+  const deviceId = menu.device?.connectionId
   const env = environments.find((e) => e.id === draft.environmentId)
   const repoMissing = !!draft.repositoryKey && !env?.repositoryKeys.includes(draft.repositoryKey)
-  const selection = { draft, locked, change }
+  const repositories = env?.repositoryKeys ?? []
+  const repositoryKey = draft.repositoryKey
+  const needsRepo = !!draft.delivery && !repositoryKey
   return {
-    deviceId,
-    agentId: agent?.id,
+    machine: deviceId ? { kind: 'device' as const, deviceId } : target,
+    foremanModel: deviceId && menu.selected ? { id: menu.selected.id } : draft.foremanModel,
+    repositoryKey,
     ready:
-      order.isSuccess &&
-      !machine.disabled &&
-      !gatewayMissing &&
-      (!deviceId || (!!agent && deviceAgents.isSuccess)) &&
-      (!draft.model || !!model) &&
+      menu.ready &&
+      (menu.local || !draft.machineId || !!target) &&
+      (!draft.delivery || !!target || !!deviceId) &&
       (!draft.environmentId || !!env) &&
-      !repoMissing,
+      !repoMissing &&
+      !needsRepo,
     context: (
       <>
-        {deviceId && (
-          <Picker
-            label={t('Device agent')}
-            value={agent?.id ?? ''}
-            disabled={locked || !agents.length}
-            items={agents}
-            change={(agentId) => change({ model: undefined, agentId })}
-          >
-            <span className="truncate">
-              {agent?.name ?? t(deviceAgents.isPending ? 'Loading agents…' : 'Agent unavailable')}
-            </span>
-            <ChevronDown />
-          </Picker>
-        )}
-        <ExecutionPickers
-          selection={selection}
-          env={env}
-          environments={environments}
-          create={createEnvironment}
-          machine={machine}
-          machines={machines}
-        />
-        {env && (env.repositoryKeys.length > 0 || repoMissing) && (
-          <div className="ml-auto max-w-full">
-            <Picker
-              label={t('Repository')}
-              value={draft.repositoryKey ?? 'default'}
-              disabled={locked}
-              items={[
-                { id: 'default', label: t('Default repository') },
-                ...env.repositoryKeys.map((id) => ({ id, label: id })),
-              ]}
-              change={(id) => change({ repositoryKey: id === 'default' ? undefined : id })}
-            >
-              <span className="truncate">
-                {repoMissing ? t('Repository unavailable') : (draft.repositoryKey ?? t('Default repository'))}
-              </span>
-              <ChevronDown />
-            </Picker>
-          </div>
+        {picker(locked, change)}
+        {(repositories.length > 0 || draft.delivery || repoMissing) && (
+          <>
+            <DeliveryPicker draft={draft} locked={locked} change={change} repositories={repositories} />
+            <div className="ml-auto max-w-full">
+              <Picker
+                label={t('Repository')}
+                value={repositoryKey ?? 'default'}
+                disabled={locked}
+                items={[
+                  ...(!draft.delivery ? [{ id: 'default', label: t('Default repository') }] : []),
+                  ...repositories.map((id) => ({ id, label: formatRepositoryLabel(id) })),
+                ]}
+                change={(id) => change({ repositoryKey: id === 'default' ? undefined : id })}
+              >
+                <span className="truncate">
+                  {repoMissing
+                    ? t('Repository unavailable')
+                    : repositoryKey
+                      ? formatRepositoryLabel(repositoryKey)
+                      : needsRepo
+                        ? t('Repository')
+                        : t('Default repository')}
+                </span>
+                <ChevronDown />
+              </Picker>
+            </div>
+          </>
         )}
       </>
     ),
-    model: <ModelChoices selection={selection} models={models} model={model} />,
+    model: activeFactory && (
+      <ForemanModelPicker
+        botId={activeFactory.id}
+        scope={props.scope}
+        menu={menu}
+        disabled={locked}
+        choice={draft.foremanModel}
+        change={(foremanModel) => change({ foremanModel })}
+      />
+    ),
     notices: (
       <>
-        {gatewayMissing && (
-          <p role="status" className="text-muted-foreground text-xs">
-            {t('The model gateway is not configured. Choose a subscription or contact your administrator.')}{' '}
+        {!menu.ready && !menu.local && menu.models.isSuccess && (
+          <p role="status">
+            {menu.selected?.unavailable?.reason === 'gatewayNotConfigured' &&
+              t(
+                'The model gateway is not configured. Choose a subscription or contact your administrator.',
+              )}{' '}
             <ModelSettingsLink />
           </p>
         )}
+        {needsRepo && <p role="status">{t('Choose a repository for the pull request.')}</p>}
+        {draft.environmentId && !env && <p role="status">{t('Environment unavailable')}</p>}
         {repoMissing && env && <p role="status">{t('Choose another repository before sending.')}</p>}
-        <Notice error={order.error} retry={order.refetch} />
-        {deviceId && <Notice error={deviceAgents.error} retry={deviceAgents.refetch} />}
+        {!menu.local && <Notice error={order.error} retry={order.refetch} />}
       </>
     ),
   }

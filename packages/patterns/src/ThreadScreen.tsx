@@ -4,13 +4,14 @@ import { Clock } from 'lucide-react'
 import type { Account, Bot, Detail } from '@mikka/client'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { WorkerMark } from './WorkerMark'
-import { ModelSettingsLink } from './ModelPicker'
+import { ModelSettingsLink, ForemanModelPicker, WorkerModelPicker, useForemanMenu } from './ModelPicker'
 import { Conversation, ConversationItem, ConversationProvider, ScrollToLatest } from './ai-elements/chat'
 import { MessageRenderer, type MessageItem } from './MessageRenderer'
 import { TurnChanges } from './TurnChanges'
 import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { agentLabel, harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
+import { useMachineSelection } from './NewThreadPickers'
 import { useDiffView } from './InspectorDiffTab'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { threadContextName } from './factoryIdentity'
@@ -58,6 +59,12 @@ export function ThreadScreen(p: Props & { bot?: Bot; threadId?: string }) {
 
 function threadFailure(t: Translate, thread: Detail['thread']) {
   switch (thread.error) {
+    case 'threadModelUnavailable':
+      return t('Model unavailable')
+    case 'executionPlaceInvalid':
+      return t('Device unavailable')
+    case 'coordinatorUnavailable':
+      return t('This bot cannot send messages right now.')
     case 'modelRouteDenied':
       return t(
         'This workspace cannot use the selected model. Check your model settings or choose another model in a new thread.',
@@ -214,7 +221,7 @@ function renderThreadMessageList(
               item={item}
               scope={scope}
               thread={thread}
-              name={agentName}
+              name={item.foreman ? 'Mikka' : agentName}
               diffView={resolvedDiffView}
             />
           </ConversationItem>
@@ -257,14 +264,111 @@ function renderThreadMessageList(
   )
 }
 
-function WorkThread({ threadId, scope, account, bots, draft, update }: Props & { threadId: string }) {
+function WorkComposer({
+  scope,
+  account,
+  draft,
+  update,
+  state,
+  view,
+  working,
+}: Omit<Props, 'bots'> & { state: WorkThreadState; view: Detail; working: boolean }) {
   const { t } = useTranslation('threads')
   const online = useComposerOnline()
+  const pane = useConversationPane()
+  const { thread } = view
+  const canSteer = thread.replyAvailable
+  const activeStatus = resolveActiveThreadStatus(state.projection.flow.stage, state.workerRuns)
+  const [, sending, reply, stop, submitReply] = state.mutations
+  const target = view.foreman?.target === 'foreman' ? (view.thread.detail.botId ?? undefined) : undefined
+  const place = view.foreman?.machine
+  const prior = place?.kind === 'device' ? place.deviceId : place?.kind
+  const fixed = !!view.thread.latestRunId
+  const menu = useForemanMenu(
+    scope,
+    account.workspace.id,
+    target,
+    draft.foremanModel ?? view.foreman?.choice,
+    fixed && place?.kind === 'device' ? place.deviceId : undefined,
+  )
+  const machine = useMachineSelection(
+    scope,
+    account.workspace.id,
+    !!target && !fixed && menu.models.isSuccess && !menu.local,
+    draft.machineId ?? prior,
+  )
+  const change = (patch: Partial<Draft>) => {
+    reply.reset()
+    stop.reset()
+    update({ ...patch, submissionId: undefined })
+  }
+  return (
+    <Composer
+      online={online}
+      draft={draft}
+      update={change}
+      welcome={false}
+      working={working}
+      allowSteer={canSteer}
+      sendDisabled={
+        !!target && (!menu.ready || (!menu.local && !fixed && !!draft.machineId && !machine.target))
+      }
+      context={machine.picker(sending || stop.isPending, change)}
+      dock={
+        working ? (
+          <ThreadStatusStrip
+            stage={activeStatus.stage}
+            stopping={thread.stopping}
+            queued={thread.status === 'queued'}
+            activeStep={activeStatus.activeStep}
+            onSelectStep={pane.selectWorkerStep}
+          />
+        ) : undefined
+      }
+      placeholder={working && canSteer ? t('Follow up or steer…', { ns: 'factory' }) : undefined}
+      disabled={sending || stop.isPending || thread.stopping}
+      stop={() => {
+        reply.reset()
+        stop.mutate(view)
+      }}
+      model={
+        view.foreman?.target === 'foreman' && thread.detail.botId ? (
+          <ForemanModelPicker
+            scope={scope}
+            menu={menu}
+            botId={thread.detail.botId}
+            disabled={sending || stop.isPending}
+            choice={draft.foremanModel ?? view.foreman.choice}
+            change={(foremanModel) => change({ foremanModel })}
+          />
+        ) : (
+          !working &&
+          thread.issueId && (
+            <WorkerModelPicker
+              scope={scope}
+              thread={thread}
+              disabled={sending}
+              choice={draft.modelChoice}
+              change={(modelChoice) => change({ modelChoice })}
+            />
+          )
+        )
+      }
+      submit={() =>
+        submitReply(
+          target && menu.local && !fixed ? { ...draft, machineId: menu.device?.connectionId } : draft,
+        )
+      }
+    />
+  )
+}
+
+function WorkThread({ threadId, scope, account, bots, draft, update }: Props & { threadId: string }) {
+  const { t } = useTranslation('threads')
   const resolvedDiffView = useDiffView()
   const pane = useConversationPane()
   const state = useWorkThread(threadId, scope, account, update)
-  const { history, view, projection, workerRuns } = state
-  const [, sending, reply, stop, submitReply] = state.mutations
+  const { history, view, projection } = state
   if (history.error || !view)
     return (
       <div className="flex flex-1 flex-col min-h-0">
@@ -284,7 +388,6 @@ function WorkThread({ threadId, scope, account, bots, draft, update }: Props & {
   const working = ACTIVE_THREAD_STATUSES.has(thread.status)
   const canSteer = thread.replyAvailable
   const showComposer = thread.ownedByCurrentUser && (canSteer || working)
-  const activeStatus = resolveActiveThreadStatus(projection.flow.stage, workerRuns)
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
       <ThreadHeader
@@ -301,35 +404,14 @@ function WorkThread({ threadId, scope, account, bots, draft, update }: Props & {
       />
       {renderThreadMessageList(t, scope, state, view, pane, resolvedDiffView, working && !showComposer)}
       {showComposer ? (
-        <Composer
-          online={online}
+        <WorkComposer
+          scope={scope}
+          account={account}
           draft={draft}
-          update={(patch) => {
-            reply.reset()
-            stop.reset()
-            update({ ...patch, submissionId: undefined })
-          }}
-          welcome={false}
+          update={update}
+          state={state}
+          view={view}
           working={working}
-          allowSteer={canSteer}
-          dock={
-            working ? (
-              <ThreadStatusStrip
-                stage={activeStatus.stage}
-                stopping={thread.stopping}
-                queued={thread.status === 'queued'}
-                activeStep={activeStatus.activeStep}
-                onSelectStep={pane.selectWorkerStep}
-              />
-            ) : undefined
-          }
-          placeholder={working && canSteer ? t('Follow up or steer…', { ns: 'factory' }) : undefined}
-          disabled={sending || stop.isPending || thread.stopping}
-          stop={() => {
-            reply.reset()
-            stop.mutate(view)
-          }}
-          submit={() => submitReply(draft)}
         />
       ) : (
         <p className="border-t p-4 text-center text-xs text-muted-foreground">

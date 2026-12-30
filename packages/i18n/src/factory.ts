@@ -286,7 +286,11 @@ export const factory = {
   Persistent: '持续上下文',
   'CLI can resume, Eve starts fresh': '命令行工具可续接，Eve 每次独立运行',
   'Isolated for independent review': '独立审阅锁定独立上下文',
-  'Inherited · Content-only': '跟随默认 · 仅内容配置',
+  'Worker model': '执行模型',
+  'This model is unavailable': '此模型当前不可用',
+  'New assignments use these settings.': '新分派的任务将使用这些设置。',
+  'Uses the model selected in the conversation.': '使用对话中选择的模型。',
+  'Isolated for each assignment': '每次任务使用独立上下文',
   Instructions: '指令',
   Enabled: '已启用',
   View: '查看',
@@ -321,8 +325,8 @@ export const factory = {
   'No workers yet': '暂无 Worker',
   Custom: '自定义',
   'New tasks from {{name}}': '{{name}} 分派的新任务',
-  'Factory chat uses this worker when a new task has no worker specified.':
-    '在工厂对话中发起任务时，未指定 Worker 的任务会使用这里的选择。',
+  'Bot uses this worker unless a task specifies another.':
+    'Bot 默认将任务分派给这个 Worker，也可以为单个任务指定其他 Worker。',
   'Default worker': '默认 Worker',
   'Worker skills': 'Worker 技能',
   'Official skill': '官方技能',

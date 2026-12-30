@@ -41,15 +41,7 @@ export function filterEnvironments(environments: Environment[], query: string) {
   )
 }
 
-function EnvironmentCard({
-  env,
-  onStartThread,
-  onConfigure,
-}: {
-  env: Environment
-  onStartThread?: (environmentId: string) => void
-  onConfigure: () => void
-}) {
+function EnvironmentCard({ env, onConfigure }: { env: Environment; onConfigure: () => void }) {
   const { t } = useTranslation('planning')
   return (
     <article
@@ -74,16 +66,6 @@ function EnvironmentCard({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {onStartThread && (
-            <Button
-              variant="outline"
-              title={t('New thread in {{name}}', { name: env.name })}
-              onClick={() => onStartThread(env.id)}
-            >
-              <Plus aria-hidden="true" />
-              {t('New thread', { ns: 'shell' })}
-            </Button>
-          )}
           <Button variant="outline" title={t('Configure {{name}}', { name: env.name })} onClick={onConfigure}>
             <SlidersHorizontal aria-hidden="true" />
             {t('Configure')}
@@ -112,13 +94,11 @@ export function EnvironmentList({
   create,
   scope,
   workspaceId,
-  onStartThread,
 }: {
   environments: Environment[]
   create: () => void
   scope: string
   workspaceId: string
-  onStartThread?: (environmentId: string) => void
 }) {
   const { t } = useTranslation('planning')
   const [search, setSearch] = useState('')
@@ -179,12 +159,7 @@ export function EnvironmentList({
       ) : (
         <div className="flex flex-col gap-3">
           {visible.map((env) => (
-            <EnvironmentCard
-              key={env.id}
-              env={env}
-              onStartThread={onStartThread}
-              onConfigure={() => setSelectedId(env.id)}
-            />
+            <EnvironmentCard key={env.id} env={env} onConfigure={() => setSelectedId(env.id)} />
           ))}
         </div>
       )}

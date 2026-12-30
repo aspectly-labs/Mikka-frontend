@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { UserWorkStatus } from '@mikka/client'
 import { Button, DropdownMenu, KbdGroup } from '@mikka/ui'
-import { MessageCircle, ChevronDown, Command, Inbox, PanelLeft, Pencil, Plus, Search } from 'lucide-react'
+import { Bot, SquarePen, ChevronDown, Command, Inbox, PanelLeft, Pencil, Plus, Search } from 'lucide-react'
 import { Icon } from './controls'
 import { shortcutHint } from './usePersonalPreferences'
 import type { WorkspaceController } from './useWorkspaceController'
@@ -13,8 +13,6 @@ export type StateFilter = 'all' | UserWorkStatus
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
 type NavPageId = (typeof pages)[number][0]
 
-// Extensible ordered nav slices: Blueprint ('factory') from PR #63 slots directly after 'threads',
-// producing the 5-item Factory sidebar (Bot Chat, Inbox, Threads, Blueprint, Automations) and 2-item Home sidebar (Inbox, Threads).
 export const FACTORY_NAV_IDS: readonly NavPageId[] = ['threads', 'factory', 'automations']
 export const HOME_NAV_IDS: readonly NavPageId[] = ['threads']
 const NAV_PAGE_MAP = new Map(pages.map((entry) => [entry[0], entry]))
@@ -25,7 +23,7 @@ function factoryItems(ctrl: WorkspaceController): MenuItems {
     {
       kind: 'group',
       id: 'factory-group',
-      label: t('Factories'),
+      label: ctrl.workspaceName,
       items: [
         {
           kind: 'radio-group',
@@ -38,7 +36,9 @@ function factoryItems(ctrl: WorkspaceController): MenuItems {
           items: [
             { id: 'all', label: t('Home') },
             ...ctrl.factories.map((bot) => {
-              const envName = ctrl.envs.find((e) => e.id === bot.environmentId)?.name
+              const envName = ctrl.factories.some((f) => f.id !== bot.id && f.name === bot.name)
+                ? ctrl.envs.find((e) => e.id === bot.environmentId)?.name
+                : undefined
               return {
                 id: bot.id,
                 label: envName ? (
@@ -190,8 +190,18 @@ export function SidebarHeader({ ctrl, pending }: { ctrl: WorkspaceController; pe
             aria-current={isBotChatActive ? 'page' : undefined}
             onClick={() => void ctrl.select('bot:' + factoryBot.id)}
           >
-            <MessageCircle aria-hidden="true" />
-            <span className="truncate">{t('Factory chat')}</span>
+            <Bot aria-hidden="true" />
+            <span className="truncate">{t('Bot')}</span>
+          </Button>
+        )}
+        {factoryBot && (
+          <Button
+            variant="row"
+            aria-current={ctrl.active === 'new' || ctrl.active.startsWith('new:') ? 'page' : undefined}
+            onClick={ctrl.createThread}
+          >
+            <SquarePen aria-hidden="true" />
+            <span className="truncate">{t('New chat')}</span>
           </Button>
         )}
         <InboxNavRow ctrl={ctrl} pending={pending} />

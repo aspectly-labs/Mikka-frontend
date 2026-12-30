@@ -438,13 +438,13 @@ describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory ->
     const client = new QueryClient()
 
     await i18n.changeLanguage('en')
-    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('New thread')
-    expect(resolveViewTitle('new:draft-1', {}, undefined, [], 's', client)).toBe('New thread')
+    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('New chat')
+    expect(resolveViewTitle('new:draft-1', {}, undefined, [], 's', client)).toBe('New chat')
     expect(resolveViewTitle('threads', {}, undefined, [], 's', client)).toBe('Threads')
     expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('Pull requests')
 
     await i18n.changeLanguage('zh-CN')
-    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('新建线程')
+    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('新对话')
     expect(resolveViewTitle('threads', {}, undefined, [], 's', client)).toBe('线程')
     expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('PR')
   })

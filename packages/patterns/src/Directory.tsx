@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { usePageState } from './workspaceRoutes'
 import { useTranslation } from 'react-i18next'
 import type { Bot, UserWorkStatus } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
-import { GitPullRequest, Plus, X } from 'lucide-react'
+import { GitPullRequest, X } from 'lucide-react'
 import { DirectoryRow, type PullFilter, type PullState } from './DirectoryRow'
 import { pullStateLabels, workStatusLabels } from './SidebarHeader'
 import { useDirectoryMutation } from './NavigationSidebar'
@@ -154,7 +155,6 @@ function DirectoryHeader({
   statusText,
   statusFailed,
   onSearch,
-  onNewThread,
 }: {
   pullsOnly: boolean
   search: string
@@ -163,7 +163,6 @@ function DirectoryHeader({
   statusText: string
   statusFailed: boolean
   onSearch: (next: string) => void
-  onNewThread: () => void
 }) {
   const { t } = useTranslation('shell')
   const searchLabel = pullsOnly ? t('Search pull requests') : t('Search threads')
@@ -196,10 +195,6 @@ function DirectoryHeader({
             onChange={(e) => onSearch(e.currentTarget.value)}
           />
         </div>
-        <Button variant="outline" onClick={onNewThread}>
-          <Plus aria-hidden="true" />
-          {t('New thread')}
-        </Button>
       </div>
     </div>
   )
@@ -215,21 +210,14 @@ type DirectoryProps = {
   onSearchFocused?: () => void
   ready?: boolean
   onClearFactory?: () => void
-  onNewThread?: () => void
 }
 
-function useDirectoryFilterState(pulls: boolean, activeFactory?: Bot) {
-  const [pullsOnly, setPullsOnly] = useState(pulls)
-  const [prevPulls, setPrevPulls] = useState(pulls)
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  const [pullFilter, setPullFilter] = useState<PullFilter>('linked')
-  if (pulls !== prevPulls) {
-    setPrevPulls(pulls)
-    setPullsOnly(pulls)
-    if (!pulls) setPullFilter('linked')
-  }
-
+function useDirectoryFilterState(scope: string, pulls: boolean, activeFactory?: Bot) {
+  const [page, update] = usePageState([scope, activeFactory?.id, pulls ? 'pulls' : 'threads'].join(':'))
+  const pullsOnly = typeof page.pulls === 'boolean' ? page.pulls : pulls
+  const search = typeof page.search === 'string' ? page.search : ''
+  const statusFilter: StatusFilter = STATUS_PILLS.find((id) => id === page.status) ?? 'all'
+  const pullFilter: PullFilter = PULL_STATE_PILLS.find((id) => id === page.pull) ?? 'linked'
   const filters = {
     search: search.trim(),
     ...(statusFilter === 'archived' ? { workStatus: 'archived' as const } : {}),
@@ -237,44 +225,26 @@ function useDirectoryFilterState(pulls: boolean, activeFactory?: Bot) {
     ...(activeFactory ? { botId: activeFactory.id } : {}),
   }
 
-  const clearAllFilters = () => {
-    setSearch('')
-    setStatusFilter('all')
-    setPullsOnly(false)
-    setPullFilter('linked')
-  }
-
-  const clearEmptyFilters = () => {
-    if (pullsOnly && (pullFilter !== 'linked' || Boolean(search.trim()) || statusFilter !== 'all')) {
-      setSearch('')
-      setStatusFilter('all')
-      setPullFilter('linked')
-      return
-    }
-    clearAllFilters()
-  }
-
+  const all = { status: 'all', pulls: false, pull: 'linked' }
   return {
     search,
-    setSearch,
+    setSearch: (value: string) => update({ search: value }),
     statusFilter,
     pullsOnly,
     pullFilter,
     filters,
     hasActiveFilter: Boolean(search.trim()) || statusFilter !== 'all' || pullsOnly,
-    selectAll: () => {
-      setStatusFilter('all')
-      setPullsOnly(false)
-      setPullFilter('linked')
-    },
-    toggleStatus: (status: UserWorkStatus) => setStatusFilter((prev) => (prev === status ? 'all' : status)),
-    togglePulls: () => {
-      if (pullsOnly) setPullFilter('linked')
-      setPullsOnly(!pullsOnly)
-    },
-    togglePullState: (state: PullState) => setPullFilter((prev) => (prev === state ? 'linked' : state)),
-    clearAllFilters,
-    clearEmptyFilters,
+    selectAll: () => update(all),
+    toggleStatus: (id: UserWorkStatus) => update({ status: statusFilter === id ? 'all' : id }),
+    togglePulls: () => update({ pulls: !pullsOnly, pull: 'linked' }),
+    togglePullState: (state: PullState) => update({ pull: pullFilter === state ? 'linked' : state }),
+    clearAllFilters: () => update({ ...all, search: '' }),
+    clearEmptyFilters: () =>
+      update({
+        ...all,
+        search: '',
+        pulls: pullsOnly && (pullFilter !== 'linked' || Boolean(search.trim()) || statusFilter !== 'all'),
+      }),
   }
 }
 
@@ -288,14 +258,13 @@ export function Directory({
   onSearchFocused,
   ready = true,
   onClearFactory,
-  onNewThread,
 }: DirectoryProps) {
   const { t, i18n } = useTranslation('shell')
   const viewLink = useViewLink()
   const time = useActivityTime()
   const searchWrapRef = useRef<HTMLDivElement>(null)
   const { statusText, state, announce, copy } = useCopyFeedback('link')
-  const view = useDirectoryFilterState(pulls, activeFactory)
+  const view = useDirectoryFilterState(scope, pulls, activeFactory)
 
   useEffect(() => {
     if (!focusSearchSeq) return
@@ -315,6 +284,7 @@ export function Directory({
       tabIndex={0}
       role="region"
       aria-label={t('Threads')}
+      data-scroll-restoration-id="directory"
       className="capy-scroll h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <div className="flex flex-col gap-3 px-6 pt-5 pb-4">
@@ -332,7 +302,6 @@ export function Directory({
           statusText={statusText}
           statusFailed={state === 'failed'}
           onSearch={view.setSearch}
-          onNewThread={onNewThread ?? (() => void open('new'))}
         />
         <DirectoryFilterBar
           statusFilter={view.statusFilter}

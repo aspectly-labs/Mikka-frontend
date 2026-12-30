@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { modelMenu, modelOrder } from './contracts'
-import { threadModels } from './core-api'
+import { modelMenu } from './contracts'
+import { threadModelMenu } from './thread'
 
 it('parses the model identity and service, without retaining account details', () => {
   const option = {
@@ -21,31 +21,23 @@ it('parses the model identity and service, without retaining account details', (
   expect(modelMenu.safeParse({ ...menu, current: { ...option, provider: 123 } }).success).toBe(false)
 })
 
-it('carries the selected harness through model deduplication, never a credential', () => {
-  const source = { kind: 'api_key', keyId: 'unused' }
-  const candidate = { model: 'deepseek-v4', name: 'Review', harness: 'codex', provider: 'deepseek', source }
-  const candidates = [candidate, { ...candidate, harness: 'claude_code' }]
-  const order = {
-    preferredHarness: 'claude_code',
-    defaultEffort: 'high',
-    location: 'cloud',
-    cloudReady: true,
-    threadDevices: [],
-    entries: candidates.map((c) => ({ ...c, id: c.harness, block: null })),
-    cloudModels: { claude_code: 'ready', codex: 'ready' },
-    candidates,
+it('reasoning options and a worker continuation use only the exact active route', () => {
+  const source = { kind: 'api_key', keyId: '4616121b-05c6-41d0-8a43-37dfc70295da' }
+  const option = {
+    model: 'example',
+    source,
+    provider: 'openai',
+    label: 'Example',
+    efforts: ['low', 'high'],
+    defaultEffort: 'low',
   }
-  const data = modelOrder.parse(order)
-  expect(data.entries[0].source).toEqual({ kind: 'api_key' })
-  expect(data.entries[0].provider).toBe('deepseek')
-  expect(data.candidates[0].provider).toBe('deepseek')
-  expect(threadModels(data)).toEqual([
-    { id: 'deepseek-v4', label: 'Review', harness: 'claude_code', provider: 'deepseek', efforts: [] },
-  ])
-  expect(threadModels(data, ['codex'])[0].harness).toBe('codex')
-  data.candidates.push({ ...data.candidates[1], name: 'Other account', provider: 'custom' })
-  expect(threadModels(data)[0]).toMatchObject({ label: 'Review', provider: 'deepseek' })
+  const current = { model: 'example', source, effort: 'high' }
+  expect(threadModelMenu.parse({ current, options: [{ ...option, apiKey: 'never surfaced' }] })).toEqual({
+    current,
+    options: [option],
+  })
   expect(
-    modelOrder.safeParse({ ...order, entries: [{ ...order.entries[0], source: { kind: 'other' } }] }).success,
+    threadModelMenu.safeParse({ current, options: [{ ...option, source: { kind: 'api_key' } }] }).success,
   ).toBe(false)
+  expect(threadModelMenu.parse(null)).toBeNull()
 })

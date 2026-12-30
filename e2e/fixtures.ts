@@ -25,7 +25,7 @@ export function createWave2FixtureState(opts: {
   userId: string
   personalWorkspace: { id: string; name: string; kind: string }
   teamWorkspace: { id: string; name: string; kind: string }
-  coordinatorBot: { id: string; name: string; coordinator: true }
+  coordinatorBot: { id: string; name: string; factoryName?: string | null; coordinator: true }
   extraBot?: { id: string; name: string; environmentId?: string | null; visibility?: 'shared' | 'private' }
   environment?: { id: string; name: string; repositoryKeys: string[] }
   getCurrentWorkspace: () => { id: string; name: string; kind: string }
@@ -68,6 +68,7 @@ export function createWave2FixtureState(opts: {
     id: string
     name: string
     coordinator?: boolean
+    factoryName?: string | null
     color?: string
     shape?: string
     publicRole?: string
@@ -840,9 +841,10 @@ export function createWave2FixtureState(opts: {
     if (action === 'bots.listBotsForWorkspace') {
       return {
         handled: true,
-        result: activeBots.map(({ id, name, coordinator, environmentId, visibility }) => ({
+        result: activeBots.map(({ id, name, factoryName, coordinator, environmentId, visibility }) => ({
           id,
           name,
+          factoryName,
           ...(coordinator ? { coordinator } : {}),
           environmentId: environmentId ?? null,
           visibility,
