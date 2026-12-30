@@ -1,6 +1,10 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '@mikka/client'
 import { useTranslation } from 'react-i18next'
-import { ExternalLink, FileCode2, FileText, Image } from 'lucide-react'
+import { Button, Modal } from '@mikka/ui'
+import { FileCode2, FileText, Image, Maximize2 } from 'lucide-react'
+import { Notice } from './controls'
 import { ArtifactMarkdownReader } from './ArtifactDetailSections'
 import { formatArtifactTimestamp } from './artifactHelpers'
 import { CsvTableViewer } from './WorkAreaCsvViewer'
@@ -9,7 +13,7 @@ import { ViewerHeader } from './WorkAreaViewerHeader'
 import {
   detectLanguageFromPath,
   formatByteSize,
-  safeWorkAreaImageUrl,
+  type WorkAreaTab,
   type CodeExcerptRow,
 } from './workAreaModel'
 
@@ -143,37 +147,34 @@ export function CodeViewer({
   )
 }
 
-export function ImageViewer({
-  title,
-  src,
-  alt,
-  contentType,
-  size,
-  createdAt,
-  downloadUrl,
-}: {
-  title: string
-  src: string
-  alt?: string
-  contentType?: string | null
-  size?: number | null
-  createdAt?: string | null
-  downloadUrl?: string | null
-}) {
+export function ImageViewer({ scope, tab }: { scope: string; tab: Extract<WorkAreaTab, { kind: 'image' }> }) {
   const { t } = useTranslation('inspector')
-  const safeSrc = safeWorkAreaImageUrl(src)
-  const sizeLabel = formatByteSize(size)
-  if (!safeSrc) {
+  const { taskId, captureId, title, alt, contentType, size, createdAt } = tab
+  // Only the session transport can resolve the selected installation and its path.
+  const { data, error, refetch } = useQuery({
+    queryKey: [scope, 'factoryTaskImage', taskId, captureId],
+    queryFn: ({ signal }) => api.factoryTaskImage(taskId, captureId, signal),
+    retry: false,
+    gcTime: 0,
+    staleTime: Infinity,
+  })
+  const [original, setOriginal] = useState(false)
+  const [preview, setPreview] = useState<{ image: Blob; url: string }>()
+  useEffect(() => {
+    if (!data) return
+    const url = URL.createObjectURL(data)
+    setPreview({ image: data, url })
+    return () => URL.revokeObjectURL(url)
+  }, [data])
+  if (error) return <Notice error={error} retry={refetch} />
+  if (!preview || preview.image !== data) {
     return (
-      <p
-        data-slot="work-area-image-blocked"
-        role="alert"
-        className="rounded-lg border bg-card p-4 text-xs text-destructive"
-      >
-        {t('Image URL unavailable or blocked.')}
+      <p role="status" className="text-xs text-muted-foreground">
+        {t('Loading file preview…')}
       </p>
     )
   }
+  const sizeLabel = formatByteSize(size)
   return (
     <figure
       data-slot="work-area-image-viewer"
@@ -183,24 +184,23 @@ export function ImageViewer({
         icon={<Image aria-hidden="true" />}
         title={title}
         previewKind="image"
-        downloadUrl={downloadUrl}
         actions={
-          <a
-            href={safeSrc}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-slot="button"
-            data-variant="outline"
-            className="btn text-xs text-foreground"
-          >
-            <ExternalLink aria-hidden="true" />
+          <Button variant="outline" onClick={() => setOriginal(true)}>
+            <Maximize2 aria-hidden="true" />
             {t('Open image')}
-          </a>
+          </Button>
         }
       />
+      {original && (
+        <Modal title={title} closeLabel={t('Close', { ns: 'shell' })} close={() => setOriginal(false)}>
+          <div data-slot="work-area-original" className="overflow-auto">
+            <img src={preview.url} alt={alt || title} className="max-w-none" />
+          </div>
+        </Modal>
+      )}
       <div className="flex items-center justify-center bg-muted/35 p-4">
         <img
-          src={safeSrc}
+          src={preview.url}
           alt={alt || title}
           loading="lazy"
           referrerPolicy="no-referrer"

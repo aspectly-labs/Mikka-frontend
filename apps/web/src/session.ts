@@ -1,6 +1,57 @@
 import { QueryClient, QueryCache, MutationCache } from '@tanstack/react-query'
 import { ApiError, onSessionChanged, selectedWebServer, type Account } from '@mikka/client'
 
+// Keep opaque router keys and one scope digest per tab. The document may
+// have been closed when the selected server, account or workspace changed.
+export function createSessionHistory() {
+  const slot = 'mikka:history'
+  let saved: string | undefined
+  let restoring = true
+  let visits = new Map<number, { key: string; retired?: boolean }>()
+  try {
+    const [scope, entries] = JSON.parse(sessionStorage.getItem(slot) ?? '[]')
+    visits = new Map(entries)
+    saved = scope
+  } catch {
+    // boundary-fallback: sessionStorage can be blocked or contain invalid JSON
+  }
+  function save() {
+    try {
+      sessionStorage.setItem(slot, JSON.stringify([saved, [...visits]]))
+    } catch {
+      // boundary-fallback: blocked or full storage still permits in-memory protection
+    }
+  }
+  return {
+    async enter(scope: string, signal: AbortSignal, change: () => void) {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope))
+      signal.throwIfAborted()
+      const next = btoa(String.fromCharCode(...new Uint8Array(digest)))
+      const different = restoring && saved && saved !== next
+      restoring = false
+      if (different) change()
+      else if (saved !== next) {
+        saved = next
+        save()
+      }
+    },
+    expired(index: number, key?: string) {
+      const visit = visits.get(index)
+      return visit?.retired && visit.key === key
+    },
+    remember(index: number, key: string) {
+      if (visits.get(index)?.key === key) return
+      visits.set(index, { key })
+      save()
+    },
+    retire() {
+      saved = undefined
+      for (const [index, visit] of visits) visits.set(index, { ...visit, retired: true })
+      save()
+    },
+  }
+}
+
 export function createSessionClient(identityChanged?: () => void) {
   function checkSession(error: unknown) {
     const rejected =
@@ -78,6 +129,7 @@ export function createSessionBoundary(goHome: () => Promise<void>) {
   }
   let unsubscribe: (() => void) | undefined
   return {
+    change,
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {
       listeners.add(listener)

@@ -25,7 +25,8 @@ async function connect(
         user: { id: owner, email: (i ? 'two' : 'one') + '@example.test' },
       }))
       const listeners = new Set<() => void>()
-      let account: (typeof users)[number] | null = users[0]
+      let account: (typeof users)[number] | null =
+        users[sessionStorage.getItem('fixture:next-server') === two ? 1 : 0]
       let expiredServer: string | null = null
       let version = 1
       function select(next: typeof account) {
@@ -161,6 +162,9 @@ test('a delayed same-ID server switch clears private settings, language, tabs an
   await expect(html).toHaveAttribute('data-chat-font', 'sans')
   await expect(html).toHaveClass(/dark/)
   await page.getByRole('button', { name: '账号资料', exact: true }).click()
+  await expect(page).toHaveURL(/section=account/)
+  // Back can land on an entry from before the current document was loaded.
+  await page.reload()
   await page.getByRole('button', { name: '更改服务器' }).click()
   await page.getByRole('button', { name: 'two@example.test' }).click()
   await expect.poll(() => traffic.includes('/two/mikka/api/workspace/switcher')).toBe(true)
@@ -186,6 +190,51 @@ test('a delayed same-ID server switch clears private settings, language, tabs an
   await expect(page).toHaveURL('/')
   await expect(html).toHaveAttribute('data-chat-font', 'readable')
   expect(traffic.some((path) => path.startsWith('/mikka/'))).toBe(false)
+})
+
+async function visitFirstThread(page: Page) {
+  const threadId = '00000000-0000-4000-8000-000000000005'
+  await connect(page)
+  const readers = new Set<string>()
+  page.on('request', (request) => {
+    if (!request.url().includes('/mikka/api/')) return
+    if (request.url().includes(threadId) || request.postData()?.includes(threadId)) {
+      readers.add(new URL(request.url()).pathname.split('/')[1])
+    }
+  })
+  await page.goto('/?view=thread%3A' + threadId)
+  await expect.poll(() => readers.has('one')).toBe(true)
+  return readers
+}
+
+test('reloading an open thread with a different signed-in server never replays its URL', async ({ page }) => {
+  const readers = await visitFirstThread(page)
+  await page.evaluate((server) => sessionStorage.setItem('fixture:next-server', server), two)
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  await expect(page).toHaveURL('/')
+  await expect(page.locator('[data-slot="workspace-tab-bar"]')).toBeVisible()
+  expect(readers).toEqual(new Set(['one']))
+})
+
+test('Back after reloading settings never sends the previous installation’s thread to the next one', async ({
+  page,
+}) => {
+  const readers = await visitFirstThread(page)
+  await page.locator('[data-slot="factory-rail"]').getByRole('button', { name: 'Settings' }).click()
+  await expect(page).toHaveURL(/view=settings/)
+  await page.reload()
+  await page.getByRole('button', { name: 'Account', exact: true }).click()
+  await page.getByRole('button', { name: 'Change server' }).click()
+  await page.getByRole('button', { name: 'two@example.test' }).click()
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-chat-font', 'readable')
+  for (let i = 0; i < 2; i++) {
+    await page.goBack()
+    await expect(page).toHaveURL('/')
+    await expect(html).toHaveAttribute('data-chat-font', 'readable')
+  }
+  expect(readers).toEqual(new Set(['one']))
 })
 
 test('a signed-out server stays pinned even after its directory entry is removed', async ({ page }) => {

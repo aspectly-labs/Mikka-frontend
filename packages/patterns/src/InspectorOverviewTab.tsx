@@ -42,7 +42,11 @@ const EVIDENCE_KIND_LABELS = {
   pull_request: 'Pull request',
 } as const
 
-function toOverviewWorkAreaTab(artifact: ActivityArtifact, fallbackLabel: string): WorkAreaTab | null {
+function toOverviewWorkAreaTab(
+  taskId: string,
+  artifact: ActivityArtifact,
+  fallbackLabel: string,
+): WorkAreaTab | null {
   if (artifact.kind === 'pull_request') return null
   if ('captureId' in artifact) {
     if (artifact.kind !== 'image') return null
@@ -50,7 +54,8 @@ function toOverviewWorkAreaTab(artifact: ActivityArtifact, fallbackLabel: string
       id: imageTabId(artifact.captureId),
       kind: 'image',
       title: artifact.title || fallbackLabel,
-      src: artifact.url,
+      taskId,
+      captureId: artifact.captureId,
       contentType: artifact.contentType,
       size: artifact.size,
       createdAt: artifact.createdAt,
@@ -69,17 +74,17 @@ function toOverviewWorkAreaTab(artifact: ActivityArtifact, fallbackLabel: string
 }
 
 function OverviewArtifactsSection({
-  artifacts,
+  activity,
   onOpenWorkAreaTab,
 }: {
-  artifacts: readonly ActivityArtifact[]
+  activity: FactoryActivityData
   onOpenWorkAreaTab: (tab: WorkAreaTab) => void
 }) {
   const { t } = useTranslation('factory')
-  const items = artifacts
+  const items = activity.artifacts
     .map((art) => {
       const kindKey = EVIDENCE_KIND_LABELS[art.kind as keyof typeof EVIDENCE_KIND_LABELS]
-      const tab = toOverviewWorkAreaTab(art, kindKey ? t(kindKey) : t('Document'))
+      const tab = toOverviewWorkAreaTab(activity.task.id, art, kindKey ? t(kindKey) : t('Document'))
       if (!tab) return null
       const previewKind =
         tab.kind === 'image'
@@ -222,10 +227,7 @@ export function InspectorOverviewTab({
         </div>
       </div>
       {!activityQuery.error && activityQuery.data && onOpenWorkAreaTab && (
-        <OverviewArtifactsSection
-          artifacts={activityQuery.data.artifacts}
-          onOpenWorkAreaTab={onOpenWorkAreaTab}
-        />
+        <OverviewArtifactsSection activity={activityQuery.data} onOpenWorkAreaTab={onOpenWorkAreaTab} />
       )}
       {serverFlow && (
         <section className="flex flex-col gap-2">

@@ -16,6 +16,7 @@ const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const TASK_ID = '00000000-0000-4000-8000-000000000041'
 const FACTORY_TASK_ID = '00000000-0000-4000-8000-000000000051'
+const CAPTURE_ID = '00000000-0000-4000-8000-000000000052'
 const ENV_ID = '00000000-0000-4000-8000-000000000090'
 const ISO = '2026-12-28T16:30:00.000Z'
 const ZONE = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
@@ -59,6 +60,7 @@ async function mockWorkAreaWorkspace(
   page: Page,
   changesState: 'none' | 'tooLarge' | 'ready' = 'ready',
   includeSteps = false,
+  captureUrl?: string,
 ) {
   const attempts = (includeSteps ? [RUN_ID, '00000000-0000-4000-8000-000000000077'] : []).map(
     (runId, index) => ({
@@ -288,7 +290,25 @@ async function mockWorkAreaWorkspace(
           },
           timeline: { attempts, computers: [], waits: [] },
           agents,
-          artifacts: [],
+          artifacts: captureUrl
+            ? [
+                {
+                  id: CAPTURE_ID,
+                  captureId: CAPTURE_ID,
+                  runId: RUN_ID,
+                  attemptId: null,
+                  kind: 'image',
+                  contentType: 'image/png',
+                  source: 'local',
+                  title: 'desktop-preview.png',
+                  size: 43520,
+                  durationMs: null,
+                  createdAt: ISO,
+                  url: captureUrl,
+                  posterUrl: null,
+                },
+              ]
+            : [],
           events: [],
         },
       })
@@ -475,6 +495,75 @@ async function openThreadFiles(page: Page) {
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   return panel
 }
+
+test('Work Area loads screenshots through the selected installation and revokes the preview on exit', async ({
+  page,
+}) => {
+  const media = '/mikka/api/factory/tasks/' + FACTORY_TASK_ID + '/media/' + CAPTURE_ID
+  const other = 'https://other.example.invalid' + media
+  await mockWorkAreaWorkspace(page, 'ready', false, other)
+  // The connected server transport rewrites API fetches. Direct image requests bypass it.
+  await page.addInitScript(() => {
+    const send = window.fetch
+    window.fetch = (input, options) =>
+      send(typeof input === 'string' && input.startsWith('/mikka/api/') ? '/self' + input : input, options)
+  })
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith(media)) requests.push(request.url())
+  })
+  await page.route('**' + media, async (route) => {
+    const request = route.request()
+    expect(request.resourceType()).toBe('fetch')
+    expect(request.headers()['x-mikka-api-version']).toBe('1')
+    if (requests.length === 1) return route.fulfill({ status: 307, headers: { location: other } })
+    return route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    })
+  })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  await page.getByRole('button', { name: '线程上下文', exact: true }).click()
+  const panel = page.locator('[data-slot="context-panel"]')
+  await panel.locator('[data-slot="overview-artifact-chips"] button').click()
+  await expect(panel.getByRole('alert')).toBeVisible()
+  await expect(panel.locator('[data-slot="work-area-image-viewer"]')).toHaveCount(0)
+  await panel.getByRole('alert').getByRole('button', { name: '重试' }).click()
+  const image = panel.getByRole('img', { name: 'desktop-preview.png' })
+  await expect(image).toHaveAttribute('src', /^blob:/)
+  await expect(image).toHaveAttribute('referrerpolicy', 'no-referrer')
+  await expect(image).toHaveJSProperty('naturalWidth', 1)
+  const src = await image.getAttribute('src')
+  const open = panel.getByRole('button', { name: '打开原图' })
+  await open.click()
+  const original = page.getByRole('dialog', { name: 'desktop-preview.png' })
+  await expect(original.getByRole('img')).toHaveAttribute('src', src!)
+  await page.keyboard.press('Escape')
+  await expect(original).toHaveCount(0)
+  await expect(open).toBeFocused()
+  await expect(image).toBeVisible()
+  await expect(panel.locator('[data-slot="work-area-image-meta"]')).toContainText('image/png')
+  await expect(panel.locator('[data-slot="work-area-image-meta"]')).toContainText('42.5 KB')
+  const selected = new URL('/self' + media, page.url()).href
+  expect(requests).toEqual([selected, selected])
+  await page.keyboard.press('Escape')
+  await expect(image).toHaveCount(0)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (url) =>
+          fetch(url).then(
+            () => true,
+            () => false,
+          ),
+        src!,
+      ),
+    )
+    .toBe(false)
+})
 
 test('Multi-tab WorkArea: open/dedup/close, CSV filter/sort + Escape guard, FileTreeView Tree/List + diff excerpts, single Open in drawer, and WCAG 2.2 AA', async ({
   page,
@@ -873,6 +962,138 @@ for (const previous of ['collapsed', 'draft', 'step']) {
   })
 }
 
+async function openAddAccount(page: Page) {
+  await page.route('**/mikka/api/desktop/config', (route) =>
+    route.fulfill({ json: { emailEnabled: true, githubEnabled: false, googleEnabled: false } }),
+  )
+  await page.getByRole('button', { name: '切换工作区' }).click()
+  await page.getByRole('menuitem', { name: '添加账号' }).click()
+  await expect(page.getByRole('heading', { name: '添加账号' })).toBeVisible()
+}
+
+function warnsOnRefresh(page: Page) {
+  return page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+}
+
+test('Work Area restores an unsaved document after Back to current account', async ({ page }) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const { panel, tabs, title, content, editor } = await startWorkspaceDraft(page)
+  await openAddAccount(page)
+  await expect(tabs).toHaveCount(0)
+  await expect(editor).toHaveCount(0)
+  await expect.poll(() => warnsOnRefresh(page)).toBe(true)
+  await page.getByRole('button', { name: '返回当前账号' }).click()
+  await expect(content).toHaveValue('# Changes in A')
+  await expect(title).toHaveValue('draft-v2.md')
+  await expect(panel.locator('[data-slot="artifact-meta"]')).toContainText('v2')
+  expect(artifacts.get(DOC_ID)!.detail.latestVersion).toBe(2)
+})
+
+const switcher = '**/mikka/api/workspace/switcher'
+
+async function failAccountCheck(page: Page, status: number) {
+  await page.route(switcher, (route) =>
+    route.fulfill({ status, headers: { 'x-request-id': 'account-refresh' } }),
+  )
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  const error = page.getByRole('alert').filter({ hasText: 'account-refresh' })
+  await expect(error).toBeVisible()
+  await expect(page.locator('[data-slot="workspace-tab-bar"]')).toHaveCount(0)
+  await expect(page.locator('[data-slot="artifact-editor"]')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('ingest-design.md')
+  await page.unroute(switcher)
+  return error.getByRole('button', { name: '重试' })
+}
+
+test('Work Area restores a draft after account failure outlasts the thread cache', async ({ page }) => {
+  await page.clock.install()
+  await mockWorkAreaWorkspace(page)
+  const { title, content } = await startWorkspaceDraft(page)
+  const retry = await failAccountCheck(page, 503)
+  await page.clock.fastForward('06:00')
+  await expect.poll(() => warnsOnRefresh(page)).toBe(true)
+  await retry.click()
+  await expect(content).toHaveValue('# Changes in A')
+  await expect(title).toHaveValue('draft-v2.md')
+  expect(
+    await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, history.state])),
+  ).not.toMatch(/Changes in A|draft-v2/)
+})
+
+test('Work Area drops the draft when another account in the same workspace answers the retry', async ({
+  page,
+}) => {
+  await mockWorkAreaWorkspace(page)
+  const { editor } = await startWorkspaceDraft(page)
+  const recheck = await failAccountCheck(page, 503)
+  const other = crypto.randomUUID()
+  await page.route(switcher, (route) =>
+    route.fulfill({
+      json: {
+        currentAccountId: other,
+        workspace: WORKSPACE,
+        accounts: [{ id: other, email: 'second@example.test', choices: [WORKSPACE] }],
+      },
+    }),
+  )
+  await recheck.click()
+  await expect(page.getByRole('button', { name: /second@example.test/ })).toBeVisible()
+  await expect(page).toHaveURL('/')
+  await expect(editor).toHaveCount(0)
+  await expect.poll(() => warnsOnRefresh(page)).toBe(false)
+  await page.unroute(switcher)
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByRole('button', { name: /workarea@example.com/ })).toBeVisible()
+  await expect(editor).toHaveCount(0)
+  await expect.poll(() => warnsOnRefresh(page)).toBe(false)
+})
+
+test('Work Area forgets edits on account denial even if the same workspace becomes available again', async ({
+  page,
+}) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const { panel, content, editor } = await startWorkspaceDraft(page)
+  const retry = await failAccountCheck(page, 403)
+  await expect.poll(() => warnsOnRefresh(page)).toBe(false)
+  await retry.click()
+  await panel.getByRole('tab', { name: /文件/ }).click()
+  await panel.getByRole('button', { name: /ingest-design/ }).click()
+  await expect(editor).toHaveCount(0)
+  await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  await expect(content).toHaveValue(artifacts.get(DOC_ID)!.texts.get(2)!)
+})
+
+test('Work Area releases a pending save completed while Add account is open', async ({ page }) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  const { editor, panel } = await startWorkspaceDraft(page)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/rpc', async (route) => {
+    if (route.request().postDataJSON().action === 'artifacts.saveArtifactVersion') await held
+    return route.fallback()
+  })
+  const saving = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/rpc') && request.postDataJSON().action === 'artifacts.saveArtifactVersion',
+  )
+  await editor.getByRole('button', { name: '保存新版本' }).click()
+  await saving
+  try {
+    await openAddAccount(page)
+    await expect(editor).toHaveCount(0)
+    expect(await warnsOnRefresh(page)).toBe(true)
+  } finally {
+    release()
+  }
+  await expect.poll(() => warnsOnRefresh(page)).toBe(false)
+  await page.getByRole('button', { name: '返回当前账号' }).click()
+  await expect(panel.getByRole('tab', { name: '总览' })).toBeVisible()
+  await expect(editor).toHaveCount(0)
+  expect(artifacts.get(DOC_ID)!.texts.get(3)).toBe('# Changes in A')
+})
+
 test('Workspace tabs and browser history restore only the originating Work Area draft', async ({ page }) => {
   const artifacts = await mockWorkAreaWorkspace(page)
   const { panel, tabs, thread, inbox, editor, title, content } = await startWorkspaceDraft(page)
@@ -894,9 +1115,7 @@ test('Workspace tabs and browser history restore only the originating Work Area 
   await expect(content).toHaveValue('# Changes in A')
 
   await inbox.click()
-  const warnsOnRefresh = () =>
-    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
-  expect(await warnsOnRefresh()).toBe(true)
+  expect(await warnsOnRefresh(page)).toBe(true)
   const dialog = page.getByRole('dialog', { name: '放弃未保存的更改？' })
   await thread.click({ button: 'middle' })
   await expect(dialog).toContainText('ingest-design.md')
@@ -917,7 +1136,7 @@ test('Workspace tabs and browser history restore only the originating Work Area 
   await thread.click({ button: 'middle' })
   await dialog.getByRole('button', { name: '放弃更改并关闭' }).click()
   await expect(thread).toHaveCount(0)
-  expect(await warnsOnRefresh()).toBe(false)
+  expect(await warnsOnRefresh(page)).toBe(false)
   const selected = tabs.getByRole('button', { name: '收件箱', exact: true })
   await expect(selected).toBeFocused()
   await selected.click({ button: 'right' })
@@ -1366,8 +1585,6 @@ test('Bot home retains a Markdown draft through a failed Bot refresh and drops i
   await content.fill('# Unsaved Bot draft')
   const error = page.getByRole('alert').filter({ hasText: 'bots-refresh' })
   const retry = error.getByRole('button', { name: '重试' })
-  const warnsOnRefresh = () =>
-    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
   const failRefresh = async (status: number) => {
     await page.route('**/rpc', (route) => {
       if (route.request().postDataJSON().action !== 'bots.listBotsForWorkspace') return route.fallback()
@@ -1380,11 +1597,11 @@ test('Bot home retains a Markdown draft through a failed Bot refresh and drops i
     await expect(page.locator('[data-slot="composer"]')).toBeHidden()
   }
   await failRefresh(503)
-  await expect.poll(warnsOnRefresh).toBe(true)
+  await expect.poll(() => warnsOnRefresh(page)).toBe(true)
   await retry.click()
   await expect(content).toHaveValue('# Unsaved Bot draft')
   await failRefresh(403)
-  await expect.poll(warnsOnRefresh).toBe(false)
+  await expect.poll(() => warnsOnRefresh(page)).toBe(false)
   await retry.click()
   await edit()
   await expect(content).toHaveValue(artifacts.get(DOC_ID)!.texts.get(2)!)

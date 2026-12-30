@@ -1,4 +1,4 @@
-import { StrictMode, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { StrictMode, useLayoutEffect, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import {
@@ -10,7 +10,7 @@ import {
   RouterProvider,
   useLocation,
 } from '@tanstack/react-router'
-import { createSessionBoundary } from './session'
+import { createSessionBoundary, createSessionHistory } from './session'
 import {
   ApplicationShell,
   ArtifactWindow,
@@ -24,16 +24,12 @@ import '@mikka/ui/workspace.css'
 
 function SessionRoot() {
   const { client, revision, switching } = useSyncExternalStore(session.subscribe, session.getSnapshot)
-  // Back and Forward must not replay an earlier session's resource IDs. Keep
-  // only opaque router keys, replacing a slot when the history entry changes.
-  const [visits] = useState(() => new Map<number, { key: string; revision: number }>())
   const { state, href } = useLocation()
   const { __TSR_index: index, __TSR_key: key } = state
-  const previous = visits.get(index)
-  const expired = href !== '/' && previous && previous.key === key && previous.revision !== revision
+  const expired = href !== '/' && visits.expired(index, key)
   useLayoutEffect(() => {
-    if (key && !switching && !expired) visits.set(index, { key, revision })
-  }, [key, index, revision, switching, expired, visits])
+    if (key && !switching && !expired) visits.remember(index, key)
+  }, [key, index, switching, expired])
   return (
     <QueryClientProvider key={revision} client={client}>
       <LanguageProvider>
@@ -54,7 +50,15 @@ const root = createRootRoute({
     }
   },
 })
-const app = createRoute({ getParentRoute: () => root, id: 'app', component: ApplicationShell })
+function enterScope(scope: string, signal: AbortSignal) {
+  return visits.enter(scope, signal, session.change)
+}
+
+const app = createRoute({
+  getParentRoute: () => root,
+  id: 'app',
+  component: () => <ApplicationShell enterScope={enterScope} />,
+})
 const page = <Path extends string>(path: Path) => createRoute({ getParentRoute: () => app, path })
 const preview = createRoute({
   getParentRoute: () => root,
@@ -104,7 +108,11 @@ const routeTree = root.addChildren([
 ])
 const container = document.getElementById('root')!
 const router = createRouter({ routeTree, basepath: container.dataset.base, scrollRestoration: true })
-const session = createSessionBoundary(() => router.navigate({ to: '/', search: {}, replace: true }))
+const visits = createSessionHistory()
+const session = createSessionBoundary(() => {
+  visits.retire()
+  return router.navigate({ to: '/', search: {}, replace: true })
+})
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router

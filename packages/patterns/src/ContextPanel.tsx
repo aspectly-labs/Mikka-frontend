@@ -1,8 +1,7 @@
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
 import {
-  lazy,
-  Suspense,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,7 +17,7 @@ import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import { ArtifactSummaryList, type ArtifactListRow } from './InspectorFilesTab'
 import { WorkerStepPane } from './WorkerStepPane'
-import { DiscardWorkAreaChanges } from './WorkspaceWorkAreas'
+import { DiscardWorkAreaChanges, type useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
 import { ThreadInspectorTabs } from './ThreadInspectorTabs'
 import { closingWorkAreaEdits, isWorkAreaAccessDenied, type WorkAreaCloseAction } from './workAreaModel'
 import {
@@ -30,8 +29,6 @@ import {
   type WorkAreaFileEntry,
   type WorkAreaTab,
 } from './WorkAreaTabs'
-
-const WorkAreaArtifactPane = lazy(() => import('./WorkAreaArtifactPane'))
 
 export {
   DiffViewPresentation,
@@ -177,26 +174,50 @@ function createArtifactView() {
   }
 }
 
-export function useContextPanelState(scope: string, visible: boolean, threadId?: string, bot?: Bot) {
+export type WorkAreaOwner = {
+  scope: string
+  owner: string
+  active: boolean
+  workAreas: ReturnType<typeof useWorkspaceWorkAreas>
+  bot?: Bot
+  threadId?: string
+}
+
+export function useContextPanelState(
+  { scope, owner, active, workAreas, threadId, bot }: WorkAreaOwner,
+  visible: boolean,
+) {
   const chat = useQuery<Chat>({ queryKey: [scope, 'chat', bot?.id], enabled: false })
   const history = useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
   const isThreadInspector = Boolean(threadId && !history.error && history.data)
   const source = threadId ? history : chat
   const denied = isWorkAreaAccessDenied(source.error)
 
+  // A remount after query eviction has no ownership result yet. Keep the draft
+  // until explicit denial or loss of ownership. VisibleConversation gates display.
   const [workArea, dispatchWorkArea] = useWorkAreaState(
     JSON.stringify(
       threadId
-        ? [scope, 'thread', threadId, denied, history.data?.thread.ownedByCurrentUser]
+        ? [scope, 'thread', threadId, denied, history.data?.thread.ownedByCurrentUser === false]
         : [scope, 'bot', bot?.id, denied],
     ),
     visible,
+    workAreas.areas.get(owner)?.workArea,
   )
   const activeWorkAreaTab =
     workArea.activeId === INSPECTOR_TAB_ID
       ? null
       : (workArea.tabs.find((tab) => tab.id === workArea.activeId) ?? null)
   const artifactView = useMemo(createArtifactView, [workArea.resetKey])
+  const activeArtifact =
+    visible && source.isSuccess && activeWorkAreaTab?.kind === 'artifact' ? activeWorkAreaTab : null
+  const { track } = workAreas
+  const show = activeArtifact ? artifactView.show : undefined
+  useLayoutEffect(
+    () => track(owner, { workArea, active, dispatch: dispatchWorkArea, show }),
+    [owner, workArea, active, dispatchWorkArea, show, track],
+  )
+  useLayoutEffect(() => () => track(owner), [owner, track])
   return {
     chat,
     history,
@@ -205,38 +226,11 @@ export function useContextPanelState(scope: string, visible: boolean, threadId?:
     dispatchWorkArea,
     activeWorkAreaTab,
     artifactView,
-    activeArtifact:
-      visible && source.isSuccess && activeWorkAreaTab?.kind === 'artifact' ? activeWorkAreaTab : null,
+    activeArtifact,
   }
 }
 
 type PanelState = ReturnType<typeof useContextPanelState>
-
-export function WorkAreaArtifacts({
-  scope,
-  state,
-  active,
-}: {
-  scope: string
-  state: PanelState
-  active: boolean
-}) {
-  const { workArea, activeArtifact, artifactView } = state
-  return workArea.tabs.map(
-    (tab) =>
-      tab.kind === 'artifact' &&
-      (active || tab.edit) && (
-        <Suspense key={tab.id} fallback={null}>
-          <WorkAreaArtifactPane
-            scope={scope}
-            tab={tab}
-            dispatch={state.dispatchWorkArea}
-            show={tab === activeArtifact ? artifactView.show : undefined}
-          />
-        </Suspense>
-      ),
-  )
-}
 
 function ActiveArtifact({ view }: { view: PanelState['artifactView'] }) {
   const { t } = useTranslation('inspector')

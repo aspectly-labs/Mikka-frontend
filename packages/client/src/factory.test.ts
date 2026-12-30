@@ -2,6 +2,7 @@ import { i18n } from '@mikka/i18n'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, describeError, isSafeGitHubFileUrl, isUpgradeRequired } from './index'
 import { plainTextToTaskDocument } from './plan'
+import { factoryActivityArtifact } from './factory-machine'
 import { detail } from './thread'
 import { threadMessages } from './thread-messages'
 
@@ -396,6 +397,25 @@ describe('Warp Factory flow & spec approval', () => {
 })
 
 describe('Warp Factory activity timeline', () => {
+  it('reads task-bound screenshots through the session and rejects a response from an old scope', async () => {
+    const response = new Response('image', { headers: { 'content-type': 'image/png' } })
+    const request = vi.fn<typeof fetch>().mockResolvedValue(response)
+    vi.stubGlobal('fetch', request)
+    const selected = vi.fn(() => false)
+    vi.stubGlobal(Symbol.for('mikka.web.server-transport'), selected)
+    const controller = new AbortController()
+    await expect(api.factoryTaskImage(IDS.task, IDS.capture, controller.signal)).rejects.toMatchObject({
+      code: 'web_connection_session_changed',
+    })
+    expect(selected).toHaveBeenCalledWith(response)
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      '/mikka/api/factory/tasks/' + IDS.task + '/media/' + IDS.capture,
+      expect.objectContaining({ method: 'GET', redirect: 'error', cache: 'no-store' }),
+    )
+    controller.abort()
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  })
+
   it('parses full real FactoryActivityData and returns null on 404', async () => {
     vi.stubGlobal(
       'fetch',
@@ -564,6 +584,9 @@ describe('Warp Factory activity timeline', () => {
     const activity = await api.factoryActivity(IDS.task)
     expect(activity?.timeline.attempts).toHaveLength(1)
     expect(activity?.artifacts).toHaveLength(3)
+    const image = activity?.artifacts[1]
+    expect(image).toMatchObject({ kind: 'image', captureId: IDS.capture })
+    expect(factoryActivityArtifact.safeParse({ ...image, captureId: '..' }).success).toBe(false)
     expect(activity?.events).toHaveLength(2)
 
     vi.stubGlobal(

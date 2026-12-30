@@ -1,8 +1,56 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@mikka/client'
-import { createSessionBoundary, createSessionClient } from './session'
+import { createSessionBoundary, createSessionClient, createSessionHistory } from './session'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('retires both directions across reloads without blocking new entries in reused history slots', () => {
+  const data = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', { getItem: data.get.bind(data), setItem: data.set.bind(data) })
+  const first = createSessionHistory()
+  first.remember(1, 'back')
+  first.remember(3, 'forward')
+  const refreshed = createSessionHistory()
+  expect(refreshed.expired(1, 'back')).toBeFalsy()
+  refreshed.retire()
+  const next = createSessionHistory()
+  expect(next.expired(1, 'back')).toBe(true)
+  expect(next.expired(3, 'forward')).toBe(true)
+  expect(next.expired(3, 'new')).toBeFalsy()
+  next.remember(3, 'new')
+  expect(createSessionHistory().expired(3, 'new')).toBeFalsy()
+})
+
+it('checks a restored route against the first confirmed scope before exposing the thread', async () => {
+  const data = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', { getItem: data.get.bind(data), setItem: data.set.bind(data) })
+  const previous = createSessionHistory()
+  const changed = vi.fn()
+  const scope = JSON.stringify(['https://team.test/a', 'alice', 'engineering'])
+  const signal = new AbortController().signal
+  await previous.enter(scope, signal, changed)
+  previous.remember(1, 'router-key')
+  expect(JSON.stringify([...data])).not.toMatch(/team\.test|alice|engineering/)
+  await createSessionHistory().enter(scope, signal, changed)
+  const restored = createSessionHistory()
+  await expect(restored.enter('cancelled', AbortSignal.abort(), changed)).rejects.toMatchObject({
+    name: 'AbortError',
+  })
+  expect(changed).not.toHaveBeenCalled()
+  await restored.enter(scope.replace('/a', '/b'), signal, changed)
+  expect(changed).toHaveBeenCalledOnce()
+})
+
+it('still retires in-memory entries when the browser blocks storage', () => {
+  const blocked = () => {
+    throw new DOMException('Storage blocked', 'SecurityError')
+  }
+  vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked })
+  const history = createSessionHistory()
+  history.remember(1, 'private')
+  history.retire()
+  expect(history.expired(1, 'private')).toBe(true)
+})
 
 function deferred<T>() {
   let resolve!: (value: T) => void

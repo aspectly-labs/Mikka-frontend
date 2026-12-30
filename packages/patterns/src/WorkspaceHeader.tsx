@@ -59,7 +59,7 @@ export function WorkspaceConversation({
             key={owner}
             owner={owner}
             active={owner === active}
-            trackEdits={ctrl.workAreas.track}
+            workAreas={ctrl.workAreas}
             scope={scope}
             bot={bot}
             threadId={threadId}

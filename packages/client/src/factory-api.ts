@@ -1,5 +1,5 @@
 import * as fac from './factory'
-import { rest, restOrNull, rpc } from './transport'
+import { requestImage, rest, restOrNull, rpc } from './transport'
 
 const workerPath = (workspaceId: string, workerId?: string) =>
   'factory/workers' +
@@ -29,6 +29,11 @@ export const factoryApi = {
     restOrNull(fac.factoryActivityData, 'factory/tasks/' + encodeURIComponent(taskId) + '/activity', {
       signal,
     }),
+  factoryTaskImage: (taskId: string, captureId: string, signal: AbortSignal) =>
+    requestImage(
+      'factory/tasks/' + encodeURIComponent(taskId) + '/media/' + encodeURIComponent(captureId),
+      signal,
+    ),
   factoryApprovalEvidence: (taskId: string, signal?: AbortSignal) =>
     restOrNull(fac.factoryApprovalEvidence, 'factory/tasks/' + encodeURIComponent(taskId) + '/approval', {
       signal,

@@ -80,6 +80,10 @@
     width: min(26rem, 94vw);
     max-height: 90dvh;
   }
+  .modal:has([data-slot='work-area-original']) {
+    width: fit-content;
+    max-width: 94vw;
+  }
   .modal:has([data-slot='command-palette']) {
     width: min(45rem, 94vw);
   }

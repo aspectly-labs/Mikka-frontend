@@ -9,6 +9,7 @@ import { CodeViewer, ImageViewer } from './WorkAreaViewers'
 import { extractCodeExcerpts, type WorkAreaTab } from './workAreaModel'
 
 export default function WorkAreaFilePreview({
+  scope,
   tab,
   diffFile,
   changesLoading,
@@ -17,6 +18,7 @@ export default function WorkAreaFilePreview({
   refetchChanges,
   onOpenDiffTab,
 }: {
+  scope: string
   tab: Exclude<WorkAreaTab, { kind: 'artifact' }>
   diffFile?: ParsedDiffFile
   changesLoading: boolean
@@ -27,18 +29,7 @@ export default function WorkAreaFilePreview({
 }) {
   const { t } = useTranslation('inspector')
   const [mode, setMode] = useState<'diff' | 'code'>('diff')
-  if (tab.kind === 'image') {
-    return (
-      <ImageViewer
-        title={tab.title}
-        src={tab.src}
-        alt={tab.alt}
-        contentType={tab.contentType}
-        size={tab.size}
-        createdAt={tab.createdAt}
-      />
-    )
-  }
+  if (tab.kind === 'image') return <ImageViewer scope={scope} tab={tab} />
   const excerpts = diffFile ? extractCodeExcerpts(diffFile) : []
 
   return (

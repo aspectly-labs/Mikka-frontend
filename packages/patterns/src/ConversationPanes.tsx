@@ -1,15 +1,15 @@
-import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
-import type { Bot, Environment } from '@mikka/client'
+import type { Environment } from '@mikka/client'
 import { Modal, SplitView } from '@mikka/ui'
 import { PanelRight } from 'lucide-react'
-import { ContextPanel, useContextPanelState, WorkAreaArtifacts } from './ContextPanel'
+import { ContextPanel, useContextPanelState, type WorkAreaOwner } from './ContextPanel'
 import { Icon, type OpenView } from './controls'
 import { artifactToWorkAreaTab } from './WorkAreaTabs'
 import type { ArtifactListRow } from './InspectorFilesTab'
-import { INSPECTOR_TAB_ID, type WorkAreaTab } from './workAreaModel'
+import { INSPECTOR_TAB_ID } from './workAreaModel'
 
 type ConversationPaneContextValue = {
   open?: OpenView
@@ -53,13 +53,7 @@ function readInspectorPreference(storageKey: string, defaultOpen: boolean): bool
   return defaultOpen
 }
 
-type ConversationPanesProps = {
-  scope: string
-  owner: string
-  active: boolean
-  trackEdits: (owner: string, tabs: WorkAreaTab[]) => void
-  bot?: Bot
-  threadId?: string
+type ConversationPanesProps = WorkAreaOwner & {
   inspectPull?: boolean
   environments: Environment[]
   narrow: boolean
@@ -76,7 +70,7 @@ function saveInspectorPreference(storageKey: string, open: boolean) {
 }
 
 export function ConversationPanes(p: ConversationPanesProps) {
-  const { scope, owner, active, trackEdits, bot, threadId, environments, narrow, conversation, open } = p
+  const { scope, owner, active, bot, threadId, environments, narrow, conversation, open } = p
   const isThread = Boolean(threadId)
   const storageKey = isThread ? scope + ':thread-inspector' : scope + ':inspector'
   const [desktopOpen, setDesktopOpen] = useState(() =>
@@ -121,7 +115,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
     }
   }
 
-  const state = useContextPanelState(scope, openInspector && !selectedWorkerStepId, threadId, bot)
+  const state = useContextPanelState(p, openInspector && !selectedWorkerStepId)
   // A draft can keep this owner mounted between visits. Consume each PR entry
   // before mounting readers, then leave the inspector under manual control.
   const pullEntry = useLocation({
@@ -145,9 +139,6 @@ export function ConversationPanes(p: ConversationPanesProps) {
     else setDesktopOpen(true)
     state.dispatchWorkArea({ type: 'open', tab: artifactToWorkAreaTab(artifact) })
   }
-  const { tabs } = state.workArea
-  useLayoutEffect(() => trackEdits(owner, tabs), [owner, tabs, trackEdits])
-  useLayoutEffect(() => () => trackEdits(owner, []), [owner, trackEdits])
   const panel = (
     <ContextPanel
       key={pullEntry}
@@ -175,12 +166,11 @@ export function ConversationPanes(p: ConversationPanesProps) {
         toggleInspector,
       }}
     >
-      <WorkAreaArtifacts key={state.workArea.resetKey} scope={scope} state={state} active={active} />
       {active && (
         <VisibleConversation
           scope={scope}
           queryKey={threadId ? [scope, 'thread', threadId] : [scope, 'chat', bot?.id]}
-          hasEdits={tabs.some((tab) => tab.kind === 'artifact' && tab.edit)}
+          hasEdits={state.workArea.tabs.some((tab) => tab.kind === 'artifact' && tab.edit)}
           narrow={narrow}
           inspector={openInspector ? panel : null}
           close={() => {

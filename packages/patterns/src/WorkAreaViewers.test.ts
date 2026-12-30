@@ -41,7 +41,6 @@ import {
   isWorkAreaAccessDenied,
   resolveFileTreeFocusIndex,
   safeWorkAreaDownloadUrl,
-  safeWorkAreaImageUrl,
   truncateMiddle,
   workAreaReducer,
   type FileTreeFolderNode,
@@ -57,7 +56,7 @@ import {
 } from './workAreaTabular'
 import { ArtifactChips, artifactToWorkAreaTab, buildWorkAreaTabMenu, fileToWorkAreaTab } from './WorkAreaTabs'
 import { ViewerHeader } from './WorkAreaViewerHeader'
-import { ImageViewer, WorkAreaViewers } from './WorkAreaViewers'
+import { WorkAreaViewers } from './WorkAreaViewers'
 
 type ElementNode = {
   type: unknown
@@ -342,24 +341,19 @@ describe('Hierarchical FileTree builder and FileTreeView component', () => {
   })
 })
 
-describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader security', () => {
+describe('Safe download URLs, preview kind inference, and ViewerHeader security', () => {
   it('blocks unsafe schemes, control chars, encoded traversal, and non-API paths', () => {
     const jsScheme = ['java', 'script:alert(1)'].join('')
     const mixedJs = ['  Java', 'Script:void(0)'].join('')
-    const safeApiPath = '/mikka/' + 'api/captures/cap_123/image'
+    const safeApiPath = '/mikka/' + 'api/artifacts/art_1/versions/2/download'
     const encodedTraversal = '/mikka/' + 'api/artifacts/%2e%2e/secret'
     const encodedSlash = '/mikka/' + 'api/artifacts/foo%2fbar'
     const encodedBackslash = '/mikka/' + 'api/artifacts/foo%5cbar'
     const controlCharUrl = safeApiPath + '\u0007'
 
-    expect(safeWorkAreaImageUrl(safeApiPath)).toBe(safeApiPath)
     expect(safeWorkAreaDownloadUrl(safeApiPath)).toBe(safeApiPath)
-    expect(safeWorkAreaImageUrl('https://cdn.example.com/screens/home.png')).toBe(
-      'https://cdn.example.com/screens/home.png',
-    )
-    expect(safeWorkAreaImageUrl('http://localhost:5180/preview.png')).toBe(
-      'http://localhost:5180/preview.png',
-    )
+    expect(safeWorkAreaDownloadUrl('https://cdn.example.com/screens/home.png')).toBeNull()
+    expect(safeWorkAreaDownloadUrl('http://localhost:5180/preview.png')).toBeNull()
 
     // Non-API /mikka/ paths, encoded traversal/separators, and control characters must be rejected
     for (const bad of [
@@ -384,7 +378,6 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
       '',
       null,
     ]) {
-      expect(safeWorkAreaImageUrl(bad), String(bad)).toBeNull()
       expect(safeWorkAreaDownloadUrl(bad), String(bad)).toBeNull()
     }
     // Download URLs only allow relative /mikka/api/... paths, never remote origins
@@ -420,40 +413,8 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
     }
   })
 
-  it('renders an alert for unsafe ImageViewer URLs and sets referrerPolicy=no-referrer for safe images', () => {
-    const blocked = ImageViewer({
-      title: 'Exploit',
-      src: ['java', 'script:alert(1)'].join(''),
-    }) as ElementNode
-    expect(blocked.props?.role).toBe('alert')
-    const blockedNodes: ElementNode[] = []
-    walkElements(blocked, (el) => blockedNodes.push(el))
-    expect(blockedNodes.some((n) => n.type === 'img' || n.type === 'a')).toBe(false)
-    expect(collectText(blocked)).toContain('blocked')
-
-    const safePath = '/mikka/' + 'api/captures/cap_1/image'
-    const valid = ImageViewer({
-      title: 'desktop-preview.png',
-      src: safePath,
-      contentType: 'image/png',
-      size: 43520,
-      createdAt: '2026-12-28T10:00:00.000Z',
-    })
-    const imgs: ElementNode[] = []
-    const anchors: ElementNode[] = []
-    walkElements(valid, (el) => {
-      if (el.type === 'img') imgs.push(el)
-      if (el.type === 'a') anchors.push(el)
-    })
-    expect(imgs).toHaveLength(1)
-    expect(imgs[0].props?.src).toBe(safePath)
-    expect(imgs[0].props?.alt).toBe('desktop-preview.png')
-    expect(imgs[0].props?.referrerPolicy).toBe('no-referrer')
-    expect(anchors.some((a) => a.props?.href === safePath && a.props?.rel === 'noopener noreferrer')).toBe(
-      true,
-    )
-    expect(collectText(valid)).toContain('42.5 KB')
-    expect(collectText(valid)).toContain('image/png')
+  it('formats screenshot file sizes', () => {
+    expect(formatByteSize(43520)).toBe('42.5 KB')
     expect(formatByteSize(512)).toBe('512 B')
     expect(formatByteSize(2 * 1024 * 1024)).toBe('2.0 MB')
     expect(formatByteSize(-1)).toBeNull()
@@ -571,11 +532,7 @@ describe('Safe URL guards, preview kind inference, and ImageViewer/ViewerHeader 
     ])
 
     await i18n.changeLanguage('zh-CN')
-    const blockedZh = ImageViewer({
-      title: 'Blocked',
-      src: ['java', 'script:void(0)'].join(''),
-    })
-    expect(collectText(blockedZh)).toContain('已被拦截')
+    expect(i18n.t('Open image', { ns: 'inspector' })).toBe('打开原图')
     expect(i18n.t('{{count, number}} cols', { ns: 'inspector', count: 5 })).toBe('5 列')
     await i18n.changeLanguage('en')
     expect(i18n.t('{{count, number}} cols', { ns: 'inspector', count: 1 })).toBe('1 col')

@@ -1,8 +1,25 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, type Dispatch, type ReactNode } from 'react'
+import type { Bot } from '@mikka/client'
 import { useTranslation } from 'react-i18next'
 import { ConfirmActionModal } from './controls'
 import { canonicalView } from './desktopMenuCommands'
-import { closingWorkAreaEdits, type WorkAreaTab } from './workAreaModel'
+import {
+  closingWorkAreaEdits,
+  isWorkAreaAccessDenied,
+  workAreaReducer,
+  type WorkAreaAction,
+  type WorkAreaState,
+  type WorkAreaTab,
+} from './workAreaModel'
+
+const WorkAreaArtifactPane = lazy(() => import('./WorkAreaArtifactPane'))
+
+type WorkArea = {
+  workArea: WorkAreaState
+  active?: boolean
+  dispatch?: Dispatch<WorkAreaAction>
+  show?: (body: ReactNode) => void
+}
 
 type DraftTab = Pick<Extract<WorkAreaTab, { kind: 'artifact' }>, 'id' | 'title' | 'edit'>
 
@@ -47,35 +64,55 @@ export function DiscardWorkAreaChanges({
 type CloseRequest = { active: string; tabsKey: string; remaining: string[]; next: string }
 
 export function useWorkspaceWorkAreas(
+  scope: string,
+  bots: { data?: Bot[]; error: unknown },
   tabs: string[],
   active: string,
   homeBotView: string | undefined,
   replace: (remaining: string[], next: string) => Promise<void>,
 ) {
-  // Only index edited documents. Their text and mutation state stay in the keyed editors.
-  const [edits, setEdits] = useState(() => new Map<string, DraftTab[]>())
+  // The editors live with the scoped workspace. A panel supplies readers only
+  // while mounted, and detaching it keeps only owners with outstanding edits.
+  const [areas, setAreas] = useState(() => new Map<string, WorkArea>())
   const [pending, setPending] = useState<CloseRequest | null>(null)
-  const track = useCallback((owner: string, tabs: WorkAreaTab[]) => {
-    const drafts = closingWorkAreaEdits(tabs, { type: 'closeAll' })
-    setEdits((previous) => {
-      if (!drafts.length && !previous.has(owner)) return previous
+  const track = useCallback((owner: string, change?: WorkArea | WorkAreaAction) => {
+    setAreas((previous) => {
+      const current = previous.get(owner)
+      let area: WorkArea
+      if (change && 'workArea' in change) area = change
+      else {
+        if (!current) return previous
+        area = { workArea: change ? workAreaReducer(current.workArea, change) : current.workArea }
+      }
+      const keep = area.workArea.tabs.some((tab) => tab.kind === 'artifact' && (area.active || tab.edit))
+      if (!keep && !current) return previous
       const next = new Map(previous)
-      if (drafts.length) next.set(owner, drafts)
+      if (keep) next.set(owner, area)
       else next.delete(owner)
       return next
     })
   }, [])
 
+  const open = [...areas].filter(
+    ([id]) =>
+      tabs.includes(canonicalView(id, homeBotView)) &&
+      (id.startsWith('thread:') ||
+        (!isWorkAreaAccessDenied(bots.error) && bots.data?.some((bot) => 'bot:' + bot.id === id))),
+  )
+  if (open.length !== areas.size) setAreas(new Map(open))
+  const edits = open.flatMap(([owner, { workArea }]) => {
+    const documents = closingWorkAreaEdits(workArea.tabs, { type: 'closeAll' })
+    return documents.length ? [{ owner, documents }] : []
+  })
   useEffect(() => {
-    if (!edits.size) return
+    if (!edits.length) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [edits.size])
+  }, [edits.length])
 
-  const open = [...edits].filter(([id]) => tabs.includes(canonicalView(id, homeBotView)))
   const closing = (remaining: string[]) =>
-    open.flatMap(([owner, documents]) =>
+    edits.flatMap(({ owner, documents }) =>
       remaining.includes(canonicalView(owner, homeBotView))
         ? []
         : documents.map((tab) => ({ ...tab, id: JSON.stringify([owner, tab.id]) })),
@@ -96,7 +133,24 @@ export function useWorkspaceWorkAreas(
   }
 
   return {
-    owners: open.map(([owner]) => owner),
+    owners: edits.map(({ owner }) => owner),
+    areas,
+    editors: open.flatMap(([owner, { workArea, active, dispatch, show }]) =>
+      workArea.tabs.map(
+        (tab) =>
+          tab.kind === 'artifact' &&
+          (active || tab.edit) && (
+            <Suspense key={JSON.stringify([workArea.resetKey, tab.id])} fallback={null}>
+              <WorkAreaArtifactPane
+                scope={scope}
+                tab={tab}
+                dispatch={dispatch ?? ((action) => track(owner, action))}
+                show={workArea.activeId === tab.id ? show : undefined}
+              />
+            </Suspense>
+          ),
+      ),
+    ),
     track,
     replace: async (remaining: string[], next: string) => {
       if (!closing(remaining).length) return replace(remaining, next)

@@ -107,7 +107,7 @@ export const factoryActivityArtifact = union([
   }),
   o({
     id: str,
-    captureId: str,
+    captureId: uuid,
     runId: str,
     attemptId: nul(str),
     kind: en(['image', 'video']),

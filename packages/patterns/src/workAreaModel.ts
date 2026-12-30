@@ -37,7 +37,8 @@ export type WorkAreaTab =
       id: string
       kind: 'image'
       title: string
-      src: string
+      taskId: string
+      captureId: string
       alt?: string
       contentType?: string
       size?: number
@@ -298,7 +299,6 @@ export function hasNestedPaths(files: readonly Pick<WorkAreaFileEntry, 'path'>[]
   return files.some((file) => normalizeTreePath(file.path).includes('/'))
 }
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 const ENCODED_TRAVERSAL_RE = /%2e|%2f|%5c/i
 
 function hasUnsafeUrlChar(value: string): boolean {
@@ -318,17 +318,6 @@ export function safeWorkAreaDownloadUrl(url: string | null | undefined): string 
   const segments = parsed.pathname.split('/')
   if (segments[1] !== 'mikka' || segments[2] !== 'api' || !segments[3]) return null
   return trimmed
-}
-
-export function safeWorkAreaImageUrl(src: string | null | undefined): string | null {
-  const trimmed = src?.trim()
-  if (!trimmed || hasUnsafeUrlChar(trimmed)) return null
-  if (trimmed.startsWith('/')) return safeWorkAreaDownloadUrl(trimmed)
-  const parsed = URL.parse(trimmed)
-  if (!parsed || parsed.username || parsed.password) return null
-  if (parsed.protocol === 'https:') return parsed.href
-  if (parsed.protocol === 'http:' && LOCAL_HOSTS.has(parsed.hostname)) return parsed.href
-  return null
 }
 
 export function formatByteSize(bytes: number | null | undefined): string | null {

@@ -202,6 +202,7 @@ export function ThreadInspectorTabs({
       >
         <WorkAreaPreview
           key={activeWorkAreaTab.id}
+          scope={scope}
           tab={activeWorkAreaTab}
           diffFile={
             activeWorkAreaTab.kind === 'file'

@@ -57,8 +57,12 @@ export function fileToWorkAreaTab(file: WorkAreaFileEntry): WorkAreaTab {
   }
 }
 
-export function useWorkAreaState(resetKey: string, visible: boolean) {
-  const [workArea, dispatch] = useReducer(workAreaReducer, resetKey, initialWorkAreaState)
+export function useWorkAreaState(resetKey: string, visible: boolean, retained?: WorkAreaState) {
+  const [workArea, dispatch] = useReducer(
+    workAreaReducer,
+    resetKey,
+    (key) => retained ?? initialWorkAreaState(key),
+  )
   if (workArea.resetKey !== resetKey) dispatch({ type: 'reset', resetKey })
 
   useEffect(() => {

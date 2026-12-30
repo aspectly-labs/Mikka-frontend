@@ -20,6 +20,7 @@ import { SplitView } from '@mikka/ui'
 import { SendKeyContext } from './usePersonalPreferences'
 import { Notice, usePersonalPreferences, type PersonalPreferencesController } from './controls'
 import { WorkspaceScreen } from './WorkspaceScreen'
+import { isWorkAreaAccessDenied } from './workAreaModel'
 import { FactoryIconRail } from './FactoryIconRail'
 import { NavigationSidebar } from './NavigationSidebar'
 import { useScheduleActions } from './schedule'
@@ -36,7 +37,13 @@ import { WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceRunningNowPill } from './RunningNowPill'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'
 
-export function ApplicationShell() {
+type SessionProps = { enterScope(scope: string, signal: AbortSignal): Promise<void> }
+
+function workspaceScope(account: Account) {
+  return JSON.stringify([serverLink('/mikka'), account.currentAccountId, account.workspace.id])
+}
+
+export function ApplicationShell({ enterScope }: SessionProps) {
   const { t } = useTranslation('shell')
   const { pathname, publicHref, searchStr } = useLocation()
   const base = useRouter().basepath.replace(/\/$/, '')
@@ -93,10 +100,10 @@ export function ApplicationShell() {
     return (
       <BrowserLogin base={base} key={login.path} login={login} register={pathname.endsWith('/sign-up')} />
     )
-  return <WorkspaceSession siteOnly={siteOnly} />
+  return <WorkspaceSession siteOnly={siteOnly} enterScope={enterScope} />
 }
 
-function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
+function WorkspaceSession({ siteOnly, enterScope }: SessionProps & { siteOnly: boolean }) {
   const slug = useMatches({ select: (matches) => (matches.at(-1)?.params as { slug?: string })?.slug })
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -109,6 +116,8 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
       signal.throwIfAborted()
       if (expectedUser.current && current && current.currentAccountId !== expectedUser.current)
         throw new Error('The active account did not match the login response')
+      if (current) await enterScope(workspaceScope(current), signal)
+      signal.throwIfAborted()
       expectedUser.current = null
       return current
     },
@@ -127,9 +136,7 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
   useEffect(() => {
     if (account?.currentAccountId && setup) register()
   }, [account?.currentAccountId, register, setup])
-  const scope = account
-    ? JSON.stringify([serverLink('/mikka'), account.currentAccountId, account.workspace.id])
-    : undefined
+  const scope = account ? workspaceScope(account) : undefined
   const preferences = usePersonalPreferences(scope, account ?? undefined)
   if (
     isDesktop() &&
@@ -156,7 +163,8 @@ function WorkspaceSession({ siteOnly }: { siteOnly: boolean }) {
     }
     await client.resetQueries({ queryKey: ['account'] })
   }
-  if (!account || !scope) return failure ?? <Auth siteOnly={siteOnly} done={signedIn} />
+  if (!account || !scope || isWorkAreaAccessDenied(session.error))
+    return failure ?? <Auth siteOnly={siteOnly} done={signedIn} />
   return (
     <WorkspaceState key={scope} scope={scope} workspace={account.workspace.id}>
       {(drafts, setDrafts, scheduleActions, tabState) =>
@@ -205,7 +213,12 @@ function WorkspaceState({
   const scheduleActions = useScheduleActions(scope, workspace)
   const tabState = useWorkspaceTabs(scope, workspace, drafts)
   if (tabState.resume) return <Navigate to="/" search={tabState.resume} replace />
-  return children(drafts, setDrafts, scheduleActions, tabState)
+  return (
+    <>
+      {tabState.workAreas.editors}
+      {children(drafts, setDrafts, scheduleActions, tabState)}
+    </>
+  )
 }
 
 function Workspace({

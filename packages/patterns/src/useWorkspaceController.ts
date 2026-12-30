@@ -127,7 +127,7 @@ export function useWorkspaceTabs(scope: string, workspace: string, drafts: Draft
     setClosed(result.closed)
     setOrder(result.order)
   }
-  const workAreas = useWorkspaceWorkAreas(tabs, active, homeBotView, replace)
+  const workAreas = useWorkspaceWorkAreas(scope, bots, tabs, active, homeBotView, replace)
   return {
     tabs,
     active,
