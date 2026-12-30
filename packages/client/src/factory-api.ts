@@ -1,7 +1,10 @@
 import * as fac from './factory'
-import { rest, restOrNull, rpc } from './transport'
+import { requestImage, rest, restOrNull, rpc } from './transport'
 
-// Wave 3 — Live Warp Factory, Execution Questions, Thread Files & Thread Machine
+const workersPath = (workspaceId: string) => 'factory/workers?workspaceId=' + encodeURIComponent(workspaceId)
+const workerPath = (workspaceId: string, workerId: string) =>
+  'factory/workers/' + encodeURIComponent(workerId) + '?workspaceId=' + encodeURIComponent(workspaceId)
+
 export const factoryApi = {
   async taskPresentationForIssue(
     workspaceId: string,
@@ -24,13 +27,18 @@ export const factoryApi = {
     restOrNull(fac.factoryActivityData, 'factory/tasks/' + encodeURIComponent(taskId) + '/activity', {
       signal,
     }),
+  factoryTaskImage: (taskId: string, captureId: string, signal: AbortSignal) =>
+    requestImage(
+      'factory/tasks/' + encodeURIComponent(taskId) + '/media/' + encodeURIComponent(captureId),
+      signal,
+    ),
   factoryApprovalEvidence: (taskId: string, signal?: AbortSignal) =>
     restOrNull(fac.factoryApprovalEvidence, 'factory/tasks/' + encodeURIComponent(taskId) + '/approval', {
       signal,
     }),
-  factoryApproveSpec: (taskId: string, input: fac.FactorySpecApprovalInput, idempotencyKey?: string) =>
+  factorySubmitPlan: (taskId: string, input: fac.FactoryPlanInput, idempotencyKey?: string) =>
     rest(fac.factorySpecApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/flow', {
-      body: { operation: 'approve_spec', input },
+      body: { operation: 'feedback' in input ? 'revise_spec' : 'approve_spec', input },
       idempotencyKey: idempotencyKey ?? input.eventId,
     }),
   factorySubmitApproval: <Op extends fac.FactoryApprovalOperation>(
@@ -38,11 +46,15 @@ export const factoryApi = {
     operation: Op,
     input: fac.FactoryApprovalInput<Op>,
     idempotencyKey?: string,
-  ) =>
-    rest(fac.factoryApprovalResult, 'factory/tasks/' + encodeURIComponent(taskId) + '/approval', {
-      body: { operation, input },
-      idempotencyKey: idempotencyKey ?? input.eventId,
-    }),
+  ): Promise<fac.FactoryApprovalResult<Op>> =>
+    rest<fac.FactoryApprovalResult<Op>>(
+      fac.factoryApprovalResults[operation],
+      'factory/tasks/' + encodeURIComponent(taskId) + '/approval',
+      {
+        body: { operation, input },
+        idempotencyKey: idempotencyKey ?? input.eventId,
+      },
+    ),
   factoryPendingQuestions: (taskId: string, signal?: AbortSignal) =>
     restOrNull(fac.factoryPendingQuestions, 'factory/questions?taskId=' + encodeURIComponent(taskId), {
       signal,
@@ -66,5 +78,31 @@ export const factoryApi = {
       body,
       idempotencyKey,
       timeoutMs: 300_000,
+    }),
+  factoryBlueprints: (workspaceId: string, signal?: AbortSignal, botId?: string) => {
+    const query = new URLSearchParams({ workspaceId })
+    if (botId) query.set('botId', botId)
+    return rest(fac.factoryBlueprintsData, 'factory/blueprints?' + query, { signal })
+  },
+  factoryWorkers: (workspaceId: string, signal?: AbortSignal) =>
+    rest(fac.factoryWorkersData, workersPath(workspaceId), { signal }),
+  createFactoryWorker: (workspaceId: string, body: fac.FactoryWorkerCreateInput, idempotencyKey?: string) =>
+    rest(fac.factoryWorkerResponse, workersPath(workspaceId), { body, idempotencyKey }),
+  updateFactoryWorker: (
+    workspaceId: string,
+    workerId: string,
+    body: fac.FactoryWorkerUpdateInput,
+    idempotencyKey?: string,
+  ) =>
+    rest(fac.factoryWorkerResponse, workerPath(workspaceId, workerId), {
+      method: 'PATCH',
+      body,
+      idempotencyKey,
+    }),
+  archiveFactoryWorker: (workspaceId: string, workerId: string, idempotencyKey?: string, version?: number) =>
+    rest(fac.factoryWorkerArchiveResponse, workerPath(workspaceId, workerId), {
+      method: 'DELETE',
+      body: version !== undefined ? { version } : undefined,
+      idempotencyKey,
     }),
 }

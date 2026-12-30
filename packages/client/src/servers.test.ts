@@ -31,6 +31,21 @@ function install(state: 'active' | 'expired' | 'site') {
 }
 afterEach(() => vi.unstubAllGlobals())
 
+it('keeps the server transport subscribed in a WebView without BroadcastChannel', async () => {
+  const directory = install('site')
+  vi.stubGlobal('BroadcastChannel', undefined)
+  vi.resetModules()
+  const session = await import('./desktop')
+  const listener = vi.fn()
+  const stop = vi.fn()
+  directory.subscribe.mockReturnValue(stop)
+  const unsubscribe = session.onSessionChanged(listener)
+  expect(directory.subscribe).toHaveBeenCalledWith(listener)
+  expect(session.cookieSessionChanged(user.id)).toBe(user.id)
+  unsubscribe?.()
+  expect(stop).toHaveBeenCalledOnce()
+})
+
 it.each(['active', 'expired'] as const)(
   'keeps %s remote accounts off the site logout route',
   async (state) => {
@@ -153,6 +168,35 @@ it('keeps a different user from taking the selected account during refresh', asy
   await expect(api.account()).rejects.toMatchObject({ code: 'web_connection_session_changed' })
   expect((await api.account())?.currentAccountId).toBe(user.id)
 })
+
+it('pins an expired server that no longer appears in the directory without a site request', async () => {
+  const directory = install('expired')
+  directory.getServers = () => []
+  const { current, target, servers } = await serverControls()!.state()
+  expect(current).toMatchObject({ url, cloud: false, accounts: 0 })
+  expect(target).toEqual(current)
+  expect(servers).toContainEqual(current)
+  await expect(api.account()).resolves.toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+  expect(directory.switchServer).not.toHaveBeenCalled()
+})
+
+it.each([200, 401])(
+  'discards a late %i after a switch to the same user on a different server path',
+  async (status) => {
+    const directory = install('active')
+    const workspace = { id: crypto.randomUUID(), name: 'Team', kind: 'team' }
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      directory.getSnapshot.mockReturnValue({ account: { server: url + '-two', user }, expiredServer: null })
+      return Response.json(
+        { currentAccountId: user.id, workspace, accounts: [{ ...user, choices: [workspace] }] },
+        { status },
+      )
+    })
+    await expect(api.account()).rejects.toMatchObject({ status: 409, code: 'web_connection_session_changed' })
+    expect(fetch).toHaveBeenCalledOnce()
+  },
+)
 
 it('keeps enrollment and links on the chosen installation, including its prefix', async () => {
   install('active')

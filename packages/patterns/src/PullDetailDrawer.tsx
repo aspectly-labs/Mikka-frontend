@@ -1,10 +1,13 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@mikka/i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, isValidHeadSha } from '@mikka/client'
 import type { PullDetail, PullLifecycleAction, PullMergeMethod } from '@mikka/client'
 import { Button, Modal, Picker, SectionTabs } from '@mikka/ui'
 import { ChevronDown, ExternalLink, GitBranch, GitMerge, RefreshCw } from 'lucide-react'
 import { ConfirmActionModal, Icon, Notice, useIntentKey } from './controls'
+import { AgentBrandMark } from './ProviderMark'
 import { SemanticPill } from './PlanningBadges'
 import * as pull from './PullReviewSections'
 
@@ -17,11 +20,11 @@ export type PullDetailDrawerProps = {
 type PullTabId = 'overview' | 'review' | 'files'
 
 function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefresh: () => void }) {
+  const { t } = useTranslation('inspector')
   const { detail } = p
   const stateMeta = pull.pullStateMeta(pull.resolveEffectivePullState(detail))
   const rollup = pull.pullChecksRollupMeta(detail.checks, detail.checkRuns)
   const decision = pull.pullReviewDecisionMeta(detail.reviewDecision)
-  const safeUrl = pull.isSafeGitHubPullUrl(detail.url) ? detail.url : null
   const updated = pull.formatPullTimestamp(detail.updatedAt)
 
   return (
@@ -38,20 +41,20 @@ function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefre
           <span className="shrink-0 tabular-nums text-foreground">#{detail.number}</span>
         </span>
         <div className="flex shrink-0 items-center gap-1">
-          <Icon label="刷新 PR 详情" action={p.onRefresh} disabled={p.refreshing}>
+          <Icon label={t('Refresh PR details')} action={p.onRefresh} disabled={p.refreshing}>
             <RefreshCw aria-hidden="true" />
           </Icon>
-          {safeUrl && (
+          {pull.isSafeGitHubPullUrl(detail.url) && (
             <a
               data-slot="pull-github-link"
-              href={safeUrl}
+              href={detail.url}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="在 GitHub 打开 PR"
+              aria-label={t('Open PR on GitHub')}
               className="btn text-muted-foreground hover:text-foreground"
               data-variant="icon"
             >
-              <ExternalLink aria-hidden="true" />
+              <AgentBrandMark brand="github" />
             </a>
           )}
         </div>
@@ -75,8 +78,8 @@ function PullHeaderSummary(p: { detail: PullDetail; refreshing: boolean; onRefre
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
         <span className="truncate">
-          {detail.author ? `作者 · ${detail.author}` : '作者未知'}
-          {updated ? ` · 更新于 ${updated}` : ''}
+          {detail.author ? t('Author · {{author}}', { author: detail.author }) : t('Author unknown')}
+          {updated ? ` · ${t('Updated {{time}}', { time: updated })}` : ''}
         </span>
         <pull.PullDiffStats detail={detail} />
       </div>
@@ -95,10 +98,11 @@ type MergeConfirmState = { failing: number; headSha: string }
 type MergeSubmitArgs = { confirmFailedChecks: boolean; expectedHeadSha: string }
 
 function usePullMerge(detail: PullDetail, method: PullMergeMethod | undefined, onMutated: () => void) {
+  const { t } = useTranslation('inspector')
   const intents = useIntentKey()
   const [confirmFailing, setConfirmFailing] = useState<MergeConfirmState | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
-  const [status, setStatus] = useState('')
+  const [merged, setMerged] = useState<{ sha?: string } | null>(null)
   const intentFor = (arg: MergeSubmitArgs) =>
     `merge:${detail.repo}:${detail.number}:${arg.expectedHeadSha}:${method ?? ''}:${String(arg.confirmFailedChecks)}`
 
@@ -124,13 +128,13 @@ function usePullMerge(detail: PullDetail, method: PullMergeMethod | undefined, o
       setConfirmFailing(null)
       if (res.kind === 'refused') return setRefusal(res.code)
       setRefusal(null)
-      setStatus(res.mergeCommitSha ? `已合并 (${res.mergeCommitSha.slice(0, 7)})` : '已合并')
+      setMerged({ sha: res.mergeCommitSha?.slice(0, 7) })
       onMutated()
     },
   })
   const clear = () => {
     setRefusal(null)
-    setStatus('')
+    setMerged(null)
   }
   const submit = (confirmFailedChecks: boolean, pinnedHeadSha?: string) => {
     clear()
@@ -143,10 +147,16 @@ function usePullMerge(detail: PullDetail, method: PullMergeMethod | undefined, o
     mutation.reset()
     setConfirmFailing(null)
   }
+  const status = !merged
+    ? ''
+    : merged.sha
+      ? t('Merged ({{sha}})', { sha: merged.sha })
+      : t('Merged', { ns: 'factory' })
   return { mutation, confirmFailing, refusal, status, clear, submit, dismissConfirm }
 }
 
 function PullMergeSection({ detail, onMutated }: { detail: PullDetail; onMutated: () => void }) {
+  const { t } = useTranslation('inspector')
   const methods = pull.resolveMergeMethods(detail.mergeSettings)
   const fallback = methods.includes('squash') ? 'squash' : methods[0]
   const [selected, setSelected] = useState<PullMergeMethod | undefined>(fallback)
@@ -165,10 +175,10 @@ function PullMergeSection({ detail, onMutated }: { detail: PullDetail; onMutated
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-sm font-medium text-foreground">
           <GitMerge aria-hidden="true" />
-          合并操作
+          {t('Merge')}
         </h3>
         <div className="flex flex-wrap items-center gap-1.5">
-          {detail.isInMergeQueue && <SemanticPill label="合并队列中" tone="working" />}
+          {detail.isInMergeQueue && <SemanticPill label={t('In merge queue')} tone="working" />}
           {!closed && <SemanticPill label={mergeable.label} tone={mergeable.tone} />}
         </div>
       </div>
@@ -179,7 +189,7 @@ function PullMergeSection({ detail, onMutated }: { detail: PullDetail; onMutated
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
         >
-          <span>查看仓库合并队列</span>
+          <span>{t('View merge queue')}</span>
           <ExternalLink aria-hidden="true" />
         </a>
       )}
@@ -187,7 +197,7 @@ function PullMergeSection({ detail, onMutated }: { detail: PullDetail; onMutated
         <div className="flex flex-wrap items-center gap-2">
           {methods.length > 1 && method ? (
             <Picker
-              label="合并方式"
+              label={t('Merge method')}
               value={method}
               disabled={merge.mutation.isPending}
               items={methods.map((id) => ({ id, label: pull.PULL_MERGE_METHOD_LABELS[id] }))}
@@ -206,7 +216,7 @@ function PullMergeSection({ detail, onMutated }: { detail: PullDetail; onMutated
           )}
           <Button variant="primary" disabled={!guard.allowed} onClick={() => merge.submit(false)}>
             <GitMerge aria-hidden="true" />
-            {merge.mutation.isPending ? '合并中…' : '合并 PR'}
+            {merge.mutation.isPending ? t('Merging…') : t('Merge PR')}
           </Button>
         </div>
       )}
@@ -218,10 +228,12 @@ function PullMergeSection({ detail, onMutated }: { detail: PullDetail; onMutated
       {merge.confirmFailing !== null && (
         <ConfirmActionModal
           slot="pull-confirm-modal"
-          title="存在失败检查，确认强制合并？"
-          description={`当前有 ${merge.confirmFailing.failing} 项 CI 检查未通过，强制合并可能引入回归问题。确认继续合并？`}
-          confirmLabel="确认强制合并"
-          pendingLabel="合并中…"
+          title={t('Force merge with failing checks?')}
+          description={t('{{count, number}} CI checks failing. Force merge?', {
+            count: merge.confirmFailing.failing,
+          })}
+          confirmLabel={t('Force merge')}
+          pendingLabel={t('Merging…')}
           isPending={merge.mutation.isPending}
           banner={<pull.PullRefusalBanner error={merge.mutation.error} refusedCode={merge.refusal} />}
           onCancel={merge.dismissConfirm}
@@ -242,20 +254,22 @@ export type PullLifecycleOption = {
 export function availableLifecycleActions(
   detail: Pick<PullDetail, 'state' | 'isDraft' | 'viewerCanUpdateBranch' | 'headSha'>,
 ): PullLifecycleOption[] {
+  const ti = i18n.getFixedT(null, 'inspector')
   if (detail.state === 'merged') return []
-  if (detail.state === 'closed') return [{ action: 'reopen', label: '重新打开' }]
+  if (detail.state === 'closed') return [{ action: 'reopen', label: ti('Reopen') }]
   const actions: PullLifecycleOption[] = [
     detail.isDraft || detail.state === 'draft'
-      ? { action: 'mark_ready', label: '标记为可审查' }
-      : { action: 'convert_to_draft', label: '转为草稿' },
+      ? { action: 'mark_ready', label: ti('Mark ready for review') }
+      : { action: 'convert_to_draft', label: ti('Convert to draft') },
   ]
   if (detail.viewerCanUpdateBranch)
-    actions.push({ action: 'update_branch', label: '更新分支', requiresHeadSha: true })
-  actions.push({ action: 'close', label: '关闭 PR', destructive: true })
+    actions.push({ action: 'update_branch', label: ti('Update branch'), requiresHeadSha: true })
+  actions.push({ action: 'close', label: ti('Close PR'), destructive: true })
   return actions
 }
 
 function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated: () => void }) {
+  const { t } = useTranslation('inspector')
   const [confirmClose, setConfirmClose] = useState(false)
   const actions = availableLifecycleActions(detail)
   const expectedHeadSha = isValidHeadSha(detail.headSha) ? detail.headSha : undefined
@@ -274,7 +288,9 @@ function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated
       ),
     onAccepted: (res) => {
       setConfirmClose(false)
-      lifecycle.setStatus((res.kind === 'updated' && res.message) || '已更新 PR 状态')
+      lifecycle.setStatus(
+        res.kind === 'updated' && res.message ? { raw: res.message } : { key: 'PR status updated' },
+      )
     },
     onRefused: () => setConfirmClose(false),
     onMutated,
@@ -289,7 +305,7 @@ function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated
       data-slot="pull-lifecycle-actions"
       className="flex flex-col gap-2 rounded-xl border bg-card p-3 text-xs"
     >
-      <span className="font-medium text-muted-foreground">状态管理</span>
+      <span className="font-medium text-muted-foreground">{t('Status')}</span>
       <div className="flex flex-wrap items-center gap-2">
         {actions.map((opt) => (
           <Button
@@ -313,10 +329,12 @@ function PullLifecycleBar({ detail, onMutated }: { detail: PullDetail; onMutated
       {confirmClose && (
         <ConfirmActionModal
           slot="pull-confirm-modal"
-          title="关闭 PR"
-          description={`关闭「${detail.title || `#${detail.number}`}」后将停止合并，可随时重新打开。确认关闭？`}
-          confirmLabel="确认关闭"
-          pendingLabel="关闭中…"
+          title={t('Close PR')}
+          description={t('Close "{{title}}"? You can reopen anytime.', {
+            title: detail.title || `#${detail.number}`,
+          })}
+          confirmLabel={t('Confirm close')}
+          pendingLabel={t('Closing…')}
           isPending={lifecycle.mutation.isPending}
           banner={<pull.PullRefusalBanner error={lifecycle.mutation.error} refusedCode={lifecycle.refusal} />}
           onCancel={dismissClose}
@@ -335,6 +353,7 @@ function PullDetailBody(p: {
   onRefresh: () => void
   onMutated: () => void
 }) {
+  const { t } = useTranslation('inspector')
   const [tab, setTab] = useState<PullTabId>('overview')
   const description = (p.detail.bodyMarkdown || p.detail.body || '').trim()
   const discussionBadge =
@@ -346,7 +365,7 @@ function PullDetailBody(p: {
         data-slot="pull-description"
         className="rounded-xl border bg-card p-3 whitespace-pre-wrap text-xs leading-5 text-foreground wrap-anywhere"
       >
-        {description || '暂无 PR 描述'}
+        {description || t('No PR description')}
       </p>
       <pull.PullChecksSection detail={p.detail} />
       <PullMergeSection detail={p.detail} onMutated={p.onMutated} />
@@ -366,16 +385,16 @@ function PullDetailBody(p: {
     <>
       <PullHeaderSummary detail={p.detail} refreshing={p.refreshing} onRefresh={p.onRefresh} />
       <SectionTabs
-        label="PR 详情视图"
+        label={t('PR detail tabs')}
         activation="manual"
         value={tab}
         onValueChange={(next) => {
           if (next === 'overview' || next === 'review' || next === 'files') setTab(next)
         }}
         items={[
-          { value: 'overview', label: '总览', content: overview },
-          { value: 'review', label: '讨论', badge: discussionBadge, content: review },
-          { value: 'files', label: '文件', badge: p.detail.changedFiles, content: files },
+          { value: 'overview', label: t('Overview'), content: overview },
+          { value: 'review', label: t('Discussion'), badge: discussionBadge, content: review },
+          { value: 'files', label: t('Files'), badge: p.detail.changedFiles, content: files },
         ]}
       />
     </>
@@ -383,6 +402,7 @@ function PullDetailBody(p: {
 }
 
 export function PullDetailDrawer({ scope, target, threadId, close }: PullDetailDrawerProps) {
+  const { t } = useTranslation('inspector')
   const client = useQueryClient()
   const detailKey = [scope, 'pullDetail', target.repo, target.number]
   const detailQuery = useQuery({
@@ -400,6 +420,7 @@ export function PullDetailDrawer({ scope, target, threadId, close }: PullDetailD
   return (
     <Modal
       side="right"
+      closeLabel={t('Close', { ns: 'shell' })}
       title={detail?.title || target.title || `${target.repo} #${target.number}`}
       close={close}
     >
@@ -407,7 +428,7 @@ export function PullDetailDrawer({ scope, target, threadId, close }: PullDetailD
         <Notice error={detailQuery.error} retry={() => void detailQuery.refetch()} />
         {detailQuery.isPending && (
           <p role="status" className="text-xs text-muted-foreground">
-            正在加载 PR 详情…
+            {t('Loading PR details…')}
           </p>
         )}
         {detail && (

@@ -1,5 +1,6 @@
 import type * as z from 'zod/mini'
 import type { serverLabel } from './contracts'
+import { ApiError } from './error'
 
 export type ServerInfo = z.infer<typeof serverLabel> & {
   version: string | null
@@ -56,11 +57,37 @@ type Directory = {
 const installed = Symbol.for('mikka.web.server-transport')
 type Browser = typeof globalThis & { [installed]?: ((response: Response) => boolean) & Directory }
 export const webTransport = () => (globalThis as Browser)[installed]
-export const isSiteLink = () => Boolean(webTransport()?.siteLinkKind(new URL(location.href)))
+export const isSiteLink = (href: string = location.href) =>
+  Boolean(webTransport()?.siteLinkKind(new URL(href, location.href)))
 
 export function selectedWebServer() {
   const snapshot = webTransport()?.getSnapshot()
   return snapshot?.account?.server ?? snapshot?.expiredServer
+}
+
+// Check failures as well as successes. A late 401 from another installation
+// must never end the newly selected session, even for an identical user ID.
+export function accountSelection(directory: Directory | undefined, signal?: AbortSignal) {
+  const selected = directory?.getSnapshot()
+  const userId = selected?.account?.user.id
+  const server = selected?.account?.server
+  const version = selected?.version
+  const expired = selected?.expiredServer
+  return {
+    userId,
+    expired: Boolean(expired && !selected?.account),
+    verify() {
+      signal?.throwIfAborted()
+      const current = directory?.getSnapshot()
+      if (
+        current?.version !== version ||
+        current?.account?.server !== server ||
+        current?.account?.user.id !== userId ||
+        current?.expiredServer !== expired
+      )
+        throw new ApiError(409, 'web_connection_session_changed')
+    },
+  }
 }
 
 export function connectedAssets() {
@@ -101,7 +128,13 @@ export function webServers(): ServerControls | undefined {
       ),
     ]
     const active = selectedWebServer()
-    const current = servers.find((s) => s.url === active) ?? site
+    // Disconnect can remove the directory entry while the sign-in target
+    // intentionally remains pinned to that installation.
+    const current = active
+      ? (servers.find((s) => s.url === active) ??
+        remoteServer({ url: active, name: new URL(active).host, version: null, signIn: null }))
+      : site
+    if (!servers.includes(current)) servers.push(current)
     return { current, target: current, servers }
   }
   return {

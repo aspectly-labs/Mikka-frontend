@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -10,15 +11,15 @@ import {
 import { Button } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
 import { Notice } from '../controls'
+import { renderCredentialBoundaries, renderModelRouting } from './ModelRoutingSection'
 import {
-  providerLabel,
+  type DisconnectTarget,
   renderAttemptBanner,
   renderConnectionsList,
-  renderModelRouting,
   renderProviderCards,
   type SubPollMutation,
 } from './ModelSubscriptionSections'
-import { Block, renderConfirmModal, useAction } from './shared'
+import { Block, renderConfirmModal, SettingsSkeleton, StatusPill, useAction } from './shared'
 
 type ActiveAttempt = {
   provider: SubscriptionProvider
@@ -108,13 +109,15 @@ function resolveActiveAttempt(
 }
 
 export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
+  const { t } = useTranslation('settings')
   const client = useQueryClient()
   const [attempt, setAttempt] = useState<ActiveAttempt | null>(null)
   const [pollStopped, setPollStopped] = useState(false)
   const [callbackInput, setCallbackInput] = useState('')
-  const [confirmRemove, setConfirmRemove] = useState<SubscriptionConnection | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<DisconnectTarget | null>(null)
   const orderKey = [scope, 'modelOrder']
   const subsKey = [scope, 'subscriptions']
+  const modelQueries = [subsKey, orderKey, [scope, 'models'], [scope, 'threadModels']]
   const order = useQuery({ queryKey: orderKey, queryFn: ({ signal }) => api.modelOrder(workspaceId, signal) })
   const subs = useQuery({
     queryKey: subsKey,
@@ -128,8 +131,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
       if (!data.pending) {
         setAttempt(null)
         setPollStopped(false)
-        void client.invalidateQueries({ queryKey: subsKey })
-        void client.invalidateQueries({ queryKey: orderKey })
+        for (const queryKey of modelQueries) void client.invalidateQueries({ queryKey })
       }
     },
     onError: () => setPollStopped(true),
@@ -139,7 +141,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
     ({ intent }: { input: SubscriptionActionInput; intent: string; provider?: SubscriptionProvider }) =>
       intent,
     ({ input }, key) => api.subscriptionAction(input, key),
-    [subsKey, orderKey],
+    modelQueries,
     (data, { input, provider }) => {
       const next = extractAttempt(data, input, provider)
       if (next) {
@@ -160,29 +162,38 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
   const activeAttempt = resolveActiveAttempt(attempt, subs.data?.connections)
   useDeviceAttemptPolling(activeAttempt, pollStopped, setAttempt, poll)
 
+  const connections = subs.data?.connections ?? []
+
   return (
     <section className="flex flex-col gap-6">
       <Block
-        title="已连接模型订阅"
+        title={t('Connected subscriptions')}
         action={
-          <Button variant="outline" onClick={() => void subs.refetch()}>
-            <RefreshCw />
-            刷新状态
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill tone="working">{t('Personal')}</StatusPill>
+            <Button variant="outline" onClick={() => void subs.refetch()}>
+              <RefreshCw />
+              {t('Refresh status')}
+            </Button>
+          </div>
         }
       >
+        <p className="text-xs text-muted-foreground">
+          {t('Serves your own threads only · $0 model charge on Mikka balance')}
+        </p>
         <Notice error={subs.error ?? act.error} retry={subs.refetch} />
-        {subs.isPending && <p role="status">正在加载订阅连接…</p>}
+        {subs.isPending && <SettingsSkeleton label={t('Loading subscriptions')} variant="rows" count={2} />}
         {subs.data && !subs.data.enabled && (
           <p className="rounded-xl border bg-card p-4 text-xs text-muted-foreground">
-            当前环境未启用模型订阅托管服务
+            {t('Subscription hosting is disabled')}
           </p>
         )}
         {subs.data?.enabled && (
           <>
-            {renderProviderCards(subs.data.providers, workspaceId, act)}
+            {renderProviderCards(t, subs.data.providers, connections, workspaceId, act)}
             {activeAttempt &&
               renderAttemptBanner(
+                t,
                 activeAttempt.provider,
                 activeAttempt.data,
                 poll,
@@ -191,16 +202,16 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
                 setCallbackInput,
                 setPollStopped,
               )}
-            {renderConnectionsList(subs.data.connections, act, setConfirmRemove)}
+            {renderConnectionsList(t, connections, act, setConfirmRemove)}
           </>
         )}
       </Block>
 
       {confirmRemove &&
         renderConfirmModal(
-          '断开 ' + providerLabel(confirmRemove.provider),
-          '断开后将停止使用此订阅执行的运行任务并清除连接记录',
-          '确认断开',
+          t('Disconnect {{server}}', { ns: 'auth', server: confirmRemove.label }),
+          t('Disconnecting stops active tasks on this subscription.'),
+          t('Confirm disconnect', { ns: 'auth' }),
           act.error,
           act.isPending,
           () => setConfirmRemove(null),
@@ -211,7 +222,8 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
             }),
         )}
 
-      {renderModelRouting(order)}
+      {renderCredentialBoundaries(t)}
+      {renderModelRouting(t, order, connections)}
     </section>
   )
 }

@@ -1,5 +1,19 @@
 import type { Request, Route } from '@playwright/test'
 
+const subConnId = '00000000-0000-4000-8000-000000000092'
+export const claudeRoute = {
+  harness: 'claude_code',
+  provider: 'claude',
+  source: { kind: 'subscription', connectionId: subConnId },
+}
+export const deepSeekModel = {
+  id: 'fixture',
+  available: true,
+  name: 'DeepSeek V4.1 Flash',
+  provider: 'deepseek',
+  modelId: 'deepseek-v4.1-flash',
+}
+
 export type FixtureMutationRecord = {
   method: string
   path: string
@@ -12,7 +26,7 @@ export function createWave2FixtureState(opts: {
   userId: string
   personalWorkspace: { id: string; name: string; kind: string }
   teamWorkspace: { id: string; name: string; kind: string }
-  coordinatorBot: { id: string; name: string; coordinator: true }
+  coordinatorBot: { id: string; name: string; factoryName?: string | null; coordinator: true }
   extraBot?: { id: string; name: string; environmentId?: string | null; visibility?: 'shared' | 'private' }
   environment?: { id: string; name: string; repositoryKeys: string[] }
   getCurrentWorkspace: () => { id: string; name: string; kind: string }
@@ -20,7 +34,6 @@ export function createWave2FixtureState(opts: {
 }) {
   const envId = opts.environment?.id ?? '00000000-0000-4000-8000-000000000090'
   const profileId = '00000000-0000-4000-8000-000000000091'
-  const subConnId = '00000000-0000-4000-8000-000000000092'
   const skillId = '00000000-0000-4000-8000-000000000093'
   const mcpId = '00000000-0000-4000-8000-000000000094'
   const wsMcpId = '00000000-0000-4000-8000-000000000095'
@@ -56,12 +69,14 @@ export function createWave2FixtureState(opts: {
     id: string
     name: string
     coordinator?: boolean
+    factoryName?: string | null
     color?: string
     shape?: string
     publicRole?: string
     alias?: string | null
     environmentId?: string | null
     defaultAgent?: 'claude_code' | 'codex' | null
+    defaultPlannerId?: string | null
     defaultProfileId?: string | null
     effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null
     visibility?: 'shared' | 'private'
@@ -73,6 +88,7 @@ export function createWave2FixtureState(opts: {
       alias: 'coord',
       environmentId: opts.environment ? envId : null,
       defaultAgent: 'claude_code',
+      defaultPlannerId: null,
       defaultProfileId: null,
       effort: 'medium',
       visibility: 'private',
@@ -367,6 +383,55 @@ export function createWave2FixtureState(opts: {
       suggestionMethods.push(method)
       if (method === 'GET') await fulfill(route, { groups: [] })
       else await route.fulfill({ status: 204 })
+      return true
+    }
+    if (path.endsWith('/factory/workers') && method === 'GET') {
+      const workers = [
+        ['triager', 'Triager', 'classifier', 'triage'],
+        ['planner', 'Planner', 'analyst', 'spec'],
+        ['implementer', 'Implementer', 'implementer', 'implement'],
+        ['reviewer', 'Reviewer', 'reviewer', 'review'],
+      ].map(([id, name, capabilityRole, stage]) => ({
+        id,
+        name,
+        kind: 'builtin',
+        capabilityRole,
+        stageIds: [stage],
+        enabled: true,
+        conversationMode: id === 'implementer' ? 'persistent' : 'isolated',
+        routing:
+          id === 'triager'
+            ? { place: 'inherit', harness: 'inherit', provider: null, model: null, effort: null }
+            : {
+                place: 'cloud',
+                harness: claudeRoute.harness,
+                source: claudeRoute.source,
+                provider: null,
+                model: 'cloud-model',
+                effort: null,
+              },
+      }))
+      if (opts.extraBot)
+        workers.push(
+          { ...workers[1], kind: 'custom', id: '00000000-0000-4000-8000-000000000092', name: '交付规划师' },
+          { ...workers[2], kind: 'custom', id: profileId, name: '代码审查专家' },
+          {
+            ...workers[2],
+            kind: 'custom',
+            id: '00000000-0000-4000-8000-000000000097',
+            name: '已停用配置档',
+            enabled: false,
+          },
+        )
+      await fulfill(route, { workers })
+      return true
+    }
+    if (path.endsWith('/factory/questions') && method === 'GET') {
+      await fulfill(route, { questions: [] })
+      return true
+    }
+    if (/\/factory\/tasks\/[^/]+\/flow$/.test(path) && method === 'GET') {
+      await fulfill(route, { error: 'factoryNotFound' }, 404)
       return true
     }
     if (path.endsWith('/workspaces/' + ws.id + '/billing')) {
@@ -820,9 +885,10 @@ export function createWave2FixtureState(opts: {
     if (action === 'bots.listBotsForWorkspace') {
       return {
         handled: true,
-        result: activeBots.map(({ id, name, coordinator, environmentId, visibility }) => ({
+        result: activeBots.map(({ id, name, factoryName, coordinator, environmentId, visibility }) => ({
           id,
           name,
+          factoryName,
           ...(coordinator ? { coordinator } : {}),
           environmentId: environmentId ?? null,
           visibility,

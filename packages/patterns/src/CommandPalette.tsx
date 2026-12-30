@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '@mikka/client'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { usePlanningSelection } from './schedule'
+import { factoryDirectoryFilters } from './directoryProjection'
 import { taskCommand, threadCommand } from './commandRegistryBuilders'
 import { shortcutHint } from './usePersonalPreferences'
 import { Button, CommandMenu, Kbd, KbdGroup, Modal } from '@mikka/ui'
@@ -26,6 +27,7 @@ import {
   SquarePen,
   SunMoon,
   Users,
+  Workflow,
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
@@ -50,6 +52,7 @@ const COMMAND_ICONS: Record<CommandIconId, LucideIcon> = {
   threads: MessagesSquare,
   automations: Clock3,
   environments: Folder,
+  factory: Workflow,
   appearance: Palette,
   shortcuts: Keyboard,
   models: Cpu,
@@ -58,6 +61,7 @@ const COMMAND_ICONS: Record<CommandIconId, LucideIcon> = {
   integrations: Plug,
   members: Users,
   bots: Bot,
+  workers: Cpu,
   bot: Bot,
   thread: MessageSquare,
   tab: AppWindow,
@@ -97,24 +101,28 @@ function toMenuSections(sections: { id: string; label: string; items: CommandIte
   }))
 }
 
-function useSearch(scope: string, workspace: string, q: string) {
+function useSearch(scope: string, workspace: string, q: string, botId?: string) {
   const [settled, setSettled] = useState('')
   useEffect(() => {
     const timer = setTimeout(() => setSettled(q), 200)
     return () => clearTimeout(timer)
   }, [q])
   const ready = !!q && settled === q
-  const threads = useDirectory(scope, { search: ready ? q : '', state: 'all', pullState: 'all' }, ready)
+  const threads = useDirectory(
+    scope,
+    { botId, search: ready ? q : '', state: 'all', pullState: 'all' },
+    ready,
+  )
   // parseSearchQuery accepts a single CJK character or a positive task number.
   const eligible =
     [...q].length > 1 ||
     /^[1-9\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u.test(q)
   const tasks = useInfiniteQuery({
-    queryKey: [scope, 'tasks', 'search', q],
+    queryKey: [scope, 'tasks', 'search', botId, q],
     enabled: ready && eligible,
     gcTime: 0,
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => api.searchTasks(workspace, q, pageParam, signal),
+    queryFn: ({ pageParam, signal }) => api.searchTasks(workspace, q, pageParam, signal, botId),
     getNextPageParam: (page) => page.nextCursor,
   })
   const pending = !!q && (!ready || !threads.query.isFetchedAfterMount || tasks.isLoading)
@@ -125,12 +133,14 @@ type PaletteProps = Omit<CommandRegistryContext, 'actions' | 'threads'> &
   CommandRegistryContext['actions'] & {
     workspace: string
     scope: string
+    botId?: string
     close: () => void
   }
 
 export function CommandPalette({
   workspace,
   scope,
+  botId,
   bots,
   tabs,
   shortcuts,
@@ -141,9 +151,9 @@ export function CommandPalette({
   const { t } = useTranslation('shell')
   const [query, setQuery] = useState('')
   const trimmed = query.trim()
-  const { threads, tasks, ready, pending } = useSearch(scope, workspace, trimmed)
-  const [, openTask] = usePlanningSelection('issue')
-  const { rows: directoryThreads } = useDirectory(scope)
+  const { threads, tasks, ready, pending } = useSearch(scope, workspace, trimmed, botId)
+  const [, openTask] = usePlanningSelection('issue', botId ?? 'home')
+  const { rows: directoryThreads } = useDirectory(scope, factoryDirectoryFilters(botId))
   const commands = commandRegistry({
     actions,
     shortcuts,

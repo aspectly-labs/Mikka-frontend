@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { i18n } from '@mikka/i18n'
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -10,6 +12,10 @@ import {
 import { Button, Modal, SegmentedControl, Textarea } from '@mikka/ui'
 import { Camera, FileText, GitBranch, RefreshCw } from 'lucide-react'
 import { Icon, Notice, useIntentKey } from './controls'
+import { AgentBrandMark } from './ProviderMark'
+import { formatShortTimestamp } from './schedule'
+
+const pt = i18n.getFixedT(null, 'planning')
 
 export const DEFAULT_INSTRUCTIONS_MAX_CHARS = 2000
 export const SNAPSHOT_TEMPLATE_OPTIONS: { value: EnvironmentSnapshotTemplateKind; label: string }[] = [
@@ -41,24 +47,17 @@ export function canSaveInstructions(i: {
   return i.canEdit && !i.archived && i.isDirty && i.charCount <= i.maxChars && !i.isPending
 }
 
-const SNAPSHOT_META: Record<EnvironmentSnapshotState, { label: string; tone: BadgeTone }> = {
-  ready: { label: '就绪', tone: 'success' },
-  building: { label: '构建中', tone: 'working' },
-  outdated: { label: '已过期', tone: 'attention' },
-  failed: { label: '构建失败', tone: 'destructive' },
-}
+const SNAPSHOT_META = {
+  ready: { key: 'Ready', tone: 'success' },
+  building: { key: 'Building', tone: 'working' },
+  outdated: { key: 'Outdated', tone: 'attention' },
+  failed: { key: 'Build failed', tone: 'destructive' },
+} as const satisfies Record<EnvironmentSnapshotState, { key: string; tone: BadgeTone }>
 
 export const snapshotStateLabel = (state?: EnvironmentSnapshotState | null, enabled?: boolean) =>
-  enabled === false ? '未启用' : state ? SNAPSHOT_META[state].label : '未生成'
+  enabled === false ? pt('Not enabled') : state ? pt(SNAPSHOT_META[state].key) : pt('Not built')
 
-export const formatSnapshotTimestamp = (iso: string) =>
-  new Date(iso).toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
+export const formatSnapshotTimestamp = (iso: string) => formatShortTimestamp(iso)
 
 export type BadgeTone = 'muted' | 'success' | 'working' | 'attention' | 'destructive'
 
@@ -98,17 +97,20 @@ function SectionHeader({ icon, title, right }: { icon: ReactNode; title: string;
 function SnapshotDetails({ snapshot }: { snapshot: EnvironmentSnapshotView }) {
   const log = snapshot.logTail.trim()
   const items = [
-    ['运行模板', snapshot.templateKind === 'claude' ? 'Claude' : 'Codex'],
-    ['快照版本', 'v' + snapshot.revision],
-    ['有效期至', formatSnapshotTimestamp(snapshot.expiresAt)],
+    [pt('Runtime template'), snapshot.templateKind === 'claude' ? 'Claude' : 'Codex', snapshot.templateKind],
+    [pt('Snapshot version'), 'v' + snapshot.revision],
+    [pt('Expires'), formatSnapshotTimestamp(snapshot.expiresAt)],
   ] as const
   return (
     <>
       <dl className="grid grid-cols-3 gap-2 text-xs">
-        {items.map(([label, val]) => (
+        {items.map(([label, val, brand]) => (
           <div key={label} className="flex flex-col gap-0.5">
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="font-medium tabular-nums text-foreground">{val}</dd>
+            <dd className="inline-flex items-center gap-1.5 font-medium tabular-nums text-foreground">
+              {brand && <AgentBrandMark brand={brand} />}
+              {val}
+            </dd>
           </div>
         ))}
       </dl>
@@ -116,14 +118,14 @@ function SnapshotDetails({ snapshot }: { snapshot: EnvironmentSnapshotView }) {
         <div className="flex flex-col gap-1 border-t pt-2">
           {snapshot.state === 'failed' ? (
             <>
-              <span className="text-xs font-medium text-destructive">构建错误日志</span>
+              <span className="text-xs font-medium text-destructive">{pt('Build error log')}</span>
               <pre className="max-h-28 overflow-auto rounded-md border bg-background p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-destructive">
                 {log}
               </pre>
             </>
           ) : (
             <>
-              <span className="text-xs text-muted-foreground">最近日志</span>
+              <span className="text-xs text-muted-foreground">{pt('Recent logs')}</span>
               <pre className="max-h-24 overflow-auto rounded-md border bg-background p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-foreground">
                 {log}
               </pre>
@@ -138,20 +140,19 @@ function SnapshotDetails({ snapshot }: { snapshot: EnvironmentSnapshotView }) {
 function EnvironmentSnapshotSection({ scope, workspaceId, environmentId }: SectionProps) {
   const client = useQueryClient()
   const intents = useIntentKey()
-  const [templateKind, setTemplateKind] = useState<EnvironmentSnapshotTemplateKind>('claude')
-  const [notice, setNotice] = useState<string | null>(null)
-  const queryKey = [scope, 'environmentSnapshot', environmentId, templateKind] as const
+  const [kind, setKind] = useState<EnvironmentSnapshotTemplateKind>('claude')
+  const [rebuilt, setRebuilt] = useState<number | null>(null)
+  const queryKey = [scope, 'environmentSnapshot', environmentId, kind] as const
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => api.environmentSnapshot(workspaceId, environmentId, signal, templateKind),
+    queryFn: ({ signal }) => api.environmentSnapshot(workspaceId, environmentId, signal, kind),
   })
-  const intent = 'env-snapshot:' + environmentId + ':' + templateKind
+  const intent = 'env-snapshot:' + environmentId + ':' + kind
   const rebuild = useMutation({
-    mutationFn: () =>
-      api.buildEnvironmentSnapshot(workspaceId, environmentId, intents.keyFor(intent), templateKind),
+    mutationFn: () => api.buildEnvironmentSnapshot(workspaceId, environmentId, intents.keyFor(intent), kind),
     onSuccess: async (result) => {
       intents.clear(intent)
-      setNotice('已提交快照重建请求（v' + result.revision + '）')
+      setRebuilt(result.revision)
       await client.invalidateQueries({ queryKey })
     },
   })
@@ -160,12 +161,13 @@ function EnvironmentSnapshotSection({ scope, workspaceId, environmentId }: Secti
   const tone: BadgeTone = enabled === false || !snapshot ? 'muted' : SNAPSHOT_META[snapshot.state].tone
   const disabled = rebuild.isPending || query.isPending || enabled === false || snapshot?.state === 'building'
   const emptyText =
-    enabled === false ? '当前环境未启用云端快照预热' : '尚未生成云端快照，可手动重建以加速沙箱启动。'
+    enabled === false ? pt('Cloud snapshots disabled') : pt('No snapshot yet. Rebuild for faster startup.')
+  const refetch = () => void query.refetch()
   return (
     <section data-slot="environment-snapshot" className="flex flex-col gap-3 rounded-xl border bg-card p-3.5">
       <SectionHeader
         icon={<Camera aria-hidden="true" />}
-        title="云端快照"
+        title={pt('Cloud snapshot')}
         right={
           <>
             {query.isSuccess && (
@@ -175,30 +177,30 @@ function EnvironmentSnapshotSection({ scope, workspaceId, environmentId }: Secti
                 label={snapshotStateLabel(snapshot?.state, enabled)}
               />
             )}
-            <Icon label="刷新快照状态" action={() => void query.refetch()} disabled={query.isFetching}>
+            <Icon label={pt('Refresh snapshot status')} action={refetch} disabled={query.isFetching}>
               <RefreshCw aria-hidden="true" />
             </Icon>
           </>
         }
       />
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">模板</span>
+        <span className="text-xs text-muted-foreground">{pt('Template')}</span>
         <SegmentedControl
-          label="快照运行模板"
-          value={templateKind}
+          label={pt('Snapshot runtime template')}
+          value={kind}
           onValueChange={(next) => {
             if (next !== 'claude' && next !== 'codex') return
-            setTemplateKind(next)
-            setNotice(null)
+            setKind(next)
+            setRebuilt(null)
             rebuild.reset()
           }}
-          options={SNAPSHOT_TEMPLATE_OPTIONS}
+          options={SNAPSHOT_TEMPLATE_OPTIONS.map((o) => ({ ...o, icon: <AgentBrandMark brand={o.value} /> }))}
         />
       </div>
-      <Notice error={query.error} retry={() => void query.refetch()} />
+      <Notice error={query.error} retry={refetch} />
       {query.isPending && (
         <p role="status" className="text-xs text-muted-foreground">
-          正在读取快照状态…
+          {pt('Loading snapshot status…')}
         </p>
       )}
       {query.isSuccess && !snapshot && <p className="text-xs text-muted-foreground">{emptyText}</p>}
@@ -208,16 +210,16 @@ function EnvironmentSnapshotSection({ scope, workspaceId, environmentId }: Secti
           variant="outline"
           disabled={disabled}
           onClick={() => {
-            setNotice(null)
+            setRebuilt(null)
             rebuild.mutate()
           }}
         >
           <RefreshCw aria-hidden="true" />
-          {rebuild.isPending ? '正在重建快照…' : '重建快照'}
+          {rebuild.isPending ? pt('Rebuilding snapshot…') : pt('Rebuild snapshot')}
         </Button>
-        {notice && (
+        {rebuilt !== null && (
           <p role="status" className="text-xs text-status-success">
-            {notice}
+            {pt('Snapshot rebuild requested (v{{version}})', { version: rebuilt })}
           </p>
         )}
         <Notice error={rebuild.error} retry={() => rebuild.mutate()} />
@@ -230,12 +232,12 @@ function instructionsBadge(
   dirty: boolean,
   data?: { archived: boolean; canEdit: boolean; source: 'environment' | 'default' },
 ): { tone: BadgeTone; label: string } {
-  if (dirty) return { tone: 'attention', label: '未保存' }
-  if (data?.archived) return { tone: 'muted', label: '已归档' }
-  if (!data?.canEdit) return { tone: 'muted', label: '只读' }
+  if (dirty) return { tone: 'attention', label: pt('Unsaved') }
+  if (data?.archived) return { tone: 'muted', label: i18n.t('Archived', { ns: 'shell' }) }
+  if (!data?.canEdit) return { tone: 'muted', label: pt('Read-only') }
   return data.source === 'environment'
-    ? { tone: 'success', label: '已配置' }
-    : { tone: 'muted', label: '默认为空' }
+    ? { tone: 'success', label: pt('Configured') }
+    : { tone: 'muted', label: pt('Empty by default') }
 }
 
 function InstructionsFooter(p: {
@@ -254,7 +256,7 @@ function InstructionsFooter(p: {
           data-slot="environment-instructions-count"
           className="text-xs font-medium tabular-nums text-destructive"
         >
-          {p.charCount} / {p.maxChars}（超出上限）
+          {pt('{{count}} / {{max}} (limit exceeded)', { count: p.charCount, max: p.maxChars })}
         </span>
       ) : (
         <span
@@ -267,11 +269,11 @@ function InstructionsFooter(p: {
       <div className="flex items-center gap-2">
         {p.dirty && !p.isPending && (
           <Button variant="ghost" onClick={p.onReset}>
-            放弃更改
+            {pt('Discard')}
           </Button>
         )}
         <Button variant="primary" disabled={!p.saveAllowed} onClick={p.onSave}>
-          {p.isPending ? '正在保存…' : '保存指令'}
+          {p.isPending ? pt('Saving instructions…') : pt('Save instructions')}
         </Button>
       </div>
     </div>
@@ -282,7 +284,7 @@ function EnvironmentInstructionsSection({ scope, workspaceId, environmentId }: S
   const client = useQueryClient()
   const intents = useIntentKey()
   const [draft, setDraft] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
   const queryKey = [scope, 'environmentInstructions', environmentId] as const
   const query = useQuery({
     queryKey,
@@ -309,7 +311,7 @@ function EnvironmentInstructionsSection({ scope, workspaceId, environmentId }: S
       intents.clear(intent)
       client.setQueryData(queryKey, updated)
       setDraft(null)
-      setNotice('已保存环境指令')
+      setSaved(true)
     },
   })
   const saveAllowed = canSaveInstructions({
@@ -321,6 +323,7 @@ function EnvironmentInstructionsSection({ scope, workspaceId, environmentId }: S
     isPending: save.isPending,
   })
   const badge = instructionsBadge(dirty, data)
+  const refetch = () => void query.refetch()
   return (
     <section
       data-slot="environment-instructions"
@@ -328,37 +331,39 @@ function EnvironmentInstructionsSection({ scope, workspaceId, environmentId }: S
     >
       <SectionHeader
         icon={<FileText aria-hidden="true" />}
-        title="环境指令"
+        title={pt('Environment instructions')}
         right={
           <>
             {data && <StatusPill tone={badge.tone} label={badge.label} />}
-            <Icon label="刷新环境指令" action={() => void query.refetch()} disabled={query.isFetching}>
+            <Icon label={pt('Refresh instructions')} action={refetch} disabled={query.isFetching}>
               <RefreshCw aria-hidden="true" />
             </Icon>
           </>
         }
       />
-      <Notice error={query.error} retry={() => void query.refetch()} />
+      <Notice error={query.error} retry={refetch} />
       {query.isPending && (
         <p role="status" className="text-xs text-muted-foreground">
-          正在读取环境指令…
+          {pt('Loading instructions…')}
         </p>
       )}
       {data && (
         <>
-          <p className="text-xs text-muted-foreground">每次在该环境启动线程时自动注入的共享上下文与约束。</p>
+          <p className="text-xs text-muted-foreground">
+            {pt('Shared context injected when threads start here.')}
+          </p>
           <Textarea
-            aria-label="环境指令"
+            aria-label={pt('Environment instructions')}
             aria-invalid={charCount > maxChars ? 'true' : 'false'}
             rows={5}
             value={value}
             readOnly={!canEdit || save.isPending}
             placeholder={
-              canEdit ? '输入此环境的共享指令（如构建命令、代码规范、运行约束）…' : '当前环境指令为只读'
+              canEdit ? pt('Enter shared environment instructions…') : pt('Instructions are read-only')
             }
             onChange={(event) => {
               const next = event.currentTarget.value
-              setNotice(null)
+              setSaved(false)
               intents.clear(intent)
               if (save.isError) save.reset()
               setDraft(next === serverValue ? null : next)
@@ -372,18 +377,18 @@ function EnvironmentInstructionsSection({ scope, workspaceId, environmentId }: S
             isPending={save.isPending}
             onReset={() => {
               setDraft(null)
-              setNotice(null)
+              setSaved(false)
               intents.clear(intent)
               save.reset()
             }}
             onSave={() => {
-              setNotice(null)
+              setSaved(false)
               save.mutate()
             }}
           />
-          {notice && (
+          {saved && (
             <p role="status" className="text-xs text-status-success">
-              {notice}
+              {pt('Instructions saved')}
             </p>
           )}
           <Notice error={save.error} retry={saveAllowed ? () => save.mutate() : undefined} />
@@ -393,20 +398,13 @@ function EnvironmentInstructionsSection({ scope, workspaceId, environmentId }: S
   )
 }
 
-export function EnvironmentDetailDrawer({
-  environment,
-  scope,
-  workspaceId,
-  close,
-}: {
-  environment: Environment
-  scope: string
-  workspaceId: string
-  close: () => void
-}) {
+type DrawerProps = { environment: Environment; scope: string; workspaceId: string; close: () => void }
+
+export function EnvironmentDetailDrawer({ environment, scope, workspaceId, close }: DrawerProps) {
+  useTranslation('planning')
   const { id, name, repositoryKeys } = environment
   return (
-    <Modal side="right" title={name} close={close}>
+    <Modal side="right" title={name} closeLabel={i18n.t('Close', { ns: 'shell' })} close={close}>
       <div data-slot="environment-detail" className="flex flex-col gap-5">
         <EnvironmentSnapshotSection
           key={'snap:' + id}
@@ -426,11 +424,11 @@ export function EnvironmentDetailDrawer({
         >
           <SectionHeader
             icon={<GitBranch aria-hidden="true" />}
-            title="关联仓库"
+            title={pt('Linked repositories')}
             right={<StatusPill tone="muted" label={String(repositoryKeys.length)} />}
           />
           {repositoryKeys.length === 0 ? (
-            <p className="text-xs text-muted-foreground">此环境尚未绑定代码仓库</p>
+            <p className="text-xs text-muted-foreground">{pt('No linked repos')}</p>
           ) : (
             <ul className="flex flex-col divide-y rounded-lg border bg-background">
               {repositoryKeys.map((repoKey) => (

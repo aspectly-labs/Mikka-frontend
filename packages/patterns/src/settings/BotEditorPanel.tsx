@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -7,29 +8,14 @@ import {
   type BotEffort,
   type BotUpdate,
   type Environment,
+  type FactoryWorker,
 } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { Archive } from 'lucide-react'
 import { Notice } from '../controls'
-import { Field, PickerField, renderConfirmModal, useAction } from './shared'
-
-const AGENT_CHOICES = [
-  { id: 'none', label: '跟随工作区默认' },
-  { id: 'claude_code', label: 'Claude Code' },
-  { id: 'codex', label: 'Codex' },
-]
-const EFFORT_CHOICES = [
-  { id: 'none', label: '模型默认' },
-  { id: 'low', label: '低' },
-  { id: 'medium', label: '中' },
-  { id: 'high', label: '高' },
-  { id: 'xhigh', label: '极高' },
-  { id: 'max', label: '最高' },
-]
-const VISIBILITY_CHOICES = [
-  { id: 'private', label: '仅自己可见' },
-  { id: 'shared', label: '团队共享' },
-]
+import { useDispatchDefaults } from './DispatchProfile'
+import { executionAgents } from '../ProviderMark'
+import { Field, PickerField, renderConfirmModal, useAction, type SettingsT } from './shared'
 
 type BotFormDraft = {
   name: string
@@ -37,7 +23,6 @@ type BotFormDraft = {
   publicRole: string
   environmentId: string
   defaultAgent: string
-  defaultProfileId: string
   effort: string
   visibility: 'private' | 'shared'
 }
@@ -54,7 +39,6 @@ function buildBotUpdatePatch(
     alias: draft.alias.trim() || null,
     publicRole: draft.publicRole.trim(),
     defaultAgent: draft.defaultAgent === 'none' ? null : (draft.defaultAgent as 'claude_code' | 'codex'),
-    defaultProfileId: draft.defaultProfileId === 'none' ? null : draft.defaultProfileId,
     effort: draft.effort === 'none' ? null : (draft.effort as BotEffort),
     visibility: workspaceKind === 'personal' ? 'private' : draft.visibility,
   }
@@ -63,11 +47,11 @@ function buildBotUpdatePatch(
   return patch
 }
 
-function renderBotIdentityFields(draft: BotFormDraft, onChange: DraftUpdater) {
+function renderBotIdentityFields(t: SettingsT, draft: BotFormDraft, onChange: DraftUpdater) {
   return (
     <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Bot 名称">
+        <Field label={t('Bot name')}>
           <Input
             name="botName"
             required
@@ -76,7 +60,7 @@ function renderBotIdentityFields(draft: BotFormDraft, onChange: DraftUpdater) {
             onChange={(e) => onChange('name', e.currentTarget.value)}
           />
         </Field>
-        <Field label="调用别名">
+        <Field label={t('Alias')}>
           <Input
             name="botAlias"
             pattern="[a-z0-9][a-z0-9_-]{0,31}"
@@ -87,11 +71,11 @@ function renderBotIdentityFields(draft: BotFormDraft, onChange: DraftUpdater) {
           />
         </Field>
       </div>
-      <Field label="职责说明">
+      <Field label={t('Role description')}>
         <Input
           name="publicRole"
           maxLength={200}
-          placeholder="负责发布前检查与 PR 跟进"
+          placeholder={t('Release checks and PR follow-ups')}
           value={draft.publicRole}
           onChange={(e) => onChange('publicRole', e.currentTarget.value)}
         />
@@ -101,71 +85,75 @@ function renderBotIdentityFields(draft: BotFormDraft, onChange: DraftUpdater) {
 }
 
 function renderBotConfigFields(
+  t: SettingsT,
   draft: BotFormDraft,
   detail: BotDetail,
   workspaceKind: 'personal' | 'team',
   environments: Environment[],
-  profiles: { id: string; name: string; enabled?: boolean }[],
+  defaults: ReactNode,
   onChange: DraftUpdater,
 ) {
+  const agentChoices = [{ id: 'none', label: t('Workspace default') }, ...executionAgents]
+  const effortChoices = [
+    { id: 'none', label: t('Model default') },
+    { id: 'low', label: t('Low') },
+    { id: 'medium', label: t('Medium') },
+    { id: 'high', label: t('High') },
+    { id: 'xhigh', label: t('Extra high') },
+    { id: 'max', label: t('Max') },
+  ]
+  const visibilityChoices = [
+    { id: 'private', label: t('Private') },
+    { id: 'shared', label: t('Shared with team') },
+  ]
   const envItems = [
-    { id: 'none', label: '未绑定环境' },
+    { id: 'none', label: t('No environment') },
     ...environments.map((e) => ({ id: e.id, label: e.name })),
   ]
   const boundEnv = detail.environmentId ? environments.find((e) => e.id === detail.environmentId) : null
-  const enabledProfiles = profiles.filter((p) => p.enabled !== false || p.id === detail.defaultProfileId)
-  const profileItems = [
-    { id: 'none', label: '默认配置' },
-    ...enabledProfiles.map((p) => ({ id: p.id, label: p.name })),
-  ]
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {detail.environmentId ? (
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium">绑定环境</span>
+          <span className="text-xs font-medium">{t('Environment')}</span>
           <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
-            {(boundEnv?.name ?? detail.environmentId.slice(0, 8)) + ' · 已锁定'}
+            {t('{{name}} · Locked', { name: boundEnv?.name ?? detail.environmentId.slice(0, 8) })}
           </span>
         </div>
       ) : (
         <PickerField
-          label="绑定环境"
+          label={t('Environment')}
           value={draft.environmentId}
           items={envItems}
           change={(v) => onChange('environmentId', v)}
         />
       )}
       <PickerField
-        label="默认 Agent"
+        label={t('Default agent')}
         value={draft.defaultAgent}
-        items={AGENT_CHOICES}
+        items={agentChoices}
         change={(v) => onChange('defaultAgent', v)}
       />
       <PickerField
-        label="默认配置档"
-        value={draft.defaultProfileId}
-        items={profileItems}
-        change={(v) => onChange('defaultProfileId', v)}
-      />
-      <PickerField
-        label="推理强度"
+        label={t('Reasoning effort', { ns: 'threads' })}
         value={draft.effort}
-        items={EFFORT_CHOICES}
+        items={effortChoices}
         change={(v) => onChange('effort', v)}
       />
       {workspaceKind === 'team' ? (
         <PickerField
-          label="可见范围"
+          label={t('Visibility')}
           value={draft.visibility}
-          items={VISIBILITY_CHOICES}
+          items={visibilityChoices}
           change={(v) => onChange('visibility', v as 'private' | 'shared')}
         />
       ) : (
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium">可见范围</span>
-          <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">仅自己可见</span>
+          <span className="text-xs font-medium">{t('Visibility')}</span>
+          <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">{t('Private')}</span>
         </div>
       )}
+      {defaults}
     </div>
   )
 }
@@ -177,7 +165,7 @@ export type BotEditorProps = {
   bot: Bot
   detail: BotDetail
   environments: Environment[]
-  profiles: { id: string; name: string; enabled?: boolean }[]
+  workers?: FactoryWorker[]
   onSaved: () => void
 }
 
@@ -188,9 +176,10 @@ export function BotEditor({
   bot,
   detail,
   environments,
-  profiles,
+  workers,
   onSaved,
 }: BotEditorProps) {
+  const { t } = useTranslation('settings')
   const client = useQueryClient()
   const [draft, setDraft] = useState<BotFormDraft>({
     name: detail.name,
@@ -198,13 +187,13 @@ export function BotEditor({
     publicRole: detail.publicRole ?? '',
     environmentId: detail.environmentId ?? 'none',
     defaultAgent: detail.defaultAgent ?? 'none',
-    defaultProfileId: detail.defaultProfileId ?? 'none',
     effort: detail.effort ?? 'none',
     visibility: detail.visibility ?? 'private',
   })
   const [intentId, setIntentId] = useState(() => crypto.randomUUID())
   const [confirmDelete, setConfirmDelete] = useState(false)
   const rotate = () => setIntentId(crypto.randomUUID())
+  const defaults = useDispatchDefaults(detail, workers ?? [], rotate)
   const update: DraftUpdater = (key, value) => {
     setDraft((prev) => ({ ...prev, [key]: value }))
     rotate()
@@ -216,7 +205,6 @@ export function BotEditor({
       client.setQueryData([scope, 'botDetail', bot.id], updated)
       await client.invalidateQueries({ queryKey: [scope, 'bots'] })
       rotate()
-      onSaved()
     },
   })
   const archive = useAction(
@@ -226,33 +214,45 @@ export function BotEditor({
       [scope, 'bots'],
       [scope, 'archivedBots'],
     ],
-    onSaved,
   )
   const remove = useAction(
     () => 'bot:delete:' + bot.id,
     (_, key) => api.deleteBot(workspaceId, bot.id, key),
     [[scope, 'bots']],
-    () => {
-      setConfirmDelete(false)
-      onSaved()
-    },
   )
+  const pending = save.isPending || archive.isPending || remove.isPending
+  const blocked = pending || defaults.invalid
 
   return (
     <form
       className="flex flex-col gap-4 rounded-xl border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!draft.name.trim() || save.isPending) return
-        save.mutate(buildBotUpdatePatch(draft, detail, workspaceKind))
+        if (!draft.name.trim() || blocked) return
+        save.mutate(
+          { ...buildBotUpdatePatch(draft, detail, workspaceKind), ...defaults.patch },
+          {
+            onSuccess: onSaved,
+          },
+        )
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
-        <h3 className="font-semibold">配置 Bot · {detail.name}</h3>
-        <Button onClick={onSaved}>收起</Button>
+        <h3 className="font-semibold">{t('Configure Bot · {{name}}', { name: detail.name })}</h3>
+        <Button onClick={onSaved}>{t('Collapse')}</Button>
       </div>
-      {renderBotIdentityFields(draft, update)}
-      {renderBotConfigFields(draft, detail, workspaceKind, environments, profiles, update)}
+      <div inert={pending} className="flex flex-col gap-4">
+        {renderBotIdentityFields(t, draft, update)}
+        {renderBotConfigFields(
+          t,
+          draft,
+          detail,
+          workspaceKind,
+          environments,
+          workers && defaults.fields,
+          update,
+        )}
+      </div>
       <Notice error={save.error ?? archive.error ?? remove.error} />
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -260,31 +260,31 @@ export function BotEditor({
             <>
               <Button
                 variant="outline"
-                disabled={archive.isPending}
-                onClick={() => archive.mutate(undefined)}
+                disabled={pending}
+                onClick={() => archive.mutate(undefined, { onSuccess: onSaved })}
               >
                 <Archive />
-                归档 Bot
+                {t('Archive Bot')}
               </Button>
-              <Button disabled={remove.isPending} onClick={() => setConfirmDelete(true)}>
-                删除 Bot
+              <Button disabled={pending} onClick={() => setConfirmDelete(true)}>
+                {t('Delete Bot')}
               </Button>
             </>
           )}
         </div>
-        <Button type="submit" variant="primary" disabled={save.isPending}>
-          保存配置
+        <Button type="submit" variant="primary" disabled={blocked}>
+          {t('Save changes')}
         </Button>
       </div>
       {confirmDelete &&
         renderConfirmModal(
-          '删除 ' + detail.name,
-          '删除后将清除此 Bot 的聊天记录，已派发的线程与任务会继续保留',
-          '确认删除',
+          t('Delete {{name}}', { name: detail.name }),
+          t('Deleting clears Bot chats. Threads and tasks stay.'),
+          t('Confirm delete'),
           remove.error,
           remove.isPending,
           () => setConfirmDelete(false),
-          () => remove.mutate(undefined),
+          () => remove.mutate(undefined, { onSuccess: onSaved }),
         )}
     </form>
   )

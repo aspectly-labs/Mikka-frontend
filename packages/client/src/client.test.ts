@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { api, ApiError, describeError, isUpgradeRequired, watchWorkspace, type Chat } from './index'
 import { reconcile } from './core-api'
 import { appendText, pendingTurn, send } from './stream'
-import { modelMenu, switcher } from './contracts'
+import { chatPoll, modelMenu, switcher } from './contracts'
 
 beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -20,6 +20,7 @@ it('localizes API errors at display time and preserves server messages', async (
 
 const previous = {
   botId: 'a',
+  expectedQuestionId: null,
   working: true,
   enabled: true,
   error: null,
@@ -129,6 +130,33 @@ describe('Stripe client contract', () => {
     vi.unstubAllGlobals()
   })
 
+  it('requires explicit Bot question state and clears the binding on an unchanged history refresh', () => {
+    const botId = crypto.randomUUID(),
+      version = 'a'.repeat(32)
+    const active = {
+      ...previous,
+      botId,
+      version,
+      working: false,
+      expectedQuestionId: crypto.randomUUID(),
+      continuation: { after: 1, cursor: 2, prefix: 'b'.repeat(32) },
+    }
+    const update = {
+      botId,
+      version,
+      enabled: true,
+      working: false,
+      error: null,
+      unchanged: true,
+      metadata: { artifacts: {}, sources: {} },
+    }
+    expect(chatPoll.safeParse({ ...active, expectedQuestionId: undefined }).success).toBe(false)
+    expect(chatPoll.safeParse({ ...update, expectedQuestionId: 'unknown' }).success).toBe(false)
+    const current = reconcile(active, chatPoll.parse({ ...update, expectedQuestionId: null }))
+    expect(current.expectedQuestionId).toBeNull()
+    expect(current.items).toEqual(active.items)
+  })
+
   it('polls only the loaded bot version and refreshes live state and artifact access without replacing pages', async () => {
     const botId = crypto.randomUUID(),
       artifactId = crypto.randomUUID(),
@@ -144,7 +172,14 @@ describe('Stripe client contract', () => {
       sources: { [sourceId]: { kind: 'issue', title: 'Task' } },
       artifacts: { [artifactId]: { id: artifactId, title: 'note', kind: 'text', latestVersion: 1 } },
     }
-    const state = { botId, version, enabled: false, working: false, error: 'interrupted' }
+    const state = {
+      botId,
+      version,
+      enabled: false,
+      working: false,
+      expectedQuestionId: null,
+      error: 'interrupted',
+    }
     const unchanged = { ...state, unchanged: true as const, metadata: { artifacts: {}, sources: {} } }
     const request = vi
       .fn()
@@ -168,7 +203,15 @@ describe('Stripe client contract', () => {
     vi.stubGlobal('fetch', async () =>
       Response.json({ code: 'submissionConflict' }, { status: 400, headers: { 'X-Request-Id': 'eve-1' } }),
     )
-    const input = { id: crypto.randomUUID(), botId: 'a', owner: 'b', workspace: 'c', text: 'test' }
+    const input = {
+      id: crypto.randomUUID(),
+      botId: 'a',
+      expectedModelId: crypto.randomUUID(),
+      expectedQuestionId: null,
+      owner: 'b',
+      workspace: 'c',
+      text: 'test',
+    }
     await expect(send(input, new AbortController().signal)).rejects.toMatchObject({
       status: 409,
       code: 'submissionConflict',
@@ -213,6 +256,7 @@ describe('Stripe client contract', () => {
     const intentKey = crypto.randomUUID()
     const payload = {
       requestId: intentKey,
+      botId: crypto.randomUUID(),
       expectedOwnerId: 'owner-1',
       expectedWorkspaceId: crypto.randomUUID(),
       message: 'fix bug',
@@ -268,6 +312,39 @@ describe('Stripe client contract', () => {
     }
     expect(caught).toBeInstanceOf(ApiError)
     expect(caught).toMatchObject({ status: 403, code: 'workspaceAccessDenied', requestId: 'req_rpc_456' })
+  })
+
+  it('localizes the billing source while keeping the HTTP contract and request ID', async () => {
+    const error = { code: 'UPSTREAM_UNAVAILABLE', sourceCode: 'usage_cost_unavailable', requestId: 'rid' }
+    vi.stubGlobal('fetch', async () => Response.json({ error }, { status: 503 }))
+    const caught = await api.setZone('UTC', 'idem-zone-1').catch((error: unknown) => error)
+    expect(caught).toMatchObject({ ...error, status: 503 })
+    expect(describeError(caught)).toBe('暂时无法确认价格，请稍后重试。')
+    await i18n.changeLanguage('en')
+    expect(describeError(caught)).toBe('Pricing is unavailable. Try again later.')
+    expect(describeError(new ApiError(409, 'platform_paused'))).toContain('temporarily unavailable')
+    expect(describeError(new ApiError(409, 'points_exhausted'))).toContain('credits')
+  })
+
+  it('only accepts known billing reasons on model selection failures', async () => {
+    const attempt = async (reason: string, error = 'threadModelUnavailable') => {
+      const result = { error, params: { reason } }
+      vi.stubGlobal('fetch', async () => Response.json({ version: 1, ok: true, result }))
+      return api
+        .setConversationOrganization(crypto.randomUUID(), 'pinned', true, 'idem-pin-1')
+        .catch((error: unknown) => error)
+    }
+    const budget = await attempt('usage_budget_exhausted')
+    expect(budget).toMatchObject({ code: 'threadModelUnavailable', sourceCode: 'usage_budget_exhausted' })
+    expect(describeError(budget)).toContain('预算')
+    for (const failure of [
+      await attempt('private: points_exhausted'),
+      await attempt('constructor'),
+      await attempt('points_exhausted', 'workspaceAccessDenied'),
+    ]) {
+      expect(failure).toMatchObject({ sourceCode: '' })
+      expect(describeError(failure)).not.toMatch(/private|constructor|充值|点数|额度/)
+    }
   })
 
   it('detects HTTP 426 and upgrade-required error codes and fails closed', async () => {
@@ -489,5 +566,151 @@ describe('Stripe client contract', () => {
     expect(describeError(new ApiError(400, 'workspaceLastAdmin'))).toContain('管理员')
     expect(describeError(new ApiError(400, 'botAliasTaken'))).toContain('别名')
     expect(describeError(new ApiError(400, 'botShareUnavailable'))).toContain('个人工作区')
+    expect(describeError(new ApiError(400, 'issueNotFound'))).toBe('未找到该任务')
+    expect(describeError(new ApiError(400, 'threadReplaced'))).toBe('线程有新进展，请查看后再继续')
+    await i18n.changeLanguage('en')
+    expect(describeError(new ApiError(400, 'workspaceLastAdmin'))).toBe(
+      'A workspace must keep at least one administrator.',
+    )
+    expect(describeError(new ApiError(400, 'runNotFound'))).toBe('Thread unavailable')
+    expect(describeError(new ApiError(400, 'threadReplaced'))).toBe(
+      'The thread has newer activity. Review it before continuing.',
+    )
+    expect(describeError(new ApiError(400, 'threadReplaced'))).not.toMatch(/\bruns?\b/i)
+    expect(describeError(new ApiError(400, 'issueNotFound'))).toBe('Task not found.')
+    expect(describeError(new ApiError(400, 'SESSION_NOT_FRESH'))).toBe(
+      'Re-authenticate before saving changes.',
+    )
+  })
+
+  it('overwrites factoryFlow on unchanged bot chat polls so turn transitions never go stale', async () => {
+    const botId = crypto.randomUUID()
+    const version = 'd'.repeat(32)
+    const continuation = { after: 1, cursor: 2, prefix: 'e'.repeat(32) }
+    const workingFlow = {
+      stage: 'triage' as const,
+      stages: ['triage' as const],
+      workStatus: 'working' as const,
+    }
+    const answeredFlow = {
+      stage: 'completed' as const,
+      stages: ['triage' as const, 'completed' as const],
+      workStatus: 'done' as const,
+      completion: 'answered' as const,
+    }
+    const failedFlow = {
+      stage: 'triage' as const,
+      stages: ['triage' as const],
+      workStatus: 'blocked' as const,
+      needsYou: { kind: 'failed' as const, since: '2026-12-28T00:00:00Z' },
+    }
+    const initial = { ...previous, botId, version, continuation, working: true, factoryFlow: workingFlow }
+    const unchangedBase = {
+      botId,
+      version,
+      enabled: true,
+      working: false,
+      expectedQuestionId: null,
+      error: null,
+      unchanged: true as const,
+      metadata: { artifacts: {}, sources: {} },
+    }
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: initial } }))
+      .mockResolvedValueOnce(
+        Response.json({
+          version: 1,
+          ok: true,
+          result: { chat: { ...unchangedBase, factoryFlow: answeredFlow } },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          version: 1,
+          ok: true,
+          result: { chat: { ...unchangedBase, factoryFlow: failedFlow } },
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: unchangedBase } }))
+    vi.stubGlobal('fetch', request)
+
+    const loaded = await api.history(botId)
+    expect(loaded.factoryFlow).toEqual(workingFlow)
+    const answered = await api.history(botId, undefined, loaded)
+    expect(answered.factoryFlow).toEqual(answeredFlow)
+    expect(answered.items).toBe(loaded.items)
+    const failed = await api.history(botId, undefined, answered)
+    expect(failed.factoryFlow).toEqual(failedFlow)
+    const cleared = await api.history(botId, undefined, failed)
+    expect(cleared.factoryFlow).toBeUndefined()
+  })
+
+  it('requires valid identifiers on replies with dispatched work and documents', async () => {
+    const botId = crypto.randomUUID()
+    const artifactId = crypto.randomUUID()
+    const issueId = crypto.randomUUID()
+    const runId = crypto.randomUUID()
+    const validChat = {
+      ...previous,
+      botId,
+      items: [
+        {
+          position: 1,
+          from: 'coordinator' as const,
+          text: `Dispatched [[run:${runId}]]`,
+          tools: ['dispatch_run'],
+          threads: [runId],
+          artifacts: [artifactId],
+          line: { kind: 'runReport', issueId },
+          createdAt: '2026-12-28T00:00:00Z',
+        },
+      ],
+      sources: { [runId]: { kind: 'run' as const, name: 'Refactor checkout', issue: { id: issueId } } },
+      factoryFlow: {
+        stage: 'implement' as const,
+        stages: ['triage' as const, 'implement' as const],
+        workStatus: 'working' as const,
+      },
+    }
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ version: 1, ok: true, result: { chat: validChat } }))
+      .mockResolvedValueOnce(
+        Response.json({
+          version: 1,
+          ok: true,
+          result: {
+            chat: { ...validChat, items: [{ ...validChat.items[0], threads: ['not-a-uuid'] }] },
+          },
+        }),
+      )
+    vi.stubGlobal('fetch', request)
+
+    const loaded = await api.history(botId)
+    expect(loaded.factoryFlow).toEqual(validChat.factoryFlow)
+    expect(loaded.items[0].threads).toEqual([runId])
+    expect(loaded.items[0].artifacts).toEqual([artifactId])
+    expect(loaded.sources).toEqual(validChat.sources)
+    await expect(api.history(botId)).rejects.toThrow()
+  })
+
+  it('narrows billing topup checkout locale to en or zh-CN', async () => {
+    const ws = crypto.randomUUID()
+    const request = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ url: 'https://checkout.stripe.com/c/pay/test' }),
+    )
+    vi.stubGlobal('fetch', request)
+    await i18n.changeLanguage('en')
+    await api.billingSession(ws, { action: 'topup', amount: 25 }, 'topup-en')
+    await i18n.changeLanguage('zh-CN')
+    await api.billingSession(ws, { action: 'topup', amount: 25 }, 'topup-zh')
+    await i18n.changeLanguage('fr')
+    await api.billingSession(ws, { action: 'topup', amount: 25 }, 'topup-fr')
+    expect(request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).locale)).toEqual([
+      'en',
+      'zh-CN',
+      'en',
+    ])
   })
 })

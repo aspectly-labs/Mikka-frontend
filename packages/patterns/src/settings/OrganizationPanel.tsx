@@ -1,22 +1,27 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { api, ApiError } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Notice } from '../controls'
 import { renderPendingInvitations, useMemberInvitation } from './MemberInvitations'
-import { Block, CardList, Row, useAction } from './shared'
+import { Block, CardList, Row, useAction, type SettingsT } from './shared'
 
-const roles = { owner: '所有者', admin: '管理员', member: '成员' }
-const results = { success: '成功', failure: '失败', denied: '已拒绝' }
+const roleLabel = (role: 'owner' | 'admin' | 'member', t: SettingsT) =>
+  role === 'owner' ? t('Owner') : role === 'admin' ? t('Admin') : t('Member')
+
+const resultLabel = (result: 'success' | 'failure' | 'denied', t: SettingsT) =>
+  result === 'success' ? t('Success') : result === 'failure' ? t('Failed', { ns: 'shell' }) : t('Denied')
 
 export function OrganizationPanel({ scope }: { scope: string }) {
+  const { t } = useTranslation('settings')
   const [open, setOpen] = useState(false)
   return (
     <Block
-      title="我的组织"
+      title={t('My organizations')}
       action={
         <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? '收起组织' : '查看组织'}
+          {open ? t('Hide organizations') : t('View organizations')}
         </Button>
       }
     >
@@ -26,6 +31,7 @@ export function OrganizationPanel({ scope }: { scope: string }) {
 }
 
 function Directory({ scope }: { scope: string }) {
+  const { t } = useTranslation('settings')
   const [selected, select] = useState<string | ApiError>('')
   const directory = useQuery({
     queryKey: [scope, 'organizations'],
@@ -34,22 +40,25 @@ function Directory({ scope }: { scope: string }) {
     gcTime: 0,
   })
   if (directory.error) return <Notice error={directory.error} retry={directory.refetch} />
-  if (!directory.data) return <p role="status">正在加载组织…</p>
+  if (!directory.data) return <p role="status">{t('Loading organizations…')}</p>
   const back = () => {
     select('')
     void directory.refetch()
   }
   if (selected instanceof ApiError) return <Notice error={selected} retry={back} />
   const { organizations } = directory.data
-  if (!organizations.length) return <p role="status">当前账号尚未加入组织</p>
+  if (!organizations.length) return <p role="status">{t('Not in any organization')}</p>
   const active = organizations.find((org) => org.id === selected)
   if (!active)
     return (
       <CardList>
         {organizations.map((org) => (
-          <Row key={org.id} title={org.name} meta={roles[org.role]}>
-            <Button aria-label={'查看组织 ' + org.name} onClick={() => select(org.id)}>
-              查看
+          <Row key={org.id} title={org.name} meta={roleLabel(org.role, t)}>
+            <Button
+              aria-label={t('View organization {{name}}', { name: org.name })}
+              onClick={() => select(org.id)}
+            >
+              {t('View')}
             </Button>
           </Row>
         ))}
@@ -57,8 +66,11 @@ function Directory({ scope }: { scope: string }) {
     )
   return (
     <section aria-label={active.name} className="flex flex-col gap-4">
-      <Row title={active.name} meta={roles[active.role] + ' · 组织成员身份不授予工作区访问权'}>
-        <Button onClick={back}>返回组织列表</Button>
+      <Row
+        title={active.name}
+        meta={roleLabel(active.role, t) + ' · ' + t('Org membership does not grant workspace access')}
+      >
+        <Button onClick={back}>{t('Back to organizations')}</Button>
       </Row>
       <OrganizationDetails
         key={active.id + active.role}
@@ -68,6 +80,67 @@ function Directory({ scope }: { scope: string }) {
         deny={select}
       />
     </section>
+  )
+}
+
+type AuditEvent = Awaited<ReturnType<typeof api.organizationAudit>>['events'][number]
+
+function renderOrganizationAudit(
+  t: SettingsT,
+  language: string,
+  showAudit: boolean,
+  setShowAudit: (open: boolean) => void,
+  events: AuditEvent[] | undefined,
+  audit: {
+    error: unknown
+    isPending: boolean
+    isFetching: boolean
+    hasNextPage: boolean
+    refetch: () => unknown
+    fetchNextPage: () => unknown
+  },
+) {
+  return (
+    <Block
+      title={t('Audit log')}
+      action={
+        <Button aria-expanded={showAudit} onClick={() => setShowAudit(!showAudit)}>
+          {showAudit ? t('Hide audit log') : t('View audit log')}
+        </Button>
+      }
+    >
+      {showAudit && (
+        <>
+          <Notice error={audit.error} retry={audit.refetch} />
+          {audit.isPending && <p role="status">{t('Loading audit log…')}</p>}
+          {events &&
+            (events.length ? (
+              <CardList>
+                {events.map((event) => (
+                  <Row
+                    key={event.id}
+                    title={event.action}
+                    meta={
+                      resultLabel(event.result, t) +
+                      ' · ' +
+                      event.actorId +
+                      ' · ' +
+                      new Date(event.createdAt).toLocaleString(language)
+                    }
+                  />
+                ))}
+              </CardList>
+            ) : (
+              <p role="status">{t('No audit events')}</p>
+            ))}
+          {audit.hasNextPage && (
+            <Button disabled={audit.isFetching} onClick={() => void audit.fetchNextPage()}>
+              {t('Load more audit events')}
+            </Button>
+          )}
+        </>
+      )}
+    </Block>
   )
 }
 
@@ -82,6 +155,7 @@ function OrganizationDetails({
   admin: boolean
   deny: (error: ApiError) => void
 }) {
+  const { t, i18n } = useTranslation('settings')
   const key = [scope, 'organization', id, admin ? 'admin' : 'member']
   const details = useQuery({
     queryKey: key,
@@ -124,70 +198,29 @@ function OrganizationDetails({
   }, [error, deny])
   if (error) return null
   if (details.error) return <Notice error={details.error} retry={details.refetch} />
-  if (!details.data) return <p role="status">正在加载组织信息…</p>
+  if (!details.data) return <p role="status">{t('Loading organization…')}</p>
   const { members } = details.data
   const events = audit.data?.pages.flatMap((page) => page.events)
   return (
     <>
       {members && (
-        <Block title={'组织成员 · ' + members.length}>
+        <Block title={t('Organization members · {{count, number}}', { count: members.length })}>
           <CardList>
             {members.map((m) => (
-              <Row key={m.userId} title={m.name || m.email} meta={m.email + ' · ' + roles[m.role]} />
+              <Row key={m.userId} title={m.name || m.email} meta={m.email + ' · ' + roleLabel(m.role, t)} />
             ))}
           </CardList>
         </Block>
       )}
       {!admin && (
         <p className="text-xs text-muted-foreground">
-          仅显示你发出的邀请。成员名单与审计记录仅限组织所有者和管理员查看。
+          {t('Showing your invitations. Members and audit logs require admin access.')}
         </p>
       )}
       <Notice error={invite.error ?? revoke.error} />
       {invite.form}
-      {renderPendingInvitations(pending, true, revoke)}
-      {admin && (
-        <Block
-          title="组织审计"
-          action={
-            <Button aria-expanded={showAudit} onClick={() => setShowAudit(!showAudit)}>
-              {showAudit ? '收起审计记录' : '查看审计记录'}
-            </Button>
-          }
-        >
-          {showAudit && (
-            <>
-              <Notice error={audit.error} retry={audit.refetch} />
-              {audit.isPending && <p role="status">正在加载审计记录…</p>}
-              {events &&
-                (events.length ? (
-                  <CardList>
-                    {events.map((event) => (
-                      <Row
-                        key={event.id}
-                        title={event.action}
-                        meta={
-                          results[event.result] +
-                          ' · ' +
-                          event.actorId +
-                          ' · ' +
-                          new Date(event.createdAt).toLocaleString()
-                        }
-                      />
-                    ))}
-                  </CardList>
-                ) : (
-                  <p role="status">暂无审计记录</p>
-                ))}
-              {audit.hasNextPage && (
-                <Button disabled={audit.isFetching} onClick={() => void audit.fetchNextPage()}>
-                  加载更多审计记录
-                </Button>
-              )}
-            </>
-          )}
-        </Block>
-      )}
+      {renderPendingInvitations(t, pending, true, revoke)}
+      {admin && renderOrganizationAudit(t, i18n.language, showAudit, setShowAudit, events, audit)}
     </>
   )
 }

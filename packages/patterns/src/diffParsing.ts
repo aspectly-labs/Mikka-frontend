@@ -1,10 +1,51 @@
-import { threadMessages, type ChangedFile, type Detail } from '@mikka/client'
-import type { DiffHunk, DiffLine, ParsedDiffFile } from './DiffViewer'
+import { i18n } from '@mikka/i18n'
+import type { ChangedFile } from '@mikka/client'
+export type DiffLineKind = 'context' | 'add' | 'remove' | 'meta'
+export type DiffLine = { kind: DiffLineKind; text: string; oldLine?: number; newLine?: number }
+export type DiffHunk = {
+  header: string
+  lines: DiffLine[]
+  unchangedBefore?: number
+  unchangedAfter?: number
+}
+export type ParsedDiffFile = {
+  path: string
+  previousPath?: string | null
+  status?: ChangedFile['status']
+  binary?: boolean
+  url?: string
+  additions: number
+  deletions: number
+  hunks: DiffHunk[]
+}
+export type SplitDiffRow = { left: DiffLine | null; right: DiffLine | null }
+
+export function toSplitDiffRows(lines: DiffLine[]): SplitDiffRow[] {
+  const rows: SplitDiffRow[] = []
+  let index = 0
+  while (index < lines.length) {
+    const line = lines[index]
+    if (line.kind === 'context') {
+      rows.push({ left: line, right: line })
+      index++
+      continue
+    }
+    if (line.kind === 'meta') {
+      rows.push({ left: line, right: null })
+      index++
+      continue
+    }
+    const removals: DiffLine[] = []
+    while (index < lines.length && lines[index].kind === 'remove') removals.push(lines[index++])
+    const additions: DiffLine[] = []
+    while (index < lines.length && lines[index].kind === 'add') additions.push(lines[index++])
+    const count = Math.max(removals.length, additions.length)
+    for (let i = 0; i < count; i++) rows.push({ left: removals[i] ?? null, right: additions[i] ?? null })
+  }
+  return rows
+}
 
 const hunkHeaderPattern = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
-const fencedDiffPattern = /^(`{3,})(?:diff|patch)[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*$/gm
-const standaloneDiffChunkTypes = new Set(['diff', 'file-diff', 'patch'])
-
 function stripDiffPrefix(rawPath: string) {
   const cleaned = rawPath.trim().split('\t')[0].trim()
   if (cleaned === '/dev/null') return ''
@@ -71,8 +112,11 @@ export function changedFilesToDiffFiles(files: readonly ChangedFile[]): ParsedDi
   return files.map(changedFileToDiffFile)
 }
 
-export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): ParsedDiffFile[] {
-  const normalized = raw.replace(/\r\n/g, '\n').trim()
+export function parseUnifiedDiff(
+  raw: string,
+  fallbackPath: string = i18n.t('Diff snippet', { ns: 'inspector' }),
+): ParsedDiffFile[] {
+  const normalized = raw.replace(/\r\n/g, '\n').replace(/\n+$/, '')
   if (!normalized) return []
   const rawLines = normalized.split('\n')
   const files: ParsedDiffFile[] = []
@@ -123,7 +167,7 @@ export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): Pa
       hasStructuredHeader = true
       continue
     }
-    if (line.startsWith('--- ')) {
+    if (!currentHunk && line.startsWith('--- ')) {
       hasStructuredHeader = true
       pendingOldPath = stripDiffPrefix(line.slice(4))
       if (!currentFile || currentFile.hunks.length > 0) {
@@ -135,7 +179,7 @@ export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): Pa
       }
       continue
     }
-    if (line.startsWith('+++ ')) {
+    if (!currentHunk && line.startsWith('+++ ')) {
       hasStructuredHeader = true
       const nextPath = stripDiffPrefix(line.slice(4)) || pendingOldPath || fallbackPath
       ensureFile(nextPath).path = nextPath
@@ -154,13 +198,13 @@ export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): Pa
       if (currentHunk) currentHunk.lines.push({ kind: 'meta', text: line })
       continue
     }
-    if (line.startsWith('+') && !line.startsWith('+++')) {
+    if (line.startsWith('+') && (currentHunk || !line.startsWith('+++'))) {
       const hunk = ensureHunk()
       ensureFile().additions++
       hunk.lines.push({ kind: 'add', text: line.slice(1), newLine: newLine++ })
       continue
     }
-    if (line.startsWith('-') && !line.startsWith('---')) {
+    if (line.startsWith('-') && (currentHunk || !line.startsWith('---'))) {
       const hunk = ensureHunk()
       ensureFile().deletions++
       hunk.lines.push({ kind: 'remove', text: line.slice(1), oldLine: oldLine++ })
@@ -177,49 +221,4 @@ export function parseUnifiedDiff(raw: string, fallbackPath = '变更片段'): Pa
   }
 
   return files.filter((file) => file.hunks.some((hunk) => hunk.lines.length > 0))
-}
-
-function isRawUnifiedDiff(text: string): boolean {
-  const trimmed = text.trim()
-  if (!trimmed) return false
-  if (!/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m.test(trimmed)) return false
-  return /^diff --git /m.test(trimmed) || (/^--- /m.test(trimmed) && /^\+\+\+ /m.test(trimmed))
-}
-
-export function splitTextAndDiffs(text: string): { prose: string; diffs: ParsedDiffFile[] } {
-  if (!text) return { prose: '', diffs: [] }
-  const diffs: ParsedDiffFile[] = []
-  let matchedFence = false
-  const stripped = text.replace(fencedDiffPattern, (full, _fence, body: string) => {
-    const parsed = parseUnifiedDiff(body)
-    if (!parsed.length) return full
-    matchedFence = true
-    diffs.push(...parsed)
-    return ''
-  })
-  if (matchedFence) return { prose: stripped.replace(/\n{3,}/g, '\n\n').trim(), diffs }
-  if (isRawUnifiedDiff(text)) {
-    const parsed = parseUnifiedDiff(text)
-    if (parsed.length) return { prose: '', diffs: parsed }
-  }
-  return { prose: text, diffs: [] }
-}
-
-export function extractStandaloneDiffChunks(view: Detail): ParsedDiffFile[] {
-  const files: ParsedDiffFile[] = []
-  for (const entry of view.chunks) {
-    if (!standaloneDiffChunkTypes.has(entry.chunk.type)) continue
-    const raw = entry.chunk.text ?? entry.chunk.delta
-    if (raw) files.push(...parseUnifiedDiff(raw))
-  }
-  return files
-}
-
-export function extractThreadDiffs(view: Detail): ParsedDiffFile[] {
-  const files: ParsedDiffFile[] = [...extractStandaloneDiffChunks(view)]
-  for (const row of threadMessages(view)) {
-    if (row.from === 'person') continue
-    files.push(...splitTextAndDiffs(row.text).diffs)
-  }
-  return files
 }

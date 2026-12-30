@@ -1,13 +1,14 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { useRouter } from '@tanstack/react-router'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { OpenView } from './viewNavigation'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   ApiError,
   describeError,
   isUpgradeRequired,
-  serverLink,
+  requireDesktopUpdate,
+  type Bot,
   type Cursor,
   type Environment,
   type ThreadRow,
@@ -99,19 +100,14 @@ export function AppearanceSwitch({
   )
 }
 
-export function Icon({
-  children,
-  label,
-  action,
-  pressed,
-  disabled,
-}: {
+type IconProps = {
   children: ReactNode
   label: string
   action: () => void
   pressed?: boolean
   disabled?: boolean
-}) {
+}
+export function Icon({ children, label, action, pressed, disabled }: IconProps) {
   return (
     <Button
       variant="icon"
@@ -126,6 +122,18 @@ export function Icon({
   )
 }
 
+export function reloadOrUpdate() {
+  const update = requireDesktopUpdate()
+  if (!update) return window.location.reload()
+  // boundary-fallback: desktop update IPC may resolve without opening the native gate or reject
+  void update.then(
+    () => {
+      if (!document.hidden) window.location.reload()
+    },
+    () => window.location.reload(),
+  )
+}
+
 export function Notice({ error, retry }: { error: unknown; retry?: () => void }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
@@ -137,7 +145,7 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
     <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
       <span>{describeError(error)}</span>
       {upgrade ? (
-        <Button variant="primary" onClick={() => window.location.reload()}>
+        <Button variant="primary" onClick={reloadOrUpdate}>
           <RefreshCw />
           {t('Refresh page')}
         </Button>
@@ -173,40 +181,7 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
   )
 }
 
-export type OpenView = (target: string | { threadId: string } | { runId: string }) => Promise<void>
-
-export function useViewLink() {
-  const router = useRouter()
-  return (view: string) => serverLink(router.buildLocation({ to: '/', search: { view } }).publicHref)
-}
-
-export function linkId(value: unknown) {
-  if (typeof value === 'string' && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value))
-    return value.toLowerCase()
-}
-
-export function linkedResource(search: Record<string, unknown>) {
-  const bot = linkId(search.bot)
-  const directoryId = linkId(search.thread)
-  const artifact = linkId(search.artifact)
-  if (directoryId) return { view: 'threads', directoryId }
-  if (artifact) return { view: 'home', artifact }
-  if (bot) return { view: 'bot:' + bot }
-  if (linkId(search.issue)) return { view: 'tasks' }
-  if (search.section === 'automations' || linkId(search.automation)) return { view: 'automations' }
-  if (search.topup === 'success' || search.topup === 'cancelled') return { view: 'home' }
-}
-
-export function openView(selection: RefObject<number>, show: (view: string) => void): OpenView {
-  return async (target) => {
-    const request = ++selection.current
-    const view =
-      typeof target === 'string'
-        ? target
-        : 'thread:' + ('threadId' in target ? target.threadId : await api.resolveThreadId(target.runId))
-    if (request === selection.current) show(view)
-  }
-}
+export { linkId, linkedResource, openView, useViewLink, type OpenView } from './viewNavigation'
 
 const noThreads: ThreadRow[] = []
 const directoryRows = ({ pages }: { pages: { items: ThreadRow[] }[] }) => pages.flatMap((page) => page.items)
@@ -218,26 +193,24 @@ export function useDirectory(scope: string, filters?: Parameters<typeof api.dire
     select: directoryRows,
     initialPageParam: null as Cursor,
     queryFn: ({ signal, pageParam }) => api.directory(pageParam, signal, filters),
-    getNextPageParam: (page) => page.cursor ?? undefined,
+    getNextPageParam: ({ cursor }, _pages, _last, seen) =>
+      cursor && !seen.some((prior) => prior?.id === cursor.id && prior.kind === cursor.kind)
+        ? cursor
+        : undefined,
   })
   return { query, rows: query.isSuccess ? query.data : noThreads }
 }
 
-export function ThreadLink({
-  item,
-  open,
-  active,
-  title,
-  label,
-  children,
-}: {
+type ThreadLinkProps = {
   item: ThreadRow
   open: OpenView
   active?: string
   label?: string
   title?: string
   children: ReactNode
-}) {
+}
+
+export function ThreadLink({ item, open, active, title, label, children }: ThreadLinkProps) {
   return (
     <Button
       variant="row"
@@ -256,25 +229,27 @@ export function CreateResource({
   workspace,
   environments,
   close,
+  created,
   done,
 }: {
   kind: 'bot' | 'environment'
   workspace: string
   environments: Environment[]
   close: () => void
-  done: (bot?: string) => void
+  created: (bot?: Bot) => void
+  done: (bot?: Bot) => void
 }) {
   const { t } = useTranslation('shell')
   const isBot = kind === 'bot'
-  const title = isBot ? t('New Bot', { ns: 'personal' }) : t('New workspace environment')
+  const title = isBot ? t('New factory') : t('New workspace environment')
   const [environment, setEnvironment] = useState(environments[0]?.id)
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID())
   const create = useMutation({
-    mutationFn: async (name: string) =>
+    mutationFn: async (name: string): Promise<Bot | undefined> =>
       isBot
         ? api.createBot(workspace, name, environment, intentKey)
-        : api.createEnvironment(workspace, name, intentKey),
-    onSuccess: (value) => done(isBot ? value.id : undefined),
+        : api.createEnvironment(workspace, name, intentKey).then(() => undefined),
+    onSuccess: created,
   })
   return (
     <Modal closeLabel={t('Close')} title={title} close={close}>
@@ -283,7 +258,7 @@ export function CreateResource({
         onSubmit={(event) => {
           event.preventDefault()
           const name = String(new FormData(event.currentTarget).get('name')).trim()
-          if (name) create.mutate(name)
+          if (name && !create.isPending) create.mutate(name, { onSuccess: done })
         }}
       >
         <label className="grid gap-2">
@@ -292,7 +267,8 @@ export function CreateResource({
             name="name"
             required
             pattern=".*\S.*"
-            maxLength={isBot ? 40 : 120}
+            maxLength={isBot ? 60 : 120}
+            disabled={create.isPending}
             onChange={() => {
               setIntentKey(crypto.randomUUID())
               create.reset()
@@ -305,6 +281,7 @@ export function CreateResource({
             {environments.length ? (
               <Picker
                 label={t('Choose environment')}
+                disabled={create.isPending}
                 value={environment ?? ''}
                 items={environments.map((e) => ({ id: e.id, label: e.name }))}
                 change={(next) => {
@@ -351,6 +328,7 @@ export function ConfirmActionModal(p: {
   return (
     <Modal
       alert
+      closeLabel={t('Close', { ns: 'shell' })}
       title={p.title}
       description={p.description}
       dismissible={!p.isPending}

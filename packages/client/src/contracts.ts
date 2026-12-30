@@ -27,6 +27,8 @@ export type Account = z.infer<typeof switcher>
 export const bot = z.object({
   id: z.uuid(),
   name: z.string(),
+  // Null inherits the workspace name. The agent keeps its own independent name.
+  factoryName: z.nullish(z.string()),
   coordinator: z.optional(z.boolean()),
   environmentId: z.nullish(z.uuid()),
   visibility: z.optional(z.enum(['shared', 'private'])),
@@ -44,24 +46,33 @@ export const environments = z.object({
 export type Environment = z.infer<typeof environments>['environments'][number]
 
 export type ThreadStart = {
+  expectedQuestionId?: string | null
+  delivery?: 'pull_request' | 'report'
+  needsSpec?: boolean
   expectedOwnerId: string
   expectedWorkspaceId: string
   requestId: string
   message: string
+  botId: string
   environmentId?: string | null
-  machine?: { kind: 'cloud' } | { kind: 'device'; deviceId: string; agentId?: string }
-  model?: { id: string; effort?: string }
+  foremanModel?: { id: string; effort?: string }
   repositoryKey?: string
-}
+} & (
+  | { surface?: undefined; expectedUnavailableDeviceId?: string }
+  | { surface: 'bot'; expectedUnavailableDeviceId?: never }
+)
 
 export const message = z.object({
   id: z.optional(z.string()),
   submissionId: z.optional(z.string()),
   position: z.number(),
   from: z.enum(['person', 'coordinator', 'event']),
+  modelLabel: z.optional(z.string()),
   text: z.string(),
   line: z.optional(z.object({ kind: z.string(), issueId: z.nullable(z.string()) })),
   tools: z.array(z.string()),
+  threads: z.optional(z.array(z.uuid())),
+  artifacts: z.optional(z.array(z.uuid())),
   createdAt: z.string(),
   pending: z.optional(z.boolean()),
   stopped: z.optional(z.literal(true)),
@@ -73,6 +84,8 @@ const chatState = {
   botId: z.uuid(),
   enabled: z.boolean(),
   working: z.boolean(),
+  expectedQuestionId: z.nullable(z.uuid()),
+  deviceTurn: z.optional(z.object({ threadId: z.uuid(), attemptId: z.uuid() })),
   error: z.nullable(z.string()),
 }
 const chatVersion = z.string().check(z.regex(/^[0-9a-f]{32}$/))
@@ -81,12 +94,20 @@ const sources = z.record(
   z.uuid(),
   z.union([
     z.object({ kind: z.literal('issue'), title: z.string() }),
-    z.object({ kind: z.literal('run'), name: z.string() }),
+    z.object({
+      kind: z.literal('run'),
+      name: z.string(),
+      issue: z.nullish(z.object({ id: z.uuid() })),
+      status: z.nullish(z.string()),
+      outcome: z.nullish(z.string()),
+      harness: z.nullish(z.string()),
+    }),
   ]),
 )
 export const chatPage = z.object({
   items: z.array(message),
   sources,
+  artifacts: z.optional(artifacts),
   historyBefore: z.nullish(z.number()),
 })
 const chat = z.object({
@@ -109,6 +130,7 @@ export const chatPoll = z.union([
     ...chatState,
     unchanged: z.literal(true),
     version: chatVersion,
+    factoryFlow: z.optional(factoryTurn),
     metadata: z.object({ artifacts, sources }),
   }),
 ])
@@ -125,16 +147,47 @@ export type Command = z.infer<typeof commands>['commands'][number]
 const option = z.object({
   id: z.string().check(z.minLength(1)),
   name: z.string(),
+  modelId: z.string(),
+  provider: z.string(),
   entryId: z.optional(z.string()),
+  capabilities: z.optional(z.object({ efforts: z.array(z.string()), defaultEffort: z.nullish(z.string()) })),
   available: z.optional(z.boolean()),
+  availability: z.optional(z.enum(['available', 'checking', 'exhausted'])),
   unavailable: z.optional(z.object({ reason: z.string() })),
-  route: z.optional(z.object({ label: z.optional(z.string()) })),
+  route: z.optional(
+    z.union([
+      z.object({
+        source: z.enum(['credits', 'subscription', 'byok']),
+        label: z.optional(z.string()),
+        service: z.optional(z.string()),
+      }),
+      z.object({
+        source: z.literal('device'),
+        connectionId: z.string().check(z.minLength(1)),
+        label: z.optional(z.string()),
+        service: z.optional(z.string()),
+      }),
+    ]),
+  ),
 })
 export const modelMenu = z.object({
+  unavailableSelection: z.optional(
+    z.object({
+      reason: z.enum(['not_connected', 'signed_out', 'key_rejected', 'turned_off', 'out_of_usage']),
+    }),
+  ),
+  chat: z.optional(
+    z.object({
+      effort: z.nullish(z.string()),
+      modes: z.optional(z.object({ pro: z.optional(z.boolean()) })),
+    }),
+  ),
   current: z.union([
     option,
     z.object({
       kind: z.literal('none'),
+      chosen: z.boolean(),
+      unavailableDeviceId: z.optional(z.uuid()),
       id: z.literal(''),
       modelId: z.literal(''),
       provider: z.literal(''),
@@ -143,6 +196,11 @@ export const modelMenu = z.object({
   ]),
   groups: z.array(z.object({ options: z.array(option) })),
 })
+export const managedSource = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('api_key'), keyId: z.uuid() }),
+  z.object({ kind: z.literal('subscription'), connectionId: z.uuid() }),
+])
+export const workerSource = z.union([managedSource, z.object({ kind: z.literal('local_cli') })])
 export const modelOrder = z.object({
   location: z.enum(['cloud', 'local']),
   preferredHarness: z.string(),
@@ -153,6 +211,9 @@ export const modelOrder = z.object({
       id: z.string(),
       model: z.string(),
       harness: z.string(),
+      provider: z.string(),
+      // A stored routing row names a subscription or API key. Credits are menu-only.
+      source: managedSource,
       block: z.nullable(z.object({ reason: z.string() })),
     }),
   ),
@@ -161,13 +222,16 @@ export const modelOrder = z.object({
       model: z.string(),
       name: z.string(),
       harness: z.string(),
+      provider: z.string(),
+      source: managedSource,
+      workerCloudAvailable: z.optional(z.boolean()),
+      accountLabel: z.optional(z.string()),
       capabilities: z.optional(
         z.object({ efforts: z.array(z.string()), defaultEffort: z.optional(z.string()) }),
       ),
     }),
   ),
   cloudModels: z.record(z.string(), z.string()),
-  readyDeviceIds: z.array(z.string()),
 })
 export type Models = z.infer<typeof modelMenu>
 export const envelope = z.object({ version: z.literal(1), ok: z.literal(true), result: z.unknown() })

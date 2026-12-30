@@ -1,4 +1,13 @@
-import { Clock3, Folder, GitPullRequest, Inbox, ListTodo, MessagesSquare, SquarePen } from 'lucide-react'
+import {
+  Clock3,
+  Folder,
+  GitPullRequest,
+  Inbox,
+  ListTodo,
+  MessagesSquare,
+  SquarePen,
+  Workflow,
+} from 'lucide-react'
 import { i18n } from '@mikka/i18n'
 import type { Bot, ThreadRow } from '@mikka/client'
 import type { ShortcutAction } from './usePersonalPreferences'
@@ -14,6 +23,7 @@ export type CommandSettingsSectionId =
   | 'integrations'
   | 'members'
   | 'bots'
+  | 'workers'
 
 export type CommandIconId =
   | 'new-thread'
@@ -26,6 +36,7 @@ export type CommandIconId =
   | 'threads'
   | 'automations'
   | 'environments'
+  | 'factory'
   | 'appearance'
   | 'shortcuts'
   | 'models'
@@ -34,6 +45,7 @@ export type CommandIconId =
   | 'integrations'
   | 'members'
   | 'bots'
+  | 'workers'
   | 'bot'
   | 'tab'
   | 'thread'
@@ -65,6 +77,8 @@ export type CommandRegistryContext = {
     toggleTheme: () => void
     openSettings: () => void
     openView: (view: string) => void
+    selectTab: (view: string) => void
+    selectFactory: (botId: string) => void
     openSettingsSection: (section: CommandSettingsSectionId) => void
   }
   shortcuts?: Partial<Record<ShortcutAction, string>>
@@ -148,21 +162,22 @@ const SETTINGS_COMMANDS = [
     'members roles invite team admin 成员与角色 成员 角色 邀请 管理员',
   ],
   ['bots', 'Bots', 'Settings · Agent', 'bots', 'bots agent profile archive bot 管理 配置档 归档'],
+  [
+    'workers',
+    'Workers',
+    'Settings · Agent',
+    'workers',
+    'workers blueprint stage harness claude codex eve reviewer 蓝图 阶段 路由 审阅',
+  ],
 ] as const
 
 export const pages = [
-  ['new', 'New thread', SquarePen, 'new thread chat create 新建 线程 开始'],
+  ['new', 'New chat', SquarePen, 'new thread chat create 新建 线程 新对话 开始'],
   ['inbox', 'Inbox', Inbox, 'inbox 收件箱 待处理 稍后处理 已完成'],
   ['suggestions', 'Today’s suggestions', Clock3, 'suggestions today 建议 今日'],
   ['tasks', 'Tasks', ListTodo, 'tasks issues planning todo 任务 规划'],
   ['pulls', 'Pull requests', GitPullRequest, 'pr pull pulls github merge 拉取请求 合并'],
-  [
-    'threads',
-    'Threads',
-    MessagesSquare,
-    'threads directory conversations history 线程 列表 目录',
-    'All work threads',
-  ],
+  ['threads', 'Threads', MessagesSquare, 'threads directory history 线程 列表 目录'],
   ['automations', 'Automations', Clock3, 'automations schedules cron timer 自动化 定时 计划'],
   [
     'environments',
@@ -171,6 +186,13 @@ export const pages = [
     'environments repos cloud sandbox 环境 仓库 云端',
     'Cloud and repository environments',
   ],
+  [
+    'factory',
+    'Blueprint',
+    Workflow,
+    'factory blueprint workflow yaml stages workers 工厂 蓝图 流程图 阶段',
+    'Factory blueprint and live stages',
+  ],
 ] as const
 
 export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistryContext): CommandItem[] {
@@ -178,7 +200,7 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
     makeCommand(
       'action:create-thread',
       'actions',
-      t('New thread'),
+      t('New chat'),
       'new-thread',
       pages[0][3].split(' '),
       actions.createThread,
@@ -263,17 +285,15 @@ export function buildRecentCommands({
   const items: CommandItem[] = []
   const seenViews = new Set<string>()
   for (const bot of bots) {
-    const viewId = bot.coordinator ? 'home' : 'bot:' + bot.id
-    seenViews.add(viewId)
     items.push(
       makeCommand(
         'bot:' + bot.id,
         'recent',
         bot.name,
         'bot',
-        ['bot', 'chat', bot.name],
-        () => actions.openView(viewId),
-        bot.coordinator ? t('Main Bot') : 'Bot',
+        ['bot', 'factory', '工厂', 'chat', bot.name],
+        () => actions.selectFactory(bot.id),
+        bot.coordinator ? t('Default factory') : t('Factory'),
       ),
     )
   }
@@ -287,7 +307,7 @@ export function buildRecentCommands({
         tab.label,
         tab.id.startsWith('thread:') ? 'thread' : 'tab',
         ['tab', 'open', '标签页', tab.label],
-        () => actions.openView(tab.id),
+        () => actions.selectTab(tab.id),
         t('Open tab'),
       ),
     )

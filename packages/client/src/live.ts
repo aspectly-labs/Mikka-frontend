@@ -112,7 +112,7 @@ const HEARTBEAT_MS = 30_000
 
 export function watchWorkspace(
   workspace: string,
-  refresh: (events: EventKey[]) => void,
+  refresh: (events: EventKey[]) => void | Promise<unknown>,
   state: (status: Connection) => void,
 ) {
   let socket: LiveConnection | undefined
@@ -138,6 +138,22 @@ export function watchWorkspace(
       Math.min(30000, 1000 * 2 ** failures++),
     )
   }
+  // The server already batches text. Let an in-flight read finish and
+  // keep just the latest revision of each thread for the next read.
+  const threads = new Map<string, EventKey>()
+  let reading = false
+  async function readThreads() {
+    reading = true
+    try {
+      while (!signal.aborted && threads.size) {
+        const events = [...threads.values()]
+        threads.clear()
+        await refresh(events)
+      }
+    } finally {
+      reading = false
+    }
+  }
   function receive(raw: unknown) {
     const event = parseInvalidationEvent(raw)
     if (!event) return
@@ -146,6 +162,11 @@ export function watchWorkspace(
       if ((revisions.get(key) ?? 0) >= event.rev) return
       if (revisions.size >= 4096) revisions.clear()
       revisions.set(key, event.rev)
+    }
+    if (event.kind === 'thread') {
+      threads.set(event.id, event)
+      if (!reading) void readThreads()
+      return
     }
     pending.set(key, event)
     flush ??= window.setTimeout(() => {

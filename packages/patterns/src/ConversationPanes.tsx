@@ -1,357 +1,240 @@
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react'
+import { chatQuery, threadQuery } from './conversationQueries'
 import { useQuery } from '@tanstack/react-query'
-import type { Bot, Environment } from '@mikka/client'
-import { SplitView } from '@mikka/ui'
+import { useLocation } from '@tanstack/react-router'
+import type { Environment } from '@mikka/client'
+import { Modal, SplitView } from '@mikka/ui'
 import { PanelRight } from 'lucide-react'
-import { ContextPanel } from './ContextPanel'
-import { EnvironmentList } from './EnvironmentList'
-import { Icon, openView, type OpenView } from './controls'
-import {
-  activatePaneTab,
-  focusControl,
-  focusedControl,
-  insertTab,
-  replacePaneTabs,
-  restorePaneLayout,
-  type FocusTarget,
-  type PaneGroup,
-  type PaneLayout,
-} from './paneLayout'
-import { WorkspaceTabBar } from './WorkspaceTabBar'
+import { ContextPanel, useContextPanelState, type WorkAreaOwner } from './ContextPanel'
+import { Icon, type OpenView } from './controls'
+import { artifactToWorkAreaTab } from './WorkAreaTabs'
+import { INSPECTOR_TAB_ID, type ArtifactListRow } from './workAreaModel'
 
-const Directory = lazy(() => import('./Directory').then((m) => ({ default: m.Directory })))
-
-function usePeerTitle(scope: string, id: string) {
-  useQuery({
-    queryKey: [scope, 'thread', id.startsWith('thread:') ? id.slice(7) : undefined],
-    enabled: false,
-    notifyOnChangeProps: ['data', 'error'],
-  })
+type ConversationPaneContextValue = {
+  open?: OpenView
+  selectedWorkerStepId: string | null
+  selectWorkerStep: (stepId: string | null) => void
+  inspectorOpen?: boolean
+  toggleInspector?: () => void
+  openArtifact?: (artifact: ArtifactListRow) => void
 }
 
-function usePaneFocusRestore(
-  narrow: boolean,
-  visible: boolean,
-  mainActive: string,
-  restoreControl: RefObject<FocusTarget | null>,
-) {
-  const resizeControl = useRef<{ target: FocusTarget; element: Element | null } | null>(null)
-  // Capture before resize handlers let the media query update unmount the side strip.
-  useLayoutEffect(() => {
-    const capture = () => {
-      const target = focusedControl()
-      resizeControl.current = target ? { target, element: document.activeElement } : null
-    }
-    addEventListener('resize', capture, true)
-    return () => removeEventListener('resize', capture, true)
-  }, [])
-  useLayoutEffect(() => {
-    const captured = resizeControl.current
-    resizeControl.current = null
-    if (!captured) return
-    // A control that survives the breakpoint in place keeps focus by itself.
-    if (document.activeElement === captured.element) return
-    focusControl(captured.target, mainActive)
-    // The capture is only meaningful across the narrow breakpoint, not after unrelated tab activation.
-  }, [narrow])
-  useLayoutEffect(() => {
-    const target = restoreControl.current
-    restoreControl.current = null
-    if (target) focusControl(target, mainActive)
-  }, [visible, mainActive, restoreControl])
+const ConversationPaneContext = createContext<ConversationPaneContextValue>({
+  selectedWorkerStepId: null,
+  selectWorkerStep: () => {},
+})
+
+export function useConversationPane() {
+  return useContext(ConversationPaneContext)
 }
 
-type ConversationPanesProps = {
-  scope: string
-  workspaceId: string
-  owner: string
-  bot?: Bot
-  threadId?: string
-  environments: Environment[]
-  narrow: boolean
-  selection: RefObject<number>
-  sideRequest?: { seq: number; target: string }
-  conversation: (key: string) => ReactNode
-  open: OpenView
-  title: (view: string) => string
-  create: () => void
-  onStartThread?: (environmentId: string) => void
-}
-
-function renderPaneStrip(
-  place: 'main' | 'side',
-  layout: PaneLayout,
-  narrow: boolean,
-  selected: string,
-  ordered: (group: PaneGroup) => string[],
-  name: (id: string) => string,
-  onReplace: (place: 'main' | 'side', merged: boolean, tabs: string[], active: string) => void,
-  onEmptySide: (id: string) => void,
-  onSelect: (place: 'main' | 'side', id: string) => void,
-  onAdd: (place: 'main' | 'side') => void,
-  onToggleContext: () => void,
-) {
-  const group = layout[place]
-  const merged = narrow && layout.visible
+export function InspectorToggleButton() {
+  const { t } = useTranslation('shell')
+  const { inspectorOpen, toggleInspector } = useConversationPane()
+  if (!toggleInspector) return null
   return (
-    <div className="flex items-center min-h-11 shrink-0 px-2 border-b">
-      <WorkspaceTabBar
-        pane={place === 'main' ? '线程标签' : '侧栏标签'}
-        tabs={merged ? layout.order : ordered(group)}
-        active={merged ? selected : group.active}
-        anchor={place === 'main' ? 'chat' : undefined}
-        onEmpty={place === 'side' ? onEmptySide : undefined}
-        replace={(tabs, active) => onReplace(place, merged, tabs, active)}
-        select={(id) => onSelect(place, id)}
-        title={name}
-        add={() => onAdd(place)}
-      />
-      {(narrow || !layout.visible || place === 'side') && (
-        <span className="contents" data-context-toggle>
-          <Icon label="线程上下文" pressed={layout.visible} action={onToggleContext}>
-            <PanelRight />
-          </Icon>
-        </span>
-      )}
+    <div className="shrink-0" data-context-toggle>
+      <Icon label={t('Thread context')} pressed={Boolean(inspectorOpen)} action={toggleInspector}>
+        <PanelRight aria-hidden="true" />
+      </Icon>
     </div>
   )
 }
 
-function renderPaneResource(
-  id: string,
-  place: 'main' | 'side',
-  scope: string,
-  workspaceId: string,
-  bot: Bot | undefined,
-  threadId: string | undefined,
-  environments: Environment[],
-  narrow: boolean,
-  selection: RefObject<number>,
-  conversation: (key: string) => ReactNode,
-  open: OpenView,
-  create: () => void,
-  onStartThread: ((environmentId: string) => void) | undefined,
-  layout: PaneLayout,
-  ordered: (group: PaneGroup) => string[],
-  name: (id: string) => string,
-  activate: (group: 'main' | 'side', id: string) => void,
-) {
-  const choose = openView(selection, (view) => {
-    if (view === 'new') void open(view)
-    else activate(place, view)
-  })
-  if (id === 'tools' || id === 'main-tools')
-    return (
-      <ContextPanel
-        scope={scope}
-        bot={bot}
-        threadId={threadId}
-        environments={environments}
-        open={choose}
-        route={open}
-        tabs={ordered(layout[place])
-          .filter((tab) => tab !== id)
-          .map((tab) => ({ id: tab, label: name(tab) }))}
-        summary={place === 'side' || !layout.visible || layout.side.active !== 'tools' || narrow}
-      />
-    )
-  if (id === 'environments')
-    return (
-      <div className="capy-scroll h-full px-4">
-        <EnvironmentList
-          environments={environments}
-          create={create}
-          scope={scope}
-          workspaceId={workspaceId}
-          onStartThread={onStartThread}
-        />
-      </div>
-    )
-  if (id.startsWith('thread:')) return conversation(id)
-  return (
-    <Suspense
-      fallback={
-        <p role="status" className="p-4 text-muted-foreground">
-          正在加载…
-        </p>
-      }
-    >
-      <Directory key={id} scope={scope} pulls={id === 'pulls'} open={choose} />
-    </Suspense>
-  )
+function readInspectorPreference(storageKey: string, defaultOpen: boolean): boolean {
+  try {
+    const saved = localStorage.getItem(storageKey)
+    if (saved === 'open') return true
+    if (saved === 'closed') return false
+  } catch {
+    // boundary-fallback: browser localStorage can throw when storage is disabled or blocked
+  }
+  return defaultOpen
 }
 
-function useConversationPaneState(
-  scope: string,
-  owner: string,
-  narrow: boolean,
-  selection: RefObject<number>,
-  sideRequest?: { seq: number; target: string },
-) {
-  const key = scope + ':panes:' + owner
-  const [layout, setLayout] = useState(() => restorePaneLayout(key, owner))
-  const handledSide = useRef(0)
-  const restoreControl = useRef<FocusTarget | null>(null)
-  useEffect(() => {
-    if (!sideRequest || sideRequest.seq === handledSide.current) return
-    handledSide.current = sideRequest.seq
-    const target = sideRequest.target === owner ? 'chat' : sideRequest.target
-    setLayout((prev) => {
-      const place: 'main' | 'side' = prev.main.tabs.includes(target) ? 'main' : 'side'
-      const owned = prev[place].tabs
-      return {
-        ...prev,
-        order: prev.order.includes(target) ? prev.order : insertTab(prev.order, target, owned),
-        [place]: { tabs: owned.includes(target) ? owned : [...owned, target], active: target },
-        visible: prev.visible || place === 'side',
-        focus: place,
-      }
-    })
-  }, [sideRequest, owner])
-  useLayoutEffect(
-    () => () => {
-      selection.current++
-    },
-    [layout, selection],
+type ConversationPanesProps = WorkAreaOwner & {
+  workspaceId: string
+  inspectPull?: boolean
+  environments: Environment[]
+  narrow: boolean
+  conversation: (key: string) => ReactNode
+  open: OpenView
+}
+
+function saveInspectorPreference(storageKey: string, open: boolean) {
+  try {
+    localStorage.setItem(storageKey, open ? 'open' : 'closed')
+  } catch {
+    // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
+  }
+}
+
+export function ConversationPanes(p: ConversationPanesProps) {
+  const { scope, owner, active, bot, threadId, environments, narrow, conversation, open } = p
+  const isThread = Boolean(threadId)
+  const storageKey = isThread ? scope + ':thread-inspector' : scope + ':inspector'
+  const [desktopOpen, setDesktopOpen] = useState(() =>
+    readInspectorPreference(storageKey, !isThread && matchMedia('(min-width: 1360px)').matches),
   )
-  useEffect(() => {
-    try {
-      sessionStorage.setItem(key, JSON.stringify(layout))
-    } catch {
-      // boundary-fallback: browser sessionStorage can throw on quota exceeded or blocked storage
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [selectedWorkerStepId, setSelectedWorkerStepId] = useState<string | null>(null)
+  const [openedForStep, setOpenedForStep] = useState(false)
+  const openInspector =
+    active &&
+    (narrow
+      ? mobileOpen || Boolean(selectedWorkerStepId)
+      : desktopOpen || (openedForStep && Boolean(selectedWorkerStepId)))
+
+  function toggleInspector() {
+    const next = !openInspector
+    setOpenedForStep(false)
+    if (!next) setSelectedWorkerStepId(null)
+    if (narrow) {
+      setMobileOpen(next)
+      return
     }
-  }, [key, layout])
-  const { main, side, visible, order } = layout
-  usePaneFocusRestore(narrow, visible, main.active, restoreControl)
-  // Subscribe to the title loaded by ThreadScreen, including newly resolved historical rows.
-  usePeerTitle(scope, main.active)
-  usePeerTitle(scope, side.active)
-  const activate = (group: 'main' | 'side', id: string) =>
-    setLayout(activatePaneTab(layout, owner, group, id))
-  const onToggleContext = () => {
-    if (visible) {
-      restoreControl.current = { id: 'toggle', close: false }
-      setLayout({ ...layout, visible: false, focus: 'main' })
-    } else activate('side', side.active)
+    setDesktopOpen(next)
+    saveInspectorPreference(storageKey, next)
   }
-  const onEmptySide = (id: string) => {
-    restoreControl.current = { id, close: false }
-    setLayout({
-      ...layout,
-      side: { tabs: ['tools'], active: 'tools' },
-      visible: false,
-      focus: 'main',
-      order: order.filter((tab) => tab !== id),
-    })
+
+  function selectWorkerStep(stepId: string | null) {
+    setSelectedWorkerStepId(stepId)
+    if (!stepId) {
+      setOpenedForStep(false)
+      return
+    }
+    if (narrow) setMobileOpen(true)
+    if (!openInspector) setOpenedForStep(true)
   }
-  const onAdd = (place: 'main' | 'side') =>
-    narrow || place === 'side' ? activate('side', 'tools') : activate('main', 'main-tools')
-  const onReplace = (place: 'main' | 'side', merged: boolean, tabs: string[], active: string) =>
-    setLayout(replacePaneTabs(layout, place, merged, tabs, active))
-  return [key, layout, activate, onToggleContext, onEmptySide, onAdd, onReplace] as const
+
+  function closeWorkerStep() {
+    setSelectedWorkerStepId(null)
+    if (openedForStep) {
+      setOpenedForStep(false)
+      if (narrow) setMobileOpen(false)
+    }
+  }
+
+  const state = useContextPanelState(p, openInspector && !selectedWorkerStepId)
+  // A draft can keep this owner mounted between visits. Consume each PR entry
+  // before mounting readers, then leave the inspector under manual control.
+  const pullEntry = useLocation({
+    select: (location) => (active && p.inspectPull ? location.state.__TSR_key : null),
+  })
+  const [handledPull, setHandledPull] = useState<typeof pullEntry>(null)
+  if (pullEntry !== handledPull) {
+    setHandledPull(pullEntry)
+    if (pullEntry !== null) {
+      if (narrow) setMobileOpen(true)
+      else setDesktopOpen(true)
+      setSelectedWorkerStepId(null)
+      setOpenedForStep(false)
+      state.dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })
+    }
+  }
+  function openArtifact(artifact: ArtifactListRow) {
+    setSelectedWorkerStepId(null)
+    setOpenedForStep(false)
+    if (narrow) setMobileOpen(true)
+    else setDesktopOpen(true)
+    state.dispatchWorkArea({ type: 'open', tab: artifactToWorkAreaTab(artifact) })
+  }
+  const panel = (
+    <ContextPanel
+      key={pullEntry}
+      state={state}
+      workspaceId={p.workspaceId}
+      scope={scope}
+      bot={bot}
+      threadId={threadId}
+      environments={environments}
+      open={open}
+      selectedWorkerStepId={selectedWorkerStepId}
+      stepAction={narrow ? (mobileOpen && !openedForStep ? 'back' : 'none') : 'close'}
+      onCloseWorkerStep={closeWorkerStep}
+      onSelectWorker={selectWorkerStep}
+    />
+  )
+
+  return (
+    <ConversationPaneContext
+      value={{
+        open,
+        openArtifact,
+        selectedWorkerStepId,
+        selectWorkerStep,
+        inspectorOpen: openInspector,
+        toggleInspector,
+      }}
+    >
+      {active && (
+        <VisibleConversation
+          scope={scope}
+          queryKey={threadId ? [scope, 'thread', threadId] : [scope, 'chat', bot?.id]}
+          hasEdits={state.workArea.tabs.some((tab) => tab.kind === 'artifact' && tab.edit)}
+          narrow={narrow}
+          inspector={openInspector ? panel : null}
+          close={() => {
+            setMobileOpen(false)
+            setSelectedWorkerStepId(null)
+            setOpenedForStep(false)
+          }}
+        >
+          {conversation(owner)}
+        </VisibleConversation>
+      )}
+    </ConversationPaneContext>
+  )
 }
 
-export function ConversationPanes({
+// Remount this observer with the conversation. The active thread or chat screen
+// fetches access. Keep both document names and content out of the panel until then.
+function VisibleConversation({
   scope,
-  workspaceId,
-  owner,
-  bot,
-  threadId,
-  environments,
+  queryKey,
+  hasEdits,
   narrow,
-  selection,
-  sideRequest,
-  conversation,
-  open,
-  title,
-  create,
-  onStartThread,
-}: ConversationPanesProps) {
+  inspector,
+  close,
+  children,
+}: {
+  scope: string
+  queryKey: readonly [string, 'thread' | 'chat', string | undefined]
+  hasEdits: boolean
+  narrow: boolean
+  inspector: ReactNode
+  close: () => void
+  children: ReactNode
+}) {
   const { t } = useTranslation('shell')
-  const [key, layout, activate, onToggleContext, onEmptySide, onAdd, onReplace] = useConversationPaneState(
-    scope,
-    owner,
-    narrow,
-    selection,
-    sideRequest,
-  )
-  const { main, side, visible, focus, order } = layout
-  const selectedSide = narrow && visible && focus === 'side'
-  const selected = selectedSide ? side.active : main.active
-  const name = (id: string) =>
-    id === 'chat' ? '聊天' : id === 'main-tools' ? '主区工具' : id === 'tools' ? '工具' : title(id)
-  const ordered = (group: PaneGroup) => order.filter((tab) => group.tabs.includes(tab))
-  const strip = (place: 'main' | 'side') =>
-    renderPaneStrip(
-      place,
-      layout,
-      narrow,
-      selected,
-      ordered,
-      name,
-      onReplace,
-      onEmptySide,
-      activate,
-      onAdd,
-      onToggleContext,
-    )
-  const resource = (id: string, place: 'main' | 'side') =>
-    renderPaneResource(
-      id,
-      place,
-      scope,
-      workspaceId,
-      bot,
-      threadId,
-      environments,
-      narrow,
-      selection,
-      conversation,
-      open,
-      create,
-      onStartThread,
-      layout,
-      ordered,
-      name,
-      activate,
+  const query = queryKey[1] === 'thread' ? threadQuery(scope, queryKey[2]) : chatQuery(scope, queryKey[2])
+  const source = useQuery<unknown>({ ...query, enabled: false })
+  const panel =
+    !hasEdits || (source.isSuccess && source.isFetchedAfterMount) ? (
+      inspector
+    ) : (
+      <aside data-slot="context-panel" aria-label={t('Context')} className="p-3">
+        <p role="status" className="text-xs text-muted-foreground">
+          {source.error ? t('Thread unavailable', { ns: 'common' }) : t('Loading…', { ns: 'common' })}
+        </p>
+      </aside>
     )
   return (
-    <SplitView
-      primary="conversation"
-      resizeLabel={t('Resize details')}
-      storageKey={key}
-      detail={
-        !narrow && visible ? (
-          <div className="flex flex-col h-full">
-            {strip('side')}
-            <div className="flex-1 min-h-0 flex flex-col">{resource(side.active, 'side')}</div>
-          </div>
-        ) : undefined
-      }
-    >
-      <div className="flex flex-col h-full">
-        {strip('main')}
-        <div className="flex-1 min-h-0 relative">
-          <div className="flex flex-col h-full" inert={selected !== 'chat'} aria-hidden={selected !== 'chat'}>
-            {conversation(owner)}
-          </div>
-          {selected !== 'chat' && (
-            <div className="absolute inset-0 bg-background flex flex-col">
-              {resource(selected, selectedSide ? 'side' : 'main')}
-            </div>
-          )}
-        </div>
-      </div>
-    </SplitView>
+    <>
+      <SplitView
+        primary="conversation"
+        resizeLabel={t('Resize details')}
+        storageKey={scope + ':inspector:width'}
+        detail={!narrow && inspector ? panel : undefined}
+      >
+        <div className="flex h-full min-h-0 flex-col">{children}</div>
+      </SplitView>
+      {narrow && inspector && (
+        <Modal side="right" title={t('Thread inspector')} closeLabel={t('Close')} close={close}>
+          {panel}
+        </Modal>
+      )}
+    </>
   )
 }

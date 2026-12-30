@@ -36,6 +36,7 @@ export type BotEffort = Infer<typeof botEffort>
 
 export const botDetail = o({
   id: uuid,
+  factoryName: nsh(str),
   name: str,
   color: opt(str),
   shape: opt(str),
@@ -43,6 +44,7 @@ export const botDetail = o({
   alias: nsh(str),
   environmentId: nsh(uuid),
   defaultAgent: nsh(en(['claude_code', 'codex'])),
+  defaultPlannerId: nsh(uuid),
   defaultProfileId: nsh(uuid),
   effort: nsh(botEffort),
   visibility: opt(en(['shared', 'private'])),
@@ -51,11 +53,13 @@ export const botDetail = o({
 export type BotDetail = Infer<typeof botDetail>
 
 export type BotUpdate = {
+  factoryName?: string | null
   name?: string
   publicRole?: string
   alias?: string | null
   environmentId?: string | null
   defaultAgent?: 'claude_code' | 'codex' | null
+  defaultPlannerId?: string | null
   defaultProfileId?: string | null
   effort?: BotEffort | null
   visibility?: 'shared' | 'private'
@@ -66,10 +70,7 @@ export const archivedBots = o({
 })
 export type ArchivedBot = Infer<typeof archivedBots>['bots'][number]
 
-export const agentProfiles = o({
-  profiles: a(o({ id: uuid, name: str, description: opt(str), enabled: opt(bool) })),
-})
-export type AgentProfile = Infer<typeof agentProfiles>['profiles'][number]
+export { agentProfiles, type AgentProfile } from './factory-blueprint'
 export const botInstructions = o({ instructions: str })
 
 export const subscriptionProvider = en(['codex', 'claude'])
@@ -209,6 +210,32 @@ export const slackActionResult = o({ ok: opt(lit(true)), intent: opt(str) })
 export const linearStatus = o({ enabled: bool, state: str })
 export type LinearStatus = Infer<typeof linearStatus>
 
+export const overagePolicy = o({
+  enabled: bool,
+  monthlyCapPoints: nul(num),
+  spentOveragePoints: num,
+  remainingOveragePoints: nul(num),
+  revision: num,
+})
+export type OveragePolicy = Infer<typeof overagePolicy>
+
+const billingCategoryTotals = o({
+  receipts: num,
+  costMicroUsd: num,
+  activeSeconds: opt(num),
+})
+const billingDailyPoint = o({ date: str, costMicroUsd: num, reservedMicroUsd: num, unknownCalls: num })
+const billingUsageSummary = o({
+  month: str,
+  costMicroUsd: num,
+  reservedMicroUsd: num,
+  unknownCalls: num,
+  categories: opt(o({ byCategory: o({ model: billingCategoryTotals, machine: billingCategoryTotals }) })),
+  daily: opt(a(billingDailyPoint)),
+})
+export type BillingUsageSummary = Infer<typeof billingUsageSummary>
+export type BillingDailyPoint = Infer<typeof billingDailyPoint>
+
 const billingView = o({
   configured: bool,
   resourceCheckoutAvailable: bool,
@@ -225,6 +252,7 @@ const billingView = o({
   planPoints: nul(num),
   planPointsLimit: nul(num),
   purchasedPoints: num,
+  overage: opt(overagePolicy),
 })
 export type BillingView = Infer<typeof billingView>
 
@@ -251,6 +279,8 @@ export const billingManagement = (workspaceId: string) =>
     credits: creditBilling,
     canManagePayments: bool,
     canPurchasePlatform: bool,
+    canManageRecharge: opt(bool),
+    usage: opt(billingUsageSummary),
   })
 
 export const billingCatalog = o({

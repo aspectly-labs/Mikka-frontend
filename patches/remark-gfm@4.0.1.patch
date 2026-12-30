@@ -1,0 +1,16 @@
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -9,2 +9,2 @@
+-import {gfmFromMarkdown, gfmToMarkdown} from 'mdast-util-gfm'
++import {gfmFromMarkdown} from 'mdast-util-gfm'
+ import {gfm} from 'micromark-extension-gfm'
+@@ -33,4 +33,2 @@
+   const fromMarkdownExtensions =
+     data.fromMarkdownExtensions || (data.fromMarkdownExtensions = [])
+-  const toMarkdownExtensions =
+-    data.toMarkdownExtensions || (data.toMarkdownExtensions = [])
+@@ -38,4 +36,3 @@
+   micromarkExtensions.push(gfm(settings))
+   fromMarkdownExtensions.push(gfmFromMarkdown())
+-  toMarkdownExtensions.push(gfmToMarkdown(settings))
+ }

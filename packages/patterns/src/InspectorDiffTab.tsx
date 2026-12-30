@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ThreadChangesResult } from '@mikka/client'
 import { Notice, type DiffView } from './controls'
 import { DiffViewPresentation, type ParsedDiffFile } from './DiffViewer'
@@ -34,7 +35,7 @@ export function DiffViewSection({
 }: {
   files: ParsedDiffFile[]
   diffView?: DiffView
-  source?: 'checkpoint' | 'prose'
+  source?: 'checkpoint' | 'discussion'
 }) {
   const baseLayout = useDiffView(diffView)
   const [localLayout, setLocalLayout] = useState<DiffView | null>(null)
@@ -56,7 +57,6 @@ export function InspectorDiffTab({
   changesLoading,
   refetchChanges,
   checkpointDiffs,
-  threadDiffs,
 }: {
   owned: boolean
   changesData: ThreadChangesResult | undefined
@@ -64,45 +64,35 @@ export function InspectorDiffTab({
   changesLoading: boolean
   refetchChanges: () => void
   checkpointDiffs: ParsedDiffFile[]
-  threadDiffs: ParsedDiffFile[]
 }) {
+  const { t } = useTranslation('inspector')
   return (
     <div data-slot="inspector-diff" className="flex flex-col gap-3">
       {owned && <Notice error={changesError} retry={refetchChanges} />}
-      {owned && !changesError && changesData?.state === 'ready' ? (
+      {owned && changesLoading && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('Loading changes…')}
+        </p>
+      )}
+      {owned && !changesError && changesData?.state === 'ready' && (
         <DiffViewSection files={checkpointDiffs} source="checkpoint" />
-      ) : owned && !changesError && changesData?.state === 'tooLarge' ? (
+      )}
+      {owned && !changesError && changesData?.state === 'tooLarge' && (
         <div
           data-slot="diff-too-large"
           role="status"
           className="flex flex-col gap-1.5 rounded-lg border bg-card p-4 text-xs text-foreground"
         >
-          <p className="font-medium">代码变更过大，请在 PR 中查看完整 Diff</p>
-          <p className="text-muted-foreground">
-            当前检查点超出单页预览上限，可在「总览」标签页打开关联 PR 查看。
-          </p>
+          {t('These changes are too large to preview.', { ns: 'threads' })}
         </div>
-      ) : (
-        <>
-          {owned && changesLoading && (
-            <p role="status" className="text-xs text-muted-foreground">
-              正在读取代码变更…
-            </p>
-          )}
-          {threadDiffs.length > 0 ? (
-            <DiffViewSection files={threadDiffs} source="prose" />
-          ) : (
-            !(owned && changesLoading) &&
-            !(owned && changesError) && (
-              <div
-                data-slot="diff-empty"
-                className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
-              >
-                当前线程暂无代码变更
-              </div>
-            )
-          )}
-        </>
+      )}
+      {(!owned || (!changesError && changesData?.state === 'none')) && (
+        <div
+          data-slot="diff-empty"
+          className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground"
+        >
+          {owned ? t('No checkpoint changes') : t('Only the thread owner can view workspace changes.')}
+        </div>
       )}
     </div>
   )

@@ -13,7 +13,7 @@ import {
   IntegrationsPanel,
   ModelsPanel,
 } from './settings/ConnectionsPanels'
-import { BotsPanel, SkillsMcpPanel } from './settings/AgentPanels'
+import { BotsPanel, SkillsMcpPanel, WorkersPanel } from './settings/AgentPanels'
 import { AccessTokensPanel } from './settings/AccessTokensPanel'
 import { MembersPanel, WorkspaceGeneralPanel } from './settings/WorkspacePanels'
 
@@ -30,6 +30,7 @@ type SectionId =
   | 'environments'
   | 'computers'
   | 'bots'
+  | 'workers'
   | 'skills-mcp'
   | 'threads'
   | 'general'
@@ -63,6 +64,7 @@ const SECTIONS = [
   ['environments', 'compute', 'Cloud environments', 'cloud environment repository'],
   ['computers', 'compute', 'Devices', 'local device agent codex claude'],
   ['bots', 'agent', 'Bots', 'agent profile model environment archive'],
+  ['workers', 'agent', 'Workers', 'workers blueprint stage harness claude codex eve reviewer'],
   ['skills-mcp', 'agent', 'Skills and MCP', 'plugins tools server catalog'],
   ['threads', 'agent', 'Threads', 'warp factory triage plan implement review handoff bot'],
   ['general', 'workspace', 'Workspace general', 'workspace switch create'],
@@ -80,6 +82,9 @@ type SettingsProps = {
   scope: string
   preferences: PersonalPreferencesController
   initialSection?: string
+  selectSection: (section: string, worker?: string) => void
+  initialWorker?: string
+  factory?: Bot
   bots: Bot[]
   environments: Environment[]
   create: () => void
@@ -95,7 +100,7 @@ function renderThreadsPanel(bots: Bot[], openBots: () => void, createBot: () => 
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
-        <h2 className="font-medium">{t('Warp Factory thread flow')}</h2>
+        <h2 className="font-medium">{t('How threads work')}</h2>
         <p className="text-muted-foreground">
           {t(
             'Threads show only the stages they reach, from triage through planning, implementation, review, handoff and completion.',
@@ -117,7 +122,7 @@ function renderThreadsPanel(bots: Bot[], openBots: () => void, createBot: () => 
           </Button>
           <Button variant="outline" onClick={createBot}>
             <Plus />
-            {t('New Bot')}
+            {t('New factory', { ns: 'shell' })}
           </Button>
         </div>
       </div>
@@ -298,6 +303,17 @@ function renderSettingsSection(
           createBot={createBot}
         />
       )
+    case 'workers':
+      return (
+        <WorkersPanel
+          scope={scope}
+          workspaceId={workspaceId}
+          factory={props.factory}
+          initialWorker={props.initialWorker}
+          openWorker={(id) => props.selectSection('workers', id)}
+          openSettings={setSection}
+        />
+      )
     case 'skills-mcp':
       return (
         <SkillsMcpPanel scope={scope} workspaceId={workspaceId} bots={bots} environments={environments} />
@@ -314,7 +330,8 @@ function renderSettingsSection(
 export function Settings(props: SettingsProps) {
   const { t } = useTranslation('personal')
   const narrow = useMedia('(max-width: 767px)')
-  const [section, setSection] = useState<SectionId>(() => resolveInitialSection(props.initialSection))
+  const section = resolveInitialSection(props.initialSection)
+  const setSection = props.selectSection
   const [search, setSearch] = useState('')
   const navRefs = useRef(new Map<SectionId, HTMLButtonElement>())
 
@@ -361,10 +378,14 @@ export function Settings(props: SettingsProps) {
         setSection,
         navRefs,
       )}
-      <div className="flex-1 min-w-0 overflow-y-auto">
+      <div data-scroll-restoration-id="settings" className="flex-1 min-w-0 overflow-y-auto">
         {!hasMatches ? (
           <div className="mx-auto flex max-w-3xl flex-col gap-3 px-6 py-8 sm:px-8">
             <p className="text-muted-foreground">{t('No matching settings')}</p>
+          </div>
+        ) : activeSection === 'workers' ? (
+          <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-8 sm:px-8">
+            {renderSettingsSection(activeSection, setSection, props)}
           </div>
         ) : (
           <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8 sm:px-8">

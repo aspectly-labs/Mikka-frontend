@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { api } from './index'
+import { api, nativeAnswer } from './index'
 import { detail, directory, mergeHistory, prepend, type Position } from './thread'
+import { threadMessages } from './thread-messages'
+import { olderTurns } from './thread-foreman'
 
 const id = crypto.randomUUID()
 const position: Position = { id, runId: id, seq: -1, lane: 0, at: '2026-12-01T08:00:00.123456Z' }
@@ -27,6 +29,263 @@ const view = detail.parse({
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+it('keeps one link after a follow-up starts a new task, separate from later output', () => {
+  const childThreadId = crypto.randomUUID()
+  const turn = {
+    id,
+    message: 'Add chat login',
+    response: null,
+    childThreadId,
+    at: position.at,
+    finishedAt: position.at,
+    outcome: 'execution',
+  }
+  const parsed = detail.parse({
+    ...view,
+    foreman: { target: 'foreman', turnId: id, model: null, turns: [turn] },
+    chunks: [{ ...chunk, at: { $mikka: 'date', value: '2026-12-01T08:01:00Z' } }],
+  })
+  const rows = threadMessages(parsed)
+  expect(rows.map((row) => row.text)).toEqual(['question', turn.message, '', 'ok'])
+  expect(rows.filter((row) => row.childThreadId).map((row) => row.childThreadId)).toEqual([childThreadId])
+})
+
+it('takes the latest quota and live owner from each history response without retaining revoked keys', () => {
+  const key = { keyId: crypto.randomUUID(), provider: 'openai', name: null, last4: '4321', model: 'gpt-5' }
+  const paused = { runId: id, subscription: 'codex', plan: null, resetsAt: position.at, keys: [key] }
+  const live = { viewerId: 'owner', runs: [{ id, workspaceId: crypto.randomUUID() }] }
+  const parse = (pause: unknown, append = false) =>
+    detail.parse({
+      ...view,
+      thread: { ...view.thread, status: 'paused', quota: { paused: pause } },
+      live,
+      historyPage: { ...view.historyPage, append },
+    })
+  const initial = parse(paused)
+  expect(initial.live).toEqual(live)
+  expect(initial.thread.quota?.paused).toEqual(paused)
+  expect(mergeHistory(initial, parse({ ...paused, keys: [] }, true)).thread.quota?.paused?.keys).toEqual([])
+  expect(mergeHistory(initial, parse(null, true)).thread.quota?.paused).toBeNull()
+  expect(
+    mergeHistory(initial, { ...view, historyPage: { ...view.historyPage, append: true } }).thread.quota,
+  ).toBeUndefined()
+  for (const keys of [[{ ...key, keyId: '' }], [{ ...key, last4: 'long-value' }], [key, key]]) {
+    expect(() => parse({ ...paused, keys })).toThrow()
+  }
+})
+
+it('keeps native request fields and original answer keys, then drops answered requests on append', () => {
+  const options = [
+    { label: '  Basic ', description: '', preview: '<button>OK</button>' },
+    { label: 'Plus', description: 'New features' },
+  ]
+  const field = { header: 'Release', question: 'Which build?', options }
+  const codex = {
+    method: 'item/tool/requestUserInput',
+    requestId: 'rpc/12',
+    params: {
+      threadId: 'sdk-thread',
+      turnId: 'turn',
+      itemId: 'item',
+      isBlocking: false,
+      questions: [
+        { ...field, id: 'choice', isOther: false },
+        { id: '__proto__', question: 'Notes?', options: null },
+      ],
+    },
+  }
+  const claude = {
+    method: 'AskUserQuestion',
+    requestId: 'tool/12',
+    params: { questions: [{ ...field, multiSelect: true }], metadata: { source: 'plan' } },
+  }
+  const read = (inputRequests: unknown[], append = false) =>
+    detail.parse({
+      ...view,
+      thread: { ...view.thread, inputRequests },
+      historyPage: { ...view.historyPage, append },
+    })
+  const held = read([codex, claude])
+  const requests = held.thread.inputRequests!
+  expect(requests).toEqual([codex, claude])
+  const picked = options.map((o) => o.label)
+  const response = nativeAnswer(requests[0], [[picked[0]], ['  exact  ']])
+  expect(response).toEqual({
+    method: codex.method,
+    requestId: codex.requestId,
+    answers: { choice: { answers: ['  Basic '] }, ['__proto__']: { answers: ['  exact  '] } },
+  })
+  expect(nativeAnswer(requests[1], [picked])).toEqual({
+    method: claude.method,
+    requestId: claude.requestId,
+    answers: { [field.question]: '  Basic , Plus' },
+  })
+  const next = mergeHistory(held, read([claude], true))
+  expect(next.thread.inputRequests).toEqual([claude])
+  expect(
+    mergeHistory(next, { ...view, historyPage: { ...view.historyPage, append: true } }).thread.inputRequests,
+  ).toBeUndefined()
+  const [first] = codex.params.questions
+  const extended = Array.from({ length: 4 }, (_, i) => ({ id: String(i), question: 'x'.repeat(5000) }))
+  expect(
+    read([{ ...codex, params: { ...codex.params, questions: extended } }]).thread.inputRequests?.[0].params
+      .questions,
+  ).toEqual(extended)
+  expect(() => read([{ ...codex, params: { ...codex.params, isBlocking: 'false' } }])).toThrow()
+  for (const questions of [[first, first], [{ ...first, isSecret: true }]])
+    expect(() => read([{ ...codex, params: { ...codex.params, questions } }])).toThrow()
+  expect(() =>
+    read([{ ...claude, params: { questions: [...claude.params.questions, ...claude.params.questions] } }]),
+  ).toThrow()
+})
+
+it('keeps the dispatch prompt before the first Eve turn and requires its worker anchor', () => {
+  const foreman = {
+    target: 'foreman',
+    turnId: null,
+    model: null,
+    choice: null,
+    effort: null,
+    turns: [],
+  }
+  const parsed = detail.parse({
+    ...view,
+    thread: { ...view.thread, issueId: crypto.randomUUID(), status: 'succeeded' },
+    foreman,
+  })
+  expect(threadMessages(parsed).map((message) => message.text)).toEqual([view.thread.prompt])
+  expect(detail.safeParse({ ...view, foreman: { ...foreman, turnId: id } }).success).toBe(false)
+  expect(detail.safeParse({ ...view, foreman, thread: { ...view.thread, latestRunId: null } }).success).toBe(
+    false,
+  )
+  const turn = { id, message: 'hello', response: null, at: position.at, finishedAt: null, outcome: null }
+  expect(detail.safeParse({ ...view, foreman: { ...foreman, turns: [turn] } }).success).toBe(false)
+})
+
+it('only accepts a complete subscription entry paired with a binding UUID', () => {
+  const turns = [{ id, message: 'hello', response: null, at: position.at, finishedAt: null, outcome: null }]
+  const foreman = { target: 'foreman', turnId: id, model: 'gpt-5', turns }
+  const choice = { id, entryId: 'subscription:' + crypto.randomUUID() + ':gpt-5' }
+  const parse = (choice: unknown) => detail.safeParse({ ...view, foreman: { ...foreman, choice } })
+  expect(parse(choice).data?.foreman?.choice).toEqual(choice)
+  expect(parse({ ...choice, entryId: 'subscription:unknown:gpt-5' }).success).toBe(false)
+  expect(parse({ ...choice, id: 'credits:openai/gpt-5' }).success).toBe(false)
+})
+
+it('reads the authoritative queue and drops its previous contents on an append without delivery access', () => {
+  const item = {
+    id,
+    text: 'Check the changelog',
+    status: 'queued',
+    requestId: crypto.randomUUID(),
+    failureCode: null,
+  }
+  const delivery = { modes: ['queue', 'steer'], queued: [item] }
+  const held = detail.parse({ ...view, delivery })
+  expect(held.delivery).toEqual(delivery)
+  const append = { ...view, historyPage: { ...view.historyPage, append: true } }
+  expect(mergeHistory(held, append).delivery).toBeUndefined()
+  for (const invalid of [{ status: 'delivered' }, { id: 'other' }, { canSendNow: 'true' }]) {
+    expect(
+      detail.safeParse({ ...view, delivery: { ...delivery, queued: [{ ...item, ...invalid }] } }).success,
+    ).toBe(false)
+  }
+  for (const mode of ['sendNow', 'interrupt']) {
+    expect(detail.safeParse({ ...view, delivery: { ...delivery, modes: [mode] } }).success).toBe(false)
+  }
+})
+
+it('groups deltas by AI SDK part without using another part as Markdown indentation', () => {
+  const render = (...chunks: (typeof view.chunks)[number]['chunk'][]) =>
+    threadMessages({ ...view, chunks: chunks.map((chunk) => ({ at: position.at, chunk })) }).at(-1)
+  const proposal = { type: 'data-plan-delta', id: id + ':plan', delta: 'Draft' }
+  expect(render(proposal, { ...proposal, delta: ' fragment' })?.parts).toEqual([
+    { type: 'text', text: 'Draft fragment', state: 'streaming' },
+  ])
+  expect(
+    render(
+      proposal,
+      { type: 'text-delta', id: proposal.id, delta: 'Revised' },
+      { type: 'text-end', id: proposal.id },
+    )?.text,
+  ).toBe('Revised')
+  expect(render(proposal, { type: 'text-end', id: proposal.id })?.text).not.toContain('Draft')
+  const empty = { type: 'text-delta', id: id + ':empty', delta: '\n\t\u00a0\u3000' }
+  const result = { type: 'text', id: id + ':result', text: 'Inspected' }
+  expect(render(empty, result)?.text).toBe('Inspected')
+  const start = { ...empty, delta: '    ' }
+  const end = { ...start, delta: 'return value' }
+  expect(render(start, end)?.text).toBe('    return value')
+  expect(render(start, result, end)?.parts).toEqual([
+    { type: 'text', text: '    return value', state: 'streaming' },
+    { type: 'text', text: 'Inspected', state: 'done' },
+  ])
+  expect(render(end, { type: 'text-end', id: end.id })?.parts).toEqual([
+    { type: 'text', text: end.delta, state: 'done' },
+  ])
+  expect(render({ ...empty, id: result.id, delta: 'Insp' }, result)?.text).toBe('Inspected')
+  expect(render({ ...end, id: crypto.randomUUID() + ':older' })?.parts).toEqual([
+    { type: 'text', text: end.delta, state: 'done' },
+  ])
+})
+
+it('renders report-only answers and deliveries at their own position in paged history', () => {
+  const delivery = {
+    turnRunId: id,
+    state: 'ready',
+    additions: 6,
+    deletions: 3,
+    fileCount: 8,
+    files: ['notes.txt', 'docs/review.md'],
+  }
+  const receipt = (text: string) => ({
+    at: { $mikka: 'date', value: position.at },
+    chunk: { type: 'text', text, id: id + ':result' },
+  })
+  const render = (chunks: unknown[]) => threadMessages(detail.parse({ ...view, chunks })).slice(1)
+  expect(() => render([{ ...receipt('Saved'), delivery: { ...delivery, turnRunId: '' } }])).toThrow()
+  expect(render([receipt('Answer')])).toEqual([
+    {
+      id: id + ':result',
+      from: 'coordinator',
+      text: 'Answer',
+      tools: [],
+      parts: [{ type: 'text', text: 'Answer', state: 'done' }],
+    },
+  ])
+  expect(render([receipt(' '), { ...receipt(''), delivery }])).toEqual([
+    { id: id + ':result', from: 'coordinator', text: '', tools: [], parts: [], delivery },
+  ])
+  expect(render([{ ...receipt('Saved'), delivery }])).toEqual([
+    {
+      id: id + ':result',
+      from: 'coordinator',
+      text: 'Saved',
+      tools: [],
+      parts: [{ type: 'text', text: 'Saved', state: 'done' }],
+      delivery,
+    },
+  ])
+  expect(render([{ ...receipt(''), chunk: { type: 'text', text: '', delivery } }])).toEqual([])
+  expect(render([receipt('  ')])).toEqual([])
+  expect(() =>
+    render([{ ...receipt('Saved'), delivery: { ...delivery, fileCount: -1, files: [] } }]),
+  ).toThrow()
+})
+
+it('keeps the executor separate from the thread title, bot and optional profile name', () => {
+  const info = {
+    name: 'OpenAI migration',
+    agentName: 'Claude Code',
+    harness: 'codex',
+    profile: { id: 'custom-reviewer', name: 'Reviewer' },
+  }
+  const page = (fields: unknown) => ({ ...view, thread: { ...view.thread, detail: fields } })
+  expect(detail.parse(page(info)).thread.detail).toEqual(info)
+  expect(detail.safeParse(page({ ...info, harness: 1 })).success).toBe(false)
+  expect(detail.parse(page({ ...info, profile: null })).thread.detail.profile).toBeNull()
 })
 
 it('preserves the older cursor and prompt for an append, discards stale history on reset', () => {
@@ -71,6 +330,165 @@ it('prepends a fork once, only at the original cursor in the same chain', () => 
   expect(next.chunks).toEqual([chunk])
   expect(prepend(next, page, position)).toBe(next)
 })
+const turn = (index: number) => ({
+  id: crypto.randomUUID(),
+  message: 'Question ' + index,
+  response: 'Answer ' + index,
+  at: new Date(Date.UTC(2026, 11, 1, 8, index)).toISOString(),
+  finishedAt: new Date(Date.UTC(2026, 11, 1, 8, index, 1)).toISOString(),
+  outcome: 'answer' as const,
+})
+
+it('uses only the originating response model, even when a fork remaps copied chunks to a new run', () => {
+  const next = crypto.randomUUID()
+  const reply = (run: string, text: string, copied?: true) => ({
+    at: { $mikka: 'date', value: chunk.at },
+    copied,
+    chunk: { type: 'text', id: run + ':' + text, text },
+  })
+  const attempts = [
+    { runId: id, modelLabel: 'A' },
+    { runId: next, modelLabel: 'B' },
+  ]
+  const page = detail.parse({
+    ...view,
+    thread: { ...view.thread, latestRunId: next, attempts },
+    chunks: [reply(id, 'old'), reply(next, 'copy', true), reply(next, 'new'), reply('unknown', 'other')],
+  })
+  expect(threadMessages(page).map((row) => [row.text, row.modelLabel])).toEqual([
+    ['question', undefined],
+    ['old', 'A'],
+    ['copy', undefined],
+    ['new', 'B'],
+    ['other', undefined],
+  ])
+})
+
+it('keeps model labels with their original Foreman replies across pagination and model changes', () => {
+  const first = { ...turn(1), modelLabel: 'Early' }
+  const last = { ...turn(2), modelLabel: 'Later' }
+  const page = recent([last])
+  const history = olderTurns.parse({ threadId: id, turns: [first], before: null })
+  expect(threadMessages(prepend(page, history, last.id)).map((row) => row.modelLabel)).toEqual([
+    undefined,
+    undefined,
+    'Early',
+    undefined,
+    'Later',
+  ])
+})
+
+function recent(turns: ReturnType<typeof turn>[], before: string | null = turns[0].id) {
+  const foreman = { target: 'foreman', model: 'test', turns, before, turnId: turns.at(-1)!.id }
+  return detail.parse({ ...view, foreman })
+}
+
+it('validates the opening Eve cursor and page size on both detail and older responses', () => {
+  const first = turn(1)
+  const page = { threadId: id, turns: [first], before: first.id }
+  expect(olderTurns.parse(page)).toEqual(page)
+  expect(olderTurns.safeParse({ ...page, before: undefined }).success).toBe(false)
+  expect(olderTurns.safeParse({ ...page, threadId: 'another' }).success).toBe(false)
+  for (const invalid of [
+    { before: 'invalid' },
+    { before: id },
+    { turns: [] },
+    { turns: [first, ...Array.from({ length: 100 }, (_, i) => turn(i + 2))] },
+    { turns: [{ ...first, outcome: 'unknown' }] },
+  ]) {
+    const input = recent([first])
+    expect(olderTurns.safeParse({ ...page, ...invalid }).success).toBe(false)
+    expect(detail.safeParse({ ...input, foreman: { ...input.foreman, ...invalid } }).success).toBe(false)
+  }
+})
+
+it('requests Eve by turn identity and keeps worker history on its own positional contract', async () => {
+  const opening = turn(1)
+  const result = { threadId: id, turns: [turn(0)], before: null }
+  const worker = { chain: id, chunks: [], messages: [], before: null }
+  const send = vi.fn(async (_url: string, init: RequestInit) => {
+    const before = JSON.parse(String(init.body)).args[2]
+    return Response.json({ version: 1, ok: true, result: before.turnId ? result : worker })
+  })
+  vi.stubGlobal('fetch', send)
+  await expect(api.olderThread(id, opening.id)).resolves.toEqual(result)
+  await expect(api.olderThread(id, position)).resolves.toEqual(worker)
+  const payloads = send.mock.calls.map(([, init]) => JSON.parse(String(init.body)))
+  expect(payloads).toEqual(
+    [{ turnId: opening.id }, position].map((before) => ({
+      version: 1,
+      action: 'agents.getOlderIssueThread',
+      args: [null, id, before],
+    })),
+  )
+  vi.stubGlobal('fetch', async () => Response.json({ version: 1, ok: true, result: worker }))
+  await expect(api.olderThread(id, opening.id)).rejects.toThrow()
+})
+
+it('advances only the requested Eve cursor, tolerates overlap, and rejects late or foreign pages', () => {
+  const [a, b, c, d] = [turn(0), turn(1), turn(2), turn(3)]
+  const initial = recent([c, d])
+  const page = { threadId: id, turns: [b, { ...c, response: 'stale' }], before: b.id }
+  expect(prepend(initial, page, b.id)).toBe(initial)
+  expect(prepend(initial, { ...page, threadId: crypto.randomUUID() }, c.id)).toBe(initial)
+  expect(prepend(initial, page, position)).toBe(initial)
+  const expanded = prepend(initial, page, c.id)
+  expect(expanded.foreman).toEqual({ ...initial.foreman, before: b.id, turns: [b, c, d] })
+  expect(expanded.historyPage).toBe(initial.historyPage)
+  expect(prepend(expanded, page, c.id)).toBe(expanded)
+  const worker = prepend(expanded, { chain: id, before: null, chunks: [chunk], messages: [] }, position)
+  expect(worker.historyPage.before).toBeNull()
+  expect(worker.foreman).toBe(expanded.foreman)
+  const final = prepend(worker, { threadId: id, before: null, turns: [a] }, b.id)
+  expect(final.foreman?.turns).toEqual([a, b, c, d])
+  expect(final.foreman?.before).toBeNull()
+  expect(threadMessages(final).map((row) => row.text)).toEqual([
+    view.thread.prompt,
+    a.message,
+    'ok',
+    a.response,
+    b.message,
+    b.response,
+    c.message,
+    c.response,
+    d.message,
+    d.response,
+  ])
+})
+
+it('keeps the loaded Eve prefix only across an overlapping window in the same thread', () => {
+  const [a, b, c, d, e] = [turn(0), turn(1), turn(2), turn(3), turn(4)]
+  const expanded = prepend(recent([b, c]), { threadId: id, before: null, turns: [a] }, b.id)
+  const updated = { ...c, response: 'Latest answer' }
+  const latest = recent([updated, d])
+  for (const append of [true, false]) {
+    const refreshed = mergeHistory(expanded, { ...latest, historyPage: { ...latest.historyPage, append } })
+    expect(refreshed.foreman).toEqual({ ...latest.foreman, before: null, turns: [a, b, updated, d] })
+  }
+  const foreign = { ...latest, thread: { ...latest.thread, threadId: crypto.randomUUID() } }
+  for (const page of [foreign, recent([d, e]), recent([c, d], null), view])
+    expect(mergeHistory(expanded, page)).toEqual(page)
+})
+
+it('retains earlier Eve turns through a worker history conflict and requires a full worker reset', async () => {
+  const [a, b, c, d] = [turn(0), turn(1), turn(2), turn(3)]
+  const expanded = prepend(recent([b, c]), { threadId: id, before: null, turns: [a] }, b.id)
+  const latest = recent([c, d])
+  const reset = { ...latest, historyPage: { ...latest.historyPage, chain: crypto.randomUUID() } }
+  const stale = { ...reset, historyPage: { ...reset.historyPage, append: true } }
+  const send = vi.fn(async (_url: string, init: RequestInit) => {
+    const request = JSON.parse(String(init.body))
+    return Response.json({ version: 1, ok: true, result: request.args[2].after ? stale : reset })
+  })
+  vi.stubGlobal('fetch', send)
+  const refreshed = await api.thread(id, expanded)
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(refreshed.historyPage).toEqual(reset.historyPage)
+  expect(refreshed.foreman?.turns).toEqual([a, b, c, d])
+  vi.stubGlobal('fetch', async () => Response.json({ version: 1, ok: true, result: stale }))
+  await expect(api.thread(id, expanded)).rejects.toMatchObject({ status: 409 })
+})
+
 it('only work rows require a persistent identity, never the directory key', () => {
   const row = { id, title: 'work', state: 'idle', unread: false }
   const chat = { ...row, kind: 'chat' }
@@ -92,9 +510,55 @@ it('keeps activity and the authorized task summary on work rows', () => {
     taskTitle: 'Release',
   }
   const { items } = directory.parse({ items: [row], cursor: null })
-  expect(items[0]).toMatchObject({ at: position.at, taskTitle: 'Release' })
+  expect(items[0]).toMatchObject({ at: position.at, taskTitle: 'Release', workStatus: 'working' })
   expect(directory.safeParse({ items: [{ ...row, at: 'yesterday' }], cursor: null }).success).toBe(false)
   expect(directory.safeParse({ items: [{ ...row, state: 'unknown' }], cursor: null }).success).toBe(false)
+  expect(directory.safeParse({ items: [{ ...row, workStatus: 'bogus' }], cursor: null }).success).toBe(false)
+})
+it('parses canonical 6-state workStatus at the boundary and prefers server workStatus over legacy state', () => {
+  const base = { kind: 'run', id, threadId: crypto.randomUUID(), title: 'Task', unread: false }
+  const { items } = directory.parse({
+    items: [
+      { ...base, state: 'working' },
+      { ...base, state: 'waiting' },
+      { ...base, state: 'failed' },
+      { ...base, state: 'idle' },
+      { ...base, state: 'idle', workStatus: 'archived' },
+      {
+        ...base,
+        state: 'working',
+        workStatus: 'waiting',
+        attentionKind: 'answered_question',
+      },
+      {
+        ...base,
+        state: 'idle',
+        workStatus: 'needs_you',
+        needsYouKind: 'spec_review',
+        factoryStage: 'spec',
+      },
+      {
+        ...base,
+        state: 'waiting',
+        workStatus: 'blocked',
+        attentionKind: 'failed',
+      },
+    ],
+    cursor: null,
+  })
+  expect(items.map((item) => item.workStatus)).toEqual([
+    'working',
+    'needs_you',
+    'blocked',
+    'done',
+    'archived',
+    'waiting',
+    'needs_you',
+    'blocked',
+  ])
+  expect(items[5].attentionKind).toBe('answered_question')
+  expect(items[7].attentionKind).toBe('failed')
+  expect(items[6]).toMatchObject({ needsYouKind: 'spec_review', factoryStage: 'spec' })
 })
 it('requires a bound detail for the requested thread', async () => {
   const unbound = { ...view.thread, threadId: null }
@@ -117,6 +581,41 @@ it('round trips the independent directory cursor through a filtered empty page',
       }),
     }),
   )
+})
+it('maps only archived workStatus to strict RPC archived:true while preserving explicit state forwarding', async () => {
+  const botId = crypto.randomUUID()
+  const threadId = crypto.randomUUID()
+  const send = vi.fn(async (_url: string, _init?: RequestInit) =>
+    Response.json({
+      version: 1,
+      ok: true,
+      result: {
+        items: [{ kind: 'run', id, threadId, title: 'Archived thread', state: 'idle', unread: false }],
+        cursor: null,
+      },
+    }),
+  )
+  vi.stubGlobal('fetch', send)
+
+  await api.directory(null, undefined, { search: 'fix', workStatus: 'needs_you', botId, pullState: 'all' })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([
+    { search: 'fix', pullState: 'all', botId },
+  ])
+
+  await api.directory(null, undefined, { workStatus: 'waiting' })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{}])
+
+  await api.directory(null, undefined, { state: 'waiting', pullState: 'all' })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([
+    { pullState: 'all', state: 'waiting' },
+  ])
+
+  const archived = await api.directory(null, undefined, { workStatus: 'archived', botId })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{ botId, archived: true }])
+  expect(archived.items[0]?.workStatus).toBe('archived')
+
+  await api.directory(null, undefined, { workStatus: 'all', botId })
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body)).args).toEqual([{ botId }])
 })
 it('does not read suggestions after an unexpected refresh status', async () => {
   const send = vi.fn(async () => Response.json({ groups: [] }))
@@ -149,30 +648,17 @@ it('acknowledges only the run and exact server watermark and manual-unread revis
   }
 })
 
-it('overrides a failed root run only when continuation matches latestRunId', () => {
-  const retryRunId = crypto.randomUUID()
-  const parse = (
-    latestRunId: string,
-    continuation: { id: string; status: string; stopping: boolean } | null,
-  ) =>
-    detail.parse({
-      ...view,
-      thread: { ...view.thread, status: 'failed', stopping: false, latestRunId, continuation },
-    }).thread
-
-  expect(parse(retryRunId, { id: retryRunId, status: 'running', stopping: true })).toMatchObject({
+it('reads the live status and the stop request from the same thread detail', () => {
+  const latestRunId = crypto.randomUUID()
+  const stopRequestedAt = { $mikka: 'date', value: '2026-12-17T01:00:00.000Z' }
+  const thread = { ...view.thread, latestRunId, status: 'running', stopping: true, stopRequestedAt }
+  expect(detail.parse({ ...view, thread }).thread).toMatchObject({
+    latestRunId,
     status: 'running',
     stopping: true,
+    stopRequestedAt: stopRequestedAt.value,
   })
-  expect(parse(retryRunId, { id: retryRunId, status: 'succeeded', stopping: false })).toMatchObject({
-    status: 'succeeded',
-    stopping: false,
-  })
-  expect(parse(retryRunId, { id: crypto.randomUUID(), status: 'succeeded', stopping: true })).toMatchObject({
-    status: 'failed',
-    stopping: false,
-  })
-  expect(parse(id, null).status).toBe('failed')
+  expect(detail.safeParse({ ...view, thread: { ...thread, stopRequestedAt: true } }).success).toBe(false)
 })
 
 it.each([
@@ -183,7 +669,54 @@ it.each([
   [null, 'cancelled'],
 ])('preserves question %s with the latest continuation status %s', (question, status) => {
   const latestRunId = crypto.randomUUID()
-  const continuation = { id: latestRunId, status, stopping: false }
-  const thread = { ...view.thread, status: 'succeeded', latestRunId, continuation, question }
+  const thread = { ...view.thread, status, latestRunId, question }
   expect(detail.parse({ ...view, thread }).thread).toMatchObject({ status, question })
+})
+
+it('parses optional error, retryAvailable, and canonical runFailureSchema failureDetails on thread detail', () => {
+  const parsed = detail.parse({
+    ...view,
+    thread: {
+      ...view.thread,
+      status: 'failed',
+      retryAvailable: true,
+      error: 'Provider timeout',
+      failureDetails: {
+        schemaVersion: 1,
+        code: 'provider_timeout',
+        detail: 'headers_timeout',
+        category: 'timeout',
+        provider: 'anthropic',
+        status: 504,
+        providerMessage: 'Upstream gateway timed out',
+        causes: [{ name: 'TimeoutError', code: 'ETIMEDOUT' }],
+        recovery: 'retry',
+        runId: id,
+        occurredAt: position.at,
+        appVersion: '1.0.0',
+      },
+    },
+  }).thread
+  expect(parsed).toMatchObject({
+    status: 'failed',
+    retryAvailable: true,
+    error: 'Provider timeout',
+    failureDetails: {
+      code: 'provider_timeout',
+      detail: 'headers_timeout',
+      providerMessage: 'Upstream gateway timed out',
+    },
+  })
+  expect(
+    detail.parse({
+      ...view,
+      thread: { ...view.thread, status: 'stopped', error: null, failureDetails: null },
+    }).thread,
+  ).toMatchObject({ status: 'stopped', error: null, failureDetails: null })
+  expect(
+    detail.safeParse({
+      ...view,
+      thread: { ...view.thread, failureDetails: { providerMessage: 123 } },
+    }).success,
+  ).toBe(false)
 })

@@ -1,5 +1,5 @@
 import { i18n } from '@mikka/i18n'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   api,
   isValidHeadSha,
@@ -26,7 +26,10 @@ const mutationRuns: {
 
 // These tests invoke components directly outside a React renderer.
 vi.mock('react-i18next', () => ({
-  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({ t: i18n.getFixedT('zh-CN', ns), i18n }),
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(null, ns ?? null),
+    i18n,
+  }),
 }))
 
 vi.mock('react', async (importOriginal) => {
@@ -109,7 +112,7 @@ vi.mock('@tanstack/react-query', () => ({
   },
 }))
 
-import { InspectorPullsSection } from './InspectorPullsTab'
+import { InspectorPullsSection, pullState } from './InspectorPullsTab'
 import { availableLifecycleActions, PullDetailDrawer } from './PullDetailDrawer'
 import {
   buildDiscussionTimeline,
@@ -318,13 +321,18 @@ function makePullDetail(overrides: Partial<PullDetail> = {}): PullDetail {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await i18n.changeLanguage('zh-CN')
   vi.restoreAllMocks()
   stateOverrides.length = 0
   stateSlots.length = 0
   queryResults.clear()
   invalidatedKeys.length = 0
   mutationRuns.length = 0
+})
+
+afterAll(async () => {
+  await i18n.changeLanguage('en')
 })
 
 describe('PR state projection, URL/SHA guards, and review/merge/lifecycle rules', () => {
@@ -385,7 +393,7 @@ describe('PR state projection, URL/SHA guards, and review/merge/lifecycle rules'
     expect(isSafeExternalCheckUrl('https://user@ci.example.com/builds/123')).toBe(false)
   })
 
-  it('enforces review submission, direct merge, lifecycle actions, and refusal translation', () => {
+  it('enforces review submission, direct merge, lifecycle actions, and refusal translation', async () => {
     expect(
       canSubmitPullReview({ event: 'APPROVE', body: '', headSha: SHA, state: 'open', isPending: false }),
     ).toEqual({
@@ -464,6 +472,9 @@ describe('PR state projection, URL/SHA guards, and review/merge/lifecycle rules'
 
     expect(isKnownMergeNoticeCode('githubMergeConflict')).toBe(true)
     expect(isKnownMergeNoticeCode('githubReviewSelf')).toBe(false)
+    await i18n.changeLanguage('en')
+    expect(describePullRefusal('githubMergeConflict')).toBe('PR has merge conflicts. Resolve them first.')
+    await i18n.changeLanguage('zh-CN')
     expect(describePullRefusal('githubMergeConflict')).toBe('PR 存在合并冲突，请先解决冲突')
     expect(describePullRefusal('githubReviewSelf')).toBe('无法批准自己创建的 PR')
     expect(describePullRefusal('unknownCode')).toBe('操作被 GitHub 拒绝，请刷新后重试')
@@ -626,6 +637,7 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
     expect(readyNodes.find((el) => el.props?.['data-slot'] === 'pull-files-github-link')?.props?.href).toBe(
       'https://github.com/aspectly-labs/Mikka/pull/42/files',
     )
+    expect(readyNodes.some((el) => el.type === 'img' && el.props?.['data-provider'] === 'github')).toBe(true)
 
     queryResults.set('threadChanges', { data: { state: 'tooLarge' } })
     const largeNodes: ElementNode[] = []
@@ -645,7 +657,7 @@ describe('diff extraction, discussion timeline, and review/comment rendering con
     )
     expect(
       hunkNodes.some(
-        (el) => el.props?.['data-slot'] === 'diff-viewer' && el.props?.['data-diff-source'] === 'prose',
+        (el) => el.props?.['data-slot'] === 'diff-viewer' && el.props?.['data-diff-source'] === 'discussion',
       ),
     ).toBe(true)
 
@@ -868,5 +880,92 @@ describe('real review, thread, merge, lifecycle, and lazy-row action dispatch', 
       title: '修订',
       url: pullRow.url,
     })
+  })
+
+  it('localizes pullState getters, merge methods, PR drawer UI, Modal closeLabel, and refusal copy in English', async () => {
+    expect({ ...pullState }).toEqual({ open: '开放中', draft: '草稿', merged: '已合并', closed: '已关闭' })
+
+    await i18n.changeLanguage('en')
+
+    expect({ ...pullState }).toEqual({ open: 'Open', draft: 'Draft', merged: 'Merged', closed: 'Closed' })
+    expect({ ...PULL_MERGE_METHOD_LABELS }).toEqual({
+      squash: 'Squash and merge',
+      merge: 'Merge commit',
+      rebase: 'Rebase and merge',
+    })
+    expect(pullStateMeta('open')).toEqual({ label: 'Open', tone: 'working' })
+    expect(pullStateMeta('merged')).toEqual({ label: 'Merged', tone: 'success' })
+    expect(pullMergeableMeta('CONFLICTING')).toEqual({ label: 'Conflicting', tone: 'destructive' })
+    expect(pullReviewDecisionMeta('REVIEW_REQUIRED')).toEqual({
+      label: 'Review required',
+      tone: 'attention',
+    })
+    expect(pullCheckStateMeta('failure')).toEqual({ label: 'Failed', tone: 'destructive' })
+    expect(summarizePullChecks([{ name: 'ci', state: 'success', url: null }]).summaryText).toBe(
+      'Checks · 1 passed',
+    )
+    expect(pullChecksRollupMeta('FAILURE', [{ name: 'ci', state: 'failure', url: null }])).toEqual({
+      label: 'Checks failed (1)',
+      tone: 'destructive',
+    })
+    expect(formatPullTimestamp('2026-12-25T10:00:00Z')).toMatch(/\d{2}\/\d{2}/)
+    expect(describePullRefusal('githubReviewSelf')).toBe('Cannot approve own PR')
+    expect(describePullRefusal('unknownCode')).toBe('Declined by GitHub. Refresh to retry.')
+    expect(
+      availableLifecycleActions({
+        state: 'closed',
+        isDraft: false,
+        viewerCanUpdateBranch: false,
+        headSha: SHA,
+      }),
+    ).toEqual([{ action: 'reopen', label: 'Reopen' }])
+    expect(
+      canSubmitPullReview({ event: 'COMMENT', body: '', headSha: SHA, state: 'open', isPending: false })
+        .reason,
+    ).toBe('Add a review comment first')
+
+    const detail = makePullDetail()
+    queryResults.set('pullDetail', { data: detail })
+    const drawerTree = PullDetailDrawer({
+      scope: 'ws-1',
+      target: { repo: detail.repo, number: detail.number, title: detail.title, url: detail.url },
+      threadId: 'thread-1',
+      close: vi.fn(),
+    })
+    const drawerNodes: ElementNode[] = []
+    walkTree(drawerTree, (el) => drawerNodes.push(el))
+    const modal = drawerNodes.find((el) => el.type === Modal)
+    expect(modal?.props?.closeLabel).toBe('Close')
+    const drawerText = collectText(drawerTree)
+    expect(drawerText).toContain('Overview')
+    expect(drawerText).toContain('Discussion')
+    expect(drawerText).toContain('Files')
+    expect(drawerText).toContain('Merge PR')
+    expect(drawerText).toContain('3 files')
+
+    const pullsTree = InspectorPullsSection({
+      scope: 'ws-1',
+      threadId: 'thread-1',
+      pulls: [
+        {
+          repo: 'aspectly-labs/Mikka',
+          number: 42,
+          runId: 'run-1',
+          url: 'https://github.com/aspectly-labs/Mikka/pull/42',
+          title: 'Fix reconnect',
+          state: 'open',
+          headSha: SHA,
+          autoMerge: false,
+          mergeIntentState: null,
+        },
+      ],
+      pullsError: null,
+      pullsPending: false,
+      refetchPulls: vi.fn(),
+    })
+    const pullsText = collectText(pullsTree)
+    expect(pullsText).toContain('Pull requests')
+    expect(pullsText).toContain('#42 · Open')
+    expect(pullsText).toContain('Merge when checks pass')
   })
 })

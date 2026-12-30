@@ -21,10 +21,11 @@ export function pendingTurn(items: Message[], submissionId: string, reply: strin
 export type Submission = {
   id: string
   botId: string
+  expectedModelId: string
+  expectedQuestionId: string | null
   owner: string
   workspace: string
   text: string
-  dispatch?: { agent: 'codex' | 'claude_code'; environmentId?: string; cloud: boolean }
   mentions?: { kind: 'bot'; id: string; label: string; start: number; end: number }[]
   image?: { data: string; mediaType: string }
 }
@@ -44,17 +45,9 @@ export async function send(input: Submission, signal: AbortSignal): Promise<Crea
       clientContext: {
         expectedOwnerId: input.owner,
         expectedWorkspaceId: input.workspace,
+        expectedModelId: input.expectedModelId,
+        expectedQuestionId: input.expectedQuestionId,
         botId: input.botId,
-        ...(input.dispatch && {
-          taskCommand: {
-            version: 1,
-            intent: 'create_and_dispatch',
-            description: input.text,
-            agent: input.dispatch.agent,
-            ...(input.dispatch.environmentId && { run: { environmentId: input.dispatch.environmentId } }),
-          },
-          ...(input.dispatch.cloud && { taskDestination: { kind: 'cloud' } }),
-        }),
         ...(input.mentions?.length ? { mentions: input.mentions } : {}),
       },
       headers: {

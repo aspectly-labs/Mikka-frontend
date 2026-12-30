@@ -1,12 +1,23 @@
 import * as z from 'zod/mini'
+import { attentionKind, factoryNeedsYouKind, factoryPublicStage, userWorkStatus } from './factory-schemas'
 import { mutateRpc, rest } from './transport'
 
 const item = z.object({
   id: z.uuid(),
   type: z.enum(['task', 'conversation', 'suggestion']),
   title: z.string(),
+  question: z.optional(z.string()),
   source: z.string(),
   runId: z.nullable(z.uuid()),
+  threadId: z.nullish(z.uuid()),
+  botId: z.nullish(z.uuid()),
+  factoryTaskId: z.nullish(z.uuid()),
+  factoryRevision: z.nullish(z.int().check(z.positive())),
+  factoryStage: z.nullish(factoryPublicStage),
+  workStatus: z.optional(userWorkStatus),
+  attentionKind: z.nullish(attentionKind),
+  needsYouKind: z.nullish(factoryNeedsYouKind),
+  occurredAt: z.optional(z.string()),
   reason: z.nullable(
     z.enum([
       'needsReply',
@@ -25,7 +36,15 @@ const item = z.object({
   actions: z.array(
     z.enum(['open', 'reply', 'accept', 'reject', 'undo_reject', 'snooze', 'reopen', 'dismiss']),
   ),
-  completion: z.optional(z.object({ id: z.uuid(), at: z.string() })),
+  completion: z.optional(
+    z.object({
+      id: z.uuid(),
+      action: z.enum(['answered', 'approved', 'merged', 'accepted', 'rejected', 'dismissed']),
+      answer: z.optional(z.string()),
+      at: z.string(),
+      runId: z.nullable(z.uuid()),
+    }),
+  ),
 })
 const page = z.object({ items: z.array(item), nextCursor: z.nullable(z.string()) })
 const counts = z.object({ count: z.number() })
@@ -41,16 +60,27 @@ export type InboxCommand = Pick<InboxItem, 'type' | 'id'> &
   )
 
 export const inboxApi = {
-  inboxCount: (workspaceId: string, signal?: AbortSignal) =>
-    rest(counts, 'inbox?' + new URLSearchParams({ workspaceId, count: '1' }), { signal }),
-  inbox: (workspaceId: string, tab: InboxTab, cursor: string | null, signal?: AbortSignal) => {
+  inboxCount: (workspaceId: string, signal?: AbortSignal, botId?: string) =>
+    rest(counts, 'inbox?' + new URLSearchParams({ workspaceId, count: '1', ...(botId ? { botId } : {}) }), {
+      signal,
+    }),
+  inbox: (
+    workspaceId: string,
+    tab: InboxTab,
+    cursor: string | null,
+    signal?: AbortSignal,
+    botId?: string,
+  ) => {
     const query = new URLSearchParams({ workspaceId, tab })
+    if (botId) query.set('botId', botId)
     if (cursor) query.set('cursor', cursor)
     return rest(page, 'inbox?' + query, { signal })
   },
   async actOnInbox(workspaceId: string, command: InboxCommand, idempotencyKey: string) {
-    if (command.action === 'accept')
+    if (command.action === 'accept') {
       await mutateRpc(queued, 'coordinator.sendSuggestion', [command.id], idempotencyKey)
-    else await rest(changed, 'inbox', { body: { workspaceId, ...command }, idempotencyKey })
+      return true
+    }
+    return (await rest(changed, 'inbox', { body: { workspaceId, ...command }, idempotencyKey })).changed
   },
 }

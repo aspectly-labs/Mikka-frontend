@@ -16,6 +16,7 @@ export function Input({
   | 'autoFocus'
   | 'readOnly'
   | 'onFocus'
+  | 'onKeyDown'
   | 'checked'
   | 'required'
   | 'maxLength'
@@ -24,6 +25,7 @@ export function Input({
   | 'onChange'
   | 'placeholder'
   | 'aria-label'
+  | 'aria-keyshortcuts'
   | 'aria-describedby'
   | 'disabled'
 >) {

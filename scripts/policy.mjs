@@ -39,11 +39,12 @@ const licenses = JSON.parse(
 const reviewed = new Set(['MIT', 'Apache-2.0', 'BSD-3-Clause', 'BlueOak-1.0.0', 'ISC', 'MPL-2.0'])
 for (const license of Object.keys(licenses)) {
   const reviewedPackages = {
-    'OFL-1.1': '@fontsource-variable/inter',
-    Unlicense: 'isbot',
-    '(AFL-2.1 OR BSD-3-Clause)': 'json-schema',
+    'BSD-2-Clause': ['entities', 'terser'],
+    'OFL-1.1': ['@fontsource-variable/inter'],
+    Unlicense: ['isbot'],
+    '(AFL-2.1 OR BSD-3-Clause)': ['json-schema'],
   }
-  if (!reviewed.has(license) && licenses[license].some((p) => reviewedPackages[license] !== p.name))
+  if (!reviewed.has(license) && licenses[license].some((p) => !reviewedPackages[license]?.includes(p.name)))
     errors.push('S02 review license ' + license)
 }
 assert(read('packages/ui/notices/LICENSE.shadcn.md').includes('Copyright (c) 2023 shadcn'))

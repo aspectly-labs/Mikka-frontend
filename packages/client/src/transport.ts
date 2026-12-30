@@ -1,6 +1,6 @@
 import * as z from 'zod/mini'
 import { desktop, isDesktop } from './desktop'
-import { ApiError } from './error'
+import { ApiError, billingRefusalCode } from './error'
 import { webTransport } from './servers'
 import { envelope } from './contracts'
 
@@ -41,6 +41,16 @@ function fetchApi(
   })
 }
 
+const contractSource = z.object({ error: z.object({ sourceCode: z.string() }) })
+const modelRefusal = z.object({ params: z.object({ reason: z.string() }) })
+
+function billingSource(code: string, body: unknown) {
+  const source = contractSource.safeParse(body).data?.error.sourceCode
+  const reason =
+    code === 'threadModelUnavailable' ? modelRefusal.safeParse(body).data?.params.reason : undefined
+  return billingRefusalCode(source ?? reason)
+}
+
 async function readFailure(response: Response) {
   const failure = await response.json().catch(() => null) // boundary-fallback: non-JSON HTTP error body
   const code =
@@ -65,14 +75,20 @@ async function readFailure(response: Response) {
       response.headers?.get('x-request-id') || bodyRequestId,
       '',
       isDesktop() && response.headers.get('x-mikka-session-active') === '1',
+      billingSource(code, failure),
     ),
   }
 }
 
-export async function readApi(path: string, options: RestOptions & { noContent?: boolean }) {
+async function readResponse<T>(path: string, options: RestOptions, read: (response: Response) => Promise<T>) {
   const response = await fetchApi(path, options)
-  const refusal = response.ok ? null : await readFailure(response)
-  const text = response.ok && !options.noContent ? await response.text() : null
+  const result = response.ok
+    ? {
+        body: await read(response),
+        status: response.status,
+        requestId: response.headers?.get('x-request-id') ?? '',
+      }
+    : await readFailure(response)
   // A server or workspace switch can race the body, including an error body.
   const current = webTransport()
   if (
@@ -83,9 +99,25 @@ export async function readApi(path: string, options: RestOptions & { noContent?:
     !current(response)
   )
     throw new ApiError(409, 'web_connection_session_changed')
-  if (refusal) return refusal
-  const requestId = response.headers?.get('x-request-id') ?? ''
-  if (options.noContent && response.status !== 204) throw new ApiError(502, '', requestId)
+  return result
+}
+
+const imageType = z.enum(['image/png', 'image/jpeg', 'image/webp'])
+
+export async function requestImage(path: string, signal: AbortSignal) {
+  const result = await readResponse(path, { signal, redirect: 'error' }, (response) => response.blob())
+  if ('error' in result) throw result.error
+  if (!imageType.safeParse(result.body.type).success) throw new ApiError(502, '', result.requestId)
+  return result.body
+}
+
+export async function readApi(path: string, options: RestOptions & { noContent?: boolean }) {
+  const result = await readResponse(path, options, async (response) =>
+    options.noContent ? null : response.text(),
+  )
+  if ('error' in result) return result
+  const { body: text, status, requestId } = result
+  if (options.noContent && status !== 204) throw new ApiError(502, '', requestId)
   const data: unknown =
     text === null
       ? undefined
@@ -109,10 +141,13 @@ const rpcFailure = z.object({
   error: z.union([z.string(), z.object({ code: z.string(), requestId: z.optional(z.string()) })]),
 })
 
-export async function rest<T>(schema: z.ZodMiniType<T>, path: string, options?: RestOptions) {
+export async function rest<T>(schema: { parse(data: unknown): T }, path: string, options?: RestOptions) {
   const { data, requestId } = await request(path, options)
   const failed = restFailure.safeParse(data)
-  if (failed.success) throw new ApiError(400, failed.data.code ?? failed.data.error ?? '', requestId)
+  if (failed.success) {
+    const code = failed.data.code ?? failed.data.error ?? ''
+    throw new ApiError(400, code, requestId, '', false, billingSource(code, data))
+  }
   return schema.parse(data)
 }
 
@@ -154,7 +189,7 @@ export async function rpc<T>(
     if (code === 'authRequired') status = 401
     else if (code === 'botNotFound' || code === 'workspaceAccessDenied') status = 403
     else if (code === 'update_required' || code === 'hosted_api_upgrade_required') status = 426
-    throw new ApiError(status, code, rid, serverMessage)
+    throw new ApiError(status, code, rid, serverMessage, false, billingSource(code, result))
   }
   return schema.parse(result)
 }

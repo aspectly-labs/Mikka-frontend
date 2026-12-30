@@ -1,12 +1,22 @@
 import { i18n } from '@mikka/i18n'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { IssueThread, Schedule, TaskPresentationView } from '@mikka/client'
+
+// These tests invoke badge components directly outside a React renderer.
+vi.mock('react-i18next', () => ({
+  useTranslation: (ns: Parameters<typeof i18n.getFixedT>[1]) => ({
+    t: i18n.getFixedT(null, ns ?? null),
+    i18n,
+  }),
+}))
+import { Button, DropdownMenu, Switch } from '@mikka/ui'
+import { AutomationsTable, formatAutomationTrigger, formatRelativeTimestamp } from './AutomationsTable'
+import { automationTarget } from './CreateAutomationModal'
 import {
   AutomationStatusBadge,
   OccurrenceStatusBadge,
   TaskFactoryStageBadge,
   TaskPriorityBadge,
-  automationRowSubtitle,
   canSaveTaskTitle,
   describeTaskFactoryStage,
   filterAutomations,
@@ -24,17 +34,62 @@ import {
 import {
   buildAutomationUpdateDefinition,
   canEditAutomationPrompt,
-  extractOccurrenceTask,
+  occurrenceReceipt,
   formatAutomationTiming,
   formatOccurrenceDuration,
   formatShortTimestamp,
   getAutomationPrompt,
 } from './schedule'
 
+describe('automation target', () => {
+  const main = { id: 'main', name: 'Checkout', repositoryKeys: [] }
+  const review = { ...main, id: 'review' }
+  const coordinator = { id: 'coordinator', name: 'Agent' }
+  const factory = { id: 'qa', name: 'Agent', environmentId: review.id }
+  const envs = [main, review]
+
+  it('keeps both ids pinned when names match or positions change', () => {
+    for (const bots of [
+      [factory, coordinator],
+      [coordinator, factory],
+    ]) {
+      expect(automationTarget(bots, envs, factory, main.id)).toEqual({
+        bot: factory,
+        environmentId: review.id,
+        available: true,
+      })
+      expect(automationTarget(bots, envs).bot).toBeUndefined()
+    }
+  })
+
+  it('blocks removed or rebound targets without picking a replacement', () => {
+    expect(automationTarget([coordinator], envs, factory).bot).toBeUndefined()
+    expect(automationTarget([{ ...factory, environmentId: main.id }], envs, factory).bot).toBeUndefined()
+    expect(automationTarget([factory], [main], factory).available).toBe(false)
+  })
+
+  it('keeps an explicit environment for an unbound Bot and checks its availability', () => {
+    const bots = [{ ...coordinator, environmentId: null }]
+    expect(automationTarget(bots, envs, coordinator)).toEqual({
+      bot: bots[0],
+      environmentId: undefined,
+      available: true,
+    })
+    expect(automationTarget(bots, envs, coordinator, main.id)).toEqual({
+      bot: bots[0],
+      environmentId: main.id,
+      available: true,
+    })
+    expect(automationTarget(bots, [review], coordinator, main.id).available).toBe(false)
+  })
+})
+
 type ElementNode = {
   type: unknown
   props?: Record<string, unknown>
 }
+
+const OPAQUE_COMPONENTS = new Set<unknown>([Button, DropdownMenu, Switch])
 
 function walkTree(node: unknown, visit: (el: ElementNode) => void) {
   if (!node || typeof node !== 'object') return
@@ -43,6 +98,11 @@ function walkTree(node: unknown, visit: (el: ElementNode) => void) {
     return
   }
   const el = node as ElementNode
+  if (OPAQUE_COMPONENTS.has(el.type)) {
+    visit(el)
+    if (el.props?.children !== undefined) walkTree(el.props.children, visit)
+    return
+  }
   if (typeof el.type === 'function') {
     walkTree((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}), visit)
     return
@@ -58,6 +118,7 @@ function collectText(node: unknown): string {
   if (!node || typeof node !== 'object') return ''
   if (Array.isArray(node)) return node.map(collectText).join('')
   const el = node as ElementNode
+  if (OPAQUE_COMPONENTS.has(el.type)) return collectText(el.props?.children)
   if (typeof el.type === 'function') {
     return collectText((el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {}))
   }
@@ -93,7 +154,6 @@ function makeSchedule(overrides: Partial<Schedule> = {}): Schedule {
         kind: 'dispatch_task',
         botId: null,
         prompt: '检查最近 24 小时的构建失败并汇总',
-        agent: 'codex',
       },
       eachRun: 'new_task',
       misfire: 'skip',
@@ -301,7 +361,7 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
       definition: {
         ...makeSchedule().definition,
         title: '夜间回归',
-        task: { kind: 'dispatch_task', botId: null, prompt: '运行 Playwright 测试', agent: 'codex' },
+        task: { kind: 'dispatch_task', botId: null, prompt: '运行 Playwright 测试' },
       },
     })
     const deleted = makeSchedule({ status: 'active', deleted: true })
@@ -319,9 +379,9 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     ).toEqual(['安全扫描'])
   })
 
-  it('preserves exact manual subtitle and formats compact zh-CN timestamps without AM/PM', () => {
+  it('formats manual/daily/cron/interval timings and compact zh-CN timestamps without AM/PM', () => {
     const manual = makeSchedule({ status: 'active', next_at: null })
-    expect(automationRowSubtitle(manual)).toBe('已启用 · 手动运行')
+    expect(formatAutomationTiming(manual.definition)).toBe('手动运行')
 
     const formatted = formatShortTimestamp('2026-12-26T09:00:00Z')
     expect(formatted).not.toMatch(/AM|PM/i)
@@ -334,7 +394,7 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
         timing: { kind: 'daily', time: '09:30', fold: 'earlier', gap: 'skip' },
       },
     })
-    expect(automationRowSubtitle(daily)).toBe('已暂停 · 每天 09:30')
+    expect(formatAutomationTiming(daily.definition)).toBe('每天 09:30')
     expect(
       formatAutomationTiming({
         ...daily.definition,
@@ -349,30 +409,52 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     ).toBe('每 30 分钟')
   })
 
-  it('preserves ALL backend schedule definition fields (events, webhook, notify, singleThreadId, model, etc.) on update', () => {
+  it('renames an interval automation without touching the runner’s instructions, trigger, or existing thread', () => {
+    const item = makeSchedule({
+      run_as_user_id: 'user-2',
+      definition: {
+        ...makeSchedule().definition,
+        timing: { kind: 'interval', start: '2024-01-01T00:00:00Z', minutes: 30 },
+        task: { kind: 'dispatch_task', botId: crypto.randomUUID(), prompt: 'Review PRs' },
+        eachRun: 'existing_thread',
+        singleThreadId: crypto.randomUUID(),
+      },
+    })
+    const renamed = buildAutomationUpdateDefinition(item, { title: '  Renamed  ', prompt: 'Review PRs' })
+    expect(renamed).toEqual({ ...item.definition, title: 'Renamed' })
+    expect(renamed.task).toBe(item.definition.task)
+  })
+
+  it('does not invent a dispatch task for non-editable definitions', () => {
+    const item = makeSchedule({ definition: { ...makeSchedule().definition, task: { kind: 'unsupported' } } })
+    expect(canEditAutomationPrompt(item.definition)).toBe(false)
+    expect(buildAutomationUpdateDefinition(item, { title: 'Renamed', prompt: 'Changed' }).task).toEqual({
+      kind: 'unsupported',
+    })
+  })
+
+  it('preserves event, webhook, delivery and worker settings when editing an event automation', () => {
     const envId = crypto.randomUUID()
     const botId = crypto.randomUUID()
-    const singleThreadId = crypto.randomUUID()
     const richSchedule = makeSchedule({
       definition: {
         title: '旧标题',
         description: '保留说明',
         timezone: 'Asia/Shanghai',
-        timing: { kind: 'daily', time: '08:00', customTimingMeta: 'keep-me' },
+        timing: { kind: 'daily', time: '08:00', fold: 'later', gap: 'skip', customTimingMeta: 'keep-me' },
         task: {
           kind: 'dispatch_task',
           botId,
           prompt: '旧指令',
           agent: 'claude_code',
           title: '模板任务标题',
-          destination: { kind: 'team', teamId: 'team-1' },
-          profileId: 'profile-sec',
-          outcome: 'delivery',
+          destination: { kind: 'cloud' },
+          profileId: 'default',
+          outcome: 'deliverable',
           customTaskMeta: 42,
         },
         environmentId: envId,
-        singleThreadId,
-        eachRun: 'existing_thread',
+        eachRun: 'new_task',
         model: { id: 'claude-sonnet-4-6', effort: 'high' },
         machineSize: 'large',
         runs: { pin: true },
@@ -395,35 +477,9 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     })
 
     expect(updated).toEqual({
+      ...richSchedule.definition,
       title: '新标题',
-      description: '保留说明',
-      timezone: 'Asia/Shanghai',
-      timing: { kind: 'daily', time: '08:00', fold: 'earlier', gap: 'skip', customTimingMeta: 'keep-me' },
-      task: {
-        kind: 'dispatch_task',
-        botId,
-        prompt: '第一行\n第二行',
-        agent: 'claude_code',
-        title: '模板任务标题',
-        destination: { kind: 'team', teamId: 'team-1' },
-        profileId: 'profile-sec',
-        outcome: 'delivery',
-        customTaskMeta: 42,
-      },
-      environmentId: envId,
-      singleThreadId,
-      eachRun: 'existing_thread',
-      model: { id: 'claude-sonnet-4-6', effort: 'high' },
-      machineSize: 'large',
-      runs: { pin: true },
-      misfire: 'catch_up_once',
-      maxLatenessMinutes: 120,
-      maxConcurrent: 2,
-      maxRunsPerDay: 10,
-      events: [{ source: 'github', event: 'pull_request_opened', repositories: ['v2/github.com/org/repo'] }],
-      webhook: { batchMinutes: 5 },
-      notify: { slack: { channel: 'C01234567', locale: 'zh-CN', quiet: true } },
-      futureBackendFlag: 'preserve-unknown',
+      task: { ...richSchedule.definition.task, prompt: '第一行\n第二行' },
     })
   })
 
@@ -458,15 +514,30 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     })
   })
 
-  it('extracts occurrence dispatched tasks, formats durations, and maps status metadata', () => {
-    expect(extractOccurrenceTask({ id: 't1', title: '巡检报告', identifier: 'DEV-44' })).toEqual({
-      id: 't1',
+  it('links only a recipient’s private thread and keeps event tasks separate from thread ids', () => {
+    const threadId = crypto.randomUUID()
+    const thread = { threadId, title: 'Weekly report', requestedBy: 'runner', continued: true as const }
+    expect(occurrenceReceipt(thread, 'runner')).toEqual({ title: thread.title, view: { threadId } })
+    expect(occurrenceReceipt(thread, 'creator')).toBeNull()
+    expect(occurrenceReceipt(null, 'runner')).toBeNull()
+    const event = {
+      id: crypto.randomUUID(),
       title: '巡检报告',
       identifier: 'DEV-44',
+      requestedBy: 'runner',
+      eventId: crypto.randomUUID(),
+      status: 'todo',
+    }
+    expect(occurrenceReceipt(event, 'runner')).toEqual({ title: 'DEV-44 · 巡检报告', view: null })
+    expect(occurrenceStatusMeta('succeeded', thread)).toEqual({ label: '已交给工厂', tone: 'neutral' })
+    expect(occurrenceStatusMeta('succeeded', event)).toEqual({ label: '已派发', tone: 'neutral' })
+    expect(occurrenceStatusMeta('succeeded', { text: 'Reminder' })).toEqual({
+      label: '已完成',
+      tone: 'success',
     })
-    expect(extractOccurrenceTask({ id: 't1' })).toBeNull()
-    expect(extractOccurrenceTask(null)).toBeNull()
+  })
 
+  it('formats durations and maps scheduling status without claiming the task succeeded', () => {
     expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:00:42Z')).toBe('42 秒')
     expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:02:00Z')).toBe('2 分钟')
     expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:02:15Z')).toBe('2 分 15 秒')
@@ -474,7 +545,7 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     expect(formatOccurrenceDuration(null, '2026-12-25T10:00:00Z')).toBeNull()
 
     expect(occurrenceStatusMeta('running')).toEqual({ label: '运行中', tone: 'working' })
-    expect(occurrenceStatusMeta('succeeded')).toEqual({ label: '成功', tone: 'success' })
+    expect(occurrenceStatusMeta('succeeded')).toEqual({ label: '调度完成', tone: 'neutral' })
     expect(occurrenceStatusMeta('failed')).toEqual({ label: '失败', tone: 'destructive' })
     expect(occurrenceStatusMeta('skipped')).toEqual({ label: '已跳过', tone: 'muted' })
   })
@@ -517,5 +588,196 @@ describe('Planning pure badge rendering', () => {
 
     const failedOcc = OccurrenceStatusBadge({ status: 'failed' })
     expect(collectText(failedOcc)).toBe('失败')
+  })
+
+  it('renders planning labels, timings, durations, and badges cleanly in English', async () => {
+    await i18n.changeLanguage('en')
+    try {
+      expect(taskPriorityLabel('urgent')).toBe('Urgent')
+      expect(priorityFilterLabel('all')).toBe('All priorities')
+      expect(collectText(TaskPriorityBadge({ priority: 'high' }))).toBe('High')
+      expect(collectText(AutomationStatusBadge({ status: 'paused' }))).toBe('Paused')
+      expect(collectText(OccurrenceStatusBadge({ status: 'running' }))).toBe('Running')
+      expect(i18n.t('{{count, number}} attempts', { ns: 'planning', count: 2 })).toBe('2 attempts')
+      expect(formatAutomationTiming(makeSchedule({ status: 'active', next_at: null }).definition)).toBe(
+        'Manual',
+      )
+      expect(formatOccurrenceDuration('2026-12-25T10:00:00Z', '2026-12-25T10:02:15Z')).toBe('2m 15s')
+      expect(
+        summarizeIssueThread(makeThread({ ownedByCurrentUser: false, ownerName: 'Alex', detail: null }))
+          .title,
+      ).toBe("Alex's thread")
+    } finally {
+      await i18n.changeLanguage('zh-CN')
+    }
+  })
+})
+
+describe('Warp Automations 4-column table, switch toggle & drawer selection', () => {
+  it('formats schedule, event, and webhook triggers plus relative trigger timestamps', async () => {
+    const now = Date.parse('2026-12-28T12:00:00Z')
+    expect(
+      formatAutomationTrigger({
+        ...makeSchedule().definition,
+        timing: { kind: 'manual' },
+        events: [
+          { source: 'github', event: 'pull_request_opened', repositories: ['v2/github.com/org/repo'] },
+          { source: 'slack', event: 'mention', channels: ['C123'] },
+        ],
+      }),
+    ).toBe('GitHub: Pull request opened +1')
+    expect(
+      formatAutomationTrigger({
+        ...makeSchedule().definition,
+        timing: { kind: 'manual' },
+        events: [{ source: 'linear', event: 'issue_label_added', teams: ['t1'] }],
+      }),
+    ).toBe('Linear: Issue label added')
+    expect(
+      formatAutomationTrigger({
+        ...makeSchedule().definition,
+        timing: { kind: 'manual' },
+        webhook: { batchMinutes: 5 },
+      }),
+    ).toBe('Webhook')
+    expect(
+      formatAutomationTrigger({
+        ...makeSchedule().definition,
+        timing: { kind: 'daily', time: '09:00', fold: 'earlier', gap: 'skip' },
+      }),
+    ).toBe('每天 09:00')
+
+    expect(formatRelativeTimestamp(undefined, now)).toBe('—')
+    expect(formatRelativeTimestamp(null, now)).toBe('从未')
+    expect(formatRelativeTimestamp('2026-12-28T11:59:40Z', now)).toBe('刚刚')
+    expect(formatRelativeTimestamp('2026-12-28T11:35:00Z', now)).toBe('25分钟前')
+    expect(formatRelativeTimestamp('2026-12-28T11:00:20Z', now)).toBe('1小时前')
+    expect(formatRelativeTimestamp('2026-12-28T11:00:00Z', now)).toBe('1小时前')
+    expect(formatRelativeTimestamp('2026-12-27T12:20:00Z', now)).toBe('昨天')
+    expect(formatRelativeTimestamp('2026-12-23T12:00:00Z', now)).toBe('5天前')
+
+    await i18n.changeLanguage('en')
+    try {
+      expect(formatRelativeTimestamp(undefined, now)).toBe('—')
+      expect(formatRelativeTimestamp(null, now)).toBe('Never')
+      expect(formatRelativeTimestamp('2026-12-28T11:35:00Z', now)).toBe('25 minutes ago')
+      expect(formatRelativeTimestamp('2026-12-28T11:00:20Z', now)).toBe('1 hour ago')
+      expect(formatRelativeTimestamp('2026-12-27T12:20:00Z', now)).toBe('yesterday')
+      expect(formatRelativeTimestamp('2026-12-23T12:00:00Z', now)).toBe('5 days ago')
+    } finally {
+      await i18n.changeLanguage('zh-CN')
+    }
+  })
+
+  it('renders semantic 4-column table with trigger timestamps, accessible role="switch" toggles, and row actions', async () => {
+    const ownedActive = makeSchedule({
+      owner_id: 'user-1',
+      status: 'active',
+      pinned: true,
+      last_run_at: '2026-12-28T11:00:00Z',
+      definition: {
+        ...makeSchedule().definition,
+        title: 'Slack intake',
+        timing: { kind: 'manual' },
+        events: [{ source: 'slack', event: 'mention', channels: ['C123'] }],
+      },
+    })
+    const ownedPaused = makeSchedule({
+      owner_id: 'user-1',
+      status: 'paused',
+      last_run_at: null,
+      definition: {
+        ...makeSchedule().definition,
+        title: 'Weekly engineering recap',
+        timing: { kind: 'daily', time: '09:00', fold: 'earlier', gap: 'skip' },
+      },
+    })
+    const teammateActive = makeSchedule({
+      owner_id: 'user-2',
+      status: 'active',
+      definition: { ...makeSchedule().definition, title: 'Teammate job', timing: { kind: 'manual' } },
+    })
+
+    const onSelect = vi.fn()
+    const onToggle = vi.fn()
+    const onRun = vi.fn()
+    const onPin = vi.fn()
+
+    await i18n.changeLanguage('en')
+    try {
+      const tree = AutomationsTable({
+        rows: [ownedActive, ownedPaused, teammateActive],
+        currentAccountId: 'user-1',
+        pending: false,
+        pinPending: false,
+        onSelect,
+        onToggle,
+        onRun,
+        onPin,
+      })
+
+      const nodes: ElementNode[] = []
+      walkTree(tree, (el) => nodes.push(el))
+
+      const marks = nodes.filter((el) => el.props?.['data-slot'] === 'provider-mark')
+      expect(marks.map((mark) => mark.props?.['data-provider'])).toEqual(['slack'])
+      const headers = nodes
+        .filter((el) => el.type === 'th' && el.props?.scope === 'col')
+        .map((el) => collectText(el))
+      expect(headers).toEqual(['Automation', 'Trigger', 'Last triggered', 'Enabled', 'Row actions'])
+      expect(collectText(tree)).not.toContain('Last run')
+
+      const rows = nodes.filter((el) => el.type === 'tr' && el.props?.['data-slot'] === 'automation-row')
+      expect(rows).toHaveLength(3)
+      expect(collectText(rows[0])).toContain('Slack intake')
+      expect(collectText(rows[0])).toContain('Slack: Mention')
+      expect(collectText(rows[1])).toContain('Daily 09:00')
+      expect(collectText(rows[1])).toContain('Never')
+      expect(collectText(rows[2])).toContain('—')
+      expect(collectText(rows[2])).not.toContain('Never')
+
+      const switches = nodes.filter((el) => el.type === Switch)
+      expect(switches).toHaveLength(3)
+      expect(switches[0]?.props?.checked).toBe(true)
+      expect(switches[0]?.props?.disabled).toBe(false)
+      expect(switches[0]?.props?.['aria-label']).toBe('Enable Slack intake')
+      expect(switches[1]?.props?.checked).toBe(false)
+      expect(switches[1]?.props?.disabled).toBe(false)
+      expect(switches[2]?.props?.checked).toBe(true)
+      expect(switches[2]?.props?.disabled).toBe(true)
+      const invokeClick = (el: ElementNode | undefined) => {
+        const fn = el?.type === Switch ? el.props?.onCheckedChange : el?.props?.onClick
+        expect(typeof fn).toBe('function')
+        ;(fn as () => void)()
+      }
+      invokeClick(switches[0])
+      invokeClick(switches[1])
+      expect(onToggle).toHaveBeenNthCalledWith(1, ownedActive)
+      expect(onToggle).toHaveBeenNthCalledWith(2, ownedPaused)
+
+      const rowButtons = nodes.filter((el) => el.type === Button && el.props?.variant === 'row')
+      expect(rowButtons).toHaveLength(3)
+      invokeClick(rowButtons[0])
+      expect(onSelect).toHaveBeenCalledWith(ownedActive.id)
+
+      const menus = nodes.filter((el) => el.type === DropdownMenu)
+      expect(menus).toHaveLength(3)
+      const firstItems = menus[0]?.props?.items as { id: string; label: string; action: () => void }[]
+      expect(firstItems.map((item) => item.id)).toEqual(['run', 'pin', 'details'])
+      expect(firstItems.map((item) => item.label)).toEqual(['Run now', 'Unpin', 'View details'])
+      firstItems[0]?.action()
+      firstItems[1]?.action()
+      firstItems[2]?.action()
+      expect(onRun).toHaveBeenCalledWith(ownedActive)
+      expect(onPin).toHaveBeenCalledWith(ownedActive)
+      expect(onSelect).toHaveBeenLastCalledWith(ownedActive.id)
+
+      const pausedItems = menus[1]?.props?.items as { id: string; label: string }[]
+      expect(pausedItems.map((item) => item.id)).toEqual(['pin', 'details'])
+      const teammateItems = menus[2]?.props?.items as { id: string }[]
+      expect(teammateItems.map((item) => item.id)).toEqual(['pin', 'details'])
+    } finally {
+      await i18n.changeLanguage('zh-CN')
+    }
   })
 })

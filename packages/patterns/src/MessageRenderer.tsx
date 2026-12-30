@@ -1,220 +1,197 @@
-import { lazy, Suspense, type ReactNode } from 'react'
-import type { Components } from 'react-markdown'
+import { i18n } from '@mikka/i18n'
+import { lazy, Suspense, useCallback, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import type { ResponseProps } from './ai-elements/response'
+import { Message as ChatMessage, MessageContent, MessageHeader, MessageFooter } from './ai-elements/message'
+import { Bubble, BubbleContent } from './ai-elements/bubble'
 import { Link } from '@tanstack/react-router'
-import { Check, Copy, Wrench } from 'lucide-react'
-import { api, type Chat, type Message } from '@mikka/client'
-import { Button, Disclosure } from '@mikka/ui'
-import { Logo } from './controls'
-import { useCopyFeedback } from './useCopyFeedback'
+import {
+  api,
+  type Chat,
+  type Detail,
+  type Message,
+  type MessagePart,
+  type ReportedDelivery,
+} from '@mikka/client'
+import { Notice } from './controls'
+import { MessageActions } from './MessageActions'
+import { AgentBrandMark, type ProviderBrand } from './ProviderMark'
+import { ThinkingState, type ThinkingPhase, type ThinkingStep } from './ThinkingLoader'
+import { normalizeToolCalls, ToolCallGroup, type ToolCallItem } from './ToolCallCard'
 
-const Markdown = lazy(() => import('react-markdown'))
-
-const LANGUAGE_CLASS_PATTERN = /(?:^|\s)language-([a-z0-9_+#.-]+)(?=\s|$)/i
-
-type ElementLike = {
-  props?: {
-    className?: unknown
-    children?: unknown
-    node?: {
-      properties?: {
-        className?: unknown
-      }
-    }
-  }
-}
-
-function collectRawText(node: unknown): string {
-  if (node == null || typeof node === 'boolean') return ''
-  if (typeof node === 'string') return node
-  if (typeof node === 'number') return String(node)
-  if (Array.isArray(node)) return node.map(collectRawText).join('')
-  if (typeof node === 'object') {
-    const props = (node as ElementLike).props
-    if (props && 'children' in props) return collectRawText(props.children)
-  }
-  return ''
-}
-
-export function extractCodeBlockText(node: ReactNode): string {
-  return collectRawText(node).replace(/\r?\n$/, '')
-}
-
-function parseLanguageClassName(value: unknown): string | null {
-  if (typeof value === 'string') {
-    const match = LANGUAGE_CLASS_PATTERN.exec(value)
-    return match ? match[1].toLowerCase() : null
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const lang = parseLanguageClassName(item)
-      if (lang) return lang
-    }
-  }
-  return null
-}
-
-export function detectCodeLanguage(node: unknown): string | null {
-  if (node == null || typeof node === 'boolean' || typeof node === 'number') return null
-  if (typeof node === 'string') return parseLanguageClassName(node)
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const lang = detectCodeLanguage(child)
-      if (lang) return lang
-    }
-    return null
-  }
-  if (typeof node === 'object') {
-    const props = (node as ElementLike).props
-    if (!props) return null
-    const direct = parseLanguageClassName(props.className)
-    if (direct) return direct
-    const hast = parseLanguageClassName(props.node?.properties?.className)
-    if (hast) return hast
-    if ('children' in props) return detectCodeLanguage(props.children)
-  }
-  return null
+export type ToolTraceGroup = {
+  name: string
+  count: number
+  label: string
 }
 
 export type ToolTraceSummary = {
   count: number
   label: string
   steps: string[]
+  groups: ToolTraceGroup[]
 }
 
 export function summarizeToolTrace(tools: readonly string[]): ToolTraceSummary | null {
   const steps = tools.map((tool) => tool.trim()).filter(Boolean)
   if (steps.length === 0) return null
+  const groups: ToolTraceGroup[] = []
+  for (const name of steps) {
+    const last = groups.at(-1)
+    if (last && last.name === name) {
+      last.count += 1
+      last.label = name + ' ×' + last.count
+    } else {
+      groups.push({ name, count: 1, label: name })
+    }
+  }
   return {
     count: steps.length,
-    label: steps.length === 1 ? steps[0] : `执行了 ${steps.length} 个步骤`,
+    label:
+      groups.length === 1
+        ? groups[0].label
+        : i18n.t('Tool calls · {{count, number}}', { ns: 'threads', count: steps.length }),
     steps,
+    groups,
   }
 }
 
-export function codeBlockCopyLabel(language: string | null): string {
-  return language ? `复制 ${language} 代码` : '复制代码'
-}
+const MessageResponse = lazy(() => import('./ai-elements/response'))
+const loadingResponse = (
+  <span aria-busy="true" className="block h-4 w-40 max-w-full rounded bg-muted motion-safe:animate-pulse" />
+)
 
-function CodeBlockPre({ children }: { children?: ReactNode }) {
-  const { state, statusText, copy } = useCopyFeedback()
-  const codeText = extractCodeBlockText(children)
-  const language = detectCodeLanguage(children)
-  const copyLabel = codeBlockCopyLabel(language)
-  const copied = state === 'copied'
-  const failed = state === 'failed'
-
+export function SafeMarkdown(props: ResponseProps) {
   return (
-    <div
-      data-slot="code-block"
-      data-copied={copied ? '' : undefined}
-      data-failed={failed ? '' : undefined}
-      className="copyable code-block my-3"
-    >
-      <div data-slot="code-block-header" className="code-block-header">
-        <span data-slot="code-block-language" className="font-mono">
-          {language ?? '代码'}
-        </span>
-        <span className="copy">
-          <span
-            role="status"
-            data-failed={failed ? '' : undefined}
-            className="text-xs text-muted-foreground data-failed:text-destructive"
-          >
-            {statusText}
-          </span>
-          <Button variant="icon" aria-label={copyLabel} title={copyLabel} onClick={() => void copy(codeText)}>
-            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          </Button>
-        </span>
-      </div>
-      <pre tabIndex={0}>{children}</pre>
-    </div>
+    <Suspense fallback={loadingResponse}>
+      <MessageResponse sources={props.sources} streaming={props.streaming}>
+        {props.children}
+      </MessageResponse>
+    </Suspense>
   )
 }
 
-const markdownComponents: Components = {
-  img: () => null,
-  a: ({ href, children }) =>
-    /^https?:\/\//.test(href ?? '') ? (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    ) : (
-      <span>{children}</span>
-    ),
-  pre: CodeBlockPre,
-  table: ({ children }) => (
-    <div
-      data-slot="markdown-table"
-      tabIndex={0}
-      role="region"
-      aria-label="数据表格"
-      className="my-3 overflow-x-auto rounded-lg border"
-    >
-      <table className="w-full border-collapse text-left text-sm">{children}</table>
-    </div>
-  ),
-  thead: ({ children }) => <thead className="border-b bg-muted/50 text-xs font-medium">{children}</thead>,
-  tbody: ({ children }) => <tbody className="divide-y divide-border">{children}</tbody>,
-  tr: ({ children }) => <tr>{children}</tr>,
-  th: ({ children }) => (
-    <th scope="col" className="whitespace-nowrap px-3 py-2 font-semibold text-foreground">
-      {children}
-    </th>
-  ),
-  td: ({ children }) => <td className="px-3 py-2 align-top text-foreground">{children}</td>,
+export type MessageThinkingPart = {
+  active?: boolean
+  phase?: ThinkingPhase
+  label?: string
+  startedAt?: number | string
+  durationMs?: number
+  steps?: readonly ThinkingStep[]
+  reasoning?: string
 }
 
-type MarkdownNode = { type: string; tagName?: string; value?: string; children?: MarkdownNode[] }
+export type MessageItem = Pick<
+  Message,
+  'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped' | 'modelLabel'
+> & {
+  parts?: readonly MessagePart[]
+  thinking?: MessageThinkingPart
+  delivery?: ReportedDelivery
+  documents?: Detail['chunks'][number]['documents']
+}
 
-// Substitute text after Markdown parsing so source titles cannot introduce markup.
-function citationLabels(sources: Chat['sources']) {
-  return () =>
-    function visit(node: MarkdownNode) {
-      if (node.tagName === 'a' || node.tagName === 'code' || node.tagName === 'pre') return
-      if (node.type === 'text' && node.value) {
-        node.value = node.value.replace(
-          /https?:\/\/[^\s]+|\[\[(issue|run):([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\]\]/gi,
-          (raw, kind, id) => {
-            if (!kind) return raw
-            const source = sources[id.toLowerCase()]
-            if (kind.toLowerCase() === 'issue') return source?.kind === 'issue' ? source.title : '任务不可用'
-            return source?.kind === 'run' ? source.name : '线程不可用'
-          },
-        )
-      }
-      node.children?.forEach(visit)
-    }
+function MessageImage({
+  scope,
+  message,
+  index,
+  alt,
+}: {
+  scope: string
+  message: string
+  index: number
+  alt: string
+}) {
+  // Loading a blob bypasses the browser's lazy network scheduling for <img>.
+  const [visible, setVisible] = useState(false)
+  const observe = useCallback((target: HTMLDivElement | null) => {
+    if (!target) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true)
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [])
+  const { data, error, refetch } = useQuery({
+    queryKey: [scope, 'chatImage', message, index],
+    queryFn: ({ signal }) => api.image(message, index, signal),
+    enabled: visible,
+    gcTime: 0,
+    staleTime: Infinity,
+  })
+  const preview = useCallback(
+    (node: HTMLImageElement | null) => {
+      if (!node || !data) return
+      const url = URL.createObjectURL(data)
+      node.src = url
+      return () => URL.revokeObjectURL(url)
+    },
+    [data],
+  )
+  if (!visible) return <div ref={observe}>{loadingResponse}</div>
+  if (error) return <Notice error={error} retry={refetch} />
+  if (!data) return loadingResponse
+  return <img ref={preview} className="mb-2 max-h-56 rounded-lg" alt={alt} />
 }
 
 type MessageProps = {
+  imageScope?: string
+  factory?: string
   sources?: Chat['sources']
-  item: Pick<Message, 'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped'>
+  item: MessageItem
   name: string
+  brand?: ProviderBrand
+  showIdentity?: boolean
+  attachment?: ReactNode
+  onRetry?: () => void
+  retryDisabled?: boolean
+  linkUrl?: string
+  onRetryTool?: (item: ToolCallItem) => void
 }
 
-export function MessageRenderer({ item, name, sources }: MessageProps) {
-  const replyCopy = useCopyFeedback()
-
-  if (item.from === 'person')
+export function MessageRenderer({
+  item,
+  imageScope,
+  factory,
+  name,
+  brand = 'mikka',
+  showIdentity = false,
+  attachment,
+  sources,
+  onRetry,
+  retryDisabled,
+  linkUrl,
+  onRetryTool,
+}: MessageProps) {
+  const { t } = useTranslation('threads')
+  if (item.from === 'person') {
     return (
-      <div className="message-user ml-auto max-w-5/6 w-fit rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap wrap-anywhere text-base">
-        {!!item.images &&
-          (item.id
-            ? Array.from({ length: item.images }, (_, i) => (
-                <img
-                  key={i}
-                  loading="lazy"
-                  className="mb-2 max-h-56 rounded-lg"
-                  alt={'图片 ' + (i + 1)}
-                  src={api.image(item.id!, i)}
-                />
-              ))
-            : '图片 × ' + item.images + '\n')}
-        {item.text}
-        {item.pending && <small> · 排队中</small>}
-      </div>
+      <ChatMessage align="end">
+        <MessageContent>
+          <Bubble align="end" variant="muted">
+            <BubbleContent>
+              {!!item.images &&
+                (item.id && imageScope
+                  ? Array.from({ length: item.images }, (_, i) => (
+                      <MessageImage
+                        key={item.id + ':' + i}
+                        scope={imageScope}
+                        message={item.id!}
+                        index={i}
+                        alt={t('Image {{index}}', { index: i + 1 })}
+                      />
+                    ))
+                  : t('Images × {{count, number}}', { count: item.images }) + '\n')}
+              {item.text}
+              {item.pending && <small> · {t('Queued')}</small>}
+            </BubbleContent>
+          </Bubble>
+        </MessageContent>
+      </ChatMessage>
     )
+  }
+
   if (item.from === 'event') {
     let text: ReactNode = item.text
     if (item.line?.kind === 'issueSnapshot') {
@@ -222,90 +199,73 @@ export function MessageRenderer({ item, name, sources }: MessageProps) {
       const source = issue ? sources?.[issue] : undefined
       text =
         source?.kind === 'issue' ? (
-          <Link to="/" search={{ view: 'tasks', issue }}>
+          <Link to="/" search={{ view: 'tasks', factory, issue }}>
             {source.title}
           </Link>
         ) : (
-          '任务不可用'
+          t('Task unavailable')
         )
     }
     return text ? <p className="message text-sm text-muted-foreground">{text}</p> : null
   }
 
-  const trace = summarizeToolTrace(item.tools)
-  const replyCopied = replyCopy.state === 'copied'
-  const replyFailed = replyCopy.state === 'failed'
-
+  const toolItems = item.parts ? [] : normalizeToolCalls(item.tools)
+  const parts: readonly MessagePart[] = item.parts ?? (item.text ? [{ type: 'text', text: item.text }] : [])
   return (
-    <article className="min-w-0">
-      <div className="mb-3 flex items-center gap-2 font-semibold">
-        <Logo />
-        {name}
-      </div>
-      {trace && (
-        <div data-slot="tool-trace" className="trace-panel my-2">
-          <Disclosure
-            trigger={
-              <span className="inline-flex min-w-0 items-center gap-2">
-                <Wrench aria-hidden="true" />
-                <span className="truncate">{trace.label}</span>
-              </span>
-            }
-          >
-            <ol
-              data-slot="tool-trace-steps"
-              className="mt-1.5 ml-2 flex flex-col gap-1 border-l pl-3 text-xs text-muted-foreground"
-            >
-              {trace.steps.map((step, index) => (
-                <li key={index} data-slot="tool-trace-step" className="flex items-center gap-2 py-0.5">
-                  <Wrench aria-hidden="true" />
-                  <span className="font-mono break-all text-foreground">{step}</span>
-                </li>
-              ))}
-            </ol>
-          </Disclosure>
-        </div>
-      )}
-      <div className="message">
-        <Suspense fallback={sources ? null : item.text}>
-          <Markdown
-            skipHtml
-            components={markdownComponents}
-            rehypePlugins={sources ? [citationLabels(sources)] : undefined}
-          >
-            {item.text}
-          </Markdown>
-        </Suspense>
-      </div>
-      {item.stopped && (
-        <p role="status" className="text-xs text-muted-foreground">
-          已停止
-        </p>
-      )}
-      {item.text && (
-        <div
-          data-slot="message-actions"
-          data-copied={replyCopied ? '' : undefined}
-          data-failed={replyFailed ? '' : undefined}
-          className="mt-1 flex items-center gap-1.5"
-        >
-          <Button
-            variant="icon"
-            aria-label="复制回复"
-            title="复制回复"
-            onClick={() => void replyCopy.copy(item.text)}
-          >
-            {replyCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          </Button>
-          <span
-            role="status"
-            data-failed={replyFailed ? '' : undefined}
-            className="text-xs text-muted-foreground data-failed:text-destructive"
-          >
-            {replyCopy.statusText}
-          </span>
-        </div>
-      )}
+    <article data-slot="message-turn" aria-label={name} className="message-turn min-w-0">
+      <ChatMessage>
+        <MessageContent>
+          {showIdentity && (
+            <MessageHeader>
+              {brand !== 'neutral' && <AgentBrandMark brand={brand} />}
+              {name}
+            </MessageHeader>
+          )}
+          {item.thinking && (
+            <ThinkingState
+              working={item.thinking.active}
+              phase={item.thinking.phase}
+              label={item.thinking.label}
+              startedAt={item.thinking.startedAt}
+              durationMs={item.thinking.durationMs}
+              steps={item.thinking.steps}
+              reasoning={item.thinking.reasoning}
+            />
+          )}
+          {toolItems.length > 0 && <ToolCallGroup items={toolItems} onRetry={onRetryTool} />}
+          <Suspense fallback={loadingResponse}>
+            {!!parts.length && (
+              <div className="message flex min-w-0 flex-col gap-3">
+                {parts.map((part, index) =>
+                  part.type === 'data-tools' ? (
+                    <ToolCallGroup key={part.data[0].id} items={part.data} onRetry={onRetryTool} />
+                  ) : (
+                    <MessageResponse key={index} sources={sources} streaming={part.state === 'streaming'}>
+                      {part.text}
+                    </MessageResponse>
+                  ),
+                )}
+              </div>
+            )}
+            {attachment}
+            {item.stopped && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {t('Stopped')}
+              </p>
+            )}
+            {(item.text || onRetry || linkUrl || item.modelLabel) && (
+              <MessageFooter modelLabel={item.modelLabel}>
+                <MessageActions
+                  text={item.text}
+                  onRetry={onRetry}
+                  retryDisabled={retryDisabled}
+                  linkUrl={linkUrl}
+                />
+              </MessageFooter>
+            )}
+          </Suspense>
+        </MessageContent>
+      </ChatMessage>
     </article>
   )
 }

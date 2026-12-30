@@ -1,39 +1,43 @@
-import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
-import type { Bot, ThreadRow, Environment } from '@mikka/client'
-import { Button, DropdownMenu, Input } from '@mikka/ui'
+import type { ThreadRow, UserWorkStatus } from '@mikka/client'
+import { Button, DropdownMenu } from '@mikka/ui'
 import {
   Archive,
-  Bot as BotIcon,
+  Check,
+  ChevronDown,
+  ChevronRight,
   Circle,
   CircleAlert,
   CirclePause,
   Copy,
+  ListFilter,
   LoaderCircle,
   MoreHorizontal,
-  PanelRight,
   Pin,
-  Plus,
-  SquarePen,
 } from 'lucide-react'
-import { Icon, Notice, ThreadLink, type OpenView, type useDirectory } from './controls'
-import { ThreadFilter, phases, type StateFilter } from './SidebarHeader'
+import { Notice, ThreadLink, type OpenView, type useDirectory } from './controls'
+import { workStatusLabels, type StateFilter } from './SidebarHeader'
 
 type MenuItems = ComponentProps<typeof DropdownMenu>['items']
 export type OrganizeInput = { directoryId: string; field: 'pinned' | 'archived'; value: boolean }
 export type OrganizeState = { error: unknown; isPending: boolean; mutate: (input: OrganizeInput) => void }
 type DirectoryState = ReturnType<typeof useDirectory>['query']
 
-export function Phase({ state }: { state: string }) {
+export function Phase({ state }: { state: UserWorkStatus }) {
   const Symbol =
     state === 'working'
       ? LoaderCircle
       : state === 'waiting'
         ? CirclePause
-        : state === 'failed'
+        : state === 'needs_you' || state === 'blocked'
           ? CircleAlert
-          : Circle
+          : state === 'archived'
+            ? Archive
+            : state === 'done'
+              ? Check
+              : Circle
   return <Symbol aria-hidden="true" />
 }
 
@@ -41,9 +45,10 @@ export function buildThreadMenuItems(
   item: ThreadRow,
   organize: OrganizeState,
   copyLink: (view: string) => void,
-  sidebar?: { open: OpenView; openInSide?: (item: ThreadRow) => void },
+  sidebar = false,
 ): MenuItems {
   const t = i18n.getFixedT(null, 'shell')
+  const archived = item.workStatus === 'archived'
   const copy = {
     id: 'copy-link',
     icon: <Copy />,
@@ -58,90 +63,24 @@ export function buildThreadMenuItems(
     action: () => organize.mutate({ directoryId: item.directoryId, field: 'pinned', value: !item.pinned }),
   }
   const items: MenuItems = sidebar ? [copy, pin] : [pin, copy]
-  if (sidebar)
-    items.unshift({
-      kind: 'submenu',
-      id: 'open-mode',
-      icon: <PanelRight />,
-      label: t('Open in'),
-      items: [
-        { id: 'open-main', label: t('Main pane'), action: () => void sidebar.open(item) },
-        {
-          id: 'open-side',
-          label: t('Side pane'),
-          disabled: !sidebar.openInSide,
-          action: () => sidebar.openInSide?.(item),
-        },
-      ],
-    })
   return [
     ...items,
     { kind: 'separator', id: 'sep-archive' },
     {
       id: 'archive',
       icon: <Archive />,
-      label: sidebar ? t('Archive thread') : t('Archive'),
-      destructive: true,
+      label: archived
+        ? sidebar
+          ? t('Unarchive thread')
+          : t('Unarchive')
+        : sidebar
+          ? t('Archive thread')
+          : t('Archive'),
+      destructive: !archived,
       disabled: organize.isPending,
-      action: () => organize.mutate({ directoryId: item.directoryId, field: 'archived', value: true }),
+      action: () => organize.mutate({ directoryId: item.directoryId, field: 'archived', value: !archived }),
     },
   ]
-}
-
-function buildBotMenuItems(
-  bot: Bot,
-  open: OpenView,
-  createThread: (environmentId?: string) => void,
-  copyLink: (view: string) => void,
-): MenuItems {
-  const t = i18n.getFixedT(null, 'shell')
-  const view = bot.coordinator ? 'home' : 'bot:' + bot.id
-  return [
-    { id: 'open', icon: <BotIcon />, label: t('Open Bot chat'), action: () => void open(view) },
-    {
-      id: 'new-thread',
-      icon: <SquarePen />,
-      label: t('New thread'),
-      action: () => createThread(bot.environmentId ?? undefined),
-    },
-    { id: 'copy-bot-link', icon: <Copy />, label: t('Copy link'), action: () => copyLink(view) },
-  ]
-}
-
-function useActivityTime() {
-  const { t, i18n } = useTranslation('shell')
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60000)
-    return () => clearInterval(timer)
-  }, [])
-  const format = useMemo(() => {
-    const unit = (unit: string) =>
-      new Intl.NumberFormat(i18n.language, { style: 'unit', unit, unitDisplay: 'narrow' })
-    return {
-      minutes: unit('minute'),
-      hours: unit('hour'),
-      day: new Intl.DateTimeFormat(i18n.language, { month: 'short', day: 'numeric' }),
-      full: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }),
-    }
-  }, [i18n.language])
-  return (at: string) => {
-    const date = Date.parse(at)
-    const minutes = Math.floor((now - date) / 60000)
-    const label =
-      minutes < 1
-        ? t('Now')
-        : minutes < 60
-          ? format.minutes.format(minutes)
-          : minutes < 1440
-            ? format.hours.format(Math.floor(minutes / 60))
-            : format.day.format(date)
-    return (
-      <time className="shrink-0 text-xs text-muted-foreground" dateTime={at} title={format.full.format(date)}>
-        {label}
-      </time>
-    )
-  }
 }
 
 function SidebarRow({ children, label, items }: { children: ReactNode; label: string; items: MenuItems }) {
@@ -157,160 +96,175 @@ function SidebarRow({ children, label, items }: { children: ReactNode; label: st
   )
 }
 
+function SectionHeading({
+  title,
+  open,
+  toggle,
+  actions,
+}: {
+  title: string
+  open: boolean
+  toggle: () => void
+  actions?: ReactNode
+}) {
+  return (
+    <div className="mt-2 flex items-center">
+      <h2 className="min-w-0 flex-1">
+        <Button variant="row" aria-expanded={open} onClick={toggle}>
+          <span className="inline-flex shrink-0 items-center text-muted-foreground">
+            {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+          </span>
+          <span className="truncate text-xs font-medium text-muted-foreground">{title}</span>
+        </Button>
+      </h2>
+      {actions}
+    </div>
+  )
+}
+
 type SidebarListProps = {
-  bots: Bot[]
-  environments: Environment[]
   threads: ThreadRow[]
   active: string
-  searching: boolean
-  term: string
   stateFilter: StateFilter
   hasFilters: boolean
   copyStatus: string
   organize: OrganizeState
   directory: DirectoryState
-  onTermChange: (next: string) => void
   setStateFilter: (next: StateFilter) => void
-  toggleSearch: () => void
   open: OpenView
-  openInSide?: (item: ThreadRow) => void
-  create: () => void
-  startThread: () => void
-  createThread: (environmentId?: string) => void
   copyLink: (view: string) => void
 }
 
-function BotGroup({ list, row }: { list: SidebarListProps; row: (item: ThreadRow) => ReactNode }) {
-  const { bots, environments, active, open, threads, create, createThread, copyLink } = list
+function SidebarThreadRow({
+  item,
+  active,
+  statuses,
+  organize,
+  open,
+  copyLink,
+}: {
+  item: ThreadRow
+  active: string
+  statuses: ReturnType<typeof workStatusLabels>
+  organize: OrganizeState
+  open: OpenView
+  copyLink: (view: string) => void
+}) {
   const { t } = useTranslation('shell')
+  const { title, workStatus, unread, pinned } = item
+  const label = title || t('Work thread')
+  const status = statuses[workStatus]
   return (
-    <>
-      <div className="flex justify-between items-center pl-2 mt-1 font-medium">
-        <h2>{t('Bots')}</h2>
-        <Icon label={t('New Bot', { ns: 'personal' })} action={create}>
-          <Plus />
-        </Icon>
-      </div>
-      {bots.map((bot) => {
-        const view = bot.coordinator ? 'home' : 'bot:' + bot.id
-        const summary =
-          environments.find((e) => e.id === bot.environmentId)?.name ||
-          (bot.coordinator ? t('Workspace coordinator') : null)
-        const children = threads.filter((item) => item.botId === bot.id)
-        return (
-          <div key={bot.id}>
-            <SidebarRow
-              label={t('More Bot actions')}
-              items={buildBotMenuItems(bot, open, createThread, copyLink)}
-            >
-              <Button
-                variant="row"
-                aria-label={bot.name}
-                title={summary || bot.name}
-                aria-current={active === view ? 'page' : undefined}
-                onClick={() => open(view)}
-              >
-                <span className="grid place-items-center size-8 shrink-0 rounded-lg bg-background border">
-                  <BotIcon />
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate font-medium">{bot.name}</span>
-                  {summary && <span className="truncate text-xs text-muted-foreground">{summary}</span>}
-                </span>
-              </Button>
-            </SidebarRow>
-            {children.length > 0 && <div className="ml-4 pl-1 border-l">{children.map(row)}</div>}
-          </div>
-        )
-      })}
-    </>
+    <SidebarRow label={t('More thread actions')} items={buildThreadMenuItems(item, organize, copyLink, true)}>
+      <ThreadLink
+        item={item}
+        open={open}
+        active={active}
+        label={label}
+        title={[label, status, pinned && t('Pinned'), unread && t('Unread')].filter(Boolean).join(' · ')}
+      >
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {workStatus === 'working' ? (
+          <span
+            role="img"
+            aria-label={status}
+            data-slot="sidebar-row-working"
+            className="inline-flex shrink-0 items-center text-status-working animate-spin"
+          >
+            <LoaderCircle aria-hidden="true" />
+          </span>
+        ) : (
+          unread && (
+            <span
+              role="img"
+              aria-label={t('Unread')}
+              data-slot="sidebar-row-unread"
+              className="size-1.5 shrink-0 rounded-full bg-status-working"
+            />
+          )
+        )}
+      </ThreadLink>
+    </SidebarRow>
   )
 }
 
 export function SidebarThreadList(props: SidebarListProps) {
   const { t } = useTranslation('shell')
   const {
-    bots,
     threads,
     active,
-    searching,
-    term,
     stateFilter,
     hasFilters,
     copyStatus,
     organize,
     directory,
-    onTermChange,
     setStateFilter,
-    toggleSearch,
     open,
-    openInSide,
     copyLink,
   } = props
-  const time = useActivityTime()
-  const states = phases()
-  const row = (item: ThreadRow) => {
-    const { title, state, unread, pinned, taskTitle, identifier, at, pulls } = item
-    const label = title || t('Work thread')
-    const status = states[state]
-    const description =
-      state === 'idle' && ((taskTitle !== title && taskTitle) || pulls?.[0]?.title || identifier)
-    return (
-      <SidebarRow
-        key={item.directoryId}
-        label={t('More thread actions')}
-        items={buildThreadMenuItems(item, organize, copyLink, { open, openInSide })}
-      >
-        <ThreadLink
-          item={item}
-          open={open}
-          active={active}
-          label={label}
-          title={[label, status, description, pinned && t('Pinned'), unread && t('Unread')]
-            .filter(Boolean)
-            .join(' · ')}
-        >
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="flex items-center gap-1.5">
-              <span className="flex-1 truncate font-medium">{label}</span>
-              {pinned && <Pin aria-label={t('Pinned')} />}
-              {unread ? (
-                <span
-                  role="img"
-                  aria-label={t('Unread')}
-                  className="size-1.5 rounded-full bg-status-working"
-                />
-              ) : (
-                at && time(at)
-              )}
-            </span>
-            <span data-state={state} className="truncate text-xs text-muted-foreground">
-              {description || status}
-            </span>
-          </span>
-        </ThreadLink>
-      </SidebarRow>
-    )
-  }
-  const rows = hasFilters ? threads : threads.filter((item) => !bots.some((bot) => bot.id === item.botId))
+  const [pinnedOpen, setPinnedOpen] = useState(true)
+  const [recentsOpen, setRecentsOpen] = useState(true)
+  const statuses = workStatusLabels()
+  const renderRow = (item: ThreadRow) => (
+    <SidebarThreadRow
+      key={item.directoryId}
+      item={item}
+      active={active}
+      statuses={statuses}
+      organize={organize}
+      open={open}
+      copyLink={copyLink}
+    />
+  )
+  const pinnedRows = hasFilters ? [] : threads.filter((item) => item.pinned)
+  const recentRows = hasFilters ? threads : threads.filter((item) => !item.pinned)
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      {!hasFilters && <BotGroup list={props} row={row} />}
-      <ThreadFilter value={stateFilter} change={setStateFilter} searching={searching} toggle={toggleSearch} />
-      {searching && (
-        <Input
-          autoFocus
-          type="search"
-          aria-label={t('Search threads')}
-          placeholder={t('Search threads')}
-          value={term}
-          maxLength={120}
-          onChange={(event) => onTermChange(event.currentTarget.value)}
+      {!hasFilters && pinnedRows.length > 0 && (
+        <>
+          <SectionHeading title={t('Pinned')} open={pinnedOpen} toggle={() => setPinnedOpen((v) => !v)} />
+          {pinnedOpen && pinnedRows.map(renderRow)}
+        </>
+      )}
+      {(recentRows.length > 0 || hasFilters || directory.hasNextPage) && (
+        <SectionHeading
+          title={t('Recents')}
+          open={recentsOpen}
+          toggle={() => setRecentsOpen((v) => !v)}
+          actions={
+            <DropdownMenu
+              label={t('Filter by status')}
+              title={t('Filter by status')}
+              variant="icon"
+              align="end"
+              items={[
+                {
+                  kind: 'group',
+                  id: 'state-filter-group',
+                  label: t('Thread status'),
+                  items: [
+                    {
+                      kind: 'radio-group',
+                      id: 'state-filter-radio',
+                      value: stateFilter,
+                      onValueChange: (next) => setStateFilter(next as StateFilter),
+                      items: Object.entries({ all: t('All'), ...statuses }).map(([id, label]) => ({
+                        id,
+                        label,
+                      })),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <ListFilter aria-hidden="true" />
+            </DropdownMenu>
+          }
         />
       )}
       {stateFilter !== 'all' && (
         <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
-          <span>{t('Status: {{status}}', { status: states[stateFilter] })}</span>
+          <span>{t('Status: {{status}}', { status: statuses[stateFilter] })}</span>
           <Button onClick={() => setStateFilter('all')}>{t('Clear')}</Button>
         </div>
       )}
@@ -320,25 +274,21 @@ export function SidebarThreadList(props: SidebarListProps) {
         </p>
       )}
       <Notice error={organize.error} />
-      {rows.map(row)}
-      <Notice error={directory.error} retry={directory.refetch} />
-      {directory.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
-      {directory.hasNextPage && (
-        <Button disabled={directory.isFetching} onClick={() => void directory.fetchNextPage()}>
-          {t('Load more')}
-        </Button>
+      {recentsOpen && (
+        <>
+          {recentRows.map(renderRow)}
+          <Notice error={directory.error} retry={directory.refetch} />
+          {directory.isPending && <p role="status">{t('Loading…', { ns: 'common' })}</p>}
+          {directory.hasNextPage && (
+            <Button disabled={directory.isFetching} onClick={() => void directory.fetchNextPage()}>
+              {t('Load more')}
+            </Button>
+          )}
+          {hasFilters && directory.isSuccess && !threads.length && !directory.hasNextPage && (
+            <p className="p-3 text-muted-foreground">{t('No threads found')}</p>
+          )}
+        </>
       )}
-      {directory.isSuccess &&
-        !rows.length &&
-        !directory.hasNextPage &&
-        (hasFilters ? (
-          <p className="p-3 text-muted-foreground">{t('No threads found')}</p>
-        ) : (
-          <Button variant="row" onClick={props.startThread}>
-            <SquarePen />
-            {t('Start a thread')}
-          </Button>
-        ))}
     </div>
   )
 }

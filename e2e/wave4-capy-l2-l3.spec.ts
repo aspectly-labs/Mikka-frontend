@@ -2,14 +2,20 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { createWave2FixtureState } from './fixtures'
+import { claudeRoute, createWave2FixtureState, deepSeekModel } from './fixtures'
 
-test.use({ baseURL: 'http://127.0.0.1:4182' })
+const WEB_URL = process.env.E2E_WEB_URL ?? 'http://127.0.0.1:4182'
+test.use({ baseURL: WEB_URL })
 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+const BOT = {
+  id: '00000000-0000-4000-8000-000000000003',
+  name: 'Coordinator',
+  factoryName: null,
+  coordinator: true as const,
+}
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const DIR_2_ID = '00000000-0000-4000-8000-000000000014'
@@ -250,8 +256,13 @@ const CHECKPOINT_READY_CHANGES = {
 }
 
 const PRESERVED_SCHEDULE_FIELDS = {
-  singleThreadId: THREAD_ID,
-  events: [{ kind: 'github_pr', repo: 'aspectly-labs/Mikka-frontend' }],
+  events: [
+    {
+      source: 'github',
+      event: 'pull_request_opened',
+      repositories: ['v2/github.com/aspectly-labs/mikka-frontend'],
+    },
+  ],
   webhook: { batchMinutes: 5 },
   notify: { slack: { channel: 'C01ENG', locale: 'zh-CN', postAsRunner: true } },
   model: { id: 'codex-1', effort: 'high' },
@@ -259,7 +270,7 @@ const PRESERVED_SCHEDULE_FIELDS = {
   runs: { pin: true },
   maxConcurrent: 2,
   maxRunsPerDay: 5,
-  eachRun: 'existing_thread',
+  eachRun: 'new_task',
 } as const
 
 async function mockWave4Workspace(
@@ -348,6 +359,7 @@ async function mockWave4Workspace(
     deleted: boolean
     disabled_reason?: string
     next_at: string | null
+    last_run_at?: string | null
     definition: Record<string, unknown>
   }[] = [
     {
@@ -359,6 +371,7 @@ async function mockWave4Workspace(
       pinned: false,
       deleted: false,
       next_at: '2026-12-26T09:00:00.000Z',
+      last_run_at: '2026-12-25T09:00:02.000Z',
       definition: {
         title: '每日回归检查',
         timezone: 'UTC',
@@ -368,9 +381,9 @@ async function mockWave4Workspace(
           botId: BOT.id,
           prompt: '运行全量前端验证并汇总结果',
           agent: 'codex',
-          destination: 'pull_request',
-          profileId: 'prof-1',
-          outcome: 'pr',
+          destination: { kind: 'cloud' },
+          profileId: 'default',
+          outcome: 'pull_request',
         },
         environmentId: ENV_1_ID,
         ...PRESERVED_SCHEDULE_FIELDS,
@@ -388,6 +401,7 @@ async function mockWave4Workspace(
       deleted: false,
       disabled_reason: '等待发版窗口结束',
       next_at: null,
+      last_run_at: null,
       definition: {
         title: '每周依赖巡检',
         timezone: 'UTC',
@@ -396,7 +410,6 @@ async function mockWave4Workspace(
           kind: 'dispatch_task',
           botId: BOT.id,
           prompt: '检查过期依赖并列出安全风险',
-          agent: 'claude_code',
         },
         eachRun: 'new_task',
         misfire: 'skip',
@@ -415,7 +428,14 @@ async function mockWave4Workspace(
         status: 'succeeded',
         attempts: 1,
         error: null,
-        result: { id: TASK_1_ID, title: '每日回归巡检报告', identifier: 'DEV-44' },
+        result: {
+          id: TASK_1_ID,
+          title: '每日回归巡检报告',
+          identifier: 'DEV-44',
+          status: 'todo',
+          requestedBy: USER_ID,
+          eventId: crypto.randomUUID(),
+        },
       },
       {
         id: OCC_2_ID,
@@ -528,6 +548,7 @@ async function mockWave4Workspace(
     stage: 'handoff',
     stages: ['triage', 'spec', 'implement', 'review', 'handoff'],
     needsYou: { kind: 'pr_review', since: ISO },
+    approvalTarget: { candidateId: CANDIDATE_ID, attemptId: ATTEMPT_ID },
     workStatus: 'needs_you',
     review: {
       verdict: 'passed',
@@ -548,7 +569,7 @@ async function mockWave4Workspace(
   }
 
   const context = page.context()
-  const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
+  const gateway = WEB_URL.replace(/^http/, 'ws') + '/mikka/v1/live/test/socket'
   await context.routeWebSocket(gateway + '**', () => {})
 
   await context.route('**/mikka/api/**', async (route) => {
@@ -626,6 +647,34 @@ async function mockWave4Workspace(
     // Live Warp Factory Flow & Activity
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/flow') && method === 'GET') {
       return route.fulfill({ json: flowState })
+    }
+    if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/approval') && method === 'GET') {
+      return route.fulfill({
+        json: {
+          binding: {
+            taskId: FACTORY_TASK_ID,
+            issueId: TASK_1_ID,
+            attemptId: ATTEMPT_ID,
+            revision: flowState.revision,
+            candidateId: CANDIDATE_ID,
+          },
+          evidenceDigest: 'd'.repeat(64),
+          mergeTarget: { url: flowState.pullRequest.url, sha: SHA, status: 'ready' },
+          manifest: {
+            candidateId: CANDIDATE_ID,
+            candidate: {
+              sha: SHA,
+              repository: 'aspectly-labs/Mikka-frontend',
+              environment: 'cloud',
+              scope: 'workspace',
+              kind: 'repository',
+            },
+            artifacts: [],
+            reviewHistory: [],
+          },
+          evidence: [],
+        },
+      })
     }
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/activity') && method === 'GET') {
       return route.fulfill({
@@ -734,6 +783,8 @@ async function mockWave4Workspace(
 
     if (await wave2.handleRest(route, path)) return
 
+    if (method !== 'POST' || !path.endsWith('/rpc'))
+      throw new Error('Unexpected request ' + method + ' ' + path)
     const { action, args } = request.postDataJSON() as { action: string; args: unknown[] }
     const rpcHandled = wave2.handleRpc(request, action, args)
     if (rpcHandled) {
@@ -925,6 +976,7 @@ async function mockWave4Workspace(
           result: {
             issue: {
               id: found.id,
+              botIds: [BOT.id],
               title: found.title,
               issuedIdentifier: found.issuedIdentifier,
               status: found.status,
@@ -1115,6 +1167,15 @@ async function mockWave4Workspace(
       if (target) target.pinned = pinned
       return route.fulfill({ json: { version: 1, ok: true, result: { pinned } } })
     }
+    if (action === 'automations.pauseAutomation' || action === 'automations.resumeAutomation') {
+      recordRpc()
+      const [{ scheduleId }] = args as [{ scheduleId: string; version: number }, string]
+      const target = schedules.find((s) => s.id === scheduleId)
+      if (!target) return route.fulfill({ status: 404, json: { error: 'scheduleNotFound' } })
+      target.status = action === 'automations.pauseAutomation' ? 'paused' : 'active'
+      target.version += 1
+      return route.fulfill({ json: { version: 1, ok: true, result: { schedule: target } } })
+    }
     if (action === 'automations.updateAutomation') {
       recordRpc()
       const [input] = args as [{ scheduleId: string; version: number; definition: Record<string, unknown> }]
@@ -1262,6 +1323,7 @@ async function mockWave4Workspace(
     }
 
     const responses: Record<string, unknown> = {
+      'agents.getThreadModelMenu': null,
       'agents.listDevices': [
         { id: RUN_ID, name: '开发机', enabled: true, harnesses: [{ harness: 'codex', installed: true }] },
       ],
@@ -1270,10 +1332,10 @@ async function mockWave4Workspace(
         defaultEffort: 'medium',
         location: 'cloud',
         cloudReady: true,
-        readyDeviceIds: [RUN_ID],
-        entries: [{ id: 'cloud', model: 'cloud-model', harness: 'claude_code', block: null }],
+        threadDevices: [{ id: RUN_ID, name: '开发机', harnesses: ['codex'] }],
+        entries: [{ id: 'cloud', model: 'cloud-model', ...claudeRoute, block: null }],
         cloudModels: { cloud: 'ready' },
-        candidates: [{ model: 'cloud-model', name: '云端模型', harness: 'claude_code' }],
+        candidates: [{ model: 'cloud-model', name: '云端模型', ...claudeRoute }],
       },
       'agents.listAgents': [{ id: BOT.id, name: '设备 Codex', deviceId: RUN_ID, harness: 'codex' }],
       'preferences.reportTimeZone': ZONE,
@@ -1283,6 +1345,7 @@ async function mockWave4Workspace(
         chat: {
           botId: BOT.id,
           items: [],
+          expectedQuestionId: null,
           working: false,
           enabled: true,
           error: null,
@@ -1294,7 +1357,7 @@ async function mockWave4Workspace(
         commands: [{ name: 'help', description: '帮助', _meta: { source: 'test' } }],
       },
       'execution-settings.getBotModelMenu': {
-        current: { id: 'fixture', name: 'DeepSeek V4.1 Flash' },
+        current: deepSeekModel,
         groups: [],
       },
     }
@@ -1319,6 +1382,7 @@ test('Wave 4 Test 1: Real Git Checkpoint Diff + Sandbox latestRunId (pause/resum
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   const tablist = panel.getByRole('tablist', { name: '线程检查器' })
   const diffTab = tablist.getByRole('tab', { name: /变更/ })
@@ -1433,7 +1497,7 @@ test('Wave 4 Test 1: Real Git Checkpoint Diff + Sandbox latestRunId (pause/resum
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /变更/ }).click()
   const tooLarge = panel.locator('[data-slot="diff-too-large"]')
   await expect(tooLarge).toBeVisible()
-  await expect(tooLarge).toContainText('代码变更过大，请在 PR 中查看完整 Diff')
+  await expect(tooLarge).toContainText('这次改动过大，无法预览。')
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
 })
@@ -1530,6 +1594,96 @@ test('Wave 4 Test 2: Tasks L2 search/filters + TaskDetail L3 drawer (Warp Factor
   errors.assertClean()
 })
 
+test('An automation creator can rename without changing the runner, timing, or instructions', async ({
+  page,
+}) => {
+  await mockWave4Workspace(page)
+  const definition = {
+    title: '巡检',
+    timezone: 'UTC',
+    timing: { kind: 'interval', start: '2024-01-01T00:00:00.000Z', minutes: 30 },
+    task: { kind: 'dispatch_task', botId: BOT.id, prompt: '汇总本周新增的问题' },
+    eachRun: 'same_task',
+    misfire: 'skip',
+    maxLatenessMinutes: 60,
+  }
+  const item = {
+    id: AUTO_2_ID,
+    version: 1,
+    owner_id: USER_ID,
+    owner_name: 'Alex',
+    run_as_user_id: crypto.randomUUID(),
+    run_as_name: 'Rui',
+    status: 'paused',
+    next_at: null,
+    definition,
+  }
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action === 'automations.getAutomation' && args[0] === item.id)
+      return route.fulfill({ json: { version: 1, ok: true, result: { automation: item } } })
+    if (action === 'automations.updateAutomation') {
+      expect(args[0]).toEqual({
+        scheduleId: item.id,
+        version: 1,
+        definition: { ...definition, title: '每周巡检' },
+      })
+      item.version++
+      item.definition = args[0].definition
+      return route.fulfill({ json: { version: 1, ok: true, result: { schedule: item } } })
+    }
+    return route.fallback()
+  })
+  await page.goto('/?view=automations&automation=' + item.id)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('创建者 · Alex')
+  await expect(dialog).toContainText('执行人')
+  await expect(dialog).toContainText('Rui')
+  await expect(dialog.getByLabel('自动化工作内容')).not.toBeEditable()
+  await dialog.getByLabel('自动化标题').fill('每周巡检')
+  await dialog.getByRole('button', { name: '保存更改' }).click()
+  await expect(dialog.getByText('已保存更改')).toBeVisible()
+  await expect(dialog).toContainText('Rui')
+})
+
+test('An automation opens the recipient’s private Factory thread and returns to the same drawer', async ({
+  page,
+}) => {
+  await mockWave4Workspace(page)
+  const receipt = { threadId: THREAD_ID, requestedBy: USER_ID, title: '每周巡检结果', continued: true }
+  const row = {
+    id: OCC_1_ID,
+    due_at: ISO,
+    started_at: ISO,
+    finished_at: ISO,
+    status: 'succeeded',
+    attempts: 1,
+    error: null,
+  }
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'automations.automationHistory' || args[0] !== AUTO_2_ID) return route.fallback()
+    const occurrences = [
+      { ...row, result: receipt },
+      { ...row, id: OCC_2_ID, result: null },
+    ]
+    return route.fulfill({ json: { version: 1, ok: true, result: { occurrences } } })
+  })
+  const location = '/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_2_ID
+  await page.goto(location)
+  const rows = page.getByRole('dialog').locator('[data-slot="automation-history-item"]')
+  await expect(rows.first()).toContainText('已交给工厂')
+  await expect(rows.nth(1)).toContainText('调度完成')
+  await expect(rows.nth(1).getByRole('button')).toHaveCount(0)
+  const link = rows.first().getByRole('button', { name: receipt.title, exact: true })
+  await link.click()
+  await expect(page.locator('[data-slot="thread-screen"]')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp('thread%3A' + THREAD_ID))
+  await page.goBack()
+  await expect(page).toHaveURL(location)
+  await expect(link).toBeVisible()
+})
+
 test('Automation links read off-page details directly and never fall back to a revoked list row', async ({
   page,
 }) => {
@@ -1565,7 +1719,7 @@ test('Automation links read off-page details directly and never fall back to a r
   const historyReads = history.length
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  await expect(page).toHaveURL('/?view=automations')
+  await expect(page).toHaveURL('/?view=automations&factory=' + BOT.id)
   await expect(page.getByRole('button', { name: '加载更多', exact: true })).toBeVisible()
   revoked = false
   await page.goto('/?view=automations&automation=' + crypto.randomUUID())
@@ -1579,7 +1733,7 @@ test('Automation links read off-page details directly and never fall back to a r
   expect(history.every((id) => id === AUTO_1_ID)).toBe(true)
 })
 
-test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history drawer (zh-CN timestamps, multiline Textarea, lossless updateAutomation, pin, 2-step delete)', async ({
+test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automation L3 detail/history drawer (zh-CN timestamps, multiline Textarea, lossless updateAutomation, pin, 2-step delete)', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -1588,26 +1742,34 @@ test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history
   await page.goto('/?view=automations')
 
   const autoPage = page.locator('[data-slot="automations-page"]')
+  await expect(autoPage.locator('[data-slot="automations-table"]')).toBeVisible()
+  await expect(autoPage.locator('[data-slot="automations-toolbar"]')).toHaveCount(0)
+  await expect(autoPage.getByRole('columnheader', { name: '自动化', exact: true })).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '触发方式', exact: true })).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '上次触发', exact: true })).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '启用', exact: true })).toBeVisible()
   await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(2)
   await expect(autoPage.locator('[data-slot="automation-row"]').first()).toContainText('每周依赖巡检')
+  await expect(autoPage.locator('[data-slot="automation-row"]').first()).toContainText('从未')
+  await expect(
+    autoPage
+      .locator('[data-slot="automation-row"]')
+      .nth(1)
+      .locator('time[datetime="2026-12-25T09:00:02.000Z"]'),
+  ).toBeVisible()
   await expect(autoPage.locator('[data-slot="automation-pinned-badge"]')).toHaveText('已置顶')
 
-  // Status filter (已启用 -> 1 row, 已暂停 -> 1 row, 全部 -> 2 rows)
-  const toolbar = autoPage.locator('[data-slot="automations-toolbar"]')
-  await toolbar.getByText('已启用', { exact: true }).click()
-  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(1)
-  await expect(autoPage).toContainText('每日回归检查')
-
-  await toolbar.getByText('已暂停', { exact: true }).click()
-  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(1)
-  await expect(autoPage).toContainText('每周依赖巡检')
-
-  await toolbar.getByText('全部', { exact: true }).click()
-  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(2)
+  // Accessible role="switch" pauses and resumes directly via real schedule RPCs
+  const dailySwitch = autoPage.getByRole('switch', { name: '启用 每日回归检查', exact: true })
+  await expect(dailySwitch).toHaveAttribute('aria-checked', 'true')
+  await dailySwitch.click()
+  await expect(dailySwitch).toHaveAttribute('aria-checked', 'false')
+  await dailySwitch.click()
+  await expect(dailySwitch).toHaveAttribute('aria-checked', 'true')
 
   // Open L3 Automation Detail & History Drawer for 每日回归检查
-  await autoPage.getByRole('button', { name: /每日回归检查/ }).click()
-  await expect(page).toHaveURL('/?view=automations&automation=' + AUTO_1_ID)
+  await autoPage.getByRole('button', { name: '每日回归检查', exact: true }).click()
+  await expect(page).toHaveURL('/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_1_ID)
   const dialog = page.getByRole('dialog')
   const detail = dialog.locator('[data-slot="automation-detail"]')
   await expect(detail).toBeVisible()
@@ -1621,6 +1783,9 @@ test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history
   const historyItems = historySection.locator('[data-slot="automation-history-item"]')
   await expect(historyItems).toHaveCount(2)
   await expect(historyItems.first()).toContainText('DEV-44 · 每日回归巡检报告')
+  await expect(historyItems.first()).toContainText('已派发')
+  await expect(historyItems.first().getByRole('button')).toHaveCount(0)
+  await expect(historyItems.nth(1)).toContainText('尝试 2 次')
   await expect(historyItems.nth(1)).toContainText('沙箱构建超时，请检查依赖缓存')
   await expect(historySection).not.toContainText(/\b(?:AM|PM)\b/)
 
@@ -1655,9 +1820,9 @@ test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history
       botId: BOT.id,
       prompt: multilinePrompt,
       agent: 'codex',
-      destination: 'pull_request',
-      profileId: 'prof-1',
-      outcome: 'pr',
+      destination: { kind: 'cloud' },
+      profileId: 'default',
+      outcome: 'pull_request',
     },
   })
   await assertAccessibleAndNoOverflow(page)
@@ -1673,6 +1838,8 @@ test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history
   await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(1)
 
   for (const actionName of [
+    'automations.pauseAutomation',
+    'automations.resumeAutomation',
     'automations.pinAutomation',
     'automations.updateAutomation',
     'automations.deleteAutomation',
@@ -1682,6 +1849,79 @@ test('Wave 4 Test 3: Automations L2 status filter + Automation L3 detail/history
     expect(found?.apiVersion).toBe('1')
     expect(found?.idempotencyKey).toBeTruthy()
   }
+  await assertAccessibleAndNoOverflow(page)
+  errors.assertClean()
+})
+
+test('Automations L2 toolbar appears when >5 automations exist, filters by search/status, and renders — when last_run_at is omitted', async ({
+  page,
+}) => {
+  const errors = attachErrorTracking(page)
+  await mockWave4Workspace(page)
+  const manySchedules = [
+    { id: AUTO_1_ID, title: '每日回归检查', status: 'active', last_run_at: '2026-12-25T09:00:02.000Z' },
+    { id: AUTO_2_ID, title: '每周依赖巡检', status: 'paused', last_run_at: null },
+    { id: '00000000-0000-4000-8000-000000000063', title: 'Slack 提及分诊', status: 'active' },
+    { id: '00000000-0000-4000-8000-000000000064', title: 'PR 自动审查', status: 'active', last_run_at: null },
+    {
+      id: '00000000-0000-4000-8000-000000000065',
+      title: '安全漏洞扫描',
+      status: 'paused',
+      last_run_at: null,
+    },
+    {
+      id: '00000000-0000-4000-8000-000000000066',
+      title: '周报自动汇总',
+      status: 'active',
+      last_run_at: null,
+    },
+  ].map((row) => ({
+    id: row.id,
+    version: 1,
+    owner_id: USER_ID,
+    status: row.status,
+    next_at: null,
+    ...('last_run_at' in row ? { last_run_at: row.last_run_at } : {}),
+    definition: {
+      title: row.title,
+      timezone: 'UTC',
+      timing: { kind: 'manual' },
+      task: { kind: 'dispatch_task', botId: BOT.id, prompt: row.title },
+    },
+  }))
+  await page.route('**/mikka/api/rpc', async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === 'automations.listAutomations') {
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { schedules: manySchedules, nextCursor: null } },
+      })
+    }
+    return route.fallback()
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=automations')
+
+  const autoPage = page.locator('[data-slot="automations-page"]')
+  const toolbar = autoPage.locator('[data-slot="automations-toolbar"]')
+  await expect(toolbar).toBeVisible()
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(6)
+  await expect(autoPage.locator('[data-slot="automation-row"]').nth(2)).toContainText('—')
+
+  await toolbar.getByText('已启用', { exact: true }).click()
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(4)
+
+  await toolbar.getByText('已暂停', { exact: true }).click()
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(2)
+
+  await toolbar.getByRole('searchbox', { name: '搜索自动化', exact: true }).fill('漏洞')
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(1)
+  await expect(autoPage).toContainText('安全漏洞扫描')
+
+  await toolbar.getByRole('searchbox', { name: '搜索自动化', exact: true }).fill('不存在的自动化')
+  await expect(autoPage.locator('[data-slot="automations-empty"]')).toBeVisible()
+  await autoPage.getByRole('button', { name: '清除筛选', exact: true }).click()
+  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(6)
+
   await assertAccessibleAndNoOverflow(page)
   errors.assertClean()
 })
@@ -1808,10 +2048,13 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=threads')
 
-  // 5A. Sidebar single-line workspace switcher header (ZERO 2-line wrap!)
+  // 5A. Icon Rail workspace trigger + Sidebar single-line active context header (ZERO 2-line wrap!)
   const switcherBtn = button(page, '切换工作区')
   await expect(switcherBtn).toBeVisible()
-  const labelMetrics = await switcherBtn.evaluate((btn) => {
+  await expect(switcherBtn).toHaveAttribute('title', '测试工作区')
+  const contextHeader = page.getByRole('button', { name: /^切换工厂:/ })
+  await expect(contextHeader).toBeVisible()
+  const labelMetrics = await contextHeader.evaluate((btn) => {
     const span = btn.querySelector('span.truncate')
     if (!span) return null
     const rect = span.getBoundingClientRect()
@@ -1820,16 +2063,25 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
     return { height: rect.height, lineHeight, text: span.textContent?.trim() ?? '' }
   })
   expect(labelMetrics).not.toBeNull()
-  expect(labelMetrics!.text).toBe('测试工作区')
-  expect(labelMetrics!.height, 'Workspace header title must stay on a single line').toBeLessThanOrEqual(
+  expect(labelMetrics!.text).toBe(WORKSPACE.name)
+  expect(labelMetrics!.height, 'Sidebar context header title must stay on a single line').toBeLessThanOrEqual(
     labelMetrics!.lineHeight * 1.4,
   )
 
-  // 5B. Directory L2: count summary, semantic status badges, ⋯ DropdownMenu (置顶 / 复制链接 / 归档)
+  // 5B. Directory L2 (Threads): Warp quick-filter pills, count summary, canonical 6-state status badges, inline PR pills, ⋯ DropdownMenu (置顶 / 复制链接 / 归档)
   const directory = page.locator('[data-slot="directory"]')
-  await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('显示 3 条')
+  await expect(directory.getByRole('heading', { level: 1, name: '线程', exact: true })).toBeVisible()
+  await expect(directory.getByRole('button', { name: '全部', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(directory.getByRole('button', { name: 'PR', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('3')
   await expect(directory.locator('[data-slot="directory-row"]')).toHaveCount(3)
-  await expect(directory.locator('[data-slot="thread-status-badge"]').first()).toHaveText('等待回应')
+  await expect(directory.locator('[data-slot="thread-status-badge"]').first()).toHaveText('需要你')
   await expect(directory.locator('[data-slot="pull-state-badge"]').first()).toHaveText('开放中')
 
   const firstMore = directory.getByRole('button', { name: '更多操作 实现 Checkpoint Diff 与沙箱控制' })
@@ -1859,7 +2111,7 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
   await page.getByRole('menuitem', { name: '归档', exact: true }).click()
   await expect(directory.locator('[data-slot="directory-status"]')).toHaveText(/^已归档\u00A0?$/)
   await expect(directory.locator('[data-slot="directory-row"]')).toHaveCount(2)
-  await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('显示 2 条')
+  await expect(directory.locator('[data-slot="directory-count"]')).toHaveText('2')
 
   const orgMutations = session.mutations.filter((m) => m.action === 'task-runs.setConversationOrganization')
   expect(orgMutations).toHaveLength(2)
@@ -1869,21 +2121,14 @@ test('Wave 4 Test 5: Directory L2 ⋯ actions (置顶/归档/复制链接) + Sid
   }
   await assertAccessibleAndNoOverflow(page)
 
-  // At 390px every step fits. At 320px the current step must scroll into view.
-  const bar = page.locator('[data-slot="factory-flow-bar"]')
+  // At 390px and 320px the single-row 44px thread header truncates cleanly with zero overflow.
+  const header = page.locator('[data-slot="thread-header"]')
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/?view=thread%3A' + THREAD_ID)
-    await expect(bar).toHaveAttribute('data-stage', 'handoff')
-    const activeStep = bar.locator('li[aria-current="step"]')
-    await expect(activeStep).toContainText('交给你')
-    await expect
-      .poll(async () => {
-        const box = await activeStep.boundingBox()
-        return !!box && box.x >= 0 && box.x + box.width <= width
-      })
-      .toBe(true)
-    await expect(bar.locator('[data-slot="stage-scroll-fade-left"]')).toHaveCount(width === 320 ? 1 : 0)
+    await expect(page.locator('[data-slot="factory-flow-bar"]')).toHaveCount(0)
+    await expect(header).toHaveAttribute('data-stage', 'handoff')
+    await expect(header).toBeVisible()
     await assertAccessibleAndNoOverflow(page)
   }
   errors.assertClean()
@@ -1902,6 +2147,7 @@ test('Wave 4 Test 6: Full WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mob
   // 1. Desktop 1440x900 Light: Checkpoint Diff in Right Rail Inspector
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /变更/ }).click()
   await expect(panel.locator('[data-slot="diff-viewer"]')).toHaveAttribute('data-diff-source', 'checkpoint')
@@ -1970,7 +2216,7 @@ test('Wave 4 Test 6: Full WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mob
   // 5. Desktop 1440x900 Dark: Automations L2 + Automation L3 detail/history drawer open
   await page.goto('/?view=automations')
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await page.getByRole('button', { name: /每日回归检查/ }).click()
+  await page.getByRole('button', { name: '每日回归检查', exact: true }).click()
   await expect(page.locator('[data-slot="automation-detail"]')).toBeVisible()
   await expect(page.locator('[data-slot="automation-history-item"]')).toHaveCount(2)
   await assertAccessibleAndNoOverflow(page)
@@ -1992,25 +2238,17 @@ test('Wave 4 Test 6: Full WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mob
   })
   await page.keyboard.press('Escape')
 
-  // Switch back to Light mode for Mobile 390x844 Factory progress
+  // Switch back to Light mode for Mobile 390x844 Thread header
   await page.goto('/?view=settings&section=appearance')
   await button(page, '浅色').click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
 
-  // 7. Mobile 390x844 Light: Factory progress (`(!) 交给你` fully visible)
+  // 7. Mobile 390x844 Light: Single-row thread header + inline handoff
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  const mobileBar = page.locator('[data-slot="factory-flow-bar"]')
-  await expect(mobileBar).toHaveAttribute('data-stage', 'handoff')
-  const activeStep = mobileBar.locator('li[aria-current="step"]')
-  await expect
-    .poll(async () => {
-      const box = await activeStep.boundingBox()
-      if (!box) return false
-      return box.x >= 0 && box.x + box.width <= 390
-    })
-    .toBe(true)
-  await expect(mobileBar.locator('li').first()).toBeInViewport({ ratio: 1 })
-  await expect(mobileBar.locator('[data-slot="stage-scroll-fade-left"]')).toHaveCount(0)
+  const mobileHeader = page.locator('[data-slot="thread-header"]')
+  await expect(mobileHeader).toHaveAttribute('data-stage', 'handoff')
+  await expect(mobileHeader).toBeVisible()
+  await expect(button(page, '合并 PR')).toBeEnabled()
   await assertAccessibleAndNoOverflow(page)
   await page.screenshot({
     path: join(screenshotDir, 'mobile-390-light-factory-progress.png'),

@@ -12,6 +12,7 @@ import {
   watchWorkspace,
   onSessionChanged,
   onDesktopThreadClick,
+  requireDesktopUpdate,
   updateDesktopTray,
 } from './index'
 
@@ -123,23 +124,41 @@ it.each(['/invite/', '/mikka/invite/'])('identifies %s invitation paths on the s
   expect(browserLogin('https://other.example' + prefix + token, '')).toBeNull()
 })
 
-it('uses the same in-app thread target for queued and live desktop clicks', async () => {
+it('uses the same in-app thread target for queued and live desktop clicks and preserves pendingMenuCommand across StrictMode probe', async () => {
   const onClick = vi.fn<(visit: (href: string) => void) => () => void>().mockReturnValue(vi.fn())
   const first = 'thread:' + crypto.randomUUID()
   const next = 'thread:' + crypto.randomUUID()
   const consumePendingClick = vi.fn(async () => '/?view=' + encodeURIComponent(first))
-  const onMenuCommand = vi.fn<(run: (command: unknown) => void) => () => void>().mockReturnValue(vi.fn())
+  let pendingMenuCommand: unknown = { type: 'settings.open' }
+  const menuListeners = new Set<(command: unknown) => void>()
+  const stopMenuSpy = vi.fn()
+  const onMenuCommand = vi.fn((listener: (command: unknown) => void) => {
+    menuListeners.add(listener)
+    if (pendingMenuCommand !== undefined) {
+      const queued = pendingMenuCommand
+      pendingMenuCommand = undefined
+      listener(queued)
+    }
+    return () => {
+      menuListeners.delete(listener)
+      stopMenuSpy()
+    }
+  })
   vi.stubGlobal('window', {
     mikka: { app: { onMenuCommand }, notifications: { onClick, consumePendingClick } },
   })
   const open = vi.fn()
+  const onCommand = vi.fn()
   vi.stubGlobal('location', { protocol: 'https:', host: 'app' })
-  expect(onDesktopThreadClick(open)).toBeUndefined()
+  expect(onDesktopThreadClick(open, onCommand)).toBeUndefined()
   vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
-  onDesktopThreadClick(open)?.()
-  const off = onDesktopThreadClick(open)
+  // StrictMode probe mount immediately detaches before microtask; must NOT drain pendingMenuCommand.
+  onDesktopThreadClick(open, onCommand)?.()
+  const off = onDesktopThreadClick(open, onCommand)
   await Promise.resolve()
   await Promise.resolve()
+  expect(onMenuCommand).toHaveBeenCalledTimes(1)
+  expect(onCommand.mock.calls).toEqual([[{ type: 'settings.open' }]])
   const visit = onClick.mock.calls[1][0]
   visit('https://example.test/?view=' + next)
   visit('/?view=settings')
@@ -147,16 +166,15 @@ it('uses the same in-app thread target for queued and live desktop clicks', asyn
   visit('/?view=inbox')
   visit('/?view=threads')
   visit('/?section=inbox')
-  const command = onMenuCommand.mock.calls[1][0]
-  command({ type: 'settings.open' })
-  command({ type: 'thread.new' })
-  expect(open.mock.calls).toEqual([[first], [next], ['inbox'], ['threads'], ['new']])
+  for (const listener of menuListeners) listener({ type: 'thread.new' })
+  expect(open.mock.calls).toEqual([[first], [next], ['inbox'], ['threads']])
+  expect(onCommand.mock.calls).toEqual([[{ type: 'settings.open' }], [{ type: 'thread.new' }]])
   expect(consumePendingClick).toHaveBeenCalledTimes(1)
   off?.()
   expect(onClick.mock.results[1].value).toHaveBeenCalled()
-  expect(onMenuCommand.mock.results[1].value).toHaveBeenCalled()
+  expect(stopMenuSpy).toHaveBeenCalledTimes(1)
   open.mockClear()
-  const stop = onDesktopThreadClick(open)
+  const stop = onDesktopThreadClick(open, onCommand)
   await Promise.resolve()
   stop?.()
   await Promise.resolve()
@@ -171,6 +189,7 @@ it('projects existing directory rows into the main tray without fetching or reso
     directoryId: crypto.randomUUID(),
     threadId: crypto.randomUUID(),
     state: 'waiting' as const,
+    workStatus: 'needs_you' as const,
     unread: false,
   }))
   const state = { waiting: 12000, rows, hasMore: false }
@@ -268,13 +287,54 @@ it('uses only the owned live handle and disposes the listener on scope change', 
   event({ id: 'local', type: 'open' })
   const payload = { kind: 'thread', id: crypto.randomUUID(), rev: 2 }
   event({ id: 'local', type: 'message', data: JSON.stringify(payload) })
-  await vi.advanceTimersByTimeAsync(30000)
   expect(refresh).toHaveBeenLastCalledWith([payload])
+  await vi.advanceTimersByTimeAsync(30000)
   expect(live.send).toHaveBeenCalledWith('local', 'ping')
   release()
   expect(live.close).toHaveBeenCalledWith('local')
   expect(stop).toHaveBeenCalledOnce()
   expect(request).not.toHaveBeenCalled()
+})
+
+it('starts reading streamed text immediately and finishes slow reads before taking the newest revision', async () => {
+  vi.useFakeTimers()
+  let emit: (event: unknown) => void
+  install({
+    live: {
+      prepare: async () => ({ id: 'live', expiresAt: Date.now() + 90000 }),
+      connect: async () => {},
+      close: async () => {},
+      send: async () => {},
+      onEvent(listener: typeof emit) {
+        emit = listener
+        return () => {}
+      },
+    },
+  })
+  let complete!: () => void
+  const initial = new Promise<void>((resolve) => {
+    complete = resolve
+  })
+  const refresh = vi.fn(() => initial)
+  const stop = watchWorkspace(workspace.id, refresh, vi.fn())
+  await vi.advanceTimersByTimeAsync(0)
+  const id = crypto.randomUUID()
+  const push = (rev: number) =>
+    emit({ id: 'live', type: 'message', data: JSON.stringify({ kind: 'thread', id, rev }) })
+  try {
+    push(1)
+    expect(refresh).toHaveBeenCalledWith([{ kind: 'thread', id, rev: 1 }])
+    push(2)
+    push(3)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    complete()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(refresh).toHaveBeenLastCalledWith([{ kind: 'thread', id, rev: 3 }])
+  } finally {
+    stop()
+  }
 })
 
 it('keeps the 30 second heartbeat across five minute live ticket renewals', async () => {
@@ -445,9 +505,51 @@ it('resumes signed OAuth requests only through the same-server authorize endpoin
   expect(browserLogin('/sign-up', request)).toEqual({ kind: 'login', path: '/' })
 })
 
-it.each([200, 401, 426])(
-  'discards a response completed after a workspace switch (HTTP %d)',
-  async (status) => {
+it.each(['image/png', 'image/jpeg', 'image/webp'])(
+  'reads %s bytes through the bundled session',
+  async (type) => {
+    const request = install({})
+    const controller = new AbortController()
+    const bytes = new Uint8Array([0, 255, 128])
+    request.mockResolvedValueOnce(new Response(bytes, { headers: { 'content-type': type } }))
+    const image = await api.image(owner, 1, controller.signal)
+    expect(image.type).toBe(type)
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(bytes)
+    expect(request).toHaveBeenCalledWith(
+      '/mikka/api/mobile/chat/image?message=' + owner + '&index=1',
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: { 'X-Mikka-Api-Version': '1' },
+      }),
+    )
+    controller.abort()
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  },
+)
+
+it('refuses unexpected content types and preserves image error details', async () => {
+  const request = install(undefined, 'https:')
+  const signal = new AbortController().signal
+  request.mockResolvedValueOnce(
+    new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml', 'x-request-id': 'wrong-type' } }),
+  )
+  await expect(api.image(owner, 0, signal)).rejects.toMatchObject({ status: 502, requestId: 'wrong-type' })
+  request.mockResolvedValueOnce(
+    Response.json({ error: 'notFound' }, { status: 404, headers: { 'x-request-id': 'missing' } }),
+  )
+  await expect(api.image(owner, 0, signal)).rejects.toMatchObject({
+    status: 404,
+    code: 'notFound',
+    requestId: 'missing',
+  })
+})
+
+it.each([200, 401, 409, 426].flatMap((status) => ['rpc', 'image'].map((resource) => ({ status, resource }))))(
+  'discards a $resource response completed after a workspace switch (HTTP $status)',
+  async ({ status, resource }) => {
     const { request } = await import('./transport')
     let current = true
     let pending!: ReadableStreamDefaultController<Uint8Array>
@@ -460,7 +562,8 @@ it.each([200, 401, 426])(
     const check = vi.fn(() => current)
     vi.stubGlobal(Symbol.for('mikka.web.server-transport'), check)
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
-    const result = request('rpc', { body: {} })
+    const result =
+      resource === 'rpc' ? request('rpc', { body: {} }) : api.image(owner, 0, new AbortController().signal)
     await vi.waitFor(() => expect(response.bodyUsed).toBe(true))
     current = false
     pending.enqueue(new TextEncoder().encode('{"ok":true}'))
@@ -564,4 +667,58 @@ it('uses discovery only for a different sign-in target, including the built-in s
   })
   expect(server.probe).toHaveBeenCalledWith(current.url)
   expect(request).not.toHaveBeenCalled()
+})
+
+it('validates and forwards all DesktopMenuCommand variants and invokes app.requireUpdate only on desktop', async () => {
+  const onMenuCommand = vi.fn<(run: (command: unknown) => void) => () => void>().mockReturnValue(vi.fn())
+  const requireUpdate = vi.fn(async () => {})
+  const notifications = {
+    onClick: vi.fn().mockReturnValue(vi.fn()),
+    consumePendingClick: vi.fn(async () => null),
+  }
+  vi.stubGlobal('location', { protocol: 'https:', host: 'app' })
+  vi.stubGlobal('window', { mikka: { app: { onMenuCommand, requireUpdate }, notifications } })
+  expect(requireDesktopUpdate()).toBeUndefined()
+  expect(requireUpdate).not.toHaveBeenCalled()
+
+  vi.stubGlobal('location', { protocol: 'mikka:', host: 'app' })
+  await requireDesktopUpdate()
+  expect(requireUpdate).toHaveBeenCalledOnce()
+
+  const open = vi.fn()
+  const onCommand = vi.fn()
+  const off = onDesktopThreadClick(open, onCommand)
+  await Promise.resolve()
+  const emit = onMenuCommand.mock.calls[0][0]
+  const validCommands = [
+    { type: 'tab.new' },
+    { type: 'tab.close' },
+    { type: 'tab.closeOthers' },
+    { type: 'tab.reopen' },
+    { type: 'tab.copyUrl' },
+    { type: 'tab.next' },
+    { type: 'tab.previous' },
+    { type: 'history.back' },
+    { type: 'history.forward' },
+    { type: 'settings.open' },
+    { type: 'thread.new' },
+    { type: 'computer.add' },
+    { type: 'tab.select', index: 1 },
+    { type: 'tab.select', index: 9 },
+  ]
+  for (const command of validCommands) emit(command)
+  for (const invalid of [
+    null,
+    'tab.new',
+    { type: 'unknown' },
+    { type: 'tab.select', index: 0 },
+    { type: 'tab.select', index: 10 },
+    { type: 'tab.select', index: 1.5 },
+  ])
+    emit(invalid)
+  expect(onCommand.mock.calls.map(([cmd]) => cmd)).toEqual(validCommands)
+  expect(open).not.toHaveBeenCalled()
+  off?.()
+  emit({ type: 'tab.new' })
+  expect(onCommand).toHaveBeenCalledTimes(validCommands.length)
 })

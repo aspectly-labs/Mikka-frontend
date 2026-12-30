@@ -15,7 +15,7 @@ import {
   type infer as Infer,
 } from 'zod/mini'
 import {
-  factoryFlowData,
+  factoryTaskFlow,
   factoryNeedsYouKind,
   factoryPublicStage,
   factoryTaskStatus,
@@ -107,7 +107,7 @@ export const factoryActivityArtifact = union([
   }),
   o({
     id: str,
-    captureId: str,
+    captureId: uuid,
     runId: str,
     attemptId: nul(str),
     kind: en(['image', 'video']),
@@ -169,12 +169,12 @@ export const factoryActivityData = o({
   version: lit(1),
   observedAt: str,
   liveWorkspaceId: nsh(str),
-  task: extend(factoryFlowData, {
+  task: extend(factoryTaskFlow, {
     status: factoryTaskStatus,
     createdAt: nul(str),
     startedAt: nul(str),
     endedAt: nul(str),
-    endedAtSource: nul(en(['cancelled', 'accepted', 'answered', 'merged'])),
+    endedAtSource: nul(en(['cancelled', 'accepted', 'answered', 'merged', 'delivered'])),
   }),
   timeline: o({
     attempts: a(factoryActivityAttempt),

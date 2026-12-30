@@ -1,27 +1,48 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
 import type { Detail, FactoryFlowData, FactoryPublicStage as FactoryStage } from '@mikka/client'
-import { Check, CircleAlert, ExternalLink, LoaderCircle, X } from 'lucide-react'
-import { FactoryHandoff } from './FactoryHandoffCards'
+import { WorkerMark } from './WorkerMark'
+import { AgentBrandMark, agentLabel, type ProviderBrand } from './ProviderMark'
+import { Check, ChevronRight, CircleAlert, Clock, ExternalLink, X } from 'lucide-react'
 import {
-  factoryCompletionLabel,
   factoryStageLabel,
   projectWarpFactory,
-  resolveFactoryHandoff,
-  resolveStageState,
   type FactoryProjection,
   type FactoryStageState,
 } from './FactoryProjection'
 
-function StageIcon({ state }: { state: FactoryStageState }) {
-  if (state === 'active')
-    return (
-      <span className="inline-flex animate-spin">
-        <LoaderCircle aria-hidden="true" />
+export function MergeIssueNotice({ flow }: { flow: FactoryProjection }) {
+  const { t } = useTranslation('factory')
+  const issue = flow.mergeIssue
+  if (!issue) return null
+  return (
+    <div role="status" data-slot="merge-issue" className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-status-attention">
+        {issue.kind === 'different_head'
+          ? t('GitHub merged a different commit from the one reviewed.')
+          : t('The PR was merged, but GitHub did not confirm which commit was included.')}
       </span>
-    )
+      {issue.url && (
+        <a
+          href={issue.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-xs underline underline-offset-4"
+        >
+          <AgentBrandMark brand="github" />
+          {t('View merged PR')}
+          <ExternalLink aria-hidden="true" />
+        </a>
+      )}
+    </div>
+  )
+}
+
+function StageIcon({ state, stage }: { state: FactoryStageState; stage: FactoryStage }) {
+  if (state === 'active' && stage !== 'handoff') return <WorkerMark role={stage} working />
+  if (state === 'waiting' || state === 'active') return <Clock aria-hidden="true" />
   if (state === 'attention') return <CircleAlert aria-hidden="true" />
   if (state === 'cancelled') return <X aria-hidden="true" />
   return <Check aria-hidden="true" />
@@ -40,7 +61,7 @@ export function StagePill({
 }) {
   const body = (
     <>
-      <StageIcon state={state} />
+      <StageIcon state={state} stage={stage} />
       {factoryStageLabel(stage)}
     </>
   )
@@ -56,74 +77,6 @@ export function StagePill({
   return <span className="inline-flex items-center gap-1 text-foreground">{body}</span>
 }
 
-export function scrollActiveStageIntoView(
-  element: { scrollIntoView?: (options?: ScrollIntoViewOptions) => void } | null,
-) {
-  if (typeof element?.scrollIntoView === 'function') {
-    element.scrollIntoView({ inline: 'end', block: 'nearest' })
-  }
-}
-
-function StageList({ flow }: { flow: FactoryProjection }) {
-  const { t } = useTranslation('factory')
-  const failed = flow.needsYouKind === 'failed'
-  const listRef = useRef<HTMLOListElement | null>(null)
-  const activeStepRef = useRef<HTMLLIElement | null>(null)
-  const [scrolledLeft, setScrolledLeft] = useState(false)
-  const stageCount = flow.stages.length
-
-  useEffect(() => {
-    if (!flow.stage || stageCount === 0) return
-    scrollActiveStageIntoView(activeStepRef.current)
-    if (listRef.current) setScrolledLeft(listRef.current.scrollLeft > 2)
-  }, [flow.stage, stageCount])
-
-  return (
-    <div className="relative min-w-0 max-w-full">
-      <ol
-        ref={listRef}
-        tabIndex={0}
-        aria-label={t('Visited stages')}
-        onScroll={(event) => setScrolledLeft(event.currentTarget.scrollLeft > 2)}
-        className="flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {flow.stages.map((stage, index) => {
-          const current = stage === flow.stage
-          const state = resolveStageState(stage, flow)
-          return (
-            <li
-              key={stage}
-              ref={current ? activeStepRef : undefined}
-              data-stage-id={stage}
-              data-stage-state={state}
-              aria-current={current ? 'step' : undefined}
-              className="inline-flex shrink-0 items-center gap-1"
-            >
-              {index > 0 && (
-                <span
-                  aria-hidden="true"
-                  data-stage-connector="direct"
-                  className="shrink-0 text-muted-foreground"
-                >
-                  →
-                </span>
-              )}
-              <StagePill stage={stage} current={current} state={state} failed={failed} />
-            </li>
-          )
-        })}
-      </ol>
-      {scrolledLeft && (
-        <span
-          aria-hidden="true"
-          data-slot="stage-scroll-fade-left"
-          className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-linear-to-r from-sidebar to-transparent"
-        />
-      )}
-    </div>
-  )
-}
-
 // ConversationPanes keeps the owner mounted. The inspector observes its queries
 // without reloading them on every switch between search, tabs and overview.
 export function useThreadFactory(
@@ -132,89 +85,137 @@ export function useThreadFactory(
   mode: 'screen' | 'inspector',
 ) {
   useTranslation('factory')
-  const factoryTaskId = thread?.factoryTaskId
+  // Native turns carry their current Factory snapshot in thread history.
+  // Only issue-backed work has the separate worker activity and gate APIs.
+  const factoryTaskId = thread?.issueId === null && thread.factoryFlow ? null : thread?.factoryTaskId
   const task = useQuery({
     queryKey: [scope, 'factoryFlow', factoryTaskId],
     queryFn: ({ signal }) => api.factoryFlow(factoryTaskId!, signal),
     enabled: mode === 'screen' && !!thread?.ownedByCurrentUser && !!factoryTaskId,
     retry: false,
   })
-  const serverFlow = factoryTaskId && thread.ownedByCurrentUser && !task.error ? task.data : null
+  const result = factoryTaskId && thread?.ownedByCurrentUser && !task.error ? task.data : null
+  const serverFlow =
+    result &&
+    thread &&
+    result.id === thread.factoryTaskId &&
+    result.issueId === thread.issueId &&
+    (!result.threadId || result.threadId === thread.threadId)
+      ? result
+      : null
+  const flowError = factoryTaskId && thread?.ownedByCurrentUser ? task.error : null
   return {
     issueId: thread?.issueId,
     factoryTaskId,
     serverFlow,
+    flowError,
+    refreshingFlow: task.isFetching,
+    refetchFlow: () => void task.refetch(),
     flow: projectWarpFactory(factoryTaskId ? serverFlow : (thread?.factoryFlow ?? null)),
   }
 }
 
-export function FactoryFlowBar({
-  flow,
-  serverFlow,
-  scope = 'factory',
-  onMutated,
-}: {
-  flow: FactoryProjection
-  serverFlow?: FactoryFlowData | null
-  scope?: string
-  onMutated?: () => Promise<void> | void
-}) {
-  const { t } = useTranslation('factory')
-  const handoff = resolveFactoryHandoff(serverFlow, flow)
-  const showCompletionPill =
-    flow.stage === 'completed' && (flow.completion === 'merged' || flow.completion === 'accepted')
+// Keep every consumer on the same snapshot, including when the inspector
+// is mounted during a thread switch or a new task revision.
+export function useFactoryActivity(scope: string, flow: FactoryFlowData | null) {
+  const query = useQuery({
+    queryKey: [scope, 'factoryActivity', flow?.id, flow?.revision],
+    queryFn: ({ signal }) => api.factoryActivity(flow!.id, signal),
+    enabled: !!flow,
+    retry: false,
+  })
+  const task = query.data?.task
+  const matches =
+    flow &&
+    task &&
+    !query.error &&
+    task.id === flow.id &&
+    task.issueId === flow.issueId &&
+    task.revision === flow.revision &&
+    (!task.threadId || !flow.threadId || task.threadId === flow.threadId) &&
+    (!task.botId || !flow.botId || task.botId === flow.botId)
+  return {
+    data: matches ? query.data : null,
+    error: query.error,
+    refetch: query.refetch,
+    isLoading: query.isLoading,
+    isPending: query.isPending,
+  }
+}
 
+export function ThreadHeader({
+  contextName,
+  threadName,
+  executor,
+  flow,
+  reviewing,
+  trailing,
+}: {
+  contextName?: string | null
+  threadName?: string | null
+  executor?: ProviderBrand
+  flow: FactoryProjection
+  reviewing?: boolean
+  trailing?: ReactNode
+}) {
+  const { t } = useTranslation(['factory', 'shell'])
+  const title = threadName?.trim() || t('Thread')
+  const context = contextName?.trim()
   return (
-    <section
-      aria-label={t('Factory progress')}
-      data-slot="factory-flow-bar"
+    <header
+      data-slot="thread-header"
       data-outcome={flow.outcome}
-      data-stage={flow.stage}
+      data-stage={flow.stage ?? undefined}
       data-source={flow.source}
-      className="flex flex-col gap-2 px-4 py-2 text-xs"
+      className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4"
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {flow.outcome === 'answer' && (
-            <span className="shrink-0 text-muted-foreground">{factoryCompletionLabel('answered')}</span>
-          )}
-          {flow.stage ? (
-            <StageList flow={flow} />
-          ) : (
-            <span role="status">
-              {flow.outcome === 'pending' ? t('Loading progress…') : t('Progress unavailable')}
-            </span>
-          )}
-        </div>
-        {!handoff &&
-          (flow.pullUrl ? (
-            <a
-              href={flow.pullUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-variant="primary"
-              className="btn shrink-0 text-xs"
+      <nav
+        aria-label={t('Threads', { ns: 'shell' })}
+        className="flex min-w-0 flex-1 items-center gap-1.5 text-sm"
+      >
+        {context && (
+          <>
+            <span
+              className="hidden max-w-1/3 truncate text-muted-foreground sm:inline"
+              title={context}
+              dir="auto"
             >
-              {t('Review and merge PR')}
-              <ExternalLink aria-hidden="true" />
-            </a>
-          ) : flow.needsYou ? (
-            <span role="status" className="shrink-0 text-foreground">
-              {t('Needs you · {{reason}}', { reason: flow.needsYou })}
+              {context}
             </span>
-          ) : (
-            showCompletionPill &&
-            flow.completion && (
-              <span
-                role="status"
-                className="shrink-0 whitespace-nowrap rounded-md border border-status-success bg-background px-2 py-1 font-medium text-status-success"
-              >
-                {factoryCompletionLabel(flow.completion)}
-              </span>
-            )
-          ))}
+            <span aria-hidden="true" className="hidden shrink-0 text-muted-foreground sm:inline-flex">
+              <ChevronRight />
+            </span>
+          </>
+        )}
+        <span className="shrink-0 text-muted-foreground">{t('Threads', { ns: 'shell' })}</span>
+        <span aria-hidden="true" className="inline-flex shrink-0 text-muted-foreground">
+          <ChevronRight />
+        </span>
+        {executor && executor !== 'neutral' && (
+          <span className="inline-flex shrink-0" title={agentLabel(executor)}>
+            <AgentBrandMark brand={executor} />
+          </span>
+        )}
+        <span className="min-w-0 truncate font-medium text-foreground" dir="auto" title={title}>
+          {title}
+        </span>
+      </nav>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {flow.pullUrl && !reviewing && (
+          <a
+            href={flow.pullUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-variant="outline"
+            className="btn thread-header-pr shrink-0 text-xs"
+          >
+            <AgentBrandMark brand="github" />
+            <span>{t('Review PR')}</span>
+            <ExternalLink aria-hidden="true" />
+          </a>
+        )}
+        {trailing}
       </div>
-      {handoff && <FactoryHandoff scope={scope} handoff={handoff} onMutated={onMutated} />}
-    </section>
+    </header>
   )
 }

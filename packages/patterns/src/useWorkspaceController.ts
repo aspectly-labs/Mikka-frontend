@@ -1,76 +1,64 @@
-import { i18n } from '@mikka/i18n'
+import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
+import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
+import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
-import {
-  api,
-  selectedWebServer,
-  onDesktopThreadClick,
-  updateDesktopTray,
-  type Account,
-  type Connection,
-  type Detail,
-} from '@mikka/client'
-import type { CommandSettingsSectionId } from './commandRegistry'
+import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
+import { api, serverLink, type Account, type Bot, type Connection } from '@mikka/client'
 import type { Draft } from './Composer'
 import {
-  linkId,
   linkedResource,
-  matchesShortcut,
   openView,
-  SHORTCUT_ACTIONS,
+  useDirectory,
   useIntentKey,
   useMedia,
   useReportZone,
   type PersonalPreferencesController,
 } from './controls'
+import {
+  applyWorkspaceTabReplace,
+  copyUrlToClipboard,
+  dispatchDesktopMenuCommand,
+  projectWorkspaceTabs,
+  resolveDefaultView,
+  readStorage,
+  resolveViewTitle,
+  useSidebarPreference,
+  useWorkspaceShortcuts,
+  validView,
+  workspaceDestination,
+  writeStorage,
+} from './desktopMenuCommands'
 import { useWorkspaceLiveSync } from './liveInvalidation'
-import { pages } from './commandRegistryBuilders'
+import { useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
 import type { useScheduleActions } from './schedule'
 
 export type Drafts = Record<string, Draft>
 export type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 export type ScheduleActions = ReturnType<typeof useScheduleActions>
-type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'environment' | 'nav' | 'palette'
+type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'factoryName' | 'environment' | 'nav' | 'palette'
 
 export const SEED_DRAFT: Draft = { text: '' }
 
-function valid(view: unknown): view is string {
-  if (typeof view !== 'string') return false
-  if (view === 'home' || view === 'settings' || pages.some(([key]) => key === view)) return true
-  const colon = view.indexOf(':')
-  return ['thread', 'bot', 'new'].includes(view.slice(0, colon)) && !!linkId(view.slice(colon + 1))
-}
-
-function restore(scope: string) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(scope) ?? 'null')
-    if (Array.isArray(saved?.tabs) && saved.tabs.every(valid) && valid(saved.active))
-      return { active: saved.active, tabs: [...new Set<string>(saved.tabs)] }
-  } catch {
-    // boundary-fallback: browser localStorage may be blocked or contain corrupt workspace tab JSON
-  }
-  return { active: 'home', tabs: ['home'] }
-}
-
-function workspaceDestination(workspaceId: unknown, label: string, current: string) {
-  if (workspaceId === undefined) return
-  // Only the issuing site may resolve a linked workspace. Null blocks ambiguous links.
-  const id = typeof workspaceId === 'string' && !selectedWebServer() ? workspaceId.toLowerCase() : null
-  if (id !== current) return { id, label }
-}
-
-export function useWorkspaceTabs(scope: string, workspace: string) {
+export function useWorkspaceTabs(scope: string, workspace: string, drafts: Drafts) {
   const { t } = useTranslation('shell')
-  const [initial] = useState(() => restore(scope))
+  const [storedFactory] = useState(() => readStorage(scope + ':factory'))
+  const [groups, setGroups] = useState<Record<string, { order: string[]; closed: string[] }>>({})
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
+  const bots = useQuery<Bot[]>({
+    queryKey: [scope, 'bots'],
+    queryFn: ({ signal }) => api.bots(workspace, signal),
+    enabled: false,
+  })
+  // Keep the home tab's owner while a failed refresh hides Bot actions.
+  const homeBot = bots.data?.find((b) => b.coordinator) ?? bots.data?.[0]
   const settings = pathname.endsWith('/settings')
   const app = search.app === 'slack' ? 'Slack' : search.app === 'github' ? 'GitHub' : undefined
   const plugin = search.section === 'plugins' && !!app
   const integrations = settings && (search.section === 'connections' || search.section === 'integrations')
-  const resource = settings || plugin || valid(search.view) ? undefined : linkedResource(search)
+  const resource = settings || plugin || validView(search.view) ? undefined : linkedResource(search)
   const linkedWorkspace =
     settings && search.section === 'billing'
       ? workspaceDestination(search.workspace, t('view billing'), workspace)
@@ -84,131 +72,89 @@ export function useWorkspaceTabs(scope: string, workspace: string) {
           ? workspaceDestination(search.workspace, t('open link'), workspace)
           : undefined
   const navigate = useNavigate()
-  const active =
-    plugin || settings ? 'settings' : valid(search.view) ? search.view : (resource?.view ?? initial.active)
-  const [order, setOrder] = useState(initial.tabs)
-  const [closed, setClosed] = useState<string[]>([])
-  const tabs = order.includes(active) ? order : [...order, active]
-  const recent = closed.find((id) => !tabs.includes(id))
-  useEffect(() => {
-    if (linkedWorkspace !== undefined) return
-    if (!order.includes(active)) {
-      setOrder([...order, active])
-      return
-    }
-    try {
-      localStorage.setItem(scope, JSON.stringify({ active, tabs: order }))
-    } catch {
-      // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
-    }
-  }, [active, order, scope, linkedWorkspace])
-  async function replace(remaining: string[], next: string) {
-    if (active !== next) await navigate({ to: '/', search: { view: next }, replace: true })
-    const removed = tabs.filter((id) => !remaining.includes(id))
-    if (removed.length) {
-      setClosed((previous) => [...new Set([...removed, ...previous])])
-    }
-    setOrder(remaining)
+  const requested = plugin || settings ? 'settings' : validView(search.view) ? search.view : resource?.view
+  const receipt = (view: string) =>
+    isDraft(view) && drafts[view]?.createdThreadId ? 'thread:' + drafts[view].createdThreadId : view
+  const list = bots.data ?? []
+  const landing = resolveDefaultView(storedFactory, list, bots.isSuccess, homeBot)
+  const rawActive = receipt(requested ?? landing)
+  const target = useWorkspaceTarget(
+    scope,
+    workspace,
+    rawActive,
+    search,
+    storedFactory,
+    list,
+    bots.isSuccess && linkedWorkspace === undefined,
+    homeBot,
+    drafts[rawActive],
+  )
+  const factory = target.activeFactoryBot?.id ?? 'home'
+  const ready = !target.factoryResolving
+  const group = ready ? groups[factory] : undefined
+  const homeBotView = homeBot && 'bot:' + homeBot.id
+  const order = group?.order ?? []
+  // Choosing a different Factory moves a draft. Its old tab and reopen
+  // shortcut must leave the original Factory, even after sending it.
+  function belongs(view: string) {
+    const draft = isDraft(view) && drafts[view]
+    return !draft || draft.factoryId === undefined || (draft.factoryId ?? 'home') === factory
   }
+  const closed = (group?.closed ?? []).filter((id) => belongs(id) && receipt(id) === id)
+  const { tabs, active, recent } = projectWorkspaceTabs(
+    order.filter(belongs).map(receipt),
+    rawActive,
+    closed,
+    homeBotView,
+  )
+  const locations = useTabLocations(active, search, ready ? factory : undefined)
+  const redirect = requested && requested !== rawActive
+  const { issue, automation } = target
+  const correctScope = ready && (issue || automation) && factory !== search.factory
+  useLayoutEffect(() => {
+    if (redirect || correctScope)
+      void navigate({
+        to: '/',
+        search: workspaceRoute(rawActive, factory, { issue, automation }),
+        state: (previous) => previous,
+        replace: true,
+      })
+  }, [redirect, correctScope, rawActive, issue, automation, factory, navigate])
+  useEffect(() => {
+    if (!ready || resource?.directoryId) return
+    if (tabs.length !== order.length || tabs.some((view, i) => view !== order[i]))
+      setGroups((prev) => ({ ...prev, [factory]: { order: tabs, closed } }))
+  }, [ready, resource?.directoryId, factory, tabs, order, closed])
+  useEffect(() => {
+    if (ready && !resource?.directoryId) writeStorage(scope + ':factory', factory)
+  }, [ready, resource?.directoryId, scope, factory])
+  async function replace(remaining: string[], next: string) {
+    const result = applyWorkspaceTabReplace(tabs, closed, remaining, next, rawActive, homeBotView)
+    if (result.shouldNavigate) await locations.visit(result.next, true)
+    setGroups((prev) => ({ ...prev, [factory]: { closed: result.closed, order: result.order } }))
+  }
+  const inactive = Object.entries(groups).flatMap(([id, value]) =>
+    ready && id === factory ? [] : value.order,
+  )
+  const workAreas = useWorkspaceWorkAreas(scope, bots, tabs, inactive, active, homeBotView, replace)
   return {
     tabs,
     active,
     recent,
-    replace,
-    settingsSection: plugin ? 'integrations' : search.section,
+    workAreas,
+    target,
+    visit: locations.visit,
+    entry: locations.entry,
+    replace: workAreas.replace,
+    settingsSection: plugin ? 'integrations' : resource?.billing ? 'billing' : search.section,
+    settingsWorker:
+      search.section === 'workers' && typeof search.worker === 'string' ? search.worker : undefined,
     linkedWorkspace,
     resource,
   }
 }
 
 export type TabState = ReturnType<typeof useWorkspaceTabs>
-
-function useSidebarPreference(scope: string, narrow: boolean, openNav: () => void) {
-  const sidebarButton = useRef<HTMLButtonElement>(null)
-  const [sidebar, setSidebar] = useState(() => {
-    try {
-      return localStorage.getItem(scope + ':sidebar') !== 'closed'
-    } catch {
-      // boundary-fallback: browser localStorage can throw when storage is disabled or blocked
-      return true
-    }
-  })
-  function toggleSidebar() {
-    if (narrow) return openNav()
-    if (document.activeElement === sidebarButton.current)
-      requestAnimationFrame(() => sidebarButton.current?.focus())
-    setSidebar(!sidebar)
-    try {
-      localStorage.setItem(scope + ':sidebar', sidebar ? 'closed' : 'open')
-    } catch {
-      // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
-    }
-  }
-  return { sidebar, toggleSidebar, sidebarButton }
-}
-
-type ShortcutHandlers = {
-  toggleSidebar: () => void
-  openSettings: () => void
-  createThread: () => void
-  select: (view: string) => Promise<void>
-  busy: boolean
-  sidebarHidden: boolean
-  toggleTheme: () => void
-  openPalette: () => void
-  modalOpen: boolean
-  paletteOpen: boolean
-  shortcuts: PersonalPreferencesController['shortcuts']
-}
-
-function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
-  const ref = useRef(handlers)
-  ref.current = handlers
-  useEffect(() => {
-    // An unmounted sidebar stops observing its queries. Keep navigation, never private rows.
-    if (handlers.sidebarHidden) void updateDesktopTray({ waiting: 0, rows: [], hasMore: true })
-  }, [handlers.sidebarHidden])
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
-      if (document.documentElement.dataset.recordingShortcut === 'true') return
-      const target = event.target as HTMLElement | null
-      const inEditable = Boolean(
-        target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'),
-      )
-      const current = ref.current
-      for (const item of SHORTCUT_ACTIONS) {
-        if (inEditable && !item.editable) continue
-        if (
-          current.modalOpen &&
-          item.action !== 'sidebar.toggle' &&
-          !(current.paletteOpen && item.action === 'search.open')
-        )
-          continue
-        const binding = current.shortcuts[item.action]
-        if (!matchesShortcut(event, binding)) continue
-        event.preventDefault()
-        if (item.action === 'sidebar.toggle') current.toggleSidebar()
-        else if (item.action === 'settings.open') current.openSettings()
-        else if (item.action === 'task.create') current.createThread()
-        else if (item.action === 'theme.toggle') current.toggleTheme()
-        else if (item.action === 'search.open') current.openPalette()
-        return
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    const stop = onDesktopThreadClick((view) => {
-      if (ref.current.busy) return
-      if (view === 'new') ref.current.createThread()
-      else if (valid(view)) void ref.current.select(view)
-    })
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      stop?.()
-      void updateDesktopTray()
-    }
-  }, [])
-}
 
 export function useWorkspaceSession(
   client: QueryClient,
@@ -239,6 +185,8 @@ export function useWorkspaceSession(
       else return api.signOut(intents.keyFor('signOut'))
     },
     onSuccess: (step, target) => {
+      // A sign-out can finish after the transport already switched profiles.
+      if (!client.getQueryData(['account'])) return
       if (target && 'id' in target) intents.clear('switch:' + target.accountId + ':' + target.id)
       else if (!target) intents.clear('signOut')
       if (step?.url) return location.replace(step.url)
@@ -255,45 +203,6 @@ export function useWorkspaceSession(
   })
 }
 
-function resolveViewTitle(
-  view: string,
-  drafts: Drafts,
-  homeBot: { name: string } | undefined,
-  list: { id: string; name: string }[],
-  scope: string,
-  client: QueryClient,
-) {
-  const t = i18n.getFixedT(null, 'shell')
-  if (view === 'new' || view.startsWith('new:'))
-    return drafts[view]?.text.trim().slice(0, 60) || t('New thread')
-  if (view === 'settings') return t('Settings')
-  const page = pages.find(([key]) => key === view)
-  if (page) return t(page[1])
-  if (view === 'home') return homeBot?.name ?? t('Bot chat')
-  if (view.startsWith('bot:')) return list.find((b) => 'bot:' + b.id === view)?.name ?? t('Bot chat')
-  const history = client.getQueryState<Detail>([scope, 'thread', view.slice(7)])
-  return (history?.status === 'success' && history.data?.thread.detail.name) || t('Work thread')
-}
-
-function useWorkspaceData(scope: string, workspace: string, active: string) {
-  const bots = useQuery({
-    queryKey: [scope, 'bots'],
-    queryFn: ({ signal }) => api.bots(workspace, signal),
-  })
-  const environments = useQuery({
-    queryKey: [scope, 'environments'],
-    queryFn: ({ signal }) => api.environments(workspace, signal),
-  })
-  const list = bots.error ? [] : (bots.data ?? [])
-  const envs = environments.error ? [] : (environments.data?.environments ?? [])
-  const homeBot = list.find((b) => b.coordinator) ?? list[0]
-  const bot = active === 'home' ? homeBot : list.find((b) => 'bot:' + b.id === active)
-  const threadId = active.startsWith('thread:') ? active.slice(7) : undefined
-  const chatKey = bot ? 'bot:' + bot.id : active
-  useQuery<Detail>({ queryKey: [scope, 'thread', threadId], enabled: false })
-  return { bots, environments, list, envs, homeBot, bot, threadId, chatKey }
-}
-
 type WorkspaceControllerArgs = {
   scope: string
   account: Account
@@ -301,6 +210,120 @@ type WorkspaceControllerArgs = {
   drafts: Drafts
   setDrafts: SetDrafts
   tabState: TabState
+}
+
+function createDraftEditor(setDrafts: SetDrafts) {
+  return (key: string) => (patch: Partial<Draft>, completedId?: string) => {
+    setDrafts((prev) => {
+      const current = prev[key] ?? SEED_DRAFT
+      if (completedId && current.submissionId !== completedId) return prev
+      return { ...prev, [key]: { ...current, ...patch } }
+    })
+  }
+}
+
+function useWorkspaceActions(
+  tabState: TabState,
+  drafts: Drafts,
+  setDrafts: SetDrafts,
+  close: () => void,
+  factory?: Bot,
+) {
+  const navigate = useNavigate()
+  const router = useRouter()
+  const { active } = tabState
+  const selection = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      // Back/forward navigation and workspace switches also supersede a pending lookup.
+      selection.current++
+    },
+    [active, tabState.entry],
+  )
+  const show = (view: string, inspectPull?: boolean, factoryId = factory?.id ?? 'home') => {
+    close()
+    void navigate({
+      to: '/',
+      search: workspaceRoute(view, factoryId, { section: inspectPull ? 'pulls' : undefined }),
+    })
+  }
+  const select = openView(selection, show)
+  const openAll = (view: string) => {
+    selection.current++
+    show(view, false, 'home')
+  }
+  const edit = createDraftEditor(setDrafts)
+  const selectTab = async (view: string) => {
+    selection.current++
+    close()
+    await tabState.visit(view)
+  }
+  const createThread = () => {
+    const draft = tabState.tabs.find(
+      (tab) =>
+        isDraft(tab) &&
+        (drafts[tab]?.factoryId ?? null) === (factory?.id ?? null) &&
+        !drafts[tab]?.text &&
+        !drafts[tab]?.pendingStart,
+    )
+    if (draft) return void selectTab(draft)
+    const view = 'new:' + crypto.randomUUID()
+    edit(view)({ environmentId: factory?.environmentId ?? undefined, factoryId: factory?.id ?? null })
+    void select(view)
+  }
+  const changeDraftFactory = (id: string) => {
+    selection.current++
+    void navigate({ to: '/', search: workspaceRoute(active, id), replace: true })
+  }
+  const openSettingsTarget = (section: string, worker?: string) => {
+    close()
+    void navigate({
+      to: '/',
+      search: workspaceRoute('settings', factory?.id ?? 'home', { section, worker }),
+    })
+  }
+  const menuContext = {
+    tabs: tabState.tabs,
+    active,
+    recent: tabState.recent,
+    select: selectTab,
+    replace: tabState.replace,
+    createThread,
+    copyCurrentUrl: () => copyUrlToClipboard(serverLink(router.state.location.publicHref)),
+    openSettings: () => void select('settings'),
+    openDevices: () => openSettingsTarget('computers'),
+    historyBack: () => window.history.back(),
+    historyForward: () => window.history.forward(),
+  }
+  return {
+    select,
+    openAll,
+    selectTab,
+    changeDraftFactory,
+    edit,
+    createThread,
+    openSettingsSection: openSettingsTarget,
+    menuContext,
+  }
+}
+
+function createFactoryNavHandlers({
+  actions,
+  setThreadsSearchFocusSeq,
+}: {
+  actions: ReturnType<typeof useWorkspaceActions>
+  setThreadsSearchFocusSeq: React.Dispatch<React.SetStateAction<number>>
+}) {
+  const selectHome = () => actions.openAll('inbox')
+  const selectFactory = (botId: string) => {
+    if (botId === 'all' || botId === 'home') return selectHome()
+    void actions.select('bot:' + botId)
+  }
+  const openThreadsSearch = () => {
+    setThreadsSearchFocusSeq((n) => n + 1)
+    void actions.select('threads')
+  }
+  return { selectHome, selectFactory, openThreadsSearch }
 }
 
 export function useWorkspaceController({
@@ -312,14 +335,25 @@ export function useWorkspaceController({
   tabState,
 }: WorkspaceControllerArgs) {
   const client = useQueryClient()
-  const navigate = useNavigate()
   const workspace = account.workspace.id
-  const { active } = tabState
-  const data = useWorkspaceData(scope, workspace, active)
+  const { active, tabs, recent, replace } = tabState
+  const data = useWorkspaceData(scope, account, active)
+  const draft = drafts[data.chatKey] ?? SEED_DRAFT
+  const { activeFactoryId, factoryResolving, factoryMissing } = tabState.target
+  const factory = {
+    activeFactoryId,
+    factoryResolving,
+    factoryMissing,
+    activeFactoryBot: data.factories.find((bot) => bot.id === activeFactoryId),
+  }
+  const directoryFilters = factoryDirectoryFilters(
+    factory.activeFactoryId === 'all' ? undefined : factory.activeFactoryId,
+  )
+  useDirectory(scope, directoryFilters, false)
   const [modal, setModal] = useState<WorkspaceModal>()
-  const [settingsNavSeq, setSettingsNavSeq] = useState(0)
+  const [threadsSearchFocusSeq, setThreadsSearchFocusSeq] = useState(0)
+  const clearThreadsSearchFocus = useCallback(() => setThreadsSearchFocusSeq(0), [])
   const [workspaceIntentKey, setWorkspaceIntentKey] = useState(() => crypto.randomUUID())
-  const [sideRequest, setSideRequest] = useState<{ seq: number; target: string }>()
   const [connection, connect] = useState<Connection>('connecting')
   const narrow = useMedia('(max-width: 767px)')
   const close = () => setModal(undefined)
@@ -328,61 +362,33 @@ export function useWorkspaceController({
   useReportZone(scope)
   useWorkspaceLiveSync(scope, account, client, connect)
 
-  const selection = useRef(0)
-  useLayoutEffect(
-    () => () => {
-      // Back/forward navigation and workspace switches also supersede a pending lookup.
-      selection.current++
-    },
-    [active],
-  )
-  const select = openView(selection, (view) => {
-    close()
-    void navigate({ to: '/', search: { view } })
-  })
-  const openSide = openView(selection, (view) => {
-    close()
-    setSideRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, target: view }))
-  })
   const logoutForm = useRef<HTMLFormElement>(null)
   const session = useWorkspaceSession(client, { close, logoutForm })
-
-  function edit(key: string) {
-    return (patch: Partial<Draft>, completedId?: string) => {
-      setDrafts((prev) => {
-        const current = prev[key] ?? SEED_DRAFT
-        if (completedId && current.submissionId !== completedId) return prev
-        return { ...prev, [key]: { ...current, ...patch } }
-      })
-    }
-  }
-  function createThread(environmentId?: string) {
-    const view = 'new:' + crypto.randomUUID()
-    if (environmentId) edit(view)({ environmentId })
-    void select(view)
-  }
-  function toggleTheme() {
-    const next =
-      preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark'
-    preferences.setTheme(next)
-  }
-  function openSettingsSection(section: CommandSettingsSectionId) {
-    close()
-    setSettingsNavSeq((n) => n + 1)
-    void navigate({ to: '/', search: { view: 'settings', section } })
-  }
-  function openCreateWorkspace() {
+  const selected = factory.activeFactoryBot
+  const actions = useWorkspaceActions(tabState, drafts, setDrafts, close, selected)
+  const factoryNav = createFactoryNavHandlers({
+    actions,
+    setThreadsSearchFocusSeq,
+  })
+  const toggleTheme = () =>
+    preferences.setTheme(
+      preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark',
+    )
+  const openCreateWorkspace = () => {
     session.reset()
     setWorkspaceIntentKey(crypto.randomUUID())
     setModal('workspace')
   }
-  const title = (view: string) => resolveViewTitle(view, drafts, data.homeBot, data.list, scope, client)
+  const title = (view: string) =>
+    resolveViewTitle(view, drafts, data.homeFactory, data.factories, scope, client)
 
   useWorkspaceShortcuts({
     toggleSidebar: navigation.toggleSidebar,
-    openSettings: () => void select('settings'),
-    createThread,
-    select,
+    openSettings: actions.menuContext.openSettings,
+    createThread: actions.createThread,
+    select: actions.select,
+    validView,
+    onMenuCommand: (command) => dispatchDesktopMenuCommand(command, actions.menuContext),
     busy: session.isPending,
     sidebarHidden: modal === 'account' || ((narrow || !navigation.sidebar) && modal !== 'nav'),
     toggleTheme,
@@ -395,30 +401,38 @@ export function useWorkspaceController({
   return {
     client,
     workspace,
+    workspaceName: account.workspace.name,
+    selectTab: actions.selectTab,
+    changeDraftFactory: actions.changeDraftFactory,
     ...data,
+    ...factory,
+    workAreas: tabState.workAreas,
+    inspectPull: active.startsWith('thread:') && tabState.settingsSection === 'pulls',
     shortcuts: preferences.shortcuts,
     active,
+    tabs,
+    recent,
+    replace,
     modal,
     setModal,
     close,
-    settingsNavSeq,
+    threadsSearchFocusSeq,
+    clearThreadsSearchFocus,
     workspaceIntentKey,
     setWorkspaceIntentKey,
-    sideRequest,
     ...navigation,
     connection,
     narrow,
-    selection,
-    select,
-    openSide,
+    select: actions.select,
+    openAll: actions.openAll,
     session,
     logoutForm,
-    draft: drafts[data.chatKey] ?? SEED_DRAFT,
-    edit,
-    createThread,
-    startThread: () => (drafts.new || tabState.tabs.includes('new') ? createThread() : select('new')),
+    draft,
+    edit: actions.edit,
+    createThread: actions.createThread,
+    ...factoryNav,
     toggleTheme,
-    openSettingsSection,
+    openSettingsSection: actions.openSettingsSection,
     openCreateWorkspace,
     title,
   }

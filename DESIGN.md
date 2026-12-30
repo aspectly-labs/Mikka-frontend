@@ -1,14 +1,14 @@
 # Mikka frontend design system and interaction direction
 
-Baseline: updated 2026-12-25 under [ADR 0002](docs/adr/0002-capy-figma-warp-factory-and-stripe-standards.md).
+Updated 2026-12-30. [ADR 0006](docs/adr/0006-blueprint-worker-accounts.md) defines the two entry points and execution account rules. [ADR 0004](docs/adr/0004-agent-conversation.md) covers conversation UI. [ADR 0005](docs/adr/0005-sign-in-before-work.md) covers login and server isolation.
 
 ## 1. Reference hierarchy
 
-**Capy (with our Figma blueprint) and Warp Factory are the primary references for workspace layout, navigation, grouped L2/L3 Settings, nested `⋯` menus, flat single-level tabs, right rail contextual surfaces, and Thread lifecycle flow.** Every Thread — including simple Q&A (`快速问答`) — converges into the Warp Factory flow (`分诊 → 方案 → 实现 → 审阅 → 交给你 → 完成`), displaying visited-only stages and skipping unneeded stages. LobeHub and T3 Code/Open Vetta remain engineering and interaction references only; they do not override the Capy-first + Warp Factory UX direction.
+A workspace contains Factories. Each Factory binds one Bot to one environment. **Bot** opens its ongoing conversation. **New chat** opens a draft in the selected Factory. Both use the same Blueprint. Match Capy’s grouped settings, simple tabs and contextual panels. Use Warp Factory as the reference for Worker roles, handoffs and progress based on recorded transitions.
 
 Primary references:
-- [Capy documentation](https://docs.capy.ai/) ([Threads](https://docs.capy.ai/threads), [Captains](https://docs.capy.ai/captains))
-- Warp Factory flow (`分诊 → 方案 → 实现 → 审阅 → 交给你 → 完成`, visited-only stages, PR/acceptance handoff)
+- [Capy documentation](https://docs.capy.ai/) ([Threads](https://docs.capy.ai/threads), [Captains](https://docs.capy.ai/captains)) for visual craft, grouped Settings, tabs, and contextual surfaces
+- [Warp Factory routes](https://docs.warp.dev/factories/blueprints/routes/) and [Worker configuration](https://docs.warp.dev/factories/factory-agents/configuration/) guide the execution model. The Blueprint visualizes the active graph and the steps visited on each turn.
 - Engineering mechanics references: [LobeHub desktop TabBar](https://github.com/lobehub/lobehub/blob/cc6a2a8e76ade1ffe8259c0f5bb6a386de23697d/src/features/Electron/titlebar/TabBar/index.tsx), [LobeHub RightPanel](https://github.com/lobehub/lobehub/blob/cc6a2a8e76ade1ffe8259c0f5bb6a386de23697d/src/features/RightPanel/index.tsx)
 
 Reference UX and behavior, not branding, proprietary assets or an instruction to install external design systems. Respect third-party licenses and redistribution rights.
@@ -44,33 +44,38 @@ Page 22, [Mikka Web 实跑对照](https://www.figma.com/design/DVpO3mn0OGxORxl6Z
 - Use existing Mikka standard components first.
 - Primary approved external component source: [shadcn.io UI SDK directory](https://www.shadcn.io/ui/ui-sdk). It is a third-party registry distinct from [official shadcn/ui](https://ui.shadcn.com/). Prefer native UI SDK variants of official shadcn/ui for basic primitives where available; verify actual source and compatibility, not just CLI installation success.
 - **UI SDK is the single default interaction foundation.** Every copied or installed component, including transitive registry dependencies, must be inspected for actual UI SDK compatibility and semantic token use. No automatic fallback to Base UI, Radix UI, React Aria, Ark UI or another competing generic primitive library when a variant is missing.
-- Framework-neutral presentation components and specialist tools (e.g. editor, terminal, syntax/diff, drag or virtualization) may be admitted after necessity, license, accessibility, performance, and compatibility checks. This is not permission to install a second general design system.
+- Framework-neutral presentation components and specialist tools (e.g. editor, terminal, syntax/diff, drag, virtualization, or Alex-approved `@xyflow/react` [MIT] for the lazy-loaded Blueprint graph canvas allowlisted in `scripts/rules.mjs` for `packages/patterns` only) may be admitted after necessity, license, accessibility, performance, and compatibility checks. This is not permission to install a second general design system.
 - assistant-ui, coss ui and AffectUI are not approved wholesale under the new UI SDK choice. Any individual dependency-free visual component or independently verified adapter needs review; no unreviewed second chat runtime.
 - Source review, license/provenance record, token normalization, API/variant contract, keyboard/focus/ARIA and story/interaction tests are required before admission. Use registry preview/diff where supported; pin dependencies. Missing native component: first search approved sources and UI SDK behaviors, then propose a narrowly scoped shared implementation with evidence; no silent fallback or blind code copying.
 
-## 4. Shell, sidebar, menus, and tabs (Capy-first)
+## 4. Shell, sidebar, menus, and tabs
 
-Use one three-pane shell where screen width and content justify it: global navigation at left, thread/main content in center, contextual work surfaces at right. On narrow screens use accessible drawers/sheets instead of crushing the chat. Reuse shell across product roles.
+Use the same shell for every role. Keep the icon rail and sidebar on the left, the active conversation, directory or Blueprint in the center and a resizable contextual panel on the right. At widths of 767px or less, open navigation and context in accessible drawers.
 
-- Left sidebar: a Capy-style unified navigation and Thread work tree with Bot ownership hierarchy, independent Work Threads, header state filter (`MenuRadioGroup`), and L2/L3 nested `⋯` action menus (`@ui-sdk/react/menu` with `MenuSub`, `MenuGroup`, `MenuRadioGroup`, `MenuCheckboxItem`, `<hr aria-hidden="true">` separators, uniform leading icon slots, mobile-safe placement, and `ArrowRight`/`ArrowLeft`/`Escape` one-level-at-a-time close). No Project or user-facing Run navigation.
+- Left navigation follows [ADR 0006](docs/adr/0006-blueprint-worker-accounts.md).
+  1. **Icon rail (44px)** contains the workspace menu, Home, Factory avatars, New factory, Settings and Account. A Factory avatar opens its Bot. Preserve the actual names of the workspace and Factory in menus and navigation.
+  2. **Factory sidebar** contains Bot, New chat, Inbox, Threads, Blueprint and Automations. Home contains Inbox and Threads. The header shows the current Factory or Home, thread search and a sidebar toggle. Threads includes the pull request filter. Worker settings are accessible from Blueprint. Pinned and Recents open existing threads. Keep creation out of their headers.
+  3. **Pinned and Recents** use a single truncated title. A small spinner indicates active work and a dot marks unread items. Show the action menu on hover or keyboard focus. Keep detailed work state and attention labels in Inbox, Threads, the thread header and the dispatched thread card in Bot. Every new thread belongs to its Factory.
 - Grouped L2/L3 Settings: follow Capy's 4 groups (个人 / 计算与环境 [divider] / Agent / 工作区) with live search and strictly wired real L3 panels (Appearance `--mikka-chat-font` wired to actual thread transcripts; unbuilt backend sections remain hidden until wired).
-- Right sidebar: one contextual panel container with a single typed surface registry; actual capabilities/authorization determine available surfaces (e.g. Overview, Open PRs, Waiting Threads, Environment, Artifacts, Warp Factory acceptance & diff view, PR merge controls). Do not pretend every surface exists. One implementation per surface.
-- Distinguish ordinary semantic Tabs (`@ui-sdk/react/tabs` for fixed sections) from a shared dynamic flat single-level `WorkspaceTabBar` (width-aware labels/overflow, activation and focus, close and add actions, keyboard navigation, context menus, drag reorder and per-scope restore).
+- Right resizable Split Pane (`ContextPanel`): one contextual panel container with a single typed surface registry; clicking any sub-worker `Work steps` card inside a Thread auto-opens the right Split Pane to **`Step details`** (`WorkerStepPane`: sub-worker transcript, tool events, verification output, artifacts, safe HTTPS PRs), cleanly switchable with **`Overview / Changes / Files / Sandbox`** tabs alongside capability-driven resources (Open PRs, Waiting Threads, Environment, Artifacts, Warp Factory acceptance & diff view, PR merge controls, and Blueprint stage inspector). Do not pretend every surface exists. One implementation per surface.
+- Distinguish ordinary semantic Tabs (`@ui-sdk/react/tabs` for fixed sections, including `Overview / Changes / Files / Sandbox`, `Threads` `All | Pull requests`, and Blueprint `Diagram | Definition` views) from a shared dynamic flat single-level `WorkspaceTabBar` (width-aware labels/overflow, activation and focus, close and add actions, keyboard navigation, context menus, drag reorder and per-scope restore).
 - Follow Modern Web Guidance and shadcn design rules: `overscroll-behavior: contain` on modal dialogs and `overflow: hidden; overscroll-behavior: contain` on backdrops, after-interaction `aria-invalid`, `data-slot` attributes, `flex`/`gap-*` (no `space-y-*`), `size-*`, and semantic CSS tokens only.
 - Use native UI SDK behaviors for focus/selection/resize rather than unsafe low-level interactions. Closing a panel must not cancel a backend task unless explicitly requested. Do not share sensitive tab state across users or workspaces.
 - Keep animation subtle; honor reduced motion and make resizing/overflow smooth. Test keyboard-only interactions, accessibility, narrow width, resize, focus restoration and multiple open tabs.
 
-### Bot, Thread, and Warp Factory work surfaces
+### Bot, New chat, Threads and Blueprint
 
-Use the [Capy Thread](https://docs.capy.ai/threads), [Captain](https://docs.capy.ai/captains), and Warp Factory flows within this shell. Every Thread converges into visited-only Warp Factory stages (`分诊 → 方案 → 实现 → 审阅 → 交给你 → 完成`); simple Q&A (`快速问答`) fast-completes from `分诊` to `完成`. The workspace strip opens a new Thread draft. Inside a conversation each group opens its own resource picker through the same tab pattern. Keep the original chat mounted and keep drafts keyed by conversation. Store panel identities and selection per browser tab, account, workspace and conversation. Recheck access on every resource read.
+On the first accepted send, replace the New chat draft with its permanent thread. Keep unsent text on failure. A dispatch from Bot links to a child thread while the Bot conversation stays open. Direct answers and requests for clarification have no file approval. Only show a review or merge action for a current, authorized target. Show progress from the recorded visits to the active Blueprint and let people open the transcript for a Worker step. The selected model and effort apply to the next eligible turn. A change of execution account always requires a deliberate choice.
 
-Navigation starts at 240px with a 224–330px range. The conversation starts at 62% when split. Reserve 208px per group for the shared touch controls. At 767px and below, combine the groups in one strip and show one active surface. Keep the navigation drawer separate.
+Use the lazy-loaded `@xyflow/react` diagram, definition and inspector for the active Blueprint. Render live thread counts and link to Worker configuration. Keep the original conversation mounted across split panels. Key drafts, tabs and panel selection by browser tab, account, workspace and conversation. Recheck access on every resource read. Back, Forward, deep links and reload must restore the same active Factory, thread and title.
+
+The far-left Icon Rail is 44px; the inner Factory Sidebar starts at ~220px (resizable within 200–320px). The conversation starts at 62% when split. Reserve 208px per group for the shared touch controls. At 767px and below, combine the groups in one strip and show one active surface. Keep the navigation drawer separate.
 
 ## 5. Agent Chat
 
 One ThreadScreen, header, message list/renderer, Composer, ModelPicker, slash command registry, mention/resource selector and attachment handling. The Composer must support keyboard selection, IME composition (including Chinese), multiline entry, send/stop state, dynamic slash commands and @ references. Source of executable commands and capability/authorization is the backend; presentation shortcuts may be local. Avoid duplicating action handlers across toolbar, palette and slash entry.
 
-Evaluate native UI SDK Token Input/Trigger Menu and verified UI SDK-compatible shadcn.io chat components first. Do not infer they form a complete chat runtime. Test streaming markdown, large transcripts, user scroll position, tool calls, approvals, code/diff, terminal and subagent output. Reuse specialist libraries only after checking overlap with selected components.
+Use Vercel AI Elements for the composer, AI SDK UI message parts for conversation content and Streamdown for streaming Markdown. Preserve the scroll anchor during refresh and when loading earlier history. Test IME input, long transcripts, tool results, approvals, code, diffs, terminal output and Worker handoffs.
 
 ## 6. Design handoff and acceptance
 

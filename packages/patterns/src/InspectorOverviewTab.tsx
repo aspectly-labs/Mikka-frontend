@@ -2,11 +2,16 @@ import { useTranslation } from 'react-i18next'
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Detail, type FactoryActivityData } from '@mikka/client'
-import { StagePill, useThreadFactory } from './FactoryFlow'
+import { AgentLanesTrail, projectFactoryAgentsToLanes } from './AgentLanesTrail'
 import { History } from 'lucide-react'
+import { StagePill, useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { Notice } from './controls'
 import { resolveStageState, stageLabels } from './FactoryProjection'
 import { InspectorPullsSection } from './InspectorPullsTab'
+import { ArtifactChips } from './WorkAreaTabs'
+import { artifactTabId, imageTabId, inferArtifactPreviewKind, type WorkAreaTab } from './workAreaModel'
+
+type ActivityArtifact = FactoryActivityData['artifacts'][number]
 
 const ACTIVITY_STAGE_LABELS = {
   ...stageLabels,
@@ -14,7 +19,6 @@ const ACTIVITY_STAGE_LABELS = {
   execute: 'Implement',
   approval: 'Approval',
   publish: 'Publish',
-  monitor: 'Monitor',
 } as const
 
 const ACTIVITY_STATUS_LABELS = {
@@ -22,6 +26,7 @@ const ACTIVITY_STATUS_LABELS = {
   running: 'In progress',
   waiting: 'Awaiting reply',
   passed: 'Passed',
+  succeeded: 'Completed',
   failed: 'Failed',
   blocked: 'Blocked',
   cancelled: 'Cancelled',
@@ -36,6 +41,77 @@ const EVIDENCE_KIND_LABELS = {
   video: 'Recording',
   pull_request: 'Pull request',
 } as const
+
+function toOverviewWorkAreaTab(
+  taskId: string,
+  artifact: ActivityArtifact,
+  fallbackLabel: string,
+): WorkAreaTab | null {
+  if (artifact.kind === 'pull_request') return null
+  if ('captureId' in artifact) {
+    if (artifact.kind !== 'image') return null
+    return {
+      id: imageTabId(artifact.captureId),
+      kind: 'image',
+      title: artifact.title || fallbackLabel,
+      taskId,
+      captureId: artifact.captureId,
+      contentType: artifact.contentType,
+      size: artifact.size,
+      createdAt: artifact.createdAt,
+    }
+  }
+  return {
+    id: artifactTabId(artifact.artifactId) + ':v' + artifact.version,
+    kind: 'artifact',
+    artifactId: artifact.artifactId,
+    title: (artifact.title || fallbackLabel) + ' · v' + artifact.version,
+    artifactKind: artifact.format === 'html' ? 'html' : 'markdown',
+    recorded: { version: artifact.version, title: artifact.title || fallbackLabel },
+    updatedAt: artifact.createdAt,
+    format: artifact.format,
+  }
+}
+
+function OverviewArtifactsSection({
+  activity,
+  onOpenWorkAreaTab,
+}: {
+  activity: FactoryActivityData
+  onOpenWorkAreaTab: (tab: WorkAreaTab) => void
+}) {
+  const { t } = useTranslation('factory')
+  const items = activity.artifacts
+    .map((art) => {
+      const kindKey = EVIDENCE_KIND_LABELS[art.kind as keyof typeof EVIDENCE_KIND_LABELS]
+      const tab = toOverviewWorkAreaTab(activity.task.id, art, kindKey ? t(kindKey) : t('Document'))
+      if (!tab) return null
+      const previewKind =
+        tab.kind === 'image'
+          ? 'image'
+          : tab.kind === 'artifact'
+            ? inferArtifactPreviewKind(
+                tab.recorded?.title ?? tab.title,
+                tab.artifactKind ?? 'markdown',
+                tab.format,
+              )
+            : 'document'
+      return {
+        key: art.id,
+        title: tab.title,
+        previewKind,
+        onOpen: () => onOpenWorkAreaTab(tab),
+      }
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+  if (!items.length) return null
+  return (
+    <section data-slot="overview-artifacts" className="flex flex-col gap-2">
+      <h3 className="text-xs font-medium text-muted-foreground">{t('Artifacts', { ns: 'inspector' })}</h3>
+      <ArtifactChips items={items} slot="overview-artifact-chips" />
+    </section>
+  )
+}
 
 function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }) {
   const { t, i18n } = useTranslation('factory')
@@ -71,7 +147,7 @@ function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }
             ? ('error' as const)
             : entry.status === 'waiting' || entry.status === 'blocked'
               ? ('attention' as const)
-              : entry.status === 'passed'
+              : entry.status === 'passed' || entry.status === 'succeeded'
                 ? ('success' as const)
                 : ('working' as const),
       }
@@ -110,26 +186,25 @@ export function InspectorOverviewTab({
   scope,
   threadId,
   history,
+  onSelectWorker,
+  onOpenWorkAreaTab,
 }: {
   scope: string
   threadId: string
   history: Detail
+  onSelectWorker?: (id: string) => void
+  onOpenWorkAreaTab?: (tab: WorkAreaTab) => void
 }) {
   const { t } = useTranslation('factory')
   const owned = history.thread.ownedByCurrentUser
-  const { factoryTaskId, serverFlow, flow } = useThreadFactory(scope, history.thread, 'inspector')
+  const { serverFlow, flow } = useThreadFactory(scope, history.thread, 'inspector')
   const pulls = useQuery({
     queryKey: [scope, 'pulls', threadId],
     queryFn: ({ signal }) => api.pulls(threadId, signal),
-    enabled: owned,
+    enabled: owned && !!history.thread.latestRunId,
     refetchOnMount: false,
   })
-  const activityQuery = useQuery({
-    queryKey: [scope, 'factoryActivity', factoryTaskId],
-    queryFn: ({ signal }) => api.factoryActivity(factoryTaskId!, signal),
-    enabled: !!serverFlow,
-    retry: false,
-  })
+  const activityQuery = useFactoryActivity(scope, serverFlow)
   const toolCount = history.chunks.filter((c) => c.chunk.type === 'tool-input-start').length
 
   return (
@@ -151,6 +226,9 @@ export function InspectorOverviewTab({
           {toolCount > 0 && <span>{t('{{count, number}} tool calls', { count: toolCount })}</span>}
         </div>
       </div>
+      {!activityQuery.error && activityQuery.data && onOpenWorkAreaTab && (
+        <OverviewArtifactsSection activity={activityQuery.data} onOpenWorkAreaTab={onOpenWorkAreaTab} />
+      )}
       {serverFlow && (
         <section className="flex flex-col gap-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
@@ -164,14 +242,20 @@ export function InspectorOverviewTab({
             </p>
           )}
           {!activityQuery.error && activityQuery.data && (
-            <FactoryActivityTimeline activity={activityQuery.data} />
+            <>
+              <AgentLanesTrail
+                workers={projectFactoryAgentsToLanes(activityQuery.data.agents)}
+                onSelectWorker={onSelectWorker}
+              />
+              <FactoryActivityTimeline activity={activityQuery.data} />
+            </>
           )}
           {!activityQuery.error && activityQuery.data === null && (
             <p className="text-xs text-muted-foreground">{t('No activity yet')}</p>
           )}
         </section>
       )}
-      {owned && (
+      {owned && history.thread.latestRunId && (
         <InspectorPullsSection
           scope={scope}
           threadId={threadId}

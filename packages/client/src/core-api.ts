@@ -1,18 +1,27 @@
 import * as z from 'zod/mini'
-import { authenticateDesktop, desktop, desktopUser, desktopLoginTarget, type Provider } from './desktop'
+import {
+  cookieSessionChanged,
+  authenticateDesktop,
+  desktop,
+  desktopUser,
+  desktopLoginTarget,
+  type Provider,
+} from './desktop'
 import { ApiError, isUpgradeRequired } from './error'
-import { selectedWebServer, webTransport } from './servers'
+import { accountSelection, selectedWebServer, webTransport } from './servers'
+import { modelApi } from './model-api'
 import * as work from './thread'
-import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
-import { bot, chatPage, chatPoll, commands, environments, modelMenu, modelOrder, switcher } from './contracts'
-import { mutateRpc, request, rest, rpc } from './transport'
+import { olderTurns } from './thread-foreman'
+import { type Account, type Chat, type ThreadStart } from './contracts'
+import { bot, chatPage, chatPoll, commands, environments, switcher } from './contracts'
+import { mutateRpc, request, requestImage, rest, rpc } from './transport'
 
 export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatPoll>): Chat {
   if ('unchanged' in next) {
     if (!previous?.continuation || previous.botId !== next.botId || previous.version !== next.version)
       throw new ApiError(409)
     const { unchanged: _, metadata, ...state } = next
-    return { ...previous, ...state, ...metadata }
+    return { ...previous, ...state, factoryFlow: next.factoryFlow, deviceTurn: next.deviceTurn, ...metadata }
   }
   if (next.after === undefined) return next
   if (
@@ -30,33 +39,6 @@ export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatP
     items: [...prefix, ...next.items],
     artifacts: next.metadataRefresh ? next.artifacts : { ...previous.artifacts, ...next.artifacts },
   }
-}
-
-// A start request can identify a model, but cannot select a particular credential.
-export function threadModels(order: z.infer<typeof modelOrder>, deviceHarnesses?: string[]) {
-  const choices = new Map<string, { id: string; label: string; efforts: string[]; defaultEffort?: string }>()
-  for (const candidate of order.candidates) {
-    const { model, harness, capabilities } = candidate
-    if (choices.has(model) && harness !== order.preferredHarness) continue
-    if (deviceHarnesses && !deviceHarnesses.includes(harness)) continue
-    const entries = order.entries.filter((entry) => entry.model === model && entry.harness === harness)
-    if (entries.length && entries.every((entry) => entry.block)) continue
-    if (
-      !deviceHarnesses &&
-      (!order.cloudReady || !entries.some((entry) => !entry.block && order.cloudModels[entry.id] === 'ready'))
-    )
-      continue
-    const efforts = capabilities?.efforts ?? []
-    choices.set(model, {
-      id: model,
-      label: candidate.name,
-      efforts,
-      defaultEffort: efforts.includes(order.defaultEffort)
-        ? order.defaultEffort
-        : capabilities?.defaultEffort,
-    })
-  }
-  return Array.from(choices.values())
 }
 
 const requiredText = z.string().check(z.minLength(1))
@@ -133,8 +115,7 @@ export const coreApi = {
       throw new ApiError(502, 'invalid_provider_url')
     location.assign(destination.href)
   },
-  modelOrder: (workspace: string, signal: AbortSignal) =>
-    rpc(modelOrder, 'model-order.getModelOrder', [workspace], signal),
+  ...modelApi,
   devices: (signal: AbortSignal) =>
     rpc(
       z.array(
@@ -142,7 +123,24 @@ export const coreApi = {
           id: z.uuid(),
           name: z.string(),
           enabled: z.boolean(),
-          harnesses: z.array(z.object({ harness: z.string(), installed: z.boolean() })),
+          online: z.optional(z.boolean()),
+          harnesses: z.array(
+            z.object({
+              harness: z.string(),
+              installed: z.boolean(),
+              localModels: z.optional(
+                z.array(
+                  z.object({
+                    model: z.string(),
+                    efforts: z.array(z.string()),
+                    defaultEffort: z.nullable(z.string()),
+                  }),
+                ),
+              ),
+              subscriptionBroker: z.optional(z.boolean()),
+              subscriptionPreflight: z.optional(z.string()),
+            }),
+          ),
         }),
       ),
       'agents.listDevices',
@@ -179,12 +177,11 @@ export const coreApi = {
     })
     return coreApi.suggestions()
   },
-  directory: (
-    cursor: work.Cursor,
-    signal?: AbortSignal,
-    filters?: { search: string; state: string; pullState: string },
-  ) =>
-    rpc(work.directory, 'task-runs.listConversations', [{ ...filters, ...(cursor && { cursor }) }], signal),
+  async directory(cursor: work.Cursor, signal?: AbortSignal, filters?: work.DirectoryFilters) {
+    const input = work.directoryQuery(cursor, filters)
+    const page = await rpc(work.directory, 'task-runs.listConversations', [input], signal)
+    return work.applyDirectoryScope(page, input.archived === true)
+  },
   setConversationOrganization: (
     directoryId: string,
     field: 'archived' | 'pinned',
@@ -215,60 +212,75 @@ export const coreApi = {
     const body = { action: 'read', runId, through, revision }
     return rest(z.object({ ok: z.literal(true) }), 'conversations/read-state', { body, signal })
   },
-  async thread(threadId: string, previous?: work.Detail, signal?: AbortSignal) {
-    const page = previous?.historyPage
+  async thread(threadId: string, previous?: work.DetailSource, signal?: AbortSignal) {
+    // An earlier page may finish between issuing the request and receiving the updated window.
+    const current = typeof previous === 'function' ? previous : () => previous
+    const page = current()?.historyPage
     const after = page?.latest ? { chain: page.chain, count: page.count, position: page.latest } : undefined
     const read = async (cursor?: typeof after) => {
-      const page = await rpc(
-        work.detail,
-        'agents.getIssueThread',
-        [null, threadId, { kind: 'history', after: cursor }],
-        signal,
-      )
+      const args = [null, threadId, { kind: 'history', after: cursor }]
+      const page = await rpc(work.detail, 'agents.getIssueThread', args, signal)
       if (page.thread.threadId !== threadId) throw new ApiError(409, 'threadMismatch')
       return page
     }
     const next = await read(after)
     try {
-      return work.mergeHistory(previous, next)
+      return work.mergeHistory(current(), next)
     } catch (error) {
       if (!after || !(error instanceof ApiError) || error.status !== 409) throw error
       const reset = await read()
-      return work.mergeHistory(undefined, reset)
+      if (reset.historyPage.append) throw error
+      return work.mergeHistory(current(), reset)
     }
   },
-  olderThread: (threadId: string, before: work.Position, signal?: AbortSignal) =>
-    rpc(work.older, 'agents.getOlderIssueThread', [null, threadId, before], signal),
-  async replyToThread(threadId: string, account: Account, text: string, requestId: string) {
-    const data = await mutateRpc(
-      z.object({
-        sent: z.literal(true),
-        runId: z.uuid(),
-        continued: z.boolean(),
-        blocked: z.optional(
-          z.object({ reason: z.enum(['dangerous_passthrough', 'terminal_only', 'host_owned']) }),
-        ),
-      }),
-      'agents.replyToThread',
-      [
-        {
-          threadId,
-          expectedOwnerId: account.currentAccountId,
-          expectedWorkspaceId: account.workspace.id,
-          text,
-          requestId,
-        },
-      ],
-      requestId,
-    )
-    if (data.blocked) throw new ApiError(400, data.blocked.reason)
+  async olderThread(threadId: string, before: work.Position | string, signal?: AbortSignal) {
+    return typeof before === 'string'
+      ? rpc(olderTurns, 'agents.getOlderIssueThread', [null, threadId, { turnId: before }], signal)
+      : rpc(work.older, 'agents.getOlderIssueThread', [null, threadId, before], signal)
+  },
+  threadModelMenu: (threadId: string, expectedLatestRunId: string, signal?: AbortSignal) =>
+    rpc(work.threadModelMenu, 'agents.getThreadModelMenu', [{ threadId, expectedLatestRunId }], signal),
+  async replyToThread(
+    threadId: string,
+    account: Account,
+    ...[reply, key, expectedLatestRunId, target]: work.ThreadReplyArgs
+  ) {
+    const scope = { threadId, expectedLatestRunId, ...work.replyScope(account) }
+    const input =
+      typeof reply === 'string'
+        ? { ...scope, ...target, text: reply, requestId: key }
+        : { ...scope, nativeAnswer: reply }
+    const data = await mutateRpc(work.threadReplyResult, 'agents.replyToThread', [input], key)
+    if ('blocked' in data && data.blocked) throw new ApiError(400, data.blocked.reason)
     return data
   },
-  stopThread: (threadId: string, current: work.Detail, idempotencyKey?: string) =>
+  changeQueuedThreadReply(account: Account, change: work.QueueChange, key: string) {
+    const input = { ...change, ...work.replyScope(account) }
+    return mutateRpc(work.queueChangeResult, 'agents.changeQueuedThreadReply', [input], key)
+  },
+  resumeThread(runId: string, keyId: string | null, key: string) {
+    return keyId === null
+      ? mutateRpc(work.recoveryResult, 'agents.retryQuotaPausedRun', [runId], key)
+      : mutateRpc(work.recoveryResult, 'agents.resumeQuotaPausedRunOnApiKey', [runId, keyId], key)
+  },
+  async stopDeviceTurn(turn: NonNullable<Chat['deviceTurn']>, key: string) {
+    const result = await mutateRpc(
+      z.object({ stoppedTurnId: z.uuid() }),
+      'agents.stopThread',
+      [{ threadId: turn.threadId, expectedTurnId: turn.attemptId }],
+      key,
+    )
+    return { stopped: result.stoppedTurnId === turn.attemptId }
+  },
+  stopThread: (
+    threadId: string,
+    target: { expectedTurnId: string } | { expectedLatestRunId: string },
+    idempotencyKey?: string,
+  ) =>
     mutateRpc(
       z.object({ stoppedRunIds: z.array(z.string()) }),
       'agents.stopThread',
-      [{ threadId, expectedLatestRunId: current.thread.latestRunId }],
+      [{ threadId, ...target }],
       idempotencyKey,
     ),
   pulls: (threadId: string, signal?: AbortSignal) =>
@@ -294,14 +306,17 @@ export const coreApi = {
       [null, threadId],
       idempotencyKey,
     ),
-  image: (message: string, index: number) =>
-    '/mikka/api/mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }),
+  image: (message: string, index: number, signal: AbortSignal) =>
+    requestImage('mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }), signal),
   async account(signal?: AbortSignal) {
+    const host = desktop()
+    const selection = accountSelection(host ? undefined : webTransport(), signal)
+    if (selection.expired) return null
     try {
-      const host = desktop()
-      const user = host ? await desktopUser(host) : webTransport()?.getSnapshot().account?.user.id
+      const user = host ? await desktopUser(host) : selection.userId
       if (host && !user) return null
-      const account = await rest(switcher, 'workspace/switcher', { signal })
+      signal?.throwIfAborted()
+      const account = await rest(switcher, 'workspace/switcher', { signal }).finally(selection.verify)
       if (user && account.currentAccountId !== user)
         throw new ApiError(409, host ? 'desktop_session_changed' : 'web_connection_session_changed')
       return account
@@ -329,13 +344,13 @@ export const coreApi = {
       idempotencyKey,
       turnstileToken: signup ? turnstileToken : undefined,
     }).catch(loginFailure)
-    return 'user' in result ? result.user.id : result
+    return 'user' in result ? cookieSessionChanged(result.user.id) : result
   },
   async verifyTwoFactor(method: 'totp' | 'backup-code', code: string) {
     const { user } = await rest(signedIn, 'auth/two-factor/verify-' + method, { body: { code } }).catch(
       loginFailure,
     )
-    return user.id
+    return cookieSessionChanged(user.id)
   },
   async signOut(idempotencyKey?: string) {
     const host = desktop()
@@ -381,20 +396,10 @@ export const coreApi = {
         throw new ApiError(502, 'invalid_provider_url')
     } else await request('auth/sign-out', { body: {}, idempotencyKey })
     if (directory?.getSnapshot() !== session) return
+    cookieSessionChanged(undefined)
     await directory?.switchServer(null)
     if (destination && !selectedWebServer()) return { url: destination.href }
   },
-  createWorkspace: (name: string, idempotencyKey?: string) =>
-    mutateRpc(workspaceResult, 'workspace.createWorkspace', [name], idempotencyKey),
-  workspaceLink: (slug: string, signal: AbortSignal) =>
-    rpc(z.nullable(z.object({ workspaceId: z.uuid() })), 'desktop.workspaceLink', [slug], signal),
-  switchWorkspace: (id: string, accountId?: string, idempotencyKey?: string) =>
-    mutateRpc(
-      z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.literal(id) }) }),
-      'workspace.switchWorkspace',
-      [accountId ? { workspaceId: id, accountId } : id],
-      idempotencyKey,
-    ),
   bots: (workspaceId: string, signal?: AbortSignal) =>
     rpc(z.array(bot), 'bots.listBotsForWorkspace', [workspaceId], signal),
   environments: (workspaceId: string, signal?: AbortSignal) =>
@@ -441,8 +446,4 @@ export const coreApi = {
   retry: (id: string, idempotencyKey?: string) =>
     mutateRpc(z.object({ queued: z.boolean() }), 'coordinator.retryCoordinatorTurn', [id], idempotencyKey),
   commands: (id: string, signal?: AbortSignal) => rpc(commands, 'coordinator.getBotCommands', [id], signal),
-  models: (id: string, workspaceId: string, signal?: AbortSignal) =>
-    rpc(modelMenu, 'execution-settings.getBotModelMenu', [id, workspaceId], signal),
-  chooseModel: (id: string, option: string, idempotencyKey?: string) =>
-    mutateRpc(modelMenu, 'execution-settings.chooseBotModel', [id, option], idempotencyKey),
 }

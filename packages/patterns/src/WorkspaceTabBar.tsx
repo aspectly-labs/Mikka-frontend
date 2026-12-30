@@ -2,21 +2,20 @@ import { i18n } from '@mikka/i18n'
 import { useTranslation } from 'react-i18next'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Button, DropdownMenu } from '@mikka/ui'
-import { Bot, ChevronDown, MessageSquare, Settings, X, Plus, Search } from 'lucide-react'
+import { MessageCircle, ChevronDown, MessageSquare, Settings, X } from 'lucide-react'
 import { Icon, useMedia } from './controls'
 import { pages } from './commandRegistryBuilders'
 
 function symbol(view: string) {
-  if (view === 'tools' || view === 'main-tools') return Search
   if (view === 'settings') return Settings
   if (view.startsWith('thread:')) return MessageSquare
-  return pages.find(([key]) => key === view.split(':')[0])?.[2] ?? Bot
+  return pages.find(([key]) => key === view.split(':')[0])?.[2] ?? MessageCircle
 }
 
-// Each slot includes the gap before the next tab or the add button.
+// Each slot includes the gap before tabs.
 function layout(tabs: string[], active: string, width: number, touch: boolean) {
   if (!tabs.length) return { visible: [] as string[], hidden: [] as string[], selected: 0, other: 0 }
-  const available = width - (touch ? 44 : 28)
+  const available = width
   // Touch tabs reserve a permanent close target. Compact desktop tabs prioritize the title.
   const slot = (touch || width < 480 ? 144 : 66) + 6
   const capacity = (space: number) => Math.max(1, 1 + Math.floor((space - 156) / slot))
@@ -35,7 +34,6 @@ function buildTabActions(
   tabs: string[],
   id: string,
   index: number,
-  anchor: string | undefined,
   closable: boolean,
   recent: string | undefined,
   onClose: (index: number) => void,
@@ -46,15 +44,15 @@ function buildTabActions(
   const actions: { id: string; label: string; action: () => void }[] = closable
     ? [{ id: 'close', label: t('Close tab'), action: () => onClose(index) }]
     : []
-  if (tabs.some((tab) => tab !== id && tab !== anchor))
+  if (tabs.length > 1)
     actions.push({ id: 'others', label: t('Close other tabs'), action: () => onKeep([id], id) })
-  if (tabs.slice(0, index).some((tab) => tab !== anchor))
+  if (index > 0)
     actions.push({
       id: 'left',
       label: t('Close tabs to the left'),
       action: () => onKeep(tabs.slice(index), id),
     })
-  if (tabs.slice(index + 1).some((tab) => tab !== anchor))
+  if (index < tabs.length - 1)
     actions.push({
       id: 'right',
       label: t('Close tabs to the right'),
@@ -71,9 +69,7 @@ function renderTabItem(
   name: string,
   current: boolean,
   size: number,
-  touch: boolean,
-  pane: string | undefined,
-  anchor: string | undefined,
+  showIcons: boolean,
   closable: boolean,
   recent: string | undefined,
   dragOver: string | null,
@@ -87,8 +83,8 @@ function renderTabItem(
   onReopen: (id: string) => void,
   onKeyDown: (event: KeyboardEvent, index: number) => void,
 ) {
-  const Symbol = id === 'chat' ? MessageSquare : symbol(id)
-  const actions = buildTabActions(tabs, id, index, anchor, closable, recent, onClose, onKeep, onReopen)
+  const Symbol = symbol(id)
+  const actions = buildTabActions(tabs, id, index, closable, recent, onClose, onKeep, onReopen)
   return (
     <DropdownMenu key={id} label={name} context disabled={!actions.length} items={actions}>
       <div
@@ -96,7 +92,6 @@ function renderTabItem(
         data-active={current || undefined}
         data-drag-over={dragOver === id || undefined}
         className="workspace-tab"
-        data-tab={pane ? id : undefined}
         aria-current={current ? 'page' : undefined}
         draggable={tabs.length > 1}
         onDragStart={(event) => {
@@ -142,7 +137,7 @@ function renderTabItem(
           title={size < 130 ? name : undefined}
           onClick={() => onSelect(id)}
         >
-          {size >= (touch ? 180 : 130) && <Symbol aria-hidden="true" />}
+          {showIcons && <Symbol aria-hidden="true" />}
           <span className="truncate">{name}</span>
         </Button>
         {closable && size >= 96 && (
@@ -201,10 +196,6 @@ export function WorkspaceTabBar({
   replace,
   recent,
   title,
-  add,
-  pane,
-  anchor,
-  onEmpty,
 }: {
   tabs: string[]
   active: string
@@ -212,10 +203,6 @@ export function WorkspaceTabBar({
   replace: (tabs: string[], active: string) => void
   recent?: string
   title: (id: string) => string
-  add: () => void
-  pane?: string
-  anchor?: string
-  onEmpty?: (id: string) => void
 }) {
   const { t } = useTranslation('shell')
   const strip = useRef<HTMLElement>(null)
@@ -225,16 +212,15 @@ export function WorkspaceTabBar({
   const width = useElementWidth(strip)
   const touch = useMedia('(pointer: coarse)')
   const { visible, hidden, selected, other } = layout(tabs, active, width, touch)
+  const showIcons = (visible.length === 1 ? selected : other) >= (touch ? 180 : 130)
   const focus = (id: string) => requestAnimationFrame(() => refs.current.get(id)?.focus())
   function keep(remaining: string[], fallback: string) {
-    if (anchor && !remaining.includes(anchor)) remaining.unshift(anchor)
     const next = remaining.includes(active) ? active : fallback
     replace(remaining, next)
     focus(next)
   }
   function close(index: number) {
-    if (tabs[index] === anchor) return
-    if (tabs.length < 2) return onEmpty?.(tabs[index])
+    if (tabs.length < 2) return
     keep(tabs.toSpliced(index, 1), tabs[index + 1] ?? tabs[index - 1])
   }
   function move(index: number, next: number) {
@@ -253,7 +239,7 @@ export function WorkspaceTabBar({
     <nav
       ref={strip}
       data-slot="workspace-tab-bar"
-      aria-label={pane ?? t('Workspace tabs')}
+      aria-label={t('Workspace tabs')}
       className="workspace-tabs flex flex-1 min-w-0 items-center gap-1.5"
     >
       {width > 0 &&
@@ -267,10 +253,8 @@ export function WorkspaceTabBar({
             title(id),
             current,
             current ? selected : other,
-            touch,
-            pane,
-            anchor,
-            id !== anchor && (tabs.length > 1 || !!onEmpty),
+            showIcons,
+            tabs.length > 1,
             recent,
             dragOver,
             dragging,
@@ -284,12 +268,9 @@ export function WorkspaceTabBar({
             navigate,
           )
         })}
-      <Icon label={pane ? t('Add tools to {{pane}}', { pane }) : t('New tab')} action={add}>
-        <Plus aria-hidden="true" />
-      </Icon>
       {hidden.length > 0 && (
         <DropdownMenu
-          label={pane ? t('More {{pane}}', { pane }) : t('More tabs')}
+          label={t('More tabs')}
           items={hidden.map((id) => ({ id, label: title(id), action: () => reopen(id) }))}
         >
           <ChevronDown aria-hidden="true" />

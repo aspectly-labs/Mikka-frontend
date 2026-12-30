@@ -14,7 +14,7 @@ export function Modal({
   children,
   close,
   side,
-  closeLabel = '关闭',
+  closeLabel = 'Close',
   dismissible = true,
   alert = false,
 }: {
@@ -51,7 +51,7 @@ export function Modal({
         data-side={side}
       >
         <div data-slot="dialog-header" className="flex items-center justify-between gap-3">
-          <DialogTitle className="truncate text-base font-semibold">{title}</DialogTitle>
+          <DialogTitle className="min-w-0 wrap-anywhere text-base font-semibold">{title}</DialogTitle>
           <DialogClose
             aria-label={closeLabel}
             disabled={!dismissible}
@@ -62,7 +62,9 @@ export function Modal({
           </DialogClose>
         </div>
         {description && (
-          <DialogDescription className="text-sm text-muted-foreground">{description}</DialogDescription>
+          <DialogDescription className="wrap-anywhere text-sm text-muted-foreground">
+            {description}
+          </DialogDescription>
         )}
         {children}
       </DialogContent>

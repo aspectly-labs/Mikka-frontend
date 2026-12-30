@@ -11,7 +11,9 @@ import {
 } from '@ui-sdk/react/trigger-menu'
 type SendKey = 'enter' | 'modEnter'
 type Choice = { value: string; label: string; description?: string }
-export function MessageInput({
+// PromptInputTextarea keyboard handling adapted from Vercel AI Elements (Apache-2.0).
+// Retain the shared trigger controller, configurable send chord and IME safeguards.
+export function PromptInputTextarea({
   label,
   text,
   change,
@@ -20,23 +22,23 @@ export function MessageInput({
   commands,
   mentions,
   mention,
-  send,
   sendKey,
   controls,
   inputRef,
+  maxLength,
 }: {
   label: string
-  inputRef: React.Ref<HTMLTextAreaElement>
+  inputRef?: React.Ref<HTMLTextAreaElement>
+  maxLength?: number
   text: string
   change: (text: string) => void
   readOnly?: boolean
   placeholder: string
   commands?: Choice[]
   mentions?: Choice[]
-  mention: (start: number, id: string, label: string) => void
-  send: () => void
+  mention?: (start: number, id: string, label: string) => void
   sendKey: SendKey
-  controls: (open: (trigger: string) => void) => React.ReactNode
+  controls?: (open: (trigger: string) => void) => React.ReactNode
 }) {
   const menu = useRef(false)
   const lastCompositionEndAt = useRef<number | null>(null)
@@ -60,18 +62,20 @@ export function MessageInput({
           const { start } = details.match
           const label = details.item.label ?? String(value)
           details.insert(details.trigger + label + ' ')
-          if (details.trigger === '@') mention(start, String(value), label)
+          if (details.trigger === '@') mention?.(start, String(value), label)
         }}
       >
         <TriggerMenuInput
           ref={inputRef}
+          name="message"
+          data-slot="prompt-input-textarea"
           value={text}
           aria-label={label}
-          rows={2}
-          maxLength={10000}
+          rows={1}
+          maxLength={maxLength}
           readOnly={readOnly}
           placeholder={placeholder}
-          className="resize-none max-h-52 leading-6 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 disabled:bg-input/50 dark:disabled:bg-input/80 bg-transparent px-2.5 py-2 text-base aria-invalid:ring-3 md:text-sm field-sizing-content flex min-h-16 w-full outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          className="resize-none max-h-52 leading-6 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 disabled:bg-input/50 dark:disabled:bg-input/80 bg-transparent px-2.5 py-2 text-base aria-invalid:ring-3 md:text-sm field-sizing-content flex min-h-10 w-full outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
           onChange={(event) => change(event.currentTarget.value)}
           onCompositionEnd={(event) => {
             lastCompositionEndAt.current = event.nativeEvent.timeStamp
@@ -82,7 +86,9 @@ export function MessageInput({
               !event.defaultPrevented
             ) {
               event.preventDefault()
-              send()
+              const form = event.currentTarget.form
+              const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]')
+              if (button && !button.disabled) form?.requestSubmit(button)
             }
           }}
         />
@@ -105,7 +111,7 @@ export function MessageInput({
           </TriggerMenuList>
         </TriggerMenuContent>
       </TriggerMenu>
-      {controls((trigger) => void controller.open({ trigger }))}
+      {controls?.((trigger) => void controller.open({ trigger }))}
     </>
   )
 }

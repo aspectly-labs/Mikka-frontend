@@ -1,6 +1,14 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Bot, type Environment } from '@mikka/client'
+import {
+  api,
+  type Bot,
+  type Environment,
+  type InstalledSkill,
+  type McpServer,
+  type WorkspaceMcpServer,
+} from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { Plus } from 'lucide-react'
 import { Notice } from '../controls'
@@ -11,7 +19,7 @@ import {
   renderMcpServers,
   renderSkillsCatalog,
 } from './SkillsMcpSections'
-import { renderConfirmModal, useAction } from './shared'
+import { renderConfirmModal, useAction, type SettingsT } from './shared'
 
 function useSkillsMcpQueries(
   scope: string,
@@ -133,14 +141,19 @@ function useSkillsMcpMutations(
   ] as const
 }
 
-function renderSkillsMcpToolbar(query: string, onQueryChange: (value: string) => void, onAddMcp: () => void) {
+function renderSkillsMcpToolbar(
+  t: SettingsT,
+  query: string,
+  onQueryChange: (value: string) => void,
+  onAddMcp: () => void,
+) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="min-w-0 flex-1">
         <Input
           type="search"
-          aria-label="搜索技能与 MCP"
-          placeholder="搜索已安装技能或 MCP 服务器…"
+          aria-label={t('Search skills and MCP')}
+          placeholder={t('Search skills or MCP…')}
           maxLength={80}
           value={query}
           onChange={(e) => onQueryChange(e.currentTarget.value)}
@@ -148,10 +161,31 @@ function renderSkillsMcpToolbar(query: string, onQueryChange: (value: string) =>
       </div>
       <Button variant="outline" onClick={onAddMcp}>
         <Plus />
-        添加 MCP
+        {t('Add MCP')}
       </Button>
     </div>
   )
+}
+
+function filterSkillsAndMcp(
+  query: string,
+  allSkills: InstalledSkill[],
+  personalServers: McpServer[],
+  workspaceServers: WorkspaceMcpServer[],
+) {
+  const filter = query.trim().toLowerCase()
+  return {
+    filteredSkills: allSkills.filter(
+      (s) => !filter || (s.name + ' ' + s.source + ' ' + s.slug).toLowerCase().includes(filter),
+    ),
+    filteredMcp: personalServers.filter(
+      (s) => !filter || (s.name + ' ' + (s.url ?? '')).toLowerCase().includes(filter),
+    ),
+    filteredWsMcp: workspaceServers.filter(
+      (s) => !filter || (s.name + ' ' + s.url).toLowerCase().includes(filter),
+    ),
+    installedKeys: new Set(allSkills.map((s) => s.source + '/' + s.slug)),
+  }
 }
 
 export function SkillsMcpPanel({
@@ -165,6 +199,7 @@ export function SkillsMcpPanel({
   bots: Bot[]
   environments: Environment[]
 }) {
+  const { t } = useTranslation('settings')
   const [query, setQuery] = useState('')
   const [catalogSearch, setCatalogSearch] = useState('')
   const [showAddMcp, setShowAddMcp] = useState(false)
@@ -179,59 +214,51 @@ export function SkillsMcpPanel({
     catalogSearch.trim(),
     activeBot?.id,
   )
+  const mutations = useSkillsMcpMutations(
+    workspaceId,
+    activeBot?.id,
+    keys,
+    () => setConfirmRemoveMcp(null),
+    () => setInstructionsDraft(null),
+  )
   const [toggleSkill, installSkill, removeSkill, toggleMcp, toggleWsMcp, removeMcp, bindEnvMcp, saveInst] =
-    useSkillsMcpMutations(
-      workspaceId,
-      activeBot?.id,
-      keys,
-      () => setConfirmRemoveMcp(null),
-      () => setInstructionsDraft(null),
-    )
+    mutations
 
-  const filter = query.trim().toLowerCase()
-  const allSkills = skills.data?.skills ?? []
   const personalServers = personalMcp.data?.servers ?? []
-  const filteredSkills = allSkills.filter(
-    (s) => !filter || (s.name + ' ' + s.source + ' ' + s.slug).toLowerCase().includes(filter),
+  const { filteredSkills, filteredMcp, filteredWsMcp, installedKeys } = filterSkillsAndMcp(
+    query,
+    skills.data?.skills ?? [],
+    personalServers,
+    wsMcp.data?.servers ?? [],
   )
-  const filteredMcp = personalServers.filter(
-    (s) => !filter || (s.name + ' ' + (s.url ?? '')).toLowerCase().includes(filter),
-  )
-  const filteredWsMcp = (wsMcp.data?.servers ?? []).filter(
-    (s) => !filter || (s.name + ' ' + s.url).toLowerCase().includes(filter),
-  )
-  const installedKeys = new Set(allSkills.map((s) => s.source + '/' + s.slug))
   const hydratedEnvByServer = new Map((mcpConns.data?.servers ?? []).map((s) => [s.id, s.environmentIds]))
   const activeBotEnv = environments.find((e) => e.id === activeBot?.environmentId)
   const currentInstructions = instructionsDraft ?? botInst.data?.instructions ?? ''
+  const panelError = [skills, personalMcp, mcpConns, wsMcp, ...mutations].find((item) => item.error)?.error
 
   return (
     <section className="flex flex-col gap-6">
-      {renderSkillsMcpToolbar(query, setQuery, () => setShowAddMcp(true))}
+      {renderSkillsMcpToolbar(t, query, setQuery, () => setShowAddMcp(true))}
       <Notice
-        error={
-          skills.error ??
-          personalMcp.error ??
-          mcpConns.error ??
-          wsMcp.error ??
-          toggleSkill.error ??
-          installSkill.error ??
-          removeSkill.error ??
-          toggleMcp.error ??
-          toggleWsMcp.error ??
-          removeMcp.error ??
-          bindEnvMcp.error ??
-          saveInst.error
-        }
+        error={panelError}
         retry={() => {
           void skills.refetch()
           void personalMcp.refetch()
           void mcpConns.refetch()
         }}
       />
-      {renderInstalledSkills(filteredSkills, skills.isPending, toggleSkill, removeSkill)}
-      {renderSkillsCatalog(catalogSearch, setCatalogSearch, catalog, installedKeys, installSkill)}
+      {renderInstalledSkills(
+        t,
+        filteredSkills,
+        skills.isPending,
+        Boolean(query.trim()),
+        () => setQuery(''),
+        toggleSkill,
+        removeSkill,
+      )}
+      {renderSkillsCatalog(t, catalogSearch, setCatalogSearch, catalog, installedKeys, installSkill)}
       {renderMcpServers(
+        t,
         personalMcp.isPending,
         filteredMcp,
         filteredWsMcp,
@@ -239,9 +266,11 @@ export function SkillsMcpPanel({
         toggleWsMcp,
         removeMcp.isPending,
         setConfirmRemoveMcp,
+        () => setShowAddMcp(true),
       )}
       {activeBot &&
         renderBotMcpInstructions(
+          t,
           bots,
           activeBot,
           activeBotEnv,
@@ -262,9 +291,9 @@ export function SkillsMcpPanel({
       {showAddMcp && <AddMcpModal keys={[keys[1], keys[2]]} close={() => setShowAddMcp(false)} />}
       {confirmRemoveMcp &&
         renderConfirmModal(
-          '删除 ' + confirmRemoveMcp.name,
-          '删除后将解除该 MCP 服务器在所有环境中的绑定',
-          '确认删除',
+          t('Delete {{name}}', { name: confirmRemoveMcp.name }),
+          t('Deleting unbinds this MCP from all environments.'),
+          t('Confirm delete'),
           removeMcp.error,
           removeMcp.isPending,
           () => setConfirmRemoveMcp(null),

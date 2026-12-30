@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
-import type { Components } from 'react-markdown'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { SafeMarkdown } from './MessageRenderer'
 import {
   serverLink,
   type ArtifactDetail,
@@ -9,6 +10,7 @@ import {
 import { Button, Input, Picker, Textarea } from '@mikka/ui'
 import { Check, ChevronDown, Copy, Link2, Link2Off } from 'lucide-react'
 import { ConfirmActionModal, Notice } from './controls'
+import { AgentBrandMark, harnessBrand } from './ProviderMark'
 import {
   ARTIFACT_SHARE_VISIBILITY_OPTIONS,
   artifactShareSourceLabel,
@@ -19,24 +21,50 @@ import {
   formatArtifactVersionAuthor,
   formatArtifactVersionOption,
   isArtifactVersionConflictError,
-  isSafeArtifactMarkdownHref,
   parseArtifactVersionSelection,
   sortArtifactVersions,
   toArtifactNoticeError,
 } from './artifactHelpers'
 
-const Markdown = lazy(() => import('react-markdown'))
+export { markdownLinks as artifactMarkdownComponents } from './ai-elements/links'
 
-export const artifactMarkdownComponents: Components = {
-  img: () => null,
-  a: ({ href, children }) =>
-    isSafeArtifactMarkdownHref(href) ? (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    ) : (
-      <span>{children}</span>
-    ),
+export function renderArtifactVersionPicker({
+  detail,
+  selectedVersion,
+  editing,
+  onSelectVersion,
+  t,
+}: {
+  detail: ArtifactDetail
+  selectedVersion: number
+  editing: boolean
+  onSelectVersion: (version: number) => void
+  t: ReturnType<typeof useTranslation<'inspector'>>['t']
+}) {
+  const sorted = sortArtifactVersions(detail.versions)
+  if (sorted.length <= 1) return null
+  const isLatest = selectedVersion === detail.latestVersion
+  return (
+    <Picker
+      label={t('Switch artifact version')}
+      value={String(selectedVersion)}
+      disabled={editing}
+      items={sorted.map((v) => ({
+        id: String(v.version),
+        label: formatArtifactVersionOption(v, detail.latestVersion),
+        icon: v.authorHarness && <AgentBrandMark brand={harnessBrand(v.authorHarness)} />,
+      }))}
+      change={(next) => {
+        const parsed = parseArtifactVersionSelection(next)
+        if (parsed !== null) onSelectVersion(parsed)
+      }}
+    >
+      <span className="truncate tabular-nums">
+        {isLatest ? t('v{{version}} (latest)', { version: selectedVersion }) : `v${selectedVersion}`}
+      </span>
+      <ChevronDown aria-hidden="true" />
+    </Picker>
+  )
 }
 
 export function ArtifactVersionSection({
@@ -50,43 +78,30 @@ export function ArtifactVersionSection({
   editing: boolean
   onSelectVersion: (version: number) => void
 }) {
+  const { t } = useTranslation('inspector')
   const sorted = sortArtifactVersions(detail.versions)
   const active = sorted.find((v) => v.version === selectedVersion) ?? null
-  const isLatest = selectedVersion === detail.latestVersion
   return (
     <section
       data-slot="artifact-versions"
       className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold text-muted-foreground">版本历史</h3>
+        <h3 className="font-semibold text-muted-foreground">{t('Version history')}</h3>
         {sorted.length > 1 ? (
-          <Picker
-            label="切换产物版本"
-            value={String(selectedVersion)}
-            disabled={editing}
-            items={sorted.map((v) => ({
-              id: String(v.version),
-              label: formatArtifactVersionOption(v, detail.latestVersion),
-            }))}
-            change={(next) => {
-              const parsed = parseArtifactVersionSelection(next)
-              if (parsed !== null) onSelectVersion(parsed)
-            }}
-          >
-            <span className="truncate tabular-nums">
-              v{selectedVersion}
-              {isLatest ? '（最新）' : ''}
-            </span>
-            <ChevronDown aria-hidden="true" />
-          </Picker>
+          renderArtifactVersionPicker({ detail, selectedVersion, editing, onSelectVersion, t })
         ) : (
-          <span className="tabular-nums text-muted-foreground">共 {sorted.length || 1} 个版本</span>
+          <span className="tabular-nums text-muted-foreground">
+            {t('{{count, number}} versions', { count: sorted.length || 1 })}
+          </span>
         )}
       </div>
       {active && (
         <div data-slot="artifact-version-meta" className="flex flex-wrap items-center justify-between gap-2">
-          <span className="truncate font-medium text-foreground">{formatArtifactVersionAuthor(active)}</span>
+          <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+            {active.authorHarness && <AgentBrandMark brand={harnessBrand(active.authorHarness)} />}
+            <span className="truncate">{formatArtifactVersionAuthor(active)}</span>
+          </span>
           <span className="shrink-0 tabular-nums text-muted-foreground">
             {formatArtifactTimestamp(active.createdAt)}
           </span>
@@ -102,16 +117,13 @@ export function ArtifactMarkdownReader({ content }: { content: string }) {
       data-slot="artifact-markdown-preview"
       className="message rounded-lg border bg-card p-3 text-sm leading-6 wrap-anywhere"
     >
-      <Suspense fallback={<pre className="whitespace-pre-wrap text-xs text-muted-foreground">{content}</pre>}>
-        <Markdown skipHtml components={artifactMarkdownComponents}>
-          {content}
-        </Markdown>
-      </Suspense>
+      <SafeMarkdown>{content}</SafeMarkdown>
     </div>
   )
 }
 
 export function ArtifactMarkdownEditor({
+  autoFocus = true,
   baseTitle,
   baseContent,
   draftTitle,
@@ -125,6 +137,7 @@ export function ArtifactMarkdownEditor({
   onSave,
   onReloadLatest,
 }: {
+  autoFocus?: boolean
   baseTitle: string
   baseContent: string
   draftTitle: string
@@ -138,6 +151,7 @@ export function ArtifactMarkdownEditor({
   onSave: () => void
   onReloadLatest: () => void
 }) {
+  const { t } = useTranslation('inspector')
   const titleId = useId()
   const contentId = useId()
   const canSave = canSaveArtifactDraft(baseTitle, baseContent, draftTitle, draftContent)
@@ -152,15 +166,17 @@ export function ArtifactMarkdownEditor({
       }}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-muted-foreground">编辑并保存为 v{baseVersion + 1}</span>
+        <span className="text-xs font-semibold text-muted-foreground">
+          {t('Edit and save as v{{version}}', { version: baseVersion + 1 })}
+        </span>
       </div>
       <div className="grid gap-1">
         <label htmlFor={titleId} className="text-xs font-medium text-muted-foreground">
-          标题
+          {t('Title', { ns: 'threads' })}
         </label>
         <Input
           id={titleId}
-          autoFocus
+          autoFocus={autoFocus}
           required
           maxLength={200}
           disabled={saving}
@@ -170,7 +186,7 @@ export function ArtifactMarkdownEditor({
       </div>
       <div className="grid gap-1">
         <label htmlFor={contentId} className="text-xs font-medium text-muted-foreground">
-          Markdown 内容
+          {t('Markdown content')}
         </label>
         <Textarea
           id={contentId}
@@ -184,15 +200,15 @@ export function ArtifactMarkdownEditor({
       <Notice error={toArtifactNoticeError(error)} />
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button variant="outline" disabled={saving} onClick={onCancel}>
-          取消
+          {t('Cancel', { ns: 'common' })}
         </Button>
         {isConflict && (
           <Button variant="outline" disabled={saving} onClick={onReloadLatest}>
-            加载最新版本
+            {t('Load latest version')}
           </Button>
         )}
         <Button variant="primary" type="submit" disabled={!canSave || saving || isConflict}>
-          {saving ? '保存中…' : '保存新版本'}
+          {saving ? t('Saving…') : t('Save new version')}
         </Button>
       </div>
     </form>
@@ -200,6 +216,7 @@ export function ArtifactMarkdownEditor({
 }
 
 function ShareCopyButton({ text }: { text: string }) {
+  const { t } = useTranslation('inspector')
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -238,14 +255,14 @@ function ShareCopyButton({ text }: { text: string }) {
         }}
       >
         {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        {copied ? '已复制' : '复制链接'}
+        {copied ? t('Copied', { ns: 'common' }) : t('Copy link', { ns: 'shell' })}
       </Button>
       <span className="sr-only" role="status">
-        {copied ? '分享链接已复制' : ''}
+        {copied ? t('Share link copied') : ''}
       </span>
       {failed && (
         <span role="alert" className="text-xs text-destructive">
-          复制失败
+          {t('Copy failed', { ns: 'common' })}
         </span>
       )}
     </>
@@ -265,13 +282,16 @@ export function RevokeSharesConfirmModal({
   onCancel: () => void
   onConfirm: () => void
 }) {
+  const { t } = useTranslation('inspector')
   return (
     <ConfirmActionModal
       slot="artifact-revoke-confirm"
-      title="撤销所有分享链接"
-      description={`撤销后，「${title || '当前产物'}」所有已创建的分享链接都将立即失效，且无法恢复。确认继续？`}
-      confirmLabel="确认撤销"
-      pendingLabel="撤销中…"
+      title={t('Revoke all share links')}
+      description={t('Revoke all share links for "{{title}}"? Links stop working immediately.', {
+        title: title || t('this artifact'),
+      })}
+      confirmLabel={t('Revoke all')}
+      pendingLabel={t('Revoking…')}
       isPending={isPending}
       banner={<Notice error={toArtifactNoticeError(error)} />}
       onCancel={onCancel}
@@ -311,27 +331,28 @@ export function ArtifactShareSection({
   onCloseRevokeConfirm: () => void
   onConfirmRevoke: () => void
 }) {
+  const { t } = useTranslation('inspector')
   const sharePath = createdShare && formatArtifactShareUrl(createdShare.token)
   const shareUrl = sharePath && globalThis.location ? serverLink(sharePath) : sharePath
   return (
     <section data-slot="artifact-share" className="flex flex-col gap-2.5 border-t pt-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-muted-foreground">分享链接</h3>
+        <h3 className="text-xs font-semibold text-muted-foreground">{t('Share link')}</h3>
         {shared && (
           <span
             data-slot="artifact-shared-badge"
             className="rounded-md border bg-card px-1.5 py-0.5 text-xs font-medium text-status-success"
           >
-            已开启分享
+            {t('Shared')}
           </span>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Picker
-          label="分享可见范围"
+          label={t('Share visibility')}
           value={visibility}
           disabled={sharePending || revokePending}
-          items={ARTIFACT_SHARE_VISIBILITY_OPTIONS}
+          items={ARTIFACT_SHARE_VISIBILITY_OPTIONS.map(({ id, label }) => ({ id, label }))}
           change={(next) => onVisibilityChange(next as ArtifactShareVisibility)}
         >
           <span className="truncate">{artifactShareVisibilityLabel(visibility)}</span>
@@ -339,7 +360,7 @@ export function ArtifactShareSection({
         </Picker>
         <Button variant="outline" disabled={sharePending || revokePending} onClick={onCreateShare}>
           <Link2 aria-hidden="true" />
-          {sharePending ? '创建中…' : '创建分享链接'}
+          {sharePending ? t('Creating…') : t('Create share link')}
         </Button>
       </div>
       <Notice error={toArtifactNoticeError(shareError)} />
@@ -350,7 +371,7 @@ export function ArtifactShareSection({
           className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-status-attention">链接仅展示一次，关闭后无法再次查看</span>
+            <span className="font-medium text-status-attention">{t('Shown once. Save before closing.')}</span>
             <span className="rounded-md bg-muted px-1.5 py-0.5 text-foreground">
               {artifactShareVisibilityLabel(createdShare.scope.visibility)} ·{' '}
               {artifactShareSourceLabel(createdShare.source)}
@@ -366,10 +387,14 @@ export function ArtifactShareSection({
       )}
       {shared && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
-          {!shareUrl && <span className="text-muted-foreground">已有生效分享链接，历史链接无法再次查看</span>}
+          {!shareUrl && (
+            <span className="text-muted-foreground">
+              {t('Active link exists. Prior links cannot be viewed.')}
+            </span>
+          )}
           <Button variant="outline" disabled={revokePending} onClick={onOpenRevokeConfirm}>
             <Link2Off aria-hidden="true" />
-            撤销所有分享
+            {t('Revoke all shares')}
           </Button>
         </div>
       )}

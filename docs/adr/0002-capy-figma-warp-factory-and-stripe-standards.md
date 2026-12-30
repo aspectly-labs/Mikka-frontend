@@ -1,7 +1,7 @@
 # ADR 0002: Capy-first Figma blueprint, Warp Factory flow, Modern Web Guidance, and Stripe frontend standards
 
 - Date: 2026-12-25
-- Status: Accepted (Product Owner Alex, 2026-12-25)
+- Status: Superseded in part by [ADR 0003](0003-one-factory-bot-flat-threads-blueprint.md) (Capy 2-level sidebar `Bot -> Thread` work tree retired in favor of Warp-aligned two-column chrome — 44px Icon Rail + minimal 5-item Factory / 2-item Home Sidebar — with single default `Bot Chat` dispatcher home, unified `Threads` directory [`All | Pull requests` tab, zero user-facing `Run`/`New run`/`Work item`], ultra-quiet single-line `Pinned` / `Recents`, live Steer + right Split-Pane `Step details`, and lazy `@xyflow/react` Blueprint canvas; UI SDK, shadcn.io, semantic tokens, Modern Web Guidance, grouped L2/L3 Settings, flat `WorkspaceTabBar`, right rail, Warp Factory visited-only progression, and Stripe frontend standards remain in force)
 - Scope: `aspectly-labs/Mikka-frontend` (sole active frontend; `mikka-hosted-ui` and `MikkaUI` retired)
 - Supersedes in part: [ADR 0001](0001-greenfield-ui-stack.md) item 5 (LobeHub-first UX hierarchy)
 
@@ -51,5 +51,5 @@ ADR 0001 established the greenfield Vite + `@ui-sdk/react` + shadcn semantic CSS
 
 ### 6. Performance and bundle discipline
 
-- Enforce `scripts/budget.mjs` (`web` JS <= 410,000 gzip bytes, CSS <= 8,000 gzip bytes; `catalog` JS <= 80,000 gzip bytes, CSS <= 3,500 gzip bytes).
+- Enforce the gzip size budgets in [the build check](../../scripts/budget.mjs). See [R03](../engineering/quality-gates.md) for the current limits. The initial limits in this decision predate the shared UI and Factory rollout.
 - Lazy-load secondary routes (`Settings`, `Suggestions`, `Planning`, `Directory`) via true `React.lazy()` + `Suspense` with zero dual static+dynamic imports.

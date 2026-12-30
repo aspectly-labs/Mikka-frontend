@@ -1,3 +1,5 @@
+import type { ChatStatus, FileUIPart } from 'ai'
+export type { ChatStatus, FileUIPart }
 import { artifactsApi } from './artifacts-api'
 import { inboxApi } from './inbox'
 export type { InboxItem, InboxCommand, InboxTab } from './inbox'
@@ -15,12 +17,14 @@ export {
   localDeviceSetup,
   onSessionChanged,
   onDesktopThreadClick,
+  requireDesktopUpdate,
   updateDesktopTray,
   isDesktop,
   serverLink,
   openDesktopIntegration,
   browserLogin,
   browserSignIn,
+  type DesktopMenuCommand,
   type Provider,
 } from './desktop'
 export { selectedWebServer, connectedAssets, isSiteLink } from './servers'
@@ -37,6 +41,7 @@ export {
 } from './artifacts-api'
 export type {
   ArtifactDetail,
+  ArtifactListItem,
   ArtifactShareVisibility,
   ArtifactVersionInfo,
   CreatedArtifactShare,
@@ -54,16 +59,35 @@ export type {
 } from './pull-detail'
 export type * from './plan'
 export type * from './workspace'
+export type { ReviewTarget, ReviewReference, ReviewFile, ReviewLine } from './task-review'
+export const loadTaskReview = () => import('./task-review')
 export type {
+  BlueprintGate,
+  BlueprintGateKind,
+  BlueprintScope,
+  BlueprintStage,
+  BlueprintStageCounts,
+  BlueprintStageRun,
+  BlueprintTransition,
+  BlueprintTransitionRule,
   FactoryActivityData,
   FactoryApprovalEvidence,
   FactoryBinding,
+  FactoryBlueprint,
+  FactoryBlueprintsData,
   FactoryCompletion,
   FactoryFlowData,
   FactoryNeedsYouKind,
   FactoryPendingQuestion,
   FactoryPublicStage,
+  FactoryReviewSummary,
+  FactoryWorker,
+  FactoryWorkerArchiveResponse,
+  FactoryWorkerCreateInput,
+  FactoryWorkersData,
+  FactoryWorkerUpdateInput,
   IssueStatus,
+  ReviewCheckCounts,
   ReviewVerdict,
   TaskPresentationView,
   ThreadFileStatus,
@@ -71,20 +95,34 @@ export type {
   ThreadMachineData,
   ThreadMachineState,
   UserWorkStatus,
+  WorkerCapabilityRole,
+  WorkerIcon,
+  WorkerColor,
+  WorkerMarkInput,
+  WorkerConversationMode,
+  WorkerEffort,
+  WorkerHarness,
+  WorkerKind,
+  WorkerPlace,
+  WorkerRouting,
 } from './factory'
 export { isTrustedSubscriptionUrl } from './settings'
 export type {
   ArchivedBot,
+  BillingDailyPoint,
+  BillingUsageSummary,
   BillingView,
   BotDetail,
   BotEffort,
   BotUpdate,
   CreditBilling,
   ExecutionAccountKind,
+  GitHubConnection,
   InstalledSkill,
   LinearStatus,
   McpServer,
   MemberRole,
+  OveragePolicy,
   PersonalSettingsPatch,
   SkillSearchResult,
   SlackConnection,
@@ -99,19 +137,22 @@ export type {
 } from './settings'
 export {
   prepend,
-  threadMessages,
   type Detail,
+  type ModelChoice,
   type Position,
   type Cursor,
   type Pull,
   type ThreadRow,
+  type ReportedDelivery,
 } from './thread'
+export { nativeAnswer, type NativeQuestion, type NativeAnswer } from './native-question'
+export { threadMessages, type MessagePart } from './thread-messages'
 export type * from './contracts'
 export { send, follow, pendingTurn, type Submission } from './stream'
-export { ApiError, isUpgradeRequired } from './error'
-export { describeError } from './errors'
+export { ApiError, billingRefusalKey, isUpgradeRequired } from './error'
+export { describeError, isContractMismatch, workerSetupMessage } from './errors'
 export { watchWorkspace, type Connection } from './live'
-export { isValidHeadSha, threadModels } from './core-api'
+export { isValidHeadSha } from './core-api'
 
 export const api = {
   ...coreApi,

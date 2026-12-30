@@ -57,21 +57,84 @@ test('R03 rejects oversized production assets even when split across chunks', ()
       mkdirSync(output, { recursive: true })
       writeFileSync(join(output, 'index.css'), 'body {}')
       writeFileSync(join(output, 'index.js'), 'export {}')
+      writeFileSync(join(output, 'index.html'), '<script type="module" src="/index.js"></script>')
     }
     expect(check).not.toThrow()
     writeFileSync(
       join(cwd, 'apps/web/dist/extra.css'),
-      Array.from({ length: 2400 }, (_, i) => '.style' + i + '{}').join('\n'),
+      Array.from({ length: 6500 }, (_, i) => '.style' + i + '{}').join('\n'),
     )
     expect(check).not.toThrow()
-    writeFileSync(join(cwd, 'apps/web/dist/second.css'), readFileSync(join(cwd, 'apps/web/dist/extra.css')))
+    // The same stylesheet fits the app but must fail the catalog limit.
+    const extra = readFileSync(join(cwd, 'apps/web/dist/extra.css'))
+    writeFileSync(join(dist, 'extra.css'), extra)
+    expect(check).toThrow(/css budget exceeded/)
+    rmSync(join(dist, 'extra.css'))
+    writeFileSync(join(cwd, 'apps/web/dist/second.css'), extra)
     expect(check).toThrow(/css budget exceeded/)
     rmSync(join(cwd, 'apps/web/dist/extra.css'))
-    const data = Array.from({ length: 10000 }, (_, i) => 'export const value' + i + '=' + i).join('\n')
+    const data = Array.from({ length: 18000 }, (_, i) => 'export const value' + i + '=' + i).join('\n')
     writeFileSync(join(dist, 'one.js'), data)
     expect(check).not.toThrow()
     writeFileSync(join(dist, 'two.js'), data)
     expect(check).toThrow(/js budget exceeded/)
+    rmSync(join(dist, 'two.js'))
+
+    const web = join(cwd, 'apps/web/dist')
+    const entry = '<script type="module" src="/index.js"></script>'
+    const parts = Array.from({ length: 5 }, (_, i) => 'part-' + i + '.js')
+    for (const file of parts) writeFileSync(join(web, file), data)
+    expect(check).not.toThrow()
+    writeFileSync(
+      join(web, 'index.html'),
+      entry + parts.map((file) => '<link rel="modulepreload" href="/' + file + '">').join(''),
+    )
+    expect(check).toThrow(/startup js budget exceeded/)
+    writeFileSync(join(web, 'index.html'), entry)
+    for (const i of [1, 2, 3, 4]) writeFileSync(join(web, 'response-' + i + '.js'), data)
+    expect(check).toThrow(/js budget exceeded/)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('R03 enforces lazy FactoryBlueprintView JS/CSS budgets independently of core web budgets', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'mikka-budget-bp-'))
+  const catalogDist = join(cwd, 'apps/catalog/dist')
+  const webDist = join(cwd, 'apps/web/dist')
+  const check = () => execFileSync(process.execPath, [resolve('scripts/budget.mjs')], { cwd, stdio: 'pipe' })
+  try {
+    for (const output of [catalogDist, webDist]) {
+      mkdirSync(output, { recursive: true })
+      writeFileSync(join(output, 'index.css'), 'body {}')
+      writeFileSync(join(output, 'index.js'), 'export {}')
+      writeFileSync(join(output, 'index.html'), '<script type="module" src="/index.js"></script>')
+    }
+    // Valid lazy Blueprint chunks pass without inflating core budgets
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), 'export const ok = 1;')
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.css'), '.react-flow { display: block; }')
+    expect(check).not.toThrow()
+
+    // Oversized lazy Blueprint CSS fails closed (> 3700 gzip bytes) while core CSS is tiny
+    const bigCss = Array.from({ length: 1600 }, (_, i) => `.bp-rule-${i}{margin:${i}px;}`).join('\n')
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.css'), bigCss)
+    expect(check).toThrow(/blueprint css budget exceeded/)
+
+    // Restore valid Blueprint CSS; verify oversized lazy Blueprint JS fails closed (> 98000 gzip bytes)
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.css'), '.react-flow { display: block; }')
+    const bigJs = Array.from(
+      { length: 24000 },
+      (_, i) => `export const stage_${i}_val = "${i.toString(36)}_${(i * 2654435761) >>> 0}";`,
+    ).join('\n')
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), bigJs)
+    expect(check).toThrow(/blueprint js budget exceeded/)
+
+    // Restore valid Blueprint JS and exceed the combined core web CSS limit (29,000 gzip bytes).
+    writeFileSync(join(webDist, 'FactoryBlueprintView-abc123.js'), 'export const ok = 1;')
+    const coreCssChunk = Array.from({ length: 7600 }, (_, i) => '.style' + i + '{}').join('\n')
+    writeFileSync(join(webDist, 'extra.css'), coreCssChunk)
+    writeFileSync(join(webDist, 'second.css'), coreCssChunk)
+    expect(check).toThrow(/css budget exceeded/)
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }

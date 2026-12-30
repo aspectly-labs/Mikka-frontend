@@ -1,24 +1,36 @@
-import { useEffect, useRef, useLayoutEffect, useMemo, useState } from 'react'
-import { useQuery, useQueryClient, useMutation, useIsMutating } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
+import { useTranslation, type UseTranslationResponse } from 'react-i18next'
+import { Link } from '@tanstack/react-router'
 import { Button } from '@mikka/ui'
-import { ArrowDown } from 'lucide-react'
-import {
-  api,
-  prepend,
-  type Account,
-  type Bot,
-  type Detail,
-  threadMessages,
-  type Position,
-} from '@mikka/client'
+import { Clock } from 'lucide-react'
+import { billingRefusalKey, type Account, type Bot, type Detail } from '@mikka/client'
+import { lostConnection } from './SendFailure'
 import { Composer, useComposerOnline, type Draft } from './Composer'
+import { AgentSteeringBar } from './AgentSteeringBar'
+import { workerSetupFailure } from './WorkerSetup'
+import { WorkerMark } from './WorkerMark'
+import { ModelSettingsLink, ForemanModelPicker, useWorkerPicker, useForemanMenu } from './ModelPicker'
+import { Conversation, ConversationItem, ConversationProvider, ScrollToLatest } from './ai-elements/chat'
 import { MessageRenderer } from './MessageRenderer'
+import { TurnChanges } from './TurnChanges'
+import { WorkerArtifactChips } from './WorkerArtifactChips'
+import { agentLabel, harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
-import { DiffViewSection, extractStandaloneDiffChunks, splitTextAndDiffs, useDiffView } from './ContextPanel'
-import type { ParsedDiffFile } from './DiffViewer'
-import { FactoryFlowBar, useThreadFactory } from './FactoryFlow'
+import { replyDraft, threadReplyTarget } from './replyDraft'
+import { useDraftDefaults } from './NewThreadPickers'
+import { useDiffView } from './InspectorDiffTab'
+import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
+import { threadContextName } from './factoryIdentity'
+import { MergeIssueNotice, ThreadHeader } from './FactoryFlow'
+import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
-import { Notice, useIntentKey, type DiffView } from './controls'
+import { Notice, type DiffView } from './controls'
+import { useWorkThread, type WorkThreadState } from './useWorkThread'
+
+type Translate = UseTranslationResponse<'threads', undefined>['t']
+const FactoryHandoff = lazy(() => import('./FactoryHandoffCards'))
+const NativeQuestions = lazy(() => import('./NativeQuestions'))
+const QuotaRecovery = lazy(() => import('./QuotaRecovery'))
 
 type Props = {
   account: Account
@@ -28,324 +40,407 @@ type Props = {
   update: (patch: Partial<Draft>, completedId?: string) => void
 }
 
-export function ThreadScreen({
-  account,
-  scope,
-  bot,
-  bots,
-  threadId,
-  draft,
-  update,
-}: Props & { bot?: Bot; threadId?: string }) {
+export function ThreadScreen(p: Props & { bot?: Bot; threadId?: string }) {
+  const { t } = useTranslation('threads')
+  const { bot, threadId, account, scope, bots, draft, update } = p
   if (bot)
-    return <BotChat account={account} scope={scope} bot={bot} bots={bots} draft={draft} update={update} />
+    return (
+      <ConversationProvider key={bot.id}>
+        <BotChat account={account} scope={scope} bots={bots} draft={draft} update={update} bot={bot} />
+      </ConversationProvider>
+    )
   if (threadId)
     return (
-      <WorkThread
-        key={threadId}
-        threadId={threadId}
-        account={account}
-        scope={scope}
-        draft={draft}
-        update={update}
-      />
+      <ConversationProvider key={threadId}>
+        <WorkThread screen={p} threadId={threadId} />
+      </ConversationProvider>
     )
-  return <p className="m-auto text-muted-foreground">请选择 Bot 或工作线程</p>
+  return <p className="m-auto text-muted-foreground">{t('Select a bot or work thread')}</p>
 }
 
-function useWorkThreadData(threadId: string, scope: string) {
-  const client = useQueryClient()
-  const key = [scope, 'thread', threadId]
-  const history = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => api.thread(threadId, client.getQueryData<Detail>(key), signal),
-  })
-  const view = history.data
-  const { issueId, factoryTaskId, ...projection } = useThreadFactory(
-    scope,
-    history.error ? undefined : view?.thread,
-    'screen',
-  )
-  async function invalidateFactory() {
-    const tasks: Promise<unknown>[] = [
-      client.invalidateQueries({ queryKey: key }),
-      client.invalidateQueries({ queryKey: [scope, 'pulls', threadId] }),
-    ]
-    if (factoryTaskId) {
-      tasks.push(
-        client.invalidateQueries({ queryKey: [scope, 'factoryFlow', factoryTaskId] }),
-        client.invalidateQueries({ queryKey: [scope, 'factoryActivity', factoryTaskId] }),
-        client.invalidateQueries({ queryKey: [scope, 'factoryApproval', factoryTaskId] }),
-        client.invalidateQueries({ queryKey: [scope, 'factoryQuestions', factoryTaskId] }),
+function threadFailure(t: Translate, thread: Detail['thread']) {
+  switch (thread.error) {
+    case 'executionAccountUnavailable':
+      return t('Execution account unavailable. Reconnect or select an account.')
+    case 'threadModelUnavailable':
+      return t('Model unavailable')
+    case 'agentHarnessMissing':
+      return t('The selected agent is not installed on this device.', { ns: 'common' })
+    case 'agentNoDevice':
+    case 'executionPlaceInvalid':
+      return t('Device unavailable')
+    case 'coordinatorUnavailable':
+      return t('This bot cannot send messages right now.')
+    case 'modelRouteDenied':
+      return t(
+        'This workspace cannot use the selected model. Check your model settings or choose another model in a new thread.',
       )
-    }
-    if (issueId) tasks.push(client.invalidateQueries({ queryKey: [scope, 'taskPresentation', issueId] }))
-    await Promise.all(tasks)
+    case 'modelPolicyRevoked':
+    case 'modelPrincipalUnavailable':
+      return t('Model access was withdrawn. Ask a workspace admin to restore access before retrying.')
+    case 'modelRegionUnverified':
+      return t('The model’s data region could not be verified. Choose a model approved for this workspace.')
+    case 'modelPolicyInvalid':
+      return t('A workspace admin needs to check the model policy before this thread can run.')
+    default:
+      return thread.failureDetails?.providerMessage?.trim() || thread.error?.trim()
   }
-  return [key, history, view, projection, invalidateFactory] as const
 }
 
-function useThreadScroll(rows: ReturnType<typeof threadMessages>) {
-  const pin = useRef(true)
-  const [pinned, setPinned] = useState(true)
-  const jumping = useRef(false)
-  const lastScrollTop = useRef(0)
-  const log = useRef<HTMLDivElement>(null)
-  const anchor = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    if (!log.current) return
-    if (anchor.current !== null) {
-      log.current.scrollTop = log.current.scrollHeight - anchor.current
-      anchor.current = null
-    } else if (pin.current) log.current.scrollTop = log.current.scrollHeight
-  }, [rows])
-  const onScroll = (el: HTMLDivElement) => {
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-    if (el.scrollTop < lastScrollTop.current) jumping.current = false
-    lastScrollTop.current = el.scrollTop
-    if (atBottom) jumping.current = false
-    if (!jumping.current) {
-      pin.current = atBottom
-      setPinned(atBottom)
-    }
-  }
-  const jumpToBottom = () => {
-    jumping.current = true
-    pin.current = true
-    const el = log.current
-    if (el) {
-      if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-      else el.scrollTop = el.scrollHeight
-    }
-  }
-  return [log, anchor, pin, pinned, setPinned, onScroll, jumpToBottom] as const
+function ThreadStreamStatus({
+  t,
+  thread,
+  isEmpty,
+  working,
+  error,
+}: {
+  t: Translate
+  thread: Detail['thread']
+  isEmpty: boolean
+  working: boolean
+  error: unknown
+}) {
+  const blocked = thread.issueId === null && thread.factoryFlow?.workStatus === 'blocked'
+  const interrupted = thread.status === 'stopped' || thread.status === 'cancelled'
+  const billing = billingRefusalKey(thread.error)
+  const setup = workerSetupFailure(thread.error, thread.ownedByCurrentUser ? thread.detail.botId : null)
+  const failureSummary = setup ?? (billing ? t(billing) : threadFailure(t, thread))
+  return (
+    <>
+      {isEmpty && !blocked && !working && !interrupted && thread.status !== 'failed' && (
+        <p className="text-muted-foreground">{t('No messages yet')}</p>
+      )}
+      {working && (
+        <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+          {thread.stopping || thread.status === 'queued' ? (
+            <Clock aria-hidden="true" />
+          ) : (
+            <WorkerMark working />
+          )}
+          {thread.stopping ? t('Stopping…') : thread.status === 'queued' ? t('Queued') : t('Working…')}
+        </div>
+      )}
+      {interrupted && (
+        <p role="status" data-slot="thread-interrupted" className="text-xs text-muted-foreground">
+          {billing
+            ? failureSummary
+            : thread.stopRequestedAt || thread.status === 'stopped'
+              ? t('Stopped')
+              : t('Interrupted')}
+        </p>
+      )}
+      {blocked && !interrupted && thread.status !== 'failed' && (
+        <p role="status" data-slot="thread-blocked" className="text-xs text-status-attention wrap-anywhere">
+          {failureSummary ||
+            (thread.status === 'queued'
+              ? t('This task is blocked in the queue.')
+              : t('This turn is blocked. No completed result was recorded.'))}
+        </p>
+      )}
+      {thread.status === 'failed' && (
+        <div role="alert" data-slot="thread-failed" className="flex flex-col gap-1 text-xs">
+          <p className="text-destructive">{t('Execution failed', { ns: 'factory' })}</p>
+          {failureSummary && <p className="text-muted-foreground wrap-anywhere">{failureSummary}</p>}
+          {thread.ownedByCurrentUser && thread.error === 'modelRouteDenied' && <ModelSettingsLink />}
+        </div>
+      )}
+      <Notice error={error} />
+    </>
+  )
 }
 
-type ThreadScrollTuple = ReturnType<typeof useThreadScroll>
-
-function useThreadRead(scope: string, receipts: Detail['readReceipts'], scroll: ThreadScrollTuple) {
-  const [log, , , pinned] = scroll
-  const client = useQueryClient()
-  const unread = useMemo(() => receipts?.filter((r) => r.unread) ?? [], [receipts])
-  const { mutate, data: acknowledged } = useMutation({
-    networkMode: 'always',
-    mutationFn: async (signal: AbortSignal) => {
-      await Promise.all(unread.map((receipt) => api.readThread(receipt, signal)))
-      return unread
-    },
-    onSuccess: (_, signal) => {
-      if (!signal.aborted) return client.invalidateQueries({ queryKey: [scope, 'directory'] })
-    },
-  })
-  const pending = pinned && unread !== acknowledged ? unread : undefined
-  useEffect(() => {
-    if (!pending?.length) return
-    const controller = new AbortController()
-    const { signal } = controller
-    const acknowledge = () => {
-      if (document.hidden || !document.hasFocus() || !log.current?.clientHeight) return
-      window.removeEventListener('focus', acknowledge)
-      document.removeEventListener('visibilitychange', acknowledge)
-      mutate(signal)
-    }
-    window.addEventListener('focus', acknowledge, { signal })
-    document.addEventListener('visibilitychange', acknowledge, { signal })
-    acknowledge()
-    return () => controller.abort()
-  }, [scope, pending, log, mutate])
+function ThreadMessage({
+  item,
+  scope,
+  thread,
+  diffView,
+}: {
+  item: WorkThreadState['rows'][number]
+  scope: string
+  thread: Detail['thread']
+  diffView: DiffView
+}) {
+  const brand = harnessBrand(thread.detail.harness)
+  const name = thread.detail.profile?.name ?? thread.detail.agentName
+  return (
+    <MessageRenderer
+      name={item.foreman ? 'Mikka' : (name ?? (brand === 'neutral' ? 'Mikka' : agentLabel(brand)))}
+      item={item}
+      attachment={
+        <>
+          {item.delivery && (
+            <TurnChanges
+              scope={scope}
+              threadId={thread.threadId}
+              owned={thread.ownedByCurrentUser}
+              delivery={item.delivery}
+              layout={diffView}
+            />
+          )}
+          {item.documents?.length && thread.ownedByCurrentUser && (
+            <WorkerArtifactChips
+              scope={scope}
+              slot="turn-documents"
+              items={item.documents.map((doc) => ({ ...doc, kind: 'document', artifactId: doc.id }))}
+            />
+          )}
+        </>
+      }
+    />
+  )
 }
-
-function useWorkThreadMutations(
-  threadId: string,
-  scope: string,
-  account: Account,
-  key: string[],
-  scroll: ThreadScrollTuple,
-  update: Props['update'],
-  invalidateFactory: () => Promise<void>,
-) {
-  const [log, anchor, pin, , setPinned] = scroll
-  const client = useQueryClient()
-  const intents = useIntentKey()
-  const older = useMutation({
-    mutationFn: (before: Position) => api.olderThread(threadId, before),
-    onSuccess: (page, before) => {
-      const current = client.getQueryState<Detail>(key)
-      if (current?.status !== 'success' || current.fetchStatus !== 'idle') return
-      const next = prepend(current.data!, page, before)
-      if (next === current.data) return
-      if (log.current) anchor.current = log.current.scrollHeight - log.current.scrollTop
-      client.setQueryData(key, next)
-    },
-  })
-  const mutationKey = [scope, 'reply', threadId]
-  const sending = useIsMutating({ mutationKey }) > 0
-  const reply = useMutation({
-    networkMode: 'always',
-    mutationKey,
-    mutationFn: ({ requestId, text }: { requestId: string; text: string }) =>
-      api.replyToThread(threadId, account, text, requestId),
-    onSuccess: async (_, { requestId }) => {
-      update({ text: '', submissionId: undefined }, requestId)
-      pin.current = true
-      setPinned(true)
-      await invalidateFactory()
-    },
-  })
-  const stop = useMutation({
-    networkMode: 'always',
-    mutationFn: (current: Detail) =>
-      api.stopThread(threadId, current, intents.keyFor('stop:' + current.thread.latestRunId)),
-    onSuccess: (_, current) => intents.clear('stop:' + current.thread.latestRunId),
-    onSettled: async () => {
-      await invalidateFactory()
-    },
-  })
-  const submitReply = (draft: Draft) => {
-    if (client.isMutating({ mutationKey })) return
-    stop.reset()
-    const requestId = draft.submissionId ?? crypto.randomUUID()
-    update({ submissionId: requestId })
-    reply.mutate({ requestId, text: draft.text.trim() })
-  }
-  return [older, sending, reply, stop, submitReply] as const
-}
-
-type ThreadMutationsTuple = ReturnType<typeof useWorkThreadMutations>
 
 function renderThreadMessageList(
-  scroll: ThreadScrollTuple,
-  mutations: ThreadMutationsTuple,
+  t: Translate,
+  scope: string,
+  state: WorkThreadState,
   view: Detail,
-  rows: ReturnType<typeof threadMessages>,
-  standaloneDiffs: ParsedDiffFile[],
+  pane: ReturnType<typeof useConversationPane>,
   resolvedDiffView: DiffView,
   working: boolean,
 ) {
-  const [log, , , pinned, , onScroll, jumpToBottom] = scroll
-  const [older, , reply, stop] = mutations
-  const {
-    thread,
-    historyPage: { before },
-  } = view
-  const agentName = thread.detail.agentName ?? 'Mikka'
+  const [older, , reply, stop] = state.mutations
+  const { rows, projection, handoff, workerRuns, activityError, refetchActivity, invalidateFactory } = state
+  const busy = projection.refreshingFlow || state.history.isRefetching
+  const { thread } = view
+  const before = view.foreman?.before ?? view.historyPage.before
+  const hasActivity = workerRuns.length || activityError || projection.flowError || handoff || state.native
+  const isEmpty = !rows.length && !hasActivity && projection.flow.outcome !== 'delivery'
   return (
-    <div className="relative flex flex-1 flex-col min-h-0">
-      <div
-        ref={log}
-        tabIndex={0}
-        role="region"
-        aria-label="线程消息"
-        className="capy-scroll flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        onScroll={(e) => onScroll(e.currentTarget)}
-      >
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6">
-          {before && (
-            <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
-              加载更早的消息
-            </Button>
-          )}
-          <Notice error={older.error} />
-          {rows.map((item, i) => {
-            const rowKey = item.from + ':' + i
-            if (item.from === 'coordinator') {
-              const { prose, diffs } = splitTextAndDiffs(item.text)
-              if (diffs.length > 0) {
-                return (
-                  <div key={rowKey} className="flex flex-col gap-3">
-                    <MessageRenderer name={agentName} item={{ ...item, text: prose }} />
-                    <DiffViewSection files={diffs} diffView={resolvedDiffView} />
-                  </div>
-                )
-              }
-            }
-            return <MessageRenderer key={rowKey} name={agentName} item={item} />
-          })}
-          {standaloneDiffs.length > 0 && (
-            <DiffViewSection files={standaloneDiffs} diffView={resolvedDiffView} />
-          )}
-          {!rows.length && !standaloneDiffs.length && !working && thread.status !== 'failed' && (
-            <p className="text-muted-foreground">暂无消息</p>
-          )}
-          {working && (
-            <p role="status" className="text-muted-foreground">
-              {thread.stopping ? '正在停止…' : '处理中…'}
-            </p>
-          )}
-          {thread.status === 'failed' && (
-            <p role="alert" className="text-destructive">
-              执行失败
-            </p>
-          )}
-          <Notice error={reply.error ?? stop.error} />
-        </div>
-      </div>
-      {!pinned && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center">
-          <div className="pointer-events-auto rounded-lg bg-background shadow-sm">
-            <Button variant="outline" aria-label="回到底部" onClick={jumpToBottom}>
-              <ArrowDown aria-hidden="true" />
-              回到底部
-            </Button>
-          </div>
-        </div>
+    <Conversation label={t('Thread messages')} viewport={state.log}>
+      {before && (
+        <ConversationItem messageId="older">
+          <Button disabled={older.isPending} onClick={() => older.mutate(before)}>
+            {t('Load earlier messages')}
+          </Button>
+        </ConversationItem>
       )}
-    </div>
+      {!!older.error && (
+        <ConversationItem messageId="error">
+          <Notice error={older.error} />
+        </ConversationItem>
+      )}
+      {rows.map((item, i) => {
+        const id = item.id ?? item.delivery?.turnRunId ?? item.from + ':' + i
+        if (item.childThreadId)
+          return (
+            <ConversationItem key={id} messageId={id}>
+              <Link to="/" search={{ view: 'thread:' + item.childThreadId }}>
+                <span className="font-medium underline underline-offset-4">{t('Open new task')}</span>
+              </Link>
+            </ConversationItem>
+          )
+        return (
+          <ConversationItem key={id} messageId={id} scrollAnchor={item.from === 'person'}>
+            <ThreadMessage item={item} scope={scope} thread={thread} diffView={resolvedDiffView} />
+          </ConversationItem>
+        )
+      })}
+      <ConversationItem messageId="activity">
+        <div className="flex min-w-0 flex-col gap-3 empty:hidden">
+          {activityError && <Notice error={activityError} retry={refetchActivity} />}
+          <WorkerRunTimeline
+            scope={scope}
+            flow={projection.flow}
+            runs={workerRuns}
+            messages={rows}
+            selectedStepId={pane.selectedWorkerStepId}
+            onSelectStep={pane.selectWorkerStep}
+          />
+          {projection.flowError && <Notice error={projection.flowError} retry={projection.refetchFlow} />}
+          {!projection.flowError && <MergeIssueNotice flow={projection.flow} />}
+          {!projection.flowError && handoff && (
+            <Suspense fallback={null}>
+              <FactoryHandoff scope={scope} handoff={handoff} busy={busy} onMutated={invalidateFactory} />
+            </Suspense>
+          )}
+          {state.native && (
+            <Suspense fallback={null}>
+              <NativeQuestions
+                target={state.native}
+                refresh={invalidateFactory}
+                stopping={thread.stopping || stop.isPending}
+              />
+            </Suspense>
+          )}
+          {state.quota ? (
+            <Suspense fallback={t('Loading thread…')}>
+              <QuotaRecovery key={state.quota.paused.runId} recovery={state.quota} />
+            </Suspense>
+          ) : (
+            <ThreadStreamStatus
+              t={t}
+              thread={thread}
+              isEmpty={isEmpty}
+              working={working}
+              error={lostConnection(reply.error) ? stop.error : (reply.error ?? stop.error)}
+            />
+          )}
+        </div>
+      </ConversationItem>
+    </Conversation>
   )
 }
 
-function WorkThread({ threadId, scope, account, draft, update }: Omit<Props, 'bots'> & { threadId: string }) {
+function WorkComposer({
+  scope,
+  account,
+  draft,
+  update,
+  state,
+  view,
+  working,
+}: Omit<Props, 'bots'> & { state: WorkThreadState; view: Detail; working: boolean }) {
+  const { t } = useTranslation('threads')
   const online = useComposerOnline()
-  const resolvedDiffView = useDiffView()
-  const [key, history, view, projection, invalidateFactory] = useWorkThreadData(threadId, scope)
-  const rows = useMemo(() => (view ? threadMessages(view) : []), [view])
-  const standaloneDiffs = useMemo(() => (view ? extractStandaloneDiffChunks(view) : []), [view])
-  const scroll = useThreadScroll(rows)
-  useThreadRead(
-    scope,
-    history.isFetchedAfterMount && history.isSuccess ? view?.readReceipts : undefined,
-    scroll,
+  const pane = useConversationPane()
+  const { thread } = view
+  const { action, queue, stopTarget } = state
+  const activeStatus = resolveActiveThreadStatus(state.projection.flow.stage, state.workerRuns)
+  const [, sending, reply, stop, submitReply] = state.mutations
+  const target = view.foreman?.target === 'foreman' ? (view.thread.detail.botId ?? undefined) : undefined
+  const choice = draft.foremanModel ?? (view.foreman?.turnId ? (view.foreman.choice ?? null) : undefined)
+  const menu = useForemanMenu(scope, account.workspace.id, target, {
+    choice,
+    threadId: view.thread.threadId,
+    error: reply.error,
+  })
+  const firstChoice = target && view.foreman?.turnId === null ? menu.picked : undefined
+  useDraftDefaults({ draft, update }, firstChoice)
+  const { edit: change, review } = replyDraft(draft, threadReplyTarget(view), reply.error, (patch) => {
+    reply.reset()
+    stop.reset()
+    queue.change.reset()
+    update({ foremanModel: draft.foremanModel ?? firstChoice, ...patch })
+  })
+  const worker = useWorkerPicker(scope, view, working, draft, change, sending, reply.error)
+  return (
+    <Composer
+      online={online}
+      draft={draft}
+      update={change}
+      review={review}
+      welcome={false}
+      working={working}
+      activeReply={working ? action : undefined}
+      sendDisabled={!worker.ready || (!!target && !menu.ready)}
+      dock={
+        <>
+          {menu.notice}
+          {worker.notice}
+          <Notice error={queue.change.error} />
+          {queue.change.data?.status === 'tooLate' && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {t('Too late to change this message.')}
+            </p>
+          )}
+          <AgentSteeringBar
+            items={queue.items}
+            onSteerNow={queue.onSteerNow}
+            onCancel={queue.onCancel}
+            disabled={!online || sending || stop.isPending}
+          />
+          {working && thread.status !== 'waiting_input' && (
+            <ThreadStatusStrip
+              stage={activeStatus.stage}
+              stopping={thread.stopping}
+              queued={thread.status === 'queued'}
+              activeStep={activeStatus.activeStep}
+              onSelectStep={pane.selectWorkerStep}
+            />
+          )}
+        </>
+      }
+      disabled={sending || stop.isPending || thread.stopping}
+      stop={stopTarget ? () => stop.mutate(stopTarget) : undefined}
+      model={
+        <>
+          {view.foreman?.target === 'foreman' && thread.detail.botId && (
+            <ForemanModelPicker
+              scope={scope}
+              menu={menu}
+              botId={thread.detail.botId}
+              disabled={sending || stop.isPending}
+              choice={choice}
+              change={(foremanModel) => change({ foremanModel })}
+            />
+          )}
+          {worker.picker}
+        </>
+      }
+      retrySend={
+        lostConnection(reply.error) && !sending && !review && action && reply.variables
+          ? () => reply.mutate(reply.variables!)
+          : undefined
+      }
+      submit={() =>
+        submitReply({
+          ...draft,
+          foremanModel: worker.choice ? menu.picked : (draft.foremanModel ?? firstChoice),
+          modelChoice: worker.choice,
+        })
+      }
+    />
   )
-  const mutations = useWorkThreadMutations(threadId, scope, account, key, scroll, update, invalidateFactory)
-  const [, sending, reply, stop, submitReply] = mutations
-  if (history.error) return <Notice error={history.error} retry={history.refetch} />
-  if (!view)
+}
+
+function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
+  const { scope, account, bots, draft, update } = screen
+  const { t } = useTranslation('threads')
+  const resolvedDiffView = useDiffView()
+  const pane = useConversationPane()
+  const state = useWorkThread(threadId, scope, account, update)
+  const { history, view, projection } = state
+  if (history.error || !view)
     return (
-      <p role="status" className="m-auto">
-        正在加载线程…
-      </p>
+      <div className="flex flex-1 flex-col min-h-0">
+        <div className="flex h-11 shrink-0 items-center justify-end border-b border-border px-4">
+          <InspectorToggleButton />
+        </div>
+        {history.error ? (
+          <Notice error={history.error} retry={history.refetch} />
+        ) : (
+          <p role="status" className="m-auto">
+            {t('Loading thread…')}
+          </p>
+        )}
+      </div>
     )
   const { thread } = view
-  const working = ACTIVE_THREAD_STATUSES.has(thread.status)
+  const working = ACTIVE_THREAD_STATUSES.has(thread.status) || !!state.native
+  const showComposer = thread.ownedByCurrentUser && (state.action || working)
   return (
     <div data-slot="thread-screen" className="flex flex-1 flex-col min-h-0">
-      <FactoryFlowBar
+      <ThreadHeader
+        contextName={threadContextName(bots, thread.detail.botId, account.workspace.name)}
+        threadName={thread.detail.name}
+        executor={harnessBrand(thread.detail.harness)}
         flow={projection.flow}
-        serverFlow={projection.serverFlow}
-        scope={scope}
-        onMutated={invalidateFactory}
+        reviewing={state.handoff?.kind === 'pr_review'}
+        trailing={
+          <>
+            <ScrollToLatest />
+            <InspectorToggleButton />
+          </>
+        }
       />
-      {renderThreadMessageList(scroll, mutations, view, rows, standaloneDiffs, resolvedDiffView, working)}
-      {thread.ownedByCurrentUser && (thread.replyAvailable || working) ? (
-        <Composer
-          online={online}
+      {renderThreadMessageList(t, scope, state, view, pane, resolvedDiffView, working && !showComposer)}
+      {showComposer ? (
+        <WorkComposer
+          scope={scope}
+          account={account}
           draft={draft}
-          update={(patch) => {
-            reply.reset()
-            stop.reset()
-            update({ ...patch, submissionId: undefined })
-          }}
-          welcome={false}
+          update={update}
+          state={state}
+          view={view}
           working={working}
-          disabled={sending || stop.isPending || thread.stopping}
-          stop={() => {
-            reply.reset()
-            stop.mutate(view)
-          }}
-          submit={() => submitReply(draft)}
         />
       ) : (
-        <p className="border-t p-4 text-center text-xs text-muted-foreground">此线程当前只读</p>
+        !state.quota && (
+          <p className="border-t p-4 text-center text-xs text-muted-foreground">
+            {t('This thread is read-only')}
+          </p>
+        )
       )}
     </div>
   )

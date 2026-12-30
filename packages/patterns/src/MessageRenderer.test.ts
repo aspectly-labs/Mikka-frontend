@@ -1,13 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { i18n } from '@mikka/i18n'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { threadMessages, type Detail } from '@mikka/client'
-import {
-  codeBlockCopyLabel,
-  detectCodeLanguage,
-  extractCodeBlockText,
-  summarizeToolTrace,
-} from './MessageRenderer'
+import { summarizeToolTrace } from './MessageRenderer'
+import { markdownLinks } from './ai-elements/links'
+import { isSafeArtifactMarkdownHref as isSafeMarkdownHref } from './artifactHelpers'
+import { normalizeToolCalls } from './ToolCallCard'
 import { formatStatusAnnouncement } from './useCopyFeedback'
 import { COMPOSER_MAX_LENGTH, COMPOSER_WARN_LENGTH, getComposerCharCount } from './Composer'
+
+beforeEach(async () => {
+  await i18n.changeLanguage('zh-CN')
+})
 
 function makeWorkThreadDetail(chunks: Detail['chunks']): Detail {
   const id = crypto.randomUUID()
@@ -33,90 +36,6 @@ function makeWorkThreadDetail(chunks: Detail['chunks']): Detail {
   }
 }
 
-describe('extractCodeBlockText', () => {
-  it('strips a single trailing newline while preserving leading indentation and inner blank lines', () => {
-    expect(extractCodeBlockText('const x = 1\n')).toBe('const x = 1')
-    expect(extractCodeBlockText('const x = 1\r\n')).toBe('const x = 1')
-    expect(extractCodeBlockText('  if True:\n    return 1\n\n  return 0\n')).toBe(
-      '  if True:\n    return 1\n\n  return 0',
-    )
-  })
-
-  it('extracts text recursively from nested React-like code nodes without stripping internal newlines', () => {
-    const codeElement = {
-      type: 'code',
-      props: {
-        className: 'language-ts',
-        children: [
-          { type: 'span', props: { children: 'const a = ' } },
-          1,
-          '\n',
-          { type: 'span', props: { children: 'const b = 2\n' } },
-        ],
-      },
-    }
-    expect(extractCodeBlockText(codeElement as never)).toBe('const a = 1\nconst b = 2')
-  })
-
-  it('handles empty, nullish, and boolean nodes cleanly', () => {
-    expect(extractCodeBlockText(null)).toBe('')
-    expect(extractCodeBlockText(undefined)).toBe('')
-    expect(extractCodeBlockText(false)).toBe('')
-    expect(extractCodeBlockText([null, undefined, true, ''])).toBe('')
-  })
-})
-
-describe('detectCodeLanguage', () => {
-  it('parses language labels from code element className and normalizes casing', () => {
-    expect(
-      detectCodeLanguage({ props: { className: 'language-TypeScript', children: 'const x = 1\n' } }),
-    ).toBe('typescript')
-    expect(detectCodeLanguage({ props: { className: 'hljs language-tsx line-numbers' } })).toBe('tsx')
-    expect(detectCodeLanguage({ props: { className: 'language-c++' } })).toBe('c++')
-    expect(detectCodeLanguage({ props: { className: 'language-c#' } })).toBe('c#')
-    expect(detectCodeLanguage({ props: { className: 'language-objective-c' } })).toBe('objective-c')
-  })
-
-  it('supports arrays, nested elements, HAST properties, and direct class strings', () => {
-    expect(
-      detectCodeLanguage([null, { props: { className: 'language-bash', children: 'pnpm test\n' } }]),
-    ).toBe('bash')
-    expect(
-      detectCodeLanguage({
-        props: {
-          children: { props: { className: 'language-rust', children: 'fn main() {}\n' } },
-        },
-      }),
-    ).toBe('rust')
-    expect(
-      detectCodeLanguage({
-        props: { node: { properties: { className: ['hljs', 'language-json'] } } },
-      }),
-    ).toBe('json')
-    expect(detectCodeLanguage('language-python')).toBe('python')
-  })
-
-  it('returns null when no language class is present', () => {
-    expect(detectCodeLanguage(null)).toBeNull()
-    expect(detectCodeLanguage(undefined)).toBeNull()
-    expect(detectCodeLanguage('const language = 1')).toBeNull()
-    expect(detectCodeLanguage({ props: { className: 'hljs code-line', children: 'plain text' } })).toBeNull()
-  })
-})
-
-describe('codeBlockCopyLabel', () => {
-  it('includes the detected language in the copy button accessible name', () => {
-    expect(codeBlockCopyLabel('ts')).toBe('复制 ts 代码')
-    expect(codeBlockCopyLabel('typescript')).toBe('复制 typescript 代码')
-    expect(codeBlockCopyLabel('c++')).toBe('复制 c++ 代码')
-  })
-
-  it('falls back to generic 复制代码 when no language is detected', () => {
-    expect(codeBlockCopyLabel(null)).toBe('复制代码')
-    expect(codeBlockCopyLabel('')).toBe('复制代码')
-  })
-})
-
 describe('summarizeToolTrace', () => {
   it('returns null when tools are empty or whitespace-only', () => {
     expect(summarizeToolTrace([])).toBeNull()
@@ -128,18 +47,46 @@ describe('summarizeToolTrace', () => {
       count: 1,
       label: 'read_file',
       steps: ['read_file'],
+      groups: [{ name: 'read_file', count: 1, label: 'read_file' }],
+    })
+  })
+
+  it('collapses consecutive identical single-tool calls into tool ×N label and single group', () => {
+    expect(summarizeToolTrace(['read_file', ' read_file ', 'read_file'])).toEqual({
+      count: 3,
+      label: 'read_file ×3',
+      steps: ['read_file', 'read_file', 'read_file'],
+      groups: [{ name: 'read_file', count: 3, label: 'read_file ×3' }],
+    })
+  })
+
+  it('groups consecutive identical tools within multi-tool sequences while preserving non-adjacent occurrences', () => {
+    expect(summarizeToolTrace(['read_file', 'read_file', 'search_code', 'read_file'])).toEqual({
+      count: 4,
+      label: '工具调用 · 4',
+      steps: ['read_file', 'read_file', 'search_code', 'read_file'],
+      groups: [
+        { name: 'read_file', count: 2, label: 'read_file ×2' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'read_file', count: 1, label: 'read_file' },
+      ],
     })
   })
 
   it('summarizes multiple tool steps as 执行了 N 个步骤 while preserving order and duplicates', () => {
     expect(summarizeToolTrace(['read_file', 'search_code', 'read_file'])).toEqual({
       count: 3,
-      label: '执行了 3 个步骤',
+      label: '工具调用 · 3',
       steps: ['read_file', 'search_code', 'read_file'],
+      groups: [
+        { name: 'read_file', count: 1, label: 'read_file' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'read_file', count: 1, label: 'read_file' },
+      ],
     })
   })
 
-  it('coalesces consecutive WorkThread tool-input-start chunks into a single 执行了 3 个步骤 Disclosure summary', () => {
+  it('coalesces consecutive WorkThread tool-input-start chunks into a single 工具调用 · 3 Disclosure summary', () => {
     const detail = makeWorkThreadDetail([
       { at: '2026-12-25T00:00:01Z', chunk: { type: 'tool-input-start', toolName: 'read_file' } },
       { at: '2026-12-25T00:00:02Z', chunk: { type: 'tool-input-start', toolName: 'search_code' } },
@@ -152,12 +99,17 @@ describe('summarizeToolTrace', () => {
     expect(coordinatorRows[0].text).toBe('已完成检查并修复。')
     expect(summarizeToolTrace(coordinatorRows[0].tools)).toEqual({
       count: 3,
-      label: '执行了 3 个步骤',
+      label: '工具调用 · 3',
       steps: ['read_file', 'search_code', 'run_tests'],
+      groups: [
+        { name: 'read_file', count: 1, label: 'read_file' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'run_tests', count: 1, label: 'run_tests' },
+      ],
     })
   })
 
-  it('keeps separate Disclosure traces when prose text splits tool runs in a WorkThread', () => {
+  it('keeps interleaved prose in separate text parts under one thread reply', () => {
     const detail = makeWorkThreadDetail([
       { at: '2026-12-25T00:00:01Z', chunk: { type: 'tool-input-start', toolName: 'read_file' } },
       { at: '2026-12-25T00:00:02Z', chunk: { type: 'text', text: '先读取文件，再运行验证。' } },
@@ -166,17 +118,31 @@ describe('summarizeToolTrace', () => {
       { at: '2026-12-25T00:00:05Z', chunk: { type: 'text', text: '全部通过。' } },
     ])
     const coordinatorRows = threadMessages(detail).filter((row) => row.from === 'coordinator')
-    expect(coordinatorRows).toHaveLength(2)
-    expect(summarizeToolTrace(coordinatorRows[0].tools)).toEqual({
-      count: 1,
-      label: 'read_file',
-      steps: ['read_file'],
+    expect(coordinatorRows).toHaveLength(1)
+    expect(
+      coordinatorRows[0].parts?.map((p) => (p.type === 'text' ? p.text : p.data.map((call) => call.name))),
+    ).toEqual([['read_file'], '先读取文件，再运行验证。', ['edit_file', 'run_tests'], '全部通过。'])
+    expect(coordinatorRows[0].text).toEqual('先读取文件，再运行验证。\n\n全部通过。')
+    expect(summarizeToolTrace(coordinatorRows[0].tools)).toMatchObject({
+      count: 3,
+      label: '工具调用 · 3',
+      steps: ['read_file', 'edit_file', 'run_tests'],
     })
-    expect(summarizeToolTrace(coordinatorRows[1].tools)).toEqual({
-      count: 2,
-      label: '执行了 2 个步骤',
-      steps: ['edit_file', 'run_tests'],
+  })
+
+  it('localizes tool summaries in English', async () => {
+    await i18n.changeLanguage('en')
+    expect(summarizeToolTrace(['read_file', 'search_code', 'run_tests'])).toEqual({
+      count: 3,
+      label: 'Tool calls · 3',
+      steps: ['read_file', 'search_code', 'run_tests'],
+      groups: [
+        { name: 'read_file', count: 1, label: 'read_file' },
+        { name: 'search_code', count: 1, label: 'search_code' },
+        { name: 'run_tests', count: 1, label: 'run_tests' },
+      ],
     })
+    expect(summarizeToolTrace(['read_file', 'read_file', 'read_file'])?.label).toBe('read_file ×3')
   })
 })
 
@@ -222,5 +188,78 @@ describe('getComposerCharCount', () => {
       label: '10001 / 10000',
       overLimit: true,
     })
+  })
+})
+
+describe('Live steer Composer i18n contract', () => {
+  it('exposes EN and zh-CN steer, split-pane, and dispatched thread copy without CJK leaks, Work item, or Run/Conversation terms', async () => {
+    const keys = [
+      'Follow up or steer…',
+      'Steer',
+      'Worker task completed',
+      'Step details',
+      'Dispatched thread',
+      'Open thread',
+      'View details',
+      'You’re all caught up',
+    ] as const
+    await i18n.changeLanguage('en')
+    for (const key of keys) {
+      const en = i18n.t(key, { ns: 'factory' })
+      expect(en).toBe(key)
+      expect(en).not.toMatch(/[\u4e00-\u9fff]/)
+      expect(en).not.toMatch(/\bRuns?\b|Work item|Conversation/i)
+    }
+    expect(i18n.t('Work thread', { ns: 'shell' })).toBe('Work thread')
+    await i18n.changeLanguage('zh-CN')
+    for (const key of keys) {
+      const zh = i18n.t(key, { ns: 'factory' })
+      expect(zh).not.toBe(key)
+      expect(zh).not.toContain('会话')
+      expect(zh).not.toContain('工作项')
+    }
+    expect(i18n.t('Dispatched thread', { ns: 'factory' })).toBe('已派发线程')
+    expect(i18n.t('Open thread', { ns: 'factory' })).toBe('打开线程')
+    expect(i18n.t('Work thread', { ns: 'shell' })).toBe('工作线程')
+    const factoryBundle = i18n.getResourceBundle('zh-CN', 'factory') as Record<string, string>
+    for (const removedKey of ['Dispatched work', 'Work item', 'Open work item']) {
+      expect(Object.hasOwn(factoryBundle, removedKey)).toBe(false)
+    }
+  })
+})
+describe('MessageRenderer markdown security and CodeBlock boundaries', () => {
+  it('allows only http/https links and neutralizes unsafe protocols and images', () => {
+    expect(isSafeMarkdownHref('https://example.com/docs')).toBe(true)
+    expect(isSafeMarkdownHref('http://localhost:3000')).toBe(true)
+    const unsafeHref = ['java', 'script:alert(1)'].join('')
+    expect(isSafeMarkdownHref(unsafeHref)).toBe(false)
+    expect(isSafeMarkdownHref('data:text/html,<script>alert(1)</script>')).toBe(false)
+    expect(isSafeMarkdownHref('vbscript:msgbox(1)')).toBe(false)
+    expect(isSafeMarkdownHref('/relative/path')).toBe(false)
+    expect(isSafeMarkdownHref(undefined)).toBe(false)
+
+    const components = markdownLinks
+    const imgRender = components.img as (props: Record<string, unknown>) => unknown
+    expect(imgRender({ src: 'https://example.com/pixel.png', alt: 'tracker' })).toBeNull()
+
+    const linkRender = components.a as (props: { href?: string; children?: unknown }) => {
+      type: unknown
+      props: Record<string, unknown>
+    }
+    const safeLink = linkRender({ href: 'https://example.com', children: 'Docs' })
+    expect(safeLink.type).toBe('a')
+    expect(safeLink.props.target).toBe('_blank')
+    expect(safeLink.props.rel).toBe('noopener noreferrer')
+
+    const unsafeLink = linkRender({ href: unsafeHref, children: 'Click' })
+    expect(unsafeLink.type).toBe('span')
+    expect(unsafeLink.props.href).toBeUndefined()
+  })
+
+  it('normalizes tool trace names', () => {
+    const normalized = normalizeToolCalls([' read_file ', '', 'run_tests'])
+    expect(normalized).toHaveLength(2)
+    expect(normalized[0]).toMatchObject({ name: 'read_file', status: 'recorded' })
+    expect(normalized[1]).toMatchObject({ name: 'run_tests', status: 'recorded' })
   })
 })

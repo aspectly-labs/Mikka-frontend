@@ -1,9 +1,11 @@
+import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, type IssuePriority, type IssueStatus } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
 import { Check, ChevronDown, ExternalLink, Pencil } from 'lucide-react'
 import { Notice, useIntentKey, type OpenView } from './controls'
+import { taskQuery } from './conversationQueries'
 import { SemanticPill, TaskFactoryStageBadge, TaskPriorityBadge } from './PlanningBadges'
 import {
   TASK_PRIORITY_ITEMS,
@@ -19,6 +21,7 @@ import {
 
 type TaskDetailData = Awaited<ReturnType<typeof api.taskDetail>>
 type TaskIssue = TaskDetailData['issue']
+type TaskStatusKey = 'Changes saved' | 'Priority updated' | 'Task status updated'
 
 function refreshTasks(client: QueryClient, scope: string) {
   return Promise.all([
@@ -49,7 +52,7 @@ function useTaskMutations(ctx: {
   id: string
   stateId: string | null
   priority: IssuePriority
-  onStatus: (m: string) => void
+  onStatus: (m: TaskStatusKey) => void
   onSaved: () => void
 }) {
   const client = useQueryClient()
@@ -83,7 +86,7 @@ function useTaskMutations(ctx: {
         metadata: res.issue.metadata ?? prev.metadata,
       }))
       ctx.onSaved()
-      ctx.onStatus('已保存更改')
+      ctx.onStatus('Changes saved')
       void refreshTasks(client, ctx.scope)
     },
   })
@@ -98,11 +101,11 @@ function useTaskMutations(ctx: {
     onSuccess: (res, v) => {
       intents.clear(`priority:${ctx.id}:${v.revision}:${v.nextPriority}`)
       patch((prev) => ({ ...prev, priority: res.issue.priority, revision: res.issue.revision }))
-      ctx.onStatus('已更新优先级')
+      ctx.onStatus('Priority updated')
       void refreshTasks(client, ctx.scope)
     },
   })
-  const move = useTaskMove(ctx.scope, () => ctx.onStatus('已更新任务状态'))
+  const move = useTaskMove(ctx.scope, () => ctx.onStatus('Task status updated'))
   return { save, changePriority, move }
 }
 
@@ -124,6 +127,7 @@ function TaskTitleEditor(p: {
   onChange: (n: string) => void
   onCancel: () => void
 }) {
+  const { t } = useTranslation('planning')
   const pending = p.mutations.save.isPending || p.mutations.move.isPending
   const canSave = canSaveTaskTitle(p.task.title, p.draftTitle)
   return (
@@ -137,9 +141,9 @@ function TaskTitleEditor(p: {
       }}
     >
       <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-        标题
+        {t('Title', { ns: 'threads' })}
         <Input
-          aria-label="任务标题"
+          aria-label={t('Task title')}
           required
           maxLength={200}
           disabled={pending}
@@ -150,10 +154,10 @@ function TaskTitleEditor(p: {
       <Notice error={p.mutations.save.error} />
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button variant="outline" disabled={pending} onClick={p.onCancel}>
-          取消
+          {t('Cancel', { ns: 'common' })}
         </Button>
         <Button variant="primary" type="submit" disabled={!canSave || pending}>
-          {p.mutations.save.isPending ? '保存中…' : '保存更改'}
+          {p.mutations.save.isPending ? t('Saving…') : t('Save changes')}
         </Button>
       </div>
     </form>
@@ -169,13 +173,14 @@ function TaskPropertiesCard(p: {
   mutations: TaskMutations
   clearStatus: () => void
 }) {
+  const { t } = useTranslation('planning')
   const { task, priority, states, currentState, canSteer, mutations, clearStatus } = p
   return (
     <div data-slot="task-properties" className="flex flex-col gap-2.5 rounded-lg border bg-card p-3 text-sm">
-      <PropRow label="状态">
+      <PropRow label={t('Status')}>
         {currentState && canSteer ? (
           <Picker
-            label="详情任务状态"
+            label={t('Task detail status')}
             disabled={mutations.move.isPending}
             value={currentState.id}
             items={states}
@@ -201,13 +206,13 @@ function TaskPropertiesCard(p: {
           </span>
         )}
       </PropRow>
-      <PropRow label="优先级">
+      <PropRow label={t('Priority')}>
         {canSteer ? (
           <Picker
-            label="任务优先级"
+            label={t('Task priority')}
             disabled={mutations.changePriority.isPending || mutations.move.isPending}
             value={priority}
-            items={TASK_PRIORITY_ITEMS}
+            items={TASK_PRIORITY_ITEMS.map(({ id, label }) => ({ id, label }))}
             change={(next) => {
               if (next !== priority) {
                 clearStatus()
@@ -225,13 +230,13 @@ function TaskPropertiesCard(p: {
           <TaskPriorityBadge priority={priority} />
         )}
       </PropRow>
-      <PropRow label="负责人">
+      <PropRow label={t('Assignee')}>
         <span className="truncate text-xs font-medium text-foreground">
-          {task.metadata.assignee?.name ?? '未指派'}
+          {task.metadata.assignee?.name ?? t('Unassigned')}
         </span>
       </PropRow>
       {task.metadata.delegate && (
-        <PropRow label="执行者">
+        <PropRow label={t('Delegate')}>
           <span className="truncate text-xs font-medium text-foreground">{task.metadata.delegate.name}</span>
         </PropRow>
       )}
@@ -240,27 +245,45 @@ function TaskPropertiesCard(p: {
   )
 }
 
-function TaskLinkedThreads({ scope, id, open }: { scope: string; id: string; open?: OpenView }) {
+function TaskLinkedThreads({
+  scope,
+  id,
+  open,
+  botId,
+}: {
+  scope: string
+  id: string
+  open?: OpenView
+  botId?: string
+}) {
+  const { t } = useTranslation('planning')
   const threads = useQuery({
     queryKey: [scope, 'issueThreads', id],
     queryFn: ({ signal }) => api.issueThreads(id, signal),
     retry: false,
   })
-  const items = threads.data?.threads ?? []
+  const items =
+    threads.data?.threads.filter(
+      (item) => !botId || !item.ownedByCurrentUser || item.detail?.botId === botId,
+    ) ?? []
   return (
     <div data-slot="task-threads" className="flex flex-col gap-2 border-t pt-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-muted-foreground">关联工作线程</h3>
-        {threads.isSuccess && <span className="text-xs text-muted-foreground">{items.length} 条</span>}
+        <h3 className="text-xs font-semibold text-muted-foreground">{t('Linked threads')}</h3>
+        {threads.isSuccess && (
+          <span className="text-xs text-muted-foreground">
+            {t('{{count, number}} items', { count: items.length })}
+          </span>
+        )}
       </div>
       <Notice error={threads.error} retry={threads.refetch} />
       {threads.isPending && (
         <p role="status" className="text-xs text-muted-foreground">
-          正在加载关联线程…
+          {t('Loading linked threads…')}
         </p>
       )}
       {threads.isSuccess && !items.length && (
-        <p className="text-xs text-muted-foreground">暂无关联工作线程</p>
+        <p className="text-xs text-muted-foreground">{t('No linked threads')}</p>
       )}
       {items.map((item) => {
         const s = summarizeIssueThread(item)
@@ -292,7 +315,7 @@ function TaskLinkedThreads({ scope, id, open }: { scope: string; id: string; ope
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-foreground">{s.title}</p>
               {!item.ownedByCurrentUser && (
-                <p className="text-xs text-muted-foreground">协作成员线程 · 仅本人可查看</p>
+                <p className="text-xs text-muted-foreground">{t('Teammate thread · Owner only')}</p>
               )}
             </div>
             {pill}
@@ -308,17 +331,17 @@ export function TaskDetailDrawer(p: {
   workspace: string
   id: string
   states: StateOption[]
+  botId?: string
+  resolved?: boolean
   listTask?: TaskListRow
   open?: OpenView
   close: () => void
 }) {
+  const { t } = useTranslation('planning')
   const { scope, workspace, id, states, listTask, open, close } = p
   const [draftTitle, setDraftTitle] = useState<string | null>(null)
-  const [statusMessage, setStatusMessage] = useState('')
-  const detail = useQuery({
-    queryKey: [scope, 'tasks', id],
-    queryFn: ({ signal }) => api.taskDetail(id, signal),
-  })
+  const [statusKey, setStatusKey] = useState<TaskStatusKey | null>(null)
+  const detail = useQuery({ ...taskQuery(scope, id), enabled: !p.resolved })
   const presentation = useQuery({
     queryKey: [scope, 'taskPresentation', id],
     queryFn: ({ signal }) => api.taskPresentationForIssue(workspace, id, signal),
@@ -335,15 +358,15 @@ export function TaskDetailDrawer(p: {
     id,
     stateId,
     priority,
-    onStatus: setStatusMessage,
+    onStatus: setStatusKey,
     onSaved: () => setDraftTitle(null),
   })
 
   return (
-    <Modal side="right" title="任务详情" close={close}>
+    <Modal side="right" title={t('Task details')} closeLabel={t('Close', { ns: 'shell' })} close={close}>
       <div data-slot="task-detail" className="flex flex-col gap-4 wrap-anywhere">
         <Notice error={detail.error} retry={detail.refetch} />
-        {detail.isPending && <p role="status">加载中…</p>}
+        {detail.isPending && <p role="status">{t('Loading…')}</p>}
         {detail.isSuccess && task && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -364,12 +387,12 @@ export function TaskDetailDrawer(p: {
                   variant="outline"
                   onClick={() => {
                     mutations.save.reset()
-                    setStatusMessage('')
+                    setStatusKey(null)
                     setDraftTitle(task.title)
                   }}
                 >
                   <Pencil aria-hidden="true" />
-                  编辑
+                  {t('Edit')}
                 </Button>
               )}
             </div>
@@ -394,14 +417,14 @@ export function TaskDetailDrawer(p: {
               {task.content ? (
                 <p className="whitespace-pre-wrap text-sm text-muted-foreground">{task.content}</p>
               ) : (
-                <p className="text-xs text-muted-foreground">暂无任务描述</p>
+                <p className="text-xs text-muted-foreground">{t('No description')}</p>
               )}
-              <p className="text-xs text-muted-foreground">正文由协作文档维护</p>
+              <p className="text-xs text-muted-foreground">{t('Managed in collaborative doc')}</p>
             </div>
-            {statusMessage && (
+            {statusKey && (
               <p role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
                 <Check aria-hidden="true" />
-                {statusMessage}
+                {t(statusKey)}
               </p>
             )}
             <TaskPropertiesCard
@@ -411,9 +434,9 @@ export function TaskDetailDrawer(p: {
               currentState={currentState}
               canSteer={canSteer}
               mutations={mutations}
-              clearStatus={() => setStatusMessage('')}
+              clearStatus={() => setStatusKey(null)}
             />
-            <TaskLinkedThreads scope={scope} id={id} open={open} />
+            <TaskLinkedThreads scope={scope} id={id} open={open} botId={p.botId} />
           </>
         )}
       </div>

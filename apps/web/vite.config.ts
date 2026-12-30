@@ -5,6 +5,20 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import privateCatalogFs from '../../scripts/shadcnio/vite-fs.json' with { type: 'json' }
 
+function sharedModule(id: string) {
+  return (
+    /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
+    /packages\/ui\/src\//.test(id) ||
+    /packages\/client\/src\/(?!(?:settings|task-review)\.ts$)/.test(id) ||
+    /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
+      id,
+    ) ||
+    /packages\/patterns\/src\/(?:inboxProjection|workerStepProjection|FactoryProjection|schedule|workspaceRoutes|workerMeta|useCopyFeedback)\.ts$/.test(
+      id,
+    )
+  )
+}
+
 // The isolated account runner opens the public mount without a slash and
 // deliberately refuses redirects when presenting a session.
 function serveMount({ config, middlewares }: ViteDevServer | PreviewServer) {
@@ -38,6 +52,18 @@ export default defineConfig(({ mode }) => {
     define: { __MIKKA_TURNSTILE_SITE_KEY__: JSON.stringify(siteKey) },
     plugins: [
       {
+        name: 'streamdown-cjk-reader',
+        enforce: 'pre',
+        resolveId(id, importer) {
+          // Streamdown renders Markdown to React. Only its CJK plugins can skip Markdown serialization.
+          if (
+            importer?.includes('/node_modules/@streamdown/cjk/') &&
+            (id === 'remark-cjk-friendly' || id === 'remark-cjk-friendly-gfm-strikethrough')
+          )
+            return this.resolve(id + '/parseOnly', importer)
+        },
+      },
+      {
         name: 'eve-shared-zod',
         enforce: 'pre',
         resolveId(id, importer) {
@@ -53,6 +79,8 @@ export default defineConfig(({ mode }) => {
     ],
     publicDir: '../../packages/ui/notices',
     build: {
+      minify: 'terser',
+      terserOptions: { maxWorkers: 2, ecma: 2022, compress: { passes: 2 } },
       license: { fileName: 'licenses.md' },
       rolldownOptions: {
         output: {
@@ -64,11 +92,30 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\//,
                 priority: 20,
               },
-              // Keep shared patterns/client/TanStack runtime together while leaving lazy Settings schemas outside eager boot.
+              // Share projections and controls. Let Eve's classic Zod schemas load with its client.
+              { name: 'app-shared', test: sharedModule, priority: 10 },
+              // The review API and diff actions are needed only inside the open Changes pane.
               {
-                name: 'app-shared',
-                test: /(?:node_modules\/(?:@tanstack|lucide-react|zod)\/|packages\/client\/src\/(?!settings\.ts$)|packages\/patterns\/src\/controls\.tsx$)/,
-                priority: 10,
+                name: 'AgentReview',
+                test: /packages\/(?:patterns\/src\/AgentReview\.tsx|client\/src\/task-review\.ts)$/,
+                includeDependenciesRecursively: false,
+              },
+              // Group small lazy entries by feature without pulling their shared imports into the feature.
+              {
+                name: 'auth',
+                test: /packages\/patterns\/src\/(?:DeviceAuthorization|OAuthConsent|PasswordRecovery|Servers|SignupChallenge|TwoFactor)\.tsx$/,
+                includeDependenciesRecursively: false,
+              },
+              {
+                name: 'files',
+                test: /packages\/patterns\/src\/(?:WorkArea(?:ArtifactPane|FilePreview|ViewerHeader|CsvViewer|Viewers)|workAreaTabular|ArtifactDetail\w+|ArtifactHtmlPreview|useArtifactEditor)\.tsx?$/,
+                includeDependenciesRecursively: false,
+              },
+              // Keep Streamdown and its parser dependencies together in the lazy renderer.
+              {
+                name: 'response',
+                test: /packages\/patterns\/src\/ai-elements\/response\.tsx$|node_modules\/(?:streamdown|@streamdown\/cjk)\//,
+                priority: 2,
               },
             ],
           },

@@ -1,0 +1,371 @@
+import { billingRefusalKey } from '@mikka/client'
+import { i18n } from '@mikka/i18n'
+import type {
+  Detail,
+  FactoryActivityData,
+  FactoryNeedsYouKind,
+  FactoryPublicStage as FactoryStage,
+  ReviewVerdict,
+} from '@mikka/client'
+import { agentRoleLabel } from './agentLanesProjection'
+import { INBOX_ATTENTION_BADGE } from './inboxProjection'
+
+export type WorkerRunTone = 'working' | 'attention' | 'success' | 'destructive' | 'neutral' | 'muted'
+
+export type WorkerRunArtifact = { id: string; title: string } & (
+  | { artifactId: string; version: number; kind: 'plan' | 'acceptance' | 'document'; url?: never }
+  | { kind: 'image' | 'video' | 'pull_request'; url?: string; artifactId?: never; version?: never }
+)
+
+export type WorkerRunStep = {
+  id: string
+  position: number
+  runId: string | null
+  stage: FactoryStage
+  role: FactoryActivityData['timeline']['attempts'][number]['role']
+  title: string | null
+  agentName: string | null
+  harnessId: string | null
+  harness: string | null
+  model: string | null
+  status: string
+  tone: WorkerRunTone
+  startedAt: string | null
+  endedAt: string | null
+  durationMs: number | null
+  artifacts: WorkerRunArtifact[]
+}
+
+export type WorkerStepEvent = {
+  id: string
+  kind: 'gate' | 'evidence'
+  at: string
+  title: string
+  tone: WorkerRunTone
+}
+
+export type WorkerStepWait = {
+  id: string
+  kind: FactoryNeedsYouKind
+  label: string
+  startedAt: string
+  endedAt: string | null
+  durationMs: number
+}
+
+export type WorkerStepDetail = WorkerRunStep & {
+  stageLabel: string
+  workerTitle: string
+  machineName: string | null
+  reviewVerdict: ReviewVerdict | null
+  failureReason: string | null
+  summaryText: string | null
+  waits: WorkerStepWait[]
+  events: WorkerStepEvent[]
+  toolNames: string[]
+  pullRequests: WorkerRunArtifact[]
+  documents: WorkerRunArtifact[]
+}
+
+export const stageLabels = {
+  triage: 'Triage',
+  spec: 'Plan',
+  implement: 'Implement',
+  review: 'Review',
+  handoff: 'Handoff',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+} as const satisfies Record<FactoryStage, string>
+
+const activityStageLabels = {
+  ...stageLabels,
+  clarify: 'Clarify',
+  execute: 'Implement',
+  approval: 'Approval',
+  publish: 'Publish',
+} as const
+
+const workerStatusLabels = {
+  pending: 'Pending',
+  queued: 'Queued',
+  running: 'In progress',
+  waiting: 'Awaiting reply',
+  passed: 'Passed',
+  succeeded: 'Completed',
+  failed: 'Failed',
+  blocked: 'Blocked',
+  cancelled: 'Cancelled',
+  revoked: 'Revoked',
+} as const
+
+const artifactKindLabels = {
+  plan: 'Plan document',
+  acceptance: 'Acceptance report',
+  document: 'Document',
+  image: 'Screenshot',
+  video: 'Recording',
+  pull_request: 'Pull request',
+} as const satisfies Record<WorkerRunArtifact['kind'], string>
+
+const HARNESS_NAMES: Record<string, string> = {
+  claude_code: 'Claude Code',
+  codex: 'Codex',
+}
+
+export const PULL_URL_PATTERN = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/
+
+export const factoryStageLabel = (stage: FactoryStage): string =>
+  i18n.t(stageLabels[stage], { ns: 'factory' })
+
+export function workerDisplayName(step: Pick<WorkerRunStep, 'agentName' | 'role' | 'stage'>): string {
+  return step.role ? agentRoleLabel(step.role) : step.agentName || factoryStageLabel(step.stage)
+}
+
+export function workerStatusLabel(status: string): string {
+  const key = workerStatusLabels[status as keyof typeof workerStatusLabels]
+  return key ? i18n.t(key, { ns: 'factory' }) : status
+}
+
+function safeExternalUrl(url: string, kind: WorkerRunArtifact['kind']): string | undefined {
+  if (kind === 'pull_request') return PULL_URL_PATTERN.test(url) ? url : undefined
+  const parsed = URL.parse(url)
+  return parsed && parsed.protocol === 'https:' && !parsed.username && !parsed.password
+    ? parsed.href
+    : undefined
+}
+
+function workerRunTone(status: string): WorkerRunTone {
+  if (status === 'passed' || status === 'succeeded') return 'success'
+  if (status === 'failed') return 'destructive'
+  if (status === 'waiting' || status === 'blocked') return 'attention'
+  if (status === 'running') return 'working'
+  if (status === 'cancelled' || status === 'revoked') return 'muted'
+  return 'neutral'
+}
+
+function computeDurationMs(
+  startedAt: string | null | undefined,
+  endedAt: string | null | undefined,
+  observedAt: string,
+  status: string,
+): number | null {
+  if (!startedAt) return null
+  const start = Date.parse(startedAt)
+  if (!Number.isFinite(start)) return null
+  const endRaw = endedAt ?? (workerRunTone(status) === 'working' ? observedAt : null)
+  if (!endRaw) return null
+  const end = Date.parse(endRaw)
+  return Number.isFinite(end) && end >= start ? end - start : null
+}
+
+export function formatWorkerDuration(durationMs: number | null): string | null {
+  if (durationMs === null || !Number.isFinite(durationMs) || durationMs < 0) return null
+  if (durationMs < 1000) return '<1s'
+  const totalSeconds = Math.round(durationMs / 1000)
+  if (totalSeconds < 60) return totalSeconds + 's'
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  if (minutes < 60) return seconds > 0 ? minutes + 'm ' + seconds + 's' : minutes + 'm'
+  const hours = Math.floor(minutes / 60)
+  const remMinutes = minutes % 60
+  return remMinutes > 0 ? hours + 'h ' + remMinutes + 'm' : hours + 'h'
+}
+
+function toWorkerArtifact(artifact: FactoryActivityData['artifacts'][number]): WorkerRunArtifact {
+  const fallback = i18n.t(artifactKindLabels[artifact.kind], { ns: 'factory' })
+  const title = artifact.title?.trim() || fallback
+  if ('artifactId' in artifact) {
+    return {
+      id: artifact.id,
+      artifactId: artifact.artifactId,
+      kind: artifact.kind,
+      title,
+      version: artifact.version,
+    }
+  }
+  const url = safeExternalUrl(artifact.url, artifact.kind)
+  return { id: artifact.id, kind: artifact.kind, title, ...(url ? { url } : {}) }
+}
+
+function formatHarness(harness: string | null | undefined): string | null {
+  const trimmed = harness?.trim()
+  if (!trimmed) return null
+  return Object.hasOwn(HARNESS_NAMES, trimmed) ? HARNESS_NAMES[trimmed] : trimmed
+}
+
+function matchesAttempt(
+  entry: { attemptId: string | null; runId: string | null },
+  attemptId: string,
+  runId: string | null,
+): boolean {
+  return (
+    entry.attemptId === attemptId || (entry.attemptId === null && runId !== null && entry.runId === runId)
+  )
+}
+
+export function projectWorkerRuns(activity: FactoryActivityData | null | undefined): WorkerRunStep[] {
+  if (!activity) return []
+  const agentsByAttempt = new Map<string, FactoryActivityData['agents'][number]>()
+  for (const agent of activity.agents) agentsByAttempt.set(agent.attemptId, agent)
+
+  const collectArtifacts = (attemptId: string, runId: string | null, artifactIds: readonly string[]) => {
+    const idSet = new Set(artifactIds)
+    const seen = new Set<string>()
+    const matched: WorkerRunArtifact[] = []
+    for (const art of activity.artifacts) {
+      if ((matchesAttempt(art, attemptId, runId) || idSet.has(art.id)) && !seen.has(art.id)) {
+        seen.add(art.id)
+        matched.push(toWorkerArtifact(art))
+      }
+    }
+    return matched
+  }
+
+  return [...activity.timeline.attempts]
+    .sort((a, b) => a.position - b.position)
+    .map((attempt) => {
+      const agent = agentsByAttempt.get(attempt.id)
+      const role = attempt.role ?? agent?.role ?? null
+      const status = attempt.status === 'running' && agent?.status === 'queued' ? 'queued' : attempt.status
+      const runId = attempt.runId ?? agent?.runId ?? null
+      const startedAt = attempt.startedAt ?? agent?.startedAt ?? null
+      const endedAt = attempt.endedAt ?? agent?.endedAt ?? null
+      return {
+        id: attempt.id,
+        position: attempt.position,
+        runId,
+        stage: attempt.stage,
+        role,
+        title: endedAt ? attempt.title?.trim() || null : null,
+        agentName: agent?.name?.trim() || null,
+        harnessId: agent?.harness ?? null,
+        harness: formatHarness(agent?.harness),
+        model: agent?.model?.trim() || null,
+        status,
+        tone: workerRunTone(status),
+        startedAt,
+        endedAt,
+        durationMs: computeDurationMs(startedAt, endedAt, activity.observedAt, status),
+        artifacts: collectArtifacts(attempt.id, runId, attempt.artifactIds),
+      }
+    })
+}
+
+function collectStepEvents(
+  activity: FactoryActivityData,
+  attemptId: string,
+  runId: string | null,
+): WorkerStepEvent[] {
+  return activity.events
+    .filter((entry) => matchesAttempt(entry, attemptId, runId))
+    .map((entry) => {
+      if (entry.kind === 'evidence') {
+        const kindLabel = i18n.t(artifactKindLabels[entry.evidenceKind], { ns: 'factory' })
+        return {
+          id: entry.id,
+          kind: 'evidence' as const,
+          at: entry.at,
+          title: entry.title ? kindLabel + ' · ' + entry.title : kindLabel,
+          tone: 'success' as const,
+        }
+      }
+      const stageKey = activityStageLabels[entry.stage as keyof typeof activityStageLabels]
+      const stage = stageKey ? i18n.t(stageKey, { ns: 'factory' }) : entry.stage
+      return {
+        id: entry.id,
+        kind: 'gate' as const,
+        at: entry.at,
+        title: stage + ' · ' + workerStatusLabel(entry.status),
+        tone: workerRunTone(entry.status),
+      }
+    })
+}
+
+// History can contain overlapping attempts and later continuations. Join
+// only to the host-provided run prefix, never to a wall-clock interval.
+function stepEvidence(runId: string | null, detail?: Detail | null) {
+  const tools = new Map<string, string>()
+  const parts: string[] = []
+  if (!runId || !detail) return { toolNames: [], summaryText: null }
+  const prefix = runId + ':'
+  for (const { chunk, copied } of detail.chunks) {
+    if (copied) continue
+    if (
+      chunk.toolCallId?.startsWith(prefix) &&
+      chunk.toolName?.trim() &&
+      ['tool-input-start', 'tool-input-available', 'tool-input-error'].includes(chunk.type)
+    ) {
+      tools.set(chunk.toolCallId, chunk.toolName.trim())
+    }
+    if (!chunk.id?.startsWith(prefix)) continue
+    if (chunk.type === 'text' && chunk.text) parts.push(chunk.text)
+    if (chunk.type === 'text-delta' && chunk.delta) parts.push(chunk.delta)
+  }
+  const combined = parts
+    .join('')
+    .replace(/```diff[\s\S]*?```/g, '')
+    .trim()
+  return { toolNames: [...tools.values()], summaryText: combined ? combined.slice(0, 600) : null }
+}
+
+function resolveStepFailureReason(
+  step: WorkerRunStep,
+  threadDetail: Detail | null | undefined,
+): string | null {
+  if (step.status !== 'failed' && step.status !== 'blocked') return null
+  if (!step.runId || threadDetail?.thread.latestRunId !== step.runId) return null
+  const thread = threadDetail.thread
+  const billing = billingRefusalKey(thread.error)
+  if (billing) return i18n.t(billing, { ns: 'threads' })
+  return (
+    thread.failureDetails?.providerMessage?.trim() ||
+    thread.failureDetails?.detail?.trim() ||
+    thread.error?.trim() ||
+    null
+  )
+}
+
+export function projectWorkerStepDetail(
+  activity: FactoryActivityData | null | undefined,
+  stepId: string | null | undefined,
+  threadDetail?: Detail | null,
+): WorkerStepDetail | null {
+  if (!activity || !stepId) return null
+  const step = projectWorkerRuns(activity).find((item) => item.id === stepId)
+  const attempt = activity.timeline.attempts.find((item) => item.id === stepId)
+  if (!step || !attempt) return null
+  const agent = activity.agents.find((item) => item.attemptId === attempt.id)
+  const review = activity.task.review
+  const reviewVerdict =
+    attempt.stage === 'review' &&
+    review?.verdict &&
+    review.candidateId &&
+    review.candidateId === attempt.candidateId
+      ? review.verdict
+      : null
+  const waits: WorkerStepWait[] = activity.timeline.waits
+    .filter((wait) => matchesAttempt(wait, attempt.id, step.runId))
+    .map((wait) => ({
+      id: wait.id,
+      kind: wait.kind,
+      label: i18n.t(INBOX_ATTENTION_BADGE[wait.kind].label, { ns: 'factory' }),
+      startedAt: wait.startedAt,
+      endedAt: wait.endedAt,
+      durationMs: wait.durationMs,
+    }))
+  return {
+    ...step,
+    stageLabel: factoryStageLabel(step.stage),
+    workerTitle: workerDisplayName(step),
+    machineName: agent?.machine?.name?.trim() || agent?.machine?.kind?.trim() || null,
+    reviewVerdict,
+    failureReason: resolveStepFailureReason(step, threadDetail),
+    ...stepEvidence(step.runId, threadDetail),
+    waits,
+    events: collectStepEvents(activity, attempt.id, step.runId),
+    pullRequests: step.artifacts.filter((art) => art.kind === 'pull_request' && Boolean(art.url)),
+    documents: step.artifacts.filter(
+      (art) => art.kind !== 'pull_request' && Boolean(art.artifactId || art.url),
+    ),
+  }
+}

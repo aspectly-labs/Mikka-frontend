@@ -217,18 +217,26 @@ export function inspect(file, source, registry) {
     }
     if (inI18n && name === 'i18next') return
     if (inClient && name === '@mikka/i18n') return
+    if (inClient && name === 'ai' && ts.isImportDeclaration(node) && node.importClause?.isTypeOnly) return
+    if (
+      file.startsWith('packages/patterns/src/ai-elements/') &&
+      ['@shadcn/react/message-scroller', '@streamdown/cjk', 'streamdown/core'].includes(name)
+    )
+      return
     if (inClient && ['zod', 'zod/mini', 'eve/client'].includes(name)) return
     if (file.endsWith('.test.ts') && name === 'vitest') return
     if (
       layer === 'packages/patterns' &&
       [
         'lucide-react',
-        'react-markdown',
         'react-i18next',
         '@mikka/i18n',
         '@mikka/client',
         '@tanstack/react-query',
         '@tanstack/react-router',
+        // ADR 0003 (PR #60): approved specialist Blueprint graph canvas
+        '@xyflow/react',
+        '@xyflow/react/dist/style.css',
       ].includes(name)
     )
       return

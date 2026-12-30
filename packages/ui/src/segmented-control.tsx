@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   SegmentedControl as Primitive,
   SegmentedControlIndicator,
@@ -13,7 +14,7 @@ export function SegmentedControl({
   label: string
   value: string
   onValueChange: (next: string) => void
-  options: { value: string; label: string }[]
+  options: { value: string; label: string; icon?: ReactNode }[]
 }) {
   return (
     <Primitive
@@ -23,20 +24,21 @@ export function SegmentedControl({
       onValueChange={(next) => {
         if (next) onValueChange(next)
       }}
-      className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5 text-xs"
+      className="inline-flex max-w-full min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-surface-wash p-0.5 text-xs select-none"
     >
       <SegmentedControlIndicator
         data-slot="segmented-control-indicator"
-        className="pointer-events-none rounded-md bg-background shadow-sm"
+        className="pointer-events-none rounded-md bg-surface-pill shadow-control"
       />
       {options.map((option) => (
         <SegmentedControlItem
           key={option.value}
           value={option.value}
           data-slot="segmented-control-item"
-          className="relative inline-flex min-h-7 items-center justify-center rounded-md px-2.5 font-normal text-secondary-foreground whitespace-nowrap cursor-pointer outline-none hover:text-foreground data-checked:font-medium data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          className="relative inline-flex min-h-7 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 font-medium whitespace-nowrap text-muted-foreground outline-none hover:text-foreground data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
         >
-          {option.label}
+          {option.icon}
+          <span>{option.label}</span>
         </SegmentedControlItem>
       ))}
     </Primitive>

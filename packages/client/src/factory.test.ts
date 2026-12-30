@@ -2,7 +2,9 @@ import { i18n } from '@mikka/i18n'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, describeError, isSafeGitHubFileUrl, isUpgradeRequired } from './index'
 import { plainTextToTaskDocument } from './plan'
-import { detail, threadMessages } from './thread'
+import { factoryActivityArtifact } from './factory-machine'
+import { detail } from './thread'
+import { threadMessages } from './thread-messages'
 
 beforeAll(async () => {
   await i18n.changeLanguage('zh-CN')
@@ -30,6 +32,15 @@ const IDS = {
 const SHA = 'a'.repeat(40)
 const DIGEST = 'b'.repeat(64)
 const ISO = '2026-12-25T15:00:00.000Z'
+
+const PLAN = {
+  runId: IDS.run,
+  digest: DIGEST,
+  title: 'Deploy search',
+  summary: 'Release to one region first.',
+  sections: [{ heading: 'Rollout', items: ['Enable the search flag.', 'Check latency.'] }],
+  criteria: [{ heading: 'Canary', items: ['P95 stays below 100 ms.'] }],
+}
 
 const BINDING = {
   taskId: IDS.task,
@@ -82,7 +93,40 @@ describe('thread detail factory identity upgrade', () => {
     expect(detail.safeParse(makeDetail({ factoryTaskId: 'not-a-uuid', issueId: null })).success).toBe(false)
   })
 
-  it('coalesces consecutive tool-input-start chunks into one coordinator trace row until text or another turn', () => {
+  it('pairs streamed tools by run and call, with no success on partial output or a name alone', () => {
+    const toolCallId = IDS.run + ':a'
+    const chunks = [
+      { type: 'tool-input-start', toolCallId: IDS.attempt + ':a', toolName: 'old' },
+      { type: 'tool-input-start', toolCallId, toolName: 'read' },
+      { type: 'tool-input-available', toolCallId, toolName: 'read', input: 'private input' },
+      { type: 'tool-output-available', toolCallId, preliminary: true, output: 'private output' },
+      { type: 'tool-input-available', toolCallId: IDS.run + ':b', toolName: 'edit' },
+      { type: 'tool-output-error', toolCallId: IDS.run + ':b', errorText: 'private error' },
+      { type: 'tool-input-start', toolCallId: IDS.run + ':c', toolName: 'check' },
+      { type: 'tool-output-available', toolCallId: IDS.run + ':c', output: 'private output' },
+      { type: 'tool-input-start', toolName: 'legacy' },
+    ].map((chunk) => ({ at: { $mikka: 'date', value: ISO }, chunk }))
+    const view = detail.parse({
+      ...makeDetail({ issueId: null, factoryTaskId: null, status: 'running' }),
+      chunks,
+    })
+    expect(JSON.stringify(view.chunks)).not.toContain('private')
+    const trace = () =>
+      threadMessages(view)
+        .flatMap((row) => row.parts?.flatMap((part) => (part.type === 'data-tools' ? part.data : [])) ?? [])
+        .map(({ name, status }) => [name, status])
+    expect(trace()).toEqual([
+      ['old', 'recorded'],
+      ['read', 'running'],
+      ['edit', 'error'],
+      ['check', 'completed'],
+      ['legacy', 'recorded'],
+    ])
+    view.thread.status = 'failed'
+    expect(trace()?.[1]).toEqual(['read', 'recorded'])
+  })
+
+  it('keeps all tools and commentary under one reply until a new user turn', () => {
     const view = detail.parse({
       ...makeDetail({ issueId: null, factoryTaskId: null }),
       chunks: [
@@ -125,10 +169,9 @@ describe('thread detail factory identity upgrade', () => {
         },
       ],
     })
-    expect(threadMessages(view)).toEqual([
+    expect(threadMessages(view).map(({ from, text, tools }) => ({ from, text, tools }))).toEqual([
       { from: 'person', text: 'implement feature', tools: [] },
-      { from: 'coordinator', text: 'Patched files.', tools: ['read', 'grep', 'edit'] },
-      { from: 'coordinator', text: '', tools: ['bash', 'vitest'] },
+      { from: 'coordinator', text: 'Patched files.', tools: ['read', 'grep', 'edit', 'bash', 'vitest'] },
       { from: 'person', text: 'check lint too', tools: [] },
     ])
   })
@@ -287,6 +330,42 @@ describe('Warp Factory flow & spec approval', () => {
     expect(await api.factoryFlow(IDS.task)).toBeNull()
   })
 
+  it('parses the plan only on the flow read and rejects malformed plan evidence', async () => {
+    let specification: unknown = PLAN
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        version: 2,
+        id: IDS.task,
+        issueId: IDS.issue,
+        revision: 2,
+        stage: 'spec',
+        stages: ['triage', 'spec'],
+        needsYou: { kind: 'spec_review', since: ISO, runId: IDS.run },
+        workStatus: 'needs_you',
+        specification,
+      }),
+    )
+    expect((await api.factoryFlow(IDS.task))?.specification).toEqual(PLAN)
+    specification = { ...PLAN, digest: null, title: null, summary: null, criteria: [] }
+    expect((await api.factoryFlow(IDS.task))?.specification).toEqual(specification)
+    for (const malformed of [
+      { runId: 'old' },
+      { digest: undefined },
+      { digest: DIGEST.slice(1) },
+      { digest: DIGEST + '0' },
+      { digest: DIGEST.toUpperCase() },
+      { digest: 'x'.repeat(64) },
+      { digest: 123 },
+      { title: 42 },
+      { summary: undefined },
+      { sections: [{ heading: 'Rollout', items: [42] }] },
+      { criteria: [{ items: ['A valid item without a task heading'] }] },
+    ]) {
+      specification = { ...PLAN, ...malformed }
+      await expect(api.factoryFlow(IDS.task)).rejects.toThrow()
+    }
+  })
+
   it('parses the spec review handoff and rejects invalid stages', async () => {
     vi.stubGlobal(
       'fetch',
@@ -311,6 +390,7 @@ describe('Warp Factory flow & spec approval', () => {
     const flow = await api.factoryFlow(IDS.task)
     expect(flow?.needsYou).toEqual({ kind: 'spec_review', since: ISO })
     expect(flow?.revision).toBe(2)
+    expect(flow?.specification).toBeUndefined()
 
     vi.stubGlobal(
       'fetch',
@@ -345,9 +425,13 @@ describe('Warp Factory flow & spec approval', () => {
       }),
     )
 
-    const input = { binding: { taskId: IDS.task, revision: 3 }, eventId: IDS.event }
-    const result = await api.factoryApproveSpec(IDS.task, input, 'idem-spec-1')
-    await api.factoryApproveSpec(IDS.task, input, 'idem-spec-1')
+    const input = {
+      binding: { taskId: IDS.task, revision: 3 },
+      specificationDigest: PLAN.digest,
+      eventId: IDS.event,
+    }
+    const result = await api.factorySubmitPlan(IDS.task, input, 'idem-spec-1')
+    await api.factorySubmitPlan(IDS.task, input, 'idem-spec-1')
 
     expect(result).toMatchObject({ stage: 'implement', replayed: false })
     expect(calls).toHaveLength(2)
@@ -358,11 +442,50 @@ describe('Warp Factory flow & spec approval', () => {
     expect(calls[0].headers['X-Mikka-Api-Version']).toBe('1')
     expect(calls[0].headers['Idempotency-Key']).toBe('idem-spec-1')
     expect(calls[1].headers['Idempotency-Key']).toBe('idem-spec-1')
+    expect(calls[1].body).toBe(calls[0].body)
     expect(JSON.parse(calls[0].body ?? '{}')).toEqual({ operation: 'approve_spec', input })
+  })
+
+  it('binds plan feedback to the current draft, including an oversized plan with no approval digest', async () => {
+    const send = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ binding: { ...BINDING, revision: 5 }, stage: 'spec', replayed: false }),
+    )
+    vi.stubGlobal('fetch', send)
+    const input = {
+      binding: { taskId: IDS.task, revision: 3 },
+      specificationDigest: null,
+      runId: PLAN.runId,
+      feedback: 'Keep the first step only',
+      eventId: IDS.event,
+    }
+    expect((await api.factorySubmitPlan(IDS.task, input)).stage).toBe('spec')
+    const [url, options] = send.mock.calls[0]
+    expect(url).toBe('/mikka/api/factory/tasks/' + IDS.task + '/flow')
+    expect(options?.headers).toMatchObject({ 'Idempotency-Key': IDS.event })
+    expect(JSON.parse(String(options?.body))).toEqual({ operation: 'revise_spec', input })
   })
 })
 
 describe('Warp Factory activity timeline', () => {
+  it('reads task-bound screenshots through the session and rejects a response from an old scope', async () => {
+    const response = new Response('image', { headers: { 'content-type': 'image/png' } })
+    const request = vi.fn<typeof fetch>().mockResolvedValue(response)
+    vi.stubGlobal('fetch', request)
+    const selected = vi.fn(() => false)
+    vi.stubGlobal(Symbol.for('mikka.web.server-transport'), selected)
+    const controller = new AbortController()
+    await expect(api.factoryTaskImage(IDS.task, IDS.capture, controller.signal)).rejects.toMatchObject({
+      code: 'web_connection_session_changed',
+    })
+    expect(selected).toHaveBeenCalledWith(response)
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      '/mikka/api/factory/tasks/' + IDS.task + '/media/' + IDS.capture,
+      expect.objectContaining({ method: 'GET', redirect: 'error', cache: 'no-store' }),
+    )
+    controller.abort()
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  })
+
   it('parses full real FactoryActivityData and returns null on 404', async () => {
     vi.stubGlobal(
       'fetch',
@@ -380,6 +503,7 @@ describe('Warp Factory activity timeline', () => {
             stage: 'implement',
             stages: ['triage', 'implement'],
             workStatus: 'working',
+            specification: PLAN,
             review: null,
             acceptance: null,
             pullRequest: null,
@@ -529,8 +653,12 @@ describe('Warp Factory activity timeline', () => {
     )
 
     const activity = await api.factoryActivity(IDS.task)
+    expect(activity?.task).not.toHaveProperty('specification')
     expect(activity?.timeline.attempts).toHaveLength(1)
     expect(activity?.artifacts).toHaveLength(3)
+    const image = activity?.artifacts[1]
+    expect(image).toMatchObject({ kind: 'image', captureId: IDS.capture })
+    expect(factoryActivityArtifact.safeParse({ ...image, captureId: '..' }).success).toBe(false)
     expect(activity?.events).toHaveLength(2)
 
     vi.stubGlobal(
@@ -597,7 +725,26 @@ describe('Warp Factory approval evidence & submission', () => {
     expect(await api.factoryApprovalEvidence(IDS.task)).toBeNull()
   })
 
-  it('submits accept (200 accepted & 202 merging), reject, and propagates X-Request-Id on 409', async () => {
+  it('refuses a GitHub receipt for delivery acceptance and the inverse', async () => {
+    const responses = [
+      {
+        status: 'merging',
+        mergeId: IDS.publication,
+        pullRequestUrl: 'https://github.com/example/project/pull/42',
+      },
+      { status: 'accepted', acceptanceId: IDS.approval, binding: BINDING },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(responses.shift())),
+    )
+    for (const op of ['accept', 'merge'] as const)
+      await expect(
+        api.factorySubmitApproval(IDS.task, op, { binding: BINDING, eventId: IDS.event }),
+      ).rejects.toThrow()
+  })
+
+  it('keeps delivery acceptance and PR merge separate and propagates X-Request-Id on rejection', async () => {
     const calls: { url: string; headers: Record<string, string>; body?: string }[] = []
     vi.stubGlobal(
       'fetch',
@@ -643,11 +790,12 @@ describe('Warp Factory approval evidence & submission', () => {
 
     const merging = await api.factorySubmitApproval(
       IDS.task,
-      'accept',
+      'merge',
       { binding: BINDING, eventId: IDS.event },
-      'idem-accept-2',
+      'idem-merge',
     )
     expect(merging).toMatchObject({ status: 'merging', mergeId: IDS.publication })
+    expect(calls.slice(0, 2).map((call) => JSON.parse(call.body!).operation)).toEqual(['accept', 'merge'])
 
     let caught: unknown
     try {
@@ -756,6 +904,61 @@ describe('Warp Factory questions', () => {
       ),
     ).rejects.toMatchObject({ status: 403, code: 'originRejected' })
     expect(send.mock.calls[0][1]?.headers).toMatchObject({ 'Idempotency-Key': 'idem-answer-1' })
+  })
+
+  it('parses optional recommended, pros, and cons on question options and rejects malformed types', async () => {
+    const enriched = {
+      ...pending,
+      options: [
+        {
+          label: 'Kafka',
+          description: 'Durable log',
+          value: 'kafka',
+          recommended: true,
+          pros: ['Built-in replay', 'Handles bursts'],
+          cons: ['One more cluster'],
+        },
+        { label: 'SQS', description: 'Managed queue', value: 'sqs' },
+      ],
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ questions: [enriched] }))
+        .mockResolvedValueOnce(
+          Response.json({
+            questions: [
+              {
+                ...pending,
+                options: [{ label: 'Bad', description: '', value: 'bad', recommended: 'yes' }],
+              },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            questions: [
+              {
+                ...pending,
+                options: [{ label: 'Bad', description: '', value: 'bad', pros: [42] }],
+              },
+            ],
+          }),
+        ),
+    )
+    const parsed = await api.factoryPendingQuestions(IDS.task)
+    expect(parsed?.questions[0].options[0]).toEqual({
+      label: 'Kafka',
+      description: 'Durable log',
+      value: 'kafka',
+      recommended: true,
+      pros: ['Built-in replay', 'Handles bursts'],
+      cons: ['One more cluster'],
+    })
+    expect(parsed?.questions[0].options[1].recommended).toBeUndefined()
+    await expect(api.factoryPendingQuestions(IDS.task)).rejects.toThrow()
+    await expect(api.factoryPendingQuestions(IDS.task)).rejects.toThrow()
   })
 })
 
@@ -948,6 +1151,9 @@ describe('Thread Files & Thread Machine', () => {
     expect(describeError(new ApiError(409, 'githubUnavailable'))).toContain('GitHub')
     expect(describeError(new ApiError(409, 'factoryStopped'))).toContain('已停止')
     expect(describeError(new ApiError(409, 'factoryReplayMismatch'))).toContain('不一致')
+    expect(describeError(new ApiError(409, 'factoryRecoveryExecutorUnavailable'))).toContain(
+      '检查其设备和账号',
+    )
     expect(describeError(new ApiError(409, 'factoryRecoveryBudgetExceeded'))).toContain('上限')
   })
 })
@@ -1290,6 +1496,7 @@ describe('Wave 4 — Tasks L2/L3 & Automations L2/L3 RPCs', () => {
                 priority: 'high',
                 revision: 2,
                 canSteer: true,
+                botIds: [IDS.bot],
                 content: plainTextToTaskDocument('Wire real git diff'),
                 metadata: { assignee: { name: 'Alex' }, delegate: null },
               },
@@ -1368,6 +1575,7 @@ describe('Wave 4 — Tasks L2/L3 & Automations L2/L3 RPCs', () => {
 
     const detailView = await api.taskDetail(IDS.issue)
     expect(detailView.issue).toMatchObject({
+      botIds: [IDS.bot],
       priority: 'high',
       revision: 2,
       stateId: IDS.state,
@@ -1425,19 +1633,28 @@ describe('Wave 4 — Tasks L2/L3 & Automations L2/L3 RPCs', () => {
 
   it('calls automations detail, history, update, delete, and pin RPCs with strict Zod parsing', async () => {
     const calls: { headers: Record<string, string>; body?: string }[] = []
+    const receipt = {
+      threadId: crypto.randomUUID(),
+      requestedBy: 'user-2',
+      title: 'Daily triage',
+      continued: true,
+    }
     const baseSchedule = {
       id: IDS.schedule,
       version: 2,
       owner_id: 'user-1',
       owner_name: 'Alex',
+      run_as_user_id: 'user-2',
+      run_as_name: 'Rui',
       status: 'active',
       pinned: true,
       next_at: { $mikka: 'date', value: ISO },
+      last_run_at: { $mikka: 'date', value: ISO },
       definition: {
         title: 'Daily triage',
         timezone: 'UTC',
         timing: { kind: 'daily', time: '09:00', fold: 'earlier', gap: 'skip' },
-        task: { kind: 'dispatch_task', botId: IDS.bot, prompt: 'Check open PRs', agent: 'codex' },
+        task: { kind: 'dispatch_task', botId: IDS.bot, prompt: 'Check open PRs' },
         eachRun: 'new_task',
         misfire: 'skip',
         maxLatenessMinutes: 60,
@@ -1468,7 +1685,7 @@ describe('Wave 4 — Tasks L2/L3 & Automations L2/L3 RPCs', () => {
                   status: 'succeeded',
                   attempts: 1,
                   error: null,
-                  result: { id: IDS.issue, title: 'Daily triage', identifier: 'MIK-99' },
+                  result: { ...receipt, turnRequestId: crypto.randomUUID() },
                 },
               ],
             },
@@ -1494,6 +1711,7 @@ describe('Wave 4 — Tasks L2/L3 & Automations L2/L3 RPCs', () => {
 
     const detailRes = await api.automationDetail(IDS.schedule, IDS.workspace)
     expect(detailRes.automation?.pinned).toBe(true)
+    expect(detailRes.automation).toMatchObject({ run_as_user_id: 'user-2', run_as_name: 'Rui' })
     expect(detailRes.automation?.next_at).toBe(ISO)
     expect(detailRes.automation?.definition.task?.prompt).toBe('Check open PRs')
     expect(JSON.parse(calls[0].body ?? '{}')).toEqual({
@@ -1506,6 +1724,7 @@ describe('Wave 4 — Tasks L2/L3 & Automations L2/L3 RPCs', () => {
     expect(histRes.occurrences).toHaveLength(1)
     expect(histRes.occurrences[0]?.due_at).toBe(ISO)
     expect(histRes.occurrences[0]?.status).toBe('succeeded')
+    expect(histRes.occurrences[0]?.result).toEqual(receipt)
 
     const updated = await api.updateAutomation(
       IDS.workspace,
@@ -1516,7 +1735,7 @@ describe('Wave 4 — Tasks L2/L3 & Automations L2/L3 RPCs', () => {
           title: 'Daily triage v2',
           timezone: 'UTC',
           timing: { kind: 'daily', time: '09:30', fold: 'earlier', gap: 'skip' },
-          task: { kind: 'dispatch_task', botId: IDS.bot, prompt: 'Check open PRs + CI', agent: 'codex' },
+          task: { kind: 'dispatch_task', botId: IDS.bot, prompt: 'Check open PRs + CI' },
           eachRun: 'new_task',
           misfire: 'skip',
           maxLatenessMinutes: 60,
@@ -1908,17 +2127,16 @@ describe('Wave 4 Round 2 — Boundary Parsing, Persisted Keep-Awake & Full Sched
         prompt: 'Review PR carefully',
         agent: 'codex' as const,
         title: 'PR review',
-        destination: { kind: 'workspace', workspaceId: IDS.workspace },
+        destination: { kind: 'cloud' },
         profileId: IDS.artifact,
         outcome: 'pull_request',
         futureTaskField: 'kept',
       },
       environmentId: IDS.environment,
-      singleThreadId: IDS.run,
       model: { id: 'gpt-5', effort: 'high' },
       machineSize: 'standard-2',
       runs: { pin: true as const },
-      eachRun: 'existing_thread' as const,
+      eachRun: 'new_task' as const,
       misfire: 'skip' as const,
       maxLatenessMinutes: 60,
       maxConcurrent: 2,
@@ -1973,14 +2191,7 @@ describe('Wave 4 Round 2 — Boundary Parsing, Persisted Keep-Awake & Full Sched
     const patchedDef = {
       ...loaded.automation!.definition,
       title: 'PR Review Bot v2',
-      task: {
-        ...loaded.automation!.definition.task!,
-        kind: 'dispatch_task' as const,
-        botId: IDS.bot,
-        prompt: 'Review PR + tests',
-      },
-      misfire: loaded.automation!.definition.misfire ?? 'skip',
-      maxLatenessMinutes: loaded.automation!.definition.maxLatenessMinutes ?? 60,
+      task: { ...loaded.automation!.definition.task!, prompt: 'Review PR + tests' },
     }
     await api.updateAutomation(
       IDS.workspace,
@@ -1992,8 +2203,7 @@ describe('Wave 4 Round 2 — Boundary Parsing, Persisted Keep-Awake & Full Sched
     }
     expect(sent.args[0].definition).toMatchObject({
       title: 'PR Review Bot v2',
-      singleThreadId: IDS.run,
-      eachRun: 'existing_thread',
+      eachRun: 'new_task',
       model: { id: 'gpt-5', effort: 'high' },
       machineSize: 'standard-2',
       runs: { pin: true },
@@ -2100,4 +2310,25 @@ describe('Wave 4 Round 2 — Boundary Parsing, Persisted Keep-Awake & Full Sched
     await expect(api.taskDetail(IDS.issue)).rejects.toThrow()
     await expect(api.environmentSnapshot(IDS.workspace, IDS.environment)).rejects.toThrow()
   })
+})
+
+it('preserves the identity of Thread-first deliverables completed without an acceptance', async () => {
+  const flow = {
+    version: 2,
+    id: IDS.task,
+    issueId: null,
+    threadId: crypto.randomUUID(),
+    botId: IDS.bot,
+    revision: 4,
+    stage: 'completed',
+    stages: ['triage', 'implement', 'completed'],
+    workStatus: 'done',
+    review: null,
+    acceptance: null,
+    pullRequest: null,
+  }
+  vi.stubGlobal('fetch', async () => Response.json(flow))
+  await expect(api.factoryFlow(IDS.task)).resolves.toEqual(flow)
+  vi.stubGlobal('fetch', async () => Response.json({ ...flow, threadId: 'invalid' }))
+  await expect(api.factoryFlow(IDS.task)).rejects.toThrow()
 })

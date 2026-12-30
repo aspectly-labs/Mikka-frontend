@@ -16,6 +16,7 @@ import {
 import { Button, Input } from '@mikka/ui'
 import { ArrowRight } from 'lucide-react'
 import { Invitation, Logo, Notice, usePersonalPreferences } from './controls'
+import { AgentBrandMark } from './ProviderMark'
 
 declare const __MIKKA_TURNSTILE_SITE_KEY__: string
 
@@ -287,11 +288,13 @@ function LoginForm({ loginProps: props, providers, selector }: FormProps) {
               <>
                 {githubEnabled && (
                   <Button disabled={pending} onClick={() => begin('github')}>
+                    <AgentBrandMark brand="github" />
                     {t('Sign in with GitHub')}
                   </Button>
                 )}
                 {googleEnabled && (
                   <Button disabled={pending} onClick={() => begin('google')}>
+                    <AgentBrandMark brand="google" />
                     {t('Sign in with Google')}
                   </Button>
                 )}

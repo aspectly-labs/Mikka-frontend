@@ -1,24 +1,26 @@
 import * as z from 'zod/mini'
+import { workspaceResult } from './contracts'
+import { cookieSessionChanged } from './desktop'
 import * as plan from './plan'
 import * as ws from './workspace'
 import { mutateRpc, rest, rpc } from './transport'
 
-export const WORKSPACE_ERROR_MESSAGES: Record<string, string> = {
-  issueStale: '任务内容已被更新，请刷新后重试',
-  issueNotFound: '未找到该任务',
-  issueRevisionInvalid: '任务版本无效，请刷新后重试',
-  issuePriorityInvalid: '任务优先级无效',
-  issueSaveFailed: '保存任务失败，请稍后重试',
-  validationTitleRequired: '请输入任务标题',
-  validationDocument: '任务描述内容无效或超出长度限制',
-  scheduleNotFound: '未找到该自动化',
-  scheduleAccessDenied: '没有该自动化的操作权限',
-  scheduleDeleted: '该自动化已删除',
-  projectArchived: '该环境已归档，无法修改',
-  projectResourceConflict: '环境配置已变更，请刷新后重试',
-  personalInstructionsTooLong: '指令内容超出 2000 字符上限',
-  SESSION_NOT_FRESH: '请重新验证登录后再保存修改',
-}
+export const WORKSPACE_ERROR_MESSAGES = {
+  issueStale: 'Task changed. Refresh and try again.',
+  issueNotFound: 'Task not found.',
+  issueRevisionInvalid: 'Invalid task revision. Refresh and try again.',
+  issuePriorityInvalid: 'Invalid task priority.',
+  issueSaveFailed: 'Could not save task. Try again later.',
+  validationTitleRequired: 'Enter a task title.',
+  validationDocument: 'Task description is invalid or too long.',
+  scheduleNotFound: 'Automation not found.',
+  scheduleAccessDenied: 'You do not have permission for this automation.',
+  scheduleDeleted: 'This automation was deleted.',
+  projectArchived: 'Archived environments cannot be modified.',
+  projectResourceConflict: 'Environment configuration changed. Refresh and try again.',
+  personalInstructionsTooLong: 'Instructions exceed the 2,000-character limit.',
+  SESSION_NOT_FRESH: 'Re-authenticate before saving changes.',
+} as const
 
 const instructionsPath = (workspaceId: string, environmentId: string) =>
   'workspaces/' +
@@ -28,6 +30,8 @@ const instructionsPath = (workspaceId: string, environmentId: string) =>
   '/instructions'
 
 export const workspaceApi = {
+  threadTurnChanges: (threadId: string, turnRunId: string, signal?: AbortSignal) =>
+    rpc(ws.threadChangesResult, 'agents.getThreadTurnChanges', [null, threadId, turnRunId], signal),
   threadChanges: (threadId: string, signal?: AbortSignal) =>
     rpc(ws.threadChangesResult, 'agents.getThreadChanges', [null, threadId], signal),
   threadMachineDetail: (runId: string, signal?: AbortSignal) =>
@@ -51,37 +55,17 @@ export const workspaceApi = {
   threadGitStatus: (runId: string, signal?: AbortSignal) =>
     rpc(ws.threadGitStatus, 'agents.getThreadGitStatus', [null, runId], signal),
 
-  receipt: (workspaceId: string, botId: string, requestId: string) =>
-    rpc(plan.dispatchReceipt, 'issues.getDispatchedTaskReceipt', [{ workspaceId, botId, requestId }]),
-  searchTasks(workspaceId: string, q: string, cursor: string | null, signal: AbortSignal) {
+  searchTasks(workspaceId: string, q: string, cursor: string | null, signal: AbortSignal, botId?: string) {
     const params = new URLSearchParams({ source: 'tasks', workspaceId, q })
+    if (botId) params.set('botId', botId)
     if (cursor) params.set('cursor', cursor)
     return rest(plan.taskSearch, 'search?' + params, { signal })
   },
-  tasks: (workspaceId: string, after: plan.TaskCursor, signal?: AbortSignal) =>
-    rpc(plan.tasks(workspaceId), 'issues.listWorkspaceTaskPage', [{ workspaceId, after }], signal),
+  tasks: (workspaceId: string, after: plan.TaskCursor, signal?: AbortSignal, botId?: string) =>
+    rpc(plan.tasks(workspaceId), 'issues.listWorkspaceTaskPage', [{ workspaceId, after, botId }], signal),
   taskDetail: (id: string, signal?: AbortSignal) => rpc(plan.taskDetail(id), 'issues.getIssue', [id], signal),
   states: (workspace: string, signal?: AbortSignal) =>
     rpc(plan.states, 'issue-states.getIssueStates', [workspace], signal),
-  createTask: (workspaceId: string, requestId: string, title: string, botId?: string) =>
-    mutateRpc(
-      z.extend(plan.receipt, { dispatch: z.null() }),
-      'issues.createTaskOnly',
-      [
-        {
-          version: 1,
-          intent: 'create_only',
-          workspaceId,
-          requestId,
-          title,
-          content: plan.EMPTY_TASK_DOCUMENT,
-          status: 'todo',
-          priority: 'normal',
-          ...(botId && { assignee: { kind: 'bot', id: botId } }),
-        },
-      ],
-      requestId,
-    ),
   moveTask: (id: string, revision: number, stateId: string, status: string, idempotencyKey?: string) =>
     mutateRpc(
       z.object({ issue: z.object({ id: z.literal(id), status: z.literal(status) }) }),
@@ -101,9 +85,9 @@ export const workspaceApi = {
       'issues.saveIssue',
       [
         {
-          ...(input.id !== undefined && { id: input.id }),
-          ...(input.revision !== undefined && { revision: input.revision }),
-          ...(input.workspaceId !== undefined && { workspaceId: input.workspaceId }),
+          id: input.id,
+          revision: input.revision,
+          workspaceId: input.workspaceId,
           title: input.title,
           content,
           status: input.status,
@@ -124,8 +108,13 @@ export const workspaceApi = {
   issueThreads: (issueId: string, signal?: AbortSignal) =>
     rpc(plan.issueThreads, 'agents.pollIssueThreads', [issueId], signal),
 
-  schedules: (workspace: string, cursor: string | null, signal?: AbortSignal) =>
-    rpc(plan.schedules, 'automations.listAutomations', [cursor ? { cursor } : {}, workspace], signal),
+  schedules: (workspace: string, cursor: string | null, signal?: AbortSignal, botId?: string) =>
+    rpc(
+      plan.schedules,
+      'automations.listAutomations',
+      [{ ...(cursor && { cursor }), ...(botId && { botId }) }, workspace],
+      signal,
+    ),
   createSchedule: (workspace: string, requestId: string, input: plan.NewSchedule) =>
     mutateRpc(
       z.object({ schedule: plan.schedule, replayed: z.boolean() }),
@@ -139,7 +128,7 @@ export const workspaceApi = {
             timing: input.time
               ? { kind: 'daily', time: input.time, fold: 'earlier', gap: 'skip' }
               : { kind: 'manual' },
-            task: { kind: 'dispatch_task', agent: input.agent, botId: input.botId, prompt: input.prompt },
+            task: { kind: 'dispatch_task', botId: input.botId, prompt: input.prompt },
             ...(input.environmentId && { environmentId: input.environmentId }),
             eachRun: 'new_task',
             misfire: 'skip',
@@ -240,4 +229,17 @@ export const workspaceApi = {
         idempotencyKey,
       },
     ),
+  createWorkspace: (name: string, idempotencyKey?: string) =>
+    mutateRpc(workspaceResult, 'workspace.createWorkspace', [name], idempotencyKey).then(
+      cookieSessionChanged,
+    ),
+  workspaceLink: (slug: string, signal: AbortSignal) =>
+    rpc(z.nullable(z.object({ workspaceId: z.uuid() })), 'desktop.workspaceLink', [slug], signal),
+  switchWorkspace: (id: string, accountId?: string, idempotencyKey?: string) =>
+    mutateRpc(
+      z.object({ ok: z.literal(true), data: z.object({ workspaceId: z.literal(id) }) }),
+      'workspace.switchWorkspace',
+      [accountId ? { workspaceId: id, accountId } : id],
+      idempotencyKey,
+    ).then(cookieSessionChanged),
 }

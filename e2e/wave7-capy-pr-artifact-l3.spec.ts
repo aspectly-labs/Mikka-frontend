@@ -2,14 +2,20 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { createWave2FixtureState } from './fixtures'
+import { claudeRoute, createWave2FixtureState, deepSeekModel } from './fixtures'
 
-test.use({ baseURL: 'http://127.0.0.1:4182' })
+const WEB_URL = process.env.PLAYWRIGHT_WEB_URL ?? 'http://127.0.0.1:4182'
+test.use({ baseURL: WEB_URL })
 
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 const WORKSPACE = { id: '00000000-0000-4000-8000-000000000002', name: '测试工作区', kind: 'personal' }
 const TEAM_WORKSPACE = { id: '00000000-0000-4000-8000-000000000006', name: '研发工作区', kind: 'team' }
-const BOT = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+const BOT = {
+  id: '00000000-0000-4000-8000-000000000003',
+  name: 'Coordinator',
+  factoryName: null,
+  coordinator: true as const,
+}
 const THREAD_ID = '00000000-0000-4000-8000-000000000004'
 const RUN_ID = '00000000-0000-4000-8000-000000000005'
 const TASK_ID = '00000000-0000-4000-8000-000000000041'
@@ -318,7 +324,7 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
   }
 
   const context = page.context()
-  const gateway = 'ws://127.0.0.1:4182/mikka/v1/live/test/socket'
+  const gateway = WEB_URL.replace(/^http/, 'ws') + '/mikka/v1/live/test/socket'
   await context.routeWebSocket(gateway + '**', () => {})
 
   await context.route('**/mikka/api/**', async (route) => {
@@ -541,38 +547,18 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
       return route.fulfill({ json: { kind: 'merged', mergeCommitSha: MERGE_SHA } })
     }
 
+    const merged = pullDetail.state === 'merged'
     const flowState = {
-      factoryTaskId: FACTORY_TASK_ID,
-      workspaceId: current.id,
-      threadId: THREAD_ID,
+      version: 2,
+      id: FACTORY_TASK_ID,
       issueId: TASK_ID,
-      title: 'Capy L3 PR & Artifact 详情抽屉',
-      stage: 'handoff',
-      userWorkStatus: 'needs_human',
-      outcome: 'change',
-      intent: 'code',
-      profileId: 'default',
-      revision: 1,
-      updatedAt: ISO,
-      handoff: {
-        kind: 'deliverable',
-        status: 'pending',
-        summary: 'PR #48 与产物已就绪',
-        pullRequest: {
-          url: PR_URL,
-          repo: PR_REPO,
-          number: PR_NUMBER,
-          state: pullDetail.state,
-          title: pullDetail.title,
-          additions: pullDetail.additions,
-          deletions: pullDetail.deletions,
-          changedFiles: pullDetail.changedFiles,
-          headSha: HEAD_SHA,
-          checks: { passed: 1, failed: 1, pending: 0, skipped: 0 },
-          checksUpdatedAt: ISO,
-        },
-      },
-      acceptance: null,
+      threadId: THREAD_ID,
+      botId: BOT.id,
+      revision: merged ? 2 : 1,
+      stage: merged ? 'completed' : 'handoff',
+      stages: ['triage', 'implement', 'review', 'handoff', ...(merged ? ['completed'] : [])],
+      ...(merged ? { completion: 'merged' } : { needsYou: { kind: 'pr_review', since: ISO } }),
+      workStatus: merged ? 'done' : 'needs_you',
       pullRequest: { url: PR_URL, state: pullDetail.state },
     }
     if (path.endsWith('/factory/tasks/' + FACTORY_TASK_ID + '/flow') && method === 'GET') {
@@ -586,11 +572,11 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
           liveWorkspaceId: current.id,
           task: {
             ...flowState,
-            status: 'waiting',
+            status: merged ? 'passed' : 'waiting',
             createdAt: ISO,
             startedAt: ISO,
-            endedAt: null,
-            endedAtSource: null,
+            endedAt: merged ? ISO : null,
+            endedAtSource: merged ? 'merged' : null,
           },
           timeline: { attempts: [], computers: [], waits: [] },
           agents: [],
@@ -760,6 +746,10 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
     }
 
     // Thread, Files, Pulls & Checkpoint Diff RPCs
+    if (action === 'agents.getThreadModelMenu') {
+      expect(args).toEqual([{ threadId: THREAD_ID, expectedLatestRunId: RUN_ID }])
+      return route.fulfill({ json: { version: 1, ok: true, result: null } })
+    }
     if (action === 'agents.getThreadChanges') {
       return route.fulfill({ json: { version: 1, ok: true, result: CHECKPOINT_CHANGES } })
     }
@@ -870,10 +860,10 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
         defaultEffort: 'medium',
         location: 'cloud',
         cloudReady: true,
-        readyDeviceIds: [RUN_ID],
-        entries: [{ id: 'cloud', model: 'cloud-model', harness: 'claude_code', block: null }],
+        threadDevices: [{ id: RUN_ID, name: '开发机', harnesses: ['codex'] }],
+        entries: [{ id: 'cloud', model: 'cloud-model', ...claudeRoute, block: null }],
         cloudModels: { cloud: 'ready' },
-        candidates: [{ model: 'cloud-model', name: '云端模型', harness: 'claude_code' }],
+        candidates: [{ model: 'cloud-model', name: '云端模型', ...claudeRoute }],
       },
       'agents.listAgents': [{ id: BOT.id, name: '设备 Codex', deviceId: RUN_ID, harness: 'codex' }],
       'preferences.reportTimeZone': ZONE,
@@ -883,6 +873,7 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
         chat: {
           botId: BOT.id,
           items: [],
+          expectedQuestionId: null,
           working: false,
           enabled: true,
           error: null,
@@ -894,7 +885,7 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
         commands: [{ name: 'help', description: '帮助', _meta: { source: 'test' } }],
       },
       'execution-settings.getBotModelMenu': {
-        current: { id: 'fixture', name: 'DeepSeek V4.1 Flash' },
+        current: deepSeekModel,
         groups: [],
       },
     }
@@ -912,6 +903,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   const artifactRows = panel.locator('[data-slot="thread-artifacts-list"] button')
@@ -921,11 +913,14 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await artifactRows.first().click()
   const drawer = page.locator('[data-slot="artifact-detail"]')
   await expect(drawer).toBeVisible()
-  await expect(drawer.locator('[data-slot="artifact-meta"]')).toContainText('MKA-42')
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText('类型检查')
+  await expect(drawer.locator('[data-slot="work-area-viewer-header"]')).toContainText('MKA-42')
+  const version = drawer.getByRole('combobox', { name: '切换产物版本' })
+  await expect(version).toHaveText('v2（最新）')
+  await expect(page.getByText('服务版本不匹配，请刷新页面')).toHaveCount(0)
 
   // Switch version Picker to v1 -> read-only historical view with "切换至最新版编辑"
-  await drawer.getByRole('combobox', { name: '切换产物版本' }).click()
+  await version.click()
   await page.getByRole('option', { name: /v1/ }).click()
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText('初始草稿内容')
   await expect(button(page, '切换至最新版编辑')).toBeVisible()
@@ -942,7 +937,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await expect(drawer.getByRole('alert')).toBeVisible()
   await expect(button(page, '保存新版本')).toBeDisabled()
   await button(page, '加载最新版本').click()
-  await expect(drawer.locator('[data-slot="artifact-meta"]')).toContainText('v3')
+  await expect(version).toHaveText('v3（最新）')
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText(
     '另一位协作者刚保存了 v3',
   )
@@ -950,7 +945,7 @@ test('Wave 7 Test 1: Artifact Detail L3 Drawer (Markdown/HTML, version switch, 4
   await drawer.getByLabel('标题').fill('发布验收报告（终版）')
   await drawer.getByLabel('Markdown 内容').fill('# 发布验收报告 v4\n\n全部盲审通过。')
   await button(page, '保存新版本').click()
-  await expect(drawer.locator('[data-slot="artifact-meta"]')).toContainText('v4')
+  await expect(version).toHaveText('v4（最新）')
   await expect(drawer.locator('[data-slot="artifact-markdown-preview"]')).toContainText('全部盲审通过')
 
   // Create one-time share token & revoke via 2-step alertdialog confirmation modal
@@ -1000,6 +995,7 @@ test('Wave 7 Test 2: PR Detail & Review L3 Drawer (Overview, Checks, Lifecycle, 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
 
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('button', { name: /查看 PR 详情/ }).click()
 
@@ -1084,6 +1080,7 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   // 1. Desktop 1440x900 Light: Artifact Markdown L3 Drawer (with one-time share token visible)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   await panel.locator('[data-slot="thread-artifacts-list"] button').first().click()
@@ -1130,13 +1127,12 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   await page.screenshot({ path: join(screenshotDir, 'desktop-1440-dark-pr-review-l3.png') })
   await page.keyboard.press('Escape')
 
-  // 5. Mobile 390x844 Dark: PR Detail L3 Drawer (zero horizontal overflow)
+  // 5. Mobile 390x844 Dark: PR Detail L3 Drawer via right-drawer Modal inspector (zero horizontal overflow)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await page
-    .getByRole('navigation', { name: '线程标签' })
-    .getByRole('button', { name: '工具', exact: true })
-    .click()
+  await expect(page.getByRole('navigation', { name: '线程标签' })).toHaveCount(0)
+  await button(page, '线程上下文').click()
+  await expect(page.getByRole('dialog', { name: '线程检查器' })).toBeVisible()
   await page
     .locator('[data-slot="context-panel"]')
     .getByRole('button', { name: /查看 PR 详情/ })
@@ -1146,16 +1142,14 @@ test('Wave 7 Test 3: WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mobile 3
   await page.screenshot({ path: join(screenshotDir, 'mobile-390-dark-pr-l3.png') })
   await page.keyboard.press('Escape')
 
-  // 6. Mobile 390x844 Light: Artifact Markdown L3 Drawer (zero horizontal overflow)
+  // 6. Mobile 390x844 Light: Artifact Markdown L3 Drawer via right-drawer Modal inspector (zero horizontal overflow)
   await page.goto('/?view=settings&section=appearance')
   await button(page, '浅色').click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
   await page.goto('/?view=thread%3A' + THREAD_ID)
-  await page
-    .getByRole('navigation', { name: '线程标签' })
-    .getByRole('button', { name: '工具', exact: true })
-    .click()
+  await button(page, '线程上下文').click()
   const mobilePanel = page.locator('[data-slot="context-panel"]')
+  await expect(mobilePanel).toBeVisible()
   await mobilePanel.getByRole('tablist', { name: '线程检查器' }).getByRole('tab', { name: /文件/ }).click()
   await mobilePanel.locator('[data-slot="thread-artifacts-list"] button').first().click()
   await expect(page.locator('[data-slot="artifact-markdown-preview"]')).toBeVisible()
@@ -1175,6 +1169,7 @@ test('private artifacts use the connected server for HTML, popup and both HTML a
     calls.push(action)
   })
   await page.goto('/?view=thread%3A' + THREAD_ID)
+  await button(page, '线程上下文').click()
   const panel = page.locator('[data-slot="context-panel"]')
   await panel.getByRole('tab', { name: /文件/ }).click()
   const row = panel.locator('[data-slot="thread-artifacts-list"] button').nth(1)

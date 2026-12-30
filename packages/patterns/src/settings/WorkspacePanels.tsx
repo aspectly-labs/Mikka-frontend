@@ -1,11 +1,12 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Account, type MemberRole, type WorkspaceDetail } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { Check, ChevronDown, Plus } from 'lucide-react'
 import { Notice } from '../controls'
-import { Block, CardList, Row, renderConfirmModal, useAction } from './shared'
-import { ROLES, useMemberInvitation, renderPendingInvitations } from './MemberInvitations'
+import { Block, CardList, Row, renderConfirmModal, useAction, type SettingsT } from './shared'
+import { roleChoices, useMemberInvitation, renderPendingInvitations } from './MemberInvitations'
 import { renderArchivedBots } from './BotsPanel'
 import { OrganizationPanel } from './OrganizationPanel'
 
@@ -18,6 +19,7 @@ export function WorkspaceGeneralPanel({
   switchTo: (workspace: string, account: string) => void
   createWorkspace: () => void
 }) {
+  const { t } = useTranslation('settings')
   const workspaces = account.accounts.flatMap((owner) =>
     owner.choices.map((w) => ({
       ownerId: owner.id,
@@ -32,15 +34,16 @@ export function WorkspaceGeneralPanel({
       <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
         <p className="font-medium">{account.workspace.name}</p>
         <p className="text-xs text-muted-foreground">
-          {account.workspace.kind === 'team' ? '团队工作区' : '个人工作区'} · {account.workspace.id}
+          {account.workspace.kind === 'team' ? t('Team workspace') : t('Personal workspace')} ·{' '}
+          {account.workspace.id}
         </p>
       </div>
       <Block
-        title="切换工作区"
+        title={t('Switch workspace', { ns: 'shell' })}
         action={
           <Button variant="outline" onClick={createWorkspace}>
             <Plus />
-            创建工作区
+            {t('Create workspace', { ns: 'shell' })}
           </Button>
         }
       >
@@ -67,7 +70,7 @@ export function WorkspaceGeneralPanel({
                   </span>
                 )}
               </span>
-              {selected && <Check aria-label="当前工作区" />}
+              {selected && <Check aria-label={t('Current workspace', { ns: 'shell' })} />}
             </Button>
           ))}
         </div>
@@ -77,6 +80,7 @@ export function WorkspaceGeneralPanel({
 }
 
 function renderMemberRow(
+  t: SettingsT,
   m: WorkspaceDetail['members'][number],
   currentUserId: string,
   canManage: boolean,
@@ -89,21 +93,21 @@ function renderMemberRow(
   return (
     <Row
       key={m.userId}
-      title={(m.name || m.email) + (self ? ' · 当前账号' : '')}
-      meta={m.email + ' · ' + (m.status === 'suspended' ? '已移除' : '活跃')}
+      title={(m.name || m.email) + (self ? ' · ' + t('Current account') : '')}
+      meta={m.email + ' · ' + (m.status === 'suspended' ? t('Removed') : t('Active'))}
     >
       {canManage ? (
         <>
           <Picker
-            label={'更改 ' + (m.name || m.email) + ' 角色'}
+            label={t('Change role for {{name}}', { name: m.name || m.email })}
             value={m.role}
-            items={ROLES}
+            items={roleChoices(t)}
             disabled={updateMember.isPending || m.status === 'suspended'}
             change={(next) =>
               updateMember.mutate({ userId: m.userId, role: next as MemberRole, status: m.status })
             }
           >
-            <span>{m.role === 'admin' ? '管理员' : '成员'}</span>
+            <span>{m.role === 'admin' ? t('Admin') : t('Member')}</span>
             <ChevronDown />
           </Picker>
           {!self && (
@@ -118,13 +122,13 @@ function renderMemberRow(
                 })
               }
             >
-              {m.status === 'suspended' ? '恢复' : '移除'}
+              {m.status === 'suspended' ? t('Restore') : t('Remove')}
             </Button>
           )}
         </>
       ) : (
         <span className="rounded-md bg-muted px-2 py-1 text-xs">
-          {m.role === 'admin' ? '管理员' : '成员'}
+          {m.role === 'admin' ? t('Admin') : t('Member')}
         </span>
       )}
     </Row>
@@ -140,6 +144,7 @@ export function MembersPanel({
   account: Account
   createWorkspace: () => void
 }) {
+  const { t } = useTranslation('settings')
   const workspaceId = account.workspace.id
   const key = [scope, 'workspaceDetail']
   const invite = useMemberInvitation({ workspaceId }, key)
@@ -169,14 +174,14 @@ export function MembersPanel({
         error={detail.error ?? invite.error ?? updateMember.error ?? revoke.error}
         retry={detail.refetch}
       />
-      {detail.isPending && <p role="status">正在加载成员列表…</p>}
+      {detail.isPending && <p role="status">{t('Loading members…')}</p>}
 
       {!isTeam ? (
         <CardList>
-          <Row title="个人工作区" meta="邀请协作成员与分配角色需要在团队工作区中进行">
+          <Row title={t('Personal workspace')} meta={t('Members and roles require a team workspace.')}>
             <Button variant="outline" onClick={createWorkspace}>
               <Plus />
-              创建团队工作区
+              {t('Create team workspace')}
             </Button>
           </Row>
         </CardList>
@@ -185,14 +190,16 @@ export function MembersPanel({
       )}
 
       {data && (
-        <Block title={'工作区成员 · ' + data.members.length}>
+        <Block title={t('Workspace members', { ns: 'shell' }) + ' · ' + data.members.length}>
           <CardList>
-            {data.members.map((m) => renderMemberRow(m, data.currentUserId, isTeam && isAdmin, updateMember))}
+            {data.members.map((m) =>
+              renderMemberRow(t, m, data.currentUserId, isTeam && isAdmin, updateMember),
+            )}
           </CardList>
         </Block>
       )}
 
-      {data && renderPendingInvitations(data.invitations, isAdmin, revoke)}
+      {data && renderPendingInvitations(t, data.invitations, isAdmin, revoke)}
       {isTeam && isAdmin && !detail.error && <PausedBots scope={scope} workspaceId={workspaceId} />}
       <OrganizationPanel scope={scope} />
     </section>
@@ -200,6 +207,7 @@ export function MembersPanel({
 }
 
 function PausedBots({ scope, workspaceId }: { scope: string; workspaceId: string }) {
+  const { t } = useTranslation('settings')
   const [selected, select] = useState<string>()
   const queryKey = [scope, 'archivedBots', 'team']
   const list = useQuery({
@@ -213,20 +221,20 @@ function PausedBots({ scope, workspaceId }: { scope: string; workspaceId: string
     () => select(undefined),
   )
   if (list.error) return <Notice error={list.error} retry={list.refetch} />
-  if (list.isPending) return <p role="status">正在加载待接管 Bot…</p>
+  if (list.isPending) return <p role="status">{t('Loading Bots awaiting takeover…')}</p>
   const { bots } = list.data
   const bot = bots.find((item) => item.id === selected)
   return (
     <>
-      {renderArchivedBots(bots, '待接管 Bot', '接管', takeOver.isPending, (id) => {
+      {renderArchivedBots(bots, t('Bots awaiting takeover'), t('Take over'), takeOver.isPending, (id) => {
         takeOver.reset()
         select(id)
       })}
       {bot &&
         renderConfirmModal(
-          '接管 ' + bot.name,
-          '接管后，你将成为此 Bot 的所有者。聊天和线程会保留，Bot 将使用你的资源和内置配置运行。',
-          '确认接管',
+          t('Take over {{name}}', { name: bot.name }),
+          t('You will own this Bot. Chats and threads stay under your resources.'),
+          t('Confirm takeover'),
           takeOver.error,
           takeOver.isPending,
           () => select(undefined),

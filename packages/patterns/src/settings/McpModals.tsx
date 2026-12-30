@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { api } from '@mikka/client'
 import { Button, Input, Modal } from '@mikka/ui'
 import { Notice } from '../controls'
@@ -16,6 +17,7 @@ export function AddMcpModal({
   keys: readonly [readonly unknown[], readonly unknown[]]
   close: () => void
 }) {
+  const { t } = useTranslation('settings')
   const [mcpName, setMcpName] = useState('')
   const [mcpUrl, setMcpUrl] = useState('')
   const [mcpTransport, setMcpTransport] = useState<'http' | 'sse'>('http')
@@ -36,7 +38,7 @@ export function AddMcpModal({
   )
 
   return (
-    <Modal title="添加个人 MCP 服务器" close={close}>
+    <Modal title={t('Add personal MCP server')} closeLabel={t('Close', { ns: 'shell' })} close={close}>
       <form
         className="grid gap-4"
         onSubmit={(event) => {
@@ -44,7 +46,7 @@ export function AddMcpModal({
           if (mcpName.trim() && mcpUrl.trim() && !createMcp.isPending) createMcp.mutate(undefined)
         }}
       >
-        <Field label="名称">
+        <Field label={t('Name', { ns: 'shell' })}>
           <Input
             name="mcpName"
             required
@@ -54,7 +56,7 @@ export function AddMcpModal({
             onChange={(e) => setMcpName(e.currentTarget.value)}
           />
         </Field>
-        <Field label="服务地址">
+        <Field label={t('Server URL')}>
           <Input
             type="url"
             name="mcpUrl"
@@ -65,14 +67,14 @@ export function AddMcpModal({
           />
         </Field>
         <PickerField
-          label="传输协议"
+          label={t('Transport')}
           value={mcpTransport}
           items={MCP_TRANSPORT_ITEMS}
           change={(v) => setMcpTransport(v as 'http' | 'sse')}
         />
         <Notice error={createMcp.error} />
         <Button type="submit" variant="primary" disabled={createMcp.isPending}>
-          添加
+          {t('Add')}
         </Button>
       </form>
     </Modal>

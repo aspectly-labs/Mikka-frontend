@@ -133,7 +133,12 @@ export default function Servers({ servers, manage, addAccount }: Props) {
         </Row>
       )}
       {dialog === 'choose' && (
-        <Modal title={t('Select a sign-in server')} close={close} dismissible={!change.isPending}>
+        <Modal
+          closeLabel={t('Close', { ns: 'shell' })}
+          title={t('Select a sign-in server')}
+          close={close}
+          dismissible={!change.isPending}
+        >
           <div className="grid gap-4">
             <CardList>
               {known.map((server) => (

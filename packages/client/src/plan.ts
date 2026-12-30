@@ -81,6 +81,7 @@ const owner = z.nullable(z.object({ name: z.string() }))
 export const taskDetail = (id: string) =>
   z.object({
     issue: z.object({
+      botIds: z.array(z.uuid()),
       id: z.literal(id),
       title: z.string(),
       issuedIdentifier: z.nullable(z.string()),
@@ -126,31 +127,21 @@ export const states = z.object({
     }),
   ),
 })
-export const receipt = z.object({
-  version: z.literal(1),
-  taskId: z.uuid(),
-  identifier: z.string().check(z.minLength(1)),
-})
-export const dispatchReceipt = z.nullable(
-  z.extend(receipt, { dispatch: z.object({ sourceEventId: z.uuid(), botId: z.uuid() }) }),
-)
-
 export type SaveTaskInput = {
-  id?: string
-  revision?: number
-  workspaceId?: string
+  id: string
+  revision: number
+  workspaceId: string
   title: string
-  /** Persisted only when creating a task; existing task updates preserve the collaborative document server-side. */
   content?: TaskDocument | string
   status: z.infer<typeof status>
   stateId?: string | null
   priority: IssuePriority
 }
 
-export const savedTask = (expectedId?: string) =>
+export const savedTask = (expectedId: string) =>
   z.object({
     issue: z.object({
-      id: expectedId ? z.literal(expectedId) : z.uuid(),
+      id: z.literal(expectedId),
       title: z.string(),
       issuedIdentifier: z.nullish(z.string()),
       status,
@@ -254,7 +245,14 @@ const scheduleDefinition = z.looseObject({
   maxLatenessMinutes: z.optional(z.int().check(z.positive())),
   maxConcurrent: z.optional(z.int().check(z.positive())),
   maxRunsPerDay: z.optional(z.int().check(z.positive())),
-  events: z.optional(z.array(z.record(z.string(), z.unknown()))),
+  events: z.optional(
+    z.array(
+      z.looseObject({
+        source: z.enum(['github', 'linear', 'slack']),
+        event: z.string().check(z.minLength(1)),
+      }),
+    ),
+  ),
   webhook: z.optional(z.looseObject({ batchMinutes: z.int().check(z.nonnegative()) })),
   notify: z.optional(
     z.looseObject({
@@ -273,6 +271,8 @@ export const schedule = z.object({
   version: z.int().check(z.positive()),
   owner_id: z.string(),
   owner_name: z.nullish(z.string()),
+  run_as_user_id: z.nullish(z.string()),
+  run_as_name: z.nullish(z.string()),
   definition: scheduleDefinition,
   status: z.enum(['active', 'paused', 'cancelled', 'completed']),
   deleted: z.optional(z.boolean()),
@@ -281,6 +281,7 @@ export const schedule = z.object({
   tags: z.optional(z.array(z.string())),
   disabled_reason: z.nullish(z.string()),
   next_at: z.nullable(wireTimestamp),
+  last_run_at: z.nullish(wireTimestamp),
   created_at: z.optional(wireTimestamp),
   updated_at: z.optional(wireTimestamp),
 })
@@ -290,8 +291,7 @@ export type Schedule = z.infer<typeof schedule>
 export type NewSchedule = {
   title: string
   prompt: string
-  agent: 'codex' | 'claude_code'
-  botId: string | null
+  botId: string
   environmentId?: string
   time: string
   timezone: string
@@ -311,6 +311,25 @@ const automationOccurrenceStatus = z.enum([
 ])
 export type AutomationOccurrenceStatus = z.infer<typeof automationOccurrenceStatus>
 
+const automationResult = z.union([
+  z.object({
+    threadId: z.uuid(),
+    requestedBy: z.string().check(z.minLength(1)),
+    title: z.string(),
+    continued: z.optional(z.literal(true)),
+  }),
+  z.object({
+    id: z.uuid(),
+    title: z.string(),
+    status: z.string(),
+    identifier: z.nullish(z.string()),
+    eventId: z.optional(z.uuid()),
+    requestedBy: z.optional(z.string()),
+  }),
+  z.object({ text: z.string() }),
+])
+export type AutomationResult = z.infer<typeof automationResult>
+
 const automationOccurrence = z.object({
   id: z.uuid(),
   due_at: wireTimestamp,
@@ -320,7 +339,7 @@ const automationOccurrence = z.object({
   can_cancel: z.optional(z.boolean()),
   attempts: z.int().check(z.nonnegative()),
   error: z.nullable(z.string()),
-  result: z.optional(z.unknown()),
+  result: z.nullish(automationResult),
 })
 
 export const automationHistory = z.object({
@@ -331,63 +350,7 @@ export const automationPinResult = z.object({
   pinned: z.boolean(),
 })
 
-export type AutomationTimingInput = (
-  | { kind: 'manual' }
-  | { kind: 'daily'; time: string; fold: 'earlier' | 'later'; gap: 'skip' }
-  | { kind: 'cron'; expression: string }
-  | { kind: 'once'; at: string }
-  | { kind: 'interval'; start: string; minutes: number }
-  | { kind: string }
-) &
-  Record<string, unknown>
-
-export type AutomationTaskInput = (
-  | {
-      kind: 'dispatch_task'
-      botId: string | null
-      prompt: string
-      agent?: string
-      title?: string
-      destination?: unknown
-      profileId?: string
-      outcome?: string
-    }
-  | { kind: 'reminder'; text: string }
-  | { kind: 'issue_snapshot'; issueId: string }
-  | { kind: 'agent_read'; prompt: string; allowedActions: string[] }
-) &
-  Record<string, unknown>
-
-export type AutomationDefinitionInput = {
-  title: string
-  timezone: string
-  timing: AutomationTimingInput
-  task: AutomationTaskInput
-  description?: string
-  environmentId?: string
-  singleThreadId?: string
-  model?: { id: string; effort?: string; [key: string]: unknown }
-  machineSize?: string
-  runs?: { pin?: true; [key: string]: unknown }
-  eachRun?: 'new_task' | 'same_task' | 'existing_thread'
-  misfire: 'skip' | 'catch_up_once'
-  maxLatenessMinutes: number
-  maxConcurrent?: number
-  maxRunsPerDay?: number
-  events?: Record<string, unknown>[]
-  webhook?: { batchMinutes: number; [key: string]: unknown }
-  notify?: {
-    slack: {
-      channel: string
-      locale: 'zh-CN' | 'en'
-      postAsRunner?: boolean
-      quiet?: boolean
-      [key: string]: unknown
-    }
-    [key: string]: unknown
-  }
-  [key: string]: unknown
-}
+export type AutomationDefinitionInput = Schedule['definition']
 
 export type UpdateAutomationInput = {
   scheduleId: string

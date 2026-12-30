@@ -13,16 +13,25 @@ import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query'
 export type WorkspaceLiveEvent = { kind: string; id: string; rev?: number }
 
 const ISSUE_DETAIL_KINDS = new Set(['issue_document', 'issue_members', 'issue_relations', 'issue_threads'])
+const MODEL_QUERY_KEYS = ['modelOrder', 'models', 'threadModels', 'subscriptions']
 const SETTINGS_QUERY_KEYS = new Set([
-  'modelOrder',
+  ...MODEL_QUERY_KEYS,
   'personalSettings',
-  'subscriptions',
   'workspaceDetail',
   'skills',
   'mcp',
   'billing',
+  'factoryWorkers',
 ])
 const FACTORY_TASK_KEYS = new Set(['factoryFlow', 'factoryActivity', 'factoryApproval', 'factoryQuestions'])
+const BLUEPRINT_EVENT_KINDS = new Set([
+  'factory_task',
+  'factory_issue',
+  'run',
+  'task_run_list',
+  'issue_list',
+  'pending_actions',
+])
 const THREAD_RESOURCE_KEYS = new Set([
   'threadFiles',
   'threadMachine',
@@ -50,7 +59,6 @@ function matchesThreadEvent(
 function matchesIssueOrFactoryEvent(event: WorkspaceLiveEvent) {
   return (
     event.kind === 'factory_issue' ||
-    event.kind === 'thread' ||
     event.kind === 'run' ||
     event.kind === 'issue_list' ||
     ISSUE_DETAIL_KINDS.has(event.kind)
@@ -63,6 +71,37 @@ export type TaskList = InfiniteData<Pick<TaskPage, 'workspaceId' | 'live' | 'res
 function covers(live: TaskPage['live'], event: WorkspaceLiveEvent) {
   const held = live?.revisions?.[event.kind + ':' + event.id] ?? 0
   return !!event.rev && Number.isSafeInteger(held) && held >= event.rev
+}
+
+function affectsChat(chat: Chat | undefined, events: readonly WorkspaceLiveEvent[]) {
+  return events.some((e) => {
+    if (e.kind === 'bot_chat' || e.kind === 'coordinator_session') return true
+    if (e.kind === 'run' || e.kind === 'thread') {
+      const source = chat?.sources[e.id]
+      return source === null || source?.kind === 'run'
+    }
+    if (e.kind === 'factory_issue' && chat) {
+      const source = chat.sources[e.id]
+      return (
+        source === null ||
+        source?.kind === 'issue' ||
+        Object.values(chat.sources).some((s) => s?.kind === 'run' && s.issue?.id === e.id)
+      )
+    }
+    if (e.kind === 'artifact') return chat?.artifacts[e.id]?.id === e.id
+    if (!['issue_document', 'issue_members', 'issue_relations'].includes(e.kind)) return false
+    const source = chat?.sources[e.id]
+    return source === null || source?.kind === 'issue'
+  })
+}
+
+function affectsSettings(key: string, workspace: string, events: readonly WorkspaceLiveEvent[]) {
+  return events.some(
+    (e) =>
+      e.kind === 'device_list' ||
+      e.kind === 'workspace_settings' ||
+      (e.kind === 'model_settings' && e.id === workspace && MODEL_QUERY_KEYS.includes(key)),
+  )
 }
 
 function affectsQuery(
@@ -90,8 +129,8 @@ function affectsQuery(
   if (key === 'devices') return events.some((e) => e.kind === 'device_list')
   if (key === 'tasks' && id && events.some((e) => e.id === id && ISSUE_DETAIL_KINDS.has(e.kind))) return true
   if (key === 'tasks' || key === 'states') {
-    const list =
-      key === 'tasks' && queryKey.length === 2 ? client.getQueryData<TaskList>(queryKey) : undefined
+    if (key === 'tasks' && events.some((event) => event.kind === 'factory_task')) return true
+    const list = key === 'tasks' && id === 'list' ? client.getQueryData<TaskList>(queryKey) : undefined
     return events.some((event) => {
       if (event.kind !== 'issue_list') return event.kind === 'workspace_settings'
       if (!list?.pages.length || list.pages.length !== list.pageParams.length) return true
@@ -108,21 +147,22 @@ function affectsQuery(
     return events.some(
       (e) =>
         (e.kind === 'issue_threads' && (!id || !e.id || e.id === id)) ||
-        ['issue_list', 'thread', 'run', 'thread_list', 'task_run_list'].includes(e.kind),
+        ['issue_list', 'run', 'thread_list', 'task_run_list'].includes(e.kind),
     )
   if (key === 'environmentSnapshot' || key === 'environmentInstructions')
     return events.some(
       (e) =>
         e.kind === 'workspace_settings' || (key === 'environmentSnapshot' && e.kind === 'computer_state'),
     )
-  if (SETTINGS_QUERY_KEYS.has(key))
-    return events.some((e) => ['device_list', 'workspace_settings', 'owner_settings'].includes(e.kind))
+  if (SETTINGS_QUERY_KEYS.has(key)) return affectsSettings(key, workspace, events)
   if (key === 'directory') {
     const rows = client.getQueryData<Directory>(queryKey)
     const open = client.getQueriesData<Detail>({ queryKey: [scope, 'thread'], type: 'active' })
     return events.some(
       (e) =>
-        ['thread', 'thread_list', 'run', 'task_run_list'].includes(e.kind) ||
+        // Directory rows have no Factory task ID. A Thread without an issue
+        // receives only factory_task, and a status change can move it into a filtered list.
+        ['thread_list', 'run', 'task_run_list', 'factory_task', 'factory_issue'].includes(e.kind) ||
         (e.kind === 'issue_document' &&
           (open.some(([, d]) => d?.thread.issueId === e.id) ||
             rows?.pages.some((page) => page.items.some((row) => row.issueId === e.id)))),
@@ -130,16 +170,8 @@ function affectsQuery(
   }
   if (key === 'bots' || key === 'environments' || key === 'archivedBots' || key === 'botDetail')
     return events.some((e) => e.kind === 'bot_list' || e.kind === 'workspace_settings')
-  if (key === 'chat') {
-    const chat = client.getQueryData<Chat>(queryKey)
-    return events.some((e) => {
-      if (e.kind === 'bot_chat' || e.kind === 'coordinator_session') return true
-      if (e.kind === 'artifact') return chat?.artifacts[e.id]?.id === e.id
-      if (!['issue_document', 'issue_members', 'issue_relations'].includes(e.kind)) return false
-      const source = chat?.sources[e.id]
-      return source === null || source?.kind === 'issue'
-    })
-  }
+  if (key === 'chat') return affectsChat(client.getQueryData<Chat>(queryKey), events)
+  if (key === 'factoryBlueprints') return events.some((e) => BLUEPRINT_EVENT_KINDS.has(e.kind))
   if (FACTORY_TASK_KEYS.has(key))
     return events.some(
       (e) => (e.kind === 'factory_task' && (!id || !e.id || e.id === id)) || matchesIssueOrFactoryEvent(e),
@@ -148,7 +180,7 @@ function affectsQuery(
     return events.some(
       (e) =>
         ((e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind)) && (!id || !e.id || e.id === id)) ||
-        ['factory_task', 'thread', 'run', 'issue_list'].includes(e.kind),
+        ['factory_task', 'run', 'issue_list'].includes(e.kind),
     )
   if (key !== 'thread' && key !== 'pulls' && !THREAD_RESOURCE_KEYS.has(key)) return false
   const thread = client.getQueryData<Detail>([scope, 'thread', id])
@@ -177,6 +209,10 @@ function affectsQuery(
       .find((row) => row.threadId === id)?.issueId
   return events.some(
     (e) =>
+      (key === 'thread' &&
+        thread?.thread.quota?.paused &&
+        e.kind === 'model_settings' &&
+        e.id === workspace) ||
       (key === 'thread' &&
         (!issue || e.id === issue) &&
         (e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind))) ||
@@ -222,7 +258,7 @@ export function useWorkspaceLiveSync(
       workspace,
       (events) => {
         if (workspace === home) membership(events)
-        void refreshWorkspaceQueries(client, scope, workspace, events)
+        return refreshWorkspaceQueries(client, scope, workspace, events)
       },
       connect,
     )

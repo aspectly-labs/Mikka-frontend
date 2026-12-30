@@ -31,11 +31,33 @@ type Host = {
 
 export const isDesktop = () => globalThis.location?.protocol === 'mikka:'
 
+const desktopMenuCommand = z.union([
+  z.object({
+    type: z.enum([
+      'tab.new',
+      'tab.close',
+      'tab.closeOthers',
+      'tab.reopen',
+      'tab.copyUrl',
+      'tab.next',
+      'tab.previous',
+      'history.back',
+      'history.forward',
+      'settings.open',
+      'thread.new',
+      'computer.add',
+    ]),
+  }),
+  z.object({ type: z.literal('tab.select'), index: z.int().check(z.gte(1), z.lte(9)) }),
+])
+export type DesktopMenuCommand = z.infer<typeof desktopMenuCommand>
+
 type Preload = {
   app: {
     runtime: 'electron'
     serverUrl: string
     openExternal(url: string): Promise<void>
+    requireUpdate?(): Promise<void>
     onMenuCommand?(listener: (command: unknown) => void): () => void
   }
   tray?: {
@@ -141,8 +163,29 @@ export function desktop() {
   return host
 }
 
+// A site cookie is shared across windows. Connected servers and Electron
+// have separate sessions. Broadcast only invalidation, never account data.
+const cookieSession =
+  globalThis.window && !isDesktop() && typeof BroadcastChannel === 'function'
+    ? new BroadcastChannel('mikka:cookie-session')
+    : undefined
+
+export function cookieSessionChanged<T>(result: T) {
+  if (!selectedWebServer()) cookieSession?.postMessage(null)
+  return result
+}
+
 export function onSessionChanged(listener: () => void) {
-  return isDesktop() ? preload()?.bundled?.onSessionChanged(listener) : webTransport()?.subscribe(listener)
+  if (isDesktop()) return preload()?.bundled?.onSessionChanged(listener)
+  const unsubscribe = webTransport()?.subscribe(listener)
+  const changed = () => {
+    if (!selectedWebServer()) listener()
+  }
+  cookieSession?.addEventListener('message', changed)
+  return () => {
+    cookieSession?.removeEventListener('message', changed)
+    unsubscribe?.()
+  }
 }
 
 export function updateDesktopTray(state?: { waiting: number; rows: ThreadRow[] | null; hasMore: boolean }) {
@@ -162,23 +205,35 @@ export function updateDesktopTray(state?: { waiting: number; rows: ThreadRow[] |
   })
 }
 
-export function onDesktopThreadClick(open: (view: string) => void) {
+export function requireDesktopUpdate() {
+  return preload()?.app?.requireUpdate?.()
+}
+
+export function onDesktopThreadClick(
+  open: (view: string) => void,
+  onCommand?: (command: DesktopMenuCommand) => void,
+) {
   const host = preload()
   if (!host?.notifications) return
   let active = true
+  let stopMenu: (() => void) | undefined
   const visit = (href: string | null) => {
     if (!active || !href?.startsWith('/?')) return
     const view = new URLSearchParams(href.slice(2)).get('view')
     if (view === 'inbox' || view === 'threads' || view?.startsWith('thread:')) open(view)
   }
   const unsubscribe = host.notifications.onClick(visit)
-  const stopMenu = host.app?.onMenuCommand?.((command) => {
-    if (command && typeof command === 'object' && 'type' in command && command.type === 'thread.new')
-      open('new')
-  })
-  // A StrictMode probe may detach before consuming a cold-start click.
+  // A StrictMode probe may detach before consuming a cold-start click or pending menu command.
   queueMicrotask(() => {
-    if (active) void host.notifications.consumePendingClick().then(visit)
+    if (!active) return
+    void host.notifications.consumePendingClick().then(visit)
+    if (onCommand) {
+      stopMenu = host.app?.onMenuCommand?.((raw) => {
+        if (!active) return
+        const parsed = desktopMenuCommand.safeParse(raw)
+        if (parsed.success) onCommand(parsed.data)
+      })
+    }
   })
   return () => {
     active = false
