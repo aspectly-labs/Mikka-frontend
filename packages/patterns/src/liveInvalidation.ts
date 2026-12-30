@@ -20,6 +20,7 @@ const MODEL_QUERY_KEYS = [
   'subscriptions',
   'factoryWorkers',
   'agentProfiles',
+  'modelApiKeys',
 ]
 const SETTINGS_QUERY_KEYS = new Set([
   ...MODEL_QUERY_KEYS,
@@ -27,9 +28,21 @@ const SETTINGS_QUERY_KEYS = new Set([
   'workspaceDetail',
   'skills',
   'mcp',
+  'workspaceMcp',
+  'serviceIdentities',
   'billing',
 ])
-const INTEGRATION_SETTINGS_KEYS = new Set(['github', 'githubIntent', 'linear'])
+const INTEGRATION_SETTINGS_KEYS = new Set([
+  'github',
+  'githubIntent',
+  'linear',
+  'composio',
+  'composioCatalog',
+  'telegram',
+  'mcp',
+  'mcpDetail',
+  'mcpCatalog',
+])
 const FACTORY_TASK_KEYS = new Set(['factoryFlow', 'factoryActivity', 'factoryApproval', 'factoryQuestions'])
 const BLUEPRINT_EVENT_KINDS = new Set([
   'factory_task',
@@ -277,7 +290,10 @@ function affectsQuery(
         e.kind === 'workspace_settings' || (key === 'environmentSnapshot' && e.kind === 'computer_state'),
     )
   if (INTEGRATION_SETTINGS_KEYS.has(key))
-    return events.some((e) => e.kind === 'integration_settings' && e.id === workspace)
+    return (
+      events.some((e) => e.kind === 'integration_settings' && e.id === workspace) ||
+      ((key === 'mcp' || key === 'mcpDetail') && affectsSettings('mcp', workspace, events))
+    )
   if (key === 'slack') return events.some((e) => e.kind === 'workspace_settings' && e.id === workspace)
   if (SETTINGS_QUERY_KEYS.has(key)) return affectsSettings(key, workspace, events)
   if (key === 'directory') return affectsDirectory(client, queryKey, events)

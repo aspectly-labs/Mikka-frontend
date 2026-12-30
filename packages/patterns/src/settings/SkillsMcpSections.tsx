@@ -4,10 +4,10 @@ import type {
   InstalledSkill,
   McpServer,
   SkillSearchResult,
-  WorkspaceMcpServer,
+  WorkspaceMcpServerFull,
 } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
-import { Check, ChevronDown, Compass, Plus, Search, Sparkles, Wrench } from 'lucide-react'
+import { Check, ChevronDown, Compass, Plus, Search, Sparkles } from 'lucide-react'
 import { Notice } from '../controls'
 import {
   Block,
@@ -18,6 +18,30 @@ import {
   StatusPill,
   type SettingsT,
 } from './shared'
+
+export { renderMcpServers } from './McpServersSection'
+
+export function filterSkillsAndMcp(
+  query: string,
+  allSkills: InstalledSkill[],
+  personalServers: McpServer[],
+  workspaceServers: WorkspaceMcpServerFull[],
+) {
+  const filter = query.trim().toLowerCase()
+  return {
+    filteredSkills: allSkills.filter(
+      (s) => !filter || (s.name + ' ' + s.source + ' ' + s.slug).toLowerCase().includes(filter),
+    ),
+    filteredMcp: personalServers.filter(
+      (s) => !filter || (s.name + ' ' + (s.url ?? '')).toLowerCase().includes(filter),
+    ),
+    filteredWsMcp: workspaceServers.filter(
+      (s) => !filter || (s.name + ' ' + s.url).toLowerCase().includes(filter),
+    ),
+    installedSkillKeys: new Set(allSkills.map((s) => s.source + '/' + s.slug)),
+    installedMcpUrls: new Set(personalServers.map((s) => s.url).filter((u): u is string => Boolean(u))),
+  }
+}
 
 type MutationLike<T> = { isPending: boolean; mutate: (arg: T) => void }
 type QueryLike<T> = {
@@ -34,11 +58,20 @@ export function renderInstalledSkills(
   isPending: boolean,
   hasFilter: boolean,
   onClearFilter: () => void,
+  onCreateSkill: () => void,
   toggleSkill: MutationLike<{ id: string; enabled: boolean }>,
   removeSkill: MutationLike<string>,
 ) {
   return (
-    <Block title={t('Installed skills · {{count, number}}', { count: skills.length })}>
+    <Block
+      title={t('Installed skills · {{count, number}}', { count: skills.length })}
+      action={
+        <Button variant="outline" onClick={onCreateSkill}>
+          <Plus />
+          {t('Create skill')}
+        </Button>
+      }
+    >
       {isPending ? (
         <SettingsSkeleton label={t('Loading skills and MCP')} variant="cards" count={2} />
       ) : !skills.length ? (
@@ -62,11 +95,11 @@ export function renderInstalledSkills(
               className="flex flex-col justify-between gap-3 rounded-xl border bg-card p-4"
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex min-w-0 items-center gap-3">
                   <IconTile tone={skill.enabled ? 'success' : 'neutral'}>
                     <Sparkles />
                   </IconTile>
-                  <div className="flex flex-col gap-0.5 min-w-0">
+                  <div className="flex min-w-0 flex-col gap-0.5">
                     <span className="font-medium text-foreground wrap-anywhere">{skill.name}</span>
                     <span className="text-xs text-muted-foreground wrap-anywhere">
                       {skill.source + ' · ' + skill.slug}
@@ -142,11 +175,11 @@ export function renderSkillsCatalog(
                   className="flex flex-col justify-between gap-3 rounded-xl border bg-card p-4"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex min-w-0 items-center gap-3">
                       <IconTile tone={installed ? 'success' : 'working'}>
                         <Compass />
                       </IconTile>
-                      <div className="flex flex-col gap-0.5 min-w-0">
+                      <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="font-medium text-foreground wrap-anywhere">{item.name}</span>
                         <span className="text-xs text-muted-foreground wrap-anywhere">{item.source}</span>
                       </div>
@@ -177,120 +210,6 @@ export function renderSkillsCatalog(
   )
 }
 
-export function renderMcpServers(
-  t: SettingsT,
-  personalPending: boolean,
-  personalServers: McpServer[],
-  workspaceServers: WorkspaceMcpServer[],
-  toggleMcp: MutationLike<{ id: string; enabled: boolean; revision: number }>,
-  toggleWsMcp: MutationLike<{ id: string; enabled: boolean; revision: number }>,
-  removePending: boolean,
-  onRequestRemove: (target: { id: string; name: string }) => void,
-  onAddMcp: () => void,
-) {
-  const totalCount = personalServers.length + workspaceServers.length
-  return (
-    <Block title={t('MCP servers · {{count, number}}', { count: totalCount })}>
-      <p className="text-xs text-muted-foreground">{t('Personal MCP serves only threads you start')}</p>
-      {personalPending ? (
-        <SettingsSkeleton label={t('Loading skills and MCP')} variant="rows" count={2} />
-      ) : totalCount === 0 ? (
-        <EmptyStateCard
-          icon={<Wrench />}
-          title={t('No MCP servers')}
-          action={
-            <Button variant="outline" onClick={onAddMcp}>
-              <Plus />
-              {t('Add MCP')}
-            </Button>
-          }
-        />
-      ) : (
-        <div data-slot="mcp-servers-list" className="flex flex-col gap-3">
-          {workspaceServers.map((srv) => (
-            <div
-              key={srv.id}
-              data-slot="mcp-card"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
-            >
-              <div className="flex items-start gap-3 min-w-0">
-                <IconTile tone={srv.enabled ? 'working' : 'neutral'}>
-                  <Wrench />
-                </IconTile>
-                <div className="flex flex-col gap-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-foreground wrap-anywhere">
-                      {srv.name + ' · ' + t('Workspace', { ns: 'personal' })}
-                    </span>
-                    <StatusPill tone="working">
-                      {srv.connectionMode === 'shared' ? t('Shared in workspace') : t('Member connection')}
-                    </StatusPill>
-                  </div>
-                  <span className="text-xs text-muted-foreground wrap-anywhere">
-                    {srv.url + ' · ' + t('{{count, number}} tools', { count: srv.toolCount })}
-                  </span>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  aria-pressed={srv.enabled}
-                  disabled={toggleWsMcp.isPending}
-                  onClick={() =>
-                    toggleWsMcp.mutate({ id: srv.id, enabled: !srv.enabled, revision: srv.revision })
-                  }
-                >
-                  {srv.enabled ? t('Enabled') : t('Disabled')}
-                </Button>
-              </div>
-            </div>
-          ))}
-          {personalServers.map((srv) => (
-            <div
-              key={srv.id}
-              data-slot="mcp-card"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
-            >
-              <div className="flex items-start gap-3 min-w-0">
-                <IconTile tone={srv.enabled ? 'success' : 'neutral'}>
-                  <Wrench />
-                </IconTile>
-                <div className="flex flex-col gap-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-foreground wrap-anywhere">{srv.name}</span>
-                    <StatusPill tone="neutral">{t('Personal only')}</StatusPill>
-                  </div>
-                  <span className="text-xs text-muted-foreground wrap-anywhere">
-                    {(srv.url ?? t('Local command')) + ' · ' + srv.transport.toUpperCase()}
-                  </span>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  aria-pressed={srv.enabled}
-                  disabled={toggleMcp.isPending}
-                  onClick={() =>
-                    toggleMcp.mutate({ id: srv.id, enabled: !srv.enabled, revision: srv.revision })
-                  }
-                >
-                  {srv.enabled ? t('Enabled') : t('Disabled')}
-                </Button>
-                <Button
-                  disabled={removePending}
-                  onClick={() => onRequestRemove({ id: srv.id, name: srv.name })}
-                >
-                  {t('Delete')}
-                </Button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </Block>
-  )
-}
-
 function renderBotEnvMcpBindings(
   t: SettingsT,
   activeBotEnv: Environment,
@@ -305,9 +224,7 @@ function renderBotEnvMcpBindings(
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-muted-foreground">
-        {t('Environment: {{name}} · Select personal MCP servers', {
-          name: activeBotEnv.name,
-        })}
+        {t('Environment: {{name}} · Select personal MCP servers', { name: activeBotEnv.name })}
       </p>
       {mcpConnsPending ? (
         <SettingsSkeleton label={t('Loading environment bindings')} variant="rows" count={1} />
@@ -389,7 +306,7 @@ export function renderBotMcpInstructions(
         </p>
       )}
       <form
-        className="flex flex-col gap-2 pt-2 border-t"
+        className="flex flex-col gap-2 border-t pt-2"
         onSubmit={(event) => {
           event.preventDefault()
           if (!saveInst.isPending) saveInst.mutate(currentInstructions)

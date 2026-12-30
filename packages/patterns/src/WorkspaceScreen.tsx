@@ -159,6 +159,7 @@ function useWorkspacePage({
           scope={scope}
           environments={ctrl.envs}
           activeFactory={ctrl.activeFactoryBot}
+          openSettings={ctrl.openSettingsSection}
           draftKey={active}
           selectFactory={ctrl.changeDraftFactory}
           factories={ctrl.factories}

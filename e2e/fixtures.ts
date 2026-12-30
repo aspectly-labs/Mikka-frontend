@@ -873,6 +873,36 @@ export function createWave2FixtureState(opts: {
       return true
     }
 
+    if (path.endsWith('/integrations/composio/catalog') && method === 'GET') {
+      await fulfill(route, { configured: true, apps: [], popular: [], latest: [], categories: [] })
+      return true
+    }
+
+    if (path.endsWith('/integrations/composio') && method === 'GET') {
+      await fulfill(route, {
+        configured: true,
+        callbackVerifierConfigured: true,
+        webhookConfigured: true,
+        accounts: [],
+      })
+      return true
+    }
+
+    if (path.endsWith('/integrations/mcp/catalog') && method === 'GET') {
+      await fulfill(route, { entries: [], nextCursor: null })
+      return true
+    }
+
+    if (/\/workspaces\/[^/]+\/service-identities$/.exec(path) && method === 'GET') {
+      await fulfill(route, { identities: [], nextCursor: null })
+      return true
+    }
+
+    if (path.endsWith('/v1/openapi.json') && method === 'GET') {
+      await fulfill(route, { error: 'not_found' }, 404)
+      return true
+    }
+
     return false
   }
 
@@ -1052,6 +1082,30 @@ export function createWave2FixtureState(opts: {
       const [, invitationId] = args as [string, string]
       teamInvitations = teamInvitations.filter((i) => i.id !== invitationId)
       return { handled: true, result: { ok: true } }
+    }
+    if (action === 'telegram.getTelegramIntegrationStatus') {
+      return {
+        handled: true,
+        result: {
+          configured: true,
+          botUsername: 'mikka_bot',
+          connected: false,
+          telegramUserName: null,
+          linkedAt: null,
+        },
+      }
+    }
+    if (action === 'model-api-keys.getApiKeys') {
+      return {
+        handled: true,
+        result: {
+          quotaRecovery: 'owner_choice',
+          keys: [],
+          sharedKeys: [],
+          canShare: opts.getCurrentWorkspace().kind === 'team' && teamMembers[0].role === 'admin',
+          apiKeyWebSearch: false,
+        },
+      }
     }
     return null
   }

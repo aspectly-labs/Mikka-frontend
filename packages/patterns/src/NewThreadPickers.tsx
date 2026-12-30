@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Account, Bot, Environment } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
@@ -8,11 +8,16 @@ import type { Draft } from './Composer'
 import type { OpenView } from './controls'
 import { ForemanModelPicker, useForemanMenu } from './ModelPicker'
 
+const ComposerConnectorsPill = lazy(() =>
+  import('./ComposerConnectorsPill').then((m) => ({ default: m.ComposerConnectorsPill })),
+)
+
 export type StartProps = {
   scope: string
   account: Account
   environments: Environment[]
   activeFactory?: Bot
+  openSettings?: (section: string) => void
   editor: {
     draft: Draft
     update: (patch: Partial<Draft>, completedId?: string) => void
@@ -100,6 +105,15 @@ export function useThreadPickers(
     ready: menu.ready && (!draft.environmentId || !!env) && !repoMissing && !needsRepo,
     context: (
       <>
+        <Suspense fallback={null}>
+          <ComposerConnectorsPill
+            scope={props.scope}
+            workspaceId={props.account.workspace.id}
+            environmentId={draft.environmentId}
+            disabled={locked}
+            openSettings={props.openSettings}
+          />
+        </Suspense>
         {(repositories.length > 0 || requiresRepository || repoMissing) && (
           <>
             <DeliveryPicker draft={draft} locked={locked} change={change} repositories={repositories} />

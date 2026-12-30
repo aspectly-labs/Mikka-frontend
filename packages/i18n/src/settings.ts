@@ -1,7 +1,9 @@
 import { settingsBilling } from './settings-billing'
+import { settingsPlugins } from './settings-plugins'
 
 export const settings = {
   ...settingsBilling,
+  ...settingsPlugins,
   // Models & subscriptions
   'Connected subscriptions': '已连接模型订阅',
   'Refresh status': '刷新状态',
