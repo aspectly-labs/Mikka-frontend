@@ -18,10 +18,15 @@ import { Button } from '@mikka/ui'
 import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
-import { ArtifactSummaryList, type ArtifactListRow } from './InspectorFilesTab'
+import { ArtifactSummaryRows } from './ArtifactSummaryRows'
 import { WorkerStepPane } from './WorkerStepPane'
 import { DiscardWorkAreaChanges, type useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
-import { closingWorkAreaEdits, isWorkAreaAccessDenied, type WorkAreaCloseAction } from './workAreaModel'
+import {
+  closingWorkAreaEdits,
+  isWorkAreaAccessDenied,
+  type ArtifactListRow,
+  type WorkAreaCloseAction,
+} from './workAreaModel'
 import {
   INSPECTOR_TAB_ID,
   WorkAreaTabs,
@@ -33,26 +38,6 @@ import {
 } from './WorkAreaTabs'
 
 const ThreadInspectorTabs = lazy(() => import('./ThreadInspectorTabs'))
-
-export {
-  DiffViewPresentation,
-  threadFileStatusLabel,
-  type DiffHunk,
-  type DiffLine,
-  type DiffLineKind,
-  type ParsedDiffFile,
-  type SplitDiffRow,
-} from './DiffViewer'
-export { formatUptime, resolveSandboxLifecycleAction, threadMachineStateLabel } from './SandboxInspector'
-export {
-  changedFilesToDiffFiles,
-  changedFileToDiffFile,
-  toSplitDiffRows,
-  parseUnifiedDiff,
-} from './diffParsing'
-export { DiffViewSection, observeDiffView, readDocumentDiffView, useDiffView } from './InspectorDiffTab'
-export { summarizeThreadGitStatus, type ThreadGitStatusSummary } from './InspectorFilesTab'
-export { pullState } from './InspectorPullsTab'
 
 function WorkspaceLinks({
   scope,
@@ -147,13 +132,7 @@ function BotSummarySection({
       {artifacts.length > 0 && (
         <section data-slot="bot-artifacts" className="flex flex-col gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">{t('Artifacts')}</h3>
-          <ArtifactSummaryList
-            scope={scope}
-            resetKey={scope + ':' + (chat.data?.botId ?? '')}
-            items={artifacts}
-            slot="bot-artifacts-list"
-            onSelectArtifact={onSelectArtifact}
-          />
+          <ArtifactSummaryRows items={artifacts} slot="bot-artifacts-list" onSelect={onSelectArtifact} />
         </section>
       )}
     </>

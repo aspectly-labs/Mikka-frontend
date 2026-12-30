@@ -1,6 +1,7 @@
-import { ApiError, type ThreadFileStatus, type ThreadFilesData } from '@mikka/client'
+import { ApiError, type Chat, type ThreadFileStatus, type ThreadFilesData } from '@mikka/client'
 import type { ParsedDiffFile } from './DiffViewer'
 
+export type ArtifactListRow = Chat['artifacts'][string]
 export type WorkAreaFileEntry = ThreadFilesData['files'][number]
 
 export function isWorkAreaAccessDenied(error: unknown): boolean {

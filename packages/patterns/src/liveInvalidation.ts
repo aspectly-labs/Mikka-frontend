@@ -259,7 +259,7 @@ export function useWorkspaceLiveSync(
       workspace,
       (events) => {
         if (workspace === home) membership(events)
-        void refreshWorkspaceQueries(client, scope, workspace, events)
+        return refreshWorkspaceQueries(client, scope, workspace, events)
       },
       connect,
     )

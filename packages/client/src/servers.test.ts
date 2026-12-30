@@ -31,6 +31,21 @@ function install(state: 'active' | 'expired' | 'site') {
 }
 afterEach(() => vi.unstubAllGlobals())
 
+it('keeps the server transport subscribed in a WebView without BroadcastChannel', async () => {
+  const directory = install('site')
+  vi.stubGlobal('BroadcastChannel', undefined)
+  vi.resetModules()
+  const session = await import('./desktop')
+  const listener = vi.fn()
+  const stop = vi.fn()
+  directory.subscribe.mockReturnValue(stop)
+  const unsubscribe = session.onSessionChanged(listener)
+  expect(directory.subscribe).toHaveBeenCalledWith(listener)
+  expect(session.cookieSessionChanged(user.id)).toBe(user.id)
+  unsubscribe?.()
+  expect(stop).toHaveBeenCalledOnce()
+})
+
 it.each(['active', 'expired'] as const)(
   'keeps %s remote accounts off the site logout route',
   async (state) => {

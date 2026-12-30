@@ -20,17 +20,13 @@ vi.mock('react-i18next', () => ({
 import {
   changedFilesToDiffFiles,
   changedFileToDiffFile,
-  DiffViewPresentation,
-  formatUptime,
-  observeDiffView,
   parseUnifiedDiff,
-  readDocumentDiffView,
-  resolveSandboxLifecycleAction,
-  summarizeThreadGitStatus,
-  threadFileStatusLabel,
-  threadMachineStateLabel,
   toSplitDiffRows,
-} from './ContextPanel'
+} from './diffParsing'
+import { DiffViewPresentation, threadFileStatusLabel } from './DiffViewer'
+import { observeDiffView, readDocumentDiffView } from './InspectorDiffTab'
+import { summarizeThreadGitStatus } from './InspectorFilesTab'
+import { formatUptime, resolveSandboxLifecycleAction, threadMachineStateLabel } from './SandboxInspector'
 
 const SAMPLE_DIFF = [
   'diff --git a/packages/client/src/timeout.ts b/packages/client/src/timeout.ts',

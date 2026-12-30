@@ -59,7 +59,7 @@ import {
   RevokeSharesConfirmModal,
   artifactMarkdownComponents,
 } from './ArtifactDetailSections'
-import { ArtifactSummaryRows } from './InspectorFilesTab'
+import { ArtifactSummaryRows } from './ArtifactSummaryRows'
 import { AgentBrandMark } from './ProviderMark'
 
 type ElementNode = {
@@ -622,7 +622,7 @@ describe('Artifact drawer keyboard, sanitization, and accessibility contracts', 
     const onClick = buttons[1].props?.onClick
     expect(typeof onClick).toBe('function')
     if (typeof onClick === 'function') onClick()
-    expect(onSelect).toHaveBeenCalledWith('art_html')
+    expect(onSelect).toHaveBeenCalledWith({ id: 'art_html', title: '   ', kind: 'html', latestVersion: 1 })
   })
 
   it('localizes artifact helpers, dynamic visibility options, timestamps, and preview/section labels in English', async () => {

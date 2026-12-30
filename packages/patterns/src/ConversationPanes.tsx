@@ -9,8 +9,7 @@ import { PanelRight } from 'lucide-react'
 import { ContextPanel, useContextPanelState, type WorkAreaOwner } from './ContextPanel'
 import { Icon, type OpenView } from './controls'
 import { artifactToWorkAreaTab } from './WorkAreaTabs'
-import type { ArtifactListRow } from './InspectorFilesTab'
-import { INSPECTOR_TAB_ID } from './workAreaModel'
+import { INSPECTOR_TAB_ID, type ArtifactListRow } from './workAreaModel'
 
 type ConversationPaneContextValue = {
   open?: OpenView

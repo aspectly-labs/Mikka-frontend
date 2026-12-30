@@ -1333,9 +1333,11 @@ test('a new thread retries the same Eve request and never dispatches a task', as
   await page.getByLabel('推理强度').click()
   await page.getByRole('option', { name: '高', exact: true }).click()
   await button(page, '发送').click()
-  await expect(button(page, '重试创建')).toBeVisible()
+  const failure = page.locator('[data-slot="send-failure"]')
+  await expect(failure).toContainText('网络连接已断开')
+  await expect(failure.getByRole('button', { name: '重试', exact: true })).toBeEnabled()
   await expect(input).not.toBeEditable()
-  await button(page, '查看线程').click()
+  await button(page, '线程').click()
   await expect(page).toHaveURL(new RegExp('view=threads&factory=' + bot.id))
   expect(attempts).toHaveLength(3)
   await page.goBack()
@@ -1521,9 +1523,10 @@ for (const [label, delivery, needsSpec] of [
       await composer.getByLabel('消息', { exact: true }).fill('生成文档页面')
       const draft = page.url()
       await button(page, '发送').click()
-      await expect(button(page, '重试创建')).toBeVisible()
+      const failure = composer.locator('[data-slot="send-failure"]')
+      await expect(failure).toContainText('网络连接已断开')
       await expect(composer.getByLabel('选择工厂')).toBeDisabled()
-      await button(page, '重试创建').click()
+      await failure.getByRole('button', { name: '重试', exact: true }).click()
       await expect(page).toHaveURL(new RegExp('view=thread%3A' + id))
       expect(launches).toHaveLength(2)
       const submitted = launches[1].postDataJSON().args[0]
@@ -3236,14 +3239,21 @@ test('a long Bot conversation keeps its reading position when toggling the inspe
   await expect.poll(navWidth).toBeCloseTo(280, 0)
   await navHandle.dblclick()
   await expect.poll(navWidth).toBeCloseTo(240, 0)
-  const message = page.getByText('记录 25', { exact: true })
-  await message.scrollIntoViewIfNeeded()
-  await expect(button(page, '回到底部')).toBeVisible()
+  const log = page.getByRole('region', { name: '聊天消息' })
+  await expect(log.getByText('记录 79', { exact: true })).toBeInViewport()
+  const message = log.getByText('记录 25', { exact: true })
   const top = () => message.evaluate((el) => el.getBoundingClientRect().top)
+  // A wheel gesture tells MessageScroller to stop following new messages.
+  await log.hover()
+  const center = await log.evaluate((el) => el.getBoundingClientRect().top + el.clientHeight / 2)
+  await page.mouse.wheel(0, (await top()) - center)
+  await expect(message).toBeInViewport()
+  await expect(button(page, '回到底部')).toBeVisible()
   const before = await top()
   const toggle = button(page, '线程上下文')
   await toggle.click()
   await expect(page.locator('[data-slot="context-panel"]')).toBeVisible()
+  await expect(message).toBeInViewport()
   await toggle.click()
   await expect(page.locator('[data-slot="context-panel"]')).toHaveCount(0)
   await expect.poll(top).toBeCloseTo(before, 0)
@@ -3477,9 +3487,17 @@ test('shared workspace opens a thread, reads pulls and changes settings', async 
   await button(page, '工作区导航').click()
   const drawer = page.getByRole('dialog', { name: '工作区导航' })
   const factories = drawer.getByRole('navigation', { name: '工厂', exact: true })
-  await expect(factories.getByRole('button', { name: '主页' })).toHaveAttribute('aria-pressed', 'true')
+  const home = factories.getByRole('button', { name: '主页' })
+  const current = factories.getByRole('button', { name: workspace.name, exact: true })
+  await expect(current).toHaveAttribute('aria-pressed', 'true')
+  await expect(home).toHaveAttribute('aria-pressed', 'false')
+  await expect(drawer.getByRole('button', { name: '新对话', exact: true })).toBeVisible()
+  await home.click()
+  await expect(page).toHaveURL('/?view=inbox&factory=home')
+  await button(page, '工作区导航').click()
+  await expect(home).toHaveAttribute('aria-pressed', 'true')
   await expect(drawer.getByRole('button', { name: '新对话', exact: true })).toHaveCount(0)
-  await factories.getByRole('button', { name: workspace.name, exact: true }).click()
+  await current.click()
   await expect(page.locator('[data-slot="bot-header"]')).toBeVisible()
   await button(page, '工作区导航').click()
   await drawer.getByRole('button', { name: '新对话', exact: true }).click()
@@ -3831,22 +3849,23 @@ test('device appearance follows the server and account across workspaces and fai
       },
     }),
   )
-  async function reopenAppearance() {
+  async function reopenAppearance(workspaceName: string) {
     await page.reload()
     await expect(page).toHaveURL('/')
-    await expect(button(page, '切换工作区')).toHaveAttribute('title', teamWorkspace.name)
+    await expect(button(page, '切换工作区')).toHaveAttribute('title', workspaceName)
     await expect(reset).toHaveCount(0)
     await page.locator('[data-slot="factory-rail"]').getByRole('button', { name: '设置' }).click()
     await page
       .getByRole('complementary', { name: '设置分组' })
       .getByRole('button', { name: '外观', exact: true })
       .click()
-    await expect(reset).toBeEnabled()
   }
-  await reopenAppearance()
+  await reopenAppearance(teamWorkspace.name)
+  await expect(reset).toBeEnabled()
   await expect(root).toHaveClass(/dark/)
   accountId = '00000000-0000-4000-8000-000000000022'
-  await reopenAppearance()
+  await reopenAppearance(teamWorkspace.name)
+  await expect(reset).toBeEnabled()
   await expect(root).not.toHaveClass(/dark/)
   await page.unroute(switcher)
   const personal = '**/mikka/api/settings/personal?*'
@@ -3857,7 +3876,7 @@ test('device appearance follows the server and account across workspaces and fai
       json: { error: 'offline' },
     }),
   )
-  await page.reload()
+  await reopenAppearance(workspace.name)
   await expect(button(page, '复制请求编号')).toContainText('req_settings_offline')
   await expect(reset).toBeDisabled()
   await expect(root).toHaveClass(/dark/)
@@ -5648,9 +5667,7 @@ test('inbox reuses the reminder deadline after a lost response and clears rows a
   expect(posts[1]).toEqual(posts[0])
 })
 
-test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done toggle, J/K & 1-2 keyboard nav, inline Approve plan, option decision reply, Done reopen, and English i18n', async ({
-  page,
-}) => {
+async function mockMasterDetailInbox(page: Page, initial: 'flow-error' | 'pending' | 'resolved') {
   const { actions } = await mockWorkspace(page, true, undefined, {
     prompt: 'Verify deployment checklist and select rollout branch.',
   })
@@ -5666,8 +5683,8 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   const answerTexts: string[] = []
   const reopenCalls: unknown[] = []
   let questionFetches = 0
-  let specApproved = false
-  let questionAnswered = false
+  let specApproved = initial === 'resolved'
+  let questionAnswered = initial === 'resolved'
   let doneReopened = false
 
   await page.route('**/mikka/api/rpc', async (route) => {
@@ -5749,7 +5766,7 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
     return route.fallback()
   })
 
-  let flowUnavailable = true
+  let flowUnavailable = initial === 'flow-error'
   await page.route('**/mikka/api/factory/tasks/' + specTaskId + '/flow', async (route) => {
     const req = route.request()
     if (req.method() === 'GET') {
@@ -5993,10 +6010,31 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   })
 
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/?view=inbox')
   const listPane = page.locator('[data-slot="inbox-list-pane"]')
   const detailPane = page.locator('[data-slot="inbox-detail"]')
-  const threadPane = page.locator('[data-slot="inbox-thread-panel"]')
+  return {
+    listPane,
+    detailPane,
+    threadPane: page.locator('[data-slot="inbox-thread-panel"]'),
+    preview: detailPane.getByRole('region', { name: '方案', exact: true }),
+    actions,
+    approveKeys,
+    answerKeys,
+    answerTexts,
+    reopenCalls,
+    questionFetches: () => questionFetches,
+    restoreFlow: () => {
+      flowUnavailable = false
+    },
+  }
+}
+
+test('master-detail inbox recovers the plan and opens CSV and Markdown in the thread pane', async ({
+  page,
+}) => {
+  const { listPane, detailPane, threadPane, preview, restoreFlow, questionFetches } =
+    await mockMasterDetailInbox(page, 'flow-error')
+  await page.goto('/?view=inbox')
   await expect(listPane.locator('[data-slot="inbox-item"]')).toHaveCount(3)
   await expect(listPane.locator('[data-slot="inbox-open-count"]')).toHaveText('3')
   await expect(detailPane.getByRole('heading', { name: 'Architecture plan ready' })).toBeVisible()
@@ -6008,11 +6046,10 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toContainText(
     'ID: req_inbox_flow_503',
   )
-  flowUnavailable = false
+  restoreFlow()
   await detailPane.getByRole('button', { name: '重试', exact: true }).click()
   await expect(detailPane.getByRole('button', { name: '复制请求编号' })).toHaveCount(0)
-  expect(questionFetches).toBe(0)
-  const preview = detailPane.getByRole('region', { name: '方案', exact: true })
+  expect(questionFetches()).toBe(0)
   await expect(preview).toContainText('Regional rollout')
   await expect(preview).toContainText('Enable search for the canary group before expanding access.')
   await expect(preview).toContainText('Deploy the selected branch in one region.')
@@ -6044,6 +6081,24 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   )
   await threadPane.getByRole('button', { name: '关闭 rollout-plan.md' }).click()
   await expect(threadPane.locator('[data-slot="inbox-thread-summary"]')).toBeVisible()
+})
+
+test('master-detail inbox keeps arrow keys on Open/Done and supports J/K, option numbers, approval retry, reply and reopen', async ({
+  page,
+}) => {
+  const {
+    listPane,
+    detailPane,
+    threadPane,
+    preview,
+    questionFetches,
+    approveKeys,
+    answerKeys,
+    answerTexts,
+    reopenCalls,
+  } = await mockMasterDetailInbox(page, 'pending')
+  await page.goto('/?view=inbox')
+  await expect(preview).toContainText('Regional rollout')
 
   // B3: ArrowDown/ArrowUp inside focused radiogroup controls the Open/Done toggle instead of hijacking list selection
   const openRadio = listPane.getByRole('radio', { name: '待处理' })
@@ -6065,7 +6120,7 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
 
   // Keyboard J/K moves calmly between rows without leaving Inbox; factory question promotes question text as heading
   await page.keyboard.press('j')
-  await expect.poll(() => questionFetches).toBe(1)
+  await expect.poll(questionFetches).toBe(1)
   await expect(detailPane.getByRole('heading', { name: 'Choose target branch?' })).toBeVisible()
   await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('推荐')
   await expect(detailPane.locator('[data-slot="inbox-options"]')).toContainText('Zero extra branch')
@@ -6131,8 +6186,12 @@ test('master-detail inbox supports 3-pane Thread/Artifacts panel, Open/Done togg
   await expect(detailPane.getByRole('heading', { name: 'Completed deployment plan' })).toBeVisible()
   await detailPane.getByRole('button', { name: '重新打开', exact: true }).click()
   await expect.poll(() => reopenCalls.length).toBe(1)
+})
 
-  // Switch to English and verify zero leaked CJK across all 3 Inbox panes
+test('master-detail inbox switches all three panes to English and opens the linked thread directly', async ({
+  page,
+}) => {
+  const { listPane, detailPane, threadPane, actions } = await mockMasterDetailInbox(page, 'resolved')
   await page.goto('/?view=settings')
   await page.getByLabel('语言', { exact: true }).click()
   await page.getByRole('option', { name: 'English' }).click()
@@ -7211,8 +7270,7 @@ test.describe('Workspace shell', () => {
       rail.getByRole('button', { name: 'Account menu: test@example.test', exact: true }),
     ).toBeVisible()
 
-    // 3. Clicking Home on Icon Rail switches to Home (`aria-pressed="true"`), lands on Inbox, shows strict 2-item Home nav
-    // Also verify V2-B1: browser Back to `/` after opening a tab in a fresh session preserves open tabs
+    // Home includes unassigned automations. Back and Forward only show the active Factory's tabs.
     await rail.getByRole('button', { name: 'Home', exact: true }).click()
     await expect(rail.getByRole('button', { name: 'Home', exact: true })).toHaveAttribute(
       'aria-pressed',
@@ -7237,15 +7295,8 @@ test.describe('Workspace shell', () => {
       'aria-current',
       'page',
     )
-    for (const absent of [
-      'Bot',
-      'New run',
-      'Runs',
-      'Tasks',
-      'Pull requests',
-      'Automations',
-      'Environments',
-    ]) {
+    await expect(nav.getByRole('button', { name: 'Automations', exact: true })).toBeVisible()
+    for (const absent of ['Bot', 'New chat', 'New run', 'Runs', 'Tasks', 'Pull requests', 'Environments']) {
       await expect(nav.getByRole('button', { name: absent, exact: true })).toHaveCount(0)
     }
     await expect(nav.getByRole('heading', { name: 'Pinned' })).toBeVisible()
@@ -9328,6 +9379,27 @@ test.describe('Paired device Eve', () => {
     }
     return { ...ui, thread, runId, chunks, replies, stops, refresh, expectAnswer }
   }
+
+  test('the worker reply renders while open and finishes in place without repeating the Markdown', async ({
+    page,
+  }) => {
+    const ui = await nativeThread(page, [])
+    const id = ui.runId + ':notes'
+    const publish = (...chunks: object[]) => {
+      for (const chunk of chunks)
+        ui.chunks.push({ at: { $mikka: 'date', value: new Date().toISOString() }, chunk })
+      ui.refresh()
+    }
+    publish({ type: 'text-start', id }, { type: 'text-delta', id, delta: '已检查 **登录**' })
+    const reply = page.getByRole('log')
+    await expect(reply.getByText('已检查 登录', { exact: true })).toBeVisible()
+    await expect(reply.locator('[data-streamdown="strong"]')).toHaveText('登录')
+    await expect(button(page, 'Stop')).toBeEnabled()
+    publish({ type: 'text-delta', id, delta: '，没有遗漏。' }, { type: 'text-end', id })
+    await expect(reply.getByText('已检查 登录，没有遗漏。', { exact: true })).toBeVisible()
+    await expect(reply.locator('[data-streamdown="strong"]')).toHaveText('登录')
+    await expect(reply.getByText('已检查 登录', { exact: true })).toHaveCount(0)
+  })
 
   test('Codex requests keep streaming and the ordinary draft live, answering each call by its original ids', async ({
     page,

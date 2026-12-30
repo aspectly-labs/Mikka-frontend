@@ -6,10 +6,10 @@ import { SectionTabs } from '@mikka/ui'
 import { changedFilesToDiffFiles } from './diffParsing'
 import { useThreadFactory } from './FactoryFlow'
 import { InspectorDiffTab } from './InspectorDiffTab'
-import { InspectorFilesTab, ThreadGitStatusSection, type ArtifactListRow } from './InspectorFilesTab'
+import { InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
 import { SandboxInspector } from './SandboxInspector'
-import type { WorkAreaFileEntry, WorkAreaTab } from './workAreaModel'
+import type { ArtifactListRow, WorkAreaFileEntry, WorkAreaTab } from './workAreaModel'
 
 const AgentReview = lazy(() => import('./AgentReview'))
 const WorkAreaPreview = lazy(() => import('./WorkAreaFilePreview'))

@@ -166,7 +166,9 @@ export function desktop() {
 // A site cookie is shared across windows. Connected servers and Electron
 // have separate sessions. Broadcast only invalidation, never account data.
 const cookieSession =
-  globalThis.window && !isDesktop() ? new BroadcastChannel('mikka:cookie-session') : undefined
+  globalThis.window && !isDesktop() && typeof BroadcastChannel === 'function'
+    ? new BroadcastChannel('mikka:cookie-session')
+    : undefined
 
 export function cookieSessionChanged<T>(result: T) {
   if (!selectedWebServer()) cookieSession?.postMessage(null)

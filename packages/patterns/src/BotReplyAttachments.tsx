@@ -4,7 +4,7 @@ import { ChevronRight } from 'lucide-react'
 import type { Chat, Message } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { useConversationPane } from './ConversationPanes'
-import { ArtifactSummaryRows } from './InspectorFilesTab'
+import { ArtifactSummaryRows } from './ArtifactSummaryRows'
 import { Notice, type OpenView } from './controls'
 import { projectBotDispatchedWork, type BotDispatchedWork } from './FactoryProjection'
 import { AgentBrandMark, harnessBrand } from './ProviderMark'
@@ -53,11 +53,7 @@ export function BotReplyAttachments({ item, chat, open }: { item: Message; chat:
         <DispatchedWorkCard key={entry.runId} work={entry} open={open} />
       ))}
       {openArtifact && documents.length > 0 && (
-        <ArtifactSummaryRows
-          items={documents}
-          slot="bot-reply-documents"
-          onSelect={(id) => openArtifact(chat.artifacts[id])}
-        />
+        <ArtifactSummaryRows items={documents} slot="bot-reply-documents" onSelect={openArtifact} />
       )}
     </>
   )

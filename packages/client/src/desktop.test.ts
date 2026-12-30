@@ -287,13 +287,54 @@ it('uses only the owned live handle and disposes the listener on scope change', 
   event({ id: 'local', type: 'open' })
   const payload = { kind: 'thread', id: crypto.randomUUID(), rev: 2 }
   event({ id: 'local', type: 'message', data: JSON.stringify(payload) })
-  await vi.advanceTimersByTimeAsync(30000)
   expect(refresh).toHaveBeenLastCalledWith([payload])
+  await vi.advanceTimersByTimeAsync(30000)
   expect(live.send).toHaveBeenCalledWith('local', 'ping')
   release()
   expect(live.close).toHaveBeenCalledWith('local')
   expect(stop).toHaveBeenCalledOnce()
   expect(request).not.toHaveBeenCalled()
+})
+
+it('starts reading streamed text immediately and finishes slow reads before taking the newest revision', async () => {
+  vi.useFakeTimers()
+  let emit: (event: unknown) => void
+  install({
+    live: {
+      prepare: async () => ({ id: 'live', expiresAt: Date.now() + 90000 }),
+      connect: async () => {},
+      close: async () => {},
+      send: async () => {},
+      onEvent(listener: typeof emit) {
+        emit = listener
+        return () => {}
+      },
+    },
+  })
+  let complete!: () => void
+  const initial = new Promise<void>((resolve) => {
+    complete = resolve
+  })
+  const refresh = vi.fn(() => initial)
+  const stop = watchWorkspace(workspace.id, refresh, vi.fn())
+  await vi.advanceTimersByTimeAsync(0)
+  const id = crypto.randomUUID()
+  const push = (rev: number) =>
+    emit({ id: 'live', type: 'message', data: JSON.stringify({ kind: 'thread', id, rev }) })
+  try {
+    push(1)
+    expect(refresh).toHaveBeenCalledWith([{ kind: 'thread', id, rev: 1 }])
+    push(2)
+    push(3)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    complete()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(refresh).toHaveBeenLastCalledWith([{ kind: 'thread', id, rev: 3 }])
+  } finally {
+    stop()
+  }
 })
 
 it('keeps the 30 second heartbeat across five minute live ticket renewals', async () => {

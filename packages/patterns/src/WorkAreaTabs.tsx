@@ -22,6 +22,7 @@ import {
   initialWorkAreaState,
   truncateMiddle,
   workAreaReducer,
+  type ArtifactListRow,
   type WorkAreaAction,
   type WorkAreaFileEntry,
   type WorkAreaPreviewKind,
@@ -31,12 +32,7 @@ import {
 
 export { INSPECTOR_TAB_ID, type WorkAreaAction, type WorkAreaFileEntry, type WorkAreaState, type WorkAreaTab }
 
-export function artifactToWorkAreaTab(artifact: {
-  id: string
-  title: string
-  kind: string
-  latestVersion: number
-}): WorkAreaTab {
+export function artifactToWorkAreaTab(artifact: ArtifactListRow): WorkAreaTab {
   return {
     id: artifactTabId(artifact.id),
     kind: 'artifact',

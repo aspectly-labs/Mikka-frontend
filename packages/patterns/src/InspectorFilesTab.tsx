@@ -1,104 +1,13 @@
-import { Suspense, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ThreadGitStatus } from '@mikka/client'
-import { Button } from '@mikka/ui'
 import { FileText, FolderOpen, GitBranch, RefreshCw } from 'lucide-react'
-import { ArtifactDetailDrawer } from './WorkspaceLink'
-import { artifactDisplayKindLabel, formatArtifactTitle } from './artifactHelpers'
+import { ArtifactSummaryRows } from './ArtifactSummaryRows'
 import { Icon, Notice } from './controls'
 import { ChangedFilesView } from './WorkAreaFileTree'
-import { previewKindIcon } from './WorkAreaTabs'
-import { inferArtifactPreviewKind, type WorkAreaFileEntry } from './workAreaModel'
-
-export type ArtifactListRow = {
-  id: string
-  title: string
-  kind: string
-  latestVersion: number
-}
-
-export function ArtifactSummaryRows({
-  items,
-  slot,
-  onSelect,
-}: {
-  items: readonly ArtifactListRow[]
-  slot: string
-  onSelect: (artifactId: string) => void
-}) {
-  const { t } = useTranslation('inspector')
-  return (
-    <ul data-slot={slot} className="flex flex-col divide-y rounded-lg border bg-card">
-      {items.map((item) => {
-        const title = formatArtifactTitle(item.title)
-        const KindIcon = previewKindIcon(inferArtifactPreviewKind(title, item.kind))
-        return (
-          <li key={item.id}>
-            <Button variant="row" onClick={() => onSelect(item.id)}>
-              <KindIcon aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-              <span
-                data-slot="artifact-kind-badge"
-                className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-foreground"
-              >
-                {artifactDisplayKindLabel(title, item.kind, undefined, t)}
-              </span>
-              <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
-                v{item.latestVersion}
-              </span>
-            </Button>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
-
-export function ArtifactSummaryList({
-  scope,
-  resetKey,
-  items,
-  slot,
-  onSelectArtifact,
-}: {
-  scope: string
-  resetKey: string
-  items: readonly ArtifactListRow[]
-  slot: string
-  onSelectArtifact?: (artifact: ArtifactListRow) => void
-}) {
-  const [prevKey, setPrevKey] = useState(resetKey)
-  const [selectedArtifactId, setSelectedArtifactId] = useState<string | null>(null)
-  if (resetKey !== prevKey) {
-    setPrevKey(resetKey)
-    setSelectedArtifactId(null)
-  }
-  const handleSelect = (id: string) => {
-    if (onSelectArtifact) {
-      const found = items.find((item) => item.id === id)
-      if (found) onSelectArtifact(found)
-      return
-    }
-    setSelectedArtifactId(id)
-  }
-  return (
-    <>
-      <ArtifactSummaryRows items={items} slot={slot} onSelect={handleSelect} />
-      {!onSelectArtifact && selectedArtifactId && (
-        <Suspense fallback={null}>
-          <ArtifactDetailDrawer
-            key={selectedArtifactId}
-            scope={scope}
-            artifactId={selectedArtifactId}
-            close={() => setSelectedArtifactId(null)}
-          />
-        </Suspense>
-      )}
-    </>
-  )
-}
+import type { ArtifactListRow, WorkAreaFileEntry } from './workAreaModel'
 
 const OFFLINE_GIT_REASON_KEYS = {
   machine_unavailable: 'Sandbox stopped. Showing snapshot.',
@@ -304,7 +213,7 @@ function ThreadArtifactsSection({
   scope: string
   runId: string
   enabled: boolean
-  onSelectArtifact?: (artifact: ArtifactListRow) => void
+  onSelectArtifact: (artifact: ArtifactListRow) => void
 }) {
   const { t } = useTranslation('inspector')
   const artifactsQuery = useQuery({
@@ -346,13 +255,7 @@ function ThreadArtifactsSection({
         </p>
       )}
       {!artifactsQuery.error && items.length > 0 && (
-        <ArtifactSummaryList
-          scope={scope}
-          resetKey={runId}
-          items={items}
-          slot="thread-artifacts-list"
-          onSelectArtifact={onSelectArtifact}
-        />
+        <ArtifactSummaryRows items={items} slot="thread-artifacts-list" onSelect={onSelectArtifact} />
       )}
     </section>
   )
@@ -381,7 +284,7 @@ export function InspectorFilesTab({
   isFetching: boolean
   refetch: () => void
   onSelectFile?: (file: WorkAreaFileEntry) => void
-  onSelectArtifact?: (artifact: ArtifactListRow) => void
+  onSelectArtifact: (artifact: ArtifactListRow) => void
 }) {
   const { t } = useTranslation('inspector')
   return (
