@@ -38,6 +38,25 @@ it('only rechecks membership for a personal settings notice or a personal channe
   expect(invalidate.mock.calls).toEqual([[{ queryKey: ['account'] }]])
 })
 
+it.each(['threadModels', 'models', 'modelOrder', 'subscriptions'])(
+  'refreshes %s only inside the selected server, owner and workspace',
+  async (source) => {
+    const client = new QueryClient()
+    const scope = JSON.stringify(['https://work.example.test', 'alex', 'workspace'])
+    const keys = [
+      scope,
+      JSON.stringify(['https://other.example.test', 'alex', 'workspace']),
+      JSON.stringify(['https://work.example.test', 'casey', 'workspace']),
+      JSON.stringify(['https://work.example.test', 'alex', 'team']),
+    ].map((owner) => [owner, source])
+    for (const key of keys) client.setQueryData(key, { options: [] })
+    await refreshWorkspaceQueries(client, scope, 'workspace', [{ kind: 'model_settings', id: 'team' }])
+    expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([false, false, false, false])
+    await refreshWorkspaceQueries(client, scope, 'workspace', [{ kind: 'model_settings', id: 'workspace' }])
+    expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, false, false, false])
+  },
+)
+
 it('refreshes linked Bot Chat dispatches without requiring another chat message', async () => {
   const client = new QueryClient()
   const key = ['scope', 'chat', 'bot-a']

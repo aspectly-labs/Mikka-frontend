@@ -13,10 +13,10 @@ import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query'
 export type WorkspaceLiveEvent = { kind: string; id: string; rev?: number }
 
 const ISSUE_DETAIL_KINDS = new Set(['issue_document', 'issue_members', 'issue_relations', 'issue_threads'])
+const MODEL_QUERY_KEYS = ['modelOrder', 'models', 'threadModels', 'subscriptions']
 const SETTINGS_QUERY_KEYS = new Set([
-  'modelOrder',
+  ...MODEL_QUERY_KEYS,
   'personalSettings',
-  'subscriptions',
   'workspaceDetail',
   'skills',
   'mcp',
@@ -96,6 +96,15 @@ function affectsChat(chat: Chat | undefined, events: readonly WorkspaceLiveEvent
   })
 }
 
+function affectsSettings(key: string, workspace: string, events: readonly WorkspaceLiveEvent[]) {
+  return events.some(
+    (e) =>
+      e.kind === 'device_list' ||
+      e.kind === 'workspace_settings' ||
+      (e.kind === 'model_settings' && e.id === workspace && MODEL_QUERY_KEYS.includes(key)),
+  )
+}
+
 function affectsQuery(
   client: QueryClient,
   queryKey: readonly unknown[],
@@ -146,8 +155,7 @@ function affectsQuery(
       (e) =>
         e.kind === 'workspace_settings' || (key === 'environmentSnapshot' && e.kind === 'computer_state'),
     )
-  if (SETTINGS_QUERY_KEYS.has(key))
-    return events.some((e) => ['device_list', 'workspace_settings', 'owner_settings'].includes(e.kind))
+  if (SETTINGS_QUERY_KEYS.has(key)) return affectsSettings(key, workspace, events)
   if (key === 'threadTitles')
     return events.some((event) =>
       ['thread_list', 'thread', 'issue_document', 'workspace_settings'].includes(event.kind),
@@ -206,6 +214,10 @@ function affectsQuery(
       .find((row) => row.threadId === id)?.issueId
   return events.some(
     (e) =>
+      (key === 'thread' &&
+        thread?.thread.quota?.paused &&
+        e.kind === 'model_settings' &&
+        e.id === workspace) ||
       (key === 'thread' &&
         (!issue || e.id === issue) &&
         (e.kind === 'factory_issue' || ISSUE_DETAIL_KINDS.has(e.kind))) ||

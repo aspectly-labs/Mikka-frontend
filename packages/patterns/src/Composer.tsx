@@ -52,6 +52,7 @@ export type Draft = Extras & {
   machineId?: string
   foremanModel?: ThreadStart['foremanModel']
   modelChoice?: ModelChoice
+  modelChoiceScope?: string
   repositoryKey?: string
   pendingStart?: ThreadStart
   createdThreadId?: string

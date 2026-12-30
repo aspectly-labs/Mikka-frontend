@@ -30,22 +30,23 @@ export function createSessionClient(identityChanged?: () => void) {
       queries: { retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status < 500) },
     },
   })
-  let previous: string | undefined
+  let principal: string | undefined
+  let workspace: string | undefined
   client.getQueryCache().subscribe((event) => {
     if (event.type !== 'updated' || event.action.type !== 'success' || event.query.queryKey[0] !== 'account')
       return
-    // Account reads also resolve to null when the browser session expires.
     const account = client.getQueryData<Account | null>(['account'])
-    const identity = account
-      ? JSON.stringify([selectedWebServer(), account.currentAccountId, account.workspace.id])
-      : undefined
-    if (previous && previous !== identity) {
+    const next = account && JSON.stringify([selectedWebServer(), account.currentAccountId])
+    if ((principal && next && principal !== next) || (workspace && workspace !== account?.workspace.id)) {
       client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'account' })
       client.getMutationCache().clear()
       // A cookie may have changed in another window, without a transport event.
       if (account) identityChanged?.()
     }
-    previous = identity
+    // An expired cookie can be followed by a different login without a transport event.
+    // A confirmed workspace link may clear the account and resume under the same owner.
+    if (next) principal = next
+    workspace = account?.workspace.id
   })
   return client
 }

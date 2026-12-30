@@ -71,6 +71,7 @@ function useNewThreadDraft(props: NewThreadProps) {
     { ...props, activeFactory: factory, editor: { ...editor, draft: effectiveDraft } },
     locked,
     change,
+    launch.error,
   )
   return {
     factory,
@@ -150,7 +151,7 @@ export function NewThread(props: NewThreadProps) {
         <Composer
           online={online}
           draft={draft}
-          update={change}
+          update={(patch) => change({ ...patch, foremanModel: draft.foremanModel ?? choices.foremanModel })}
           welcome={false}
           submit={start}
           placeholder={t('Describe a task or ask a question…')}

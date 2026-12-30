@@ -1,12 +1,8 @@
 export const planning = {
-  'Find threads': '查找线程',
-  'Filter status': '筛选状态',
   'All PRs': '全部 PR',
   'PR list': 'PR 列表',
-  'Thread list': '线程列表',
   'Showing {{count, number}}': '显示 {{count, number}} 条',
   'Loading…': '加载中…',
-  'No linked PRs': '暂无关联 PR',
   'No threads': '暂无线程',
   'Clear filters': '清除筛选',
   'More actions {{title}}': '更多操作 {{title}}',

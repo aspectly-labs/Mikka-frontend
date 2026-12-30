@@ -117,6 +117,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
   const [confirmRemove, setConfirmRemove] = useState<SubscriptionConnection | null>(null)
   const orderKey = [scope, 'modelOrder']
   const subsKey = [scope, 'subscriptions']
+  const modelQueries = [subsKey, orderKey, [scope, 'models'], [scope, 'threadModels']]
   const order = useQuery({ queryKey: orderKey, queryFn: ({ signal }) => api.modelOrder(workspaceId, signal) })
   const subs = useQuery({
     queryKey: subsKey,
@@ -130,8 +131,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
       if (!data.pending) {
         setAttempt(null)
         setPollStopped(false)
-        void client.invalidateQueries({ queryKey: subsKey })
-        void client.invalidateQueries({ queryKey: orderKey })
+        for (const queryKey of modelQueries) void client.invalidateQueries({ queryKey })
       }
     },
     onError: () => setPollStopped(true),
@@ -141,7 +141,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
     ({ intent }: { input: SubscriptionActionInput; intent: string; provider?: SubscriptionProvider }) =>
       intent,
     ({ input }, key) => api.subscriptionAction(input, key),
-    [subsKey, orderKey],
+    modelQueries,
     (data, { input, provider }) => {
       const next = extractAttempt(data, input, provider)
       if (next) {

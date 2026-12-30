@@ -2,111 +2,80 @@ import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Bot, type Environment } from '@mikka/client'
-import { Button, Input, Modal, Picker, Textarea } from '@mikka/ui'
-import { ChevronDown } from 'lucide-react'
-import { Notice } from './controls'
+import { Button, Input, Modal, Textarea } from '@mikka/ui'
+import { Notice, localZone } from './controls'
 import { executionAgents } from './ProviderMark'
+import { Field, PickerField } from './settings/shared'
 
-function CreateAutomationFields(props: {
-  agent: string
-  env: string
-  time: string
-  timezone: string
-  environments: Environment[]
-  disabled: boolean
-  onAgent: (next: string) => void
-  onEnv: (next: string) => void
-  onTime: (next: string) => void
-}) {
-  const { t } = useTranslation('planning')
-  const defaultEnv = t('Default environment', { ns: 'threads' })
-  return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Picker
-          label={t('Execution agent', { ns: 'threads' })}
-          disabled={props.disabled}
-          value={props.agent}
-          items={executionAgents}
-          change={props.onAgent}
-        >
-          {executionAgents.find((a) => a.id === props.agent)?.label}
-          <ChevronDown aria-hidden="true" />
-        </Picker>
-        <Picker
-          label={t('Environment', { ns: 'shell' })}
-          value={props.env}
-          disabled={props.disabled}
-          items={[
-            { id: 'default', label: defaultEnv },
-            ...props.environments.map((e) => ({ id: e.id, label: e.name })),
-          ]}
-          change={props.onEnv}
-        >
-          <span className="truncate">
-            {props.environments.find((e) => e.id === props.env)?.name ?? defaultEnv}
-          </span>
-          <ChevronDown aria-hidden="true" />
-        </Picker>
-      </div>
-      <label className="grid gap-1.5">
-        {t('Daily schedule time · {{zone}}', { zone: props.timezone })}
-        <Input
-          type="time"
-          value={props.time}
-          disabled={props.disabled}
-          onChange={(e) => props.onTime(e.currentTarget.value)}
-        />
-      </label>
-      <p className="text-xs text-muted-foreground">
-        {props.time ? t('Starts a new thread daily') : t('Manual, starts a new thread each time')}
-      </p>
-    </>
-  )
+// Keep the selected Bot and its environment together, including across a live list refresh.
+export function automationTarget(
+  bots: Bot[],
+  environments: Environment[],
+  selected?: Bot,
+  override?: string,
+) {
+  const bot =
+    selected &&
+    bots.find((b) => b.id === selected.id && (b.environmentId ?? null) === (selected.environmentId ?? null))
+  const environmentId = bot?.environmentId ?? override
+  const available = !environmentId || environments.some((e) => e.id === environmentId)
+  return { bot, environmentId, available }
 }
 
-export function CreateAutomationModal({
-  scope,
-  workspace,
-  bots,
-  environments,
-  close,
-}: {
+type Props = {
   scope: string
   workspace: string
+  factory?: Bot
   bots: Bot[]
   environments: Environment[]
   close: () => void
-}) {
+}
+
+function initialDraft(factory?: Bot) {
+  return {
+    requestId: crypto.randomUUID(),
+    selected: factory,
+    env: 'default',
+    agent: 'codex',
+    title: '',
+    prompt: '',
+    time: '',
+  }
+}
+
+export function CreateAutomationModal(props: Props) {
+  const { scope, workspace, factory, bots, environments, close } = props
   const { t } = useTranslation('planning')
   const client = useQueryClient()
-  const [title, setTitle] = useState('')
-  const [prompt, setPrompt] = useState('')
-  const [bot, setBot] = useState('none')
-  const [env, setEnv] = useState('default')
-  const [agent, setAgent] = useState('codex')
-  const [time, setTime] = useState('')
-  const [requestId, reset] = useState(() => crypto.randomUUID())
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const [draft, setDraft] = useState(() => initialDraft(factory))
+  const { title, prompt, selected, env, time, agent } = draft
+  const { bot, environmentId, available } = automationTarget(
+    bots,
+    environments,
+    selected,
+    env === 'default' ? undefined : env,
+  )
+  const timezone = localZone()
   const create = useMutation({
-    mutationFn: () =>
-      api.createSchedule(workspace, requestId, {
+    networkMode: 'always',
+    mutationFn: (botId: string) =>
+      api.createSchedule(workspace, draft.requestId, {
         title: title.trim(),
         prompt: prompt.trim(),
-        botId: bot === 'none' ? null : bot,
+        botId,
         agent: agent === 'codex' ? 'codex' : 'claude_code',
-        environmentId: env === 'default' ? undefined : env,
+        environmentId,
         time,
         timezone,
       }),
     onSuccess: () => client.invalidateQueries({ queryKey: [scope, 'schedules'] }),
   })
-  const edit = (value: string, set: (v: string) => void) => {
-    set(value)
-    reset(crypto.randomUUID())
+  const edit = (patch: Partial<typeof draft>) => {
+    setDraft({ ...draft, ...patch, requestId: crypto.randomUUID() })
     create.reset()
   }
-  const defaultBot = t('Default bot')
+  const busy = create.isPending
+  const ready = !!bot && available && !busy && !!title.trim() && !!prompt.trim()
   return (
     <Modal
       title={t('New automation', { ns: 'threads' })}
@@ -117,62 +86,73 @@ export function CreateAutomationModal({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!create.isPending && title.trim() && prompt.trim())
-            create.mutate(undefined, { onSuccess: close })
+          if (ready) create.mutate(bot.id, { onSuccess: close })
         }}
       >
-        <label className="grid gap-1.5">
-          {t('Title', { ns: 'threads' })}
+        <Field label={t('Title', { ns: 'threads' })}>
           <Input
             value={title}
-            disabled={create.isPending}
+            disabled={busy}
             required
             maxLength={200}
-            onChange={(e) => edit(e.currentTarget.value, setTitle)}
+            onChange={(e) => edit({ title: e.currentTarget.value })}
           />
-        </label>
-        <label className="grid gap-1.5">
-          {t('Instructions')}
+        </Field>
+        <Field label={t('Instructions')}>
           <Textarea
             rows={3}
             value={prompt}
-            disabled={create.isPending}
+            disabled={busy}
             required
             maxLength={8000}
-            onChange={(e) => edit(e.currentTarget.value, setPrompt)}
+            onChange={(e) => edit({ prompt: e.currentTarget.value })}
           />
-        </label>
-        <div className="flex items-center justify-between gap-3">
-          {t('Assign to bot', { ns: 'threads' })}
-          <Picker
-            label={t('Assign to bot', { ns: 'threads' })}
-            disabled={create.isPending}
-            value={bot}
-            items={[{ id: 'none', label: defaultBot }, ...bots.map((b) => ({ id: b.id, label: b.name }))]}
-            change={(id) => edit(id, setBot)}
-          >
-            <span className="truncate">{bots.find((b) => b.id === bot)?.name ?? defaultBot}</span>
-            <ChevronDown aria-hidden="true" />
-          </Picker>
-        </div>
-        <CreateAutomationFields
-          agent={agent}
-          env={env}
-          time={time}
-          timezone={timezone}
-          environments={environments}
-          disabled={create.isPending}
-          onAgent={(v) => edit(v, setAgent)}
-          onEnv={(v) => edit(v, setEnv)}
-          onTime={(v) => edit(v, setTime)}
+        </Field>
+        <PickerField
+          label={t('Assign to bot', { ns: 'threads' })}
+          disabled={busy || !bots.length}
+          value={bot?.id ?? ''}
+          placeholder={t('Choose factory', { ns: 'threads' })}
+          items={bots.map((b) => ({ id: b.id, label: b.name }))}
+          change={(id) => edit({ selected: bots.find((b) => b.id === id), env: 'default' })}
         />
+        {selected && !bot && (
+          <p role="alert">
+            {t('This draft’s factory changed. Choose a factory to continue.', { ns: 'threads' })}
+          </p>
+        )}
+        <PickerField
+          label={t('Execution agent', { ns: 'threads' })}
+          value={agent}
+          items={executionAgents}
+          disabled={busy}
+          change={(agent) => edit({ agent })}
+        />
+        <PickerField
+          label={t('Environment', { ns: 'shell' })}
+          value={environmentId ?? 'default'}
+          disabled={busy || !bot || !!bot.environmentId}
+          placeholder={t('Environment unavailable', { ns: 'threads' })}
+          items={[
+            { id: 'default', label: t('Default environment', { ns: 'threads' }) },
+            ...environments.map((e) => ({ id: e.id, label: e.name })),
+          ]}
+          change={(env) => edit({ env })}
+        />
+        <Field label={t('Daily schedule time · {{zone}}', { zone: timezone })}>
+          <Input
+            type="time"
+            value={time}
+            disabled={busy}
+            onChange={(e) => edit({ time: e.currentTarget.value })}
+          />
+        </Field>
+        <p className="text-xs text-muted-foreground">
+          {time ? t('Starts a new thread daily') : t('Manual, starts a new thread each time')}
+        </p>
         <Notice error={create.error} />
-        <Button
-          variant="primary"
-          type="submit"
-          disabled={create.isPending || !title.trim() || !prompt.trim()}
-        >
-          {create.isPending ? t('Creating…', { ns: 'threads' }) : t('Create', { ns: 'threads' })}
+        <Button variant="primary" type="submit" disabled={!ready}>
+          {busy ? t('Creating…', { ns: 'threads' }) : t('Create', { ns: 'threads' })}
         </Button>
       </form>
     </Modal>

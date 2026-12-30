@@ -11,6 +11,7 @@ vi.mock('react-i18next', () => ({
 }))
 import { Button, DropdownMenu, Switch } from '@mikka/ui'
 import { AutomationsTable, formatAutomationTrigger, formatRelativeTimestamp } from './AutomationsTable'
+import { automationTarget } from './CreateAutomationModal'
 import {
   AutomationStatusBadge,
   OccurrenceStatusBadge,
@@ -39,6 +40,49 @@ import {
   formatShortTimestamp,
   getAutomationPrompt,
 } from './schedule'
+
+describe('automation target', () => {
+  const main = { id: 'main', name: 'Checkout', repositoryKeys: [] }
+  const review = { ...main, id: 'review' }
+  const coordinator = { id: 'coordinator', name: 'Agent' }
+  const factory = { id: 'qa', name: 'Agent', environmentId: review.id }
+  const envs = [main, review]
+
+  it('keeps both ids pinned when names match or positions change', () => {
+    for (const bots of [
+      [factory, coordinator],
+      [coordinator, factory],
+    ]) {
+      expect(automationTarget(bots, envs, factory, main.id)).toEqual({
+        bot: factory,
+        environmentId: review.id,
+        available: true,
+      })
+      expect(automationTarget(bots, envs).bot).toBeUndefined()
+    }
+  })
+
+  it('blocks removed or rebound targets without picking a replacement', () => {
+    expect(automationTarget([coordinator], envs, factory).bot).toBeUndefined()
+    expect(automationTarget([{ ...factory, environmentId: main.id }], envs, factory).bot).toBeUndefined()
+    expect(automationTarget([factory], [main], factory).available).toBe(false)
+  })
+
+  it('keeps an explicit environment for an unbound Bot and checks its availability', () => {
+    const bots = [{ ...coordinator, environmentId: null }]
+    expect(automationTarget(bots, envs, coordinator)).toEqual({
+      bot: bots[0],
+      environmentId: undefined,
+      available: true,
+    })
+    expect(automationTarget(bots, envs, coordinator, main.id)).toEqual({
+      bot: bots[0],
+      environmentId: main.id,
+      available: true,
+    })
+    expect(automationTarget(bots, [review], coordinator, main.id).available).toBe(false)
+  })
+})
 
 type ElementNode = {
   type: unknown

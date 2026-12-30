@@ -5,6 +5,8 @@ Read [ADR 0001](docs/adr/0001-greenfield-ui-stack.md), [ADR 0002](docs/adr/0002-
 
 ## 1. Scope and boundaries
 
+- [ADR 0006](docs/adr/0006-blueprint-worker-accounts.md) keeps Bot and New chat on the same Blueprint. Each assigned Worker uses the admitted account through retries and requires an explicit choice to change billing source.
+
 - [ADR 0005](docs/adr/0005-sign-in-before-work.md) requires sign-in before any workspace, model selection, harness setup or Factory action, including on a personal device.
 
 - Greenfield frontend. No compatibility with the old frontend's component APIs, routes, layout state, local caches, style system, or historical shims. Old code may be consulted as requirements evidence, not copied as architecture. No dual frontend implementation or transition layer. This does not authorize deleting historical repositories or data.

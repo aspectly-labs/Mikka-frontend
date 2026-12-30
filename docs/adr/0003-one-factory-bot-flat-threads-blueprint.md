@@ -5,6 +5,8 @@
 - Scope: `aspectly-labs/Mikka-frontend` (sole active frontend; companion to backend ADR [`aspectly-labs/Mikka/docs/design/decisions/2026-12-28-1417-unify-bot-factory-flatten-tree.md`](https://github.com/aspectly-labs/Mikka/blob/main/docs/design/decisions/2026-12-28-1417-unify-bot-factory-flatten-tree.md))
 - Supersedes in part: [ADR 0002](0002-capy-figma-warp-factory-and-stripe-standards.md) item 2 (Capy 2-level sidebar `Bot -> Thread` work tree) and item 6 (adds a separate lazy specialist chunk budget for `@xyflow/react` in `scripts/budget.mjs` while keeping core `web` JS/CSS ceilings unchanged); supersedes the interim 2026-12-28 v2 note permitting `Runs` as a UI navigation label
 
+The navigation and execution choices in [ADR 0006](0006-blueprint-worker-accounts.md) supersede the five-item sidebar, creation shortcuts and direct-answer flow below.
+
 ## Context
 
 ADR 0002 converged `Mikka-frontend` on Capy's visual craft, `@ui-sdk/react`, shadcn semantic CSS tokens, Modern Web Guidance, Warp Factory visited-only progression, and Stripe frontend engineering standards. However, retaining a 2-level `Bot -> Thread` sidebar work tree alongside unbounded `bot_home` mega-logs and orphan `bot_id = null` threads mixed Factory switching with thread discovery, cluttered the sidebar with dense multi-line status noise, and forced users to wade through mixed worker logs inside Bot chats.

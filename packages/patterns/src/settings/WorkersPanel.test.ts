@@ -152,6 +152,44 @@ beforeEach(async () => {
 })
 
 describe('WorkersPanel & WorkerEditorPanel', () => {
+  it.each(['missing', 'withdrawn', 'unsupported effort'])(
+    'blocks a custom worker submission with %s on the saved route',
+    (reason) => {
+      const source = { kind: 'api_key' as const, keyId: crypto.randomUUID() }
+      const route = { harness: 'codex' as const, model: 'gpt-5', source, effort: 'high' as const }
+      const candidate = {
+        ...route,
+        name: 'GPT-5',
+        accountLabel: 'Personal',
+        capabilities: { efforts: ['medium'] },
+      }
+      queryResults.set('modelOrder', { isSuccess: true, data: { candidates: [candidate] } })
+      const worker = {
+        ...CUSTOM_WORKER,
+        routing: {
+          ...route,
+          source:
+            reason === 'missing'
+              ? undefined
+              : reason === 'withdrawn'
+                ? { ...source, keyId: crypto.randomUUID() }
+                : source,
+        },
+      }
+      const save = vi.spyOn(api, 'updateFactoryWorker')
+      const tree = WorkerEditorPanel({ scope: 's1', workspaceId: WORKSPACE_ID, worker, onDone: vi.fn() })
+      let submitted = false
+      walk(tree, (el) => {
+        if (el.type === 'form') {
+          submitted = true
+          ;(el.props!.onSubmit as (e: { preventDefault: () => void }) => void)({ preventDefault: vi.fn() })
+        }
+      })
+      expect(submitted).toBe(true)
+      expect(save).not.toHaveBeenCalled()
+    },
+  )
+
   it('builds content-only payloads preserving attached skills on update and omitting empty skills (B1/B4)', () => {
     const empty = initialWorkerDraft(null)
     expect(empty).toEqual({ name: '', description: '', instructions: '', enabled: true })
@@ -296,7 +334,7 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
       if (el.type === ConfirmActionModal) confirmModal = el
     })
     expect(route).toContain('Harness')
-    expect(route).toContain('Workspace default')
+    expect(route).toContain('Inherit task settings')
     expect(nameInput?.props?.pattern).toBe('.*\\S.*')
     expect(confirmModal?.props?.slot).toBe('worker-archive-confirm')
 

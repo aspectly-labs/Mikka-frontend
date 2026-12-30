@@ -8,7 +8,7 @@ import { ConfirmActionModal, Notice } from '../controls'
 import { WorkerMark } from '../WorkerMark'
 import { WorkerSkills } from './WorkerSkills'
 import { WorkerMarkFields } from './WorkerMarkFields'
-import { StageWorkerSettings, WorkerRoutingFields } from './WorkerRoutingFields'
+import { StageWorkerSettings, useWorkerRouting } from './WorkerRoutingFields'
 import { Field, PickerField, useAction } from './shared'
 
 export type WorkerDraft = {
@@ -148,17 +148,14 @@ function WorkerFormFields({
   )
 }
 
-function CustomWorkerEditor({
-  scope,
-  workspaceId,
-  worker: currentWorker,
-  onDone,
-}: {
+type WorkerEditorProps = {
   scope: string
   workspaceId: string
   worker: FactoryWorker | null
   onDone: () => void
-}) {
+}
+
+function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone }: WorkerEditorProps) {
   const { t } = useTranslation('factory')
   const client = useQueryClient()
   // The editor is keyed by identity. Never adopt a newer version under an unsaved draft.
@@ -198,6 +195,13 @@ function CustomWorkerEditor({
     setIntentId(crypto.randomUUID())
     save.reset()
   }
+  const routing = useWorkerRouting(
+    scope,
+    workspaceId,
+    draft.routing ?? worker?.routing,
+    save.error,
+    (routing) => update({ routing }),
+  )
 
   return (
     <form
@@ -205,7 +209,7 @@ function CustomWorkerEditor({
       className="flex flex-col gap-4 rounded-xl border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!draft.name.trim() || save.isPending || archive.isPending) return
+        if (!routing.ready || !draft.name.trim() || save.isPending || archive.isPending) return
         save.mutate(buildWorkerPayload(draft), { onSuccess: onDone })
       }}
     >
@@ -215,12 +219,7 @@ function CustomWorkerEditor({
       </div>
       <div inert={save.isPending || archive.isPending} className="flex min-w-0 flex-col gap-4">
         <WorkerFormFields draft={draft} onUpdate={update} />
-        <WorkerRoutingFields
-          scope={scope}
-          workspaceId={workspaceId}
-          value={draft.routing ?? worker?.routing}
-          change={(routing) => update({ routing })}
-        />
+        {routing.fields}
         <WorkerSkills
           scope={scope}
           workspaceId={workspaceId}
@@ -242,7 +241,11 @@ function CustomWorkerEditor({
             </Button>
           )}
         </div>
-        <Button type="submit" variant="primary" disabled={save.isPending || archive.isPending}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!routing.ready || save.isPending || archive.isPending}
+        >
           {save.isPending ? t('Saving…') : t('Save')}
         </Button>
       </div>
@@ -266,12 +269,7 @@ function CustomWorkerEditor({
   )
 }
 
-export function WorkerEditorPanel(props: {
-  scope: string
-  workspaceId: string
-  worker: FactoryWorker | null
-  onDone: () => void
-}) {
+export function WorkerEditorPanel(props: WorkerEditorProps) {
   if (props.worker?.kind === 'builtin')
     return (
       <BuiltinWorkerSummary

@@ -16,7 +16,7 @@ export function workerRoleLabel(role: WorkerCapabilityRole, t: FactoryTranslate)
 function workerHarnessLabel(harness: WorkerHarness, t: FactoryTranslate): string {
   if (harness === 'claude_code') return 'Claude Code'
   if (harness === 'codex') return 'Codex'
-  return t((harness === 'eve_factory' ? 'Eve Factory' : 'Workspace default') as never)
+  return t((harness === 'eve_factory' ? 'Eve Factory' : 'Inherit task settings') as never)
 }
 
 export function workerRoutingMeta(worker: FactoryWorker, t: FactoryTranslate): string {

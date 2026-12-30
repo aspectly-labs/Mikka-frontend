@@ -611,7 +611,6 @@ it('validates and forwards all DesktopMenuCommand variants and invokes app.requi
     { type: 'tab.close' },
     { type: 'tab.closeOthers' },
     { type: 'tab.reopen' },
-    { type: 'tab.duplicate' },
     { type: 'tab.copyUrl' },
     { type: 'tab.next' },
     { type: 'tab.previous' },

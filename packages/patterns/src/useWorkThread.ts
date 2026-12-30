@@ -49,7 +49,7 @@ function useThreadHistory(scope: string, threadId: string) {
   const key = [scope, 'thread', threadId]
   const history = useQuery({
     queryKey: key,
-    queryFn: ({ signal }) => api.thread(threadId, client.getQueryData<Detail>(key), signal),
+    queryFn: ({ signal }) => api.thread(threadId, () => client.getQueryData<Detail>(key), signal),
     refetchInterval: ({ state: { data } }) =>
       data?.foreman &&
       (data.foreman.turns.at(-1)?.outcome === null ||
@@ -75,6 +75,22 @@ function replyAction({ thread, foreman, delivery }: Detail): 'send' | 'steer' | 
   if (!thread.latestRunId || thread.question === 'resuming') return
   if (thread.question === 'waiting' || thread.status === 'waiting_input') return 'send'
   if (working && delivery?.modes.includes('queue')) return 'queue'
+}
+
+function quotaForAccount(view: Detail | undefined, account: Account) {
+  if (!view) return
+  const { thread, live } = view
+  const paused = thread.quota?.paused
+  if (
+    paused &&
+    thread.ownedByCurrentUser &&
+    thread.status === 'paused' &&
+    !thread.stopRequestedAt &&
+    thread.latestRunId === paused.runId &&
+    live?.viewerId === account.currentAccountId &&
+    live.runs.some((run) => run.id === paused.runId && run.workspaceId === account.workspace.id)
+  )
+    return paused
 }
 
 type StopTarget = Parameters<typeof api.stopThread>[1]
@@ -104,6 +120,7 @@ function replyChoices(current: Detail, draft: Draft): Parameters<typeof api.repl
     ? {
         expectedTurnId: current.foreman.turnId,
         foremanModel: draft.foremanModel,
+        workerModel: draft.modelChoice,
         machine:
           !current.thread.latestRunId && draft.machineId
             ? draft.machineId === 'cloud'
@@ -167,7 +184,6 @@ export function useWorkThread(
   const handoff = resolveFactoryHandoff(projection.serverFlow, view?.thread)
   const activity = useFactoryActivity(scope, projection.serverFlow)
   const workerRuns = useMemo(() => projectWorkerRuns(activity.data), [activity.data])
-  const refetchActivity = () => void activity.refetch()
   async function invalidateFactory() {
     const tasks: Promise<unknown>[] = [
       client.invalidateQueries({ queryKey: key }),
@@ -192,13 +208,13 @@ export function useWorkThread(
   useThreadRead(scope, history.isFetchedAfterMount && history.isSuccess ? view?.readReceipts : undefined, log)
 
   const older = useMutation({
-    mutationFn: (before: Position) => api.olderThread(threadId, before),
-    onSuccess: (page, before) => {
-      const current = client.getQueryState<Detail>(key)
-      if (current?.status !== 'success' || current.fetchStatus !== 'idle') return
+    onMutate: () => client.getQueryCache().find<Detail>({ queryKey: key }),
+    mutationFn: (before: Position | string) => api.olderThread(threadId, before),
+    onSuccess: (page, before, held) => {
+      const current = held?.state
+      if (current?.status !== 'success' || current !== client.getQueryState(key)) return
       const next = prepend(current.data!, page, before)
-      if (next === current.data) return
-      client.setQueryData(key, next)
+      if (next !== current.data) client.setQueryData(key, next)
     },
   })
   const mutationKey = [scope, 'reply', threadId]
@@ -225,6 +241,7 @@ export function useWorkThread(
           foremanModel: undefined,
           machineId: undefined,
           modelChoice: undefined,
+          modelChoiceScope: undefined,
         },
         requestId,
       )
@@ -249,8 +266,10 @@ export function useWorkThread(
     reply.mutate({ requestId, draft, current: view })
   }
 
+  const paused = quotaForAccount(view, account)
   return {
     history,
+    quota: paused && { paused, scope, refresh: invalidateFactory, waiting: history.isFetching },
     action,
     stopTarget: stopTarget(view),
     queue,
@@ -260,7 +279,7 @@ export function useWorkThread(
     handoff,
     workerRuns,
     activityError: activity.error,
-    refetchActivity,
+    refetchActivity: () => void activity.refetch(),
     invalidateFactory,
     log,
     mutations: [older, sending, reply, stop, submitReply] as const,

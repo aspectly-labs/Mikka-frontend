@@ -147,6 +147,7 @@ const option = z.object({
   entryId: z.optional(z.string()),
   capabilities: z.optional(z.object({ efforts: z.array(z.string()), defaultEffort: z.nullish(z.string()) })),
   available: z.optional(z.boolean()),
+  availability: z.optional(z.enum(['available', 'checking', 'exhausted'])),
   unavailable: z.optional(z.object({ reason: z.string() })),
   route: z.optional(
     z.union([
@@ -165,6 +166,11 @@ const option = z.object({
   ),
 })
 export const modelMenu = z.object({
+  unavailableSelection: z.optional(
+    z.object({
+      reason: z.enum(['not_connected', 'signed_out', 'key_rejected', 'turned_off', 'out_of_usage']),
+    }),
+  ),
   chat: z.optional(
     z.object({
       effort: z.nullish(z.string()),
@@ -175,6 +181,7 @@ export const modelMenu = z.object({
     option,
     z.object({
       kind: z.literal('none'),
+      chosen: z.boolean(),
       id: z.literal(''),
       modelId: z.literal(''),
       provider: z.literal(''),
@@ -183,6 +190,10 @@ export const modelMenu = z.object({
   ]),
   groups: z.array(z.object({ options: z.array(option) })),
 })
+export const workerSource = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('api_key'), keyId: z.uuid() }),
+  z.object({ kind: z.literal('subscription'), connectionId: z.uuid() }),
+])
 export const modelOrder = z.object({
   location: z.enum(['cloud', 'local']),
   preferredHarness: z.string(),
@@ -208,6 +219,8 @@ export const modelOrder = z.object({
       name: z.string(),
       harness: z.string(),
       provider: z.string(),
+      source: workerSource,
+      accountLabel: z.optional(z.string()),
       capabilities: z.optional(
         z.object({ efforts: z.array(z.string()), defaultEffort: z.optional(z.string()) }),
       ),

@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { api, type FactoryWorker, type WorkerRouting, type WorkerEffort } from '@mikka/client'
+import { api, ApiError, type FactoryWorker, type WorkerRouting, type WorkerEffort } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
-import { EffortPicker } from '../ModelPicker'
+import { EffortPicker, workerKey } from '../ModelPicker'
 import { Notice } from '../controls'
 import { AgentBrandMark, agentLabel, executionAgents, harnessBrand } from '../ProviderMark'
 import { PickerField } from './shared'
@@ -18,32 +18,46 @@ const inherit: WorkerRouting = {
   effort: null,
 }
 
-export function WorkerRoutingFields({
-  scope,
-  workspaceId,
-  value = inherit,
-  change,
-}: Scope & {
-  value?: WorkerRouting
-  change: (route: WorkerRouting) => void
-}) {
+export function useWorkerRouting(
+  scope: string,
+  workspaceId: string,
+  value: WorkerRouting = inherit,
+  error: unknown,
+  change: (route: WorkerRouting) => void,
+) {
   const { t } = useTranslation('factory')
   const order = useQuery({
     queryKey: [scope, 'modelOrder'],
     queryFn: ({ signal }) => api.modelOrder(workspaceId, signal),
   })
-  const candidates = order.data?.candidates ?? []
-  const models = Array.from(
-    new Map(
-      candidates.filter((item) => item.harness === value.harness).map((item) => [item.model, item]),
-    ).values(),
+  const rejected = error instanceof ApiError && error.code === 'agentProfileModelUnavailable'
+  const { refetch } = order
+  useEffect(() => {
+    if (rejected) void refetch()
+  }, [rejected, refetch])
+  const candidates = order.isSuccess ? order.data.candidates : []
+  const models = new Map(
+    candidates.filter((item) => item.harness === value.harness).map((item) => [workerKey(item), item]),
   )
-  const current = models.find((item) => item.model === value.model)
+  const { model, source, effort } = value
+  const id = model && source ? workerKey({ model, source }) : ''
+  const offered = models.get(id)
+  const current =
+    !rejected && (!effort || offered?.capabilities?.efforts.includes(effort)) ? offered : undefined
   const following = value.harness === 'inherit'
   const options = executionAgents.filter((agent) => candidates.some((item) => item.harness === agent.id))
-  const label = following ? t('Workspace default') : agentLabel(value.harness)
-  const unavailable = !following && order.isSuccess && !current
-  return (
+  const inheritLabel = t('Inherit task settings')
+  const unavailable = !following && order.isSuccess && model && !current
+  const labels = new Map<string, number>()
+  const items = Array.from(models, ([id, { name, model, accountLabel, source }]) => {
+    const key = source.kind === 'api_key'
+    const account = accountLabel || t(key ? 'API key' : 'Subscription', { ns: 'settings' })
+    const suffix = (key ? source.keyId : source.connectionId).slice(-6)
+    const label = (name || model) + ' · ' + account
+    labels.set(label, (labels.get(label) ?? 0) + 1)
+    return { id, label, suffix, accountLabel }
+  })
+  const fields = (
     <div data-slot="worker-routing" className="grid gap-3 border-t pt-3">
       <div className="flex min-w-0 items-center justify-between gap-2">
         <span className="text-xs font-medium">{t('Harness')}</span>
@@ -52,28 +66,31 @@ export function WorkerRoutingFields({
           value={value.harness}
           disabled={following && !options.length}
           selectedIcon={!following && <AgentBrandMark brand={harnessBrand(value.harness)} />}
-          items={[{ id: 'inherit', label: t('Workspace default') }, ...options]}
+          items={[{ id: 'inherit', label: inheritLabel }, ...options]}
           change={(harness) => {
             if (harness === 'inherit') return change(inherit)
             if (harness !== 'claude_code' && harness !== 'codex') return
-            const first = candidates.find((item) => item.harness === harness)
-            if (first && harness !== value.harness) change({ ...inherit, harness, model: first.model })
+            if (harness !== value.harness) change({ ...inherit, harness })
           }}
         >
-          <span className="truncate">{label}</span>
+          <span className="truncate">{following ? inheritLabel : agentLabel(value.harness)}</span>
           <ChevronDown />
         </Picker>
       </div>
       {!following && (
         <PickerField
           label={t('Worker model')}
-          value={value.model ?? ''}
-          items={[
-            ...(value.model && !current ? [{ id: value.model, label: value.model }] : []),
-            ...models.map((option) => ({ id: option.model, label: option.name || option.model })),
-          ]}
-          disabled={!models.length}
-          change={(model) => change({ ...value, model, effort: null })}
+          value={current ? id : ''}
+          placeholder={model ?? t('Choose model', { ns: 'threads' })}
+          items={items.map(({ id, label, suffix, accountLabel }) => ({
+            id,
+            label: accountLabel && labels.get(label) === 1 ? label : label + ' …' + suffix,
+          }))}
+          disabled={!models.size}
+          change={(id) => {
+            const { model, source } = models.get(id)!
+            change({ ...inherit, harness: value.harness, model, source })
+          }}
         />
       )}
       {current?.capabilities?.efforts.length ? (
@@ -89,12 +106,15 @@ export function WorkerRoutingFields({
       ) : null}
       {unavailable && (
         <p role="alert" className="text-xs text-destructive">
-          {t('This model is unavailable')}
+          {offered
+            ? t('The execution model or effort is unavailable. Choose again.', { ns: 'threads' })
+            : t('Execution account unavailable. Reconnect or select an account.', { ns: 'threads' })}
         </p>
       )}
-      <Notice error={order.error} />
+      <Notice error={order.error} retry={order.refetch} />
     </div>
   )
+  return { fields, ready: following || !!current }
 }
 
 export function StageWorkerSettings({
@@ -107,31 +127,34 @@ export function StageWorkerSettings({
   const client = useQueryClient()
   const initial = useRef(worker).current
   const [route, setRoute] = useState(initial.routing)
+  const [intent, setIntent] = useState(() => crypto.randomUUID())
   const save = useMutation({
     mutationFn: () =>
-      api.updateFactoryWorker(workspaceId, initial.id, { version: initial.version ?? 1, routing: route }),
+      api.updateFactoryWorker(
+        workspaceId,
+        initial.id,
+        { version: initial.version ?? 1, routing: route },
+        intent,
+      ),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: [scope, 'factoryWorkers', workspaceId] })
       onDone()
     },
   })
+  const routing = useWorkerRouting(scope, workspaceId, route, save.error, (next) => {
+    setRoute(next)
+    setIntent(crypto.randomUUID())
+    save.reset()
+  })
   return (
     <div inert={save.isPending} className="grid gap-3">
-      <WorkerRoutingFields
-        scope={scope}
-        workspaceId={workspaceId}
-        value={route}
-        change={(next) => {
-          setRoute(next)
-          save.reset()
-        }}
-      />
+      {routing.fields}
       <Notice error={save.error} />
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs text-muted-foreground">{t('New assignments use these settings.')}</span>
         <Button
           variant="primary"
-          disabled={save.isPending || route === initial.routing}
+          disabled={!routing.ready || save.isPending || route === initial.routing}
           onClick={() => save.mutate()}
         >
           {t('Save')}

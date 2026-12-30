@@ -26,6 +26,7 @@ import { BotReplyAttachments } from './BotReplyAttachments'
 import { Notice, useIntentKey, type OpenView } from './controls'
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
+type ChatTurn = Submission & { local: boolean }
 
 const examples = [
   [
@@ -84,20 +85,20 @@ function useBotChatTurn(
   const client = useQueryClient()
   const intents = useIntentKey()
   const [reply, setReply] = useState('')
-  const [pending, setPending] = useState<Submission>()
-  const [failed, setFailed] = useState<Submission>()
+  const [pending, setPending] = useState<ChatTurn>()
+  const [failed, setFailed] = useState<ChatTurn>()
   const [admitting, setAdmitting] = useState(false)
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
 
   const turn = useMutation({
     networkMode: 'always',
-    mutationFn: async (input: Submission) => {
+    mutationFn: async (input: ChatTurn) => {
       const session = new AbortController()
       controller.current = session
       let accepted = false
       try {
-        const delivery = input.deviceModel
+        const delivery = input.local
           ? await api
               .startThread({
                 surface: 'bot',
@@ -106,7 +107,7 @@ function useBotChatTurn(
                 expectedOwnerId: input.owner,
                 expectedWorkspaceId: input.workspace,
                 message: input.text,
-                foremanModel: { id: input.deviceModel },
+                foremanModel: { id: input.expectedModelId },
               })
               .then(() => null)
           : await send(input, AbortSignal.any([session.signal, AbortSignal.timeout(45000)]))
@@ -114,7 +115,16 @@ function useBotChatTurn(
         accepted = true
         // Device Stop needs the attempt ID from the first history refresh.
         if (delivery) setAdmitting(false)
-        update({ text: '', image: undefined, mentions: undefined, submissionId: undefined }, input.id)
+        update(
+          {
+            text: '',
+            image: undefined,
+            mentions: undefined,
+            submissionId: undefined,
+            foremanModel: undefined,
+          },
+          input.id,
+        )
         if (delivery) await follow(delivery, session.signal, setReply)
       } catch (error) {
         if (!accepted && !session.signal.aborted) setFailed(input)
@@ -130,12 +140,12 @@ function useBotChatTurn(
       setReply('')
     },
   })
-  function submit(input: Submission) {
+  function submit(input: ChatTurn) {
     if (turn.isPending || controller.current) return
     setFailed(undefined)
     scrollToEnd()
     setAdmitting(true)
-    update({ submissionId: input.id })
+    update({ submissionId: input.id, foremanModel: { id: input.expectedModelId } })
     setPending(input)
     turn.mutate(input)
   }
@@ -247,10 +257,9 @@ function renderBotChatNotices(
   working: boolean,
   queries: QueriesTuple,
   turnState: TurnTuple,
-  draftText: string,
   online: boolean,
   local: boolean,
-  deviceModel?: string,
+  retryInput?: ChatTurn,
 ) {
   const [, history] = queries
   const [, , failed, , , turn, submit, stop, retry] = turnState
@@ -271,14 +280,7 @@ function renderBotChatNotices(
       {!chat.enabled && <p role="alert">{t('This bot cannot send messages right now.')}</p>}
       <Notice error={history.error} retry={history.refetch} />
       {(!chat.error || failed) && (
-        <Notice
-          error={turn.error}
-          retry={
-            online && failed && failed.deviceModel === deviceModel && failed.text === draftText.trim()
-              ? () => submit(failed)
-              : undefined
-          }
-        />
+        <Notice error={turn.error} retry={online && retryInput ? () => submit(retryInput) : undefined} />
       )}
       <Notice error={stop.error} />
     </div>
@@ -302,15 +304,7 @@ function BotHeader({ name }: { name: string }) {
   )
 }
 
-export function BotChat({
-  account,
-  scope,
-  bot,
-  bots,
-  draft,
-  update,
-  open: openProp,
-}: {
+type BotChatProps = {
   account: Account
   scope: string
   bot: Bot
@@ -318,17 +312,22 @@ export function BotChat({
   draft: Draft
   update: (patch: Partial<Draft>, completedId?: string) => void
   open?: OpenView
-}) {
+}
+
+export function BotChat({ account, scope, bot, bots, draft, update, open: openProp }: BotChatProps) {
   const { t } = useTranslation('threads')
   const pane = useConversationPane()
   const open = openProp ?? pane.open
   const online = useComposerOnline()
   const queries = useBotChatQueries(scope, bot.id)
   const [queryKey, history, chat, , , commands] = queries
-  const menu = useForemanMenu(scope, account.workspace.id, bot.id)
-  const { local, selected, ready } = menu
   const turnState = useBotChatTurn(bot.id, queryKey, history.refetch, chat?.deviceTurn, update)
   const [reply, pending, failed, setFailed, admitting, turn, submit, stop, retry] = turnState
+  const menu = useForemanMenu(scope, account.workspace.id, bot.id, {
+    sharedId: draft.foremanModel?.id,
+    error: turn.error ?? retry.error,
+  })
+  const { local, selected, ready } = menu
   const header = <BotHeader name={factoryName(bot, account.workspace.name)} />
   const changingModel = useIsMutating({ mutationKey: [scope, 'modelPreference', bot.id] }) > 0
   if (!chat)
@@ -347,6 +346,21 @@ export function BotChat({
   const visible = pending && pendingTurn(chat.items, pending.id, reply)
   const working = turn.isPending || chat.working || retry.isPending
   const empty = !chat.items.length && !working && !chat.error
+  const retryInput =
+    failed && failed.expectedModelId === selected?.id && failed.text === draft.text.trim()
+      ? failed
+      : undefined
+  const canSend = ready && !changingModel && chat.enabled
+  function edit(patch: Partial<Draft>) {
+    turn.reset()
+    setFailed(undefined)
+    update({
+      ...patch,
+      submissionId: undefined,
+      foremanModel:
+        (patch.text ?? draft.text) ? (patch.foremanModel ?? draft.foremanModel ?? menu.picked) : undefined,
+    })
+  }
   return (
     <div className="flex flex-col min-h-0 flex-1">
       {header}
@@ -360,19 +374,10 @@ export function BotChat({
           />
         )}
         {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, pending, working, open)}
-        {renderBotChatNotices(
-          t,
-          chat,
-          working,
-          queries,
-          turnState,
-          draft.text,
-          online && ready,
-          local,
-          local ? selected?.id : undefined,
-        )}
+        {renderBotChatNotices(t, chat, working, queries, turnState, online && canSend, local, retryInput)}
         <Composer
           online={online}
+          dock={menu.notice}
           allowImages={!local}
           placeholder={
             local
@@ -390,23 +395,27 @@ export function BotChat({
           working={working}
           stop={() => stop.mutate()}
           disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
-          sendDisabled={
-            !chat.enabled || changingModel || !ready || (local && !!(draft.image || draft.mentions?.length))
-          }
+          sendDisabled={!canSend || (local && !!(draft.image || draft.mentions?.length))}
           draft={pending ? { text: '' } : draft}
-          update={(patch) => {
-            turn.reset()
-            setFailed(undefined)
-            update({ ...patch, submissionId: undefined })
-          }}
-          model={<ForemanModelPicker botId={bot.id} menu={menu} scope={scope} disabled={working} />}
+          update={edit}
+          model={
+            <ForemanModelPicker
+              botId={bot.id}
+              menu={menu}
+              scope={scope}
+              disabled={working}
+              saved={(id) => edit({ foremanModel: { id } })}
+            />
+          }
           submit={(extras) =>
+            selected &&
             submit(
-              (failed && failed.deviceModel === (local ? selected?.id : undefined) ? failed : undefined) ?? {
+              retryInput ?? {
                 id: draft.submissionId ?? crypto.randomUUID(),
                 botId: bot.id,
                 owner: account.currentAccountId,
-                deviceModel: local ? selected?.id : undefined,
+                local,
+                expectedModelId: selected.id,
                 workspace: account.workspace.id,
                 text: draft.text.trim(),
                 ...extras,

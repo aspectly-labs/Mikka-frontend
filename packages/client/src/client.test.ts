@@ -168,7 +168,14 @@ describe('Stripe client contract', () => {
     vi.stubGlobal('fetch', async () =>
       Response.json({ code: 'submissionConflict' }, { status: 400, headers: { 'X-Request-Id': 'eve-1' } }),
     )
-    const input = { id: crypto.randomUUID(), botId: 'a', owner: 'b', workspace: 'c', text: 'test' }
+    const input = {
+      id: crypto.randomUUID(),
+      botId: 'a',
+      expectedModelId: crypto.randomUUID(),
+      owner: 'b',
+      workspace: 'c',
+      text: 'test',
+    }
     await expect(send(input, new AbortController().signal)).rejects.toMatchObject({
       status: 409,
       code: 'submissionConflict',

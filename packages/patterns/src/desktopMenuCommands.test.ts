@@ -9,7 +9,6 @@ function makeContext(overrides: Partial<DesktopMenuContext> = {}) {
     select: vi.fn(async () => {}),
     replace: vi.fn(async () => {}),
     createThread: vi.fn(),
-    duplicateTab: vi.fn(),
     copyCurrentUrl: vi.fn(),
     openSettings: vi.fn(),
     openDevices: vi.fn(),
@@ -25,7 +24,6 @@ describe('dispatchDesktopMenuCommand', () => {
     const ctx = makeContext()
     dispatchDesktopMenuCommand({ type: 'tab.new' }, ctx)
     dispatchDesktopMenuCommand({ type: 'thread.new' }, ctx)
-    dispatchDesktopMenuCommand({ type: 'tab.duplicate' }, ctx)
     dispatchDesktopMenuCommand({ type: 'tab.copyUrl' }, ctx)
     dispatchDesktopMenuCommand({ type: 'history.back' }, ctx)
     dispatchDesktopMenuCommand({ type: 'history.forward' }, ctx)
@@ -33,7 +31,6 @@ describe('dispatchDesktopMenuCommand', () => {
     dispatchDesktopMenuCommand({ type: 'computer.add' }, ctx)
 
     expect(ctx.createThread).toHaveBeenCalledTimes(2)
-    expect(ctx.duplicateTab).toHaveBeenCalledTimes(1)
     expect(ctx.copyCurrentUrl).toHaveBeenCalledTimes(1)
     expect(ctx.historyBack).toHaveBeenCalledTimes(1)
     expect(ctx.historyForward).toHaveBeenCalledTimes(1)

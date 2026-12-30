@@ -1,11 +1,14 @@
+import { useEffect } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, LoaderCircle } from 'lucide-react'
-import { Button, Picker } from '@mikka/ui'
-import { api, type ThreadStart, type ModelChoice, type Detail } from '@mikka/client'
+import { Button, Picker, Popover } from '@mikka/ui'
+import { api, ApiError, type ThreadStart, type ModelChoice, type Detail } from '@mikka/client'
 import { Notice, useIntentKey } from './controls'
+import { blocked, foremanSelection, modelRejected } from './foremanSelection'
 import { AgentBrandMark, modelBrand, providerBrand, type ProviderBrand } from './ProviderMark'
+import type { Draft } from './Composer'
 
 export function ModelSettingsLink() {
   const { t } = useTranslation('threads')
@@ -58,6 +61,17 @@ type ModelTarget = {
   disabled: boolean
 }
 
+function useEffortNames(): Record<string, string> {
+  const { t } = useTranslation('threads')
+  return {
+    low: t('Low'),
+    medium: t('Medium'),
+    high: t('High'),
+    xhigh: t('Extra high'),
+    max: t('Maximum'),
+  }
+}
+
 export function EffortPicker({
   capabilities,
   value,
@@ -70,14 +84,8 @@ export function EffortPicker({
   change: (effort?: string) => void
 }) {
   const { t } = useTranslation('threads')
+  const names = useEffortNames()
   if (!capabilities?.efforts.length) return null
-  const names: Record<string, string> = {
-    low: t('Low'),
-    medium: t('Medium'),
-    high: t('High'),
-    xhigh: t('Extra high'),
-    max: t('Maximum'),
-  }
   const selected = value ?? capabilities.defaultEffort
   return (
     <Picker
@@ -101,37 +109,45 @@ export function EffortPicker({
 export function useForemanMenu(
   scope: string,
   workspace: string,
-  botId?: string,
-  choice?: Choice | null,
-  pinnedDevice?: string,
+  botId: string | undefined,
+  {
+    choice,
+    pinnedDevice,
+    sharedId,
+    error,
+  }: {
+    choice?: NonNullable<Detail['foreman']>['choice']
+    pinnedDevice?: string
+    sharedId?: string
+    error: unknown
+  },
 ) {
+  const { t } = useTranslation('threads')
   const queryKey = [scope, 'models', botId]
   const models = useQuery({
     queryKey,
     queryFn: ({ signal }) => api.models(botId!, workspace, signal),
     enabled: !!botId,
   })
-  const data = models.data
-  const current = data && 'name' in data.current && data.current.id ? data.current : undefined
-  const all = data?.groups.flatMap((group) => group.options) ?? []
-  const options = pinnedDevice
-    ? all.filter((item) => item.route?.source !== 'device' || item.route.connectionId === pinnedDevice)
-    : all
-  const selected =
-    choice && current?.id !== choice.id ? options.find((option) => option.id === choice.id) : current
-  const device = selected?.route?.source === 'device' ? selected.route : undefined
-  const local = !!device || all.some((item) => item.route?.source === 'device')
-  const ready =
-    models.isSuccess &&
-    !!selected &&
-    !selected.unavailable &&
-    selected.available !== false &&
-    (!local || (!!device?.connectionId && (!pinnedDevice || pinnedDevice === device.connectionId))) &&
-    (!choice?.effort || !!selected.capabilities?.efforts.includes(choice.effort))
-  return { models, queryKey, options, selected, device, local, ready }
+  const { refetch } = models
+  useEffect(() => {
+    if (botId && modelRejected(error)) void refetch()
+  }, [botId, error, refetch])
+  const changed = sharedId && models.data?.current.id && sharedId !== models.data.current.id
+  const selection = foremanSelection(models.data, changed ? null : choice, pinnedDevice)
+  const ready = models.isSuccess && selection.available
+  const notice = models.isSuccess && !ready && (!selection.local || selection.problem) && (
+    <p role="status" className="text-sm text-muted-foreground">
+      {changed
+        ? t('The chat account changed. Choose an account to send this draft.')
+        : selection.problem && t(selection.problem)}{' '}
+      {!selection.local && <ModelSettingsLink />}
+    </p>
+  )
+  return { models, queryKey, ...selection, ready, notice }
 }
 
-type Preference = { model: string } | { effort: string | null }
+type Preference = { model: string; entryId?: string } | { effort: string | null }
 
 // Bot preferences are shared. A draft or an isolated thread carries its own
 // immutable pick and must never overwrite the Bot's next turn.
@@ -142,9 +158,11 @@ export function ForemanModelPicker({
   disabled,
   choice,
   change,
+  saved,
 }: ModelTarget & {
   choice?: Choice | null
   change?: (choice: Choice) => void
+  saved?: (id: string) => void
 }) {
   const { t } = useTranslation('threads')
   const client = useQueryClient()
@@ -155,30 +173,34 @@ export function ForemanModelPicker({
     mutationKey: [scope, 'modelPreference', botId],
     mutationFn: (value: Preference) =>
       'model' in value
-        ? api.chooseModel(botId, value.model, intents.keyFor(intent(value)))
+        ? api.chooseModel(botId, value.entryId ?? value.model, intents.keyFor(intent(value)))
         : api.chooseEffort(botId, value.effort, intents.keyFor(intent(value))),
     onSuccess: async (menu, value) => {
       await client.cancelQueries({ queryKey })
       intents.clear(intent(value))
       client.setQueryData(queryKey, menu)
+      // An effort change never authorizes switching to another tab's account.
+      const id = 'model' in value ? value.model : selected?.id
+      if (id) saved?.(id)
+    },
+    onError: (error) => {
+      if (modelRejected(error)) void models.refetch()
     },
   })
   if (models.isError) return <Button onClick={() => void models.refetch()}>{t('Reload models')}</Button>
   const data = models.data
   if (!data) return <LoaderCircle aria-label={t('Loading models…')} />
-  const value = choice?.id ?? selected?.id ?? ''
+  const value = selected?.id ?? ''
   const locked = disabled || pick.isPending
   return (
     <>
       <ModelPicker
         label={
           selected
-            ? selected.unavailable || selected.available === false
-              ? device
-                ? t('Device unavailable')
-                : t('Model unavailable')
-              : [selected.name, device?.label].filter(Boolean).join(' · ')
-            : choice
+            ? device && blocked(selected)
+              ? t('Device unavailable')
+              : [selected.name, selected.route?.label].filter(Boolean).join(' · ')
+            : menu.problem
               ? t('Model unavailable')
               : t('No model selected')
         }
@@ -188,15 +210,15 @@ export function ForemanModelPicker({
           id: option.id,
           label: [option.name, option.route?.label].filter(Boolean).join(' · '),
           brand: option.route?.source === 'device' ? undefined : modelBrand(option),
-          disabled: !!option.unavailable || option.available === false,
+          disabled: blocked(option) || (selected?.id === option.id && blocked(selected)),
         }))}
         disabled={locked || !options.length}
         change={(id) => {
           if (change) return change({ id })
-          pick.mutate({ model: options.find((option) => option.id === id)?.entryId ?? id })
+          pick.mutate({ model: id, entryId: options.find((option) => option.id === id)?.entryId })
         }}
       />
-      {selected && (!data.chat?.modes?.pro || choice) && (
+      {selected && !blocked(selected) && (!data.chat?.modes?.pro || selected.id !== data.current.id) && (
         <EffortPicker
           capabilities={selected.capabilities}
           disabled={locked}
@@ -211,51 +233,46 @@ export function ForemanModelPicker({
   )
 }
 
-function workerKey(model: string, source: ModelChoice['source'] | null) {
-  return JSON.stringify([
-    model,
-    source?.kind,
-    source?.kind === 'api_key' ? source.keyId : source?.connectionId,
-  ])
+function workerAccount(source: ModelChoice['source'] | null) {
+  if (!source) return null
+  return source.kind + ':' + (source.kind === 'api_key' ? source.keyId : source.connectionId)
 }
 
-export function WorkerModelPicker({
-  thread,
-  scope,
+export function workerKey({ model, source }: Pick<ModelChoice, 'model' | 'source'>) {
+  return JSON.stringify([model, workerAccount(source)])
+}
+
+type WorkerMenu = NonNullable<Awaited<ReturnType<typeof api.threadModelMenu>>>
+type WorkerOption = WorkerMenu['options'][number]
+
+function WorkerModelFields({
+  menu,
   choice,
+  selected,
   change,
   disabled,
 }: {
-  thread: Detail['thread']
-  scope: string
+  menu: WorkerMenu
   choice?: ModelChoice
+  selected?: WorkerOption
   change: (value: ModelChoice) => void
   disabled: boolean
 }) {
   const { t } = useTranslation('threads')
-  const { threadId, latestRunId } = thread
-  const menu = useQuery({
-    queryKey: [scope, 'threadModels', threadId, latestRunId],
-    queryFn: ({ signal }) => api.threadModelMenu(threadId, latestRunId!, signal),
-    enabled: !!latestRunId && !thread.question,
-  })
-  if (menu.isError) return <Button onClick={() => void menu.refetch()}>{t('Reload models')}</Button>
-  if (!menu.data?.options.length) return null
-  const { current, options } = menu.data
+  const { current, options } = menu
   const target = choice ?? current
-  const key = workerKey(target.model, target.source)
-  const byKey = new Map(options.map((option) => [workerKey(option.model, option.source), option]))
-  const selected = byKey.get(key)
+  const byKey = new Map(options.map((option) => [workerKey(option), option]))
+  const label = (option: WorkerOption) => option.model + ' · ' + option.label
   return (
     <>
       <ModelPicker
-        label={selected?.label ?? (choice ? t('Model unavailable') : current.model)}
-        value={key}
-        disabled={disabled}
+        label={selected ? label(selected) : t('Choose model')}
+        value={selected ? workerKey(selected) : ''}
+        disabled={disabled || !options.length}
         brand={selected ? providerBrand(selected.provider) : undefined}
         items={Array.from(byKey, ([id, option]) => ({
           id,
-          label: option.label,
+          label: label(option),
           brand: providerBrand(option.provider),
         }))}
         change={(id) => {
@@ -273,4 +290,130 @@ export function WorkerModelPicker({
       )}
     </>
   )
+}
+
+function workerOffer(menu: WorkerMenu, choice: ModelChoice | undefined, rejection: string | undefined) {
+  const target = choice ?? menu.current
+  const account = workerAccount(target.source)
+  const bound = menu.options.filter((option) => workerAccount(option.source) === account)
+  if (!bound.length || rejection === 'executionAccountUnavailable')
+    return { problem: 'Execution account unavailable. Reconnect or select an account.' as const }
+  const selected = bound.find((option) => option.model === target.model)
+  if (
+    !selected ||
+    rejection === 'threadModelUnavailable' ||
+    (choice?.effort && !selected.efforts.includes(choice.effort))
+  )
+    return { problem: 'The execution model or effort is unavailable. Choose again.' as const }
+  return { selected }
+}
+
+// A Worker offer belongs to this exact continuation. Eve's own turn and
+// the Bot's preferred model must remain independent of that offer.
+export function useWorkerPicker(
+  scope: string,
+  view: Detail,
+  working: boolean,
+  draft: Draft,
+  update: (patch: Partial<Draft>) => void,
+  disabled: boolean,
+  error: unknown,
+) {
+  const { t } = useTranslation('threads')
+  const efforts = useEffortNames()
+  const { thread, foreman } = view
+  const { threadId, latestRunId, issueId } = thread
+  const eligible = !working && !!latestRunId && !thread.question && (!foreman || foreman.target === 'foreman')
+  const queryKey = [scope, 'threadModels', threadId, issueId, latestRunId, foreman?.target, foreman?.turnId]
+  const menu = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => api.threadModelMenu(threadId, latestRunId!, signal),
+    enabled: eligible,
+  })
+  const anchor = JSON.stringify(queryKey)
+  const choice = draft.modelChoiceScope === anchor ? draft.modelChoice : undefined
+  const rejected =
+    (!foreman || choice) &&
+    error instanceof ApiError &&
+    (error.code === 'executionAccountUnavailable' || error.code === 'threadModelUnavailable')
+      ? error.code
+      : undefined
+  const { refetch } = menu
+  useEffect(() => {
+    if (eligible && rejected) void refetch()
+  }, [eligible, rejected, refetch])
+  if (!eligible) return { ready: true, picker: null, choice: undefined }
+  const change = (modelChoice?: ModelChoice) =>
+    update({ modelChoice, modelChoiceScope: modelChoice ? anchor : undefined })
+  const available = menu.isSuccess ? menu.data : undefined
+  const clear = choice && (
+    <Button disabled={disabled} variant="ghost" onClick={() => change()}>
+      {t('Clear worker selection')}
+    </Button>
+  )
+  if (!available)
+    return {
+      ready: available === null && !choice,
+      choice,
+      picker: (
+        <>
+          {menu.isError && <Notice error={menu.error} retry={menu.refetch} />}
+          {choice && !menu.isPending && (
+            <>
+              <span role="alert" className="text-xs text-destructive">
+                {t('Execution account unavailable. Reconnect or select an account.')}
+              </span>
+              {clear}
+            </>
+          )}
+        </>
+      ),
+    }
+  const { selected, problem } = workerOffer(available, choice, rejected)
+  const ready = !problem
+  const notice = problem && (
+    <span role="alert" className="text-xs text-destructive">
+      {t(problem)}
+    </span>
+  )
+  const fields = (
+    <WorkerModelFields
+      menu={available}
+      selected={selected}
+      choice={choice}
+      change={change}
+      disabled={disabled}
+    />
+  )
+  if (!foreman) return { ready, choice, notice, picker: fields }
+  const title = t('Worker model', { ns: 'factory' })
+  const model = choice && (ready ? choice.model : t('Model unavailable'))
+  const effort = ready && choice?.effort && (efforts[choice.effort] ?? choice.effort)
+  const picker = (
+    <Popover
+      title={title}
+      triggerLabel={[title, model, choice && selected?.label, effort].filter(Boolean).join(' · ')}
+      triggerVariant="ghost"
+      description={t('Only applies if this message starts work.')}
+      closeLabel={t('Close', { ns: 'shell' })}
+      disabled={disabled}
+      align="end"
+      side="top"
+      trigger={
+        <>
+          <span className="truncate">
+            {title}
+            {model && ' · ' + model}
+            {choice && selected && ' · ' + selected.label}
+          </span>
+          {effort && <span className="shrink-0 text-xs">{effort}</span>}
+          <ChevronDown />
+        </>
+      }
+    >
+      {fields}
+      {clear}
+    </Popover>
+  )
+  return { ready, picker, choice, notice }
 }

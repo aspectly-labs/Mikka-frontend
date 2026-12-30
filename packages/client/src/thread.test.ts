@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { api } from './index'
 import { detail, directory, mergeHistory, prepend, type Position } from './thread'
 import { threadMessages } from './thread-messages'
+import { olderTurns } from './thread-foreman'
 
 const id = crypto.randomUUID()
 const position: Position = { id, runId: id, seq: -1, lane: 0, at: '2026-12-01T08:00:00.123456Z' }
@@ -30,6 +31,30 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('takes the latest quota and live owner from each history response without retaining revoked keys', () => {
+  const key = { keyId: crypto.randomUUID(), provider: 'openai', name: null, last4: '4321', model: 'gpt-5' }
+  const paused = { runId: id, subscription: 'codex', plan: null, resetsAt: position.at, keys: [key] }
+  const live = { viewerId: 'owner', runs: [{ id, workspaceId: crypto.randomUUID() }] }
+  const parse = (pause: unknown, append = false) =>
+    detail.parse({
+      ...view,
+      thread: { ...view.thread, status: 'paused', quota: { paused: pause } },
+      live,
+      historyPage: { ...view.historyPage, append },
+    })
+  const initial = parse(paused)
+  expect(initial.live).toEqual(live)
+  expect(initial.thread.quota?.paused).toEqual(paused)
+  expect(mergeHistory(initial, parse({ ...paused, keys: [] }, true)).thread.quota?.paused?.keys).toEqual([])
+  expect(mergeHistory(initial, parse(null, true)).thread.quota?.paused).toBeNull()
+  expect(
+    mergeHistory(initial, { ...view, historyPage: { ...view.historyPage, append: true } }).thread.quota,
+  ).toBeUndefined()
+  for (const keys of [[{ ...key, keyId: '' }], [{ ...key, last4: 'long-value' }], [key, key]]) {
+    expect(() => parse({ ...paused, keys })).toThrow()
+  }
+})
+
 it('keeps the dispatch prompt before the first Eve turn and requires its worker anchor', () => {
   const foreman = {
     target: 'foreman',
@@ -52,6 +77,16 @@ it('keeps the dispatch prompt before the first Eve turn and requires its worker 
   )
   const turn = { id, message: 'hello', response: null, at: position.at, finishedAt: null, outcome: null }
   expect(detail.safeParse({ ...view, foreman: { ...foreman, turns: [turn] } }).success).toBe(false)
+})
+
+it('only accepts a complete subscription entry paired with a binding UUID', () => {
+  const turns = [{ id, message: 'hello', response: null, at: position.at, finishedAt: null, outcome: null }]
+  const foreman = { target: 'foreman', turnId: id, model: 'gpt-5', turns }
+  const choice = { id, entryId: 'subscription:' + crypto.randomUUID() + ':gpt-5' }
+  const parse = (choice: unknown) => detail.safeParse({ ...view, foreman: { ...foreman, choice } })
+  expect(parse(choice).data?.foreman?.choice).toEqual(choice)
+  expect(parse({ ...choice, entryId: 'subscription:unknown:gpt-5' }).success).toBe(false)
+  expect(parse({ ...choice, id: 'credits:openai/gpt-5' }).success).toBe(false)
 })
 
 it('reads the authoritative queue and drops its previous contents on an append without delivery access', () => {
@@ -179,6 +214,126 @@ it('prepends a fork once, only at the original cursor in the same chain', () => 
   expect(next.chunks).toEqual([chunk])
   expect(prepend(next, page, position)).toBe(next)
 })
+const turn = (index: number) => ({
+  id: crypto.randomUUID(),
+  message: 'Question ' + index,
+  response: 'Answer ' + index,
+  at: new Date(Date.UTC(2026, 11, 1, 8, index)).toISOString(),
+  finishedAt: new Date(Date.UTC(2026, 11, 1, 8, index, 1)).toISOString(),
+  outcome: 'answer' as const,
+})
+
+function recent(turns: ReturnType<typeof turn>[], before: string | null = turns[0].id) {
+  const foreman = { target: 'foreman', model: 'test', turns, before, turnId: turns.at(-1)!.id }
+  return detail.parse({ ...view, foreman })
+}
+
+it('validates the opening Eve cursor and page size on both detail and older responses', () => {
+  const first = turn(1)
+  const page = { threadId: id, turns: [first], before: first.id }
+  expect(olderTurns.parse(page)).toEqual(page)
+  expect(olderTurns.safeParse({ ...page, before: undefined }).success).toBe(false)
+  expect(olderTurns.safeParse({ ...page, threadId: 'another' }).success).toBe(false)
+  for (const invalid of [
+    { before: 'invalid' },
+    { before: id },
+    { turns: [] },
+    { turns: [first, ...Array.from({ length: 100 }, (_, i) => turn(i + 2))] },
+    { turns: [{ ...first, outcome: 'unknown' }] },
+  ]) {
+    const input = recent([first])
+    expect(olderTurns.safeParse({ ...page, ...invalid }).success).toBe(false)
+    expect(detail.safeParse({ ...input, foreman: { ...input.foreman, ...invalid } }).success).toBe(false)
+  }
+})
+
+it('requests Eve by turn identity and keeps worker history on its own positional contract', async () => {
+  const opening = turn(1)
+  const result = { threadId: id, turns: [turn(0)], before: null }
+  const worker = { chain: id, chunks: [], messages: [], before: null }
+  const send = vi.fn(async (_url: string, init: RequestInit) => {
+    const before = JSON.parse(String(init.body)).args[2]
+    return Response.json({ version: 1, ok: true, result: before.turnId ? result : worker })
+  })
+  vi.stubGlobal('fetch', send)
+  await expect(api.olderThread(id, opening.id)).resolves.toEqual(result)
+  await expect(api.olderThread(id, position)).resolves.toEqual(worker)
+  const payloads = send.mock.calls.map(([, init]) => JSON.parse(String(init.body)))
+  expect(payloads).toEqual(
+    [{ turnId: opening.id }, position].map((before) => ({
+      version: 1,
+      action: 'agents.getOlderIssueThread',
+      args: [null, id, before],
+    })),
+  )
+  vi.stubGlobal('fetch', async () => Response.json({ version: 1, ok: true, result: worker }))
+  await expect(api.olderThread(id, opening.id)).rejects.toThrow()
+})
+
+it('advances only the requested Eve cursor, tolerates overlap, and rejects late or foreign pages', () => {
+  const [a, b, c, d] = [turn(0), turn(1), turn(2), turn(3)]
+  const initial = recent([c, d])
+  const page = { threadId: id, turns: [b, { ...c, response: 'stale' }], before: b.id }
+  expect(prepend(initial, page, b.id)).toBe(initial)
+  expect(prepend(initial, { ...page, threadId: crypto.randomUUID() }, c.id)).toBe(initial)
+  expect(prepend(initial, page, position)).toBe(initial)
+  const expanded = prepend(initial, page, c.id)
+  expect(expanded.foreman).toEqual({ ...initial.foreman, before: b.id, turns: [b, c, d] })
+  expect(expanded.historyPage).toBe(initial.historyPage)
+  expect(prepend(expanded, page, c.id)).toBe(expanded)
+  const worker = prepend(expanded, { chain: id, before: null, chunks: [chunk], messages: [] }, position)
+  expect(worker.historyPage.before).toBeNull()
+  expect(worker.foreman).toBe(expanded.foreman)
+  const final = prepend(worker, { threadId: id, before: null, turns: [a] }, b.id)
+  expect(final.foreman?.turns).toEqual([a, b, c, d])
+  expect(final.foreman?.before).toBeNull()
+  expect(threadMessages(final).map((row) => row.text)).toEqual([
+    view.thread.prompt,
+    a.message,
+    'ok',
+    a.response,
+    b.message,
+    b.response,
+    c.message,
+    c.response,
+    d.message,
+    d.response,
+  ])
+})
+
+it('keeps the loaded Eve prefix only across an overlapping window in the same thread', () => {
+  const [a, b, c, d, e] = [turn(0), turn(1), turn(2), turn(3), turn(4)]
+  const expanded = prepend(recent([b, c]), { threadId: id, before: null, turns: [a] }, b.id)
+  const updated = { ...c, response: 'Latest answer' }
+  const latest = recent([updated, d])
+  for (const append of [true, false]) {
+    const refreshed = mergeHistory(expanded, { ...latest, historyPage: { ...latest.historyPage, append } })
+    expect(refreshed.foreman).toEqual({ ...latest.foreman, before: null, turns: [a, b, updated, d] })
+  }
+  const foreign = { ...latest, thread: { ...latest.thread, threadId: crypto.randomUUID() } }
+  for (const page of [foreign, recent([d, e]), recent([c, d], null), view])
+    expect(mergeHistory(expanded, page)).toEqual(page)
+})
+
+it('retains earlier Eve turns through a worker history conflict and requires a full worker reset', async () => {
+  const [a, b, c, d] = [turn(0), turn(1), turn(2), turn(3)]
+  const expanded = prepend(recent([b, c]), { threadId: id, before: null, turns: [a] }, b.id)
+  const latest = recent([c, d])
+  const reset = { ...latest, historyPage: { ...latest.historyPage, chain: crypto.randomUUID() } }
+  const stale = { ...reset, historyPage: { ...reset.historyPage, append: true } }
+  const send = vi.fn(async (_url: string, init: RequestInit) => {
+    const request = JSON.parse(String(init.body))
+    return Response.json({ version: 1, ok: true, result: request.args[2].after ? stale : reset })
+  })
+  vi.stubGlobal('fetch', send)
+  const refreshed = await api.thread(id, expanded)
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(refreshed.historyPage).toEqual(reset.historyPage)
+  expect(refreshed.foreman?.turns).toEqual([a, b, c, d])
+  vi.stubGlobal('fetch', async () => Response.json({ version: 1, ok: true, result: stale }))
+  await expect(api.thread(id, expanded)).rejects.toMatchObject({ status: 409 })
+})
+
 it('only work rows require a persistent identity, never the directory key', () => {
   const row = { id, title: 'work', state: 'idle', unread: false }
   const chat = { ...row, kind: 'chat' }

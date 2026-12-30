@@ -6,7 +6,7 @@ import { ChevronDown, Cloud, GitPullRequest, Monitor } from 'lucide-react'
 import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import type { Draft } from './Composer'
 import { Notice, type OpenView } from './controls'
-import { ForemanModelPicker, ModelSettingsLink, useForemanMenu } from './ModelPicker'
+import { ForemanModelPicker, useForemanMenu } from './ModelPicker'
 
 export type StartProps = {
   scope: string
@@ -121,14 +121,22 @@ export function useMachineSelection(scope: string, workspace: string, enabled: b
   return { order, picker, target }
 }
 
-export function useThreadPickers(props: StartProps, locked: boolean, change: Selection['change']) {
+export function useThreadPickers(
+  props: StartProps,
+  locked: boolean,
+  change: Selection['change'],
+  error: unknown,
+) {
   const { t } = useTranslation('threads')
   const {
     activeFactory,
     environments,
     editor: { draft },
   } = props
-  const menu = useForemanMenu(props.scope, props.account.workspace.id, activeFactory?.id, draft.foremanModel)
+  const menu = useForemanMenu(props.scope, props.account.workspace.id, activeFactory?.id, {
+    choice: draft.foremanModel,
+    error,
+  })
   const { order, picker, target } = useMachineSelection(
     props.scope,
     props.account.workspace.id,
@@ -143,7 +151,7 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
   const needsRepo = !!draft.delivery && !repositoryKey
   return {
     machine: deviceId ? { kind: 'device' as const, deviceId } : target,
-    foremanModel: deviceId && menu.selected ? { id: menu.selected.id } : draft.foremanModel,
+    foremanModel: menu.picked,
     repositoryKey,
     ready:
       menu.ready &&
@@ -197,15 +205,7 @@ export function useThreadPickers(props: StartProps, locked: boolean, change: Sel
     ),
     notices: (
       <>
-        {!menu.ready && !menu.local && menu.models.isSuccess && (
-          <p role="status">
-            {menu.selected?.unavailable?.reason === 'gatewayNotConfigured' &&
-              t(
-                'The model gateway is not configured. Choose a subscription or contact your administrator.',
-              )}{' '}
-            <ModelSettingsLink />
-          </p>
-        )}
+        {menu.notice}
         {needsRepo && <p role="status">{t('Choose a repository for the pull request.')}</p>}
         {draft.environmentId && !env && <p role="status">{t('Environment unavailable')}</p>}
         {repoMissing && env && <p role="status">{t('Choose another repository before sending.')}</p>}

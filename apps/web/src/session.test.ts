@@ -16,6 +16,60 @@ function deferred<T>() {
 
 const account = { currentAccountId: 'first', workspace: { id: 'local' } }
 const key = ['scope', 'thread', 'draft']
+it('rotates the cookie session after a 401 and a different login without a transport event', async () => {
+  const home = deferred<void>()
+  const navigate = vi.fn(() => home.promise)
+  const boundary = createSessionBoundary(navigate)
+  const first = boundary.getSnapshot().client
+  first.setQueryData(['account'], null)
+  first.setQueryData(['account'], account)
+  expect(navigate).not.toHaveBeenCalled()
+  first.setQueryData(key, 'private')
+  const late = deferred<void>()
+  const pending = first
+    .getMutationCache()
+    .build(first, {
+      mutationFn: () => late.promise,
+      onSuccess: () => {
+        first.setQueryData(key, 'old response')
+      },
+    })
+    .execute(undefined)
+  await expect(
+    first.fetchQuery({
+      queryKey: ['private'],
+      queryFn: async () => {
+        throw new ApiError(401)
+      },
+    }),
+  ).rejects.toThrow()
+  expect(first.getQueryData(key)).toBeUndefined()
+  expect(first.getQueryData(['account'])).toBeNull()
+  first.setQueryData(['account'], null)
+  first.setQueryData(['account'], { ...account, currentAccountId: 'second' })
+  expect(navigate).toHaveBeenCalledOnce()
+  expect(boundary.getSnapshot()).toMatchObject({ revision: 1, switching: true })
+  home.resolve()
+  await home.promise
+  late.resolve()
+  await pending
+  const current = boundary.getSnapshot()
+  expect(current.client).not.toBe(first)
+  expect(current.client.getQueryData(key)).toBeUndefined()
+})
+
+it('keeps anonymous deep links, returning owners and deliberate workspace links in the same session', () => {
+  const navigate = vi.fn()
+  const client = createSessionClient(navigate)
+  for (const workspace of ['local', 'local', 'team']) {
+    client.setQueryData(['account'], null)
+    client.setQueryData(['account'], { ...account, workspace: { id: workspace } })
+  }
+  expect(navigate).not.toHaveBeenCalled()
+  client.setQueryData(['account'], { ...account, workspace: { id: 'other' } })
+  expect(navigate).toHaveBeenCalledOnce()
+})
+
 it.each([null, { ...account, currentAccountId: 'second' }, { ...account, workspace: { id: 'other' } }])(
   'discards cached data when a refetch changes session to %j',
   async (next) => {

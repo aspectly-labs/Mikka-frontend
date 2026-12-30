@@ -246,8 +246,9 @@ describe('stage worker bindings', () => {
     }
     expect(workerRoutingMeta(worker, translate)).toBe('Codex · gpt-5 · high · Persistent')
     expect(workerSummaryMeta(inherited, translate)).toBe(
-      'Implementer · Workspace default · CLI can resume, Eve starts fresh',
+      'Implementer · Inherit task settings · CLI can resume, Eve starts fresh',
     )
+    expect(workerRoutingMeta(inherited, i18n.getFixedT('zh-CN', 'factory'))).toContain('沿用任务设置')
     expect(
       workerRoutingMeta({ ...inherited, routing: { ...inherited.routing, provider: 'openai' } }, translate),
     ).toBe('Eve Factory · Isolated')

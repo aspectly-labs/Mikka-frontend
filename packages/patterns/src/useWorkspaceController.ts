@@ -278,7 +278,6 @@ function useWorkspaceActions(
     select: selectTab,
     replace: tabState.replace,
     createThread,
-    duplicateTab: createThread,
     copyCurrentUrl: () => copyUrlToClipboard(serverLink(router.state.location.publicHref)),
     openSettings: () => void select('settings'),
     openDevices: () => openSettingsTarget('computers'),

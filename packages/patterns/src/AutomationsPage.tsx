@@ -110,6 +110,7 @@ function useAutomationPin(scope: string, workspace: string) {
 }
 
 type AutomationsPageProps = {
+  factory?: Bot
   account: Account
   scope: string
   bots: Bot[]
@@ -117,7 +118,14 @@ type AutomationsPageProps = {
   change: ReturnType<typeof useScheduleActions>
 }
 
-export function AutomationsPage({ account, scope, bots, environments, change }: AutomationsPageProps) {
+export function AutomationsPage({
+  factory,
+  account,
+  scope,
+  bots,
+  environments,
+  change,
+}: AutomationsPageProps) {
   const { t } = useTranslation('planning')
   const workspace = account.workspace.id
   const [create, setCreate] = useState(false)
@@ -165,6 +173,7 @@ export function AutomationsPage({ account, scope, bots, environments, change }: 
         )}
         {create && (
           <CreateAutomationModal
+            factory={factory}
             scope={scope}
             workspace={workspace}
             bots={bots}

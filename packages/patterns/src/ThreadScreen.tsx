@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { Button } from '@mikka/ui'
 import { Clock } from 'lucide-react'
@@ -5,7 +6,7 @@ import type { Account, Bot, Detail } from '@mikka/client'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { AgentSteeringBar } from './AgentSteeringBar'
 import { WorkerMark } from './WorkerMark'
-import { ModelSettingsLink, ForemanModelPicker, WorkerModelPicker, useForemanMenu } from './ModelPicker'
+import { ModelSettingsLink, ForemanModelPicker, useWorkerPicker, useForemanMenu } from './ModelPicker'
 import { Conversation, ConversationItem, ConversationProvider, ScrollToLatest } from './ai-elements/chat'
 import { MessageRenderer, type MessageItem } from './MessageRenderer'
 import { TurnChanges } from './TurnChanges'
@@ -24,6 +25,7 @@ import { Notice, type DiffView } from './controls'
 import { useWorkThread, type WorkThreadState } from './useWorkThread'
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
+const QuotaRecovery = lazy(() => import('./QuotaRecovery'))
 
 type Props = {
   account: Account
@@ -60,6 +62,8 @@ export function ThreadScreen(p: Props & { bot?: Bot; threadId?: string }) {
 
 function threadFailure(t: Translate, thread: Detail['thread']) {
   switch (thread.error) {
+    case 'executionAccountUnavailable':
+      return t('Execution account unavailable. Reconnect or select an account.')
     case 'threadModelUnavailable':
       return t('Model unavailable')
     case 'agentHarnessMissing':
@@ -193,10 +197,8 @@ function renderThreadMessageList(
 ) {
   const [older, , reply, stop] = state.mutations
   const { rows, projection, handoff, workerRuns, activityError, refetchActivity, invalidateFactory } = state
-  const {
-    thread,
-    historyPage: { before },
-  } = view
+  const { thread } = view
+  const before = view.foreman?.before ?? view.historyPage.before
   const brand = harnessBrand(thread.detail.harness)
   const agentName =
     thread.detail.profile?.name ??
@@ -255,13 +257,19 @@ function renderThreadMessageList(
               onMutated={invalidateFactory}
             />
           )}
-          <ThreadStreamStatus
-            t={t}
-            thread={thread}
-            isEmpty={isEmpty}
-            working={working}
-            error={reply.error ?? stop.error}
-          />
+          {state.quota ? (
+            <Suspense fallback={t('Loading thread…')}>
+              <QuotaRecovery key={state.quota.paused.runId} recovery={state.quota} />
+            </Suspense>
+          ) : (
+            <ThreadStreamStatus
+              t={t}
+              thread={thread}
+              isEmpty={isEmpty}
+              working={working}
+              error={reply.error ?? stop.error}
+            />
+          )}
         </div>
       </ConversationItem>
     </Conversation>
@@ -288,25 +296,26 @@ function WorkComposer({
   const place = view.foreman?.machine
   const prior = place?.kind === 'device' ? place.deviceId : place?.kind
   const fixed = !!view.thread.latestRunId
-  const menu = useForemanMenu(
-    scope,
-    account.workspace.id,
-    target,
-    draft.foremanModel ?? view.foreman?.choice,
-    fixed && place?.kind === 'device' ? place.deviceId : undefined,
-  )
+  const choice = draft.foremanModel ?? (view.foreman?.turnId ? (view.foreman.choice ?? null) : undefined)
+  const menu = useForemanMenu(scope, account.workspace.id, target, {
+    choice,
+    pinnedDevice: fixed && place?.kind === 'device' ? place.deviceId : undefined,
+    error: reply.error,
+  })
   const machine = useMachineSelection(
     scope,
     account.workspace.id,
     !!target && !fixed && menu.models.isSuccess && !menu.local,
     draft.machineId ?? prior,
   )
+  const firstChoice = target && view.foreman?.turnId === null ? menu.picked : undefined
   const change = (patch: Partial<Draft>) => {
     reply.reset()
     stop.reset()
     queue.change.reset()
-    update({ ...patch, submissionId: undefined })
+    update({ foremanModel: draft.foremanModel ?? firstChoice, ...patch, submissionId: undefined })
   }
+  const worker = useWorkerPicker(scope, view, working, draft, change, sending, reply.error)
   return (
     <Composer
       online={online}
@@ -316,11 +325,14 @@ function WorkComposer({
       working={working}
       activeReply={working ? action : undefined}
       sendDisabled={
-        !!target && (!menu.ready || (!menu.local && !fixed && !!draft.machineId && !machine.target))
+        !worker.ready ||
+        (!!target && (!menu.ready || (!menu.local && !fixed && !!draft.machineId && !machine.target)))
       }
       context={machine.picker(sending || stop.isPending, change)}
       dock={
         <>
+          {menu.notice}
+          {worker.notice}
           <Notice error={queue.change.error} />
           {queue.change.data?.status === 'tooLate' && (
             <p role="status" className="text-xs text-muted-foreground">
@@ -347,36 +359,26 @@ function WorkComposer({
       disabled={sending || stop.isPending || thread.stopping}
       stop={stopTarget ? () => stop.mutate(stopTarget) : undefined}
       model={
-        view.foreman?.target === 'foreman' && thread.detail.botId ? (
-          <ForemanModelPicker
-            scope={scope}
-            menu={menu}
-            botId={thread.detail.botId}
-            disabled={sending || stop.isPending}
-            choice={draft.foremanModel ?? view.foreman.choice}
-            change={(foremanModel) => change({ foremanModel })}
-          />
-        ) : (
-          !view.foreman &&
-          !working &&
-          thread.issueId && (
-            <WorkerModelPicker
+        <>
+          {view.foreman?.target === 'foreman' && thread.detail.botId && (
+            <ForemanModelPicker
               scope={scope}
-              thread={thread}
-              disabled={sending}
-              choice={draft.modelChoice}
-              change={(modelChoice) => change({ modelChoice })}
+              menu={menu}
+              botId={thread.detail.botId}
+              disabled={sending || stop.isPending}
+              choice={choice}
+              change={(foremanModel) => change({ foremanModel })}
             />
-          )
-        )
+          )}
+          {worker.picker}
+        </>
       }
       submit={() =>
         submitReply({
           ...draft,
           machineId: target && menu.local && !fixed ? menu.device?.connectionId : draft.machineId,
-          foremanModel:
-            draft.foremanModel ??
-            (view.foreman?.turnId === null && menu.selected ? { id: menu.selected.id } : undefined),
+          foremanModel: worker.choice ? menu.picked : (draft.foremanModel ?? firstChoice),
+          modelChoice: worker.choice,
         })
       }
     />
@@ -433,9 +435,11 @@ function WorkThread({ threadId, scope, account, bots, draft, update }: Props & {
           working={working}
         />
       ) : (
-        <p className="border-t p-4 text-center text-xs text-muted-foreground">
-          {t('This thread is read-only')}
-        </p>
+        !state.quota && (
+          <p className="border-t p-4 text-center text-xs text-muted-foreground">
+            {t('This thread is read-only')}
+          </p>
+        )
       )}
     </div>
   )

@@ -14,6 +14,7 @@ import {
   type infer as Infer,
 } from 'zod/mini'
 import { factoryTaskStatus, userWorkStatus } from './factory-schemas'
+import { workerSource } from './contracts'
 
 const s = string()
 const b = boolean()
@@ -85,7 +86,14 @@ const harness = en(['inherit', 'claude_code', 'codex', 'eve_factory'])
 const place = en(['inherit', 'cloud', 'device'])
 const role = en(['classifier', 'analyst', 'implementer', 'reviewer'])
 const mode = en(['isolated', 'persistent'])
-const routing = o({ harness, place: opt(place), provider: ns, model: ns, effort: nsh(effort) })
+const routing = o({
+  harness,
+  place: opt(place),
+  provider: ns,
+  model: ns,
+  effort: nsh(effort),
+  source: opt(workerSource),
+})
 
 export const agentProfiles = o({
   catalog: opt(

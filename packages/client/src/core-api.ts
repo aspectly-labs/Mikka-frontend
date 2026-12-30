@@ -3,6 +3,7 @@ import { authenticateDesktop, desktop, desktopUser, desktopLoginTarget, type Pro
 import { ApiError, isUpgradeRequired } from './error'
 import { accountSelection, selectedWebServer, webTransport } from './servers'
 import * as work from './thread'
+import { olderTurns } from './thread-foreman'
 import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
 import { bot, chatPage, chatPoll, commands, environments, modelMenu, modelOrder, switcher } from './contracts'
 import { mutateRpc, request, rest, rpc } from './transport'
@@ -187,30 +188,33 @@ export const coreApi = {
     const body = { action: 'read', runId, through, revision }
     return rest(z.object({ ok: z.literal(true) }), 'conversations/read-state', { body, signal })
   },
-  async thread(threadId: string, previous?: work.Detail, signal?: AbortSignal) {
-    const page = previous?.historyPage
+  async thread(threadId: string, previous?: work.DetailSource, signal?: AbortSignal) {
+    // An earlier page may finish between issuing the request and receiving the updated window.
+    const current = typeof previous === 'function' ? previous : () => previous
+    const page = current()?.historyPage
     const after = page?.latest ? { chain: page.chain, count: page.count, position: page.latest } : undefined
     const read = async (cursor?: typeof after) => {
-      const page = await rpc(
-        work.detail,
-        'agents.getIssueThread',
-        [null, threadId, { kind: 'history', after: cursor }],
-        signal,
-      )
+      const args = [null, threadId, { kind: 'history', after: cursor }]
+      const page = await rpc(work.detail, 'agents.getIssueThread', args, signal)
       if (page.thread.threadId !== threadId) throw new ApiError(409, 'threadMismatch')
       return page
     }
     const next = await read(after)
     try {
-      return work.mergeHistory(previous, next)
+      return work.mergeHistory(current(), next)
     } catch (error) {
       if (!after || !(error instanceof ApiError) || error.status !== 409) throw error
       const reset = await read()
-      return work.mergeHistory(undefined, reset)
+      if (reset.historyPage.append) throw error
+      return work.mergeHistory(current(), reset)
     }
   },
-  olderThread: (threadId: string, before: work.Position, signal?: AbortSignal) =>
-    rpc(work.older, 'agents.getOlderIssueThread', [null, threadId, before], signal),
+  async olderThread(threadId: string, before: work.Position | string, signal?: AbortSignal) {
+    const action = 'agents.getOlderIssueThread'
+    return typeof before === 'string'
+      ? rpc(olderTurns, action, [null, threadId, { turnId: before }], signal)
+      : rpc(work.older, action, [null, threadId, before], signal)
+  },
   threadModelMenu: (threadId: string, expectedLatestRunId: string, signal?: AbortSignal) =>
     rpc(work.threadModelMenu, 'agents.getThreadModelMenu', [{ threadId, expectedLatestRunId }], signal),
   async replyToThread(
@@ -221,31 +225,27 @@ export const coreApi = {
     expectedLatestRunId?: string,
     target?: work.ReplyTarget,
   ) {
-    const data = await mutateRpc(
-      work.threadReplyResult,
-      'agents.replyToThread',
-      [
-        {
-          threadId,
-          ...(expectedLatestRunId ? { expectedLatestRunId } : {}),
-          ...target,
-          ...work.replyScope(account),
-          text,
-          requestId,
-        },
-      ],
+    const input = {
+      threadId,
+      ...(expectedLatestRunId ? { expectedLatestRunId } : {}),
+      ...target,
+      ...work.replyScope(account),
+      text,
       requestId,
-    )
+    }
+    const data = await mutateRpc(work.threadReplyResult, 'agents.replyToThread', [input], requestId)
     if ('blocked' in data && data.blocked) throw new ApiError(400, data.blocked.reason)
     return data
   },
-  changeQueuedThreadReply: (account: Account, change: work.QueueChange, key: string) =>
-    mutateRpc(
-      work.queueChangeResult,
-      'agents.changeQueuedThreadReply',
-      [{ ...change, ...work.replyScope(account) }],
-      key,
-    ),
+  changeQueuedThreadReply(account: Account, change: work.QueueChange, key: string) {
+    const input = { ...change, ...work.replyScope(account) }
+    return mutateRpc(work.queueChangeResult, 'agents.changeQueuedThreadReply', [input], key)
+  },
+  resumeThread(runId: string, keyId: string | null, key: string) {
+    return keyId === null
+      ? mutateRpc(work.recoveryResult, 'agents.retryQuotaPausedRun', [runId], key)
+      : mutateRpc(work.recoveryResult, 'agents.resumeQuotaPausedRunOnApiKey', [runId, keyId], key)
+  },
   async stopDeviceTurn(turn: NonNullable<Chat['deviceTurn']>, key: string) {
     const result = await mutateRpc(
       z.object({ stoppedTurnId: z.uuid() }),

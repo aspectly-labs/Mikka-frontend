@@ -21,7 +21,7 @@ export function pendingTurn(items: Message[], submissionId: string, reply: strin
 export type Submission = {
   id: string
   botId: string
-  deviceModel?: string
+  expectedModelId: string
   owner: string
   workspace: string
   text: string
@@ -44,6 +44,7 @@ export async function send(input: Submission, signal: AbortSignal): Promise<Crea
       clientContext: {
         expectedOwnerId: input.owner,
         expectedWorkspaceId: input.workspace,
+        expectedModelId: input.expectedModelId,
         botId: input.botId,
         ...(input.mentions?.length ? { mentions: input.mentions } : {}),
       },

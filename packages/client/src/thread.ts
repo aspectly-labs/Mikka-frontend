@@ -1,5 +1,5 @@
 import * as z from 'zod/mini'
-import { revisions, type Account, type ThreadStart } from './contracts'
+import { revisions, workerSource as source, type Account, type ThreadStart } from './contracts'
 import {
   attentionKind,
   factoryNeedsYouKind,
@@ -9,6 +9,7 @@ import {
   type UserWorkStatus,
 } from './factory-schemas'
 import { ApiError } from './error'
+import { foreman, type olderTurns } from './thread-foreman'
 
 const LEGACY_WORK_STATUS: Record<'working' | 'waiting' | 'idle' | 'failed', UserWorkStatus> = {
   working: 'working',
@@ -186,10 +187,6 @@ const rows = {
 const cursor = { chain: z.string(), before: z.nullable(position) }
 const withinPage = (page: { chunks: unknown[]; messages: unknown[] }) =>
   page.chunks.length + page.messages.length <= 500
-const source = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('api_key'), keyId: z.uuid() }),
-  z.object({ kind: z.literal('subscription'), connectionId: z.uuid() }),
-])
 export const threadModelMenu = z.nullable(
   z.object({
     current: z.object({ model: z.string(), source: z.nullable(source), effort: z.nullable(z.string()) }),
@@ -206,31 +203,6 @@ export const threadModelMenu = z.nullable(
   }),
 )
 export type ModelChoice = { model: string; source: z.infer<typeof source>; effort?: string }
-const foreman = z
-  .object({
-    turnId: z.nullable(z.uuid()),
-    target: z.enum(['foreman', 'worker']),
-    machine: z.nullish(
-      z.discriminatedUnion('kind', [
-        z.object({ kind: z.literal('cloud') }),
-        z.object({ kind: z.literal('device'), deviceId: z.uuid() }),
-      ]),
-    ),
-    model: z.nullable(z.string()),
-    effort: z.nullish(z.string()),
-    choice: z.nullish(z.object({ id: z.string(), effort: z.optional(z.string()) })),
-    turns: z.array(
-      z.object({
-        id: z.uuid(),
-        message: z.string(),
-        response: z.nullable(z.string()),
-        outcome: z.nullable(z.enum(['answer', 'question', 'execution', 'failed', 'cancelled'])),
-        at: z.string(),
-        finishedAt: z.nullable(z.string()),
-      }),
-    ),
-  })
-  .check(z.refine(({ turnId, turns }) => (turnId === null) === (turns.length === 0)))
 export function replyScope(account: Account) {
   return { expectedOwnerId: account.currentAccountId, expectedWorkspaceId: account.workspace.id }
 }
@@ -239,6 +211,7 @@ export type ReplyTarget =
   | {
       expectedTurnId: string | null
       foremanModel?: ThreadStart['foremanModel'] | null
+      workerModel?: ModelChoice
       machine?: ThreadStart['machine']
     }
   | { modelChoice: ModelChoice }
@@ -251,6 +224,23 @@ export type QueueChange = {
   action: 'cancel' | 'sendNow'
 }
 export const queueChangeResult = z.object({ status: z.enum(['cancelled', 'sent', 'tooLate']) })
+export const recoveryResult = z.object({ runId: z.uuid() })
+const quotaPause = z.extend(recoveryResult, {
+  subscription: z.enum(['claude', 'codex']),
+  plan: z.nullable(z.string()),
+  resetsAt: z.nullable(z.iso.datetime()),
+  keys: z
+    .array(
+      z.object({
+        keyId: z.uuid(),
+        provider: z.string(),
+        name: z.nullable(z.string()),
+        last4: z.string().check(z.maxLength(4)),
+        model: z.string(),
+      }),
+    )
+    .check(z.refine((keys) => new Set(keys.map((key) => key.keyId)).size === keys.length)),
+})
 const delivery = z.object({
   modes: z.array(z.enum(['queue', 'steer', 'interrupt'])),
   queued: z.array(
@@ -308,6 +298,7 @@ export const detail = z
       factoryTaskId: z.nullable(z.uuid()),
       factoryFlow: z.optional(factoryTurn),
       latestRunId: z.nullable(z.uuid()),
+      quota: z.nullish(z.object({ paused: z.nullable(quotaPause) })),
       stopRequestedAt: z.nullish(date),
       question: z.nullish(z.enum(['waiting', 'resuming'])),
       prompt: z.string(),
@@ -335,6 +326,7 @@ export const detail = z
     promptOmitted: z.optional(z.boolean()),
     live: z.optional(
       z.object({
+        viewerId: z.optional(z.string()),
         runs: z.array(z.object({ id: z.string(), workspaceId: z.nullable(z.string()) })),
         revisions,
       }),
@@ -351,7 +343,25 @@ export const detail = z
     z.refine(({ foreman, thread }) => foreman?.turnId !== null || !!thread.latestRunId),
   )
 export type Detail = z.infer<typeof detail>
+export type DetailSource = Detail | (() => Detail | undefined)
+
+function byId<T extends { id: string }>(earlier: T[], latest: T[]) {
+  return new Map([...earlier, ...latest].map((row) => [row.id, row]))
+}
+
 export function mergeHistory(previous: Detail | undefined, next: Detail): Detail {
+  if (previous?.thread.threadId !== next.thread.threadId) previous = undefined
+  const held = previous?.foreman
+  const fresh = next.foreman
+  // The latest Eve window can slide even when worker history resets. Require a shared turn.
+  if (held && fresh?.before) {
+    const offset = held.turns.findIndex((turn) => turn.id === fresh.before)
+    if (offset > 0)
+      next = {
+        ...next,
+        foreman: { ...fresh, before: held.before, turns: [...held.turns.slice(0, offset), ...fresh.turns] },
+      }
+  }
   if (!next.historyPage.append) return next
   if (
     !previous?.historyPage.latest ||
@@ -359,7 +369,7 @@ export function mergeHistory(previous: Detail | undefined, next: Detail): Detail
     previous.historyPage.count + next.chunks.length + next.messages.length !== next.historyPage.count
   )
     throw new ApiError(409)
-  const messages = new Map([...previous.messages, ...next.messages].map((row) => [row.id, row]))
+  const messages = byId(previous.messages, next.messages)
   for (const row of next.messageUpdates ?? []) if (messages.has(row.id)) messages.set(row.id, row)
   return {
     ...next,
@@ -369,11 +379,24 @@ export function mergeHistory(previous: Detail | undefined, next: Detail): Detail
     messages: [...messages.values()],
   }
 }
-export function prepend(current: Detail, page: z.infer<typeof older>, before: Position) {
+export function prepend(
+  current: Detail,
+  page: z.infer<typeof older | typeof olderTurns>,
+  before: Position | string,
+) {
+  const { foreman } = current
+  if ('turns' in page) {
+    if (!foreman || page.threadId !== current.thread.threadId || foreman.before !== before) return current
+    return {
+      ...current,
+      foreman: { ...foreman, before: page.before, turns: [...byId(page.turns, foreman.turns).values()] },
+    }
+  }
   const cursor = current.historyPage.before
   if (
     current.historyPage.chain !== page.chain ||
     !cursor ||
+    typeof before === 'string' ||
     cursor.id !== before.id ||
     cursor.runId !== before.runId ||
     cursor.lane !== before.lane ||

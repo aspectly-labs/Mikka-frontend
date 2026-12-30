@@ -41,6 +41,7 @@ export {
 } from './PlanningBadges'
 
 type PlanningProps = {
+  factory?: Bot
   bots: Bot[]
   scope: string
   account: Account
@@ -49,11 +50,13 @@ type PlanningProps = {
   automation?: ReturnType<typeof useScheduleActions>
 }
 
-export function Planning({ bots, automation, scope, account, environments, open }: PlanningProps) {
+export function Planning({ factory, bots, automation, scope, account, environments, open }: PlanningProps) {
   const { t } = useTranslation('threads')
   if (automation)
     return (
       <AutomationsPage
+        key={factory?.id}
+        factory={factory}
         scope={scope}
         account={account}
         bots={bots}

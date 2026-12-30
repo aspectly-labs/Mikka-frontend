@@ -70,7 +70,6 @@ export type DesktopMenuContext = {
   select: (view: string) => Promise<void>
   replace: (remaining: string[], next: string) => Promise<void>
   createThread: () => void
-  duplicateTab: () => void
   copyCurrentUrl: () => void
   openSettings: () => void
   openDevices: () => void
@@ -316,9 +315,6 @@ export function dispatchDesktopMenuCommand(command: DesktopMenuCommand, ctx: Des
       return
     case 'tab.reopen':
       if (ctx.recent) void ctx.select(ctx.recent)
-      return
-    case 'tab.duplicate':
-      ctx.duplicateTab()
       return
     case 'tab.copyUrl':
       ctx.copyCurrentUrl()

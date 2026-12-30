@@ -145,7 +145,11 @@ function useWorkspacePage({
   }
   if (
     ctrl.factoryResolving &&
-    (active === 'factory' || active === 'inbox' || active === 'new' || active.startsWith('new:'))
+    (active === 'factory' ||
+      active === 'inbox' ||
+      active === 'automations' ||
+      active === 'new' ||
+      active.startsWith('new:'))
   )
     return LOADING_FALLBACK
   if (active === 'new' || active.startsWith('new:'))
@@ -170,6 +174,7 @@ function useWorkspacePage({
       <Suspense fallback={LOADING_FALLBACK}>
         <Planning
           key={active}
+          factory={ctrl.activeFactoryBot}
           account={account}
           scope={scope}
           environments={ctrl.envs}

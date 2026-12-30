@@ -878,8 +878,8 @@ describe('Integrations directory filtering & provider model grouping', () => {
         { id: 'e2', model: 'gpt-5-codex', ...codexRoute, block: { reason: 'quota' } },
       ],
       candidates: [
-        { model: 'claude-sonnet-4', name: 'Claude Sonnet 4', harness: 'claude_code', provider: 'claude' },
-        { model: 'gpt-5-codex', name: 'GPT-5 Codex', harness: 'codex', provider: 'codex' },
+        { model: 'claude-sonnet-4', name: 'Claude Sonnet 4', ...claudeRoute },
+        { model: 'gpt-5-codex', name: 'GPT-5 Codex', ...codexRoute },
       ],
       cloudModels: { e1: 'ready', e2: 'ready' },
     }
@@ -1030,9 +1030,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
           cloudReady: true,
           threadDevices: [],
           entries: [{ id: 'e1', model: 'claude-sonnet-4', ...claudeRoute, block: null }],
-          candidates: [
-            { model: 'claude-sonnet-4', name: 'Claude Sonnet 4', harness: 'claude_code', provider: 'claude' },
-          ],
+          candidates: [{ model: 'claude-sonnet-4', name: 'Claude Sonnet 4', ...claudeRoute }],
           cloudModels: { e1: 'ready' },
         },
         error: null,
@@ -1329,8 +1327,8 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
         { id: 'e2', model: 'gpt-5-codex', ...codexRoute, block: null },
       ],
       candidates: [
-        { model: 'claude-opus-4-5', name: 'Claude Opus 4.5', harness: 'claude_code', provider: 'claude' },
-        { model: 'gpt-5-codex', name: 'GPT-5 Codex', harness: 'codex', provider: 'codex' },
+        { model: 'claude-opus-4-5', name: 'Claude Opus 4.5', ...claudeRoute },
+        { model: 'gpt-5-codex', name: 'GPT-5 Codex', ...codexRoute },
       ],
       cloudModels: { e1: 'ready', e2: 'ready' },
     }
@@ -1351,7 +1349,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
         ...baseOrder,
         candidates: [
           ...baseOrder.candidates,
-          { model: 'local-only-model', name: 'Local Only', harness: 'codex', provider: 'codex' },
+          { model: 'local-only-model', name: 'Local Only', ...codexRoute },
         ],
       },
       error: null,

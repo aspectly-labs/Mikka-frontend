@@ -1,5 +1,5 @@
 import { coreBlueprint } from '../packages/patterns/src/fixtures/core-blueprint'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createWave2FixtureState } from './fixtures'
 
@@ -20,6 +20,9 @@ const ISSUE_ID = '00000000-0000-4000-8000-000000000021'
 const EXISTING_CUSTOM_ID = '00000000-0000-4000-8000-000000000098'
 const NEW_CUSTOM_ID = '00000000-0000-4000-8000-000000000099'
 const ISO = '2026-12-28T22:30:00.000Z'
+const PLAN = { kind: 'subscription', connectionId: '00000000-0000-4000-8000-000000000076' } as const
+const KEY = { kind: 'api_key', keyId: '00000000-0000-4000-8000-000000000077' } as const
+const ANTHROPIC = { kind: 'subscription', connectionId: '00000000-0000-4000-8000-000000000078' } as const
 
 const SAMPLE_BLUEPRINTS = {
   blueprint: coreBlueprint,
@@ -90,6 +93,7 @@ type MockWorker = {
     provider: string | null
     model: string | null
     effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null
+    source?: typeof PLAN | typeof KEY | typeof ANTHROPIC
   }
   instructions: string
   skills: string[]
@@ -136,7 +140,14 @@ function initialWorkers(): MockWorker[] {
       capabilityRole: 'implementer',
       stageIds: ['implement'],
       conversationMode: 'persistent',
-      routing: { harness: 'codex', place: 'inherit', provider: null, model: 'gpt-5', effort: 'high' },
+      routing: {
+        harness: 'codex',
+        place: 'inherit',
+        provider: null,
+        model: 'gpt-5',
+        source: PLAN,
+        effort: 'high',
+      },
       instructions: 'Implement cleanly.',
       skills: [],
       enabled: true,
@@ -196,7 +207,12 @@ async function setupWorkspace(page: Page, opts?: { failBlueprints?: boolean }) {
   page.on('pageerror', (err) => pageErrors.push(err.message))
 
   const context = page.context()
-  await context.routeWebSocket('**/live/**', () => {})
+  const sockets = new Set<WebSocketRoute>()
+  let paused = false
+  await context.routeWebSocket('**/live/**', (socket) => {
+    sockets.add(socket)
+    socket.onClose(() => sockets.delete(socket))
+  })
   await context.route('**/mikka/api/**', async (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname
@@ -271,7 +287,13 @@ async function setupWorkspace(page: Page, opts?: { failBlueprints?: boolean }) {
           capabilityRole: 'implementer',
           stageIds: ['implement'],
           conversationMode: 'isolated',
-          routing: { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null },
+          routing: (body.routing as MockWorker['routing']) ?? {
+            harness: 'inherit',
+            place: 'inherit',
+            provider: null,
+            model: null,
+            effort: null,
+          },
           instructions: String(body.instructions ?? ''),
           skills: Array.isArray(body.skills) ? (body.skills as string[]) : [],
           enabled: body.enabled !== false,
@@ -325,19 +347,51 @@ async function setupWorkspace(page: Page, opts?: { failBlueprints?: boolean }) {
               entries: [],
               threadDevices: [],
               candidates: [
+                ...(!paused
+                  ? [
+                      {
+                        model: 'gpt-5',
+                        name: 'GPT-5',
+                        harness: 'codex',
+                        provider: 'openai',
+                        source: PLAN,
+                        accountLabel: 'Studio',
+                        capabilities: { efforts: ['low', 'high'] },
+                      },
+                    ]
+                  : []),
                 {
                   model: 'gpt-5',
                   name: 'GPT-5',
                   harness: 'codex',
                   provider: 'openai',
-                  capabilities: { efforts: ['low', 'high'] },
+                  source: KEY,
+                  accountLabel: 'Work · …4500',
+                  capabilities: { efforts: ['medium', 'high'], defaultEffort: 'medium' },
                 },
-                { model: 'claude-a', name: 'Claude A', harness: 'claude_code', provider: 'anthropic' },
+                {
+                  model: 'claude-a',
+                  name: 'Claude A',
+                  harness: 'claude_code',
+                  provider: 'anthropic',
+                  source: ANTHROPIC,
+                  accountLabel: 'Studio',
+                },
+                {
+                  model: 'claude-a',
+                  name: 'Claude A',
+                  harness: 'claude_code',
+                  provider: 'anthropic',
+                  source: KEY,
+                  accountLabel: 'Studio',
+                },
                 {
                   model: 'claude-b',
                   name: 'Claude B',
                   harness: 'claude_code',
                   provider: 'anthropic',
+                  source: ANTHROPIC,
+                  accountLabel: 'Research',
                   capabilities: { efforts: ['high', 'max'] },
                 },
               ],
@@ -358,7 +412,14 @@ async function setupWorkspace(page: Page, opts?: { failBlueprints?: boolean }) {
     return route.fulfill({ status: 404, json: { error: 'not_found' } })
   })
 
-  return { workerRequests, consoleErrors, pageErrors }
+  async function pausePlan(notify = true) {
+    paused = true
+    if (!notify) return
+    await expect.poll(() => sockets.size).toBeGreaterThan(0)
+    for (const socket of sockets)
+      socket.send(JSON.stringify({ kind: 'model_settings', id: WORKSPACE.id, rev: 1 }))
+  }
+  return { workerRequests, consoleErrors, pageErrors, pausePlan }
 }
 
 async function assertCleanA11y(page: Page) {
@@ -776,6 +837,8 @@ test('a stage opens its actual worker and returns to the blueprint', async ({ pa
   await expect(detail.getByRole('combobox', { name: 'Reasoning effort' })).toContainText('High')
   await page.goBack()
   await expect(page.locator('[data-slot="factory-blueprint-view"]')).toBeVisible()
+  await page.locator('[data-stage-id="review"] button').click()
+  await expect(stage).toContainText('Inherit task settings · Isolated')
 })
 
 test('per-worker harness, model and supported effort survive a reload without changing the other workers', async ({
@@ -791,7 +854,15 @@ test('per-worker harness, model and supported effort survive a reload without ch
   await expect(detail.locator('img[data-provider="codex"]:visible')).toHaveCount(1)
   await choose('Harness', 'Claude Code')
   await expect(detail.getByRole('combobox', { name: 'Reasoning effort' })).toHaveCount(0)
-  await choose('Worker model', 'Claude B')
+  await expect(detail.getByRole('combobox', { name: 'Worker model' })).toHaveText('Choose model')
+  await expect(detail.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await detail.getByRole('combobox', { name: 'Worker model' }).click()
+  await expect(page.getByRole('option')).toHaveText([
+    'Claude A · Studio …000078',
+    'Claude A · Studio …000077',
+    'Claude B · Research',
+  ])
+  await page.getByRole('option', { name: 'Claude B · Research', exact: true }).click()
   await choose('Reasoning effort', 'Maximum')
   await detail.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(detail).toHaveCount(0)
@@ -800,15 +871,190 @@ test('per-worker harness, model and supported effort survive a reload without ch
   ).toEqual([
     {
       version: 1,
-      routing: { harness: 'claude_code', model: 'claude-b', effort: 'max', place: 'inherit', provider: null },
+      routing: {
+        harness: 'claude_code',
+        model: 'claude-b',
+        source: ANTHROPIC,
+        effort: 'max',
+        place: 'inherit',
+        provider: null,
+      },
     },
   ])
   await page.reload()
   await page.getByRole('button', { name: 'Configure Implementer' }).click()
-  await expect(detail.getByRole('combobox', { name: 'Worker model' })).toContainText('Claude B')
+  await expect(detail.getByRole('combobox', { name: 'Worker model' })).toHaveText('Claude B · Research')
   await expect(detail.getByRole('combobox', { name: 'Reasoning effort' })).toContainText('Maximum')
   await page.getByRole('button', { name: 'Configure Reviewer' }).click()
-  await expect(detail.getByRole('combobox', { name: 'Harness' })).toContainText('Workspace default')
+  await expect(detail.getByRole('combobox', { name: 'Harness' })).toHaveText('Inherit task settings')
+  await expect(detail.getByRole('combobox', { name: 'Worker model' })).toHaveCount(0)
+  await expect(detail.getByRole('combobox', { name: 'Reasoning effort' })).toHaveCount(0)
+})
+
+test('Worker account pause never replaces a saved subscription with the same model on an API key', async ({
+  page,
+}) => {
+  const { workerRequests, pausePlan } = await setupWorkspace(page)
+  await page.goto('/?view=settings&section=workers&worker=implementer')
+  const detail = page.locator('[data-slot="worker-builtin-detail"]')
+  const model = detail.getByRole('combobox', { name: 'Worker model' })
+  const effort = detail.getByRole('combobox', { name: 'Reasoning effort' })
+  const save = detail.getByRole('button', { name: 'Save', exact: true })
+  await expect(model).toHaveText('GPT-5 · Studio')
+  await expect(effort).toHaveText('High')
+  await model.click()
+  await expect(page.getByRole('option')).toHaveText(['GPT-5 · Studio', 'GPT-5 · Work · …4500'])
+  await page.keyboard.press('Escape')
+  await expect(model).toBeFocused()
+  await pausePlan()
+  await expect(detail.getByRole('alert')).toHaveText(
+    'Execution account unavailable. Reconnect or select an account.',
+  )
+  await expect(model).not.toContainText('Work')
+  await expect(effort).toHaveCount(0)
+  await expect(save).toBeDisabled()
+  await model.press('Enter')
+  const alternate = page.getByRole('option', { name: 'GPT-5 · Work · …4500' })
+  await expect(alternate).toHaveAttribute('aria-selected', 'false')
+  await alternate.click()
+  await expect(detail.getByRole('alert')).toHaveCount(0)
+  await expect(effort).toHaveText('Medium')
+  await expect(save).toBeEnabled()
+  await assertCleanA11y(page)
+  await save.click()
+  await expect(detail).toHaveCount(0)
+  expect(workerRequests).toHaveLength(1)
+  expect(workerRequests[0].headers['idempotency-key']).toBeTruthy()
+  expect(workerRequests[0].body).toEqual({
+    version: 1,
+    routing: {
+      harness: 'codex',
+      place: 'inherit',
+      provider: null,
+      source: KEY,
+      model: 'gpt-5',
+      effort: null,
+    },
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Configure Implementer' }).click()
+  await expect(model).toHaveText('GPT-5 · Work · …4500')
+  await expect(effort).toHaveText('Medium')
+  await detail.getByRole('combobox', { name: 'Harness' }).click()
+  await page.getByRole('option', { name: 'Inherit task settings' }).click()
+  await expect(model).toHaveCount(0)
+  await expect(effort).toHaveCount(0)
+  await save.click()
+  await expect(detail).toHaveCount(0)
+  expect(workerRequests[1].body).toEqual({
+    version: 2,
+    routing: { harness: 'inherit', place: 'inherit', provider: null, model: null, effort: null },
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Configure Implementer' }).click()
+  await expect(detail.getByRole('combobox', { name: 'Harness' })).toHaveText('Inherit task settings')
+  await expect(model).toHaveCount(0)
+  await expect(effort).toHaveCount(0)
+  await expect(save).toBeDisabled()
+})
+
+test('Worker settings refresh rejected credentials before a user explicitly selects a replacement', async ({
+  page,
+}) => {
+  const { pausePlan, workerRequests } = await setupWorkspace(page)
+  await page.goto('/?view=settings&section=workers&worker=implementer')
+  const detail = page.locator('[data-slot="worker-builtin-detail"]')
+  const model = detail.getByRole('combobox', { name: 'Worker model' })
+  const save = detail.getByRole('button', { name: 'Save', exact: true })
+  await expect(model).toHaveText('GPT-5 · Studio')
+  await detail.getByRole('combobox', { name: 'Reasoning effort' }).click()
+  await page.getByRole('option', { name: 'Low', exact: true }).click()
+  await page.route(
+    '**/factory/workers/implementer?workspaceId=' + WORKSPACE.id,
+    async (route) => {
+      expect(route.request().postDataJSON().routing.source).toEqual(PLAN)
+      await pausePlan(false)
+      return route.fulfill({
+        status: 409,
+        headers: { 'x-request-id': 'worker-account-removed' },
+        json: { error: 'agentProfileModelUnavailable' },
+      })
+    },
+    { times: 1 },
+  )
+  await save.click()
+  await expect(detail.getByRole('button', { name: 'Copy request ID' })).toContainText(
+    'worker-account-removed',
+  )
+  await expect(
+    detail.getByText('Execution account unavailable. Reconnect or select an account.'),
+  ).toBeVisible()
+  await expect(save).toBeDisabled()
+  await model.click()
+  await expect(page.getByRole('option')).toHaveText(['GPT-5 · Work · …4500'])
+  await page.getByRole('option').click()
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(detail).toHaveCount(0)
+  expect(workerRequests.map((request) => request.body)).toEqual([
+    {
+      version: 1,
+      routing: {
+        harness: 'codex',
+        source: KEY,
+        model: 'gpt-5',
+        effort: null,
+        place: 'inherit',
+        provider: null,
+      },
+    },
+  ])
+})
+
+test('Custom Worker requires an explicit account after harness selection and clears effort on source changes', async ({
+  page,
+}) => {
+  const { workerRequests } = await setupWorkspace(page)
+  await page.goto('/?view=settings&section=workers')
+  const open = page.getByRole('button', { name: 'Configure Docs Helper' })
+  await open.click()
+  const editor = page.locator('[data-slot="worker-editor"]')
+  const model = editor.getByRole('combobox', { name: 'Worker model' })
+  const effort = editor.getByRole('combobox', { name: 'Reasoning effort' })
+  const save = editor.getByRole('button', { name: 'Save', exact: true })
+  await editor.getByRole('combobox', { name: 'Harness' }).click()
+  await page.getByRole('option', { name: 'Codex', exact: true }).click()
+  await expect(model).toHaveText('Choose model')
+  await expect(save).toBeDisabled()
+  await editor.locator('input[name="workerName"]').press('Enter')
+  await model.click()
+  expect(workerRequests).toHaveLength(0)
+  await page.getByRole('option', { name: 'GPT-5 · Studio' }).click()
+  await effort.click()
+  await page.getByRole('option', { name: 'High', exact: true }).click()
+  await expect(effort).toHaveText('High')
+  await model.click()
+  await page.getByRole('option', { name: 'GPT-5 · Work · …4500' }).click()
+  await expect(effort).toHaveText('Medium')
+  await effort.click()
+  await expect(page.getByRole('option')).toHaveText(['Default effort', 'Medium', 'High'])
+  await page.getByRole('option', { name: 'High', exact: true }).click()
+  await save.click()
+  await expect(editor).toHaveCount(0)
+  expect(workerRequests).toHaveLength(1)
+  expect(workerRequests[0].body).toMatchObject({
+    routing: {
+      harness: 'codex',
+      place: 'inherit',
+      provider: null,
+      source: KEY,
+      model: 'gpt-5',
+      effort: 'high',
+    },
+  })
+  await open.click()
+  await expect(model).toHaveText('GPT-5 · Work · …4500')
+  await expect(effort).toHaveText('High')
 })
 
 test('Configure workers changes only the selected factory default for new Bot Chat tasks', async ({
@@ -970,7 +1216,7 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   )
   await assertCleanA11y(page)
   const editor = panel.locator('[data-slot="worker-editor"]')
-  await expect(editor.locator('[data-slot="worker-routing"]')).toContainText('Workspace default')
+  await expect(editor.getByRole('combobox', { name: 'Harness' })).toHaveText('Inherit task settings')
   await editor.locator('input[name="workerDescription"]').fill('Maintains docs & guides')
   await editor.getByRole('button', { name: 'Save' }).click()
 
@@ -991,6 +1237,9 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
 
   // Create a custom worker sends strictly content-only fields + Stripe headers
   await panel.getByRole('button', { name: 'New worker' }).click()
+  await expect(editor.getByRole('combobox', { name: 'Harness' })).toHaveText('Inherit task settings')
+  await expect(editor.getByRole('combobox', { name: 'Worker model' })).toHaveCount(0)
+  await expect(editor.getByRole('combobox', { name: 'Reasoning effort' })).toHaveCount(0)
   await editor.locator('input[name="workerName"]').fill('Security Auditor')
   await editor.locator('input[name="workerDescription"]').fill('Audits boundaries')
   await editor.locator('textarea[name="workerInstructions"]').fill('Verify tenant isolation')

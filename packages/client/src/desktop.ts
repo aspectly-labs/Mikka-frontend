@@ -38,7 +38,6 @@ const desktopMenuCommand = z.union([
       'tab.close',
       'tab.closeOthers',
       'tab.reopen',
-      'tab.duplicate',
       'tab.copyUrl',
       'tab.next',
       'tab.previous',
