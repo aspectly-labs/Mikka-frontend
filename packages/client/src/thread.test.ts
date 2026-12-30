@@ -223,6 +223,45 @@ const turn = (index: number) => ({
   outcome: 'answer' as const,
 })
 
+it('uses only the originating response model, even when a fork remaps copied chunks to a new run', () => {
+  const next = crypto.randomUUID()
+  const reply = (run: string, text: string, copied?: true) => ({
+    at: { $mikka: 'date', value: chunk.at },
+    copied,
+    chunk: { type: 'text', id: run + ':' + text, text },
+  })
+  const attempts = [
+    { runId: id, modelLabel: 'A' },
+    { runId: next, modelLabel: 'B' },
+  ]
+  const page = detail.parse({
+    ...view,
+    thread: { ...view.thread, latestRunId: next, attempts },
+    chunks: [reply(id, 'old'), reply(next, 'copy', true), reply(next, 'new'), reply('unknown', 'other')],
+  })
+  expect(threadMessages(page).map((row) => [row.text, row.modelLabel])).toEqual([
+    ['question', undefined],
+    ['old', 'A'],
+    ['copy', undefined],
+    ['new', 'B'],
+    ['other', undefined],
+  ])
+})
+
+it('keeps model labels with their original Foreman replies across pagination and model changes', () => {
+  const first = { ...turn(1), modelLabel: 'Early' }
+  const last = { ...turn(2), modelLabel: 'Later' }
+  const page = recent([last])
+  const history = olderTurns.parse({ threadId: id, turns: [first], before: null })
+  expect(threadMessages(prepend(page, history, last.id)).map((row) => row.modelLabel)).toEqual([
+    undefined,
+    undefined,
+    'Early',
+    undefined,
+    'Later',
+  ])
+})
+
 function recent(turns: ReturnType<typeof turn>[], before: string | null = turns[0].id) {
   const foreman = { target: 'foreman', model: 'test', turns, before, turnId: turns.at(-1)!.id }
   return detail.parse({ ...view, foreman })

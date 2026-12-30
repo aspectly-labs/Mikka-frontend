@@ -66,10 +66,6 @@ void i18n.init({
         '{{count, number}} lines_one': '{{count, number}} line',
       },
       threads: {
-        'Running {{count, number}} tools_one': 'Running {{count, number}} tool',
-        'Running {{count, number}} tools · {{duration}}_one': 'Running {{count, number}} tool · {{duration}}',
-        'Ran {{count, number}} tools_one': 'Ran {{count, number}} tool',
-        'Ran {{count, number}} tools · {{duration}}_one': 'Ran {{count, number}} tool · {{duration}}',
         '{{count, number}} tool calls failed_one': '{{count, number}} tool call failed',
         '{{count, number}} decisions waiting_one': '{{count, number}} decision waiting',
       },

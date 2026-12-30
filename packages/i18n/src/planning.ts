@@ -1,6 +1,4 @@
 export const planning = {
-  'All PRs': '全部 PR',
-  'PR list': 'PR 列表',
   'Showing {{count, number}}': '显示 {{count, number}} 条',
   'Loading…': '加载中…',
   'No threads': '暂无线程',
@@ -124,7 +122,6 @@ export const planning = {
   'Automation not found': '该自动化已不存在或已被删除',
   '{{count, number}} linked repos': '已绑定 {{count, number}} 个仓库',
   'No linked repositories': '未绑定代码仓库',
-  'New thread in {{name}}': '在 {{name}} 中新建线程',
   'Configure {{name}}': '配置 {{name}}',
   Configure: '配置',
   'Workspace environments': '工作区环境',

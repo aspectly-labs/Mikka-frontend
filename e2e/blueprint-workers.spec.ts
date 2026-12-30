@@ -1291,3 +1291,69 @@ test('Blueprint view surfaces real Notice with copyable Request ID and Retry on 
   await expect(alert).toContainText('ID: req_bp_fail_500')
   await expect(alert.getByRole('button', { name: 'Retry' })).toBeVisible()
 })
+
+test('a delayed built-in Worker save refreshes the list without closing the next draft', async ({ page }) => {
+  await setupWorkspace(page)
+  let resume!: () => void
+  const held = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  await page.route('**/factory/workers/implementer?*', async (route) => {
+    await held
+    return route.fallback()
+  })
+  await page.goto('/?view=settings&section=workers&worker=implementer')
+  const panel = page.locator('[data-slot="workers-panel"]')
+  const card = panel.locator('[data-worker-id="implementer"]')
+  await panel.getByRole('combobox', { name: 'Harness' }).click()
+  await page.getByRole('option', { name: 'Inherit task settings' }).click()
+  const started = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/factory/workers/'))
+  await panel.getByRole('button', { name: 'Save', exact: true }).click()
+  await started
+  const name = panel.locator('input[name="workerName"]')
+  try {
+    await panel.getByRole('button', { name: 'Configure Docs Helper' }).click()
+    await name.fill('Edited while saving')
+  } finally {
+    resume()
+  }
+  await expect(card).toContainText('Inherit task settings')
+  await expect(name).toHaveValue('Edited while saving')
+  await expect(page).toHaveURL(new RegExp('worker=' + EXISTING_CUSTOM_ID))
+})
+
+test('Worker edits survive a failed list refresh and clear on access denial', async ({ page }) => {
+  const { workerRequests } = await setupWorkspace(page)
+  await page.goto('/?view=settings&section=workers&worker=' + EXISTING_CUSTOM_ID)
+  const panel = page.locator('[data-slot="workers-panel"]')
+  const name = panel.locator('input[name="workerName"]')
+  await name.fill('In progress')
+  const archive = panel.getByRole('button', { name: 'Archive worker' })
+  await archive.click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  const error = page.getByRole('alert').filter({ hasText: 'workers-refresh' })
+  const retry = error.getByRole('button', { name: 'Retry' })
+  const failRefresh = async (status: number) => {
+    const path = '**/factory/workers?*'
+    await page.route(path, (route) =>
+      route.fulfill({ status, headers: { 'x-request-id': 'workers-refresh' } }),
+    )
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await expect(error).toBeVisible()
+    await page.unroute(path)
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeHidden()
+    await expect(archive).toBeHidden()
+    await expect(panel.getByRole('button', { name: 'New worker' })).toBeDisabled()
+  }
+  await failRefresh(503)
+  await retry.click()
+  await expect(name).toBeVisible()
+  await expect(name).toHaveValue('In progress')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await failRefresh(403)
+  await expect(name).toHaveCount(0)
+  await retry.click()
+  await expect(name).toHaveValue('Docs Helper')
+  expect(workerRequests).toEqual([])
+})

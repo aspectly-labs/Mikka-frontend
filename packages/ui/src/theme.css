@@ -515,8 +515,7 @@
         background-color 140ms ease,
         color 140ms ease,
         box-shadow 140ms ease,
-        transform 160ms var(--ease-ui),
-        opacity 140ms ease;
+        transform 160ms var(--ease-ui);
     }
     .btn:not([data-variant='row'], :disabled, [data-disabled], [data-pending]):active {
       transform: scale(0.97);

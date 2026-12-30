@@ -452,7 +452,7 @@ async function mockWorkAreaWorkspace(
           enabled: true,
           error: null,
           sources: {},
-          artifacts: {},
+          artifacts: { [DOC_ID]: artifacts.get(DOC_ID)?.detail },
         },
       },
       'coordinator.getBotCommands': { commands: [] },
@@ -1348,3 +1348,43 @@ for (const state of ['none', 'tooLarge'] as const) {
     }
   })
 }
+
+test('Bot home retains a Markdown draft through a failed Bot refresh and drops it on denial', async ({
+  page,
+}) => {
+  const artifacts = await mockWorkAreaWorkspace(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=home')
+  const panel = page.locator('[data-slot="context-panel"]')
+  const content = panel.getByLabel('Markdown 内容')
+  const edit = async () => {
+    await panel.getByRole('button', { name: /ingest-design/ }).click()
+    await panel.getByRole('button', { name: '编辑', exact: true }).click()
+  }
+  await edit()
+  await content.fill('# Unsaved Bot draft')
+  const error = page.getByRole('alert').filter({ hasText: 'bots-refresh' })
+  const retry = error.getByRole('button', { name: '重试' })
+  const warnsOnRefresh = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+  const failRefresh = async (status: number) => {
+    await page.route('**/rpc', (route) => {
+      if (route.request().postDataJSON().action !== 'bots.listBotsForWorkspace') return route.fallback()
+      return route.fulfill({ status, headers: { 'x-request-id': 'bots-refresh' } })
+    })
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await expect(error).toBeVisible()
+    await page.unroute('**/rpc')
+    await expect(content).toBeHidden()
+    await expect(page.locator('[data-slot="composer"]')).toBeHidden()
+  }
+  await failRefresh(503)
+  await expect.poll(warnsOnRefresh).toBe(true)
+  await retry.click()
+  await expect(content).toHaveValue('# Unsaved Bot draft')
+  await failRefresh(403)
+  await expect.poll(warnsOnRefresh).toBe(false)
+  await retry.click()
+  await edit()
+  await expect(content).toHaveValue(artifacts.get(DOC_ID)!.texts.get(2)!)
+})

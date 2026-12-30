@@ -6,6 +6,7 @@ import { Button, Input } from '@mikka/ui'
 import { Plus } from 'lucide-react'
 import { WorkerMark } from '../WorkerMark'
 import { Notice } from '../controls'
+import { isWorkAreaAccessDenied } from '../workAreaModel'
 import { workerRoleLabel, workerSummaryMeta } from '../workerMeta'
 import { FactoryDispatchDefault } from './DispatchProfile'
 import { WorkerEditorPanel } from './WorkerEditorPanel'
@@ -108,7 +109,7 @@ function WorkersHeader({
 }: {
   search: string
   setSearch: (value: string) => void
-  onCreate: () => void
+  onCreate?: () => void
 }) {
   const { t } = useTranslation('factory')
   return (
@@ -125,7 +126,7 @@ function WorkersHeader({
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
         </div>
-        <Button variant="primary" onClick={onCreate}>
+        <Button variant="primary" disabled={!onCreate} onClick={onCreate}>
           <Plus aria-hidden="true" />
           {t('New worker')}
         </Button>
@@ -137,7 +138,7 @@ function WorkersHeader({
 export function WorkersPanel({
   scope,
   workspaceId,
-  initialWorker,
+  initialWorker: selectedId,
   openWorker,
   factory,
 }: {
@@ -148,7 +149,6 @@ export function WorkersPanel({
   factory?: Bot
 }) {
   const { t } = useTranslation('factory')
-  const selectedId = initialWorker
   const creating = selectedId === 'new'
   const [search, setSearch] = useState('')
 
@@ -157,21 +157,22 @@ export function WorkersPanel({
     queryFn: ({ signal }) => api.factoryWorkers(workspaceId, signal),
   })
 
-  const workers = workersQuery.isError ? [] : (workersQuery.data?.workers ?? [])
+  const { data, isError, error } = workersQuery
+  const workers = data?.workers ?? []
   const orderedWorkers = [
     ...workers.filter((w) => w.kind === 'builtin'),
     ...workers.filter((w) => w.kind === 'custom'),
   ]
   const query = search.trim().toLowerCase()
   const visibleWorkers = query ? orderedWorkers.filter((w) => matchesWorkerQuery(w, query)) : orderedWorkers
-  const selectedWorker = selectedId ? (workers.find((w) => w.id === selectedId) ?? null) : null
+  const selectedWorker = workers.find((w) => w.id === selectedId) ?? null
   const detail = useRef<HTMLDivElement>(null)
   const detailId = creating ? 'new-worker' : selectedWorker?.id
   useEffect(() => {
-    if (!detailId) return
+    if (!detailId || isError) return
     detail.current?.focus({ preventScroll: true })
     detail.current?.scrollIntoView({ block: 'nearest' })
-  }, [detailId])
+  }, [detailId, isError])
   const toggleWorker = (id: string) => {
     openWorker(selectedId === id ? undefined : id)
   }
@@ -181,9 +182,7 @@ export function WorkersPanel({
       <WorkersHeader
         search={search}
         setSearch={setSearch}
-        onCreate={() => {
-          openWorker('new')
-        }}
+        onCreate={isError ? undefined : () => openWorker('new')}
       />
       {factory && workersQuery.isSuccess && (
         <FactoryDispatchDefault
@@ -198,8 +197,8 @@ export function WorkersPanel({
       <p className="text-xs text-muted-foreground">
         {t('Custom workers are reusable across your factories in this workspace.')}
       </p>
-      {workersQuery.isError ? (
-        <Notice error={workersQuery.error} retry={workersQuery.refetch} />
+      {isError ? (
+        <Notice error={error} retry={workersQuery.refetch} />
       ) : workersQuery.isPending ? (
         <p role="status" className="text-sm text-muted-foreground">
           {t('Loading…', { ns: 'common' })}
@@ -225,20 +224,20 @@ export function WorkersPanel({
           )}
         </div>
       )}
-      {(creating || selectedWorker) && (
+      {detailId && !isWorkAreaAccessDenied(error) && (
         <div
+          hidden={isError}
           ref={detail}
           tabIndex={-1}
           className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <WorkerEditorPanel
-            key={detailId}
+            key={scope + ':' + detailId}
+            stale={isError}
             scope={scope}
             workspaceId={workspaceId}
             worker={creating ? null : selectedWorker}
-            onDone={() => {
-              openWorker()
-            }}
+            onDone={() => openWorker()}
           />
         </div>
       )}

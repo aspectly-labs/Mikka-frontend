@@ -10,7 +10,7 @@ type Call = {
   completedAt?: string
 }
 export type MessageTextPart = TextUIPart
-type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id'> & {
+type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   toolCalls?: Call[]
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
@@ -49,7 +49,12 @@ function runOf(id?: string) {
 }
 
 export function threadMessages(view: Detail) {
+  const models = new Map(view.thread.attempts?.map((attempt) => [attempt.runId, attempt.modelLabel]))
+  // A fork keeps the original content under the child run's namespace.
+  // Its calls, text streams and model attribution must stay separate.
   const calls = new Map<string, Call>()
+  const copies = new Map<string, Call>()
+  let copied: boolean | undefined
   const liveRun =
     !view.thread.stopping && view.thread.status === 'running'
       ? (view.thread.latestRunId ?? undefined)
@@ -64,7 +69,7 @@ export function threadMessages(view: Detail) {
     blocks.set(row, parts)
     const partId = type === 'text' && !id ? '#' + parts.size : id
     const current = parts.get(partId)
-    const streaming = type === 'text-delta' && liveRun && id?.startsWith(liveRun + ':')
+    const streaming = type === 'text-delta' && !event.copied && liveRun && id?.startsWith(liveRun + ':')
     parts.set(partId, {
       type: 'text',
       text: type === 'text' && id && text ? text : (current?.text ?? '') + (delta ?? text ?? ''),
@@ -79,7 +84,14 @@ export function threadMessages(view: Detail) {
     if (turn.response && turn.finishedAt)
       turns.push({
         at: turn.finishedAt,
-        row: { id: turn.id + ':reply', foreman: true, from: 'coordinator', text: turn.response, tools: [] },
+        row: {
+          id: turn.id + ':reply',
+          foreman: true,
+          from: 'coordinator',
+          text: turn.response,
+          tools: [],
+          modelLabel: turn.modelLabel,
+        },
       })
   }
   const events = [...turns, ...view.messages, ...view.chunks].sort(
@@ -100,7 +112,11 @@ export function threadMessages(view: Detail) {
       continue
     }
     const { type, delta, text } = event.chunk
-    const call = type.startsWith('tool-') ? collectCall(calls, event, liveRun) : undefined
+    const call = type.startsWith('tool-')
+      ? event.copied
+        ? collectCall(copies, event)
+        : collectCall(calls, event, liveRun)
+      : undefined
     const content = type === 'text-delta' ? delta : type === 'text' ? text : undefined
     if (type === 'text-end') {
       const last = rows.at(-1)
@@ -117,11 +133,19 @@ export function threadMessages(view: Detail) {
       if (
         last?.from !== 'coordinator' ||
         last.foreman ||
+        copied !== event.copied ||
         last.delivery ||
         last.documents ||
         (run && prior && run !== prior)
       ) {
-        last = { id, from: 'coordinator', text: '', tools: [] }
+        copied = event.copied
+        last = {
+          id,
+          from: 'coordinator',
+          text: '',
+          tools: [],
+          modelLabel: !copied && run ? models.get(run) : undefined,
+        }
         rows.push(last)
       }
       if (call) {

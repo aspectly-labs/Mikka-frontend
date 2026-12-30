@@ -7994,6 +7994,23 @@ test.describe('Subscription quota recovery', () => {
     expect(ui.requests[0].headers()['idempotency-key']).not.toBe(ui.requests[1].headers()['idempotency-key'])
   })
 
+  test('a changed model or a new offer invalidates the paid choice even when the key remains', async ({
+    page,
+  }) => {
+    const entry = key('1234')
+    const ui = await openQuota(page, [entry])
+    const choice = page.getByRole('button', { name: /^Studio · openai · ••••1234/ })
+    for (const keys of [[{ ...entry, model: 'gpt-5.4' }], [entry, key('5678')], [entry]]) {
+      await choice.click()
+      await expect(confirm(page)).toBeEnabled()
+      ui.offered.keys = keys
+      await ui.refresh('model_settings')
+      await expect(choice).toHaveAttribute('aria-pressed', 'false')
+      await expect(confirm(page)).toHaveCount(0)
+      expect(ui.requests).toHaveLength(0)
+    }
+  })
+
   test('keys sharing the same masked suffix remain distinguishable', async ({ page }) => {
     const keys = [key('8888'), key('8888')]
     const ui = await openQuota(page, keys)
@@ -8567,6 +8584,9 @@ test.describe('Paired device Eve', () => {
     await page.getByRole('option', { name: 'Qwen-32B · Studio' }).click()
     await ui.visible('Qwen-32B · Studio')
     const trigger = page.getByRole('button', { name: /^Worker model/ })
+    await expect(trigger).toHaveAccessibleName(
+      'Worker model · gpt-5.4 · ' + menu.options[0].label + ' · Medium',
+    )
     await trigger.press('Enter')
     const panel = page.getByRole('dialog', { name: 'Worker model' })
     await expect(panel).toContainText('Only applies if this message starts work.')
@@ -8598,7 +8618,9 @@ test.describe('Paired device Eve', () => {
     await expect(trigger).toContainText('High')
     await button(page, 'Send').click()
     await expect(page.getByText('Ready for follow-up 2')).toBeVisible()
-    await expect(trigger).toHaveText('Worker model')
+    await expect(trigger).toHaveAccessibleName(
+      'Worker model · gpt-5.4 · ' + menu.options[0].label + ' · Medium',
+    )
     expect(replies[0].headers()['idempotency-key']).toBe(replies[1].headers()['idempotency-key'])
     for (const reply of replies)
       expectTurn(reply, {
@@ -8685,7 +8707,9 @@ test.describe('Paired device Eve', () => {
     runId = crypto.randomUUID()
     update('thread', id, 3)
     await expect.poll(() => offers.at(-1)).toBe(runId)
-    await expect(trigger).toHaveText('Worker model')
+    await expect(trigger).toHaveAccessibleName(
+      'Worker model · gpt-5.4 · ' + menu.options[0].label + ' · Medium',
+    )
     await expect(ui.input).toHaveValue(text)
     await chooseHigh()
     await button(page, 'Send').click()
@@ -8700,6 +8724,35 @@ test.describe('Paired device Eve', () => {
       workerModel: { model: menu.current.model, source: menu.current.source, effort: 'high' },
     })
     ui.assertDeviceOnly()
+  })
+
+  test('an empty worker menu links to model settings without submitting the draft', async ({ page }) => {
+    const ui = await pairedComposer(page)
+    const view = dispatchHistory(crypto.randomUUID())
+    await page.route('**/mikka/api/rpc', (route) => {
+      const { action } = route.request().postDataJSON()
+      if (action === 'agents.getIssueThread')
+        return route.fulfill(
+          ok({
+            ...view,
+            thread: { ...view.thread, issueId: null, status: 'succeeded' },
+            foreman: { ...view.foreman, target: 'foreman' },
+          }),
+        )
+      if (action === 'agents.getThreadModelMenu')
+        return route.fulfill(ok({ current: workerMenu().current, options: [] }))
+      return route.fallback()
+    })
+    await page.goto('/?view=thread%3A' + id)
+    await ui.visible('Qwen-8B · Studio')
+    const composer = page.locator('[data-slot="composer"]')
+    await ui.input.fill('Keep my draft')
+    await expect(button(page, 'Send')).toBeDisabled()
+    await expect(composer.getByRole('link', { name: 'Open model settings' })).toHaveAttribute(
+      'href',
+      /section=models/,
+    )
+    await expect(ui.input).toHaveValue('Keep my draft')
   })
 
   test('Worker account loss never selects a namesake model on another account', async ({ page }) => {
@@ -9051,6 +9104,8 @@ test.describe('Paired device Eve', () => {
       const turns = Array.from({ length: 102 }, (_, index) =>
         eveTurn('Question ' + index, 'answer', 'Answer ' + index),
       )
+      Object.assign(turns[0], { modelLabel: 'early-model' })
+      Object.assign(turns[101], { modelLabel: 'current-model' })
       const initial = turns[2]
       const pending = deferred()
       const refreshing = deferred()
@@ -9109,6 +9164,10 @@ test.describe('Paired device Eve', () => {
       await expect(older).toHaveCount(0)
       await expect(messages.getByText(/^Question \d+$/)).toHaveText(turns.map((turn) => turn.message))
       await expect(messages.getByText(/^Answer \d+$/)).toHaveText(turns.map((turn) => turn.response!))
+      await expect(messages.locator('[data-slot="message-footer"]').getByText(/-model$/)).toHaveText([
+        'early-model',
+        'current-model',
+      ])
       ui.assertDeviceOnly()
     })
   }

@@ -82,7 +82,7 @@ export type MessageThinkingPart = {
 
 export type MessageItem = Pick<
   Message,
-  'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped'
+  'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped' | 'modelLabel'
 > & {
   toolCalls?: readonly ToolCallItem[]
   parts?: readonly MessageTextPart[]
@@ -204,8 +204,8 @@ export function MessageRenderer({
                 {t('Stopped')}
               </p>
             )}
-            {(item.text || onRetry || linkUrl) && (
-              <MessageFooter>
+            {(item.text || onRetry || linkUrl || item.modelLabel) && (
+              <MessageFooter modelLabel={item.modelLabel}>
                 <MessageActions
                   text={item.text}
                   onRetry={onRetry}

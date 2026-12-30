@@ -8,6 +8,8 @@ Bot and New chat are peer entry points into the same Factory. Bot dispatches fro
 
 The composer separates the model that answers the user from the Worker that could execute the request. Each Worker can inherit the task settings or select a supported harness, model, account and reasoning effort. A later selection applies to the requested work. Display the actual executing model on earlier messages. Never present a second harness selection as if it were a model.
 
+When a reviewer replies last, the next implementation still belongs to the current candidate's producer. The menu shows that producer's account and reasoning effort. An explicit change starts a fresh provider session. Keep the reviewed work and history, and leave the review read-only. When all options disappear, offer a link to model settings and keep the draft.
+
 An account ID is part of the selection. Reordering the list, reconnecting a provider, replacing a key, changing devices and receiving an error do not authorize choosing the next item. For a missing account, keep the draft and prompt for a choice. A failed or pending menu request must never authorize sending on an unknown account. A successful response of `null` explicitly omits the picker.
 
 Keep the original retry and a paid continuation separate. Require the person to choose the exact offered key and confirm the charge. Discard that choice when the paused run or available offers change. Never optimistically mark the run resumed.

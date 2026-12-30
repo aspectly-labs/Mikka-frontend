@@ -50,7 +50,8 @@ export function useWorkspaceTabs(scope: string, workspace: string, drafts: Draft
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
   const bots = useQuery<Bot[]>({ queryKey: [scope, 'bots'], enabled: false })
-  const homeBot = bots.error ? undefined : (bots.data?.find((b) => b.coordinator) ?? bots.data?.[0])
+  // Keep the home tab's owner while a failed refresh hides Bot actions.
+  const homeBot = bots.data?.find((b) => b.coordinator) ?? bots.data?.[0]
   const settings = pathname.endsWith('/settings')
   const app = search.app === 'slack' ? 'Slack' : search.app === 'github' ? 'GitHub' : undefined
   const plugin = search.section === 'plugins' && !!app

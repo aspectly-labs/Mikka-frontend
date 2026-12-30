@@ -746,6 +746,10 @@ async function mockWave7Workspace(page: Page, opts?: { failFirstArtifactSaveConf
     }
 
     // Thread, Files, Pulls & Checkpoint Diff RPCs
+    if (action === 'agents.getThreadModelMenu') {
+      expect(args).toEqual([{ threadId: THREAD_ID, expectedLatestRunId: RUN_ID }])
+      return route.fulfill({ json: { version: 1, ok: true, result: null } })
+    }
     if (action === 'agents.getThreadChanges') {
       return route.fulfill({ json: { version: 1, ok: true, result: CHECKPOINT_CHANGES } })
     }

@@ -167,6 +167,7 @@ const rows = {
   chunks: z.array(
     z.object({
       at: date,
+      copied: z.optional(z.literal(true)),
       delivery: z.optional(reportedDelivery),
       documents: z.optional(
         z.array(z.object({ id: z.uuid(), title: z.string(), version: z.int().check(z.positive()) })),
@@ -298,6 +299,7 @@ export const detail = z
       factoryTaskId: z.nullable(z.uuid()),
       factoryFlow: z.optional(factoryTurn),
       latestRunId: z.nullable(z.uuid()),
+      attempts: z.optional(z.array(z.object({ runId: z.string(), modelLabel: z.optional(z.string()) }))),
       quota: z.nullish(z.object({ paused: z.nullable(quotaPause) })),
       stopRequestedAt: z.nullish(date),
       question: z.nullish(z.enum(['waiting', 'resuming'])),

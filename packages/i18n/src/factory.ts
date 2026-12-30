@@ -275,7 +275,6 @@ export const factory = {
   Harness: '执行引擎',
   'Inherit task settings': '沿用任务设置',
   'Eve Factory': 'Eve Factory',
-  'Context mode': '上下文模式',
   Isolated: '独立上下文',
   Persistent: '持续上下文',
   'CLI can resume, Eve starts fresh': '命令行工具可续接，Eve 每次独立运行',

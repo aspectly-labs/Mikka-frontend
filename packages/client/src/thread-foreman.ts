@@ -9,6 +9,7 @@ const turns = z
       outcome: z.nullable(z.enum(['answer', 'question', 'execution', 'failed', 'cancelled'])),
       at: z.string(),
       finishedAt: z.nullable(z.string()),
+      modelLabel: z.optional(z.string()),
     }),
   )
   .check(z.maxLength(100))

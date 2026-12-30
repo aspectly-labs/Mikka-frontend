@@ -504,12 +504,15 @@ describe('MessageActions', () => {
         item: {
           from: 'coordinator',
           text: 'All checks passed.',
+          modelLabel: 'gpt-5',
           tools: [],
           thinking: { active: false, durationMs: 9000, steps: [{ id: 's1', label: 'Checked diffs' }] },
           toolCalls: [{ id: 't1', name: 'pnpm_test', status: 'completed', durationMs: 1800 }],
         },
       }),
     )
+    const footer = findAll(tree, (el) => el.props?.['data-slot'] === 'message-footer')[0]
+    expect(collectText(footer)).toContain('gpt-5')
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'message-turn')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'thinking-state')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'tool-trace')).toHaveLength(1)

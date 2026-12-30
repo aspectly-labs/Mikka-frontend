@@ -8,6 +8,7 @@ import privateCatalogFs from '../../scripts/shadcnio/vite-fs.json' with { type: 
 function sharedModule(id: string) {
   return (
     /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
+    /packages\/ui\/src\//.test(id) ||
     /packages\/client\/src\/(?!settings\.ts$)/.test(id) ||
     /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
       id,

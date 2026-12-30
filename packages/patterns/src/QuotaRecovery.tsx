@@ -11,7 +11,9 @@ export default function QuotaRecovery({ recovery }: { recovery: NonNullable<Work
   const { t, i18n } = useTranslation('threads')
   const { scope, paused, waiting, refresh } = recovery
   const { runId, keys, resetsAt, plan, subscription } = paused
-  const [choice, select] = useState<string | null>()
+  const offers = JSON.stringify(keys)
+  const [selection, select] = useState<{ keyId: string; offers: string } | null>()
+  const choice = selection?.keyId
   const client = useQueryClient()
   const mutationKey = [scope, 'quota', runId]
   const resume = useMutation({
@@ -23,7 +25,7 @@ export default function QuotaRecovery({ recovery }: { recovery: NonNullable<Work
   })
   const busy = waiting || resume.isPending || resume.isSuccess
   const selected = keys.find((item) => item.keyId === choice)
-  if (choice && !selected) select(null)
+  if (selection && selection.offers !== offers) select(selected ? undefined : null)
   const labels = keys.map(({ name, last4, provider, model }) =>
     [name, provider, '••••' + last4, model].filter(Boolean).join(' · '),
   )
@@ -60,7 +62,7 @@ export default function QuotaRecovery({ recovery }: { recovery: NonNullable<Work
               aria-pressed={choice === keyId}
               disabled={busy}
               onClick={() => {
-                select(keyId === choice ? undefined : keyId)
+                select(keyId === choice ? undefined : { keyId, offers })
                 resume.reset()
               }}
             >
@@ -78,7 +80,7 @@ export default function QuotaRecovery({ recovery }: { recovery: NonNullable<Work
           {t('Pay with ••••{{last4}} and continue', { last4: selected.last4 })}
         </Button>
       )}
-      {choice === null && !resume.error && (
+      {selection === null && !resume.error && (
         <p role="alert">{t('This API key is no longer available.', { ns: 'common' })}</p>
       )}
       <Notice error={resume.error} />

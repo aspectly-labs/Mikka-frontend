@@ -64,6 +64,7 @@ export const message = z.object({
   submissionId: z.optional(z.string()),
   position: z.number(),
   from: z.enum(['person', 'coordinator', 'event']),
+  modelLabel: z.optional(z.string()),
   text: z.string(),
   line: z.optional(z.object({ kind: z.string(), issueId: z.nullable(z.string()) })),
   tools: z.array(z.string()),

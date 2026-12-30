@@ -73,6 +73,7 @@ export function WorkspaceConversation({
       })}
       {visible &&
         !active &&
+        !ctrl.bots.error &&
         (ctrl.bots.isPending ? (
           <p role="status" className="m-auto">
             {t('Loading Bot…')}

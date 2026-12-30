@@ -136,10 +136,7 @@ export function StageWorkerSettings({
         { version: initial.version ?? 1, routing: route },
         intent,
       ),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: [scope, 'factoryWorkers', workspaceId] })
-      onDone()
-    },
+    onSuccess: () => client.invalidateQueries({ queryKey: [scope, 'factoryWorkers', workspaceId] }),
   })
   const routing = useWorkerRouting(scope, workspaceId, route, save.error, (next) => {
     setRoute(next)
@@ -155,7 +152,7 @@ export function StageWorkerSettings({
         <Button
           variant="primary"
           disabled={!routing.ready || save.isPending || route === initial.routing}
-          onClick={() => save.mutate()}
+          onClick={() => save.mutate(undefined, { onSuccess: onDone })}
         >
           {t('Save')}
         </Button>

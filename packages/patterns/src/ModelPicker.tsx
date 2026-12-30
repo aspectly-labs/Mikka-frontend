@@ -302,7 +302,7 @@ function workerOffer(menu: WorkerMenu, choice: ModelChoice | undefined, rejectio
   if (
     !selected ||
     rejection === 'threadModelUnavailable' ||
-    (choice?.effort && !selected.efforts.includes(choice.effort))
+    (target.effort && !selected.efforts.includes(target.effort))
   )
     return { problem: 'The execution model or effort is unavailable. Choose again.' as const }
   return { selected }
@@ -372,9 +372,12 @@ export function useWorkerPicker(
   const { selected, problem } = workerOffer(available, choice, rejected)
   const ready = !problem
   const notice = problem && (
-    <span role="alert" className="text-xs text-destructive">
-      {t(problem)}
-    </span>
+    <div className="flex flex-wrap items-center gap-1 text-xs">
+      <span role="alert" className="text-destructive">
+        {t(problem)}
+      </span>
+      {!available.options.length && <ModelSettingsLink />}
+    </div>
   )
   const fields = (
     <WorkerModelFields
@@ -387,12 +390,13 @@ export function useWorkerPicker(
   )
   if (!foreman) return { ready, choice, notice, picker: fields }
   const title = t('Worker model', { ns: 'factory' })
-  const model = choice && (ready ? choice.model : t('Model unavailable'))
-  const effort = ready && choice?.effort && (efforts[choice.effort] ?? choice.effort)
+  const model = selected?.model ?? t('Model unavailable')
+  const value = selected && ((choice ?? available.current).effort ?? selected.defaultEffort)
+  const effort = value && (efforts[value] ?? value)
   const picker = (
     <Popover
       title={title}
-      triggerLabel={[title, model, choice && selected?.label, effort].filter(Boolean).join(' · ')}
+      triggerLabel={[title, model, selected?.label, effort].filter(Boolean).join(' · ')}
       triggerVariant="ghost"
       description={t('Only applies if this message starts work.')}
       closeLabel={t('Close', { ns: 'shell' })}
@@ -402,9 +406,8 @@ export function useWorkerPicker(
       trigger={
         <>
           <span className="truncate">
-            {title}
-            {model && ' · ' + model}
-            {choice && selected && ' · ' + selected.label}
+            {title} · {model}
+            {selected && ' · ' + selected.label}
           </span>
           {effort && <span className="shrink-0 text-xs">{effort}</span>}
           <ChevronDown />

@@ -149,13 +149,14 @@ function WorkerFormFields({
 }
 
 type WorkerEditorProps = {
+  stale?: boolean
   scope: string
   workspaceId: string
   worker: FactoryWorker | null
   onDone: () => void
 }
 
-function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone }: WorkerEditorProps) {
+function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone, stale }: WorkerEditorProps) {
   const { t } = useTranslation('factory')
   const client = useQueryClient()
   // The editor is keyed by identity. Never adopt a newer version under an unsaved draft.
@@ -163,6 +164,7 @@ function CustomWorkerEditor({ scope, workspaceId, worker: currentWorker, onDone 
   const [draft, setDraft] = useState<WorkerDraft>(() => initialWorkerDraft(worker))
   const [intentId, setIntentId] = useState(() => crypto.randomUUID())
   const [confirmArchive, setConfirmArchive] = useState(false)
+  if (stale && confirmArchive) setConfirmArchive(false)
   const invalidateKeys = [
     [scope, 'factoryWorkers', workspaceId],
     [scope, 'agentProfiles'],
@@ -281,7 +283,7 @@ export function WorkerEditorPanel(props: WorkerEditorProps) {
     )
   return (
     <CustomWorkerEditor
-      key={`${props.scope}:${props.workspaceId}:${props.worker?.id ?? 'new'}`}
+      stale={props.stale}
       scope={props.scope}
       workspaceId={props.workspaceId}
       worker={props.worker}

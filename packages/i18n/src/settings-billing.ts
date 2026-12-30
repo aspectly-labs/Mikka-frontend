@@ -90,7 +90,6 @@ export const settingsBilling = {
   'Personal credentials': '个人凭证',
   'Workspace credentials': '工作区凭证',
   'Subscription connected': '已连个人订阅',
-  'Cloud credits': '云端额度路由',
   '{{ready, number}}/{{total, number}} ready': '{{ready, number}}/{{total, number}} 可用',
   'Filter models': '筛选模型',
   'Search models…': '搜索模型…',

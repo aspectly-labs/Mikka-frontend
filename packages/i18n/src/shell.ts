@@ -162,7 +162,6 @@ export const shell = {
   'Access denied': '无访问权限',
   'View today’s suggestions': '查看今日建议',
   'Inbox filter': '收件箱分类',
-  'No items': '暂无事项',
   'Untitled thread': '未命名线程',
   'Snoozed until {{time}}': '提醒时间 {{time}}',
   'Refreshing…': '正在刷新…',

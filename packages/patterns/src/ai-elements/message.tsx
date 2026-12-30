@@ -43,13 +43,18 @@ export function MessageHeader({ children }: { children: ReactNode }) {
   )
 }
 
-export function MessageFooter({ children }: { children: ReactNode }) {
+export function MessageFooter({ children, modelLabel }: { children: ReactNode; modelLabel?: string }) {
   return (
     <div
       data-slot="message-footer"
       className="flex max-w-full min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground"
     >
       {children}
+      {modelLabel && (
+        <span className="truncate" dir="auto" title={modelLabel}>
+          {modelLabel}
+        </span>
+      )}
     </div>
   )
 }
