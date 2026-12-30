@@ -38,6 +38,13 @@ const examples = [
   ['Review open PRs', GitPullRequest, 'Summarize open PRs, unresolved review comments, and failed checks.'],
 ] as const
 
+function earlierMetadata<T>(held: Record<string, T>, current: Record<string, T>, page?: Record<string, T>) {
+  const merged = { ...current }
+  // A refresh can revoke a grant by omitting it. Only add IDs the refresh didn't check.
+  for (const id in page) if (!(id in held) && !(id in current)) merged[id] = page[id]
+  return merged
+}
+
 function useBotChatQueries(scope: string, botId: string) {
   const client = useQueryClient()
   const queryKey = [scope, 'chat', botId]
@@ -53,16 +60,24 @@ function useBotChatQueries(scope: string, botId: string) {
     queryKey: [scope, 'older', botId, before],
     initialPageParam: before ?? 0,
     enabled: false,
-    queryFn: async ({ pageParam, signal }) => {
-      const held = client.getQueryState<Chat>(queryKey)
+    queryFn: async ({ pageParam, signal, queryKey: olderKey }) => {
+      const held = client.getQueryData<Chat>(queryKey)
       const { sources, artifacts, ...page } = await api.older(botId, pageParam, signal)
-      // Include older sources in future access checks, never over a newer poll or denial.
-      if (!signal.aborted && held?.data && held === client.getQueryState(queryKey))
-        client.setQueryData(queryKey, {
-          ...held.data,
-          sources: { ...sources, ...held.data.sources },
-          artifacts: { ...artifacts, ...held.data.artifacts },
-        })
+      // Join any poll that started without this page's IDs before adding them to future access checks.
+      while (!signal.aborted && client.isFetching({ queryKey, exact: true }))
+        await history.refetch({ cancelRefetch: false })
+      signal.throwIfAborted()
+      const current = client.getQueryState<Chat>(queryKey)
+      if (!held || current?.status !== 'success' || !current.data || current.data.historyBefore !== before) {
+        // History owns its error. Discard the page so retry doesn't restore it or a stale denial.
+        await client.cancelQueries({ queryKey: olderKey, exact: true })
+        return page
+      }
+      client.setQueryData(queryKey, {
+        ...current.data,
+        sources: earlierMetadata(held.sources, current.data.sources, sources),
+        artifacts: earlierMetadata(held.artifacts, current.data.artifacts, artifacts),
+      })
       return page
     },
     getNextPageParam: (page) => page.historyBefore ?? undefined,
@@ -111,10 +126,8 @@ function useBotChatTurn(
               })
               .then(() => null)
           : await send(input, AbortSignal.any([session.signal, AbortSignal.timeout(45000)]))
-        session.signal.throwIfAborted()
         accepted = true
-        // Device Stop needs the attempt ID from the first history refresh.
-        if (delivery) setAdmitting(false)
+        // Admission can finish after the tab closes. Clear only the submitted draft.
         update(
           {
             text: '',
@@ -125,7 +138,11 @@ function useBotChatTurn(
           },
           input.id,
         )
-        if (delivery) await follow(delivery, session.signal, setReply)
+        // Device Stop needs the attempt ID from the first history refresh.
+        if (delivery && !session.signal.aborted) {
+          setAdmitting(false)
+          await follow(delivery, session.signal, setReply)
+        }
       } catch (error) {
         if (!accepted && !session.signal.aborted) setFailed(input)
         if (!session.signal.aborted) throw error

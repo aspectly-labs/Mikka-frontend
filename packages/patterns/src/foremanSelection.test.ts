@@ -15,6 +15,29 @@ const alternate = option('second')
 const groups = [{ options: [alternate, original] }]
 const menu: Models = { current: original, groups, chat: { effort: 'high' } }
 
+it('never presents the default from another machine in a thread bound to the original device', () => {
+  const local = (id: string) => ({
+    id: 'device:' + id + ':qwen',
+    name: 'qwen',
+    modelId: 'qwen',
+    provider: 'local',
+    route: { source: 'device' as const, label: 'Laptop', connectionId: id },
+  })
+  const a = local('a')
+  const b = local('b')
+  const stale = { current: b, groups: [{ options: [b] }] }
+  for (const choice of [undefined, { id: a.id }, { id: b.id }]) {
+    const menu = foremanSelection(stale, choice, 'a')
+    expect(menu).toMatchObject({ selected: undefined, available: false, options: [], picked: undefined })
+    expect(menu.problem).toContain('unavailable')
+  }
+  expect(foremanSelection({ current: b, groups: [{ options: [a, b] }] }, { id: a.id }, 'a')).toMatchObject({
+    available: true,
+    options: [a],
+    selected: a,
+  })
+})
+
 it('uses only the server default for a new thread, preserving compatible effort and Pro', () => {
   expect(foremanSelection(menu).picked).toEqual({ id: original.id, effort: 'high' })
   expect(foremanSelection({ ...menu, chat: { effort: 'high', modes: { pro: true } } }).picked).toEqual({

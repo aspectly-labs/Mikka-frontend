@@ -68,6 +68,25 @@ it('keeps the exact worker source in candidates and saved settings without expos
   expect(modelOrder.safeParse({ ...order, candidates: [{ ...candidate, source: undefined }] }).success).toBe(
     false,
   )
+  const sources = [
+    source,
+    { ...source, keyId: crypto.randomUUID() },
+    { kind: 'subscription', connectionId: crypto.randomUUID() },
+  ]
+  const candidates = sources.map((source) => ({ ...candidate, source }))
+  const entries = sources.map((source) => ({
+    ...route,
+    provider: 'openai',
+    id: crypto.randomUUID(),
+    source,
+    block: null,
+  }))
+  expect(modelOrder.parse({ ...order, candidates, entries })).toEqual({ ...order, candidates, entries })
+  for (const source of [invalid, { kind: 'api_key' }, { kind: 'subscription', connectionId: 'removed' }]) {
+    expect(modelOrder.safeParse({ ...order, candidates, entries: [{ ...entries[0], source }] }).success).toBe(
+      false,
+    )
+  }
   const worker = {
     id: 'reviewer',
     name: 'Reviewer',

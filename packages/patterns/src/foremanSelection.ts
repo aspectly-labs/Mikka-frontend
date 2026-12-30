@@ -63,9 +63,10 @@ function boundOption(options: Option[], choice: NonNullable<Choice>) {
 export function foremanSelection(data?: Models, choice?: Choice, pinnedDevice?: string) {
   const current = data && 'name' in data.current ? data.current : undefined
   const all = data?.groups.flatMap((group) => group.options) ?? []
-  const options = pinnedDevice
-    ? all.filter((item) => item.route?.source !== 'device' || item.route.connectionId === pinnedDevice)
-    : all
+  const matches = (item: Option) =>
+    !pinnedDevice || item.route?.source !== 'device' || item.route.connectionId === pinnedDevice
+  const options = all.filter(matches)
+  if (choice === undefined && current && !matches(current)) choice = null
   const offered = choice && boundOption(options, choice)
   const selected =
     choice === undefined
@@ -76,11 +77,7 @@ export function foremanSelection(data?: Models, choice?: Choice, pinnedDevice?: 
   const device = selected?.route?.source === 'device' ? selected.route : undefined
   const local = !!device || all.some((item) => item.route?.source === 'device')
   const problem = data && selectionProblem(data, selected, choice)
-  const available =
-    !!selected &&
-    !problem &&
-    !blocked(selected) &&
-    (!local || (!!device && (!pinnedDevice || pinnedDevice === device.connectionId)))
+  const available = !!selected && !problem && !blocked(selected) && (!local || !!device)
   const effort = data?.chat?.effort
   const picked = selected && {
     id: selected.id,

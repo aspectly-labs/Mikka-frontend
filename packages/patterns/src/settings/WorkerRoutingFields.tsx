@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api, ApiError, type FactoryWorker, type WorkerRouting, type WorkerEffort } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
+import { modelAccountSuffixes } from '../accountLabels'
 import { EffortPicker, workerKey } from '../ModelPicker'
 import { Notice } from '../controls'
 import { AgentBrandMark, agentLabel, executionAgents, harnessBrand } from '../ProviderMark'
@@ -48,14 +49,14 @@ export function useWorkerRouting(
   const options = executionAgents.filter((agent) => candidates.some((item) => item.harness === agent.id))
   const inheritLabel = t('Inherit task settings')
   const unavailable = !following && order.isSuccess && model && !current
+  const suffix = modelAccountSuffixes([...models.values()])
   const labels = new Map<string, number>()
-  const items = Array.from(models, ([id, { name, model, accountLabel, source }]) => {
-    const key = source.kind === 'api_key'
-    const account = accountLabel || t(key ? 'API key' : 'Subscription', { ns: 'settings' })
-    const suffix = (key ? source.keyId : source.connectionId).slice(-6)
-    const label = (name || model) + ' · ' + account
+  const items = Array.from(models, ([id, item]) => {
+    const type = item.source.kind === 'api_key' ? 'API key' : 'Subscription'
+    const account = item.accountLabel || t(type, { ns: 'settings' })
+    const label = (item.name || item.model) + ' · ' + account + suffix(item)
     labels.set(label, (labels.get(label) ?? 0) + 1)
-    return { id, label, suffix, accountLabel }
+    return { id, label, model: item.model }
   })
   const fields = (
     <div data-slot="worker-routing" className="grid gap-3 border-t pt-3">
@@ -82,9 +83,9 @@ export function useWorkerRouting(
           label={t('Worker model')}
           value={current ? id : ''}
           placeholder={model ?? t('Choose model', { ns: 'threads' })}
-          items={items.map(({ id, label, suffix, accountLabel }) => ({
+          items={items.map(({ id, label, model }) => ({
             id,
-            label: accountLabel && labels.get(label) === 1 ? label : label + ' …' + suffix,
+            label: labels.get(label) === 1 ? label : label + ' · ' + model,
           }))}
           disabled={!models.size}
           change={(id) => {

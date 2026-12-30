@@ -998,7 +998,7 @@ test('a missing execution gateway does not block the Foreman and an unavailable 
           model: 'gpt-5',
           harness: 'codex',
           provider: 'openai',
-          source: { kind: 'api_key' },
+          source: { kind: 'api_key', keyId: crypto.randomUUID() },
           block: { reason: 'gatewayNotConfigured' },
         },
       ],
@@ -2122,6 +2122,87 @@ test('brand marks distinguish execution agent, API key and actual cloud availabi
   await expect(group).toContainText('API 密钥')
   await expect(group).toContainText('本地设备')
   await expect(group).not.toContainText(/已连个人订阅|云端可用|云端额度路由/)
+})
+
+test.describe('Model account identity', () => {
+  test.use({ locale: 'en-US' })
+
+  test('model search keeps saved and available accounts distinct through disconnect confirmation', async ({
+    page,
+  }) => {
+    await mockWorkspace(page)
+    let connections = ['1', '2'].map((digit) => ({
+      id: '00000000-0000-4000-8000-000' + digit + '12345678',
+      provider: 'codex',
+      account: 'studio@example.test',
+      state: 'connected',
+      paused: false,
+      revision: Number(digit),
+    }))
+    const selected = connections[1]
+    const removed: unknown[] = []
+    await page.route('**/mikka/api/subscriptions**', (route) => {
+      if (route.request().method() === 'POST') {
+        const input = route.request().postDataJSON()
+        removed.push(input)
+        connections = connections.filter((c) => c.id !== input.connectionId)
+        return route.fulfill({ json: { id: input.connectionId, removed: true } })
+      }
+      return route.fulfill({
+        json: { enabled: true, providers: [{ provider: 'codex', available: true }], connections },
+      })
+    })
+    await page.route('**/mikka/api/rpc', (route) => {
+      if (route.request().postDataJSON().action !== 'model-order.getModelOrder') return route.fallback()
+      const candidates = connections.map((c) => ({
+        model: 'gpt-5',
+        name: 'GPT-5',
+        harness: 'codex',
+        provider: 'codex',
+        source: { kind: 'subscription', connectionId: c.id },
+        accountLabel: c.account,
+      }))
+      const result = {
+        location: 'local',
+        preferredHarness: 'codex',
+        defaultEffort: 'medium',
+        cloudReady: false,
+        threadDevices: [],
+        cloudModels: {},
+        candidates,
+        entries: [{ ...candidates[0], id: 'saved', block: null }],
+      }
+      return route.fulfill({ json: { version: 1, ok: true, result } })
+    })
+    await page.goto('/settings?section=models')
+    const saved = page.locator('[data-slot="provider-model-card"]')
+    const extra = page.getByRole('heading', { name: 'Available models · 1' })
+    const filter = page.getByRole('searchbox', { name: 'Filter models' })
+    await expect(saved).toContainText('studio@example.test …112345678')
+    await expect(extra).toBeVisible()
+    await filter.fill('212345678')
+    await expect(saved).toHaveCount(0)
+    await expect(extra).toBeVisible()
+    await expect(
+      page.getByText('Subscription · studio@example.test …212345678', { exact: false }),
+    ).toBeVisible()
+    await filter.fill('112345678')
+    await expect(saved).toBeVisible()
+    await expect(extra).toHaveCount(0)
+    await filter.fill('STUDIO@')
+    await expect(extra).toBeVisible()
+    await expect(saved).toBeVisible()
+    const name = 'Codex · studio@example.test …212345678'
+    await page.getByRole('group', { name, exact: true }).getByRole('button', { name: 'Disconnect' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Disconnect ' + name })
+    await expect(dialog).toBeVisible()
+    expect(removed).toHaveLength(0)
+    await dialog.getByRole('button', { name: 'Confirm disconnect' }).click()
+    await expect(dialog).toBeHidden()
+    expect(removed).toEqual([{ action: 'remove', connectionId: selected.id, revision: selected.revision }])
+    await expect(page.getByRole('group', { name: 'Codex · studio@example.test', exact: true })).toBeVisible()
+    await expect(extra).toHaveCount(0)
+  })
 })
 
 test('brand marks follow the reported thread harness even when the agent name differs', async ({ page }) => {
@@ -6542,6 +6623,16 @@ test.describe('Workspace shell', () => {
     await expect(nav.getByRole('button', { name: 'Switch factory: 发布检查 Bot', exact: true })).toBeVisible()
     await expect.poll(() => directoryQueries.some((q) => q.botId === extraBotId)).toBe(true)
 
+    // Reopening a tab from the palette must restore its own saved scope,
+    // just as clicking the tab would. A new navigation command keeps the current Factory.
+    await button(page, 'Command palette').click()
+    const palette = page.getByRole('dialog', { name: 'Command palette' })
+    await palette.getByRole('combobox').fill('Inbox')
+    await palette.getByRole('option').filter({ hasText: 'Open tab' }).filter({ hasText: 'Inbox' }).click()
+    await expect(nav.getByRole('button', { name: 'Switch factory: Home', exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(releaseBtn).toHaveAttribute('aria-pressed', 'true')
+
     // Strict Warp minimalist single-line rows + collapsible Pinned / Recents
     const pinnedRow = nav.getByRole('button', { name: 'Pinned release thread', exact: true })
     const quietRow = nav.getByRole('button', { name: 'Queued CI job', exact: true })
@@ -8012,15 +8103,19 @@ test.describe('Subscription quota recovery', () => {
   })
 
   test('keys sharing the same masked suffix remain distinguishable', async ({ page }) => {
-    const keys = [key('8888'), key('8888')]
+    const keys = ['1', '2'].map((digit) => ({
+      ...key('8888'),
+      keyId: `00000000-0000-4000-8000-000${digit}12345678` as const,
+    }))
     const ui = await openQuota(page, keys)
     const options = keys.map(({ keyId }) =>
-      button(page, 'Studio · openai · ••••8888 · gpt-5 · ' + keyId.slice(-8)),
+      button(page, 'Studio · openai · ••••8888 · gpt-5 · ' + keyId.slice(-9)),
     )
     await expect(options[0]).toBeVisible()
     await options[1].click()
     await expect(options[0]).toHaveAttribute('aria-pressed', 'false')
     await expect(options[1]).toHaveAttribute('aria-pressed', 'true')
+    await expect(confirm(page)).toHaveText('Pay with ••••8888 · 212345678 and continue')
     expect(ui.requests).toHaveLength(0)
     await confirm(page).click()
     await ui.resumed()
@@ -8085,6 +8180,7 @@ test.describe('Paired device Eve', () => {
     const { actions, sockets } = await mockWorkspace(page, true, undefined, { withExtraBot: true })
     const hosted: Request[] = []
     const workerReads: unknown[] = []
+    const foremanReads: unknown[] = []
     const preferences: Request[] = []
     const options = [small, large].map((item) => ({ ...item, available: !offline }))
     let current = options[0]
@@ -8101,7 +8197,8 @@ test.describe('Paired device Eve', () => {
         preferences.push(request)
         current = [...options, mobile].find((entry) => entry.id === args[1])!
       } else if (action === 'execution-settings.getBotModelMenu') {
-        expect(args).toEqual([bot.id, workspace.id])
+        foremanReads.push(args)
+        expect(args.slice(0, 2)).toEqual([bot.id, workspace.id])
       } else return route.fallback()
       return route.fulfill(
         ok({
@@ -8133,6 +8230,7 @@ test.describe('Paired device Eve', () => {
       expect(actions).not.toContain('coordinator.stopCoordinatorTurn')
       expect(actions.includes('agents.getThreadModelMenu')).toBe(Boolean(workerMenu))
       if (typeof workerMenu === 'string') {
+        expect(foremanReads).toContainEqual([bot.id, workspace.id, id])
         expect(workerReads.length).toBeGreaterThan(0)
         for (const args of workerReads)
           expect(args).toEqual([{ threadId: id, expectedLatestRunId: workerMenu }])
@@ -8903,6 +9001,194 @@ test.describe('Paired device Eve', () => {
       modelChoice: { model: options[1].model, source: options[1].source, effort: 'low' },
     })
   })
+
+  for (const edit of ['', 'Another question']) {
+    test(`Bot admission after switching tabs ${edit ? 'keeps a newer edit' : 'clears the accepted draft'}`, async ({
+      page,
+    }) => {
+      const ui = await pairedComposer(page)
+      const pending = deferred()
+      const release = deferred()
+      const starts: Request[] = []
+      const message = 'Count the notes'
+      const items: object[] = []
+      await page.route('**/mikka/api/rpc', async (route) => {
+        const { action, args } = route.request().postDataJSON()
+        if (action === 'coordinator.syncCoordinatorChat')
+          return route.fulfill(
+            ok({
+              chat: {
+                botId: bot.id,
+                enabled: true,
+                working: false,
+                error: null,
+                items,
+                sources: {},
+                artifacts: {},
+              },
+            }),
+          )
+        if (action !== 'agents.startThread') return route.fallback()
+        starts.push(route.request())
+        pending.resolve()
+        await release.promise
+        items.push({
+          from: 'person',
+          text: message,
+          submissionId: args[0].requestId,
+          position: 1,
+          tools: [],
+          createdAt: new Date().toISOString(),
+        })
+        return route.fulfill(ok({ threadId: id, duplicate: false }))
+      })
+      await page.goto('/?view=bot%3A' + bot.id)
+      await ui.send(message)
+      await pending.promise
+      const nav = page.getByRole('navigation', { name: 'Workspace', exact: true })
+      const home = nav.getByRole('button', { name: 'Bot', exact: true })
+      await nav.getByRole('button', { name: 'Threads', exact: true }).click()
+      await expect(ui.input).toHaveCount(0)
+      if (edit) {
+        await home.click()
+        await expect(ui.input).toHaveValue(message)
+        await ui.input.fill(edit)
+      }
+      const accepted = page.waitForResponse((response) => response.request() === starts[0])
+      release.resolve()
+      await (await accepted).finished()
+      if (!edit) await home.click()
+      await expect(page.getByRole('region', { name: 'Chat messages' }).getByText(message)).toHaveCount(1)
+      await expect(ui.input).toHaveValue(edit)
+      expect(starts).toHaveLength(1)
+    })
+  }
+
+  for (const order of ['before', 'after', 'denied']) {
+    const title =
+      order === 'denied'
+        ? 'Bot discards an earlier page when the overlapping device poll denies access'
+        : `Bot rechecks earlier links when a device poll finishes ${order} the page`
+    test(title, async ({ page }) => {
+      await pairedComposer(page)
+      const issue = crypto.randomUUID()
+      const doc = crypto.randomUUID()
+      const revoked = crypto.randomUUID()
+      const removed = crypto.randomUUID()
+      const state = {
+        botId: bot.id,
+        enabled: true,
+        working: true,
+        error: null,
+        version: 'a'.repeat(32),
+        deviceTurn: { threadId: id, attemptId: crypto.randomUUID() },
+      }
+      const reply = { from: 'coordinator', tools: [], createdAt: new Date().toISOString() }
+      const artifact = (id: string, title: string) => ({ id, title, kind: 'text', latestVersion: 1 })
+      const initial = {
+        sources: { [revoked]: { kind: 'issue', title: 'Private task' } },
+        artifacts: { [removed]: artifact(removed, 'Private document') },
+      }
+      const release = deferred()
+      const refreshing = deferred()
+      const releasePoll = deferred()
+      let loading = false
+      let renamed = false
+      let denied = order === 'denied'
+      await page.route('**/mikka/api/rpc', async (route) => {
+        const { action, args } = route.request().postDataJSON()
+        if (action === 'coordinator.coordinatorHistory') {
+          loading = true
+          await release.promise
+          return route.fulfill(
+            ok({
+              sources: { ...initial.sources, [issue]: { kind: 'issue', title: 'Earlier task' } },
+              artifacts: { ...initial.artifacts, [doc]: artifact(doc, 'Earlier document') },
+              items: [
+                {
+                  ...reply,
+                  position: 0,
+                  from: 'event',
+                  text: '',
+                  line: { kind: 'issueSnapshot', issueId: issue },
+                },
+                { ...reply, position: 1, text: `Earlier [[issue:${revoked}]]`, artifacts: [removed, doc] },
+              ],
+            }),
+          )
+        }
+        if (action !== 'coordinator.syncCoordinatorChat') return route.fallback()
+        if (!args[2])
+          return route.fulfill(
+            ok({
+              chat: {
+                ...state,
+                ...initial,
+                historyBefore: 2,
+                continuation: { after: 2, prefix: 'b'.repeat(32), cursor: 2 },
+                items: [
+                  { ...reply, position: 2, text: `Current [[issue:${revoked}]]`, artifacts: [removed] },
+                ],
+              },
+            }),
+          )
+        let metadata: object = initial
+        if (loading) {
+          refreshing.resolve()
+          await releasePoll.promise
+          if (denied) return route.fulfill({ status: 403, headers: { 'x-request-id': 'bot-access-lost' } })
+          const title = renamed ? 'Updated' : 'Earlier'
+          metadata = {
+            sources: args[2].sourceIds.includes(issue)
+              ? { [issue]: { kind: 'issue', title: title + ' task' } }
+              : {},
+            artifacts: args[2].artifactIds.includes(doc) ? { [doc]: artifact(doc, title + ' document') } : {},
+          }
+        }
+        return route.fulfill(ok({ chat: { ...state, unchanged: true, metadata } }))
+      })
+      await page.goto('/?view=bot%3A' + bot.id)
+      const log = page.getByRole('region', { name: 'Chat messages' })
+      await expect(log.getByText('Private task')).toBeVisible()
+      await expect(log.getByText('Private document')).toBeVisible()
+      await button(page, 'Load earlier messages').click()
+      await refreshing.promise
+      if (order !== 'before') {
+        const received = page.waitForResponse(
+          (response) =>
+            response.url().endsWith('/rpc') &&
+            response.request().postDataJSON().action === 'coordinator.coordinatorHistory',
+        )
+        release.resolve()
+        await (await received).finished()
+        releasePoll.resolve()
+      } else {
+        releasePoll.resolve()
+        await expect(log.getByText('Private task')).toHaveCount(0)
+        release.resolve()
+      }
+      if (denied) {
+        await expect(button(page, 'Copy request ID')).toContainText('bot-access-lost')
+        await expect(log).toHaveCount(0)
+        denied = false
+        await button(page, 'Retry').click()
+        await expect(button(page, 'Load earlier messages')).toBeEnabled()
+        await expect(button(page, 'Copy request ID')).toHaveCount(0)
+        await expect(log).not.toContainText('Earlier')
+        return
+      }
+      await expect(log.getByRole('link', { name: 'Earlier task' })).toHaveAttribute(
+        'href',
+        '/?view=tasks&issue=' + issue,
+      )
+      await expect(log.getByText('Earlier document')).toBeVisible()
+      await expect(log).not.toContainText('Private')
+      renamed = true
+      await expect(log.getByRole('link', { name: 'Updated task' })).toBeVisible()
+      await expect(log.getByText('Updated document')).toBeVisible()
+      await expect(log).not.toContainText('Private')
+    })
+  }
 
   test('Bot answers in place, stops its active attempt and opens only authorized dispatches', async ({
     page,

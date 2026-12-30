@@ -43,6 +43,7 @@ import { formatAttributionTitle, formatSpendStatusText } from './BillingUsagePan
 import { IntegrationCard, renderGitHubCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
 import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
 import {
+  filterModels,
   groupModelsByProvider,
   renderCredentialBoundaries,
   renderModelRouting,
@@ -909,8 +910,33 @@ describe('Integrations directory filtering & provider model grouping', () => {
     expect(groups).toHaveLength(2)
     expect(groups[0]).toMatchObject({ harness: 'claude_code', subscriptionConnected: true })
     expect(groups[1]).toMatchObject({ harness: 'codex', subscriptionConnected: false })
-    const otherKey = { ...order.entries[0], provider: 'deepseek', source: { kind: 'api_key' as const } }
-    const unrelated = { ...order.entries[0], source: { ...claudeRoute.source, connectionId: 'other' } }
+    const otherKey = {
+      ...order.entries[0],
+      provider: 'deepseek',
+      source: { kind: 'api_key' as const, keyId: crypto.randomUUID() },
+    }
+    const unrelated = {
+      ...order.entries[0],
+      source: { ...claudeRoute.source, connectionId: crypto.randomUUID() },
+    }
+    const keyRoute = {
+      ...order.entries[0],
+      id: 'e3',
+      source: { kind: 'api_key' as const, keyId: claudeRoute.source.connectionId },
+    }
+    const scoped = groupModelsByProvider({
+      ...order,
+      entries: [order.entries[0], keyRoute],
+      candidates: [
+        ...order.candidates,
+        { ...keyRoute, name: 'Personal', accountLabel: 'Studio' },
+        { ...keyRoute, harness: 'codex', name: 'Team', accountLabel: 'Other' },
+      ],
+    })
+    expect(scoped[0].entries).toMatchObject([
+      { name: 'Claude Sonnet 4', source: claudeRoute.source },
+      { name: 'Personal', source: keyRoute.source, accountLabel: 'Studio' },
+    ])
     const mismatched = { ...order.entries[0], provider: 'codex' }
     expect(
       groupModelsByProvider({ ...order, entries: [otherKey, unrelated, mismatched] }, connections)[0],
@@ -1341,25 +1367,53 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
     const groupedStrings = collectStrings(groupedTree)
     expect(groupedStrings.filter((s) => s === 'Defaults')).toHaveLength(1)
     expect(groupedStrings).toContain('Default agent')
-    expect(groupedStrings.some((s) => s.startsWith('Available models'))).toBe(false)
+    const extras = (order: ModelOrderData) =>
+      groupModelsByProvider(order).flatMap((group) => filterModels(group, '', tEn).candidates)
+    expect(extras(baseOrder)).toEqual([])
+    const local = { model: 'local-only-model', name: 'Local Only', ...codexRoute }
+    expect(extras({ ...baseOrder, candidates: [...baseOrder.candidates, local] })).toMatchObject([local])
+  })
 
-    // Ungrouped candidate not present in entries renders under Available models · 1
-    const withUngrouped = renderModelRouting(tEn, {
-      data: {
-        ...baseOrder,
-        candidates: [
-          ...baseOrder.candidates,
-          { model: 'local-only-model', name: 'Local Only', ...codexRoute },
-        ],
-      },
-      error: null,
-      isPending: false,
-      refetch: vi.fn(),
+  it('keeps each identically labelled key and only attributes the matching model and account to a saved route', () => {
+    const route = { harness: 'codex', provider: 'openai', model: 'gpt-5' }
+    const candidate = (digit: string) => ({
+      ...route,
+      name: 'GPT-5',
+      accountLabel: 'Studio · …4500',
+      source: { kind: 'api_key' as const, keyId: '00000000-0000-4000-8000-000' + digit + '12345678' },
     })
-    const ungroupedStrings = collectStrings(withUngrouped)
-    expect(ungroupedStrings).toContain('Available models · 1')
-    expect(ungroupedStrings).toContain('Local Only')
-    expect(ungroupedStrings).not.toContain('Claude Opus 4.5')
+    const selected = candidate('1')
+    const extra = candidate('2')
+    const third = { ...candidate('3'), name: 'Research GPT', accountLabel: 'Lab' }
+    const revoked = candidate('4')
+    const data: ModelOrderData = {
+      location: 'local',
+      preferredHarness: 'codex',
+      defaultEffort: 'medium',
+      cloudReady: false,
+      cloudModels: {},
+      threadDevices: [],
+      entries: [
+        { id: 'e1', ...route, source: selected.source, block: null },
+        { id: 'e2', ...route, source: revoked.source, block: { reason: 'removed' } },
+      ],
+      candidates: [extra, selected, third],
+    }
+    const visible = (needle = '') =>
+      filterModels(groupModelsByProvider(data)[0], needle, i18n.getFixedT('en', 'settings'))
+    const { entries, candidates } = visible()
+    expect(entries).toMatchObject([
+      { name: 'GPT-5', accountLabel: expect.stringContaining('Studio · …4500 …112345678') },
+      { name: 'gpt-5', block: { reason: 'removed' }, source: revoked.source },
+    ])
+    expect(entries[1].accountLabel).not.toContain('Studio')
+    expect(candidates).toMatchObject([
+      { name: 'GPT-5', accountLabel: expect.stringContaining('Studio · …4500 …212345678') },
+      { name: 'Research GPT', accountLabel: expect.stringContaining('Lab') },
+    ])
+    expect(visible('212345678')).toMatchObject({ entries: [], candidates: [candidates[0]] })
+    data.candidates.reverse()
+    expect(visible().entries).toEqual(entries)
   })
 
   it('translates upgraded Billing, Integrations, Skills/MCP, and Models labels cleanly into zh-CN', () => {

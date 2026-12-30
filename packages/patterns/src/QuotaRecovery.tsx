@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Check } from 'lucide-react'
+import { accountSuffixes } from './accountLabels'
 import { Notice } from './controls'
 import type { WorkThreadState } from './useWorkThread'
 
@@ -26,8 +27,12 @@ export default function QuotaRecovery({ recovery }: { recovery: NonNullable<Work
   const busy = waiting || resume.isPending || resume.isSuccess
   const selected = keys.find((item) => item.keyId === choice)
   if (selection && selection.offers !== offers) select(selected ? undefined : null)
-  const labels = keys.map(({ name, last4, provider, model }) =>
-    [name, provider, '••••' + last4, model].filter(Boolean).join(' · '),
+  const suffix = accountSuffixes(
+    keys,
+    (key) => key.last4,
+    (key) => key.keyId,
+    8,
+    ' · ',
   )
   function submit(keyId: string | null) {
     if (busy || client.isMutating({ mutationKey })) return
@@ -55,29 +60,31 @@ export default function QuotaRecovery({ recovery }: { recovery: NonNullable<Work
       {keys.length > 0 && (
         <div className="w-full min-w-0">
           <p className="text-xs text-muted-foreground">{t('Choose a paid API key')}</p>
-          {keys.map(({ keyId }, i) => (
+          {keys.map((key) => (
             <Button
-              key={keyId}
+              key={key.keyId}
               variant="row"
-              aria-pressed={choice === keyId}
+              aria-pressed={choice === key.keyId}
               disabled={busy}
               onClick={() => {
-                select(keyId === choice ? undefined : { keyId, offers })
+                select(key.keyId === choice ? undefined : { keyId: key.keyId, offers })
                 resume.reset()
               }}
             >
               <span className="whitespace-normal wrap-anywhere">
-                {labels[i]}
-                {labels.indexOf(labels[i]) !== labels.lastIndexOf(labels[i]) && ' · ' + keyId.slice(-8)}
+                {[key.name, key.provider, '••••' + key.last4, key.model].filter(Boolean).join(' · ')}
+                {suffix(key)}
               </span>
-              {choice === keyId && <Check aria-hidden="true" />}
+              {choice === key.keyId && <Check aria-hidden="true" />}
             </Button>
           ))}
         </div>
       )}
       {selected && (
         <Button variant="primary" disabled={busy} onClick={() => submit(selected.keyId)}>
-          {t('Pay with ••••{{last4}} and continue', { last4: selected.last4 })}
+          <span className="whitespace-normal wrap-anywhere">
+            {t('Pay with ••••{{last4}} and continue', { last4: selected.last4 + suffix(selected) })}
+          </span>
         </Button>
       )}
       {selection === null && !resume.error && (

@@ -299,6 +299,7 @@ function WorkComposer({
   const choice = draft.foremanModel ?? (view.foreman?.turnId ? (view.foreman.choice ?? null) : undefined)
   const menu = useForemanMenu(scope, account.workspace.id, target, {
     choice,
+    threadId: view.thread.threadId,
     pinnedDevice: fixed && place?.kind === 'device' ? place.deviceId : undefined,
     error: reply.error,
   })

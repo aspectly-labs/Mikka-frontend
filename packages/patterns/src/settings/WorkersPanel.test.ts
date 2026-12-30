@@ -60,6 +60,7 @@ vi.mock('@tanstack/react-query', () => ({
 }))
 
 import { ConfirmActionModal, Notice } from '../controls'
+import { useWorkerRouting } from './WorkerRoutingFields'
 import { WorkersPanel } from './WorkersPanel'
 import { buildWorkerPayload, initialWorkerDraft, WorkerEditorPanel } from './WorkerEditorPanel'
 
@@ -152,6 +153,52 @@ beforeEach(async () => {
 })
 
 describe('WorkersPanel & WorkerEditorPanel', () => {
+  it('keeps identical Worker model names distinct by account and model ID after reordering', () => {
+    const key = (digit: string) => ({
+      kind: 'api_key' as const,
+      keyId: '00000000-0000-4000-8000-000' + digit + '12345678',
+    })
+    const route = { harness: 'codex' as const, model: 'gpt-5', source: key('1') }
+    const first = { ...route, name: 'GPT', provider: 'openai', accountLabel: 'Studio' }
+    const second = { ...first, source: key('2') }
+    const candidates = [first, second, { ...second, model: 'gpt-5-mini' }]
+    const changed = vi.fn()
+    const render = () => {
+      queryResults.set('modelOrder', { isSuccess: true, data: { candidates } })
+      const { fields, ready } = useWorkerRouting('s1', WORKSPACE_ID, route, null, changed)
+      expect(ready).toBe(true)
+      const pickers: El[] = []
+      walk(fields, (el) => {
+        if (el.type === Picker && el.props?.label === 'Worker model') pickers.push(el)
+      })
+      const picker = pickers[0].props as {
+        value: string
+        items: { id: string; label: string }[]
+        change: (id: string) => void
+      }
+      expect(picker.items.find((item) => item.id === picker.value)?.label).toBe('GPT · Studio …112345678')
+      return picker
+    }
+    const menu = render()
+    expect(menu.items.map((item) => item.label)).toEqual([
+      'GPT · Studio …112345678',
+      'GPT · Studio …212345678 · gpt-5',
+      'GPT · Studio …212345678 · gpt-5-mini',
+    ])
+    candidates.reverse()
+    const reversed = render()
+    expect(reversed.items).toEqual([...menu.items].reverse())
+    expect(changed).not.toHaveBeenCalled()
+    reversed.change(reversed.items[0].id)
+    expect(changed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        harness: 'codex',
+        model: 'gpt-5-mini',
+        source: second.source,
+      }),
+    )
+  })
+
   it.each(['missing', 'withdrawn', 'unsupported effort'])(
     'blocks a custom worker submission with %s on the saved route',
     (reason) => {

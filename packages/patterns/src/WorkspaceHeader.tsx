@@ -176,6 +176,7 @@ export function WorkspaceModals({
           toggleTheme={ctrl.toggleTheme}
           openSettings={() => void ctrl.select('settings')}
           openView={ctrl.select}
+          selectTab={ctrl.selectTab}
           selectFactory={ctrl.selectFactory}
           openSettingsSection={ctrl.openSettingsSection}
         />

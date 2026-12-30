@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { api, SubscriptionConnection } from '@mikka/client'
 import { Button, Disclosure, Input, SegmentedControl } from '@mikka/ui'
 import { Building2, Cpu, KeyRound, Search } from 'lucide-react'
+import { modelAccountSuffixes } from '../accountLabels'
+import { workerKey } from '../ModelPicker'
 import { Notice } from '../controls'
 import { AgentBrandMark, agentLabel, harnessBrand, providerBrand } from '../ProviderMark'
 import {
@@ -17,20 +19,19 @@ import {
 
 export type ModelOrderData = Awaited<ReturnType<typeof api.modelOrder>>
 
+type Candidate = ModelOrderData['candidates'][number]
+type Entry = ModelOrderData['entries'][number] & Pick<Candidate, 'name' | 'accountLabel'>
+
 export type ProviderModelGroup = {
   harness: string
   label: string
   subscriptionConnected: boolean
-  entries: ModelOrderData['entries']
+  entries: Entry[]
   candidates: ModelOrderData['candidates']
 }
 
-const modelKey = ({
-  harness,
-  provider,
-  model,
-}: ModelOrderData['candidates'][number] | ModelOrderData['entries'][number]) =>
-  JSON.stringify([harness, provider, model])
+const modelKey = (item: Pick<Candidate, 'model' | 'harness' | 'source'>) =>
+  item.harness + ':' + workerKey(item)
 
 export function groupModelsByProvider(
   order: ModelOrderData,
@@ -50,9 +51,11 @@ export function groupModelsByProvider(
     map.set(harness, created)
     return created
   }
+  const offers = new Map(order.candidates.map((item) => [modelKey(item), item]))
   for (const entry of order.entries) {
     const group = ensure(entry.harness)
-    group.entries.push(entry)
+    const offer = offers.get(modelKey(entry))
+    group.entries.push({ ...entry, name: offer?.name || entry.model, accountLabel: offer?.accountLabel })
     const { source } = entry
     if (source.kind === 'subscription') {
       group.subscriptionConnected ||= connections.some(
@@ -64,7 +67,7 @@ export function groupModelsByProvider(
       )
     }
   }
-  for (const cand of order.candidates) ensure(cand.harness).candidates.push(cand)
+  for (const cand of offers.values()) ensure(cand.harness).candidates.push(cand)
   return [...map.values()]
 }
 
@@ -140,6 +143,26 @@ export function renderCredentialBoundaries(t: SettingsT) {
   )
 }
 
+function ModelLabel({ item }: { item: Candidate | Entry }) {
+  return (
+    <div className="models-row-label flex min-w-0 flex-col gap-0.5">
+      <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground wrap-anywhere">
+        <AgentBrandMark brand={providerBrand(item.provider)} />
+        {item.name}
+      </span>
+      <span className="text-xs text-muted-foreground wrap-anywhere">
+        {item.accountLabel}
+        {item.name !== item.model && (
+          <>
+            {' '}
+            · <code>{item.model}</code>
+          </>
+        )}
+      </span>
+    </div>
+  )
+}
+
 function ProviderModelCard({
   t,
   group,
@@ -150,7 +173,6 @@ function ProviderModelCard({
   data: ModelOrderData
 }) {
   const readyCount = group.entries.filter((entry) => !entry.block).length
-  const names = new Map(group.candidates.map((c) => [modelKey(c), c.name]))
   return (
     <article
       data-slot="provider-model-card"
@@ -190,28 +212,13 @@ function ProviderModelCard({
               : onCloud
                 ? t('Available on cloud')
                 : t('Local device')
-            const displayName = names.get(modelKey(entry)) ?? entry.model
             return (
               <div
                 key={entry.id}
                 data-off={entry.block ? 'true' : undefined}
                 className="models-row flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2.5"
               >
-                <div className="models-row-label flex min-w-0 flex-col gap-0.5">
-                  <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground wrap-anywhere">
-                    <AgentBrandMark brand={providerBrand(entry.provider)} />
-                    {displayName}
-                  </span>
-                  <span className="text-xs text-muted-foreground wrap-anywhere">
-                    {entry.source.kind === 'api_key' ? t('API key') : t('Subscription')}
-                    {displayName !== entry.model && (
-                      <>
-                        {' '}
-                        · <code>{entry.model}</code>
-                      </>
-                    )}
-                  </span>
-                </div>
+                <ModelLabel item={entry} />
                 <StatusPill tone={tone} dot>
                   {badge}
                 </StatusPill>
@@ -222,6 +229,26 @@ function ProviderModelCard({
       </Disclosure>
     </article>
   )
+}
+
+export function filterModels(group: ProviderModelGroup, needle: string, t: SettingsT) {
+  const suffix = modelAccountSuffixes([...group.entries, ...group.candidates])
+  const shown = new Set(group.entries.map(workerKey))
+  function labelled<T extends Entry | Candidate>(item: T) {
+    const type = item.source.kind === 'api_key' ? t('API key') : t('Subscription')
+    const accountLabel = [type, item.accountLabel].filter(Boolean).join(' · ') + suffix(item)
+    return { ...item, accountLabel }
+  }
+  const matches = (item: Candidate | Entry) =>
+    [item.model, item.name, item.accountLabel, group.label].join(' ').toLowerCase().includes(needle)
+  return {
+    ...group,
+    entries: group.entries.map(labelled).filter(matches),
+    candidates: group.candidates
+      .filter((item) => !shown.has(workerKey(item)))
+      .map(labelled)
+      .filter(matches),
+  }
 }
 
 function ModelRoutingDirectory({
@@ -237,88 +264,90 @@ function ModelRoutingDirectory({
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
 
-  const filteredGroups = routingGroups
+  const visible = routingGroups
     .filter((group) => harnessFilter === 'all' || group.harness === harnessFilter)
-    .map((group) => {
-      if (!needle) return group
-      const names = new Map(group.candidates.map((c) => [modelKey(c), c.name]))
-      return {
-        ...group,
-        entries: group.entries.filter((entry) => {
-          const hay = (
-            entry.model +
-            ' ' +
-            (names.get(modelKey(entry)) ?? '') +
-            ' ' +
-            group.label
-          ).toLowerCase()
-          return hay.includes(needle)
-        }),
-      }
-    })
-    .filter((group) => group.entries.length > 0)
+    .map((group) => filterModels(group, needle, t))
+  const filteredGroups = visible.filter((group) => group.entries.length)
+  const extraCandidates = visible.flatMap((group) => group.candidates)
 
   return (
-    <Block title={t('Model routing')}>
-      {!routingGroups.length ? (
-        <EmptyStateCard icon={<Cpu />} title={t('No model entries')} />
-      ) : (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {routingGroups.length > 1 && (
-              <div className="max-w-full overflow-x-auto">
-                <SegmentedControl
-                  label={t('Filter models')}
-                  value={harnessFilter}
-                  onValueChange={setHarnessFilter}
-                  options={[
-                    { value: 'all', label: t('All') },
-                    ...routingGroups.map((g) => ({
-                      value: g.harness,
-                      label: g.label,
-                      icon: <AgentBrandMark brand={harnessBrand(g.harness)} />,
-                    })),
-                  ]}
+    <>
+      <Block title={t('Model routing')}>
+        {!routingGroups.length ? (
+          <EmptyStateCard icon={<Cpu />} title={t('No model entries')} />
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {routingGroups.length > 1 && (
+                <div className="max-w-full overflow-x-auto">
+                  <SegmentedControl
+                    label={t('Filter models')}
+                    value={harnessFilter}
+                    onValueChange={setHarnessFilter}
+                    options={[
+                      { value: 'all', label: t('All') },
+                      ...routingGroups.map((g) => ({
+                        value: g.harness,
+                        label: g.label,
+                        icon: <AgentBrandMark brand={harnessBrand(g.harness)} />,
+                      })),
+                    ]}
+                  />
+                </div>
+              )}
+              <div className="w-full sm:w-56">
+                <Input
+                  type="search"
+                  aria-label={t('Filter models')}
+                  placeholder={t('Search models…')}
+                  maxLength={80}
+                  value={query}
+                  onChange={(event) => setQuery(event.currentTarget.value)}
                 />
               </div>
-            )}
-            <div className="w-full sm:w-56">
-              <Input
-                type="search"
-                aria-label={t('Filter models')}
-                placeholder={t('Search models…')}
-                maxLength={80}
-                value={query}
-                onChange={(event) => setQuery(event.currentTarget.value)}
+            </div>
+            {!filteredGroups.length && !extraCandidates.length ? (
+              <EmptyStateCard
+                icon={<Search />}
+                title={t('No models match this filter')}
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setHarnessFilter('all')
+                      setQuery('')
+                    }}
+                  >
+                    {t('Clear filters')}
+                  </Button>
+                }
               />
-            </div>
+            ) : (
+              <div data-slot="provider-model-groups" className="flex flex-col gap-2.5">
+                {filteredGroups.map((group) => (
+                  <ProviderModelCard key={group.harness} t={t} group={group} data={data} />
+                ))}
+              </div>
+            )}
           </div>
-          {!filteredGroups.length ? (
-            <EmptyStateCard
-              icon={<Search />}
-              title={t('No models match this filter')}
-              action={
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setHarnessFilter('all')
-                    setQuery('')
-                  }}
-                >
-                  {t('Clear filters')}
-                </Button>
-              }
-            />
-          ) : (
-            <div data-slot="provider-model-groups" className="flex flex-col gap-2.5">
-              {filteredGroups.map((group) => (
-                <ProviderModelCard key={group.harness} t={t} group={group} data={data} />
-              ))}
-            </div>
-          )}
-        </div>
+        )}
+      </Block>
+      {extraCandidates.length > 0 && (
+        <Block title={t('Available models · {{count, number}}', { count: extraCandidates.length })}>
+          <CardList>
+            {extraCandidates.map((c) => (
+              <div
+                key={modelKey(c)}
+                className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+              >
+                <ModelLabel item={c} />
+                <StatusPill tone="neutral">{agentLabel(c.harness)}</StatusPill>
+              </div>
+            ))}
+          </CardList>
+        </Block>
       )}
-    </Block>
+    </>
   )
 }
 
@@ -333,12 +362,6 @@ export function renderModelRouting(
   connections: readonly SubscriptionConnection[] = [],
 ) {
   const data = order.data
-  const routingGroups = data
-    ? groupModelsByProvider(data, connections).filter((g) => g.entries.length > 0)
-    : []
-  const shownModels = data ? new Set(data.entries.map(modelKey)) : null
-  const extraCandidates =
-    data && shownModels ? data.candidates.filter((c) => !shownModels.has(modelKey(c))) : []
   return (
     <div className="flex flex-col gap-5">
       <Notice error={order.error} retry={order.refetch} />
@@ -371,28 +394,7 @@ export function renderModelRouting(
               />
             </CardList>
           </Block>
-          <ModelRoutingDirectory t={t} data={data} routingGroups={routingGroups} />
-          {extraCandidates.length > 0 && (
-            <Block title={t('Available models · {{count, number}}', { count: extraCandidates.length })}>
-              <CardList>
-                {extraCandidates.map((c) => (
-                  <div
-                    key={modelKey(c)}
-                    className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2.5"
-                  >
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground wrap-anywhere">
-                        <AgentBrandMark brand={providerBrand(c.provider)} />
-                        {c.name}
-                      </span>
-                      <code className="text-xs text-muted-foreground wrap-anywhere">{c.model}</code>
-                    </div>
-                    <StatusPill tone="neutral">{agentLabel(c.harness)}</StatusPill>
-                  </div>
-                ))}
-              </CardList>
-            </Block>
-          )}
+          <ModelRoutingDirectory t={t} data={data} routingGroups={groupModelsByProvider(data, connections)} />
         </>
       )}
     </div>

@@ -13,7 +13,7 @@ import { RefreshCw } from 'lucide-react'
 import { Notice } from '../controls'
 import { renderCredentialBoundaries, renderModelRouting } from './ModelRoutingSection'
 import {
-  providerLabel,
+  type DisconnectTarget,
   renderAttemptBanner,
   renderConnectionsList,
   renderProviderCards,
@@ -114,7 +114,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
   const [attempt, setAttempt] = useState<ActiveAttempt | null>(null)
   const [pollStopped, setPollStopped] = useState(false)
   const [callbackInput, setCallbackInput] = useState('')
-  const [confirmRemove, setConfirmRemove] = useState<SubscriptionConnection | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<DisconnectTarget | null>(null)
   const orderKey = [scope, 'modelOrder']
   const subsKey = [scope, 'subscriptions']
   const modelQueries = [subsKey, orderKey, [scope, 'models'], [scope, 'threadModels']]
@@ -209,7 +209,7 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
 
       {confirmRemove &&
         renderConfirmModal(
-          t('Disconnect {{server}}', { ns: 'auth', server: providerLabel(confirmRemove.provider) }),
+          t('Disconnect {{server}}', { ns: 'auth', server: confirmRemove.label }),
           t('Disconnecting stops active tasks on this subscription.'),
           t('Confirm disconnect', { ns: 'auth' }),
           act.error,

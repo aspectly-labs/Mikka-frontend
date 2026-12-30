@@ -8,6 +8,7 @@ import {
 } from '@mikka/client'
 import { Button, Input } from '@mikka/ui'
 import { ExternalLink, KeyRound, Pause, Play } from 'lucide-react'
+import { accountSuffixes } from '../accountLabels'
 import { Notice } from '../controls'
 import { AgentBrandMark } from '../ProviderMark'
 import { CardList, CopyButton, EmptyStateCard, StatusPill, type SettingsT, type Tone } from './shared'
@@ -201,30 +202,39 @@ export function renderAttemptBanner(
   )
 }
 
+export type DisconnectTarget = Pick<SubscriptionConnection, 'id' | 'revision'> & { label: string }
+
 export function renderConnectionsList(
   t: SettingsT,
   connections: SubscriptionConnection[],
   act: SubActMutation,
-  setConfirmRemove: (connection: SubscriptionConnection) => void,
+  setConfirmRemove: (connection: DisconnectTarget) => void,
 ) {
   if (!connections.length) {
     return <EmptyStateCard icon={<KeyRound />} title={t('No connected subscriptions yet')} />
   }
+  const account = (c: SubscriptionConnection) =>
+    providerLabel(c.provider) + ' · ' + (c.account || c.id.slice(0, 8))
+  const suffix = accountSuffixes(connections, account, (c) => c.id)
   return (
     <CardList>
       {connections.map((c) => {
+        const name = account(c) + suffix(c)
         const needsReconnect = c.state === 'reconnect_required' || c.lastErrorCode === 'acquire_expired'
         const label = c.paused ? t('Paused') : subStateLabel(c.state, t)
         return (
-          <div key={c.id} className="flex min-h-14 flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+          <div
+            key={c.id}
+            role="group"
+            aria-label={name}
+            className="flex min-h-14 flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+          >
             <div className="flex min-w-0 items-center gap-3">
               <span aria-hidden="true" className="models-provider-tile">
                 <AgentBrandMark brand={c.provider} size="md" />
               </span>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="text-sm font-medium text-foreground wrap-anywhere">
-                  {providerLabel(c.provider) + ' · ' + (c.account || c.id.slice(0, 8))}
-                </span>
+                <span className="text-sm font-medium text-foreground wrap-anywhere">{name}</span>
                 <StatusPill tone={subStateTone(c.state, c.paused)} dot>
                   {label}
                 </StatusPill>
@@ -266,7 +276,10 @@ export function renderConnectionsList(
                   {c.paused ? t('Resume') : t('Pause')}
                 </Button>
               )}
-              <Button disabled={act.isPending} onClick={() => setConfirmRemove(c)}>
+              <Button
+                disabled={act.isPending}
+                onClick={() => setConfirmRemove({ id: c.id, revision: c.revision, label: name })}
+              >
                 {t('Disconnect', { ns: 'auth' })}
               </Button>
             </div>

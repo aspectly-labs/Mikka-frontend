@@ -2,10 +2,11 @@ import * as z from 'zod/mini'
 import { authenticateDesktop, desktop, desktopUser, desktopLoginTarget, type Provider } from './desktop'
 import { ApiError, isUpgradeRequired } from './error'
 import { accountSelection, selectedWebServer, webTransport } from './servers'
+import { modelApi } from './model-api'
 import * as work from './thread'
 import { olderTurns } from './thread-foreman'
 import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
-import { bot, chatPage, chatPoll, commands, environments, modelMenu, modelOrder, switcher } from './contracts'
+import { bot, chatPage, chatPoll, commands, environments, switcher } from './contracts'
 import { mutateRpc, request, rest, rpc } from './transport'
 
 export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatPoll>): Chat {
@@ -107,8 +108,7 @@ export const coreApi = {
       throw new ApiError(502, 'invalid_provider_url')
     location.assign(destination.href)
   },
-  modelOrder: (workspace: string, signal: AbortSignal) =>
-    rpc(modelOrder, 'model-order.getModelOrder', [workspace], signal),
+  ...modelApi,
   devices: (signal: AbortSignal) =>
     rpc(
       z.array(
@@ -439,10 +439,4 @@ export const coreApi = {
   retry: (id: string, idempotencyKey?: string) =>
     mutateRpc(z.object({ queued: z.boolean() }), 'coordinator.retryCoordinatorTurn', [id], idempotencyKey),
   commands: (id: string, signal?: AbortSignal) => rpc(commands, 'coordinator.getBotCommands', [id], signal),
-  models: (id: string, workspaceId: string, signal?: AbortSignal) =>
-    rpc(modelMenu, 'execution-settings.getBotModelMenu', [id, workspaceId], signal),
-  chooseEffort: (id: string, effort: string | null, idempotencyKey?: string) =>
-    mutateRpc(modelMenu, 'execution-settings.setChatModelOptions', [id, { effort }], idempotencyKey),
-  chooseModel: (id: string, option: string, idempotencyKey?: string) =>
-    mutateRpc(modelMenu, 'execution-settings.chooseBotModel', [id, option], idempotencyKey),
 }

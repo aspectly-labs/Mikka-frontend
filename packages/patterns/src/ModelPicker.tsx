@@ -112,21 +112,23 @@ export function useForemanMenu(
   botId: string | undefined,
   {
     choice,
+    threadId,
     pinnedDevice,
     sharedId,
     error,
   }: {
     choice?: NonNullable<Detail['foreman']>['choice']
+    threadId?: string
     pinnedDevice?: string
     sharedId?: string
     error: unknown
   },
 ) {
   const { t } = useTranslation('threads')
-  const queryKey = [scope, 'models', botId]
+  const queryKey = [scope, 'models', botId, threadId]
   const models = useQuery({
     queryKey,
-    queryFn: ({ signal }) => api.models(botId!, workspace, signal),
+    queryFn: ({ signal }) => api.models(botId!, workspace, threadId, signal),
     enabled: !!botId,
   })
   const { refetch } = models

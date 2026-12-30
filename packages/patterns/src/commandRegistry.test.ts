@@ -20,6 +20,7 @@ function createFixture(overrides?: { dark?: boolean }) {
   const toggleTheme = vi.fn()
   const openSettings = vi.fn()
   const openView = vi.fn()
+  const selectTab = vi.fn()
   const selectFactory = vi.fn<(botId: string) => void>()
   const openSettingsSection = vi.fn<(section: CommandSettingsSectionId) => void>()
 
@@ -30,6 +31,7 @@ function createFixture(overrides?: { dark?: boolean }) {
       toggleTheme,
       openSettings,
       openView,
+      selectTab,
       selectFactory,
       openSettingsSection,
     },
@@ -69,6 +71,7 @@ function createFixture(overrides?: { dark?: boolean }) {
       toggleTheme,
       openSettings,
       openView,
+      selectTab,
       selectFactory,
       openSettingsSection,
     },
@@ -163,7 +166,8 @@ describe('commandRegistry', () => {
     expect(spies.selectFactory).toHaveBeenLastCalledWith('00000000-0000-4000-8000-000000000002')
 
     byId.get('tab:home')?.run()
-    expect(spies.openView).toHaveBeenLastCalledWith('home')
+    expect(spies.selectTab).toHaveBeenLastCalledWith('home')
+    expect(spies.openView).not.toHaveBeenCalledWith('home')
 
     byId.get('thread:00000000-0000-4000-8000-000000000012')?.run()
     expect(spies.openView).toHaveBeenLastCalledWith('thread:00000000-0000-4000-8000-000000000012')

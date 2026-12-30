@@ -77,6 +77,7 @@ export type CommandRegistryContext = {
     toggleTheme: () => void
     openSettings: () => void
     openView: (view: string) => void
+    selectTab: (view: string) => void
     selectFactory: (botId: string) => void
     openSettingsSection: (section: CommandSettingsSectionId) => void
   }
@@ -306,7 +307,7 @@ export function buildRecentCommands({
         tab.label,
         tab.id.startsWith('thread:') ? 'thread' : 'tab',
         ['tab', 'open', '标签页', tab.label],
-        () => actions.openView(tab.id),
+        () => actions.selectTab(tab.id),
         t('Open tab'),
       ),
     )

@@ -207,10 +207,7 @@ export const modelOrder = z.object({
       harness: z.string(),
       provider: z.string(),
       // A stored routing row names a subscription or API key. Credits are menu-only.
-      source: z.discriminatedUnion('kind', [
-        z.object({ kind: z.literal('subscription'), connectionId: z.string() }),
-        z.object({ kind: z.literal('api_key') }),
-      ]),
+      source: workerSource,
       block: z.nullable(z.object({ reason: z.string() })),
     }),
   ),

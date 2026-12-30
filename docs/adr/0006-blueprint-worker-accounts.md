@@ -12,6 +12,8 @@ When a reviewer replies last, the next implementation still belongs to the curre
 
 An account ID is part of the selection. Reordering the list, reconnecting a provider, replacing a key, changing devices and receiving an error do not authorize choosing the next item. For a missing account, keep the draft and prompt for a choice. A failed or pending menu request must never authorize sending on an unknown account. A successful response of `null` explicitly omits the picker.
 
+Use the same account identity when listing models, searching, setting a Worker default, disconnecting a source and confirming a paid continuation. Distinguish equal labels with the shortest useful suffix of the record ID. Never reveal a key or use display text to select a connection. Apply that rule to equally named devices too. A thread's model menu is scoped to its saved execution host and device. The Bot's new default cannot override it.
+
 Keep the original retry and a paid continuation separate. Require the person to choose the exact offered key and confirm the charge. Discard that choice when the paused run or available offers change. Never optimistically mark the run resumed.
 
 ## Rationale
