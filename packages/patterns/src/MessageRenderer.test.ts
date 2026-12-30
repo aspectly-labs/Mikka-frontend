@@ -119,7 +119,9 @@ describe('summarizeToolTrace', () => {
     ])
     const coordinatorRows = threadMessages(detail).filter((row) => row.from === 'coordinator')
     expect(coordinatorRows).toHaveLength(1)
-    expect(coordinatorRows[0].parts?.map((p) => p.text)).toEqual(['先读取文件，再运行验证。', '全部通过。'])
+    expect(
+      coordinatorRows[0].parts?.map((p) => (p.type === 'text' ? p.text : p.data.map((call) => call.name))),
+    ).toEqual([['read_file'], '先读取文件，再运行验证。', ['edit_file', 'run_tests'], '全部通过。'])
     expect(coordinatorRows[0].text).toEqual('先读取文件，再运行验证。\n\n全部通过。')
     expect(summarizeToolTrace(coordinatorRows[0].tools)).toMatchObject({
       count: 3,

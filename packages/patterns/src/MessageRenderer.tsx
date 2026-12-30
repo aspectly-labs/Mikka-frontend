@@ -11,7 +11,7 @@ import {
   type Chat,
   type Detail,
   type Message,
-  type MessageTextPart,
+  type MessagePart,
   type ReportedDelivery,
 } from '@mikka/client'
 import { Notice } from './controls'
@@ -86,8 +86,7 @@ export type MessageItem = Pick<
   Message,
   'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped' | 'modelLabel'
 > & {
-  toolCalls?: readonly ToolCallItem[]
-  parts?: readonly MessageTextPart[]
+  parts?: readonly MessagePart[]
   thinking?: MessageThinkingPart
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
@@ -210,7 +209,8 @@ export function MessageRenderer({
     return text ? <p className="message text-sm text-muted-foreground">{text}</p> : null
   }
 
-  const toolItems = item.toolCalls?.length ? item.toolCalls : normalizeToolCalls(item.tools)
+  const toolItems = item.parts ? [] : normalizeToolCalls(item.tools)
+  const parts: readonly MessagePart[] = item.parts ?? (item.text ? [{ type: 'text', text: item.text }] : [])
   return (
     <article data-slot="message-turn" aria-label={name} className="message-turn min-w-0">
       <ChatMessage>
@@ -234,16 +234,16 @@ export function MessageRenderer({
           )}
           {toolItems.length > 0 && <ToolCallGroup items={toolItems} onRetry={onRetryTool} />}
           <Suspense fallback={loadingResponse}>
-            {!!item.text && (
+            {!!parts.length && (
               <div className="message flex min-w-0 flex-col gap-3">
-                {item.parts?.length ? (
-                  item.parts.map((part, index) => (
+                {parts.map((part, index) =>
+                  part.type === 'data-tools' ? (
+                    <ToolCallGroup key={part.data[0].id} items={part.data} onRetry={onRetryTool} />
+                  ) : (
                     <MessageResponse key={index} sources={sources} streaming={part.state === 'streaming'}>
                       {part.text}
                     </MessageResponse>
-                  ))
-                ) : (
-                  <MessageResponse sources={sources}>{item.text}</MessageResponse>
+                  ),
                 )}
               </div>
             )}

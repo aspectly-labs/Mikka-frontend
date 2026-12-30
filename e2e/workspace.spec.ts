@@ -9399,6 +9399,23 @@ test.describe('Paired device Eve', () => {
     await expect(reply.getByText('已检查 登录，没有遗漏。', { exact: true })).toBeVisible()
     await expect(reply.locator('[data-streamdown="strong"]')).toHaveText('登录')
     await expect(reply.getByText('已检查 登录', { exact: true })).toHaveCount(0)
+    const toolCallId = ui.runId + ':read'
+    publish({ type: 'tool-input-available', toolCallId, toolName: 'read_file' })
+    const trace = reply.locator('[data-slot="tool-trace"]')
+    await expect(trace).toHaveAttribute('data-state', 'running')
+    publish(
+      { type: 'tool-output-available', toolCallId },
+      { type: 'text-delta', id: ui.runId + ':summary', delta: '测试也通过了。' },
+      { type: 'text-end', id: ui.runId + ':summary' },
+    )
+    await expect(trace).toHaveAttribute('data-state', 'completed')
+    const parts = reply
+      .getByText('已检查 登录，没有遗漏。', { exact: true })
+      .or(trace)
+      .or(reply.getByText('测试也通过了。', { exact: true }))
+    await expect(parts).toHaveCount(3)
+    await expect(parts.nth(1)).toHaveAttribute('data-slot', 'tool-trace')
+    await expect(parts.last()).toHaveText('测试也通过了。')
   })
 
   test('Codex requests keep streaming and the ordinary draft live, answering each call by its original ids', async ({

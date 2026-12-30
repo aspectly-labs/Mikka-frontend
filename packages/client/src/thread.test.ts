@@ -210,9 +210,13 @@ it('groups deltas by AI SDK part without using another part as Markdown indentat
     { type: 'text', text: '    return value', state: 'streaming' },
     { type: 'text', text: 'Inspected', state: 'done' },
   ])
-  expect(render(end, { type: 'text-end', id: end.id })?.parts).toBeUndefined()
+  expect(render(end, { type: 'text-end', id: end.id })?.parts).toEqual([
+    { type: 'text', text: end.delta, state: 'done' },
+  ])
   expect(render({ ...empty, id: result.id, delta: 'Insp' }, result)?.text).toBe('Inspected')
-  expect(render({ ...end, id: crypto.randomUUID() + ':older' })?.parts).toBeUndefined()
+  expect(render({ ...end, id: crypto.randomUUID() + ':older' })?.parts).toEqual([
+    { type: 'text', text: end.delta, state: 'done' },
+  ])
 })
 
 it('renders report-only answers and deliveries at their own position in paged history', () => {
@@ -231,13 +235,26 @@ it('renders report-only answers and deliveries at their own position in paged hi
   const render = (chunks: unknown[]) => threadMessages(detail.parse({ ...view, chunks })).slice(1)
   expect(() => render([{ ...receipt('Saved'), delivery: { ...delivery, turnRunId: '' } }])).toThrow()
   expect(render([receipt('Answer')])).toEqual([
-    { id: id + ':result', from: 'coordinator', text: 'Answer', tools: [] },
+    {
+      id: id + ':result',
+      from: 'coordinator',
+      text: 'Answer',
+      tools: [],
+      parts: [{ type: 'text', text: 'Answer', state: 'done' }],
+    },
   ])
   expect(render([receipt(' '), { ...receipt(''), delivery }])).toEqual([
-    { id: id + ':result', from: 'coordinator', text: '', tools: [], delivery },
+    { id: id + ':result', from: 'coordinator', text: '', tools: [], parts: [], delivery },
   ])
   expect(render([{ ...receipt('Saved'), delivery }])).toEqual([
-    { id: id + ':result', from: 'coordinator', text: 'Saved', tools: [], delivery },
+    {
+      id: id + ':result',
+      from: 'coordinator',
+      text: 'Saved',
+      tools: [],
+      parts: [{ type: 'text', text: 'Saved', state: 'done' }],
+      delivery,
+    },
   ])
   expect(render([{ ...receipt(''), chunk: { type: 'text', text: '', delivery } }])).toEqual([])
   expect(render([receipt('  ')])).toEqual([])

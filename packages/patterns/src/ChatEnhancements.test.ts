@@ -543,7 +543,13 @@ describe('MessageActions', () => {
           modelLabel: 'gpt-5',
           tools: [],
           thinking: { active: false, durationMs: 9000, steps: [{ id: 's1', label: 'Checked diffs' }] },
-          toolCalls: [{ id: 't1', name: 'pnpm_test', status: 'completed', durationMs: 1800 }],
+          parts: [
+            {
+              type: 'data-tools',
+              data: [{ id: 't1', name: 'pnpm_test', status: 'completed', startedAt: '2026-12-28T11:22:33Z' }],
+            },
+            { type: 'text', text: 'All checks passed.', state: 'done' },
+          ],
         },
       }),
     )

@@ -1,4 +1,4 @@
-import type { TextUIPart } from 'ai'
+import type { DataUIPart, TextUIPart } from 'ai'
 import type { Message } from './contracts'
 import type { Detail, ReportedDelivery } from './thread'
 
@@ -9,12 +9,11 @@ type Call = {
   startedAt: string
   completedAt?: string
 }
-export type MessageTextPart = TextUIPart
+export type MessagePart = TextUIPart | DataUIPart<{ tools: Call[] }>
 type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
-  toolCalls?: Call[]
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
-  parts?: TextUIPart[]
+  parts?: MessagePart[]
   foreman?: boolean
   childThreadId?: string
 }
@@ -101,13 +100,16 @@ export function threadMessages(view: Detail) {
     const parts = blocks.get(row) ?? new Map<string | undefined, TextUIPart>()
     blocks.set(row, parts)
     const partId = type === 'text' && !id ? '#' + parts.size : id
-    const current = parts.get(partId)
+    let part = parts.get(partId)
+    if (!part) {
+      part = { type: 'text', text: '' }
+      parts.set(partId, part)
+      const ordered = (row.parts ??= [])
+      ordered.push(part)
+    }
     const streaming = type === 'text-delta' && !event.copied && liveRun && id?.startsWith(liveRun + ':')
-    parts.set(partId, {
-      type: 'text',
-      text: type === 'text' && id && text ? text : (current?.text ?? '') + (delta ?? text ?? ''),
-      state: streaming ? 'streaming' : 'done',
-    })
+    part.text = type === 'text' && id && text ? text : part.text + (delta ?? text ?? '')
+    part.state = streaming ? 'streaming' : 'done'
   }
   if (view.thread.prompt)
     rows.push({ id: view.thread.threadId, from: 'person', text: view.thread.prompt, tools: [] })
@@ -168,8 +170,12 @@ export function threadMessages(view: Detail) {
       }
       if (call) {
         last.tools.push(call.name)
-        const tools = (last.toolCalls ??= [])
-        tools.push(call)
+        // Only adjacent calls share a disclosure. Their results update the
+        // existing cards without moving them across the assistant's prose.
+        const parts = (last.parts ??= [])
+        const group = parts.at(-1)
+        if (group?.type === 'data-tools') group.data.push(call)
+        else parts.push({ type: 'data-tools', data: [call] })
       }
       if (content) textBlock(last, event)
       if (event.delivery) last.delivery = event.delivery
@@ -177,9 +183,11 @@ export function threadMessages(view: Detail) {
     }
   }
   for (const [row, parts] of blocks) {
-    const visible = [...parts.values()].filter((part) => part.text.trim())
-    row.text = visible.map((part) => part.text).join('\n\n')
-    if (visible.length > 1 || visible[0]?.state === 'streaming') row.parts = visible
+    row.parts = row.parts?.filter((part) => part.type !== 'text' || part.text.trim())
+    row.text = [...parts.values()]
+      .map((part) => part.text)
+      .filter((text) => text.trim())
+      .join('\n\n')
   }
   return rows.filter(
     (row) =>

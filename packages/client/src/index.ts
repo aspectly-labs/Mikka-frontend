@@ -146,7 +146,7 @@ export {
   type ReportedDelivery,
 } from './thread'
 export { nativeAnswer, type NativeQuestion, type NativeAnswer } from './native-question'
-export { threadMessages, type MessageTextPart } from './thread-messages'
+export { threadMessages, type MessagePart } from './thread-messages'
 export type * from './contracts'
 export { send, follow, pendingTurn, type Submission } from './stream'
 export { ApiError, billingRefusalKey, isUpgradeRequired } from './error'

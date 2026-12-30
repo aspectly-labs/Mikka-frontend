@@ -113,7 +113,7 @@ describe('thread detail factory identity upgrade', () => {
     expect(JSON.stringify(view.chunks)).not.toContain('private')
     const trace = () =>
       threadMessages(view)
-        .flatMap((row) => row.toolCalls ?? [])
+        .flatMap((row) => row.parts?.flatMap((part) => (part.type === 'data-tools' ? part.data : [])) ?? [])
         .map(({ name, status }) => [name, status])
     expect(trace()).toEqual([
       ['old', 'recorded'],

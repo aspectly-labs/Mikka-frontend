@@ -221,7 +221,7 @@ function renderThreadMessageList(
         </ConversationItem>
       )}
       {rows.map((item, i) => {
-        const id = item.id ?? item.toolCalls?.[0]?.id ?? item.delivery?.turnRunId ?? item.from + ':' + i
+        const id = item.id ?? item.delivery?.turnRunId ?? item.from + ':' + i
         if (item.childThreadId)
           return (
             <ConversationItem key={id} messageId={id}>
