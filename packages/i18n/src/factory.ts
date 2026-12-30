@@ -281,6 +281,7 @@ export const factory = {
   'The selected agent is unavailable on this machine.': '所选执行器在该机器上不可用。',
   'Connect an online device with Codex or Claude Code, or choose another machine.':
     '请连接一台已安装 Codex 或 Claude Code 的在线设备，或选择其他机器。',
+  Context: '上下文',
   Isolated: '独立上下文',
   Persistent: '持续上下文',
   'Isolated for independent review': '独立审阅锁定独立上下文',

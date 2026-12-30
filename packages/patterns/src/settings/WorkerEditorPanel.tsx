@@ -25,6 +25,7 @@ export type WorkerDraft = {
   description: string
   instructions: string
   enabled: boolean
+  conversationMode?: FactoryWorker['conversationMode']
   mark?: WorkerMarkInput
   routing?: RoutingDraft
   skills?: string[]
@@ -36,6 +37,7 @@ export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
     description: worker?.description ?? '',
     instructions: worker?.instructions ?? '',
     enabled: worker?.enabled ?? true,
+    ...(worker?.conversationMode === 'persistent' ? { conversationMode: 'persistent' as const } : {}),
     ...(worker?.skills?.length ? { skills: [...worker.skills] } : {}),
     ...(worker?.icon || worker?.color ? { mark: { icon: worker.icon, color: worker.color } } : {}),
   }
@@ -50,6 +52,7 @@ export function buildWorkerPayload(draft: WorkerDraft) {
     ...(instructions ? { instructions } : {}),
     ...(draft.skills !== undefined ? { skills: draft.skills } : {}),
     enabled: draft.enabled,
+    ...(draft.conversationMode ? { conversationMode: draft.conversationMode } : {}),
     ...(draft.mark ? { mark: draft.mark } : {}),
   }
 }
@@ -170,7 +173,15 @@ function WorkerFormFields({
           change={(v) => onUpdate({ enabled: v === 'enabled' })}
         />
       </div>
-      <p className="text-xs text-muted-foreground">{t('Isolated for each assignment')}</p>
+      <PickerField
+        label={t('Context')}
+        value={draft.conversationMode ?? 'isolated'}
+        items={[
+          { id: 'isolated', label: t('Isolated') },
+          { id: 'persistent', label: t('Persistent') },
+        ]}
+        change={(value) => onUpdate({ conversationMode: value as WorkerDraft['conversationMode'] })}
+      />
       <WorkerMarkFields mark={draft.mark} onChange={(mark) => onUpdate({ mark })} />
       <Field label={t('Instructions')}>
         <Textarea

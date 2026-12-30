@@ -1,7 +1,6 @@
 import {
   array as a,
   boolean,
-  discriminatedUnion,
   enum as en,
   literal as lit,
   minLength,
@@ -13,6 +12,7 @@ import {
   record,
   strictObject,
   string,
+  union,
   uuid,
   type infer as Infer,
 } from 'zod/mini'
@@ -106,7 +106,14 @@ const assignment = {
   source: workerSource,
   effort: nullable(effort),
 }
-const routing = discriminatedUnion('place', [
+const cursorAssignment = {
+  harness: lit('cursor'),
+  provider: lit(null),
+  model: string().check(minLength(1)),
+  source: strictObject({ kind: lit('local_cli') }),
+  effort: nullable(effort),
+}
+const routing = union([
   strictObject({
     place: lit('inherit'),
     harness: lit('inherit'),
@@ -115,6 +122,7 @@ const routing = discriminatedUnion('place', [
     effort: lit(null),
   }),
   strictObject({ place: lit('device'), deviceId: uuid(), agentId: uuid(), ...assignment }),
+  strictObject({ place: lit('device'), deviceId: uuid(), agentId: uuid(), ...cursorAssignment }),
   strictObject({ place: lit('cloud'), ...assignment, source: managedSource }),
 ])
 
@@ -196,6 +204,7 @@ type WorkerContent = {
   instructions?: string
   skills?: string[]
   enabled?: boolean
+  conversationMode?: WorkerConversationMode
   mark?: WorkerMarkInput
 }
 

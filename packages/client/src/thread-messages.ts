@@ -108,9 +108,8 @@ function appendTextBlock(
 
 // A proposed plan can differ from the finished item. Resolve after
 // merging pages, even when the final text arrived in a later fetch.
-function collectFinalizedIds(chunks: Detail['chunks'], liveRun?: string) {
+function collectFinalizedIds(chunks: Detail['chunks']) {
   const finalized = new Set<string>()
-  if (!liveRun) return finalized
   for (const { chunk, copied } of chunks) {
     if (
       !copied &&
@@ -120,6 +119,54 @@ function collectFinalizedIds(chunks: Detail['chunks'], liveRun?: string) {
       finalized.add(chunk.id)
   }
   return finalized
+}
+
+export function projectRunParts(
+  view: Detail,
+  runId: string,
+): { parts: MessagePart[]; text: string; tools: string[] } {
+  const prefix = runId + ':'
+  const liveRun =
+    !view.thread.stopping && view.thread.status === 'running' && view.thread.latestRunId === runId
+      ? runId
+      : undefined
+  const scoped = view.chunks
+    .filter(
+      (event) =>
+        !event.copied && (event.chunk.id?.startsWith(prefix) || event.chunk.toolCallId?.startsWith(prefix)),
+    )
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  const finalized = collectFinalizedIds(scoped)
+  const calls = new Map<string, Call>()
+  const blocks = new Map<Item, Map<string | undefined, TextUIPart>>()
+  const row: Item = { id: runId, from: 'coordinator', text: '', tools: [] }
+  for (const event of scoped) {
+    const { type, delta, text } = event.chunk
+    const call = type.startsWith('tool-') ? collectCall(calls, event, liveRun) : undefined
+    const draft = type === 'data-plan-delta' && Boolean(event.chunk.id && !finalized.has(event.chunk.id))
+    const content = type === 'text-delta' || draft ? delta : type === 'text' ? text : undefined
+    if (type === 'text-end') {
+      const part = blocks.get(row)?.get(event.chunk.id)
+      if (part) part.state = 'done'
+    }
+    if (call) {
+      row.tools.push(call.name)
+      const parts = (row.parts ??= [])
+      const group = parts.at(-1)
+      if (group?.type === 'data-tools') group.data.push(call)
+      else parts.push({ type: 'data-tools', data: [call] })
+    }
+    if (content) appendTextBlock(blocks, row, event, liveRun)
+  }
+  const parts = (row.parts ?? []).filter((part) => part.type !== 'text' || part.text.trim())
+  const textParts = blocks.get(row)
+  const text = textParts
+    ? [...textParts.values()]
+        .map((part) => part.text)
+        .filter((value) => value.trim())
+        .join('\n\n')
+    : ''
+  return { parts, text, tools: row.tools }
 }
 
 export function threadMessages(view: Detail) {
@@ -140,7 +187,7 @@ export function threadMessages(view: Detail) {
   if (view.thread.prompt)
     rows.push({ id: view.thread.threadId, from: 'person', text: view.thread.prompt, tools: [] })
   const turns = foremanMessages(view)
-  const finalized = collectFinalizedIds(view.chunks, liveRun)
+  const finalized = collectFinalizedIds(view.chunks)
   const events = [...turns, ...view.messages, ...view.chunks].sort(
     (a, b) => Date.parse(a.at) - Date.parse(b.at),
   )
@@ -165,11 +212,7 @@ export function threadMessages(view: Detail) {
         : collectCall(calls, event, liveRun)
       : undefined
     const draft =
-      type === 'data-plan-delta' &&
-      !event.copied &&
-      liveRun &&
-      event.chunk.id?.startsWith(liveRun + ':') &&
-      !finalized.has(event.chunk.id)
+      type === 'data-plan-delta' && !event.copied && Boolean(event.chunk.id && !finalized.has(event.chunk.id))
     const content = type === 'text-delta' || draft ? delta : type === 'text' ? text : undefined
     if (type === 'text-end') {
       const last = rows.at(-1)

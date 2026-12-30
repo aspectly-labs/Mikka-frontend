@@ -55,15 +55,22 @@ function machineOptions(devices: Devices, agents: Agents, candidates: Candidate[
   const options = devices.flatMap((device) => {
     if (!device.enabled || !device.online) return []
     const targets = agents.flatMap<Target>(({ deviceId, harness, id, name }) => {
-      if (deviceId !== device.id || (harness !== 'codex' && harness !== 'claude_code')) return []
+      if (
+        deviceId !== device.id ||
+        (harness !== 'codex' && harness !== 'claude_code' && harness !== 'cursor')
+      )
+        return []
       const info = device.harnesses.find((h) => h.harness === harness)
       if (!info?.installed) return []
       const subscriptions = !!info.subscriptionBroker && !info.subscriptionPreflight
       const brand = agentLabel(harness)
       const label = name.toLowerCase().includes(brand.toLowerCase()) ? name : brand + ' · ' + name
-      const models = candidates.filter(
-        (item) => item.harness === harness && (item.source.kind === 'api_key' || subscriptions),
-      )
+      const models: Candidate[] =
+        harness === 'cursor'
+          ? []
+          : candidates.filter(
+              (item) => item.harness === harness && (item.source.kind === 'api_key' || subscriptions),
+            )
       for (const { model, efforts } of info.localModels ?? []) {
         models.push({
           harness,
@@ -187,8 +194,22 @@ function assignmentFor(
   if (effort ? !allowed.includes(effort) : allowed.length) return
   const choice = { harness: target.harness, model: model.model, source: model.source, provider: null, effort }
   if (route.place === 'cloud')
-    return model.source.kind === 'local_cli' ? undefined : { ...choice, source: model.source, place: 'cloud' }
-  if (route.deviceId) return { ...choice, place: 'device', deviceId: route.deviceId, agentId: target.id }
+    return model.source.kind === 'local_cli' || target.harness === 'cursor'
+      ? undefined
+      : { ...choice, harness: target.harness, source: model.source, place: 'cloud' }
+  if (!route.deviceId) return
+  if (target.harness === 'cursor')
+    return model.source.kind === 'local_cli'
+      ? {
+          ...choice,
+          harness: 'cursor',
+          source: model.source,
+          place: 'device',
+          deviceId: route.deviceId,
+          agentId: target.id,
+        }
+      : undefined
+  return { ...choice, harness: target.harness, place: 'device', deviceId: route.deviceId, agentId: target.id }
 }
 
 function useWorkerCatalog(scope: string, workspaceId: string, cloud: boolean, error: unknown) {
