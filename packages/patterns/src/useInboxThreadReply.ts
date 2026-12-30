@@ -36,7 +36,7 @@ export function useInboxThreadReply(
   const retry = busy || reply.isPending ? undefined : stale ? () => void refreshThread() : submit
   function submit() {
     const text = draft.trim()
-    if (!threadId || !text || disabled) return
+    if (!threadId || (!expectedLatestRunId && !expectedTurnId) || !text || disabled) return
     reply.mutate({
       text,
       intent: JSON.stringify([mutationKey, 'reply', expectedLatestRunId, expectedTurnId, text]),

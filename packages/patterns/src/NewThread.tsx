@@ -60,7 +60,12 @@ function useNewThreadDraft(props: NewThreadProps) {
     if (selected) props.selectFactory(selected.id)
     update({
       ...patch,
-      ...(selected && selected.id !== botId && { foremanModel: undefined, machineId: undefined }),
+      ...(selected &&
+        selected.id !== botId && {
+          foremanModel: undefined,
+          expectedUnavailableDeviceId: undefined,
+          machineId: undefined,
+        }),
       factoryId: selected?.id ?? botId ?? null,
       environmentId: selected ? (selected.environmentId ?? undefined) : effectiveEnvId,
       submissionId: undefined,
@@ -122,6 +127,7 @@ export function NewThread(props: NewThreadProps) {
       repositoryKey: choices.repositoryKey,
       delivery: draft.delivery,
       foremanModel: choices.foremanModel,
+      expectedUnavailableDeviceId: draft.expectedUnavailableDeviceId,
     }
     update({ submissionId: input.requestId, pendingStart: input })
     launch.mutate({ input, replay: !!draft.pendingStart })

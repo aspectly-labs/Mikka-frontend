@@ -8,6 +8,7 @@ export const claudeRoute = {
 }
 export const deepSeekModel = {
   id: 'fixture',
+  available: true,
   name: 'DeepSeek V4.1 Flash',
   provider: 'deepseek',
   modelId: 'deepseek-v4.1-flash',

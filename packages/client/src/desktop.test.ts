@@ -464,9 +464,51 @@ it('resumes signed OAuth requests only through the same-server authorize endpoin
   expect(browserLogin('/sign-up', request)).toEqual({ kind: 'login', path: '/' })
 })
 
-it.each([200, 401, 426])(
-  'discards a response completed after a workspace switch (HTTP %d)',
-  async (status) => {
+it.each(['image/png', 'image/jpeg', 'image/webp'])(
+  'reads %s bytes through the bundled session',
+  async (type) => {
+    const request = install({})
+    const controller = new AbortController()
+    const bytes = new Uint8Array([0, 255, 128])
+    request.mockResolvedValueOnce(new Response(bytes, { headers: { 'content-type': type } }))
+    const image = await api.image(owner, 1, controller.signal)
+    expect(image.type).toBe(type)
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(bytes)
+    expect(request).toHaveBeenCalledWith(
+      '/mikka/api/mobile/chat/image?message=' + owner + '&index=1',
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: { 'X-Mikka-Api-Version': '1' },
+      }),
+    )
+    controller.abort()
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  },
+)
+
+it('refuses unexpected content types and preserves image error details', async () => {
+  const request = install(undefined, 'https:')
+  const signal = new AbortController().signal
+  request.mockResolvedValueOnce(
+    new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml', 'x-request-id': 'wrong-type' } }),
+  )
+  await expect(api.image(owner, 0, signal)).rejects.toMatchObject({ status: 502, requestId: 'wrong-type' })
+  request.mockResolvedValueOnce(
+    Response.json({ error: 'notFound' }, { status: 404, headers: { 'x-request-id': 'missing' } }),
+  )
+  await expect(api.image(owner, 0, signal)).rejects.toMatchObject({
+    status: 404,
+    code: 'notFound',
+    requestId: 'missing',
+  })
+})
+
+it.each([200, 401, 409, 426].flatMap((status) => ['rpc', 'image'].map((resource) => ({ status, resource }))))(
+  'discards a $resource response completed after a workspace switch (HTTP $status)',
+  async ({ status, resource }) => {
     const { request } = await import('./transport')
     let current = true
     let pending!: ReadableStreamDefaultController<Uint8Array>
@@ -479,7 +521,8 @@ it.each([200, 401, 426])(
     const check = vi.fn(() => current)
     vi.stubGlobal(Symbol.for('mikka.web.server-transport'), check)
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
-    const result = request('rpc', { body: {} })
+    const result =
+      resource === 'rpc' ? request('rpc', { body: {} }) : api.image(owner, 0, new AbortController().signal)
     await vi.waitFor(() => expect(response.bodyUsed).toBe(true))
     current = false
     pending.enqueue(new TextEncoder().encode('{"ok":true}'))

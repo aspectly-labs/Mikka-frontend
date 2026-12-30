@@ -19,6 +19,7 @@ const LEGACY_WORK_STATUS: Record<'working' | 'waiting' | 'idle' | 'failed', User
 }
 
 export type DirectoryFilters = {
+  activity?: true
   search?: string
   state?: string
   workStatus?: UserWorkStatus | 'all'
@@ -90,6 +91,7 @@ export type Cursor = DirectoryPage['cursor']
 export function directoryQuery(cursor: Cursor, filters?: DirectoryFilters) {
   const input: Record<string, unknown> = {}
   if (filters) {
+    if (filters.activity) input.activity = true
     if (filters.search !== undefined) input.search = filters.search
     if (filters.pullState !== undefined) input.pullState = filters.pullState
     if (filters.botId) input.botId = filters.botId

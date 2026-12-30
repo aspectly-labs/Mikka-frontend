@@ -14,7 +14,7 @@ import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { agentLabel, harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
 import { replyDraft, threadReplyTarget } from './replyDraft'
-import { useMachineSelection } from './NewThreadPickers'
+import { useDraftDefaults, useMachineSelection } from './NewThreadPickers'
 import { useDiffView } from './InspectorDiffTab'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { threadContextName } from './factoryIdentity'
@@ -308,10 +308,11 @@ function WorkComposer({
     scope,
     account.workspace.id,
     !!target && !fixed && menu.models.isSuccess && !menu.local,
-    { draft, update },
+    draft,
     prior,
   )
   const firstChoice = target && view.foreman?.turnId === null ? menu.picked : undefined
+  useDraftDefaults({ draft, update }, firstChoice, machine.machineId)
   const { edit: change, review } = replyDraft(draft, threadReplyTarget(view), reply.error, (patch) => {
     reply.reset()
     stop.reset()

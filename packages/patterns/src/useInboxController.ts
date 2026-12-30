@@ -14,7 +14,13 @@ import {
   INBOX_PENDING_ATTENTION_KINDS,
   type InboxAttentionFilter,
 } from './FactoryProjection'
-import { decisionNeedsRefresh, reviewResults, type ReviewResult, type DecisionScope } from './factoryDecision'
+import {
+  decisionNeedsRefresh,
+  reviewResults,
+  useFactoryDecisionPending,
+  type ReviewResult,
+  type DecisionScope,
+} from './factoryDecision'
 import type { InboxConfirmation } from './InboxDetailViews'
 import type { QuestionKeyboardHandle } from './InboxItemForms'
 import type { MasterTab } from './InboxListPane'
@@ -231,6 +237,7 @@ function useSelectedInboxContext(scope: string, item: InboxItem | null) {
     questionsQuery,
     approval,
     activeQuestion,
+    target: handoff?.kind === 'question' ? activeQuestion : handoff,
   }
 }
 
@@ -294,7 +301,8 @@ export function useInboxController(scope: string, workspace: string, open: OpenV
     selectTask,
     flashConfirmation,
   )
-  const busy = useIsMutating({ mutationKey: decision.mutationKey }) > 0
+  const pending = useFactoryDecisionPending(scope, context.target)
+  const busy = useIsMutating({ mutationKey: decision.mutationKey }) > 0 || pending
 
   // Keep the decision being edited when a live update inserts an earlier row.
   useEffect(() => {

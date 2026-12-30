@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Models } from '@mikka/client'
-import { foremanSelection } from './foremanSelection'
+import { foremanLabels, foremanSelection } from './foremanSelection'
 
 const option = (account: string) => ({
   id: 'apikey:' + account + ':gpt-5',
@@ -15,14 +15,57 @@ const alternate = option('second')
 const groups = [{ options: [alternate, original] }]
 const menu: Models = { current: original, groups, chat: { effort: 'high' } }
 
-it('never presents the default from another machine in a thread bound to the original device', () => {
-  const local = (id: string) => ({
-    id: 'device:' + id + ':qwen',
-    name: 'qwen',
-    modelId: 'qwen',
-    provider: 'local',
-    route: { source: 'device' as const, label: 'Laptop', connectionId: id },
+const local = (id: string) => ({
+  id: 'device:' + id + ':qwen',
+  name: 'qwen',
+  modelId: 'qwen',
+  provider: 'local',
+  route: { source: 'device' as const, label: 'Laptop', connectionId: id },
+})
+
+it('distinguishes unpinned namesake devices only while both are visible', () => {
+  const a = local('one-1abcdef')
+  const b = local('two-2abcdef')
+  const data = { current: a, groups: [{ options: [b, a] }] }
+  const { options, selected, picked } = foremanSelection(data, { id: b.id })
+  const label = foremanLabels(options, selected)
+  expect(options.map(label)).toEqual(['qwen · Laptop …2abcdef', 'qwen · Laptop …1abcdef'])
+  expect(label(selected!)).toBe('qwen · Laptop …2abcdef')
+  expect(picked?.id).toBe(b.id)
+  const pinned = foremanSelection(data, undefined, a.route.connectionId)
+  expect(pinned.options.map(foremanLabels(pinned.options, pinned.selected))).toEqual(['qwen · Laptop'])
+})
+
+it('uses the account ID for a saved route outside the menu and respects distinct server labels', () => {
+  const route = { source: 'byok' as const, label: 'Team ····1234' }
+  const a = { ...option('first-1abcdef'), available: true, route }
+  const b = { ...option('other-2abcdef'), route }
+  const { options, selected } = foremanSelection({ current: a, groups: [{ options: [b] }] })
+  const label = foremanLabels(options, selected)
+  expect(label(a)).toBe('GPT-5 · Team ····1234 …1abcdef')
+  expect(label(b)).toBe('GPT-5 · Team ····1234 …2abcdef')
+  const named = [a, b].map((item, i) => ({
+    ...item,
+    route: { ...route, label: route.label + ' …' + (i + 1) + 'abcdef' },
+  }))
+  expect(named.map(foremanLabels(named))).toEqual([label(a), label(b)])
+})
+
+it('uses the subscription entry across binding rotations without exposing the model twice', () => {
+  const account = (id: string) => ({
+    ...original,
+    id: crypto.randomUUID(),
+    entryId: 'subscription:' + id + ':gpt-5',
+    route: { source: 'subscription' as const, label: 'Work' },
   })
+  const options = [account('one-123456'), account('two-654321')]
+  const rotated = { ...options[0], id: crypto.randomUUID() }
+  const label = foremanLabels(options, rotated)
+  expect(options.map(label)).toEqual(['GPT-5 · Work …123456', 'GPT-5 · Work …654321'])
+  expect(label(rotated)).toBe(label(options[0]))
+})
+
+it('never presents the default from another machine in a thread bound to the original device', () => {
   const a = local('a')
   const b = local('b')
   const stale = { current: b, groups: [{ options: [b] }] }
@@ -76,6 +119,83 @@ it('a pinned conversation needs its exact route and cannot substitute another ac
   })
   expect(foremanSelection(missing, { id: alternate.id }).selected).toEqual(alternate)
   expect(foremanSelection(changed, { ...choice, effort: 'max' }).available).toBe(false)
+})
+
+it('keeps a separately resolved subscription usable after pinning only while explicitly available', () => {
+  const current = {
+    ...original,
+    id: crypto.randomUUID(),
+    entryId: 'subscription:' + crypto.randomUUID() + ':gpt-5',
+    route: { source: 'subscription' as const, label: 'Work' },
+    available: true,
+  }
+  const data = { current, groups: [{ options: [alternate] }], chat: { effort: 'high' } }
+  const pick = foremanSelection(data).picked
+  expect(pick).toEqual({ id: current.id, effort: 'high' })
+  expect(foremanSelection(data, pick)).toMatchObject({ selected: current, picked: pick, available: true })
+  expect(foremanSelection(data, { ...pick!, entryId: current.entryId + '-mini' }).available).toBe(false)
+  expect(
+    foremanSelection(data, { ...pick!, id: crypto.randomUUID(), entryId: current.entryId }).picked,
+  ).toEqual(pick)
+  for (const choice of [undefined, pick]) {
+    for (const change of [
+      { available: undefined },
+      { available: false },
+      { unavailable: { reason: 'quota' } },
+    ])
+      expect(foremanSelection({ ...data, current: { ...current, ...change } }, choice)).toMatchObject({
+        available: false,
+        picked: undefined,
+      })
+    const disabled = { ...current, available: false }
+    expect(foremanSelection({ current, groups: [{ options: [disabled] }] }, choice).available).toBe(false)
+  }
+})
+
+it('never treats a current route on a different device as an authorized saved choice', () => {
+  const current = { ...local('other'), available: true }
+  const data = { current, groups: [{ options: [local('pinned')] }] }
+  for (const choice of [undefined, { id: current.id }])
+    expect(foremanSelection(data, choice, 'pinned')).toMatchObject({
+      selected: undefined,
+      available: false,
+      picked: undefined,
+    })
+})
+
+it('replaces only the unavailable device explicitly acknowledged for this account', () => {
+  const device = crypto.randomUUID()
+  const current = {
+    kind: 'none',
+    chosen: true,
+    available: false,
+    id: '',
+    modelId: '',
+    provider: '',
+    unavailableDeviceId: device,
+  } as const
+  const missing = { current, groups }
+  const choice = { id: original.id, effort: 'high' }
+  for (const stale of [undefined, crypto.randomUUID()]) {
+    expect(foremanSelection(missing, choice, undefined, stale)).toMatchObject({
+      available: false,
+      selected: undefined,
+      picked: undefined,
+      unavailableDeviceId: device,
+      deviceChanged: true,
+    })
+  }
+  expect(foremanSelection(missing, undefined, undefined, device).available).toBe(false)
+  expect(foremanSelection(missing, choice, undefined, device)).toMatchObject({
+    available: true,
+    selected: original,
+    picked: choice,
+  })
+  expect(foremanSelection(menu, choice, undefined, device)).toMatchObject({
+    available: false,
+    selected: undefined,
+    picked: undefined,
+  })
 })
 
 it('matches only a rotated subscription binding with the identical account and model', () => {

@@ -59,13 +59,16 @@ function deriveDecisionPresentation(
     threadData.thread.replyAvailable,
   )
   const turn = item.source === 'foreman' ? threadData?.foreman?.turns.at(-1) : undefined
+  const latestRunId = threadData?.thread.latestRunId
   const runId = turn
-    ? (threadData?.thread.latestRunId ?? undefined)
-    : currentWorkerPrompt(item, flowData, threadData?.thread)
+    ? (latestRunId ?? undefined)
+    : item.factoryTaskId && kind === 'question'
+      ? currentWorkerPrompt(item, flowData, threadData?.thread)
+      : item.runId && item.runId === latestRunId && threadData?.foreman?.target !== 'foreman'
+        ? item.runId
+        : undefined
   const isFactoryQuestion = handoff?.kind === 'question'
-  const isThreadQuestion = Boolean(
-    tab === 'open' && kind === 'question' && (!item.factoryTaskId || runId) && canReply,
-  )
+  const isThreadQuestion = Boolean(tab === 'open' && kind === 'question' && (turn || runId) && canReply)
   const question = isFactoryQuestion ? activeQuestion?.question?.trim() : turn?.response?.trim()
   const heading = question || item.title || fallbackTitle
   const metaLabel = (question && item.title) || inboxSourceLabel(item.source)
@@ -188,7 +191,7 @@ function InboxOpenDecisionControl(p: {
       item={item}
       busy={busy}
       handoff={view.handoff}
-      showReplyInput={Boolean(view.handoff && view.canReply)}
+      expectedLatestRunId={view.handoff && view.canReply ? view.runId : undefined}
       noteContainerRef={p.noteContainerRef}
       onAction={onAction}
       onReviewed={p.onReviewed}

@@ -7,11 +7,15 @@ test.use({ baseURL: web, locale: 'en-US', colorScheme: 'light' })
 const owner = '00000000-0000-4000-8000-000000000001'
 const workspaceId = '00000000-0000-4000-8000-000000000002'
 const bot = { id: '00000000-0000-4000-8000-000000000003', name: 'Coordinator', coordinator: true as const }
+const message = '00000000-0000-4000-8000-000000000004'
 const one = web + '/one/mikka'
 const two = web + '/two/mikka'
 const scope = (server: string) => JSON.stringify([server, owner, workspaceId])
 
-async function connect(page: Page, secondReady?: Promise<void>) {
+async function connect(
+  page: Page,
+  { secondReady, images = 0 }: { secondReady?: Promise<void>; images?: number } = {},
+) {
   // Only the directory knows the selected installation. Both installations
   // return the same primary keys and use different paths on one origin.
   await page.addInitScript(
@@ -108,7 +112,19 @@ async function connect(page: Page, secondReady?: Promise<void>) {
       'coordinator.syncCoordinatorChat': {
         chat: {
           botId: bot.id,
-          items: [],
+          items: images
+            ? [
+                {
+                  id: message,
+                  from: 'person',
+                  text: workspace.name,
+                  position: 1,
+                  createdAt: '2026-12-30T08:00:00Z',
+                  tools: [],
+                  images,
+                },
+              ]
+            : [],
           expectedQuestionId: null,
           working: false,
           enabled: true,
@@ -131,12 +147,11 @@ test('a delayed same-ID server switch clears private settings, language, tabs an
   page,
 }) => {
   let release!: () => void
-  const traffic = await connect(
-    page,
-    new Promise<void>((resolve) => {
+  const traffic = await connect(page, {
+    secondReady: new Promise<void>((resolve) => {
       release = resolve
     }),
-  )
+  })
   const html = page.locator('html')
   await page.goto('/?view=settings')
   await page.getByLabel('Language', { exact: true }).click()
@@ -230,3 +245,92 @@ test('a site-only link cannot select the site, reload repeatedly or open its wor
   expect(documents).toBe(1)
   expect(traffic.every((path) => path.startsWith('/one/mikka/'))).toBe(true)
 })
+
+const imagePath = '/api/mobile/chat/image?message=' + message + '&index='
+const photo = {
+  contentType: 'image/png',
+  body: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  ),
+}
+
+test('Bot history images use only the selected server and retire their previews on a same-ID switch', async ({
+  page,
+}) => {
+  const traffic = await connect(page, { images: 2 })
+  const requests: string[] = []
+  let release!: () => void
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/mikka/api/mobile/chat/image?**', async (route) => {
+    const request = route.request()
+    requests.push(request.url())
+    if (request.url() === one + imagePath + 1) {
+      await delayed
+      return route.fulfill({ status: 426 })
+    }
+    return route.fulfill(photo)
+  })
+  await page.goto('/?view=bot%3A' + bot.id)
+  const first = page.getByRole('img', { name: 'Image 1' })
+  await expect.poll(() => requests.slice().sort()).toEqual([one + imagePath + 0, one + imagePath + 1])
+  await expect(first).toHaveJSProperty('naturalWidth', 1)
+  const preview = await first.getAttribute('src')
+  expect(preview).toMatch(/^blob:/)
+  // Switch directly through the directory while the first Bot is still mounted.
+  const aborted = page.waitForEvent('requestfailed', (request) => request.url() === one + imagePath + 1)
+  await page.evaluate(
+    ([server, id]) => Reflect.get(window, Symbol.for('mikka.web.server-transport')).switchServer(server, id),
+    [two, owner],
+  )
+  await expect(page.locator('html')).toHaveAttribute('data-chat-font', 'readable')
+  expect(
+    await page.evaluate(
+      (url) =>
+        fetch(url).then(
+          () => true,
+          () => false,
+        ),
+      preview!,
+    ),
+  ).toBe(false)
+  release()
+  await aborted
+  await expect(page.getByRole('log')).toContainText('Second installation')
+  await expect(first).toHaveJSProperty('naturalWidth', 1)
+  await expect(first).not.toHaveAttribute('src', preview!)
+  await expect(page.getByRole('img', { name: 'Image 2' })).toHaveJSProperty('naturalWidth', 1)
+  expect(requests.slice(2).sort()).toEqual([two + imagePath + 0, two + imagePath + 1])
+  expect(traffic.some((path) => path.startsWith('/mikka/'))).toBe(false)
+})
+
+test('a denied Bot history image exposes its request ID and retries on the same server', async ({ page }) => {
+  const traffic = await connect(page, { images: 1 })
+  let requests = 0
+  await page.route(one + imagePath + 0, (route) => {
+    requests++
+    return route.fulfill(
+      requests === 1 ? { status: 403, headers: { 'X-Request-Id': 'image-denied' } } : photo,
+    )
+  })
+  await page.goto('/?view=bot%3A' + bot.id)
+  const error = page.getByRole('log').getByRole('alert')
+  await expect(error.getByRole('button', { name: 'Copy request ID' })).toBeVisible()
+  await error.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByRole('img', { name: 'Image 1' })).toHaveJSProperty('naturalWidth', 1)
+  expect(requests).toBe(2)
+  expect(traffic.every((path) => path.startsWith('/one/mikka/'))).toBe(true)
+})
+
+for (const status of [401, 426]) {
+  test('Bot history images honor the active session response ' + status, async ({ page }) => {
+    await connect(page, { images: 1 })
+    await page.route(one + imagePath + 0, (route) => route.fulfill({ status }))
+    await page.goto('/?view=bot%3A' + bot.id)
+    const name = status === 401 ? 'Sign in with your browser' : 'Refresh page'
+    await expect(page.getByRole('button', { name })).toBeVisible()
+    await expect(page.locator('[data-slot="workspace-tab-bar"]')).toHaveCount(0)
+  })
+}

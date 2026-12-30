@@ -376,8 +376,19 @@ export function WorkspaceRunningNowPill({
   side = 'bottom',
   align = 'end',
 }: WorkspaceRunningNowPillProps) {
-  const { query, rows } = useDirectory(scope, factoryDirectoryFilters(botId), ready)
+  const filters = factoryDirectoryFilters(botId)
+  const recent = useDirectory(scope, filters, ready)
+  // Share a complete first page with the sidebar. A partial Recent list
+  // cannot establish that all the Factory's older work has finished.
+  const overflow = ready && recent.query.hasNextPage
+  const active = useDirectory(scope, { ...filters, activity: true }, overflow)
+  const { query, rows } = overflow && active.query.isSuccess ? active : recent
   const items = projectRunningThreads(ready ? rows : [])
+  const { hasNextPage, fetchNextPage, isFetching, isSuccess, isFetchNextPageError } = active.query
+  useEffect(() => {
+    if (overflow && isSuccess && !items.length && hasNextPage && !isFetching && !isFetchNextPageError)
+      void fetchNextPage({ cancelRefetch: false })
+  }, [overflow, isSuccess, items.length, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage])
   if (items.length === 0) return null
   return (
     <RunningNowPill

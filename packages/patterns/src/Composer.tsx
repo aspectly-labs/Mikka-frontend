@@ -52,6 +52,7 @@ export type Draft = Extras & {
   delivery?: ThreadStart['delivery']
   machineId?: string
   foremanModel?: ThreadStart['foremanModel']
+  expectedUnavailableDeviceId?: string
   modelChoice?: ModelChoice
   modelChoiceScope?: string
   repositoryKey?: string

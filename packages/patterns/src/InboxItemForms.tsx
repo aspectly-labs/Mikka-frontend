@@ -278,6 +278,7 @@ function FactoryQuestionReplyForm({
   const [draft, setDraft] = useState('')
   const answer = useFactoryAnswer(
     decision,
+    question,
     async (text) => {
       setDraft('')
       await onAnswered(text)
@@ -297,7 +298,7 @@ function FactoryQuestionReplyForm({
   const chosen = options.filter((option) => selected.includes(option.value))
   const submission = formatQuestionAnswerSubmission(selectedAnswerText(chosen), draft)
   const submitAnswer = () => {
-    if (!disabled) answer.send(question, submission)
+    if (!disabled) answer.send(submission)
   }
 
   useEffect(() => {

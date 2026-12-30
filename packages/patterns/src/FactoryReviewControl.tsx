@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { api, isContractMismatch } from '@mikka/client'
 import { Button, Modal, Textarea } from '@mikka/ui'
 import { ExternalLink } from 'lucide-react'
@@ -11,7 +11,8 @@ import {
   decisionNeedsRefresh,
   reviewResults,
   useDecisionRefresh,
-  type DecisionScope,
+  useFactoryMutation,
+  type FactoryDecisionScope,
   type OnReviewed,
   type ReviewHandoff,
 } from './factoryDecision'
@@ -19,7 +20,7 @@ import { resolveDeliverableBinding, resolveMergeTarget } from './FactoryProjecti
 import { submitReview, type ReviewRequest } from './factoryReviewRequest'
 
 type ReviewProps = {
-  decision: DecisionScope
+  decision: FactoryDecisionScope
   handoff: ReviewHandoff
   busy?: boolean
   compact?: boolean
@@ -30,13 +31,11 @@ type Pull = NonNullable<ReturnType<typeof resolveMergeTarget>>['target']
 type Choice = { binding: Candidate; target?: Pull }
 
 function useReview({ decision, handoff, busy, onReviewed }: ReviewProps) {
-  const { scope, intents, mutationKey } = decision
+  const { scope, intents } = decision
   const { taskId, revision } = handoff
   const intent = (input: ReviewRequest) => JSON.stringify([taskId, revision, input])
   const reload = useDecisionRefresh(scope)
-  const write = useMutation({
-    mutationKey,
-    networkMode: 'always',
+  const write = useFactoryMutation(scope, handoff, {
     mutationFn: (input: ReviewRequest) => submitReview(handoff, input, intents.keyFor(intent(input))),
     onSuccess: async (result, input) => {
       if (result) intents.clear(intent(input))
@@ -45,7 +44,7 @@ function useReview({ decision, handoff, busy, onReviewed }: ReviewProps) {
   })
   const refresh = decisionNeedsRefresh(write.error)
   const uncertain = isContractMismatch(write.error) || (write.isSuccess && !write.data)
-  const submitting = !!busy || write.isPending || reload.isPending
+  const submitting = !!busy || write.pending || reload.isPending
   const retry = () => {
     if (submitting) return
     if (!refresh && !uncertain && write.variables) return write.mutate(write.variables)

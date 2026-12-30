@@ -29,10 +29,19 @@ export function accountSuffixes<T>(
   }
 }
 
+export function pickerLabels<T>(items: readonly T[], label: (item: T) => string, id: (item: T) => string) {
+  const suffix = accountSuffixes(items, label, id)
+  return (item: T) => label(item) + suffix(item)
+}
+
+export function workerAccount(source: ModelChoice['source']) {
+  return source.kind + ':' + (source.kind === 'api_key' ? source.keyId : source.connectionId)
+}
+
 export function modelAccountSuffixes(items: { source: ModelChoice['source']; accountLabel?: string }[]) {
   return accountSuffixes(
     items,
     (item) => item.accountLabel,
-    ({ source }) => source.kind + ':' + (source.kind === 'api_key' ? source.keyId : source.connectionId),
+    ({ source }) => workerAccount(source),
   )
 }

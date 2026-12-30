@@ -1,15 +1,48 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ApiError, isUpgradeRequired } from '@mikka/client'
+import { useMutation, useMutationState, useQueryClient, type UseMutationOptions } from '@tanstack/react-query'
+import { ApiError, isUpgradeRequired, type FactoryPendingQuestion } from '@mikka/client'
 import type { useIntentKey } from './controls'
 import type { FactoryHandoffAction } from './FactoryProjection'
 
-export type DecisionScope = {
+export type FactoryDecisionScope = {
   scope: string
-  mutationKey: readonly string[]
   intents: ReturnType<typeof useIntentKey>
 }
 
 export type ReviewHandoff = Exclude<FactoryHandoffAction, { kind: 'question' }>
+export type DecisionScope = FactoryDecisionScope & { mutationKey: readonly string[] }
+type DecisionTarget = ReviewHandoff | FactoryPendingQuestion
+
+// A review consumes the task revision. Each question has its own versioned reference.
+function decisionId(target: DecisionTarget) {
+  return JSON.stringify('reference' in target ? target.reference : [target.taskId, target.revision])
+}
+
+export function useFactoryDecisionPending(scope: string, target: DecisionTarget | null) {
+  const pending = useMutationState({
+    filters: { mutationKey: [scope, 'factoryDecision'], status: 'pending' },
+    select: (mutation) => mutation.options.mutationKey?.[2],
+  })
+  return !!target && pending.includes(decisionId(target))
+}
+
+export function useFactoryMutation<Input, Result>(
+  scope: string,
+  target: DecisionTarget,
+  options: Pick<UseMutationOptions<Result, Error, Input>, 'mutationFn' | 'onSuccess'>,
+) {
+  const client = useQueryClient()
+  const mutationKey = [scope, 'factoryDecision', decisionId(target)]
+  const pending = useFactoryDecisionPending(scope, target)
+  const write = useMutation({ ...options, mutationKey, networkMode: 'always' })
+  return {
+    ...write,
+    pending,
+    mutate(input: Input) {
+      if (!client.isMutating({ mutationKey })) write.mutate(input)
+    },
+  }
+}
+
 export const reviewResults = {
   approved: 'Approved',
   accepted: 'Accepted',

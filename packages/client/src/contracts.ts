@@ -46,7 +46,6 @@ export const environments = z.object({
 export type Environment = z.infer<typeof environments>['environments'][number]
 
 export type ThreadStart = {
-  surface?: 'bot'
   expectedQuestionId?: string | null
   delivery?: 'pull_request' | 'plan'
   expectedOwnerId: string
@@ -58,7 +57,10 @@ export type ThreadStart = {
   machine?: { kind: 'cloud' } | { kind: 'device'; deviceId: string }
   foremanModel?: { id: string; effort?: string }
   repositoryKey?: string
-}
+} & (
+  | { surface?: undefined; expectedUnavailableDeviceId?: string }
+  | { surface: 'bot'; expectedUnavailableDeviceId?: never }
+)
 
 export const message = z.object({
   id: z.optional(z.string()),
@@ -185,6 +187,7 @@ export const modelMenu = z.object({
     z.object({
       kind: z.literal('none'),
       chosen: z.boolean(),
+      unavailableDeviceId: z.optional(z.uuid()),
       id: z.literal(''),
       modelId: z.literal(''),
       provider: z.literal(''),

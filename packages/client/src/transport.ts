@@ -69,10 +69,15 @@ async function readFailure(response: Response) {
   }
 }
 
-export async function readApi(path: string, options: RestOptions & { noContent?: boolean }) {
+async function readResponse<T>(path: string, options: RestOptions, read: (response: Response) => Promise<T>) {
   const response = await fetchApi(path, options)
-  const refusal = response.ok ? null : await readFailure(response)
-  const text = response.ok && !options.noContent ? await response.text() : null
+  const result = response.ok
+    ? {
+        body: await read(response),
+        status: response.status,
+        requestId: response.headers?.get('x-request-id') ?? '',
+      }
+    : await readFailure(response)
   // A server or workspace switch can race the body, including an error body.
   const current = webTransport()
   if (
@@ -83,9 +88,25 @@ export async function readApi(path: string, options: RestOptions & { noContent?:
     !current(response)
   )
     throw new ApiError(409, 'web_connection_session_changed')
-  if (refusal) return refusal
-  const requestId = response.headers?.get('x-request-id') ?? ''
-  if (options.noContent && response.status !== 204) throw new ApiError(502, '', requestId)
+  return result
+}
+
+const imageType = z.enum(['image/png', 'image/jpeg', 'image/webp'])
+
+export async function requestImage(path: string, signal: AbortSignal) {
+  const result = await readResponse(path, { signal, redirect: 'error' }, (response) => response.blob())
+  if ('error' in result) throw result.error
+  if (!imageType.safeParse(result.body.type).success) throw new ApiError(502, '', result.requestId)
+  return result.body
+}
+
+export async function readApi(path: string, options: RestOptions & { noContent?: boolean }) {
+  const result = await readResponse(path, options, async (response) =>
+    options.noContent ? null : response.text(),
+  )
+  if ('error' in result) return result
+  const { body: text, status, requestId } = result
+  if (options.noContent && status !== 204) throw new ApiError(502, '', requestId)
   const data: unknown =
     text === null
       ? undefined

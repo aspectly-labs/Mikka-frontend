@@ -368,6 +368,7 @@ export type DecisionCardProps = {
   defaultCollapsed?: boolean
   onCollapsedChange?: (collapsed: boolean) => void
   disabled?: boolean
+  pending?: boolean
   onSelectOption: (question: DecisionPrompt, option: DecisionOption) => void
   onSubmitCustomReply?: (question: DecisionPrompt, text: string) => void
   onEdit?: () => void
@@ -376,8 +377,9 @@ export type DecisionCardProps = {
 
 export function DecisionCard(props: DecisionCardProps) {
   const { t } = useTranslation('threads')
-  const { disabled, onSelectOption, onSubmitCustomReply } = props
-  const state = useDecisionState(props)
+  const { onSelectOption, onSubmitCustomReply } = props
+  const disabled = props.disabled || props.pending
+  const state = useDecisionState({ ...props, disabled })
   const { current, count, safeIndex, activeOptions } = state
 
   if (!current) return null
@@ -409,7 +411,7 @@ export function DecisionCard(props: DecisionCardProps) {
           kindLabel={kindLabel}
           safeIndex={safeIndex}
           count={count}
-          disabled={disabled}
+          disabled={props.disabled}
           onPrev={state.prevQuestion}
           onNext={state.nextQuestion}
         />

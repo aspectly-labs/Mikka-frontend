@@ -1,4 +1,5 @@
 import { ApiError, type Detail, type Models } from '@mikka/client'
+import { pickerLabels } from './accountLabels'
 
 type Option = Models['groups'][number]['options'][number]
 type Choice = NonNullable<Detail['foreman']>['choice']
@@ -28,6 +29,21 @@ export function modelRejected(error: unknown) {
 
 export function blocked(option: Option) {
   return !!option.unavailable || option.available === false || option.availability === 'exhausted'
+}
+
+export function foremanLabels(options: Option[], selected?: Option) {
+  return pickerLabels(
+    // A saved route may still resolve outside the advertised catalogue.
+    selected ? [...options, selected] : options,
+    ({ name, route }) => [name, route?.label].filter(Boolean).join(' · '),
+    ({ id, entryId, route, modelId }) => {
+      if (route?.source === 'device') return route.connectionId
+      const key = entryId ?? id
+      // Subscription and API key entries end in the model, not the account ID.
+      const account = route?.source === 'subscription' || route?.source === 'byok'
+      return account && key.endsWith(':' + modelId) ? key.slice(0, -modelId.length - 1) : key
+    },
+  )
 }
 
 function selectionProblem(data: Models, selected: Option | undefined, choice: Choice) {
@@ -60,23 +76,44 @@ function boundOption(options: Option[], choice: NonNullable<Choice>) {
 
 // Only a new selection may use the server's default. A thread with a missing
 // binding (null) cannot infer an account from a matching model name.
-export function foremanSelection(data?: Models, choice?: Choice, pinnedDevice?: string) {
+export function foremanSelection(
+  data?: Models,
+  choice?: Choice,
+  pinnedDevice?: string,
+  expectedUnavailableDeviceId?: string,
+) {
   const current = data && 'name' in data.current ? data.current : undefined
+  const unavailableDeviceId = data && 'kind' in data.current ? data.current.unavailableDeviceId : undefined
+  // Only a deliberate New chat model pick can replace this exact saved device.
+  // Clear the displayed value on mismatch so the same account can be selected again.
+  const deviceChanged = unavailableDeviceId !== expectedUnavailableDeviceId
+  if (deviceChanged) choice = null
   const all = data?.groups.flatMap((group) => group.options) ?? []
   const matches = (item: Option) =>
     !pinnedDevice || item.route?.source !== 'device' || item.route.connectionId === pinnedDevice
   const options = all.filter(matches)
-  if (choice === undefined && current && !matches(current)) choice = null
-  const offered = choice && boundOption(options, choice)
+  const listed = current && options.find((item) => item.id === current.id)
+  // The server can resolve a saved subscription separately from its catalogue.
+  // Keep a blocked route visible, but never infer permission from its name.
+  const saved = current && !listed && matches(current) && (current.available || blocked(current))
+  if (choice === undefined && current && !listed && !saved) choice = null
+  const offered = choice && boundOption(saved ? [...options, current] : options, choice)
+  const initial = listed && blocked(listed) ? listed : current
   const selected =
     choice === undefined
-      ? current
+      ? initial
       : offered && current?.id === offered.id && blocked(current)
         ? current
         : offered || undefined
   const device = selected?.route?.source === 'device' ? selected.route : undefined
   const local = !!device || all.some((item) => item.route?.source === 'device')
-  const problem = data && selectionProblem(data, selected, choice)
+  const problem =
+    data &&
+    (deviceChanged
+      ? unavailableDeviceId
+        ? ('The default device is unavailable. Choose a model to continue.' as const)
+        : ('The default device changed. Choose a model again.' as const)
+      : selectionProblem(data, selected, choice))
   const available = !!selected && !problem && !blocked(selected) && (!local || !!device)
   const effort = data?.chat?.effort
   const picked = selected && {
@@ -87,5 +124,15 @@ export function foremanSelection(data?: Models, choice?: Choice, pinnedDevice?: 
         ? effort
         : undefined,
   }
-  return { options, selected, device, local, available, picked: available ? picked : undefined, problem }
+  return {
+    options,
+    selected,
+    device,
+    unavailableDeviceId,
+    deviceChanged,
+    local,
+    available,
+    picked: available ? picked : undefined,
+    problem,
+  }
 }

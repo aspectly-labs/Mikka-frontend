@@ -7,7 +7,7 @@ import * as work from './thread'
 import { olderTurns } from './thread-foreman'
 import { type Account, type Chat, type ThreadStart, workspaceResult } from './contracts'
 import { bot, chatPage, chatPoll, commands, environments, switcher } from './contracts'
-import { mutateRpc, request, rest, rpc } from './transport'
+import { mutateRpc, request, requestImage, rest, rpc } from './transport'
 
 export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatPoll>): Chat {
   if ('unchanged' in next) {
@@ -289,8 +289,8 @@ export const coreApi = {
       [null, threadId],
       idempotencyKey,
     ),
-  image: (message: string, index: number) =>
-    '/mikka/api/mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }),
+  image: (message: string, index: number, signal: AbortSignal) =>
+    requestImage('mobile/chat/image?' + new URLSearchParams({ message, index: String(index) }), signal),
   async account(signal?: AbortSignal) {
     const host = desktop()
     const selection = accountSelection(host ? undefined : webTransport(), signal)

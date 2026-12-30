@@ -1,5 +1,6 @@
 import { i18n } from '@mikka/i18n'
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import type { ResponseProps } from './ai-elements/response'
 import { Message as ChatMessage, MessageContent, MessageHeader, MessageFooter } from './ai-elements/message'
@@ -13,6 +14,7 @@ import {
   type MessageTextPart,
   type ReportedDelivery,
 } from '@mikka/client'
+import { Notice } from './controls'
 import { MessageActions } from './MessageActions'
 import { AgentBrandMark, type ProviderBrand } from './ProviderMark'
 import { ThinkingState, type ThinkingPhase, type ThinkingStep } from './ThinkingLoader'
@@ -91,7 +93,51 @@ export type MessageItem = Pick<
   documents?: Detail['chunks'][number]['documents']
 }
 
+function MessageImage({
+  scope,
+  message,
+  index,
+  alt,
+}: {
+  scope: string
+  message: string
+  index: number
+  alt: string
+}) {
+  // Loading a blob bypasses the browser's lazy network scheduling for <img>.
+  const [visible, setVisible] = useState(false)
+  const observe = useCallback((target: HTMLDivElement | null) => {
+    if (!target) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true)
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [])
+  const { data, error, refetch } = useQuery({
+    queryKey: [scope, 'chatImage', message, index],
+    queryFn: ({ signal }) => api.image(message, index, signal),
+    enabled: visible,
+    gcTime: 0,
+    staleTime: Infinity,
+  })
+  const preview = useCallback(
+    (node: HTMLImageElement | null) => {
+      if (!node || !data) return
+      const url = URL.createObjectURL(data)
+      node.src = url
+      return () => URL.revokeObjectURL(url)
+    },
+    [data],
+  )
+  if (!visible) return <div ref={observe}>{loadingResponse}</div>
+  if (error) return <Notice error={error} retry={refetch} />
+  if (!data) return loadingResponse
+  return <img ref={preview} className="mb-2 max-h-56 rounded-lg" alt={alt} />
+}
+
 type MessageProps = {
+  imageScope?: string
   sources?: Chat['sources']
   item: MessageItem
   name: string
@@ -106,6 +152,7 @@ type MessageProps = {
 
 export function MessageRenderer({
   item,
+  imageScope,
   name,
   brand = 'mikka',
   showIdentity = false,
@@ -124,14 +171,14 @@ export function MessageRenderer({
           <Bubble align="end" variant="muted">
             <BubbleContent>
               {!!item.images &&
-                (item.id
+                (item.id && imageScope
                   ? Array.from({ length: item.images }, (_, i) => (
-                      <img
-                        key={i}
-                        loading="lazy"
-                        className="mb-2 max-h-56 rounded-lg"
+                      <MessageImage
+                        key={item.id + ':' + i}
+                        scope={imageScope}
+                        message={item.id!}
+                        index={i}
                         alt={t('Image {{index}}', { index: i + 1 })}
-                        src={api.image(item.id!, i)}
                       />
                     ))
                   : t('Images × {{count, number}}', { count: item.images }) + '\n')}

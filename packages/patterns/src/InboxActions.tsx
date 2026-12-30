@@ -88,7 +88,7 @@ export function InboxActionBar(p: {
   item: InboxItem
   busy: boolean
   handoff: ReviewHandoff | null
-  showReplyInput: boolean
+  expectedLatestRunId?: string
   noteContainerRef: RefObject<HTMLDivElement | null>
   onAction: (item: InboxItem, action: InboxAction) => void
   onReviewed: OnReviewed
@@ -97,14 +97,15 @@ export function InboxActionBar(p: {
   const { t } = useTranslation(['factory', 'shell', 'threads'])
   const reply = useInboxThreadReply(
     p.decision,
-    p.showReplyInput ? p.item.threadId : null,
+    p.expectedLatestRunId ? p.item.threadId : null,
     p.account,
     p.busy,
     p.refreshThread,
+    p.expectedLatestRunId,
   )
   const { draft: note, disabled } = reply
   const primary = p.handoff ? undefined : (resolveInboxPrimaryAction(p.item, 'open') ?? undefined)
-  const hasNote = Boolean(p.showReplyInput && note.length)
+  const hasNote = Boolean(p.expectedLatestRunId && note.length)
   return (
     <div data-slot="inbox-actions" className="flex flex-col gap-2">
       <form
@@ -114,7 +115,7 @@ export function InboxActionBar(p: {
           reply.submit()
         }}
       >
-        {p.showReplyInput && (
+        {p.expectedLatestRunId && (
           <div ref={p.noteContainerRef} className="inbox-reply-box">
             <Input
               onKeyDown={preventRepeatedEnter}

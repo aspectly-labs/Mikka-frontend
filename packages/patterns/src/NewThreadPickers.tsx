@@ -73,11 +73,28 @@ function DeliveryPicker({ draft, change, locked, repositories }: Selection & { r
   )
 }
 
+// Menus may arrive after the first edit. Pin only the missing fields in a
+// single patch, without resetting the draft's reply target or retry identity.
+export function useDraftDefaults(
+  { draft, update }: Pick<StartProps['editor'], 'draft' | 'update'>,
+  model?: Draft['foremanModel'],
+  machineId?: string,
+) {
+  useEffect(() => {
+    if (draft.submissionId || draft.pendingStart) return
+    const patch: Partial<Draft> = {}
+    if ((draft.text || draft.image) && !draft.foremanModel && model) patch.foremanModel = model
+    const started = draft.text || draft.foremanModel || draft.repositoryKey || draft.delivery
+    if (started && machineId && !draft.machineId) patch.machineId = machineId
+    if (patch.foremanModel || patch.machineId) update(patch)
+  }, [draft, update, model, machineId])
+}
+
 export function useMachineSelection(
   scope: string,
   workspace: string,
   enabled: boolean,
-  { draft, update }: Pick<StartProps['editor'], 'draft' | 'update'>,
+  draft: Draft,
   prior?: string,
 ) {
   const { t } = useTranslation('threads')
@@ -96,16 +113,6 @@ export function useMachineSelection(
       : order.data?.cloudReady && order.data.location === 'cloud'
         ? 'cloud'
         : '')
-  // The order can arrive after the first edit. Keep the displayed ID with the draft across refreshes.
-  const pin =
-    enabled &&
-    !draft.machineId &&
-    !draft.submissionId &&
-    (draft.text || draft.foremanModel || draft.repositoryKey || draft.delivery) &&
-    machineId
-  useEffect(() => {
-    if (pin) update({ machineId: pin })
-  }, [pin, update])
   const machines: Choice[] = [
     ...devices.map((device) => ({ id: device.id, label: device.name + suffix(device) })),
     ...(order.data?.location === 'cloud' || order.data?.cloudReady || machineId === 'cloud' ? [cloud] : []),
@@ -143,6 +150,7 @@ export function useMachineSelection(
     )
   return {
     target,
+    machineId: enabled ? machineId : undefined,
     picker,
     ready: !enabled || !machineId || !!target,
     // An unchanged saved machine is inherited by the server on replies.
@@ -165,14 +173,16 @@ export function useThreadPickers(
   } = props
   const menu = useForemanMenu(props.scope, props.account.workspace.id, activeFactory?.id, {
     choice: draft.foremanModel,
+    expectedUnavailableDeviceId: draft.expectedUnavailableDeviceId,
     error,
   })
   const machine = useMachineSelection(
     props.scope,
     props.account.workspace.id,
     menu.models.isSuccess && !menu.local,
-    props.editor,
+    draft,
   )
+  useDraftDefaults(props.editor, menu.picked, machine.machineId)
   const deviceId = menu.device?.connectionId
   const env = environments.find((e) => e.id === draft.environmentId)
   const repoMissing = !!draft.repositoryKey && !env?.repositoryKeys.includes(draft.repositoryKey)
@@ -230,7 +240,12 @@ export function useThreadPickers(
         menu={menu}
         disabled={locked}
         choice={draft.foremanModel}
-        change={(foremanModel) => change({ foremanModel })}
+        change={(foremanModel, field) =>
+          change({
+            foremanModel,
+            ...(field === 'model' && { expectedUnavailableDeviceId: menu.unavailableDeviceId }),
+          })
+        }
       />
     ),
     notices: (

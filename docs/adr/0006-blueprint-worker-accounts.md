@@ -14,6 +14,8 @@ An account ID is part of the selection. Reordering the list, reconnecting a prov
 
 Use the same account identity when listing models, searching, setting a Worker default, disconnecting a source and confirming a paid continuation. Distinguish equal labels with the shortest useful suffix of the record ID. Never reveal a key or use display text to select a connection. Apply that rule to equally named devices too. A thread's model menu is scoped to its saved execution host and device. The Bot's new default cannot override it.
 
+If the last device disappears, the Bot retains its unavailable selection. In New chat, choosing a server model by hand identifies both the replacement and the unavailable device shown by the menu. Changing the reasoning effort alone never confirms a replacement. Discard the confirmation on a Factory change. A different device, a changed Bot default, or a reconnected host needs a fresh selection. This one-time choice cannot reconfigure the Bot or move an existing thread.
+
 Keep the original retry and a paid continuation separate. Require the person to choose the exact offered key and confirm the charge. Discard that choice when the paused run or available offers change. Never optimistically mark the run resumed.
 
 ## Rationale

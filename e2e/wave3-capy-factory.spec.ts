@@ -947,6 +947,70 @@ test('an unbound Thread follows its issue’s Factory changes without a second l
   expect(unexpectedLookups).toEqual([])
 })
 
+test('Running Now finds older work beyond a finished Recent page and an empty activity page', async ({
+  page,
+}) => {
+  await mockWave3Workspace(page)
+  const cursor = { at: '2026-11-01T12:00:00.000000Z', pinned: false, id: QA_RUN_ID, kind: 'run' }
+  // Wait to open the socket so its refresh cannot restart the initial pagination.
+  let openSocket!: () => void
+  const initialPage = new Promise<void>((resolve) => {
+    openSocket = resolve
+  })
+  await page.route('**/mikka/api/live/ticket**', async (route) => {
+    await initialPage
+    await route.fallback()
+  })
+  const reads: string[] = []
+  await page.route('**/mikka/api/rpc', (route) => {
+    const { action, args } = route.request().postDataJSON()
+    if (action !== 'task-runs.listConversations') return route.fallback()
+    const { activity, cursor: after } = args[0]
+    const active = activity && after?.id === cursor.id
+    reads.push(activity ? (active ? 'older' : 'activity') : 'recent')
+    const result = {
+      items: active
+        ? [
+            {
+              kind: 'run',
+              id: RUN_ID,
+              threadId: THREAD_ID,
+              botId: BOT.id,
+              title: 'Running build',
+              state: 'working',
+              workStatus: 'working',
+              unread: false,
+            },
+          ]
+        : activity
+          ? []
+          : [
+              {
+                kind: 'run',
+                id: QA_RUN_ID,
+                threadId: QA_THREAD_ID,
+                botId: BOT.id,
+                title: 'Finished check',
+                state: 'idle',
+                workStatus: 'done',
+                unread: false,
+              },
+            ],
+      cursor: after ? null : cursor,
+    }
+    return route.fulfill({ json: { version: 1, ok: true, result } })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const pill = page.locator('[data-slot="running-now-pill"]')
+  await expect(pill).toHaveAttribute('data-state', 'working')
+  await pill.getByRole('button').click()
+  await expect(page.locator('[data-slot="running-now-item"]')).toContainText('Running build')
+  expect(reads).toContain('recent')
+  openSocket()
+  expect(reads.filter((read) => read !== 'recent')).toEqual(['activity', 'older'])
+})
+
 test('Thread approval and a Factory-only event batch refresh Running Now and the sidebar without navigating', async ({
   page,
 }) => {
@@ -1098,6 +1162,136 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   await expect(page.locator('[data-slot="factory-handoff"]')).toHaveCount(0)
+})
+
+async function mockDecisionInbox(page: Page, kind: 'spec_review' | 'pr_review' | 'question') {
+  const review = kind === 'pr_review'
+  const session = await mockWave3Workspace(page, {
+    initialFlowMode: review ? 'deliverable_handoff' : kind,
+  })
+  const item = {
+    id: ISSUE_ID,
+    type: 'task',
+    source: 'agent',
+    title: '检查器',
+    threadId: THREAD_ID,
+    runId: RUN_ID,
+    botId: BOT.id,
+    factoryTaskId: FACTORY_TASK_ID,
+    factoryRevision: session.flowState.revision,
+    factoryStage: session.flowState.stage,
+    workStatus: 'needs_you',
+    attentionKind: kind,
+    needsYouKind: kind,
+    reason: kind === 'question' ? 'needsReply' : 'review',
+    actions: ['open', 'reply'],
+    snoozedUntil: null,
+  }
+  await page.route('**/mikka/api/inbox**', (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).searchParams.has('count')
+        ? { count: 1 }
+        : { items: [item], nextCursor: null },
+    }),
+  )
+  const openInbox = () =>
+    page
+      .getByRole('navigation', { name: '工作区', exact: true })
+      .getByRole('button', { name: /^收件箱/ })
+      .click()
+  return { ...session, item, openInbox, detail: page.locator('[data-slot="inbox-detail"]') }
+}
+
+async function holdFactoryWrite(page: Page) {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const posts: string[] = []
+  await page.route('**/mikka/api/factory/**', async (route) => {
+    if (route.request().method() === 'POST') {
+      posts.push(route.request().url())
+      await gate
+    }
+    return route.fallback()
+  })
+  return { release, posts }
+}
+
+for (const kind of ['spec_review', 'pr_review'] as const) {
+  test(`a pending Thread ${kind} blocks the same decision in Inbox`, async ({ page }) => {
+    const { detail, openInbox } = await mockDecisionInbox(page, kind)
+    const { posts, release } = await holdFactoryWrite(page)
+    const name = kind === 'spec_review' ? '批准方案' : '确认验收'
+    await page.goto('/?view=thread%3A' + THREAD_ID)
+    await page.locator('[data-slot="factory-handoff"]').getByRole('button', { name }).click()
+    await expect.poll(() => posts.length).toBe(1)
+    await openInbox()
+    const action = detail.getByRole('button', { name })
+    await expect(action).toBeVisible()
+    await expect(action).toBeDisabled()
+    if (kind === 'pr_review') await expect(detail.getByRole('button', { name: '要求修改' })).toBeDisabled()
+    await expect(detail.getByRole('textbox')).toBeDisabled()
+    release()
+    await expect(action).toHaveCount(0)
+    expect(posts).toHaveLength(1)
+  })
+}
+
+test('a pending Inbox answer blocks only that exact question in the Thread', async ({ page }) => {
+  const { pendingQuestion, detail, openInbox } = await mockDecisionInbox(page, 'question')
+  const other = crypto.randomUUID()
+  const second = {
+    ...pendingQuestion,
+    question: '另一个问题',
+    questionId: other,
+    reference: { ...pendingQuestion.reference, questionId: other },
+  }
+  await page.route('**/mikka/api/factory/questions?*', (route) =>
+    route.fulfill({ json: { questions: [pendingQuestion, second] } }),
+  )
+  const { posts, release } = await holdFactoryWrite(page)
+  await page.goto('/?view=thread%3A' + THREAD_ID)
+  const card = page.locator('[data-slot="decision-card"]')
+  const option = card.getByRole('button', { name: '保持统一视图' })
+  await expect(option).toBeEnabled()
+  await openInbox()
+  await detail.getByRole('button', { name: '发送', exact: true }).click()
+  await expect.poll(() => posts.length).toBe(1)
+  await page.goBack()
+  await expect(option).toBeDisabled()
+  await card.getByRole('button', { name: '下一个问题' }).click()
+  await expect(card).toContainText(second.question)
+  await expect(option).toBeEnabled()
+  await card.getByRole('button', { name: '上一个问题' }).click()
+  await expect(option).toBeDisabled()
+  release()
+  await expect(card).toHaveCount(0)
+  expect(posts).toEqual([WEB_URL + '/mikka/api/factory/questions/' + QUESTION_ID])
+})
+
+test('Inbox review notes require the current thread target and send the exact expected turn', async ({
+  page,
+}) => {
+  const { item, detail, replyMutations } = await mockDecisionInbox(page, 'spec_review')
+  item.runId = crypto.randomUUID()
+  await page.goto('/?view=inbox')
+  const note = detail.getByRole('textbox')
+  await expect(detail.getByRole('button', { name: '批准方案' })).toBeEnabled()
+  await expect(note).toHaveCount(0)
+  item.runId = RUN_ID
+  await page.reload()
+  await note.fill('请补充窄屏支持')
+  await note.press('Enter')
+  await expect.poll(() => replyMutations.length).toBe(1)
+  expect(replyMutations[0].body).toEqual({
+    threadId: THREAD_ID,
+    expectedOwnerId: USER_ID,
+    expectedWorkspaceId: WORKSPACE.id,
+    expectedLatestRunId: RUN_ID,
+    text: '请补充窄屏支持',
+    requestId: replyMutations[0].idempotencyKey,
+  })
 })
 
 test('Wave 3 Test 1: Live Warp Factory uses the thread binding and approves spec with retry-stable Idempotency-Key', async ({

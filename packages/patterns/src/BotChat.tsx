@@ -20,6 +20,7 @@ import { ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { ForemanModelPicker, useForemanMenu } from './ModelPicker'
+import { useDraftDefaults } from './NewThreadPickers'
 import { Conversation, ConversationItem, ScrollToLatest, useMessageScroller } from './ai-elements/chat'
 import { WorkerMark } from './WorkerMark'
 import { MessageRenderer } from './MessageRenderer'
@@ -144,7 +145,7 @@ function renderBotMessageLog(
   working: boolean,
   open?: OpenView,
 ) {
-  const [, , , before, older] = queries
+  const [[scope], , , before, older] = queries
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
   return (
     <Conversation label={t('Chat messages')} streaming={!!visible?.reply}>
@@ -166,6 +167,7 @@ function renderBotMessageLog(
           <ConversationItem key={id} messageId={id} scrollAnchor={item.from === 'person'}>
             <MessageRenderer
               name={botName}
+              imageScope={scope}
               sources={chat.sources}
               item={item}
               attachment={
@@ -314,6 +316,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
     error: turn.error ?? retry.error,
   })
   const { local, selected, ready } = menu
+  useDraftDefaults({ draft, update }, menu.picked)
   const header = <BotHeader name={factoryName(bot, account.workspace.name)} />
   const changingModel = useIsMutating({ mutationKey: [scope, 'modelPreference', bot.id] }) > 0
   if (!chat)

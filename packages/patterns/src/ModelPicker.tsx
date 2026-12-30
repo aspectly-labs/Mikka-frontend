@@ -6,7 +6,8 @@ import { ChevronDown, LoaderCircle } from 'lucide-react'
 import { Button, Picker, Popover } from '@mikka/ui'
 import { api, ApiError, type ThreadStart, type ModelChoice, type Detail } from '@mikka/client'
 import { Notice, useIntentKey } from './controls'
-import { blocked, foremanSelection, modelRejected } from './foremanSelection'
+import { pickerLabels, workerAccount } from './accountLabels'
+import { blocked, foremanLabels, foremanSelection, modelRejected } from './foremanSelection'
 import { AgentBrandMark, modelBrand, providerBrand, type ProviderBrand } from './ProviderMark'
 import type { Draft } from './Composer'
 
@@ -114,12 +115,14 @@ export function useForemanMenu(
     choice,
     threadId,
     pinnedDevice,
+    expectedUnavailableDeviceId,
     sharedId,
     error,
   }: {
     choice?: NonNullable<Detail['foreman']>['choice']
     threadId?: string
     pinnedDevice?: string
+    expectedUnavailableDeviceId?: string
     sharedId?: string
     error: unknown
   },
@@ -136,9 +139,15 @@ export function useForemanMenu(
     if (botId && modelRejected(error)) void refetch()
   }, [botId, error, refetch])
   const changed = sharedId && models.data?.current.id && sharedId !== models.data.current.id
-  const selection = foremanSelection(models.data, changed ? null : choice, pinnedDevice)
-  const ready = models.isSuccess && selection.available
-  const notice = models.isSuccess && !ready && (!selection.local || selection.problem) && (
+  const selection = foremanSelection(
+    models.data,
+    changed ? null : choice,
+    pinnedDevice,
+    expectedUnavailableDeviceId,
+  )
+  const loaded = models.isSuccess && models.fetchStatus === 'idle'
+  const ready = loaded && selection.available
+  const notice = loaded && !selection.available && (!selection.local || selection.problem) && (
     <p role="status" className="text-sm text-muted-foreground">
       {changed
         ? t('The chat account changed. Choose an account to send this draft.')
@@ -146,7 +155,14 @@ export function useForemanMenu(
       {!selection.local && <ModelSettingsLink />}
     </p>
   )
-  return { models, queryKey, ...selection, ready, notice }
+  return {
+    models,
+    queryKey,
+    ...selection,
+    picked: models.isSuccess ? selection.picked : undefined,
+    ready,
+    notice,
+  }
 }
 
 type Preference = { model: string; entryId?: string } | { effort: string | null }
@@ -163,7 +179,7 @@ export function ForemanModelPicker({
   saved,
 }: ModelTarget & {
   choice?: Choice | null
-  change?: (choice: Choice) => void
+  change?: (choice: Choice, field: 'model' | 'effort') => void
   saved?: (id: string) => void
 }) {
   const { t } = useTranslation('threads')
@@ -193,6 +209,7 @@ export function ForemanModelPicker({
   const data = models.data
   if (!data) return <LoaderCircle aria-label={t('Loading models…')} />
   const value = selected?.id ?? ''
+  const label = foremanLabels(options, selected)
   const locked = disabled || pick.isPending
   return (
     <>
@@ -201,22 +218,24 @@ export function ForemanModelPicker({
           selected
             ? device && blocked(selected)
               ? t('Device unavailable')
-              : [selected.name, selected.route?.label].filter(Boolean).join(' · ')
-            : menu.problem
-              ? t('Model unavailable')
-              : t('No model selected')
+              : label(selected)
+            : menu.deviceChanged
+              ? t('Choose model')
+              : menu.problem
+                ? t('Model unavailable')
+                : t('No model selected')
         }
         brand={selected && !device ? modelBrand(selected) : undefined}
         value={value}
         items={options.map((option) => ({
           id: option.id,
-          label: [option.name, option.route?.label].filter(Boolean).join(' · '),
+          label: label(option),
           brand: option.route?.source === 'device' ? undefined : modelBrand(option),
           disabled: blocked(option) || (selected?.id === option.id && blocked(selected)),
         }))}
         disabled={locked || !options.length}
         change={(id) => {
-          if (change) return change({ id })
+          if (change) return change({ id }, 'model')
           pick.mutate({ model: id, entryId: options.find((option) => option.id === id)?.entryId })
         }}
       />
@@ -226,18 +245,13 @@ export function ForemanModelPicker({
           disabled={locked}
           value={choice ? choice.effort : data.chat?.effort}
           change={(effort) =>
-            change ? change({ id: selected.id, effort }) : pick.mutate({ effort: effort ?? null })
+            change ? change({ id: selected.id, effort }, 'effort') : pick.mutate({ effort: effort ?? null })
           }
         />
       )}
       <Notice error={pick.error} />
     </>
   )
-}
-
-function workerAccount(source: ModelChoice['source'] | null) {
-  if (!source) return null
-  return source.kind + ':' + (source.kind === 'api_key' ? source.keyId : source.connectionId)
 }
 
 export function workerKey({ model, source }: Pick<ModelChoice, 'model' | 'source'>) {
@@ -249,12 +263,14 @@ type WorkerOption = WorkerMenu['options'][number]
 
 function WorkerModelFields({
   menu,
+  label,
   choice,
   selected,
   change,
   disabled,
 }: {
   menu: WorkerMenu
+  label: (option: WorkerOption) => string
   choice?: ModelChoice
   selected?: WorkerOption
   change: (value: ModelChoice) => void
@@ -264,7 +280,6 @@ function WorkerModelFields({
   const { current, options } = menu
   const target = choice ?? current
   const byKey = new Map(options.map((option) => [workerKey(option), option]))
-  const label = (option: WorkerOption) => option.model + ' · ' + option.label
   return (
     <>
       <ModelPicker
@@ -296,7 +311,7 @@ function WorkerModelFields({
 
 function workerOffer(menu: WorkerMenu, choice: ModelChoice | undefined, rejection: string | undefined) {
   const target = choice ?? menu.current
-  const account = workerAccount(target.source)
+  const account = target.source && workerAccount(target.source)
   const bound = menu.options.filter((option) => workerAccount(option.source) === account)
   if (!bound.length || rejection === 'executionAccountUnavailable')
     return { problem: 'Execution account unavailable. Reconnect or select an account.' as const }
@@ -348,6 +363,8 @@ export function useWorkerPicker(
   const change = (modelChoice?: ModelChoice) =>
     update({ modelChoice, modelChoiceScope: modelChoice ? anchor : undefined })
   const available = menu.isSuccess ? menu.data : undefined
+  // A cached null also needs confirmation before sending without a Worker.
+  const settled = menu.fetchStatus === 'idle'
   const clear = choice && (
     <Button disabled={disabled} variant="ghost" onClick={() => change()}>
       {t('Clear worker selection')}
@@ -355,12 +372,12 @@ export function useWorkerPicker(
   )
   if (!available)
     return {
-      ready: available === null && !choice,
+      ready: settled && available === null && !choice,
       choice,
       picker: (
         <>
           {menu.isError && <Notice error={menu.error} retry={menu.refetch} />}
-          {choice && !menu.isPending && (
+          {choice && settled && !menu.isPending && (
             <>
               <span role="alert" className="text-xs text-destructive">
                 {t('Execution account unavailable. Reconnect or select an account.')}
@@ -372,8 +389,13 @@ export function useWorkerPicker(
       ),
     }
   const { selected, problem } = workerOffer(available, choice, rejected)
-  const ready = !problem
-  const notice = problem && (
+  const label = pickerLabels(
+    available.options,
+    (option) => option.model + ' · ' + option.label,
+    (option) => workerAccount(option.source),
+  )
+  const ready = settled && !problem
+  const notice = settled && problem && (
     <div className="flex flex-wrap items-center gap-1 text-xs">
       <span role="alert" className="text-destructive">
         {t(problem)}
@@ -384,6 +406,7 @@ export function useWorkerPicker(
   const fields = (
     <WorkerModelFields
       menu={available}
+      label={label}
       selected={selected}
       choice={choice}
       change={change}
@@ -392,13 +415,13 @@ export function useWorkerPicker(
   )
   if (!foreman) return { ready, choice, notice, picker: fields }
   const title = t('Worker model', { ns: 'factory' })
-  const model = selected?.model ?? t('Model unavailable')
+  const model = selected ? label(selected) : t('Model unavailable')
   const value = selected && ((choice ?? available.current).effort ?? selected.defaultEffort)
   const effort = value && (efforts[value] ?? value)
   const picker = (
     <Popover
       title={title}
-      triggerLabel={[title, model, selected?.label, effort].filter(Boolean).join(' · ')}
+      triggerLabel={[title, model, effort].filter(Boolean).join(' · ')}
       triggerVariant="ghost"
       description={t('Only applies if this message starts work.')}
       closeLabel={t('Close', { ns: 'shell' })}
@@ -409,7 +432,6 @@ export function useWorkerPicker(
         <>
           <span className="truncate">
             {title} · {model}
-            {selected && ' · ' + selected.label}
           </span>
           {effort && <span className="shrink-0 text-xs">{effort}</span>}
           <ChevronDown />

@@ -45,6 +45,22 @@ it('preserves an unavailable saved choice separately from an empty account and e
   expect(modelMenu.parse({ current: subscription, groups: [] }).current).toEqual(subscription)
 })
 
+it('retains only a valid unavailable device ID on the unselected menu entry', () => {
+  const current = {
+    kind: 'none',
+    chosen: true,
+    available: false,
+    id: '',
+    modelId: '',
+    provider: '',
+    unavailableDeviceId: crypto.randomUUID(),
+  }
+  const parse = (unavailableDeviceId: string) =>
+    modelMenu.safeParse({ current: { ...current, unavailableDeviceId }, groups: [] })
+  expect(parse(current.unavailableDeviceId).data?.current).toEqual(current)
+  expect(parse('invalid-device').success).toBe(false)
+})
+
 it('keeps the exact worker source in candidates and saved settings without exposing credential metadata', () => {
   const source = { kind: 'api_key', keyId: crypto.randomUUID() }
   const route = { harness: 'codex', model: 'gpt-5', source }

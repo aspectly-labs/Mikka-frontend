@@ -2576,6 +2576,195 @@ test.describe('Eve account selection', () => {
     expect(requests[0].postDataJSON().clientContext.expectedModelId).toBe(original.id)
   })
 
+  for (const surface of ['Bot', 'New chat', 'Thread'])
+    test(
+      surface + ' binds a draft typed before the model menu arrives and waits for refresh',
+      async ({ page }) => {
+        const { sockets } = await mockWorkspace(page)
+        const first = deferred()
+        const refresh = deferred()
+        const reading = deferred()
+        const requests: Request[] = []
+        const history = eveHistory(
+          [eveTurn('Check.', 'answer', 'Done.')],
+          original,
+          { kind: 'cloud' },
+          {
+            latestRunId: crypto.randomUUID(),
+          },
+        )
+        let changed = false
+        await page.route('**/mikka/api/agents**', (route) => {
+          requests.push(route.request())
+          return route.fulfill({ status: 503 })
+        })
+        await page.route('**/mikka/api/rpc', async (route) => {
+          const request = route.request()
+          const { action } = request.postDataJSON()
+          if (action === 'agents.getIssueThread')
+            return route.fulfill(
+              ok({ ...history, foreman: { ...history.foreman, turnId: null, turns: [], choice: null } }),
+            )
+          if (action === 'execution-settings.getBotModelMenu') {
+            if (changed) reading.resolve()
+            await (changed ? refresh : first).promise
+            return route.fulfill(
+              ok({
+                current: changed ? replacement : { ...original, available: true },
+                groups: [{ options: changed ? [replacement, original] : [replacement] }],
+              }),
+            )
+          }
+          if (action !== 'agents.startThread' && action !== 'agents.replyToThread') return route.fallback()
+          requests.push(request)
+          return route.fulfill(ok({ threadId: id, sent: true, duplicate: false }))
+        })
+        const target = surface === 'Bot' ? 'bot%3A' + bot.id : surface === 'Thread' ? 'thread%3A' + id : 'new'
+        await page.goto('/?view=' + target)
+        const composer = page.locator('[data-slot="composer"]')
+        const input = composer.getByRole('textbox', { name: 'Message', exact: true })
+        const picker = composer.getByRole('combobox', { name: 'Choose model' })
+        const send = button(page, 'Send')
+        const text = 'Start while the account list is loading.'
+        await input.fill(text)
+        await expect(send).toBeDisabled()
+        await input.press('Enter')
+        await expect.poll(() => sockets.size).toBe(1)
+        first.resolve()
+        await expect(picker).toHaveText('GPT-5 · ' + original.route.label)
+        await expect(send).toBeEnabled()
+        changed = true
+        for (const socket of sockets)
+          socket.send(JSON.stringify({ kind: 'model_settings', id: workspace.id, rev: 1 }))
+        await reading.promise
+        await expect(picker).toHaveText('GPT-5 · ' + original.route.label)
+        await expect(send).toBeDisabled()
+        await input.press('Enter')
+        await expect(input).toHaveValue(text)
+        await expect(
+          page.getByText(/account changed|account is unavailable|Open model settings/),
+        ).toHaveCount(0)
+        refresh.resolve()
+        expect(requests).toHaveLength(0)
+        if (surface === 'Bot') {
+          await expect(
+            page.getByText('The chat account changed. Choose an account to send this draft.'),
+          ).toBeVisible()
+          await expect(send).toBeDisabled()
+          await input.press('Enter')
+          await expect(input).toHaveValue(text)
+          expect(requests).toHaveLength(0)
+        } else {
+          await expect(send).toBeEnabled()
+          await expect(picker).toHaveText('GPT-5 · ' + original.route.label)
+          await input.press('Enter')
+          await expect.poll(() => requests.length).toBe(1)
+          expect(requests[0].postDataJSON().args[0].foremanModel).toEqual({ id: original.id })
+        }
+      },
+    )
+
+  test('New chat replaces only the device shown at model selection and retries the exact request', async ({
+    page,
+  }) => {
+    const { sockets, actions } = await mockWorkspace(page)
+    const launches: Request[] = []
+    let device: string | undefined
+    let rev = 0
+    await page.route('**/mikka/api/rpc', (route) => {
+      const request = route.request()
+      const { action } = request.postDataJSON()
+      if (action === 'execution-settings.getBotModelMenu') {
+        const current = device ? { ...missing, unavailableDeviceId: device } : original
+        return route.fulfill(ok({ current, groups: [{ options: [original] }] }))
+      }
+      if (action !== 'agents.startThread') return route.fallback()
+      launches.push(request)
+      if (launches.length === 1) return route.fulfill({ status: 429 })
+      return route.fulfill(ok({ threadId: id, duplicate: true }))
+    })
+    const text = 'Keep this draft when my device changes.'
+    const ui = await open(page, 'new', 'GPT-5 · ' + original.route.label, text)
+    const effort = page.getByRole('combobox', { name: 'Reasoning effort' })
+    async function high() {
+      await effort.click()
+      await page.getByRole('option', { name: 'High', exact: true }).click()
+      await expect(effort).toHaveText('High')
+    }
+    async function changeDevice(next?: string) {
+      device = next
+      for (const socket of sockets)
+        socket.send(JSON.stringify({ kind: 'model_settings', id: workspace.id, rev: ++rev }))
+      await expect(ui.picker).toHaveText('Choose model')
+      await expect(effort).toHaveCount(0)
+      await expect(ui.send).toBeDisabled()
+      await ui.input.press('Enter')
+      await expect(ui.input).toHaveValue(text)
+      expect(launches).toHaveLength(0)
+    }
+    await expect.poll(() => sockets.size).toBe(1)
+    await high()
+    await changeDevice(crypto.randomUUID())
+    await expect(
+      page.getByText('The default device is unavailable. Choose a model to continue.'),
+    ).toBeVisible()
+    await ui.select(original.route.label)
+    await changeDevice()
+    await expect(page.getByText('The default device changed. Choose a model again.')).toBeVisible()
+    await ui.select(original.route.label)
+    await changeDevice(crypto.randomUUID())
+    await ui.select(original.route.label)
+    const unavailableDeviceId = crypto.randomUUID()
+    await changeDevice(unavailableDeviceId)
+    await ui.select(original.route.label)
+    await high()
+    await ui.input.press('Enter')
+    const retry = button(page, 'Retry creation')
+    await expect(retry).toBeVisible()
+    expect(launches[0].postDataJSON().args[0]).toMatchObject({
+      expectedUnavailableDeviceId: unavailableDeviceId,
+      foremanModel: { id: original.id, effort: 'high' },
+    })
+    device = crypto.randomUUID()
+    for (const socket of sockets)
+      socket.send(JSON.stringify({ kind: 'model_settings', id: workspace.id, rev: ++rev }))
+    await expect(ui.picker).toHaveText('Choose model')
+    await retry.click()
+    await expect.poll(() => launches.length).toBe(2)
+    expect(launches[1].postDataJSON()).toEqual(launches[0].postDataJSON())
+    expect(launches[1].headers()['idempotency-key']).toBe(launches[0].headers()['idempotency-key'])
+    expect(actions).not.toContain('execution-settings.chooseBotModel')
+  })
+
+  test('switching factories clears device replacement consent from New chat', async ({ page }) => {
+    await mockWorkspace(page)
+    const other = { ...bot, id: crypto.randomUUID(), coordinator: false, name: 'Other', factoryName: 'Other' }
+    const unavailableDeviceId = crypto.randomUUID()
+    const launches: Request[] = []
+    await page.route('**/mikka/api/rpc', (route) => {
+      const request = route.request()
+      const { action, args } = request.postDataJSON()
+      if (action === 'bots.listBotsForWorkspace') return route.fulfill(ok([bot, other]))
+      if (action === 'execution-settings.getBotModelMenu') {
+        const current = args[0] === bot.id ? { ...missing, unavailableDeviceId } : original
+        return route.fulfill(ok({ current, groups: [{ options: [original] }] }))
+      }
+      if (action !== 'agents.startThread') return route.fallback()
+      launches.push(request)
+      return route.fulfill(ok({ threadId: id, duplicate: false }))
+    })
+    const ui = await open(page, 'new', 'Choose model', 'Keep the draft in the new factory.')
+    await ui.select(original.route.label)
+    await page.getByRole('combobox', { name: 'Choose factory' }).click()
+    await page.getByRole('option', { name: 'Other', exact: true }).click()
+    await expect(ui.picker).toHaveText('GPT-5 · ' + original.route.label)
+    await ui.send.click()
+    await expect.poll(() => launches.length).toBe(1)
+    const payload = launches[0].postDataJSON().args[0]
+    expect(payload.botId).toBe(other.id)
+    expect(payload).not.toHaveProperty('expectedUnavailableDeviceId')
+  })
+
   test('New chat keeps the exact default account through a live model refresh', async ({ page }) => {
     const { sockets, actions } = await mockWorkspace(page)
     const launches: Request[] = []
@@ -9197,6 +9386,70 @@ test.describe('Paired device Eve', () => {
     return { current, options }
   }
 
+  test('New chat distinguishes two devices offering the same model under the same name', async ({ page }) => {
+    const ui = await pairedComposer(page)
+    const options = ['1abcdef', '2abcdef'].map((suffix) =>
+      option({ ...studio, connectionId: `00000000-0000-4000-8000-00000${suffix}` }, small.modelId),
+    )
+    await page.route('**/mikka/api/rpc', (route) => {
+      if (route.request().postDataJSON().action !== 'execution-settings.getBotModelMenu')
+        return route.fallback()
+      return route.fulfill(ok({ current: options[0], groups: [{ options }] }))
+    })
+    await page.goto('/?view=new')
+    await ui.visible('Qwen-8B · Studio …1abcdef')
+    await ui.model.click()
+    await page.getByRole('option', { name: 'Qwen-8B · Studio …2abcdef', exact: true }).click()
+    await ui.visible('Qwen-8B · Studio …2abcdef')
+    expect(ui.preferences).toHaveLength(0)
+  })
+
+  test('Worker model identifies matching accounts in the list, selection and popover trigger', async ({
+    page,
+  }) => {
+    await pairedComposer(page)
+    const view = dispatchHistory(crypto.randomUUID())
+    const { current, options } = workerMenu()
+    current.source.connectionId = '00000000-0000-4000-8000-000001abcdef'
+    const key = { kind: 'api_key', keyId: '00000000-0000-4000-8000-000002abcdef' }
+    const offers = options.map((item, index) => ({
+      ...item,
+      source: index === 0 ? current.source : key,
+      label: 'Work',
+    }))
+    await page.route('**/mikka/api/rpc', (route) => {
+      const { action } = route.request().postDataJSON()
+      if (action === 'agents.getIssueThread')
+        return route.fulfill(
+          ok({
+            ...view,
+            thread: { ...view.thread, status: 'succeeded' },
+            foreman: { ...view.foreman, target: 'foreman' },
+          }),
+        )
+      if (action === 'agents.getThreadModelMenu') return route.fulfill(ok({ current, options: offers }))
+      return route.fallback()
+    })
+    await page.goto('/?view=thread%3A' + id)
+    const trigger = page.getByRole('button', { name: /^Worker model/ })
+    await expect(trigger).toHaveAccessibleName('Worker model · gpt-5.4 · Work …1abcdef · Medium')
+    await trigger.click()
+    const panel = page.getByRole('dialog', { name: 'Worker model' })
+    const picker = panel.getByRole('combobox', { name: 'Choose model' })
+    await expect(picker).toHaveText('gpt-5.4 · Work …1abcdef')
+    await picker.click()
+    await expect(page.getByRole('option')).toHaveText([
+      'gpt-5.4 · Work …1abcdef',
+      'gpt-5.4 · Work …2abcdef',
+      'compact · Work',
+    ])
+    await page.getByRole('option', { name: 'gpt-5.4 · Work …2abcdef' }).click()
+    await expect(picker).toHaveText('gpt-5.4 · Work …2abcdef')
+    await page.keyboard.press('Escape')
+    await expect(trigger).toHaveAccessibleName('Worker model · gpt-5.4 · Work …2abcdef · Medium')
+    await expect(trigger).toContainText('gpt-5.4 · Work …2abcdef')
+  })
+
   test('Worker model and effort apply to one follow-up independently of Eve, including retries', async ({
     page,
   }) => {
@@ -9496,6 +9749,56 @@ test.describe('Paired device Eve', () => {
     expect(new Set(replies.map((r) => r.headers()['idempotency-key'])).size).toBe(3)
     ui.assertDeviceOnly()
   })
+
+  for (const cached of ['null', 'bound'])
+    test('a cached ' + cached + ' Worker menu cannot authorize Enter while refreshing', async ({ page }) => {
+      const ui = await pairedComposer(page)
+      const view = dispatchHistory(crypto.randomUUID())
+      const menu = workerMenu()
+      const replies: Request[] = []
+      const pending = deferred()
+      const reading = deferred()
+      let refreshing = false
+      await page.route('**/mikka/api/rpc', async (route) => {
+        const request = route.request()
+        const { action } = request.postDataJSON()
+        if (action === 'agents.getIssueThread')
+          return route.fulfill(
+            ok({ ...view, thread: { ...view.thread, status: 'succeeded' }, foreman: undefined }),
+          )
+        if (action === 'agents.getThreadModelMenu') {
+          if (!refreshing) return route.fulfill(ok(cached === 'bound' ? menu : null))
+          reading.resolve()
+          await pending.promise
+          return route.fulfill(ok({ current: menu.current, options: [menu.options[1]] }))
+        }
+        if (action !== 'agents.replyToThread') return route.fallback()
+        replies.push(request)
+        return route.fulfill(ok({ sent: true, threadId: id, duplicate: false }))
+      })
+      await page.goto('/?view=thread%3A' + id)
+      const text = 'Wait for the account check.'
+      await ui.input.fill(text)
+      const send = button(page, 'Send')
+      await expect.poll(() => ui.sockets.size).toBe(1)
+      await expect(send).toBeEnabled()
+      refreshing = true
+      for (const socket of ui.sockets)
+        socket.send(JSON.stringify({ kind: 'model_settings', id: workspace.id, rev: 1 }))
+      await reading.promise
+      await expect(send).toBeDisabled()
+      await ui.input.press('Enter')
+      await expect(ui.input).toHaveValue(text)
+      const notice = page.getByText('Execution account unavailable. Reconnect or select an account.')
+      await expect(notice).toHaveCount(0)
+      if (cached === 'bound') await expect(ui.model).toHaveText('gpt-5.4 · ' + menu.options[0].label)
+      pending.resolve()
+      await expect(notice).toBeVisible()
+      await expect(send).toBeDisabled()
+      await ui.input.press('Enter')
+      await expect(ui.input).toHaveValue(text)
+      expect(replies).toHaveLength(0)
+    })
 
   test('a native task without a bound account requires an explicit source and keeps its native reply contract', async ({
     page,

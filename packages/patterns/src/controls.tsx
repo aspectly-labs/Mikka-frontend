@@ -193,7 +193,10 @@ export function useDirectory(scope: string, filters?: Parameters<typeof api.dire
     select: directoryRows,
     initialPageParam: null as Cursor,
     queryFn: ({ signal, pageParam }) => api.directory(pageParam, signal, filters),
-    getNextPageParam: (page) => page.cursor ?? undefined,
+    getNextPageParam: ({ cursor }, _pages, _last, seen) =>
+      cursor && !seen.some((prior) => prior?.id === cursor.id && prior.kind === cursor.kind)
+        ? cursor
+        : undefined,
   })
   return { query, rows: query.isSuccess ? query.data : noThreads }
 }
