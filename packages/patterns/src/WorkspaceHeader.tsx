@@ -60,6 +60,7 @@ export function WorkspaceConversation({
             owner={owner}
             active={owner === active}
             workAreas={ctrl.workAreas}
+            account={account}
             scope={scope}
             workspaceId={account.workspace.id}
             bot={bot}

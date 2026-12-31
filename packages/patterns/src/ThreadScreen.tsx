@@ -2,23 +2,17 @@ import { lazy, Suspense, useEffect } from 'react'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@mikka/ui'
-import { Clock } from 'lucide-react'
-import { billingRefusalKey, type Account, type Bot, type Detail } from '@mikka/client'
+import type { Account, Bot, Detail } from '@mikka/client'
 import { lostConnection } from './SendFailure'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { AgentSteeringBar } from './AgentSteeringBar'
-import { workerSetupFailure } from './WorkerSetup'
-import { WorkerMark } from './WorkerMark'
-import { ModelSettingsLink, ForemanModelPicker, useWorkerPicker, useForemanMenu } from './ModelPicker'
+import { ForemanModelPicker, useWorkerPicker, useForemanMenu } from './ModelPicker'
 import { Conversation, ConversationItem, ConversationProvider, ScrollToLatest } from './ai-elements/chat'
-import { MessageRenderer } from './MessageRenderer'
-import { TurnChanges } from './TurnChanges'
-import { WorkerArtifactChips } from './WorkerArtifactChips'
-import { agentLabel, harnessBrand } from './ProviderMark'
+import { harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
 import { replyDraft, threadReplyTarget } from './replyDraft'
 import { useDraftDefaults } from './NewThreadPickers'
-import { useDiffView } from './InspectorDiffTab'
+import { useDiffView } from './diffViewPreference'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { threadContextName } from './factoryIdentity'
 import { MergeIssueNotice, ThreadHeader } from './FactoryFlow'
@@ -26,12 +20,16 @@ import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from 
 import { ThreadPlanChecklist } from './ThreadPlanChecklist'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { Notice, type DiffView } from './controls'
-import { threadFailure, useWorkThread, type WorkThreadState } from './useWorkThread'
+import { ThreadMessage, ThreadStreamStatus } from './ThreadMessageRow'
+import { resolveTurnCheckpointTarget, resolveTurnForkTarget, useThreadTurnActions } from './threadTurnTargets'
+import { useWorkThread, type WorkThreadState } from './useWorkThread'
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
+type TurnActions = ReturnType<typeof useThreadTurnActions>
 const FactoryHandoff = lazy(() => import('./FactoryHandoffCards'))
 const NativeQuestions = lazy(() => import('./NativeQuestions'))
 const QuotaRecovery = lazy(() => import('./QuotaRecovery'))
+const ThreadTurnOverlays = lazy(() => import('./ThreadTurnModals'))
 
 type Props = {
   account: Account
@@ -59,107 +57,11 @@ export function ThreadScreen(p: Props & { bot?: Bot; threadId?: string }) {
   return <p className="m-auto text-muted-foreground">{t('Select a bot or work thread')}</p>
 }
 
-function ThreadStreamStatus({
-  t,
-  thread,
-  isEmpty,
-  working,
-  error,
-}: {
-  t: Translate
-  thread: Detail['thread']
-  isEmpty: boolean
-  working: boolean
-  error: unknown
-}) {
-  const blocked = thread.issueId === null && thread.factoryFlow?.workStatus === 'blocked'
-  const interrupted = thread.status === 'stopped' || thread.status === 'cancelled'
-  const billing = billingRefusalKey(thread.error)
-  const setup = workerSetupFailure(thread.error, thread.ownedByCurrentUser ? thread.detail.botId : null)
-  const failureSummary = setup ?? (billing ? t(billing) : threadFailure(t, thread))
-  return (
-    <>
-      {isEmpty && !blocked && !working && !interrupted && thread.status !== 'failed' && (
-        <p className="text-muted-foreground">{t('No messages yet')}</p>
-      )}
-      {working && (
-        <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-          {thread.stopping || thread.status === 'queued' ? (
-            <Clock aria-hidden="true" />
-          ) : (
-            <WorkerMark working />
-          )}
-          {thread.stopping ? t('Stopping…') : thread.status === 'queued' ? t('Queued') : t('Working…')}
-        </div>
-      )}
-      {interrupted && (
-        <p role="status" data-slot="thread-interrupted" className="text-xs text-muted-foreground">
-          {billing
-            ? failureSummary
-            : thread.stopRequestedAt || thread.status === 'stopped'
-              ? t('Stopped')
-              : t('Interrupted')}
-        </p>
-      )}
-      {blocked && !interrupted && thread.status !== 'failed' && (
-        <p role="status" data-slot="thread-blocked" className="text-xs text-status-attention wrap-anywhere">
-          {failureSummary ||
-            (thread.status === 'queued'
-              ? t('This task is blocked in the queue.')
-              : t('This turn is blocked. No completed result was recorded.'))}
-        </p>
-      )}
-      {thread.status === 'failed' && (
-        <div role="alert" data-slot="thread-failed" className="flex flex-col gap-1 text-xs">
-          <p className="text-destructive">{t('Execution failed', { ns: 'factory' })}</p>
-          {failureSummary && <p className="text-muted-foreground wrap-anywhere">{failureSummary}</p>}
-          {thread.ownedByCurrentUser && thread.error === 'modelRouteDenied' && <ModelSettingsLink />}
-        </div>
-      )}
-      <Notice error={error} />
-    </>
-  )
-}
-
-function ThreadMessage({
-  item,
-  scope,
-  thread,
-  diffView,
-}: {
-  item: WorkThreadState['rows'][number]
-  scope: string
-  thread: Detail['thread']
-  diffView: DiffView
-}) {
-  const brand = harnessBrand(thread.detail.harness)
-  const name = thread.detail.profile?.name ?? thread.detail.agentName
-  return (
-    <MessageRenderer
-      name={item.foreman ? 'Mikka' : (name ?? (brand === 'neutral' ? 'Mikka' : agentLabel(brand)))}
-      item={item}
-      attachment={
-        <>
-          {item.delivery && (
-            <TurnChanges
-              scope={scope}
-              threadId={thread.threadId}
-              owned={thread.ownedByCurrentUser}
-              delivery={item.delivery}
-              layout={diffView}
-            />
-          )}
-          {item.documents?.length && thread.ownedByCurrentUser && (
-            <WorkerArtifactChips
-              scope={scope}
-              slot="turn-documents"
-              items={item.documents.map((doc) => ({ ...doc, kind: 'document', artifactId: doc.id }))}
-            />
-          )}
-        </>
-      }
-    />
-  )
+function findLatestAssistantIndex(rows: WorkThreadState['rows']) {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].from === 'coordinator' && !rows[i].childThreadId) return i
+  }
+  return -1
 }
 
 function renderThreadMessageList(
@@ -171,6 +73,7 @@ function renderThreadMessageList(
   resolvedDiffView: DiffView,
   working: boolean,
   showComposer: boolean,
+  turnActions: TurnActions,
 ) {
   const [older, , reply, stop] = state.mutations
   const { rows, projection, handoff, workerRuns, activityError, refetchActivity, invalidateFactory } = state
@@ -179,6 +82,8 @@ function renderThreadMessageList(
   const before = view.foreman?.before ?? view.historyPage.before
   const hasActivity = workerRuns.length || activityError || projection.flowError || handoff || state.native
   const isEmpty = !rows.length && !hasActivity && projection.flow.outcome !== 'delivery'
+  const latestAssistantIdx = findLatestAssistantIndex(rows)
+  const runMessageIds = new Set(view.messages.map((message) => message.id))
   return (
     <Conversation label={t('Thread messages')} viewport={state.log} streaming={working}>
       {before && (
@@ -203,9 +108,25 @@ function renderThreadMessageList(
               </Link>
             </ConversationItem>
           )
+        const forkTarget = resolveTurnForkTarget(item, thread, runMessageIds)
+        const checkpointTarget = resolveTurnCheckpointTarget(
+          item,
+          thread,
+          turnActions.liveRepo,
+          i === latestAssistantIdx,
+        )
         return (
           <ConversationItem key={id} messageId={id} scrollAnchor={item.from === 'person'}>
-            <ThreadMessage item={item} scope={scope} thread={thread} diffView={resolvedDiffView} />
+            <ThreadMessage
+              item={item}
+              scope={scope}
+              thread={thread}
+              diffView={resolvedDiffView}
+              onFork={forkTarget ? () => turnActions.setForkTarget(forkTarget) : undefined}
+              onRestoreCheckpoint={
+                checkpointTarget ? () => turnActions.setRestoreTarget(checkpointTarget) : undefined
+              }
+            />
           </ConversationItem>
         )
       })}
@@ -242,7 +163,6 @@ function renderThreadMessageList(
             </Suspense>
           ) : (
             <ThreadStreamStatus
-              t={t}
               thread={thread}
               isEmpty={isEmpty}
               working={working && !showComposer}
@@ -366,6 +286,7 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
   const pane = useConversationPane()
   const state = useWorkThread(threadId, scope, account, update)
   const { history, view, projection, stopTarget: activeStopTarget } = state
+  const turnActions = useThreadTurnActions(scope, account.workspace.id, view)
   const [, , , stop] = state.mutations
   const registerStop = pane.registerStop
   useEffect(() => {
@@ -406,7 +327,27 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
           </>
         }
       />
-      {renderThreadMessageList(t, scope, state, view, pane, resolvedDiffView, working, showComposer)}
+      {(turnActions.forkTarget || turnActions.restoreTarget || turnActions.restored) && (
+        <Suspense fallback={null}>
+          <ThreadTurnOverlays
+            scope={scope}
+            actions={turnActions}
+            invalidateFactory={state.invalidateFactory}
+            onForked={(target) => void pane.open?.(target)}
+          />
+        </Suspense>
+      )}
+      {renderThreadMessageList(
+        t,
+        scope,
+        state,
+        view,
+        pane,
+        resolvedDiffView,
+        working,
+        showComposer,
+        turnActions,
+      )}
       {showComposer ? (
         <WorkComposer
           scope={scope}

@@ -2,10 +2,10 @@ import { useTranslation } from 'react-i18next'
 import type { ThreadPlanItem } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { Check, Copy } from 'lucide-react'
-import { DiffFileContent } from './DiffViewer'
 import { parseUnifiedDiff, type DiffLine, type ParsedDiffFile } from './diffParsing'
 import { PlanItemsList } from './ThreadPlanChecklist'
 import { formatToolPayload, type ToolCallItem } from './toolCallHelpers'
+import { UnifiedDiffLine } from './UnifiedDiffLine'
 import { useCopyFeedback } from './useCopyFeedback'
 
 const SHELL_TOOLS = new Set(['bash', 'shell', 'exec_command', 'run_tests'])
@@ -241,7 +241,30 @@ export function renderRichToolPayload(item: ToolCallItem) {
                 </span>
               </div>
             )}
-            <DiffFileContent file={patch} layout="unified" />
+            {patch.hunks.map((hunk, hunkIdx) => (
+              <div
+                key={hunk.header + ':' + hunkIdx}
+                data-slot="diff-hunk"
+                data-diff-hunk="unified"
+                className="flex flex-col border-t"
+              >
+                {hunk.header && (
+                  <div className="border-b bg-sidebar px-3 py-1 text-xs text-muted-foreground">
+                    <code className="block truncate">{hunk.header}</code>
+                  </div>
+                )}
+                {hunk.lines.length > 0 && (
+                  <div
+                    tabIndex={0}
+                    className="capy-scroll-x font-mono text-xs leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    {hunk.lines.map((line, lineIdx) => (
+                      <UnifiedDiffLine key={lineIdx} line={line} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         ))}
       </div>

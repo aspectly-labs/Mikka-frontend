@@ -170,8 +170,15 @@ const threadGitBranchState = o({
   upstream: nul(threadGitUpstream),
 })
 
+const threadGitIdentity = o({
+  runId: uuid,
+  repoId: uuid,
+  workspaceId: uuid,
+})
+
 const threadGitStatusOnline = o({
   ok: lit(true),
+  identity: opt(threadGitIdentity),
   kind: lit('git_status'),
   observedAt: str,
   availability: lit('online'),
@@ -183,6 +190,7 @@ const threadGitStatusOnline = o({
 
 const threadGitStatusOffline = o({
   ok: lit(true),
+  identity: opt(threadGitIdentity),
   kind: lit('git_status'),
   observedAt: str,
   availability: lit('offline'),

@@ -9,7 +9,7 @@ function sharedModule(id: string) {
   return (
     /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
     /packages\/ui\/src\//.test(id) ||
-    /packages\/client\/src\/(?!(?:settings|task-review|thread-telemetry|desktop-shell|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
+    /packages\/client\/src\/(?!(?:settings|task-review|thread-telemetry|desktop-shell|workspace-git|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
       id,
     ) ||
     /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
@@ -60,12 +60,12 @@ const CODE_SPLITTING_GROUPS = [
   // Group small lazy entries by feature without pulling their shared imports into the feature.
   {
     name: 'thread-inspector',
-    test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|ThreadTelemetryBadge|threadTelemetryModel|WorkerStepPane|Inspector(?:Files|Overview|Pulls)Tab|Sandbox(?:Inspector|MachineCard|TerminalStream)|sandboxTerminalModel|OpenInIdeMenu|openInIdeModel|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx?|client\/src\/(?:task-review|thread-telemetry|desktop-shell)\.ts)$/,
+    test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|ThreadTelemetryBadge|threadTelemetryModel|WorkerStepPane|Inspector(?:Diff|Files|Overview|Pulls)Tab|InteractiveDiffHelpers|DiffViewer|DiffFileContent|DiffHunkView|DiffReviewBatch|DiffFileRevertModal|WorkspaceGitUndoBanner|diffReviewHelpers|Sandbox(?:Inspector|MachineCard|TerminalStream)|sandboxTerminalModel|OpenInIdeMenu|openInIdeModel|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx?|client\/src\/(?:task-review|thread-telemetry|desktop-shell|workspace-git)\.ts)$/,
     includeDependenciesRecursively: false,
   },
   {
     name: 'thread-actions',
-    test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|NativeQuestions|QuotaRecovery|Inbox\w*|useInbox\w+)\.tsx?$/,
+    test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|NativeQuestions|QuotaRecovery|TurnChanges|ThreadForkModal|ThreadTurnModals|Inbox\w*|useInbox\w+)\.tsx?$/,
     includeDependenciesRecursively: false,
   },
   {

@@ -186,6 +186,10 @@ type MessageProps = {
   attachment?: ReactNode
   onRetry?: () => void
   retryDisabled?: boolean
+  onFork?: () => void
+  forkDisabled?: boolean
+  onRestoreCheckpoint?: () => void
+  restoreDisabled?: boolean
   linkUrl?: string
 }
 
@@ -201,6 +205,10 @@ export function MessageRenderer({
   sources,
   onRetry,
   retryDisabled,
+  onFork,
+  forkDisabled,
+  onRestoreCheckpoint,
+  restoreDisabled,
   linkUrl,
 }: MessageProps) {
   const { t } = useTranslation('threads')
@@ -226,6 +234,14 @@ export function MessageRenderer({
               {item.pending && <small> · {t('Queued')}</small>}
             </BubbleContent>
           </Bubble>
+          {onFork && (
+            <div
+              data-slot="person-message-actions"
+              className="flex justify-end opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 pointer-coarse:opacity-100"
+            >
+              <MessageActions text="" onFork={onFork} forkDisabled={forkDisabled} />
+            </div>
+          )}
         </MessageContent>
       </ChatMessage>
     )
@@ -251,6 +267,9 @@ export function MessageRenderer({
   const toolItems = item.parts ? [] : normalizeToolCalls(item.tools)
   const parts: readonly MessagePart[] = item.parts ?? (item.text ? [{ type: 'text', text: item.text }] : [])
   const keyPrefix = item.id ?? item.delivery?.turnRunId ?? 'msg'
+  const showFooter = Boolean(
+    item.text || onRetry || linkUrl || onFork || onRestoreCheckpoint || item.modelLabel,
+  )
   return (
     <article data-slot="message-turn" aria-label={name} className="message-turn min-w-0">
       <ChatMessage>
@@ -273,12 +292,16 @@ export function MessageRenderer({
               {t('Stopped')}
             </p>
           )}
-          {(item.text || onRetry || linkUrl || item.modelLabel) && (
+          {showFooter && (
             <MessageFooter modelLabel={item.modelLabel}>
               <MessageActions
                 text={item.text}
                 onRetry={onRetry}
                 retryDisabled={retryDisabled}
+                onFork={onFork}
+                forkDisabled={forkDisabled}
+                onRestoreCheckpoint={onRestoreCheckpoint}
+                restoreDisabled={restoreDisabled}
                 linkUrl={linkUrl}
               />
             </MessageFooter>

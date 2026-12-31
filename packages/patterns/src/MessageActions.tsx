@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Copy, Link2, RotateCcw } from 'lucide-react'
+import { Check, Copy, GitBranch, History, Link2, RotateCcw } from 'lucide-react'
 import { Button } from '@mikka/ui'
 import { useCopyFeedback } from './useCopyFeedback'
 
@@ -9,15 +9,28 @@ export type MessageActionsProps = {
   onRetry?: () => void
   retryDisabled?: boolean
   linkUrl?: string
+  onFork?: () => void
+  forkDisabled?: boolean
+  onRestoreCheckpoint?: () => void
+  restoreDisabled?: boolean
 }
 
-export function MessageActions({ text, onRetry, retryDisabled, linkUrl }: MessageActionsProps) {
+export function MessageActions({
+  text,
+  onRetry,
+  retryDisabled,
+  linkUrl,
+  onFork,
+  forkDisabled,
+  onRestoreCheckpoint,
+  restoreDisabled,
+}: MessageActionsProps) {
   const { t } = useTranslation('threads')
   const textCopy = useCopyFeedback('text')
   const linkCopy = useCopyFeedback('link')
   const [lastKind, setLastKind] = useState<'text' | 'link'>('text')
 
-  if (!text && !onRetry && !linkUrl) return null
+  if (!text && !onRetry && !linkUrl && !onFork && !onRestoreCheckpoint) return null
 
   const active = lastKind === 'link' && linkCopy.state ? linkCopy : textCopy
   const copied = active.state === 'copied'
@@ -28,6 +41,8 @@ export function MessageActions({ text, onRetry, retryDisabled, linkUrl }: Messag
   const copyLabel = t('Copy reply')
   const retryLabel = t('Retry', { ns: 'common' })
   const copyLinkLabel = t('Copy link', { ns: 'shell' })
+  const forkLabel = t('Fork thread')
+  const restoreLabel = t('Restore checkpoint')
 
   return (
     <div
@@ -64,6 +79,28 @@ export function MessageActions({ text, onRetry, retryDisabled, linkUrl }: Messag
           onClick={onRetry}
         >
           <RotateCcw aria-hidden="true" />
+        </Button>
+      )}
+      {onFork && (
+        <Button
+          variant="icon"
+          aria-label={forkLabel}
+          title={forkLabel}
+          disabled={forkDisabled}
+          onClick={onFork}
+        >
+          <GitBranch aria-hidden="true" />
+        </Button>
+      )}
+      {onRestoreCheckpoint && (
+        <Button
+          variant="icon"
+          aria-label={restoreLabel}
+          title={restoreLabel}
+          disabled={restoreDisabled}
+          onClick={onRestoreCheckpoint}
+        >
+          <History aria-hidden="true" />
         </Button>
       )}
       {linkUrl && (
