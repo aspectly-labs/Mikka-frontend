@@ -129,6 +129,17 @@ function attachErrorTracking(page: Page, opts?: { allowHttpStatuses?: number[] }
 }
 
 async function assertAccessibleAndNoOverflow(page: Page) {
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const finite = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming()
+      return Boolean(
+        timing && Number.isFinite(Number(timing.endTime)) && Number.isFinite(Number(timing.iterations)),
+      )
+    })
+    if (finite.length) await Promise.allSettled(finite.map((animation) => animation.finished))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  })
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze()
@@ -868,6 +879,7 @@ async function mockWave3Workspace(
       'preferences.reportTimeZone': ZONE,
       'preferences.getTimeZoneSetting': ZONE,
       'preferences.setTimeZone': { ...ZONE, source: 'manual', timeZone: args[0] },
+      'artifacts.listRunArtifacts': [],
       'bots.listBotsForWorkspace': [BOT],
       'bots.listBotEnvironments': { environments: [] },
       'coordinator.syncCoordinatorChat': {

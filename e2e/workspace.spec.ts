@@ -36,6 +36,17 @@ async function expectBrand(scope: Locator, brand: string) {
   expect(attributes).toEqual({ alt: '', hidden: 'true', origin: new URL(WEB_URL).origin })
 }
 async function accessible(page: Page) {
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const finite = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming()
+      return Boolean(
+        timing && Number.isFinite(Number(timing.endTime)) && Number.isFinite(Number(timing.iterations)),
+      )
+    })
+    if (finite.length) await Promise.allSettled(finite.map((animation) => animation.finished))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  })
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
   expect(violations.map((v) => [v.id, v.nodes.map((n) => [n.html, n.failureSummary])])).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(

@@ -223,6 +223,19 @@ test('row disclosures stay transparent when expanded and status-attention tinted
 
   const toggle = page.getByRole('button', { name: 'Dark mode' })
   for (const dark of [false, true]) {
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      )
+      const finite = document.getAnimations().filter((animation) => {
+        const timing = animation.effect?.getComputedTiming()
+        return Boolean(
+          timing && Number.isFinite(Number(timing.endTime)) && Number.isFinite(Number(timing.iterations)),
+        )
+      })
+      if (finite.length) await Promise.allSettled(finite.map((animation) => animation.finished))
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    })
     const results = await new AxeBuilder({ page })
       .include('#theme-regression-probe')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
