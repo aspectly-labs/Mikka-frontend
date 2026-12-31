@@ -6,11 +6,12 @@ import { pluginsApi } from './pluginsClient'
 import { Field, useAction } from './shared'
 
 function toSlug(name: string) {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^[-_]+|[-_]+$/g, '')
-    .slice(0, 60)
+  const raw = name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')
+  let start = 0
+  let end = raw.length
+  while (start < end && (raw[start] === '-' || raw[start] === '_')) start++
+  while (end > start && (raw[end - 1] === '-' || raw[end - 1] === '_')) end--
+  return raw.slice(start, end).slice(0, 60)
 }
 
 export function SkillsManualModal({

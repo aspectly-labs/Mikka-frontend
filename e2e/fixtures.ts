@@ -290,8 +290,10 @@ export function createWave2FixtureState(opts: {
       authKind: 'oauth' as const,
       enabled: true,
       revision: 1,
+      group: 'organization' as const,
       connected: true,
       toolCount: 8,
+      shadowedByPersonal: false,
     },
   ]
 
@@ -855,9 +857,20 @@ export function createWave2FixtureState(opts: {
         s.id === wsMcpDetail[1] ? { ...s, enabled: body.enabled, revision: s.revision + 1 } : s,
       )
       // Real Mikka backend returns WorkspaceMcpServerDetail flat at top level (not wrapped in { server }).
+      const updated = wsMcp.find((s) => s.id === wsMcpDetail[1])
       await fulfill(
         route,
-        wsMcp.find((s) => s.id === wsMcpDetail[1]),
+        updated
+          ? {
+              ...updated,
+              status: updated.enabled ? 'connected' : 'disabled',
+              lastCheckedAt: null,
+              failureReason: null,
+              authorizationUrl: null,
+              tools: [],
+              connections: [],
+            }
+          : updated,
       )
       return true
     }
