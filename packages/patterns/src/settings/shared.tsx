@@ -185,7 +185,7 @@ export function PickerField({
 }: {
   label: string
   value: string
-  items: { id: string; label: string; icon?: ReactNode }[]
+  items: { id: string; label: string; disabled?: boolean; icon?: ReactNode }[]
   change: (next: string) => void
   disabled?: boolean
   placeholder?: string

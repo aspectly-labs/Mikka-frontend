@@ -235,9 +235,10 @@ describe('DiffViewPresentation layout rendering, inline toggle, and semantic tok
     const text = collectText(tree)
     expect(text).toContain('统一视图')
     expect(text).toContain('packages/client/src/timeout.ts')
-    expect(text).toContain('+2 -1')
-    expect(text).toContain('- const timeout = 5000')
-    expect(text).toContain('+ const timeout = 30000')
+    expect(text).toContain('+2')
+    expect(text).toContain('-1')
+    expect(text).toContain('-const timeout = 5000')
+    expect(text).toContain('+const timeout = 30000')
   })
 
   it('renders two-column side-by-side split hunks with semantic tokens and switches back to unified', () => {

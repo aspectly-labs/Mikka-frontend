@@ -276,17 +276,20 @@ export const factory = {
   'Choose effort': '选择推理强度',
   'Set up workers': '设置 Worker',
   'Set up {{name}}': '设置 {{name}}',
-  'Choose a machine, agent, model and account for each role. Eve answers incoming requests.':
-    '为每个角色选择机器、执行器、模型和账号。Eve 负责接收和回答问题。',
+  'Choose a machine, agent, model and account for each role. Mikka answers incoming requests.':
+    '为每个角色选择机器、执行器、模型和账号。Mikka 负责接收和回答问题。',
   'The selected agent is unavailable on this machine.': '所选执行器在该机器上不可用。',
-  'Connect an online device with Codex or Claude Code, or choose another machine.':
-    '请连接一台已安装 Codex 或 Claude Code 的在线设备，或选择其他机器。',
+  'Connect an online device with Codex, Claude Code, or Cursor, or choose another machine.':
+    '请连接一台已安装 Codex、Claude Code 或 Cursor 的在线设备，或选择其他机器。',
+  'Cursor has no local CLI models reported on this device yet. Sign in to Cursor CLI and reconnect the daemon.':
+    '该设备尚未上报 Cursor 本地 CLI 模型。请先登录 Cursor CLI 并重新连接本地服务。',
+  Context: '上下文',
   Isolated: '独立上下文',
   Persistent: '持续上下文',
   'Isolated for independent review': '独立审阅锁定独立上下文',
   'Worker model': '执行模型',
   'New assignments use these settings.': '新分派的任务将使用这些设置。',
-  'Eve answers and clarifies requests before assigning work.': 'Eve 负责回答和澄清问题，再按需分派工作。',
+  'Mikka answers and clarifies requests before assigning work.': 'Mikka 负责回答和澄清问题，再按需分派工作。',
   'Isolated for each assignment': '每次任务使用独立上下文',
   Instructions: '指令',
   Enabled: '已启用',

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { lazy, Suspense, type ReactNode } from 'react'
-import { useNavigate } from '@tanstack/react-router'
-import { type Account, type Bot } from '@mikka/client'
+import { useNavigate, useRouter } from '@tanstack/react-router'
+import { serverLink, type Account, type Bot } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { Button, Input, Modal } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
@@ -96,6 +96,7 @@ export function WorkspaceHeader({
   trailing?: ReactNode
 }) {
   const { t } = useTranslation('shell')
+  const signInBase = useRouter().basepath.replace(/\/$/, '')
   const { tabs, active, recent, replace } = ctrl
   return (
     <>
@@ -124,7 +125,7 @@ export function WorkspaceHeader({
         </div>
       )}
       <form ref={ctrl.logoutForm} method="post" hidden>
-        <Input type="hidden" name="callbackURL" value={location.origin + '/mikka/sign-in?login=1'} />
+        <Input type="hidden" name="callbackURL" value={serverLink(signInBase + '/sign-in?login=1')} />
       </form>
       {ctrl.modal !== 'workspace' && <Notice error={ctrl.session.error} />}
       <Notice error={ctrl.bots.error} retry={ctrl.bots.refetch} />

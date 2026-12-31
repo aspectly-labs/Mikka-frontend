@@ -89,8 +89,26 @@ export function ComputersPanel({ scope }: { scope: string }) {
                   </span>
                 }
               >
-                <span className="rounded-md bg-muted px-2 py-1 text-xs text-foreground">
-                  {d.enabled ? t('Enabled') : t('Disabled', { ns: 'personal' })}
+                <span
+                  data-slot="device-status"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs text-foreground"
+                >
+                  {d.enabled && d.online === true && (
+                    <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-success" />
+                  )}
+                  {(!d.enabled || d.online === false) && (
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50"
+                    />
+                  )}
+                  {!d.enabled
+                    ? t('Disabled', { ns: 'personal' })
+                    : d.online === true
+                      ? t('Online', { ns: 'inspector' })
+                      : d.online === false
+                        ? t('Offline', { ns: 'inspector' })
+                        : t('Enabled')}
                 </span>
               </Row>
             )

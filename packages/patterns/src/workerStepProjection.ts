@@ -1,10 +1,11 @@
-import { billingRefusalKey } from '@mikka/client'
+import { billingRefusalKey, projectRunParts } from '@mikka/client'
 import { i18n } from '@mikka/i18n'
 import type {
   Detail,
   FactoryActivityData,
   FactoryNeedsYouKind,
   FactoryPublicStage as FactoryStage,
+  MessagePart,
   ReviewVerdict,
 } from '@mikka/client'
 import { agentRoleLabel } from './agentLanesProjection'
@@ -59,6 +60,7 @@ export type WorkerStepDetail = WorkerRunStep & {
   machineName: string | null
   reviewVerdict: ReviewVerdict | null
   failureReason: string | null
+  parts: MessagePart[]
   summaryText: string | null
   waits: WorkerStepWait[]
   events: WorkerStepEvent[]
@@ -110,6 +112,7 @@ const artifactKindLabels = {
 const HARNESS_NAMES: Record<string, string> = {
   claude_code: 'Claude Code',
   codex: 'Codex',
+  cursor: 'Cursor',
 }
 
 export const PULL_URL_PATTERN = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/
@@ -284,28 +287,15 @@ function collectStepEvents(
 // History can contain overlapping attempts and later continuations. Join
 // only to the host-provided run prefix, never to a wall-clock interval.
 function stepEvidence(runId: string | null, detail?: Detail | null) {
-  const tools = new Map<string, string>()
-  const parts: string[] = []
-  if (!runId || !detail) return { toolNames: [], summaryText: null }
-  const prefix = runId + ':'
-  for (const { chunk, copied } of detail.chunks) {
-    if (copied) continue
-    if (
-      chunk.toolCallId?.startsWith(prefix) &&
-      chunk.toolName?.trim() &&
-      ['tool-input-start', 'tool-input-available', 'tool-input-error'].includes(chunk.type)
-    ) {
-      tools.set(chunk.toolCallId, chunk.toolName.trim())
-    }
-    if (!chunk.id?.startsWith(prefix)) continue
-    if (chunk.type === 'text' && chunk.text) parts.push(chunk.text)
-    if (chunk.type === 'text-delta' && chunk.delta) parts.push(chunk.delta)
+  if (!runId || !detail) {
+    return { parts: [] as MessagePart[], toolNames: [] as string[], summaryText: null }
   }
-  const combined = parts
-    .join('')
-    .replace(/```diff[\s\S]*?```/g, '')
-    .trim()
-  return { toolNames: [...tools.values()], summaryText: combined ? combined.slice(0, 600) : null }
+  const projected = projectRunParts(detail, runId)
+  return {
+    parts: projected.parts,
+    toolNames: projected.tools,
+    summaryText: projected.text || null,
+  }
 }
 
 function resolveStepFailureReason(

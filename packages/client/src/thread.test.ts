@@ -231,6 +231,48 @@ it('groups deltas by AI SDK part without using another part as Markdown indentat
   ])
 })
 
+it('keeps unfinalized data-plan-delta visible when run leaves running and suppresses it once finalized', () => {
+  const proposal = { type: 'data-plan-delta', id: id + ':plan', delta: 'Draft plan' }
+  const cases = [
+    { status: 'stopped', stopping: false },
+    { status: 'paused', stopping: false },
+    { status: 'waiting_input', stopping: false },
+    { status: 'running', stopping: true },
+  ] as const
+
+  for (const state of cases) {
+    const nonLive = { ...view, thread: { ...view.thread, ...state } }
+    const kept = threadMessages({
+      ...nonLive,
+      chunks: [
+        { at: position.at, chunk: proposal },
+        { at: position.at, chunk: { ...proposal, delta: ' v2' } },
+      ],
+    }).at(-1)
+    expect(kept?.parts).toEqual([{ type: 'text', text: 'Draft plan v2', state: 'done' }])
+    expect(kept?.text).toBe('Draft plan v2')
+
+    const withText = threadMessages({
+      ...nonLive,
+      chunks: [
+        { at: position.at, chunk: proposal },
+        { at: position.at, chunk: { type: 'text', id: proposal.id, text: 'Final plan' } },
+      ],
+    }).at(-1)
+    expect(withText?.text).toBe('Final plan')
+    expect(withText?.parts).toEqual([{ type: 'text', text: 'Final plan', state: 'done' }])
+
+    const withEnd = threadMessages({
+      ...nonLive,
+      chunks: [
+        { at: position.at, chunk: proposal },
+        { at: position.at, chunk: { type: 'text-end', id: proposal.id } },
+      ],
+    }).at(-1)
+    expect(withEnd?.text).not.toContain('Draft plan')
+  }
+})
+
 it('renders report-only answers and deliveries at their own position in paged history', () => {
   const delivery = {
     turnRunId: id,

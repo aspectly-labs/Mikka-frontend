@@ -3,7 +3,7 @@ import { i18n } from '@mikka/i18n'
 import { useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { type Account, type Bot, type Environment } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
-import { ChevronDown, Plus } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { EnvironmentList } from './EnvironmentList'
 import { useMedia, type PersonalPreferencesController } from './controls'
 import { AccountPanel, AppearancePanel, PreferencesPanel, ShortcutsPanel } from './settings/PersonalPanels'
@@ -32,7 +32,6 @@ type SectionId =
   | 'bots'
   | 'workers'
   | 'skills-mcp'
-  | 'threads'
   | 'general'
   | 'members'
 
@@ -64,9 +63,8 @@ const SECTIONS = [
   ['environments', 'compute', 'Cloud environments', 'cloud environment repository'],
   ['computers', 'compute', 'Devices', 'local device agent codex claude'],
   ['bots', 'agent', 'Bots', 'agent profile model environment archive'],
-  ['workers', 'agent', 'Workers', 'workers blueprint stage harness claude codex eve reviewer'],
+  ['workers', 'agent', 'Workers', 'workers blueprint stage harness claude codex mikka reviewer'],
   ['skills-mcp', 'agent', 'Skills and MCP', 'plugins tools server catalog'],
-  ['threads', 'agent', 'Threads', 'warp factory triage plan implement review handoff bot'],
   ['general', 'workspace', 'Workspace general', 'workspace switch create'],
   ['members', 'workspace', 'Members and roles', 'members roles invite admin'],
 ] as const satisfies readonly SectionDef[]
@@ -93,41 +91,6 @@ type SettingsProps = {
   createWorkspace: () => void
   addAccount: () => void
   signOut: () => void
-}
-
-function renderThreadsPanel(bots: Bot[], openBots: () => void, createBot: () => void) {
-  const t = i18n.getFixedT(null, 'personal')
-  return (
-    <section className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
-        <h2 className="font-medium">{t('How threads work')}</h2>
-        <p className="text-muted-foreground">
-          {t(
-            'Threads show only the stages they reach, from triage through planning, implementation, review, handoff and completion.',
-          )}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
-        <div className="flex flex-col gap-1">
-          <span className="font-medium">
-            {t('Workspace Bots · {{count, number}}', { count: bots.length })}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {bots.map((b) => b.name).join(' · ') || t('No Bots yet')}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={openBots}>
-            {t('Manage Bots')}
-          </Button>
-          <Button variant="outline" onClick={createBot}>
-            <Plus />
-            {t('New factory', { ns: 'shell' })}
-          </Button>
-        </div>
-      </div>
-    </section>
-  )
 }
 
 function renderSettingsNav(
@@ -318,8 +281,6 @@ function renderSettingsSection(
       return (
         <SkillsMcpPanel scope={scope} workspaceId={workspaceId} bots={bots} environments={environments} />
       )
-    case 'threads':
-      return renderThreadsPanel(bots, () => setSection('bots'), createBot)
     case 'general':
       return <WorkspaceGeneralPanel account={account} switchTo={switchTo} createWorkspace={createWorkspace} />
     case 'members':

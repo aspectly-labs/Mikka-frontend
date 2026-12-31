@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Request, type WebSocketRoute } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { claudeRoute, createWave2FixtureState, deepSeekModel } from './fixtures'
 
@@ -36,6 +36,17 @@ async function expectBrand(scope: Locator, brand: string) {
   expect(attributes).toEqual({ alt: '', hidden: 'true', origin: new URL(WEB_URL).origin })
 }
 async function accessible(page: Page) {
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const finite = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming()
+      return Boolean(
+        timing && Number.isFinite(Number(timing.endTime)) && Number.isFinite(Number(timing.iterations)),
+      )
+    })
+    if (finite.length) await Promise.allSettled(finite.map((animation) => animation.finished))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  })
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
   expect(violations.map((v) => [v.id, v.nodes.map((n) => [n.html, n.failureSummary])])).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -263,6 +274,11 @@ function eveHistory(
   }
 }
 
+async function sendLive(sockets: Set<WebSocketRoute>, kind: string, id: string, rev = 1) {
+  await expect.poll(() => sockets.size).toBe(1)
+  for (const socket of sockets) socket.send(JSON.stringify({ kind, id, rev }))
+}
+
 async function mockWorkspace(
   page: Page,
   signedIn = true,
@@ -312,7 +328,7 @@ async function mockWorkspace(
   const continuationId = crypto.randomUUID()
   let continuation: { id: string; status: string; stopping: boolean } | null = null
   const context = page.context()
-  const sockets = new Set<import('@playwright/test').WebSocketRoute>()
+  const sockets = new Set<WebSocketRoute>()
   const gateway = WEB_URL.replace(/^http/, 'ws') + '/mikka/v1/live/test/socket'
   const { promise: reply, resolve: finishReply } = deferred()
   await context.routeWebSocket(gateway + '**', (socket) => {
@@ -545,6 +561,13 @@ async function mockWorkspace(
     suggestionMethods: wave2.suggestionMethods,
     inboxScopes: wave2.inboxScopes,
     sockets,
+    async reconnect() {
+      await expect.poll(() => sockets.size).toBe(1)
+      const [socket] = sockets
+      sockets.delete(socket)
+      await socket.close()
+      await expect.poll(() => sockets.size).toBe(1)
+    },
     finishReply,
     finishRun: () => {
       continuation = { id: continuationId, status: 'succeeded', stopping: false }
@@ -781,7 +804,7 @@ for (const protocol of ['oidc', 'saml'])
       if (protocol === 'saml') {
         expect(request.isNavigationRequest()).toBeTruthy()
         expect([...new URLSearchParams(request.postData()!)]).toEqual([
-          ['callbackURL', new URL(request.url()).origin + '/mikka/sign-in?login=1'],
+          ['callbackURL', new URL(request.url()).origin + '/sign-in?login=1'],
         ])
         session.expire()
         return route.fulfill({ status: 302, headers: { location: '/sign-in?login=1' } })
@@ -837,13 +860,13 @@ test('a failed account refresh after adding an identity cannot reopen the previo
 })
 
 test('retrying a background account check restores drafts only for the same workspace', async ({ page }) => {
-  await mockWorkspace(page)
+  const { sockets } = await mockWorkspace(page)
   await page.goto('/?view=new')
   const input = page.getByLabel('消息', { exact: true })
   await input.fill('保留这个草稿')
   const switcher = '**/mikka/api/workspace/switcher'
   await page.route(switcher, (route) => route.fulfill({ status: 503 }))
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await sendLive(sockets, 'workspace_settings', workspace.id)
   await expect(button(page, '重试')).toBeVisible()
   await expect(page.getByRole('navigation')).toHaveCount(0)
   await page.unroute(switcher)
@@ -2133,7 +2156,7 @@ test('a rejected manual run can submit the refreshed schedule version', async ({
 test('a manual automation run retains its request across tabs and actions on other rows', async ({
   page,
 }) => {
-  await mockWorkspace(page)
+  const { sockets } = await mockWorkspace(page)
   const first = { ...manualSchedule }
   const second = { ...first, id: directoryId, definition: { ...first.definition, title: '月报' } }
   const requests: string[] = []
@@ -2172,7 +2195,7 @@ test('a manual automation run retains its request across tabs and actions on oth
   await page.keyboard.press('Escape')
   const switcher = '**/mikka/api/workspace/switcher'
   await page.route(switcher, (route) => route.fulfill({ status: 503 }))
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await sendLive(sockets, 'workspace_settings', workspace.id)
   await expect(button(page, '重试')).toBeVisible()
   await page.unroute(switcher)
   await button(page, '重试').click()
@@ -5059,10 +5082,71 @@ test('GitHub and Slack handoffs use the selected installation and its mount', as
   await expect.poll(() => starts).toEqual([server + '/api/integrations/github/connect?intent=' + githubToken])
 })
 
+async function mockLinearAuthorization(page: Page) {
+  await page.route('**/mikka/api/rpc', (route) => {
+    if (route.request().postDataJSON().action !== 'linear-sync.startLinearOAuth') return route.fallback()
+    return route.fulfill({
+      json: { version: 1, ok: true, result: { url: 'https://linear.app/oauth/authorize' } },
+    })
+  })
+}
+
+test('external OAuth updates the open integration cards and retires completed handoffs', async ({ page }) => {
+  const { sockets } = await mockWorkspace(page, true, undefined, { linearEnabled: true })
+  let connected = false
+  await page.route('**/mikka/api/integrations/**', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const path = new URL(route.request().url()).pathname
+    if (!connected && path.endsWith('/github'))
+      return route.fulfill({
+        json: { viewerId: user, configured: true, connected: false, installed: false, repositories: [] },
+      })
+    if (!connected && path.endsWith('/slack'))
+      return route.fulfill({
+        json: {
+          configured: true,
+          viewerId: user,
+          workspaceId: workspace.id,
+          installation: null,
+          channels: [],
+        },
+      })
+    if (connected && path.endsWith('/linear/status'))
+      return route.fulfill({ json: { enabled: true, state: 'connected' } })
+    return route.fallback()
+  })
+  await mockLinearAuthorization(page)
+  await page.goto('/settings?section=integrations')
+  await expect(page.getByRole('link', { name: '连接 GitHub' })).toBeVisible()
+  await button(page, '连接 Slack').click()
+  await button(page, '连接 Linear').click()
+  const links = page.getByRole('link', { name: /继续完成 Slack 授权|打开 Linear 授权页/ })
+  await expect(links).toHaveCount(2)
+  await expect.poll(() => sockets.size).toBe(1)
+  const [socket] = sockets
+  connected = true
+  await sendLive(sockets, 'integration_settings', workspace.id)
+  await expect(page.getByText('aspectly-dev · 2 个仓库')).toBeVisible()
+  await expect(page.getByText('已启用，可发起 OAuth 授权同步任务')).toBeVisible()
+  await expect(links).toHaveCount(1)
+  await sendLive(sockets, 'workspace_settings', workspace.id)
+  await expect(page.getByText('Aspectly Labs · 监听 2 个频道')).toBeVisible()
+  await expect(links).toHaveCount(0)
+  await button(page, 'Linear 操作').click()
+  await page.getByRole('menuitem', { name: '重新连接', exact: true }).click()
+  await expect(page.getByRole('link', { name: '打开 Linear 授权页' })).toBeVisible()
+  await sendLive(sockets, 'workspace_settings', workspace.id, 2)
+  await expect(page.getByRole('link', { name: '打开 Linear 授权页' })).toBeVisible()
+  await sendLive(sockets, 'integration_settings', workspace.id, 2)
+  await expect(links).toHaveCount(0)
+  expect(sockets.has(socket)).toBe(true)
+  await expect(page).toHaveURL('/settings?section=integrations')
+})
+
 test('Integration refetch removes GitHub from Connected and login search until a successful retry', async ({
   page,
 }) => {
-  await mockWorkspace(page)
+  const { sockets } = await mockWorkspace(page)
   let denied = false
   let disconnects = 0
   await page.route('**/mikka/api/integrations/github**', (route) => {
@@ -5086,7 +5170,7 @@ test('Integration refetch removes GitHub from Connected and login search until a
   const disconnect = page.getByRole('menuitem', { name: '断开 GitHub' })
   await expect(disconnect).toBeVisible()
   denied = true
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await sendLive(sockets, 'integration_settings', workspace.id)
   await expect(login).toHaveCount(0)
   await expect(disconnect).toHaveCount(0)
   await expect(page.getByText('没有匹配的集成')).toBeVisible()
@@ -5109,9 +5193,7 @@ test('Integration refetch removes GitHub from Connected and login search until a
 test('Integration refetch revokes an active GitHub intent and keeps Retry available outside its filter', async ({
   page,
 }) => {
-  // Open the live socket only after the initial intent succeeds, so its refresh sees the refusal.
-  const { promise: ticketReady, resolve: connect } = deferred()
-  await mockWorkspace(page, true, undefined, { ticketReady })
+  const { sockets } = await mockWorkspace(page)
   let denied = false
   let connections = 0
   await page.route('**/mikka/api/integrations/github', (route) => {
@@ -5136,7 +5218,7 @@ test('Integration refetch revokes an active GitHub intent and keeps Retry availa
   const refusal = page.waitForResponse(
     (response) => response.url().includes('/github/connect/intent?') && response.status() === 403,
   )
-  connect()
+  await sendLive(sockets, 'integration_settings', workspace.id)
   await refusal
   const alert = page.getByRole('alert').filter({ hasText: 'intent-denied' })
   await expect(alert).toBeVisible()
@@ -5183,8 +5265,9 @@ test('Integration refetch revokes an active GitHub intent and keeps Retry availa
 test('Integration refetch closes Slack confirmation and removes Slack and Linear actions and handoff links', async ({
   page,
 }) => {
-  const { wave2 } = await mockWorkspace(page)
+  const { wave2, sockets } = await mockWorkspace(page)
   let denied = false
+  let revision = 0
   await page.route('**/mikka/api/integrations/**', (route) => {
     const path = new URL(route.request().url()).pathname
     const linear = path.endsWith('/linear/status')
@@ -5197,12 +5280,7 @@ test('Integration refetch closes Slack confirmation and removes Slack and Linear
     if (linear) return route.fulfill({ json: { enabled: true, state: 'connected' } })
     return route.fallback()
   })
-  await page.route('**/mikka/api/rpc', (route) => {
-    if (route.request().postDataJSON().action !== 'linear-sync.startLinearOAuth') return route.fallback()
-    return route.fulfill({
-      json: { version: 1, ok: true, result: { url: 'https://linear.app/oauth/authorize' } },
-    })
-  })
+  await mockLinearAuthorization(page)
   await page.goto('/settings?section=integrations')
   const uninstall = button(page, '确认卸载')
   const slack = page.getByText('Aspectly Labs · 监听 2 个频道')
@@ -5213,14 +5291,14 @@ test('Integration refetch closes Slack confirmation and removes Slack and Linear
       .filter({ hasText: name + '-denied' })
       .getByRole('button', { name: '重试' })
       .click()
-  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
   await expect(slack).toBeVisible()
   await expect(linear).toBeVisible()
   await button(page, 'Slack 操作').click()
   await page.getByRole('menuitem', { name: '卸载', exact: true }).click()
   await expect(uninstall).toBeVisible()
   denied = true
-  await refresh()
+  await sendLive(sockets, 'workspace_settings', workspace.id, ++revision)
+  await sendLive(sockets, 'integration_settings', workspace.id, revision)
   await expect(uninstall).toHaveCount(0)
   await expect(slack).toHaveCount(0)
   await expect(linear).toHaveCount(0)
@@ -5244,7 +5322,8 @@ test('Integration refetch closes Slack confirmation and removes Slack and Linear
   await expect(slackLink).toBeVisible()
   await expect(linearLink).toBeVisible()
   denied = true
-  await refresh()
+  await sendLive(sockets, 'workspace_settings', workspace.id, ++revision)
+  await sendLive(sockets, 'integration_settings', workspace.id, revision)
   await expect(slackLink).toHaveCount(0)
   await expect(linearLink).toHaveCount(0)
   await expect(button(page, '连接 Slack')).toHaveCount(0)
@@ -5350,7 +5429,7 @@ test('identical account emails and workspace names remain distinct across server
 test('Organization access is independent of workspace roles and clears private rows on refusal', async ({
   page,
 }) => {
-  await mockWorkspace(page)
+  const { reconnect } = await mockWorkspace(page)
   const admin = crypto.randomUUID()
   const member = crypto.randomUUID()
   const invitationId = crypto.randomUUID()
@@ -5469,11 +5548,10 @@ test('Organization access is independent of workspace roles and clears private r
   await page.getByLabel('组织成员邮箱').fill(email)
   await button(page, '发送组织邀请').click()
   await expect(button(page, '复制链接')).toBeVisible()
-  // Another admin reissued the same row while this tab was away.
-  const refocus = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  // Another admin reissued the same row while this tab was disconnected.
   createdBy = crypto.randomUUID()
   expiresAt = '2031-01-02T00:00:00.000Z'
-  await refocus()
+  await reconnect()
   await expect(button(page, '复制链接')).toHaveCount(0)
   await expect(page.getByText(/有效期至 2031-01-01/)).toBeVisible()
   release()
@@ -6311,7 +6389,7 @@ test('personal access tokens use explicit scopes, one-time display and confirmed
 })
 
 test('personal access tokens reject excess permissions and clear on account change', async ({ page }) => {
-  await mockWorkspace(page)
+  const { sockets } = await mockWorkspace(page)
   let creates = 0
   let switched = false
   const row = {
@@ -6370,7 +6448,7 @@ test('personal access tokens reject excess permissions and clear on account chan
       },
     }),
   )
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await sendLive(sockets, 'workspace_settings', workspace.id)
   await expect(dialog).toHaveCount(0)
   await expect(secret).toHaveCount(0)
   await expect(page.getByRole('button', { name: /other@example\.test/ })).toBeVisible()
@@ -7577,15 +7655,15 @@ test.describe('Inbox decisions', () => {
   async function setup(
     page: Page,
     items: ReturnType<typeof task>[],
-    onLive?: (notify: () => void) => void,
+    onLive?: (notify: () => void, reconnect: () => Promise<void>) => void,
     workerTask?: ReturnType<typeof task>,
   ) {
-    const { sockets } = await mockWorkspace(page, true, undefined, { workerTask })
+    const { sockets, reconnect } = await mockWorkspace(page, true, undefined, { workerTask })
     let revision = 0
     onLive?.(() => {
       revision++
       for (const socket of sockets) socket.send(JSON.stringify({ kind: 'issue_list', id, rev: revision }))
-    })
+    }, reconnect)
     await page.route('**/mikka/api/inbox**', (route) => {
       const params = new URL(route.request().url()).searchParams
       return route.fulfill({
@@ -7674,7 +7752,7 @@ test.describe('Inbox decisions', () => {
     await page.keyboard.press('k')
     await expect(rows.first()).toBeFocused()
     const reply = detail.getByRole('textbox')
-    await expect(reply).toBeVisible()
+    await expect(reply).toBeEnabled()
     await page.keyboard.press('r')
     await expect(reply).toBeFocused()
     await page.keyboard.type('lLjkr/12')
@@ -7829,28 +7907,30 @@ test.describe('Inbox decisions', () => {
   test('an Inbox artifact refresh keeps authorized tabs current and closes withdrawn tabs', async ({
     page,
   }) => {
-    await setup(page, [task('19', 'Evidence list')])
+    let reconnect!: () => Promise<void>
+    await setup(page, [task('19', 'Evidence list')], (_, connect) => {
+      reconnect = connect
+    })
     const state = await mockInboxArtifacts(page)
     const panel = page.locator('[data-slot="inbox-thread-panel"]')
-    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
     await page.goto('/?view=inbox')
     await panel.getByRole('button', { name: 'original.md', exact: true }).click()
     await expect(panel).toContainText('Evidence for original v1')
     state.items[0].title = 'renamed.md'
     state.items[0].latestVersion = 2
-    await refresh()
+    await reconnect()
     await expect(panel).toContainText('Evidence for original v2')
     await expect(panel.getByRole('button', { name: 'Close renamed.md' })).toBeVisible()
     const removed = state.items.pop()!
-    await refresh()
+    await reconnect()
     await expect(panel.locator('[data-slot="inbox-thread-summary"]')).toBeVisible()
     await expect(panel).not.toContainText('renamed.md')
     state.items.push(removed)
-    await refresh()
+    await reconnect()
     await panel.locator('[data-slot="inbox-artifact-chips"]').getByText('renamed.md').click()
     await expect(panel).toContainText('Evidence for original v2')
     state.denied = 'artifacts.listRunArtifacts'
-    await refresh()
+    await reconnect()
     await expect(panel.getByRole('alert')).toContainText('req_artifact_revoked')
     await expect(panel).not.toContainText('renamed.md')
     await expect(panel).not.toContainText('Evidence for original')
@@ -7862,17 +7942,19 @@ test.describe('Inbox decisions', () => {
   test('the Inbox preview removes stale content on deleted and revoked reads and can retry', async ({
     page,
   }) => {
-    await setup(page, [task('20', 'Confirm evidence')])
+    let reconnect!: () => Promise<void>
+    await setup(page, [task('20', 'Confirm evidence')], (_, connect) => {
+      reconnect = connect
+    })
     const state = await mockInboxArtifacts(page)
     const panel = page.locator('[data-slot="inbox-thread-panel"]')
     const viewer = panel.locator('[data-slot="inbox-artifact-viewer"]')
-    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
     await page.goto('/?view=inbox')
     await panel.getByRole('button', { name: 'original.md', exact: true }).click()
     await expect(viewer).toContainText('Evidence for original v1')
     for (const action of ['artifacts.getArtifact', 'artifacts.getArtifactText']) {
       state.denied = action
-      await refresh()
+      await reconnect()
       await expect(viewer.getByRole('alert')).toContainText('req_artifact_revoked')
       await expect(viewer).not.toContainText('Evidence for original v1')
       state.denied = ''
@@ -8228,8 +8310,10 @@ test.describe('Inbox decisions', () => {
       needsYouKind: 'pr_review',
     }
     let refresh!: () => void
-    const detail = await setup(page, [report], (notify) => {
+    let reconnect!: () => Promise<void>
+    const detail = await setup(page, [report], (notify, connect) => {
       refresh = notify
+      reconnect = connect
     })
     const state = await mockInboxArtifacts(page)
     const evidence = approvalEvidence(report)
@@ -8313,7 +8397,7 @@ test.describe('Inbox decisions', () => {
     await expect(viewer).toContainText(reviewed)
     await expect(viewer).not.toContainText(document.title)
     versions = [1, 3]
-    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await reconnect()
     await expect(viewer).toContainText('The version for review is unavailable.')
     await expect(viewer).not.toContainText(reviewed)
     versions = [1, 2, 3]
@@ -9743,6 +9827,7 @@ test.describe('Paired device Eve', () => {
     await expect(messages.getByText(message)).toHaveCount(0)
     expectTurn(sends[0], { threadId: id, expectedLatestRunId: runId, text: message, delivery: 'queue' })
     promoted = true
+    await sendLive(ui.sockets, 'run', runId)
     await expect(messages.getByText(answer.response!)).toBeVisible()
     await expect(messages.getByText(message)).toHaveCount(1)
     await expect(queue).toHaveCount(0)
@@ -10647,10 +10732,10 @@ test.describe('Paired device Eve', () => {
   for (const order of ['before', 'after', 'denied']) {
     const title =
       order === 'denied'
-        ? 'Bot discards an earlier page when the overlapping device poll denies access'
-        : `Bot rechecks earlier links when a device poll finishes ${order} the page`
+        ? 'Bot discards an earlier page when the overlapping live refresh denies access'
+        : `Bot rechecks earlier links when a live refresh finishes ${order} the page`
     test(title, async ({ page }) => {
-      await pairedComposer(page)
+      const { sockets } = await pairedComposer(page)
       const issue = crypto.randomUUID()
       const doc = crypto.randomUUID()
       const revoked = crypto.randomUUID()
@@ -10672,7 +10757,7 @@ test.describe('Paired device Eve', () => {
       }
       const release = deferred()
       const refreshing = deferred()
-      const releasePoll = deferred()
+      const releaseRefresh = deferred()
       let loading = false
       let renamed = false
       let denied = order === 'denied'
@@ -10716,7 +10801,7 @@ test.describe('Paired device Eve', () => {
         let metadata: object = initial
         if (loading) {
           refreshing.resolve()
-          await releasePoll.promise
+          await releaseRefresh.promise
           if (denied) return route.fulfill({ status: 403, headers: { 'x-request-id': 'bot-access-lost' } })
           const title = renamed ? 'Updated' : 'Earlier'
           metadata = {
@@ -10733,6 +10818,8 @@ test.describe('Paired device Eve', () => {
       await expect(log.getByText('Private task')).toBeVisible()
       await expect(log.getByText('Private document')).toBeVisible()
       await button(page, 'Load earlier messages').click()
+      await expect.poll(() => loading).toBe(true)
+      await sendLive(sockets, 'bot_chat', bot.id)
       await refreshing.promise
       if (order !== 'before') {
         const received = page.waitForResponse(
@@ -10742,9 +10829,9 @@ test.describe('Paired device Eve', () => {
         )
         release.resolve()
         await (await received).finished()
-        releasePoll.resolve()
+        releaseRefresh.resolve()
       } else {
-        releasePoll.resolve()
+        releaseRefresh.resolve()
         await expect(log.getByText('Private task')).toHaveCount(0)
         release.resolve()
       }
@@ -10765,6 +10852,7 @@ test.describe('Paired device Eve', () => {
       await expect(log.getByText('Earlier document')).toBeVisible()
       await expect(log).not.toContainText('Private')
       renamed = true
+      await sendLive(sockets, 'bot_chat', bot.id, 2)
       await expect(log.getByRole('link', { name: 'Updated task' })).toBeVisible()
       await expect(log.getByText('Updated document')).toBeVisible()
       await expect(log).not.toContainText('Private')
@@ -10901,6 +10989,38 @@ test.describe('Paired device Eve', () => {
     ui.assertDeviceOnly(childRun)
   })
 
+  test('an active device turn waits for manual refresh when live updates are unavailable', async ({
+    page,
+  }) => {
+    await page.clock.install()
+    await pairedComposer(page)
+    await page.route('**/mikka/api/live/ticket**', (route) =>
+      route.fulfill({ json: { url: null, protocol: null, expiresAt: null } }),
+    )
+    const turn = eveTurn('Count the release notes.')
+    let reads = 0
+    await page.route('**/mikka/api/rpc', (route) => {
+      if (route.request().postDataJSON().action !== 'agents.getIssueThread') return route.fallback()
+      reads++
+      return route.fulfill(ok(eveHistory([turn], small)))
+    })
+    await page.goto('/?view=thread%3A' + id)
+    const status = page.getByRole('status').filter({ hasText: 'Live updates are unavailable' })
+    const refresh = status.getByRole('button', { name: 'Refresh' })
+    await expect(refresh).toBeVisible()
+    await expect(button(page, 'Stop')).toBeEnabled()
+    const initial = reads
+    turn.outcome = 'answer'
+    turn.response = 'There are two release notes.'
+    turn.finishedAt = new Date().toISOString()
+    await page.clock.fastForward(3000)
+    await expect(button(page, 'Stop')).toBeEnabled()
+    expect(reads).toBe(initial)
+    await refresh.click()
+    await expect(page.getByText(turn.response, { exact: true })).toBeVisible()
+    expect(reads).toBe(initial + 1)
+  })
+
   test('New chat and clarifying replies stay on the device and stop the current Eve turn', async ({
     page,
   }) => {
@@ -10967,6 +11087,7 @@ test.describe('Paired device Eve', () => {
     answer.outcome = 'answer'
     answer.response = 'The December release shipped.'
     answer.finishedAt = new Date().toISOString()
+    await sendLive(ui.sockets, 'thread', id)
     await expect(messages.getByText(answer.response, { exact: true })).toBeVisible()
     await expect(messages.getByText('December.', { exact: true })).toHaveCount(1)
     await ui.visible('Qwen-8B · Studio')

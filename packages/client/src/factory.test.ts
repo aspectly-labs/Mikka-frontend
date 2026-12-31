@@ -98,23 +98,30 @@ describe('thread detail factory identity upgrade', () => {
     const chunks = [
       { type: 'tool-input-start', toolCallId: IDS.attempt + ':a', toolName: 'old' },
       { type: 'tool-input-start', toolCallId, toolName: 'read' },
-      { type: 'tool-input-available', toolCallId, toolName: 'read', input: 'private input' },
-      { type: 'tool-output-available', toolCallId, preliminary: true, output: 'private output' },
+      {
+        type: 'tool-input-available',
+        toolCallId,
+        toolName: 'read',
+        input: { path: 'src/app.ts' },
+        unrecognizedPrivate: 'secret-dropped',
+      },
+      { type: 'tool-output-available', toolCallId, preliminary: true, output: 'partial output' },
       { type: 'tool-input-available', toolCallId: IDS.run + ':b', toolName: 'edit' },
-      { type: 'tool-output-error', toolCallId: IDS.run + ':b', errorText: 'private error' },
+      { type: 'tool-output-error', toolCallId: IDS.run + ':b', errorText: 'permission denied' },
       { type: 'tool-input-start', toolCallId: IDS.run + ':c', toolName: 'check' },
-      { type: 'tool-output-available', toolCallId: IDS.run + ':c', output: 'private output' },
+      { type: 'tool-output-available', toolCallId: IDS.run + ':c', output: { exitCode: 0 } },
       { type: 'tool-input-start', toolName: 'legacy' },
     ].map((chunk) => ({ at: { $mikka: 'date', value: ISO }, chunk }))
     const view = detail.parse({
       ...makeDetail({ issueId: null, factoryTaskId: null, status: 'running' }),
       chunks,
     })
-    expect(JSON.stringify(view.chunks)).not.toContain('private')
-    const trace = () =>
-      threadMessages(view)
-        .flatMap((row) => row.parts?.flatMap((part) => (part.type === 'data-tools' ? part.data : [])) ?? [])
-        .map(({ name, status }) => [name, status])
+    expect(JSON.stringify(view.chunks)).not.toContain('secret-dropped')
+    const calls = () =>
+      threadMessages(view).flatMap(
+        (row) => row.parts?.flatMap((part) => (part.type === 'data-tools' ? part.data : [])) ?? [],
+      )
+    const trace = () => calls().map(({ name, status }) => [name, status])
     expect(trace()).toEqual([
       ['old', 'recorded'],
       ['read', 'running'],
@@ -122,6 +129,13 @@ describe('thread detail factory identity upgrade', () => {
       ['check', 'completed'],
       ['legacy', 'recorded'],
     ])
+    expect(calls()[1]).toMatchObject({
+      summary: 'src/app.ts',
+      args: { path: 'src/app.ts' },
+      output: 'partial output',
+    })
+    expect(calls()[2]?.error).toBe('permission denied')
+    expect(calls()[3]?.output).toEqual({ exitCode: 0 })
     view.thread.status = 'failed'
     expect(trace()?.[1]).toEqual(['read', 'recorded'])
   })

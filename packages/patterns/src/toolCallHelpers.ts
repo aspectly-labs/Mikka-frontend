@@ -1,4 +1,9 @@
-import { toEpochMs } from './ThinkingLoader'
+export function toEpochMs(value?: number | string | null): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
+  if (typeof value !== 'string') return undefined
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
 
 export type ToolCallStatus = 'recorded' | 'running' | 'completed' | 'error'
 

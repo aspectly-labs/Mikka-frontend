@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { FactoryPublicStage as FactoryStage, Message } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ChevronRight, CircleAlert, CircleCheck, Clock, UserCheck } from 'lucide-react'
+import { toEpochMs } from './toolCallHelpers'
 import { WorkerMark } from './WorkerMark'
 import {
   factoryCompletionLabel,
@@ -215,18 +217,43 @@ export function ThreadStatusStrip({
   onSelectStep: (stepId: string) => void
 }) {
   const { t } = useTranslation(['factory', 'threads'])
+  const baseDurationMs = activeStep?.durationMs ?? null
+  const startMs = toEpochMs(activeStep?.startedAt)
+  const needsTick = Boolean(
+    !stopping &&
+    !queued &&
+    activeStep &&
+    !activeStep.endedAt &&
+    (baseDurationMs !== null || startMs !== undefined),
+  )
+  const [tickOffsetMs, setTickOffsetMs] = useState(0)
+  useEffect(() => {
+    setTickOffsetMs(0)
+    if (!needsTick) return
+    const mountedAt = Date.now()
+    const timer = setInterval(() => setTickOffsetMs(Date.now() - mountedAt), 1000)
+    return () => clearInterval(timer)
+  }, [needsTick, activeStep?.id, baseDurationMs, startMs])
   const effectiveStage = stage ?? activeStep?.stage ?? null
   const stageLabel = effectiveStage ? factoryStageLabel(effectiveStage) : null
-  const duration = activeStep ? formatWorkerDuration(activeStep.durationMs) : null
+  const liveDurationMs =
+    baseDurationMs !== null
+      ? baseDurationMs + (needsTick ? tickOffsetMs : 0)
+      : needsTick && startMs !== undefined
+        ? Math.max(0, Date.now() - startMs)
+        : null
+  const duration = activeStep ? formatWorkerDuration(liveDurationMs) : null
   const statusLabel = stopping
     ? t('Stopping…', { ns: 'threads' })
     : queued
       ? t('Queued')
-      : stageLabel && duration
-        ? t('{{stage}} in progress · {{duration}} elapsed', { stage: stageLabel, duration })
-        : stageLabel
-          ? t('{{stage}} in progress', { stage: stageLabel })
-          : t('Working…', { ns: 'threads' })
+      : stageLabel
+        ? t('{{stage}} in progress', { stage: stageLabel })
+        : t('Working…', { ns: 'threads' })
+  const visibleLabel =
+    !stopping && !queued && stageLabel && duration
+      ? t('{{stage}} in progress · {{duration}} elapsed', { stage: stageLabel, duration })
+      : statusLabel
   const workerName = activeStep ? workerDisplayName(activeStep) : null
 
   return (
@@ -234,13 +261,26 @@ export function ThreadStatusStrip({
       data-slot="thread-status-strip"
       className="mb-2 flex items-center justify-between gap-2 rounded-xl border bg-card px-3 py-1.5 text-xs shadow-sm"
     >
-      <div role="status" className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+      <div className="flex min-w-0 items-center gap-2 font-medium text-foreground">
         {stopping || queued ? (
           <Clock aria-hidden="true" />
         ) : (
           <WorkerMark role={activeStep?.role ?? effectiveStage} working={!!activeStep} />
         )}
-        <span className="truncate tabular-nums">{statusLabel}</span>
+        {visibleLabel !== statusLabel ? (
+          <>
+            <span role="status" className="sr-only">
+              {statusLabel}
+            </span>
+            <span aria-hidden="true" className="truncate tabular-nums">
+              {visibleLabel}
+            </span>
+          </>
+        ) : (
+          <span role="status" className="truncate tabular-nums">
+            {statusLabel}
+          </span>
+        )}
       </div>
       {!queued && activeStep && workerName && (
         <Button

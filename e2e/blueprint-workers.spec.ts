@@ -511,10 +511,21 @@ async function setupWorkspace(
     await expect.poll(() => sockets.size).toBeGreaterThan(0)
     for (const socket of sockets) socket.send(JSON.stringify({ kind: 'device_list', id: USER_ID, rev: 1 }))
   }
-  return { workerRequests, consoleErrors, pageErrors, pausePlan, replaceAgent, personalWorkers }
+  return { workerRequests, consoleErrors, pageErrors, pausePlan, replaceAgent, personalWorkers, sockets }
 }
 
 async function assertCleanA11y(page: Page) {
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const finite = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming()
+      return Boolean(
+        timing && Number.isFinite(Number(timing.endTime)) && Number.isFinite(Number(timing.iterations)),
+      )
+    })
+    if (finite.length) await Promise.allSettled(finite.map((animation) => animation.finished))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  })
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze()
@@ -743,14 +754,14 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
 
   // Selecting Triage shows Direct answer strictly on Triage -> Handoff, clear of Work container border
   await flow.locator('[data-stage-id="triage"] button').click()
+  const directAnswerPill = flow.locator('.react-flow__edge-textwrapper', { hasText: 'Direct answer' })
+  await expect(directAnswerPill).toBeVisible()
   const triageEdgeLabels = await flow
     .locator('.react-flow__edge-text')
     .evaluateAll((els) => els.map((el) => (el.textContent ?? '').trim()))
   expect(triageEdgeLabels).toContain('Direct answer')
   expect(triageEdgeLabels).toContain('Skip plan')
-  const directAnswerPillBox = await flow
-    .locator('.react-flow__edge-textwrapper', { hasText: 'Direct answer' })
-    .boundingBox()
+  const directAnswerPillBox = await directAnswerPill.boundingBox()
   expect(directAnswerPillBox).not.toBeNull()
   expect(directAnswerPillBox!.x).toBeGreaterThanOrEqual(scopeBox!.x + scopeBox!.width)
 
@@ -1078,7 +1089,7 @@ test('First sign-in guides each worker independently, resumes setup and leaves E
   ])
   await page.reload()
   await page.getByRole('button', { name: 'View Triager' }).click()
-  await expect(detail).toContainText('Eve answers')
+  await expect(detail).toContainText('Mikka answers')
   await expect(detail.getByRole('combobox')).toHaveCount(0)
   await expect(save).toHaveCount(0)
   await page.getByRole('button', { name: 'Configure Implementer' }).click()
@@ -1741,7 +1752,7 @@ test('a delayed built-in Worker save refreshes the list without closing the next
 })
 
 test('Worker edits survive a failed list refresh and clear on access denial', async ({ page }) => {
-  const { workerRequests } = await setupWorkspace(page)
+  const { workerRequests, sockets } = await setupWorkspace(page)
   await page.goto('/?view=settings&section=workers&worker=' + EXISTING_CUSTOM_ID)
   const panel = page.locator('[data-slot="workers-panel"]')
   const name = panel.locator('input[name="workerName"]')
@@ -1756,7 +1767,9 @@ test('Worker edits survive a failed list refresh and clear on access denial', as
     await page.route(path, (route) =>
       route.fulfill({ status, headers: { 'x-request-id': 'workers-refresh' } }),
     )
-    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await expect.poll(() => sockets.size).toBe(1)
+    for (const socket of sockets)
+      socket.send(JSON.stringify({ kind: 'workspace_settings', id: WORKSPACE.id }))
     await expect(error).toBeVisible()
     await page.unroute(path)
     await expect(page.getByRole('dialog')).toBeHidden()

@@ -93,7 +93,10 @@ export function createSessionClient(identityChanged?: () => void) {
       },
     }),
     defaultOptions: {
-      queries: { retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status < 500) },
+      queries: {
+        refetchOnWindowFocus: false,
+        retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status < 500),
+      },
     },
   })
   client.getQueryCache().subscribe((event) => {

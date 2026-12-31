@@ -67,7 +67,7 @@ function UnifiedDiffLine({ line, action }: { line: DiffLine; action?: ReactNode 
       {action}
       <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
         {line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : line.kind === 'meta' ? '' : ' '}
-      </span>{' '}
+      </span>
       <code className="whitespace-pre">{line.text}</code>
     </>
   )
@@ -75,7 +75,7 @@ function UnifiedDiffLine({ line, action }: { line: DiffLine; action?: ReactNode 
     return (
       <div
         data-diff-line="add"
-        className="flex min-w-full w-max items-start gap-2 bg-diff-add-bg px-3 py-1 text-diff-add-fg"
+        className="flex min-w-full w-max items-start gap-2 bg-diff-add-bg px-3 py-0.5 text-diff-add-fg"
       >
         {body}
       </div>
@@ -84,7 +84,7 @@ function UnifiedDiffLine({ line, action }: { line: DiffLine; action?: ReactNode 
     return (
       <div
         data-diff-line="remove"
-        className="flex min-w-full w-max items-start gap-2 bg-diff-remove-bg px-3 py-1 text-diff-remove-fg"
+        className="flex min-w-full w-max items-start gap-2 bg-diff-remove-bg px-3 py-0.5 text-diff-remove-fg"
       >
         {body}
       </div>
@@ -92,7 +92,7 @@ function UnifiedDiffLine({ line, action }: { line: DiffLine; action?: ReactNode 
   return (
     <div
       data-diff-line={line.kind}
-      className="flex min-w-full w-max items-start gap-2 bg-background px-3 py-1 text-muted-foreground"
+      className="flex min-w-full w-max items-start gap-2 bg-background px-3 py-0.5 text-muted-foreground"
     >
       {body}
     </div>
@@ -116,7 +116,7 @@ function UnifiedHunk({ hunk, review }: HunkProps) {
           tabIndex={0}
           role="region"
           aria-label={t('Diff hunk')}
-          className="flex flex-col overflow-x-auto divide-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="flex flex-col overflow-x-auto py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           {hunk.lines.map((line, index) => {
             const label =
@@ -131,7 +131,7 @@ function UnifiedHunk({ hunk, review }: HunkProps) {
                   line={line}
                   action={
                     action?.trigger ?? (
-                      <span className="w-10 shrink-0 select-none text-right tabular-nums">{label}</span>
+                      <span className="min-w-14 shrink-0 select-none text-right tabular-nums">{label}</span>
                     )
                   }
                 />
@@ -162,7 +162,7 @@ function SplitCell({
       <div
         data-diff-side={side}
         data-diff-line="empty"
-        className="min-w-0 bg-sidebar px-2 py-1 text-muted-foreground"
+        className="min-w-0 bg-sidebar px-2 py-0.5 text-muted-foreground"
       >
         <span aria-hidden="true"> </span>
       </div>
@@ -170,11 +170,11 @@ function SplitCell({
   const num = side === 'before' ? line.oldLine : line.newLine
   const body = (
     <>
-      {action ?? <span className="w-8 shrink-0 select-none text-right tabular-nums">{num ?? ''}</span>}
+      {action ?? <span className="min-w-11 shrink-0 select-none text-right tabular-nums">{num ?? ''}</span>}
       <span aria-hidden="true" className="w-3 shrink-0 select-none text-center">
         {line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : line.kind === 'meta' ? '' : ' '}
-      </span>{' '}
-      <code className="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word">{line.text}</code>
+      </span>
+      <code className="whitespace-pre">{line.text}</code>
     </>
   )
   if (line.kind === 'add')
@@ -182,7 +182,7 @@ function SplitCell({
       <div
         data-diff-side={side}
         data-diff-line="add"
-        className="flex min-w-0 items-start gap-1.5 bg-diff-add-bg px-2 py-1 text-diff-add-fg"
+        className="flex min-w-0 items-start gap-1.5 bg-diff-add-bg px-2 py-0.5 text-diff-add-fg"
       >
         {body}
       </div>
@@ -192,7 +192,7 @@ function SplitCell({
       <div
         data-diff-side={side}
         data-diff-line="remove"
-        className="flex min-w-0 items-start gap-1.5 bg-diff-remove-bg px-2 py-1 text-diff-remove-fg"
+        className="flex min-w-0 items-start gap-1.5 bg-diff-remove-bg px-2 py-0.5 text-diff-remove-fg"
       >
         {body}
       </div>
@@ -201,7 +201,7 @@ function SplitCell({
     <div
       data-diff-side={side}
       data-diff-line={line.kind}
-      className="flex min-w-0 items-start gap-1.5 bg-background px-2 py-1 text-muted-foreground"
+      className="flex min-w-0 items-start gap-1.5 bg-background px-2 py-0.5 text-muted-foreground"
     >
       {body}
     </div>
@@ -209,7 +209,7 @@ function SplitCell({
 }
 
 function SplitHunk({ hunk, review }: HunkProps) {
-  const { t } = useTranslation('personal')
+  const { t } = useTranslation(['personal', 'inspector'])
   const rows = toSplitDiffRows(hunk.lines)
   return (
     <div data-slot="diff-hunk" data-diff-hunk="split" className="flex flex-col border-t">
@@ -222,29 +222,36 @@ function SplitHunk({ hunk, review }: HunkProps) {
         </div>
       )}
       {rows.length > 0 && (
-        <div className="grid grid-cols-2 gap-1 border-b bg-sidebar text-xs text-muted-foreground">
-          <span className="px-2 py-1 font-medium">{t('Before')}</span>
-          <span className="px-2 py-1 font-medium">{t('After')}</span>
-        </div>
-      )}
-      {rows.length > 0 && (
-        <div className="flex flex-col divide-y">
-          {rows.map((row, index) => {
-            const before = row.left?.kind === 'remove' && row.left.oldLine
-            const after = row.right?.newLine
-            const left = before ? review?.(before, 'old', String(before)) : null
-            const right = after ? review?.(after, 'new', String(after)) : null
-            return (
-              <Fragment key={(row.left?.oldLine ?? '') + ':' + (after ?? '') + ':' + index}>
-                <div data-diff-split-row="true" className="grid grid-cols-2 gap-1">
-                  <SplitCell line={row.left} side="before" action={left?.trigger} />
-                  <SplitCell line={row.right} side="after" action={right?.trigger} />
-                </div>
-                {left?.inline}
-                {right?.inline}
-              </Fragment>
-            )
-          })}
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={t('Diff hunk', { ns: 'inspector' })}
+          className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <div className="flex min-w-full w-max flex-col">
+            <div className="grid grid-cols-2 gap-1 border-b bg-sidebar text-xs text-muted-foreground">
+              <span className="px-2 py-1 font-medium">{t('Before')}</span>
+              <span className="px-2 py-1 font-medium">{t('After')}</span>
+            </div>
+            <div className="flex flex-col py-0.5">
+              {rows.map((row, index) => {
+                const before = row.left?.kind === 'remove' && row.left.oldLine
+                const after = row.right?.newLine
+                const left = before ? review?.(before, 'old', String(before)) : null
+                const right = after ? review?.(after, 'new', String(after)) : null
+                return (
+                  <Fragment key={(row.left?.oldLine ?? '') + ':' + (after ?? '') + ':' + index}>
+                    <div data-diff-split-row="true" className="grid grid-cols-2 gap-1">
+                      <SplitCell line={row.left} side="before" action={left?.trigger} />
+                      <SplitCell line={row.right} side="after" action={right?.trigger} />
+                    </div>
+                    {left?.inline}
+                    {right?.inline}
+                  </Fragment>
+                )
+              })}
+            </div>
+          </div>
         </div>
       )}
       {Boolean(hunk.unchangedAfter && hunk.unchangedAfter > 0) && (
@@ -266,7 +273,6 @@ export function DiffFileContent({
   const { t } = useTranslation('inspector')
   return (
     <>
-      {' '}
       {(file.previousPath || file.url) && (
         <div
           data-slot="diff-file-meta"
@@ -359,7 +365,7 @@ export function DiffFileCard({
             </span>
             {!file.binary && (
               <span className="inline-flex shrink-0 items-center gap-1 font-medium tabular-nums">
-                {!!file.additions && <span className="text-diff-add-fg">+{file.additions}</span>}{' '}
+                {!!file.additions && <span className="text-diff-add-fg">+{file.additions}</span>}
                 {!!file.deletions && <span className="text-diff-remove-fg">-{file.deletions}</span>}
               </span>
             )}
@@ -400,7 +406,7 @@ export function DiffViewPresentation({
           <FileDiff aria-hidden="true" />
           <h3 className="text-xs font-medium text-foreground">{t('Code changes')}</h3>
           <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums">
-            {!!totalAdd && <span className="text-diff-add-fg">+{totalAdd}</span>}{' '}
+            {!!totalAdd && <span className="text-diff-add-fg">+{totalAdd}</span>}
             {!!totalDel && <span className="text-diff-remove-fg">-{totalDel}</span>}
           </span>
         </div>

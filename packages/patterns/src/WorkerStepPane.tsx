@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Detail } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import { ArrowLeft, CircleAlert, CircleCheck, Wrench, X } from 'lucide-react'
+import { ArrowLeft, CircleAlert, CircleCheck, X } from 'lucide-react'
 import { Notice } from './controls'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { WorkerRoleBadge } from './WorkerTimeline'
@@ -15,7 +15,7 @@ import {
   type WorkerRunTone,
   type WorkerStepDetail,
 } from './FactoryProjection'
-import { SafeMarkdown, summarizeToolTrace } from './MessageRenderer'
+import { renderMessageParts } from './MessageRenderer'
 import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { AgentBrandMark, harnessBrand } from './ProviderMark'
 
@@ -78,39 +78,19 @@ function WorkerStepFooter({ step }: { step: WorkerStepDetail }) {
   )
 }
 
-function StepTraceSection({
-  step,
-  language,
-  toolTrace,
-}: {
-  step: WorkerStepDetail
-  language: string
-  toolTrace: ReturnType<typeof summarizeToolTrace>
-}) {
+function StepTraceSection({ step, language }: { step: WorkerStepDetail; language: string }) {
   const { t } = useTranslation('factory')
   return (
     <div data-slot="worker-step-tools" className="w-fit max-w-full flex flex-col gap-1">
       <Disclosure
         trigger={
-          <span className="truncate">
-            {toolTrace?.label ?? t(step.events.length ? 'Stage events' : 'Waiting history')}
-          </span>
+          <span className="truncate">{t(step.events.length ? 'Stage events' : 'Waiting history')}</span>
         }
       >
         <div className="ml-2 mt-1.5 flex flex-col gap-3 border-l pl-3 text-xs">
-          {toolTrace && (
-            <ol className="flex flex-col gap-1 text-muted-foreground">
-              {toolTrace.groups.map((group, idx) => (
-                <li key={idx} className="flex items-center gap-2 py-0.5">
-                  <Wrench aria-hidden="true" />
-                  <span className="font-mono break-all text-foreground">{group.label}</span>
-                </li>
-              ))}
-            </ol>
-          )}
           {step.waits.length > 0 && (
             <section data-slot="worker-step-waits" className="flex flex-col gap-1">
-              {(toolTrace || step.events.length > 0) && (
+              {step.events.length > 0 && (
                 <h3 className="font-medium text-muted-foreground">{t('Waiting history')}</h3>
               )}
               <ol className="flex flex-col gap-1">
@@ -130,7 +110,6 @@ function StepTraceSection({
           )}
           {step.events.length > 0 && (
             <section data-slot="worker-step-events" className="flex flex-col gap-1">
-              {toolTrace && <h3 className="font-medium text-muted-foreground">{t('Stage events')}</h3>}
               <ol className="flex flex-col gap-1.5">
                 {step.events.map((event) => (
                   <li key={event.id} className="flex items-start justify-between gap-2">
@@ -164,11 +143,10 @@ function StepTranscriptBody({
   scope: string
 }) {
   const { t } = useTranslation('factory')
-  const toolTrace = useMemo(() => summarizeToolTrace(step.toolNames), [step.toolNames])
   const runtime = [step.role && step.agentName, step.harness, step.model, step.machineName].filter(Boolean)
-  const hasTraceSection = Boolean(toolTrace || step.events.length > 0 || step.waits.length > 0)
+  const hasTraceSection = step.events.length > 0 || step.waits.length > 0
   const hasSummaryBody = Boolean(
-    step.summaryText ||
+    step.parts.length > 0 ||
     step.reviewVerdict ||
     step.failureReason ||
     step.documents.length > 0 ||
@@ -205,11 +183,14 @@ function StepTranscriptBody({
         )}
       </div>
 
-      {hasTraceSection && <StepTraceSection step={step} language={language} toolTrace={toolTrace} />}
+      {hasTraceSection && <StepTraceSection step={step} language={language} />}
 
-      {step.summaryText && (
-        <div data-slot="worker-step-summary" className="message min-w-0 text-sm leading-6 text-foreground">
-          <SafeMarkdown>{step.summaryText}</SafeMarkdown>
+      {step.parts.length > 0 && (
+        <div
+          data-slot="worker-step-summary"
+          className="message flex min-w-0 flex-col gap-3 text-sm leading-6 text-foreground"
+        >
+          {renderMessageParts(step.parts, step.id)}
         </div>
       )}
       {step.reviewVerdict && (

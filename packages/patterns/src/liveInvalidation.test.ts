@@ -57,6 +57,36 @@ it.each(['threadModels', 'models', 'modelOrder', 'subscriptions'])(
   },
 )
 
+it.each([
+  ['integration_settings', ['github', 'githubIntent', 'linear']],
+  ['workspace_settings', ['slack']],
+] as const)(
+  'refreshes the matching integrations only in the current workspace on %s',
+  async (kind, expected) => {
+    const client = new QueryClient()
+    const keys = [
+      ['scope', 'github'],
+      ['scope', 'githubIntent', 'pending'],
+      ['scope', 'slack'],
+      ['scope', 'linear'],
+      ['scope', 'directory'],
+      ['scope', 'inbox'],
+      ['other', 'github'],
+      ['other', 'linear'],
+    ]
+    for (const key of keys) client.setQueryData(key, {})
+    const refreshed = () => keys.filter((key) => client.getQueryState(key)?.isInvalidated)
+    await refreshWorkspaceQueries(client, 'scope', 'workspace', [
+      { kind, id: 'other' },
+      { kind: 'device_list', id: 'workspace' },
+      { kind: 'model_settings', id: 'workspace' },
+    ])
+    expect(refreshed()).toEqual([])
+    await refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind, id: 'workspace' }])
+    expect(refreshed().map(([, key]) => key)).toEqual(expected)
+  },
+)
+
 it('refreshes linked Bot Chat dispatches without requiring another chat message', async () => {
   const client = new QueryClient()
   const key = ['scope', 'chat', 'bot-a']
@@ -171,4 +201,23 @@ it('invalidates factoryBlueprints on factory/run events and factoryWorkers on se
       arg.predicate(client.getQueryCache().find({ queryKey: ['scope', 'factoryWorkers', workspace] })!),
   )
   expect(workersInvalidated).toBe(true)
+})
+
+it('refreshes issue-less thread queries on matching factory_task events only', async () => {
+  const client = new QueryClient()
+  const key = ['scope', 'thread', 'thread-1']
+  client.setQueryData(key, {
+    thread: { id: 'thread-1', threadId: 'thread-1', issueId: null, factoryTaskId: 'task-1' },
+  })
+  const observer = client.getQueryCache().find({ queryKey: key })!
+  const reset = vi.spyOn(client, 'resetQueries')
+  await refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind: 'factory_task', id: 'task-other' }])
+  expect(
+    reset.mock.calls.some(([arg]) => typeof arg?.predicate === 'function' && arg.predicate(observer)),
+  ).toBe(false)
+  reset.mockClear()
+  await refreshWorkspaceQueries(client, 'scope', 'workspace', [{ kind: 'factory_task', id: 'task-1' }])
+  expect(
+    reset.mock.calls.some(([arg]) => typeof arg?.predicate === 'function' && arg.predicate(observer)),
+  ).toBe(true)
 })

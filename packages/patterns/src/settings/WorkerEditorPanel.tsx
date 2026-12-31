@@ -1,7 +1,13 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, type FactoryWorker, type FactoryWorkerCreateInput, type WorkerMarkInput } from '@mikka/client'
+import {
+  api,
+  ApiError,
+  type FactoryWorker,
+  type FactoryWorkerCreateInput,
+  type WorkerMarkInput,
+} from '@mikka/client'
 import { Button, Input, Textarea } from '@mikka/ui'
 import { Archive } from 'lucide-react'
 import { ConfirmActionModal, Notice } from '../controls'
@@ -25,6 +31,7 @@ export type WorkerDraft = {
   description: string
   instructions: string
   enabled: boolean
+  conversationMode?: FactoryWorker['conversationMode']
   mark?: WorkerMarkInput
   routing?: RoutingDraft
   skills?: string[]
@@ -36,6 +43,7 @@ export function initialWorkerDraft(worker: FactoryWorker | null): WorkerDraft {
     description: worker?.description ?? '',
     instructions: worker?.instructions ?? '',
     enabled: worker?.enabled ?? true,
+    ...(worker?.conversationMode === 'persistent' ? { conversationMode: 'persistent' as const } : {}),
     ...(worker?.skills?.length ? { skills: [...worker.skills] } : {}),
     ...(worker?.icon || worker?.color ? { mark: { icon: worker.icon, color: worker.color } } : {}),
   }
@@ -50,6 +58,7 @@ export function buildWorkerPayload(draft: WorkerDraft) {
     ...(instructions ? { instructions } : {}),
     ...(draft.skills !== undefined ? { skills: draft.skills } : {}),
     enabled: draft.enabled,
+    ...(draft.conversationMode ? { conversationMode: draft.conversationMode } : {}),
     ...(draft.mark ? { mark: draft.mark } : {}),
   }
 }
@@ -85,7 +94,7 @@ function BuiltinWorkerSummary({
       {worker.description && <p className="text-sm text-muted-foreground">{worker.description}</p>}
       {worker.capabilityRole === 'classifier' ? (
         <p className="text-xs text-muted-foreground">
-          {t('Eve answers and clarifies requests before assigning work.')}
+          {t('Mikka answers and clarifies requests before assigning work.')}
         </p>
       ) : (
         <StageWorkerSettings
@@ -170,7 +179,15 @@ function WorkerFormFields({
           change={(v) => onUpdate({ enabled: v === 'enabled' })}
         />
       </div>
-      <p className="text-xs text-muted-foreground">{t('Isolated for each assignment')}</p>
+      <PickerField
+        label={t('Context')}
+        value={draft.conversationMode ?? 'isolated'}
+        items={[
+          { id: 'isolated', label: t('Isolated') },
+          { id: 'persistent', label: t('Persistent') },
+        ]}
+        change={(value) => onUpdate({ conversationMode: value as WorkerDraft['conversationMode'] })}
+      />
       <WorkerMarkFields mark={draft.mark} onChange={(mark) => onUpdate({ mark })} />
       <Field label={t('Instructions')}>
         <Textarea
@@ -203,12 +220,13 @@ function saveCustomWorker(
   intentId: string,
 ) {
   const payload = buildWorkerPayload(draft)
-  if (!worker)
+  if (!worker) {
     return api.createFactoryWorker(
       workspaceId,
       { ...payload, capabilityRole: draft.role ?? 'implementer', routing },
       intentId,
     )
+  }
   const patch = {
     description: '',
     instructions: '',
@@ -229,7 +247,7 @@ function CustomWorkerEditor({
 }: WorkerEditorProps) {
   const { t } = useTranslation('factory')
   const client = useQueryClient()
-  // The editor is keyed by identity. Never adopt a newer version under an unsaved draft.
+  // Never adopt a newer version under an unsaved draft; let 409 conflict protection guard concurrent edits.
   const worker = useRef(currentWorker).current
   const [draft, setDraft] = useState<WorkerDraft>(() => initialWorkerDraft(worker))
   const [intentId, setIntentId] = useState(() => crypto.randomUUID())
@@ -244,8 +262,11 @@ function CustomWorkerEditor({
   const save = useMutation({
     mutationFn: (routing: FactoryWorkerCreateInput['routing']) =>
       saveCustomWorker(workspaceId, worker, draft, routing, intentId),
-    onSuccess: async () => {
-      await Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey })))
+    onSuccess: () => Promise.all(invalidateKeys.map((queryKey) => client.invalidateQueries({ queryKey }))),
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void client.invalidateQueries({ queryKey: [scope, 'factoryWorkers', workspaceId] })
+      }
     },
   })
 
@@ -265,9 +286,10 @@ function CustomWorkerEditor({
     workspaceId,
     draft.routing ?? editableRoute(worker?.routing),
     save.error,
-    (routing) => update({ routing }),
+    (next) => update({ routing: next }),
     openSettings,
   )
+  const busy = save.isPending || archive.isPending
 
   return (
     <form
@@ -275,7 +297,7 @@ function CustomWorkerEditor({
       className="flex flex-col gap-4 rounded-xl border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!routing.assignment || !draft.name.trim() || save.isPending || archive.isPending) return
+        if (!routing.assignment || !draft.name.trim() || busy) return
         save.mutate(routing.assignment, { onSuccess: onDone })
       }}
     >
@@ -283,7 +305,7 @@ function CustomWorkerEditor({
         <h3 className="font-semibold">{worker ? t('Configure') + ' · ' + worker.name : t('New worker')}</h3>
         <Button onClick={onDone}>{t('Collapse')}</Button>
       </div>
-      <div inert={save.isPending || archive.isPending} className="flex min-w-0 flex-col gap-4">
+      <div inert={busy} className="flex min-w-0 flex-col gap-4">
         <WorkerFormFields worker={worker} draft={draft} onUpdate={update} />
         {routing.fields}
         <WorkerSkills
@@ -297,21 +319,13 @@ function CustomWorkerEditor({
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <div>
           {worker && (
-            <Button
-              variant="outline"
-              disabled={archive.isPending || save.isPending}
-              onClick={() => setConfirmArchive(true)}
-            >
+            <Button variant="outline" disabled={busy} onClick={() => setConfirmArchive(true)}>
               <Archive aria-hidden="true" />
               {t('Archive worker')}
             </Button>
           )}
         </div>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={!routing.assignment || save.isPending || archive.isPending}
-        >
+        <Button type="submit" variant="primary" disabled={!routing.assignment || busy}>
           {save.isPending ? t('Saving…') : t('Save')}
         </Button>
       </div>

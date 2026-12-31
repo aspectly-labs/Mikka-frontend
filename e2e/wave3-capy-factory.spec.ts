@@ -129,6 +129,17 @@ function attachErrorTracking(page: Page, opts?: { allowHttpStatuses?: number[] }
 }
 
 async function assertAccessibleAndNoOverflow(page: Page) {
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const finite = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming()
+      return Boolean(
+        timing && Number.isFinite(Number(timing.endTime)) && Number.isFinite(Number(timing.iterations)),
+      )
+    })
+    if (finite.length) await Promise.allSettled(finite.map((animation) => animation.finished))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  })
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze()
@@ -868,6 +879,7 @@ async function mockWave3Workspace(
       'preferences.reportTimeZone': ZONE,
       'preferences.getTimeZoneSetting': ZONE,
       'preferences.setTimeZone': { ...ZONE, source: 'manual', timeZone: args[0] },
+      'artifacts.listRunArtifacts': [],
       'bots.listBotsForWorkspace': [BOT],
       'bots.listBotEnvironments': { environments: [] },
       'coordinator.syncCoordinatorChat': {
@@ -1139,7 +1151,8 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   })
   const header = page.locator('[data-slot="thread-header"]')
   const overview = page.locator('[data-slot="inspector-overview"]')
-  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  const refreshFactory = () => getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))
+  const refreshThread = () => getLive().send(JSON.stringify({ kind: 'thread', id: THREAD_ID }))
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/?view=thread%3A' + THREAD_ID)
   await expect(header).toHaveAttribute('data-source', 'server')
@@ -1152,7 +1165,7 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await expect.poll(getThreadReads).toBeGreaterThanOrEqual(2)
   const flow = '**/factory/tasks/' + FACTORY_TASK_ID + '/flow'
   await page.route(flow, (route) => route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }))
-  await refresh()
+  refreshFactory()
   await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(header.getByRole('link')).toHaveCount(0)
   await expect(preview).toHaveCount(0)
@@ -1160,29 +1173,29 @@ test('thread handoff drops old Factory state on denial, explicit unlink and loss
   await expect(overview.locator('[data-slot="inspector-stage-badge"]')).toHaveCount(0)
   await expect(overview.locator('[data-slot="factory-activity-timeline"]')).toHaveCount(0)
   await page.unroute(flow)
-  await refresh()
+  refreshFactory()
   await expect(header).toHaveAttribute('data-source', 'server')
   const factory = '**/factory/tasks/' + FACTORY_TASK_ID + '/**'
   await page.route(factory, (route) =>
     route.fulfill({ status: 403, json: { error: 'workspaceAccessDenied' } }),
   )
-  await refresh()
+  refreshFactory()
   await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   await page.unroute(factory)
-  await refresh()
+  refreshFactory()
   await expect(header).toHaveAttribute('data-source', 'server')
   threadAccess.factoryTaskId = null
   threadAccess.issueId = null
-  await refresh()
+  refreshThread()
   await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
   threadAccess.issueId = ISSUE_ID
   threadAccess.factoryTaskId = FACTORY_TASK_ID
-  await refresh()
+  refreshThread()
   await expect(header).toHaveAttribute('data-source', 'server')
   threadAccess.ownedByCurrentUser = false
-  await refresh()
+  refreshThread()
   await expect(page.getByText('此线程当前只读')).toBeVisible()
   await expect(header).toHaveAttribute('data-source', 'unavailable')
   await expect(overview).not.toContainText('方案待审')
@@ -2290,22 +2303,23 @@ test('Wave 3 Test 5: ⌘K / Ctrl+K Command Palette exposes WAI-ARIA APG Combobox
 test('a replacement question clears the draft and a missing pending list cannot revive it', async ({
   page,
 }) => {
-  const { pendingQuestion } = await mockWave3Workspace(page, { initialFlowMode: 'question' })
+  const { pendingQuestion, getLive } = await mockWave3Workspace(page, { initialFlowMode: 'question' })
   await page.goto('/?view=thread%3A' + THREAD_ID)
   const card = page.locator('[data-handoff-kind="question"]')
   await expect(card.getByRole('button', { name: '优先分栏对比' })).toBeVisible()
   await card.getByRole('textbox').fill('旧问题草稿')
+  await expect.poll(getLive).toBeDefined()
   const id = crypto.randomUUID()
   pendingQuestion.questionId = pendingQuestion.reference.questionId = id
   pendingQuestion.question = '是否采用新方案？'
   pendingQuestion.options = [{ label: '采用新方案', value: '采用新方案', description: '' }]
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))
   await expect(card.getByRole('button', { name: '采用新方案' })).toBeVisible()
   await expect(card.getByRole('button', { name: '优先分栏对比' })).toHaveCount(0)
   await expect(card.getByRole('textbox')).toHaveValue('')
   await expect(card.getByRole('button', { name: '提交回复' })).toBeDisabled()
   await page.route('**/factory/questions?taskId=*', (route) => route.fulfill({ status: 404, json: {} }))
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))
   await expect(card).toHaveCount(0)
   await expect(page.locator('[data-slot="thread-header"]')).toHaveAttribute('data-source', 'server')
 })
@@ -2453,7 +2467,7 @@ test('PR review confirms a specific head, then checks an uncertain merge without
 test('a PR handoff without an approval binding cannot reuse cached deliverable evidence', async ({
   page,
 }) => {
-  const { flowState, getApprovalEvidenceRequests } = await mockWave3Workspace(page, {
+  const { flowState, getApprovalEvidenceRequests, getLive } = await mockWave3Workspace(page, {
     initialFlowMode: 'deliverable_handoff',
   })
   await page.goto('/?view=thread%3A' + THREAD_ID)
@@ -2461,7 +2475,8 @@ test('a PR handoff without an approval binding cannot reuse cached deliverable e
   await expect(card.getByRole('button', { name: '确认验收' })).toBeVisible()
   flowState.pullRequest = { url: PR_URL, state: 'open' }
   flowState.revision = 6
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect.poll(getLive).toBeDefined()
+  getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))
   await expect(card.getByRole('link', { name: '在 GitHub 审阅' })).toBeVisible()
   await expect(card.getByRole('button', { name: '确认验收' })).toHaveCount(0)
   expect(getApprovalEvidenceRequests()).toBeGreaterThan(0)
@@ -3009,8 +3024,13 @@ test('Sub-worker step click auto-opens right Split Pane on desktop, closes clean
   const summaryLinks = summary.locator('a')
   await expect(summaryLinks).toHaveCount(1)
   await expect(summaryLinks.first()).toHaveAttribute('href', 'https://example.test/guide')
+  const summaryTools = summary.locator('[data-slot="tool-trace"]')
+  await summaryTools.locator('[data-slot="collapsible-trigger"]').click()
+  const summaryToolNames = summaryTools.locator('[data-slot="tool-call-name"]')
+  await expect(summaryToolNames).toHaveCount(3)
+  await expect(summaryToolNames).toHaveText(['读取文件', '运行测试', '运行测试'])
   await pane.locator('[data-slot="worker-step-tools"] [data-slot="collapsible-trigger"]').click()
-  await expect(pane.locator('[data-slot="worker-step-tools"]')).toContainText('run_tests ×2')
+  await expect(pane.locator('[data-slot="worker-step-events"] li')).not.toHaveCount(0)
   await expect(pane.locator('[data-slot="worker-step-artifacts"]')).toContainText('实现方案文档')
   const prLink = pane.locator('[data-slot="worker-step-pulls"] a')
   await expect(prLink).toHaveCount(1)

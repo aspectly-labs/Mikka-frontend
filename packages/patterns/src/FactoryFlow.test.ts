@@ -1661,6 +1661,149 @@ describe('projectWorkerStepDetail & clickable WorkerRunTimeline', () => {
       },
     ])
   })
+
+  it('preserves interleaved text->tool->text parts, deduplicates finalized text, keeps >600 char diffs intact, and formats cursor harness', async () => {
+    await i18n.changeLanguage('en')
+    const runId = crypto.randomUUID()
+    const threadId = crypto.randomUUID()
+    const longPrefix = 'A'.repeat(650)
+    const diffBlock = '```diff\n-oldLine()\n+newLine()\n```'
+    const finalAfterTool = `${longPrefix}\n\n${diffBlock}`
+
+    const activity: import('@mikka/client').FactoryActivityData = {
+      version: 1,
+      observedAt: '2026-12-28T10:10:00Z',
+      liveWorkspaceId: crypto.randomUUID(),
+      task: {
+        ...makeServerFlow({
+          stage: 'implement',
+          stages: ['triage', 'implement'],
+          workStatus: 'done',
+        }),
+        status: 'passed',
+        createdAt: '2026-12-28T10:00:00Z',
+        startedAt: '2026-12-28T10:00:00Z',
+        endedAt: '2026-12-28T10:02:00Z',
+        endedAtSource: 'delivered',
+      },
+      timeline: {
+        attempts: [
+          {
+            id: 'att-cursor',
+            runId,
+            candidateId: null,
+            position: 1,
+            stage: 'implement',
+            role: 'implement',
+            title: 'Patch handler',
+            revisionOf: null,
+            status: 'succeeded',
+            artifactIds: [],
+            plan: null,
+            createdAt: '2026-12-28T10:00:00Z',
+            startedAt: '2026-12-28T10:00:00Z',
+            endedAt: '2026-12-28T10:02:00Z',
+          },
+        ],
+        computers: [],
+        waits: [],
+      },
+      agents: [
+        {
+          attemptId: 'att-cursor',
+          runId,
+          candidateId: null,
+          stage: 'implement',
+          role: 'implement',
+          title: null,
+          revisionOf: null,
+          artifactIds: [],
+          plan: null,
+          status: 'succeeded',
+          createdAt: '2026-12-28T10:00:00Z',
+          startedAt: '2026-12-28T10:00:00Z',
+          endedAt: '2026-12-28T10:02:00Z',
+          agentId: 'ag-cursor',
+          name: 'Cursor Agent',
+          harness: 'cursor',
+          model: 'claude-sonnet-4-6',
+          machine: null,
+        },
+      ],
+      artifacts: [],
+      events: [],
+    }
+
+    const detail: import('@mikka/client').Detail = {
+      thread: {
+        id: runId,
+        threadId,
+        issueId: null,
+        factoryTaskId: null,
+        latestRunId: runId,
+        prompt: 'Patch handler',
+        status: 'succeeded',
+        stopping: false,
+        ownedByCurrentUser: true,
+        replyAvailable: true,
+        detail: { name: 'Patch handler' },
+      },
+      chunks: [
+        {
+          at: '2026-12-28T10:00:10Z',
+          chunk: { type: 'text-delta', id: runId + ':p1', delta: 'Inspecting ' },
+        },
+        {
+          at: '2026-12-28T10:00:11Z',
+          chunk: { type: 'text-delta', id: runId + ':p1', delta: 'files.' },
+        },
+        {
+          at: '2026-12-28T10:00:12Z',
+          chunk: { type: 'text', id: runId + ':p1', text: 'Inspecting files.' },
+        },
+        {
+          at: '2026-12-28T10:00:20Z',
+          chunk: { type: 'tool-input-start', toolCallId: runId + ':tc1', toolName: 'read_file' },
+        },
+        {
+          at: '2026-12-28T10:00:25Z',
+          chunk: { type: 'tool-output-available', toolCallId: runId + ':tc1' },
+        },
+        {
+          at: '2026-12-28T10:00:30Z',
+          chunk: { type: 'text', id: runId + ':p2', text: finalAfterTool },
+        },
+      ],
+      chunksAppend: false,
+      chunkCursor: null,
+      messages: [],
+      historyPage: { chain: threadId, before: null, count: 6, latest: null, append: false },
+    }
+
+    const step = projectWorkerStepDetail(activity, 'att-cursor', detail)!
+    expect(step.harnessId).toBe('cursor')
+    expect(step.harness).toBe('Cursor')
+    expect(step.toolNames).toEqual(['read_file'])
+    expect(step.parts).toEqual([
+      { type: 'text', text: 'Inspecting files.', state: 'done' },
+      {
+        type: 'data-tools',
+        data: [
+          {
+            id: runId + ':tc1',
+            name: 'read_file',
+            status: 'completed',
+            startedAt: '2026-12-28T10:00:20Z',
+            completedAt: '2026-12-28T10:00:25Z',
+          },
+        ],
+      },
+      { type: 'text', text: finalAfterTool, state: 'done' },
+    ])
+    expect(step.summaryText).toBe(`Inspecting files.\n\n${finalAfterTool}`)
+    expect(step.summaryText!.length).toBeGreaterThan(600)
+    expect(step.summaryText).toContain(diffBlock)
+  })
 })
 
 describe('projectBotDispatchedWork', () => {

@@ -14,7 +14,6 @@ import {
 } from 'lucide-react'
 import { Button, Disclosure } from '@mikka/ui'
 import { Trace, TraceLine, TraceTitle, TraceDescription, TraceIcon } from './ai-elements/trace'
-import { toEpochMs } from './ThinkingLoader'
 import {
   computeGroupDurationMs,
   computeToolDurationMs,
@@ -22,6 +21,7 @@ import {
   formatToolPayload,
   hasToolDetail,
   summarizeToolGroup,
+  toEpochMs,
   tokenizeJsonLine,
   type ToolCallItem,
   type ToolCallStatus,
@@ -325,7 +325,7 @@ export function ToolCallGroup({ items, defaultOpen, durationMs, onRetry }: ToolC
 
   useEffect(() => {
     if (!needsTick) return
-    const timer = setInterval(() => setNow(Date.now()), 100)
+    const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [needsTick])
 

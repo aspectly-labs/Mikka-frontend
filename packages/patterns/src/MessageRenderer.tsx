@@ -1,7 +1,7 @@
-import { i18n } from '@mikka/i18n'
-import { lazy, Suspense, useCallback, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Disclosure } from '@mikka/ui'
 import type { ResponseProps } from './ai-elements/response'
 import { Message as ChatMessage, MessageContent, MessageHeader, MessageFooter } from './ai-elements/message'
 import { Bubble, BubbleContent } from './ai-elements/bubble'
@@ -17,45 +17,7 @@ import {
 import { Notice } from './controls'
 import { MessageActions } from './MessageActions'
 import { AgentBrandMark, type ProviderBrand } from './ProviderMark'
-import { ThinkingState, type ThinkingPhase, type ThinkingStep } from './ThinkingLoader'
-import { normalizeToolCalls, ToolCallGroup, type ToolCallItem } from './ToolCallCard'
-
-export type ToolTraceGroup = {
-  name: string
-  count: number
-  label: string
-}
-
-export type ToolTraceSummary = {
-  count: number
-  label: string
-  steps: string[]
-  groups: ToolTraceGroup[]
-}
-
-export function summarizeToolTrace(tools: readonly string[]): ToolTraceSummary | null {
-  const steps = tools.map((tool) => tool.trim()).filter(Boolean)
-  if (steps.length === 0) return null
-  const groups: ToolTraceGroup[] = []
-  for (const name of steps) {
-    const last = groups.at(-1)
-    if (last && last.name === name) {
-      last.count += 1
-      last.label = name + ' ×' + last.count
-    } else {
-      groups.push({ name, count: 1, label: name })
-    }
-  }
-  return {
-    count: steps.length,
-    label:
-      groups.length === 1
-        ? groups[0].label
-        : i18n.t('Tool calls · {{count, number}}', { ns: 'threads', count: steps.length }),
-    steps,
-    groups,
-  }
-}
+import { normalizeToolCalls, ToolCallGroup } from './ToolCallCard'
 
 const MessageResponse = lazy(() => import('./ai-elements/response'))
 const loadingResponse = (
@@ -72,14 +34,77 @@ export function SafeMarkdown(props: ResponseProps) {
   )
 }
 
-export type MessageThinkingPart = {
-  active?: boolean
-  phase?: ThinkingPhase
-  label?: string
-  startedAt?: number | string
-  durationMs?: number
-  steps?: readonly ThinkingStep[]
-  reasoning?: string
+export type ReasoningBlockProps = {
+  text: string
+  streaming?: boolean
+  defaultOpen?: boolean
+}
+
+export function ReasoningBlock({ text, streaming = false, defaultOpen }: ReasoningBlockProps) {
+  const { t } = useTranslation('threads')
+  const [open, setOpen] = useState(defaultOpen ?? streaming)
+  const userToggled = useRef(false)
+  const wasStreaming = useRef(streaming)
+
+  useEffect(() => {
+    if (wasStreaming.current && !streaming && !userToggled.current) setOpen(false)
+    wasStreaming.current = streaming
+  }, [streaming])
+
+  if (!text.trim()) return null
+  const heading = streaming ? t('Thinking…') : t('Finished thinking')
+  return (
+    <div data-slot="reasoning-block" data-state={streaming ? 'streaming' : 'done'} className="min-w-0">
+      <Disclosure
+        open={open}
+        onOpenChange={(next) => {
+          userToggled.current = true
+          setOpen(next)
+        }}
+        trigger={
+          <span
+            data-slot="reasoning-heading"
+            data-shimmer={streaming ? '' : undefined}
+            data-text={streaming ? heading : undefined}
+            className="thinking-label truncate text-xs font-medium text-muted-foreground"
+          >
+            {heading}
+          </span>
+        }
+      >
+        <div
+          data-slot="reasoning-body"
+          className="ml-2 mt-1.5 border-l pl-3 text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-muted-foreground"
+        >
+          {text}
+        </div>
+      </Disclosure>
+    </div>
+  )
+}
+
+export function renderMessageParts(
+  parts: readonly MessagePart[],
+  keyPrefix: string,
+  sources?: Chat['sources'],
+) {
+  const counts = { text: 0, reasoning: 0, tools: 0 }
+  return parts.map((part) => {
+    if (part.type === 'data-tools') {
+      const key = `${keyPrefix}:tools:${part.data[0]?.id ?? counts.tools++}`
+      return <ToolCallGroup key={key} items={part.data} />
+    }
+    if (part.type === 'reasoning') {
+      const key = `${keyPrefix}:reasoning:${part.id ?? counts.reasoning++}`
+      return <ReasoningBlock key={key} text={part.text} streaming={part.state === 'streaming'} />
+    }
+    const key = `${keyPrefix}:text:${counts.text++}`
+    return (
+      <SafeMarkdown key={key} sources={sources} streaming={part.state === 'streaming'}>
+        {part.text}
+      </SafeMarkdown>
+    )
+  })
 }
 
 export type MessageItem = Pick<
@@ -87,7 +112,6 @@ export type MessageItem = Pick<
   'line' | 'id' | 'from' | 'text' | 'tools' | 'images' | 'pending' | 'stopped' | 'modelLabel'
 > & {
   parts?: readonly MessagePart[]
-  thinking?: MessageThinkingPart
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
 }
@@ -147,7 +171,6 @@ type MessageProps = {
   onRetry?: () => void
   retryDisabled?: boolean
   linkUrl?: string
-  onRetryTool?: (item: ToolCallItem) => void
 }
 
 export function MessageRenderer({
@@ -162,7 +185,6 @@ export function MessageRenderer({
   onRetry,
   retryDisabled,
   linkUrl,
-  onRetryTool,
 }: MessageProps) {
   const { t } = useTranslation('threads')
   if (item.from === 'person') {
@@ -211,6 +233,7 @@ export function MessageRenderer({
 
   const toolItems = item.parts ? [] : normalizeToolCalls(item.tools)
   const parts: readonly MessagePart[] = item.parts ?? (item.text ? [{ type: 'text', text: item.text }] : [])
+  const keyPrefix = item.id ?? item.delivery?.turnRunId ?? 'msg'
   return (
     <article data-slot="message-turn" aria-label={name} className="message-turn min-w-0">
       <ChatMessage>
@@ -221,49 +244,28 @@ export function MessageRenderer({
               {name}
             </MessageHeader>
           )}
-          {item.thinking && (
-            <ThinkingState
-              working={item.thinking.active}
-              phase={item.thinking.phase}
-              label={item.thinking.label}
-              startedAt={item.thinking.startedAt}
-              durationMs={item.thinking.durationMs}
-              steps={item.thinking.steps}
-              reasoning={item.thinking.reasoning}
-            />
+          {toolItems.length > 0 && <ToolCallGroup items={toolItems} />}
+          {!!parts.length && (
+            <div className="message flex min-w-0 flex-col gap-3">
+              {renderMessageParts(parts, keyPrefix, sources)}
+            </div>
           )}
-          {toolItems.length > 0 && <ToolCallGroup items={toolItems} onRetry={onRetryTool} />}
-          <Suspense fallback={loadingResponse}>
-            {!!parts.length && (
-              <div className="message flex min-w-0 flex-col gap-3">
-                {parts.map((part, index) =>
-                  part.type === 'data-tools' ? (
-                    <ToolCallGroup key={part.data[0].id} items={part.data} onRetry={onRetryTool} />
-                  ) : (
-                    <MessageResponse key={index} sources={sources} streaming={part.state === 'streaming'}>
-                      {part.text}
-                    </MessageResponse>
-                  ),
-                )}
-              </div>
-            )}
-            {attachment}
-            {item.stopped && (
-              <p role="status" className="text-xs text-muted-foreground">
-                {t('Stopped')}
-              </p>
-            )}
-            {(item.text || onRetry || linkUrl || item.modelLabel) && (
-              <MessageFooter modelLabel={item.modelLabel}>
-                <MessageActions
-                  text={item.text}
-                  onRetry={onRetry}
-                  retryDisabled={retryDisabled}
-                  linkUrl={linkUrl}
-                />
-              </MessageFooter>
-            )}
-          </Suspense>
+          {attachment}
+          {item.stopped && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {t('Stopped')}
+            </p>
+          )}
+          {(item.text || onRetry || linkUrl || item.modelLabel) && (
+            <MessageFooter modelLabel={item.modelLabel}>
+              <MessageActions
+                text={item.text}
+                onRetry={onRetry}
+                retryDisabled={retryDisabled}
+                linkUrl={linkUrl}
+              />
+            </MessageFooter>
+          )}
         </MessageContent>
       </ChatMessage>
     </article>

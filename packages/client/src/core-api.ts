@@ -1,10 +1,14 @@
 import * as z from 'zod/mini'
 import {
-  cookieSessionChanged,
   authenticateDesktop,
+  consumeOAuthPending,
+  consumeSamlLogoutPending,
+  cookieSessionChanged,
   desktop,
-  desktopUser,
   desktopLoginTarget,
+  desktopUser,
+  markOAuthPending,
+  serverLink,
   type Provider,
 } from './desktop'
 import { ApiError, isUpgradeRequired } from './error'
@@ -13,7 +17,16 @@ import { modelApi } from './model-api'
 import * as work from './thread'
 import { olderTurns } from './thread-foreman'
 import { type Account, type Chat, type ThreadStart } from './contracts'
-import { bot, chatPage, chatPoll, commands, environments, switcher } from './contracts'
+import {
+  bot,
+  chatPage,
+  chatPoll,
+  commands,
+  deviceAgentsList,
+  devicesList,
+  environments,
+  switcher,
+} from './contracts'
 import { mutateRpc, request, requestImage, rest, rpc } from './transport'
 
 export function reconcile(previous: Chat | undefined, next: z.infer<typeof chatPoll>): Chat {
@@ -75,7 +88,15 @@ export const coreApi = {
   // Confirm the browser cookie used by this server's authorization endpoints.
   // Workspace RPC can be routed to a different, selected self-hosted account.
   handoffSession: (signal?: AbortSignal) =>
-    rest(browserSession, 'auth/get-session?disableCookieCache=true', { signal }),
+    rest(browserSession, 'auth/get-session?disableCookieCache=true', { signal }).then((s) => {
+      if (s) {
+        consumeOAuthPending(true)
+        consumeSamlLogoutPending(false)
+      } else {
+        consumeSamlLogoutPending(true)
+      }
+      return s
+    }),
   async signInConfig(signal: AbortSignal) {
     const { serverUrl, methods } = await desktopLoginTarget()
     const enabled =
@@ -113,49 +134,12 @@ export const coreApi = {
     const destination = URL.parse(url)
     if (destination?.protocol !== 'https:' || destination.username || destination.password)
       throw new ApiError(502, 'invalid_provider_url')
+    markOAuthPending()
     location.assign(destination.href)
   },
   ...modelApi,
-  devices: (signal: AbortSignal) =>
-    rpc(
-      z.array(
-        z.object({
-          id: z.uuid(),
-          name: z.string(),
-          enabled: z.boolean(),
-          online: z.optional(z.boolean()),
-          harnesses: z.array(
-            z.object({
-              harness: z.string(),
-              installed: z.boolean(),
-              localModels: z.optional(
-                z.array(
-                  z.object({
-                    model: z.string(),
-                    efforts: z.array(z.string()),
-                    defaultEffort: z.nullable(z.string()),
-                  }),
-                ),
-              ),
-              subscriptionBroker: z.optional(z.boolean()),
-              subscriptionPreflight: z.optional(z.string()),
-            }),
-          ),
-        }),
-      ),
-      'agents.listDevices',
-      [],
-      signal,
-    ),
-  deviceAgents: (signal: AbortSignal) =>
-    rpc(
-      z.array(
-        z.object({ id: z.uuid(), name: z.string(), deviceId: z.nullable(z.uuid()), harness: z.string() }),
-      ),
-      'agents.listAgents',
-      [],
-      signal,
-    ),
+  devices: (signal: AbortSignal) => rpc(devicesList, 'agents.listDevices', [], signal),
+  deviceAgents: (signal: AbortSignal) => rpc(deviceAgentsList, 'agents.listAgents', [], signal),
   startThread: (input: ThreadStart) =>
     mutateRpc(
       z.object({ threadId: z.uuid(), duplicate: z.boolean() }),
@@ -319,9 +303,15 @@ export const coreApi = {
       const account = await rest(switcher, 'workspace/switcher', { signal }).finally(selection.verify)
       if (user && account.currentAccountId !== user)
         throw new ApiError(409, host ? 'desktop_session_changed' : 'web_connection_session_changed')
+      consumeOAuthPending(!host && !selection.userId)
+      consumeSamlLogoutPending(false)
       return account
     } catch (error) {
-      if (ApiError.isSessionExpired(error)) return null
+      if (ApiError.isSessionExpired(error)) {
+        consumeOAuthPending(false)
+        consumeSamlLogoutPending(!host && !selection.userId)
+        return null
+      }
       throw error
     }
   },
@@ -352,7 +342,7 @@ export const coreApi = {
     )
     return cookieSessionChanged(user.id)
   },
-  async signOut(idempotencyKey?: string) {
+  async signOut(idempotencyKey?: string, base = '') {
     const host = desktop()
     if (host) return host.signOut()
     const directory = webTransport()
@@ -369,9 +359,12 @@ export const coreApi = {
       },
     )
     if (directory?.getSnapshot() !== session) throw new ApiError(409, 'web_connection_session_changed')
+    const normBase = base.replace(/\/$/, '')
+    const apiBase = normBase || '/mikka'
     const target = descriptor?.target
-    if (target?.protocol === 'saml')
-      return { action: '/mikka/api/auth/sso/saml2/logout/' + target.providerId }
+    if (target?.protocol === 'saml') {
+      return { action: apiBase + '/api/auth/sso/saml2/logout/' + target.providerId }
+    }
     let destination: URL | null = null
     if (target?.protocol === 'oidc') {
       const { url, upstream } = await rest(
@@ -384,16 +377,14 @@ export const coreApi = {
         { body: {}, idempotencyKey, redirect: 'error' },
       )
       destination = URL.parse(url)
-      if (
+      const allowedLocal = new Set([serverLink(normBase + '/sign-in'), serverLink('/mikka/sign-in')])
+      const invalidDest =
         !destination ||
         destination.username ||
         destination.password ||
         destination.hash ||
-        (upstream === 'requested'
-          ? destination.protocol !== 'https:'
-          : destination.href !== location.origin + '/mikka/sign-in')
-      )
-        throw new ApiError(502, 'invalid_provider_url')
+        (upstream === 'requested' ? destination.protocol !== 'https:' : !allowedLocal.has(destination.href))
+      if (invalidDest) throw new ApiError(502, 'invalid_provider_url')
     } else await request('auth/sign-out', { body: {}, idempotencyKey })
     if (directory?.getSnapshot() !== session) return
     cookieSessionChanged(undefined)

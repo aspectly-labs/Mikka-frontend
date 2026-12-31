@@ -119,7 +119,7 @@ function NeedsYouBar({
       <div className="flex items-center gap-2">
         {count > 0 ? (
           <>
-            <span aria-hidden="true" className="size-2 shrink-0 bg-status-attention" />
+            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-status-attention" />
             <span role="status" className="text-sm font-medium text-foreground">
               {t('Needs you · {{count, number}}', { count })}
             </span>
