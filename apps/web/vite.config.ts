@@ -9,7 +9,7 @@ function sharedModule(id: string) {
   return (
     /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
     /packages\/ui\/src\//.test(id) ||
-    /packages\/client\/src\/(?!(?:settings|task-review|thread-telemetry|desktop-shell|workspace-git|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
+    /packages\/client\/src\/(?!(?:settings|task-review|thread-telemetry|desktop-shell|workspace-git|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|composer-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
       id,
     ) ||
     /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
@@ -40,6 +40,13 @@ const CODE_SPLITTING_GROUPS = [
     name: 'ui-runtime',
     test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\//,
     priority: 20,
+  },
+  // On-demand Composer & power features (composer, mentions search, slash merger, attachments upload, dictation, thread composer).
+  {
+    name: 'composer-power',
+    test: /packages\/(?:client\/src\/composer-api\.ts|patterns\/src\/(?:ai-elements\/prompt-input|Composer(?:Toolbar|PowerLazy|Attachments|AttachmentsRuntime|Dictation|DictationRuntime)?|useComposerController|composerTriggers|WorkComposer|useThreadQueue)\.tsx?)$/,
+    includeDependenciesRecursively: false,
+    priority: 15,
   },
   // ADR 0008: bundle lazy GenUI structured cards, HTML/SVG preview, and MCP Apps host together.
   {

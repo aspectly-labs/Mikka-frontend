@@ -1,26 +1,31 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { lostConnection } from './SendFailure'
 import { replyDraft } from './replyDraft'
 import { workerSetupFailure } from './WorkerSetup'
 import { factoryName } from './factoryIdentity'
 import { useBotChatQueries, useBotChatTurn, type ChatTurn } from './useBotChatQueries'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
-import { useIsMutating } from '@tanstack/react-query'
+import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { WorkspaceAwaySummaryCard } from './AwaySummaryCard'
 import {
+  api,
   billingRefusalKey,
   pendingTurn,
   type Account,
   type Bot,
   type Chat,
+  type Schedule,
   type StreamSnapshot,
   type Submission,
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
-import { Composer, useComposerOnline, type Draft } from './Composer'
+import type { ComposerAttachment, Draft } from './Composer'
+import { useComposerOnline } from './composerShared'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { ForemanModelPicker, useForemanMenu } from './ModelPicker'
+
+const LazyComposer = lazy(() => import('./Composer'))
 import { useDraftDefaults } from './NewThreadPickers'
 import { Conversation, ConversationItem, ScrollToLatest } from './ai-elements/chat'
 import { WorkerMark } from './WorkerMark'
@@ -122,6 +127,17 @@ function renderBotMessageLog(
   )
 }
 
+function formatBotDraftText(text: string, attachments?: readonly ComposerAttachment[]) {
+  const refs = (attachments ?? [])
+    .filter(
+      (item): item is ComposerAttachment & { fileId: string } => item.status === 'ready' && !!item.fileId,
+    )
+    .map((item) => `[mikka-file:${item.fileId}:${encodeURIComponent(item.name)}]`)
+    .join('\n')
+  const clean = text.trim()
+  return refs ? (clean ? `${refs}\n\n${clean}` : refs) : clean
+}
+
 function botDraft(
   draft: Draft,
   update: BotChatProps['update'],
@@ -134,7 +150,7 @@ function botDraft(
     failed &&
     failed.expectedQuestionId === current &&
     failed.expectedModelId === menu.selected?.id &&
-    failed.text === draft.text.trim()
+    failed.text === formatBotDraftText(draft.text, draft.attachments)
       ? failed
       : undefined
   const editor = replyDraft(draft, current, turn.error, (patch) => {
@@ -235,8 +251,9 @@ function botSubmission(
   local: boolean,
   expectedModelId: string,
   expectedQuestionId: string | null,
-  extras: Partial<ChatTurn>,
+  extras: Partial<ChatTurn> & { attachments?: ComposerAttachment[] },
 ): ChatTurn {
+  const { attachments, ...rest } = extras
   return {
     id: draft.submissionId ?? crypto.randomUUID(),
     botId,
@@ -245,8 +262,8 @@ function botSubmission(
     expectedModelId,
     expectedQuestionId,
     workspace: account.workspace.id,
-    text: draft.text.trim(),
-    ...extras,
+    text: formatBotDraftText(draft.text, attachments),
+    ...rest,
   }
 }
 
@@ -260,11 +277,54 @@ type BotChatProps = {
   open?: OpenView
 }
 
+function BotComposerDock({
+  notice,
+  error,
+  automationStarted,
+  t,
+}: {
+  notice?: React.ReactNode
+  error: unknown
+  automationStarted: boolean
+  t: Translate
+}) {
+  return (
+    <>
+      {notice}
+      <Notice error={error} />
+      {automationStarted && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('Automation started.')}
+        </p>
+      )}
+    </>
+  )
+}
+
+function useBotAutomationRunner(workspaceId: string) {
+  const [started, setStarted] = useState(false)
+  const mutation = useMutation({
+    networkMode: 'always',
+    mutationFn: (schedule: Schedule) => api.changeSchedule(workspaceId, schedule, crypto.randomUUID()),
+    onSuccess: () => setStarted(true),
+  })
+  return {
+    started,
+    error: mutation.error,
+    run: (schedule: Schedule) => {
+      setStarted(false)
+      mutation.mutate(schedule)
+    },
+    clear: () => setStarted(false),
+  }
+}
+
 export function BotChat({ account, scope, bot, bots, draft, update, open: openProp }: BotChatProps) {
   const { t } = useTranslation('threads')
   const pane = useConversationPane()
   const open = openProp ?? pane.open
   const online = useComposerOnline()
+  const automation = useBotAutomationRunner(account.workspace.id)
   const queries = useBotChatQueries(scope, bot.id)
   const [queryKey, history, chat, , , commands] = queries
   const turnState = useBotChatTurn(bot.id, queryKey, history.refetch, chat?.deviceTurn, update)
@@ -284,7 +344,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
     registerStop(working && !stop.isPending ? () => stop.mutate() : undefined)
     return () => registerStop(undefined)
   }, [registerStop, working, stop])
-  if (!chat)
+  if (!chat) {
     return (
       <BotLoadingState
         name={name}
@@ -293,81 +353,86 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
         loadingText={t('Loading chat…')}
       />
     )
+  }
   const visible = pending && pendingTurn(chat.items, pending.id, stream.text)
   const empty = !chat.items.length && !working && !chat.error
   const { edit, retryInput, review } = botDraft(draft, update, menu, turnState, chat.expectedQuestionId)
   const canSend = ready && !changingModel && chat.enabled
-  const awayCard = open && (
-    <WorkspaceAwaySummaryCard
-      scope={scope}
-      botId={bot.id}
-      onOpenThread={(id) => void open('thread:' + id)}
-      onOpenInbox={() => void open('inbox')}
-    />
-  )
-  const notices = renderBotChatNotices(
-    t,
-    chat,
-    working,
-    queries,
-    turnState,
-    online && canSend,
-    local,
-    retryInput,
-  )
   const placeholder = local
     ? t('Describe a task or ask a question…')
     : empty
       ? t('Describe a task or mention a bot with @')
       : t('Message {{name}}', { name: bot.name })
-  const composer = (
-    <Composer
-      online={online}
-      dock={menu.notice}
-      allowImages={!local}
-      placeholder={placeholder}
-      examples={
-        empty ? examples.map(([label, icon, prompt]) => [t(label), icon, t(prompt)] as const) : undefined
-      }
-      welcome={empty}
-      bots={local ? undefined : bots}
-      commands={local ? undefined : commands.data?.commands}
-      working={working}
-      stop={() => stop.mutate()}
-      disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
-      sendDisabled={!canSend || (local && !!(draft.image || draft.mentions?.length))}
-      draft={pending ? { text: '' } : draft}
-      retrySend={
-        retryInput && canSend && !working && lostConnection(turn.error) ? () => submit(retryInput) : undefined
-      }
-      update={edit}
-      review={review}
-      model={
-        <ForemanModelPicker
-          botId={bot.id}
-          menu={menu}
-          scope={scope}
-          disabled={working}
-          saved={(id) => edit({ foremanModel: { id } })}
-        />
-      }
-      submit={(extras) =>
-        selected &&
-        submit(
-          retryInput ??
-            botSubmission(draft, bot.id, account, local, selected.id, chat.expectedQuestionId, extras),
-        )
-      }
-    />
-  )
   return (
     <div className="flex flex-col min-h-0 flex-1">
       <BotHeader name={name} />
       <div className="flex flex-col min-h-0 flex-1 overflow-auto">
-        {awayCard}
+        {open && (
+          <WorkspaceAwaySummaryCard
+            scope={scope}
+            botId={bot.id}
+            onOpenThread={(id) => void open('thread:' + id)}
+            onOpenInbox={() => void open('inbox')}
+          />
+        )}
         {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, stream, pending, working, open)}
-        {notices}
-        {composer}
+        {renderBotChatNotices(t, chat, working, queries, turnState, online && canSend, local, retryInput)}
+        <Suspense fallback={null}>
+          <LazyComposer
+            online={online}
+            scope={local ? undefined : scope}
+            workspaceId={local ? undefined : account.workspace.id}
+            botId={local ? undefined : bot.id}
+            attachmentScope={!local ? { kind: 'bot', id: bot.id } : undefined}
+            dock={
+              <BotComposerDock
+                notice={menu.notice}
+                error={automation.error}
+                automationStarted={automation.started}
+                t={t}
+              />
+            }
+            allowImages={!local}
+            placeholder={placeholder}
+            examples={empty ? examples.map(([l, i, p]) => [t(l), i, t(p)] as const) : undefined}
+            welcome={empty}
+            bots={local ? undefined : bots}
+            commands={local ? undefined : commands.data?.commands}
+            slashCapabilities={{ canNewThread: Boolean(open) }}
+            onSlashAction={(a) => (
+              automation.clear(),
+              a.kind === 'new' ? void open?.('new') : a.kind === 'automation' && automation.run(a.schedule)
+            )}
+            working={working}
+            stop={() => stop.mutate()}
+            disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
+            sendDisabled={!canSend || (local && !!(draft.image || draft.mentions?.length))}
+            draft={pending ? { text: '' } : draft}
+            retrySend={
+              retryInput && canSend && !working && lostConnection(turn.error)
+                ? () => submit(retryInput)
+                : undefined
+            }
+            update={edit}
+            review={review}
+            model={
+              <ForemanModelPicker
+                botId={bot.id}
+                menu={menu}
+                scope={scope}
+                disabled={working}
+                saved={(id) => edit({ foremanModel: { id } })}
+              />
+            }
+            submit={(extras) =>
+              selected &&
+              submit(
+                retryInput ??
+                  botSubmission(draft, bot.id, account, local, selected.id, chat.expectedQuestionId, extras),
+              )
+            }
+          />
+        </Suspense>
       </div>
     </div>
   )

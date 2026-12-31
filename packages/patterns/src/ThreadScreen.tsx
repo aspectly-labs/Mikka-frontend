@@ -4,25 +4,22 @@ import { Link } from '@tanstack/react-router'
 import { Button } from '@mikka/ui'
 import type { Account, Bot, Detail } from '@mikka/client'
 import { lostConnection } from './SendFailure'
-import { Composer, useComposerOnline, type Draft } from './Composer'
-import { AgentSteeringBar } from './AgentSteeringBar'
-import { ForemanModelPicker, useWorkerPicker, useForemanMenu } from './ModelPicker'
+import type { Draft } from './Composer'
 import { Conversation, ConversationItem, ConversationProvider, ScrollToLatest } from './ai-elements/chat'
 import { harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
-import { replyDraft, threadReplyTarget } from './replyDraft'
-import { useDraftDefaults } from './NewThreadPickers'
 import { useDiffView } from './diffViewPreference'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { threadContextName } from './factoryIdentity'
 import { MergeIssueNotice, ThreadHeader } from './FactoryFlow'
-import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
-import { ThreadPlanChecklist } from './ThreadPlanChecklist'
+import { WorkerRunTimeline } from './WorkerTimeline'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { Notice, type DiffView } from './controls'
 import { ThreadMessage, ThreadStreamStatus } from './ThreadMessageRow'
 import { resolveTurnCheckpointTarget, resolveTurnForkTarget, useThreadTurnActions } from './threadTurnTargets'
 import { useWorkThread, type WorkThreadState } from './useWorkThread'
+
+const WorkComposer = lazy(() => import('./WorkComposer'))
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
 type TurnActions = ReturnType<typeof useThreadTurnActions>
@@ -175,110 +172,6 @@ function renderThreadMessageList(
   )
 }
 
-function WorkComposer({
-  scope,
-  account,
-  draft,
-  update,
-  state,
-  view,
-  working,
-}: Omit<Props, 'bots'> & { state: WorkThreadState; view: Detail; working: boolean }) {
-  const { t } = useTranslation('threads')
-  const online = useComposerOnline()
-  const pane = useConversationPane()
-  const { thread } = view
-  const { action, queue, stopTarget } = state
-  const activeStatus = resolveActiveThreadStatus(state.projection.flow.stage, state.workerRuns)
-  const [, sending, reply, stop, submitReply] = state.mutations
-  const target = view.foreman?.target === 'foreman' ? (view.thread.detail.botId ?? undefined) : undefined
-  const choice = draft.foremanModel ?? (view.foreman?.turnId ? (view.foreman.choice ?? null) : undefined)
-  const menu = useForemanMenu(scope, account.workspace.id, target, {
-    choice,
-    threadId: view.thread.threadId,
-    error: reply.error,
-  })
-  const firstChoice = target && view.foreman?.turnId === null ? menu.picked : undefined
-  useDraftDefaults({ draft, update }, firstChoice)
-  const { edit: change, review } = replyDraft(draft, threadReplyTarget(view), reply.error, (patch) => {
-    reply.reset()
-    stop.reset()
-    queue.change.reset()
-    update({ foremanModel: draft.foremanModel ?? firstChoice, ...patch })
-  })
-  const worker = useWorkerPicker(scope, view, working, draft, change, sending, reply.error)
-  return (
-    <Composer
-      online={online}
-      draft={draft}
-      update={change}
-      review={review}
-      welcome={false}
-      working={working}
-      activeReply={working ? action : undefined}
-      commands={view.runtimeCommands?.commands}
-      sendDisabled={!worker.ready || (!!target && !menu.ready)}
-      dock={
-        <>
-          {menu.notice}
-          {worker.notice}
-          <Notice error={queue.change.error} />
-          {queue.change.data?.status === 'tooLate' && (
-            <p role="status" className="text-xs text-muted-foreground">
-              {t('Too late to change this message.')}
-            </p>
-          )}
-          <AgentSteeringBar
-            items={queue.items}
-            onSteerNow={queue.onSteerNow}
-            onCancel={queue.onCancel}
-            disabled={!online || sending || stop.isPending}
-          />
-          <ThreadPlanChecklist items={view.plan} />
-          {working && thread.status !== 'waiting_input' && (
-            <ThreadStatusStrip
-              stage={activeStatus.stage}
-              stopping={thread.stopping}
-              queued={thread.status === 'queued'}
-              activeStep={activeStatus.activeStep}
-              onSelectStep={pane.selectWorkerStep}
-            />
-          )}
-        </>
-      }
-      disabled={sending || stop.isPending || thread.stopping}
-      stop={stopTarget ? () => stop.mutate(stopTarget) : undefined}
-      model={
-        <>
-          {view.foreman?.target === 'foreman' && thread.detail.botId && (
-            <ForemanModelPicker
-              scope={scope}
-              menu={menu}
-              botId={thread.detail.botId}
-              disabled={sending || stop.isPending}
-              choice={choice}
-              change={(foremanModel) => change({ foremanModel })}
-            />
-          )}
-          {worker.picker}
-        </>
-      }
-      retrySend={
-        lostConnection(reply.error) && !sending && !review && action && reply.variables
-          ? () => reply.mutate(reply.variables!)
-          : undefined
-      }
-      submit={() =>
-        submitReply({
-          ...draft,
-          foremanModel: worker.choice ? menu.picked : (draft.foremanModel ?? firstChoice),
-          modelChoice: worker.choice,
-        })
-      }
-    />
-  )
-}
-
 function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
   const { scope, account, bots, draft, update } = screen
   const { t } = useTranslation('threads')
@@ -349,15 +242,18 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
         turnActions,
       )}
       {showComposer ? (
-        <WorkComposer
-          scope={scope}
-          account={account}
-          draft={draft}
-          update={update}
-          state={state}
-          view={view}
-          working={working}
-        />
+        <Suspense fallback={null}>
+          <WorkComposer
+            scope={scope}
+            account={account}
+            bots={bots}
+            draft={draft}
+            update={update}
+            state={state}
+            view={view}
+            working={working}
+          />
+        </Suspense>
       ) : (
         !state.quota && (
           <p className="border-t p-4 text-center text-xs text-muted-foreground">

@@ -195,19 +195,29 @@ export type ReplyTarget =
       workerModel?: ModelChoice
     }
   | { modelChoice: ModelChoice }
-  | { delivery: 'queue' }
+  | { delivery: 'queue' | 'steer' }
 
 export type ThreadReplyArgs =
   | [text: string, key: string, expectedLatestRunId?: string, target?: ReplyTarget]
   | [nativeAnswer: NativeAnswer, key: string, expectedLatestRunId: string]
 
-export type QueueChange = {
-  issueId: string | null
-  runId: string
-  messageId: string
-  action: 'cancel' | 'sendNow'
-}
-export const queueChangeResult = z.object({ status: z.enum(['cancelled', 'sent', 'tooLate']) })
+export type QueueChange =
+  | {
+      issueId: string | null
+      runId: string
+      messageId: string
+      action: 'cancel' | 'sendNow'
+    }
+  | {
+      issueId: string | null
+      runId: string
+      messageId: string
+      action: 'edit'
+      text: string
+    }
+export const queueChangeResult = z.object({
+  status: z.enum(['cancelled', 'sent', 'edited', 'invalid', 'tooLate']),
+})
 export const recoveryResult = z.object({ runId: z.uuid() })
 const quotaPause = z.extend(recoveryResult, {
   subscription: z.enum(['claude', 'codex']),

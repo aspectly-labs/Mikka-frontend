@@ -261,6 +261,20 @@ export type {
   UpdateApiKeyInput,
 } from './model-keys-api'
 
+export const loadComposerApi = () => import('./composer-api')
+export {
+  CHAT_FILE_BUFFERED_MAX_BYTES,
+  CHAT_FILE_MAX_COUNT,
+  CHAT_IMAGE_MAX_BYTES,
+  MAX_DICTATION_AUDIO_BYTES,
+  type ChatFile,
+  type ChatFileScope,
+  type MentionSearchItem,
+  type MentionSearchType,
+  type StructuredMention,
+  type StructuredMentionKind,
+} from './composer-shared'
+
 export const api = {
   ...coreApi,
   ...inboxApi,

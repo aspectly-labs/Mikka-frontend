@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
+import { useState } from 'react'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, type Bot, type ThreadStart } from '@mikka/client'
+import { api, loadComposerApi, type Bot, type Schedule, type ThreadStart } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { Composer, submissionRejected, useComposerOnline, type Draft } from './Composer'
@@ -41,10 +42,28 @@ function useNewThreadDraft(props: NewThreadProps) {
   const launch = useMutation({
     networkMode: 'always',
     mutationKey,
-    mutationFn: ({ input }: { input: ThreadStart; replay: boolean }) => api.startThread(input),
+    mutationFn: async ({
+      input,
+      mentions,
+    }: {
+      input: ThreadStart
+      replay: boolean
+      mentions?: Draft['mentions']
+    }) => {
+      const message = mentions?.length
+        ? (await loadComposerApi()).formatTextWithMentions(input.message, mentions)
+        : input.message
+      return api.startThread(message === input.message ? input : { ...input, message })
+    },
     onSuccess: ({ threadId }, { input }) => {
       update(
-        { text: '', submissionId: undefined, pendingStart: undefined, createdThreadId: threadId },
+        {
+          text: '',
+          mentions: undefined,
+          submissionId: undefined,
+          pendingStart: undefined,
+          createdThreadId: threadId,
+        },
         input.requestId,
       )
       for (const key of ['directory', 'tasks']) void client.invalidateQueries({ queryKey: [scope, key] })
@@ -94,10 +113,58 @@ function useNewThreadDraft(props: NewThreadProps) {
   }
 }
 
+function FactoryTargetPicker({
+  factories,
+  factory,
+  botId,
+  stale,
+  locked,
+  createFactory,
+  onSelect,
+}: {
+  factories: Bot[]
+  factory?: Bot
+  botId?: string
+  stale: boolean
+  locked: boolean
+  createFactory: () => void
+  onSelect: (factoryId: string) => void
+}) {
+  const { t } = useTranslation('threads')
+  if (!factories.length) {
+    return (
+      <Button disabled={locked} onClick={createFactory}>
+        {t('New factory')}
+      </Button>
+    )
+  }
+  if (!stale && factory && factories.length <= 1) return null
+  return (
+    <Picker
+      label={t('Choose factory')}
+      value={stale ? '' : (botId ?? '')}
+      disabled={locked}
+      items={factories.map((bot) => ({ id: bot.id, label: bot.name }))}
+      change={onSelect}
+    >
+      <span className="truncate">{factory && !stale ? factory.name : t('Choose factory')}</span>
+      <ChevronDown />
+    </Picker>
+  )
+}
+
 export function NewThread(props: NewThreadProps) {
   const { t } = useTranslation('threads')
   const { account, editor } = props
   const { draft, update, open } = editor
+  const [automationStarted, setAutomationStarted] = useState(false)
+  const runAutomation = useMutation({
+    networkMode: 'always',
+    mutationFn: (schedule: Schedule) =>
+      api.changeSchedule(account.workspace.id, schedule, crypto.randomUUID()),
+    onSuccess: () => setAutomationStarted(true),
+  })
+  const state = useNewThreadDraft(props)
   const {
     factory,
     botId,
@@ -110,12 +177,12 @@ export function NewThread(props: NewThreadProps) {
     online,
     busy,
     locked,
-    launch,
-  } = useNewThreadDraft(props)
-  function start() {
+  } = state
+  function start(extras?: { mentions?: Draft['mentions'] }) {
     if (client.isMutating({ mutationKey }) || (!draft.pendingStart && (!factory || stale || !choices.ready)))
       return
     if (!draft.pendingStart && !botId) return
+    const mentions = extras?.mentions ?? draft.mentions
     const input: ThreadStart = draft.pendingStart ?? {
       requestId: draft.submissionId ?? crypto.randomUUID(),
       expectedOwnerId: account.currentAccountId,
@@ -130,46 +197,54 @@ export function NewThread(props: NewThreadProps) {
       expectedUnavailableDeviceId: draft.expectedUnavailableDeviceId,
     }
     update({ submissionId: input.requestId, pendingStart: input })
-    launch.mutate({ input, replay: !!draft.pendingStart })
+    state.launch.mutate({ input, replay: !!draft.pendingStart, mentions })
   }
-  const disconnected = !!draft.pendingStart && lostConnection(launch.error)
-  const targetPicker = props.factories.length ? (
-    (stale || !factory || props.factories.length > 1) && (
-      <Picker
-        label={t('Choose factory')}
-        value={stale ? '' : (botId ?? '')}
-        disabled={locked}
-        items={props.factories.map((bot) => ({ id: bot.id, label: bot.name }))}
-        change={(factoryId) =>
-          change({ factoryId, repositoryKey: undefined, delivery: undefined, needsSpec: undefined })
-        }
-      >
-        <span className="truncate">{factory && !stale ? factory.name : t('Choose factory')}</span>
-        <ChevronDown />
-      </Picker>
-    )
-  ) : (
-    <Button disabled={locked} onClick={props.createFactory}>
-      {t('New factory')}
-    </Button>
-  )
+  const disconnected = !!draft.pendingStart && lostConnection(state.launch.error)
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center gap-3 px-4 py-8 sm:px-7">
         <h1 className="mb-2 text-xl font-semibold tracking-tight">{t('New chat')}</h1>
         <Composer
           online={online}
+          scope={props.scope}
+          workspaceId={account.workspace.id}
+          botId={botId}
+          bots={props.factories}
           draft={draft}
           update={(patch) => change({ ...patch, foremanModel: draft.foremanModel ?? choices.foremanModel })}
           welcome={false}
-          submit={start}
-          retrySend={disconnected && !busy ? start : undefined}
+          submit={(extras) => start(extras)}
+          retrySend={disconnected && !busy ? () => start() : undefined}
+          onSlashAction={(action) => {
+            setAutomationStarted(false)
+            if (action.kind === 'automation') runAutomation.mutate(action.schedule)
+          }}
+          dock={
+            <>
+              <Notice error={runAutomation.error} />
+              {automationStarted && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {t('Automation started.')}
+                </p>
+              )}
+            </>
+          }
           placeholder={t('Describe a task or ask a question…')}
           disabled={locked}
           sendDisabled={!factory || !choices.ready || stale}
           context={
             <>
-              {targetPicker}
+              <FactoryTargetPicker
+                factories={props.factories}
+                factory={factory}
+                botId={botId}
+                stale={stale}
+                locked={locked}
+                createFactory={props.createFactory}
+                onSelect={(factoryId) =>
+                  change({ factoryId, repositoryKey: undefined, delivery: undefined, needsSpec: undefined })
+                }
+              />
               {choices.context}
             </>
           }
@@ -177,11 +252,11 @@ export function NewThread(props: NewThreadProps) {
         />
         {stale && <p role="status">{t('This draft’s factory changed. Choose a factory to continue.')}</p>}
         {choices.notices}
-        {!disconnected && <Notice error={launch.error} />}
+        {!disconnected && <Notice error={state.launch.error} />}
         {draft.pendingStart && !busy && !disconnected && (
           <div role="status" className="flex flex-wrap items-center gap-2">
             {t('Thread creation is unconfirmed.')}
-            <Button disabled={!online} onClick={start}>
+            <Button disabled={!online} onClick={() => start()}>
               {t('Retry creation')}
             </Button>
             <Button onClick={() => open('threads')}>{t('View threads')}</Button>
