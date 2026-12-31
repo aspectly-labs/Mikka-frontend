@@ -29,6 +29,27 @@ export {
   type DesktopMenuCommand,
   type Provider,
 } from './desktop'
+export const loadDesktopShell = () => import('./desktop-shell')
+export const loadThreadTelemetry = () => import('./thread-telemetry')
+export type {
+  DesktopEditorId,
+  DesktopLocalDeviceStatus,
+  DesktopOpenInEditorInput,
+  DesktopOpenPathInput,
+  DesktopShellErrorCode,
+  DesktopShellResult,
+} from './desktop-shell'
+export type {
+  ContextSegmentKey,
+  DeviceRepositories,
+  DeviceRepository,
+  ThreadContextUsage,
+  ThreadCostByModel,
+  ThreadCostTotals,
+  ThreadModelCost,
+  ThreadStreamUsage,
+  ThreadSummary,
+} from './thread-telemetry'
 export { selectedWebServer, connectedAssets, isSiteLink } from './servers'
 export { deviceAuthorization } from './device-authorization'
 export { recoverPassword } from './password-recovery'

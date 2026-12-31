@@ -18,9 +18,10 @@ export const threadChunkSchema = z.pipe(
     output: z.optional(z.unknown()),
     errorText: z.optional(z.string()),
     toolDurationMs: z.optional(z.number()),
+    outputTruncated: z.optional(z.boolean()),
     data: z.optional(z.unknown()),
   }),
-  z.transform((c) => (c.type === 'data-card' ? c : { ...c, data: undefined })),
+  z.transform((c) => (c.type === 'data-card' || c.type === 'data-usage' ? c : { ...c, data: undefined })),
 )
 
 export function extractCardEnvelope(chunk: { type: string; data?: unknown }): CardEnvelope | undefined {
