@@ -15,7 +15,7 @@ import {
   createEventDraft,
   extractTriggerConfigFields,
   formatGithubRepository,
-  futureIntervalStart,
+  resolveIntervalStart,
   toGithubRepositoryKey,
   type TimingKind,
   type TriggerDraft,
@@ -137,14 +137,91 @@ export function buildRequiredConfigMap(meta: TriggerSourceMetadata): Map<string,
   return map
 }
 
-function ScheduleTriggerCard(p: {
-  timezone: string
+function ScheduleTimingInput(p: {
   draft: TriggerDraft
+  preservedStart?: string
   disabled?: boolean
   patch: (diff: Partial<TriggerDraft>) => void
 }) {
   const { t } = useTranslation('planning')
-  const { draft, disabled, patch } = p
+  const { draft, preservedStart, disabled, patch } = p
+  if (draft.timingKind === 'daily')
+    return (
+      <>
+        <span className="text-xs text-muted-foreground">{t('at')}</span>
+        <div className="w-20">
+          <Input
+            aria-label={t('Daily')}
+            value={draft.time}
+            placeholder="09:00"
+            maxLength={5}
+            pattern="^([01]\d|2[0-3]):[0-5]\d$"
+            disabled={disabled}
+            required
+            onChange={(e) => patch({ time: e.currentTarget.value })}
+          />
+        </div>
+      </>
+    )
+  if (draft.timingKind === 'interval')
+    return (
+      <div className="flex items-center gap-1.5">
+        <div className="w-20">
+          <Input
+            type="number"
+            aria-label={t('Interval')}
+            value={draft.minutes}
+            disabled={disabled}
+            required
+            onChange={(e) => {
+              const minutes = e.currentTarget.value
+              const start = resolveIntervalStart(draft.intervalStart, Number(minutes), preservedStart, true)
+              patch({ minutes, intervalStart: start })
+            }}
+          />
+        </div>
+        <span className="text-xs text-muted-foreground">{t('min')}</span>
+      </div>
+    )
+  if (draft.timingKind === 'cron')
+    return (
+      <div className="w-40">
+        <Input
+          aria-label={t('Cron schedule')}
+          value={draft.expression}
+          placeholder="0 9 * * 1-5"
+          maxLength={100}
+          disabled={disabled}
+          required
+          onChange={(e) => patch({ expression: e.currentTarget.value })}
+        />
+      </div>
+    )
+  if (draft.timingKind === 'once')
+    return (
+      <div className="w-52">
+        <Input
+          type="datetime-local"
+          aria-label={t('Once')}
+          value={draft.at}
+          disabled={disabled}
+          required
+          onChange={(e) => patch({ at: e.currentTarget.value })}
+        />
+      </div>
+    )
+  return null
+}
+
+function ScheduleTriggerCard(p: {
+  timezone: string
+  draft: TriggerDraft
+  preservedStart?: string
+  disabled?: boolean
+  patch: (diff: Partial<TriggerDraft>) => void
+}) {
+  const { t } = useTranslation('planning')
+  const { draft, preservedStart, disabled, patch } = p
   const items: TriggerChoice[] = [
     { id: 'daily', label: t('Daily') },
     { id: 'interval', label: t('Interval') },
@@ -153,8 +230,8 @@ function ScheduleTriggerCard(p: {
   ]
   const selectKind = (kind: TimingKind) => {
     if (kind === 'interval') {
-      const mins = Number(draft.minutes)
-      patch({ timingKind: kind, intervalStart: draft.intervalStart || futureIntervalStart(mins) })
+      const start = resolveIntervalStart(draft.intervalStart, Number(draft.minutes), preservedStart)
+      patch({ timingKind: kind, intervalStart: start })
       return
     }
     patch({ timingKind: kind })
@@ -177,64 +254,12 @@ function ScheduleTriggerCard(p: {
           <span className="truncate">{items.find((i) => i.id === draft.timingKind)?.label}</span>
           <ChevronDown />
         </Picker>
-        {draft.timingKind === 'daily' && (
-          <>
-            <span className="text-xs text-muted-foreground">{t('at')}</span>
-            <div className="w-20">
-              <Input
-                aria-label={t('Daily')}
-                value={draft.time}
-                placeholder="09:00"
-                maxLength={5}
-                pattern="^([01]\d|2[0-3]):[0-5]\d$"
-                disabled={disabled}
-                required
-                onChange={(e) => patch({ time: e.currentTarget.value })}
-              />
-            </div>
-          </>
-        )}
-        {draft.timingKind === 'interval' && (
-          <div className="flex items-center gap-1.5">
-            <div className="w-20">
-              <Input
-                type="number"
-                aria-label={t('Interval')}
-                value={draft.minutes}
-                disabled={disabled}
-                required
-                onChange={(e) => patch({ minutes: e.currentTarget.value })}
-              />
-            </div>
-            <span className="text-xs text-muted-foreground">{t('min')}</span>
-          </div>
-        )}
-        {draft.timingKind === 'cron' && (
-          <div className="w-40">
-            <Input
-              aria-label={t('Cron schedule')}
-              value={draft.expression}
-              placeholder="0 9 * * 1-5"
-              maxLength={100}
-              disabled={disabled}
-              required
-              onChange={(e) => patch({ expression: e.currentTarget.value })}
-            />
-          </div>
-        )}
-        {draft.timingKind === 'once' && (
-          <div className="w-52">
-            <Input
-              type="datetime-local"
-              aria-label={t('Once')}
-              value={draft.at}
-              disabled={disabled}
-              required
-              onChange={(e) => patch({ at: e.currentTarget.value })}
-            />
-          </div>
-        )}
-        <span className="text-xs text-muted-foreground">{t('in')}</span>
+        <ScheduleTimingInput
+          draft={draft}
+          preservedStart={preservedStart}
+          disabled={disabled}
+          patch={patch}
+        />
         <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">{p.timezone}</span>
       </div>
       <Button
@@ -247,6 +272,67 @@ function ScheduleTriggerCard(p: {
       </Button>
     </div>
   )
+}
+
+function buildAddTriggerItems(p: {
+  t: ReturnType<typeof useTranslation<'planning'>>['t']
+  draft: TriggerDraft
+  allowExternalTriggers: boolean
+  patch: (diff: Partial<TriggerDraft>) => void
+}) {
+  const { t, draft, allowExternalTriggers, patch } = p
+  const hasSchedule = draft.timingKind !== 'manual'
+  const canAddEvent = allowExternalTriggers && draft.events.length < MAX_EVENT_TRIGGERS
+  const addEvent = (source: 'github' | 'slack' | 'linear' | 'composio') => () =>
+    patch({ events: [...draft.events, createEventDraft(source)] })
+  return [
+    {
+      id: 'schedule',
+      label: t('On a schedule'),
+      icon: <Clock3 aria-hidden="true" />,
+      disabled: hasSchedule,
+      action: () => patch({ timingKind: 'daily' }),
+    },
+    ...(allowExternalTriggers
+      ? [
+          {
+            id: 'github',
+            label: 'GitHub',
+            icon: <AgentBrandMark brand="github" />,
+            disabled: !canAddEvent,
+            action: addEvent('github'),
+          },
+          {
+            id: 'slack',
+            label: 'Slack',
+            icon: <AgentBrandMark brand="slack" />,
+            disabled: !canAddEvent,
+            action: addEvent('slack'),
+          },
+          {
+            id: 'linear',
+            label: 'Linear',
+            icon: <AgentBrandMark brand="linear" />,
+            disabled: !canAddEvent,
+            action: addEvent('linear'),
+          },
+          {
+            id: 'composio',
+            label: t('Connected apps'),
+            icon: <Blocks aria-hidden="true" />,
+            disabled: !canAddEvent,
+            action: addEvent('composio'),
+          },
+          {
+            id: 'webhook',
+            label: t('Webhook'),
+            icon: <Globe aria-hidden="true" />,
+            disabled: draft.webhook.enabled,
+            action: () => patch({ webhook: { ...draft.webhook, enabled: true } }),
+          },
+        ]
+      : []),
+  ]
 }
 
 export function AutomationTriggerSection(p: {
@@ -265,55 +351,9 @@ export function AutomationTriggerSection(p: {
   const { draft, meta, disabled, allowExternalTriggers = true, onChange } = p
   const patch = (diff: Partial<TriggerDraft>) => onChange({ ...draft, ...diff })
   const hasSchedule = draft.timingKind !== 'manual'
-  const canAddEvent = allowExternalTriggers && draft.events.length < MAX_EVENT_TRIGGERS
-  const addItems = [
-    {
-      id: 'schedule',
-      label: t('On a schedule'),
-      icon: <Clock3 aria-hidden="true" />,
-      disabled: hasSchedule,
-      action: () => patch({ timingKind: 'daily' }),
-    },
-    ...(allowExternalTriggers
-      ? [
-          {
-            id: 'github',
-            label: 'GitHub',
-            icon: <AgentBrandMark brand="github" />,
-            disabled: !canAddEvent,
-            action: () => patch({ events: [...draft.events, createEventDraft('github')] }),
-          },
-          {
-            id: 'slack',
-            label: 'Slack',
-            icon: <AgentBrandMark brand="slack" />,
-            disabled: !canAddEvent,
-            action: () => patch({ events: [...draft.events, createEventDraft('slack')] }),
-          },
-          {
-            id: 'linear',
-            label: 'Linear',
-            icon: <AgentBrandMark brand="linear" />,
-            disabled: !canAddEvent,
-            action: () => patch({ events: [...draft.events, createEventDraft('linear')] }),
-          },
-          {
-            id: 'composio',
-            label: t('Connected apps'),
-            icon: <Blocks aria-hidden="true" />,
-            disabled: !canAddEvent,
-            action: () => patch({ events: [...draft.events, createEventDraft('composio')] }),
-          },
-          {
-            id: 'webhook',
-            label: t('Webhook'),
-            icon: <Globe aria-hidden="true" />,
-            disabled: draft.webhook.enabled,
-            action: () => patch({ webhook: { ...draft.webhook, enabled: true } }),
-          },
-        ]
-      : []),
-  ]
+  const addItems = buildAddTriggerItems({ t, draft, allowExternalTriggers, patch })
+  const preservedStart =
+    p.item?.definition.timing.kind === 'interval' ? p.item.definition.timing.start : undefined
   const empty = !hasSchedule && !draft.webhook.enabled && !draft.events.length
   return (
     <section data-slot="automation-trigger-fields" className="flex flex-col gap-3">
@@ -334,7 +374,13 @@ export function AutomationTriggerSection(p: {
         <div className="rounded-xl border bg-card px-4 py-3 text-xs text-muted-foreground">{t('Manual')}</div>
       )}
       {hasSchedule && (
-        <ScheduleTriggerCard timezone={p.timezone} draft={draft} disabled={disabled} patch={patch} />
+        <ScheduleTriggerCard
+          timezone={p.timezone}
+          draft={draft}
+          preservedStart={preservedStart}
+          disabled={disabled}
+          patch={patch}
+        />
       )}
       {draft.events.map((row) => (
         <AutomationEventTriggerRow

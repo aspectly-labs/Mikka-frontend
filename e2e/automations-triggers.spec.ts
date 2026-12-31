@@ -338,6 +338,8 @@ async function setupAutomationsMock(page: Page, opts?: { initialKeySet?: boolean
                 required: ['label'],
                 properties: {
                   label: { type: 'string', title: 'Label' },
+                  tags: { type: 'array', title: 'Tags', items: { type: 'string' } },
+                  mode: { type: 'string', title: 'Mode', enum: ['fast', 'full'] },
                   include_spam: { type: 'boolean', title: 'Include spam' },
                 },
               },
@@ -515,6 +517,11 @@ test('full-canvas Create supports Schedule, GitHub, Linear, Slack, Connected app
   await cmpRow.getByRole('combobox', { name: 'Trigger', exact: true }).click()
   await page.getByRole('option', { name: 'New email received', exact: true }).click()
   await cmpRow.getByLabel('Label').fill('ALERTS')
+  const tagsInput = cmpRow.getByLabel('Tags')
+  await tagsInput.click()
+  await tagsInput.pressSequentially('urgent, billing')
+  await expect(tagsInput).toHaveValue('urgent, billing')
+  await expect(cmpRow.getByRole('combobox', { name: 'Mode', exact: true })).toContainText('Select…')
 
   // 6. Webhook trigger (Group events + Wait time + Run condition)
   await addTrigger.click()
@@ -563,7 +570,7 @@ test('full-canvas Create supports Schedule, GitHub, Linear, Slack, Connected app
         source: 'composio',
         toolkit: 'gmail',
         trigger: 'GMAIL_NEW_GMAIL_MESSAGE',
-        config: { label: 'ALERTS' },
+        config: { label: 'ALERTS', tags: ['urgent', 'billing'] },
       },
     ],
   })

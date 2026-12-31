@@ -84,6 +84,21 @@ export function futureIntervalStart(minutes: number, nowMs = Date.now()): string
   return new Date(nowMs + safeMinutes * 60_000).toISOString()
 }
 
+export function resolveIntervalStart(
+  currentStart: string,
+  minutes: number,
+  preservedStart?: string,
+  refresh = false,
+  nowMs = Date.now(),
+): string {
+  if (preservedStart && currentStart === preservedStart) return preservedStart
+  if (!refresh && currentStart) {
+    const parsed = Date.parse(currentStart)
+    if (Number.isFinite(parsed) && parsed > nowMs) return currentStart
+  }
+  return futureIntervalStart(minutes, nowMs)
+}
+
 export function isoToDatetimeLocal(iso?: string): string {
   if (!iso) return ''
   const d = new Date(iso)

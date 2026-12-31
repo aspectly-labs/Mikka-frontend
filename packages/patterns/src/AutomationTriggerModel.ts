@@ -19,6 +19,7 @@ export {
   futureIntervalStart,
   humanizeSlug,
   isoToDatetimeLocal,
+  resolveIntervalStart,
   sameDefinitionValue,
   splitCsv,
   supportsPullAuthors,
@@ -167,9 +168,7 @@ export function definitionToTriggerDraft(def: Schedule['definition']): TriggerDr
     accountId: ev.accountId ?? '',
     config: ev.config ? { ...ev.config } : {},
     runWhen: ev.runWhen ?? '',
-    authors: Array.isArray(ev.authors)
-      ? ev.authors.filter((x): x is string => typeof x === 'string')
-      : undefined,
+    authors: ev.authors ? [...ev.authors] : undefined,
   }))
   return {
     timingKind,

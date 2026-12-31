@@ -15,6 +15,7 @@ import {
   isAdvancedDraftValid,
   isTriggerDraftDirty,
   isTriggerDraftValid,
+  resolveIntervalStart,
   serializeAutomationDefinition,
   toGithubRepositoryKey,
 } from './AutomationTriggerModel'
@@ -303,6 +304,21 @@ describe('AutomationTriggerModel strict serialization, round-trip, and validatio
       intervalStart: '',
     })
     expect(Date.parse(String(autoFuture.timing.start))).toBeGreaterThan(beforeMs)
+
+    // resolveIntervalStart preserves persisted anchor, refreshes expired starts, and updates edited new starts
+    const nowMs = Date.parse('2026-12-31T12:00:00.000Z')
+    const persisted = '2026-12-01T00:00:00.000Z'
+    expect(resolveIntervalStart(persisted, 30, persisted, true, nowMs)).toBe(persisted)
+    expect(resolveIntervalStart(persisted, 30, persisted, false, nowMs)).toBe(persisted)
+    expect(resolveIntervalStart('2026-12-31T11:55:00.000Z', 15, undefined, false, nowMs)).toBe(
+      '2026-12-31T12:15:00.000Z',
+    )
+    expect(resolveIntervalStart('2026-12-31T12:30:00.000Z', 15, undefined, false, nowMs)).toBe(
+      '2026-12-31T12:30:00.000Z',
+    )
+    expect(resolveIntervalStart('2026-12-31T12:30:00.000Z', 15, undefined, true, nowMs)).toBe(
+      '2026-12-31T12:15:00.000Z',
+    )
 
     // Required Composio config fields (including non-empty arrays and stripped nulls)
     expect(
