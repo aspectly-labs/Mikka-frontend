@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { lazy, Suspense, type ReactNode } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
-import { serverLink, type Account, type Bot } from '@mikka/client'
+import { serverLink, type Account, type Bot, type Detail } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { Button, Input, Modal } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
@@ -68,6 +68,7 @@ export function WorkspaceConversation({
             environments={ctrl.envs}
             narrow={ctrl.narrow}
             open={ctrl.select}
+            commandBridge={ctrl.paneCommands}
             conversation={conversation}
           />
         )
@@ -143,6 +144,63 @@ type WorkspaceModalsProps = {
   account: Account
 }
 
+function WorkspacePaletteModal({
+  scope,
+  preferences,
+  ctrl,
+}: {
+  scope: string
+  preferences: PersonalPreferencesController
+  ctrl: WorkspaceController
+}) {
+  const threadDetail = ctrl.threadId
+    ? ctrl.client.getQueryData<Detail>([scope, 'thread', ctrl.threadId])
+    : undefined
+  const hasPane = Boolean(ctrl.paneCommands.current.toggleInspector)
+  const canStop = Boolean(ctrl.paneCommands.current.stopActive)
+  const activeThread = ctrl.threadId
+    ? {
+        canStop,
+        hasRuns: Boolean(threadDetail?.thread.latestRunId),
+      }
+    : ctrl.bot
+      ? { canStop, hasRuns: false }
+      : undefined
+  return (
+    <CommandPalette
+      key={ctrl.activeFactoryId}
+      botId={ctrl.activeFactoryBot?.id}
+      workspace={ctrl.workspace}
+      scope={scope}
+      bots={ctrl.factories}
+      tabs={ctrl.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
+      shortcuts={ctrl.shortcuts}
+      dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
+      diffView={preferences.diffView}
+      activeThread={activeThread}
+      close={ctrl.close}
+      createThread={() => ctrl.createThread()}
+      toggleSidebar={ctrl.toggleSidebar}
+      toggleInspector={hasPane ? () => ctrl.paneCommands.current.toggleInspector?.() : undefined}
+      selectInspectorTab={
+        ctrl.threadId && hasPane ? (tab) => ctrl.paneCommands.current.selectInspectorTab?.(tab) : undefined
+      }
+      stopThread={canStop ? () => ctrl.paneCommands.current.stopActive?.() : undefined}
+      copyThreadLink={ctrl.threadId ? ctrl.copyCurrentUrl : undefined}
+      toggleDiffView={ctrl.threadId ? ctrl.toggleDiffView : undefined}
+      closeTab={() => ctrl.runMenu({ type: 'tab.close' })}
+      nextTab={() => ctrl.runMenu({ type: 'tab.next' })}
+      previousTab={() => ctrl.runMenu({ type: 'tab.previous' })}
+      toggleTheme={ctrl.toggleTheme}
+      openSettings={() => void ctrl.select('settings')}
+      openView={ctrl.select}
+      selectTab={ctrl.selectTab}
+      selectFactory={ctrl.selectFactory}
+      openSettingsSection={ctrl.openSettingsSection}
+    />
+  )
+}
+
 export function WorkspaceModals({ account, scope, preferences, tabState, ctrl, nav }: WorkspaceModalsProps) {
   const { t } = useTranslation('shell')
   const navigate = useNavigate()
@@ -160,25 +218,7 @@ export function WorkspaceModals({ account, scope, preferences, tabState, ctrl, n
         </Suspense>
       )}
       {ctrl.modal === 'palette' && !ctrl.factoryResolving && (
-        <CommandPalette
-          key={ctrl.activeFactoryId}
-          botId={ctrl.activeFactoryBot?.id}
-          workspace={ctrl.workspace}
-          scope={scope}
-          bots={ctrl.factories}
-          tabs={ctrl.tabs.map((id) => ({ id, label: ctrl.title(id) }))}
-          shortcuts={ctrl.shortcuts}
-          dark={preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark)}
-          close={ctrl.close}
-          createThread={() => ctrl.createThread()}
-          toggleSidebar={ctrl.toggleSidebar}
-          toggleTheme={ctrl.toggleTheme}
-          openSettings={() => void ctrl.select('settings')}
-          openView={ctrl.select}
-          selectTab={ctrl.selectTab}
-          selectFactory={ctrl.selectFactory}
-          openSettingsSection={ctrl.openSettingsSection}
-        />
+        <WorkspacePaletteModal scope={scope} preferences={preferences} ctrl={ctrl} />
       )}
       {ctrl.modal === 'nav' && (
         <Modal closeLabel={t('Close')} title={t('Workspace navigation')} side="left" close={ctrl.close}>

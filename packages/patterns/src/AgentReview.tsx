@@ -9,11 +9,11 @@ import {
   type ReviewReference,
   type ReviewTarget,
 } from '@mikka/client'
-import { Button, Textarea, SegmentedControl } from '@mikka/ui'
+import { Button, Textarea } from '@mikka/ui'
 import { Check, MessageSquarePlus, RefreshCw, X } from 'lucide-react'
 import { Notice, type DiffView } from './controls'
 import { useComposerOnline } from './Composer'
-import { DiffFileCard, DiffFileContent } from './DiffViewer'
+import { DiffFileCard, DiffFileContent, DiffViewSwitch } from './DiffViewer'
 import { parseUnifiedDiff } from './diffParsing'
 import { useDiffView } from './InspectorDiffTab'
 
@@ -194,15 +194,7 @@ function ReviewDraft({
   return (
     <section data-slot="agent-review" className="@container flex min-w-0 flex-col gap-2 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <SegmentedControl
-          label={t('Diff view', { ns: 'personal' })}
-          value={layout}
-          onValueChange={(v) => setView(v === 'split' ? 'split' : 'unified')}
-          options={[
-            { value: 'unified', label: t('Unified', { ns: 'personal' }) },
-            { value: 'split', label: t('Side by side', { ns: 'personal' }) },
-          ]}
-        />
+        <DiffViewSwitch value={layout} onChange={setView} />
         <Button variant="icon" disabled={busy || dirty} aria-label={t('Refresh files')} onClick={refresh}>
           <RefreshCw aria-hidden />
         </Button>

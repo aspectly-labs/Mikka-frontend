@@ -762,3 +762,126 @@ it('parses optional error, retryAvailable, and canonical runFailureSchema failur
     }).success,
   ).toBe(false)
 })
+
+it('parses detail.plan and detail.runtimeCommands at the boundary and clears plan when an append omits it', () => {
+  const plan = [
+    { id: '1', text: 'Inspect schema', status: 'completed' as const },
+    { id: '2', text: 'Wire checklist', status: 'in_progress' as const },
+    { id: '3', text: 'Run vitest', status: 'pending' as const },
+  ]
+  const runtimeCommands = {
+    harness: 'claude_code',
+    commands: [
+      { name: 'compact', description: 'Compact context', _meta: { source: 'claude-code' } },
+      { name: 'review', description: 'Review diff', input: { hint: '[scope]' }, _meta: { source: 'skill' } },
+    ],
+    terminalSlashCommands: ['/compact'],
+  }
+  const initial = detail.parse({ ...view, plan, runtimeCommands })
+  expect(initial.plan).toEqual(plan)
+  expect(initial.runtimeCommands).toEqual(runtimeCommands)
+
+  const settled = mergeHistory(
+    initial,
+    detail.parse({ ...view, historyPage: { ...view.historyPage, append: true }, runtimeCommands: null }),
+  )
+  expect(settled.plan).toBeUndefined()
+  expect(settled.runtimeCommands).toBeNull()
+
+  expect(detail.safeParse({ ...view, plan: [{ id: '1', text: 'Bad', status: 'done' }] }).success).toBe(false)
+  expect(detail.safeParse({ ...view, runtimeCommands: { harness: 'codex', commands: [{}] } }).success).toBe(
+    false,
+  )
+})
+
+it('updates live tool output on preliminary chunks without completing or letting late preliminary chunks overwrite final output', () => {
+  const runId = id
+  const callId = runId + ':cmd-1'
+  const streaming = detail.parse({
+    ...view,
+    chunks: [
+      {
+        at: { $mikka: 'date', value: '2026-12-01T08:00:01Z' },
+        chunk: {
+          type: 'tool-input-available',
+          toolCallId: callId,
+          toolName: 'bash',
+          input: { command: 'pnpm test' },
+        },
+      },
+      {
+        at: { $mikka: 'date', value: '2026-12-01T08:00:02Z' },
+        chunk: {
+          type: 'tool-output-available',
+          toolCallId: callId,
+          preliminary: true,
+          output: { exitCode: 1, output: 'running 1/3...' },
+        },
+      },
+      {
+        at: { $mikka: 'date', value: '2026-12-01T08:00:03Z' },
+        chunk: {
+          type: 'tool-output-available',
+          toolCallId: callId,
+          preliminary: true,
+          output: { exitCode: null, output: 'running 2/3...' },
+        },
+      },
+    ],
+  })
+  const runningTools = threadMessages(streaming).find((m) => m.from === 'coordinator')?.parts?.[0]
+  expect(runningTools).toEqual({
+    type: 'data-tools',
+    data: [
+      {
+        id: callId,
+        name: 'bash',
+        startedAt: '2026-12-01T08:00:01Z',
+        status: 'running',
+        args: { command: 'pnpm test' },
+        summary: 'pnpm test',
+        output: { exitCode: null, output: 'running 2/3...' },
+      },
+    ],
+  })
+
+  const completed = detail.parse({
+    ...streaming,
+    chunks: [
+      ...streaming.chunks.map((c) => ({ ...c, at: { $mikka: 'date', value: c.at } })),
+      {
+        at: { $mikka: 'date', value: '2026-12-01T08:00:05Z' },
+        chunk: {
+          type: 'tool-output-available',
+          toolCallId: callId,
+          output: { exitCode: 1, output: 'final failure output' },
+        },
+      },
+      {
+        at: { $mikka: 'date', value: '2026-12-01T08:00:06Z' },
+        chunk: {
+          type: 'tool-output-available',
+          toolCallId: callId,
+          preliminary: true,
+          output: { exitCode: null, output: 'stale preliminary tail' },
+        },
+      },
+    ],
+  })
+  const finishedTools = threadMessages(completed).find((m) => m.from === 'coordinator')?.parts?.[0]
+  expect(finishedTools).toEqual({
+    type: 'data-tools',
+    data: [
+      {
+        id: callId,
+        name: 'bash',
+        startedAt: '2026-12-01T08:00:01Z',
+        completedAt: '2026-12-01T08:00:05Z',
+        status: 'error',
+        args: { command: 'pnpm test' },
+        summary: 'pnpm test',
+        output: { exitCode: 1, output: 'final failure output' },
+      },
+    ],
+  })
+})

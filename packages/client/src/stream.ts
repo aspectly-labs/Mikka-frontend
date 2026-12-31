@@ -1,21 +1,30 @@
 import type { ClientSession, SessionStreamEvent } from 'eve/client'
 import { ApiError } from './error'
 import type { Message } from './contracts'
+import { boundPayload, extractToolSummary, type MessagePart, type ToolCall } from './thread-messages'
+
+export type StreamSnapshot = { text: string; parts: MessagePart[] }
+export const EMPTY_STREAM: StreamSnapshot = { text: '', parts: [] }
 
 export function pendingTurn(items: Message[], submissionId: string, reply: string) {
   const echo = items.findIndex((item) => item.from === 'person' && item.submissionId === submissionId)
-  if (echo < 0) return { items, showPerson: true, reply }
+  if (echo < 0) return { items, showPerson: true, reply, echoed: false }
   // Only the person message carries submissionId. Compare within this turn.
   for (let index = echo + 1; index < items.length; index++) {
     const item = items[index]
     if (item.from === 'person') break
     if (item.from !== 'coordinator' || !item.text) continue
-    if (item.text.startsWith(reply)) return { items, showPerson: false, reply: '' }
+    if (item.text.startsWith(reply)) return { items, showPerson: false, reply: '', echoed: true }
     if (reply.startsWith(item.text)) {
-      return { items: items.with(index, { ...item, text: reply }), showPerson: false, reply: '' }
+      return {
+        items: items.with(index, { ...item, text: reply }),
+        showPerson: false,
+        reply: '',
+        echoed: true,
+      }
     }
   }
-  return { items, showPerson: false, reply }
+  return { items, showPerson: false, reply, echoed: false }
 }
 
 export type Submission = {
@@ -68,9 +77,187 @@ export async function send(input: Submission, signal: AbortSignal): Promise<Crea
   }
 }
 
-// Eve owns event ordering and resumption. Keep only the active delivery's visible text.
-export async function follow(delivery: Created, signal: AbortSignal, render: (text: string) => void) {
-  const parts = new Map<string, string>()
+type TextEntry = { text: string; streaming: boolean }
+type StreamOrderItem = { kind: 'text' | 'reasoning' | 'call'; id: string }
+
+export type StreamState = {
+  order: StreamOrderItem[]
+  texts: Map<string, TextEntry>
+  reasonings: Map<string, TextEntry>
+  calls: Map<string, ToolCall>
+  pendingStarts: Map<string, string>
+  ignoredCalls: Set<string>
+}
+
+export function createStreamState(): StreamState {
+  return {
+    order: [],
+    texts: new Map(),
+    reasonings: new Map(),
+    calls: new Map(),
+    pendingStarts: new Map(),
+    ignoredCalls: new Set(),
+  }
+}
+
+function appendContentDelta(
+  order: StreamOrderItem[],
+  map: Map<string, TextEntry>,
+  kind: 'text' | 'reasoning',
+  partId: string,
+  delta: string,
+) {
+  let entry = map.get(partId)
+  if (entry && !entry.streaming) return false
+  if (!entry) {
+    entry = { text: '', streaming: true }
+    map.set(partId, entry)
+    order.push({ kind, id: partId })
+  }
+  entry.text += delta
+  return true
+}
+
+function completeContent(
+  order: StreamOrderItem[],
+  map: Map<string, TextEntry>,
+  kind: 'text' | 'reasoning',
+  partId: string,
+  text?: string,
+) {
+  let entry = map.get(partId)
+  if (text === undefined) {
+    if (!entry || !entry.streaming) return false
+    entry.streaming = false
+    return true
+  }
+  if (!entry) {
+    entry = { text, streaming: false }
+    map.set(partId, entry)
+    order.push({ kind, id: partId })
+  } else {
+    entry.text = text
+    entry.streaming = false
+  }
+  return true
+}
+
+export function applyStreamEvent(state: StreamState, event: SessionStreamEvent): boolean {
+  if (event.type === 'content.completed') {
+    const { kind, partId, value, fallbackText } = event.data
+    const text =
+      typeof value === 'string' ? value : typeof fallbackText === 'string' ? fallbackText : undefined
+    if (kind === 'text') return completeContent(state.order, state.texts, 'text', partId, text)
+    if (kind === 'reasoning') return completeContent(state.order, state.reasonings, 'reasoning', partId, text)
+    return false
+  }
+  if (event.type === 'content.delta') {
+    const { kind, partId, delta } = event.data
+    if (kind === 'text' || state.texts.has(partId))
+      return appendContentDelta(state.order, state.texts, 'text', partId, delta)
+    if (kind === 'reasoning' || state.reasonings.has(partId))
+      return appendContentDelta(state.order, state.reasonings, 'reasoning', partId, delta)
+    return false
+  }
+  if (event.type === 'call.input') {
+    const { callId, kind } = event.data
+    if (kind === 'control') state.ignoredCalls.add(callId)
+    else if (!state.pendingStarts.has(callId) && !state.ignoredCalls.has(callId))
+      state.pendingStarts.set(callId, event.meta.at)
+    return false
+  }
+  if (event.type === 'call.requested') {
+    const { callId, capability, input, inputError } = event.data
+    const startedAt = state.pendingStarts.get(callId) ?? event.meta.at
+    state.pendingStarts.delete(callId)
+    if (capability.hidden || capability.kind === 'control') {
+      state.ignoredCalls.add(callId)
+      return state.calls.delete(callId)
+    }
+    let call = state.calls.get(callId)
+    const name = capability.label || capability.name
+    if (!call) {
+      call = { id: callId, name, status: 'running', startedAt }
+      state.calls.set(callId, call)
+      state.order.push({ kind: 'call', id: callId })
+    } else {
+      call.name = name
+    }
+    if (input !== undefined) {
+      const bounded = boundPayload(input)
+      if (bounded !== undefined) call.args = bounded
+      call.summary ??= extractToolSummary(input)
+    }
+    if (inputError) {
+      call.status = 'error'
+      call.error = inputError.message
+    }
+    return true
+  }
+  if (event.type === 'call.progress') {
+    const call = state.calls.get(event.data.callId)
+    if (!call || call.completedAt) return false
+    const bounded = boundPayload(event.data.output)
+    if (bounded !== undefined) call.output = bounded
+    return true
+  }
+  if (event.type === 'call.settled') {
+    const { callId, outcome, output, error, reason } = event.data
+    state.pendingStarts.delete(callId)
+    const call = state.calls.get(callId)
+    if (!call) return false
+    call.status = outcome === 'completed' ? 'completed' : 'error'
+    call.completedAt = event.meta.at
+    if (output !== undefined) {
+      const bounded = boundPayload(output)
+      if (bounded !== undefined) call.output = bounded
+    }
+    if (error?.message) call.error = error.message
+    else if (outcome !== 'completed' && reason) call.error = reason
+    return true
+  }
+  return false
+}
+
+export function snapshotStream(state: StreamState): StreamSnapshot {
+  const parts: MessagePart[] = []
+  const textBlocks: string[] = []
+  for (const entry of state.order) {
+    if (entry.kind === 'text') {
+      const item = state.texts.get(entry.id)
+      if (item?.text.trim()) {
+        textBlocks.push(item.text)
+        parts.push({ type: 'text', text: item.text, state: item.streaming ? 'streaming' : 'done' })
+      }
+    } else if (entry.kind === 'reasoning') {
+      const item = state.reasonings.get(entry.id)
+      if (item?.text.trim()) {
+        parts.push({
+          type: 'reasoning',
+          id: entry.id,
+          text: item.text,
+          state: item.streaming ? 'streaming' : 'done',
+        })
+      }
+    } else {
+      const call = state.calls.get(entry.id)
+      if (!call) continue
+      const copy = { ...call }
+      const last = parts.at(-1)
+      if (last?.type === 'data-tools') last.data.push(copy)
+      else parts.push({ type: 'data-tools', data: [copy] })
+    }
+  }
+  return { text: textBlocks.join('\n\n'), parts }
+}
+
+// Eve owns event ordering and resumption. Keep only the active delivery's visible parts.
+export async function follow(
+  delivery: Created,
+  signal: AbortSignal,
+  render: (snapshot: StreamSnapshot) => void,
+) {
+  const state = createStreamState()
   for await (const event of delivery.stream({ signal })) {
     signal.throwIfAborted()
     if (
@@ -79,24 +266,6 @@ export async function follow(delivery: Created, signal: AbortSignal, render: (te
       ['failed', 'refused'].includes(event.data.outcome)
     )
       throw new ApiError(422)
-    if (appendText(parts, event)) render([...parts.values()].join('\n\n'))
+    if (applyStreamEvent(state, event)) render(snapshotStream(state))
   }
-}
-export function appendText(parts: Map<string, string>, event: SessionStreamEvent) {
-  if (
-    event.type === 'content.completed' &&
-    event.data.kind === 'text' &&
-    typeof event.data.value === 'string'
-  ) {
-    parts.set(event.data.partId, event.data.value)
-    return true
-  }
-  if (event.type === 'content.delta') {
-    const { kind, partId, delta } = event.data
-    if (kind === 'text' || parts.has(partId)) {
-      parts.set(partId, (parts.get(partId) ?? '') + delta)
-      return true
-    }
-  }
-  return false
 }

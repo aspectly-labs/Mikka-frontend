@@ -74,6 +74,92 @@ export function summarizeThreadGitStatus(status: ThreadGitStatus): ThreadGitStat
   }
 }
 
+function GitStatusBadge({ summary }: { summary: ThreadGitStatusSummary }) {
+  const { t } = useTranslation('inspector')
+  if (summary.availability !== 'online') {
+    return (
+      <span
+        data-slot="thread-git-offline-badge"
+        className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground"
+      >
+        {t('Offline snapshot')}
+      </span>
+    )
+  }
+  if (summary.clean) {
+    return (
+      <span
+        data-slot="thread-git-clean-badge"
+        className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-status-success"
+      >
+        {t('Clean working tree')}
+      </span>
+    )
+  }
+  return (
+    <span
+      data-slot="thread-git-dirty-badge"
+      className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium tabular-nums text-status-attention"
+    >
+      {summary.truncated
+        ? t('{{count, number}}+ uncommitted changes', { count: summary.dirtyCount })
+        : t('{{count, number}} uncommitted changes', { count: summary.dirtyCount })}
+    </span>
+  )
+}
+
+function useThreadGitStatus(scope: string, runId: string, enabled: boolean) {
+  const { i18n: currentI18n } = useTranslation('inspector')
+  const query = useQuery({
+    queryKey: [scope, 'threadGitStatus', runId],
+    queryFn: ({ signal }) => api.threadGitStatus(runId, signal),
+    enabled: enabled && Boolean(runId),
+    retry: false,
+  })
+  const summary = useMemo(
+    () => (!query.error && query.data ? summarizeThreadGitStatus(query.data) : null),
+    [query.error, query.data, currentI18n.language],
+  )
+  return { query, summary }
+}
+
+function GitStatusHeader({ summary }: { summary: ThreadGitStatusSummary }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+        <GitBranch aria-hidden="true" />
+        <span data-slot="thread-git-branch" className="truncate font-mono" title={summary.branchLabel}>
+          {summary.branchLabel}
+        </span>
+      </div>
+      <GitStatusBadge summary={summary} />
+    </div>
+  )
+}
+
+export function ThreadGitSummaryStrip({
+  scope,
+  runId,
+  enabled,
+}: {
+  scope: string
+  runId: string
+  enabled: boolean
+}) {
+  const { query, summary } = useThreadGitStatus(scope, runId, enabled)
+  if (query.error) return <Notice error={query.error} retry={query.refetch} />
+  if (!summary) return null
+  return (
+    <div
+      data-slot="thread-git-summary"
+      data-git-availability={summary.availability}
+      className="rounded-lg border bg-card px-2.5 py-1.5 text-xs"
+    >
+      <GitStatusHeader summary={summary} />
+    </div>
+  )
+}
+
 function ThreadGitStatusCard({ summary }: { summary: ThreadGitStatusSummary }) {
   const { t } = useTranslation('inspector')
   return (
@@ -82,40 +168,7 @@ function ThreadGitStatusCard({ summary }: { summary: ThreadGitStatusSummary }) {
       data-git-availability={summary.availability}
       className="flex flex-col gap-2.5 rounded-lg border bg-card p-3 text-xs"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-          <GitBranch aria-hidden="true" />
-          <span data-slot="thread-git-branch" className="truncate font-mono" title={summary.branchLabel}>
-            {summary.branchLabel}
-          </span>
-        </div>
-        {summary.availability === 'online' ? (
-          summary.clean ? (
-            <span
-              data-slot="thread-git-clean-badge"
-              className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-status-success"
-            >
-              {t('Clean working tree')}
-            </span>
-          ) : (
-            <span
-              data-slot="thread-git-dirty-badge"
-              className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium tabular-nums text-status-attention"
-            >
-              {summary.truncated
-                ? t('{{count, number}}+ uncommitted changes', { count: summary.dirtyCount })
-                : t('{{count, number}} uncommitted changes', { count: summary.dirtyCount })}
-            </span>
-          )
-        ) : (
-          <span
-            data-slot="thread-git-offline-badge"
-            className="shrink-0 rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground"
-          >
-            {t('Offline snapshot')}
-          </span>
-        )}
-      </div>
+      <GitStatusHeader summary={summary} />
       <dl className="grid grid-cols-2 gap-2">
         {summary.shortSha && (
           <div className="flex flex-col gap-0.5">
@@ -179,18 +232,8 @@ export function ThreadGitStatusSection({
   runId: string
   enabled: boolean
 }) {
-  const { t, i18n: currentI18n } = useTranslation('inspector')
-  const gitStatusQuery = useQuery({
-    queryKey: [scope, 'threadGitStatus', runId],
-    queryFn: ({ signal }) => api.threadGitStatus(runId, signal),
-    enabled: enabled && Boolean(runId),
-    retry: false,
-  })
-  const summary = useMemo(
-    () =>
-      !gitStatusQuery.error && gitStatusQuery.data ? summarizeThreadGitStatus(gitStatusQuery.data) : null,
-    [gitStatusQuery.error, gitStatusQuery.data, currentI18n.language],
-  )
+  const { t } = useTranslation('inspector')
+  const { query: gitStatusQuery, summary } = useThreadGitStatus(scope, runId, enabled)
   return (
     <>
       <Notice error={gitStatusQuery.error} retry={gitStatusQuery.refetch} />
@@ -289,6 +332,7 @@ export function InspectorFilesTab({
   const { t } = useTranslation('inspector')
   return (
     <div className="flex flex-col gap-4">
+      {owned && latestRunId && <ThreadGitSummaryStrip scope={scope} runId={latestRunId} enabled={active} />}
       <section data-slot="inspector-files" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
