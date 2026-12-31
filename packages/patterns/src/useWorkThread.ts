@@ -121,7 +121,7 @@ export function threadFailure(t: (key: string, opts?: { ns?: string }) => string
 }
 
 type StopTarget = Parameters<typeof api.stopThread>[1]
-export function stopTarget(view?: Detail): StopTarget | undefined {
+function stopTarget(view?: Detail): StopTarget | undefined {
   if (!view?.thread.ownedByCurrentUser) return
   if (view.thread.inputRequests?.length && view.thread.latestRunId)
     return { expectedLatestRunId: view.thread.latestRunId }

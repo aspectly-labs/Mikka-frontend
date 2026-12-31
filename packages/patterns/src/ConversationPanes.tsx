@@ -114,7 +114,7 @@ function usePaneCommandBridge(
   return registerStop
 }
 
-function useInspectorState(storageKey: string, isThread: boolean, active: boolean, narrow: boolean) {
+export function useInspectorState(storageKey: string, isThread: boolean, active: boolean, narrow: boolean) {
   const [desktopOpen, setDesktopOpen] = useState(() =>
     readInspectorPreference(storageKey, !isThread && matchMedia('(min-width: 1360px)').matches),
   )
@@ -122,6 +122,7 @@ function useInspectorState(storageKey: string, isThread: boolean, active: boolea
   const [selectedWorkerStepId, setSelectedWorkerStepId] = useState<string | null>(null)
   const [openedForStep, setOpenedForStep] = useState(false)
   const [requestedTab, setRequestedTab] = useState<{ tab: InspectorTabId; seq: number } | null>(null)
+  const tabSeqRef = useRef(0)
   const openInspector =
     active &&
     (narrow
@@ -160,6 +161,10 @@ function useInspectorState(storageKey: string, isThread: boolean, active: boolea
     setRequestedTab(null)
     setOpenMode(true, persist)
   }
+  const requestInspectorTab = (tab: InspectorTabId) => {
+    resetToInspector(true)
+    setRequestedTab({ tab, seq: ++tabSeqRef.current })
+  }
   const closeDrawer = () => {
     setMobileOpen(false)
     setSelectedWorkerStepId(null)
@@ -171,7 +176,7 @@ function useInspectorState(storageKey: string, isThread: boolean, active: boolea
     selectedWorkerStepId,
     openedForStep,
     requestedTab,
-    setRequestedTab,
+    requestInspectorTab,
     openInspector,
     toggleInspector,
     selectWorkerStep,
@@ -191,7 +196,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
     selectedWorkerStepId,
     openedForStep,
     requestedTab,
-    setRequestedTab,
+    requestInspectorTab,
     openInspector,
     toggleInspector,
     selectWorkerStep,
@@ -201,9 +206,8 @@ export function ConversationPanes(p: ConversationPanesProps) {
   } = inspector
   const state = useContextPanelState(p, openInspector && !selectedWorkerStepId)
   const selectInspectorTab = (tab: InspectorTabId) => {
-    resetToInspector(true)
+    requestInspectorTab(tab)
     state.dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })
-    setRequestedTab((prev) => ({ tab, seq: (prev?.seq ?? 0) + 1 }))
   }
   const registerStop = usePaneCommandBridge(active, commandBridge, toggleInspector, selectInspectorTab)
 

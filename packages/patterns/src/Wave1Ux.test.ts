@@ -124,6 +124,7 @@ import { DecisionOptionRow } from './DecisionCard'
 import { SpecificationPreview } from './FactoryHandoffCards'
 import NativeQuestions from './NativeQuestions'
 import { WorkerStepPane } from './WorkerStepPane'
+import { useInspectorState } from './ConversationPanes'
 import { ThreadGitSummaryStrip } from './InspectorFilesTab'
 import {
   clearLocalShortcuts,
@@ -735,5 +736,38 @@ describe('Slice 1D: WorkerStepPane live timer & step nav, ThreadGitSummaryStrip,
     })
     expect(onMove).not.toHaveBeenCalled()
     expect(prevMod).not.toHaveBeenCalled()
+  })
+
+  it('emits strictly monotonic seq values across consecutive requestInspectorTab calls and clears requestedTab on toggle/close', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    let state!: ReturnType<typeof useInspectorState>
+    const render = () => {
+      renderRoot(() => {
+        state = useInspectorState('scope:thread-inspector', true, true, false)
+        return null
+      })
+    }
+    render()
+    expect(state.requestedTab).toBeNull()
+
+    state.requestInspectorTab('diff')
+    render()
+    expect(state.openInspector).toBe(true)
+    expect(state.requestedTab).toEqual({ tab: 'diff', seq: 1 })
+
+    state.requestInspectorTab('files')
+    render()
+    expect(state.requestedTab).toEqual({ tab: 'files', seq: 2 })
+
+    state.toggleInspector()
+    render()
+    expect(state.openInspector).toBe(false)
+    expect(state.requestedTab).toBeNull()
+
+    state.requestInspectorTab('setup')
+    render()
+    expect(state.openInspector).toBe(true)
+    expect(state.requestedTab).toEqual({ tab: 'setup', seq: 3 })
+    vi.unstubAllGlobals()
   })
 })
