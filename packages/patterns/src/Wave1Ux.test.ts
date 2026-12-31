@@ -647,6 +647,7 @@ describe('Slice 1D: WorkerStepPane live timer & step nav, ThreadGitSummaryStrip,
 
     expect(findShortcutConflict(shortcuts, 'inspector.toggle', 'Mod+KeyK')).toBe('search.open')
     expect(findShortcutConflict(shortcuts, 'search.open', 'Mod+Shift+KeyB')).toBe('inspector.toggle')
+    expect(findShortcutConflict(shortcuts, 'theme.toggle', 'Mod+KeyK')).toBeNull()
     expect(findShortcutConflict(shortcuts, 'inspector.toggle', 'Mod+Shift+KeyB')).toBeNull()
     expect(findShortcutConflict(shortcuts, 'inspector.toggle', '')).toBeNull()
 

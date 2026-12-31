@@ -216,9 +216,12 @@ export function findShortcutConflict(
   binding: string,
 ) {
   if (!binding) return null
+  const isLocal = LOCAL_SHORTCUT_SET.has(action)
   return (
-    SHORTCUT_ACTIONS.find((item) => item.action !== action && shortcuts[item.action] === binding)?.action ??
-    null
+    SHORTCUT_ACTIONS.find(
+      (item) =>
+        item.action !== action && (isLocal || Boolean(item.local)) && shortcuts[item.action] === binding,
+    )?.action ?? null
   )
 }
 
