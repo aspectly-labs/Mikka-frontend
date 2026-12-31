@@ -239,4 +239,10 @@ export const threads = {
   'Conflicts prevent restore': '存在冲突，无法恢复',
   'No restorable checkpoint': '暂无可恢复的检查点',
   'No file changes to restore': '无待恢复文件变更',
+  'Content conflict': '内容冲突',
+  'Delete/modify conflict': '删除与修改冲突',
+  'Rename conflict': '重命名冲突',
+  'File mode conflict': '文件权限冲突',
+  'Submodule conflict': '子模块冲突',
+  Unavailable: '暂不可用',
 } as const

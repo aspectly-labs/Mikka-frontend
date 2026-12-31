@@ -64,7 +64,7 @@ const CODE_SPLITTING_GROUPS = [
   // Group small lazy entries by feature without pulling their shared imports into the feature.
   {
     name: 'thread-inspector',
-    test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|ThreadTelemetryBadge|threadTelemetryModel|WorkerStepPane|Inspector(?:Diff|Files|Overview|Pulls)Tab|InteractiveDiffHelpers|DiffViewer|DiffReviewBatch|DiffFileRevertModal|diffReviewHelpers|Sandbox(?:Inspector|MachineCard|TerminalStream)|sandboxTerminalModel|OpenInIdeMenu|openInIdeModel|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx?|client\/src\/(?:task-review|thread-telemetry|desktop-shell|workspace-git)\.ts)$/,
+    test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|ThreadTelemetryBadge|threadTelemetryModel|WorkerStepPane|Inspector(?:Diff|Files|Overview|Pulls)Tab|InteractiveDiffHelpers|DiffViewer|DiffReviewBatch|DiffFileRevertModal|WorkspaceGitUndoBanner|diffReviewHelpers|Sandbox(?:Inspector|MachineCard|TerminalStream)|sandboxTerminalModel|OpenInIdeMenu|openInIdeModel|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx?|client\/src\/(?:task-review|thread-telemetry|desktop-shell|workspace-git)\.ts)$/,
     includeDependenciesRecursively: false,
   },
   {

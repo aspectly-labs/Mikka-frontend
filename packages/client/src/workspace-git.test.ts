@@ -27,8 +27,12 @@ afterEach(() => {
 })
 
 describe('workspace-git and thread fork client boundary', () => {
-  it('calls POST /threads/:runId/side-threads with Stripe version + Idempotency-Key and parses fork result', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ threadId: CHILD_THREAD_ID, duplicate: false }, 201))
+  it('calls POST /threads/:runId/side-threads with Stripe version + Idempotency-Key and parses both { threadId } and { run } shapes', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ threadId: CHILD_THREAD_ID, duplicate: false }, 201))
+      .mockResolvedValueOnce(jsonResponse({ run: { id: RUN_ID, thread_id: CHILD_THREAD_ID } }, 201))
+      .mockResolvedValueOnce(jsonResponse({ run: { id: RUN_ID, thread_id: null } }, 201))
     vi.stubGlobal('fetch', fetchMock)
     const { workspaceGitApi } = await loadWorkspaceGit()
 
@@ -48,6 +52,19 @@ describe('workspace-git and thread fork client boundary', () => {
       question: 'Try an alternative approach',
       messageId: MSG_ID,
       idempotencyKey: 'idem-fork-1',
+    })
+
+    expect(
+      await workspaceGitApi.forkThread(RUN_ID, { question: 'Origin main shape' }, 'idem-fork-2'),
+    ).toEqual({
+      threadId: CHILD_THREAD_ID,
+      duplicate: false,
+    })
+    expect(
+      await workspaceGitApi.forkThread(RUN_ID, { question: 'Legacy run-only shape' }, 'idem-fork-3'),
+    ).toEqual({
+      runId: RUN_ID,
+      duplicate: false,
     })
   })
 

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ApiError, loadWorkspaceGit, type GitRevertApplied } from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
-import { Check, RotateCcw, X } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
 import { Notice } from './controls'
+import { WorkspaceGitUndoBanner } from './WorkspaceGitUndoBanner'
 
 export type FileRevertTarget = {
   runId: string
@@ -56,6 +57,8 @@ export function DiffFileRevertModal({
         },
       ),
     retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
     staleTime: 0,
     gcTime: 0,
   })
@@ -154,62 +157,19 @@ export function FileRevertUndoBanner({
   onUndone: () => void
   onDismiss: () => void
 }) {
-  const { t } = useTranslation(['inspector', 'common', 'shell'])
-  const [undoOpId, setUndoOpId] = useState(() => crypto.randomUUID())
-  const [undone, setUndone] = useState(false)
-
-  useEffect(() => {
-    setUndoOpId(crypto.randomUUID())
-    setUndone(false)
-  }, [applied.receipt.operationId])
-
-  const undo = useMutation({
-    networkMode: 'always',
-    mutationFn: async () =>
-      (await loadWorkspaceGit()).workspaceGitApi.undoWorkspaceGitOperation(
-        applied.runId,
-        applied.repoId,
-        applied.workspaceId,
-        { operationId: undoOpId, undoOf: applied.receipt.operationId },
-        undoOpId,
-      ),
-    onSuccess: () => {
-      setUndone(true)
-      onUndone()
-    },
-  })
-
+  const { t } = useTranslation('inspector')
   return (
-    <div
-      data-slot="diff-revert-banner"
-      role="status"
-      className="flex flex-col gap-2 rounded-lg border bg-card px-3 py-2 text-xs"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-1.5 text-foreground">
-          <Check aria-hidden="true" />
-          <span className="truncate">
-            {undone ? t('Revert undone') : t('Reverted {{path}}', { path: applied.receipt.file.path })}
-          </span>
-        </span>
-        <div className="flex shrink-0 items-center gap-1">
-          {!undone && applied.receipt.undoAvailable && (
-            <Button variant="outline" disabled={undo.isPending} onClick={() => undo.mutate()}>
-              <RotateCcw aria-hidden="true" />
-              <span>{undo.isPending ? t('Loading…', { ns: 'common' }) : t('Undo', { ns: 'common' })}</span>
-            </Button>
-          )}
-          <Button
-            variant="icon"
-            aria-label={t('Close', { ns: 'shell' })}
-            disabled={undo.isPending}
-            onClick={onDismiss}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-      <Notice error={undo.error} retry={() => undo.mutate()} />
-    </div>
+    <WorkspaceGitUndoBanner
+      slot="diff-revert-banner"
+      runId={applied.runId}
+      repoId={applied.repoId}
+      workspaceId={applied.workspaceId}
+      operationId={applied.receipt.operationId}
+      undoAvailable={applied.receipt.undoAvailable}
+      message={t('Reverted {{path}}', { path: applied.receipt.file.path })}
+      undoneMessage={t('Revert undone')}
+      onUndone={onUndone}
+      onDismiss={onDismiss}
+    />
   )
 }

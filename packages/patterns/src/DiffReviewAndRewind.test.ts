@@ -46,6 +46,7 @@ import { changedFileToDiffFile, parseUnifiedDiff } from './diffParsing'
 import {
   applyExpandedLines,
   computeUnchangedGapRange,
+  expandNonTextMessageKey,
   extractHunkContext,
   filterDiffFiles,
   formatDiffReviewMarkdown,
@@ -224,6 +225,28 @@ describe('diffParsing review formatting, file filtering, and unchanged context e
 
     expect(computeUnchangedGapRange({ ...file, binary: true }, 0, 'before')).toBeNull()
     expect(computeUnchangedGapRange({ ...file, status: 'deleted' }, 0, 'before')).toBeNull()
+
+    // Reaching EOF with fewer returned lines than estimated clears unchangedAfter to prevent HTTP 400 loop
+    const tailGap = computeUnchangedGapRange(expandedBefore, 0, 'after')
+    const atEof = applyExpandedLines(expandedBefore, tailGap!, ['tail 53', 'tail 54'], {
+      endLine: 54,
+      totalLines: 54,
+    })
+    expect(atEof.hunks[0].unchangedAfter).toBeUndefined()
+
+    // Non-text file responses map to explicit localized user notices instead of silent no-ops
+    expect(expandNonTextMessageKey('binary')).toEqual({
+      ns: 'inspector',
+      key: 'No line diff for binary files',
+    })
+    expect(expandNonTextMessageKey('too_large')).toEqual({
+      ns: 'threads',
+      key: 'These changes are too large to preview.',
+    })
+    expect(expandNonTextMessageKey('unsupported')).toEqual({
+      ns: 'common',
+      key: 'This action is unavailable in the current stage. Refresh to confirm.',
+    })
   })
 
   it('formats structured markdown review feedback with file paths, lines, fenced hunks, and length cap', () => {
@@ -581,6 +604,7 @@ describe('Diff review and rewind i18n contract (en + zh-CN)', () => {
     expect(i18n.t('{{count, number}} conflicts', { ns: 'threads', count: 2 })).toBe('2 conflicts')
     expect(i18n.t('Fork thread', { ns: 'threads' })).toBe('Fork thread')
     expect(i18n.t('Restore checkpoint', { ns: 'threads' })).toBe('Restore checkpoint')
+    expect(i18n.t('Delete/modify conflict', { ns: 'threads' })).toBe('Delete/modify conflict')
 
     await i18n.changeLanguage('zh-CN')
     expect(i18n.t('{{count, number}} comments', { ns: 'inspector', count: 3 })).toBe('3 条批注')
@@ -588,6 +612,7 @@ describe('Diff review and rewind i18n contract (en + zh-CN)', () => {
     expect(i18n.t('Revert file', { ns: 'inspector' })).toBe('还原文件')
     expect(i18n.t('Fork thread', { ns: 'threads' })).toBe('分支线程')
     expect(i18n.t('Restore checkpoint', { ns: 'threads' })).toBe('恢复检查点')
+    expect(i18n.t('Delete/modify conflict', { ns: 'threads' })).toBe('删除与修改冲突')
     expect(i18n.t('Fork thread', { ns: 'threads' })).not.toContain('会话')
   })
 })

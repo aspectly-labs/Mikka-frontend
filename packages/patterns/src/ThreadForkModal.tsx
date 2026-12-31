@@ -1,15 +1,14 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { loadWorkspaceGit } from '@mikka/client'
 import { Button, Modal, Textarea } from '@mikka/ui'
 import { GitBranch } from 'lucide-react'
 import { Notice } from './controls'
+import { isImeConfirming } from './shortcutGuards'
 import type { ForkTurnTarget } from './threadTurnTargets'
 
-function isImeConfirming(event: KeyboardEvent) {
-  return event.nativeEvent.isComposing || event.keyCode === 229
-}
+export type ForkedThreadTarget = { threadId: string } | { runId: string }
 
 export function ForkThreadModal({
   scope,
@@ -20,7 +19,7 @@ export function ForkThreadModal({
   scope: string
   target: ForkTurnTarget
   onClose: () => void
-  onForked: (threadId: string) => void
+  onForked: (next: ForkedThreadTarget) => void
 }) {
   const { t } = useTranslation(['threads', 'common', 'shell'])
   const client = useQueryClient()
@@ -38,7 +37,7 @@ export function ForkThreadModal({
     onSuccess: (result) => {
       void client.invalidateQueries({ queryKey: [scope, 'directory'] })
       onClose()
-      onForked(result.threadId)
+      onForked('threadId' in result ? { threadId: result.threadId } : { runId: result.runId })
     },
   })
 
@@ -71,7 +70,7 @@ export function ForkThreadModal({
           aria-label={t('Fork prompt')}
           placeholder={t('Continue from here…')}
           rows={3}
-          maxLength={10_000}
+          maxLength={4000}
           autoFocus
           disabled={fork.isPending}
           value={prompt}

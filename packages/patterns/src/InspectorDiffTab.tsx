@@ -237,6 +237,39 @@ function useCheckpointDiffActions(files: ParsedDiffFile[], refetchChanges: () =>
   }
 }
 
+function InteractiveDiffReviewFooter({
+  ctrl,
+  online,
+}: {
+  ctrl: ReturnType<typeof useCheckpointDiffActions>
+  online: boolean
+}) {
+  if (!ctrl.threadId) return null
+  const { review, view } = ctrl
+  return (
+    <DiffReviewBatchBar
+      draft={review.draft}
+      busy={review.busy}
+      online={online}
+      canReply={review.canReply}
+      sendError={review.send.error}
+      sent={review.send.isSuccess}
+      onNoteChange={(note) => review.update({ ...review.draft, note })}
+      onEditComment={(comment) => {
+        view.jumpToFile(comment.path)
+        ctrl.setActiveEditor({ ...comment, editingId: comment.id })
+      }}
+      onDeleteComment={ctrl.deleteComment}
+      onClear={() => {
+        ctrl.setActiveEditor(null)
+        review.update(EMPTY_DIFF_REVIEW_DRAFT)
+      }}
+      onSend={() => review.send.mutate(review.draft)}
+      onRetry={() => review.send.mutate(review.draft)}
+    />
+  )
+}
+
 function InteractiveCheckpointDiff({
   files,
   refetchChanges,
@@ -272,6 +305,11 @@ function InteractiveCheckpointDiff({
         />
       )}
       <Notice error={expanded.expandError} />
+      {expanded.expandNotice && (
+        <p role="status" data-slot="diff-expand-notice" className="text-xs text-muted-foreground">
+          {t(expanded.expandNotice.key as never, { ns: expanded.expandNotice.ns })}
+        </p>
+      )}
       {view.visibleFiles.length === 0 ? (
         <div className="flex flex-col gap-2">
           {toolbar}
@@ -314,30 +352,7 @@ function InteractiveCheckpointDiff({
               onRequestRevert={ctrl.setRevertTarget}
             />
           )}
-          footer={
-            ctrl.threadId ? (
-              <DiffReviewBatchBar
-                draft={review.draft}
-                busy={review.busy}
-                online={online}
-                canReply={review.canReply}
-                sendError={review.send.error}
-                sent={review.send.isSuccess}
-                onNoteChange={(note) => review.update({ ...review.draft, note })}
-                onEditComment={(comment) => {
-                  view.jumpToFile(comment.path)
-                  ctrl.setActiveEditor({ ...comment, editingId: comment.id })
-                }}
-                onDeleteComment={ctrl.deleteComment}
-                onClear={() => {
-                  ctrl.setActiveEditor(null)
-                  review.update(EMPTY_DIFF_REVIEW_DRAFT)
-                }}
-                onSend={() => review.send.mutate(review.draft)}
-                onRetry={() => review.send.mutate(review.draft)}
-              />
-            ) : undefined
-          }
+          footer={<InteractiveDiffReviewFooter ctrl={ctrl} online={online} />}
         />
       )}
       {ctrl.revertTarget && (

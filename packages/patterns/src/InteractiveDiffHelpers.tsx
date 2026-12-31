@@ -17,6 +17,7 @@ import {
   computeUnchangedGapRange,
   DIFF_REVIEW_MAX_COMMENTS,
   diffLineAnchorKey,
+  expandNonTextMessageKey,
   extractHunkContext,
   formatDiffReviewMarkdown,
   type DiffReviewDraftComment,
@@ -168,10 +169,12 @@ export function useExpandableDiffFiles(files: ParsedDiffFile[], liveRepo: LiveWo
   const [expandedFiles, setExpandedFiles] = useState<Record<string, ParsedDiffFile>>({})
   const [expandingKey, setExpandingKey] = useState<string | null>(null)
   const [expandError, setExpandError] = useState<unknown>(null)
+  const [expandNotice, setExpandNotice] = useState<ReturnType<typeof expandNonTextMessageKey> | null>(null)
   if (files !== prevFiles) {
     setPrevFiles(files)
     setExpandedFiles({})
     setExpandError(null)
+    setExpandNotice(null)
   }
 
   const resolvedFiles = useMemo(
@@ -186,6 +189,7 @@ export function useExpandableDiffFiles(files: ParsedDiffFile[], liveRepo: LiveWo
     const key = file.path + ':' + hunkIndex + ':' + edge
     setExpandingKey(key)
     setExpandError(null)
+    setExpandNotice(null)
     try {
       const { workspaceGitApi } = await loadWorkspaceGit()
       const result = await workspaceGitApi.readWorkspaceFileLines(
@@ -197,11 +201,14 @@ export function useExpandableDiffFiles(files: ParsedDiffFile[], liveRepo: LiveWo
         gap.endLine,
       )
       if (result.format === 'text') {
-        const lines = result.content.split('\n')
+        const lines = result.content.length ? result.content.split('\n') : []
+        const bounds = { endLine: result.endLine, totalLines: result.totalLines }
         setExpandedFiles((prev) => ({
           ...prev,
-          [file.path]: applyExpandedLines(prev[file.path] ?? file, gap, lines),
+          [file.path]: applyExpandedLines(prev[file.path] ?? file, gap, lines, bounds),
         }))
+      } else {
+        setExpandNotice(expandNonTextMessageKey(result.format))
       }
     } catch (error) {
       setExpandError(error)
@@ -213,9 +220,10 @@ export function useExpandableDiffFiles(files: ParsedDiffFile[], liveRepo: LiveWo
   const resetExpanded = () => {
     setExpandedFiles({})
     setExpandError(null)
+    setExpandNotice(null)
   }
 
-  return { resolvedFiles, expandingKey, expandError, expandUnchanged, resetExpanded }
+  return { resolvedFiles, expandingKey, expandError, expandNotice, expandUnchanged, resetExpanded }
 }
 
 export function DiffToolbar({

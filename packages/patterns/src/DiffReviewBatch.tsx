@@ -1,10 +1,11 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Textarea } from '@mikka/ui'
 import { Check, MessageSquare, Pencil, Send, Trash2, X } from 'lucide-react'
 import { Notice } from './controls'
 import type { DiffLineKind } from './diffParsing'
 import { DIFF_REVIEW_MAX_COMMENTS, type DiffReviewDraftComment } from './diffReviewHelpers'
+import { isImeConfirming } from './shortcutGuards'
 
 export type DiffReviewDraft = {
   comments: DiffReviewDraftComment[]
@@ -25,10 +26,6 @@ export type ActiveLineEditor = {
   codeLine: string
   hunkContext: string[]
   editingId?: string
-}
-
-function isImeConfirming(event: KeyboardEvent) {
-  return event.nativeEvent.isComposing || event.keyCode === 229
 }
 
 export function InlineDiffCommentEditor({

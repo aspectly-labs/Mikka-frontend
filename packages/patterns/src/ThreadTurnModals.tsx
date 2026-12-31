@@ -1,17 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { ApiError, loadWorkspaceGit, type GitCheckpointRestorePreview } from '@mikka/client'
+import {
+  ApiError,
+  loadWorkspaceGit,
+  type GitCheckpointRestorePreview,
+  type GitRestoreConflict,
+} from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
-import { AlertTriangle, Check, History, RotateCcw, X } from 'lucide-react'
+import { AlertTriangle, History } from 'lucide-react'
 import { Notice } from './controls'
-import { FileStatusBadge } from './DiffViewer'
-import { ForkThreadModal } from './ThreadForkModal'
+import { FileStatusBadge } from './DiffFileContent'
+import { ForkThreadModal, type ForkedThreadTarget } from './ThreadForkModal'
 import type {
   CheckpointRestoreTarget,
   RestoredCheckpointReceipt,
   useThreadTurnActions,
 } from './threadTurnTargets'
+import { WorkspaceGitUndoBanner } from './WorkspaceGitUndoBanner'
 
 function needsFreshRestorePreview(error: unknown) {
   return (
@@ -21,6 +27,16 @@ function needsFreshRestorePreview(error: unknown) {
       error.code === 'workspace_git_operation_conflict')
   )
 }
+
+const CONFLICT_REASON_LABEL = {
+  content: { ns: 'threads', key: 'Content conflict' },
+  delete_modify: { ns: 'threads', key: 'Delete/modify conflict' },
+  rename: { ns: 'threads', key: 'Rename conflict' },
+  mode: { ns: 'threads', key: 'File mode conflict' },
+  submodule: { ns: 'threads', key: 'Submodule conflict' },
+  binary: { ns: 'inspector', key: 'Binary file' },
+  unavailable: { ns: 'threads', key: 'Unavailable' },
+} as const satisfies Record<GitRestoreConflict['reason'], { ns: 'threads' | 'inspector'; key: string }>
 
 function CheckpointPreviewBody({ preview }: { preview: GitCheckpointRestorePreview }) {
   const { t } = useTranslation(['threads', 'inspector'])
@@ -40,11 +56,14 @@ function CheckpointPreviewBody({ preview }: { preview: GitCheckpointRestorePrevi
             </span>
           </div>
           <div className="flex max-h-28 flex-col gap-1 overflow-y-auto font-mono">
-            {preview.conflicts.map((conflict) => (
-              <span key={conflict.path + ':' + conflict.reason} className="truncate">
-                {conflict.path} ({conflict.reason})
-              </span>
-            ))}
+            {preview.conflicts.map((conflict) => {
+              const label = CONFLICT_REASON_LABEL[conflict.reason]
+              return (
+                <span key={conflict.path + ':' + conflict.reason} className="truncate">
+                  {conflict.path} · {t(label.key, { ns: label.ns })}
+                </span>
+              )
+            })}
           </div>
         </div>
       )}
@@ -105,6 +124,8 @@ function useCheckpointRestoreFlow(
       ),
     enabled: Boolean(checkpointId),
     retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
     staleTime: 0,
     gcTime: 0,
   })
@@ -202,73 +223,6 @@ export function CheckpointRestoreModal({
   )
 }
 
-export function CheckpointUndoBanner({
-  restored,
-  onUndone,
-  onDismiss,
-}: {
-  restored: RestoredCheckpointReceipt
-  onUndone: () => void
-  onDismiss: () => void
-}) {
-  const { t } = useTranslation(['threads', 'common', 'shell'])
-  const [undoOpId, setUndoOpId] = useState(() => crypto.randomUUID())
-  const [undone, setUndone] = useState(false)
-
-  useEffect(() => {
-    setUndoOpId(crypto.randomUUID())
-    setUndone(false)
-  }, [restored.receipt.operationId])
-
-  const undo = useMutation({
-    networkMode: 'always',
-    mutationFn: async () =>
-      (await loadWorkspaceGit()).workspaceGitApi.undoWorkspaceGitOperation(
-        restored.runId,
-        restored.repoId,
-        restored.workspaceId,
-        { operationId: undoOpId, undoOf: restored.receipt.operationId },
-        undoOpId,
-      ),
-    onSuccess: () => {
-      setUndone(true)
-      onUndone()
-    },
-  })
-
-  return (
-    <div
-      data-slot="checkpoint-undo-banner"
-      role="status"
-      className="mx-4 mt-2 flex flex-col gap-2 rounded-lg border bg-card px-3 py-2 text-xs"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-1.5 text-foreground">
-          <Check aria-hidden="true" />
-          <span className="truncate">{undone ? t('Restore undone') : t('Checkpoint restored')}</span>
-        </span>
-        <div className="flex shrink-0 items-center gap-1">
-          {!undone && restored.receipt.undoAvailable && (
-            <Button variant="outline" disabled={undo.isPending} onClick={() => undo.mutate()}>
-              <RotateCcw aria-hidden="true" />
-              <span>{undo.isPending ? t('Loading…', { ns: 'common' }) : t('Undo', { ns: 'common' })}</span>
-            </Button>
-          )}
-          <Button
-            variant="icon"
-            aria-label={t('Close', { ns: 'shell' })}
-            disabled={undo.isPending}
-            onClick={onDismiss}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
-      <Notice error={undo.error} retry={() => undo.mutate()} />
-    </div>
-  )
-}
-
 export default function ThreadTurnOverlays({
   scope,
   actions,
@@ -278,23 +232,35 @@ export default function ThreadTurnOverlays({
   scope: string
   actions: ReturnType<typeof useThreadTurnActions>
   invalidateFactory: () => Promise<void>
-  onForked: (threadId: string) => void
+  onForked: (target: ForkedThreadTarget) => void
 }) {
+  const { t } = useTranslation('threads')
   const client = useQueryClient()
   const refreshAfterRestore = () => {
     void invalidateFactory()
     void client.invalidateQueries({ queryKey: [scope, 'threadChanges'] })
+    void client.invalidateQueries({ queryKey: [scope, 'threadTurnChanges'] })
+    void client.invalidateQueries({ queryKey: [scope, 'workspaceWorkingDiff'] })
     void client.invalidateQueries({ queryKey: [scope, 'threadGitStatus', actions.latestRunId] })
     void client.invalidateQueries({ queryKey: [scope, 'threadFiles', actions.latestRunId] })
   }
   return (
     <>
       {actions.restored && (
-        <CheckpointUndoBanner
-          restored={actions.restored}
-          onUndone={refreshAfterRestore}
-          onDismiss={() => actions.setRestored(null)}
-        />
+        <div className="mx-4 mt-2">
+          <WorkspaceGitUndoBanner
+            slot="checkpoint-undo-banner"
+            runId={actions.restored.runId}
+            repoId={actions.restored.repoId}
+            workspaceId={actions.restored.workspaceId}
+            operationId={actions.restored.receipt.operationId}
+            undoAvailable={actions.restored.receipt.undoAvailable}
+            message={t('Checkpoint restored')}
+            undoneMessage={t('Restore undone')}
+            onUndone={refreshAfterRestore}
+            onDismiss={() => actions.setRestored(null)}
+          />
+        </div>
       )}
       {actions.forkTarget && (
         <ForkThreadModal

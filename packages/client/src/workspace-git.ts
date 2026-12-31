@@ -1,5 +1,5 @@
 import * as z from 'zod/mini'
-import { forkThreadResult, type ForkThreadInput } from './thread'
+import { forkThreadResult, type ForkThreadInput, type ForkThreadResult } from './thread'
 import { rest } from './transport'
 
 const uuid = z.uuid()
@@ -198,16 +198,20 @@ export type GitCheckpointRestored = z.infer<typeof gitCheckpointRestored>
 const runWorkspaceBase = (runId: string) => 'runs/' + encodeURIComponent(runId) + '/workspace'
 
 export const workspaceGitApi = {
-  forkThread(runId: string, input: ForkThreadInput, idempotencyKey: string) {
+  async forkThread(runId: string, input: ForkThreadInput, idempotencyKey: string): Promise<ForkThreadResult> {
     const body = {
       question: input.question,
       ...(input.messageId ? { messageId: input.messageId } : {}),
       idempotencyKey,
     }
-    return rest(forkThreadResult, 'threads/' + encodeURIComponent(runId) + '/side-threads', {
+    const data = await rest(forkThreadResult, 'threads/' + encodeURIComponent(runId) + '/side-threads', {
       body,
       idempotencyKey,
     })
+    if ('threadId' in data) return data
+    return data.run.thread_id
+      ? { threadId: data.run.thread_id, duplicate: false }
+      : { runId: data.run.id, duplicate: false }
   },
   workspaceWorkingDiff(runId: string, repoId: string, workspaceId: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ workspaceId, repoId, source: 'working' })

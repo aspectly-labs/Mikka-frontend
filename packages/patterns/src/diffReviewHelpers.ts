@@ -86,12 +86,32 @@ export function computeUnchangedGapRange(
   return { hunkIndex, edge, count, startLine, endLine: startLine + step - 1, oldStartLine }
 }
 
+export type ExpandedFileBounds = {
+  endLine: number
+  totalLines: number | null
+}
+
+export function expandNonTextMessageKey(format: 'binary' | 'too_large' | 'unsupported') {
+  if (format === 'binary') return { ns: 'inspector', key: 'No line diff for binary files' } as const
+  if (format === 'too_large')
+    return { ns: 'threads', key: 'These changes are too large to preview.' } as const
+  return {
+    ns: 'common',
+    key: 'This action is unavailable in the current stage. Refresh to confirm.',
+  } as const
+}
+
 export function applyExpandedLines(
   file: ParsedDiffFile,
   gap: DiffGapRange,
   fetchedLines: readonly string[],
+  bounds?: ExpandedFileBounds,
 ): ParsedDiffFile {
-  if (!fetchedLines.length) return file
+  const reachedEof =
+    gap.edge === 'after' &&
+    bounds?.totalLines !== null &&
+    bounds?.totalLines !== undefined &&
+    bounds.endLine >= bounds.totalLines
   const contextLines: DiffLine[] = fetchedLines.map((text, index) => ({
     kind: 'context',
     text,
@@ -101,13 +121,19 @@ export function applyExpandedLines(
   const hunks = file.hunks.map((hunk, index) => {
     if (index !== gap.hunkIndex) return hunk
     if (gap.edge === 'before') {
-      const remaining = Math.max(0, (hunk.unchangedBefore ?? 0) - contextLines.length)
+      const remaining =
+        contextLines.length === 0 || gap.startLine <= 1
+          ? 0
+          : Math.max(0, (hunk.unchangedBefore ?? 0) - contextLines.length)
       const next: DiffHunk = { ...hunk, lines: [...contextLines, ...hunk.lines] }
       if (remaining > 0) next.unchangedBefore = remaining
       else delete next.unchangedBefore
       return next
     }
-    const remaining = Math.max(0, (hunk.unchangedAfter ?? 0) - contextLines.length)
+    const remaining =
+      contextLines.length === 0 || reachedEof
+        ? 0
+        : Math.max(0, (hunk.unchangedAfter ?? 0) - contextLines.length)
     const next: DiffHunk = { ...hunk, lines: [...hunk.lines, ...contextLines] }
     if (remaining > 0) next.unchangedAfter = remaining
     else delete next.unchangedAfter

@@ -333,7 +333,7 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
             scope={scope}
             actions={turnActions}
             invalidateFactory={state.invalidateFactory}
-            onForked={(forkedThreadId) => void pane.open?.({ threadId: forkedThreadId })}
+            onForked={(target) => void pane.open?.(target)}
           />
         </Suspense>
       )}
