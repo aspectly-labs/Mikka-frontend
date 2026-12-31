@@ -41,6 +41,7 @@ void i18n.init({
         '{{count, number}} items_one': '{{count, number}} item',
         '{{count, number}} attempts_one': '{{count, number}} attempt',
         '{{count, number}} linked repos_one': '{{count, number}} linked repo',
+        '{{count, number}} requests_one': '{{count, number}} request',
       },
       settings: {
         '{{count, number}} repositories_one': '{{count, number}} repository',

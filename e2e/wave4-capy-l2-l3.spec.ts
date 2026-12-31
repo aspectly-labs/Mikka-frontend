@@ -1160,6 +1160,11 @@ async function mockWave4Workspace(
         },
       })
     }
+    if (action === 'automations.automationBatches') {
+      return route.fulfill({
+        json: { version: 1, ok: true, result: { batches: [], nextCursor: null } },
+      })
+    }
     if (action === 'automations.pinAutomation') {
       recordRpc()
       const [{ scheduleId, pinned }] = args as [{ scheduleId: string; pinned: boolean }, string]
@@ -1635,18 +1640,18 @@ test('An automation creator can rename without changing the runner, timing, or i
     return route.fallback()
   })
   await page.goto('/?view=automations&automation=' + item.id)
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('创建者 · Alex')
-  await expect(dialog).toContainText('执行人')
-  await expect(dialog).toContainText('Rui')
-  await expect(dialog.getByLabel('自动化工作内容')).not.toBeEditable()
-  await dialog.getByLabel('自动化标题').fill('每周巡检')
-  await dialog.getByRole('button', { name: '保存更改' }).click()
-  await expect(dialog.getByText('已保存更改')).toBeVisible()
-  await expect(dialog).toContainText('Rui')
+  const detail = page.locator('[data-slot="automation-detail"]')
+  await expect(detail).toContainText('创建者 · Alex')
+  await expect(detail).toContainText('执行人')
+  await expect(detail).toContainText('Rui')
+  await expect(detail.getByLabel('自动化工作内容')).not.toBeEditable()
+  await detail.getByLabel('自动化标题').fill('每周巡检')
+  await detail.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(detail.getByText('已保存更改')).toBeVisible()
+  await expect(detail).toContainText('Rui')
 })
 
-test('An automation opens the recipient’s private Factory thread and returns to the same drawer', async ({
+test('An automation opens the recipient’s private Factory thread and returns to the same detail view', async ({
   page,
 }) => {
   await mockWave4Workspace(page)
@@ -1671,7 +1676,9 @@ test('An automation opens the recipient’s private Factory thread and returns t
   })
   const location = '/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_2_ID
   await page.goto(location)
-  const rows = page.getByRole('dialog').locator('[data-slot="automation-history-item"]')
+  const detail = page.locator('[data-slot="automation-detail"]')
+  await detail.getByText('运行记录', { exact: true }).click()
+  const rows = detail.locator('[data-slot="automation-history-item"]')
   await expect(rows.first()).toContainText('已交给工厂')
   await expect(rows.nth(1)).toContainText('调度完成')
   await expect(rows.nth(1).getByRole('button')).toHaveCount(0)
@@ -1681,6 +1688,7 @@ test('An automation opens the recipient’s private Factory thread and returns t
   await expect(page).toHaveURL(new RegExp('thread%3A' + THREAD_ID))
   await page.goBack()
   await expect(page).toHaveURL(location)
+  await detail.getByText('运行记录', { exact: true }).click()
   await expect(link).toBeVisible()
 })
 
@@ -1709,31 +1717,32 @@ test('Automation links read off-page details directly and never fall back to a r
     return route.fallback()
   })
   await page.goto('/?section=automations&automation=' + AUTO_1_ID)
-  const dialog = page.getByRole('dialog')
-  const runs = dialog.locator('[data-slot="automation-history-item"]')
+  const detail = page.locator('[data-slot="automation-detail"]')
+  await detail.getByText('运行记录', { exact: true }).click()
+  const runs = detail.locator('[data-slot="automation-history-item"]')
   await expect(runs).toHaveCount(2)
   revoked = true
-  await dialog.getByRole('button', { name: '刷新运行历史' }).click()
-  await expect(dialog.getByRole('alert')).toBeVisible()
+  await detail.getByRole('button', { name: '刷新运行历史' }).click()
+  await expect(detail.getByRole('alert')).toBeVisible()
   await expect(runs).toHaveCount(0)
   const historyReads = history.length
-  await page.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0)
+  await detail.getByRole('button', { name: '自动化', exact: true }).click()
+  await expect(detail).toHaveCount(0)
   await expect(page).toHaveURL('/?view=automations&factory=' + BOT.id)
   await expect(page.getByRole('button', { name: '加载更多', exact: true })).toBeVisible()
   revoked = false
   await page.goto('/?view=automations&automation=' + crypto.randomUUID())
-  await expect(dialog.getByText('该自动化已不存在或已被删除')).toBeVisible()
+  await expect(detail.getByText('该自动化已不存在或已被删除')).toBeVisible()
   revoked = true
   await page.goto('/?view=automations&automation=' + AUTO_1_ID)
-  await expect(dialog.getByRole('alert')).toBeVisible()
-  await expect(dialog.locator('[data-slot="automation-editor"]')).toHaveCount(0)
+  await expect(detail.getByRole('alert')).toBeVisible()
+  await expect(detail.locator('[data-slot="automation-editor"]')).toHaveCount(0)
   expect(cursors.every((value) => value === undefined)).toBe(true)
   expect(history).toHaveLength(historyReads)
   expect(history.every((id) => id === AUTO_1_ID)).toBe(true)
 })
 
-test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automation L3 detail/history drawer (zh-CN timestamps, multiline Textarea, lossless updateAutomation, pin, 2-step delete)', async ({
+test('Wave 4 Test 3: Automations grouped table + switch toggle + full-canvas detail/runs view (zh-CN timestamps, multiline Textarea, strict lossless updateAutomation, pin, 2-step delete)', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -1742,20 +1751,17 @@ test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automatio
   await page.goto('/?view=automations')
 
   const autoPage = page.locator('[data-slot="automations-page"]')
-  await expect(autoPage.locator('[data-slot="automations-table"]')).toBeVisible()
-  await expect(autoPage.locator('[data-slot="automations-toolbar"]')).toHaveCount(0)
-  await expect(autoPage.getByRole('columnheader', { name: '自动化', exact: true })).toBeVisible()
-  await expect(autoPage.getByRole('columnheader', { name: '触发方式', exact: true })).toBeVisible()
-  await expect(autoPage.getByRole('columnheader', { name: '上次触发', exact: true })).toBeVisible()
-  await expect(autoPage.getByRole('columnheader', { name: '启用', exact: true })).toBeVisible()
-  await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(2)
-  await expect(autoPage.locator('[data-slot="automation-row"]').first()).toContainText('每周依赖巡检')
-  await expect(autoPage.locator('[data-slot="automation-row"]').first()).toContainText('从未')
+  await expect(autoPage.locator('[data-slot="automations-table"]').first()).toBeVisible()
+  await expect(autoPage.locator('[data-slot="automations-toolbar"]')).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '自动化', exact: true }).first()).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '触发方式', exact: true }).first()).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '上次触发', exact: true }).first()).toBeVisible()
+  await expect(autoPage.getByRole('columnheader', { name: '启用', exact: true }).first()).toBeVisible()
+  const rows = autoPage.locator('[data-slot="automation-row"]')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.filter({ hasText: '每周依赖巡检' })).toContainText('从未')
   await expect(
-    autoPage
-      .locator('[data-slot="automation-row"]')
-      .nth(1)
-      .locator('time[datetime="2026-12-25T09:00:02.000Z"]'),
+    rows.filter({ hasText: '每日回归检查' }).locator('time[datetime="2026-12-25T09:00:02.000Z"]'),
   ).toBeVisible()
   await expect(autoPage.locator('[data-slot="automation-pinned-badge"]')).toHaveText('已置顶')
 
@@ -1767,18 +1773,19 @@ test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automatio
   await dailySwitch.click()
   await expect(dailySwitch).toHaveAttribute('aria-checked', 'true')
 
-  // Open L3 Automation Detail & History Drawer for 每日回归检查
+  // Open full-canvas Automation Detail for 每日回归检查
   await autoPage.getByRole('button', { name: '每日回归检查', exact: true }).click()
   await expect(page).toHaveURL('/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_1_ID)
-  const dialog = page.getByRole('dialog')
-  const detail = dialog.locator('[data-slot="automation-detail"]')
+  const detail = page.locator('[data-slot="automation-detail"]')
   await expect(detail).toBeVisible()
   const schedInfo = detail.locator('[data-slot="automation-schedule-info"]')
   await expect(schedInfo).toContainText('生产构建环境')
   // Compact zh-CN 24h timestamp format (ZERO English AM/PM)
   await expect(schedInfo).not.toContainText(/\b(?:AM|PM)\b/)
 
-  // Verify execution history items & compact zh-CN timestamps (no AM/PM)
+  // Verify Runs tab KPI summary & execution history items (no AM/PM)
+  await detail.getByText('运行记录', { exact: true }).click()
+  await expect(detail.locator('[data-slot="automation-runs-summary"]')).toBeVisible()
   const historySection = detail.locator('[data-slot="automation-history"]')
   const historyItems = historySection.locator('[data-slot="automation-history-item"]')
   await expect(historyItems).toHaveCount(2)
@@ -1789,23 +1796,23 @@ test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automatio
   await expect(historyItems.nth(1)).toContainText('沙箱构建超时，请检查依赖缓存')
   await expect(historySection).not.toContainText(/\b(?:AM|PM)\b/)
 
-  // Pin toggle
-  const pinBtn = detail.getByRole('button', { name: '置顶', exact: true })
-  await pinBtn.click()
-  await expect(detail.getByRole('button', { name: '取消置顶', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  // Return to Configuration tab
+  await detail.getByText('配置', { exact: true }).click()
 
-  // Multiline <Textarea aria-label="自动化工作内容"> + lossless automations.updateAutomation
+  // Pin toggle via top-bar menu
+  await detail.getByRole('button', { name: '更多操作 每日回归检查', exact: true }).click()
+  await page.getByRole('menuitem', { name: '置顶', exact: true }).click()
+  await expect(detail).toContainText('已置顶')
+
+  // Multiline <Textarea aria-label="自动化工作内容"> + strict lossless automations.updateAutomation
   const editor = detail.locator('[data-slot="automation-editor"]')
   const promptArea = editor.locator('textarea[aria-label="自动化工作内容"]')
   await expect(promptArea).toBeVisible()
   const multilinePrompt = '第一行：执行 pnpm verify\n第二行：运行 Playwright E2E 并汇总'
   await editor.getByLabel('自动化标题').fill('每日全量回归检查')
   await promptArea.fill(multilinePrompt)
-  await editor.getByRole('button', { name: '保存更改', exact: true }).click()
-  await expect(editor.getByRole('status')).toContainText('已保存更改')
+  await detail.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(detail.getByRole('status')).toContainText('已保存更改')
 
   const updateMutation = session.mutations.find((m) => m.action === 'automations.updateAutomation')
   expect(updateMutation).toBeTruthy()
@@ -1814,27 +1821,34 @@ test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automatio
   ]
   expect(updateInput.definition).toMatchObject({
     title: '每日全量回归检查',
-    ...PRESERVED_SCHEDULE_FIELDS,
+    events: PRESERVED_SCHEDULE_FIELDS.events,
+    webhook: PRESERVED_SCHEDULE_FIELDS.webhook,
+    notify: PRESERVED_SCHEDULE_FIELDS.notify,
+    maxConcurrent: PRESERVED_SCHEDULE_FIELDS.maxConcurrent,
+    maxRunsPerDay: PRESERVED_SCHEDULE_FIELDS.maxRunsPerDay,
+    eachRun: PRESERVED_SCHEDULE_FIELDS.eachRun,
     task: {
       kind: 'dispatch_task',
       botId: BOT.id,
       prompt: multilinePrompt,
-      agent: 'codex',
-      destination: { kind: 'cloud' },
-      profileId: 'default',
-      outcome: 'pull_request',
     },
   })
+  // Strict backend definitionSchema rejects legacy extra keys
+  expect('model' in updateInput.definition).toBe(false)
+  expect('machineSize' in updateInput.definition).toBe(false)
+  expect('runs' in updateInput.definition).toBe(false)
+  expect('agent' in (updateInput.definition.task ?? {})).toBe(false)
   await assertAccessibleAndNoOverflow(page)
 
-  // 2-step confirm delete: 1st click opens confirmation region, NEVER deletes immediately
-  const deleteSection = detail.locator('[data-slot="automation-delete-section"]')
-  await deleteSection.getByRole('button', { name: '删除自动化', exact: true }).click()
-  await expect(deleteSection.locator('[data-slot="automation-delete-confirm"]')).toBeVisible()
+  // 2-step confirm delete via top-bar menu: 1st click opens confirmation banner, NEVER deletes immediately
+  await detail.getByRole('button', { name: '更多操作 每日全量回归检查', exact: true }).click()
+  await page.getByRole('menuitem', { name: '删除自动化', exact: true }).click()
+  const deleteConfirm = detail.locator('[data-slot="automation-delete-confirm"]')
+  await expect(deleteConfirm).toBeVisible()
   expect(session.mutations.filter((m) => m.action === 'automations.deleteAutomation')).toHaveLength(0)
 
-  await deleteSection.getByRole('button', { name: '确认删除', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
+  await deleteConfirm.getByRole('button', { name: '确认删除', exact: true }).click()
+  await expect(detail).toHaveCount(0)
   await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(1)
 
   for (const actionName of [
@@ -1853,7 +1867,7 @@ test('Wave 4 Test 3: Automations Warp 4-column table + switch toggle + Automatio
   errors.assertClean()
 })
 
-test('Automations L2 toolbar appears when >5 automations exist, filters by search/status, and renders — when last_run_at is omitted', async ({
+test('Automations L2 toolbar filters by search/status/scheduled, and renders — when last_run_at is omitted', async ({
   page,
 }) => {
   const errors = attachErrorTracking(page)
@@ -1905,7 +1919,9 @@ test('Automations L2 toolbar appears when >5 automations exist, filters by searc
   const toolbar = autoPage.locator('[data-slot="automations-toolbar"]')
   await expect(toolbar).toBeVisible()
   await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(6)
-  await expect(autoPage.locator('[data-slot="automation-row"]').nth(2)).toContainText('—')
+  await expect(
+    autoPage.locator('[data-slot="automation-row"]').filter({ hasText: 'Slack 提及分诊' }),
+  ).toContainText('—')
 
   await toolbar.getByText('已启用', { exact: true }).click()
   await expect(autoPage.locator('[data-slot="automation-row"]')).toHaveCount(4)
@@ -2213,17 +2229,19 @@ test('Wave 4 Test 6: Full WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mob
   })
   await page.keyboard.press('Escape')
 
-  // 5. Desktop 1440x900 Dark: Automations L2 + Automation L3 detail/history drawer open
+  // 5. Desktop 1440x900 Dark: Automations full-canvas detail & runs view
   await page.goto('/?view=automations')
   await expect(page.locator('html')).toHaveClass(/dark/)
   await page.getByRole('button', { name: '每日回归检查', exact: true }).click()
-  await expect(page.locator('[data-slot="automation-detail"]')).toBeVisible()
-  await expect(page.locator('[data-slot="automation-history-item"]')).toHaveCount(2)
+  const darkDetail = page.locator('[data-slot="automation-detail"]')
+  await expect(darkDetail).toBeVisible()
+  await darkDetail.getByText('运行记录', { exact: true }).click()
+  await expect(darkDetail.locator('[data-slot="automation-history-item"]')).toHaveCount(2)
   await assertAccessibleAndNoOverflow(page)
   await page.screenshot({
     path: join(screenshotDir, 'desktop-1440-dark-automations-l3.png'),
   })
-  await page.keyboard.press('Escape')
+  await darkDetail.getByRole('button', { name: '自动化', exact: true }).click()
 
   // 6. Mobile 390x844 Dark: Directory L2 with ⋯ actions menu open
   await page.setViewportSize({ width: 390, height: 844 })

@@ -11,7 +11,7 @@ vi.mock('react-i18next', () => ({
 }))
 import { Button, DropdownMenu, Switch } from '@mikka/ui'
 import { AutomationsTable, formatAutomationTrigger, formatRelativeTimestamp } from './AutomationsTable'
-import { automationTarget } from './CreateAutomationModal'
+import { automationTarget } from './AutomationTriggerModel'
 import {
   AutomationStatusBadge,
   OccurrenceStatusBadge,

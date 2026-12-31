@@ -21,7 +21,7 @@ export const taskSearch = z.object({
   ),
   nextCursor: z.nullable(z.string().check(z.regex(/^[A-Za-z0-9_-]{1,1024}$/))),
 })
-const wireTimestamp = z.union([
+export const wireTimestamp = z.union([
   timestamp,
   z.pipe(
     z.object({ $mikka: z.literal('date'), value: timestamp }),
@@ -248,12 +248,29 @@ const scheduleDefinition = z.looseObject({
   events: z.optional(
     z.array(
       z.looseObject({
-        source: z.enum(['github', 'linear', 'slack']),
-        event: z.string().check(z.minLength(1)),
+        source: z.enum(['github', 'linear', 'slack', 'composio']),
+        event: z.optional(z.string()),
+        toolkit: z.optional(z.string()),
+        trigger: z.optional(z.string()),
+        accountId: z.optional(z.string()),
+        config: z.optional(z.record(z.string(), z.unknown())),
+        repositories: z.optional(z.array(z.string())),
+        branches: z.optional(z.array(z.string())),
+        labels: z.optional(z.array(z.string())),
+        pullAuthors: z.optional(z.array(z.string())),
+        teams: z.optional(z.array(z.string())),
+        channels: z.optional(z.array(z.string())),
+        reactions: z.optional(z.array(z.string())),
+        runWhen: z.optional(z.string()),
       }),
     ),
   ),
-  webhook: z.optional(z.looseObject({ batchMinutes: z.int().check(z.nonnegative()) })),
+  webhook: z.optional(
+    z.looseObject({
+      batchMinutes: z.int().check(z.nonnegative()),
+      runWhen: z.optional(z.string()),
+    }),
+  ),
   notify: z.optional(
     z.looseObject({
       slack: z.looseObject({
@@ -280,6 +297,8 @@ export const schedule = z.object({
   folder: z.nullish(z.string()),
   tags: z.optional(z.array(z.string())),
   disabled_reason: z.nullish(z.string()),
+  webhook_key_set: z.optional(z.boolean()),
+  can_take_over: z.optional(z.boolean()),
   next_at: z.nullable(wireTimestamp),
   last_run_at: z.nullish(wireTimestamp),
   created_at: z.optional(wireTimestamp),
@@ -340,6 +359,7 @@ const automationOccurrence = z.object({
   attempts: z.int().check(z.nonnegative()),
   error: z.nullable(z.string()),
   result: z.nullish(automationResult),
+  trigger: z.nullish(z.looseObject({})),
 })
 
 export const automationHistory = z.object({

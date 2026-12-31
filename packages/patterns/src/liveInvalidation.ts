@@ -36,8 +36,10 @@ const INTEGRATION_SETTINGS_KEYS = new Set([
   'github',
   'githubIntent',
   'linear',
+  'linearTeams',
   'composio',
   'composioCatalog',
+  'composioTriggers',
   'telegram',
   'mcp',
   'mcpDetail',
@@ -277,7 +279,8 @@ function affectsQuery(
     )
   if (key === 'devices') return events.some((e) => e.kind === 'device_list')
   if (key === 'tasks' || key === 'states') return affectsTasksQuery(client, queryKey, workspace, events)
-  if (key === 'schedules' || key === 'automationDetail') return events.some((e) => e.kind === 'schedule_list')
+  if (key === 'schedules' || key === 'automationDetail' || key === 'automationBatches')
+    return events.some((e) => e.kind === 'schedule_list')
   if (key === 'automationHistory')
     return events.some((e) => ['schedule_list', 'task_run_list', 'issue_list'].includes(e.kind))
   if (key === 'issueThreads')
@@ -296,7 +299,8 @@ function affectsQuery(
       events.some((e) => e.kind === 'integration_settings' && e.id === workspace) ||
       ((key === 'mcp' || key === 'mcpDetail') && affectsSettings('mcp', workspace, events))
     )
-  if (key === 'slack') return events.some((e) => e.kind === 'workspace_settings' && e.id === workspace)
+  if (key === 'slack' || key === 'slackChannels')
+    return events.some((e) => e.kind === 'workspace_settings' && e.id === workspace)
   if (SETTINGS_QUERY_KEYS.has(key)) return affectsSettings(key, workspace, events)
   if (key === 'directory') return affectsDirectory(client, queryKey, events)
   if (key === 'environments')

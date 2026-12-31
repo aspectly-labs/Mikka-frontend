@@ -2,19 +2,57 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { Schedule } from '@mikka/client'
 import { Button, DropdownMenu, Switch } from '@mikka/ui'
-import { MoreVertical, Pin, Play, SlidersHorizontal } from 'lucide-react'
+import { Blocks, Clock3, Globe, MoreVertical, Pin, Play, SlidersHorizontal } from 'lucide-react'
 import { formatAutomationTiming, formatShortTimestamp } from './schedule'
-import { AgentBrandMark, serviceNames } from './ProviderMark'
+import { AgentBrandMark, serviceNames, type ProviderBrand } from './ProviderMark'
+
+type EventTriggerItem = NonNullable<Schedule['definition']['events']>[number]
+
+function humanizeTriggerSlug(slug: string, stripPrefix?: string): string {
+  let clean = slug.trim()
+  if (stripPrefix) {
+    const prefix = stripPrefix.trim().toLowerCase() + '_'
+    if (clean.toLowerCase().startsWith(prefix)) clean = clean.slice(prefix.length)
+  }
+  const spaced = clean.replaceAll('_', ' ').trim().toLowerCase()
+  return spaced ? spaced[0].toUpperCase() + spaced.slice(1) : slug
+}
+
+function formatEventLabel(item: EventTriggerItem): string {
+  if (item.source === 'composio') {
+    const slug = (item.toolkit ?? '').toLowerCase()
+    const app =
+      slug in serviceNames
+        ? serviceNames[slug as keyof typeof serviceNames]
+        : slug
+          ? humanizeTriggerSlug(slug)
+          : 'App'
+    const trig = item.trigger ? humanizeTriggerSlug(item.trigger, slug) : ''
+    return trig ? app + ': ' + trig : app
+  }
+  const event = (item.event ?? '').replaceAll('_', ' ')
+  return serviceNames[item.source] + (event ? ': ' + event[0].toUpperCase() + event.slice(1) : '')
+}
+
+function triggerBrand(definition: Schedule['definition']): ProviderBrand | null {
+  const first = definition.events?.[0]
+  if (!first) return null
+  if (first.source === 'github' || first.source === 'linear' || first.source === 'slack') return first.source
+  const slug = (first.toolkit ?? '').toLowerCase()
+  if (slug === 'github' || slug === 'linear' || slug === 'slack' || slug === 'gmail' || slug === 'notion')
+    return slug
+  return null
+}
 
 export function formatAutomationTrigger(definition: Schedule['definition']): string {
-  if (definition.timing.kind === 'manual' && definition.events?.length) {
-    const first = definition.events[0]
-    const event = first.event.replaceAll('_', ' ')
-    const base = serviceNames[first.source] + ': ' + event[0].toUpperCase() + event.slice(1)
-    return definition.events.length > 1 ? `${base} +${definition.events.length - 1}` : base
+  const parts: string[] = []
+  if (definition.timing.kind !== 'manual') parts.push(formatAutomationTiming(definition))
+  if (definition.events?.length) {
+    const base = formatEventLabel(definition.events[0])
+    parts.push(definition.events.length > 1 ? `${base} +${definition.events.length - 1}` : base)
   }
-  if (definition.timing.kind === 'manual' && definition.webhook) return 'Webhook'
-  return formatAutomationTiming(definition)
+  if (definition.webhook) parts.push('Webhook')
+  return parts.length ? parts.join(' + ') : formatAutomationTiming(definition)
 }
 
 export function formatRelativeTimestamp(iso: string | null | undefined, nowMs = Date.now()): string {
@@ -50,7 +88,7 @@ function AutomationTableRow({ item, ...actions }: AutomationTableActions & { ite
   const { t } = useTranslation('planning')
   const pinnedLabel = t('Pinned', { ns: 'shell' })
   const active = item.status === 'active'
-  const source = item.definition.timing.kind === 'manual' && item.definition.events?.[0]?.source
+  const source = triggerBrand(item.definition)
   const isOwner = item.owner_id === actions.currentAccountId
   const canManage = isOwner && (active || item.status === 'paused')
   const menuItems = [
@@ -100,7 +138,15 @@ function AutomationTableRow({ item, ...actions }: AutomationTableActions & { ite
       </th>
       <td className="whitespace-nowrap px-4 py-3 text-foreground">
         <span className="inline-flex items-center gap-1.5">
-          {source && <AgentBrandMark brand={source} />}
+          {source ? (
+            <AgentBrandMark brand={source} />
+          ) : item.definition.events?.[0]?.source === 'composio' ? (
+            <Blocks aria-hidden="true" />
+          ) : item.definition.webhook ? (
+            <Globe aria-hidden="true" />
+          ) : item.definition.timing.kind !== 'manual' ? (
+            <Clock3 aria-hidden="true" />
+          ) : null}
           {formatAutomationTrigger(item.definition)}
         </span>
       </td>
