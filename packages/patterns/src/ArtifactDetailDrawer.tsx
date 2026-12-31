@@ -180,6 +180,37 @@ export function ArtifactShareBinding({ s, detail }: { s: ArtifactDetailState; de
   )
 }
 
+export function ArtifactStatusBanner({ message }: { message: string | null }) {
+  if (!message) return null
+  return (
+    <p role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
+      <Check aria-hidden="true" />
+      {message}
+    </p>
+  )
+}
+
+export function ArtifactLoadBoundary({ s }: { s: ArtifactDetailState }) {
+  const { t } = useTranslation('inspector')
+  const retry = () => void s.detailQuery.refetch()
+  return (
+    <>
+      <Notice error={toArtifactNoticeError(s.detailQuery.error)} retry={retry} />
+      {(s.detailQuery.isPending || (!s.detailQuery.isFetchedAfterMount && s.detailQuery.isFetching)) && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('Loading artifact…')}
+        </p>
+      )}
+      {s.detailQuery.isSuccess && s.detailQuery.data === null && (
+        <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
+          {t('Artifact not found or inaccessible.')}
+        </p>
+      )}
+      {s.versionMissing && <RecordedVersionUnavailable retry={retry} />}
+    </>
+  )
+}
+
 function ArtifactDetailBody({
   s,
   detail,
@@ -219,12 +250,7 @@ function ArtifactDetailBody({
           <RefreshCw aria-hidden="true" />
         </Icon>
       </div>
-      {statusMessage && (
-        <p role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
-          <Check aria-hidden="true" />
-          {statusMessage}
-        </p>
-      )}
+      <ArtifactStatusBanner message={statusMessage} />
       {s.recorded ? (
         <p className="text-xs text-muted-foreground">{t('Recorded version')}</p>
       ) : (
@@ -280,18 +306,7 @@ export function ArtifactDetailModal({ s, close }: { s: ArtifactDetailState; clos
       close={close}
     >
       <div data-slot="artifact-detail" className="flex flex-col gap-4 wrap-anywhere">
-        <Notice error={toArtifactNoticeError(s.detailQuery.error)} retry={s.detailQuery.refetch} />
-        {(s.detailQuery.isPending || (!s.detailQuery.isFetchedAfterMount && s.detailQuery.isFetching)) && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {t('Loading artifact…')}
-          </p>
-        )}
-        {s.detailQuery.isSuccess && s.detailQuery.data === null && (
-          <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-            {t('Artifact not found or inaccessible.')}
-          </p>
-        )}
-        {s.versionMissing && <RecordedVersionUnavailable retry={() => void s.detailQuery.refetch()} />}
+        <ArtifactLoadBoundary s={s} />
         {s.detail && s.selectedVersion !== null && (
           <ArtifactDetailBody s={s} detail={s.detail} selectedVersion={s.selectedVersion} />
         )}
@@ -320,7 +335,7 @@ export function SharedArtifact({ token }: { token: string }) {
           <h1 className="text-xl font-semibold">{data.title}</h1>
           {data.markdown !== null ? (
             <article>
-              <ArtifactMarkdownReader content={data.markdown} />
+              <ArtifactMarkdownReader content={data.markdown} allowInteractive={false} />
             </article>
           ) : (
             <ArtifactHtmlPreview shared title={data.title} frameUrl={data.frameUrl} downloadUrl={null} />

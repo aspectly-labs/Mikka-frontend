@@ -139,3 +139,35 @@ test('R03 enforces lazy FactoryBlueprintView JS/CSS budgets independently of cor
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+test('R03 enforces lazy genui JS (<= 16 KB) and CSS (0 B) budgets independently of core web budgets', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'mikka-budget-genui-'))
+  const catalogDist = join(cwd, 'apps/catalog/dist')
+  const webDist = join(cwd, 'apps/web/dist')
+  const check = () => execFileSync(process.execPath, [resolve('scripts/budget.mjs')], { cwd, stdio: 'pipe' })
+  try {
+    for (const output of [catalogDist, webDist]) {
+      mkdirSync(output, { recursive: true })
+      writeFileSync(join(output, 'index.css'), 'body {}')
+      writeFileSync(join(output, 'index.js'), 'export {}')
+      writeFileSync(join(output, 'index.html'), '<script type="module" src="/index.js"></script>')
+    }
+    writeFileSync(join(webDist, 'genui-abc123.js'), 'export const card = 1;')
+    expect(check).not.toThrow()
+
+    // Any genui CSS fails closed (0 B CSS budget)
+    writeFileSync(join(webDist, 'genui-abc123.css'), '.genui { display: block; }')
+    expect(check).toThrow(/genui css budget exceeded/)
+    rmSync(join(webDist, 'genui-abc123.css'))
+
+    // Oversized genui JS fails closed (> 16,000 gzip bytes)
+    const bigGenUi = Array.from(
+      { length: 4500 },
+      (_, i) => `export const card_${i} = "${i.toString(36)}_${(i * 2654435761) >>> 0}";`,
+    ).join('\n')
+    writeFileSync(join(webDist, 'genui-abc123.js'), bigGenUi)
+    expect(check).toThrow(/genui js budget exceeded/)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

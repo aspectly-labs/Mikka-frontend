@@ -85,6 +85,8 @@ function preload() {
 }
 
 // Both hosted and bundled Electron use the same main-process enrollment decision.
+export const isElectron = () => isDesktop() || nativeBridge()?.app?.runtime === 'electron'
+
 export function localDeviceSetup() {
   const host = nativeBridge()
   if (host?.app?.runtime === 'electron') return host.ssh.autoLocal

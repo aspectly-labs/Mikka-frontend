@@ -221,4 +221,10 @@ export const threads = {
   'Steering…': '引导中…',
   'Cancel queued message': '取消排队消息',
   'Clear all': '清空',
+  Preview: '预览',
+  'Run interactive': '交互运行',
+  Interactive: '交互中',
+  Expand: '放大查看',
+  'Preview limit exceeded': '超出预览大小上限',
+  Superseded: '已替代',
 } as const

@@ -114,7 +114,9 @@ describe('summarizeToolGroup & threadMessages parts', () => {
           ? p.text
           : p.type === 'reasoning'
             ? { reasoning: p.text, state: p.state }
-            : p.data.map((call) => call.name),
+            : p.type === 'data-tools'
+              ? p.data.map((call) => call.name)
+              : p.data.id,
       ),
     ).toEqual([
       { reasoning: 'Inspecting workspace.', state: 'done' },

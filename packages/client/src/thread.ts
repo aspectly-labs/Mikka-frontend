@@ -10,6 +10,7 @@ import {
 } from './factory-schemas'
 import { ApiError } from './error'
 import { nativeQuestion, type NativeAnswer } from './native-question'
+import { threadChunkSchema } from './thread-card-envelope'
 import { foreman, type olderTurns } from './thread-foreman'
 
 const LEGACY_WORK_STATUS: Record<'working' | 'waiting' | 'idle' | 'failed', UserWorkStatus> = {
@@ -175,19 +176,7 @@ const rows = {
       documents: z.optional(
         z.array(z.object({ id: z.uuid(), title: z.string(), version: z.int().check(z.positive()) })),
       ),
-      chunk: z.object({
-        type: z.string(),
-        delta: z.optional(z.string()),
-        id: z.optional(z.string()),
-        toolName: z.optional(z.string()),
-        toolCallId: z.optional(z.string()),
-        preliminary: z.optional(z.boolean()),
-        text: z.optional(z.string()),
-        input: z.optional(z.unknown()),
-        output: z.optional(z.unknown()),
-        errorText: z.optional(z.string()),
-        toolDurationMs: z.optional(z.number()),
-      }),
+      chunk: threadChunkSchema,
     }),
   ),
   messages: z.array(entry),

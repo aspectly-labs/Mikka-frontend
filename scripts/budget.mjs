@@ -7,6 +7,10 @@ import { strict as assert } from 'node:assert'
 // main entry chunk (index-*.js) grows by 0 B and core web budgets stay unchanged.
 const LAZY_BLUEPRINT_CHUNK = /(?:^|\/)FactoryBlueprintView-[^/]+\.(?:js|css)$/
 const LAZY_BLUEPRINT_LIMITS = { js: 98000, css: 3700 }
+// ADR 0008: Generative UI (Layer 1 structured cards, Layer 2 sandboxed HTML/SVG preview,
+// and SEP-1865 MCP Apps host) is React.lazy-loaded with 0 B new CSS.
+const LAZY_GENUI_CHUNK = /(?:^|\/)genui-[^/]+\.(?:js|css)$/
+const LAZY_GENUI_LIMITS = { js: 16000, css: 0 }
 
 // ADR 0007: Plugins / App Store, MCP management, Developer API, and BYOK Model Keys
 // are React.lazy-loaded in their own SettingsPlugins chunk (0 B new CSS, 0 B startup JS).
@@ -23,9 +27,15 @@ for (const [app, limits] of Object.entries({
     const blueprintFiles = app === 'web' ? allFiles.filter((file) => LAZY_BLUEPRINT_CHUNK.test(file)) : []
     const pluginsFiles =
       app === 'web' && ext === 'js' ? allFiles.filter((file) => LAZY_PLUGINS_CHUNK.test(file)) : []
+    const genuiFiles = app === 'web' ? allFiles.filter((file) => LAZY_GENUI_CHUNK.test(file)) : []
     const files =
       app === 'web'
-        ? allFiles.filter((file) => !LAZY_BLUEPRINT_CHUNK.test(file) && !LAZY_PLUGINS_CHUNK.test(file))
+        ? allFiles.filter(
+            (file) =>
+              !LAZY_BLUEPRINT_CHUNK.test(file) &&
+              !LAZY_PLUGINS_CHUNK.test(file) &&
+              !LAZY_GENUI_CHUNK.test(file),
+          )
         : allFiles
     assert(files.length, 'Missing built ' + ext)
     const sizes = new Map(allFiles.map((file) => [file, gzipSync(readFileSync(file)).length]))
@@ -52,6 +62,12 @@ for (const [app, limits] of Object.entries({
       const plSize = total(pluginsFiles)
       console.log(app, 'settings-plugins-js', plSize, 'gzip bytes, limit', LAZY_PLUGINS_LIMIT_JS)
       assert(plSize <= LAZY_PLUGINS_LIMIT_JS, 'settings-plugins js budget exceeded')
+    }
+    if (genuiFiles.length) {
+      const genuiLimit = LAZY_GENUI_LIMITS[ext]
+      const genuiSize = total(genuiFiles)
+      console.log(app, 'genui-' + ext, genuiSize, 'gzip bytes, limit', genuiLimit)
+      assert(genuiSize <= genuiLimit, 'genui ' + ext + ' budget exceeded')
     }
   }
 }

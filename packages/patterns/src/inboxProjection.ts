@@ -66,6 +66,9 @@ export function formatInboxTime(iso: string, language: string): string {
   }).format(parsed)
 }
 
+const shortMonthDay = (ms: number, lng: string) =>
+  new Intl.DateTimeFormat(lng, { month: 'short', day: 'numeric' }).format(ms)
+
 export function formatRelativeInboxTime(iso: string, language: string, nowMs = Date.now()): string {
   const parsed = Date.parse(iso)
   if (Number.isNaN(parsed)) return iso
@@ -78,7 +81,7 @@ export function formatRelativeInboxTime(iso: string, language: string, nowMs = D
   if (hours < 24) return isZh ? hours + '小时前' : hours + 'h'
   const days = Math.floor(hours / 24)
   if (days < 7) return isZh ? days + '天前' : days + 'd'
-  return new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(parsed)
+  return shortMonthDay(parsed, language)
 }
 
 export function formatLongRelativeInboxTime(iso: string, language: string, nowMs = Date.now()): string {
@@ -103,7 +106,7 @@ export function formatShortInboxDate(iso: string, language: string, nowMs = Date
   const dayDiff = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000)
   if (dayDiff === 0) return i18n.t('Today', { ns: 'factory', lng: language })
   if (dayDiff === 1) return i18n.t('Yesterday', { ns: 'factory', lng: language })
-  return new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(parsed)
+  return shortMonthDay(parsed, language)
 }
 
 export function formatInboxChangesFact(
@@ -130,13 +133,14 @@ export function formatInboxChecksFact(
   language: string,
 ): string | null {
   if (!checks) return null
-  const parts: string[] = []
-  if (checks.failed > 0)
-    parts.push(i18n.t('{{count, number}} failed', { ns: 'factory', lng: language, count: checks.failed }))
-  if (checks.passed > 0)
-    parts.push(i18n.t('{{count, number}} passed', { ns: 'factory', lng: language, count: checks.passed }))
-  if (checks.pending > 0)
-    parts.push(i18n.t('{{count, number}} pending', { ns: 'factory', lng: language, count: checks.pending }))
+  const labels = [
+    [checks.failed, '{{count, number}} failed'],
+    [checks.passed, '{{count, number}} passed'],
+    [checks.pending, '{{count, number}} pending'],
+  ] as const
+  const parts = labels
+    .filter(([count]) => count > 0)
+    .map(([count, key]) => i18n.t(key, { ns: 'factory', lng: language, count }))
   return parts.length ? parts.join(' · ') : null
 }
 
@@ -148,45 +152,6 @@ export function middleTruncate(label: string, max = 28): string {
   if (label.length <= max) return label
   const tail = Math.min(11, Math.floor(max / 2.5))
   return label.slice(0, max - tail - 1).trimEnd() + '…' + label.slice(-tail)
-}
-
-export function parseCsvPreview(text: string, delimiter = ',', maxRows = 40): string[][] {
-  const rows: string[][] = []
-  let row: string[] = []
-  let cell = ''
-  let inQuotes = false
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]
-    if (inQuotes) {
-      if (ch === '"' && text[i + 1] === '"') {
-        cell += '"'
-        i++
-      } else if (ch === '"') {
-        inQuotes = false
-      } else {
-        cell += ch
-      }
-      continue
-    }
-    if (ch === '"') {
-      inQuotes = true
-    } else if (ch === delimiter) {
-      row.push(cell)
-      cell = ''
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++
-      row.push(cell)
-      cell = ''
-      if (row.some((value) => value.trim() !== '')) rows.push(row)
-      row = []
-      if (rows.length >= maxRows) return rows
-    } else {
-      cell += ch
-    }
-  }
-  row.push(cell)
-  if (row.some((value) => value.trim() !== '')) rows.push(row)
-  return rows
 }
 
 const RECEIPT_LABELS = {

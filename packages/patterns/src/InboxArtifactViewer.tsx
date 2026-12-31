@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { api, type ArtifactDetail, type ArtifactListItem } from '@mikka/client'
@@ -6,27 +7,15 @@ import { FileCode2, FileText, Image as ImageIcon, ListChecks, PanelRightClose, T
 import { safeArtifactDownloadUrl, safeArtifactFrameUrl, toArtifactNoticeError } from './artifactHelpers'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
 import { Notice } from './controls'
+import { LazyRichHtmlPreview } from './lazyGenUi'
 import { TableViewport } from './TableViewport'
-import { formatShortInboxDate, parseCsvPreview } from './FactoryProjection'
+import { formatShortInboxDate } from './FactoryProjection'
 import { SafeMarkdown } from './MessageRenderer'
+import { fileExtension, inferArtifactPreviewKind } from './workAreaModel'
+import { parseCsvPreview } from './workAreaTabular'
 
-const CODE_EXTENSIONS = new Set([
-  'json',
-  'yaml',
-  'yml',
-  'js',
-  'ts',
-  'tsx',
-  'jsx',
-  'py',
-  'sh',
-  'toml',
-  'sql',
-  'css',
-  'html',
-])
-const SHEET_EXTENSIONS = new Set(['csv', 'tsv', 'xls', 'xlsx'])
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'])
+const SHEET_EXT_RE = /^(?:csv|tsv|xlsx?)$/
+const IMAGE_EXT_RE = /^(?:png|jpe?g|gif|webp|svg|avif)$/
 
 export type InboxArtifact =
   | ArtifactListItem
@@ -37,28 +26,23 @@ export type InboxArtifact =
       review: { taskId: string; issueId: string; runId: string; candidateId: string; version: number }
     }
 
-function fileExtension(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
-}
-
 export function ArtifactFileIcon({ title, kind }: { title: string; kind: ArtifactListItem['kind'] }) {
   const ext = fileExtension(title)
-  if (SHEET_EXTENSIONS.has(ext)) {
+  if (SHEET_EXT_RE.test(ext)) {
     return (
       <span aria-hidden="true" className="inline-flex shrink-0 text-status-success">
         <Table2 />
       </span>
     )
   }
-  if (IMAGE_EXTENSIONS.has(ext)) {
+  if (IMAGE_EXT_RE.test(ext)) {
     return (
       <span aria-hidden="true" className="inline-flex shrink-0 text-status-working">
         <ImageIcon />
       </span>
     )
   }
-  if (kind === 'html' || CODE_EXTENSIONS.has(ext)) {
+  if (kind === 'html' || ext === 'html' || inferArtifactPreviewKind(title, kind) === 'code') {
     return (
       <span aria-hidden="true" className="inline-flex shrink-0 text-status-attention">
         <FileCode2 />
@@ -264,8 +248,8 @@ function renderArtifact(
   updatedAt: string,
 ) {
   const ext = fileExtension(artifactTitle)
-  const isSheet = SHEET_EXTENSIONS.has(ext)
-  const isCode = CODE_EXTENSIONS.has(ext)
+  const isSheet = SHEET_EXT_RE.test(ext)
+  const isCode = ext === 'html' || inferArtifactPreviewKind(artifactTitle, detail.kind) === 'code'
   const csvRows = isSheet && text ? parseCsvPreview(text, ext === 'tsv' ? '\t' : ',') : []
 
   return (
@@ -293,23 +277,35 @@ function renderArtifact(
       {detail.kind === 'markdown' && isSheet && csvRows.length > 0 && (
         <ArtifactCsvTable title={artifactTitle} rows={csvRows} />
       )}
-      {detail.kind === 'markdown' && typeof text === 'string' && !isSheet && isCode && (
-        <div
-          tabIndex={0}
-          role="region"
-          aria-label={artifactTitle}
-          className="capy-scroll-x overflow-x-auto rounded-lg border bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          <pre className="min-w-full shrink-0 p-3 font-mono text-xs leading-5 text-foreground">
-            <code>{text}</code>
-          </pre>
-        </div>
-      )}
-      {detail.kind === 'markdown' && typeof text === 'string' && !isSheet && !isCode && (
-        <div className="message text-sm">
-          <SafeMarkdown>{text}</SafeMarkdown>
-        </div>
-      )}
+      {detail.kind === 'markdown' &&
+        typeof text === 'string' &&
+        !isSheet &&
+        (ext === 'svg' ? (
+          <Suspense
+            fallback={
+              <p role="status" className="text-xs text-muted-foreground">
+                …
+              </p>
+            }
+          >
+            <LazyRichHtmlPreview kind="svg" source={text} title={artifactTitle} allowInteractive={false} />
+          </Suspense>
+        ) : isCode ? (
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={artifactTitle}
+            className="capy-scroll-x overflow-x-auto rounded-lg border bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            <pre className="min-w-full shrink-0 p-3 font-mono text-xs leading-5 text-foreground">
+              <code>{text}</code>
+            </pre>
+          </div>
+        ) : (
+          <div className="message text-sm">
+            <SafeMarkdown>{text}</SafeMarkdown>
+          </div>
+        ))}
     </>
   )
 }

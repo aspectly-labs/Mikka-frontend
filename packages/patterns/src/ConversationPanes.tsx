@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { chatQuery, threadQuery } from './conversationQueries'
 import { useQuery } from '@tanstack/react-query'
@@ -10,24 +10,9 @@ import { ContextPanel, useContextPanelState, type WorkAreaOwner } from './Contex
 import { Icon, type OpenView } from './controls'
 import { artifactToWorkAreaTab } from './WorkAreaTabs'
 import { INSPECTOR_TAB_ID, type ArtifactListRow } from './workAreaModel'
+import { ConversationPaneContext, useConversationPane } from './conversationPaneContext'
 
-type ConversationPaneContextValue = {
-  open?: OpenView
-  selectedWorkerStepId: string | null
-  selectWorkerStep: (stepId: string | null) => void
-  inspectorOpen?: boolean
-  toggleInspector?: () => void
-  openArtifact?: (artifact: ArtifactListRow) => void
-}
-
-const ConversationPaneContext = createContext<ConversationPaneContextValue>({
-  selectedWorkerStepId: null,
-  selectWorkerStep: () => {},
-})
-
-export function useConversationPane() {
-  return useContext(ConversationPaneContext)
-}
+export { useConversationPane } from './conversationPaneContext'
 
 export function InspectorToggleButton() {
   const { t } = useTranslation('shell')
