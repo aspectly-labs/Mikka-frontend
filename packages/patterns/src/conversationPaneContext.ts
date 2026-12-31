@@ -1,8 +1,13 @@
 import { createContext, useContext } from 'react'
+import type { Account } from '@mikka/client'
 import type { OpenView } from './controls'
 import type { ArtifactListRow } from './workAreaModel'
 
 export type ConversationPaneContextValue = {
+  account?: Account
+  scope?: string
+  workspaceId?: string
+  threadId?: string
   open?: OpenView
   selectedWorkerStepId: string | null
   selectWorkerStep: (stepId: string | null) => void

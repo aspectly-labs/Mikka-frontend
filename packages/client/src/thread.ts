@@ -249,6 +249,9 @@ export const threadReplyResult = z.union([
     ),
   }),
 ])
+export const forkThreadResult = z.object({ threadId: z.uuid(), duplicate: z.boolean() })
+export type ForkThreadResult = z.infer<typeof forkThreadResult>
+export type ForkThreadInput = { question: string; messageId?: string | null }
 
 export const older = z.object({ ...cursor, ...rows }).check(z.refine(withinPage))
 const receipt = z.object({

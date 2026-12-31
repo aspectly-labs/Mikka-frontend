@@ -82,6 +82,22 @@ export type {
 } from './pull-detail'
 export type * from './plan'
 export type * from './workspace'
+export type {
+  GitCheckpointEntry,
+  GitCheckpointList,
+  GitCheckpointReason,
+  GitCheckpointRestored,
+  GitCheckpointRestorePreview,
+  GitRestoreAction,
+  GitRestoreConflict,
+  GitRevertApplied,
+  GitRevertPreview,
+  GitUndone,
+  WorkingDiffFile,
+  WorkspaceFileLinesResult,
+  WorkspaceWorkingDiffResult,
+} from './workspace-git'
+export const loadWorkspaceGit = () => import('./workspace-git')
 export type { ReviewTarget, ReviewReference, ReviewFile, ReviewLine } from './task-review'
 export const loadTaskReview = () => import('./task-review')
 export type * from './genui'
@@ -164,6 +180,8 @@ export type {
 export {
   prepend,
   type Detail,
+  type ForkThreadInput,
+  type ForkThreadResult,
   type ModelChoice,
   type Position,
   type Cursor,

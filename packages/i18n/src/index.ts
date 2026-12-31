@@ -70,10 +70,13 @@ void i18n.init({
         '{{count, number}} lines_one': '{{count, number}} line',
         '{{count, number}} calls_one': '{{count, number}} call',
         '{{count, number}} commands_one': '{{count, number}} command',
+        'Expand {{count, number}} unchanged lines_one': 'Expand {{count, number}} unchanged line',
+        '{{count, number}} comments_one': '{{count, number}} comment',
       },
       threads: {
         '{{count, number}} tool calls failed_one': '{{count, number}} tool call failed',
         '{{count, number}} decisions waiting_one': '{{count, number}} decision waiting',
+        '{{count, number}} conflicts_one': '{{count, number}} conflict',
       },
     },
     'zh-CN': resources,

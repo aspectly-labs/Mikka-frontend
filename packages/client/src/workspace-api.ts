@@ -20,6 +20,18 @@ export const WORKSPACE_ERROR_MESSAGES = {
   projectResourceConflict: 'Environment configuration changed. Refresh and try again.',
   personalInstructionsTooLong: 'Instructions exceed the 2,000-character limit.',
   SESSION_NOT_FRESH: 'Re-authenticate before saving changes.',
+  workspace_not_found: 'Environment unavailable. Choose another environment.',
+  workspace_machine_unavailable: 'Sandbox is offline.',
+  workspace_checkout_unavailable: 'Sandbox is offline.',
+  workspace_path_unavailable: 'Request declined. Check your input and try again.',
+  workspace_snapshot_unavailable: 'This action conflicts with the current state. Check and try again.',
+  workspace_git_revert_conflict: 'File changed since preview. Refresh and try again.',
+  workspace_git_revert_unsupported: 'This action is unavailable in the current stage. Refresh to confirm.',
+  workspace_git_restore_conflict: 'Checkpoint conflicts with current changes.',
+  workspace_git_restore_unavailable: 'Checkpoint is unavailable for restore.',
+  workspace_git_undo_unavailable: 'Undo is no longer available for this change.',
+  workspace_git_operation_conflict: 'This action conflicts with the current state. Check and try again.',
+  workspace_git_operation_expired: 'Preview expired. Retry to create a fresh preview.',
 } as const
 
 const instructionsPath = (workspaceId: string, environmentId: string) =>

@@ -65,7 +65,7 @@ function nativeInputs(thread: Detail['thread'] | undefined, scope: string, accou
   }
 }
 
-function replyAction({ thread, foreman, delivery }: Detail): 'send' | 'steer' | 'queue' | undefined {
+export function replyAction({ thread, foreman, delivery }: Detail): 'send' | 'steer' | 'queue' | undefined {
   if (!thread.ownedByCurrentUser || !thread.replyAvailable || thread.stopping) return
   const working = ACTIVE_THREAD_STATUSES.has(thread.status)
   if (!foreman) return working ? 'steer' : 'send'

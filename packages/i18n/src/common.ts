@@ -117,4 +117,11 @@ export const common = {
   'API key rejected by provider.': '提供商拒绝了此 API 密钥',
   'Could not verify API key with provider.': '无法向提供商验证此 API 密钥',
   'Invalid provider base URL.': '提供商接口地址无效',
+  Undo: '撤销',
+  'Sandbox is offline.': '沙箱已离线',
+  'File changed since preview. Refresh and try again.': '预览后文件已变动，请刷新后重试',
+  'Checkpoint conflicts with current changes.': '检查点与当前改动存在冲突',
+  'Checkpoint is unavailable for restore.': '该检查点不可恢复',
+  'Undo is no longer available for this change.': '此改动已无法撤销',
+  'Preview expired. Retry to create a fresh preview.': '预览已过期，请重新生成预览',
 } as const
