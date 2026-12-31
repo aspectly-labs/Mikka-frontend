@@ -38,22 +38,13 @@ export type ComposerSlashAction =
   | { kind: 'clear' }
   | { kind: 'automation'; schedule: Schedule }
 
-// Mikka backend lists CLI/terminal host commands (`_meta.source === 'mikka'`) that have no web Composer handler.
-const UNSUPPORTED_HOST_COMMANDS = new Set([
-  'model',
-  'machine',
-  'tags',
-  'folder',
-  'reasoning',
-  'fast',
-  'ultrafast',
-  'pro',
-])
+// Only explicitly supported Mikka host commands pass through; /new, /side, /stop, /clear are owned by appendQuickActions.
+const PASSTHROUGH_HOST_COMMANDS = new Set(['plan', 'goal'])
 
 export function isSupportedSlashCommand(command: Command): boolean {
   const key = command.name.trim().toLowerCase()
   if (!key) return false
-  if (command._meta.source === 'mikka' && UNSUPPORTED_HOST_COMMANDS.has(key)) return false
+  if (command._meta.source === 'mikka') return PASSTHROUGH_HOST_COMMANDS.has(key)
   return true
 }
 
@@ -277,10 +268,11 @@ export function buildSlashCommandChoices(
 
   for (const command of commands ?? []) {
     if (!isSupportedSlashCommand(command)) continue
+    const key = command.name.trim().toLowerCase()
     add(command.name, {
       value: command.name,
       label: command.name,
-      description: command.description || undefined,
+      description: key === 'compact' ? t('Compact thread context') : command.description || undefined,
       hint: command.input?.hint,
       group: command._meta.source === 'skill' ? t('Skills') : t('Commands'),
       kind: command._meta.source,

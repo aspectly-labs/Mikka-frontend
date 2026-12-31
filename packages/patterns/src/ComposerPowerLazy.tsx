@@ -92,7 +92,7 @@ export function ComposerSlashSources({
     staleTime: 60_000,
   })
   const schedulesQ = useQuery({
-    queryKey: [scope, 'composer-schedules', workspaceId, botId ?? 'all'],
+    queryKey: [scope, 'schedules', 'composer', workspaceId, botId ?? 'all'],
     queryFn: ({ signal }) => api.schedules(workspaceId!, null, signal, botId),
     enabled: Boolean(scope && workspaceId && !automationsProp),
     staleTime: 60_000,

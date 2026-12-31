@@ -568,6 +568,21 @@ describe('@ Mentions and / Slash Command Popovers', () => {
     })
     expect(parseQuickSlashSubmit('/clear', { canClear: true })).toEqual({ kind: 'clear' })
     expect(parseQuickSlashSubmit('/fork', { canCompact: true, canClear: true })).toBeNull()
+
+    // Idle BotChat: mikka host commands outside allowlist (stop/side) are dropped, plan passes through,
+    // and Eve /compact description is normalized to 'Compact thread context' without 'conversation'.
+    const idleBotChoices = buildSlashCommandChoices(t, {
+      commands: [
+        { name: 'stop', description: 'Stop the active run', _meta: { source: 'mikka' } },
+        { name: 'side', description: 'Side question', _meta: { source: 'mikka' } },
+        { name: 'plan', description: 'Create a plan', _meta: { source: 'mikka' } },
+        { name: 'compact', description: 'Compact conversation context', _meta: { source: 'eve' } },
+      ],
+      capabilities: { canNewThread: true, canClear: true, canStop: false, canCompact: false },
+    })
+    expect(idleBotChoices.map((c) => c.label)).toEqual(['new', 'clear', 'plan', 'compact'])
+    expect(idleBotChoices.find((c) => c.label === 'compact')?.description).toBe('Compact thread context')
+    expect(idleBotChoices.some((c) => c.label === 'stop' || c.label === 'side')).toBe(false)
   })
 
   it('executes /clear, /new, and /compact slash actions in Composer and preserves mention offsets on edit', async () => {
