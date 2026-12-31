@@ -594,34 +594,50 @@ async function mockPluginsWorkspace(page: Page) {
       }
       const handled = baseFixture.handleRpc(req, action, args)
       if (handled) return reply(handled.result)
+      const zone = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
       const fallback: Record<string, unknown> = {
-        'threads.listWorkspaceDirectory': { items: [], cursor: null },
-        'chat.readBotChat': {
-          botId: bot.id,
-          expectedQuestionId: null,
-          working: false,
-          enabled: true,
-          error: null,
-          artifacts: {},
-          sources: {},
-          items: [],
-          historyBefore: null,
-          continuation: { after: 0, prefix: '', cursor: 0 },
+        'task-runs.listConversations': { items: [], cursor: null },
+        'coordinator.syncCoordinatorChat': {
+          chat: {
+            botId: bot.id,
+            expectedQuestionId: null,
+            working: false,
+            enabled: true,
+            error: null,
+            artifacts: {},
+            sources: {},
+            items: [],
+            historyBefore: null,
+            continuation: { after: 0, prefix: '', cursor: 0 },
+          },
         },
-        'models.getForemanModelMenu': { current: null, groups: [] },
-        'models.listModelOrder': {
+        'coordinator.getBotCommands': { commands: [] },
+        'execution-settings.getBotModelMenu': {
+          current: { id: 'default', name: 'Default', modelId: 'default', provider: 'custom' },
+          groups: [],
+        },
+        'model-order.getModelOrder': {
           location: 'cloud',
           cloudReady: true,
           preferredHarness: 'claude_code',
           defaultEffort: 'medium',
           entries: [],
           candidates: [],
+          cloudModels: {},
         },
+        'agents.listAgents': [],
+        'preferences.reportTimeZone': zone,
+        'preferences.getTimeZoneSetting': zone,
+        'desktop.bootstrap': { daemonPackageName: '@company/mikka' },
+        'issues.listWorkspaceTaskPage': { workspaceId: team.id, items: [], next: null, reset: false },
+        'issue-states.getIssueStates': { states: [] },
+        'automations.listAutomations': { schedules: [], nextCursor: null },
       }
       if (Object.hasOwn(fallback, action)) return reply(fallback[action])
+      throw new Error(`Unhandled mocked RPC action: ${action}`)
     }
 
-    return ok({})
+    throw new Error(`Unhandled mocked API route: ${method} ${path}`)
   })
 }
 
@@ -630,7 +646,7 @@ test('Composio App Store, Telegram card, and credential connection modal work en
 }) => {
   await mockPluginsWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/en/settings?section=integrations')
+  await page.goto('/settings?section=integrations')
 
   await expect(page.getByRole('heading', { name: 'Telegram', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Connect Telegram' }).click()
@@ -654,7 +670,7 @@ test('MCP 3 ownership groups, STDIO add + Detail Drawer + Device check + MCP Reg
 }) => {
   await mockPluginsWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/en/settings?section=skills-mcp')
+  await page.goto('/settings?section=skills-mcp')
 
   // 3 strict ownership groups + shadowedByPersonal pill
   await expect(page.getByRole('heading', { name: 'Shared by workspace' })).toBeVisible()
@@ -695,20 +711,21 @@ test('Settings -> API supports PAT presets, Service keys rotate reveal, and inte
 }) => {
   await mockPluginsWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/en/settings?section=developer')
+  await page.goto('/settings?section=developer')
 
   // PAT preset + one-time reveal with Copy
-  await page.getByRole('button', { name: 'New' }).click()
+  const devPanel = page.locator('[data-slot="developer-api-panel"]')
+  await devPanel.getByRole('button', { name: 'New', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Name').fill('CI Token')
   await dialog.getByRole('button', { name: 'Full access' }).click()
-  await dialog.getByRole('button', { name: 'New' }).click()
+  await dialog.getByRole('button', { name: 'New', exact: true }).click()
   await expect(dialog.getByRole('button', { name: 'Copy' })).toBeVisible()
   await dialog.getByRole('button', { name: 'Done' }).click()
 
   // Service keys tab: create & rotate one-time mksvc_ key
-  await page.getByRole('tab', { name: 'Service keys' }).click()
-  await page.getByRole('button', { name: 'New' }).first().click()
+  await devPanel.getByRole('tab', { name: 'Service keys' }).click()
+  await devPanel.getByRole('button', { name: 'New', exact: true }).first().click()
   const svcModal = page.getByRole('dialog')
   await svcModal.getByLabel('Name').fill('Deploy Pipeline')
   await svcModal.getByRole('button', { name: 'Create' }).click()
@@ -731,7 +748,7 @@ test('BYOK Model API Keys separate Personal vs Workspace keys and Composer Conne
 }) => {
   await mockPluginsWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/en/settings?section=models')
+  await page.goto('/settings?section=models')
 
   await expect(page.getByRole('heading', { name: 'Personal API keys' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Workspace API keys' })).toBeVisible()
@@ -748,7 +765,7 @@ test('BYOK Model API Keys separate Personal vs Workspace keys and Composer Conne
   await expect(page.getByText('…9988')).toBeVisible()
 
   // Navigate to New chat and open Connectors popover
-  await page.goto('/en/?view=new')
+  await page.goto('/?view=new')
   await page.getByRole('button', { name: 'Connectors' }).click()
   await expect(page.getByText('Active connectors')).toBeVisible()
   await expect(page.getByText('Context7 Docs')).toBeVisible()
