@@ -291,3 +291,29 @@ test('renders CJK + mixed Latin/code/table chat prose with unitless line-heights
   await expect(heading).toBeVisible()
   await expectNoHorizontalOverflow(page)
 })
+
+test('active workspace tab preserves background on hover and close icon button stays 20x20 square on desktop', async ({
+  page,
+}) => {
+  await mockTypographyWorkspace(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+
+  // Open a second tab so tabs become closable and render `.workspace-tab .btn[data-variant="icon"]`.
+  await page.getByRole('button', { name: '新对话', exact: true }).click()
+  const activeTab = page.locator('.workspace-tab[aria-current="page"]')
+  await expect(activeTab).toBeVisible()
+
+  const bgBefore = await activeTab.evaluate((el) => getComputedStyle(el).backgroundColor)
+  await activeTab.hover()
+  const bgAfter = await activeTab.evaluate((el) => getComputedStyle(el).backgroundColor)
+  expect(bgAfter).toBe(bgBefore)
+
+  const closeBtn = activeTab.locator('.btn[data-variant="icon"]')
+  await expect(closeBtn).toBeVisible()
+  const box = await closeBtn.boundingBox()
+  expect(box).not.toBeNull()
+  if (!box) return
+  expect(box.width).toBeCloseTo(20, 0)
+  expect(box.height).toBeCloseTo(20, 0)
+})

@@ -275,13 +275,13 @@
 .workspace-tabs > div:has(.workspace-tab[aria-current]) {
   min-width: min(150px, 100% - 100px);
 }
-.workspace-tab,
-.inbox-row .btn[data-variant='row'],
-.inbox-options .btn[data-variant='row'],
-.inbox-ptab-wrap,
+.workspace-tab:not([aria-current='page']),
+.inbox-row .btn[data-variant='row']:not([aria-pressed='true']),
+.inbox-options .btn[data-variant='row']:not([aria-pressed='true']),
+.inbox-ptab-wrap:not([data-active='true']),
 .tool-call-group > [data-slot='collapsible'] > [data-slot='collapsible-trigger'],
 .tool-call-card [data-slot='collapsible-trigger'],
-.work-area-tab,
+.work-area-tab:not([data-active]),
 .work-area-tab-menu .btn[data-variant='icon'],
 .work-area-table th .btn {
   @apply hover:bg-foreground/5;
@@ -301,7 +301,7 @@
   @apply flex-1 bg-transparent px-2.5 justify-start cursor-default;
 }
 .workspace-tab .btn[data-variant='icon'] {
-  @apply size-5 mr-0.5;
+  @apply min-h-0 size-5 mr-0.5;
 }
 .workspace-tab .btn[data-variant='icon'] svg {
   @apply size-3.5;
@@ -312,7 +312,8 @@
   }
 }
 @media (pointer: coarse) {
-  .workspace-tabs .btn {
+  .workspace-tabs .btn,
+  .workspace-tab .btn[data-variant='icon'] {
     @apply min-h-11 min-w-11;
   }
   .workspace-tab .btn:first-child {
@@ -370,7 +371,8 @@
   .message-user {
     line-height: 1.65;
   }
-  .message :is(code, pre) {
+  .message pre,
+  .message :not(pre) > code {
     font-size: 0.9em;
   }
 }
@@ -2103,13 +2105,16 @@ main h1 {
   @apply grid grid-cols-1 sm:grid-cols-2 gap-1.5;
 }
 .agent-lane .btn[data-variant='row'] {
-  @apply flex-wrap items-center gap-2 rounded-md px-2 py-1.5 whitespace-normal hover:bg-card/80;
+  @apply flex-wrap items-center gap-2 rounded-md px-2 py-1.5 whitespace-normal;
+}
+.agent-lane .btn[data-variant='row']:not([aria-pressed='true']) {
+  @apply hover:bg-card/80;
 }
 .agent-lane-list[data-parallel='true'] .agent-lane .btn[data-variant='row'],
 .agent-lane-list[data-parallel='true'] .agent-lane-static {
   @apply rounded-lg border border-border/70 bg-card px-2.5 py-1.5;
 }
-.agent-lane-list[data-parallel='true'] .agent-lane .btn[data-variant='row']:hover {
+.agent-lane-list[data-parallel='true'] .agent-lane .btn[data-variant='row']:not([aria-pressed='true']):hover {
   @apply bg-muted/60;
 }
 .agent-lane .btn[data-variant='row'][aria-pressed='true'] {
@@ -2776,8 +2781,8 @@ main h1 {
 .work-area-doc-body [data-slot='artifact-markdown-preview'] {
   max-width: 65ch;
   margin-inline: auto;
-  line-height: 1.65;
   @apply rounded-none border-0 bg-transparent p-0 text-sm;
+  line-height: 1.65;
 }
 .work-area-doc-body [data-slot='artifact-markdown-preview'] h1 {
   @apply border-b pb-1.5 text-lg font-semibold tracking-tight text-foreground;
@@ -2789,8 +2794,8 @@ main h1 {
   @apply pt-1 text-sm font-semibold text-foreground;
 }
 .work-area-doc-body [data-slot='artifact-markdown-preview'] pre {
-  line-height: 1.6;
   @apply rounded-lg border bg-muted/50 p-3 text-xs;
+  line-height: 1.6;
 }
 .work-area-doc-body [data-slot='artifact-markdown-preview'] code {
   @apply rounded px-1 py-0.5 text-xs;
