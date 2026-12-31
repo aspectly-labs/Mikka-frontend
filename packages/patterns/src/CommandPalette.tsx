@@ -170,6 +170,7 @@ export function CommandPalette({
     dark,
     diffView,
     activeThread,
+    botId,
     bots,
     tabs,
     threads: ready && threads.query.isError ? [] : directoryThreads.slice(0, 12),
@@ -241,7 +242,7 @@ export function CommandPalette({
           )}
         <div className="hidden items-center justify-end border-t pt-2 text-xs text-muted-foreground sm:flex">
           <span>
-            <Kbd>↑</Kbd> <Kbd>↓</Kbd> {t('Select')} · <Kbd>Enter</Kbd> {t('Run')} · <Kbd>Esc</Kbd>{' '}
+            <Kbd>↑</Kbd> <Kbd>↓</Kbd> {t('Select')} · <Kbd>Enter</Kbd> {t('Open')} · <Kbd>Esc</Kbd>{' '}
             {t('Close')}
           </span>
         </div>

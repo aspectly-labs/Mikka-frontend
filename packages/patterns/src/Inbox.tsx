@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import type { Account } from '@mikka/client'
+import type { Account, InboxItem } from '@mikka/client'
 import { Modal } from '@mikka/ui'
 import { Notice, type OpenView } from './controls'
 import { InboxDetailPane } from './InboxDetailPane'
@@ -19,19 +19,20 @@ type Props = {
 
 function InboxThreadPanelSlot({
   scope,
+  item,
   controller: c,
 }: {
   scope: string
+  item: InboxItem
   controller: ReturnType<typeof useInboxController>
 }) {
   const { t } = useTranslation(['factory', 'shell'])
-  const { selectedItem } = c.data
   const { flow, threadQuery, approval, thread } = c.context
-  const runId = selectedItem?.completion
-    ? selectedItem.completion.runId
-    : selectedItem?.source === 'foreman'
+  const runId = item.completion
+    ? item.completion.runId
+    : item.source === 'foreman'
       ? null
-      : (selectedItem?.runId ?? thread?.thread.latestRunId ?? null)
+      : (item.runId ?? thread?.thread.latestRunId ?? null)
   const evidenceKey = JSON.stringify([
     scope,
     c.tab,
@@ -47,7 +48,7 @@ function InboxThreadPanelSlot({
     <InboxThreadPanel
       key={evidenceKey}
       scope={scope}
-      item={selectedItem}
+      item={item}
       runId={runId}
       tab={c.tab}
       threadData={thread}
@@ -57,9 +58,9 @@ function InboxThreadPanelSlot({
       approval={approval}
       inline={!c.compactPanel}
       onClosePanel={c.compactPanel ? undefined : c.closePanel}
-      onOpenThread={(item) => {
+      onOpenThread={(target) => {
         if (c.compactPanel) c.closePanel()
-        c.mutations.act(item, 'open')
+        c.mutations.act(target, 'open')
       }}
     />
   )
@@ -68,7 +69,7 @@ function InboxThreadPanelSlot({
     <Modal
       side="right"
       closeLabel={t('Close', { ns: 'shell' })}
-      title={selectedItem?.title || t('Thread details')}
+      title={item.title || t('Thread details')}
       close={c.closePanel}
     >
       {panel}
@@ -81,7 +82,8 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
   const { list, items, selectedItem, activeKey, openCount } = c.data
   const { flowQuery, threadQuery, questionsQuery, activeQuestion } = c.context
   const { act, error, retryError, onReviewed, onQuestionAnswered, refreshThread } = c.mutations
-  const panelVisible = (!c.compactPanel && c.panelOpen) || (c.compactPanel && c.drawerOpen)
+  const panelVisible =
+    Boolean(selectedItem) && ((!c.compactPanel && c.panelOpen) || (c.compactPanel && c.drawerOpen))
 
   return (
     <div data-slot="inbox-layout" className="inbox-shell">
@@ -142,7 +144,9 @@ function InboxMasterDetail({ scope, workspace, account, open, botId }: Omit<Prop
           refreshThread={refreshThread}
         />
       )}
-      {panelVisible && <InboxThreadPanelSlot scope={scope} controller={c} />}
+      {panelVisible && selectedItem && (
+        <InboxThreadPanelSlot scope={scope} item={selectedItem} controller={c} />
+      )}
       {c.task && <Notice error={c.states.error} retry={c.states.refetch} />}
       {c.task && c.states.isSuccess && (
         <TaskDetailDrawer

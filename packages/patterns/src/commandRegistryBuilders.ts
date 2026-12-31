@@ -103,6 +103,7 @@ export type CommandRegistryContext = {
   dark?: boolean
   diffView?: DiffView
   activeThread?: ActiveThreadCommandState
+  botId?: string
   bots: Pick<Bot, 'id' | 'name' | 'coordinator'>[]
   tabs: { id: string; label: string }[]
   threads?: CommandThreadRef[]
@@ -194,18 +195,7 @@ const SETTINGS_COMMANDS = [
 export const pages = [
   ['new', 'New chat', SquarePen, 'new thread chat create 新建 线程 新对话 开始'],
   ['inbox', 'Inbox', Inbox, 'inbox 收件箱 待处理 稍后处理 已完成'],
-  ['suggestions', 'Today’s suggestions', Clock3, 'suggestions today 建议 今日'],
-  ['tasks', 'Tasks', ListTodo, 'tasks issues planning todo 任务 规划'],
-  ['pulls', 'Pull requests', GitPullRequest, 'pr pull pulls github merge 拉取请求 合并'],
   ['threads', 'Threads', MessagesSquare, 'threads directory history 线程 列表 目录'],
-  ['automations', 'Automations', Clock3, 'automations schedules cron timer 自动化 定时 计划'],
-  [
-    'environments',
-    'Environments',
-    Folder,
-    'environments repos cloud sandbox 环境 仓库 云端',
-    'Cloud and repository environments',
-  ],
   [
     'factory',
     'Blueprint',
@@ -213,6 +203,17 @@ export const pages = [
     'factory blueprint workflow yaml stages workers 工厂 蓝图 流程图 阶段',
     'Factory blueprint and live stages',
   ],
+  ['automations', 'Automations', Clock3, 'automations schedules cron timer 自动化 定时 计划'],
+  ['pulls', 'Pull requests', GitPullRequest, 'pr pull pulls github merge 拉取请求 合并'],
+  [
+    'environments',
+    'Environments',
+    Folder,
+    'environments repos cloud sandbox 环境 仓库 云端',
+    'Cloud and repository environments',
+  ],
+  ['tasks', 'Tasks', ListTodo, 'tasks issues planning todo 任务 规划'],
+  ['suggestions', 'Today’s suggestions', Clock3, 'suggestions today 建议 今日'],
 ] as const
 
 export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistryContext): CommandItem[] {
@@ -244,7 +245,7 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
       'theme',
       'theme dark light mode color 主题 深色 浅色 暗黑 明亮'.split(' '),
       actions.toggleTheme,
-      dark ? t('Current theme: dark') : t('Current theme: light'),
+      i18n.t(dark ? 'Dark' : 'Light', { ns: 'personal' }),
       shortcuts?.['theme.toggle'],
     ),
     makeCommand(
@@ -262,8 +263,21 @@ export function buildActionCommands({ actions, shortcuts, dark }: CommandRegistr
 
 export function buildNavigationAndSettingsCommands(
   actions: CommandRegistryContext['actions'],
+  botId?: string,
 ): CommandItem[] {
   const items: CommandItem[] = []
+  if (botId) {
+    items.push(
+      makeCommand(
+        'nav:bot',
+        'navigation',
+        t('Bot'),
+        'bot',
+        'bot chat foreman assistant 助手 聊天'.split(' '),
+        () => actions.openView('bot:' + botId),
+      ),
+    )
+  }
   for (const [view, label, , keywords, subtitle] of pages) {
     if (view === 'new') continue
     items.push(

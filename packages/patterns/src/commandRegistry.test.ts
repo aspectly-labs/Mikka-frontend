@@ -14,7 +14,7 @@ beforeAll(async () => {
   await i18n.changeLanguage('zh-CN')
 })
 
-function createFixture(overrides?: { dark?: boolean }) {
+function createFixture(overrides?: { dark?: boolean; botId?: string }) {
   const createThread = vi.fn()
   const toggleSidebar = vi.fn()
   const toggleTheme = vi.fn()
@@ -42,6 +42,7 @@ function createFixture(overrides?: { dark?: boolean }) {
       'settings.open': 'Mod+Comma',
     },
     dark: overrides?.dark ?? false,
+    botId: overrides?.botId,
     bots: [
       { id: '00000000-0000-4000-8000-000000000001', name: 'Coordinator', coordinator: true },
       { id: '00000000-0000-4000-8000-000000000002', name: '发布守卫 Bot', coordinator: false },
@@ -93,14 +94,30 @@ describe('commandRegistry', () => {
 
     expect(groups[1].items.map((i) => i.id)).toEqual([
       'nav:inbox',
-      'nav:suggestions',
-      'nav:tasks',
-      'nav:pulls',
       'nav:threads',
-      'nav:automations',
-      'nav:environments',
       'nav:factory',
+      'nav:automations',
+      'nav:pulls',
+      'nav:environments',
+      'nav:tasks',
+      'nav:suggestions',
     ])
+
+    const factoryFixture = createFixture({ botId: '00000000-0000-4000-8000-000000000001' })
+    const factoryNav = groupCommands(factoryFixture.items)[1].items
+    expect(factoryNav.map((i) => i.id)).toEqual([
+      'nav:bot',
+      'nav:inbox',
+      'nav:threads',
+      'nav:factory',
+      'nav:automations',
+      'nav:pulls',
+      'nav:environments',
+      'nav:tasks',
+      'nav:suggestions',
+    ])
+    factoryNav[0]?.run()
+    expect(factoryFixture.spies.openView).toHaveBeenCalledWith('bot:00000000-0000-4000-8000-000000000001')
 
     expect(groups[2].items.map((i) => i.id)).toEqual([
       'settings:appearance',
@@ -214,13 +231,23 @@ describe('commandRegistry', () => {
     },
   )
 
-  it('retains physical bindings and adapts the theme action label to dark mode', () => {
+  it('retains physical bindings and uses crisp theme values without padded labels', async () => {
     const actions = createFixture().items.filter((item) => item.group === 'actions')
     expect(actions.map((item) => item.shortcut)).toEqual(['KeyC', 'Mod+KeyB', 'KeyD', 'Mod+Comma'])
-    const lightThemeItem = createFixture({ dark: false }).items.find((i) => i.id === 'action:toggle-theme')
-    const darkThemeItem = createFixture({ dark: true }).items.find((i) => i.id === 'action:toggle-theme')
-    expect(lightThemeItem?.subtitle).toBe('当前：浅色')
-    expect(darkThemeItem?.subtitle).toBe('当前：深色')
+    expect(createFixture({ dark: false }).items.find((i) => i.id === 'action:toggle-theme')?.subtitle).toBe(
+      '浅色',
+    )
+    expect(createFixture({ dark: true }).items.find((i) => i.id === 'action:toggle-theme')?.subtitle).toBe(
+      '深色',
+    )
+    await i18n.changeLanguage('en')
+    expect(createFixture({ dark: false }).items.find((i) => i.id === 'action:toggle-theme')?.subtitle).toBe(
+      'Light',
+    )
+    expect(createFixture({ dark: true }).items.find((i) => i.id === 'action:toggle-theme')?.subtitle).toBe(
+      'Dark',
+    )
+    await i18n.changeLanguage('zh-CN')
   })
 
   it('uses Thread-only command labels and minimal Factory/Home sidebar nav slices', async () => {

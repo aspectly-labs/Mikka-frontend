@@ -62,14 +62,24 @@ export type BlueprintNode =
   | Node<TerminalNodeData, 'terminal'>
 
 export type BlueprintEdge = Edge<
-  { kind: BlueprintEdgeKind; connected: boolean; routeIds: string[] },
-  'smoothstep'
+  { kind: BlueprintEdgeKind; connected: boolean; dimmed?: boolean; routeIds: string[] },
+  'smoothstep' | 'selfloop'
 > & { pathOptions?: SmoothStepPathOptions }
 
 export type BlueprintGraph = { nodes: BlueprintNode[]; edges: BlueprintEdge[] }
 
 export const STAGE_NODE_W = 264
 export const STAGE_NODE_H = 88
+export const SELF_LOOP_OFFSET = 76
+
+export function selfLoopLabelPosition(
+  sourceX: number,
+  sourceY: number,
+  targetY: number,
+  offset = SELF_LOOP_OFFSET,
+) {
+  return { labelX: sourceX - offset, labelY: (sourceY + targetY) / 2 }
+}
 const SIDE_STAGE_W = 236
 const LANE_GAP = 84
 const STAGE_GAP_Y = 38
@@ -162,6 +172,10 @@ function collectRawGraphEdges(layout: BlueprintLayout, selection: BlueprintSelec
     add(route)
   }
   const rawEdges: RawEdge[] = [...edgeMap.entries()].map(([id, item]) => {
+    if (item.sourceId === item.targetId) {
+      const rank = rankById.get(item.sourceId) ?? 0
+      return { ...item, id, kind: 'rework', span: 0, lo: rank, hi: rank }
+    }
     if (sideStage && (item.sourceId === sideStage.id || item.targetId === sideStage.id)) {
       return { ...item, id, kind: 'branch', span: 1, lo: 0, hi: 1 }
     }
@@ -200,7 +214,8 @@ function edgeRouting(
 ): [string, string, SmoothStepPathOptions] {
   if (raw.routeIds[0].startsWith('start:')) return ['entry-out', 'top', { offset: 5 }]
   // A plan revision returns to the same node. Separate endpoints keep the loop open.
-  if (raw.sourceId === raw.targetId) return ['loop-out', 'loop-in', { offset: 42, borderRadius: 12 }]
+  if (raw.sourceId === raw.targetId)
+    return ['loop-out', 'loop-in', { offset: SELF_LOOP_OFFSET, borderRadius: 12 }]
   if (raw.kind === 'spine') return ['bottom', 'top', { offset: 12, borderRadius: 8 }]
   if (raw.kind === 'branch') {
     if (raw.sourceId === 'start') return ['left-out', 'top', { offset: 28, borderRadius: 14 }]
@@ -257,13 +272,14 @@ function buildEdges(
         ? layout.routes.find((route) => route.id === selection.routeId)?.condition
         : undefined
     const showLabel = (!focusedRoute && raw.kind === 'rework') || (selection.kind !== 'scope' && connected)
+    const dimmed = selection.kind !== 'overview' && !connected
     return {
       id: raw.id,
       source: raw.sourceId,
       target: raw.targetId,
       sourceHandle,
       targetHandle,
-      type: 'smoothstep',
+      type: raw.sourceId === raw.targetId ? 'selfloop' : 'smoothstep',
       pathOptions,
       interactionWidth: 18,
       focusable: false,
@@ -284,10 +300,10 @@ function buildEdges(
         stroke,
         strokeWidth: connected ? 1.8 : primary ? 1.4 : 1.2,
         strokeDasharray: raw.kind === 'rework' ? '6 4' : raw.kind === 'bypass' ? '4 4' : undefined,
-        opacity: selection.kind !== 'overview' && !connected ? 0.35 : 1,
+        opacity: dimmed ? 0.35 : 1,
       },
       domAttributes: { 'aria-hidden': 'true' },
-      data: { kind: raw.kind, connected, routeIds: raw.routeIds },
+      data: { kind: raw.kind, connected, dimmed, routeIds: raw.routeIds },
     }
   })
   return { edges, usedHandles }

@@ -131,8 +131,6 @@ export const factory = {
   Sent: '已发送',
   'Nothing waiting on you': '暂无待你处理的事项',
   'Nothing done yet': '暂无已处理事项',
-  'No thread open': '未打开线程',
-  'The thread behind the item you pick shows up here.': '选中事项对应的线程信息会显示在这里。',
   Status: '状态',
   Factory: '来源',
   Started: '开始时间',
@@ -276,8 +274,7 @@ export const factory = {
   'Choose effort': '选择推理强度',
   'Set up workers': '设置 Worker',
   'Set up {{name}}': '设置 {{name}}',
-  'Choose a machine, agent, model and account for each role. Mikka answers incoming requests.':
-    '为每个角色选择机器、执行器、模型和账号。Mikka 负责接收和回答问题。',
+  'Choose a machine, agent, model and account for each role.': '为每个角色选择机器、执行器、模型和账号。',
   'The selected agent is unavailable on this machine.': '所选执行器在该机器上不可用。',
   'Connect an online device with Codex, Claude Code, or Cursor, or choose another machine.':
     '请连接一台已安装 Codex、Claude Code 或 Cursor 的在线设备，或选择其他机器。',
@@ -338,8 +335,6 @@ export const factory = {
   'Add skill': '添加技能',
   'Remove skill {{name}}': '移除技能 {{name}}',
   'Save default': '保存默认设置',
-  'Custom workers are reusable across your factories in this workspace.':
-    '你在这个工作区的各个工厂都能使用这些自定义 Worker。',
   'Working · {{count, number}}': '执行中 · {{count, number}}',
   'Needs you · {{count, number}}': '需要你 · {{count, number}}',
   'Working ({{count, number}})': '执行中（{{count, number}}）',

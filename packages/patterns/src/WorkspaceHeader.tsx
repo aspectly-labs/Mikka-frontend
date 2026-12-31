@@ -101,7 +101,7 @@ export function WorkspaceHeader({
   const { tabs, active, recent, replace } = ctrl
   return (
     <>
-      <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1 pr-2">
+      <header className="flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1.5 px-2">
         {(ctrl.narrow || !ctrl.sidebar) && <SidebarToggle ctrl={ctrl} />}
         <WorkspaceTabBar
           active={active}

@@ -41,7 +41,10 @@ type CommandSection = {
 
 function renderCommandSections(sections: CommandSection[], activeId: string | null) {
   return (
-    <CommandList data-slot="command-list" className="workspace-nav flex min-w-0 flex-col gap-3 outline-none">
+    <CommandList
+      data-slot="command-list"
+      className="workspace-nav flex min-w-0 flex-col gap-3 pb-3 outline-none"
+    >
       {sections.map((section) => (
         <CommandGroup key={section.id} data-slot="command-group" className="flex min-w-0 flex-col gap-0.5">
           <CommandGroupLabel
@@ -153,7 +156,7 @@ export function CommandMenu({
         tabIndex={sections.length > 0 ? 0 : undefined}
         role="region"
         aria-label={label}
-        className="capy-scroll max-h-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="capy-scroll max-h-80 scroll-pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {renderCommandSections(sections, activeId)}
       </div>

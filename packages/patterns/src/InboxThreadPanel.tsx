@@ -11,7 +11,7 @@ import {
   type InboxItem,
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { Check, ExternalLink, ListChecks } from 'lucide-react'
+import { Check, ExternalLink } from 'lucide-react'
 import { MergeIssueNotice } from './FactoryFlow'
 import { WorkerMark } from './WorkerMark'
 import { Notice } from './controls'
@@ -301,7 +301,7 @@ function ThreadSummaryTab(p: {
 
 export function InboxThreadPanel(p: {
   scope: string
-  item: InboxItem | null
+  item: InboxItem
   runId: string | null
   tab: 'open' | 'done'
   threadData: Detail | null | undefined
@@ -343,7 +343,7 @@ export function InboxThreadPanel(p: {
   const body = (
     <>
       <ThreadPanelTabBar
-        threadTitle={p.item?.title || t('Thread')}
+        threadTitle={p.item.title || t('Thread')}
         openTabs={openTabs}
         activeTabId={activeTabId}
         onSelectTab={setActiveTabId}
@@ -354,19 +354,7 @@ export function InboxThreadPanel(p: {
         onClosePanel={p.onClosePanel}
       />
       <div className="capy-scroll inbox-panel-sheet">
-        {!p.item ? (
-          <div className="inbox-center">
-            <div className="flex max-w-xs flex-col items-center gap-1.5 text-center">
-              <span aria-hidden="true" className="text-muted-foreground">
-                <ListChecks />
-              </span>
-              <p className="text-sm font-medium text-foreground">{t('No thread open')}</p>
-              <p className="text-xs text-muted-foreground">
-                {t('The thread behind the item you pick shows up here.')}
-              </p>
-            </div>
-          </div>
-        ) : activeArtifact ? (
+        {activeArtifact ? (
           <InlineArtifactViewer
             key={JSON.stringify([
               activeArtifact.id,

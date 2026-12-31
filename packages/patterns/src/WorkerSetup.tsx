@@ -126,35 +126,36 @@ export function WorkerSetup({
   workspaceId,
   factoryId,
   open,
+  framed,
 }: {
   scope: string
   workspaceId: string
   factoryId?: string
   open: (worker?: string) => void
+  framed?: boolean
 }) {
   const { query, bot, pending, reviewConflict } = useWorkerSetup(scope, workspaceId, factoryId)
   if (query.isError) return <Notice error={query.error} retry={query.refetch} />
   if (bot.isError) return <Notice error={bot.error} retry={bot.refetch} />
-  return <WorkerSetupBanner pending={pending} reviewConflict={reviewConflict} open={open} />
+  return <WorkerSetupBanner pending={pending} reviewConflict={reviewConflict} open={open} framed={framed} />
 }
 
 export function WorkerSetupBanner({
   pending,
   reviewConflict,
   open,
+  framed,
 }: {
   pending: Pending[]
   reviewConflict?: FactoryWorker
   open?: (worker?: string) => void
+  framed?: boolean
 }) {
   const { t } = useTranslation('factory')
   const next = pending[0]
-  if (!next && reviewConflict)
-    return (
-      <section
-        data-slot="review-device-warning"
-        className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-3"
-      >
+  if (!next && reviewConflict) {
+    const body = (
+      <>
         <p role="status" className="min-w-0 flex-1 basis-52 text-sm text-status-attention">
           {workerSetupFailure('executionReviewDeviceMismatch')}
         </p>
@@ -163,21 +164,34 @@ export function WorkerSetupBanner({
             {t('Set up {{name}}', { name: reviewConflict.name })}
           </Button>
         )}
+      </>
+    )
+    return framed ? (
+      <section
+        data-slot="review-device-warning"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3"
+      >
+        {body}
+      </section>
+    ) : (
+      <section
+        data-slot="review-device-warning"
+        className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-3"
+      >
+        {body}
       </section>
     )
+  }
   if (!next) return null
-  return (
-    <section
-      data-slot="worker-setup"
-      className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-3"
-    >
+  const content = (
+    <>
       <div className="min-w-0 flex-1 basis-52" role="status">
         <h2 className="text-sm font-semibold">
           {t('Set up workers')} · {roles.length - pending.length}/{roles.length}
         </h2>
         <p className="text-xs leading-5 text-muted-foreground">
           {next.id
-            ? t('Choose a machine, agent, model and account for each role. Mikka answers incoming requests.')
+            ? t('Choose a machine, agent, model and account for each role.')
             : t('The default {{name}} is unavailable. Choose another worker.', { name: next.name })}
         </p>
       </div>
@@ -186,6 +200,21 @@ export function WorkerSetupBanner({
           {next.id ? t('Set up {{name}}', { name: next.name }) : t('Configure workers')}
         </Button>
       )}
+    </>
+  )
+  return framed ? (
+    <section
+      data-slot="worker-setup"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3"
+    >
+      {content}
+    </section>
+  ) : (
+    <section
+      data-slot="worker-setup"
+      className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-3"
+    >
+      {content}
     </section>
   )
 }

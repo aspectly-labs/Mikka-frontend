@@ -34,6 +34,56 @@ function serveMount({ config, middlewares }: ViteDevServer | PreviewServer) {
   })
 }
 
+const CODE_SPLITTING_GROUPS = [
+  // Keep the UI bindings with React and allow the sheet implementation to load on demand.
+  {
+    name: 'ui-runtime',
+    test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\//,
+    priority: 20,
+  },
+  // Share projections and controls. Let Eve's classic Zod schemas load with its client.
+  { name: 'app-shared', test: sharedModule, priority: 10 },
+  // ADR 0007: Plugins, App Store, MCP management, Developer API, and BYOK Model Keys load lazily.
+  {
+    name: 'SettingsPlugins',
+    test: /packages\/(?:client\/src\/(?:plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
+    includeDependenciesRecursively: false,
+    priority: 15,
+  },
+  // Group small lazy entries by feature without pulling their shared imports into the feature.
+  {
+    name: 'thread-inspector',
+    test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|WorkerStepPane|Inspector(?:Files|Overview|Pulls)Tab|SandboxInspector|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx|client\/src\/task-review\.ts)$/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    name: 'thread-actions',
+    test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|NativeQuestions|QuotaRecovery|Inbox\w*|useInbox\w+)\.tsx?$/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    name: 'workspace-views',
+    test: /packages\/patterns\/src\/(?:Planning|TasksPage|TaskDetailDrawer|Automations\w*|Automation\w*|CreateAutomationModal|Directory|DirectoryRow|NewThread|RenameFactory|SharedThread)\.tsx$/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    name: 'auth',
+    test: /packages\/patterns\/src\/(?:DeviceAuthorization|OAuthConsent|PasswordRecovery|Servers|SignupChallenge|TwoFactor)\.tsx$/,
+    includeDependenciesRecursively: false,
+  },
+  {
+    name: 'files',
+    test: /packages\/patterns\/src\/(?:WorkArea(?:ArtifactPane|FilePreview|ViewerHeader|CsvViewer|Viewers)|workAreaTabular|ArtifactDetail\w+|ArtifactHtmlPreview|useArtifactEditor)\.tsx?$/,
+    includeDependenciesRecursively: false,
+  },
+  // Keep Streamdown and its parser dependencies together in the lazy renderer.
+  {
+    name: 'response',
+    test: /packages\/patterns\/src\/ai-elements\/response\.tsx$|node_modules\/(?:streamdown|@streamdown\/cjk)\//,
+    priority: 2,
+  },
+]
+
 export default defineConfig(({ mode }) => {
   const {
     MIKKA_PUBLIC_TURNSTILE_SITE_KEY: siteKey = '',
@@ -86,57 +136,7 @@ export default defineConfig(({ mode }) => {
       license: { fileName: 'licenses.md' },
       rolldownOptions: {
         output: {
-          codeSplitting: {
-            groups: [
-              // Keep the UI bindings with React and allow the sheet implementation to load on demand.
-              {
-                name: 'ui-runtime',
-                test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\//,
-                priority: 20,
-              },
-              // Share projections and controls. Let Eve's classic Zod schemas load with its client.
-              { name: 'app-shared', test: sharedModule, priority: 10 },
-              // ADR 0007: Plugins, App Store, MCP management, Developer API, and BYOK Model Keys load lazily.
-              {
-                name: 'SettingsPlugins',
-                test: /packages\/(?:client\/src\/(?:plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
-                includeDependenciesRecursively: false,
-                priority: 15,
-              },
-              // Group small lazy entries by feature without pulling their shared imports into the feature.
-              {
-                name: 'thread-inspector',
-                test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|WorkerStepPane|Inspector(?:Files|Overview|Pulls)Tab|SandboxInspector|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx|client\/src\/task-review\.ts)$/,
-                includeDependenciesRecursively: false,
-              },
-              {
-                name: 'thread-actions',
-                test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|NativeQuestions|QuotaRecovery|Inbox\w*|useInbox\w+)\.tsx?$/,
-                includeDependenciesRecursively: false,
-              },
-              {
-                name: 'workspace-views',
-                test: /packages\/patterns\/src\/(?:Planning|TasksPage|TaskDetailDrawer|Automations\w*|Automation\w*|CreateAutomationModal|Directory|DirectoryRow|NewThread|RenameFactory|SharedThread)\.tsx$/,
-                includeDependenciesRecursively: false,
-              },
-              {
-                name: 'auth',
-                test: /packages\/patterns\/src\/(?:DeviceAuthorization|OAuthConsent|PasswordRecovery|Servers|SignupChallenge|TwoFactor)\.tsx$/,
-                includeDependenciesRecursively: false,
-              },
-              {
-                name: 'files',
-                test: /packages\/patterns\/src\/(?:WorkArea(?:ArtifactPane|FilePreview|ViewerHeader|CsvViewer|Viewers)|workAreaTabular|ArtifactDetail\w+|ArtifactHtmlPreview|useArtifactEditor)\.tsx?$/,
-                includeDependenciesRecursively: false,
-              },
-              // Keep Streamdown and its parser dependencies together in the lazy renderer.
-              {
-                name: 'response',
-                test: /packages\/patterns\/src\/ai-elements\/response\.tsx$|node_modules\/(?:streamdown|@streamdown\/cjk)\//,
-                priority: 2,
-              },
-            ],
-          },
+          codeSplitting: { groups: CODE_SPLITTING_GROUPS },
         },
       },
     },
@@ -149,6 +149,7 @@ export default defineConfig(({ mode }) => {
         ? {
             '/mikka/api/': { target, changeOrigin: false, ws: false },
             '^/mikka/v1/(?:live|devices)/[^/]+/socket(?:\\?|$)': { target, changeOrigin: false, ws: true },
+            '/mikka/v1/': { target, changeOrigin: false, ws: false },
           }
         : undefined,
     },

@@ -101,7 +101,17 @@ export function FactoryDispatchDefault({ scope, workspaceId, name, detail, worke
           {save.isPending ? t('Saving…') : t('Save default')}
         </Button>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{fields}</div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {fields.map((field, index) => (
+          <div
+            key={dispatchRoles[index].key}
+            data-slot="dispatch-default-field"
+            className="rounded-lg border bg-card px-3 py-2"
+          >
+            {field}
+          </div>
+        ))}
+      </div>
       <Notice error={save.error} />
     </section>
   )

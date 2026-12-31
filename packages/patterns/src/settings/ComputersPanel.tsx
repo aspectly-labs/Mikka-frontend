@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Modal } from '@mikka/ui'
 import { useMutationState, useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
-import { Monitor } from 'lucide-react'
+import { Monitor, Plus } from 'lucide-react'
 import { Notice } from '../controls'
-import { HarnessLabel } from '../ProviderMark'
+import { agentLabel, HarnessLabel } from '../ProviderMark'
 import { CardList, CopyButton, Row } from './shared'
 
 const STEP_KEYS = [
@@ -14,7 +14,41 @@ const STEP_KEYS = [
   'Start daemon and keep terminal open',
 ] as const
 
-export function ComputersPanel({ scope }: { scope: string }) {
+type DeviceSummaryInput = {
+  id: string
+  harnesses: readonly { harness: string; installed: boolean }[]
+}
+type DeviceAgentInput = { deviceId: string | null; harness: string; name: string }
+
+const isInternalMock = (value: string) => value.trim().toLowerCase() === 'mock'
+
+export function summarizeDeviceCapabilities(device: DeviceSummaryInput, agents: readonly DeviceAgentInput[]) {
+  const installed: string[] = []
+  const seenHarnesses = new Set<string>()
+  const coveredLabels = new Set<string>()
+  for (const entry of device.harnesses) {
+    if (!entry.installed || isInternalMock(entry.harness)) continue
+    const key = entry.harness.toLowerCase()
+    if (seenHarnesses.has(key)) continue
+    seenHarnesses.add(key)
+    installed.push(entry.harness)
+    coveredLabels.add(key)
+    coveredLabels.add(agentLabel(entry.harness).toLowerCase())
+  }
+  const extraAgents: string[] = []
+  const seenAgents = new Set<string>()
+  for (const agent of agents) {
+    if (agent.deviceId !== device.id || isInternalMock(agent.harness) || isInternalMock(agent.name)) continue
+    const trimmed = agent.name.trim()
+    const key = trimmed.toLowerCase()
+    if (!trimmed || coveredLabels.has(key) || seenAgents.has(key)) continue
+    seenAgents.add(key)
+    extraAgents.push(trimmed)
+  }
+  return { installed, extraAgents }
+}
+
+export function ComputersPanel({ scope, banner }: { scope: string; banner?: ReactNode }) {
   const { t } = useTranslation('settings')
   const [adding, setAdding] = useState(false)
   const commands = useQuery({
@@ -30,12 +64,15 @@ export function ComputersPanel({ scope }: { scope: string }) {
     queryFn: ({ signal }) => api.deviceAgents(signal),
   })
   return (
-    <section className="flex flex-col gap-4">
-      <div>
+    <section className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight">{t('Devices', { ns: 'personal' })}</h1>
         <Button variant="outline" onClick={() => setAdding(true)}>
+          <Plus aria-hidden="true" />
           {t('Add device')}
         </Button>
-      </div>
+      </header>
+      {banner}
       {adding && (
         <Modal
           title={t('Add device')}
@@ -67,8 +104,7 @@ export function ComputersPanel({ scope }: { scope: string }) {
       {devices.data && devices.data.length > 0 && (
         <CardList>
           {devices.data.map((d) => {
-            const agents = (deviceAgents.data ?? []).filter((a) => a.deviceId === d.id)
-            const installed = d.harnesses.filter((h) => h.installed)
+            const { installed, extraAgents } = summarizeDeviceCapabilities(d, deviceAgents.data ?? [])
             return (
               <Row
                 key={d.id}
@@ -81,11 +117,11 @@ export function ComputersPanel({ scope }: { scope: string }) {
                 meta={
                   <span className="flex flex-wrap items-center gap-1.5">
                     {installed.length ? t('Installed') : t('Installed: {{list}}', { list: t('None') })}
-                    {installed.map(({ harness }) => (
+                    {installed.map((harness) => (
                       <HarnessLabel key={harness} harness={harness} />
                     ))}
-                    {!!agents.length &&
-                      ' · ' + t('Agents: {{list}}', { list: agents.map((a) => a.name).join(t(', ')) })}
+                    {!!extraAgents.length &&
+                      ' · ' + t('Agents: {{list}}', { list: extraAgents.join(t(', ')) })}
                   </span>
                 }
               >
