@@ -7741,7 +7741,7 @@ test.describe('Inbox decisions', () => {
     await page.keyboard.press('k')
     await expect(rows.first()).toBeFocused()
     const reply = detail.getByRole('textbox')
-    await expect(reply).toBeVisible()
+    await expect(reply).toBeEnabled()
     await page.keyboard.press('r')
     await expect(reply).toBeFocused()
     await page.keyboard.type('lLjkr/12')

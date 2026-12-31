@@ -515,6 +515,13 @@ async function setupWorkspace(
 }
 
 async function assertCleanA11y(page: Page) {
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const transitions = document
+      .getAnimations()
+      .filter((animation) => typeof CSSTransition !== 'undefined' && animation instanceof CSSTransition)
+    if (transitions.length) await Promise.allSettled(transitions.map((animation) => animation.finished))
+  })
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze()

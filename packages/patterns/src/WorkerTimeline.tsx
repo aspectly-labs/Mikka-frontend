@@ -267,12 +267,20 @@ export function ThreadStatusStrip({
         ) : (
           <WorkerMark role={activeStep?.role ?? effectiveStage} working={!!activeStep} />
         )}
-        <span role="status" className="sr-only">
-          {statusLabel}
-        </span>
-        <span aria-hidden="true" className="truncate tabular-nums">
-          {visibleLabel}
-        </span>
+        {visibleLabel !== statusLabel ? (
+          <>
+            <span role="status" className="sr-only">
+              {statusLabel}
+            </span>
+            <span aria-hidden="true" className="truncate tabular-nums">
+              {visibleLabel}
+            </span>
+          </>
+        ) : (
+          <span role="status" className="truncate tabular-nums">
+            {statusLabel}
+          </span>
+        )}
       </div>
       {!queued && activeStep && workerName && (
         <Button
