@@ -146,8 +146,9 @@ export function WorkComposer({
     state.mutationKey,
     state.invalidateFactory,
   )
-  const slash = useThreadSlashActions(account, view, state.invalidateFactory)
+  const slash = useThreadSlashActions(scope, account, view, state.invalidateFactory)
   const target = view.foreman?.target === 'foreman' ? (view.thread.detail.botId ?? undefined) : undefined
+  const isForemanTarget = view.foreman?.target === 'foreman'
   const choice = draft.foremanModel ?? (view.foreman?.turnId ? (view.foreman.choice ?? null) : undefined)
   const menu = useForemanMenu(scope, account.workspace.id, target, {
     choice,
@@ -171,7 +172,9 @@ export function WorkComposer({
       workspaceId={account.workspace.id}
       botId={thread.detail.botId ?? undefined}
       bots={bots}
-      attachmentScope={thread.latestRunId ? { kind: 'thread', id: thread.latestRunId } : undefined}
+      attachmentScope={
+        !isForemanTarget && thread.latestRunId ? { kind: 'thread', id: thread.latestRunId } : undefined
+      }
       threadFiles={state.threadFiles}
       threadCommandTarget={
         thread.latestRunId ? { issueId: thread.issueId, runId: thread.latestRunId } : undefined
@@ -192,7 +195,9 @@ export function WorkComposer({
       onSlashAction={(slashAction) =>
         slashAction.kind === 'new' ? void pane.open?.('new') : slash.run(slashAction)
       }
-      sendDisabled={!worker.ready || (!!target && !menu.ready)}
+      sendDisabled={
+        !worker.ready || (!!target && !menu.ready) || (isForemanTarget && !!draft.attachments?.length)
+      }
       dock={
         <WorkComposerDock
           menuNotice={menu.notice}

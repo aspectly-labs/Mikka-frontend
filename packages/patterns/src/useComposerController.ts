@@ -15,6 +15,7 @@ import type {
 } from '@mikka/client'
 import { useComposerAttachments, type ComposerAttachment } from './ComposerAttachments'
 import {
+  buildSlashCommandChoices,
   createMentionLoader,
   parseQuickSlashSubmit,
   type ComposerSlashAction,
@@ -151,18 +152,18 @@ function useComposerTriggerLists(
     }),
     [props.slashCapabilities, working, props.stop, readOnly],
   )
-  const actions = useMemo<ComposerTriggerChoice[]>(() => {
-    if (lazySlash) return lazySlash.choices
-    const base: ComposerTriggerChoice[] = (commands ?? []).map((c) => ({
-      value: c.name,
-      label: c.name,
-      description: c.description || undefined,
-      hint: c.input?.hint,
-      kind: c._meta.source,
-    }))
-    if (slashCapabilities.canClear) base.push({ value: 'clear', label: 'clear', kind: 'quick-immediate' })
-    return base
-  }, [lazySlash, commands, slashCapabilities.canClear])
+  const actions = useMemo<ComposerTriggerChoice[]>(
+    () =>
+      lazySlash
+        ? lazySlash.choices
+        : buildSlashCommandChoices(t, {
+            commands,
+            skills: props.skills,
+            automations: props.automations,
+            capabilities: slashCapabilities,
+          }),
+    [lazySlash, t, commands, props.skills, props.automations, slashCapabilities],
+  )
   const staticMentions = useMemo<ComposerTriggerChoice[] | undefined>(
     () => (workspaceId ? undefined : (bots ?? []).map((b) => ({ value: b.id, label: b.name, kind: 'bot' }))),
     [workspaceId, bots],

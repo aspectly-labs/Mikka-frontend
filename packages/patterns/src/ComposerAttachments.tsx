@@ -16,6 +16,20 @@ function revokePreview(url?: string) {
   }
 }
 
+function syncPreviewUrls(attachments: readonly ComposerAttachment[], previewUrls: Map<string, string>) {
+  const activeIds = new Set<string>()
+  for (const item of attachments) {
+    activeIds.add(item.localId)
+    if (item.previewUrl && !previewUrls.has(item.localId)) previewUrls.set(item.localId, item.previewUrl)
+  }
+  for (const [id, url] of previewUrls) {
+    if (!activeIds.has(id)) {
+      revokePreview(url)
+      previewUrls.delete(id)
+    }
+  }
+}
+
 export function useComposerAttachments({
   scope,
   attachments,
@@ -34,26 +48,31 @@ export function useComposerAttachments({
   const previewUrls = useRef<Map<string, string>>(new Map())
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
+  const mountedRef = useRef(true)
 
   useEffect(() => {
-    const activeIds = new Set(attachments.map((item) => item.localId))
-    for (const [id, url] of previewUrls.current) {
-      if (!activeIds.has(id)) {
-        revokePreview(url)
-        previewUrls.current.delete(id)
-      }
-    }
+    syncPreviewUrls(attachments, previewUrls.current)
   }, [attachments])
 
   useEffect(() => {
+    mountedRef.current = true
     const activeControllers = controllers.current
+    const activePreviews = previewUrls.current
     return () => {
+      mountedRef.current = false
       if (!activeControllers.size) return
       const aborted = new Set(activeControllers.keys())
       for (const ctrl of activeControllers.values()) ctrl.abort()
       activeControllers.clear()
+      for (const id of aborted) {
+        revokePreview(activePreviews.get(id))
+        activePreviews.delete(id)
+      }
       const remaining = latestRef.current.filter((item) => !aborted.has(item.localId))
-      if (remaining.length !== latestRef.current.length) onChangeRef.current(remaining)
+      if (remaining.length !== latestRef.current.length) {
+        latestRef.current = remaining
+        onChangeRef.current(remaining)
+      }
     }
   }, [])
 
@@ -61,7 +80,8 @@ export function useComposerAttachments({
     if (!scope || !files.length) return
     onError(undefined)
     const uploadScope = scope
-    void loadRuntime().then((rt) =>
+    void loadRuntime().then((rt) => {
+      if (!mountedRef.current) return
       rt.runAttachmentUploadBatch({
         scope: uploadScope,
         files,
@@ -78,8 +98,8 @@ export function useComposerAttachments({
               : problem === 'tooLarge'
                 ? t('File exceeds the size limit.')
                 : t('This file type is not supported.', { ns: 'common' }),
-      }),
-    )
+      })
+    })
   }
 
   function removeAttachment(localId: string) {

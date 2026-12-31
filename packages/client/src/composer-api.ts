@@ -115,14 +115,37 @@ const btwThreadResult = z.object({
   sideThreadId: z.uuid(),
 })
 
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
+}
+
 function isSafeDirectUploadUrl(raw: string): boolean {
   const parsed = URL.parse(raw)
   if (!parsed || parsed.username || parsed.password) return false
   if (parsed.protocol === 'https:') return true
   return (
     parsed.protocol === 'http:' &&
-    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
+    isLoopbackHost(parsed.hostname) &&
+    typeof window !== 'undefined' &&
+    window.location?.protocol === 'http:' &&
+    isLoopbackHost(window.location.hostname)
   )
+}
+
+function filterDirectUploadHeaders(headers: Record<string, string>): Record<string, string> {
+  const safe: Record<string, string> = {}
+  for (const [key, value] of Object.entries(headers)) {
+    const lower = key.toLowerCase()
+    if (
+      lower === 'content-type' ||
+      lower === 'content-md5' ||
+      lower === 'content-disposition' ||
+      lower.startsWith('x-amz-')
+    ) {
+      safe[key] = value
+    }
+  }
+  return safe
 }
 
 function normalizeAudioMediaType(raw: string): string {
@@ -141,7 +164,7 @@ async function uploadDirectGrant(
   if (!isSafeDirectUploadUrl(uploadUrl)) throw new ApiError(502, 'invalid_upload_url')
   const put = await fetch(uploadUrl, {
     method: 'PUT',
-    headers,
+    headers: filterDirectUploadHeaders(headers),
     body: file,
     credentials: 'omit',
     signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(120_000)]),

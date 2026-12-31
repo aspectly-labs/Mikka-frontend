@@ -115,18 +115,35 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
     expect(deleted).toEqual({ removed: true })
   })
 
-  it('supports direct R2 presigned PUT and rejects unsafe non-HTTPS direct upload URLs', async () => {
-    const calls: { url: string; method?: string; credentials?: RequestCredentials }[] = []
+  it('supports direct R2 presigned PUT with allowlisted headers and rejects unsafe or cross-scheme loopback URLs', async () => {
+    const calls: {
+      url: string
+      method?: string
+      credentials?: RequestCredentials
+      headers?: Record<string, string>
+    }[] = []
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string | URL, init?: RequestInit) => {
         const url = String(input)
-        calls.push({ url, method: init?.method, credentials: init?.credentials })
+        calls.push({
+          url,
+          method: init?.method,
+          credentials: init?.credentials,
+          headers: init?.headers as Record<string, string> | undefined,
+        })
         if (url.includes('transport=direct')) {
           return jsonResponse({
             id: FILE_ID,
             uploadUrl: 'https://r2.example.test/upload/123',
-            headers: { 'content-type': 'application/octet-stream' },
+            headers: {
+              'content-type': 'application/octet-stream',
+              'content-md5': 'abc123',
+              'x-amz-checksum-sha256': 'deadbeef',
+              authorization: 'Bearer leak-me',
+              cookie: 'session=secret',
+              'x-mikka-token': 'secret',
+            },
           })
         }
         if (url === 'https://r2.example.test/upload/123') {
@@ -143,6 +160,11 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
       url: 'https://r2.example.test/upload/123',
       method: 'PUT',
       credentials: 'omit',
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-md5': 'abc123',
+        'x-amz-checksum-sha256': 'deadbeef',
+      },
     })
 
     vi.stubGlobal(
@@ -151,6 +173,24 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
         jsonResponse({
           id: FILE_ID,
           uploadUrl: 'http://evil.example.test/upload',
+          headers: {},
+        }),
+      ),
+    )
+    await expect(
+      composerApi.uploadChatAttachment({ kind: 'thread', id: RUN_ID }, file),
+    ).rejects.toMatchObject({
+      status: 502,
+      code: 'invalid_upload_url',
+    })
+
+    vi.stubGlobal('window', { location: { protocol: 'https:', hostname: 'app.mikka.dev' } })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          id: FILE_ID,
+          uploadUrl: 'http://127.0.0.1:8787/upload',
           headers: {},
         }),
       ),

@@ -118,7 +118,7 @@ import {
   loadComposerApi,
   MAX_DICTATION_AUDIO_BYTES,
 } from '@mikka/client'
-import { AgentSteeringBar } from './AgentSteeringBar'
+import { AgentSteeringBar, type QueuedSteeringItem } from './AgentSteeringBar'
 import { Composer, shiftMentions, trimMentionsForSubmit, type Draft } from './Composer'
 import {
   ComposerFileChipsList,
@@ -451,10 +451,20 @@ describe('@ Mentions and / Slash Command Popovers', () => {
     expect(filtered.map((item) => item.label)).toEqual(['src/a.ts'])
   })
 
-  it('builds slash commands preserving server order, deduplicating skills, adding automations and real quick actions without fake /fork', () => {
+  it('builds slash commands prioritizing frontend quick actions, filtering unsupported host commands, deduplicating skills, and adding automations without fake /fork', () => {
     const serverCommands: Command[] = [
       { name: 'help', description: 'Show help', _meta: { source: 'eve' } },
       { name: 'review', description: 'Review diff', _meta: { source: 'skill' } },
+      { name: 'stop', description: 'Stop the active run', _meta: { source: 'mikka' } },
+      { name: 'new', description: 'Start a new run', _meta: { source: 'mikka' } },
+      { name: 'model', description: 'Switch model for next run', _meta: { source: 'mikka' } },
+      { name: 'machine', description: 'Switch machine', _meta: { source: 'mikka' } },
+      { name: 'tags', description: 'Tag run', _meta: { source: 'mikka' } },
+      { name: 'folder', description: 'Change folder', _meta: { source: 'mikka' } },
+      { name: 'reasoning', description: 'Reasoning level', _meta: { source: 'mikka' } },
+      { name: 'fast', description: 'Fast mode', _meta: { source: 'mikka' } },
+      { name: 'ultrafast', description: 'Ultrafast mode', _meta: { source: 'mikka' } },
+      { name: 'pro', description: 'Pro mode', _meta: { source: 'mikka' } },
     ]
     const skills: InstalledSkill[] = [
       {
@@ -514,14 +524,39 @@ describe('@ Mentions and / Slash Command Popovers', () => {
         canClear: true,
       },
     })
-    expect(choices[0].label).toBe('help')
-    expect(choices.some((c) => c.label === 'tdd' && c.group === 'Skills')).toBe(true)
-    expect(choices.filter((c) => c.label === 'review')).toHaveLength(1)
-    expect(choices.some((c) => c.label === 'off')).toBe(false)
-    expect(choices.some((c) => c.value === 'automation:a1' && c.group === 'Automations')).toBe(true)
-    expect(choices.some((c) => c.label === 'compact')).toBe(true)
-    expect(choices.some((c) => c.label === 'side')).toBe(true)
-    expect(choices.some((c) => c.label === 'fork')).toBe(false)
+    expect(choices.map((c) => c.label)).toEqual([
+      'compact',
+      'side',
+      'stop',
+      'new',
+      'clear',
+      'help',
+      'review',
+      'tdd',
+      'Nightly QA',
+    ])
+    expect(choices.find((c) => c.label === 'stop')).toMatchObject({
+      kind: 'quick-immediate',
+      description: 'Stop the active thread',
+    })
+    expect(choices.find((c) => c.label === 'new')).toMatchObject({
+      kind: 'quick-immediate',
+      description: 'Start a new thread',
+    })
+    expect(choices.find((c) => c.label === 'compact')?.description).toBe('Compact thread context')
+    for (const banned of [
+      'fork',
+      'model',
+      'machine',
+      'tags',
+      'folder',
+      'reasoning',
+      'fast',
+      'ultrafast',
+      'pro',
+    ]) {
+      expect(choices.some((c) => c.label === banned)).toBe(false)
+    }
 
     expect(parseQuickSlashSubmit('/compact focus on tests', { canCompact: true })).toEqual({
       kind: 'compact',
@@ -814,6 +849,96 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
     // Oversized recording rejected client-side without calling server
     expect(MAX_DICTATION_AUDIO_BYTES).toBe(10 * 1024 * 1024)
   })
+
+  it('prevents concurrent getUserMedia calls on rapid double click', async () => {
+    let resolveMic!: (stream: unknown) => void
+    const getUserMedia = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveMic = resolve
+        }),
+    )
+    class MockRecorder {
+      static isTypeSupported = () => true
+      state = 'inactive'
+      start() {
+        this.state = 'recording'
+      }
+      stop() {
+        this.state = 'inactive'
+      }
+    }
+    vi.stubGlobal('MediaRecorder', MockRecorder)
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+
+    const render = () =>
+      renderRoot(() => ComposerDictationSession({ onTranscript: vi.fn(), onError: vi.fn() }))
+    const tree = render()
+    const btn = findAll(tree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Dictate')[0]
+    callHandler(btn, 'onClick')
+    callHandler(btn, 'onClick')
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+    resolveMic({ getTracks: () => [{ stop: vi.fn() }] })
+    await Promise.resolve()
+  })
+
+  it('resolves concurrent multi-file uploads without clobbering latestRef and keeps inline queue edit open on failure', async () => {
+    const { composerApi } = await loadComposerApi()
+    const resolvers: ((file: { id: string; name: string; mediaType: string; size: number }) => void)[] = []
+    vi.spyOn(composerApi, 'uploadChatAttachment').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve)
+        }),
+    )
+    let draft: Draft = { text: 'Two files' }
+    const update = (patch: Partial<Draft>) => {
+      draft = { ...draft, ...patch }
+    }
+    const render = () =>
+      renderRoot(() =>
+        Composer({
+          online: true,
+          draft,
+          update,
+          welcome: false,
+          attachmentScope: { kind: 'thread', id: RUN_ID },
+          submit: vi.fn(),
+        }),
+      )
+    const tree = render()
+    const textarea = findAll(tree, (el) => el.type === 'mock-textarea')[0]
+    callHandler(textarea, 'onPasteFiles', [
+      new File(['aaa'], 'a.txt', { type: 'text/plain' }),
+      new File(['bbb'], 'b.txt', { type: 'text/plain' }),
+    ])
+    await vi.waitFor(() => expect(resolvers).toHaveLength(2))
+    resolvers[0]({ id: FILE_ID, name: 'a.txt', mediaType: 'text/plain', size: 3 })
+    resolvers[1]({ id: TASK_ID, name: 'b.txt', mediaType: 'text/plain', size: 3 })
+    await vi.waitFor(() => expect(draft.attachments?.every((a) => a.status === 'ready')).toBe(true))
+    expect(draft.attachments?.map((a) => a.fileId)).toEqual([FILE_ID, TASK_ID])
+
+    resetHooks()
+    const failingEdit = vi.fn(async () => false)
+    const items: QueuedSteeringItem[] = [{ id: 'q1', text: 'Original', status: 'queued' }]
+    const renderBar = () =>
+      renderRoot(() => AgentSteeringBar({ items, onEdit: failingEdit, onCancel: vi.fn() }))
+    callHandler(
+      findAll(renderBar(), (el) => el.props?.['aria-label'] === 'Edit queued message')[0],
+      'onClick',
+    )
+    const editForm = findAll(renderBar(), (el) => el.type === 'form')[0]
+    const editInput = findAll(editForm, (el) => el.type === 'mock-input')[0]
+    expect(editInput.props?.maxLength).toBe(10000)
+    callHandler(editInput, 'onChange', { currentTarget: { value: 'Updated draft' } })
+    callHandler(findAll(renderBar(), (el) => el.type === 'form')[0], 'onSubmit', {
+      preventDefault: () => {},
+    })
+    await vi.waitFor(() => expect(failingEdit).toHaveBeenCalledWith('q1', 'Updated draft'))
+    const stillEditing = findAll(renderBar(), (el) => el.type === 'mock-input')
+    expect(stillEditing).toHaveLength(1)
+    expect(stillEditing[0].props?.value).toBe('Updated draft')
+  })
 })
 
 describe('Composer power-user i18n contract', () => {
@@ -828,14 +953,16 @@ describe('Composer power-user i18n contract', () => {
       'Queue for next step',
       'Steer immediately',
       'Edit queued message',
-      'Compact conversation context',
+      'Compact thread context',
       'Start a new thread',
+      'This message cannot be queued.',
     ] as const
     await i18n.changeLanguage('en')
     for (const key of threadKeys) {
       const en = i18n.t(key, { ns: 'threads' })
       expect(en).toBe(key)
       expect(en).not.toMatch(/[\u4e00-\u9fff]/)
+      expect(en).not.toMatch(/\b(Run|Runs|Work item|Conversation)\b/i)
     }
     await i18n.changeLanguage('zh-CN')
     for (const key of threadKeys) {
@@ -844,5 +971,6 @@ describe('Composer power-user i18n contract', () => {
       expect(zh).not.toContain('会话')
       expect(zh).not.toContain('对话')
     }
+    expect(i18n.t('This message cannot be queued.', { ns: 'threads' })).toBe('这条消息无法加入队列')
   })
 })

@@ -14,7 +14,7 @@ export type AgentSteeringBarProps = {
   items: readonly QueuedSteeringItem[]
   disabled?: boolean
   onSteerNow?: (id: string) => void
-  onEdit?: (id: string, text: string) => void
+  onEdit?: (id: string, text: string) => boolean | void | Promise<boolean | void>
   onCancel: (id: string) => void
   onClearAll?: () => void
 }
@@ -44,6 +44,7 @@ function SteeringEditRow({
         <Input
           aria-label={t('Edit queued message')}
           value={value}
+          maxLength={10000}
           disabled={disabled}
           autoFocus
           onChange={(event) => onChange(event.currentTarget.value)}
@@ -99,7 +100,7 @@ function SteeringChip({
   onSaveEdit: () => void
   onAbortEdit: () => void
   onSteerNow?: (id: string) => void
-  onEdit?: (id: string, text: string) => void
+  onEdit?: (id: string, text: string) => boolean | void | Promise<boolean | void>
   onCancel: (id: string) => void
 }) {
   const { t } = useTranslation('threads')
@@ -182,6 +183,7 @@ export function AgentSteeringBar({
   const { t } = useTranslation('threads')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (!editingId) return
@@ -191,6 +193,25 @@ export function AgentSteeringBar({
 
   if (items.length === 0) return null
   const queued = items.every((item) => item.status === 'queued')
+
+  const saveEdit = (item: QueuedSteeringItem) => {
+    const next = editDraft.trim()
+    if (!next || next === item.text.trim() || !onEdit) {
+      setEditingId(null)
+      return
+    }
+    const result = onEdit(item.id, next)
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      setSaving(true)
+      void (result as Promise<boolean | void>)
+        .then((ok) => {
+          if (ok !== false) setEditingId((cur) => (cur === item.id ? null : cur))
+        })
+        .finally(() => setSaving(false))
+      return
+    }
+    if (result !== false) setEditingId(null)
+  }
 
   return (
     <div
@@ -218,7 +239,7 @@ export function AgentSteeringBar({
           </div>
           {queued && onClearAll && items.length > 1 && (
             <div className="steering-bar-actions">
-              <Button variant="ghost" disabled={disabled} onClick={onClearAll}>
+              <Button variant="ghost" disabled={disabled || saving} onClick={onClearAll}>
                 {t('Clear all')}
               </Button>
             </div>
@@ -229,7 +250,7 @@ export function AgentSteeringBar({
             <SteeringChip
               key={item.id}
               item={item}
-              busy={Boolean(disabled || item.steering)}
+              busy={Boolean(disabled || saving || item.steering)}
               isEditing={editingId === item.id && item.status === 'queued' && Boolean(onEdit)}
               editDraft={editDraft}
               onEditDraftChange={setEditDraft}
@@ -237,11 +258,7 @@ export function AgentSteeringBar({
                 setEditingId(item.id)
                 setEditDraft(item.text)
               }}
-              onSaveEdit={() => {
-                const next = editDraft.trim()
-                if (next && next !== item.text.trim()) onEdit?.(item.id, next)
-                setEditingId(null)
-              }}
+              onSaveEdit={() => saveEdit(item)}
               onAbortEdit={() => setEditingId(null)}
               onSteerNow={onSteerNow}
               onEdit={onEdit}

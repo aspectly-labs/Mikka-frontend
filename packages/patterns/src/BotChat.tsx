@@ -1,20 +1,19 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { lostConnection } from './SendFailure'
 import { replyDraft } from './replyDraft'
 import { workerSetupFailure } from './WorkerSetup'
 import { factoryName } from './factoryIdentity'
 import { useBotChatQueries, useBotChatTurn, type ChatTurn } from './useBotChatQueries'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
-import { useIsMutating, useMutation } from '@tanstack/react-query'
+import { useIsMutating } from '@tanstack/react-query'
 import { WorkspaceAwaySummaryCard } from './AwaySummaryCard'
+import { useScheduleActions } from './schedule'
 import {
-  api,
   billingRefusalKey,
   pendingTurn,
   type Account,
   type Bot,
   type Chat,
-  type Schedule,
   type StreamSnapshot,
   type Submission,
 } from '@mikka/client'
@@ -301,30 +300,12 @@ function BotComposerDock({
   )
 }
 
-function useBotAutomationRunner(workspaceId: string) {
-  const [started, setStarted] = useState(false)
-  const mutation = useMutation({
-    networkMode: 'always',
-    mutationFn: (schedule: Schedule) => api.changeSchedule(workspaceId, schedule, crypto.randomUUID()),
-    onSuccess: () => setStarted(true),
-  })
-  return {
-    started,
-    error: mutation.error,
-    run: (schedule: Schedule) => {
-      setStarted(false)
-      mutation.mutate(schedule)
-    },
-    clear: () => setStarted(false),
-  }
-}
-
 export function BotChat({ account, scope, bot, bots, draft, update, open: openProp }: BotChatProps) {
   const { t } = useTranslation('threads')
   const pane = useConversationPane()
   const open = openProp ?? pane.open
   const online = useComposerOnline()
-  const automation = useBotAutomationRunner(account.workspace.id)
+  const automation = useScheduleActions(scope, account.workspace.id)
   const queries = useBotChatQueries(scope, bot.id)
   const [queryKey, history, chat, , , commands] = queries
   const turnState = useBotChatTurn(bot.id, queryKey, history.refetch, chat?.deviceTurn, update)
@@ -388,7 +369,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
               <BotComposerDock
                 notice={menu.notice}
                 error={automation.error}
-                automationStarted={automation.started}
+                automationStarted={automation.isSuccess}
                 t={t}
               />
             }
@@ -400,13 +381,15 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             commands={local ? undefined : commands.data?.commands}
             slashCapabilities={{ canNewThread: Boolean(open) }}
             onSlashAction={(a) => (
-              automation.clear(),
+              automation.reset(),
               a.kind === 'new' ? void open?.('new') : a.kind === 'automation' && automation.run(a.schedule)
             )}
             working={working}
             stop={() => stop.mutate()}
             disabled={admitting || stop.isPending || retry.isPending || (!working && !!history.error)}
-            sendDisabled={!canSend || (local && !!(draft.image || draft.mentions?.length))}
+            sendDisabled={
+              !canSend || (local && !!(draft.image || draft.mentions?.length || draft.attachments?.length))
+            }
             draft={pending ? { text: '' } : draft}
             retrySend={
               retryInput && canSend && !working && lostConnection(turn.error)

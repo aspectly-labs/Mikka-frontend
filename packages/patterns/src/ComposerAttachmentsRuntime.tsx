@@ -136,7 +136,10 @@ export function runAttachmentUploadBatch({
   latestRef.current = nextList
   onChangeRef.current(nextList)
   const updateItem = (localId: string, updater: (item: ComposerAttachment) => ComposerAttachment) => {
-    onChangeRef.current(latestRef.current.map((item) => (item.localId === localId ? updater(item) : item)))
+    if (!latestRef.current.some((item) => item.localId === localId)) return
+    const next = latestRef.current.map((item) => (item.localId === localId ? updater(item) : item))
+    latestRef.current = next
+    onChangeRef.current(next)
   }
   for (const { localId, file } of queued) {
     const ctrl = new AbortController()

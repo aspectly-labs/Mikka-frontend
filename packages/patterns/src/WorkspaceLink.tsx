@@ -12,7 +12,9 @@ export const ArtifactDetailDrawer = lazy(() => import('./ArtifactDetailDrawer'))
 export function workspaceLinkTarget(account: Account, id: string | undefined, drafts: Drafts) {
   if (!id || !account.accounts[0].choices.some((choice) => choice.id === id)) return 'missing'
   if (id === account.workspace.id) return 'current'
-  if (Object.values(drafts).some((d) => d.text || d.image || d.pendingStart)) return 'draft'
+  if (Object.values(drafts).some((d) => d.text || d.image || d.attachments?.length || d.pendingStart)) {
+    return 'draft'
+  }
   return 'switch'
 }
 

@@ -258,7 +258,7 @@ export const threads = {
   'Pull requests': '拉取请求',
   Skills: '技能',
   'Quick actions': '快捷操作',
-  'Compact conversation context': '压缩上下文',
+  'Compact thread context': '压缩上下文',
   'Ask a side question without interrupting': '发起旁路提问',
   'Start a new thread': '新建线程',
   'Clear composer draft': '清空输入框',
@@ -281,5 +281,5 @@ export const threads = {
   'Edit queued message': '编辑排队消息',
   'Save queued message': '保存修改',
   'Cancel edit': '取消编辑',
-  'This message cannot be queued.': '这条消息无法加入队列。',
+  'This message cannot be queued.': '这条消息无法加入队列',
 } as const

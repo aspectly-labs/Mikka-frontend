@@ -38,19 +38,32 @@ export type ComposerSlashAction =
   | { kind: 'clear' }
   | { kind: 'automation'; schedule: Schedule }
 
-const REMOTE_MENTION_TYPES: readonly Exclude<MentionSearchType, 'bot'>[] = ['file', 'thread', 'task', 'pr']
+// Mikka backend lists CLI/terminal host commands (`_meta.source === 'mikka'`) that have no web Composer handler.
+const UNSUPPORTED_HOST_COMMANDS = new Set([
+  'model',
+  'machine',
+  'tags',
+  'folder',
+  'reasoning',
+  'fast',
+  'ultrafast',
+  'pro',
+])
 
-function matchesQuery(query: string, ...fields: (string | null | undefined)[]): boolean {
-  const q = query.trim().toLowerCase()
-  if (!q) return true
-  return fields.some((field) => field?.toLowerCase().includes(q))
+export function isSupportedSlashCommand(command: Command): boolean {
+  const key = command.name.trim().toLowerCase()
+  if (!key) return false
+  if (command._meta.source === 'mikka' && UNSUPPORTED_HOST_COMMANDS.has(key)) return false
+  return true
 }
+
+const REMOTE_MENTION_TYPES: readonly MentionSearchType[] = ['file', 'thread', 'task', 'pr']
 
 function encodeMentionValue(kind: StructuredMentionKind, id: string): string {
-  return kind === 'bot' ? id : `${kind}:${id}`
+  return `${kind}:${id}`
 }
 
-export function decodeMentionChoice(choice: ComposerTriggerChoice): {
+export function decodeMentionChoice(choice: Pick<ComposerTriggerChoice, 'value' | 'label' | 'kind'>): {
   kind: StructuredMentionKind
   id: string
   label: string
@@ -59,6 +72,33 @@ export function decodeMentionChoice(choice: ComposerTriggerChoice): {
   const prefix = `${kind}:`
   const id = choice.value.startsWith(prefix) ? choice.value.slice(prefix.length) : choice.value
   return { kind, id, label: choice.label }
+}
+
+function groupLabel(t: Translate, kind: StructuredMentionKind): string {
+  if (kind === 'bot') return t('Bots')
+  if (kind === 'file') return t('Files')
+  if (kind === 'thread') return t('Threads')
+  if (kind === 'task') return t('Tasks')
+  return t('Pull requests')
+}
+
+function matchesQuery(query: string, ...fields: (string | null | undefined)[]): boolean {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return true
+  return fields.some((field) => field?.toLowerCase().includes(needle))
+}
+
+function mentionItemToChoice(t: Translate, item: MentionSearchItem): ComposerTriggerChoice | null {
+  const label = (item.title ?? item.id).trim()
+  if (!label) return null
+  return {
+    value: encodeMentionValue(item.type, item.id),
+    label,
+    description: item.detail ?? undefined,
+    group: groupLabel(t, item.type),
+    kind: item.type,
+    keywords: [item.id, item.detail ?? ''].filter(Boolean),
+  }
 }
 
 export function buildMentionChoices(
@@ -70,52 +110,39 @@ export function buildMentionChoices(
 ): ComposerTriggerChoice[] {
   const out: ComposerTriggerChoice[] = []
   const seen = new Set<string>()
-  const push = (item: ComposerTriggerChoice) => {
-    if (seen.has(item.value)) return
-    seen.add(item.value)
-    out.push(item)
+  const pushUnique = (choice: ComposerTriggerChoice | null) => {
+    if (!choice || seen.has(choice.value)) return
+    seen.add(choice.value)
+    out.push(choice)
   }
 
   for (const bot of bots ?? []) {
     if (!matchesQuery(query, bot.name, bot.factoryName)) continue
-    push({
+    pushUnique({
       value: encodeMentionValue('bot', bot.id),
       label: bot.name,
-      description: bot.factoryName ?? undefined,
-      group: t('Bots'),
+      description: bot.factoryName && bot.factoryName !== bot.name ? bot.factoryName : undefined,
+      group: groupLabel(t, 'bot'),
       kind: 'bot',
+      keywords: [bot.id, bot.factoryName ?? ''].filter(Boolean),
     })
   }
 
-  for (const path of threadFiles ?? []) {
-    if (!matchesQuery(query, path)) continue
-    push({
-      value: encodeMentionValue('file', path),
-      label: path,
-      group: t('Files'),
+  for (const filePath of threadFiles ?? []) {
+    if (!matchesQuery(query, filePath)) continue
+    pushUnique({
+      value: encodeMentionValue('file', filePath),
+      label: filePath,
+      group: groupLabel(t, 'file'),
       kind: 'file',
+      keywords: [filePath],
     })
-  }
-
-  const groupLabels: Record<Exclude<MentionSearchType, 'bot'>, string> = {
-    file: t('Files'),
-    thread: t('Threads'),
-    task: t('Tasks'),
-    pr: t('Pull requests'),
   }
 
   for (const item of remote) {
-    if (item.type === 'bot') continue
-    const label = item.title?.trim() || item.id
-    push({
-      value: encodeMentionValue(item.type, item.id),
-      label,
-      description: item.detail ?? undefined,
-      group: groupLabels[item.type],
-      kind: item.type,
-    })
+    if (item.type === 'file' && item.title && seen.has(encodeMentionValue('file', item.title))) continue
+    pushUnique(mentionItemToChoice(t, item))
   }
-
   return out
 }
 
@@ -145,10 +172,80 @@ export function createMentionLoader({
   }
 }
 
-function sourceGroupLabel(t: Translate, source: string): string {
-  if (source === 'skill') return t('Skills')
-  if (source === 'mikka') return t('Quick actions')
-  return t('Commands')
+export function parseQuickSlashSubmit(
+  rawText: string,
+  capabilities: ComposerSlashCapabilities,
+): ComposerSlashAction | null {
+  const trimmed = rawText.trim()
+  if (!trimmed.startsWith('/')) return null
+  const match = /^\/([A-Za-z0-9][A-Za-z0-9:_.-]*)(?:\s+([\s\S]*))?$/.exec(trimmed)
+  if (!match) return null
+  const name = match[1].toLowerCase()
+  const args = (match[2] ?? '').trim()
+  if (name === 'clear' && !args && capabilities.canClear) return { kind: 'clear' }
+  if (name === 'new' && !args && capabilities.canNewThread) return { kind: 'new' }
+  if (name === 'stop' && !args && capabilities.canStop) return { kind: 'stop' }
+  if (name === 'compact' && capabilities.canCompact) {
+    return { kind: 'compact', instructions: args || undefined }
+  }
+  if ((name === 'side' || name === 'btw') && args && capabilities.canSideQuestion) {
+    return { kind: 'side', question: args }
+  }
+  return null
+}
+
+function appendQuickActions(
+  t: Translate,
+  capabilities: ComposerSlashCapabilities,
+  add: (key: string, choice: ComposerTriggerChoice) => void,
+) {
+  if (capabilities.canCompact) {
+    add('compact', {
+      value: 'compact',
+      label: 'compact',
+      description: t('Compact thread context'),
+      group: t('Quick actions'),
+      kind: 'quick',
+    })
+  }
+  if (capabilities.canSideQuestion) {
+    add('side', {
+      value: 'side',
+      label: 'side',
+      hint: '<question>',
+      description: t('Ask a side question without interrupting'),
+      group: t('Quick actions'),
+      kind: 'quick',
+      keywords: ['btw'],
+    })
+  }
+  if (capabilities.canStop) {
+    add('stop', {
+      value: 'stop',
+      label: 'stop',
+      description: t('Stop the active thread'),
+      group: t('Quick actions'),
+      kind: 'quick-immediate',
+    })
+  }
+  if (capabilities.canNewThread) {
+    add('new', {
+      value: 'new',
+      label: 'new',
+      description: t('Start a new thread'),
+      group: t('Quick actions'),
+      kind: 'quick-immediate',
+    })
+  }
+  if (capabilities.canClear) {
+    add('clear', {
+      value: 'clear',
+      label: 'clear',
+      description: t('Clear composer draft'),
+      group: t('Quick actions'),
+      kind: 'quick-immediate',
+    })
+  }
 }
 
 export function buildSlashCommandChoices(
@@ -162,87 +259,43 @@ export function buildSlashCommandChoices(
     commands?: readonly Command[]
     skills?: readonly InstalledSkill[]
     automations?: readonly Schedule[]
-    capabilities?: ComposerSlashCapabilities
+    capabilities: ComposerSlashCapabilities
   },
 ): ComposerTriggerChoice[] {
   const out: ComposerTriggerChoice[] = []
-  const claimed = new Set<string>()
-  const claim = (choice: ComposerTriggerChoice) => {
-    const key = choice.label.toLowerCase()
-    if (!key || claimed.has(key)) return
-    claimed.add(key)
+  const seen = new Set<string>()
+  const add = (key: string, choice: ComposerTriggerChoice) => {
+    const normalized = key.toLowerCase()
+    if (seen.has(normalized)) return
+    seen.add(normalized)
     out.push(choice)
   }
 
-  for (const cmd of commands ?? []) {
-    claim({
-      value: cmd.name,
-      label: cmd.name,
-      description: cmd.description || undefined,
-      hint: cmd.input?.hint,
-      group: sourceGroupLabel(t, cmd._meta.source),
-      kind: cmd._meta.source,
+  // Register frontend-handled quick actions first so immediate commands (/new, /stop, /clear)
+  // and localized descriptions are never shadowed by raw backend host-command metadata.
+  appendQuickActions(t, capabilities, add)
+
+  for (const command of commands ?? []) {
+    if (!isSupportedSlashCommand(command)) continue
+    add(command.name, {
+      value: command.name,
+      label: command.name,
+      description: command.description || undefined,
+      hint: command.input?.hint,
+      group: command._meta.source === 'skill' ? t('Skills') : t('Commands'),
+      kind: command._meta.source,
     })
   }
 
   for (const skill of skills ?? []) {
     if (!skill.enabled || !skill.slug.trim()) continue
-    claim({
-      value: skill.slug.trim(),
-      label: skill.slug.trim(),
-      description: skill.name || undefined,
+    add(skill.slug, {
+      value: skill.slug,
+      label: skill.slug,
+      description: skill.name !== skill.slug ? skill.name : undefined,
       group: t('Skills'),
       kind: 'skill',
-      keywords: skill.name ? [skill.name] : undefined,
-    })
-  }
-
-  if (capabilities?.canCompact) {
-    claim({
-      value: 'compact',
-      label: 'compact',
-      description: t('Compact conversation context'),
-      hint: '[instructions]',
-      group: t('Quick actions'),
-      kind: 'quick',
-    })
-  }
-  if (capabilities?.canSideQuestion) {
-    claim({
-      value: 'side',
-      label: 'side',
-      description: t('Ask a side question without interrupting'),
-      hint: '<question>',
-      group: t('Quick actions'),
-      kind: 'quick',
-      keywords: ['btw'],
-    })
-  }
-  if (capabilities?.canStop) {
-    claim({
-      value: 'stop',
-      label: 'stop',
-      description: t('Stop the active thread'),
-      group: t('Quick actions'),
-      kind: 'quick-immediate',
-    })
-  }
-  if (capabilities?.canNewThread) {
-    claim({
-      value: 'new',
-      label: 'new',
-      description: t('Start a new thread'),
-      group: t('Quick actions'),
-      kind: 'quick-immediate',
-    })
-  }
-  if (capabilities?.canClear) {
-    claim({
-      value: 'clear',
-      label: 'clear',
-      description: t('Clear composer draft'),
-      group: t('Quick actions'),
-      kind: 'quick-immediate',
+      keywords: [skill.name, skill.slug],
     })
   }
 
@@ -261,26 +314,4 @@ export function buildSlashCommandChoices(
   }
 
   return out
-}
-
-export function parseQuickSlashSubmit(
-  rawText: string,
-  capabilities?: ComposerSlashCapabilities,
-): ComposerSlashAction | null {
-  const trimmed = rawText.trim()
-  if (!trimmed.startsWith('/')) return null
-  const match = /^\/([A-Za-z0-9][A-Za-z0-9:_.-]*)(?:\s+([\s\S]*))?$/.exec(trimmed)
-  if (!match) return null
-  const name = match[1].toLowerCase()
-  const args = (match[2] ?? '').trim()
-  if (name === 'clear' && !args && capabilities?.canClear) return { kind: 'clear' }
-  if (name === 'new' && !args && capabilities?.canNewThread) return { kind: 'new' }
-  if (name === 'stop' && !args && capabilities?.canStop) return { kind: 'stop' }
-  if (name === 'compact' && capabilities?.canCompact) {
-    return { kind: 'compact', instructions: args || undefined }
-  }
-  if ((name === 'side' || name === 'btw') && args && capabilities?.canSideQuestion) {
-    return { kind: 'side', question: args }
-  }
-  return null
 }

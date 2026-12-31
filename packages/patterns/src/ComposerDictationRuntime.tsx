@@ -5,7 +5,7 @@ import { Button } from '@mikka/ui'
 import { LoaderCircle, Mic, Square } from 'lucide-react'
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
-type DictationPhase = 'idle' | 'recording' | 'transcribing'
+type DictationPhase = 'idle' | 'requesting' | 'recording' | 'transcribing'
 
 const PREFERRED_AUDIO_TYPES = [
   'audio/webm;codecs=opus',
@@ -91,6 +91,65 @@ async function openMicrophone(t: Translate): Promise<{ stream: MediaStream } | {
   }
 }
 
+function detachAndStopRecorder(recorder: MediaRecorder | null) {
+  if (!recorder) return
+  recorder.ondataavailable = null
+  recorder.onerror = null
+  recorder.onstop = null
+  if (recorder.state !== 'inactive') recorder.stop()
+}
+
+function attachRecorderHandlers({
+  recorder,
+  mimeType,
+  chunksRef,
+  cleanupRecording,
+  mountedRef,
+  t,
+  requestRef,
+  callbacksRef,
+  setPhase,
+}: {
+  recorder: MediaRecorder
+  mimeType: string | undefined
+  chunksRef: React.RefObject<Blob[]>
+  cleanupRecording: () => void
+  mountedRef: React.RefObject<boolean>
+  t: Translate
+  requestRef: React.RefObject<AbortController | null>
+  callbacksRef: React.RefObject<{
+    onTranscript: (text: string) => void
+    onError: (message: string | undefined) => void
+  }>
+  setPhase: (phase: DictationPhase) => void
+}) {
+  recorder.ondataavailable = (event: BlobEvent) => {
+    if (event.data && event.data.size > 0) chunksRef.current.push(event.data)
+  }
+  recorder.onerror = () => {
+    cleanupRecording()
+    if (!mountedRef.current) return
+    setPhase('idle')
+    callbacksRef.current.onError(t('Connection failed. Try again.', { ns: 'common' }))
+  }
+  recorder.onstop = () => {
+    cleanupRecording()
+    const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType || 'audio/webm' })
+    chunksRef.current = []
+    if (!mountedRef.current) return
+    setPhase('transcribing')
+    void runTranscription({
+      blob,
+      t,
+      requestRef,
+      mountedRef,
+      onTranscript: (text) => callbacksRef.current.onTranscript(text),
+      onError: (msg) => callbacksRef.current.onError(msg),
+      onIdle: () => setPhase('idle'),
+    })
+  }
+}
+
 function useDictationRuntime({
   disabled,
   autoStart,
@@ -110,6 +169,7 @@ function useDictationRuntime({
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const requestRef = useRef<AbortController | null>(null)
+  const startingRef = useRef(false)
   const mountedRef = useRef(true)
   const startedOnce = useRef(false)
   const callbacksRef = useRef({ onTranscript, onError })
@@ -126,53 +186,49 @@ function useDictationRuntime({
   }
 
   async function start() {
-    if (disabled || phase !== 'idle') return
+    if (disabled || startingRef.current || phase !== 'idle') return
+    startingRef.current = true
+    setPhase('requesting')
     callbacksRef.current.onError(undefined)
-    const mic = await openMicrophone(t)
-    if ('error' in mic) return callbacksRef.current.onError(mic.error)
-    const { stream } = mic
-    if (!mountedRef.current) return stopMediaStream(stream)
-    const mimeType = pickDictationMimeType()
     try {
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
-      streamRef.current = stream
-      recorderRef.current = recorder
-      chunksRef.current = []
-      recorder.ondataavailable = (event: BlobEvent) => {
-        if (event.data && event.data.size > 0) chunksRef.current.push(event.data)
+      const mic = await openMicrophone(t)
+      if ('error' in mic) {
+        if (mountedRef.current) setPhase('idle')
+        return callbacksRef.current.onError(mic.error)
       }
-      recorder.onerror = () => {
+      const { stream } = mic
+      if (!mountedRef.current) return stopMediaStream(stream)
+      cleanupRecording()
+      const mimeType = pickDictationMimeType()
+      try {
+        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+        streamRef.current = stream
+        recorderRef.current = recorder
+        chunksRef.current = []
+        attachRecorderHandlers({
+          recorder,
+          mimeType,
+          chunksRef,
+          cleanupRecording,
+          mountedRef,
+          t,
+          requestRef,
+          callbacksRef,
+          setPhase,
+        })
+        recorder.start()
+        setElapsedSeconds(0)
+        setPhase('recording')
+        timerRef.current = setInterval(() => setElapsedSeconds((prev) => prev + 1), 1000)
+      } catch {
+        // boundary-fallback: browser MediaRecorder constructor/start may throw even after isTypeSupported
+        stopMediaStream(stream)
         cleanupRecording()
-        if (!mountedRef.current) return
         setPhase('idle')
         callbacksRef.current.onError(t('Connection failed. Try again.', { ns: 'common' }))
       }
-      recorder.onstop = () => {
-        cleanupRecording()
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType || 'audio/webm' })
-        chunksRef.current = []
-        if (!mountedRef.current) return
-        setPhase('transcribing')
-        void runTranscription({
-          blob,
-          t,
-          requestRef,
-          mountedRef,
-          onTranscript: (text) => callbacksRef.current.onTranscript(text),
-          onError: (msg) => callbacksRef.current.onError(msg),
-          onIdle: () => setPhase('idle'),
-        })
-      }
-      recorder.start()
-      setElapsedSeconds(0)
-      setPhase('recording')
-      timerRef.current = setInterval(() => setElapsedSeconds((prev) => prev + 1), 1000)
-    } catch {
-      // boundary-fallback: browser MediaRecorder constructor/start may throw even after isTypeSupported
-      stopMediaStream(stream)
-      cleanupRecording()
-      setPhase('idle')
-      callbacksRef.current.onError(t('Connection failed. Try again.', { ns: 'common' }))
+    } finally {
+      startingRef.current = false
     }
   }
 
@@ -185,11 +241,7 @@ function useDictationRuntime({
     return () => {
       mountedRef.current = false
       requestRef.current?.abort()
-      const recorder = recorderRef.current
-      if (recorder && recorder.state !== 'inactive') {
-        recorder.onstop = null
-        recorder.stop()
-      }
+      detachAndStopRecorder(recorderRef.current)
       cleanupRecording()
     }
   }, [])
@@ -204,10 +256,7 @@ function useDictationRuntime({
   return {
     phase,
     elapsedSeconds,
-    toggle: () => {
-      if (phase === 'recording') stop()
-      else if (phase === 'idle') void start()
-    },
+    toggle: () => (phase === 'recording' ? stop() : phase === 'idle' && void start()),
   }
 }
 
@@ -253,6 +302,10 @@ export function ComposerDictationSession({
             <LoaderCircle aria-hidden="true" />
           </span>
           <span>{t('Transcribing…')}</span>
+        </Button>
+      ) : phase === 'requesting' ? (
+        <Button variant="icon" aria-label={t('Dictate')} disabled>
+          <LoaderCircle aria-hidden="true" />
         </Button>
       ) : (
         <Button

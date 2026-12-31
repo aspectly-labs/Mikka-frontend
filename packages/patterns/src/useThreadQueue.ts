@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, loadComposerApi, type Account, type Detail } from '@mikka/client'
 import type { ComposerSlashAction } from './Composer'
 import { useIntentKey } from './controls'
+import { useScheduleActions } from './schedule'
 
 export { alternateReplyAction, formatReplyPayload, replyAction, replyChoices } from './threadDelivery'
 
@@ -52,12 +53,24 @@ export function useThreadQueue(
     if (action === 'sendNow' && (!current.delivery?.modes.includes('steer') || !item.canSendNow)) return
     change.mutate({ issueId: current.thread.issueId, runId, messageId, action })
   }
-  const applyEdit = (messageId: string, text: string) => {
+  const applyEdit = async (messageId: string, text: string): Promise<boolean> => {
     const runId = current?.thread.latestRunId
     const trimmed = text.trim()
     const item = current?.delivery?.queued.find((m) => m.id === messageId)
-    if (!runId || !trimmed || item?.status !== 'queued' || client.isMutating({ mutationKey })) return
-    change.mutate({ issueId: current.thread.issueId, runId, messageId, action: 'edit', text: trimmed })
+    if (!runId || !trimmed || item?.status !== 'queued' || client.isMutating({ mutationKey })) return false
+    try {
+      const result = await change.mutateAsync({
+        issueId: current.thread.issueId,
+        runId,
+        messageId,
+        action: 'edit',
+        text: trimmed,
+      })
+      return result.status === 'edited'
+    } catch {
+      // boundary-fallback: mutation error surfaces in WorkComposerDock Notice; keep inline edit open for retry
+      return false
+    }
   }
   const queuedItems = (current?.delivery?.queued ?? []).map((item) =>
     item.id === steeringId ? { ...item, steering: true } : item,
@@ -86,19 +99,17 @@ export function useThreadQueue(
 type SlashStatusKey = 'Automation started.' | 'Context compaction requested.' | 'Side question sent.'
 
 export function useThreadSlashActions(
+  scope: string,
   account: Account,
   view: Detail | undefined,
   refresh: () => Promise<void>,
 ) {
   const intents = useIntentKey()
+  const schedules = useScheduleActions(scope, account.workspace.id)
   const [statusKey, setStatusKey] = useState<SlashStatusKey | null>(null)
   const mutation = useMutation({
     networkMode: 'always',
     mutationFn: async (action: ComposerSlashAction): Promise<SlashStatusKey | null> => {
-      if (action.kind === 'automation') {
-        await api.changeSchedule(account.workspace.id, action.schedule, crypto.randomUUID())
-        return 'Automation started.'
-      }
       const runId = view?.thread.latestRunId
       if (!runId) return null
       const { composerApi } = await loadComposerApi()
@@ -124,13 +135,19 @@ export function useThreadSlashActions(
   return {
     run: (action: ComposerSlashAction) => {
       setStatusKey(null)
+      schedules.reset()
+      if (action.kind === 'automation') {
+        schedules.run(action.schedule)
+        return
+      }
       mutation.mutate(action)
     },
-    error: mutation.error,
-    statusKey,
+    error: mutation.error ?? schedules.error,
+    statusKey: schedules.isSuccess && !statusKey ? ('Automation started.' as const) : statusKey,
     clearStatus: () => {
       setStatusKey(null)
       mutation.reset()
+      schedules.reset()
     },
   }
 }

@@ -32,5 +32,15 @@ it('does not discard a draft or pending send when following a workspace link', (
     expectedOwnerId: 'owner',
   }
   expect(workspaceLinkTarget(account, team.id, { new: { text: '', pendingStart } })).toBe('draft')
+  expect(
+    workspaceLinkTarget(account, team.id, {
+      home: {
+        text: '',
+        attachments: [
+          { localId: '1', name: 'spec.pdf', mediaType: 'application/pdf', size: 12, status: 'ready' },
+        ],
+      },
+    }),
+  ).toBe('draft')
   expect(workspaceLinkTarget(account, team.id, { home: { text: '' } })).toBe('switch')
 })
