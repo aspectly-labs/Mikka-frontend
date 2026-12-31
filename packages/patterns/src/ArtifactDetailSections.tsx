@@ -121,7 +121,7 @@ export function ArtifactMarkdownReader({
   return (
     <div
       data-slot="artifact-markdown-preview"
-      className="message rounded-lg border bg-card p-3 text-sm leading-6 wrap-anywhere"
+      className="message rounded-lg border bg-card p-3 text-sm wrap-anywhere"
     >
       <SafeMarkdown allowInteractive={allowInteractive}>{content}</SafeMarkdown>
     </div>

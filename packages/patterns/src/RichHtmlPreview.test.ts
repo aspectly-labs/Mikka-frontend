@@ -155,16 +155,20 @@ describe('buildPreviewSrcDoc security & token bridge', () => {
       Object.defineProperty(globalThis, 'DOMParser', { configurable: true, value: origDomParser })
     }
 
+    const cjkFontStack =
+      "'Inter Variable', 'PingFang SC', 'Hiragino Sans GB', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', system-ui, -apple-system, sans-serif"
     const interactiveDoc = buildPreviewSrcDoc('<div>Demo</div>', {
       interactive: true,
       theme: 'light',
       variables: {
         '--background': 'oklch(1 0 0)',
         '--foreground': 'red;}</style><script>alert(1)</script>',
+        '--mikka-chat-font': cjkFontStack,
       },
     })
     expect(interactiveDoc).toContain(INTERACTIVE_PREVIEW_CSP)
     expect(interactiveDoc).toContain('<meta name="color-scheme" content="light">')
+    expect(interactiveDoc).toContain(`--mikka-chat-font:${cjkFontStack}`)
     expect(interactiveDoc).not.toContain('<script>alert(1)</script>')
     expect(stripDangerousHeadTags('<BASE href="https://x.test"><p>ok</p>')).toBe('<p>ok</p>')
   })
