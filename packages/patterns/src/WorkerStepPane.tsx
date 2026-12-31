@@ -325,12 +325,16 @@ export function WorkerStepPane({
     return projectWorkerStepDetail(activityQuery.data, stepId, history)
   }, [activityQuery.data, stepId, history, language])
   const scrollRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   const pinnedRef = useRef(true)
+  const workingRef = useRef(false)
+  workingRef.current = step?.tone === 'working'
 
   useEffect(() => {
     pinnedRef.current = true
     const el = scrollRef.current
     if (!el) return
+    el.scrollTop = 0
     const onScroll = () => {
       pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32
     }
@@ -339,9 +343,23 @@ export function WorkerStepPane({
   }, [stepId])
 
   useEffect(() => {
-    if (step?.tone !== 'working' || !pinnedRef.current || !scrollRef.current) return
-    scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-  }, [step?.tone, step?.parts.length, step?.summaryText, step?.events.length])
+    if (step?.tone === 'working' && pinnedRef.current && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+    }
+  }, [step?.tone, stepId])
+
+  const hasStep = Boolean(step)
+  useEffect(() => {
+    const content = contentRef.current
+    if (!content || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (workingRef.current && pinnedRef.current && scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+      }
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [stepId, hasStep])
 
   return (
     <section
@@ -370,7 +388,9 @@ export function WorkerStepPane({
         ) : !step ? (
           <p className="text-xs text-muted-foreground">{t('Step unavailable')}</p>
         ) : (
-          <StepTranscriptBody key={stepId} step={step} language={language} scope={scope} />
+          <div ref={contentRef}>
+            <StepTranscriptBody key={stepId} step={step} language={language} scope={scope} />
+          </div>
         )}
       </div>
 

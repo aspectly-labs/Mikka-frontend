@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { api, ApiError, describeError, isUpgradeRequired, watchWorkspace, type Chat } from './index'
 import { reconcile } from './core-api'
 import {
-  appendText,
   applyStreamEvent,
   createStreamState,
   follow,
@@ -47,12 +46,23 @@ const previous = {
 it('keeps streamed text visible through a user echo and drops it after the matching reply', () => {
   const person = { ...previous.items[0], submissionId: 'turn' }
   const assistant = { ...previous.items[1], from: 'coordinator' as const, text: 'Hello!' }
-  expect(pendingTurn([], 'turn', 'Hel')).toEqual({ items: [], showPerson: true, reply: 'Hel' })
-  expect(pendingTurn([person], 'turn', 'Hel')).toEqual({ items: [person], showPerson: false, reply: 'Hel' })
+  expect(pendingTurn([], 'turn', 'Hel')).toEqual({
+    items: [],
+    showPerson: true,
+    reply: 'Hel',
+    echoed: false,
+  })
+  expect(pendingTurn([person], 'turn', 'Hel')).toEqual({
+    items: [person],
+    showPerson: false,
+    reply: 'Hel',
+    echoed: false,
+  })
   expect(pendingTurn([person, assistant], 'turn', 'Hello')).toEqual({
     items: [person, assistant],
     showPerson: false,
     reply: '',
+    echoed: true,
   })
   expect(pendingTurn([person, previous.items[1], assistant], 'turn', 'Hello').reply).toBe('Hello')
 })
@@ -64,12 +74,14 @@ it('shows a longer live prefix in the persisted row without altering the server 
     items: [person, { ...partial, text: 'Hello' }],
     showPerson: false,
     reply: '',
+    echoed: true,
   })
   expect(partial.text).toBe('Hel')
   expect(pendingTurn(snapshot, 'turn', 'Other')).toEqual({
     items: snapshot,
     showPerson: false,
     reply: 'Other',
+    echoed: false,
   })
 })
 describe('durable history', () => {
@@ -116,22 +128,50 @@ it('describes a schema mismatch as a service version mismatch', () => {
   }
   expect(describeError(error)).toBe('服务版本不匹配，请刷新页面')
 })
-it('keeps reasoning private and replaces text deltas with final content', () => {
-  const parts = new Map<string, string>()
+it('keeps reasoning out of reply text, ignores late deltas, and settles non-string content.completed', () => {
+  const state = createStreamState()
   const meta = { position: { line: 0, index: 0 }, at: '' }
-  appendText(parts, {
-    meta,
-    type: 'content.delta',
-    data: { partId: 'r', kind: 'reasoning', delta: 'private' },
-  })
-  appendText(parts, { meta, type: 'content.delta', data: { partId: 'r', delta: 'thought' } })
-  appendText(parts, { meta, type: 'content.delta', data: { partId: 'p', kind: 'text', delta: 'Hello' } })
-  appendText(parts, {
+  const apply = (event: unknown) => applyStreamEvent(state, event as Parameters<typeof applyStreamEvent>[1])
+
+  apply({ meta, type: 'content.delta', data: { partId: 'r', kind: 'reasoning', delta: 'private ' } })
+  apply({ meta, type: 'content.delta', data: { partId: 'r', delta: 'thought' } })
+  // Non-string value settles reasoning without dropping streamed text
+  expect(
+    apply({ meta, type: 'content.completed', data: { partId: 'r', kind: 'reasoning', phase: 'narration' } }),
+  ).toBe(true)
+  // Late delta after completion is ignored
+  expect(apply({ meta, type: 'content.delta', data: { partId: 'r', delta: ' late' } })).toBe(false)
+  apply({ meta, type: 'content.delta', data: { partId: 'p', kind: 'text', delta: 'Hello' } })
+  apply({
     meta,
     type: 'content.completed',
     data: { partId: 'p', kind: 'text', value: 'Hello!', phase: 'reply' },
   })
-  expect([...parts.values()]).toEqual(['Hello!'])
+  expect(apply({ meta, type: 'content.delta', data: { partId: 'p', delta: ' ignored' } })).toBe(false)
+
+  // call.input never renders a hidden tool before call.requested
+  expect(
+    apply({ meta, type: 'call.input', data: { callId: 'h1', name: 'secret_tool', kind: 'tool', delta: '' } }),
+  ).toBe(false)
+  expect(snapshotStream(state).parts.some((part) => part.type === 'data-tools')).toBe(false)
+  expect(
+    apply({
+      meta,
+      type: 'call.requested',
+      data: {
+        callId: 'h1',
+        owner: { turnId: 't1' },
+        capability: { kind: 'tool', name: 'secret_tool', hidden: true },
+      },
+    }),
+  ).toBe(false)
+
+  const snap = snapshotStream(state)
+  expect(snap.text).toBe('Hello!')
+  expect(snap.parts).toEqual([
+    { type: 'reasoning', id: 'r', text: 'private thought', state: 'done' },
+    { type: 'text', text: 'Hello!', state: 'done' },
+  ])
 })
 
 it('projects live Eve reasoning, tool calls, and text into ordered MessageParts without leaking reasoning into reply text', async () => {

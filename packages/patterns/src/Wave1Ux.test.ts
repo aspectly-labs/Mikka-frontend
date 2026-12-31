@@ -120,11 +120,17 @@ vi.mock('@mikka/ui', () => ({
 import { ThreadPlanChecklist } from './ThreadPlanChecklist'
 import { extractPatchPayload, extractPlanPayload, extractShellPayload } from './ToolPayloadView'
 import { ToolCallCard } from './ToolCallCard'
+import { DecisionOptionRow } from './DecisionCard'
 import { SpecificationPreview } from './FactoryHandoffCards'
 import NativeQuestions from './NativeQuestions'
 import { WorkerStepPane } from './WorkerStepPane'
 import { ThreadGitSummaryStrip } from './InspectorFilesTab'
-import { SHORTCUT_ACTIONS } from './usePersonalPreferences'
+import {
+  clearLocalShortcuts,
+  findShortcutConflict,
+  preferenceOwner,
+  SHORTCUT_ACTIONS,
+} from './usePersonalPreferences'
 import { useWorkspaceShortcuts } from './desktopMenuCommands'
 
 type El = { type: unknown; props?: Record<string, unknown> }
@@ -272,15 +278,33 @@ describe('Slice 1B: ToolPayloadView rich renderers and generic fallback', () => 
           name: 'exec_command',
           status: 'completed',
           args: { cmd: 'git status' },
-          output: { exitCode: 0, stdout: 'clean' },
+          output: { exitCode: 0, output: 'combined', stdout: 'combined', stderr: '' },
         },
         defaultOpen: true,
       }),
     )
     expect(findAll(cleanTree, (el) => el.props?.['data-slot'] === 'tool-exit-code')).toHaveLength(0)
+    expect(
+      extractShellPayload({
+        id: 'sh-2',
+        name: 'exec_command',
+        status: 'completed',
+        args: { cmd: 'git status' },
+        output: { exitCode: 0, output: 'combined', stdout: 'combined' },
+      })?.outputText,
+    ).toBe('combined')
+    expect(
+      extractShellPayload({
+        id: 'sh-3',
+        name: 'bash',
+        status: 'completed',
+        args: { command: 'jq .' },
+        output: { ok: true, count: 4 },
+      })?.outputText,
+    ).toContain('"count": 4')
   })
 
-  it('renders Edit/Patch inline unified diff from old_string/new_string and falls back cleanly on file lists', () => {
+  it('renders Edit/Patch inline unified diffs across single and multi-file patches and falls back cleanly on file lists', () => {
     const edit = {
       id: 'ed-1',
       name: 'str_replace',
@@ -288,11 +312,39 @@ describe('Slice 1B: ToolPayloadView rich renderers and generic fallback', () => 
       args: { file_path: 'src/app.ts', old_string: 'const a = 1', new_string: 'const a = 2\nconst b = 3' },
     }
     const patch = extractPatchPayload(edit)
-    expect(patch).toMatchObject({ path: 'src/app.ts', additions: 2, deletions: 1 })
+    expect(patch).toHaveLength(1)
+    expect(patch?.[0]).toMatchObject({ path: 'src/app.ts', additions: 2, deletions: 1 })
     const tree = renderRoot(() => ToolCallCard({ item: edit, defaultOpen: true }))
     expect(findAll(tree, (el) => el.props?.['data-slot'] === 'tool-patch')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-diff-line'] === 'remove')).toHaveLength(1)
     expect(findAll(tree, (el) => el.props?.['data-diff-line'] === 'add')).toHaveLength(2)
+
+    const multiPatch = {
+      id: 'ed-multi',
+      name: 'apply_patch',
+      summary: 'patch summary should not overwrite file names',
+      status: 'completed' as const,
+      args: {
+        patch: [
+          'diff --git a/src/one.ts b/src/one.ts',
+          '--- a/src/one.ts',
+          '+++ b/src/one.ts',
+          '@@ -1 +1 @@',
+          '-old1',
+          '+new1',
+          'diff --git a/src/two.ts b/src/two.ts',
+          '--- a/src/two.ts',
+          '+++ b/src/two.ts',
+          '@@ -1 +1 @@',
+          '-old2',
+          '+new2',
+        ].join('\n'),
+      },
+    }
+    const multiFiles = extractPatchPayload(multiPatch)
+    expect(multiFiles?.map((f) => f.path)).toEqual(['src/one.ts', 'src/two.ts'])
+    const multiTree = renderRoot(() => ToolCallCard({ item: multiPatch, defaultOpen: true }))
+    expect(findAll(multiTree, (el) => el.props?.['data-slot'] === 'tool-patch-file')).toHaveLength(2)
 
     const fileListOnly = {
       id: 'ed-2',
@@ -577,18 +629,43 @@ describe('Slice 1D: WorkerStepPane live timer & step nav, ThreadGitSummaryStrip,
     expect(collectText(tree)).toContain('3 uncommitted changes')
   })
 
-  it('registers local inspector.toggle (Mod+Shift+KeyB) and thread.stop (Mod+Period) and dispatches even inside editable inputs', () => {
+  it('registers local inspector.toggle (Mod+Shift+KeyB) and thread.stop (Mod+Period), prevents default only when handled, detects conflicts, and clears on sign-out', () => {
     const inspectorDef = SHORTCUT_ACTIONS.find((a) => a.action === 'inspector.toggle')
     const stopDef = SHORTCUT_ACTIONS.find((a) => a.action === 'thread.stop')
     expect(inspectorDef).toMatchObject({ defaultBinding: 'Mod+Shift+KeyB', editable: true, local: true })
     expect(stopDef).toMatchObject({ defaultBinding: 'Mod+Period', editable: true, local: true })
 
-    const toggleInspector = vi.fn()
-    const stopThread = vi.fn()
+    let inspectorActive = true
+    let stopActive = false
+    const toggleInspector = vi.fn(() => inspectorActive)
+    const stopThread = vi.fn(() => stopActive)
     const shortcuts = Object.fromEntries(SHORTCUT_ACTIONS.map((a) => [a.action, a.defaultBinding])) as Record<
       (typeof SHORTCUT_ACTIONS)[number]['action'],
       string
     >
+
+    expect(findShortcutConflict(shortcuts, 'inspector.toggle', 'Mod+KeyK')).toBe('search.open')
+    expect(findShortcutConflict(shortcuts, 'search.open', 'Mod+Shift+KeyB')).toBe('inspector.toggle')
+    expect(findShortcutConflict(shortcuts, 'inspector.toggle', 'Mod+Shift+KeyB')).toBeNull()
+    expect(findShortcutConflict(shortcuts, 'inspector.toggle', '')).toBeNull()
+
+    const store = new Map<string, string>()
+    vi.stubGlobal('location', { origin: 'https://mikka.test' })
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    })
+    const key = 'mikka:local-shortcuts:' + preferenceOwner('acct-1')
+    store.set(key, JSON.stringify({ 'inspector.toggle': 'Mod+Shift+KeyI' }))
+    clearLocalShortcuts('acct-1')
+    expect(store.has(key)).toBe(false)
+    vi.unstubAllGlobals()
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() })
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { documentElement: { dataset: {} } },
+    })
 
     renderRoot(() => {
       useWorkspaceShortcuts({
@@ -628,8 +705,35 @@ describe('Slice 1D: WorkerStepPane live timer & step nav, ThreadGitSummaryStrip,
     expect(ev1.defaultPrevented).toBe(true)
     expect(toggleInspector).toHaveBeenCalledTimes(1)
 
-    const ev2 = fire('Period', { ctrlKey: true })
-    expect(ev2.defaultPrevented).toBe(true)
+    const ev2Unhandled = fire('Period', { ctrlKey: true })
+    expect(ev2Unhandled.defaultPrevented).toBe(false)
     expect(stopThread).toHaveBeenCalledTimes(1)
+
+    stopActive = true
+    const ev2Handled = fire('Period', { ctrlKey: true })
+    expect(ev2Handled.defaultPrevented).toBe(true)
+    expect(stopThread).toHaveBeenCalledTimes(2)
+
+    inspectorActive = false
+    const ev1Unhandled = fire('KeyB', { ctrlKey: true, shiftKey: true })
+    expect(ev1Unhandled.defaultPrevented).toBe(false)
+
+    const onMove = vi.fn(() => true)
+    const optTree = renderRoot(() =>
+      DecisionOptionRow({ option: { label: 'A' }, index: 0, selected: false, onSelect: vi.fn(), onMove }),
+    )
+    const optBtn = findAll(optTree, (el) => el.type === 'mock-button')[0]
+    const btnKeyDown = optBtn.props?.onKeyDown as (e: Record<string, unknown>) => void
+    const prevMod = vi.fn()
+    btnKeyDown({
+      key: 'ArrowDown',
+      altKey: true,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      preventDefault: prevMod,
+    })
+    expect(onMove).not.toHaveBeenCalled()
+    expect(prevMod).not.toHaveBeenCalled()
   })
 })

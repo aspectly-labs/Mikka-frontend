@@ -1,23 +1,22 @@
 import * as z from 'zod/mini'
 import { commandItem } from './contracts'
 
-export const threadPlanStatus = z.enum(['pending', 'in_progress', 'completed'])
-export const threadPlanItem = z.object({
+const threadPlanStatus = z.enum(['pending', 'in_progress', 'completed'])
+const threadPlanItem = z.object({
   id: z.string(),
   text: z.string(),
   status: threadPlanStatus,
 })
-export const threadPlan = z.nullable(z.array(threadPlanItem))
+const threadPlan = z.nullable(z.array(threadPlanItem))
 export type ThreadPlanItem = z.infer<typeof threadPlanItem>
 
-export const runtimeCommands = z.nullable(
+const runtimeCommands = z.nullable(
   z.object({
     harness: z.string(),
     commands: z.array(commandItem),
     terminalSlashCommands: z.optional(z.array(z.string())),
   }),
 )
-export type RuntimeCommands = z.infer<typeof runtimeCommands>
 
 export const threadPlanFields = {
   plan: z.optional(threadPlan),

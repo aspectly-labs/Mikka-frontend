@@ -80,18 +80,34 @@ function usePaneCommandBridge(
   selectInspectorTab: (tab: InspectorTabId) => void,
 ) {
   const stopRef = useRef<(() => void) | undefined>(undefined)
+  const ownedToggleRef = useRef<(() => void) | undefined>(undefined)
   const latestHandlers = useRef({ toggleInspector, selectInspectorTab })
   latestHandlers.current = { toggleInspector, selectInspectorTab }
-  const registerStop = useCallback((fn?: () => void) => {
-    stopRef.current = fn
-  }, [])
+  const registerStop = useCallback(
+    (fn?: () => void) => {
+      stopRef.current = fn
+      if (
+        commandBridge &&
+        ownedToggleRef.current &&
+        commandBridge.current.toggleInspector === ownedToggleRef.current
+      ) {
+        commandBridge.current.stopActive = fn
+      }
+    },
+    [commandBridge],
+  )
   useEffect(() => {
     if (!active || !commandBridge) return
     const toggle = () => latestHandlers.current.toggleInspector()
     const selectTab = (tab: InspectorTabId) => latestHandlers.current.selectInspectorTab(tab)
-    const stopActive = () => stopRef.current?.()
-    commandBridge.current = { toggleInspector: toggle, selectInspectorTab: selectTab, stopActive }
+    ownedToggleRef.current = toggle
+    commandBridge.current = {
+      toggleInspector: toggle,
+      selectInspectorTab: selectTab,
+      stopActive: stopRef.current,
+    }
     return () => {
+      ownedToggleRef.current = undefined
       if (commandBridge.current.toggleInspector === toggle) commandBridge.current = {}
     }
   }, [active, commandBridge])
@@ -122,6 +138,7 @@ function useInspectorState(storageKey: string, isThread: boolean, active: boolea
   const toggleInspector = () => {
     const next = !openInspector
     setOpenedForStep(false)
+    setRequestedTab(null)
     if (!next) setSelectedWorkerStepId(null)
     setOpenMode(next, true)
   }
@@ -140,12 +157,14 @@ function useInspectorState(storageKey: string, isThread: boolean, active: boolea
   const resetToInspector = (persist = false) => {
     setSelectedWorkerStepId(null)
     setOpenedForStep(false)
+    setRequestedTab(null)
     setOpenMode(true, persist)
   }
   const closeDrawer = () => {
     setMobileOpen(false)
     setSelectedWorkerStepId(null)
     setOpenedForStep(false)
+    setRequestedTab(null)
   }
   return {
     mobileOpen,

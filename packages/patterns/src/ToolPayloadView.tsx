@@ -5,7 +5,7 @@ import { Check, Copy } from 'lucide-react'
 import { DiffFileContent } from './DiffViewer'
 import { parseUnifiedDiff, type DiffLine, type ParsedDiffFile } from './diffParsing'
 import { PlanItemsList } from './ThreadPlanChecklist'
-import type { ToolCallItem } from './toolCallHelpers'
+import { formatToolPayload, type ToolCallItem } from './toolCallHelpers'
 import { useCopyFeedback } from './useCopyFeedback'
 
 const SHELL_TOOLS = new Set(['bash', 'shell', 'exec_command', 'run_tests'])
@@ -47,34 +47,47 @@ export function extractShellPayload(item: ToolCallItem): ShellPayload | null {
   let exitCode: number | undefined
   if (typeof item.output === 'string') {
     outputText = item.output
-  } else {
+  } else if (item.output !== undefined) {
     const out = asRecord(item.output)
     if (out) {
       if (typeof out.exitCode === 'number' && Number.isFinite(out.exitCode)) exitCode = out.exitCode
-      const chunks = [out.output, out.stdout, out.stderr].filter(
-        (part): part is string => typeof part === 'string' && part.length > 0,
-      )
-      if (chunks.length) outputText = chunks.join('\n')
+      if (typeof out.output === 'string' && out.output.length > 0) {
+        outputText = out.output
+      } else {
+        const chunks = [out.stdout, out.stderr].filter(
+          (part): part is string => typeof part === 'string' && part.length > 0,
+        )
+        if (chunks.length) outputText = chunks.join('\n')
+        else if (
+          Object.keys(out).some(
+            (key) => key !== 'exitCode' && out[key] !== undefined && out[key] !== null && out[key] !== '',
+          )
+        ) {
+          outputText = formatToolPayload(out)
+        }
+      }
+    } else {
+      outputText = formatToolPayload(item.output)
     }
   }
   if (!command && outputText === undefined && exitCode === undefined) return null
   return { command, outputText, exitCode }
 }
 
-export function extractPatchPayload(item: ToolCallItem): ParsedDiffFile | null {
+export function extractPatchPayload(item: ToolCallItem): ParsedDiffFile[] | null {
   if (!PATCH_TOOLS.has(item.name.toLowerCase())) return null
   const args = asRecord(item.args)
   if (!args) return null
-  const path =
+  const explicitPath =
     (typeof args.file_path === 'string' && args.file_path.trim()) ||
     (typeof args.path === 'string' && args.path.trim()) ||
-    item.summary ||
     ''
   const rawDiff =
     typeof args.patch === 'string' ? args.patch : typeof args.diff === 'string' ? args.diff : undefined
   if (rawDiff) {
-    const parsed = parseUnifiedDiff(rawDiff, path || undefined)
-    if (parsed.length) return path ? { ...parsed[0], path } : parsed[0]
+    const parsed = parseUnifiedDiff(rawDiff, explicitPath || undefined)
+    if (parsed.length === 1 && explicitPath) return [{ ...parsed[0], path: explicitPath }]
+    if (parsed.length) return parsed
   }
   const oldStr =
     typeof args.old_string === 'string'
@@ -96,12 +109,14 @@ export function extractPatchPayload(item: ToolCallItem): ParsedDiffFile | null {
     ...newLines.map((text, idx): DiffLine => ({ kind: 'add', text, newLine: idx + 1 })),
   ]
   if (!lines.length) return null
-  return {
-    path,
-    additions: newLines.length,
-    deletions: oldLines.length,
-    hunks: [{ header: '', lines }],
-  }
+  return [
+    {
+      path: explicitPath || item.summary || '',
+      additions: newLines.length,
+      deletions: oldLines.length,
+      hunks: [{ header: '', lines }],
+    },
+  ]
 }
 
 export function extractPlanPayload(item: ToolCallItem): ThreadPlanItem[] | null {
@@ -207,23 +222,28 @@ function ShellToolBlock({ payload }: { payload: ShellPayload }) {
 export function renderRichToolPayload(item: ToolCallItem) {
   const shell = extractShellPayload(item)
   if (shell) return <ShellToolBlock payload={shell} />
-  const patch = extractPatchPayload(item)
-  if (patch) {
+  const patches = extractPatchPayload(item)
+  if (patches) {
     return (
-      <div
-        data-slot="tool-patch"
-        className="flex flex-col overflow-hidden rounded-lg border border-border/75 bg-card text-xs"
-      >
-        {(patch.path || patch.additions > 0 || patch.deletions > 0) && (
-          <div className="flex items-center justify-between gap-2 bg-card/70 px-2.5 py-1 text-xs">
-            <span className="min-w-0 truncate font-mono font-medium text-foreground">{patch.path}</span>
-            <span className="inline-flex shrink-0 items-center gap-1 font-medium tabular-nums">
-              {!!patch.additions && <span className="text-diff-add-fg">+{patch.additions}</span>}
-              {!!patch.deletions && <span className="text-diff-remove-fg">-{patch.deletions}</span>}
-            </span>
+      <div data-slot="tool-patch" className="flex flex-col gap-2 text-xs">
+        {patches.map((patch, idx) => (
+          <div
+            key={patch.path + ':' + idx}
+            data-slot="tool-patch-file"
+            className="flex flex-col overflow-hidden rounded-lg border border-border/75 bg-card"
+          >
+            {(patch.path || patch.additions > 0 || patch.deletions > 0) && (
+              <div className="flex items-center justify-between gap-2 bg-card/70 px-2.5 py-1 text-xs">
+                <span className="min-w-0 truncate font-mono font-medium text-foreground">{patch.path}</span>
+                <span className="inline-flex shrink-0 items-center gap-1 font-medium tabular-nums">
+                  {!!patch.additions && <span className="text-diff-add-fg">+{patch.additions}</span>}
+                  {!!patch.deletions && <span className="text-diff-remove-fg">-{patch.deletions}</span>}
+                </span>
+              </div>
+            )}
+            <DiffFileContent file={patch} layout="unified" />
           </div>
-        )}
-        <DiffFileContent file={patch} layout="unified" />
+        ))}
       </div>
     )
   }

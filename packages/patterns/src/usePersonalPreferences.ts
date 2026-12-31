@@ -1,6 +1,6 @@
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, serverLink, type Account, type PersonalSettingsPatch } from '@mikka/client'
+import { api, ApiError, serverLink, type Account, type PersonalSettingsPatch } from '@mikka/client'
 
 export function useIntentKey() {
   const keys = useRef<Map<string, string>>(new Map())
@@ -197,12 +197,29 @@ export function readStored<T extends string>(key: string | undefined, allowed: r
   return fallback
 }
 
-export function writeStored(key: string, value: string) {
+export function writeStored(key: string, value: string | null) {
   try {
-    localStorage.setItem(key, value)
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
   } catch {
     // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
   }
+}
+
+export function clearLocalShortcuts(ownerId?: string) {
+  if (ownerId) writeStored('mikka:local-shortcuts:' + preferenceOwner(ownerId), null)
+}
+
+export function findShortcutConflict(
+  shortcuts: Record<ShortcutAction, string>,
+  action: ShortcutAction,
+  binding: string,
+) {
+  if (!binding) return null
+  return (
+    SHORTCUT_ACTIONS.find((item) => item.action !== action && shortcuts[item.action] === binding)?.action ??
+    null
+  )
 }
 
 const THEMES: readonly ThemeMode[] = ['system', 'light', 'dark']
@@ -307,9 +324,11 @@ export function usePersonalPreferences(scope?: string, account?: Account) {
   const dark = useMedia('(prefers-color-scheme:dark)')
   const [local, setLocal] = useState(() => readLocal(owner))
   const [optimistic, setOptimistic] = useState<OptimisticPreferences>({})
+  const [localError, setLocalError] = useState<ApiError | null>(null)
   if (local.owner !== owner) {
     setLocal(readLocal(owner))
     setOptimistic({})
+    setLocalError(null)
   }
 
   const queryKey = [scope ?? 'anon', 'personalSettings', owner]
@@ -354,31 +373,37 @@ export function usePersonalPreferences(scope?: string, account?: Account) {
       client.setQueryData(queryKey, data)
       if (intent === 'reset:appearance:local')
         setLocal((prev) => (prev.owner === owner ? { ...prev, theme: 'system' } : prev))
+      if (intent === 'reset:keyboard_shortcuts') {
+        if (owner) writeStored('mikka:local-shortcuts:' + owner, null)
+        setLocal((prev) => (prev.owner === owner ? { ...prev, shortcuts: {} } : prev))
+      }
     },
     onSettled: () => setOptimistic({}),
   })
 
-  function setTheme(next: ThemeMode) {
-    if (!synced) return setLocal((prev) => ({ ...prev, theme: next }))
-    setOptimistic((prev) => ({ ...prev, theme: next }))
-    patch.mutate({ body: { appearanceColorScheme: next }, intent: 'pref:theme:' + next })
+  const mutateField = (patchOpt: OptimisticPreferences, body: PersonalSettingsPatch, intent: string) => {
+    setOptimistic((prev) => ({ ...prev, ...patchOpt }))
+    patch.mutate({ body, intent })
   }
-  function setChatFont(next: ChatFont) {
-    setOptimistic((prev) => ({ ...prev, chatFont: next }))
-    patch.mutate({ body: { chatFont: next }, intent: 'pref:font:' + next })
-  }
-  function setDiffView(next: DiffView) {
-    setOptimistic((prev) => ({ ...prev, diffView: next }))
-    patch.mutate({ body: { diffView: next }, intent: 'pref:diff:' + next })
-  }
+  const setTheme = (next: ThemeMode) =>
+    synced
+      ? mutateField({ theme: next }, { appearanceColorScheme: next }, 'pref:theme:' + next)
+      : setLocal((prev) => ({ ...prev, theme: next }))
+  const setChatFont = (next: ChatFont) =>
+    mutateField({ chatFont: next }, { chatFont: next }, 'pref:font:' + next)
+  const setDiffView = (next: DiffView) =>
+    mutateField({ diffView: next }, { diffView: next }, 'pref:diff:' + next)
   function setShortcut(action: ShortcutAction, binding: string) {
+    setLocalError(null)
+    patch.reset()
+    if (findShortcutConflict(shortcuts, action, binding))
+      return setLocalError(new ApiError(409, 'keyboardShortcutConflict'))
     if (LOCAL_SHORTCUT_SET.has(action)) {
-      setLocal((prev) => {
+      return setLocal((prev) => {
         const nextShortcuts = { ...prev.shortcuts, [action]: binding }
         if (owner) writeStored('mikka:local-shortcuts:' + owner, JSON.stringify(nextShortcuts))
         return { ...prev, shortcuts: nextShortcuts }
       })
-      return
     }
     setOptimistic((prev) => ({ ...prev, shortcuts: { ...prev.shortcuts, [action]: binding } }))
     patch.mutate({
@@ -387,11 +412,8 @@ export function usePersonalPreferences(scope?: string, account?: Account) {
     })
   }
   function resetGroup(group: 'appearance' | 'keyboard_shortcuts') {
-    if (group === 'keyboard_shortcuts') {
-      if (owner) writeStored('mikka:local-shortcuts:' + owner, '{}')
-      setLocal((prev) => (prev.owner === owner ? { ...prev, shortcuts: {} } : prev))
-      return patch.mutate({ body: group, intent: 'reset:' + group })
-    }
+    setLocalError(null)
+    if (group === 'keyboard_shortcuts') return patch.mutate({ body: group, intent: 'reset:' + group })
     const body: PersonalSettingsPatch = { chatFont: null, diffView: null }
     if (synced) body.appearanceColorScheme = null
     patch.mutate({ body, intent: synced ? 'reset:appearance' : 'reset:appearance:local' })
@@ -410,7 +432,7 @@ export function usePersonalPreferences(scope?: string, account?: Account) {
     setShortcut,
     resetGroup,
     isPending: patch.isPending || !values,
-    error: patch.error ?? (query.error && scope && workspaceId ? query.error : null),
+    error: localError ?? patch.error ?? (query.error && scope && workspaceId ? query.error : null),
     refetch: query.refetch,
   }
 }

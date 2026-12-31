@@ -90,8 +90,9 @@ export function DecisionOptionRow({
         aria-pressed={selected}
         aria-keyshortcuts={hasKeycap ? String(index + 1) : undefined}
         onKeyDown={(event) => {
+          const unmodified = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
           if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-          else if (onMove?.(event.key)) event.preventDefault()
+          else if (unmodified && onMove?.(event.key)) event.preventDefault()
         }}
         onClick={onSelect}
       >

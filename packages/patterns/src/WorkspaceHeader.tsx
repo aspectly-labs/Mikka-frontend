@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { lazy, Suspense, type ReactNode } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
-import { serverLink, type Account, type Bot, type Chat, type Detail } from '@mikka/client'
+import { serverLink, type Account, type Bot, type Detail } from '@mikka/client'
 import { ArtifactDetailDrawer } from './WorkspaceLink'
 import { Button, Input, Modal } from '@mikka/ui'
 import { RefreshCw } from 'lucide-react'
@@ -9,7 +9,6 @@ import { CommandPalette } from './CommandPalette'
 import { ConversationPanes } from './ConversationPanes'
 import { CreateResource, Notice, type PersonalPreferencesController } from './controls'
 import { ThreadScreen } from './ThreadScreen'
-import { stopTarget } from './useWorkThread'
 import { SEED_DRAFT, type Drafts, type TabState, type WorkspaceController } from './useWorkspaceController'
 import { SidebarToggle } from './SidebarHeader'
 import { WorkspaceTabBar } from './WorkspaceTabBar'
@@ -157,16 +156,15 @@ function WorkspacePaletteModal({
   const threadDetail = ctrl.threadId
     ? ctrl.client.getQueryData<Detail>([scope, 'thread', ctrl.threadId])
     : undefined
-  const botChat =
-    !ctrl.threadId && ctrl.bot ? ctrl.client.getQueryData<Chat>([scope, 'chat', ctrl.bot.id]) : undefined
-  const hasPane = Boolean(ctrl.threadId || ctrl.bot)
+  const hasPane = Boolean(ctrl.paneCommands.current.toggleInspector)
+  const canStop = Boolean(ctrl.paneCommands.current.stopActive)
   const activeThread = ctrl.threadId
     ? {
-        canStop: Boolean(stopTarget(threadDetail)),
+        canStop,
         hasRuns: Boolean(threadDetail?.thread.latestRunId),
       }
     : ctrl.bot
-      ? { canStop: Boolean(botChat?.working), hasRuns: false }
+      ? { canStop, hasRuns: false }
       : undefined
   return (
     <CommandPalette
@@ -185,9 +183,9 @@ function WorkspacePaletteModal({
       toggleSidebar={ctrl.toggleSidebar}
       toggleInspector={hasPane ? () => ctrl.paneCommands.current.toggleInspector?.() : undefined}
       selectInspectorTab={
-        ctrl.threadId ? (tab) => ctrl.paneCommands.current.selectInspectorTab?.(tab) : undefined
+        ctrl.threadId && hasPane ? (tab) => ctrl.paneCommands.current.selectInspectorTab?.(tab) : undefined
       }
-      stopThread={hasPane ? () => ctrl.paneCommands.current.stopActive?.() : undefined}
+      stopThread={canStop ? () => ctrl.paneCommands.current.stopActive?.() : undefined}
       copyThreadLink={ctrl.threadId ? ctrl.copyCurrentUrl : undefined}
       toggleDiffView={ctrl.threadId ? ctrl.toggleDiffView : undefined}
       closeTab={() => ctrl.runMenu({ type: 'tab.close' })}

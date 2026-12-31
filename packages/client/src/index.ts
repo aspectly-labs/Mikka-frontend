@@ -146,7 +146,7 @@ export {
   type ThreadRow,
   type ReportedDelivery,
 } from './thread'
-export type { ThreadPlanItem, RuntimeCommands } from './thread-plan'
+export type { ThreadPlanItem } from './thread-plan'
 export { nativeAnswer, type NativeQuestion, type NativeAnswer } from './native-question'
 export { projectRunParts, threadMessages, type MessagePart } from './thread-messages'
 export type * from './contracts'

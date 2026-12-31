@@ -55,7 +55,7 @@ function renderBotMessageLog(
 ) {
   const [[scope], , , before, older] = queries
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
-  const showStream = Boolean(visible && (visible.reply || (!stream.text && stream.parts.length > 0)))
+  const showStream = Boolean(visible && !visible.echoed && (visible.reply || stream.parts.length > 0))
   return (
     <Conversation label={t('Chat messages')} streaming={showStream}>
       {!!before && (!older.data || older.hasNextPage) && (

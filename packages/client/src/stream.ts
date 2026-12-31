@@ -8,18 +8,23 @@ export const EMPTY_STREAM: StreamSnapshot = { text: '', parts: [] }
 
 export function pendingTurn(items: Message[], submissionId: string, reply: string) {
   const echo = items.findIndex((item) => item.from === 'person' && item.submissionId === submissionId)
-  if (echo < 0) return { items, showPerson: true, reply }
+  if (echo < 0) return { items, showPerson: true, reply, echoed: false }
   // Only the person message carries submissionId. Compare within this turn.
   for (let index = echo + 1; index < items.length; index++) {
     const item = items[index]
     if (item.from === 'person') break
     if (item.from !== 'coordinator' || !item.text) continue
-    if (item.text.startsWith(reply)) return { items, showPerson: false, reply: '' }
+    if (item.text.startsWith(reply)) return { items, showPerson: false, reply: '', echoed: true }
     if (reply.startsWith(item.text)) {
-      return { items: items.with(index, { ...item, text: reply }), showPerson: false, reply: '' }
+      return {
+        items: items.with(index, { ...item, text: reply }),
+        showPerson: false,
+        reply: '',
+        echoed: true,
+      }
     }
   }
-  return { items, showPerson: false, reply }
+  return { items, showPerson: false, reply, echoed: false }
 }
 
 export type Submission = {
@@ -80,6 +85,7 @@ export type StreamState = {
   texts: Map<string, TextEntry>
   reasonings: Map<string, TextEntry>
   calls: Map<string, ToolCall>
+  pendingStarts: Map<string, string>
   ignoredCalls: Set<string>
 }
 
@@ -89,58 +95,81 @@ export function createStreamState(): StreamState {
     texts: new Map(),
     reasonings: new Map(),
     calls: new Map(),
+    pendingStarts: new Map(),
     ignoredCalls: new Set(),
   }
 }
 
-function updateContent(
+function appendContentDelta(
   order: StreamOrderItem[],
   map: Map<string, TextEntry>,
   kind: 'text' | 'reasoning',
   partId: string,
-  value: string,
-  replace: boolean,
+  delta: string,
 ) {
   let entry = map.get(partId)
+  if (entry && !entry.streaming) return false
   if (!entry) {
-    entry = { text: '', streaming: !replace }
+    entry = { text: '', streaming: true }
     map.set(partId, entry)
     order.push({ kind, id: partId })
   }
-  entry.text = replace ? value : entry.text + value
-  entry.streaming = !replace
+  entry.text += delta
+  return true
+}
+
+function completeContent(
+  order: StreamOrderItem[],
+  map: Map<string, TextEntry>,
+  kind: 'text' | 'reasoning',
+  partId: string,
+  text?: string,
+) {
+  let entry = map.get(partId)
+  if (text === undefined) {
+    if (!entry || !entry.streaming) return false
+    entry.streaming = false
+    return true
+  }
+  if (!entry) {
+    entry = { text, streaming: false }
+    map.set(partId, entry)
+    order.push({ kind, id: partId })
+  } else {
+    entry.text = text
+    entry.streaming = false
+  }
   return true
 }
 
 export function applyStreamEvent(state: StreamState, event: SessionStreamEvent): boolean {
-  if (event.type === 'content.completed' && typeof event.data.value === 'string') {
-    const { kind, partId, value } = event.data
-    if (kind === 'text') return updateContent(state.order, state.texts, 'text', partId, value, true)
-    if (kind === 'reasoning')
-      return updateContent(state.order, state.reasonings, 'reasoning', partId, value, true)
+  if (event.type === 'content.completed') {
+    const { kind, partId, value, fallbackText } = event.data
+    const text =
+      typeof value === 'string' ? value : typeof fallbackText === 'string' ? fallbackText : undefined
+    if (kind === 'text') return completeContent(state.order, state.texts, 'text', partId, text)
+    if (kind === 'reasoning') return completeContent(state.order, state.reasonings, 'reasoning', partId, text)
     return false
   }
   if (event.type === 'content.delta') {
     const { kind, partId, delta } = event.data
     if (kind === 'text' || state.texts.has(partId))
-      return updateContent(state.order, state.texts, 'text', partId, delta, false)
+      return appendContentDelta(state.order, state.texts, 'text', partId, delta)
     if (kind === 'reasoning' || state.reasonings.has(partId))
-      return updateContent(state.order, state.reasonings, 'reasoning', partId, delta, false)
+      return appendContentDelta(state.order, state.reasonings, 'reasoning', partId, delta)
     return false
   }
   if (event.type === 'call.input') {
-    const { callId, name, kind } = event.data
-    if (kind === 'control') {
-      state.ignoredCalls.add(callId)
-      return false
-    }
-    if (!name || state.calls.has(callId) || state.ignoredCalls.has(callId)) return false
-    state.calls.set(callId, { id: callId, name, status: 'running', startedAt: event.meta.at })
-    state.order.push({ kind: 'call', id: callId })
-    return true
+    const { callId, kind } = event.data
+    if (kind === 'control') state.ignoredCalls.add(callId)
+    else if (!state.pendingStarts.has(callId) && !state.ignoredCalls.has(callId))
+      state.pendingStarts.set(callId, event.meta.at)
+    return false
   }
   if (event.type === 'call.requested') {
     const { callId, capability, input, inputError } = event.data
+    const startedAt = state.pendingStarts.get(callId) ?? event.meta.at
+    state.pendingStarts.delete(callId)
     if (capability.hidden || capability.kind === 'control') {
       state.ignoredCalls.add(callId)
       return state.calls.delete(callId)
@@ -148,7 +177,7 @@ export function applyStreamEvent(state: StreamState, event: SessionStreamEvent):
     let call = state.calls.get(callId)
     const name = capability.label || capability.name
     if (!call) {
-      call = { id: callId, name, status: 'running', startedAt: event.meta.at }
+      call = { id: callId, name, status: 'running', startedAt }
       state.calls.set(callId, call)
       state.order.push({ kind: 'call', id: callId })
     } else {
@@ -174,6 +203,7 @@ export function applyStreamEvent(state: StreamState, event: SessionStreamEvent):
   }
   if (event.type === 'call.settled') {
     const { callId, outcome, output, error, reason } = event.data
+    state.pendingStarts.delete(callId)
     const call = state.calls.get(callId)
     if (!call) return false
     call.status = outcome === 'completed' ? 'completed' : 'error'
@@ -238,23 +268,4 @@ export async function follow(
       throw new ApiError(422)
     if (applyStreamEvent(state, event)) render(snapshotStream(state))
   }
-}
-
-export function appendText(parts: Map<string, string>, event: SessionStreamEvent) {
-  if (
-    event.type === 'content.completed' &&
-    event.data.kind === 'text' &&
-    typeof event.data.value === 'string'
-  ) {
-    parts.set(event.data.partId, event.data.value)
-    return true
-  }
-  if (event.type === 'content.delta') {
-    const { kind, partId, delta } = event.data
-    if (kind === 'text' || parts.has(partId)) {
-      parts.set(partId, (parts.get(partId) ?? '') + delta)
-      return true
-    }
-  }
-  return false
 }
