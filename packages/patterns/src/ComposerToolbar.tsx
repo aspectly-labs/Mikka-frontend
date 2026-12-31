@@ -56,7 +56,17 @@ export function ComposerToolbar({
   return (
     <PromptInputFooter>
       <PromptInputTools>
-        {attachmentScope ? (
+        {allowImages && (
+          <ImagePicker
+            label={t('Add image')}
+            select={ctrl.attachSingleImage}
+            disabled={readOnly || reading}
+            reject={() => ctrl.setToolError(t(IMAGE_ERROR))}
+          >
+            <ImagePlus aria-hidden="true" />
+          </ImagePicker>
+        )}
+        {attachmentScope && (
           <ImagePicker
             label={t('Attach files')}
             multiple
@@ -70,17 +80,6 @@ export function ComposerToolbar({
           >
             <Paperclip aria-hidden="true" />
           </ImagePicker>
-        ) : (
-          allowImages && (
-            <ImagePicker
-              label={t('Add image')}
-              select={ctrl.attachSingleImage}
-              disabled={readOnly || reading}
-              reject={() => ctrl.setToolError(t(IMAGE_ERROR))}
-            >
-              <ImagePlus aria-hidden="true" />
-            </ImagePicker>
-          )
         )}
         {hasMentions && (
           <Icon

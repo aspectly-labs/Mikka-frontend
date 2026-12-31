@@ -255,6 +255,13 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     expect(replyAction(workerQueueOnly)).toBe('queue')
     expect(alternateReplyAction(workerQueueOnly, 'queue')).toBeUndefined()
 
+    const workerSteerOnly = makeDetail({
+      foreman: { target: 'worker', turnId: null, model: null, turns: [] },
+      delivery: { modes: ['steer'], queued: [] },
+    })
+    expect(replyAction(workerSteerOnly)).toBeUndefined()
+    expect(alternateReplyAction(workerSteerOnly, undefined)).toBeUndefined()
+
     const workerBoth = makeDetail({
       foreman: { target: 'worker', turnId: null, model: null, turns: [] },
       delivery: { modes: ['queue', 'steer'], queued: [] },
@@ -525,13 +532,13 @@ describe('@ Mentions and / Slash Command Popovers', () => {
       },
     })
     expect(choices.map((c) => c.label)).toEqual([
+      'help',
+      'review',
       'compact',
       'side',
       'stop',
       'new',
       'clear',
-      'help',
-      'review',
       'tdd',
       'Nightly QA',
     ])
@@ -580,7 +587,7 @@ describe('@ Mentions and / Slash Command Popovers', () => {
       ],
       capabilities: { canNewThread: true, canClear: true, canStop: false, canCompact: false },
     })
-    expect(idleBotChoices.map((c) => c.label)).toEqual(['new', 'clear', 'plan', 'compact'])
+    expect(idleBotChoices.map((c) => c.label)).toEqual(['plan', 'compact', 'new', 'clear'])
     expect(idleBotChoices.find((c) => c.label === 'compact')?.description).toBe('Compact thread context')
     expect(idleBotChoices.some((c) => c.label === 'stop' || c.label === 'side')).toBe(false)
   })

@@ -14,7 +14,6 @@ export function replyAction({ thread, foreman, delivery }: Detail): 'send' | 'st
   if (!thread.latestRunId || thread.question === 'resuming') return
   if (thread.question === 'waiting' || thread.status === 'waiting_input') return 'send'
   if (working && delivery?.modes.includes('queue')) return 'queue'
-  if (working && delivery?.modes.includes('steer')) return 'steer'
 }
 
 export function alternateReplyAction(

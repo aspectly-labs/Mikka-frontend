@@ -262,13 +262,10 @@ export function buildSlashCommandChoices(
     out.push(choice)
   }
 
-  // Register frontend-handled quick actions first so immediate commands (/new, /stop, /clear)
-  // and localized descriptions are never shadowed by raw backend host-command metadata.
-  appendQuickActions(t, capabilities, add)
-
   for (const command of commands ?? []) {
     if (!isSupportedSlashCommand(command)) continue
     const key = command.name.trim().toLowerCase()
+    if (key === 'compact' && capabilities.canCompact) continue
     add(command.name, {
       value: command.name,
       label: command.name,
@@ -278,6 +275,10 @@ export function buildSlashCommandChoices(
       kind: command._meta.source,
     })
   }
+
+  // Append capability-gated frontend quick actions (/compact, /side, /stop, /new, /clear)
+  // after backend pass-through commands; unsupported mikka host commands are filtered above.
+  appendQuickActions(t, capabilities, add)
 
   for (const skill of skills ?? []) {
     if (!skill.enabled || !skill.slug.trim()) continue
