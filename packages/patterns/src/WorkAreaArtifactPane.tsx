@@ -1,14 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ArtifactDetail } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { Check, Maximize2, RefreshCw } from 'lucide-react'
+import { Image as ImageIcon, Maximize2, RefreshCw } from 'lucide-react'
 import {
   ArtifactDetailModal,
   ArtifactEditorBinding,
+  ArtifactLoadBoundary,
   ArtifactShareBinding,
+  ArtifactStatusBanner,
   ArtifactEditTrigger,
-  RecordedVersionUnavailable,
 } from './ArtifactDetailDrawer'
 import { useArtifactDetailState, useArtifactEditor, type ArtifactDetailState } from './useArtifactEditor'
 import { renderArtifactVersionPicker } from './ArtifactDetailSections'
@@ -24,6 +25,8 @@ import {
   toArtifactNoticeError,
 } from './artifactHelpers'
 import { Icon, Notice } from './controls'
+import { LazyRichHtmlPreview } from './lazyGenUi'
+import { ViewerHeader } from './WorkAreaViewerHeader'
 import { CodeViewer, CsvTableViewer, DocumentViewer } from './WorkAreaViewers'
 import {
   detectLanguageFromPath,
@@ -54,10 +57,30 @@ function renderArtifactTextViewer({
   headerActions: ReactNode
 }) {
   const title = formatArtifactTitle(detail.title)
+  const ext = fileExtension(title)
   const previewKind = inferArtifactPreviewKind(title, detail.kind, format)
   const subtitle = formatArtifactVersionSubtitle(detail, selectedVersion, {
     includeVersion: detail.versions.length <= 1,
   })
+  if (ext === 'svg') {
+    return (
+      <div data-slot="work-area-svg-viewer" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <ViewerHeader
+          icon={<ImageIcon aria-hidden="true" />}
+          title={title}
+          subtitle={subtitle}
+          meta={issueChip}
+          downloadUrl={downloadUrl}
+          actions={headerActions}
+        />
+        <div className="min-h-0 flex-1 overflow-auto p-3">
+          <Suspense fallback={<pre className="p-3 font-mono text-xs">{text}</pre>}>
+            <LazyRichHtmlPreview kind="svg" source={text} title={title} allowInteractive={false} />
+          </Suspense>
+        </div>
+      </div>
+    )
+  }
   if (previewKind === 'csv') {
     return (
       <CsvTableViewer
@@ -66,7 +89,7 @@ function renderArtifactTextViewer({
         content={text}
         subtitle={subtitle}
         meta={issueChip}
-        delimiter={fileExtension(title) === 'tsv' ? '\t' : ','}
+        delimiter={ext === 'tsv' ? '\t' : ','}
         downloadUrl={downloadUrl}
         actions={headerActions}
       />
@@ -319,18 +342,7 @@ function WorkAreaArtifactBody({
 
   return (
     <div data-slot="artifact-detail" className="flex flex-col gap-3 wrap-anywhere">
-      <Notice error={toArtifactNoticeError(s.detailQuery.error)} retry={() => void s.detailQuery.refetch()} />
-      {(s.detailQuery.isPending || (!s.detailQuery.isFetchedAfterMount && s.detailQuery.isFetching)) && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {t('Loading artifact…')}
-        </p>
-      )}
-      {s.detailQuery.isSuccess && s.detailQuery.data === null && (
-        <p className="rounded-lg border bg-card p-4 text-center text-xs text-muted-foreground">
-          {t('Artifact not found or inaccessible.')}
-        </p>
-      )}
-      {s.versionMissing && <RecordedVersionUnavailable retry={() => void s.detailQuery.refetch()} />}
+      <ArtifactLoadBoundary s={s} />
       {detail && selectedVersion !== null && (
         <>
           {!hasRichViewer && (
@@ -341,12 +353,7 @@ function WorkAreaArtifactBody({
               utilityIcons={utilityIcons}
             />
           )}
-          {statusMessage && (
-            <p role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
-              <Check aria-hidden="true" />
-              {statusMessage}
-            </p>
-          )}
+          <ArtifactStatusBanner message={statusMessage} />
           {detail.kind === 'markdown' ? (
             <WorkAreaArtifactTextSection
               s={s}

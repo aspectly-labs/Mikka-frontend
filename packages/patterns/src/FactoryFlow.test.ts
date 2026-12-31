@@ -70,7 +70,6 @@ import {
   formatWorkerDuration,
   inboxItemKey,
   middleTruncate,
-  parseCsvPreview,
   projectBotDispatchedWork,
   currentWorkerPrompt,
   projectWarpFactory,
@@ -83,6 +82,7 @@ import {
   workerDisplayName,
   workerStatusLabel,
 } from './FactoryProjection'
+import { parseCsvPreview } from './workAreaTabular'
 import { InboxKindGlyph } from './InboxDetailViews'
 import { buildThreadSteps } from './InboxThreadPanel'
 

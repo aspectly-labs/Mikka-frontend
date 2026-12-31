@@ -16,56 +16,41 @@ function detectDelimiter(text: string): ',' | '\t' {
   return tabs > 0 && tabs >= commas ? '\t' : ','
 }
 
-function parseDelimitedRecords(source: string, delimiter: ',' | '\t'): string[][] {
+function parseDelimitedRecords(source: string, delimiter: string, maxRows = Infinity): string[][] {
   const records: string[][] = []
   let row: string[] = []
   let cell = ''
   let inQuotes = false
-  let i = 0
-  while (i < source.length) {
+  const flushRow = () => {
+    row.push(cell)
+    if (row.some((value) => value.trim() !== '')) records.push(row)
+    row = []
+    cell = ''
+  }
+  for (let i = 0; i < source.length; i++) {
     const ch = source[i]
     if (inQuotes) {
       if (ch === '"' && source[i + 1] === '"') {
         cell += '"'
-        i += 2
-        continue
-      }
-      if (ch === '"') {
-        inQuotes = false
         i++
-        continue
-      }
-      cell += ch
-      i++
-      continue
-    }
-    if (ch === '"' && cell.length === 0) {
-      inQuotes = true
-      i++
-      continue
-    }
-    if (ch === delimiter) {
+      } else if (ch === '"') inQuotes = false
+      else cell += ch
+    } else if (ch === '"' && !cell) inQuotes = true
+    else if (ch === delimiter) {
       row.push(cell)
       cell = ''
-      i++
-      continue
-    }
-    if (ch === '\r' || ch === '\n') {
-      row.push(cell)
-      records.push(row)
-      row = []
-      cell = ''
-      i += ch === '\r' && source[i + 1] === '\n' ? 2 : 1
-      continue
-    }
-    cell += ch
-    i++
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && source[i + 1] === '\n') i++
+      flushRow()
+      if (records.length >= maxRows) return records
+    } else cell += ch
   }
-  if (cell.length > 0 || row.length > 0) {
-    row.push(cell)
-    records.push(row)
-  }
-  return records.filter((record) => record.some((value) => value.trim() !== ''))
+  if (cell || row.length) flushRow()
+  return records
+}
+
+export function parseCsvPreview(text: string, delimiter = ',', maxRows = 40): string[][] {
+  return parseDelimitedRecords(text, delimiter, maxRows)
 }
 
 export function parseTabularData(raw: string, explicitDelimiter?: ',' | '\t'): ParsedTabularData {

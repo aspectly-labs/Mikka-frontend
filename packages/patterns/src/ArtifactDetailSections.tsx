@@ -111,13 +111,19 @@ export function ArtifactVersionSection({
   )
 }
 
-export function ArtifactMarkdownReader({ content }: { content: string }) {
+export function ArtifactMarkdownReader({
+  content,
+  allowInteractive = true,
+}: {
+  content: string
+  allowInteractive?: boolean
+}) {
   return (
     <div
       data-slot="artifact-markdown-preview"
       className="message rounded-lg border bg-card p-3 text-sm leading-6 wrap-anywhere"
     >
-      <SafeMarkdown>{content}</SafeMarkdown>
+      <SafeMarkdown allowInteractive={allowInteractive}>{content}</SafeMarkdown>
     </div>
   )
 }

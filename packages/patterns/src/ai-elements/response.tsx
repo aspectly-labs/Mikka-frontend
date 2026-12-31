@@ -10,19 +10,9 @@ import { markdownLinks } from './links'
 const plugins = { cjk }
 const safe = Object.values(defaultRehypePlugins)
 
-const components: Components = {
-  ...markdownLinks,
-  // GFM emits a disabled checkbox adjacent to the item text without a label.
-  input: function TaskMarker({ checked }) {
-    const { t } = useTranslation('threads')
-    return <Input type="checkbox" disabled checked={checked} aria-label={t('Task complete')} />
-  },
-  code: (props) => {
-    if (!('data-block' in props)) return <defaultComponents.code>{props.children}</defaultComponents.code>
-    const language = props.className?.match(/(?:^|\s)language-(\S+)/)?.[1] ?? ''
-    const text = typeof props.children === 'string' ? props.children : ''
-    return <CodeBlock code={text.replace(/\r?\n$/, '')} language={language} />
-  },
+function TaskMarker({ checked }: { checked?: boolean }) {
+  const { t } = useTranslation('threads')
+  return <Input type="checkbox" disabled checked={checked} aria-label={t('Task complete')} />
 }
 
 type MarkdownNode = { type: string; tagName?: string; value?: string; children?: MarkdownNode[] }
@@ -52,15 +42,41 @@ export type ResponseProps = {
   children: string
   sources?: Chat['sources']
   streaming?: boolean
+  allowInteractive?: boolean
 }
 
-export default function MessageResponse({ children, sources, streaming }: ResponseProps) {
+export default function MessageResponse({
+  children,
+  sources,
+  streaming,
+  allowInteractive = true,
+}: ResponseProps) {
   const { t } = useTranslation('threads')
   const task = t('Task unavailable')
   const thread = t('Thread unavailable')
   const rehypePlugins = useMemo(
     () => (sources ? [...safe, citationLabels(sources, task, thread)] : safe),
     [sources, task, thread],
+  )
+  const components = useMemo<Components>(
+    () => ({
+      ...markdownLinks,
+      input: TaskMarker,
+      code: (props) => {
+        if (!('data-block' in props)) return <defaultComponents.code>{props.children}</defaultComponents.code>
+        const language = props.className?.match(/(?:^|\s)language-(\S+)/)?.[1] ?? ''
+        const text = typeof props.children === 'string' ? props.children : ''
+        return (
+          <CodeBlock
+            code={text.replace(/\r?\n$/, '')}
+            language={language}
+            streaming={Boolean(streaming)}
+            allowInteractive={allowInteractive}
+          />
+        )
+      },
+    }),
+    [streaming, allowInteractive],
   )
 
   return (

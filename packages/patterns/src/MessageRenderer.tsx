@@ -15,20 +15,22 @@ import {
   type ReportedDelivery,
 } from '@mikka/client'
 import { Notice } from './controls'
+import { LazyStructuredCard } from './lazyGenUi'
 import { MessageActions } from './MessageActions'
 import { AgentBrandMark, type ProviderBrand } from './ProviderMark'
 import { normalizeToolCalls, ToolCallGroup } from './ToolCallCard'
 
 const MessageResponse = lazy(() => import('./ai-elements/response'))
+
 const loadingResponse = (
   <span aria-busy="true" className="block h-4 w-40 max-w-full rounded bg-muted motion-safe:animate-pulse" />
 )
 
-export function SafeMarkdown(props: ResponseProps) {
+export function SafeMarkdown({ children, sources, streaming, allowInteractive }: ResponseProps) {
   return (
     <Suspense fallback={loadingResponse}>
-      <MessageResponse sources={props.sources} streaming={props.streaming}>
-        {props.children}
+      <MessageResponse sources={sources} streaming={streaming} allowInteractive={allowInteractive}>
+        {children}
       </MessageResponse>
     </Suspense>
   )
@@ -87,9 +89,17 @@ export function renderMessageParts(
   parts: readonly MessagePart[],
   keyPrefix: string,
   sources?: Chat['sources'],
+  allowInteractive = true,
 ) {
   const counts = { text: 0, reasoning: 0, tools: 0 }
   return parts.map((part) => {
+    if (part.type === 'data-card') {
+      return (
+        <Suspense key={`${keyPrefix}:card:${part.data.id}`} fallback={null}>
+          <LazyStructuredCard card={part.data.raw} allowInteractive={allowInteractive} />
+        </Suspense>
+      )
+    }
     if (part.type === 'data-tools') {
       const key = `${keyPrefix}:tools:${part.data[0]?.id ?? counts.tools++}`
       return <ToolCallGroup key={key} items={part.data} />
@@ -100,7 +110,12 @@ export function renderMessageParts(
     }
     const key = `${keyPrefix}:text:${counts.text++}`
     return (
-      <SafeMarkdown key={key} sources={sources} streaming={part.state === 'streaming'}>
+      <SafeMarkdown
+        key={key}
+        sources={sources}
+        streaming={part.state === 'streaming'}
+        allowInteractive={allowInteractive}
+      >
         {part.text}
       </SafeMarkdown>
     )
@@ -167,6 +182,7 @@ type MessageProps = {
   name: string
   brand?: ProviderBrand
   showIdentity?: boolean
+  allowInteractive?: boolean
   attachment?: ReactNode
   onRetry?: () => void
   retryDisabled?: boolean
@@ -180,6 +196,7 @@ export function MessageRenderer({
   name,
   brand = 'mikka',
   showIdentity = false,
+  allowInteractive = true,
   attachment,
   sources,
   onRetry,
@@ -247,7 +264,7 @@ export function MessageRenderer({
           {toolItems.length > 0 && <ToolCallGroup items={toolItems} />}
           {!!parts.length && (
             <div className="message flex min-w-0 flex-col gap-3">
-              {renderMessageParts(parts, keyPrefix, sources)}
+              {renderMessageParts(parts, keyPrefix, sources, allowInteractive)}
             </div>
           )}
           {attachment}

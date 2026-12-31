@@ -41,6 +41,7 @@ export default function SharedThread({ token }: { token: string }) {
               <MessageRenderer
                 item={{ from: origin === 'owner' ? 'person' : 'event', text, tools: [] }}
                 name=""
+                allowInteractive={false}
               />
             </div>
           ))}
@@ -49,6 +50,7 @@ export default function SharedThread({ token }: { token: string }) {
               <MessageRenderer
                 item={{ from: 'coordinator', text: data.lastReply, tools: [] }}
                 showIdentity
+                allowInteractive={false}
                 name={
                   data.lastReplyAt
                     ? t('Latest reply excerpt · {{time}}', {

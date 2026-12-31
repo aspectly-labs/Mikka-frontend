@@ -20,6 +20,7 @@ export {
   requireDesktopUpdate,
   updateDesktopTray,
   isDesktop,
+  isElectron,
   serverLink,
   openDesktopIntegration,
   browserLogin,
@@ -62,6 +63,9 @@ export type * from './plan'
 export type * from './workspace'
 export type { ReviewTarget, ReviewReference, ReviewFile, ReviewLine } from './task-review'
 export const loadTaskReview = () => import('./task-review')
+export type * from './genui'
+export type * from './mcp-app-protocol'
+export const loadGenUi = () => import('./genui')
 export type {
   BlueprintGate,
   BlueprintGateKind,

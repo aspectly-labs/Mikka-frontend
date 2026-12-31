@@ -1,16 +1,32 @@
+import { Suspense } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { CodeBlock as StreamdownCodeBlock, useIsCodeFenceIncomplete } from 'streamdown/core'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@mikka/ui'
+import { LazyRichHtmlPreview } from '../lazyGenUi'
 import { useCopyFeedback } from '../useCopyFeedback'
 
-export function CodeBlock({ code, language }: { code: string; language: string }) {
+export const resolveRichPreviewKind = (language: string): 'html' | 'svg' | null => {
+  const n = language.trim().toLowerCase()
+  return n === 'html' || n === 'htm' ? 'html' : n === 'svg' ? 'svg' : null
+}
+
+export function CodeBlock({
+  code,
+  language,
+  streaming = false,
+  allowInteractive = true,
+}: {
+  code: string
+  language: string
+  streaming?: boolean
+  allowInteractive?: boolean
+}) {
   const { t } = useTranslation('threads')
   const { state, statusText, copy } = useCopyFeedback()
   const incomplete = useIsCodeFenceIncomplete()
   const label = language ? t('Copy {{language}} code', { language }) : t('Copy code')
-
-  return (
+  const plain = (
     <div
       data-slot="code-block"
       data-copied={state === 'copied' ? '' : undefined}
@@ -32,5 +48,12 @@ export function CodeBlock({ code, language }: { code: string; language: string }
         </Button>
       </StreamdownCodeBlock>
     </div>
+  )
+  const kind = resolveRichPreviewKind(language)
+  if (!kind || streaming || incomplete || !code.trim()) return plain
+  return (
+    <Suspense fallback={plain}>
+      <LazyRichHtmlPreview kind={kind} source={code} allowInteractive={allowInteractive} codeView={plain} />
+    </Suspense>
   )
 }

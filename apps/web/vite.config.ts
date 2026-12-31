@@ -9,13 +9,13 @@ function sharedModule(id: string) {
   return (
     /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
     /packages\/ui\/src\//.test(id) ||
-    /packages\/client\/src\/(?!(?:settings|task-review|plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts$)/.test(
+    /packages\/client\/src\/(?!(?:settings|task-review|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
       id,
     ) ||
     /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
       id,
     ) ||
-    /packages\/patterns\/src\/(?:inboxProjection|workerStepProjection|FactoryProjection|schedule|workspaceRoutes|workerMeta|useCopyFeedback)\.ts$/.test(
+    /packages\/patterns\/src\/(?:inboxProjection|workerStepProjection|FactoryProjection|schedule|workspaceRoutes|workerMeta|useCopyFeedback|lazyGenUi)\.ts$/.test(
       id,
     )
   )
@@ -40,6 +40,13 @@ const CODE_SPLITTING_GROUPS = [
     name: 'ui-runtime',
     test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\//,
     priority: 20,
+  },
+  // ADR 0008: bundle lazy GenUI structured cards, HTML/SVG preview, and MCP Apps host together.
+  {
+    name: 'genui',
+    test: /packages\/(?:client\/src\/(?:genui(?:-svg)?|mcp-app-protocol)\.ts|patterns\/src\/(?:genuiBundle|genuiRuntime|richPreviewDocument|RichHtmlPreview|McpAppSandboxHost|StructuredPrimitives|StructuredCardRegistry)\.tsx?)$/,
+    includeDependenciesRecursively: false,
+    priority: 15,
   },
   // Share projections and controls. Let Eve's classic Zod schemas load with its client.
   { name: 'app-shared', test: sharedModule, priority: 10 },

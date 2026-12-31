@@ -1,6 +1,9 @@
 import type { DataUIPart, ReasoningUIPart, TextUIPart } from 'ai'
 import type { Message } from './contracts'
 import type { Detail, ReportedDelivery } from './thread'
+import { extractCardEnvelope, type CardEnvelope } from './thread-card-envelope'
+
+export type { CardEnvelope }
 
 export type ToolCall = {
   id: string
@@ -15,13 +18,25 @@ export type ToolCall = {
   error?: string
 }
 export type ReasoningPart = ReasoningUIPart & { id?: string }
-export type MessagePart = TextUIPart | ReasoningPart | DataUIPart<{ tools: ToolCall[] }>
+export type MessagePart =
+  | TextUIPart
+  | ReasoningPart
+  | DataUIPart<{ tools: ToolCall[] }>
+  | DataUIPart<{ card: CardEnvelope }>
 type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
   parts?: MessagePart[]
   foreman?: boolean
   childThreadId?: string
+}
+
+function upsertCard(row: Item, card: CardEnvelope) {
+  const parts = (row.parts ??= [])
+  const i = parts.findIndex((p) => p.type === 'data-card' && p.data.id === card.id)
+  const next: MessagePart = { type: 'data-card', id: card.id, data: card }
+  if (i >= 0) parts[i] = next
+  else parts.push(next)
 }
 
 const SUMMARY_KEYS = [
@@ -195,52 +210,47 @@ function trackKeyedPart<T extends { state?: 'streaming' | 'done' }>(
   }
 }
 
-function appendTextBlock(state: FoldState, row: Item, event: Detail['chunks'][number], liveRun?: string) {
+function appendStreamBlock<T extends TextUIPart | ReasoningPart>(
+  rowBlocks: Map<Item, Map<string | undefined, T>>,
+  keyIndex: Map<string, T[]>,
+  row: Item,
+  event: Detail['chunks'][number],
+  kind: 'text' | 'reasoning',
+  liveRun?: string,
+) {
   const { type, id, text, delta } = event.chunk
-  const parts = state.blocks.get(row) ?? new Map<string | undefined, TextUIPart>()
-  state.blocks.set(row, parts)
-  const partId = type === 'text' && !id ? '#' + parts.size : id
+  const parts = rowBlocks.get(row) ?? new Map<string | undefined, T>()
+  rowBlocks.set(row, parts)
+  const partId = type === kind && !id ? '#' + parts.size : id
   let part = parts.get(partId)
   if (!part) {
-    part = { type: 'text', text: '' }
+    part = (
+      kind === 'reasoning'
+        ? { type: 'reasoning', text: '', ...(id ? { id } : {}) }
+        : { type: 'text', text: '' }
+    ) as T
     parts.set(partId, part)
-    trackKeyedPart(state.textByKey, scopeKey(event.copied, partId), part)
+    trackKeyedPart(keyIndex, scopeKey(event.copied, partId), part)
     ;(row.parts ??= []).push(part)
   }
-  const streaming =
-    (type === 'text-delta' || type === 'data-plan-delta') &&
-    !event.copied &&
-    liveRun &&
-    id?.startsWith(liveRun + ':')
-  part.text = type === 'text' && id && text ? text : part.text + (delta ?? text ?? '')
+  const isDelta =
+    kind === 'text'
+      ? type === 'text-delta' || type === 'data-plan-delta'
+      : type === 'reasoning-start' || type === 'reasoning-delta'
+  const streaming = isDelta && !event.copied && liveRun && id?.startsWith(liveRun + ':')
+  part.text = type === kind && id && text ? text : part.text + (delta ?? text ?? '')
   part.state = streaming ? 'streaming' : 'done'
 }
 
-function appendReasoningBlock(
+const appendTextBlock = (state: FoldState, row: Item, event: Detail['chunks'][number], liveRun?: string) =>
+  appendStreamBlock(state.blocks, state.textByKey, row, event, 'text', liveRun)
+
+const appendReasoningBlock = (
   state: FoldState,
   row: Item,
   event: Detail['chunks'][number],
   liveRun?: string,
-) {
-  const { type, id, text, delta } = event.chunk
-  const parts = state.reasoningBlocks.get(row) ?? new Map<string | undefined, ReasoningPart>()
-  state.reasoningBlocks.set(row, parts)
-  const partId = type === 'reasoning' && !id ? '#' + parts.size : id
-  let part = parts.get(partId)
-  if (!part) {
-    part = { type: 'reasoning', text: '', ...(id ? { id } : {}) }
-    parts.set(partId, part)
-    trackKeyedPart(state.reasoningByKey, scopeKey(event.copied, partId), part)
-    ;(row.parts ??= []).push(part)
-  }
-  const streaming =
-    (type === 'reasoning-start' || type === 'reasoning-delta') &&
-    !event.copied &&
-    liveRun &&
-    id?.startsWith(liveRun + ':')
-  part.text = type === 'reasoning' && id && text ? text : part.text + (delta ?? text ?? '')
-  part.state = streaming ? 'streaming' : 'done'
-}
+) => appendStreamBlock(state.reasoningBlocks, state.reasoningByKey, row, event, 'reasoning', liveRun)
 
 function appendToolCall(row: Item, call: ToolCall) {
   row.tools.push(call.name)
@@ -278,7 +288,9 @@ function applyEndMarker(state: FoldState, event: Detail['chunks'][number]) {
 
 function finalizeRowParts(row: Item, textParts?: Map<string | undefined, TextUIPart>) {
   if (row.parts) {
-    row.parts = row.parts.filter((part) => (part.type === 'data-tools' ? true : Boolean(part.text.trim())))
+    row.parts = row.parts.filter((part) =>
+      part.type === 'data-tools' || part.type === 'data-card' ? true : Boolean(part.text.trim()),
+    )
   }
   if (textParts) {
     row.text = [...textParts.values()]
@@ -324,9 +336,11 @@ export function projectRunParts(
   const row: Item = { id: runId, from: 'coordinator', text: '', tools: [] }
   for (const event of scoped) {
     const call = event.chunk.type.startsWith('tool-') ? collectCall(calls, event, liveRun) : undefined
+    const card = extractCardEnvelope(event.chunk)
     const { content, reasoning } = extractChunkContent(event, finalized)
     applyEndMarker(state, event)
     if (call) appendToolCall(row, call)
+    if (card) upsertCard(row, card)
     if (reasoning !== undefined) appendReasoningBlock(state, row, event, liveRun)
     if (content) appendTextBlock(state, row, event, liveRun)
   }
@@ -373,9 +387,10 @@ export function threadMessages(view: Detail) {
         ? collectCall(copies, event)
         : collectCall(calls, event, liveRun)
       : undefined
+    const card = extractCardEnvelope(event.chunk)
     const { content, reasoning } = extractChunkContent(event, finalized)
     applyEndMarker(state, event)
-    if (call || content || reasoning !== undefined || event.delivery || event.documents?.length) {
+    if (call || card || content || reasoning !== undefined || event.delivery || event.documents?.length) {
       // A CLI can announce text, run tools and then submit a result. They
       // share a reply until a person, another run or a final receipt intervenes.
       let last = rows.at(-1)
@@ -401,6 +416,7 @@ export function threadMessages(view: Detail) {
         rows.push(last)
       }
       if (call) appendToolCall(last, call)
+      if (card) upsertCard(last, card)
       if (reasoning !== undefined) appendReasoningBlock(state, last, event, liveRun)
       if (content) appendTextBlock(state, last, event, liveRun)
       if (event.delivery) last.delivery = event.delivery
