@@ -249,15 +249,6 @@ export const threadReplyResult = z.union([
     ),
   }),
 ])
-export const forkThreadResult = z.union([
-  z.object({ threadId: z.uuid(), duplicate: z.boolean() }),
-  z.object({
-    run: z.object({
-      id: z.uuid(),
-      thread_id: z.nullish(z.uuid()),
-    }),
-  }),
-])
 export type ForkThreadResult = { threadId: string; duplicate: boolean } | { runId: string; duplicate: false }
 export type ForkThreadInput = { question: string; messageId?: string | null }
 

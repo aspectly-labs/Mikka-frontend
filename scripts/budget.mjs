@@ -17,11 +17,11 @@ const LAZY_GENUI_LIMITS = { js: 16000, css: 0 }
 const LAZY_PLUGINS_CHUNK = /(?:^|\/)SettingsPlugins-[^/]+\.js$/
 const LAZY_PLUGINS_LIMIT_JS = 36000
 
-// Lazy Thread Inspector (Overview, Changes, Files, Sandbox terminal stream, Cost/Context
-// telemetry, Open in IDE): already React.lazy-loaded (0 B startup JS, 0 B CSS);
-// carved out of web core JS with core limit ratcheted down by the 21,664 B baseline.
+// Lazy Thread Inspector (Overview, Changes + interactive diff review/revert, Files,
+// Sandbox terminal stream, Cost/Context telemetry, Open in IDE): React.lazy-loaded
+// (0 B startup JS, 0 B CSS); core web JS remains ratcheted down at 711,000 B.
 const LAZY_INSPECTOR_CHUNK = /(?:^|\/)thread-inspector-[^/]+\.js$/
-const LAZY_INSPECTOR_LIMIT_JS = 34000
+const LAZY_INSPECTOR_LIMIT_JS = 44000
 
 for (const [app, limits] of Object.entries({
   catalog: { js: 155000, css: 6500 },

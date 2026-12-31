@@ -1,6 +1,16 @@
 import * as z from 'zod/mini'
-import { forkThreadResult, type ForkThreadInput, type ForkThreadResult } from './thread'
+import type { ForkThreadInput, ForkThreadResult } from './thread'
 import { rest } from './transport'
+
+const forkThreadResult = z.union([
+  z.object({ threadId: z.uuid(), duplicate: z.boolean() }),
+  z.object({
+    run: z.object({
+      id: z.uuid(),
+      thread_id: z.nullish(z.uuid()),
+    }),
+  }),
+])
 
 const uuid = z.uuid()
 const str = z.string()
