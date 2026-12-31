@@ -17,10 +17,16 @@ const LAZY_GENUI_LIMITS = { js: 16000, css: 0 }
 const LAZY_PLUGINS_CHUNK = /(?:^|\/)SettingsPlugins-[^/]+\.js$/
 const LAZY_PLUGINS_LIMIT_JS = 36000
 
+// Lazy Thread Inspector (Overview, Changes, Files, Sandbox terminal stream, Cost/Context
+// telemetry, Open in IDE): already React.lazy-loaded (0 B startup JS, 0 B CSS);
+// carved out of web core JS with core limit ratcheted down by the 21,664 B baseline.
+const LAZY_INSPECTOR_CHUNK = /(?:^|\/)thread-inspector-[^/]+\.js$/
+const LAZY_INSPECTOR_LIMIT_JS = 34000
+
 for (const [app, limits] of Object.entries({
   catalog: { js: 155000, css: 6500 },
   // ADR 0004 includes the lazy line review, Streamdown and CJK support in the web total.
-  web: { js: 732000, css: 29000 },
+  web: { js: 711000, css: 29000 },
 })) {
   for (const [ext, limit] of Object.entries(limits)) {
     const allFiles = globSync('apps/' + app + '/dist/**/*.' + ext)
@@ -28,13 +34,16 @@ for (const [app, limits] of Object.entries({
     const pluginsFiles =
       app === 'web' && ext === 'js' ? allFiles.filter((file) => LAZY_PLUGINS_CHUNK.test(file)) : []
     const genuiFiles = app === 'web' ? allFiles.filter((file) => LAZY_GENUI_CHUNK.test(file)) : []
+    const inspectorFiles =
+      app === 'web' && ext === 'js' ? allFiles.filter((file) => LAZY_INSPECTOR_CHUNK.test(file)) : []
     const files =
       app === 'web'
         ? allFiles.filter(
             (file) =>
               !LAZY_BLUEPRINT_CHUNK.test(file) &&
               !LAZY_PLUGINS_CHUNK.test(file) &&
-              !LAZY_GENUI_CHUNK.test(file),
+              !LAZY_GENUI_CHUNK.test(file) &&
+              !LAZY_INSPECTOR_CHUNK.test(file),
           )
         : allFiles
     assert(files.length, 'Missing built ' + ext)
@@ -68,6 +77,11 @@ for (const [app, limits] of Object.entries({
       const genuiSize = total(genuiFiles)
       console.log(app, 'genui-' + ext, genuiSize, 'gzip bytes, limit', genuiLimit)
       assert(genuiSize <= genuiLimit, 'genui ' + ext + ' budget exceeded')
+    }
+    if (inspectorFiles.length) {
+      const inspSize = total(inspectorFiles)
+      console.log(app, 'thread-inspector-js', inspSize, 'gzip bytes, limit', LAZY_INSPECTOR_LIMIT_JS)
+      assert(inspSize <= LAZY_INSPECTOR_LIMIT_JS, 'thread-inspector js budget exceeded')
     }
   }
 }
