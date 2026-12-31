@@ -58,7 +58,7 @@ function DirectoryBadges({ pulls, botName }: { pulls: NonNullable<ThreadRow['pul
     <span
       data-slot="directory-bot-badge"
       title={botName}
-      className="hidden max-w-36 shrink-0 items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground sm:flex"
+      className="hidden max-w-56 shrink-0 items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground sm:flex"
     >
       <span className="truncate">{botName}</span>
     </span>

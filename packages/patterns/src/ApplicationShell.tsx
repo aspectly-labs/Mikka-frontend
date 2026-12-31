@@ -283,18 +283,14 @@ function Workspace({
         >
           <main className="flex h-full min-w-0 flex-col text-foreground">
             <WorkspaceHeader scope={scope} ctrl={ctrl} trailing={runningNow} />
-            {!ctrl.factoryResolving &&
-              !ctrl.threadId &&
-              !tabState.resource &&
-              (ctrl.active !== 'settings' ||
-                ['models', 'computers'].includes(tabState.settingsSection ?? '')) && (
-                <WorkerSetup
-                  factoryId={ctrl.activeFactoryBot?.id}
-                  scope={scope}
-                  workspaceId={ctrl.workspace}
-                  open={(id) => ctrl.openSettingsSection('workers', id)}
-                />
-              )}
+            {!ctrl.factoryResolving && !ctrl.threadId && !tabState.resource && ctrl.active !== 'settings' && (
+              <WorkerSetup
+                factoryId={ctrl.activeFactoryBot?.id}
+                scope={scope}
+                workspaceId={ctrl.workspace}
+                open={(id) => ctrl.openSettingsSection('workers', id)}
+              />
+            )}
             <div className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background">
               <SendKeyContext value={preferences.sendKey}>
                 <WorkspaceScreen

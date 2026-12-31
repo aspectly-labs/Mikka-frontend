@@ -9,6 +9,7 @@ import {
   Position,
   ReactFlow,
   useReactFlow,
+  type EdgeTypes,
   type NodeProps,
   type NodeTypes,
 } from '@xyflow/react'
@@ -31,10 +32,11 @@ import {
   type StageTileStatus,
 } from './BlueprintLayout'
 import { BlueprintStageIcon } from './BlueprintRuns'
+import { BlueprintSelfLoopEdge } from './BlueprintSelfLoopEdge'
 
 const PRO_OPTIONS = { hideAttribution: true } as const
 const FIT_VIEW_OPTIONS = {
-  padding: { top: '44px', bottom: '80px', left: '84px', right: '148px' },
+  padding: { top: '44px', bottom: '80px', left: '96px', right: '148px' },
 } as const
 
 const HANDLE_SPECS: readonly [string, 'source' | 'target', Position][] = [
@@ -259,6 +261,7 @@ const NODE_TYPES: NodeTypes = {
   scopeGroup: ScopeGroupNode,
   terminal: TerminalNode,
 }
+const EDGE_TYPES: EdgeTypes = { selfloop: BlueprintSelfLoopEdge }
 
 export type BlueprintCanvasProps = {
   blueprintId: string
@@ -382,6 +385,7 @@ export function BlueprintCanvas(props: BlueprintCanvasProps) {
         nodes={graph.nodes}
         edges={graph.edges}
         nodeTypes={NODE_TYPES}
+        edgeTypes={EDGE_TYPES}
         fitView
         fitViewOptions={FIT_VIEW_OPTIONS}
         minZoom={0.35}

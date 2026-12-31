@@ -160,10 +160,10 @@
   @apply flex;
 }
 :is(.workspace-nav, .factory-rail) .btn:is([aria-current], [aria-pressed='true']) {
-  @apply bg-background text-foreground;
+  @apply bg-surface-pill text-foreground shadow-hairline;
 }
 .nav-row .btn[data-variant='row'] {
-  @apply px-2 py-1 hover:bg-background;
+  @apply px-2 py-1;
 }
 .factory-rail {
   width: 2.75rem;
@@ -288,10 +288,10 @@
   @apply flex items-center rounded-md text-muted-foreground hover:bg-foreground/5;
 }
 .workspace-tab[aria-current='page'] {
-  @apply bg-card text-foreground shadow-sm;
+  @apply bg-surface-pill text-foreground shadow-control;
 }
 .workspace-tab .btn:first-child {
-  @apply flex-1 bg-transparent px-2 justify-start cursor-default;
+  @apply flex-1 bg-transparent px-2.5 justify-start cursor-default;
 }
 .workspace-tab .btn[data-variant='icon'] {
   @apply size-5 mr-0.5 hover:bg-foreground/10;
@@ -2976,7 +2976,19 @@
   bottom: auto;
   transform: translateX(-50%);
 }
-.react-flow .react-flow__edge:hover .react-flow__edge-path {
+.react-flow .blueprint-loop-edge .react-flow__edge-path {
+  @apply stroke-status-attention;
+  stroke-width: 1.4;
+  stroke-dasharray: 6 4;
+}
+.react-flow .blueprint-loop-edge[data-connected] .react-flow__edge-path {
+  stroke-width: 1.8;
+}
+.react-flow .blueprint-loop-edge[data-dimmed] {
+  opacity: 0.35;
+}
+.react-flow .react-flow__edge:hover .react-flow__edge-path,
+.react-flow .react-flow__edge:hover .blueprint-loop-edge .react-flow__edge-path {
   stroke-width: 2.5;
 }
 .react-flow .react-flow__edge {

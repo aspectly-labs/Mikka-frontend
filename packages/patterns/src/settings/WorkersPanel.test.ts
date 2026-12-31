@@ -597,13 +597,23 @@ describe('WorkersPanel & WorkerEditorPanel', () => {
     expect(collectText(emptySearchTree)).toContain('Clear search')
 
     stateOverrides.length = 0
+    queryResults.set('factoryWorkers', {
+      data: {
+        workers: [
+          BUILTIN_REVIEWER,
+          CUSTOM_WORKER,
+          { ...CUSTOM_WORKER, id: 'custom-unconfigured', routing: BUILTIN_REVIEWER.routing },
+        ],
+      } satisfies FactoryWorkersData,
+    })
     const zhTree =
       (await i18n.changeLanguage('zh-CN'),
       WorkersPanel({ openSettings: vi.fn(), scope: 's1', workspaceId: WORKSPACE_ID, openWorker: vi.fn() }))
     const zhText = collectText(zhTree)
     expect(zhText).toContain('内置')
-    expect(zhText).toContain('自定义')
+    expect(zhText).toContain('自定义 · 实现员')
     expect(zhText).toContain('新建 Worker')
+    expect(zhText).not.toContain('各个工厂都能使用')
   })
 
   it('allows the Reviewer to choose a harness without editing isolation or archiving the role', () => {
