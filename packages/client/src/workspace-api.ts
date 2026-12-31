@@ -16,6 +16,19 @@ export const WORKSPACE_ERROR_MESSAGES = {
   scheduleNotFound: 'Automation not found.',
   scheduleAccessDenied: 'You do not have permission for this automation.',
   scheduleDeleted: 'This automation was deleted.',
+  scheduleComposioUnavailable: 'Connect the app before using this trigger.',
+  scheduleComposioUnreachable: 'App trigger service unavailable. Try again later.',
+  scheduleLinearUnavailable: 'Connect Linear before using this trigger.',
+  scheduleSlackUnavailable: 'Connect Slack before using this trigger.',
+  scheduleRepositoryUnavailable: 'Connect GitHub and select an accessible repository.',
+  scheduleRunWhenUnavailable: 'Condition check unavailable right now.',
+  scheduleWebhookOff: 'Save webhook trigger before generating a URL.',
+  scheduleBatchClosed: 'This batch has already closed.',
+  scheduleBatchNotFound: 'Batch not found.',
+  scheduleTimeMustBeFuture: 'Schedule time must be in the future.',
+  scheduleRunAsConsentRequired: 'Runner permission is required for this change.',
+  scheduleAdminRequired: 'Administrator permission required.',
+  invalidCron: 'Invalid cron expression.',
   projectArchived: 'Archived environments cannot be modified.',
   projectResourceConflict: 'Environment configuration changed. Refresh and try again.',
   personalInstructionsTooLong: 'Instructions exceed the 2,000-character limit.',
@@ -126,30 +139,6 @@ export const workspaceApi = {
       'automations.listAutomations',
       [{ ...(cursor && { cursor }), ...(botId && { botId }) }, workspace],
       signal,
-    ),
-  createSchedule: (workspace: string, requestId: string, input: plan.NewSchedule) =>
-    mutateRpc(
-      z.object({ schedule: plan.schedule, replayed: z.boolean() }),
-      'automations.createAutomation',
-      [
-        {
-          requestId,
-          definition: {
-            title: input.title,
-            timezone: input.timezone,
-            timing: input.time
-              ? { kind: 'daily', time: input.time, fold: 'earlier', gap: 'skip' }
-              : { kind: 'manual' },
-            task: { kind: 'dispatch_task', botId: input.botId, prompt: input.prompt },
-            ...(input.environmentId && { environmentId: input.environmentId }),
-            eachRun: 'new_task',
-            misfire: 'skip',
-            maxLatenessMinutes: 60,
-          },
-        },
-        workspace,
-      ],
-      requestId,
     ),
   changeSchedule: (workspace: string, item: plan.Schedule, requestId?: string, idempotencyKey?: string) => {
     return mutateRpc(

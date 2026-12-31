@@ -280,18 +280,6 @@ export function occurrenceStatusMeta(
   }
 }
 
-export function buildAutomationUpdateDefinition(
-  item: Schedule,
-  patch: { title: string; prompt: string },
-): AutomationDefinitionInput {
-  const next = { ...item.definition, title: patch.title.trim() }
-  const { task } = next
-  const prompt = patch.prompt.trim()
-  if (!task || !canEditAutomationPrompt(next) || prompt === getAutomationPrompt(next).trim()) return next
-  next.task = task.kind === 'reminder' ? { ...task, text: prompt } : { ...task, prompt }
-  return next
-}
-
 export function occurrenceReceipt(result: AutomationResult | null | undefined, accountId: string) {
   if (!result || !('title' in result)) return null
   if ('threadId' in result) {

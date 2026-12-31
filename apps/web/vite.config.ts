@@ -9,7 +9,7 @@ function sharedModule(id: string) {
   return (
     /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
     /packages\/ui\/src\//.test(id) ||
-    /packages\/client\/src\/(?!(?:settings|task-review|thread-telemetry|desktop-shell|workspace-git|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|composer-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
+    /packages\/client\/src\/(?!(?:settings|task-review|thread-telemetry|desktop-shell|workspace-git|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|composer-api|automations-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
       id,
     ) ||
     /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
@@ -64,6 +64,14 @@ const CODE_SPLITTING_GROUPS = [
     includeDependenciesRecursively: false,
     priority: 15,
   },
+  // Lazy Automations Editor (full-canvas Create/Detail editor, sentence-style trigger builder,
+  // webhook URL/batch manager, and history tab): React.lazy-loaded (0 B startup JS, 0 B CSS).
+  {
+    name: 'automations-editor',
+    test: /packages\/(?:i18n\/src\/automation-editor\.ts|client\/src\/automations-api\.ts|patterns\/src\/(?:AutomationEditor\w*|AutomationTrigger\w*|AutomationEvent\w*|AutomationWebhook\w*|AutomationRuns\w*|AutomationTemplates)\.tsx?)$/,
+    includeDependenciesRecursively: false,
+    priority: 15,
+  },
   // Group small lazy entries by feature without pulling their shared imports into the feature.
   {
     name: 'thread-inspector',
@@ -77,7 +85,7 @@ const CODE_SPLITTING_GROUPS = [
   },
   {
     name: 'workspace-views',
-    test: /packages\/patterns\/src\/(?:Planning|TasksPage|TaskDetailDrawer|Automations\w*|Automation\w*|CreateAutomationModal|Directory|DirectoryRow|NewThread|RenameFactory|SharedThread)\.tsx$/,
+    test: /packages\/patterns\/src\/(?:Planning|TasksPage|TaskDetailDrawer|AutomationsPage|AutomationsTable|Directory|DirectoryRow|NewThread|RenameFactory|SharedThread)\.tsx$/,
     includeDependenciesRecursively: false,
   },
   {

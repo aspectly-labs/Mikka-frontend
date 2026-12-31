@@ -2,19 +2,123 @@ import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
 import type { Schedule } from '@mikka/client'
 import { Button, DropdownMenu, Switch } from '@mikka/ui'
-import { MoreVertical, Pin, Play, SlidersHorizontal } from 'lucide-react'
+import { Blocks, Clock3, Globe, MoreVertical, Pin, Play, SlidersHorizontal } from 'lucide-react'
 import { formatAutomationTiming, formatShortTimestamp } from './schedule'
-import { AgentBrandMark, serviceNames } from './ProviderMark'
+import { AgentBrandMark, serviceNames, type ProviderBrand } from './ProviderMark'
+
+type EventTriggerItem = NonNullable<Schedule['definition']['events']>[number]
+
+function humanizeTriggerSlug(slug: string, stripPrefix?: string): string {
+  const prefix = stripPrefix?.trim().toLowerCase() ?? ''
+  const tokens = slug
+    .trim()
+    .split('_')
+    .map((t) => t.toLowerCase())
+    .filter(Boolean)
+  const filtered = prefix ? tokens.filter((t) => t !== prefix) : tokens
+  const words = filtered.length ? filtered : tokens
+  const spaced = words.join(' ')
+  return spaced ? spaced[0].toUpperCase() + spaced.slice(1) : slug
+}
+
+const BUILT_IN_EVENT_LABELS: Record<string, readonly [string, string]> = {
+  pull_request_opened: ['Pull request opened', 'PR 已打开'],
+  draft_opened: ['Draft opened', '草稿 PR 已打开'],
+  pull_request_pushed: ['Pull request pushed', 'PR 有新提交'],
+  pull_request_merged: ['Pull request merged', 'PR 已合并'],
+  pull_request_closed: ['Pull request closed', 'PR 已关闭'],
+  label_change: ['Label change', '标签变更'],
+  issue_opened: ['Issue opened', '议题已打开'],
+  comment: ['Comment', '新评论'],
+  review_submitted: ['Review submitted', '提交代码审查'],
+  review_comment: ['Review comment', '审查评论'],
+  checks_completed: ['Checks completed', '检查完成'],
+  checks_failed: ['Checks failed', '检查失败'],
+  issue_created: ['Issue created', '创建议题'],
+  issue_status_changed: ['Issue status changed', '议题状态变更'],
+  issue_label_added: ['Issue label added', '议题添加标签'],
+  issue_assigned: ['Issue assigned', '议题指派'],
+  comment_created: ['Comment created', '新增评论'],
+  message: ['Message', '新消息'],
+  mention: ['Mention', '提及我'],
+  reaction_added: ['Reaction added', '添加表情回应'],
+}
+
+export function localizeBuiltInEvent(event: string): string {
+  const pair = BUILT_IN_EVENT_LABELS[event]
+  if (pair) return i18n.resolvedLanguage === 'zh-CN' ? pair[1] : pair[0]
+  return humanizeTriggerSlug(event)
+}
+
+function formatEventLabel(item: EventTriggerItem): string {
+  if (item.source === 'composio') {
+    const slug = (item.toolkit ?? '').toLowerCase()
+    const app =
+      slug in serviceNames
+        ? serviceNames[slug as keyof typeof serviceNames]
+        : slug
+          ? humanizeTriggerSlug(slug)
+          : 'App'
+    const trig = item.trigger ? humanizeTriggerSlug(item.trigger, slug) : ''
+    return trig ? app + ': ' + trig : app
+  }
+  const event = item.event ? localizeBuiltInEvent(item.event) : ''
+  return serviceNames[item.source] + (event ? ': ' + event : '')
+}
+
+function eventBrand(item: EventTriggerItem): ProviderBrand | null {
+  if (item.source === 'github' || item.source === 'linear' || item.source === 'slack') return item.source
+  const slug = (item.toolkit ?? '').toLowerCase()
+  if (slug === 'github' || slug === 'linear' || slug === 'slack' || slug === 'gmail' || slug === 'notion')
+    return slug
+  return null
+}
 
 export function formatAutomationTrigger(definition: Schedule['definition']): string {
-  if (definition.timing.kind === 'manual' && definition.events?.length) {
-    const first = definition.events[0]
-    const event = first.event.replaceAll('_', ' ')
-    const base = serviceNames[first.source] + ': ' + event[0].toUpperCase() + event.slice(1)
-    return definition.events.length > 1 ? `${base} +${definition.events.length - 1}` : base
+  const parts: string[] = []
+  if (definition.timing.kind !== 'manual') parts.push(formatAutomationTiming(definition))
+  if (definition.events?.length) {
+    const base = formatEventLabel(definition.events[0])
+    parts.push(definition.events.length > 1 ? `${base} +${definition.events.length - 1}` : base)
   }
-  if (definition.timing.kind === 'manual' && definition.webhook) return 'Webhook'
-  return formatAutomationTiming(definition)
+  if (definition.webhook) parts.push('Webhook')
+  return parts.length ? parts.join(' + ') : formatAutomationTiming(definition)
+}
+
+function TriggerSummaryCell({ definition }: { definition: Schedule['definition'] }) {
+  const segments: { key: string; icon: React.ReactNode; text: string }[] = []
+  if (definition.timing.kind !== 'manual') {
+    segments.push({
+      key: 'schedule',
+      icon: <Clock3 aria-hidden="true" />,
+      text: formatAutomationTiming(definition),
+    })
+  }
+  if (definition.events?.length) {
+    const first = definition.events[0]
+    const brand = eventBrand(first)
+    const base = formatEventLabel(first)
+    segments.push({
+      key: 'event',
+      icon: brand ? <AgentBrandMark brand={brand} /> : <Blocks aria-hidden="true" />,
+      text: definition.events.length > 1 ? `${base} +${definition.events.length - 1}` : base,
+    })
+  }
+  if (definition.webhook) {
+    segments.push({ key: 'webhook', icon: <Globe aria-hidden="true" />, text: 'Webhook' })
+  }
+  if (!segments.length) return <span>{formatAutomationTiming(definition)}</span>
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {segments.map((seg, idx) => (
+        <span key={seg.key} className="inline-flex items-center gap-1.5">
+          {idx > 0 && <span className="text-muted-foreground">+</span>}
+          {seg.icon}
+          {seg.text}
+        </span>
+      ))}
+    </span>
+  )
 }
 
 export function formatRelativeTimestamp(iso: string | null | undefined, nowMs = Date.now()): string {
@@ -46,11 +150,16 @@ export type AutomationTableActions = {
   onPin: (item: Schedule) => void
 }
 
+export type AutomationTableSection = {
+  key: string
+  label: string
+  rows: Schedule[]
+}
+
 function AutomationTableRow({ item, ...actions }: AutomationTableActions & { item: Schedule }) {
   const { t } = useTranslation('planning')
   const pinnedLabel = t('Pinned', { ns: 'shell' })
   const active = item.status === 'active'
-  const source = item.definition.timing.kind === 'manual' && item.definition.events?.[0]?.source
   const isOwner = item.owner_id === actions.currentAccountId
   const canManage = isOwner && (active || item.status === 'paused')
   const menuItems = [
@@ -99,10 +208,7 @@ function AutomationTableRow({ item, ...actions }: AutomationTableActions & { ite
         </Button>
       </th>
       <td className="whitespace-nowrap px-4 py-3 text-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          {source && <AgentBrandMark brand={source} />}
-          {formatAutomationTrigger(item.definition)}
-        </span>
+        <TriggerSummaryCell definition={item.definition} />
       </td>
       <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
         {typeof item.last_run_at === 'string' ? (
@@ -137,8 +243,26 @@ function AutomationTableRow({ item, ...actions }: AutomationTableActions & { ite
   )
 }
 
-export function AutomationsTable({ rows, ...actions }: AutomationTableActions & { rows: Schedule[] }) {
+export function AutomationsTable({
+  rows,
+  sections,
+  ...actions
+}: AutomationTableActions & { rows: Schedule[]; sections?: AutomationTableSection[] }) {
   const { t } = useTranslation('planning')
+  const renderRows = (list: Schedule[]) =>
+    list.map((item) => (
+      <AutomationTableRow
+        key={item.id}
+        item={item}
+        currentAccountId={actions.currentAccountId}
+        pending={actions.pending}
+        pinPending={actions.pinPending}
+        onSelect={actions.onSelect}
+        onToggle={actions.onToggle}
+        onRun={actions.onRun}
+        onPin={actions.onPin}
+      />
+    ))
   return (
     <div data-slot="automations-table-card" className="min-w-0 overflow-hidden rounded-xl border bg-card">
       <div tabIndex={0} role="region" aria-label={t('Automations list')} className="relative overflow-x-auto">
@@ -162,21 +286,24 @@ export function AutomationsTable({ rows, ...actions }: AutomationTableActions & 
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y">
-            {rows.map((item) => (
-              <AutomationTableRow
-                key={item.id}
-                item={item}
-                currentAccountId={actions.currentAccountId}
-                pending={actions.pending}
-                pinPending={actions.pinPending}
-                onSelect={actions.onSelect}
-                onToggle={actions.onToggle}
-                onRun={actions.onRun}
-                onPin={actions.onPin}
-              />
-            ))}
-          </tbody>
+          {sections ? (
+            sections.map((section) => (
+              <tbody key={section.key} className="divide-y">
+                <tr data-slot="automation-group-row">
+                  <th
+                    scope="colgroup"
+                    colSpan={5}
+                    className="bg-muted/50 px-4 py-2 text-xs font-semibold text-muted-foreground"
+                  >
+                    {section.label}
+                  </th>
+                </tr>
+                {renderRows(section.rows)}
+              </tbody>
+            ))
+          ) : (
+            <tbody className="divide-y">{renderRows(rows)}</tbody>
+          )}
         </table>
       </div>
     </div>

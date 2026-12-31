@@ -3142,3 +3142,28 @@ main h1 {
 .steering-edit-form .btn[data-variant='icon'] {
   @apply min-h-0 size-7 rounded-md;
 }
+:is(
+    [data-slot='input'][data-variant='title'],
+    [data-slot='input'][data-variant='ghost'],
+    [data-slot='textarea'][data-variant='ghost']
+  ):not(:focus-visible):not([aria-invalid='true']) {
+  @apply border-transparent;
+}
+:is(
+  [data-slot='input'][data-variant='title'],
+  [data-slot='input'][data-variant='ghost'],
+  [data-slot='textarea'][data-variant='ghost']
+):not(:disabled) {
+  @apply bg-transparent;
+}
+[data-slot='input'][data-variant='title'] {
+  @apply h-auto px-0 text-2xl font-semibold;
+}
+[data-slot='input'][data-variant='ghost'] {
+  @apply h-auto px-0 text-sm text-muted-foreground;
+}
+@layer components {
+  [data-slot='automation-editor'] [data-slot='select-trigger'] {
+    @apply border border-border;
+  }
+}

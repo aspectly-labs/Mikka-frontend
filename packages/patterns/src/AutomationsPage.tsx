@@ -1,34 +1,74 @@
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, type Account, type Bot, type Environment } from '@mikka/client'
+import { loadAutomationEditorI18n } from '@mikka/i18n'
+import { api, type Account, type Bot, type Environment, type Schedule } from '@mikka/client'
 import { Button, Input, SegmentedControl } from '@mikka/ui'
-import { Plus } from 'lucide-react'
+import { Clock3, Globe, Plus } from 'lucide-react'
 import { Notice, useIntentKey, type OpenView } from './controls'
-import { AutomationDetailDrawer } from './AutomationDetailDrawer'
 import { AutomationsTable } from './AutomationsTable'
-import { CreateAutomationModal } from './CreateAutomationModal'
+import { AgentBrandMark, type ProviderBrand } from './ProviderMark'
+import { StatusPill } from './settings/shared'
 import {
-  AUTOMATION_STATUS_FILTER_OPTIONS,
   filterAutomations,
-  type AutomationStatusFilter,
   usePlanningSelection,
+  type AutomationStatusFilter,
   type useScheduleActions,
 } from './schedule'
+import { workspaceRoute } from './workspaceRoutes'
+import type { AutomationTemplateId } from './AutomationTemplates'
+
+const AutomationEditorView = lazy(() =>
+  Promise.all([import('./AutomationEditorView'), loadAutomationEditorI18n()]).then(([m]) => ({
+    default: m.AutomationEditorView,
+  })),
+)
+
+type ListFilter = AutomationStatusFilter | 'scheduled'
+
+const QUICK_TEMPLATES: {
+  id: AutomationTemplateId
+  en: string
+  zh: string
+  badge: string
+  brand?: ProviderBrand
+  kind?: 'webhook' | 'schedule'
+}[] = [
+  { id: 'pr_review', en: 'PR review', zh: 'PR 审查', badge: 'GitHub', brand: 'github' },
+  { id: 'ci_fixer', en: 'CI failure fixer', zh: 'CI 失败修复', badge: 'GitHub', brand: 'github' },
+  { id: 'linear_to_pr', en: 'Linear issue to PR', zh: 'Linear 任务转 PR', badge: 'Linear', brand: 'linear' },
+  { id: 'slack_triage', en: 'Slack triage', zh: 'Slack 分诊', badge: 'Slack', brand: 'slack' },
+  { id: 'webhook_triage', en: 'Incident triage', zh: 'Webhook 告警分诊', badge: 'Webhook', kind: 'webhook' },
+  { id: 'daily_digest', en: 'Daily digest', zh: '每日摘要', badge: '09:00', kind: 'schedule' },
+]
 
 function AutomationsToolbar(props: {
   search: string
-  statusFilter: AutomationStatusFilter
+  filter: ListFilter
   totalCount: number
   matchedCount: number
   hasActiveFilter: boolean
   onSearch: (next: string) => void
-  onStatus: (next: AutomationStatusFilter) => void
+  onFilter: (next: ListFilter) => void
 }) {
   const { t } = useTranslation('planning')
   return (
     <div data-slot="automations-toolbar" className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-40 flex-1 flex-wrap items-center gap-2">
+        <div className="max-w-full overflow-x-auto">
+          <SegmentedControl
+            label={t('Filter automations by status')}
+            value={props.filter}
+            onValueChange={(next) => props.onFilter(next as ListFilter)}
+            options={[
+              { value: 'all', label: t('All') },
+              { value: 'active', label: t('Active') },
+              { value: 'paused', label: t('Paused') },
+              { value: 'scheduled', label: t('Scheduled') },
+            ]}
+          />
+        </div>
         <div className="min-w-40 flex-1">
           <Input
             type="search"
@@ -37,14 +77,6 @@ function AutomationsToolbar(props: {
             maxLength={120}
             value={props.search}
             onChange={(e) => props.onSearch(e.currentTarget.value)}
-          />
-        </div>
-        <div className="max-w-full overflow-x-auto">
-          <SegmentedControl
-            label={t('Filter automations by status')}
-            value={props.statusFilter}
-            onValueChange={(next) => props.onStatus(next as AutomationStatusFilter)}
-            options={AUTOMATION_STATUS_FILTER_OPTIONS.map(({ value, label }) => ({ value, label }))}
           />
         </div>
       </div>
@@ -60,37 +92,34 @@ function AutomationsToolbar(props: {
   )
 }
 
-function AutomationsEmptyState({
-  hasRows,
-  hasNextPage,
-  onClear,
-}: {
-  hasRows: boolean
-  hasNextPage: boolean
-  onClear: () => void
-}) {
-  const { t } = useTranslation('planning')
-  if (!hasRows)
-    return (
-      <div
-        data-slot="automations-empty"
-        className="rounded-xl border bg-card p-4 text-sm text-muted-foreground"
-      >
-        {t('No automations')}
-      </div>
-    )
+function AutomationTemplatesGrid({ onPick }: { onPick: (id: AutomationTemplateId) => void }) {
+  const { t, i18n } = useTranslation('planning')
+  const zh = i18n.resolvedLanguage === 'zh-CN'
   return (
-    <div
-      data-slot="automations-empty"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-4"
-    >
-      <p className="text-sm text-muted-foreground">
-        {hasNextPage ? t('No loaded automations match') : t('No matching automations')}
-      </p>
-      <Button variant="outline" onClick={onClear}>
-        {t('Clear filters')}
-      </Button>
-    </div>
+    <section data-slot="automation-templates" className="flex flex-col gap-2.5">
+      <h2 className="text-xs font-semibold text-muted-foreground">{t('Templates')}</h2>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+        {QUICK_TEMPLATES.map((tpl) => (
+          <div key={tpl.id} className="rounded-xl border bg-card p-3">
+            <Button variant="row" onClick={() => onPick(tpl.id)}>
+              <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2">
+                  {tpl.brand ? (
+                    <AgentBrandMark brand={tpl.brand} />
+                  ) : tpl.kind === 'webhook' ? (
+                    <Globe aria-hidden="true" />
+                  ) : (
+                    <Clock3 aria-hidden="true" />
+                  )}
+                  <span className="truncate font-medium text-foreground">{zh ? tpl.zh : tpl.en}</span>
+                </span>
+                <StatusPill tone="neutral">{tpl.badge}</StatusPill>
+              </span>
+            </Button>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 
@@ -109,14 +138,105 @@ function useAutomationPin(scope: string, workspace: string) {
   })
 }
 
-type AutomationsPageProps = {
-  open: OpenView
-  factory?: Bot
-  account: Account
-  scope: string
-  bots: Bot[]
-  environments: Environment[]
+function AutomationsListContent(p: {
+  rows: Schedule[]
+  currentAccountId: string
+  search: string
+  filter: ListFilter
+  hasNextPage: boolean
+  isFetching: boolean
   change: ReturnType<typeof useScheduleActions>
+  pin: ReturnType<typeof useAutomationPin>
+  onSearch: (next: string) => void
+  onFilter: (next: ListFilter) => void
+  onSelect: (id: string) => void
+  onPickTemplate: (id: AutomationTemplateId) => void
+  onFetchNext: () => void
+}) {
+  const { t } = useTranslation('planning')
+  const changedHere = p.rows.some((item) => item.id === p.change.variables?.item.id)
+  const hasActiveFilter = Boolean(p.search.trim()) || p.filter !== 'all'
+  const baseRows = filterAutomations(p.rows, {
+    search: p.search,
+    status: p.filter === 'scheduled' ? 'all' : p.filter,
+  })
+  const filteredRows =
+    p.filter === 'scheduled' ? baseRows.filter((item) => item.definition.timing.kind !== 'manual') : baseRows
+  const activeRows = filteredRows.filter((item) => item.status === 'active')
+  const pausedRows = filteredRows.filter((item) => item.status !== 'active')
+  const sections =
+    p.filter === 'all' && activeRows.length > 0 && pausedRows.length > 0
+      ? [
+          { key: 'active', label: t('Active') + ' · ' + activeRows.length, rows: activeRows },
+          { key: 'paused', label: t('Paused') + ' · ' + pausedRows.length, rows: pausedRows },
+        ]
+      : undefined
+  return (
+    <>
+      {(p.rows.length > 0 || hasActiveFilter) && (
+        <AutomationsToolbar
+          search={p.search}
+          filter={p.filter}
+          totalCount={p.rows.length}
+          matchedCount={filteredRows.length}
+          hasActiveFilter={hasActiveFilter}
+          onSearch={p.onSearch}
+          onFilter={p.onFilter}
+        />
+      )}
+      <Notice error={(changedHere && p.change.error) || p.pin.error} />
+      {changedHere && p.change.isSuccess && p.change.variables.requestId && (
+        <p role="status" className="text-xs text-status-success">
+          {t('Run requested')}
+        </p>
+      )}
+      {filteredRows.length ? (
+        <AutomationsTable
+          rows={filteredRows}
+          sections={sections}
+          currentAccountId={p.currentAccountId}
+          pending={changedHere && p.change.isPending}
+          pinPending={p.pin.isPending}
+          onSelect={p.onSelect}
+          onToggle={(item) => p.change.mutate({ item })}
+          onRun={(item) => p.change.run(item)}
+          onPin={(item) => p.pin.mutate({ id: item.id, pinned: !item.pinned })}
+        />
+      ) : (
+        <div
+          data-slot="automations-empty"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-4"
+        >
+          <p className="text-sm text-muted-foreground">
+            {!p.rows.length
+              ? t('No automations')
+              : p.hasNextPage
+                ? t('No loaded automations match')
+                : t('No matching automations')}
+          </p>
+          {hasActiveFilter && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                p.onSearch('')
+                p.onFilter('all')
+              }}
+            >
+              {t('Clear filters')}
+            </Button>
+          )}
+        </div>
+      )}
+      {p.hasNextPage && (
+        <div>
+          <Button disabled={p.isFetching} onClick={p.onFetchNext}>
+            {t('Load more', { ns: 'shell' })}
+          </Button>
+        </div>
+      )}
+      <AutomationTemplatesGrid onPick={p.onPickTemplate} />
+    </>
+  )
 }
 
 export function AutomationsPage({
@@ -127,12 +247,21 @@ export function AutomationsPage({
   bots,
   environments,
   change,
-}: AutomationsPageProps) {
+}: {
+  open: OpenView
+  factory?: Bot
+  account: Account
+  scope: string
+  bots: Bot[]
+  environments: Environment[]
+  change: ReturnType<typeof useScheduleActions>
+}) {
   const { t } = useTranslation('planning')
+  const navigate = useNavigate()
   const workspace = account.workspace.id
-  const [create, setCreate] = useState(false)
+  const [creating, setCreating] = useState<AutomationTemplateId | true | null>(null)
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<AutomationStatusFilter>('all')
+  const [filter, setFilter] = useState<ListFilter>('all')
   const [selected, setSelected] = usePlanningSelection('automation', factory?.id ?? 'home')
   const list = useInfiniteQuery({
     queryKey: [scope, 'schedules', factory?.id],
@@ -141,14 +270,50 @@ export function AutomationsPage({
     getNextPageParam: (p) => p.nextCursor ?? undefined,
   })
   const pin = useAutomationPin(scope, workspace)
-  const rows = list.data ? list.data.pages.flatMap((p) => p.schedules) : []
-  const changedHere = rows.some((item) => item.id === change.variables?.item.id)
-  const hasActiveFilter = Boolean(search.trim()) || statusFilter !== 'all'
-  const filteredRows = filterAutomations(rows, { search, status: statusFilter })
-  const clearFilters = () => {
-    setSearch('')
-    setStatusFilter('all')
+
+  if (creating !== null || selected) {
+    return (
+      <div data-slot="automations-page" className="flex h-full min-w-0 flex-col">
+        <Suspense
+          fallback={
+            <div className="p-6">
+              <p role="status">{t('Loading…')}</p>
+            </div>
+          }
+        >
+          <AutomationEditorView
+            key={selected ?? (creating === true ? 'create' : 'tpl:' + creating)}
+            mode={selected ? 'edit' : 'create'}
+            scope={scope}
+            account={account}
+            factory={factory}
+            bots={bots}
+            environments={environments}
+            scheduleId={selected}
+            templateId={typeof creating === 'string' ? creating : undefined}
+            open={open}
+            change={change}
+            onBack={() => {
+              if (selected) setSelected()
+              else setCreating(null)
+            }}
+            onCreated={(schedule: Schedule, botId: string) => {
+              setCreating(null)
+              if (schedule.definition.webhook) {
+                void navigate({
+                  to: '/',
+                  search: workspaceRoute('automations', botId, { automation: schedule.id }),
+                })
+              } else if (factory && factory.id !== botId) {
+                void navigate({ to: '/', search: workspaceRoute('automations', botId) })
+              }
+            }}
+          />
+        </Suspense>
+      </div>
+    )
   }
+
   return (
     <div data-slot="automations-page" className="capy-scroll flex h-full min-w-0 flex-col overflow-y-auto">
       <div
@@ -156,84 +321,32 @@ export function AutomationsPage({
         className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-3"
       >
         <h1 className="text-lg font-semibold">{t('Automations', { ns: 'threads' })}</h1>
-        <Button variant="primary" onClick={() => setCreate(true)}>
+        <Button variant="primary" onClick={() => setCreating(true)}>
           <Plus aria-hidden="true" />
           {t('New automation', { ns: 'threads' })}
         </Button>
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-4 p-6">
-        {selected && (
-          <AutomationDetailDrawer
-            open={open}
-            key={selected}
-            scope={scope}
-            account={account}
-            bots={bots}
-            environments={environments}
-            scheduleId={selected}
-            change={change}
-            close={() => setSelected()}
-          />
-        )}
-        {create && (
-          <CreateAutomationModal
-            factory={factory}
-            scope={scope}
-            workspace={workspace}
-            bots={bots}
-            environments={environments}
-            close={() => setCreate(false)}
-          />
-        )}
+      <div className="flex min-w-0 flex-1 flex-col gap-6 p-6">
         {list.error ? (
           <Notice error={list.error} retry={list.refetch} />
         ) : !list.data ? (
           <p role="status">{t('Loading…')}</p>
         ) : (
-          <>
-            {(rows.length > 5 || hasActiveFilter) && (
-              <AutomationsToolbar
-                search={search}
-                statusFilter={statusFilter}
-                totalCount={rows.length}
-                matchedCount={filteredRows.length}
-                hasActiveFilter={hasActiveFilter}
-                onSearch={setSearch}
-                onStatus={setStatusFilter}
-              />
-            )}
-            <Notice error={(changedHere && change.error) || pin.error} />
-            {changedHere && change.isSuccess && change.variables.requestId && (
-              <p role="status" className="text-xs text-status-success">
-                {t('Run requested')}
-              </p>
-            )}
-            {filteredRows.length ? (
-              <AutomationsTable
-                rows={filteredRows}
-                currentAccountId={account.currentAccountId}
-                pending={changedHere && change.isPending}
-                pinPending={pin.isPending}
-                onSelect={setSelected}
-                onToggle={(item) => change.mutate({ item })}
-                onRun={(item) => change.run(item)}
-                onPin={(item) => pin.mutate({ id: item.id, pinned: !item.pinned })}
-              />
-            ) : (
-              <AutomationsEmptyState
-                hasRows={rows.length > 0}
-                hasNextPage={Boolean(list.hasNextPage)}
-                onClear={clearFilters}
-              />
-            )}
-            {list.hasNextPage && (
-              <div>
-                <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-                  {t('Load more', { ns: 'shell' })}
-                </Button>
-              </div>
-            )}
-          </>
+          <AutomationsListContent
+            rows={list.data.pages.flatMap((p) => p.schedules)}
+            currentAccountId={account.currentAccountId}
+            search={search}
+            filter={filter}
+            hasNextPage={Boolean(list.hasNextPage)}
+            isFetching={list.isFetching}
+            change={change}
+            pin={pin}
+            onSearch={setSearch}
+            onFilter={setFilter}
+            onSelect={setSelected}
+            onPickTemplate={(id) => setCreating(id)}
+            onFetchNext={() => void list.fetchNextPage()}
+          />
         )}
       </div>
     </div>

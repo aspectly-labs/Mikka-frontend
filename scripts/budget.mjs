@@ -28,6 +28,11 @@ const LAZY_INSPECTOR_LIMIT_JS = 44000
 const LAZY_COMPOSER_POWER_CHUNK = /(?:^|\/)composer-power-[^/]+\.js$/
 const LAZY_COMPOSER_POWER_LIMIT_JS = 16000
 
+// Lazy Automations Editor (full-canvas Create/Detail editor, sentence-style trigger builder,
+// webhook URL/batch manager, and history tab): React.lazy-loaded (0 B startup JS, 0 B CSS).
+const LAZY_AUTOMATIONS_CHUNK = /(?:^|\/)automations-editor-[^/]+\.js$/
+const LAZY_AUTOMATIONS_LIMIT_JS = 20000
+
 for (const [app, limits] of Object.entries({
   catalog: { js: 155000, css: 6500 },
   // ADR 0004 includes the lazy line review, Streamdown and CJK support in the web total.
@@ -43,6 +48,8 @@ for (const [app, limits] of Object.entries({
       app === 'web' && ext === 'js' ? allFiles.filter((file) => LAZY_INSPECTOR_CHUNK.test(file)) : []
     const composerPowerFiles =
       app === 'web' && ext === 'js' ? allFiles.filter((file) => LAZY_COMPOSER_POWER_CHUNK.test(file)) : []
+    const automationsFiles =
+      app === 'web' && ext === 'js' ? allFiles.filter((file) => LAZY_AUTOMATIONS_CHUNK.test(file)) : []
     const files =
       app === 'web'
         ? allFiles.filter(
@@ -51,7 +58,8 @@ for (const [app, limits] of Object.entries({
               !LAZY_PLUGINS_CHUNK.test(file) &&
               !LAZY_GENUI_CHUNK.test(file) &&
               !LAZY_INSPECTOR_CHUNK.test(file) &&
-              !LAZY_COMPOSER_POWER_CHUNK.test(file),
+              !LAZY_COMPOSER_POWER_CHUNK.test(file) &&
+              !LAZY_AUTOMATIONS_CHUNK.test(file),
           )
         : allFiles
     assert(files.length, 'Missing built ' + ext)
@@ -95,6 +103,11 @@ for (const [app, limits] of Object.entries({
       const cpSize = total(composerPowerFiles)
       console.log(app, 'composer-power-js', cpSize, 'gzip bytes, limit', LAZY_COMPOSER_POWER_LIMIT_JS)
       assert(cpSize <= LAZY_COMPOSER_POWER_LIMIT_JS, 'composer-power js budget exceeded')
+    }
+    if (automationsFiles.length) {
+      const autoSize = total(automationsFiles)
+      console.log(app, 'automations-editor-js', autoSize, 'gzip bytes, limit', LAZY_AUTOMATIONS_LIMIT_JS)
+      assert(autoSize <= LAZY_AUTOMATIONS_LIMIT_JS, 'automations-editor js budget exceeded')
     }
   }
 }

@@ -31,10 +31,11 @@ type TextareaProps = Pick<
   | 'onFocus'
   | 'onKeyDown'
   | 'ref'
->
+> & { variant?: 'default' | 'ghost' }
 
 export function Textarea({
   rows = 4,
+  variant = 'default',
   value,
   onChange,
   onBlur,
@@ -47,6 +48,7 @@ export function Textarea({
     <Field
       {...props}
       data-slot="textarea"
+      data-variant={variant === 'default' ? undefined : variant}
       data-compact={Number(rows) < 3 || undefined}
       rows={rows}
       value={value === undefined ? undefined : String(value)}

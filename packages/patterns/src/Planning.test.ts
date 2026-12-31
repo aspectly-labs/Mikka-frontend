@@ -11,7 +11,7 @@ vi.mock('react-i18next', () => ({
 }))
 import { Button, DropdownMenu, Switch } from '@mikka/ui'
 import { AutomationsTable, formatAutomationTrigger, formatRelativeTimestamp } from './AutomationsTable'
-import { automationTarget } from './CreateAutomationModal'
+import { automationTarget } from './AutomationTriggerModel'
 import {
   AutomationStatusBadge,
   OccurrenceStatusBadge,
@@ -32,7 +32,6 @@ import {
   type TaskListRow,
 } from './Planning'
 import {
-  buildAutomationUpdateDefinition,
   canEditAutomationPrompt,
   occurrenceReceipt,
   formatAutomationTiming,
@@ -409,81 +408,7 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     ).toBe('每 30 分钟')
   })
 
-  it('renames an interval automation without touching the runner’s instructions, trigger, or existing thread', () => {
-    const item = makeSchedule({
-      run_as_user_id: 'user-2',
-      definition: {
-        ...makeSchedule().definition,
-        timing: { kind: 'interval', start: '2024-01-01T00:00:00Z', minutes: 30 },
-        task: { kind: 'dispatch_task', botId: crypto.randomUUID(), prompt: 'Review PRs' },
-        eachRun: 'existing_thread',
-        singleThreadId: crypto.randomUUID(),
-      },
-    })
-    const renamed = buildAutomationUpdateDefinition(item, { title: '  Renamed  ', prompt: 'Review PRs' })
-    expect(renamed).toEqual({ ...item.definition, title: 'Renamed' })
-    expect(renamed.task).toBe(item.definition.task)
-  })
-
-  it('does not invent a dispatch task for non-editable definitions', () => {
-    const item = makeSchedule({ definition: { ...makeSchedule().definition, task: { kind: 'unsupported' } } })
-    expect(canEditAutomationPrompt(item.definition)).toBe(false)
-    expect(buildAutomationUpdateDefinition(item, { title: 'Renamed', prompt: 'Changed' }).task).toEqual({
-      kind: 'unsupported',
-    })
-  })
-
-  it('preserves event, webhook, delivery and worker settings when editing an event automation', () => {
-    const envId = crypto.randomUUID()
-    const botId = crypto.randomUUID()
-    const richSchedule = makeSchedule({
-      definition: {
-        title: '旧标题',
-        description: '保留说明',
-        timezone: 'Asia/Shanghai',
-        timing: { kind: 'daily', time: '08:00', fold: 'later', gap: 'skip', customTimingMeta: 'keep-me' },
-        task: {
-          kind: 'dispatch_task',
-          botId,
-          prompt: '旧指令',
-          agent: 'claude_code',
-          title: '模板任务标题',
-          destination: { kind: 'cloud' },
-          profileId: 'default',
-          outcome: 'deliverable',
-          customTaskMeta: 42,
-        },
-        environmentId: envId,
-        eachRun: 'new_task',
-        model: { id: 'claude-sonnet-4-6', effort: 'high' },
-        machineSize: 'large',
-        runs: { pin: true },
-        misfire: 'catch_up_once',
-        maxLatenessMinutes: 120,
-        maxConcurrent: 2,
-        maxRunsPerDay: 10,
-        events: [
-          { source: 'github', event: 'pull_request_opened', repositories: ['v2/github.com/org/repo'] },
-        ],
-        webhook: { batchMinutes: 5 },
-        notify: { slack: { channel: 'C01234567', locale: 'zh-CN', quiet: true } },
-        futureBackendFlag: 'preserve-unknown',
-      },
-    })
-
-    const updated = buildAutomationUpdateDefinition(richSchedule, {
-      title: '  新标题  ',
-      prompt: '  第一行\n第二行  ',
-    })
-
-    expect(updated).toEqual({
-      ...richSchedule.definition,
-      title: '新标题',
-      task: { ...richSchedule.definition.task, prompt: '第一行\n第二行' },
-    })
-  })
-
-  it('patches reminder, agent_read, and issue_snapshot tasks without dropping task fields', () => {
+  it('checks prompt editability for dispatch, reminder, issue_snapshot, and unsupported tasks', () => {
     const reminder = makeSchedule({
       definition: {
         title: '提醒',
@@ -494,24 +419,19 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     })
     expect(getAutomationPrompt(reminder.definition)).toBe('旧提醒')
     expect(canEditAutomationPrompt(reminder.definition)).toBe(true)
-    expect(
-      buildAutomationUpdateDefinition(reminder, { title: '周会提醒', prompt: '准备演示稿' }).task,
-    ).toEqual({ kind: 'reminder', text: '准备演示稿' })
-
-    const issueId = crypto.randomUUID()
     const snapshot = makeSchedule({
       definition: {
         title: '任务快照',
         timezone: 'UTC',
         timing: { kind: 'manual' },
-        task: { kind: 'issue_snapshot', issueId },
+        task: { kind: 'issue_snapshot', issueId: crypto.randomUUID() },
       },
     })
     expect(canEditAutomationPrompt(snapshot.definition)).toBe(false)
-    expect(buildAutomationUpdateDefinition(snapshot, { title: '新快照', prompt: '' }).task).toEqual({
-      kind: 'issue_snapshot',
-      issueId,
+    const unsupported = makeSchedule({
+      definition: { ...makeSchedule().definition, task: { kind: 'unsupported' } },
     })
+    expect(canEditAutomationPrompt(unsupported.definition)).toBe(false)
   })
 
   it('links only a recipient’s private thread and keeps event tasks separate from thread ids', () => {
@@ -625,14 +545,14 @@ describe('Warp Automations 4-column table, switch toggle & drawer selection', ()
           { source: 'slack', event: 'mention', channels: ['C123'] },
         ],
       }),
-    ).toBe('GitHub: Pull request opened +1')
+    ).toBe('GitHub: PR 已打开 +1')
     expect(
       formatAutomationTrigger({
         ...makeSchedule().definition,
         timing: { kind: 'manual' },
         events: [{ source: 'linear', event: 'issue_label_added', teams: ['t1'] }],
       }),
-    ).toBe('Linear: Issue label added')
+    ).toBe('Linear: 议题添加标签')
     expect(
       formatAutomationTrigger({
         ...makeSchedule().definition,

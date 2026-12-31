@@ -3,6 +3,7 @@ import { Input as Field } from '@ui-sdk/react/input'
 
 export function Input({
   type = 'text',
+  variant = 'default',
   value,
   onChange,
   ...props
@@ -28,13 +29,14 @@ export function Input({
   | 'aria-keyshortcuts'
   | 'aria-describedby'
   | 'disabled'
->) {
+> & { variant?: 'default' | 'title' | 'ghost' }) {
   const [dirty, setDirty] = useState(false)
   const [invalid, setInvalid] = useState(false)
   return (
     <Field
       {...props}
       data-slot="input"
+      data-variant={variant === 'default' ? undefined : variant}
       type={type}
       value={value === undefined ? undefined : String(value)}
       aria-invalid={invalid ? 'true' : 'false'}

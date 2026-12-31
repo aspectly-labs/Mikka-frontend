@@ -211,10 +211,12 @@ export const settingsApi = {
       body: { viewerId, githubAccountId },
       idempotencyKey,
     }),
-  slackConnection: (workspaceId: string, signal?: AbortSignal) =>
+  slackConnection: (workspaceId: string, signal?: AbortSignal, includeChannels = false) =>
     rest(
       cfg.slackConnection.check(z.refine((data) => data.workspaceId === workspaceId)),
-      'integrations/slack?workspaceId=' + encodeURIComponent(workspaceId),
+      'integrations/slack?workspaceId=' +
+        encodeURIComponent(workspaceId) +
+        (includeChannels ? '&channels=1' : ''),
       { signal },
     ),
   slackAction: (input: cfg.SlackActionInput, idempotencyKey?: string) =>

@@ -261,6 +261,19 @@ export type {
   UpdateApiKeyInput,
 } from './model-keys-api'
 
+export const loadAutomationsApi = () => import('./automations-api')
+export type {
+  ComposioTriggerCatalog,
+  ComposioTriggerItem,
+  LinearTeam,
+  LinearTeamsResult,
+  WebhookBatch,
+  WebhookBatchActionInput,
+  WebhookBatchClosure,
+  WebhookBatchListInput,
+  WebhookBatchPage,
+  WebhookBatchStatus,
+} from './automations-api'
 export const loadComposerApi = () => import('./composer-api')
 export {
   CHAT_FILE_BUFFERED_MAX_BYTES,
