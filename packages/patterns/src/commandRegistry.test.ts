@@ -266,4 +266,102 @@ describe('commandRegistry', () => {
     expect(en.find((i) => i.id === 'nav:threads')?.subtitle).toBeUndefined()
     await i18n.changeLanguage('zh-CN')
   })
+
+  it('adds active-thread contextual commands and Web tab actions with right shortcuts and guards', async () => {
+    await i18n.changeLanguage('en')
+    const toggleInspector = vi.fn()
+    const selectInspectorTab = vi.fn()
+    const stopThread = vi.fn()
+    const copyThreadLink = vi.fn()
+    const toggleDiffView = vi.fn()
+    const closeTab = vi.fn()
+    const nextTab = vi.fn()
+    const previousTab = vi.fn()
+
+    const items = commandRegistry({
+      actions: {
+        createThread: vi.fn(),
+        toggleSidebar: vi.fn(),
+        toggleInspector,
+        selectInspectorTab,
+        stopThread,
+        copyThreadLink,
+        toggleDiffView,
+        closeTab,
+        nextTab,
+        previousTab,
+        toggleTheme: vi.fn(),
+        openSettings: vi.fn(),
+        openView: vi.fn(),
+        selectTab: vi.fn(),
+        selectFactory: vi.fn(),
+        openSettingsSection: vi.fn(),
+      },
+      shortcuts: {
+        'inspector.toggle': 'Mod+Shift+KeyB',
+        'thread.stop': 'Mod+Period',
+      },
+      diffView: 'split',
+      activeThread: { canStop: true, hasRuns: true },
+      bots: [],
+      tabs: [
+        { id: 'thread:a', label: 'A' },
+        { id: 'thread:b', label: 'B' },
+      ],
+    })
+
+    const byId = new Map(items.map((item) => [item.id, item]))
+    expect(byId.get('action:toggle-inspector')?.shortcut).toBe('Mod+Shift+KeyB')
+    expect(byId.get('action:stop-thread')?.shortcut).toBe('Mod+Period')
+    expect(byId.get('action:toggle-diff-view')?.subtitle).toBe('Side by side')
+
+    byId.get('action:toggle-inspector')?.run()
+    byId.get('action:inspector-overview')?.run()
+    byId.get('action:inspector-diff')?.run()
+    byId.get('action:inspector-files')?.run()
+    byId.get('action:inspector-setup')?.run()
+    byId.get('action:stop-thread')?.run()
+    byId.get('action:copy-thread-link')?.run()
+    byId.get('action:toggle-diff-view')?.run()
+    byId.get('action:close-tab')?.run()
+    byId.get('action:next-tab')?.run()
+    byId.get('action:previous-tab')?.run()
+
+    expect(toggleInspector).toHaveBeenCalledTimes(1)
+    expect(selectInspectorTab.mock.calls).toEqual([['overview'], ['diff'], ['files'], ['setup']])
+    expect(stopThread).toHaveBeenCalledTimes(1)
+    expect(copyThreadLink).toHaveBeenCalledTimes(1)
+    expect(toggleDiffView).toHaveBeenCalledTimes(1)
+    expect(closeTab).toHaveBeenCalledTimes(1)
+    expect(nextTab).toHaveBeenCalledTimes(1)
+    expect(previousTab).toHaveBeenCalledTimes(1)
+
+    const idleNoRuns = commandRegistry({
+      actions: {
+        createThread: vi.fn(),
+        toggleSidebar: vi.fn(),
+        toggleInspector,
+        selectInspectorTab,
+        stopThread,
+        closeTab,
+        toggleTheme: vi.fn(),
+        openSettings: vi.fn(),
+        openView: vi.fn(),
+        selectTab: vi.fn(),
+        selectFactory: vi.fn(),
+        openSettingsSection: vi.fn(),
+      },
+      activeThread: { canStop: false, hasRuns: false },
+      bots: [],
+      tabs: [{ id: 'thread:a', label: 'A' }],
+    })
+    const idleIds = idleNoRuns.map((item) => item.id)
+    expect(idleIds).toContain('action:inspector-overview')
+    expect(idleIds).not.toContain('action:inspector-diff')
+    expect(idleIds).not.toContain('action:inspector-files')
+    expect(idleIds).not.toContain('action:inspector-setup')
+    expect(idleIds).not.toContain('action:stop-thread')
+    expect(idleIds).not.toContain('action:close-tab')
+    await i18n.changeLanguage('zh-CN')
+  })
 })

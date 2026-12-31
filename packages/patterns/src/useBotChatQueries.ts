@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, useInfiniteQuery, useMutation } from '@tanstack/react-query'
-import { api, ApiError, follow, send, type Chat, type Submission } from '@mikka/client'
+import {
+  api,
+  ApiError,
+  EMPTY_STREAM,
+  follow,
+  send,
+  type Chat,
+  type StreamSnapshot,
+  type Submission,
+} from '@mikka/client'
 import { useMessageScroller } from './ai-elements/chat'
 import type { Draft } from './Composer'
 import { useIntentKey } from './controls'
@@ -67,7 +76,7 @@ export function useBotChatTurn(
   const { scrollToEnd } = useMessageScroller()
   const client = useQueryClient()
   const intents = useIntentKey()
-  const [reply, setReply] = useState('')
+  const [stream, setStream] = useState<StreamSnapshot>(EMPTY_STREAM)
   const [pending, setPending] = useState<ChatTurn>()
   const [failed, setFailed] = useState<ChatTurn>()
   const [admitting, setAdmitting] = useState(false)
@@ -101,7 +110,7 @@ export function useBotChatTurn(
         // Device Stop needs the attempt ID from the first history refresh.
         if (delivery && !session.signal.aborted) {
           setAdmitting(false)
-          await follow(delivery, session.signal, setReply)
+          await follow(delivery, session.signal, setStream)
         }
       } catch (error) {
         if (!accepted && !session.signal.aborted) setFailed(input)
@@ -114,7 +123,7 @@ export function useBotChatTurn(
     onSettled: () => {
       setAdmitting(false)
       setPending(undefined)
-      setReply('')
+      setStream(EMPTY_STREAM)
     },
   })
   function submit(input: ChatTurn) {
@@ -147,5 +156,5 @@ export function useBotChatTurn(
       await refetchHistory()
     },
   })
-  return [reply, pending, failed, setFailed, admitting, turn, submit, stop, retry] as const
+  return [stream, pending, failed, setFailed, admitting, turn, submit, stop, retry] as const
 }

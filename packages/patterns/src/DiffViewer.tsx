@@ -378,6 +378,27 @@ export function DiffFileCard({
   )
 }
 
+export function DiffViewSwitch({
+  value,
+  onChange,
+}: {
+  value: DiffView
+  onChange?: (next: DiffView) => void
+}) {
+  const { t } = useTranslation('personal')
+  return (
+    <SegmentedControl
+      label={t('Diff view')}
+      value={value}
+      onValueChange={(next) => onChange?.(next === 'split' ? 'split' : 'unified')}
+      options={[
+        { value: 'unified', label: t('Unified') },
+        { value: 'split', label: t('Side by side') },
+      ]}
+    />
+  )
+}
+
 export function DiffViewPresentation({
   files,
   layout,
@@ -410,15 +431,7 @@ export function DiffViewPresentation({
             {!!totalDel && <span className="text-diff-remove-fg">-{totalDel}</span>}
           </span>
         </div>
-        <SegmentedControl
-          label={t('Diff view', { ns: 'personal' })}
-          value={layout}
-          onValueChange={(next) => onLayoutChange?.(next === 'split' ? 'split' : 'unified')}
-          options={[
-            { value: 'unified', label: t('Unified', { ns: 'personal' }) },
-            { value: 'split', label: t('Side by side', { ns: 'personal' }) },
-          ]}
-        />
+        <DiffViewSwitch value={layout} onChange={onLayoutChange} />
       </div>
       <div className="flex flex-col gap-2">
         {files.map((file, fileIdx) => (

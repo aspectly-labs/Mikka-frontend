@@ -62,7 +62,7 @@ function clipText(value: string, limit: number) {
   return clean.length > limit ? clean.slice(0, limit - 1) + '…' : clean
 }
 
-function extractToolSummary(input: unknown): string | undefined {
+export function extractToolSummary(input: unknown): string | undefined {
   if (typeof input === 'string') return clipText(input, SUMMARY_MAX)
   if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined
   const record = input as Record<string, unknown>
@@ -81,7 +81,7 @@ function extractToolSummary(input: unknown): string | undefined {
   return undefined
 }
 
-function boundPayload(value: unknown, limit = PAYLOAD_MAX): unknown {
+export function boundPayload(value: unknown, limit = PAYLOAD_MAX): unknown {
   if (value === undefined || value === null) return undefined
   if (typeof value === 'string') return value.length > limit ? value.slice(0, limit) + '…' : value
   const serialized = JSON.stringify(value)
@@ -123,7 +123,7 @@ function collectCall(calls: Map<string, ToolCall>, event: Detail['chunks'][numbe
     if (bounded !== undefined) call.args = bounded
     call.summary ??= extractToolSummary(input)
   }
-  if (output !== undefined) {
+  if (output !== undefined && !(preliminary && call.completedAt)) {
     const bounded = boundPayload(output)
     if (bounded !== undefined) call.output = bounded
   }

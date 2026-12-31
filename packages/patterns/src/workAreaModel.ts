@@ -9,6 +9,12 @@ export function isWorkAreaAccessDenied(error: unknown): boolean {
 }
 
 export const INSPECTOR_TAB_ID = 'inspector'
+export type InspectorTabId = 'overview' | 'diff' | 'files' | 'setup'
+export type PaneCommandHandlers = {
+  toggleInspector?: () => void
+  selectInspectorTab?: (tab: InspectorTabId) => void
+  stopActive?: () => void
+}
 
 export type WorkAreaPreviewKind = 'document' | 'csv' | 'code' | 'image' | 'html'
 

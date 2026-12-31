@@ -35,7 +35,7 @@ export const DECISION_KIND_KEYS = {
   handoff: 'Handoff',
 } as const satisfies Record<DecisionKind, string>
 
-const EDITABLE_SELECTOR = 'input, textarea, select, [role="textbox"]'
+export const EDITABLE_SELECTOR = 'input, textarea, select, [role="textbox"]'
 
 export function clampDecisionIndex(index: number, total: number): number {
   if (total <= 0) return 0

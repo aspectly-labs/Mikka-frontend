@@ -27,6 +27,7 @@ import {
   type ToolCallStatus,
 } from './toolCallHelpers'
 import { useCopyFeedback } from './useCopyFeedback'
+import { renderRichToolPayload } from './ToolPayloadView'
 
 export {
   computeGroupDurationMs,
@@ -272,15 +273,21 @@ export function ToolCallCard({ item, defaultOpen, onRetry, now }: ToolCallCardPr
     )
   }
 
+  const richPayload = renderRichToolPayload(item)
+
   return (
     <div data-slot="tool-call-card" data-status={item.status} className="tool-call-card min-w-0">
       <Disclosure defaultOpen={defaultOpen ?? item.status === 'error'} trigger={rowHeader}>
         <div data-slot="tool-call-details" className="mt-1.5 flex flex-col gap-2 pl-5 pb-1.5">
-          {item.args !== undefined && (
-            <PayloadBlock label={t('Arguments')} copyLabel={t('Copy arguments')} value={item.args} />
-          )}
-          {item.output !== undefined && (
-            <PayloadBlock label={t('Output')} copyLabel={t('Copy output')} value={item.output} />
+          {richPayload ?? (
+            <>
+              {item.args !== undefined && (
+                <PayloadBlock label={t('Arguments')} copyLabel={t('Copy arguments')} value={item.args} />
+              )}
+              {item.output !== undefined && (
+                <PayloadBlock label={t('Output')} copyLabel={t('Copy output')} value={item.output} />
+              )}
+            </>
           )}
           {item.error && (
             <PayloadBlock label={t('Error')} copyLabel={t('Copy error')} value={item.error} isError />

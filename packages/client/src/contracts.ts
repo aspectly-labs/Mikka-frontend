@@ -134,16 +134,14 @@ export const chatPoll = z.union([
     metadata: z.object({ artifacts, sources }),
   }),
 ])
-export const commands = z.object({
-  commands: z.array(
-    z.object({
-      name: z.string(),
-      description: z.string(),
-      _meta: z.object({ source: z.string() }),
-    }),
-  ),
+export const commandItem = z.object({
+  name: z.string(),
+  description: z.string(),
+  input: z.optional(z.object({ hint: z.string() })),
+  _meta: z.object({ source: z.string() }),
 })
-export type Command = z.infer<typeof commands>['commands'][number]
+export const commands = z.object({ commands: z.array(commandItem) })
+export type Command = z.infer<typeof commandItem>
 const option = z.object({
   id: z.string().check(z.minLength(1)),
   name: z.string(),

@@ -7,6 +7,8 @@ export const personal = {
   'Toggle sidebar': '切换左侧导航栏',
   'New chat': '新对话',
   'Switch between light and dark mode': '切换浅色与深色模式',
+  'Toggle inspector': '切换右侧检查器',
+  'Stop active thread': '停止当前线程',
   Disabled: '已禁用',
   'This shortcut is already in use. Choose another key combination.': '快捷键与现有绑定冲突，请更换组合键',
   Default: '默认',

@@ -19,12 +19,12 @@ import { ChevronRight, GitPullRequest, MessagesSquare } from 'lucide-react'
 import { Notice, ThreadLink, useDirectory, type OpenView } from './controls'
 import { formatRepositoryLabel } from './EnvironmentDetailDrawer'
 import { ArtifactSummaryRows } from './ArtifactSummaryRows'
-import { WorkerStepPane } from './WorkerStepPane'
 import { DiscardWorkAreaChanges, type useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
 import {
   closingWorkAreaEdits,
   isWorkAreaAccessDenied,
   type ArtifactListRow,
+  type InspectorTabId,
   type WorkAreaCloseAction,
 } from './workAreaModel'
 import {
@@ -38,6 +38,9 @@ import {
 } from './WorkAreaTabs'
 
 const ThreadInspectorTabs = lazy(() => import('./ThreadInspectorTabs'))
+const WorkerStepPane = lazy(() =>
+  import('./WorkerStepPane').then((module) => ({ default: module.WorkerStepPane })),
+)
 
 function WorkspaceLinks({
   scope,
@@ -287,6 +290,7 @@ export function ContextPanel({
   open,
   selectedWorkerStepId,
   stepAction,
+  requestedTab,
   onCloseWorkerStep,
   onSelectWorker,
 }: {
@@ -299,6 +303,7 @@ export function ContextPanel({
   open: OpenView
   selectedWorkerStepId?: string | null
   stepAction: 'close' | 'back' | 'none'
+  requestedTab?: { tab: InspectorTabId; seq: number } | null
   onCloseWorkerStep?: () => void
   onSelectWorker?: (id: string) => void
 }) {
@@ -310,19 +315,27 @@ export function ContextPanel({
   const openArtifactRow = (artifact: ArtifactListRow) => openWorkAreaTab(artifactToWorkAreaTab(artifact))
   const openFileRow = (file: WorkAreaFileEntry) => openWorkAreaTab(fileToWorkAreaTab(file))
 
+  const loadingFallback = (
+    <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+      {t('Loading…', { ns: 'inspector' })}
+    </p>
+  )
   const step =
     isThreadInspector && history.data && selectedWorkerStepId && onCloseWorkerStep ? (
-      <WorkerStepPane
-        key={selectedWorkerStepId}
-        scope={scope}
-        history={history.data}
-        stepId={selectedWorkerStepId}
-        headerAction={stepAction}
-        onBack={() => {
-          onCloseWorkerStep()
-          if (stepAction === 'back') focusPanelSelection(panel)
-        }}
-      />
+      <Suspense fallback={loadingFallback}>
+        <WorkerStepPane
+          key={selectedWorkerStepId}
+          scope={scope}
+          history={history.data}
+          stepId={selectedWorkerStepId}
+          headerAction={stepAction}
+          onSelectStep={onSelectWorker}
+          onBack={() => {
+            onCloseWorkerStep()
+            if (stepAction === 'back') focusPanelSelection(panel)
+          }}
+        />
+      </Suspense>
     ) : null
 
   return (
@@ -351,19 +364,14 @@ export function ContextPanel({
           />
         )}
         {!step && isThreadInspector && history.data && threadId && (
-          <Suspense
-            fallback={
-              <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
-                {t('Loading…', { ns: 'inspector' })}
-              </p>
-            }
-          >
+          <Suspense fallback={loadingFallback}>
             <ThreadInspectorTabs
               workspaceId={workspaceId}
               scope={scope}
               threadId={threadId}
               history={history.data}
               activeWorkAreaTab={activeWorkAreaTab}
+              requestedTab={requestedTab}
               onReturnToInspector={() => dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })}
               onSelectWorker={onSelectWorker}
               onOpenWorkAreaTab={openWorkAreaTab}

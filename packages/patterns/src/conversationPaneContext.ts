@@ -9,6 +9,7 @@ export type ConversationPaneContextValue = {
   inspectorOpen?: boolean
   toggleInspector?: () => void
   openArtifact?: (artifact: ArtifactListRow) => void
+  registerStop?: (fn?: () => void) => void
 }
 
 export const ConversationPaneContext = createContext<ConversationPaneContextValue>({

@@ -120,6 +120,16 @@ export const PULL_URL_PATTERN = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\
 export const factoryStageLabel = (stage: FactoryStage): string =>
   i18n.t(stageLabels[stage], { ns: 'factory' })
 
+export function activityStageLabel(stage: string): string {
+  const key = activityStageLabels[stage as keyof typeof activityStageLabels]
+  return key ? i18n.t(key, { ns: 'factory' }) : stage
+}
+
+export function artifactKindLabel(kind: string): string {
+  const key = artifactKindLabels[kind as keyof typeof artifactKindLabels]
+  return i18n.t(key ?? 'Document', { ns: 'factory' })
+}
+
 export function workerDisplayName(step: Pick<WorkerRunStep, 'agentName' | 'role' | 'stage'>): string {
   return step.role ? agentRoleLabel(step.role) : step.agentName || factoryStageLabel(step.stage)
 }
@@ -137,7 +147,7 @@ function safeExternalUrl(url: string, kind: WorkerRunArtifact['kind']): string |
     : undefined
 }
 
-function workerRunTone(status: string): WorkerRunTone {
+export function workerRunTone(status: string): WorkerRunTone {
   if (status === 'passed' || status === 'succeeded') return 'success'
   if (status === 'failed') return 'destructive'
   if (status === 'waiting' || status === 'blocked') return 'attention'
@@ -263,7 +273,7 @@ function collectStepEvents(
     .filter((entry) => matchesAttempt(entry, attemptId, runId))
     .map((entry) => {
       if (entry.kind === 'evidence') {
-        const kindLabel = i18n.t(artifactKindLabels[entry.evidenceKind], { ns: 'factory' })
+        const kindLabel = artifactKindLabel(entry.evidenceKind)
         return {
           id: entry.id,
           kind: 'evidence' as const,
@@ -272,13 +282,11 @@ function collectStepEvents(
           tone: 'success' as const,
         }
       }
-      const stageKey = activityStageLabels[entry.stage as keyof typeof activityStageLabels]
-      const stage = stageKey ? i18n.t(stageKey, { ns: 'factory' }) : entry.stage
       return {
         id: entry.id,
         kind: 'gate' as const,
         at: entry.at,
-        title: stage + ' · ' + workerStatusLabel(entry.status),
+        title: activityStageLabel(entry.stage) + ' · ' + workerStatusLabel(entry.status),
         tone: workerRunTone(entry.status),
       }
     })

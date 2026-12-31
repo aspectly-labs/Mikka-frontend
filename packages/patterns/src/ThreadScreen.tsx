@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@mikka/ui'
@@ -23,9 +23,10 @@ import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { threadContextName } from './factoryIdentity'
 import { MergeIssueNotice, ThreadHeader } from './FactoryFlow'
 import { resolveActiveThreadStatus, ThreadStatusStrip, WorkerRunTimeline } from './WorkerTimeline'
+import { ThreadPlanChecklist } from './ThreadPlanChecklist'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { Notice, type DiffView } from './controls'
-import { useWorkThread, type WorkThreadState } from './useWorkThread'
+import { threadFailure, useWorkThread, type WorkThreadState } from './useWorkThread'
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
 const FactoryHandoff = lazy(() => import('./FactoryHandoffCards'))
@@ -56,35 +57,6 @@ export function ThreadScreen(p: Props & { bot?: Bot; threadId?: string }) {
       </ConversationProvider>
     )
   return <p className="m-auto text-muted-foreground">{t('Select a bot or work thread')}</p>
-}
-
-function threadFailure(t: Translate, thread: Detail['thread']) {
-  switch (thread.error) {
-    case 'executionAccountUnavailable':
-      return t('Execution account unavailable. Reconnect or select an account.')
-    case 'threadModelUnavailable':
-      return t('Model unavailable')
-    case 'agentHarnessMissing':
-      return t('The selected agent is not installed on this device.', { ns: 'common' })
-    case 'agentNoDevice':
-    case 'executionPlaceInvalid':
-      return t('Device unavailable')
-    case 'coordinatorUnavailable':
-      return t('This bot cannot send messages right now.')
-    case 'modelRouteDenied':
-      return t(
-        'This workspace cannot use the selected model. Check your model settings or choose another model in a new thread.',
-      )
-    case 'modelPolicyRevoked':
-    case 'modelPrincipalUnavailable':
-      return t('Model access was withdrawn. Ask a workspace admin to restore access before retrying.')
-    case 'modelRegionUnverified':
-      return t('The model’s data region could not be verified. Choose a model approved for this workspace.')
-    case 'modelPolicyInvalid':
-      return t('A workspace admin needs to check the model policy before this thread can run.')
-    default:
-      return thread.failureDetails?.providerMessage?.trim() || thread.error?.trim()
-  }
 }
 
 function ThreadStreamStatus({
@@ -324,6 +296,7 @@ function WorkComposer({
       welcome={false}
       working={working}
       activeReply={working ? action : undefined}
+      commands={view.runtimeCommands?.commands}
       sendDisabled={!worker.ready || (!!target && !menu.ready)}
       dock={
         <>
@@ -341,6 +314,7 @@ function WorkComposer({
             onCancel={queue.onCancel}
             disabled={!online || sending || stop.isPending}
           />
+          <ThreadPlanChecklist items={view.plan} />
           {working && thread.status !== 'waiting_input' && (
             <ThreadStatusStrip
               stage={activeStatus.stage}
@@ -391,7 +365,14 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
   const resolvedDiffView = useDiffView()
   const pane = useConversationPane()
   const state = useWorkThread(threadId, scope, account, update)
-  const { history, view, projection } = state
+  const { history, view, projection, stopTarget: activeStopTarget } = state
+  const [, , , stop] = state.mutations
+  const registerStop = pane.registerStop
+  useEffect(() => {
+    if (!registerStop) return
+    registerStop(activeStopTarget && !stop.isPending ? () => stop.mutate(activeStopTarget) : undefined)
+    return () => registerStop(undefined)
+  }, [registerStop, activeStopTarget, stop])
   if (history.error || !view)
     return (
       <div className="flex flex-1 flex-col min-h-0">

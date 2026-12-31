@@ -12,6 +12,9 @@ import { ApiError } from './error'
 import { nativeQuestion, type NativeAnswer } from './native-question'
 import { threadChunkSchema } from './thread-card-envelope'
 import { foreman, type olderTurns } from './thread-foreman'
+import { reportedDelivery, threadPlanFields, type ReportedDelivery } from './thread-plan'
+
+export type { ReportedDelivery }
 
 const LEGACY_WORK_STATUS: Record<'working' | 'waiting' | 'idle' | 'failed', UserWorkStatus> = {
   working: 'working',
@@ -148,25 +151,6 @@ const entry = z.object({
   author: z.string(),
   systemEvent: z.optional(z.unknown()),
 })
-const deliveredFiles = {
-  turnRunId: z.uuid(),
-  fileCount: z.int().check(z.positive()),
-  files: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(5)),
-}
-const reportedDelivery = z
-  .discriminatedUnion('state', [
-    z.object({
-      ...deliveredFiles,
-      state: z.literal('ready'),
-      additions: z.int().check(z.nonnegative()),
-      deletions: z.int().check(z.nonnegative()),
-    }),
-    z.object({ ...deliveredFiles, state: z.enum(['reported', 'tooLarge']) }),
-  ])
-  .check(
-    z.refine(({ files, fileCount }) => files.length <= fileCount && files.length === new Set(files).size),
-  )
-export type ReportedDelivery = z.infer<typeof reportedDelivery>
 const rows = {
   chunks: z.array(
     z.object({
@@ -277,6 +261,7 @@ export type ReadReceipt = z.infer<typeof receipt>
 export const detail = z
   .object({
     ...rows,
+    ...threadPlanFields,
     foreman: z.optional(foreman),
     delivery: z.optional(delivery),
     readReceipts: z.optional(z.array(receipt)),

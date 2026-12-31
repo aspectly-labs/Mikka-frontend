@@ -78,7 +78,9 @@ export function isSafeHttpsOrigin(raw: string): boolean {
   if (!trimmed || trimmed.includes('*') || hasControlOrSpace(trimmed)) return false
   const parsed = URL.parse(trimmed)
   if (!parsed || parsed.protocol !== 'https:' || parsed.origin === 'null') return false
-  return parsed.origin === trimmed.replace(/\/+$/, '')
+  let end = trimmed.length
+  while (end > 0 && trimmed[end - 1] === '/') end--
+  return parsed.origin === trimmed.slice(0, end)
 }
 
 export function sanitizeCspDomains(domains?: readonly string[]): string[] {

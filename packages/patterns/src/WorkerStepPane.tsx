@@ -1,36 +1,32 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Detail } from '@mikka/client'
 import { Button, Disclosure } from '@mikka/ui'
-import { ArrowLeft, CircleAlert, CircleCheck, X } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, X } from 'lucide-react'
 import { Notice } from './controls'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
-import { WorkerRoleBadge } from './WorkerTimeline'
+import { EventToneDot, useLiveDurationMs, WorkerRoleBadge } from './WorkerTimeline'
 import {
   formatInboxTime,
   formatWorkerDuration,
+  projectWorkerRuns,
   projectWorkerStepDetail,
   reviewVerdictLabels,
   workerStatusLabel,
-  type WorkerRunTone,
   type WorkerStepDetail,
 } from './FactoryProjection'
 import { renderMessageParts } from './MessageRenderer'
 import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { AgentBrandMark, harnessBrand } from './ProviderMark'
 
-function EventToneDot({ tone }: { tone: WorkerRunTone }) {
-  if (tone === 'destructive')
-    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
-  if (tone === 'attention')
-    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-attention" />
-  if (tone === 'success')
-    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-success" />
-  return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-working" />
-}
-
 function WorkerStepFooter({ step }: { step: WorkerStepDetail }) {
   const { t } = useTranslation(['factory', 'threads'])
+  const liveDurationMs = useLiveDurationMs(
+    step.tone === 'working' && !step.endedAt,
+    step.startedAt,
+    step.durationMs,
+    step.id,
+  )
   if (step.tone === 'success') {
     return (
       <footer
@@ -45,13 +41,19 @@ function WorkerStepFooter({ step }: { step: WorkerStepDetail }) {
     )
   }
   if (step.tone === 'working') {
+    const workingLabel = t('Working…', { ns: 'threads' })
+    const liveDuration = formatWorkerDuration(liveDurationMs)
     return (
       <footer
         data-slot="worker-step-footer"
-        role="status"
         className="flex shrink-0 items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground"
       >
-        <span>{t('Working…', { ns: 'threads' })}</span>
+        <span role="status" className="sr-only">
+          {workingLabel}
+        </span>
+        <span aria-hidden="true" data-slot="worker-step-elapsed" className="tabular-nums">
+          {liveDuration ? workingLabel + ' · ' + liveDuration : workingLabel}
+        </span>
       </footer>
     )
   }
@@ -216,54 +218,69 @@ function StepTranscriptBody({
   )
 }
 
-export function WorkerStepPane({
-  scope,
-  history,
-  stepId,
-  headerAction = 'close',
+function WorkerStepHeader({
+  step,
+  runs,
+  stepIndex,
+  headerAction,
   onBack,
+  onSelectStep,
 }: {
-  scope: string
-  history: Detail
-  stepId: string
-  headerAction?: 'close' | 'back' | 'none'
+  step: WorkerStepDetail | null
+  runs: ReturnType<typeof projectWorkerRuns>
+  stepIndex: number
+  headerAction: 'close' | 'back' | 'none'
   onBack: () => void
+  onSelectStep?: (stepId: string) => void
 }) {
-  const { t, i18n } = useTranslation(['factory', 'shell'])
-  const { serverFlow, flowError, refetchFlow } = useThreadFactory(scope, history.thread, 'inspector')
-  const activityQuery = useFactoryActivity(scope, serverFlow)
-  const language = i18n.language
-  const step = useMemo(() => {
-    void language
-    return projectWorkerStepDetail(activityQuery.data, stepId, history)
-  }, [activityQuery.data, stepId, history, language])
-
+  const { t } = useTranslation(['factory', 'shell'])
   return (
-    <section
-      data-slot="worker-step-pane"
-      aria-label={t('Step details')}
-      className="flex h-full min-h-0 flex-col bg-background"
-    >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          {headerAction === 'back' && (
+    <header className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2.5">
+      <div className="flex min-w-0 items-center gap-2">
+        {headerAction === 'back' && (
+          <Button
+            variant="icon"
+            aria-label={t('Back to thread inspector', { ns: 'inspector' })}
+            title={t('Back to thread inspector', { ns: 'inspector' })}
+            onClick={onBack}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </Button>
+        )}
+        <WorkerRoleBadge step={step} />
+        <h2 className="truncate text-sm font-semibold text-foreground">
+          {step ? step.workerTitle : t('Step details')}
+          {step && step.workerTitle !== step.stageLabel && (
+            <span className="font-normal text-muted-foreground">{' · ' + step.stageLabel}</span>
+          )}
+        </h2>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {onSelectStep && runs.length > 1 && stepIndex >= 0 && (
+          <div data-slot="worker-step-nav" className="inline-flex items-center gap-1">
             <Button
               variant="icon"
-              aria-label={t('Back to thread inspector', { ns: 'inspector' })}
-              title={t('Back to thread inspector', { ns: 'inspector' })}
-              onClick={onBack}
+              aria-label={t('Previous step')}
+              title={t('Previous step')}
+              disabled={stepIndex <= 0}
+              onClick={() => onSelectStep(runs[stepIndex - 1].id)}
             >
-              <ArrowLeft aria-hidden="true" />
+              <ChevronLeft aria-hidden="true" />
             </Button>
-          )}
-          <WorkerRoleBadge step={step} />
-          <h2 className="truncate text-sm font-semibold text-foreground">
-            {step ? step.workerTitle : t('Step details')}
-            {step && step.workerTitle !== step.stageLabel && (
-              <span className="font-normal text-muted-foreground">{' · ' + step.stageLabel}</span>
-            )}
-          </h2>
-        </div>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {stepIndex + 1}/{runs.length}
+            </span>
+            <Button
+              variant="icon"
+              aria-label={t('Next step')}
+              title={t('Next step')}
+              disabled={stepIndex >= runs.length - 1}
+              onClick={() => onSelectStep(runs[stepIndex + 1].id)}
+            >
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          </div>
+        )}
         {headerAction === 'close' && (
           <Button
             variant="icon"
@@ -274,9 +291,92 @@ export function WorkerStepPane({
             <X aria-hidden="true" />
           </Button>
         )}
-      </header>
+      </div>
+    </header>
+  )
+}
 
-      <div className="capy-scroll flex-1 min-h-0 p-4">
+export function WorkerStepPane({
+  scope,
+  history,
+  stepId,
+  headerAction = 'close',
+  onBack,
+  onSelectStep,
+}: {
+  scope: string
+  history: Detail
+  stepId: string
+  headerAction?: 'close' | 'back' | 'none'
+  onBack: () => void
+  onSelectStep?: (stepId: string) => void
+}) {
+  const { t, i18n } = useTranslation(['factory', 'shell'])
+  const { serverFlow, flowError, refetchFlow } = useThreadFactory(scope, history.thread, 'inspector')
+  const activityQuery = useFactoryActivity(scope, serverFlow)
+  const language = i18n.language
+  const runs = useMemo(() => {
+    void language
+    return projectWorkerRuns(activityQuery.data)
+  }, [activityQuery.data, language])
+  const stepIndex = runs.findIndex((run) => run.id === stepId)
+  const step = useMemo(() => {
+    void language
+    return projectWorkerStepDetail(activityQuery.data, stepId, history)
+  }, [activityQuery.data, stepId, history, language])
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const pinnedRef = useRef(true)
+  const workingRef = useRef(false)
+  workingRef.current = step?.tone === 'working'
+
+  useEffect(() => {
+    pinnedRef.current = true
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = 0
+    const onScroll = () => {
+      pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [stepId])
+
+  useEffect(() => {
+    if (step?.tone === 'working' && pinnedRef.current && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+    }
+  }, [step?.tone, stepId])
+
+  const hasStep = Boolean(step)
+  useEffect(() => {
+    const content = contentRef.current
+    if (!content || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (workingRef.current && pinnedRef.current && scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+      }
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [stepId, hasStep])
+
+  return (
+    <section
+      data-slot="worker-step-pane"
+      aria-label={t('Step details')}
+      className="flex h-full min-h-0 flex-col bg-background"
+    >
+      <WorkerStepHeader
+        step={step}
+        runs={runs}
+        stepIndex={stepIndex}
+        headerAction={headerAction}
+        onBack={onBack}
+        onSelectStep={onSelectStep}
+      />
+
+      <div ref={scrollRef} className="capy-scroll flex-1 min-h-0 p-4">
         {flowError ? (
           <Notice error={flowError} retry={refetchFlow} />
         ) : activityQuery.error ? (
@@ -288,7 +388,9 @@ export function WorkerStepPane({
         ) : !step ? (
           <p className="text-xs text-muted-foreground">{t('Step unavailable')}</p>
         ) : (
-          <StepTranscriptBody key={stepId} step={step} language={language} scope={scope} />
+          <div ref={contentRef}>
+            <StepTranscriptBody key={stepId} step={step} language={language} scope={scope} />
+          </div>
         )}
       </div>
 

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { chatQuery, threadQuery } from './conversationQueries'
 import { useQuery } from '@tanstack/react-query'
@@ -8,8 +8,14 @@ import { Modal, SplitView } from '@mikka/ui'
 import { PanelRight } from 'lucide-react'
 import { ContextPanel, useContextPanelState, type WorkAreaOwner } from './ContextPanel'
 import { Icon, type OpenView } from './controls'
+import { readStorage, writeStorage } from './desktopMenuCommands'
 import { artifactToWorkAreaTab } from './WorkAreaTabs'
-import { INSPECTOR_TAB_ID, type ArtifactListRow } from './workAreaModel'
+import {
+  INSPECTOR_TAB_ID,
+  type ArtifactListRow,
+  type InspectorTabId,
+  type PaneCommandHandlers,
+} from './workAreaModel'
 import { ConversationPaneContext, useConversationPane } from './conversationPaneContext'
 
 export { useConversationPane } from './conversationPaneContext'
@@ -28,14 +34,8 @@ export function InspectorToggleButton() {
 }
 
 function readInspectorPreference(storageKey: string, defaultOpen: boolean): boolean {
-  try {
-    const saved = localStorage.getItem(storageKey)
-    if (saved === 'open') return true
-    if (saved === 'closed') return false
-  } catch {
-    // boundary-fallback: browser localStorage can throw when storage is disabled or blocked
-  }
-  return defaultOpen
+  const saved = readStorage(storageKey)
+  return saved === 'open' ? true : saved === 'closed' ? false : defaultOpen
 }
 
 type ConversationPanesProps = WorkAreaOwner & {
@@ -45,63 +45,147 @@ type ConversationPanesProps = WorkAreaOwner & {
   narrow: boolean
   conversation: (key: string) => ReactNode
   open: OpenView
+  commandBridge?: RefObject<PaneCommandHandlers>
 }
 
-function saveInspectorPreference(storageKey: string, open: boolean) {
-  try {
-    localStorage.setItem(storageKey, open ? 'open' : 'closed')
-  } catch {
-    // boundary-fallback: browser localStorage can throw on quota exceeded or blocked storage
-  }
+function usePaneCommandBridge(
+  active: boolean,
+  commandBridge: RefObject<PaneCommandHandlers> | undefined,
+  toggleInspector: () => void,
+  selectInspectorTab: (tab: InspectorTabId) => void,
+) {
+  const stopRef = useRef<(() => void) | undefined>(undefined)
+  const ownedToggleRef = useRef<(() => void) | undefined>(undefined)
+  const latestHandlers = useRef({ toggleInspector, selectInspectorTab })
+  latestHandlers.current = { toggleInspector, selectInspectorTab }
+  const registerStop = useCallback(
+    (fn?: () => void) => {
+      stopRef.current = fn
+      if (
+        commandBridge &&
+        ownedToggleRef.current &&
+        commandBridge.current.toggleInspector === ownedToggleRef.current
+      ) {
+        commandBridge.current.stopActive = fn
+      }
+    },
+    [commandBridge],
+  )
+  useEffect(() => {
+    if (!active || !commandBridge) return
+    const toggle = () => latestHandlers.current.toggleInspector()
+    const selectTab = (tab: InspectorTabId) => latestHandlers.current.selectInspectorTab(tab)
+    ownedToggleRef.current = toggle
+    commandBridge.current = {
+      toggleInspector: toggle,
+      selectInspectorTab: selectTab,
+      stopActive: stopRef.current,
+    }
+    return () => {
+      ownedToggleRef.current = undefined
+      if (commandBridge.current.toggleInspector === toggle) commandBridge.current = {}
+    }
+  }, [active, commandBridge])
+  return registerStop
 }
 
-export function ConversationPanes(p: ConversationPanesProps) {
-  const { scope, owner, active, bot, threadId, environments, narrow, conversation, open } = p
-  const isThread = Boolean(threadId)
-  const storageKey = isThread ? scope + ':thread-inspector' : scope + ':inspector'
+export function useInspectorState(storageKey: string, isThread: boolean, active: boolean, narrow: boolean) {
   const [desktopOpen, setDesktopOpen] = useState(() =>
     readInspectorPreference(storageKey, !isThread && matchMedia('(min-width: 1360px)').matches),
   )
   const [mobileOpen, setMobileOpen] = useState(false)
   const [selectedWorkerStepId, setSelectedWorkerStepId] = useState<string | null>(null)
   const [openedForStep, setOpenedForStep] = useState(false)
+  const [requestedTab, setRequestedTab] = useState<{ tab: InspectorTabId; seq: number } | null>(null)
+  const tabSeqRef = useRef(0)
   const openInspector =
     active &&
     (narrow
       ? mobileOpen || Boolean(selectedWorkerStepId)
       : desktopOpen || (openedForStep && Boolean(selectedWorkerStepId)))
 
-  function toggleInspector() {
+  const setOpenMode = (next: boolean, persist = false) => {
+    if (narrow) setMobileOpen(next)
+    else {
+      setDesktopOpen(next)
+      if (persist) writeStorage(storageKey, next ? 'open' : 'closed')
+    }
+  }
+  const toggleInspector = () => {
     const next = !openInspector
     setOpenedForStep(false)
+    setRequestedTab(null)
     if (!next) setSelectedWorkerStepId(null)
-    if (narrow) {
-      setMobileOpen(next)
-      return
-    }
-    setDesktopOpen(next)
-    saveInspectorPreference(storageKey, next)
+    setOpenMode(next, true)
   }
-
-  function selectWorkerStep(stepId: string | null) {
+  const selectWorkerStep = (stepId: string | null) => {
     setSelectedWorkerStepId(stepId)
-    if (!stepId) {
-      setOpenedForStep(false)
-      return
-    }
+    if (!stepId) return setOpenedForStep(false)
     if (narrow) setMobileOpen(true)
     if (!openInspector) setOpenedForStep(true)
   }
-
-  function closeWorkerStep() {
+  const closeWorkerStep = () => {
     setSelectedWorkerStepId(null)
-    if (openedForStep) {
-      setOpenedForStep(false)
-      if (narrow) setMobileOpen(false)
-    }
+    if (!openedForStep) return
+    setOpenedForStep(false)
+    if (narrow) setMobileOpen(false)
   }
+  const resetToInspector = (persist = false) => {
+    setSelectedWorkerStepId(null)
+    setOpenedForStep(false)
+    setRequestedTab(null)
+    setOpenMode(true, persist)
+  }
+  const requestInspectorTab = (tab: InspectorTabId) => {
+    resetToInspector(true)
+    setRequestedTab({ tab, seq: ++tabSeqRef.current })
+  }
+  const closeDrawer = () => {
+    setMobileOpen(false)
+    setSelectedWorkerStepId(null)
+    setOpenedForStep(false)
+    setRequestedTab(null)
+  }
+  return {
+    mobileOpen,
+    selectedWorkerStepId,
+    openedForStep,
+    requestedTab,
+    requestInspectorTab,
+    openInspector,
+    toggleInspector,
+    selectWorkerStep,
+    closeWorkerStep,
+    resetToInspector,
+    closeDrawer,
+  }
+}
 
+export function ConversationPanes(p: ConversationPanesProps) {
+  const { scope, owner, active, bot, threadId, environments, narrow, conversation, open, commandBridge } = p
+  const isThread = Boolean(threadId)
+  const storageKey = isThread ? scope + ':thread-inspector' : scope + ':inspector'
+  const inspector = useInspectorState(storageKey, isThread, active, narrow)
+  const {
+    mobileOpen,
+    selectedWorkerStepId,
+    openedForStep,
+    requestedTab,
+    requestInspectorTab,
+    openInspector,
+    toggleInspector,
+    selectWorkerStep,
+    closeWorkerStep,
+    resetToInspector,
+    closeDrawer,
+  } = inspector
   const state = useContextPanelState(p, openInspector && !selectedWorkerStepId)
+  const selectInspectorTab = (tab: InspectorTabId) => {
+    requestInspectorTab(tab)
+    state.dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })
+  }
+  const registerStop = usePaneCommandBridge(active, commandBridge, toggleInspector, selectInspectorTab)
+
   // A draft can keep this owner mounted between visits. Consume each PR entry
   // before mounting readers, then leave the inspector under manual control.
   const pullEntry = useLocation({
@@ -111,18 +195,12 @@ export function ConversationPanes(p: ConversationPanesProps) {
   if (pullEntry !== handledPull) {
     setHandledPull(pullEntry)
     if (pullEntry !== null) {
-      if (narrow) setMobileOpen(true)
-      else setDesktopOpen(true)
-      setSelectedWorkerStepId(null)
-      setOpenedForStep(false)
+      resetToInspector()
       state.dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })
     }
   }
-  function openArtifact(artifact: ArtifactListRow) {
-    setSelectedWorkerStepId(null)
-    setOpenedForStep(false)
-    if (narrow) setMobileOpen(true)
-    else setDesktopOpen(true)
+  const openArtifact = (artifact: ArtifactListRow) => {
+    resetToInspector()
     state.dispatchWorkArea({ type: 'open', tab: artifactToWorkAreaTab(artifact) })
   }
   const panel = (
@@ -137,6 +215,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
       open={open}
       selectedWorkerStepId={selectedWorkerStepId}
       stepAction={narrow ? (mobileOpen && !openedForStep ? 'back' : 'none') : 'close'}
+      requestedTab={requestedTab}
       onCloseWorkerStep={closeWorkerStep}
       onSelectWorker={selectWorkerStep}
     />
@@ -151,6 +230,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
         selectWorkerStep,
         inspectorOpen: openInspector,
         toggleInspector,
+        registerStop,
       }}
     >
       {active && (
@@ -160,11 +240,7 @@ export function ConversationPanes(p: ConversationPanesProps) {
           hasEdits={state.workArea.tabs.some((tab) => tab.kind === 'artifact' && tab.edit)}
           narrow={narrow}
           inspector={openInspector ? panel : null}
-          close={() => {
-            setMobileOpen(false)
-            setSelectedWorkerStepId(null)
-            setOpenedForStep(false)
-          }}
+          close={closeDrawer}
         >
           {conversation(owner)}
         </VisibleConversation>

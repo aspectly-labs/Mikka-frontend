@@ -6,41 +6,20 @@ import { AgentLanesTrail, projectFactoryAgentsToLanes } from './AgentLanesTrail'
 import { History } from 'lucide-react'
 import { StagePill, useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { Notice } from './controls'
-import { resolveStageState, stageLabels } from './FactoryProjection'
+import {
+  activityStageLabel,
+  artifactKindLabel,
+  formatInboxTime,
+  resolveStageState,
+  workerRunTone,
+  workerStatusLabel,
+} from './FactoryProjection'
+import { EventToneDot } from './WorkerTimeline'
 import { InspectorPullsSection } from './InspectorPullsTab'
 import { ArtifactChips } from './WorkAreaTabs'
 import { artifactTabId, imageTabId, inferArtifactPreviewKind, type WorkAreaTab } from './workAreaModel'
 
 type ActivityArtifact = FactoryActivityData['artifacts'][number]
-
-const ACTIVITY_STAGE_LABELS = {
-  ...stageLabels,
-  clarify: 'Clarify',
-  execute: 'Implement',
-  approval: 'Approval',
-  publish: 'Publish',
-} as const
-
-const ACTIVITY_STATUS_LABELS = {
-  pending: 'Pending',
-  running: 'In progress',
-  waiting: 'Awaiting reply',
-  passed: 'Passed',
-  succeeded: 'Completed',
-  failed: 'Failed',
-  blocked: 'Blocked',
-  cancelled: 'Cancelled',
-  revoked: 'Revoked',
-} as const
-
-const EVIDENCE_KIND_LABELS = {
-  plan: 'Plan document',
-  acceptance: 'Acceptance report',
-  document: 'Document',
-  image: 'Screenshot',
-  video: 'Recording',
-  pull_request: 'Pull request',
-} as const
 
 function toOverviewWorkAreaTab(
   taskId: string,
@@ -83,8 +62,7 @@ function OverviewArtifactsSection({
   const { t } = useTranslation('factory')
   const items = activity.artifacts
     .map((art) => {
-      const kindKey = EVIDENCE_KIND_LABELS[art.kind as keyof typeof EVIDENCE_KIND_LABELS]
-      const tab = toOverviewWorkAreaTab(activity.task.id, art, kindKey ? t(kindKey) : t('Document'))
+      const tab = toOverviewWorkAreaTab(activity.task.id, art, artifactKindLabel(art.kind))
       if (!tab) return null
       const previewKind =
         tab.kind === 'image'
@@ -115,18 +93,13 @@ function OverviewArtifactsSection({
 
 function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }) {
   const { t, i18n } = useTranslation('factory')
-  const date = new Intl.DateTimeFormat(i18n.language, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const language = i18n.language
   const entries = useMemo(() => {
+    void language
     const records = activity.events.length ? activity.events : activity.timeline.attempts
     return records.map((entry) => {
       if ('evidenceKind' in entry) {
-        const kindKey = EVIDENCE_KIND_LABELS[entry.evidenceKind as keyof typeof EVIDENCE_KIND_LABELS]
-        const kind = kindKey ? t(kindKey) : entry.evidenceKind
+        const kind = artifactKindLabel(entry.evidenceKind)
         return {
           id: entry.id,
           title: entry.title ? kind + ' · ' + entry.title : kind,
@@ -134,25 +107,17 @@ function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }
           tone: 'success' as const,
         }
       }
-      const stageKey = ACTIVITY_STAGE_LABELS[entry.stage as keyof typeof ACTIVITY_STAGE_LABELS]
-      const stage = stageKey ? t(stageKey) : entry.stage
-      const statusKey = ACTIVITY_STATUS_LABELS[entry.status as keyof typeof ACTIVITY_STATUS_LABELS]
-      const status = statusKey ? t(statusKey) : entry.status
       return {
         id: entry.id,
-        title: stage + ' · ' + (('title' in entry && entry.title) || status),
+        title:
+          activityStageLabel(entry.stage) +
+          ' · ' +
+          (('title' in entry && entry.title) || workerStatusLabel(entry.status)),
         at: 'at' in entry ? entry.at : (entry.startedAt ?? entry.createdAt ?? ''),
-        tone:
-          entry.status === 'failed' || entry.status === 'cancelled'
-            ? ('error' as const)
-            : entry.status === 'waiting' || entry.status === 'blocked'
-              ? ('attention' as const)
-              : entry.status === 'passed' || entry.status === 'succeeded'
-                ? ('success' as const)
-                : ('working' as const),
+        tone: entry.status === 'cancelled' ? ('destructive' as const) : workerRunTone(entry.status),
       }
     })
-  }, [activity, t])
+  }, [activity, language])
 
   if (!entries.length) return <p className="text-xs text-muted-foreground">{t('No stage history yet')}</p>
   return (
@@ -160,20 +125,12 @@ function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }
       {entries.map((entry) => (
         <li key={entry.id} className="flex items-start justify-between gap-2 text-xs">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {entry.tone === 'error' ? (
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
-            ) : entry.tone === 'attention' ? (
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-attention" />
-            ) : entry.tone === 'success' ? (
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-success" />
-            ) : (
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-working" />
-            )}
+            <EventToneDot tone={entry.tone} />
             <span className="min-w-0 flex-1 truncate text-foreground">{entry.title}</span>
           </div>
           {entry.at && (
             <time dateTime={entry.at} className="shrink-0 tabular-nums text-muted-foreground">
-              {date.format(new Date(entry.at))}
+              {formatInboxTime(entry.at, language)}
             </time>
           )}
         </li>
