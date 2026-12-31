@@ -190,7 +190,7 @@ function StepTranscriptBody({
       {step.parts.length > 0 && (
         <div
           data-slot="worker-step-summary"
-          className="message flex min-w-0 flex-col gap-3 text-sm leading-6 text-foreground"
+          className="message flex min-w-0 flex-col gap-3 text-sm text-foreground"
         >
           {renderMessageParts(step.parts, step.id)}
         </div>

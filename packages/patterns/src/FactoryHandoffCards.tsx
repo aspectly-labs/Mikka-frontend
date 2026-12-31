@@ -167,7 +167,7 @@ export function SpecificationPreview({ plan }: { plan: Specification }) {
       data-slot="specification-preview"
       aria-label={t('Plan')}
       tabIndex={0}
-      className="message capy-scroll flex max-h-80 min-w-0 w-full flex-col gap-2 overscroll-contain py-1 text-sm leading-5 wrap-anywhere"
+      className="message capy-scroll flex max-h-80 min-w-0 w-full flex-col gap-2 overscroll-contain py-1 text-sm wrap-anywhere"
     >
       {plan.title && (
         <h3 className="font-semibold" dir="auto">

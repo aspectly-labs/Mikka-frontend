@@ -138,7 +138,7 @@ export function readHostThemeTokens(doc?: Document): PreviewThemeSnapshot {
 
 function sanitizeTokenValue(value: string): string {
   const trimmed = value.trim()
-  if (!trimmed || trimmed.length > 160 || UNSAFE_CSS_VALUE_RE.test(trimmed)) return ''
+  if (!trimmed || trimmed.length > 256 || UNSAFE_CSS_VALUE_RE.test(trimmed)) return ''
   return trimmed
 }
 
