@@ -96,11 +96,14 @@ function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
         </div>
       </div>
 
-      <div className="border-t pt-3">
-        <TransitionList slot="blueprint-overview-transitions" p={p} routes={p.layout.routes} />
-      </div>
       <div className="flex flex-col gap-1 border-t pt-3">
-        <h3 className="text-xs font-medium text-muted-foreground">{t('Workers')}</h3>
+        <div className="flex items-center justify-between gap-2 pb-0.5">
+          <h3 className="text-xs font-medium text-muted-foreground">{t('Workers')}</h3>
+          <Button variant="outline" onClick={() => p.onOpenWorkers()}>
+            <Settings2 aria-hidden="true" />
+            {t('Configure workers')}
+          </Button>
+        </div>
         {p.workersError ? (
           <Notice error={p.workersError} retry={p.onRetryWorkers} />
         ) : (
@@ -114,10 +117,10 @@ function BlueprintOverviewTab({ p }: { p: BlueprintInspectorProps }) {
             </Button>
           ))
         )}
-        <Button variant="ghost" onClick={() => p.onOpenWorkers()}>
-          <Settings2 aria-hidden="true" />
-          {t('Configure workers')}
-        </Button>
+      </div>
+
+      <div className="border-t pt-3">
+        <TransitionList slot="blueprint-overview-transitions" p={p} routes={p.layout.routes} />
       </div>
     </div>
   )

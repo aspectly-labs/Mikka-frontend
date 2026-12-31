@@ -25,7 +25,7 @@ export {
 export function commandRegistry(context: CommandRegistryContext): CommandItem[] {
   return [
     ...buildActionCommands(context),
-    ...buildNavigationAndSettingsCommands(context.actions),
+    ...buildNavigationAndSettingsCommands(context.actions, context.botId),
     ...buildRecentCommands(context),
   ]
 }

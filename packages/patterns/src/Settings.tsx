@@ -1,11 +1,21 @@
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
-import { lazy, Suspense, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import {
+  lazy,
+  Suspense,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { type Account, type Bot, type Environment } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { LOADING_FALLBACK } from './AuthControls'
 import { EnvironmentList } from './EnvironmentList'
+import { WorkerSetup } from './WorkerSetup'
 import { useMedia, type PersonalPreferencesController } from './controls'
 import { AccountPanel, AppearancePanel, PreferencesPanel, ShortcutsPanel } from './settings/PersonalPanels'
 import {
@@ -212,6 +222,7 @@ function renderSettingsSection(
   activeSection: SectionId,
   setSection: (section: SectionId) => void,
   props: SettingsProps,
+  setupBanner?: ReactNode,
 ) {
   const {
     account,
@@ -265,7 +276,7 @@ function renderSettingsSection(
         />
       )
     case 'computers':
-      return <ComputersPanel scope={scope} />
+      return <ComputersPanel scope={scope} banner={setupBanner} />
     case 'bots':
       return (
         <BotsPanel
@@ -338,6 +349,16 @@ export function Settings(props: SettingsProps) {
     ? section
     : (visibleSections[0]?.[0] ?? 'preferences')
   const activeDef = SECTIONS.find(([id]) => id === activeSection) ?? SECTIONS[0]
+  const setupBanner =
+    activeSection === 'computers' || activeSection === 'models' ? (
+      <WorkerSetup
+        framed
+        factoryId={props.factory?.id}
+        scope={props.scope}
+        workspaceId={props.account.workspace.id}
+        open={(id) => props.selectSection('workers', id)}
+      />
+    ) : undefined
 
   return (
     <div data-narrow={narrow || undefined} className="settings-shell flex h-full min-h-0">
@@ -361,11 +382,16 @@ export function Settings(props: SettingsProps) {
           <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-8 sm:px-8">
             {renderSettingsSection(activeSection, setSection, props)}
           </div>
+        ) : activeSection === 'computers' ? (
+          <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8 sm:px-8">
+            {renderSettingsSection(activeSection, setSection, props, setupBanner)}
+          </div>
         ) : (
           <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8 sm:px-8">
             <header className="border-b pb-4">
               <h1 className="text-2xl font-semibold tracking-tight">{t(activeDef[2])}</h1>
             </header>
+            {setupBanner}
             {renderSettingsSection(activeSection, setSection, props)}
           </div>
         )}

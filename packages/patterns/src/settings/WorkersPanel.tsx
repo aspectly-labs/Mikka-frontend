@@ -198,6 +198,7 @@ export function WorkersPanel({
         onCreate={isError ? undefined : () => openWorker('new')}
       />
       <WorkerSetupBanner
+        framed
         pending={pending}
         reviewConflict={reviewConflict}
         open={detailId || !(pending[0] ?? reviewConflict)?.id ? undefined : openWorker}
@@ -239,9 +240,6 @@ export function WorkersPanel({
           loading={query.isFetching || bot.isFetching}
         />
       )}
-      <p className="text-xs text-muted-foreground">
-        {t('Custom workers are reusable across your factories in this workspace.')}
-      </p>
       {isError ? (
         <Notice error={error} retry={query.refetch} />
       ) : query.isPending ? (

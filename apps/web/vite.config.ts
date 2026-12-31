@@ -140,6 +140,7 @@ export default defineConfig(({ mode }) => {
         ? {
             '/mikka/api/': { target, changeOrigin: false, ws: false },
             '^/mikka/v1/(?:live|devices)/[^/]+/socket(?:\\?|$)': { target, changeOrigin: false, ws: true },
+            '/mikka/v1/': { target, changeOrigin: false, ws: false },
           }
         : undefined,
     },

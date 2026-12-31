@@ -65,6 +65,8 @@ vi.mock('@xyflow/react', () => ({
   MarkerType: { ArrowClosed: 'arrowclosed' },
   Position: { Top: 'top', Bottom: 'bottom', Left: 'left', Right: 'right' },
   BackgroundVariant: { Dots: 'dots' },
+  BaseEdge: () => null,
+  getSmoothStepPath: () => ['', 0, 0],
   Handle: () => null,
   Background: () => null,
   Panel: ({ children }: { children?: unknown }) => children ?? null,
@@ -86,7 +88,12 @@ vi.mock('@xyflow/react', () => ({
 
 import FactoryBlueprintView from './FactoryBlueprintView'
 import { collectBlueprintLayout } from './blueprintMeta'
-import { buildBlueprintGraph, buildStageRunTiles } from './BlueprintLayout'
+import {
+  buildBlueprintGraph,
+  buildStageRunTiles,
+  SELF_LOOP_OFFSET,
+  selfLoopLabelPosition,
+} from './BlueprintLayout'
 import {
   collectScopeTransitions,
   filterStageRuns,
@@ -319,11 +326,28 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     ])
     const revision = graph.edges.find((e) => e.id === 'spec->spec')!
     expect(revision).toMatchObject({
+      type: 'selfloop',
       sourceHandle: 'loop-out',
       targetHandle: 'loop-in',
       label: 'Revise plan',
+      pathOptions: { offset: SELF_LOOP_OFFSET, borderRadius: 12 },
       data: { kind: 'rework', routeIds: ['spec:1'] },
     })
+    expect(SELF_LOOP_OFFSET).toBeGreaterThanOrEqual(72)
+    const specNode = graph.nodes.find((n) => n.id === 'spec')!
+    const planLeftX = scopeNode.position.x + specNode.position.x
+    // Verify label stays strictly outside Plan's left edge for both compact (0-thread 64px) and full (88px) cards.
+    const maxLabelWidth = 96
+    for (const cardHeight of [64, 88]) {
+      const { labelX, labelY } = selfLoopLabelPosition(
+        planLeftX,
+        cardHeight * 0.8,
+        cardHeight * 0.2,
+        revision.pathOptions?.offset,
+      )
+      expect(labelX + maxLabelWidth / 2).toBeLessThanOrEqual(planLeftX - 24)
+      expect(labelY).toBeCloseTo(cardHeight / 2)
+    }
     const rework = graph.edges.find((e) => e.id === 'review->implement')!
     expect(rework.data?.kind).toBe('rework')
     expect(rework.sourceHandle).toBe('left-out')
@@ -624,6 +648,8 @@ describe('FactoryBlueprintView & 3-Level BlueprintInspector', () => {
     // Keep the tree quiet and expose the conditions in the ordered transition list.
     expect(overviewText).not.toContain('4 threads')
     expect(overviewText).not.toMatch(/\bruns?\b/i)
+    expect(overviewText.indexOf('Configure workers')).toBeGreaterThan(-1)
+    expect(overviewText.indexOf('Configure workers')).toBeLessThan(overviewText.indexOf('Transitions'))
     expect(overviewTransitionsText).toContain('Start')
     expect(overviewTransitionsText).toContain('Work')
     expect(overviewTransitionsText).toContain('Handoff')
