@@ -4,6 +4,8 @@ import {
   buildNavigationAndSettingsCommands,
   buildRecentCommands,
   COMMAND_GROUPS,
+  makeCommand,
+  type ActiveThreadCommandState,
   type CommandGroup,
   type CommandGroupId,
   type CommandIconId,
@@ -14,6 +16,7 @@ import {
 
 export {
   COMMAND_GROUPS,
+  type ActiveThreadCommandState,
   type CommandGroup,
   type CommandGroupId,
   type CommandIconId,
@@ -22,9 +25,108 @@ export {
   type CommandSettingsSectionId,
 }
 
+const INSPECTOR_TAB_COMMANDS = [
+  ['overview', 'Inspector · Overview', 'inspector', 'inspector overview context panel 总览 检查器 上下文'],
+  ['diff', 'Inspector · Changes', 'diff', 'inspector diff changes patch code 变更 代码 对比 检查器'],
+  ['files', 'Inspector · Files', 'environments', 'inspector files artifacts tree 文件 产物 检查器'],
+  ['setup', 'Inspector · Sandbox', 'models', 'inspector sandbox git branch status 沙箱 分支 检查器'],
+] as const
+
+const t = i18n.getFixedT(null, 'shell')
+
+function buildThreadAndTabCommands({
+  actions,
+  shortcuts,
+  diffView,
+  activeThread,
+  tabs,
+}: CommandRegistryContext): CommandItem[] {
+  const items: CommandItem[] = []
+  if (actions.toggleInspector) {
+    items.push(
+      makeCommand(
+        'action:toggle-inspector',
+        'actions',
+        t('Toggle inspector'),
+        'inspector',
+        'inspector panel context details split toggle 检查器 详情 面板 收起 展开'.split(' '),
+        actions.toggleInspector,
+        undefined,
+        shortcuts?.['inspector.toggle'],
+      ),
+    )
+  }
+  if (activeThread && actions.selectInspectorTab) {
+    for (const [tab, label, icon, keywords] of INSPECTOR_TAB_COMMANDS) {
+      if (tab !== 'overview' && !activeThread.hasRuns) continue
+      items.push(
+        makeCommand('action:inspector-' + tab, 'actions', t(label), icon, keywords.split(' '), () =>
+          actions.selectInspectorTab!(tab),
+        ),
+      )
+    }
+  }
+  if (activeThread?.canStop && actions.stopThread) {
+    items.push(
+      makeCommand(
+        'action:stop-thread',
+        'actions',
+        t('Stop thread'),
+        'stop',
+        'stop cancel abort halt thread 停止 取消 中断 线程'.split(' '),
+        actions.stopThread,
+        undefined,
+        shortcuts?.['thread.stop'],
+      ),
+    )
+  }
+  if (activeThread && actions.copyThreadLink) {
+    items.push(
+      makeCommand(
+        'action:copy-thread-link',
+        'actions',
+        t('Copy thread link'),
+        'link',
+        'copy link url share thread 复制 链接 分享 线程'.split(' '),
+        actions.copyThreadLink,
+      ),
+    )
+  }
+  if (activeThread && actions.toggleDiffView) {
+    items.push(
+      makeCommand(
+        'action:toggle-diff-view',
+        'actions',
+        t('Toggle diff view'),
+        'diff',
+        'diff split unified side by side view toggle 对比 分栏 统一视图 切换'.split(' '),
+        actions.toggleDiffView,
+        i18n.t(diffView === 'split' ? 'Side by side' : 'Unified', { ns: 'personal' }),
+      ),
+    )
+  }
+  if (tabs.length > 1) {
+    const tabEntries = [
+      ['action:close-tab', 'Close tab', 'close tab 关闭 标签页', actions.closeTab],
+      ['action:next-tab', 'Next tab', 'next tab switch 下一个 标签页 切换', actions.nextTab],
+      [
+        'action:previous-tab',
+        'Previous tab',
+        'previous prev tab switch 上一个 标签页 切换',
+        actions.previousTab,
+      ],
+    ] as const
+    for (const [id, label, keywords, run] of tabEntries) {
+      if (run) items.push(makeCommand(id, 'actions', t(label), 'tab', keywords.split(' '), run))
+    }
+  }
+  return items
+}
+
 export function commandRegistry(context: CommandRegistryContext): CommandItem[] {
   return [
     ...buildActionCommands(context),
+    ...buildThreadAndTabCommands(context),
     ...buildNavigationAndSettingsCommands(context.actions),
     ...buildRecentCommands(context),
   ]

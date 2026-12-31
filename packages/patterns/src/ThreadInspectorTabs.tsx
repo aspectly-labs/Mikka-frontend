@@ -6,15 +6,13 @@ import { SectionTabs } from '@mikka/ui'
 import { changedFilesToDiffFiles } from './diffParsing'
 import { useThreadFactory } from './FactoryFlow'
 import { InspectorDiffTab } from './InspectorDiffTab'
-import { InspectorFilesTab, ThreadGitStatusSection } from './InspectorFilesTab'
+import { InspectorFilesTab, ThreadGitStatusSection, ThreadGitSummaryStrip } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
 import { SandboxInspector } from './SandboxInspector'
-import type { ArtifactListRow, WorkAreaFileEntry, WorkAreaTab } from './workAreaModel'
+import type { ArtifactListRow, InspectorTabId, WorkAreaFileEntry, WorkAreaTab } from './workAreaModel'
 
 const AgentReview = lazy(() => import('./AgentReview'))
 const WorkAreaPreview = lazy(() => import('./WorkAreaFilePreview'))
-
-type InspectorTabId = 'overview' | 'diff' | 'files' | 'setup'
 
 export type ThreadInspectorTabsProps = {
   workspaceId: string
@@ -22,6 +20,7 @@ export type ThreadInspectorTabsProps = {
   threadId: string
   history: Detail
   activeWorkAreaTab: WorkAreaTab | null
+  requestedTab?: { tab: InspectorTabId; seq: number } | null
   onReturnToInspector: () => void
   onSelectWorker?: (id: string) => void
   onOpenWorkAreaTab: (tab: WorkAreaTab) => void
@@ -115,19 +114,33 @@ function useInspectorTabItems({
       value: 'diff',
       label: t('Changes'),
       badge: diffBadge,
-      content: target ? (
-        <Suspense fallback={<p role="status">{t('Loading…', { ns: 'inspector' })}</p>}>
-          <AgentReview key={scope + ':' + latestRunId} scope={scope} target={target} threadId={threadId} />
-        </Suspense>
-      ) : (
-        <InspectorDiffTab
-          owned={owned}
-          changesData={changesQuery.data}
-          changesError={changesQuery.error}
-          changesLoading={changesQuery.isLoading}
-          refetchChanges={() => void changesQuery.refetch()}
-          checkpointDiffs={checkpointDiffs}
-        />
+      content: (
+        <div className="flex flex-col gap-3">
+          <ThreadGitSummaryStrip
+            scope={scope}
+            runId={latestRunId}
+            enabled={owned && inspectorTab === 'diff'}
+          />
+          {target ? (
+            <Suspense fallback={<p role="status">{t('Loading…', { ns: 'inspector' })}</p>}>
+              <AgentReview
+                key={scope + ':' + latestRunId}
+                scope={scope}
+                target={target}
+                threadId={threadId}
+              />
+            </Suspense>
+          ) : (
+            <InspectorDiffTab
+              owned={owned}
+              changesData={changesQuery.data}
+              changesError={changesQuery.error}
+              changesLoading={changesQuery.isLoading}
+              refetchChanges={() => void changesQuery.refetch()}
+              checkpointDiffs={checkpointDiffs}
+            />
+          )}
+        </div>
       ),
     },
     {
@@ -179,6 +192,7 @@ export default function ThreadInspectorTabs({
   threadId,
   history,
   activeWorkAreaTab,
+  requestedTab,
   onReturnToInspector,
   onSelectWorker,
   onOpenWorkAreaTab,
@@ -188,9 +202,14 @@ export default function ThreadInspectorTabs({
   const { t } = useTranslation('inspector')
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('overview')
   const [prevThreadId, setPrevThreadId] = useState(threadId)
+  const [handledTabSeq, setHandledTabSeq] = useState<number | null>(null)
   if (threadId !== prevThreadId) {
     setPrevThreadId(threadId)
     setInspectorTab('overview')
+    setHandledTabSeq(requestedTab?.seq ?? null)
+  } else if (requestedTab && requestedTab.seq !== handledTabSeq) {
+    setHandledTabSeq(requestedTab.seq)
+    setInspectorTab(history.thread.latestRunId ? requestedTab.tab : 'overview')
   }
   const data = useThreadInspectorData(workspaceId, scope, threadId, history, inspectorTab, activeWorkAreaTab)
 

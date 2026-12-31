@@ -46,19 +46,48 @@ export const SHORTCUT_ACTIONS = [
     label: 'Search threads and workspaces',
     defaultBinding: 'Mod+KeyK',
     editable: true,
+    local: false,
   },
-  { action: 'settings.open', label: 'Open settings', defaultBinding: 'Mod+Comma', editable: false },
-  { action: 'sidebar.toggle', label: 'Toggle sidebar', defaultBinding: 'Mod+KeyB', editable: true },
-  { action: 'task.create', label: 'New chat', defaultBinding: 'KeyC', editable: false },
+  {
+    action: 'settings.open',
+    label: 'Open settings',
+    defaultBinding: 'Mod+Comma',
+    editable: false,
+    local: false,
+  },
+  {
+    action: 'sidebar.toggle',
+    label: 'Toggle sidebar',
+    defaultBinding: 'Mod+KeyB',
+    editable: true,
+    local: false,
+  },
+  { action: 'task.create', label: 'New chat', defaultBinding: 'KeyC', editable: false, local: false },
   {
     action: 'theme.toggle',
     label: 'Switch between light and dark mode',
     defaultBinding: 'KeyD',
     editable: false,
+    local: false,
+  },
+  {
+    action: 'inspector.toggle',
+    label: 'Toggle inspector',
+    defaultBinding: 'Mod+Shift+KeyB',
+    editable: true,
+    local: true,
+  },
+  {
+    action: 'thread.stop',
+    label: 'Stop active thread',
+    defaultBinding: 'Mod+Period',
+    editable: true,
+    local: true,
   },
 ] as const
 
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number]['action']
+const LOCAL_SHORTCUT_SET = new Set<string>(SHORTCUT_ACTIONS.filter((a) => a.local).map((a) => a.action))
 
 const CODE_LABELS: Record<string, string> = {
   Comma: ',',
@@ -205,7 +234,8 @@ function resolvePreferences(
   const confirmedFont = pickAllowed(values?.chatFont?.value, FONTS, local.chatFont)
   const confirmedDiff = pickAllowed(values?.diffView?.value, DIFFS, local.diffView)
   const shortcuts = Object.fromEntries(
-    SHORTCUT_ACTIONS.map(({ action, defaultBinding }) => {
+    SHORTCUT_ACTIONS.map(({ action, defaultBinding, local: isLocal }) => {
+      if (isLocal) return [action, local.shortcuts[action] ?? defaultBinding]
       const opt = optimistic.shortcuts?.[action]
       if (opt !== undefined) return [action, opt]
       const srv = values?.['keyboardShortcuts.' + action]?.value
@@ -242,12 +272,30 @@ export function preferenceOwner(ownerId?: string) {
   return JSON.stringify([serverLink('/mikka'), ownerId ?? null])
 }
 
+function readLocalShortcuts(owner?: string): Partial<Record<ShortcutAction, string>> {
+  if (!owner) return {}
+  try {
+    const raw = localStorage.getItem('mikka:local-shortcuts:' + owner)
+    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : null
+    if (!parsed || typeof parsed !== 'object') return {}
+    const out: Partial<Record<ShortcutAction, string>> = {}
+    for (const key of LOCAL_SHORTCUT_SET) {
+      if (typeof parsed[key] === 'string') out[key as ShortcutAction] = parsed[key]
+    }
+    return out
+  } catch {
+    // boundary-fallback: browser localStorage can throw or contain malformed JSON
+    return {}
+  }
+}
+
 function readLocal(owner?: string) {
   return {
     owner,
     theme: readStored(owner && 'mikka:appearance:' + owner, THEMES, 'system'),
     chatFont: readStored(owner && 'mikka:chat-font:' + owner, FONTS, 'default'),
     diffView: readStored(owner && 'mikka:diff-view:' + owner, DIFFS, 'unified'),
+    shortcuts: readLocalShortcuts(owner),
   }
 }
 
@@ -324,6 +372,14 @@ export function usePersonalPreferences(scope?: string, account?: Account) {
     patch.mutate({ body: { diffView: next }, intent: 'pref:diff:' + next })
   }
   function setShortcut(action: ShortcutAction, binding: string) {
+    if (LOCAL_SHORTCUT_SET.has(action)) {
+      setLocal((prev) => {
+        const nextShortcuts = { ...prev.shortcuts, [action]: binding }
+        if (owner) writeStored('mikka:local-shortcuts:' + owner, JSON.stringify(nextShortcuts))
+        return { ...prev, shortcuts: nextShortcuts }
+      })
+      return
+    }
     setOptimistic((prev) => ({ ...prev, shortcuts: { ...prev.shortcuts, [action]: binding } }))
     patch.mutate({
       body: { ['keyboardShortcuts.' + action]: binding },
@@ -331,7 +387,11 @@ export function usePersonalPreferences(scope?: string, account?: Account) {
     })
   }
   function resetGroup(group: 'appearance' | 'keyboard_shortcuts') {
-    if (group === 'keyboard_shortcuts') return patch.mutate({ body: group, intent: 'reset:' + group })
+    if (group === 'keyboard_shortcuts') {
+      if (owner) writeStored('mikka:local-shortcuts:' + owner, '{}')
+      setLocal((prev) => (prev.owner === owner ? { ...prev, shortcuts: {} } : prev))
+      return patch.mutate({ body: group, intent: 'reset:' + group })
+    }
     const body: PersonalSettingsPatch = { chatFont: null, diffView: null }
     if (synced) body.appearanceColorScheme = null
     patch.mutate({ body, intent: synced ? 'reset:appearance' : 'reset:appearance:local' })

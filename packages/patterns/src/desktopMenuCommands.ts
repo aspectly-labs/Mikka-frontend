@@ -256,6 +256,8 @@ export function dispatchDesktopMenuCommand(command: DesktopMenuCommand, ctx: Des
 
 export type ShortcutHandlers = {
   toggleSidebar: () => void
+  toggleInspector?: () => void
+  stopThread?: () => void
   openSettings: () => void
   createThread: () => void
   select: (view: string) => Promise<void>
@@ -298,6 +300,8 @@ export function useWorkspaceShortcuts(handlers: ShortcutHandlers) {
         if (!matchesShortcut(event, binding)) continue
         event.preventDefault()
         if (item.action === 'sidebar.toggle') current.toggleSidebar()
+        else if (item.action === 'inspector.toggle') current.toggleInspector?.()
+        else if (item.action === 'thread.stop') current.stopThread?.()
         else if (item.action === 'settings.open') current.openSettings()
         else if (item.action === 'task.create') current.createThread()
         else if (item.action === 'theme.toggle') current.toggleTheme()

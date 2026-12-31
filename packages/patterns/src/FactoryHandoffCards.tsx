@@ -12,6 +12,7 @@ import {
   type FactoryDecisionScope,
 } from './factoryDecision'
 import { FactoryReviewControl } from './FactoryReviewControl'
+import { SafeMarkdown } from './MessageRenderer'
 
 export function useFactoryAnswer(
   { scope, intents }: FactoryDecisionScope,
@@ -150,7 +151,7 @@ function planGroups(groups: Specification['sections']) {
       <ul className="list-disc pl-5">
         {items.map((item, i) => (
           <li key={i} dir="auto">
-            {item}
+            <SafeMarkdown>{item}</SafeMarkdown>
           </li>
         ))}
       </ul>
@@ -166,14 +167,14 @@ export function SpecificationPreview({ plan }: { plan: Specification }) {
       data-slot="specification-preview"
       aria-label={t('Plan')}
       tabIndex={0}
-      className="capy-scroll flex max-h-80 min-w-0 w-full flex-col gap-2 overscroll-contain py-1 text-sm leading-5 whitespace-pre-wrap wrap-anywhere"
+      className="message capy-scroll flex max-h-80 min-w-0 w-full flex-col gap-2 overscroll-contain py-1 text-sm leading-5 wrap-anywhere"
     >
       {plan.title && (
         <h3 className="font-semibold" dir="auto">
           {plan.title}
         </h3>
       )}
-      {plan.summary && <p dir="auto">{plan.summary}</p>}
+      {plan.summary && <SafeMarkdown>{plan.summary}</SafeMarkdown>}
       {planGroups(plan.sections)}
       {plan.criteria.length > 0 && (
         <>

@@ -39,6 +39,7 @@ import {
 } from './desktopMenuCommands'
 import { useWorkspaceLiveSync } from './liveInvalidation'
 import { useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
+import type { PaneCommandHandlers } from './workAreaModel'
 import type { useScheduleActions } from './schedule'
 
 export type Drafts = Record<string, Draft>
@@ -316,23 +317,13 @@ function useWorkspaceActions(
   }
 }
 
-function createFactoryNavHandlers({
-  actions,
-  setThreadsSearchFocusSeq,
-}: {
-  actions: ReturnType<typeof useWorkspaceActions>
-  setThreadsSearchFocusSeq: React.Dispatch<React.SetStateAction<number>>
-}) {
-  const selectHome = () => actions.openAll('inbox')
-  const selectFactory = (botId: string) => {
-    if (botId === 'all' || botId === 'home') return selectHome()
-    void actions.select('bot:' + botId)
-  }
-  const openThreadsSearch = () => {
-    setThreadsSearchFocusSeq((n) => n + 1)
-    void actions.select('threads')
-  }
-  return { selectHome, selectFactory, openThreadsSearch }
+function usePreferenceToggles(preferences: PersonalPreferencesController) {
+  const toggleTheme = () =>
+    preferences.setTheme(
+      preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark',
+    )
+  const toggleDiffView = () => preferences.setDiffView(preferences.diffView === 'split' ? 'unified' : 'split')
+  return { toggleTheme, toggleDiffView }
 }
 
 export function useWorkspaceController({
@@ -355,10 +346,7 @@ export function useWorkspaceController({
     factoryMissing,
     activeFactoryBot: data.factories.find((bot) => bot.id === activeFactoryId),
   }
-  const directoryFilters = factoryDirectoryFilters(
-    factory.activeFactoryId === 'all' ? undefined : factory.activeFactoryId,
-  )
-  useDirectory(scope, directoryFilters, false)
+  useDirectory(scope, factoryDirectoryFilters(activeFactoryId === 'all' ? undefined : activeFactoryId), false)
   const [modal, setModal] = useState<WorkspaceModal>()
   const [threadsSearchFocusSeq, setThreadsSearchFocusSeq] = useState(0)
   const clearThreadsSearchFocus = useCallback(() => setThreadsSearchFocusSeq(0), [])
@@ -372,17 +360,17 @@ export function useWorkspaceController({
   useWorkspaceLiveSync(scope, account, client, connect)
 
   const logoutForm = useRef<HTMLFormElement>(null)
+  const paneCommands = useRef<PaneCommandHandlers>({})
   const session = useWorkspaceSession(client, { close, logoutForm })
-  const selected = factory.activeFactoryBot
-  const actions = useWorkspaceActions(tabState, drafts, setDrafts, close, selected)
-  const factoryNav = createFactoryNavHandlers({
-    actions,
-    setThreadsSearchFocusSeq,
-  })
-  const toggleTheme = () =>
-    preferences.setTheme(
-      preferences.theme === 'dark' || (preferences.theme === 'system' && preferences.dark) ? 'light' : 'dark',
-    )
+  const actions = useWorkspaceActions(tabState, drafts, setDrafts, close, factory.activeFactoryBot)
+  const selectHome = () => actions.openAll('inbox')
+  const selectFactory = (botId: string) =>
+    botId === 'all' || botId === 'home' ? selectHome() : void actions.select('bot:' + botId)
+  const openThreadsSearch = () => {
+    setThreadsSearchFocusSeq((n) => n + 1)
+    void actions.select('threads')
+  }
+  const { toggleTheme, toggleDiffView } = usePreferenceToggles(preferences)
   const openCreateWorkspace = () => {
     session.reset()
     setWorkspaceIntentKey(crypto.randomUUID())
@@ -390,14 +378,18 @@ export function useWorkspaceController({
   }
   const title = (view: string) =>
     resolveViewTitle(view, drafts, data.homeFactory, data.factories, scope, client)
+  const runMenu = (command: Parameters<typeof dispatchDesktopMenuCommand>[0]) =>
+    dispatchDesktopMenuCommand(command, actions.menuContext)
 
   useWorkspaceShortcuts({
     toggleSidebar: navigation.toggleSidebar,
+    toggleInspector: () => paneCommands.current.toggleInspector?.(),
+    stopThread: () => paneCommands.current.stopActive?.(),
     openSettings: actions.menuContext.openSettings,
     createThread: actions.createThread,
     select: actions.select,
     validView,
-    onMenuCommand: (command) => dispatchDesktopMenuCommand(command, actions.menuContext),
+    onMenuCommand: runMenu,
     busy: session.isPending,
     sidebarHidden: modal === 'account' || ((narrow || !navigation.sidebar) && modal !== 'nav'),
     toggleTheme,
@@ -411,10 +403,9 @@ export function useWorkspaceController({
     client,
     workspace,
     workspaceName: account.workspace.name,
-    selectTab: actions.selectTab,
-    changeDraftFactory: actions.changeDraftFactory,
     ...data,
     ...factory,
+    ...navigation,
     workAreas: tabState.workAreas,
     inspectPull: active.startsWith('thread:') && tabState.settingsSection === 'pulls',
     shortcuts: preferences.shortcuts,
@@ -429,19 +420,26 @@ export function useWorkspaceController({
     clearThreadsSearchFocus,
     workspaceIntentKey,
     setWorkspaceIntentKey,
-    ...navigation,
     connection,
     narrow,
-    select: actions.select,
-    openAll: actions.openAll,
     session,
     logoutForm,
+    paneCommands,
     draft,
+    selectTab: actions.selectTab,
+    changeDraftFactory: actions.changeDraftFactory,
+    select: actions.select,
+    openAll: actions.openAll,
     edit: actions.edit,
     createThread: actions.createThread,
-    ...factoryNav,
-    toggleTheme,
     openSettingsSection: actions.openSettingsSection,
+    copyCurrentUrl: actions.menuContext.copyCurrentUrl,
+    selectHome,
+    selectFactory,
+    openThreadsSearch,
+    toggleTheme,
+    toggleDiffView,
+    runMenu,
     openCreateWorkspace,
     title,
   }

@@ -365,4 +365,6 @@ export const factory = {
   Dismiss: '忽略',
   'Review in Inbox': '前往收件箱处理',
   '{{count, number}} more': '另有 {{count, number}} 项',
+  'Previous step': '上一步',
+  'Next step': '下一步',
 } as const

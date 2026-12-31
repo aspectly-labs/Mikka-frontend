@@ -14,9 +14,20 @@ import {
   type FactoryProjection,
   type WorkerRunArtifact,
   type WorkerRunStep,
+  type WorkerRunTone,
 } from './FactoryProjection'
 import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { AgentBrandMark, harnessBrand } from './ProviderMark'
+
+export function EventToneDot({ tone }: { tone: WorkerRunTone | 'error' }) {
+  if (tone === 'destructive' || tone === 'error')
+    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
+  if (tone === 'attention')
+    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-attention" />
+  if (tone === 'success')
+    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-success" />
+  return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-status-working" />
+}
 
 export function WorkerRoleBadge({ step }: { step: WorkerRunStep | null }) {
   if (!step) return null
@@ -203,6 +214,26 @@ export function resolveActiveThreadStatus(
   }
 }
 
+export function useLiveDurationMs(
+  active: boolean,
+  startedAt: string | null | undefined,
+  baseDurationMs: number | null,
+  resetKey?: string,
+): number | null {
+  const startMs = toEpochMs(startedAt)
+  const needsTick = Boolean(active && (baseDurationMs !== null || startMs !== undefined))
+  const [tickOffsetMs, setTickOffsetMs] = useState(0)
+  useEffect(() => {
+    setTickOffsetMs(0)
+    if (!needsTick) return
+    const mountedAt = Date.now()
+    const timer = setInterval(() => setTickOffsetMs(Date.now() - mountedAt), 1000)
+    return () => clearInterval(timer)
+  }, [needsTick, resetKey, baseDurationMs, startMs])
+  if (baseDurationMs !== null) return baseDurationMs + (needsTick ? tickOffsetMs : 0)
+  return needsTick && startMs !== undefined ? Math.max(0, Date.now() - startMs) : null
+}
+
 export function ThreadStatusStrip({
   stage,
   stopping,
@@ -217,31 +248,14 @@ export function ThreadStatusStrip({
   onSelectStep: (stepId: string) => void
 }) {
   const { t } = useTranslation(['factory', 'threads'])
-  const baseDurationMs = activeStep?.durationMs ?? null
-  const startMs = toEpochMs(activeStep?.startedAt)
-  const needsTick = Boolean(
-    !stopping &&
-    !queued &&
-    activeStep &&
-    !activeStep.endedAt &&
-    (baseDurationMs !== null || startMs !== undefined),
+  const liveDurationMs = useLiveDurationMs(
+    Boolean(!stopping && !queued && activeStep && !activeStep.endedAt),
+    activeStep?.startedAt,
+    activeStep?.durationMs ?? null,
+    activeStep?.id,
   )
-  const [tickOffsetMs, setTickOffsetMs] = useState(0)
-  useEffect(() => {
-    setTickOffsetMs(0)
-    if (!needsTick) return
-    const mountedAt = Date.now()
-    const timer = setInterval(() => setTickOffsetMs(Date.now() - mountedAt), 1000)
-    return () => clearInterval(timer)
-  }, [needsTick, activeStep?.id, baseDurationMs, startMs])
   const effectiveStage = stage ?? activeStep?.stage ?? null
   const stageLabel = effectiveStage ? factoryStageLabel(effectiveStage) : null
-  const liveDurationMs =
-    baseDurationMs !== null
-      ? baseDurationMs + (needsTick ? tickOffsetMs : 0)
-      : needsTick && startMs !== undefined
-        ? Math.max(0, Date.now() - startMs)
-        : null
   const duration = activeStep ? formatWorkerDuration(liveDurationMs) : null
   const statusLabel = stopping
     ? t('Stopping…', { ns: 'threads' })

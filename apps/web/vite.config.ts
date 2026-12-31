@@ -103,13 +103,22 @@ export default defineConfig(({ mode }) => {
                 includeDependenciesRecursively: false,
                 priority: 15,
               },
-              // The review API and diff actions are needed only inside the open Changes pane.
+              // Group small lazy entries by feature without pulling their shared imports into the feature.
               {
-                name: 'AgentReview',
-                test: /packages\/(?:patterns\/src\/AgentReview\.tsx|client\/src\/task-review\.ts)$/,
+                name: 'thread-inspector',
+                test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|Inspector(?:Files|Overview|Pulls)Tab|SandboxInspector|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx|client\/src\/task-review\.ts)$/,
                 includeDependenciesRecursively: false,
               },
-              // Group small lazy entries by feature without pulling their shared imports into the feature.
+              {
+                name: 'thread-actions',
+                test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|NativeQuestions|QuotaRecovery|Inbox\w*|useInbox\w+)\.tsx?$/,
+                includeDependenciesRecursively: false,
+              },
+              {
+                name: 'workspace-views',
+                test: /packages\/patterns\/src\/(?:Planning|TasksPage|TaskDetailDrawer|Automations\w*|Automation\w*|CreateAutomationModal|Directory|DirectoryRow|NewThread|RenameFactory|SharedThread)\.tsx$/,
+                includeDependenciesRecursively: false,
+              },
               {
                 name: 'auth',
                 test: /packages\/patterns\/src\/(?:DeviceAuthorization|OAuthConsent|PasswordRecovery|Servers|SignupChallenge|TwoFactor)\.tsx$/,

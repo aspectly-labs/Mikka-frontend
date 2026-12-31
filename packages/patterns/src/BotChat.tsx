@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { lostConnection } from './SendFailure'
 import { replyDraft } from './replyDraft'
 import { workerSetupFailure } from './WorkerSetup'
@@ -12,6 +13,7 @@ import {
   type Account,
   type Bot,
   type Chat,
+  type StreamSnapshot,
   type Submission,
 } from '@mikka/client'
 import { Button } from '@mikka/ui'
@@ -46,14 +48,16 @@ function renderBotMessageLog(
   botName: string,
   chat: Chat,
   visible: ReturnType<typeof pendingTurn> | undefined,
+  stream: StreamSnapshot,
   pending: Submission | undefined,
   working: boolean,
   open?: OpenView,
 ) {
   const [[scope], , , before, older] = queries
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
+  const showStream = Boolean(visible && (visible.reply || (!stream.text && stream.parts.length > 0)))
   return (
-    <Conversation label={t('Chat messages')} streaming={!!visible?.reply}>
+    <Conversation label={t('Chat messages')} streaming={showStream}>
       {!!before && (!older.data || older.hasNextPage) && (
         <ConversationItem messageId="older">
           <Button disabled={older.isFetching} onClick={() => void older.fetchNextPage()}>
@@ -91,7 +95,7 @@ function renderBotMessageLog(
           />
         </ConversationItem>
       )}
-      {visible?.reply ? (
+      {showStream && visible ? (
         <ConversationItem messageId="stream">
           <MessageRenderer
             name={botName}
@@ -100,7 +104,7 @@ function renderBotMessageLog(
               from: 'coordinator',
               text: visible.reply,
               tools: [],
-              parts: [{ type: 'text', text: visible.reply, state: 'streaming' }],
+              parts: stream.parts,
             }}
           />
         </ConversationItem>
@@ -264,7 +268,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
   const queries = useBotChatQueries(scope, bot.id)
   const [queryKey, history, chat, , , commands] = queries
   const turnState = useBotChatTurn(bot.id, queryKey, history.refetch, chat?.deviceTurn, update)
-  const [reply, pending, , , admitting, turn, submit, stop, retry] = turnState
+  const [stream, pending, , , admitting, turn, submit, stop, retry] = turnState
   const menu = useForemanMenu(scope, account.workspace.id, bot.id, {
     sharedId: draft.foremanModel?.id,
     error: turn.error ?? retry.error,
@@ -273,6 +277,13 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
   useDraftDefaults({ draft, update }, menu.picked)
   const name = factoryName(bot, account.workspace.name)
   const changingModel = useIsMutating({ mutationKey: [scope, 'modelPreference', bot.id] }) > 0
+  const working = turn.isPending || Boolean(chat?.working) || retry.isPending
+  const registerStop = pane.registerStop
+  useEffect(() => {
+    if (!registerStop) return
+    registerStop(working && !stop.isPending ? () => stop.mutate() : undefined)
+    return () => registerStop(undefined)
+  }, [registerStop, working, stop])
   if (!chat)
     return (
       <BotLoadingState
@@ -282,8 +293,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
         loadingText={t('Loading chat…')}
       />
     )
-  const visible = pending && pendingTurn(chat.items, pending.id, reply)
-  const working = turn.isPending || chat.working || retry.isPending
+  const visible = pending && pendingTurn(chat.items, pending.id, stream.text)
   const empty = !chat.items.length && !working && !chat.error
   const { edit, retryInput, review } = botDraft(draft, update, menu, turnState, chat.expectedQuestionId)
   const canSend = ready && !changingModel && chat.enabled
@@ -355,7 +365,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
       <BotHeader name={name} />
       <div className="flex flex-col min-h-0 flex-1 overflow-auto">
         {awayCard}
-        {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, pending, working, open)}
+        {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, stream, pending, working, open)}
         {notices}
         {composer}
       </div>

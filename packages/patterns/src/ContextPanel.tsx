@@ -25,6 +25,7 @@ import {
   closingWorkAreaEdits,
   isWorkAreaAccessDenied,
   type ArtifactListRow,
+  type InspectorTabId,
   type WorkAreaCloseAction,
 } from './workAreaModel'
 import {
@@ -287,6 +288,7 @@ export function ContextPanel({
   open,
   selectedWorkerStepId,
   stepAction,
+  requestedTab,
   onCloseWorkerStep,
   onSelectWorker,
 }: {
@@ -299,6 +301,7 @@ export function ContextPanel({
   open: OpenView
   selectedWorkerStepId?: string | null
   stepAction: 'close' | 'back' | 'none'
+  requestedTab?: { tab: InspectorTabId; seq: number } | null
   onCloseWorkerStep?: () => void
   onSelectWorker?: (id: string) => void
 }) {
@@ -318,6 +321,7 @@ export function ContextPanel({
         history={history.data}
         stepId={selectedWorkerStepId}
         headerAction={stepAction}
+        onSelectStep={onSelectWorker}
         onBack={() => {
           onCloseWorkerStep()
           if (stepAction === 'back') focusPanelSelection(panel)
@@ -364,6 +368,7 @@ export function ContextPanel({
               threadId={threadId}
               history={history.data}
               activeWorkAreaTab={activeWorkAreaTab}
+              requestedTab={requestedTab}
               onReturnToInspector={() => dispatchWorkArea({ type: 'select', id: INSPECTOR_TAB_ID })}
               onSelectWorker={onSelectWorker}
               onOpenWorkAreaTab={openWorkAreaTab}

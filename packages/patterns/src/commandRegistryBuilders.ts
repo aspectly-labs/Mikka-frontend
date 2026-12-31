@@ -10,7 +10,8 @@ import {
 } from 'lucide-react'
 import { i18n } from '@mikka/i18n'
 import type { Bot, ThreadRow } from '@mikka/client'
-import type { ShortcutAction } from './usePersonalPreferences'
+import type { DiffView, ShortcutAction } from './usePersonalPreferences'
+import type { InspectorTabId } from './workAreaModel'
 
 export type CommandGroupId = (typeof COMMAND_GROUPS)[number]['id']
 
@@ -28,6 +29,10 @@ export type CommandSettingsSectionId =
 export type CommandIconId =
   | 'new-thread'
   | 'sidebar'
+  | 'inspector'
+  | 'stop'
+  | 'link'
+  | 'diff'
   | 'theme'
   | 'settings'
   | 'inbox'
@@ -70,10 +75,23 @@ export type CommandGroup = {
 
 type CommandThreadRef = Pick<ThreadRow, 'threadId' | 'title'>
 
+export type ActiveThreadCommandState = {
+  canStop: boolean
+  hasRuns: boolean
+}
+
 export type CommandRegistryContext = {
   actions: {
     createThread: () => void
     toggleSidebar: () => void
+    toggleInspector?: () => void
+    selectInspectorTab?: (tab: InspectorTabId) => void
+    stopThread?: () => void
+    copyThreadLink?: () => void
+    toggleDiffView?: () => void
+    closeTab?: () => void
+    nextTab?: () => void
+    previousTab?: () => void
     toggleTheme: () => void
     openSettings: () => void
     openView: (view: string) => void
@@ -83,6 +101,8 @@ export type CommandRegistryContext = {
   }
   shortcuts?: Partial<Record<ShortcutAction, string>>
   dark?: boolean
+  diffView?: DiffView
+  activeThread?: ActiveThreadCommandState
   bots: Pick<Bot, 'id' | 'name' | 'coordinator'>[]
   tabs: { id: string; label: string }[]
   threads?: CommandThreadRef[]
@@ -98,7 +118,7 @@ export const COMMAND_GROUPS = [
 const t = i18n.getFixedT(null, 'shell')
 const GROUP_LABELS = Object.fromEntries(COMMAND_GROUPS.map(({ id, label }) => [id, label]))
 
-function makeCommand(
+export function makeCommand(
   id: string,
   group: CommandGroupId,
   label: string,

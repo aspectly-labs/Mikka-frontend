@@ -2,7 +2,16 @@ import { i18n } from '@mikka/i18n'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { api, ApiError, describeError, isUpgradeRequired, watchWorkspace, type Chat } from './index'
 import { reconcile } from './core-api'
-import { appendText, pendingTurn, send } from './stream'
+import {
+  appendText,
+  applyStreamEvent,
+  createStreamState,
+  follow,
+  pendingTurn,
+  send,
+  snapshotStream,
+  type StreamSnapshot,
+} from './stream'
 import { chatPoll, modelMenu, switcher } from './contracts'
 
 beforeEach(async () => {
@@ -123,6 +132,96 @@ it('keeps reasoning private and replaces text deltas with final content', () => 
     data: { partId: 'p', kind: 'text', value: 'Hello!', phase: 'reply' },
   })
   expect([...parts.values()]).toEqual(['Hello!'])
+})
+
+it('projects live Eve reasoning, tool calls, and text into ordered MessageParts without leaking reasoning into reply text', async () => {
+  const state = createStreamState()
+  const meta = { position: { line: 0, index: 0 }, at: '2026-12-30T10:00:00Z' }
+  const events = [
+    { meta, type: 'content.delta', data: { partId: 'r1', kind: 'reasoning', delta: 'Checking ' } },
+    { meta, type: 'content.delta', data: { partId: 'r1', delta: 'repo.' } },
+    {
+      meta,
+      type: 'content.completed',
+      data: { partId: 'r1', kind: 'reasoning', value: 'Checking repo.', phase: 'narration' },
+    },
+    { meta, type: 'call.input', data: { callId: 'c1', name: 'bash', kind: 'tool', delta: '' } },
+    {
+      meta,
+      type: 'call.requested',
+      data: {
+        callId: 'c1',
+        owner: { turnId: 't1' },
+        capability: { kind: 'tool', name: 'bash' },
+        input: { command: 'pnpm test' },
+      },
+    },
+    {
+      meta,
+      type: 'call.requested',
+      data: {
+        callId: 'c-hidden',
+        owner: { turnId: 't1' },
+        capability: { kind: 'tool', name: 'internal_sync', hidden: true },
+      },
+    },
+    {
+      meta,
+      type: 'call.requested',
+      data: {
+        callId: 'c-ctrl',
+        owner: { turnId: 't1' },
+        capability: { kind: 'control', name: 'wait' },
+      },
+    },
+    { meta, type: 'call.progress', data: { callId: 'c1', output: 'Running tests…' } },
+    {
+      meta: { ...meta, at: '2026-12-30T10:00:05Z' },
+      type: 'call.settled',
+      data: { callId: 'c1', outcome: 'completed', output: 'All green' },
+    },
+    { meta, type: 'content.delta', data: { partId: 'p1', kind: 'text', delta: 'Done' } },
+  ] as const
+
+  for (const event of events) {
+    applyStreamEvent(state, event as Parameters<typeof applyStreamEvent>[1])
+  }
+  const snap = snapshotStream(state)
+  expect(snap.text).toBe('Done')
+  expect(snap.parts).toEqual([
+    { type: 'reasoning', id: 'r1', text: 'Checking repo.', state: 'done' },
+    {
+      type: 'data-tools',
+      data: [
+        {
+          id: 'c1',
+          name: 'bash',
+          status: 'completed',
+          startedAt: '2026-12-30T10:00:00Z',
+          completedAt: '2026-12-30T10:00:05Z',
+          args: { command: 'pnpm test' },
+          summary: 'pnpm test',
+          output: 'All green',
+        },
+      ],
+    },
+    { type: 'text', text: 'Done', state: 'streaming' },
+  ])
+
+  const snapshots: StreamSnapshot[] = []
+  const delivery = {
+    deliveryId: 'd1',
+    stream: async function* () {
+      for (const event of events) yield event
+    },
+  }
+  await follow(delivery as unknown as Parameters<typeof follow>[0], new AbortController().signal, (s) =>
+    snapshots.push(s),
+  )
+  expect(snapshots.length).toBeGreaterThanOrEqual(5)
+  expect(snapshots[0].text).toBe('')
+  expect(snapshots[0].parts).toEqual([{ type: 'reasoning', id: 'r1', text: 'Checking ', state: 'streaming' }])
+  expect(snapshots.at(-1)).toEqual(snap)
 })
 
 describe('Stripe client contract', () => {
