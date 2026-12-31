@@ -106,7 +106,7 @@ export default defineConfig(({ mode }) => {
               // Group small lazy entries by feature without pulling their shared imports into the feature.
               {
                 name: 'thread-inspector',
-                test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|Inspector(?:Files|Overview|Pulls)Tab|SandboxInspector|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx|client\/src\/task-review\.ts)$/,
+                test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|WorkerStepPane|Inspector(?:Files|Overview|Pulls)Tab|SandboxInspector|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx|client\/src\/task-review\.ts)$/,
                 includeDependenciesRecursively: false,
               },
               {
