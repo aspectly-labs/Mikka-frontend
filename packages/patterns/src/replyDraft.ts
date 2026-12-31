@@ -4,6 +4,7 @@ import type { Draft } from './Composer'
 export const clearedReply: Draft = {
   text: '',
   image: undefined,
+  attachments: undefined,
   mentions: undefined,
   submissionId: undefined,
   replyTarget: undefined,
@@ -30,7 +31,12 @@ export function replyDraft(
   function edit(patch: Partial<Draft>) {
     const text = patch.text ?? draft.text
     const image = 'image' in patch ? patch.image : draft.image
-    update({ replyTarget: text || image ? target : undefined, ...patch, submissionId: undefined })
+    const attachments = 'attachments' in patch ? patch.attachments : draft.attachments
+    update({
+      replyTarget: text || image || attachments?.length ? target : undefined,
+      ...patch,
+      submissionId: undefined,
+    })
   }
   const review = target === current ? undefined : { error, confirm: () => edit({ replyTarget: current }) }
   return { edit, review }

@@ -9,6 +9,7 @@ type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 type RestOptions = {
   method?: HttpMethod
   body?: unknown
+  rawBody?: { body: Blob | Uint8Array; contentType: string }
   signal?: AbortSignal
   idempotencyKey?: string
   timeoutMs?: number
@@ -18,25 +19,33 @@ type RestOptions = {
 
 function fetchApi(
   path: string,
-  { body, signal, idempotencyKey, method, turnstileToken, redirect, timeoutMs = 30000 }: RestOptions,
+  { body, rawBody, signal, idempotencyKey, method, turnstileToken, redirect, timeoutMs = 30000 }: RestOptions,
 ) {
-  const httpMethod: HttpMethod = method ?? (body === undefined ? 'GET' : 'POST')
+  const httpMethod: HttpMethod = method ?? (body === undefined && !rawBody ? 'GET' : 'POST')
   const mutating = httpMethod !== 'GET'
   const native = desktop()
   const headers: Record<string, string> = { 'X-Mikka-Api-Version': '1' }
   if (!native) headers['X-Mikka-Rpc'] = '1'
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (rawBody) headers['Content-Type'] = rawBody.contentType
+  else if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (turnstileToken) headers['x-turnstile-token'] = turnstileToken
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   else if (mutating && path !== 'rpc') headers['Idempotency-Key'] = crypto.randomUUID()
   const endpoint = native && path === 'rpc' ? 'desktop/rpc' : path
+  const payload = rawBody
+    ? rawBody.body instanceof Uint8Array
+      ? new Blob([rawBody.body as BlobPart], { type: rawBody.contentType })
+      : rawBody.body
+    : body === undefined
+      ? undefined
+      : JSON.stringify(body)
   return fetch('/mikka/api/' + endpoint, {
     method: httpMethod,
     credentials: native ? 'omit' : 'same-origin',
     cache: 'no-store',
     redirect,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: payload,
     signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(timeoutMs)]),
   })
 }
@@ -151,6 +160,22 @@ export async function rest<T>(schema: { parse(data: unknown): T }, path: string,
     throw new ApiError(400, code, requestId, '', false, billingSource(code, data))
   }
   return schema.parse(data)
+}
+
+export function postBinary<T>(
+  schema: { parse(data: unknown): T },
+  path: string,
+  body: Blob | Uint8Array,
+  contentType: string,
+  options: { signal?: AbortSignal; idempotencyKey?: string; timeoutMs?: number } = {},
+) {
+  return rest(schema, path, {
+    method: 'POST',
+    rawBody: { body, contentType },
+    signal: options.signal,
+    idempotencyKey: options.idempotencyKey,
+    timeoutMs: options.timeoutMs ?? 60000,
+  })
 }
 
 export async function restOrNull<T>(

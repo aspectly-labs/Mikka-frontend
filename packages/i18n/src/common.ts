@@ -26,6 +26,15 @@ export const common = {
   'This command is handled by the app. Send a regular message instead.':
     '此命令由应用处理，请改用普通消息描述需求',
   'The thread has newer activity. Review it before continuing.': '线程有新进展，请查看后再继续',
+  'Follow-up delivery is unavailable right now.': '暂时无法发送这条后续消息',
+  'This thread is stopping.': '线程正在停止',
+  'One or more referenced items are no longer available.': '部分引用内容已不可用',
+  'Add an OpenAI API key in Model settings to use voice dictation.':
+    '请在模型设置中添加 OpenAI API 密钥以使用语音输入',
+  'File or recording exceeds the size limit.': '文件或录音超出大小上限',
+  'Image exceeds the 20 MB size limit.': '图片超出 20 MB 上限',
+  'This file type is not supported.': '不支持此文件类型',
+  'Too many uploaded drafts. Remove unused files and try again.': '待发送文件过多，请移除未使用的文件后重试',
   'Thread unavailable': '线程不可用',
   'Thread ID mismatch. Reopen it from the thread list.': '线程编号不匹配，请从线程列表重新打开',
   'Device unavailable. Choose another device.': '设备不可用，请重新选择',

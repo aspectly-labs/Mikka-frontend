@@ -3070,3 +3070,43 @@
     opacity: 0.55;
   }
 }
+
+.popup:has([data-slot='trigger-choice']) {
+  min-width: min(17rem, calc(100vw - 1rem));
+  max-width: min(24rem, calc(100vw - 1rem));
+  max-height: min(21rem, 48dvh);
+}
+.choice:has([data-slot='trigger-choice']) {
+  @apply py-1.5 break-normal;
+}
+[data-slot='input-group'][data-dragging='true'] {
+  @apply border-ring bg-accent/40 ring-2 ring-ring;
+}
+[data-slot='composer-attachment'] svg.lucide,
+[data-slot='composer-dictation'] svg.lucide,
+[data-slot='composer-delivery-split'] svg.lucide {
+  @apply size-4;
+}
+[data-slot='composer-delivery-split'] .btn[data-variant='outline'] {
+  @apply px-1.5;
+}
+@media (pointer: fine) {
+  [data-slot='composer-attachment'] .btn[data-variant='icon'] {
+    @apply min-h-0 size-6 rounded-md;
+  }
+  [data-slot='composer-attachment'] .btn[data-variant='icon'] svg {
+    @apply size-3.5;
+  }
+  [data-slot='composer-dictation'] .btn[data-variant='destructive'],
+  [data-slot='composer-dictation'] .btn[data-variant='outline'] {
+    @apply min-h-0 h-8 gap-1.5 rounded-full px-2.5 text-xs tabular-nums;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot='dictation-dot'] {
+    animation: worker-shimmer 1.1s ease-in-out infinite;
+  }
+}
+.steering-edit-form .btn[data-variant='icon'] {
+  @apply min-h-0 size-7 rounded-md;
+}

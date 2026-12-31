@@ -23,6 +23,11 @@ const LAZY_PLUGINS_LIMIT_JS = 36000
 const LAZY_INSPECTOR_CHUNK = /(?:^|\/)thread-inspector-[^/]+\.js$/
 const LAZY_INSPECTOR_LIMIT_JS = 44000
 
+// Lazy Composer Power (drag-drop/paste attachments, voice dictation, @ mentions,
+// / commands, and queue-vs-steer runtime): React.lazy-loaded (0 B startup JS).
+const LAZY_COMPOSER_POWER_CHUNK = /(?:^|\/)composer-power-[^/]+\.js$/
+const LAZY_COMPOSER_POWER_LIMIT_JS = 16000
+
 for (const [app, limits] of Object.entries({
   catalog: { js: 155000, css: 6500 },
   // ADR 0004 includes the lazy line review, Streamdown and CJK support in the web total.
@@ -36,6 +41,8 @@ for (const [app, limits] of Object.entries({
     const genuiFiles = app === 'web' ? allFiles.filter((file) => LAZY_GENUI_CHUNK.test(file)) : []
     const inspectorFiles =
       app === 'web' && ext === 'js' ? allFiles.filter((file) => LAZY_INSPECTOR_CHUNK.test(file)) : []
+    const composerPowerFiles =
+      app === 'web' && ext === 'js' ? allFiles.filter((file) => LAZY_COMPOSER_POWER_CHUNK.test(file)) : []
     const files =
       app === 'web'
         ? allFiles.filter(
@@ -43,7 +50,8 @@ for (const [app, limits] of Object.entries({
               !LAZY_BLUEPRINT_CHUNK.test(file) &&
               !LAZY_PLUGINS_CHUNK.test(file) &&
               !LAZY_GENUI_CHUNK.test(file) &&
-              !LAZY_INSPECTOR_CHUNK.test(file),
+              !LAZY_INSPECTOR_CHUNK.test(file) &&
+              !LAZY_COMPOSER_POWER_CHUNK.test(file),
           )
         : allFiles
     assert(files.length, 'Missing built ' + ext)
@@ -82,6 +90,11 @@ for (const [app, limits] of Object.entries({
       const inspSize = total(inspectorFiles)
       console.log(app, 'thread-inspector-js', inspSize, 'gzip bytes, limit', LAZY_INSPECTOR_LIMIT_JS)
       assert(inspSize <= LAZY_INSPECTOR_LIMIT_JS, 'thread-inspector js budget exceeded')
+    }
+    if (composerPowerFiles.length) {
+      const cpSize = total(composerPowerFiles)
+      console.log(app, 'composer-power-js', cpSize, 'gzip bytes, limit', LAZY_COMPOSER_POWER_LIMIT_JS)
+      assert(cpSize <= LAZY_COMPOSER_POWER_LIMIT_JS, 'composer-power js budget exceeded')
     }
   }
 }

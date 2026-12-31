@@ -1,4 +1,5 @@
 import type { ClientSession, SessionStreamEvent } from 'eve/client'
+import type { StructuredMention } from './composer-shared'
 import { ApiError } from './error'
 import type { Message } from './contracts'
 import { boundPayload, extractToolSummary, type MessagePart, type ToolCall } from './thread-messages'
@@ -35,7 +36,7 @@ export type Submission = {
   owner: string
   workspace: string
   text: string
-  mentions?: { kind: 'bot'; id: string; label: string; start: number; end: number }[]
+  mentions?: StructuredMention[]
   image?: { data: string; mediaType: string }
 }
 type Created = Awaited<ReturnType<ClientSession['send']>>
