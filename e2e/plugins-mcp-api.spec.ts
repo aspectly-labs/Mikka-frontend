@@ -117,7 +117,31 @@ async function mockPluginsWorkspace(page: Page) {
       tools: [{ name: 'list_tickets', enabled: true, description: 'List Linear tickets', available: true }],
       connections: [{ userId, name: 'Alex' }],
     },
+    {
+      id: '00000000-0000-4000-8000-000000000099',
+      workspaceId: team.id,
+      serverKey: 'internal-docs',
+      name: 'Internal Docs MCP',
+      url: 'https://docs.internal.example/mcp',
+      transport: 'http' as const,
+      environmentId: null as string | null,
+      connectionMode: 'shared' as const,
+      authKind: 'header' as const,
+      enabled: true,
+      revision: 1,
+      group: 'organization' as const,
+      connected: true,
+      toolCount: 1,
+      shadowedByPersonal: false,
+      status: 'connected' as const,
+      lastCheckedAt: '2026-12-30T10:00:00.000Z',
+      failureReason: null as string | null,
+      authorizationUrl: null as string | null,
+      tools: [{ name: 'read_doc', enabled: true, description: 'Read internal doc', available: true }],
+      connections: [],
+    },
   ]
+  const createdPersonalBodies: Record<string, unknown>[] = []
 
   let patTokens: {
     id: string
@@ -380,6 +404,7 @@ async function mockPluginsWorkspace(page: Page) {
       if (method === 'GET') return ok({ servers: personalMcp, count: personalMcp.length })
       if (method === 'POST') {
         const body = req.postDataJSON() as { name: string; transport: 'http' | 'sse' | 'stdio'; url?: string }
+        createdPersonalBodies.push(body as Record<string, unknown>)
         const created = {
           id: crypto.randomUUID(),
           name: body.name,
@@ -639,6 +664,7 @@ async function mockPluginsWorkspace(page: Page) {
 
     throw new Error(`Unhandled mocked API route: ${method} ${path}`)
   })
+  return { createdPersonalBodies }
 }
 
 test('Composio App Store, Telegram card, and credential connection modal work end-to-end', async ({
@@ -665,10 +691,10 @@ test('Composio App Store, Telegram card, and credential connection modal work en
   await expect(dialog.getByText('Prod Stripe')).toBeVisible()
 })
 
-test('MCP 3 ownership groups, STDIO add + Detail Drawer + Device check + MCP Registry install work', async ({
+test('MCP 3 ownership groups, STDIO/Remote auth merge + Detail Drawer + Device check + MCP Registry install work', async ({
   page,
 }) => {
-  await mockPluginsWorkspace(page)
+  const { createdPersonalBodies } = await mockPluginsWorkspace(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/settings?section=skills-mcp')
 
@@ -677,6 +703,35 @@ test('MCP 3 ownership groups, STDIO add + Detail Drawer + Device check + MCP Reg
   await expect(page.getByRole('heading', { name: 'Connect your own account' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Personal only' })).toBeVisible()
   await expect(page.getByText('Overridden by personal server')).toBeVisible()
+
+  // Non-OAuth (header) workspace server hides Connect OAuth / Disconnect OAuth
+  const internalCard = page.locator('[data-slot="mcp-card"]', { hasText: 'Internal Docs MCP' })
+  await internalCard.getByRole('button', { name: 'Details' }).click()
+  const wsDrawer = page.getByRole('dialog')
+  await expect(wsDrawer.getByText('read_doc')).toBeVisible()
+  await expect(wsDrawer.getByRole('button', { name: 'Connect OAuth' })).toHaveCount(0)
+  await expect(wsDrawer.getByRole('button', { name: 'Disconnect OAuth' })).toHaveCount(0)
+  await wsDrawer.getByRole('button', { name: 'Close' }).click()
+
+  // Remote MCP: duplicate auth header blocked, distinct custom header + auth merged without drop
+  await page.getByRole('button', { name: 'Add MCP' }).click()
+  const remoteModal = page.getByRole('dialog')
+  await remoteModal.getByLabel('Name').fill('Merged MCP')
+  await remoteModal.getByLabel('Server URL').fill('https://merged.example.com/mcp')
+  await remoteModal.getByLabel('Auth header').click()
+  await page.getByRole('option', { name: 'Authorization', exact: true }).click()
+  await remoteModal.getByLabel('Auth value').fill('Bearer secret_tok')
+  await remoteModal.getByLabel('Custom headers').fill('authorization: dup')
+  await expect(remoteModal.getByText('Duplicate auth header in custom headers')).toBeVisible()
+  await expect(remoteModal.getByRole('button', { name: 'Add' })).toBeDisabled()
+  await remoteModal.getByLabel('Custom headers').fill('X-Tenant: acme')
+  await remoteModal.getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByText('Merged MCP')).toBeVisible()
+  expect(createdPersonalBodies[0]).toMatchObject({
+    name: 'Merged MCP',
+    headers: { 'X-Tenant': 'acme', Authorization: 'Bearer secret_tok' },
+  })
+  expect(createdPersonalBodies[0]).not.toHaveProperty('auth')
 
   // Add STDIO MCP
   await page.getByRole('button', { name: 'Add MCP' }).click()
@@ -688,7 +743,7 @@ test('MCP 3 ownership groups, STDIO add + Detail Drawer + Device check + MCP Reg
   await modal.getByRole('button', { name: 'Add' }).click()
   await expect(page.getByText('Local FS')).toBeVisible()
 
-  // Open Detail Drawer on STDIO server -> Device check + Tool switch
+  // Open Detail Drawer on STDIO server -> Device check + Tool switch + Delete ConfirmActionModal
   const fsCard = page.locator('[data-slot="mcp-card"]', { hasText: 'Local FS' })
   await fsCard.getByRole('button', { name: 'Details' }).click()
   const drawer = page.getByRole('dialog')
@@ -696,6 +751,11 @@ test('MCP 3 ownership groups, STDIO add + Detail Drawer + Device check + MCP Reg
   await drawer.getByRole('button', { name: 'Check now' }).click()
   await expect(drawer.getByText('Device check pending')).toBeVisible()
   await drawer.getByRole('switch', { name: 'read_local' }).click()
+  await drawer.getByRole('button', { name: 'Delete' }).click()
+  const confirm = page.locator('[data-slot="confirm-delete-personal-mcp"]')
+  await expect(confirm.getByRole('button', { name: 'Confirm delete' })).toBeVisible()
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(confirm).toHaveCount(0)
   await drawer.getByRole('button', { name: 'Close' }).click()
 
   // Install from MCP Registry tab
@@ -735,12 +795,14 @@ test('Settings -> API supports PAT presets, Service keys rotate reveal, and inte
   await expect(secretModal.getByLabel('Token')).toHaveValue(/^mksvc_/)
   await secretModal.getByRole('button', { name: 'Done' }).click()
 
-  // API & MCP docs tab: OpenAPI endpoints + MCP snippets
+  // API & MCP docs tab: OpenAPI endpoints + OAuth-native MCP snippets
   await page.getByRole('tab', { name: 'API & MCP docs' }).click()
   await expect(page.getByText('Current token identity')).toBeVisible()
-  await expect(page.getByText(/claude mcp add/)).toBeVisible()
+  await expect(page.getByText(/claude mcp add --transport http mikka/)).toBeVisible()
+  await expect(page.locator('[data-slot="api-reference-tab"] pre').first()).not.toContainText('MIKKA_TOKEN')
   await page.getByText('Codex', { exact: true }).click()
   await expect(page.getByText(/\[mcp_servers\.mikka\]/)).toBeVisible()
+  await expect(page.locator('[data-slot="api-reference-tab"] pre').first()).not.toContainText('MIKKA_TOKEN')
 })
 
 test('BYOK Model API Keys separate Personal vs Workspace keys and Composer Connectors popover shows active MCP/Apps', async ({

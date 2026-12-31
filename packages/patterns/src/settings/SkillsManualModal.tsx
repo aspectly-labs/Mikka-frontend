@@ -29,7 +29,7 @@ export function SkillsManualModal({
   const effectiveSlug = slugTouched ? slug.trim() : toSlug(name)
 
   const create = useAction(
-    () => 'sk:manual:' + name.trim() + ':' + effectiveSlug,
+    () => JSON.stringify(['sk:manual', name.trim(), effectiveSlug, instructions.trim()]),
     (_, key) =>
       pluginsApi.createManualSkill(
         { name: name.trim(), slug: effectiveSlug, instructions: instructions.trim() },

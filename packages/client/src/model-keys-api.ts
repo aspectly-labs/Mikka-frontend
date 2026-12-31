@@ -11,20 +11,21 @@ import {
   uuid as zuuid,
   type infer as Infer,
 } from 'zod/mini'
+import { apiKeyPresets, apiKeyProtocols } from './plugins-shared'
 import { mutateRpc, rpc } from './transport'
+
+export { apiKeyPresets, apiKeyProtocols }
 
 const str = string()
 const bool = boolean()
 const uuid = zuuid()
 
-export const apiKeyPresets = ['anthropic', 'openai', 'deepseek', 'kimi'] as const
 export const apiKeyPreset = en(apiKeyPresets)
 export type ApiKeyPreset = Infer<typeof apiKeyPreset>
 
 export const apiKeyProvider = en(['anthropic', 'openai', 'deepseek', 'kimi', 'custom'])
 export type ApiKeyProvider = Infer<typeof apiKeyProvider>
 
-export const apiKeyProtocols = ['anthropic', 'openai', 'openai_responses', 'gemini'] as const
 export const apiKeyProtocol = en(apiKeyProtocols)
 export type ApiKeyProtocol = Infer<typeof apiKeyProtocol>
 
@@ -148,11 +149,4 @@ export const modelKeysApi = {
   ) => mutateRpc(detectProtocolResult, 'model-api-keys.detectProtocol', [input, workspaceId], idempotencyKey),
   setWebSearch: (on: boolean, workspaceId: string, idempotencyKey?: string) =>
     mutateRpc(apiKeysPage, 'model-api-keys.updateApiKeyWebSearch', [on, workspaceId], idempotencyKey),
-  setFeatures: (id: string, features: GatewayFeatures, workspaceId: string, idempotencyKey?: string) =>
-    mutateRpc(
-      apiKeysPage,
-      'model-api-keys.updateApiKeyFeatures',
-      [id, features, workspaceId],
-      idempotencyKey,
-    ),
 }

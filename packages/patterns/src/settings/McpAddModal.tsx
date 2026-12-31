@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ApiError,
   loadPluginsApi,
   type CreatePersonalMcpInput,
   type Environment,
@@ -9,9 +10,9 @@ import {
   type ParseMcpServersResult,
 } from '@mikka/client'
 import { Button, Input, Modal, SegmentedControl, Textarea } from '@mikka/ui'
-import { Notice } from '../controls'
+import { Notice, useIntentKey } from '../controls'
 import { pluginsApi } from './pluginsClient'
-import { Field, PickerField, useAction } from './shared'
+import { Field, PickerField } from './shared'
 
 type AddMode = 'remote' | 'stdio' | 'json'
 type AddScope = 'personal' | 'workspace'
@@ -20,22 +21,12 @@ const TRANSPORT_ITEMS = [
   { id: 'http', label: 'HTTP' },
   { id: 'sse', label: 'SSE' },
 ]
-
-const AUTH_HEADER_ITEMS = [
-  { id: 'none', label: 'None' },
-  { id: 'Authorization', label: 'Authorization' },
-  { id: 'X-API-Key', label: 'X-API-Key' },
-  { id: 'API-Key', label: 'API-Key' },
-  { id: 'X-Auth-Token', label: 'X-Auth-Token' },
-]
+const AUTH_HEADER_NAMES = ['Authorization', 'X-API-Key', 'API-Key', 'X-Auth-Token'] as const
 
 function parseLinesMap(raw: string, sep: '=' | ':'): Record<string, string> | undefined {
-  const entries = raw
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
   const out: Record<string, string> = {}
-  for (const line of entries) {
+  for (const rawLine of raw.split('\n')) {
+    const line = rawLine.trim()
     const idx = line.indexOf(sep)
     if (idx <= 0) continue
     const key = line.slice(0, idx).trim()
@@ -61,17 +52,29 @@ type FormState = {
   jsonRaw: string
 }
 
-function RemoteMcpFields({
-  scope,
-  environments,
-  form,
-  patch,
-}: {
+function resolveRemoteCredentials(form: FormState): {
+  auth?: McpAuthHeader
+  headers?: Record<string, string>
+  conflict: boolean
+} {
+  const headers = parseLinesMap(form.headersRaw, ':')
+  const hasAuth = form.authName !== 'none' && Boolean(form.authValue.trim())
+  if (!hasAuth) return { headers, conflict: false }
+  const auth: McpAuthHeader = { name: form.authName as McpAuthHeader['name'], value: form.authValue.trim() }
+  if (!headers) return { auth, conflict: false }
+  const target = auth.name.toLowerCase()
+  if (Object.keys(headers).some((k) => k.toLowerCase() === target)) return { conflict: true }
+  return { headers: { ...headers, [auth.name]: auth.value }, conflict: false }
+}
+
+function RemoteMcpFields(p: {
   scope: AddScope
   environments: Environment[]
   form: FormState
+  authConflict: boolean
   patch: (next: Partial<FormState>) => void
 }) {
+  const { scope, environments, form, authConflict, patch } = p
   const { t } = useTranslation('settings')
   return (
     <>
@@ -126,13 +129,14 @@ function RemoteMcpFields({
       <PickerField
         label={t('Auth header')}
         value={form.authName}
-        items={AUTH_HEADER_ITEMS}
+        items={[{ id: 'none', label: t('None') }, ...AUTH_HEADER_NAMES.map((id) => ({ id, label: id }))]}
         change={(v) => patch({ authName: v })}
       />
       {form.authName !== 'none' && (
         <Field label={t('Auth value')}>
           <Input
             type="password"
+            required
             autoComplete="off"
             value={form.authValue}
             onChange={(e) => patch({ authValue: e.currentTarget.value })}
@@ -147,6 +151,11 @@ function RemoteMcpFields({
           onChange={(e) => patch({ headersRaw: e.currentTarget.value })}
         />
       </Field>
+      {authConflict && (
+        <p role="alert" className="text-xs text-destructive">
+          {t('Duplicate auth header in custom headers')}
+        </p>
+      )}
     </>
   )
 }
@@ -251,7 +260,7 @@ async function submitAddMcp(
   if (mode === 'json') {
     const { parseMcpServersJson } = await loadPluginsApi()
     const res = parseMcpServersJson(form.jsonRaw)
-    if (!res.ok) return
+    if (!res.ok) throw new ApiError(400, res.reason)
     for (let idx = 0; idx < res.servers.length; idx++) {
       await pluginsApi.createPersonalMcp(res.servers[idx], key + ':' + String(idx))
     }
@@ -274,39 +283,29 @@ async function submitAddMcp(
     await pluginsApi.createPersonalMcp(input, key)
     return
   }
-  const headers = parseLinesMap(form.headersRaw, ':')
-  const auth: McpAuthHeader | undefined =
-    !headers && form.authName !== 'none' && form.authValue.trim()
-      ? { name: form.authName as McpAuthHeader['name'], value: form.authValue.trim() }
-      : undefined
+  const { auth, headers, conflict } = resolveRemoteCredentials(form)
+  if (conflict) throw new ApiError(400, 'duplicate_auth_header')
+  const remoteBase = {
+    name: form.name.trim(),
+    url: form.url.trim(),
+    transport: form.transport,
+    enabled: true,
+    ...(auth ? { auth } : {}),
+    ...(headers ? { headers } : {}),
+  }
   if (scope === 'workspace') {
     await pluginsApi.createWorkspaceMcp(
       workspaceId,
       {
-        name: form.name.trim(),
-        url: form.url.trim(),
-        transport: form.transport,
+        ...remoteBase,
         ...(form.serverKey.trim() ? { serverKey: form.serverKey.trim() } : {}),
         environmentId: form.environmentId === 'all' ? null : form.environmentId,
-        enabled: true,
-        ...(auth ? { auth } : {}),
-        ...(headers ? { headers } : {}),
       },
       key,
     )
     return
   }
-  await pluginsApi.createPersonalMcp(
-    {
-      name: form.name.trim(),
-      url: form.url.trim(),
-      transport: form.transport,
-      enabled: true,
-      ...(auth ? { auth } : {}),
-      ...(headers ? { headers } : {}),
-    },
-    key,
-  )
+  await pluginsApi.createPersonalMcp(remoteBase, key)
 }
 
 const EMPTY_MCP_FORM: FormState = {
@@ -325,20 +324,17 @@ const EMPTY_MCP_FORM: FormState = {
   jsonRaw: '',
 }
 
-export function McpAddModal({
-  workspaceId,
-  canAddWorkspace,
-  environments,
-  invalidateKeys,
-  close,
-}: {
+export function McpAddModal(p: {
   workspaceId: string
   canAddWorkspace: boolean
   environments: Environment[]
   invalidateKeys: readonly (readonly unknown[])[]
   close: () => void
 }) {
+  const { workspaceId, canAddWorkspace, environments, invalidateKeys, close } = p
   const { t } = useTranslation('settings')
+  const client = useQueryClient()
+  const intents = useIntentKey()
   const [scope, setScope] = useState<AddScope>('personal')
   const [mode, setMode] = useState<AddMode>('remote')
   const [form, setForm] = useState<FormState>(EMPTY_MCP_FORM)
@@ -355,29 +351,31 @@ export function McpAddModal({
     effectiveMode === 'json' && form.jsonRaw.trim() && parser.data
       ? parser.data.parseMcpServersJson(form.jsonRaw)
       : null
+  const authConflict = effectiveMode === 'remote' && resolveRemoteCredentials(form).conflict
+  const intent = () => JSON.stringify(['mcp:add', scope, effectiveMode, form])
 
-  const save = useAction(
-    () =>
-      [
-        'mcp:add',
-        scope,
-        effectiveMode,
-        form.name.trim(),
-        form.url.trim(),
-        form.command.trim(),
-        form.jsonRaw.length,
-      ].join(':'),
-    (_, key) => submitAddMcp(scope, effectiveMode, workspaceId, form, key),
-    invalidateKeys,
-    close,
-  )
+  const save = useMutation({
+    mutationFn: () => submitAddMcp(scope, effectiveMode, workspaceId, form, intents.keyFor(intent())),
+    onSuccess: () => {
+      intents.clear(intent())
+      close()
+    },
+    onSettled: () => {
+      for (const queryKey of invalidateKeys) void client.invalidateQueries({ queryKey })
+    },
+  })
 
   const canSubmit =
     effectiveMode === 'json'
       ? Boolean(parsedJson?.ok)
       : effectiveMode === 'stdio'
         ? Boolean(form.name.trim() && form.command.trim())
-        : Boolean(form.name.trim() && form.url.trim())
+        : Boolean(
+            form.name.trim() &&
+            form.url.trim() &&
+            (form.authName === 'none' || form.authValue.trim()) &&
+            !authConflict,
+          )
 
   return (
     <Modal title={t('Add MCP server')} closeLabel={t('Close', { ns: 'shell' })} close={close}>
@@ -385,7 +383,7 @@ export function McpAddModal({
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault()
-          if (canSubmit && !save.isPending) save.mutate(undefined)
+          if (canSubmit && !save.isPending) save.mutate()
         }}
       >
         {canAddWorkspace && (
@@ -393,8 +391,8 @@ export function McpAddModal({
             label={t('Scope')}
             value={scope}
             items={[
-              { id: 'personal', label: t('Personal (only your threads)') },
-              { id: 'workspace', label: t('Workspace (team)') },
+              { id: 'personal', label: t('Personal') },
+              { id: 'workspace', label: t('Workspace', { ns: 'personal' }) },
             ]}
             change={(v) => setScope(v as AddScope)}
           />
@@ -412,7 +410,13 @@ export function McpAddModal({
           />
         )}
         {effectiveMode === 'remote' && (
-          <RemoteMcpFields scope={scope} environments={environments} form={form} patch={patch} />
+          <RemoteMcpFields
+            scope={scope}
+            environments={environments}
+            form={form}
+            authConflict={authConflict}
+            patch={patch}
+          />
         )}
         {effectiveMode === 'stdio' && <StdioMcpFields form={form} patch={patch} />}
         {effectiveMode === 'json' && (

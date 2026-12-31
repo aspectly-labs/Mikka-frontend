@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -8,17 +8,33 @@ import {
   type McpServer,
   type WorkspaceMcpServerFull,
 } from '@mikka/client'
-import { Button, Input, Modal } from '@mikka/ui'
-import { ExternalLink, RefreshCw, Trash2 } from 'lucide-react'
+import { Button, Modal } from '@mikka/ui'
+import { ExternalLink, RefreshCw } from 'lucide-react'
 import { Notice } from '../controls'
-import { mcpStatusText, mcpStatusTone, ToolsSwitchList } from './McpServersSection'
+import { McpDrawerNameDeleteFooter, mcpStatusText, mcpStatusTone, ToolsSwitchList } from './McpServersSection'
 import { WorkspaceMcpDrawerBody } from './McpWorkspaceDrawer'
 import { isSafeHttpsUrl, pluginsApi } from './pluginsClient'
-import { Block, Field, PickerField, SettingsSkeleton, StatusPill, useAction } from './shared'
+import { Block, PickerField, SettingsSkeleton, StatusPill, useAction } from './shared'
 
 export type McpDrawerTarget =
   | { kind: 'personal'; server: McpServer }
   | { kind: 'workspace'; server: WorkspaceMcpServerFull }
+
+export type McpDrawerSelection = { kind: 'personal' | 'workspace'; id: string }
+
+export function resolveMcpDrawerTarget(
+  selection: McpDrawerSelection | null,
+  personalServers: McpServer[],
+  workspaceServers: WorkspaceMcpServerFull[],
+): McpDrawerTarget | null {
+  if (!selection) return null
+  if (selection.kind === 'personal') {
+    const server = personalServers.find((s) => s.id === selection.id)
+    return server ? { kind: 'personal', server } : null
+  }
+  const server = workspaceServers.find((s) => s.id === selection.id)
+  return server ? { kind: 'workspace', server } : null
+}
 
 function PersonalConnectionBlock({
   server,
@@ -154,14 +170,23 @@ function usePersonalMcpActions(
         key,
       ),
     [detailKey],
-    (data) => client.setQueryData(detailKey, data),
+    (data) => {
+      client.setQueryData(detailKey, data)
+      if (data.status === 'connected') onOAuthUrl('')
+    },
   )
   const startOAuth = useAction(
     () => 'mcp:oauth:' + server.id,
     (_, key) => pluginsApi.startMcpOAuth(server.id, key),
     [detailKey],
     (res) => {
-      if ('authorizationUrl' in res && res.authorizationUrl) onOAuthUrl(res.authorizationUrl)
+      if ('status' in res) {
+        client.setQueryData(detailKey, res)
+        if (res.status === 'connected') onOAuthUrl('')
+        else if (res.authorizationUrl) onOAuthUrl(res.authorizationUrl)
+      } else if (res.authorizationUrl) {
+        onOAuthUrl(res.authorizationUrl)
+      }
     },
   )
   const setTool = useAction(
@@ -209,7 +234,6 @@ function PersonalMcpDrawerBody({
   const detailKey = [scope, 'mcpDetail', 'personal', server.id, workspaceId] as const
   const [deviceId, setDeviceId] = useState('')
   const [oauthUrl, setOauthUrl] = useState('')
-  const [nameDraft, setNameDraft] = useState(server.name)
 
   const detail = useQuery({
     queryKey: detailKey,
@@ -232,6 +256,10 @@ function PersonalMcpDrawerBody({
   )
 
   const data = detail.data
+  useEffect(() => {
+    if (data?.status === 'connected') setOauthUrl('')
+  }, [data?.status])
+
   const wsEnvIds = new Set(environments.map((e) => e.id))
   const boundIds = (data?.environmentIds ?? []).filter((id) => wsEnvIds.has(id))
   const err =
@@ -245,7 +273,18 @@ function PersonalMcpDrawerBody({
 
   return (
     <div data-slot="mcp-detail-drawer" className="flex flex-col gap-4">
-      <Notice error={err} retry={detail.refetch} />
+      <Notice
+        error={err}
+        retry={() => {
+          check.reset()
+          startOAuth.reset()
+          setTool.reset()
+          setEnvs.reset()
+          rename.reset()
+          remove.reset()
+          void detail.refetch()
+        }}
+      />
       {detail.isPending && <SettingsSkeleton label={t('Loading skills and MCP')} variant="rows" count={2} />}
       {data && (
         <>
@@ -254,7 +293,7 @@ function PersonalMcpDrawerBody({
             data={data}
             devices={devices.data ?? []}
             activeDeviceId={activeDeviceId}
-            authLink={oauthUrl || data.authorizationUrl || ''}
+            authLink={data.status === 'connected' ? '' : oauthUrl || data.authorizationUrl || ''}
             checkPending={check.isPending}
             oauthPending={startOAuth.isPending}
             onDevice={setDeviceId}
@@ -274,35 +313,16 @@ function PersonalMcpDrawerBody({
             disabled={setEnvs.isPending}
             onSave={(next) => setEnvs.mutate(next)}
           />
-          <form
-            className="flex flex-wrap items-end gap-2 border-t pt-3"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (nameDraft.trim() && nameDraft.trim() !== server.name && !rename.isPending)
-                rename.mutate(nameDraft.trim())
-            }}
-          >
-            <div className="min-w-0 flex-1">
-              <Field label={t('Name', { ns: 'shell' })}>
-                <Input
-                  maxLength={80}
-                  value={nameDraft}
-                  onChange={(e) => setNameDraft(e.currentTarget.value)}
-                />
-              </Field>
-            </div>
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={rename.isPending || !nameDraft.trim() || nameDraft.trim() === server.name}
-            >
-              {t('Save')}
-            </Button>
-            <Button variant="outline" disabled={remove.isPending} onClick={() => remove.mutate(undefined)}>
-              <Trash2 />
-              {t('Delete')}
-            </Button>
-          </form>
+          <McpDrawerNameDeleteFooter
+            slot="confirm-delete-personal-mcp"
+            currentName={server.name}
+            savePending={rename.isPending}
+            deletePending={remove.isPending}
+            deleteError={remove.error}
+            onSaveName={(name) => rename.mutate(name)}
+            onDelete={() => remove.mutate(undefined)}
+            onResetDelete={remove.reset}
+          />
         </>
       )}
     </div>
@@ -329,6 +349,7 @@ export function McpServerDrawer({
     <Modal side="right" title={target.server.name} closeLabel={t('Close', { ns: 'shell' })} close={close}>
       {target.kind === 'personal' ? (
         <PersonalMcpDrawerBody
+          key={target.server.id}
           scope={scope}
           workspaceId={workspaceId}
           server={target.server}
@@ -338,6 +359,7 @@ export function McpServerDrawer({
         />
       ) : (
         <WorkspaceMcpDrawerBody
+          key={target.server.id}
           scope={scope}
           workspaceId={workspaceId}
           server={target.server}

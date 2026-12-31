@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Environment, WorkspaceMcpServerDetail, WorkspaceMcpServerFull } from '@mikka/client'
-import { Button, Input } from '@mikka/ui'
-import { ExternalLink, RefreshCw, Trash2 } from 'lucide-react'
+import { Button } from '@mikka/ui'
+import { ExternalLink, RefreshCw } from 'lucide-react'
 import { Notice } from '../controls'
-import { mcpStatusText, mcpStatusTone, ToolsSwitchList } from './McpServersSection'
+import { McpDrawerNameDeleteFooter, mcpStatusText, mcpStatusTone, ToolsSwitchList } from './McpServersSection'
 import { isSafeHttpsUrl, pluginsApi } from './pluginsClient'
-import { Block, Field, PickerField, SettingsSkeleton, StatusPill, useAction } from './shared'
+import { Block, PickerField, SettingsSkeleton, StatusPill, useAction } from './shared'
 
 function WorkspaceModeBlock({
   data,
@@ -101,15 +101,19 @@ function WorkspaceConnectionBlock({
             <RefreshCw />
             {t('Check now')}
           </Button>
-          <Button variant="outline" disabled={connectPending} onClick={onConnect}>
-            {t('Connect OAuth')}
-          </Button>
-          {data.connected && (
-            <Button variant="outline" disabled={disconnectPending} onClick={onDisconnect}>
-              {t('Disconnect OAuth')}
-            </Button>
+          {data.authKind === 'oauth' && (
+            <>
+              <Button variant="outline" disabled={connectPending} onClick={onConnect}>
+                {t('Connect OAuth')}
+              </Button>
+              {data.connected && (
+                <Button variant="outline" disabled={disconnectPending} onClick={onDisconnect}>
+                  {t('Disconnect OAuth')}
+                </Button>
+              )}
+            </>
           )}
-          {isSafeHttpsUrl(data.authorizationUrl) && (
+          {data.status !== 'connected' && isSafeHttpsUrl(data.authorizationUrl) && (
             <a
               href={data.authorizationUrl}
               target="_blank"
@@ -201,7 +205,6 @@ export function WorkspaceMcpDrawerBody({
 }) {
   const { t } = useTranslation('settings')
   const detailKey = [scope, 'mcpDetail', 'workspace', workspaceId, server.id] as const
-  const [nameDraft, setNameDraft] = useState(server.name)
   const [confirmModeSwitch, setConfirmModeSwitch] = useState(false)
 
   const detail = useQuery({
@@ -229,7 +232,18 @@ export function WorkspaceMcpDrawerBody({
 
   return (
     <div data-slot="mcp-detail-drawer" className="flex flex-col gap-4">
-      <Notice error={err} retry={detail.refetch} />
+      <Notice
+        error={err}
+        retry={() => {
+          check.reset()
+          connect.reset()
+          disconnect.reset()
+          update.reset()
+          setTool.reset()
+          remove.reset()
+          void detail.refetch()
+        }}
+      />
       {detail.isPending && <SettingsSkeleton label={t('Loading skills and MCP')} variant="rows" count={2} />}
       {data && (
         <>
@@ -269,35 +283,16 @@ export function WorkspaceMcpDrawerBody({
               update.mutate({ environmentId: id === 'all' ? null : id, expectedRevision: data.revision })
             }
           />
-          <form
-            className="flex flex-wrap items-end gap-2 border-t pt-3"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (nameDraft.trim() && nameDraft.trim() !== data.name && !update.isPending)
-                update.mutate({ name: nameDraft.trim(), expectedRevision: data.revision })
-            }}
-          >
-            <div className="min-w-0 flex-1">
-              <Field label={t('Name', { ns: 'shell' })}>
-                <Input
-                  maxLength={80}
-                  value={nameDraft}
-                  onChange={(e) => setNameDraft(e.currentTarget.value)}
-                />
-              </Field>
-            </div>
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={update.isPending || !nameDraft.trim() || nameDraft.trim() === data.name}
-            >
-              {t('Save')}
-            </Button>
-            <Button variant="outline" disabled={remove.isPending} onClick={() => remove.mutate(undefined)}>
-              <Trash2 />
-              {t('Delete')}
-            </Button>
-          </form>
+          <McpDrawerNameDeleteFooter
+            slot="confirm-delete-workspace-mcp"
+            currentName={data.name}
+            savePending={update.isPending}
+            deletePending={remove.isPending}
+            deleteError={remove.error}
+            onSaveName={(name) => update.mutate({ name, expectedRevision: data.revision })}
+            onDelete={() => remove.mutate(undefined)}
+            onResetDelete={remove.reset}
+          />
         </>
       )}
     </div>

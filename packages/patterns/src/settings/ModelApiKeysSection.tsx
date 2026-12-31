@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ApiKeyProvider, ManagedApiKey, SharedApiKey } from '@mikka/client'
+import type { ManagedApiKey, SharedApiKey } from '@mikka/client'
 import { Button, Switch } from '@mikka/ui'
 import { KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Notice } from '../controls'
 import { AgentBrandMark, providerBrand } from '../ProviderMark'
 import { ModelApiKeyModal } from './ModelApiKeyModal'
-import { modelKeysApi } from './pluginsClient'
+import { modelKeysApi, providerLabel } from './pluginsClient'
 import {
   Block,
   CardList,
@@ -17,14 +17,6 @@ import {
   StatusPill,
   useAction,
 } from './shared'
-
-const PROVIDER_NAME: Record<ApiKeyProvider, string> = {
-  anthropic: 'Anthropic',
-  openai: 'OpenAI',
-  deepseek: 'DeepSeek',
-  kimi: 'Kimi',
-  custom: 'Custom',
-}
 
 function ManagedKeyRow({
   item,
@@ -50,7 +42,7 @@ function ManagedKeyRow({
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium text-foreground wrap-anywhere">
-              {item.name || PROVIDER_NAME[item.provider]}
+              {item.name || providerLabel(item.provider, t)}
             </span>
             <code className="text-xs text-muted-foreground">…{item.last4}</code>
             {item.modelsError === 'invalid' ? (
@@ -96,7 +88,7 @@ function ReadOnlySharedKeyRow({ item }: { item: SharedApiKey }) {
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium text-foreground wrap-anywhere">
-              {item.name || PROVIDER_NAME[item.provider]}
+              {item.name || providerLabel(item.provider, t)}
             </span>
             <code className="text-xs text-muted-foreground">…{item.last4}</code>
             <StatusPill tone="working">{t('Read-only · {{owner}}', { owner: item.ownerName })}</StatusPill>
@@ -166,6 +158,66 @@ function WorkspaceKeysBlock({
   )
 }
 
+function PersonalKeysBlock({
+  personalKeys,
+  apiKeyWebSearch,
+  busy,
+  webSearchPending,
+  onAdd,
+  onRefresh,
+  onEdit,
+  onDelete,
+  onToggleWebSearch,
+}: {
+  personalKeys: ManagedApiKey[]
+  apiKeyWebSearch: boolean
+  busy: boolean
+  webSearchPending: boolean
+  onAdd: () => void
+  onRefresh: (id: string) => void
+  onEdit: (item: ManagedApiKey) => void
+  onDelete: (item: ManagedApiKey) => void
+  onToggleWebSearch: (checked: boolean) => void
+}) {
+  const { t } = useTranslation('settings')
+  return (
+    <Block
+      title={t('Personal API keys')}
+      action={
+        <Button variant="outline" onClick={onAdd}>
+          <Plus />
+          {t('Add personal key')}
+        </Button>
+      }
+    >
+      {personalKeys.length ? (
+        <CardList>
+          {personalKeys.map((item) => (
+            <ManagedKeyRow
+              key={item.id}
+              item={item}
+              busy={busy}
+              onRefresh={() => onRefresh(item.id)}
+              onEdit={() => onEdit(item)}
+              onDelete={() => onDelete(item)}
+            />
+          ))}
+        </CardList>
+      ) : (
+        <EmptyStateCard icon={<KeyRound />} title={t('No personal API keys')} />
+      )}
+      <div className="rounded-xl border bg-card px-4 py-3">
+        <Switch
+          label={t('Web search with API keys')}
+          checked={apiKeyWebSearch}
+          disabled={webSearchPending}
+          onCheckedChange={onToggleWebSearch}
+        />
+      </div>
+    </Block>
+  )
+}
+
 export function ModelApiKeysSection({ scope, workspaceId }: { scope: string; workspaceId: string }) {
   const { t } = useTranslation('settings')
   const client = useQueryClient()
@@ -209,45 +261,27 @@ export function ModelApiKeysSection({ scope, workspaceId }: { scope: string; wor
     <div data-slot="model-api-keys-section" className="flex flex-col gap-5">
       <Notice
         error={query.error ?? refetchModels.error ?? setWebSearch.error ?? removeKey.error}
-        retry={query.refetch}
+        retry={() => {
+          refetchModels.reset()
+          setWebSearch.reset()
+          removeKey.reset()
+          void query.refetch()
+        }}
       />
       {query.isPending && <SettingsSkeleton label={t('Loading subscriptions')} variant="rows" count={2} />}
       {data && (
         <>
-          <Block
-            title={t('Personal API keys')}
-            action={
-              <Button variant="outline" onClick={() => setModal({ targetScope: 'personal' })}>
-                <Plus />
-                {t('Add personal key')}
-              </Button>
-            }
-          >
-            {personalKeys.length ? (
-              <CardList>
-                {personalKeys.map((item) => (
-                  <ManagedKeyRow
-                    key={item.id}
-                    item={item}
-                    busy={busy}
-                    onRefresh={() => refetchModels.mutate(item.id)}
-                    onEdit={() => setModal({ targetScope: 'personal', editing: item })}
-                    onDelete={() => setConfirmDelete(item)}
-                  />
-                ))}
-              </CardList>
-            ) : (
-              <EmptyStateCard icon={<KeyRound />} title={t('No personal API keys')} />
-            )}
-            <div className="rounded-xl border bg-card px-4 py-3">
-              <Switch
-                label={t('Web search with API keys')}
-                checked={data.apiKeyWebSearch}
-                disabled={setWebSearch.isPending}
-                onCheckedChange={(checked) => setWebSearch.mutate(checked)}
-              />
-            </div>
-          </Block>
+          <PersonalKeysBlock
+            personalKeys={personalKeys}
+            apiKeyWebSearch={data.apiKeyWebSearch}
+            busy={busy}
+            webSearchPending={setWebSearch.isPending}
+            onAdd={() => setModal({ targetScope: 'personal' })}
+            onRefresh={(id) => refetchModels.mutate(id)}
+            onEdit={(editing) => setModal({ targetScope: 'personal', editing })}
+            onDelete={setConfirmDelete}
+            onToggleWebSearch={(checked) => setWebSearch.mutate(checked)}
+          />
           <WorkspaceKeysBlock
             canShare={data.canShare}
             workspaceKeys={workspaceKeys}
@@ -271,12 +305,15 @@ export function ModelApiKeysSection({ scope, workspaceId }: { scope: string; wor
       )}
       {confirmDelete &&
         renderConfirmModal(
-          t('Delete {{name}}', { name: confirmDelete.name || PROVIDER_NAME[confirmDelete.provider] }),
+          t('Delete {{name}}', { name: confirmDelete.name || providerLabel(confirmDelete.provider, t) }),
           '…' + confirmDelete.last4,
           t('Confirm delete'),
           removeKey.error,
           removeKey.isPending,
-          () => setConfirmDelete(null),
+          () => {
+            removeKey.reset()
+            setConfirmDelete(null)
+          },
           () => removeKey.mutate(confirmDelete.id),
         )}
     </div>

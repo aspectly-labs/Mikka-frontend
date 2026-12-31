@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { isDesktop, type ComposioAccount, type ComposioAppDetail, type ComposioAppTool } from '@mikka/client'
+import {
+  isDesktop,
+  openDesktopIntegration,
+  type ComposioAccount,
+  type ComposioAppDetail,
+  type ComposioAppTool,
+} from '@mikka/client'
 import { Button, Modal, SectionTabs } from '@mikka/ui'
 import { Blocks, ExternalLink, Link2 } from 'lucide-react'
 import { Notice } from '../controls'
@@ -80,7 +86,6 @@ function AuthConnectBlock({
   toolkit,
   detail,
   callbackReady,
-  desktopUrl,
   replaceId,
   accountsKey,
   oauthPending,
@@ -90,7 +95,6 @@ function AuthConnectBlock({
   toolkit: string
   detail: ComposioAppDetail
   callbackReady: boolean
-  desktopUrl: string
   replaceId?: string
   accountsKey: readonly unknown[]
   oauthPending: boolean
@@ -110,23 +114,6 @@ function AuthConnectBlock({
             <Link2 />
             {t('Connect')}
           </Button>
-        </div>
-      )}
-      {desktopUrl && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs"
-        >
-          <span>{t('Desktop handoff ready')}</span>
-          <a
-            href={desktopUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="btn inline-flex items-center gap-1 rounded-lg border px-3 py-1 font-medium"
-          >
-            {t('Open in browser')}
-            <ExternalLink />
-          </a>
         </div>
       )}
       {kind === 'credentials' && (
@@ -163,7 +150,6 @@ export function ComposioAppModal({
   const { t } = useTranslation('settings')
   const [toolTab, setToolTab] = useState('read')
   const [replaceId, setReplaceId] = useState<string | undefined>()
-  const [desktopUrl, setDesktopUrl] = useState('')
   const accountsKey = [scope, 'composio'] as const
 
   const detail = useQuery({
@@ -173,24 +159,20 @@ export function ComposioAppModal({
 
   const oauthConnect = useAction(
     (target: { toolkit: string } | { accountId: string }) => 'comp:oauth:' + JSON.stringify(target),
-    (target, key) => {
+    async (target, key) => {
       if (isDesktop()) {
-        const returnState = crypto.randomUUID().replace(/-/g, '') + '0123456789a'
-        return pluginsApi
-          .createComposioConnectIntent(
-            { ...target, loopback: { returnTo: 'http://127.0.0.1:48123/composio/callback', returnState } },
-            key,
-          )
-          .then((res) => ({ desktopUrl: res.url, redirectUrl: '' }))
+        await openDesktopIntegration(toolkit)
+        return ''
       }
-      return pluginsApi
-        .connectComposio({ ...target, returnTo: '/settings?section=integrations' }, key)
-        .then((res) => ({ desktopUrl: '', redirectUrl: res.redirectUrl }))
+      const res = await pluginsApi.connectComposio(
+        { ...target, returnTo: '/settings?section=integrations' },
+        key,
+      )
+      return res.redirectUrl
     },
     undefined,
-    (res) => {
-      if (res.redirectUrl) location.assign(res.redirectUrl)
-      if (res.desktopUrl) setDesktopUrl(res.desktopUrl)
+    (redirectUrl) => {
+      if (redirectUrl) location.assign(redirectUrl)
     },
   )
 
@@ -198,7 +180,13 @@ export function ComposioAppModal({
   return (
     <Modal title={data?.name ?? appName} closeLabel={t('Close', { ns: 'shell' })} close={close}>
       <div data-slot="composio-app-modal" className="flex flex-col gap-4">
-        <Notice error={detail.error ?? oauthConnect.error} retry={detail.refetch} />
+        <Notice
+          error={detail.error ?? oauthConnect.error}
+          retry={() => {
+            oauthConnect.reset()
+            void detail.refetch()
+          }}
+        />
         {detail.isPending && (
           <SettingsSkeleton label={t('Loading integration status')} variant="rows" count={2} />
         )}
@@ -217,7 +205,6 @@ export function ComposioAppModal({
               toolkit={toolkit}
               detail={data}
               callbackReady={callbackReady}
-              desktopUrl={desktopUrl}
               replaceId={replaceId}
               accountsKey={accountsKey}
               oauthPending={oauthConnect.isPending}

@@ -7,7 +7,12 @@ import { Plus } from 'lucide-react'
 import { Notice } from '../controls'
 import { McpAddModal } from './McpAddModal'
 import { McpRegistrySection } from './McpRegistrySection'
-import { McpServerDrawer, type McpDrawerTarget } from './McpServerDrawer'
+import {
+  McpServerDrawer,
+  resolveMcpDrawerTarget,
+  type McpDrawerSelection,
+  type McpDrawerTarget,
+} from './McpServerDrawer'
 import { pluginsApi } from './pluginsClient'
 import { SkillsManualModal } from './SkillsManualModal'
 import {
@@ -203,7 +208,7 @@ type SkillsMcpTabsOpts = {
   setCatalogSearch: (q: string) => void
   setShowAddMcp: (open: boolean) => void
   setShowCreateSkill: (open: boolean) => void
-  setDrawerTarget: (target: McpDrawerTarget) => void
+  setDrawerSelection: (selection: McpDrawerSelection) => void
   setConfirmRemoveMcp: (target: { id: string; name: string }) => void
   setSelectedBotId: (id: string) => void
   setInstructionsDraft: (text: string | null) => void
@@ -243,8 +248,8 @@ function buildSkillsMcpTabs(opts: SkillsMcpTabsOpts) {
         removeMcp.isPending,
         opts.setConfirmRemoveMcp,
         () => opts.setShowAddMcp(true),
-        (server) => opts.setDrawerTarget({ kind: 'personal', server }),
-        (server) => opts.setDrawerTarget({ kind: 'workspace', server }),
+        (server) => opts.setDrawerSelection({ kind: 'personal', id: server.id }),
+        (server) => opts.setDrawerSelection({ kind: 'workspace', id: server.id }),
       ),
     },
     {
@@ -332,7 +337,7 @@ export function SkillsMcpPanel({
   const [catalogSearch, setCatalogSearch] = useState('')
   const [showAddMcp, setShowAddMcp] = useState(false)
   const [showCreateSkill, setShowCreateSkill] = useState(false)
-  const [drawerTarget, setDrawerTarget] = useState<McpDrawerTarget | null>(null)
+  const [drawerSelection, setDrawerSelection] = useState<McpDrawerSelection | null>(null)
   const [confirmRemoveMcp, setConfirmRemoveMcp] = useState<{ id: string; name: string } | null>(null)
   const [selectedBotId, setSelectedBotId] = useState(bots[0]?.id ?? '')
   const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null)
@@ -348,6 +353,11 @@ export function SkillsMcpPanel({
     () => setInstructionsDraft(null),
   )
   const mcpInvalidate = [keys[1], keys[2], keys[3]] as const
+  const drawerTarget = resolveMcpDrawerTarget(
+    drawerSelection,
+    personalMcp.data?.servers ?? [],
+    wsMcp.data?.servers ?? [],
+  )
   const panelError = [skills, personalMcp, mcpConns, wsMcp, ...mutations].find((item) => item.error)?.error
   const tabs = buildSkillsMcpTabs({
     t,
@@ -362,7 +372,7 @@ export function SkillsMcpPanel({
     setCatalogSearch,
     setShowAddMcp,
     setShowCreateSkill,
-    setDrawerTarget,
+    setDrawerSelection,
     setConfirmRemoveMcp,
     setSelectedBotId,
     setInstructionsDraft,
@@ -393,6 +403,7 @@ export function SkillsMcpPanel({
       <Notice
         error={panelError}
         retry={() => {
+          for (const m of mutations) m.reset()
           void skills.refetch()
           void personalMcp.refetch()
           void mcpConns.refetch()
@@ -419,8 +430,11 @@ export function SkillsMcpPanel({
         removeMcp={mutations[5]}
         closeAddMcp={() => setShowAddMcp(false)}
         closeCreateSkill={() => setShowCreateSkill(false)}
-        closeDrawer={() => setDrawerTarget(null)}
-        closeRemoveMcp={() => setConfirmRemoveMcp(null)}
+        closeDrawer={() => setDrawerSelection(null)}
+        closeRemoveMcp={() => {
+          mutations[5].reset()
+          setConfirmRemoveMcp(null)
+        }}
       />
     </section>
   )

@@ -6,8 +6,10 @@ import {
   isTrustedComposioRedirectUrl,
   isTrustedTelegramLink,
   mcpConnectionDetails,
+  mcpOAuthStartResult,
   parseMcpServersJson,
   workspaceMcpServerDetail,
+  workspaceMcpServerFull,
 } from './plugins'
 
 describe('plugins schemas & URL guards', () => {
@@ -79,7 +81,7 @@ describe('plugins schemas & URL guards', () => {
     expect(detail.tools.read).toHaveLength(1)
   })
 
-  it('parses Personal and Workspace MCP detail contracts', () => {
+  it('parses Personal and Workspace MCP detail contracts and preserves union detail shape', () => {
     const id = '00000000-0000-4000-8000-000000000011'
     const wsId = '00000000-0000-4000-8000-000000000012'
     const devId = '00000000-0000-4000-8000-000000000013'
@@ -94,6 +96,16 @@ describe('plugins schemas & URL guards', () => {
       deviceCheck: { id: 'chk_1', deviceId: devId, expiresAt: '2026-12-30T10:05:00.000Z', status: 'pending' },
     })
     expect(personal.deviceCheck?.status).toBe('pending')
+
+    const oauthFull = mcpOAuthStartResult.parse({
+      ...personal,
+      status: 'needs_connect',
+      authorizationUrl: 'https://oauth.example.com/authorize',
+    })
+    expect('status' in oauthFull && oauthFull.id).toBe(id)
+    expect(mcpOAuthStartResult.parse({ authorizationUrl: 'https://oauth.example.com/authorize' })).toEqual({
+      authorizationUrl: 'https://oauth.example.com/authorize',
+    })
 
     const ws = workspaceMcpServerDetail.parse({
       id,
@@ -120,6 +132,23 @@ describe('plugins schemas & URL guards', () => {
     })
     expect(ws.shadowedByPersonal).toBe(true)
     expect(ws.connections[0].name).toBe('Alex')
+    expect(
+      workspaceMcpServerFull.safeParse({
+        id,
+        workspaceId: wsId,
+        serverKey: 'sentry',
+        name: 'Sentry',
+        url: 'https://mcp.sentry.io/sse',
+        transport: 'sse',
+        environmentId: null,
+        connectionMode: 'shared',
+        authKind: 'oauth',
+        enabled: true,
+        revision: 1,
+        connected: true,
+        toolCount: 0,
+      }).success,
+    ).toBe(false)
   })
 })
 
@@ -164,9 +193,14 @@ describe('parseMcpServersJson', () => {
     })
   })
 
-  it('rejects malformed JSON, empty objects, blocked headers, query URLs, and invalid env names', () => {
+  it('rejects malformed JSON, empty objects, plain http URLs, blocked headers, query URLs, and invalid env names', () => {
     expect(parseMcpServersJson('{bad')).toEqual({ ok: false, reason: 'invalid_json' })
     expect(parseMcpServersJson('{}')).toEqual({ ok: false, reason: 'empty' })
+    expect(parseMcpServersJson(JSON.stringify({ insecure: { url: 'http://mcp.example.com/mcp' } }))).toEqual({
+      ok: false,
+      reason: 'invalid_entry',
+      entry: 'insecure',
+    })
     expect(parseMcpServersJson(JSON.stringify({ bad: { url: 'https://mcp.example.com?token=1' } }))).toEqual({
       ok: false,
       reason: 'invalid_entry',

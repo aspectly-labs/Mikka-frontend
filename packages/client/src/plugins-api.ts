@@ -1,5 +1,4 @@
 import { ApiError } from './error'
-import { serverLink } from './desktop'
 import * as p from './plugins'
 import { deletedTrue, skillWrap } from './settings'
 import { mutateRpc, request, rest, rpc } from './transport'
@@ -54,21 +53,6 @@ export const pluginsApi = {
       idempotencyKey,
       noContent: true,
     })
-  },
-  async createComposioConnectIntent(
-    input:
-      | { toolkit: string; loopback: { returnTo: string; returnState: string } }
-      | { accountId: string; loopback: { returnTo: string; returnState: string } },
-    idempotencyKey?: string,
-  ) {
-    const { token } = await rest(p.composioIntentResult, 'integrations/composio/connect/intent', {
-      body: input,
-      idempotencyKey,
-    })
-    return {
-      token,
-      url: serverLink('/mikka/api/integrations/composio/connect?intent=' + enc(token)),
-    }
   },
 
   // Native Telegram integration RPCs

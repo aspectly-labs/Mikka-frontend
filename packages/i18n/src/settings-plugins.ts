@@ -30,9 +30,7 @@ export const settingsPlugins = {
   'Connect Telegram': '连接 Telegram',
   'Disconnect Telegram': '断开 Telegram',
   'Open Telegram': '打开 Telegram',
-  'Receive alerts and chat from Telegram': '通过 Telegram 接收通知与对话',
-  'Open in browser': '在浏览器打开',
-  'Desktop handoff ready': '桌面端授权已就绪',
+  'Receive alerts and chat from Telegram': '通过 Telegram 接收通知与 Bot 聊天',
 
   // MCP Servers, Registry, Drawer & Manual Skills
   'MCP servers': 'MCP 服务器',
@@ -44,8 +42,6 @@ export const settingsPlugins = {
   'Overridden by personal server': '已被个人服务器覆盖',
   'Add MCP server': '添加 MCP 服务器',
   Scope: '归属范围',
-  'Personal (only your threads)': '个人（仅限你的线程）',
-  'Workspace (team)': '工作区（团队）',
   Mode: '添加方式',
   Remote: '远程',
   STDIO: 'STDIO',
@@ -57,6 +53,7 @@ export const settingsPlugins = {
   'Custom headers': '自定义请求头',
   'Auth header': '认证请求头',
   'Auth value': '认证值',
+  'Duplicate auth header in custom headers': '自定义请求头中重复设置了认证请求头',
   'Server key': '服务标识',
   'One per line: KEY=VALUE': '每行一项：KEY=VALUE',
   'One per line: Header: Value': '每行一项：Header: Value',

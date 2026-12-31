@@ -1,26 +1,34 @@
 import {
+  apiKeyPresets,
+  apiKeyProtocols,
+  isSafeHttpsUrl,
   loadDeveloperApi,
   loadModelKeysApi,
   loadPluginsApi,
+  type ApiKeyProvider,
   type ComposioAccountPatch,
   type ComposioCredentialScheme,
   type CreateApiKeyInput,
   type CreatePersonalMcpInput,
   type CreateWorkspaceMcpInput,
-  type GatewayFeatures,
   type TestApiKeyInput,
   type UpdateApiKeyInput,
   type UpdatePersonalMcpInput,
   type UpdateWorkspaceMcpInput,
 } from '@mikka/client'
+import type { SettingsT } from './shared'
 
-export const apiKeyPresets = ['anthropic', 'openai', 'deepseek', 'kimi'] as const
-export const apiKeyProtocols = ['anthropic', 'openai', 'openai_responses', 'gemini'] as const
+export { apiKeyPresets, apiKeyProtocols, isSafeHttpsUrl }
 
-export function isSafeHttpsUrl(raw: string | null | undefined): raw is string {
-  if (!raw) return false
-  const url = URL.parse(raw)
-  return Boolean(url && url.protocol === 'https:' && !url.username && !url.password)
+const PRESET_PROVIDER_LABELS = {
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  deepseek: 'DeepSeek',
+  kimi: 'Kimi',
+} as const
+
+export function providerLabel(provider: ApiKeyProvider, t: SettingsT): string {
+  return provider === 'custom' ? t('Custom', { ns: 'factory' }) : PRESET_PROVIDER_LABELS[provider]
 }
 
 export const pluginsApi = {
@@ -47,12 +55,6 @@ export const pluginsApi = {
     (await loadPluginsApi()).pluginsApi.updateComposioAccount(input, key),
   disconnectComposioAccount: async (accountId: string, key?: string) =>
     (await loadPluginsApi()).pluginsApi.disconnectComposioAccount(accountId, key),
-  createComposioConnectIntent: async (
-    input:
-      | { toolkit: string; loopback: { returnTo: string; returnState: string } }
-      | { accountId: string; loopback: { returnTo: string; returnState: string } },
-    key?: string,
-  ) => (await loadPluginsApi()).pluginsApi.createComposioConnectIntent(input, key),
   telegramStatus: async (signal?: AbortSignal) => (await loadPluginsApi()).pluginsApi.telegramStatus(signal),
   createTelegramConnectLink: async (key?: string) =>
     (await loadPluginsApi()).pluginsApi.createTelegramConnectLink(key),
@@ -151,6 +153,4 @@ export const modelKeysApi = {
   ) => (await loadModelKeysApi()).modelKeysApi.detectProtocol(input, workspaceId, key),
   setWebSearch: async (on: boolean, workspaceId: string, key?: string) =>
     (await loadModelKeysApi()).modelKeysApi.setWebSearch(on, workspaceId, key),
-  setFeatures: async (id: string, features: GatewayFeatures, workspaceId: string, key?: string) =>
-    (await loadModelKeysApi()).modelKeysApi.setFeatures(id, features, workspaceId, key),
 }

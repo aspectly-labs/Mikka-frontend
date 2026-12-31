@@ -76,7 +76,7 @@ export function TelegramCard({
   category: 'all' | 'code_issues' | 'messaging' | 'connected'
   query: string
 }) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const [connectLink, setConnectLink] = useState<{ link: string; expiresAt: string } | null>(null)
   const statusKey = [scope, 'telegram'] as const
   const status = useQuery({
@@ -165,7 +165,9 @@ export function TelegramCard({
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs"
         >
           <span className="text-muted-foreground">
-            {t('Expires {{date}}', { date: new Date(connectLink.expiresAt).toLocaleTimeString() })}
+            {t('Expires {{date}}', {
+              date: new Date(connectLink.expiresAt).toLocaleTimeString(i18n.language),
+            })}
           </span>
           <a
             href={connectLink.link}

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './error'
+import { describeError } from './errors'
 import {
   buildCurlSnippet,
   buildMcpClientSnippet,
@@ -64,6 +65,23 @@ describe('developerApi', () => {
     expect(revoked.configured).toBe(false)
   })
 
+  it('surfaces governance_denied error.detail messages for service identity conflicts and preserves 403 admin denial', async () => {
+    const cases: [number, string, string][] = [
+      [409, 'service_identity_changed', 'Service identity changed. Refresh and try again.'],
+      [409, 'service_identity_disabled', 'Service identity is disabled.'],
+      [409, 'personal_workspace', 'Service keys require a team workspace.'],
+      [403, 'access_denied', 'You do not have permission to perform this administrative action.'],
+    ]
+    for (const [status, detail, expected] of cases) {
+      globalThis.fetch = vi.fn(async () => okJson({ error: { code: 'governance_denied', detail } }, status))
+      const err = await developerApi.listServiceIdentities(wsId).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(ApiError)
+      expect((err as ApiError).code).toBe('governance_denied')
+      expect((err as ApiError).detail).toBe(detail)
+      expect(describeError(err)).toBe(expected)
+    }
+  })
+
   it('returns null on 404 for OpenAPI spec and rethrows 500 server failures', async () => {
     globalThis.fetch = vi.fn(async () => okJson({ error: 'not_found' }, 404))
     await expect(developerApi.loadOpenApiSpec()).resolves.toBeNull()
@@ -72,7 +90,7 @@ describe('developerApi', () => {
     await expect(developerApi.loadOpenApiSpec()).rejects.toBeInstanceOf(ApiError)
   })
 
-  it('builds MCP client configs and curl / TypeScript snippets from OpenAPI endpoints', () => {
+  it('builds OAuth-native MCP client configs without Bearer headers and REST curl / TypeScript snippets', () => {
     const threadsPath = ['', 'api', 'v1', 'threads'].join('/')
     const mcpUrl = 'https://app.mikka.ai/mikka/' + ['api', 'mcp'].join('/')
     const endpoints = extractOpenApiEndpoints({
@@ -90,8 +108,15 @@ describe('developerApi', () => {
     expect(buildTypeScriptSnippet(endpoints[0], 'https://app.mikka.ai/mikka')).toContain(
       'X-Mikka-Api-Version',
     )
-    expect(buildMcpClientSnippet('claude_code', mcpUrl)).toContain('claude mcp add')
-    expect(buildMcpClientSnippet('codex', mcpUrl)).toContain('[mcp_servers.mikka]')
-    expect(buildMcpClientSnippet('cursor', mcpUrl)).toContain('"mcpServers"')
+    const claude = buildMcpClientSnippet('claude_code', mcpUrl)
+    const codex = buildMcpClientSnippet('codex', mcpUrl)
+    const cursor = buildMcpClientSnippet('cursor', mcpUrl)
+    expect(claude).toBe(`claude mcp add --transport http mikka "${mcpUrl}"`)
+    expect(codex).toBe(`[mcp_servers.mikka]\nurl = "${mcpUrl}"`)
+    expect(JSON.parse(cursor)).toEqual({ mcpServers: { mikka: { url: mcpUrl } } })
+    for (const snippet of [claude, codex, cursor]) {
+      expect(snippet).not.toContain('Bearer')
+      expect(snippet).not.toContain('MIKKA_TOKEN')
+    }
   })
 })

@@ -10,16 +10,8 @@ import type {
 } from '@mikka/client'
 import { Button, Input, Modal, Textarea } from '@mikka/ui'
 import { Notice } from '../controls'
-import { apiKeyPresets, apiKeyProtocols, modelKeysApi } from './pluginsClient'
+import { apiKeyPresets, apiKeyProtocols, modelKeysApi, providerLabel } from './pluginsClient'
 import { Field, PickerField, useAction } from './shared'
-
-const PROVIDER_LABELS: Record<ApiKeyProvider, string> = {
-  anthropic: 'Anthropic',
-  openai: 'OpenAI',
-  deepseek: 'DeepSeek',
-  kimi: 'Kimi',
-  custom: 'Custom',
-}
 
 const PROTOCOL_LABELS: Record<ApiKeyProtocol, string> = {
   anthropic: 'Anthropic',
@@ -161,14 +153,23 @@ function useModelKeyActions(
 
   const test = useAction(
     () =>
-      ['mkey:test', form.provider, form.baseUrl.trim(), form.protocol, String(form.apiKey.length)].join(':'),
+      JSON.stringify([
+        'mkey:test',
+        form.provider,
+        form.name.trim(),
+        form.baseUrl.trim(),
+        form.protocol,
+        form.apiKey.trim(),
+        form.modelsRaw.trim(),
+        form.headersRaw.trim(),
+      ]),
     (_, key) => modelKeysApi.test(buildCreateKeyInput(form) as TestApiKeyInput, workspaceId, key),
     undefined,
     (res) => onProbe(t('Connection valid · {{count, number}} models', { count: res.models.length })),
   )
 
   const detect = useAction(
-    () => 'mkey:detect:' + form.baseUrl.trim() + ':' + String(form.apiKey.length),
+    () => JSON.stringify(['mkey:detect', form.baseUrl.trim(), form.apiKey.trim(), form.headersRaw.trim()]),
     (_, key) =>
       modelKeysApi.detectProtocol(
         {
@@ -193,14 +194,18 @@ function useModelKeyActions(
 
   const save = useAction(
     () =>
-      [
+      JSON.stringify([
         'mkey:save',
         editing?.id ?? 'new',
         targetScope,
         form.provider,
         form.name.trim(),
+        form.apiKey.trim(),
         form.baseUrl.trim(),
-      ].join(':'),
+        form.protocol,
+        form.modelsRaw.trim(),
+        form.headersRaw.trim(),
+      ]),
     async (_, key) => {
       if (editing) {
         const headers = form.provider === 'custom' ? parseHeaders(form.headersRaw) : undefined
@@ -250,7 +255,7 @@ function BaseKeyFields({
           label={t('Provider')}
           value={form.provider}
           items={[
-            ...apiKeyPresets.map((p) => ({ id: p, label: PROVIDER_LABELS[p] })),
+            ...apiKeyPresets.map((p) => ({ id: p, label: providerLabel(p, t) })),
             { id: 'custom', label: t('Custom provider') },
           ]}
           change={(next) => {
@@ -263,7 +268,7 @@ function BaseKeyFields({
         <Input
           maxLength={60}
           required={isCustom}
-          placeholder={isCustom ? 'OpenRouter' : PROVIDER_LABELS[form.provider]}
+          placeholder={isCustom ? 'OpenRouter' : providerLabel(form.provider, t)}
           value={form.name}
           onChange={(e) => patch({ name: e.currentTarget.value })}
         />
@@ -335,7 +340,7 @@ export function ModelApiKeyModal({
     : form.apiKey.trim().length >= 8 && (!isCustom || Boolean(form.name.trim() && form.baseUrl.trim()))
 
   const title = editing
-    ? t('Edit', { ns: 'personal' }) + ' · ' + (editing.name || PROVIDER_LABELS[editing.provider])
+    ? t('Edit', { ns: 'personal' }) + ' · ' + (editing.name || providerLabel(editing.provider, t))
     : targetScope === 'workspace'
       ? t('Add workspace key')
       : t('Add personal key')

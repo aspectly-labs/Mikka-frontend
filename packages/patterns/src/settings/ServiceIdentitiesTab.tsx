@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import type { ServiceIdentity } from '@mikka/client'
+import { ApiError, type ServiceIdentity } from '@mikka/client'
 import { Button, Input, Modal } from '@mikka/ui'
 import { KeyRound, Plus, RefreshCw } from 'lucide-react'
 import { Notice, useIntentKey } from '../controls'
@@ -78,7 +78,7 @@ function useServiceIdentityActions(
   workspaceId: string,
   identity: ServiceIdentity,
   nameDraft: string,
-  days: string,
+  expiresAt: string | null,
   onRotated: (token: string) => void,
   onRenamed: () => void,
   onChanged: () => void,
@@ -91,7 +91,13 @@ function useServiceIdentityActions(
   })
   const update = useAction(
     (action: 'rename' | 'disable' | 'restore') =>
-      ['svc:u', identity.id, action, String(identity.revision), nameDraft.trim()].join(':'),
+      [
+        'svc:u',
+        identity.id,
+        action,
+        String(identity.revision),
+        action === 'rename' ? nameDraft.trim() : '',
+      ].join(':'),
     (action, key) =>
       action === 'rename'
         ? developerApi.updateServiceIdentity(
@@ -118,14 +124,15 @@ function useServiceIdentityActions(
     gcTime: 0,
     retry: false,
     mutationFn: async () => {
-      const expiresAt = days === 'never' ? null : new Date(Date.now() + Number(days) * 86400000).toISOString()
       const rev = cred.data?.revision ?? identity.revision
+      const intent = 'svc:rot:' + identity.id + ':' + String(rev) + ':' + (expiresAt ?? 'never')
       const res = await developerApi.rotateServiceCredential(
         workspaceId,
         identity.id,
         { revision: rev, expiresAt },
-        intents.keyFor('svc:rot:' + identity.id + ':' + String(rev) + ':' + days),
+        intents.keyFor(intent),
       )
+      intents.clear(intent)
       onRotated(res.token)
     },
     onSettled: () => {
@@ -164,18 +171,23 @@ function ServiceIdentityRow({
   onRotated: (token: string) => void
   onChanged: () => void
 }) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState(identity.name)
   const [days, setDays] = useState('90')
+  const [expiryBase, setExpiryBase] = useState(Date.now)
+  const expiresAt = days === 'never' ? null : new Date(expiryBase + Number(days) * 86400000).toISOString()
 
   const { cred, update, rotate, revoke } = useServiceIdentityActions(
     scope,
     workspaceId,
     identity,
     nameDraft,
-    days,
-    onRotated,
+    expiresAt,
+    (token) => {
+      setExpiryBase(Date.now())
+      onRotated(token)
+    },
     () => setRenaming(false),
     onChanged,
   )
@@ -199,7 +211,9 @@ function ServiceIdentityRow({
           </div>
           {cred.data?.expiresAt && (
             <span className="text-xs text-muted-foreground">
-              {t('Expires {{date}}', { date: new Date(cred.data.expiresAt).toLocaleString() })}
+              {t('Expires {{date}}', {
+                date: new Date(cred.data.expiresAt).toLocaleString(i18n.language),
+              })}
             </span>
           )}
         </div>
@@ -208,7 +222,10 @@ function ServiceIdentityRow({
           configured={configured}
           busy={busy}
           days={days}
-          onDays={setDays}
+          onDays={(next) => {
+            setDays(next)
+            setExpiryBase(Date.now())
+          }}
           onRotate={() => rotate.mutate()}
           onRevoke={() => revoke.mutate(undefined)}
           onToggleRename={() => {
@@ -243,7 +260,16 @@ function ServiceIdentityRow({
           </Button>
         </form>
       )}
-      <Notice error={cred.error ?? update.error ?? rotate.error ?? revoke.error} />
+      <Notice
+        error={cred.error ?? update.error ?? rotate.error ?? revoke.error}
+        retry={() => {
+          update.reset()
+          rotate.reset()
+          revoke.reset()
+          void cred.refetch()
+          onChanged()
+        }}
+      />
     </div>
   )
 }
@@ -315,11 +341,14 @@ export function ServiceIdentitiesTab({
     return <EmptyStateCard icon={<KeyRound />} title={t('Service keys require team admin access.')} />
   }
 
+  const listDenied =
+    list.error instanceof ApiError && list.error.status === 403 && list.error.code === 'governance_denied'
+
   return (
     <Block
       title={t('Service identities')}
       action={
-        <Button variant="outline" onClick={() => setCreating(true)}>
+        <Button variant="outline" disabled={listDenied} onClick={() => setCreating(true)}>
           <Plus />
           {t('New')}
         </Button>
@@ -333,7 +362,7 @@ export function ServiceIdentitiesTab({
           icon={<KeyRound />}
           title={t('No service identities')}
           action={
-            <Button variant="outline" onClick={() => setCreating(true)}>
+            <Button variant="outline" disabled={listDenied} onClick={() => setCreating(true)}>
               <Plus />
               {t('New')}
             </Button>

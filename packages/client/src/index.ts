@@ -155,6 +155,7 @@ export { describeError, isContractMismatch, workerSetupMessage } from './errors'
 export { watchWorkspace, type Connection } from './live'
 export { isValidHeadSha } from './core-api'
 
+export { apiKeyPresets, apiKeyProtocols, isSafeHttpsUrl } from './plugins-shared'
 export const loadPluginsApi = () => import('./plugins-api')
 export const loadDeveloperApi = () => import('./developer-api')
 export const loadModelKeysApi = () => import('./model-keys-api')

@@ -9,7 +9,7 @@ function sharedModule(id: string) {
   return (
     /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
     /packages\/ui\/src\//.test(id) ||
-    /packages\/client\/src\/(?!(?:settings|task-review|plugins|plugins-api|developer-api|model-keys-api)\.ts$)/.test(
+    /packages\/client\/src\/(?!(?:settings|task-review|plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts$)/.test(
       id,
     ) ||
     /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
@@ -99,7 +99,7 @@ export default defineConfig(({ mode }) => {
               // ADR 0007: Plugins, App Store, MCP management, Developer API, and BYOK Model Keys load lazily.
               {
                 name: 'SettingsPlugins',
-                test: /packages\/(?:client\/src\/(?:plugins|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
+                test: /packages\/(?:client\/src\/(?:plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
                 includeDependenciesRecursively: false,
                 priority: 15,
               },

@@ -8,13 +8,15 @@ import {
   number,
   object as o,
   optional as opt,
-  record,
   string,
   union,
   uuid as zuuid,
   type infer as Infer,
 } from 'zod/mini'
+import { isSafeHttpsUrl } from './plugins-shared'
 import { mcpServer } from './settings'
+
+export { isSafeHttpsUrl }
 
 const str = string()
 const bool = boolean()
@@ -108,7 +110,6 @@ export type ComposioAccounts = Infer<typeof composioAccounts>
 
 export const composioConnectResult = o({ redirectUrl: str })
 export const composioCredentialsResult = o({ accountId: str })
-export const composioIntentResult = o({ token: str })
 
 export function isTrustedComposioRedirectUrl(raw: string): boolean {
   const url = URL.parse(raw)
@@ -119,12 +120,6 @@ export function isTrustedComposioRedirectUrl(raw: string): boolean {
     !url.username &&
     !url.password,
   )
-}
-
-export function isSafeHttpsUrl(raw: string | null | undefined): raw is string {
-  if (!raw) return false
-  const url = URL.parse(raw)
-  return Boolean(url && url.protocol === 'https:' && !url.username && !url.password)
 }
 
 export const telegramStatus = o({
@@ -172,7 +167,7 @@ export const mcpConnectionDetails = o({
 })
 export type McpConnectionDetails = Infer<typeof mcpConnectionDetails>
 
-export const mcpOAuthStartResult = union([o({ authorizationUrl: str }), mcpConnectionDetails])
+export const mcpOAuthStartResult = union([mcpConnectionDetails, o({ authorizationUrl: str })])
 export type McpOAuthStartResult = Infer<typeof mcpOAuthStartResult>
 
 export const mcpCatalogRemote = o({ index: num, url: str, transport: en(['http', 'sse']) })
@@ -189,7 +184,7 @@ export type McpCatalogEntry = Infer<typeof mcpCatalogEntry>
 export const mcpCatalogResponse = o({ entries: a(mcpCatalogEntry), nextCursor: nul(str) })
 export type McpCatalogResponse = Infer<typeof mcpCatalogResponse>
 
-export const workspaceMcpServerFull = o({
+const workspaceMcpServerFields = {
   id: uuid,
   workspaceId: uuid,
   serverKey: str,
@@ -204,11 +199,13 @@ export const workspaceMcpServerFull = o({
   createdBy: opt(nul(str)),
   createdAt: opt(str),
   updatedAt: opt(str),
-  group: opt(en(['organization', 'member'])),
+  group: en(['organization', 'member']),
   connected: bool,
   toolCount: num,
-  shadowedByPersonal: opt(bool),
-})
+  shadowedByPersonal: bool,
+}
+
+export const workspaceMcpServerFull = o(workspaceMcpServerFields)
 export type WorkspaceMcpServerFull = Infer<typeof workspaceMcpServerFull>
 
 export const workspaceMcpListFull = o({
@@ -221,24 +218,7 @@ export const workspaceMcpListFull = o({
 export type WorkspaceMcpListFull = Infer<typeof workspaceMcpListFull>
 
 export const workspaceMcpServerDetail = o({
-  id: uuid,
-  workspaceId: uuid,
-  serverKey: str,
-  name: str,
-  url: str,
-  transport: en(['http', 'sse']),
-  environmentId: nul(uuid),
-  connectionMode: en(['shared', 'member']),
-  authKind: en(['none', 'header', 'oauth']),
-  enabled: bool,
-  revision: num,
-  createdBy: opt(nul(str)),
-  createdAt: opt(str),
-  updatedAt: opt(str),
-  group: opt(en(['organization', 'member'])),
-  connected: bool,
-  toolCount: num,
-  shadowedByPersonal: opt(bool),
+  ...workspaceMcpServerFields,
   status: mcpConnectionStatus,
   lastCheckedAt: nul(str),
   failureReason: nul(str),
@@ -355,7 +335,7 @@ function parseImportedEntry(rawName: string, raw: unknown): CreatePersonalMcpInp
     const parsed = URL.parse(urlVal)
     if (
       !parsed ||
-      !['http:', 'https:'].includes(parsed.protocol) ||
+      parsed.protocol !== 'https:' ||
       parsed.username ||
       parsed.password ||
       parsed.search ||
@@ -430,5 +410,3 @@ export function parseMcpServersJson(rawText: string): ParseMcpServersResult {
   }
   return { ok: true, servers }
 }
-
-export const mcpHeadersMapRecord = record(str, str)

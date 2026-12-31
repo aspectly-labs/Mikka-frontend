@@ -55,7 +55,13 @@ export function McpRegistrySection({
           }}
         />
       </div>
-      <Notice error={catalog.error ?? install.error} retry={catalog.refetch} />
+      <Notice
+        error={catalog.error ?? install.error}
+        retry={() => {
+          install.reset()
+          void catalog.refetch()
+        }}
+      />
       {catalog.isPending && !entries.length ? (
         <SettingsSkeleton label={t('Loading skills and MCP')} variant="cards" count={2} />
       ) : !entries.length ? (

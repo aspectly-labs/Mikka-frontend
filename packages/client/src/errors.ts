@@ -117,6 +117,8 @@ export function describeError(error: unknown) {
     if (error.code === 'inviteExpired') return i18n.t('This invitation has expired.', { ns: 'auth' })
     if (error.code === 'billingOverageCapRequired')
       return i18n.t('Enter a monthly overage cap above $0.', { ns: 'settings' })
+    if (error.code === 'governance_denied' && error.detail && Object.hasOwn(ERROR_MESSAGES, error.detail))
+      return i18n.t(ERROR_MESSAGES[error.detail as keyof typeof ERROR_MESSAGES])
     if (error.code && Object.hasOwn(ERROR_MESSAGES, error.code))
       return i18n.t(ERROR_MESSAGES[error.code as keyof typeof ERROR_MESSAGES])
     if (error.code === 'workspaceOperationFailed' && error.serverMessage) return error.serverMessage

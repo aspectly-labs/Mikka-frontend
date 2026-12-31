@@ -141,19 +141,21 @@ export async function desktopLoginTarget() {
   }
 }
 
-export function openDesktopIntegration(
-  provider: 'github' | 'slack',
-  workspace: string,
-  intent: string | null,
-) {
+const integrationSlug = /^[a-z][a-z0-9_]{0,63}$/
+
+export function openDesktopIntegration(provider: string, workspace?: string, intent: string | null = null) {
   const app = desktopApp()
   const pending = provider === 'github' && intent
-  const search = new URLSearchParams(
-    pending
-      ? { section: 'plugins', app: provider, intent }
-      : { section: 'integrations', app: provider, workspace },
+  const params: Record<string, string> = pending
+    ? { section: 'plugins', app: provider, intent }
+    : { section: 'integrations' }
+  if (!pending) {
+    if (integrationSlug.test(provider)) params.app = provider
+    if (workspace) params.workspace = workspace
+  }
+  return app.openExternal(
+    serverLink((pending ? '/mikka/?' : '/mikka/settings?') + new URLSearchParams(params)),
   )
-  return app.openExternal(serverLink((pending ? '/mikka/?' : '/mikka/settings?') + search))
 }
 
 export function desktop() {

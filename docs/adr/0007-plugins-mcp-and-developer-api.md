@@ -8,7 +8,8 @@ The Mikka backend already exposes complete, authoritative contracts for Composio
 
 ## Decision
 
-1. **Typed client modules (`packages/client/src/`):** Add `plugins.ts`, `plugins-api.ts`, `developer-api.ts`, and `model-keys-api.ts` parsed once at the boundary with `zod/mini`. Keep them exported cleanly from `@mikka/client` without spreading into the eager `api` object, and exclude them from `app-shared` in `apps/web/vite.config.ts`.
+1. **Typed client modules (`packages/client/src/`):** Add `plugins.ts`, `plugins-shared.ts`, `plugins-api.ts`, `developer-api.ts`, and `model-keys-api.ts` parsed once at the boundary with `zod/mini`. Keep them exported cleanly from `@mikka/client` without spreading into the eager `api` object, and exclude them from `app-shared` in `apps/web/vite.config.ts`.
+   - **Backend PR merge order:** `/api/v1/openapi.json`, `/api/v1/llms.txt`, and `/api/v1/me` are implemented in the companion backend PR (`aspectly-labs/Mikka` branch `feat/plugins-mcp-developer-api`), which merges before this frontend PR. `/mikka/api/mcp` authenticates via native MCP OAuth 2.1 discovery (`/.well-known/oauth-protected-resource`), not PAT or service-key Bearer headers.
 2. **Ownership and security boundaries:**
    - **Personal MCP vs Workspace MCP (backend ADR `2026-11-27-1700` & `2026-11-27-1705`):** Group MCP servers into `Shared by workspace`, `Connect your own account`, and `Personal only`, displaying `shadowedByPersonal` when a personal server overrides a workspace server of the same key. Personal MCP servers never share into a workspace.
    - **No permission approval matrix (backend ADR `2026-11-19-native-mcp-authorization`):** Tool controls expose per-tool enable/disable switches with `expectedEnabled` optimistic concurrency guards — never Allow/Ask/Deny consent matrices.

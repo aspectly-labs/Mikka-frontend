@@ -1,11 +1,14 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { McpConnectionStatus, McpServer, McpToolView, WorkspaceMcpServerFull } from '@mikka/client'
-import { Button, Switch } from '@mikka/ui'
-import { Plus, Wrench } from 'lucide-react'
+import { Button, Input, Switch } from '@mikka/ui'
+import { Plus, Trash2, Wrench } from 'lucide-react'
+import { ConfirmActionModal, Notice } from '../controls'
 import {
   Block,
   CardList,
   EmptyStateCard,
+  Field,
   IconTile,
   SettingsSkeleton,
   StatusPill,
@@ -61,6 +64,66 @@ export function ToolsSwitchList({
         </div>
       ))}
     </CardList>
+  )
+}
+
+export function McpDrawerNameDeleteFooter(p: {
+  slot: string
+  currentName: string
+  savePending: boolean
+  deletePending: boolean
+  deleteError: unknown
+  onSaveName: (name: string) => void
+  onDelete: () => void
+  onResetDelete: () => void
+}) {
+  const { t } = useTranslation('settings')
+  const [nameDraft, setNameDraft] = useState(p.currentName)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const trimmed = nameDraft.trim()
+  return (
+    <>
+      <form
+        className="flex flex-wrap items-end gap-2 border-t pt-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (trimmed && trimmed !== p.currentName && !p.savePending) p.onSaveName(trimmed)
+        }}
+      >
+        <div className="min-w-0 flex-1">
+          <Field label={t('Name', { ns: 'shell' })}>
+            <Input maxLength={80} value={nameDraft} onChange={(e) => setNameDraft(e.currentTarget.value)} />
+          </Field>
+        </div>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={p.savePending || !trimmed || trimmed === p.currentName}
+        >
+          {t('Save')}
+        </Button>
+        <Button variant="outline" disabled={p.deletePending} onClick={() => setConfirmDelete(true)}>
+          <Trash2 />
+          {t('Delete')}
+        </Button>
+      </form>
+      {confirmDelete && (
+        <ConfirmActionModal
+          slot={p.slot}
+          title={t('Delete {{name}}', { name: p.currentName })}
+          description={t('Deleting unbinds this MCP from all environments.')}
+          confirmLabel={t('Confirm delete')}
+          pendingLabel={t('Deleting…', { ns: 'planning' })}
+          isPending={p.deletePending}
+          banner={<Notice error={p.deleteError} />}
+          onCancel={() => {
+            p.onResetDelete()
+            setConfirmDelete(false)
+          }}
+          onConfirm={p.onDelete}
+        />
+      )}
+    </>
   )
 }
 
@@ -227,12 +290,8 @@ export function renderMcpServers(
   onInspectPersonal: (srv: McpServer) => void,
   onInspectWorkspace: (srv: WorkspaceMcpServerFull) => void,
 ) {
-  const sharedGroup = workspaceServers.filter(
-    (s) => (s.group ?? (s.connectionMode === 'member' ? 'member' : 'organization')) === 'organization',
-  )
-  const memberGroup = workspaceServers.filter(
-    (s) => (s.group ?? (s.connectionMode === 'member' ? 'member' : 'organization')) === 'member',
-  )
+  const sharedGroup = workspaceServers.filter((s) => s.group === 'organization')
+  const memberGroup = workspaceServers.filter((s) => s.group === 'member')
   if (personalPending)
     return <SettingsSkeleton label={t('Loading skills and MCP')} variant="rows" count={2} />
   if (personalServers.length + workspaceServers.length === 0) {

@@ -61,6 +61,7 @@ async function readFailure(response: Response) {
         : typeof failure?.error === 'string'
           ? failure.error
           : ''
+  const detail = typeof failure?.error?.detail === 'string' ? failure.error.detail : ''
   const bodyRequestId =
     typeof failure?.error?.requestId === 'string'
       ? failure.error.requestId
@@ -76,6 +77,7 @@ async function readFailure(response: Response) {
       '',
       isDesktop() && response.headers.get('x-mikka-session-active') === '1',
       billingSource(code, failure),
+      detail,
     ),
   }
 }

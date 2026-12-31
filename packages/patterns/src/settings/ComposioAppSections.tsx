@@ -25,19 +25,27 @@ export function CredentialFormSection({
   const form = forms[schemeIdx] ?? forms[0]
   const [values, setValues] = useState<Record<string, string>>({})
 
+  const buildFields = () => {
+    const fields: Record<string, string> = {}
+    for (const field of form?.fields ?? []) {
+      const val = (values[field.name] ?? field.defaultValue ?? '').trim()
+      if (val) fields[field.name] = val
+    }
+    return fields
+  }
+
   const submit = useAction(
-    () => 'comp:cred:' + toolkit + ':' + form.scheme + ':' + (replaceAccountId ?? ''),
-    (_, key) => {
-      const fields: Record<string, string> = {}
-      for (const field of form.fields) {
-        const val = (values[field.name] ?? field.defaultValue ?? '').trim()
-        if (val) fields[field.name] = val
-      }
-      return pluginsApi.connectComposioCredentials(
-        { toolkit, scheme: form.scheme, fields, ...(replaceAccountId ? { replaceAccountId } : {}) },
+    () => JSON.stringify(['comp:cred', toolkit, form?.scheme ?? '', replaceAccountId ?? '', buildFields()]),
+    (_, key) =>
+      pluginsApi.connectComposioCredentials(
+        {
+          toolkit,
+          scheme: form.scheme,
+          fields: buildFields(),
+          ...(replaceAccountId ? { replaceAccountId } : {}),
+        },
         key,
-      )
-    },
+      ),
     [accountsKey],
     () => {
       setValues({})
@@ -119,14 +127,13 @@ function ComposioAccountRow({
   onDisconnect: () => void
 }) {
   const { t } = useTranslation('settings')
+  const accountLabel = acc.alias || acc.email || acc.id
   return (
     <div className="flex flex-col gap-2 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-medium text-foreground wrap-anywhere">
-              {acc.alias || acc.email || acc.id}
-            </span>
+            <span className="font-medium text-foreground wrap-anywhere">{accountLabel}</span>
             {acc.isDefault && <StatusPill tone="success">{t('Default')}</StatusPill>}
             <StatusPill tone={acc.status === 'ACTIVE' ? 'success' : 'attention'}>{acc.status}</StatusPill>
           </div>
@@ -137,7 +144,7 @@ function ComposioAccountRow({
         <div className="flex flex-wrap items-center gap-1.5">
           <Switch
             size="sm"
-            aria-label={acc.enabled ? t('Enabled') : t('Disabled')}
+            aria-label={accountLabel}
             checked={acc.enabled}
             disabled={busy}
             onCheckedChange={onToggle}
@@ -224,7 +231,13 @@ export function ConnectedAccountsBlock({
   if (!accounts.length) return null
   return (
     <Block title={t('Connected accounts')}>
-      <Notice error={patch.error ?? disconnect.error} />
+      <Notice
+        error={patch.error ?? disconnect.error}
+        retry={() => {
+          patch.reset()
+          disconnect.reset()
+        }}
+      />
       <CardList>
         {accounts.map((acc) => (
           <ComposioAccountRow

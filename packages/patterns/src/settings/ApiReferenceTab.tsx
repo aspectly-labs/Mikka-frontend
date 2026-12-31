@@ -18,6 +18,7 @@ function EndpointLinksBlock({ urls }: { urls: DevUrls }) {
           <CopyButton text={urls.restBase} label={t('Copy')} />
         </Row>
         <Row title="MCP" meta={urls.mcpEndpoint}>
+          <StatusPill tone="working">OAuth</StatusPill>
           <CopyButton text={urls.mcpEndpoint} label={t('Copy')} />
         </Row>
         <Row title={t('OpenAPI JSON')} meta={urls.openApiUrl}>

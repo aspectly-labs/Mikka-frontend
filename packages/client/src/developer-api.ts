@@ -161,17 +161,16 @@ const FALLBACK_ENDPOINTS: DeveloperEndpointDoc[] = [
 
 export function buildMcpClientSnippet(client: McpClientKind, mcpUrl: string): string {
   if (client === 'claude_code') {
-    return `claude mcp add --transport http mikka "${mcpUrl}" --header "Authorization: Bearer $MIKKA_TOKEN"`
+    return `claude mcp add --transport http mikka "${mcpUrl}"`
   }
   if (client === 'codex') {
-    return `[mcp_servers.mikka]\nurl = "${mcpUrl}"\nbearer_token_env_var = "MIKKA_TOKEN"`
+    return `[mcp_servers.mikka]\nurl = "${mcpUrl}"`
   }
   return JSON.stringify(
     {
       mcpServers: {
         mikka: {
           url: mcpUrl,
-          headers: { Authorization: 'Bearer <YOUR_MIKKA_TOKEN>' },
         },
       },
     },

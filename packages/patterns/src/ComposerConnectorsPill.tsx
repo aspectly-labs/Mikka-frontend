@@ -6,7 +6,7 @@ import { Button, Popover } from '@mikka/ui'
 import { Blocks, Plug, Wrench } from 'lucide-react'
 import { Notice } from './controls'
 import { pluginsApi } from './settings/pluginsClient'
-import { StatusPill } from './settings/shared'
+import { SettingsSkeleton, StatusPill } from './settings/shared'
 
 function ConnectorRows({
   activeWorkspace,
@@ -88,17 +88,20 @@ export function ComposerConnectorsPill({
 
   const activePersonal = (personalMcp.data?.servers ?? []).filter(
     (s) =>
-      s.enabled && (!environmentId || !s.environmentIds.length || s.environmentIds.includes(environmentId)),
+      s.enabled &&
+      (!s.environmentIds.length || (environmentId ? s.environmentIds.includes(environmentId) : false)),
   )
   const activeWorkspace = (wsMcp.data?.servers ?? []).filter(
     (s) =>
       s.enabled &&
       s.connected &&
       !s.shadowedByPersonal &&
-      (!environmentId || !s.environmentId || s.environmentId === environmentId),
+      (!s.environmentId || s.environmentId === environmentId),
   )
   const activeApps = (composio.data?.accounts ?? []).filter((a) => a.enabled && a.status === 'ACTIVE')
   const total = activePersonal.length + activeWorkspace.length + activeApps.length
+  const loading = personalMcp.isPending || wsMcp.isPending || composio.isPending
+  const hasError = Boolean(personalMcp.error || wsMcp.error || composio.error)
 
   return (
     <Popover
@@ -125,11 +128,15 @@ export function ComposerConnectorsPill({
             void composio.refetch()
           }}
         />
-        <ConnectorRows
-          activeWorkspace={activeWorkspace}
-          activePersonal={activePersonal}
-          activeApps={activeApps}
-        />
+        {loading && total === 0 ? (
+          <SettingsSkeleton label={t('Loading…', { ns: 'common' })} variant="rows" count={2} />
+        ) : total > 0 || !hasError ? (
+          <ConnectorRows
+            activeWorkspace={activeWorkspace}
+            activePersonal={activePersonal}
+            activeApps={activeApps}
+          />
+        ) : null}
         {openSettings && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
             <Button
