@@ -62,6 +62,8 @@ const THREAD_RESOURCE_KEYS = new Set([
   'threadMachineDetail',
   'threadChanges',
   'threadGitStatus',
+  'threadSummary',
+  'threadCost',
 ])
 
 function matchesThreadEvent(

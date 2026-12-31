@@ -9,7 +9,7 @@ function sharedModule(id: string) {
   return (
     /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
     /packages\/ui\/src\//.test(id) ||
-    /packages\/client\/src\/(?!(?:settings|task-review|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
+    /packages\/client\/src\/(?!(?:settings|task-review|thread-telemetry|desktop-shell|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
       id,
     ) ||
     /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
@@ -60,7 +60,7 @@ const CODE_SPLITTING_GROUPS = [
   // Group small lazy entries by feature without pulling their shared imports into the feature.
   {
     name: 'thread-inspector',
-    test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|WorkerStepPane|Inspector(?:Files|Overview|Pulls)Tab|SandboxInspector|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx|client\/src\/task-review\.ts)$/,
+    test: /packages\/(?:patterns\/src\/(?:ThreadInspectorTabs|ThreadTelemetryBadge|threadTelemetryModel|WorkerStepPane|Inspector(?:Files|Overview|Pulls)Tab|Sandbox(?:Inspector|MachineCard|TerminalStream)|sandboxTerminalModel|OpenInIdeMenu|openInIdeModel|WorkAreaFileTree|PullDetailDrawer|PullDiffSections|PullReviewForm|PullReviewSections|AgentReview)\.tsx?|client\/src\/(?:task-review|thread-telemetry|desktop-shell)\.ts)$/,
     includeDependenciesRecursively: false,
   },
   {

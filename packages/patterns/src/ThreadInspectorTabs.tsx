@@ -1,14 +1,25 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Detail } from '@mikka/client'
+import {
+  api,
+  isElectron,
+  loadDesktopShell,
+  loadThreadTelemetry,
+  type Detail,
+  type ThreadSummary,
+} from '@mikka/client'
 import { SectionTabs } from '@mikka/ui'
 import { changedFilesToDiffFiles } from './diffParsing'
 import { useThreadFactory } from './FactoryFlow'
+import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 import { InspectorDiffTab } from './InspectorDiffTab'
 import { InspectorFilesTab, ThreadGitStatusSection, ThreadGitSummaryStrip } from './InspectorFilesTab'
 import { InspectorOverviewTab } from './InspectorOverviewTab'
+import { OpenInIdeMenu } from './OpenInIdeMenu'
+import { resolveWorkspaceOpenTarget } from './openInIdeModel'
 import { SandboxInspector } from './SandboxInspector'
+import { ThreadTelemetryBadge } from './ThreadTelemetryBadge'
 import type { ArtifactListRow, InspectorTabId, WorkAreaFileEntry, WorkAreaTab } from './workAreaModel'
 
 const AgentReview = lazy(() => import('./AgentReview'))
@@ -28,6 +39,72 @@ export type ThreadInspectorTabsProps = {
   onOpenFile: (file: WorkAreaFileEntry) => void
 }
 
+function useThreadWorkspaceOpenTarget(
+  scope: string,
+  latestRunId: string | null,
+  owned: boolean,
+  summaryQueryData: ThreadSummary | null | undefined,
+) {
+  const electron = isElectron()
+  const machineDetailQuery = useQuery({
+    queryKey: [scope, 'threadMachineDetail', latestRunId],
+    queryFn: ({ signal }) => api.threadMachineDetail(latestRunId!, signal),
+    enabled: owned && Boolean(latestRunId),
+    retry: false,
+  })
+  const gitStatusQuery = useQuery({
+    queryKey: [scope, 'threadGitStatus', latestRunId],
+    queryFn: ({ signal }) => api.threadGitStatus(latestRunId!, signal),
+    enabled: owned && Boolean(latestRunId),
+    retry: false,
+  })
+  const desktopQuery = useQuery({
+    queryKey: [scope, 'desktopShellCapabilities'],
+    queryFn: async () => {
+      const shell = await loadDesktopShell()
+      const available = shell.hasDesktopShell()
+      const device = available ? await shell.localDeviceStatus() : null
+      return { available, platform: shell.desktopPlatform(), device }
+    },
+    enabled: electron && owned && Boolean(latestRunId),
+    staleTime: 30_000,
+    retry: false,
+  })
+  const desktopShellAvailable = !desktopQuery.error && Boolean(desktopQuery.data?.available)
+  const localDeviceId = !desktopQuery.error ? (desktopQuery.data?.device?.deviceId ?? null) : null
+  const deviceReposQuery = useQuery({
+    queryKey: [scope, 'deviceRepositories', localDeviceId],
+    queryFn: async ({ signal }) =>
+      (await loadThreadTelemetry()).threadTelemetryApi.deviceRepositories(localDeviceId!, signal),
+    enabled: desktopShellAvailable && owned && Boolean(localDeviceId),
+    staleTime: 30_000,
+    retry: false,
+  })
+  return useMemo(
+    () =>
+      resolveWorkspaceOpenTarget({
+        desktopShellAvailable,
+        platform: !desktopQuery.error ? (desktopQuery.data?.platform ?? null) : null,
+        machineDetail: !machineDetailQuery.error ? machineDetailQuery.data : null,
+        threadSummary: summaryQueryData ?? null,
+        gitStatus: !gitStatusQuery.error ? gitStatusQuery.data : null,
+        deviceRepos: !deviceReposQuery.error ? deviceReposQuery.data?.repositories : undefined,
+      }),
+    [
+      desktopShellAvailable,
+      desktopQuery.error,
+      desktopQuery.data,
+      machineDetailQuery.error,
+      machineDetailQuery.data,
+      summaryQueryData,
+      gitStatusQuery.error,
+      gitStatusQuery.data,
+      deviceReposQuery.error,
+      deviceReposQuery.data,
+    ],
+  )
+}
+
 function useThreadInspectorData(
   workspaceId: string,
   scope: string,
@@ -44,6 +121,19 @@ function useThreadInspectorData(
     owned && latestRunId && issueId && status === 'running' && !stopping && serverFlow?.stage === 'implement'
       ? { workspaceId, issueId, runId: latestRunId }
       : null
+  const summaryQuery = useQuery({
+    queryKey: [scope, 'threadSummary', threadId],
+    queryFn: async ({ signal }) =>
+      (await loadThreadTelemetry()).threadTelemetryApi.threadSummary(threadId, signal),
+    enabled: owned && Boolean(latestRunId),
+    retry: false,
+  })
+  const workspaceTarget = useThreadWorkspaceOpenTarget(
+    scope,
+    latestRunId,
+    owned,
+    !summaryQuery.error ? summaryQuery.data : undefined,
+  )
   const filesQuery = useQuery({
     queryKey: [scope, 'threadFiles', latestRunId],
     queryFn: ({ signal }) => api.threadFiles(latestRunId!, signal),
@@ -68,7 +158,17 @@ function useThreadInspectorData(
     [owned, changesQuery.error, changesQuery.data, i18n.language],
   )
   const diffBadge = checkpointDiffs.length || undefined
-  return { target, owned, latestRunId, filesQuery, changesQuery, checkpointDiffs, diffBadge }
+  return {
+    target,
+    owned,
+    latestRunId,
+    summaryQuery,
+    workspaceTarget,
+    filesQuery,
+    changesQuery,
+    checkpointDiffs,
+    diffBadge,
+  }
 }
 
 function useInspectorTabItems({
@@ -94,6 +194,7 @@ function useInspectorTabItems({
 }) {
   const { t } = useTranslation('shell')
   const { target, owned, latestRunId, filesQuery, changesQuery, checkpointDiffs, diffBadge } = data
+  const threadRunning = !history.thread.stopping && ACTIVE_THREAD_STATUSES.has(history.thread.status)
   const overview = {
     value: 'overview',
     label: t('Overview'),
@@ -173,6 +274,8 @@ function useInspectorTabItems({
           latestRunId={latestRunId}
           owned={owned}
           active={inspectorTab === 'setup'}
+          chunks={history.chunks}
+          threadRunning={threadRunning}
           footer={
             <ThreadGitStatusSection
               scope={scope}
@@ -243,6 +346,7 @@ export default function ThreadInspectorTabs({
               ? data.checkpointDiffs.find((file) => file.path === activeWorkAreaTab.path)
               : undefined
           }
+          workspaceTarget={data.workspaceTarget}
           tooLarge={data.owned && data.changesQuery.data?.state === 'tooLarge'}
           changesLoading={data.owned && data.changesQuery.isLoading}
           changesError={data.owned ? data.changesQuery.error : undefined}
@@ -257,12 +361,32 @@ export default function ThreadInspectorTabs({
   }
 
   return (
-    <SectionTabs
-      label={t('Thread inspector', { ns: 'shell' })}
-      activation="manual"
-      value={inspectorTab}
-      onValueChange={(next) => setInspectorTab(next as InspectorTabId)}
-      items={items}
-    />
+    <div className="flex flex-col gap-3">
+      {data.owned && data.latestRunId && (
+        <div
+          data-slot="thread-inspector-toolbar"
+          className="flex flex-wrap items-center justify-between gap-2 empty:hidden"
+        >
+          <ThreadTelemetryBadge
+            scope={scope}
+            threadId={threadId}
+            latestRunId={data.latestRunId}
+            owned={data.owned}
+            detail={history}
+            summary={!data.summaryQuery.error ? data.summaryQuery.data : null}
+            summaryError={data.summaryQuery.error}
+            refetchSummary={() => void data.summaryQuery.refetch()}
+          />
+          <OpenInIdeMenu target={data.workspaceTarget} />
+        </div>
+      )}
+      <SectionTabs
+        label={t('Thread inspector', { ns: 'shell' })}
+        activation="manual"
+        value={inspectorTab}
+        onValueChange={(next) => setInspectorTab(next as InspectorTabId)}
+        items={items}
+      />
+    </div>
   )
 }

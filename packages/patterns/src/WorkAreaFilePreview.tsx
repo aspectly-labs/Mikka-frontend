@@ -5,6 +5,8 @@ import { FileCode2 } from 'lucide-react'
 import { Notice } from './controls'
 import { FileStatusBadge, type ParsedDiffFile } from './DiffViewer'
 import { DiffViewSection } from './InspectorDiffTab'
+import { OpenInIdeMenu } from './OpenInIdeMenu'
+import type { WorkspaceOpenTarget } from './openInIdeModel'
 import { CodeViewer, ImageViewer } from './WorkAreaViewers'
 import { extractCodeExcerpts, type WorkAreaTab } from './workAreaModel'
 
@@ -15,6 +17,7 @@ export default function WorkAreaFilePreview({
   changesLoading,
   changesError,
   tooLarge,
+  workspaceTarget,
   refetchChanges,
   onOpenDiffTab,
 }: {
@@ -24,6 +27,7 @@ export default function WorkAreaFilePreview({
   changesLoading: boolean
   changesError: unknown
   tooLarge: boolean
+  workspaceTarget?: WorkspaceOpenTarget
   refetchChanges: () => void
   onOpenDiffTab: () => void
 }) {
@@ -31,6 +35,17 @@ export default function WorkAreaFilePreview({
   const [mode, setMode] = useState<'diff' | 'code'>('diff')
   if (tab.kind === 'image') return <ImageViewer scope={scope} tab={tab} />
   const excerpts = diffFile ? extractCodeExcerpts(diffFile) : []
+  const fileTarget: WorkspaceOpenTarget = workspaceTarget
+    ? { ...workspaceTarget, filePath: tab.path, copyPath: tab.path }
+    : {
+        localPath: null,
+        filePath: tab.path,
+        copyPath: tab.path,
+        branch: null,
+        gitCheckoutCommand: null,
+        canOpenLocally: false,
+        isMacPlatform: true,
+      }
 
   return (
     <div data-slot="work-area-file-preview" className="flex flex-col gap-3">
@@ -42,17 +57,20 @@ export default function WorkAreaFilePreview({
           </code>
           {tab.status && <FileStatusBadge status={tab.status} />}
         </div>
-        {excerpts.length > 0 && (
-          <SegmentedControl
-            label={t('File view')}
-            value={mode}
-            onValueChange={(next) => setMode(next === 'code' ? 'code' : 'diff')}
-            options={[
-              { value: 'diff', label: t('Diff') },
-              { value: 'code', label: t('Code excerpts') },
-            ]}
-          />
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {excerpts.length > 0 && (
+            <SegmentedControl
+              label={t('File view')}
+              value={mode}
+              onValueChange={(next) => setMode(next === 'code' ? 'code' : 'diff')}
+              options={[
+                { value: 'diff', label: t('Diff') },
+                { value: 'code', label: t('Code excerpts') },
+              ]}
+            />
+          )}
+          <OpenInIdeMenu target={fileTarget} label={t('Open file actions')} />
+        </div>
       </div>
       {changesError ? <Notice error={changesError} retry={refetchChanges} /> : null}
       {changesLoading && !diffFile && (

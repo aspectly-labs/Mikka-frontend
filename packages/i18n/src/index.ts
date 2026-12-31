@@ -68,6 +68,8 @@ void i18n.init({
         '{{count, number}} rows_one': '{{count, number}} row',
         '{{count, number}} cols_one': '{{count, number}} col',
         '{{count, number}} lines_one': '{{count, number}} line',
+        '{{count, number}} calls_one': '{{count, number}} call',
+        '{{count, number}} commands_one': '{{count, number}} command',
       },
       threads: {
         '{{count, number}} tool calls failed_one': '{{count, number}} tool call failed',
