@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { Bot, Environment, Schedule } from '@mikka/client'
 import { Button, DropdownMenu, Picker, Textarea } from '@mikka/ui'
-import { ChevronDown, ChevronRight, MoreHorizontal, Pin, Play, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, MoreHorizontal, Pin, Play, Trash2 } from 'lucide-react'
 import { Notice } from './controls'
 import type { AdvancedDraft } from './AutomationTriggerModel'
 import { StatusPill } from './settings/shared'
@@ -36,9 +36,11 @@ export function InstructionsSection(p: {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-sm font-semibold text-foreground">{t('Instructions')}</h2>
-      <div className="rounded-xl border bg-card p-3">
+      <div className="rounded-xl border bg-card p-1">
         <Textarea
+          variant="ghost"
           aria-label={p.ariaLabel}
+          placeholder={t('Describe what this automation should do…')}
           rows={6}
           required
           maxLength={8000}
@@ -75,13 +77,15 @@ export function MetadataPillBar(p: {
     { id: 'same_task', label: t('Reuse same thread') },
     ...(p.hasSingleThread ? [{ id: 'existing_thread', label: t('Append to thread') }] : []),
   ]
+  const eachRunLabel = eachRunItems.find((i) => i.id === effectiveEachRun)?.label ?? t('New thread per run')
   const envItems = [
     { id: 'default', label: t('Default environment', { ns: 'threads' }) },
     ...p.environments.map((e) => ({ id: e.id, label: e.name })),
   ]
-  const currentEnvLabel =
-    envItems.find((e) => e.id === (p.environmentId ?? 'default'))?.label ??
-    t('Environment unavailable', { ns: 'threads' })
+  const envMatch = envItems.find((e) => e.id === (p.environmentId ?? 'default'))
+  const currentEnvLabel = envMatch?.label ?? t('Environment unavailable', { ns: 'threads' })
+  const envEditable = p.mode === 'create' && Boolean(p.onSelectEnv) && Boolean(p.bot) && !p.bot?.environmentId
+  const eachRunEditable = Boolean(p.onSelectEachRun) && !p.hasExternal
   const nextRun =
     p.item && p.item.status === 'active' && p.item.next_at ? formatShortTimestamp(p.item.next_at) : null
   return (
@@ -101,11 +105,11 @@ export function MetadataPillBar(p: {
         p.isDispatch && <StatusPill tone="neutral">{p.bot?.name ?? t('Default bot')}</StatusPill>
       )}
       {p.isDispatch &&
-        (p.onSelectEnv ? (
+        (envEditable ? (
           <Picker
             label={t('Environment', { ns: 'shell' })}
             value={p.environmentId ?? 'default'}
-            disabled={p.disabled || (p.mode === 'create' && (!p.bot || !!p.bot.environmentId))}
+            disabled={p.disabled}
             items={envItems}
             change={(env) => p.onSelectEnv?.(env)}
           >
@@ -113,22 +117,27 @@ export function MetadataPillBar(p: {
             <ChevronDown />
           </Picker>
         ) : (
-          <StatusPill tone="neutral">{currentEnvLabel}</StatusPill>
-        ))}
-      {p.isDispatch && (
-        <Picker
-          label={t('Run mode')}
-          value={effectiveEachRun}
-          disabled={p.disabled || p.hasExternal}
-          items={eachRunItems}
-          change={(next) => p.onSelectEachRun?.(next as AdvancedDraft['eachRun'])}
-        >
-          <span className="truncate">
-            {eachRunItems.find((i) => i.id === effectiveEachRun)?.label ?? t('New thread per run')}
+          <span data-slot="automation-env">
+            <StatusPill tone={envMatch ? 'neutral' : 'attention'}>{currentEnvLabel}</StatusPill>
           </span>
-          <ChevronDown />
-        </Picker>
-      )}
+        ))}
+      {p.isDispatch &&
+        (eachRunEditable ? (
+          <Picker
+            label={t('Run mode')}
+            value={effectiveEachRun}
+            disabled={p.disabled}
+            items={eachRunItems}
+            change={(next) => p.onSelectEachRun?.(next as AdvancedDraft['eachRun'])}
+          >
+            <span className="truncate">{eachRunLabel}</span>
+            <ChevronDown />
+          </Picker>
+        ) : (
+          <span data-slot="automation-run-mode">
+            <StatusPill tone="neutral">{eachRunLabel}</StatusPill>
+          </span>
+        ))}
       {p.item?.run_as_user_id && p.item.run_as_user_id !== p.item.owner_id && (
         <StatusPill tone="neutral">
           {t('Run as') + ' · ' + (p.item.run_as_name ?? t('Member unavailable'))}
@@ -170,6 +179,45 @@ export function DeleteConfirmBanner(p: {
   )
 }
 
+export function AutomationStatusNotices(p: {
+  title: string
+  error: unknown
+  runRequested: boolean
+  saved: boolean
+  confirmDelete: boolean
+  deletePending: boolean
+  deleteError: unknown
+  onCancelDelete: () => void
+  onConfirmDelete: () => void
+}) {
+  const { t } = useTranslation('planning')
+  return (
+    <>
+      <Notice error={p.error} />
+      {p.runRequested && (
+        <p role="status" className="text-xs text-status-success">
+          {t('Run requested')}
+        </p>
+      )}
+      {p.saved && (
+        <p role="status" className="inline-flex items-center gap-1 text-xs text-status-success">
+          <Check aria-hidden="true" />
+          {t('Changes saved')}
+        </p>
+      )}
+      {p.confirmDelete && (
+        <DeleteConfirmBanner
+          title={p.title}
+          pending={p.deletePending}
+          error={p.deleteError}
+          onCancel={p.onCancelDelete}
+          onConfirm={p.onConfirmDelete}
+        />
+      )}
+    </>
+  )
+}
+
 export function AutomationMissingView(p: {
   error: unknown
   isPending: boolean
@@ -201,7 +249,7 @@ export function AutomationEditHeaderBar(p: {
   canDelete: boolean
   canSave: boolean
   showSave: boolean
-  runPending: boolean
+  busy: boolean
   pinPending: boolean
   savePending: boolean
   onBack: () => void
@@ -226,6 +274,7 @@ export function AutomationEditHeaderBar(p: {
             label: t('Delete automation'),
             icon: <Trash2 aria-hidden="true" />,
             destructive: true,
+            disabled: p.busy,
             action: p.onRequestDelete,
           },
         ]
@@ -238,8 +287,13 @@ export function AutomationEditHeaderBar(p: {
     >
       <EditorBreadcrumb current={p.title} onBack={p.onBack} />
       <div className="flex flex-wrap items-center gap-2">
+        {p.showSave && (
+          <Button variant="primary" disabled={!p.canSave || p.busy} onClick={p.onSave}>
+            {p.savePending ? t('Saving…') : t('Save', { ns: 'factory' })}
+          </Button>
+        )}
         {p.canRun && (
-          <Button variant="outline" disabled={p.runPending} onClick={p.onRun}>
+          <Button variant="outline" disabled={p.busy} onClick={p.onRun}>
             <Play aria-hidden="true" />
             {t('Run now')}
           </Button>
@@ -252,11 +306,6 @@ export function AutomationEditHeaderBar(p: {
         >
           <MoreHorizontal aria-hidden="true" />
         </DropdownMenu>
-        {p.showSave && (
-          <Button variant="primary" disabled={!p.canSave || p.savePending} onClick={p.onSave}>
-            {p.savePending ? t('Saving…') : t('Save', { ns: 'factory' })}
-          </Button>
-        )}
       </div>
     </div>
   )

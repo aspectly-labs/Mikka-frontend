@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { i18n, systemLanguage } from './index'
+import { i18n, loadAutomationEditorI18n, systemLanguage } from './index'
+import { automationEditor } from './automation-editor'
 import * as resources from './resources'
 
 it('resolves Simplified Chinese and falls back to English for unsupported languages', () => {
@@ -9,7 +10,7 @@ it('resolves Simplified Chinese and falls back to English for unsupported langua
 
 it('keeps source keys and translations in sync', () => {
   const placeholders = (value: string) => value.match(/{{[^}]+}}/g)?.sort()
-  for (const group of Object.values(resources)) {
+  for (const group of [...Object.values(resources), automationEditor]) {
     for (const [source, translated] of Object.entries(group)) {
       expect(translated.trim()).not.toBe('')
       expect(placeholders(translated), source).toEqual(placeholders(source))
@@ -40,4 +41,11 @@ it('formats plurals and numbers and leaves React in charge of escaping user text
   expect(i18n.t('{{count, number}} repositories', { ns: 'settings', count: 1, lng: 'en' })).toBe(
     '1 repository',
   )
+})
+
+it('merges lazy automation-editor translations into zh-CN planning namespace', async () => {
+  await loadAutomationEditorI18n()
+  expect(i18n.t('Create automation', { ns: 'planning', lng: 'zh-CN' })).toBe('创建自动化')
+  expect(i18n.t('History', { ns: 'planning', lng: 'zh-CN' })).toBe('运行历史')
+  expect(i18n.t('{{count, number}} requests', { ns: 'planning', count: 1, lng: 'en' })).toBe('1 request')
 })

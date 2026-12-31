@@ -1,7 +1,10 @@
 import type { AutomationDefinitionInput, Schedule } from '@mikka/client'
 import {
+  GITHUB_LOGIN_RE,
   datetimeLocalToIso,
+  futureIntervalStart,
   isoToDatetimeLocal,
+  parseGithubLogins,
   parseIntInRange,
   sameDefinitionValue,
   splitCsv,
@@ -13,9 +16,11 @@ export {
   datetimeLocalToIso,
   extractTriggerConfigFields,
   formatGithubRepository,
+  futureIntervalStart,
   humanizeSlug,
   isoToDatetimeLocal,
   sameDefinitionValue,
+  splitCsv,
   supportsPullAuthors,
   toGithubRepositoryKey,
   type ConfigFieldSpec,
@@ -83,6 +88,7 @@ export type TriggerDraft = {
   timingKind: TimingKind
   time: string
   minutes: string
+  intervalStart: string
   expression: string
   at: string
   webhook: { enabled: boolean; batchMinutes: string; runWhen: string }
@@ -124,6 +130,7 @@ export const createDefaultTriggerDraft = (): TriggerDraft => ({
   timingKind: 'manual',
   time: '09:00',
   minutes: '60',
+  intervalStart: '',
   expression: '0 9 * * 1-5',
   at: '',
   webhook: { enabled: false, batchMinutes: '0', runWhen: '' },
@@ -168,6 +175,7 @@ export function definitionToTriggerDraft(def: Schedule['definition']): TriggerDr
     timingKind,
     time: timingKind === 'daily' && t.time ? t.time : base.time,
     minutes: timingKind === 'interval' && t.minutes ? String(t.minutes) : base.minutes,
+    intervalStart: timingKind === 'interval' && t.start ? t.start : '',
     expression: timingKind === 'cron' && t.expression ? t.expression : base.expression,
     at: timingKind === 'once' ? isoToDatetimeLocal(t.at) : '',
     webhook: def.webhook
@@ -194,9 +202,11 @@ function buildTiming(baseTiming: Schedule['definition']['timing'] | undefined, d
     return { kind: 'daily', time: draft.time.trim(), fold, gap: 'skip' as const }
   }
   if (draft.timingKind === 'interval') {
+    const minutes = parseIntInRange(draft.minutes, 1, 525600) ?? 60
     const start =
-      baseTiming?.kind === 'interval' && baseTiming.start ? baseTiming.start : new Date().toISOString()
-    return { kind: 'interval', start, minutes: parseIntInRange(draft.minutes, 1, 525600) ?? 60 }
+      draft.intervalStart ||
+      (baseTiming?.kind === 'interval' && baseTiming.start ? baseTiming.start : futureIntervalStart(minutes))
+    return { kind: 'interval', start, minutes }
   }
   if (draft.timingKind === 'cron') return { kind: 'cron', expression: draft.expression.trim() }
   const keep = baseTiming?.kind === 'once' && baseTiming.at && isoToDatetimeLocal(baseTiming.at) === draft.at
@@ -208,7 +218,7 @@ function serializeEvent(row: TriggerEventDraft): NonNullable<AutomationDefinitio
   if (row.source === 'github') {
     const branches = splitCsv(row.branches)
     const labels = splitCsv(row.labels)
-    const pullAuthors = supportsPullAuthors(row.event) ? splitCsv(row.pullAuthors) : []
+    const pullAuthors = supportsPullAuthors(row.event) ? parseGithubLogins(row.pullAuthors) : []
     return {
       source: 'github',
       event: row.event,
@@ -245,7 +255,9 @@ function serializeEvent(row: TriggerEventDraft): NonNullable<AutomationDefinitio
       ...(runWhen ? { runWhen } : {}),
     }
   }
-  const config = Object.entries(row.config).filter(([, v]) => v !== undefined && v !== '')
+  const config = Object.entries(row.config).filter(
+    ([, v]) => v !== undefined && v !== null && v !== '' && (!Array.isArray(v) || v.length > 0),
+  )
   return {
     source: 'composio',
     toolkit: row.toolkit.trim().toLowerCase(),
@@ -386,7 +398,10 @@ export function isTriggerDraftValid(
   requiredConfigByTrigger?: ReadonlyMap<string, readonly string[]>,
 ): boolean {
   if (draft.timingKind === 'daily' && !DAILY_TIME_RE.test(draft.time.trim())) return false
-  if (draft.timingKind === 'interval' && parseIntInRange(draft.minutes, 1, 525600) === null) return false
+  if (draft.timingKind === 'interval') {
+    if (parseIntInRange(draft.minutes, 1, 525600) === null) return false
+    if (draft.intervalStart && Number.isNaN(Date.parse(draft.intervalStart))) return false
+  }
   if (draft.timingKind === 'cron') {
     const expr = draft.expression.trim()
     if (expr.length < 9 || expr.length > 100 || expr.split(/\s+/).length !== 5) return false
@@ -395,17 +410,28 @@ export function isTriggerDraftValid(
   if (draft.webhook.enabled && parseIntInRange(draft.webhook.batchMinutes, 0, 60, 0) === null) return false
   if (draft.events.length > MAX_EVENT_TRIGGERS) return false
   return draft.events.every((row) => {
-    if (row.source === 'github') return Boolean(row.event) && row.repositories.length > 0
+    if (row.source === 'github') {
+      if (!row.event || !row.repositories.length) return false
+      if (supportsPullAuthors(row.event) && row.pullAuthors.trim()) {
+        const logins = parseGithubLogins(row.pullAuthors)
+        if (!logins.length || logins.some((l) => !GITHUB_LOGIN_RE.test(l))) return false
+      }
+      return true
+    }
     if (row.source === 'linear') return Boolean(row.event) && row.teams.length > 0
     if (row.source === 'slack') return Boolean(row.event) && row.channels.length > 0
     if (!row.toolkit.trim() || !row.trigger.trim()) return false
     const req = requiredConfigByTrigger?.get(row.trigger) ?? []
-    return req.every((key) => row.config[key] !== undefined && row.config[key] !== '')
+    return req.every((key) => {
+      const v = row.config[key]
+      return v !== undefined && v !== null && v !== '' && (!Array.isArray(v) || v.length > 0)
+    })
   })
 }
 
-export function isAdvancedDraftValid(draft: AdvancedDraft): boolean {
-  if (draft.maxConcurrent.trim() && parseIntInRange(draft.maxConcurrent, 1, 5) === null) return false
+export function isAdvancedDraftValid(draft: AdvancedDraft, sameThreadLocked = false): boolean {
+  if (!sameThreadLocked && draft.maxConcurrent.trim() && parseIntInRange(draft.maxConcurrent, 1, 5) === null)
+    return false
   if (draft.maxRunsPerDay.trim() && parseIntInRange(draft.maxRunsPerDay, 1, 500) === null) return false
   return true
 }

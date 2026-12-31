@@ -243,6 +243,68 @@ describe('AutomationTriggerModel strict serialization, round-trip, and validatio
         events: [{ ...createEventDraft('github'), repositories: ['v2/github.com/org/repo'] }],
       }),
     ).toBe(true)
+    // pullAuthors strips leading @ and rejects invalid GitHub logins on PR events
+    expect(
+      isTriggerDraftValid({
+        ...base,
+        events: [
+          {
+            ...createEventDraft('github'),
+            event: 'pull_request_opened',
+            repositories: ['v2/github.com/org/repo'],
+            pullAuthors: '@alice, bob-1',
+          },
+        ],
+      }),
+    ).toBe(true)
+    expect(
+      isTriggerDraftValid({
+        ...base,
+        events: [
+          {
+            ...createEventDraft('github'),
+            event: 'pull_request_opened',
+            repositories: ['v2/github.com/org/repo'],
+            pullAuthors: 'not a valid login!',
+          },
+        ],
+      }),
+    ).toBe(false)
+    const serializedAuthors = applyTriggerDraft(baseDef({ events: undefined }), {
+      ...base,
+      events: [
+        {
+          ...createEventDraft('github'),
+          event: 'pull_request_opened',
+          repositories: ['v2/github.com/org/repo'],
+          pullAuthors: '@alice, @bob',
+        },
+      ],
+    })
+    expect(serializedAuthors.events?.[0]).toMatchObject({ pullAuthors: ['alice', 'bob'] })
+
+    // Switching from daily to interval produces a stable future start ISO (never <= now)
+    const beforeMs = Date.now()
+    const switchedInterval = applyTriggerDraft(baseDef({ timing: { kind: 'daily', time: '09:00' } }), {
+      ...base,
+      timingKind: 'interval',
+      minutes: '15',
+      intervalStart: '2027-01-01T00:15:00.000Z',
+    })
+    expect(switchedInterval.timing).toEqual({
+      kind: 'interval',
+      start: '2027-01-01T00:15:00.000Z',
+      minutes: 15,
+    })
+    const autoFuture = applyTriggerDraft(baseDef({ timing: { kind: 'manual' } }), {
+      ...base,
+      timingKind: 'interval',
+      minutes: '15',
+      intervalStart: '',
+    })
+    expect(Date.parse(String(autoFuture.timing.start))).toBeGreaterThan(beforeMs)
+
+    // Required Composio config fields (including non-empty arrays and stripped nulls)
     expect(
       isTriggerDraftValid(
         {
@@ -252,11 +314,40 @@ describe('AutomationTriggerModel strict serialization, round-trip, and validatio
         new Map([['GMAIL_NEW', ['label']]]),
       ),
     ).toBe(false)
+    expect(
+      isTriggerDraftValid(
+        {
+          ...base,
+          events: [
+            {
+              ...createEventDraft('composio'),
+              toolkit: 'gmail',
+              trigger: 'GMAIL_NEW',
+              config: { labels: [] },
+            },
+          ],
+        },
+        new Map([['GMAIL_NEW', ['labels']]]),
+      ),
+    ).toBe(false)
+    const composioClean = applyTriggerDraft(baseDef({ events: undefined }), {
+      ...base,
+      events: [
+        {
+          ...createEventDraft('composio'),
+          toolkit: 'gmail',
+          trigger: 'GMAIL_NEW',
+          config: { label: 'INBOX', empty: null, tags: ['a'], emptyList: [] },
+        },
+      ],
+    })
+    expect(composioClean.events?.[0]?.config).toEqual({ label: 'INBOX', tags: ['a'] })
 
     const adv = createDefaultAdvancedDraft()
     expect(isAdvancedDraftValid(adv)).toBe(true)
     expect(isAdvancedDraftValid({ ...adv, maxConcurrent: '5', maxRunsPerDay: '500' })).toBe(true)
     expect(isAdvancedDraftValid({ ...adv, maxConcurrent: '6' })).toBe(false)
+    expect(isAdvancedDraftValid({ ...adv, maxConcurrent: '6' }, true)).toBe(true)
     expect(isAdvancedDraftValid({ ...adv, maxRunsPerDay: '501' })).toBe(false)
     expect(isAdvancedDraftValid({ ...adv, maxConcurrent: '0' })).toBe(false)
   })
@@ -268,7 +359,7 @@ describe('AutomationTriggerModel strict serialization, round-trip, and validatio
     expect(formatGithubRepository('v2/github.com/aspectly-labs/mikka-frontend')).toBe(
       'aspectly-labs/mikka-frontend',
     )
-    expect(humanizeSlug('GMAIL_NEW_GMAIL_MESSAGE', 'gmail')).toBe('New gmail message')
+    expect(humanizeSlug('GMAIL_NEW_GMAIL_MESSAGE', 'gmail')).toBe('New message')
 
     expect(
       extractTriggerConfigFields({
@@ -279,6 +370,7 @@ describe('AutomationTriggerModel strict serialization, round-trip, and validatio
           limit: { type: 'integer' },
           include_spam: { type: 'boolean' },
           mode: { type: 'string', enum: ['fast', 'full'] },
+          tags: { type: 'array', items: { type: 'string' } },
         },
       }),
     ).toEqual([
@@ -286,6 +378,7 @@ describe('AutomationTriggerModel strict serialization, round-trip, and validatio
       { key: 'limit', label: 'Limit', kind: 'number', required: false },
       { key: 'include_spam', label: 'Include spam', kind: 'boolean', required: false },
       { key: 'mode', label: 'Mode', kind: 'enum', options: ['fast', 'full'], required: false },
+      { key: 'tags', label: 'Tags', kind: 'array', required: false },
     ])
 
     expect(
@@ -301,7 +394,7 @@ describe('AutomationTriggerModel strict serialization, round-trip, and validatio
         timing: { kind: 'manual' },
         events: [{ source: 'composio', toolkit: 'gmail', trigger: 'GMAIL_NEW_GMAIL_MESSAGE' }],
       }),
-    ).toBe('Gmail: New gmail message')
+    ).toBe('Gmail: New message')
 
     const templateIds: AutomationTemplateId[] = [
       'pr_review',

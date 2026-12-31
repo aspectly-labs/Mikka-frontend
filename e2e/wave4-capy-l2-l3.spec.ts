@@ -1677,7 +1677,7 @@ test('An automation opens the recipient’s private Factory thread and returns t
   const location = '/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_2_ID
   await page.goto(location)
   const detail = page.locator('[data-slot="automation-detail"]')
-  await detail.getByText('运行记录', { exact: true }).click()
+  await detail.getByText('运行历史', { exact: true }).click()
   const rows = detail.locator('[data-slot="automation-history-item"]')
   await expect(rows.first()).toContainText('已交给工厂')
   await expect(rows.nth(1)).toContainText('调度完成')
@@ -1688,7 +1688,7 @@ test('An automation opens the recipient’s private Factory thread and returns t
   await expect(page).toHaveURL(new RegExp('thread%3A' + THREAD_ID))
   await page.goBack()
   await expect(page).toHaveURL(location)
-  await detail.getByText('运行记录', { exact: true }).click()
+  await detail.getByText('运行历史', { exact: true }).click()
   await expect(link).toBeVisible()
 })
 
@@ -1718,7 +1718,7 @@ test('Automation links read off-page details directly and never fall back to a r
   })
   await page.goto('/?section=automations&automation=' + AUTO_1_ID)
   const detail = page.locator('[data-slot="automation-detail"]')
-  await detail.getByText('运行记录', { exact: true }).click()
+  await detail.getByText('运行历史', { exact: true }).click()
   const runs = detail.locator('[data-slot="automation-history-item"]')
   await expect(runs).toHaveCount(2)
   revoked = true
@@ -1784,7 +1784,7 @@ test('Wave 4 Test 3: Automations grouped table + switch toggle + full-canvas det
   await expect(schedInfo).not.toContainText(/\b(?:AM|PM)\b/)
 
   // Verify Runs tab KPI summary & execution history items (no AM/PM)
-  await detail.getByText('运行记录', { exact: true }).click()
+  await detail.getByText('运行历史', { exact: true }).click()
   await expect(detail.locator('[data-slot="automation-runs-summary"]')).toBeVisible()
   const historySection = detail.locator('[data-slot="automation-history"]')
   const historyItems = historySection.locator('[data-slot="automation-history-item"]')
@@ -2235,7 +2235,7 @@ test('Wave 4 Test 6: Full WCAG 2.2 AA audit + zero overflow + Desktop 1440 & Mob
   await page.getByRole('button', { name: '每日回归检查', exact: true }).click()
   const darkDetail = page.locator('[data-slot="automation-detail"]')
   await expect(darkDetail).toBeVisible()
-  await darkDetail.getByText('运行记录', { exact: true }).click()
+  await darkDetail.getByText('运行历史', { exact: true }).click()
   await expect(darkDetail.locator('[data-slot="automation-history-item"]')).toHaveCount(2)
   await assertAccessibleAndNoOverflow(page)
   await page.screenshot({

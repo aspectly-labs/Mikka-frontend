@@ -2,11 +2,12 @@ import type { Bot, Environment } from '@mikka/client'
 
 const REPO_KEY_RE = /^v2\/github\.com\/[a-z0-9-]{1,39}\/[a-z0-9._-]{1,100}$/
 const REPO_FULL_NAME_RE = /^[a-z0-9-]{1,39}\/[a-z0-9._-]{1,100}$/i
+export const GITHUB_LOGIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i
 
 export type ConfigFieldSpec = {
   key: string
   label: string
-  kind: 'string' | 'number' | 'boolean' | 'enum'
+  kind: 'string' | 'number' | 'boolean' | 'enum' | 'array'
   options?: string[]
   required: boolean
 }
@@ -35,12 +36,15 @@ export function supportsPullAuthors(event: string): boolean {
 }
 
 export function humanizeSlug(slug: string, stripPrefix?: string): string {
-  let clean = slug.trim()
-  if (stripPrefix) {
-    const prefix = stripPrefix.trim().toLowerCase() + '_'
-    if (clean.toLowerCase().startsWith(prefix)) clean = clean.slice(prefix.length)
-  }
-  const spaced = clean.replaceAll('_', ' ').trim().toLowerCase()
+  const prefix = stripPrefix?.trim().toLowerCase() ?? ''
+  const tokens = slug
+    .trim()
+    .split('_')
+    .map((t) => t.toLowerCase())
+    .filter(Boolean)
+  const filtered = prefix ? tokens.filter((t) => t !== prefix) : tokens
+  const words = filtered.length ? filtered : tokens
+  const spaced = words.join(' ')
   return spaced ? spaced[0].toUpperCase() + spaced.slice(1) : slug
 }
 
@@ -62,12 +66,22 @@ export const splitCsv = (raw: string) =>
     .map((s) => s.trim())
     .filter(Boolean)
 
+export const parseGithubLogins = (raw: string) =>
+  splitCsv(raw)
+    .map((s) => s.replace(/^@+/, ''))
+    .filter(Boolean)
+
 export function parseIntInRange(raw: string, min: number, max: number, emptyDefault?: number): number | null {
   const trimmed = raw.trim()
   if (!trimmed) return emptyDefault ?? null
   if (!/^\d+$/.test(trimmed)) return null
   const value = Number(trimmed)
   return Number.isSafeInteger(value) && value >= min && value <= max ? value : null
+}
+
+export function futureIntervalStart(minutes: number, nowMs = Date.now()): string {
+  const safeMinutes = Number.isFinite(minutes) && minutes >= 1 ? Math.floor(minutes) : 60
+  return new Date(nowMs + safeMinutes * 60_000).toISOString()
 }
 
 export function isoToDatetimeLocal(iso?: string): string {
@@ -103,7 +117,9 @@ export function extractTriggerConfigFields(config: Record<string, unknown>): Con
         ? 'boolean'
         : type === 'number' || type === 'integer'
           ? 'number'
-          : 'string'
+          : type === 'array'
+            ? 'array'
+            : 'string'
     fields.push({ key, label, kind, ...(opts.length ? { options: opts } : {}), required: req.has(key) })
   }
   return fields

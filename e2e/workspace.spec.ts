@@ -1961,7 +1961,7 @@ test.describe('Automation Factory binding', () => {
       await expect(dialog.getByRole('combobox', { name: 'Execution agent' })).toHaveCount(0)
     }
     const target = dialog.getByRole('combobox', { name: 'Assign to bot' })
-    const env = dialog.getByRole('combobox', { name: 'Environment' })
+    const env = dialog.locator('[data-slot="automation-env"]')
     const save = dialog.getByRole('button', { name: 'Create automation', exact: true })
     const refresh = async () => {
       await expect.poll(() => sockets.size).toBeGreaterThan(0)
@@ -2036,7 +2036,7 @@ test.describe('Automation Factory binding', () => {
     await ui.open()
     await expect(ui.target).toHaveText(second.name)
     await expect(ui.env).toHaveText(secondEnv.name)
-    await expect(ui.env).toBeDisabled()
+    await expect(ui.dialog.getByRole('combobox', { name: 'Environment' })).toHaveCount(0)
     await ui.save.click()
     await expect(ui.dialog).toHaveCount(0)
     const [request] = ui.requests

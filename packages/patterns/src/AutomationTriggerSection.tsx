@@ -13,14 +13,16 @@ import { AutomationWebhookCard } from './AutomationWebhookCard'
 import {
   MAX_EVENT_TRIGGERS,
   createEventDraft,
+  extractTriggerConfigFields,
   formatGithubRepository,
+  futureIntervalStart,
   toGithubRepositoryKey,
   type TimingKind,
   type TriggerDraft,
   type TriggerEventDraft,
 } from './AutomationTriggerModel'
 
-function useTriggerSourceMetadata(
+export function useTriggerSourceMetadata(
   scope: string,
   workspace: string,
   environments: Environment[],
@@ -53,19 +55,17 @@ function useTriggerSourceMetadata(
     enabled: hasComposio,
   })
 
-  const activeAccounts = (composioAccounts.data?.accounts ?? []).filter((a) => a.enabled)
-  const toolkits = [
-    ...new Set([
-      ...activeAccounts.map((a) => a.toolkit.toLowerCase()),
-      ...events.filter((e) => e.source === 'composio' && e.toolkit).map((e) => e.toolkit.toLowerCase()),
-    ]),
-  ].sort()
+  const activeAccounts = (composioAccounts.data?.accounts ?? []).filter(
+    (a) => a.status === 'ACTIVE' && a.enabled,
+  )
+  const hasConfiguredApp =
+    activeAccounts.length > 0 || events.some((e) => e.source === 'composio' && Boolean(e.toolkit))
 
   const composioTriggers = useQuery({
-    queryKey: [scope, 'composioTriggers', toolkits.join(',')],
+    queryKey: [scope, 'composioTriggers'],
     queryFn: async ({ signal }) =>
-      (await loadAutomationsApi()).automationsApi.composioTriggers(toolkits, signal),
-    enabled: hasComposio && toolkits.length > 0,
+      (await loadAutomationsApi()).automationsApi.composioTriggers(undefined, signal),
+    enabled: hasComposio && hasConfiguredApp,
   })
 
   const envList = environmentId
@@ -126,6 +126,17 @@ function useTriggerSourceMetadata(
   }
 }
 
+export function buildRequiredConfigMap(meta: TriggerSourceMetadata): Map<string, string[]> {
+  const map = new Map<string, string[]>()
+  for (const tr of meta.composio.triggers) {
+    const req = extractTriggerConfigFields(tr.config)
+      .filter((f) => f.required)
+      .map((f) => f.key)
+    if (req.length) map.set(tr.slug, req)
+  }
+  return map
+}
+
 function ScheduleTriggerCard(p: {
   timezone: string
   draft: TriggerDraft
@@ -140,6 +151,14 @@ function ScheduleTriggerCard(p: {
     { id: 'cron', label: t('Cron schedule') },
     { id: 'once', label: t('Once') },
   ]
+  const selectKind = (kind: TimingKind) => {
+    if (kind === 'interval') {
+      const mins = Number(draft.minutes)
+      patch({ timingKind: kind, intervalStart: draft.intervalStart || futureIntervalStart(mins) })
+      return
+    }
+    patch({ timingKind: kind })
+  }
   return (
     <div
       data-slot="trigger-card-schedule"
@@ -153,26 +172,31 @@ function ScheduleTriggerCard(p: {
           value={draft.timingKind}
           disabled={disabled}
           items={items}
-          change={(kind) => patch({ timingKind: kind as TimingKind })}
+          change={(kind) => selectKind(kind as TimingKind)}
         >
           <span className="truncate">{items.find((i) => i.id === draft.timingKind)?.label}</span>
           <ChevronDown />
         </Picker>
         {draft.timingKind === 'daily' && (
-          <div className="w-36">
-            <Input
-              type="time"
-              aria-label={t('Daily')}
-              value={draft.time}
-              disabled={disabled}
-              required
-              onChange={(e) => patch({ time: e.currentTarget.value })}
-            />
-          </div>
+          <>
+            <span className="text-xs text-muted-foreground">{t('at')}</span>
+            <div className="w-20">
+              <Input
+                aria-label={t('Daily')}
+                value={draft.time}
+                placeholder="09:00"
+                maxLength={5}
+                pattern="^([01]\d|2[0-3]):[0-5]\d$"
+                disabled={disabled}
+                required
+                onChange={(e) => patch({ time: e.currentTarget.value })}
+              />
+            </div>
+          </>
         )}
         {draft.timingKind === 'interval' && (
           <div className="flex items-center gap-1.5">
-            <div className="w-24">
+            <div className="w-20">
               <Input
                 type="number"
                 aria-label={t('Interval')}
@@ -210,6 +234,7 @@ function ScheduleTriggerCard(p: {
             />
           </div>
         )}
+        <span className="text-xs text-muted-foreground">{t('in')}</span>
         <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">{p.timezone}</span>
       </div>
       <Button
@@ -228,8 +253,7 @@ export function AutomationTriggerSection(p: {
   scope: string
   workspace: string
   item?: Schedule
-  environments: Environment[]
-  environmentId?: string
+  meta: TriggerSourceMetadata
   timezone: string
   draft: TriggerDraft
   disabled?: boolean
@@ -238,8 +262,7 @@ export function AutomationTriggerSection(p: {
   onChange: (next: TriggerDraft) => void
 }) {
   const { t } = useTranslation('planning')
-  const { draft, disabled, allowExternalTriggers = true, onChange } = p
-  const meta = useTriggerSourceMetadata(p.scope, p.workspace, p.environments, p.environmentId, draft.events)
+  const { draft, meta, disabled, allowExternalTriggers = true, onChange } = p
   const patch = (diff: Partial<TriggerDraft>) => onChange({ ...draft, ...diff })
   const hasSchedule = draft.timingKind !== 'manual'
   const canAddEvent = allowExternalTriggers && draft.events.length < MAX_EVENT_TRIGGERS

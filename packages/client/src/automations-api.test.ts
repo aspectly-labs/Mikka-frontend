@@ -292,6 +292,10 @@ describe('automationsApi lazy client, webhook URL/batches, and trigger catalogs'
     expect(describeError(new ApiError(503, 'scheduleRunWhenUnavailable'))).toBe(
       'Condition check unavailable right now.',
     )
+    expect(describeError(new ApiError(409, 'scheduleWebhookOff'))).toBe(
+      'Save webhook trigger before generating a URL.',
+    )
+    expect(describeError(new ApiError(400, 'invalidCron'))).toBe('Invalid cron expression.')
     await i18n.changeLanguage('zh-CN')
     expect(describeError(new ApiError(422, 'scheduleLinearUnavailable'))).toBe(
       '请先连接 Linear 后再使用此触发器',
@@ -299,5 +303,7 @@ describe('automationsApi lazy client, webhook URL/batches, and trigger catalogs'
     expect(describeError(new ApiError(422, 'scheduleRepositoryUnavailable'))).toBe(
       '请先连接 GitHub 并选择可访问的仓库',
     )
+    expect(describeError(new ApiError(409, 'scheduleBatchClosed'))).toBe('该批次已结束')
+    expect(describeError(new ApiError(403, 'scheduleAdminRequired'))).toBe('需要管理员权限')
   })
 })

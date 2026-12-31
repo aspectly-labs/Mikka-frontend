@@ -17,7 +17,12 @@ import {
   type AdvancedDraft,
   type TriggerDraft,
 } from './AutomationTriggerModel'
-import { AutomationTriggerSection } from './AutomationTriggerSection'
+import { type TriggerSourceMetadata } from './AutomationEventTriggerRow'
+import {
+  AutomationTriggerSection,
+  buildRequiredConfigMap,
+  useTriggerSourceMetadata,
+} from './AutomationTriggerSection'
 
 function initialCreateState(
   factory: Bot | undefined,
@@ -46,6 +51,7 @@ function CreateCanvasBody(p: {
   environments: Environment[]
   bot?: Bot
   environmentId?: string
+  meta: TriggerSourceMetadata
   timezone: string
   draft: CreateDraft
   pending: boolean
@@ -58,8 +64,9 @@ function CreateCanvasBody(p: {
   return (
     <div className="capy-scroll flex-1 overflow-y-auto">
       <div data-slot="automation-editor" className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-6">
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1">
           <Input
+            variant="title"
             aria-label={t('Title', { ns: 'threads' })}
             placeholder={t('Automation title')}
             required
@@ -69,6 +76,7 @@ function CreateCanvasBody(p: {
             onChange={(e) => edit({ title: e.currentTarget.value })}
           />
           <Input
+            variant="ghost"
             aria-label={t('Description', { ns: 'factory' })}
             placeholder={t('Optional description')}
             maxLength={2000}
@@ -101,8 +109,7 @@ function CreateCanvasBody(p: {
         <AutomationTriggerSection
           scope={p.scope}
           workspace={p.workspace}
-          environments={p.environments}
-          environmentId={p.environmentId}
+          meta={p.meta}
           timezone={p.timezone}
           draft={draft.triggers}
           disabled={p.pending}
@@ -148,6 +155,14 @@ export function AutomationEditorCreate(p: {
     draft.selected,
     draft.env === 'default' ? undefined : draft.env,
   )
+  const meta = useTriggerSourceMetadata(
+    p.scope,
+    p.workspace,
+    p.environments,
+    environmentId,
+    draft.triggers.events,
+  )
+  const requiredConfig = buildRequiredConfigMap(meta)
   const timezone = localZone()
   const create = useMutation({
     networkMode: 'always',
@@ -175,14 +190,16 @@ export function AutomationEditorCreate(p: {
     setDraft({ ...draft, ...patch, requestId: crypto.randomUUID() })
     create.reset()
   }
+  const hasExternal = draft.triggers.events.length > 0 || draft.triggers.webhook.enabled
+  const sameThreadLocked = !hasExternal && draft.advanced.eachRun === 'same_task'
   const ready =
     !!bot &&
     available &&
     !create.isPending &&
     !!draft.title.trim() &&
     !!draft.prompt.trim() &&
-    isTriggerDraftValid(draft.triggers) &&
-    isAdvancedDraftValid(draft.advanced)
+    isTriggerDraftValid(draft.triggers, requiredConfig) &&
+    isAdvancedDraftValid(draft.advanced, sameThreadLocked)
 
   return (
     <form
@@ -209,6 +226,7 @@ export function AutomationEditorCreate(p: {
         environments={p.environments}
         bot={bot}
         environmentId={environmentId}
+        meta={meta}
         timezone={timezone}
         draft={draft}
         pending={create.isPending}

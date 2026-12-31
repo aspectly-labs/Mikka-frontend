@@ -65,10 +65,10 @@ const CODE_SPLITTING_GROUPS = [
     priority: 15,
   },
   // Lazy Automations Editor (full-canvas Create/Detail editor, sentence-style trigger builder,
-  // webhook URL/batch manager, and runs tab): React.lazy-loaded (0 B startup JS, 0 B CSS).
+  // webhook URL/batch manager, and history tab): React.lazy-loaded (0 B startup JS, 0 B CSS).
   {
     name: 'automations-editor',
-    test: /packages\/(?:client\/src\/automations-api\.ts|patterns\/src\/(?:AutomationEditor\w*|AutomationTrigger\w*|AutomationEvent\w*|AutomationWebhook\w*|AutomationRuns\w*|AutomationTemplates)\.tsx?)$/,
+    test: /packages\/(?:i18n\/src\/automation-editor\.ts|client\/src\/automations-api\.ts|patterns\/src\/(?:AutomationEditor\w*|AutomationTrigger\w*|AutomationEvent\w*|AutomationWebhook\w*|AutomationRuns\w*|AutomationTemplates)\.tsx?)$/,
     includeDependenciesRecursively: false,
     priority: 15,
   },

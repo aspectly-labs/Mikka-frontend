@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from '@tanstack/react-router'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { loadAutomationEditorI18n } from '@mikka/i18n'
 import { api, type Account, type Bot, type Environment, type Schedule } from '@mikka/client'
 import { Button, Input, SegmentedControl } from '@mikka/ui'
 import { Clock3, Globe, Plus } from 'lucide-react'
@@ -19,30 +20,27 @@ import { workspaceRoute } from './workspaceRoutes'
 import type { AutomationTemplateId } from './AutomationTemplates'
 
 const AutomationEditorView = lazy(() =>
-  import('./AutomationEditorView').then((m) => ({ default: m.AutomationEditorView })),
+  Promise.all([import('./AutomationEditorView'), loadAutomationEditorI18n()]).then(([m]) => ({
+    default: m.AutomationEditorView,
+  })),
 )
 
 type ListFilter = AutomationStatusFilter | 'scheduled'
 
 const QUICK_TEMPLATES: {
   id: AutomationTemplateId
-  titleKey:
-    | 'PR review'
-    | 'CI failure fixer'
-    | 'Linear issue to PR'
-    | 'Slack triage'
-    | 'Incident triage'
-    | 'Daily digest'
+  en: string
+  zh: string
   badge: string
   brand?: ProviderBrand
   kind?: 'webhook' | 'schedule'
 }[] = [
-  { id: 'pr_review', titleKey: 'PR review', badge: 'GitHub', brand: 'github' },
-  { id: 'ci_fixer', titleKey: 'CI failure fixer', badge: 'GitHub', brand: 'github' },
-  { id: 'linear_to_pr', titleKey: 'Linear issue to PR', badge: 'Linear', brand: 'linear' },
-  { id: 'slack_triage', titleKey: 'Slack triage', badge: 'Slack', brand: 'slack' },
-  { id: 'webhook_triage', titleKey: 'Incident triage', badge: 'Webhook', kind: 'webhook' },
-  { id: 'daily_digest', titleKey: 'Daily digest', badge: '09:00', kind: 'schedule' },
+  { id: 'pr_review', en: 'PR review', zh: 'PR 审查', badge: 'GitHub', brand: 'github' },
+  { id: 'ci_fixer', en: 'CI failure fixer', zh: 'CI 失败修复', badge: 'GitHub', brand: 'github' },
+  { id: 'linear_to_pr', en: 'Linear issue to PR', zh: 'Linear 任务转 PR', badge: 'Linear', brand: 'linear' },
+  { id: 'slack_triage', en: 'Slack triage', zh: 'Slack 分诊', badge: 'Slack', brand: 'slack' },
+  { id: 'webhook_triage', en: 'Incident triage', zh: 'Webhook 告警分诊', badge: 'Webhook', kind: 'webhook' },
+  { id: 'daily_digest', en: 'Daily digest', zh: '每日摘要', badge: '09:00', kind: 'schedule' },
 ]
 
 function AutomationsToolbar(props: {
@@ -95,7 +93,8 @@ function AutomationsToolbar(props: {
 }
 
 function AutomationTemplatesGrid({ onPick }: { onPick: (id: AutomationTemplateId) => void }) {
-  const { t } = useTranslation('planning')
+  const { t, i18n } = useTranslation('planning')
+  const zh = i18n.resolvedLanguage === 'zh-CN'
   return (
     <section data-slot="automation-templates" className="flex flex-col gap-2.5">
       <h2 className="text-xs font-semibold text-muted-foreground">{t('Templates')}</h2>
@@ -112,7 +111,7 @@ function AutomationTemplatesGrid({ onPick }: { onPick: (id: AutomationTemplateId
                   ) : (
                     <Clock3 aria-hidden="true" />
                   )}
-                  <span className="truncate font-medium text-foreground">{t(tpl.titleKey)}</span>
+                  <span className="truncate font-medium text-foreground">{zh ? tpl.zh : tpl.en}</span>
                 </span>
                 <StatusPill tone="neutral">{tpl.badge}</StatusPill>
               </span>
@@ -165,19 +164,13 @@ function AutomationsListContent(p: {
     p.filter === 'scheduled' ? baseRows.filter((item) => item.definition.timing.kind !== 'manual') : baseRows
   const activeRows = filteredRows.filter((item) => item.status === 'active')
   const pausedRows = filteredRows.filter((item) => item.status !== 'active')
-  const grouped = p.filter === 'all' && activeRows.length > 0 && pausedRows.length > 0
-  const renderTable = (tableRows: Schedule[]) => (
-    <AutomationsTable
-      rows={tableRows}
-      currentAccountId={p.currentAccountId}
-      pending={changedHere && p.change.isPending}
-      pinPending={p.pin.isPending}
-      onSelect={p.onSelect}
-      onToggle={(item) => p.change.mutate({ item })}
-      onRun={(item) => p.change.run(item)}
-      onPin={(item) => p.pin.mutate({ id: item.id, pinned: !item.pinned })}
-    />
-  )
+  const sections =
+    p.filter === 'all' && activeRows.length > 0 && pausedRows.length > 0
+      ? [
+          { key: 'active', label: t('Active') + ' · ' + activeRows.length, rows: activeRows },
+          { key: 'paused', label: t('Paused') + ' · ' + pausedRows.length, rows: pausedRows },
+        ]
+      : undefined
   return (
     <>
       {(p.rows.length > 0 || hasActiveFilter) && (
@@ -197,23 +190,18 @@ function AutomationsListContent(p: {
           {t('Run requested')}
         </p>
       )}
-      {grouped ? (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <h2 className="text-xs font-semibold text-muted-foreground">
-              {t('Active') + ' · ' + activeRows.length}
-            </h2>
-            {renderTable(activeRows)}
-          </div>
-          <div className="flex flex-col gap-2">
-            <h2 className="text-xs font-semibold text-muted-foreground">
-              {t('Paused') + ' · ' + pausedRows.length}
-            </h2>
-            {renderTable(pausedRows)}
-          </div>
-        </div>
-      ) : filteredRows.length ? (
-        renderTable(filteredRows)
+      {filteredRows.length ? (
+        <AutomationsTable
+          rows={filteredRows}
+          sections={sections}
+          currentAccountId={p.currentAccountId}
+          pending={changedHere && p.change.isPending}
+          pinPending={p.pin.isPending}
+          onSelect={p.onSelect}
+          onToggle={(item) => p.change.mutate({ item })}
+          onRun={(item) => p.change.run(item)}
+          onPin={(item) => p.pin.mutate({ id: item.id, pinned: !item.pinned })}
+        />
       ) : (
         <div
           data-slot="automations-empty"

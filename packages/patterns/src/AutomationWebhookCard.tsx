@@ -27,9 +27,18 @@ function WebhookUrlPanel(p: { scope: string; workspace: string; item: Schedule; 
       intents.clear('webhook-key:' + item.id + ':' + version)
       setConfirmRotate(false)
       setRevealedUrl(url)
-      client.setQueryData([scope, 'automationDetail', schedule.id], { automation: schedule })
-      void client.invalidateQueries({ queryKey: [scope, 'schedules'] })
+      client.setQueryData<{ automation: Schedule | null } | undefined>(
+        [scope, 'automationDetail', schedule.id],
+        (prev) => ({
+          automation: prev?.automation ? { ...prev.automation, ...schedule } : schedule,
+        }),
+      )
     },
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: [scope, 'automationDetail', item.id] }),
+        client.invalidateQueries({ queryKey: [scope, 'schedules'] }),
+      ]),
   })
 
   return (
@@ -117,6 +126,7 @@ export function AutomationWebhookCard(p: {
     setSyncedVersion(item?.version)
     setGrouping(Number(webhook.batchMinutes) > 0)
   }
+  const hasPersistedWebhook = Boolean(item?.definition.webhook)
 
   return (
     <div data-slot="automation-webhook" className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3">
@@ -124,7 +134,7 @@ export function AutomationWebhookCard(p: {
         <div className="flex items-center gap-2">
           <Globe aria-hidden="true" />
           <span className="text-sm font-medium text-foreground">{t('Request received')}</span>
-          {item && (
+          {hasPersistedWebhook && item && (
             <StatusPill tone={item.webhook_key_set ? 'success' : 'neutral'}>
               {item.webhook_key_set ? t('URL active') : t('No URL yet')}
             </StatusPill>
@@ -134,7 +144,7 @@ export function AutomationWebhookCard(p: {
           <X aria-hidden="true" />
         </Button>
       </div>
-      {item ? (
+      {hasPersistedWebhook && item ? (
         <WebhookUrlPanel
           scope={p.scope}
           workspace={p.workspace}
@@ -142,25 +152,30 @@ export function AutomationWebhookCard(p: {
           canManageKey={Boolean(p.canManageKey)}
         />
       ) : (
-        <p className="text-xs text-muted-foreground">{t('URL generated after creating')}</p>
+        <p className="text-xs text-muted-foreground">
+          {item ? t('Save to generate URL') : t('URL generated after creating')}
+        </p>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-        <Switch
-          label={t('Group events')}
-          checked={grouping}
-          disabled={disabled}
-          onCheckedChange={(checked) => {
-            setGrouping(checked)
-            onChange({
-              ...webhook,
-              batchMinutes: checked ? (Number(webhook.batchMinutes) > 0 ? webhook.batchMinutes : '5') : '0',
-            })
-          }}
-        />
+      <div className="flex flex-col gap-2.5 border-t pt-3">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-medium text-foreground">{t('Group events')}</span>
+          <Switch
+            aria-label={t('Group events')}
+            checked={grouping}
+            disabled={disabled}
+            onCheckedChange={(checked) => {
+              setGrouping(checked)
+              onChange({
+                ...webhook,
+                batchMinutes: checked ? (Number(webhook.batchMinutes) > 0 ? webhook.batchMinutes : '5') : '0',
+              })
+            }}
+          />
+        </div>
         {grouping && (
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">{t('Wait time')}</span>
-            <div className="w-24">
+            <div className="w-20">
               <Input
                 type="number"
                 aria-label={t('Wait time')}

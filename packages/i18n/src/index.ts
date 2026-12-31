@@ -1,5 +1,6 @@
 import { createInstance } from 'i18next'
 import * as resources from './resources'
+import type { automationEditor } from './automation-editor'
 
 declare module 'i18next' {
   interface CustomTypeOptions {
@@ -7,7 +8,9 @@ declare module 'i18next' {
     keySeparator: false
     nsSeparator: false
     strictKeyChecks: true
-    resources: typeof resources
+    resources: Omit<typeof resources, 'planning'> & {
+      planning: (typeof resources)['planning'] & typeof automationEditor
+    }
   }
 }
 
@@ -80,7 +83,7 @@ void i18n.init({
         '{{count, number}} conflicts_one': '{{count, number}} conflict',
       },
     },
-    'zh-CN': resources,
+    'zh-CN': { ...resources, planning: { ...resources.planning } },
   },
 })
 
@@ -88,3 +91,8 @@ export function systemLanguage(tag: string) {
   const locale = new Intl.Locale(tag).maximize()
   return locale.language === 'zh' && locale.script === 'Hans' ? 'zh-CN' : 'en'
 }
+
+export const loadAutomationEditorI18n = () =>
+  import('./automation-editor').then((m) =>
+    i18n.addResourceBundle('zh-CN', 'planning', m.automationEditor, true, true),
+  )

@@ -47,7 +47,7 @@ export function AutomationEditorAdvanced(p: {
                 onChange={(e) => patch({ maxConcurrent: e.currentTarget.value })}
               />
             </Field>
-            <Field label={t('Max runs per day')}>
+            <Field label={t('Daily limit')}>
               <Input
                 type="number"
                 placeholder="1–500"

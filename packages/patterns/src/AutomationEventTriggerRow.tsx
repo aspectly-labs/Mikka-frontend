@@ -5,7 +5,8 @@ import { Button, Input, Picker, Switch } from '@mikka/ui'
 import { Blocks, ChevronDown, SlidersHorizontal, X } from 'lucide-react'
 import { Notice } from './controls'
 import { AgentBrandMark } from './ProviderMark'
-import { Field } from './settings/shared'
+import { Field, PickerField, StatusPill } from './settings/shared'
+import { localizeBuiltInEvent } from './AutomationsTable'
 import {
   GITHUB_TRIGGER_EVENTS,
   LINEAR_TRIGGER_EVENTS,
@@ -13,6 +14,7 @@ import {
   extractTriggerConfigFields,
   formatGithubRepository,
   humanizeSlug,
+  splitCsv,
   supportsPullAuthors,
   type TriggerEventDraft,
 } from './AutomationTriggerModel'
@@ -44,6 +46,7 @@ type PatchEvent = (diff: Partial<TriggerEventDraft>) => void
 
 function InlineMultiPicker(p: {
   label: string
+  addLabel: string
   options: TriggerChoice[]
   selected: string[]
   disabled?: boolean
@@ -62,7 +65,7 @@ function InlineMultiPicker(p: {
             key={id}
             variant="outline"
             disabled={p.disabled}
-            aria-label={text}
+            aria-label={t('Remove {{name}}', { name: text })}
             onClick={() => p.onChange(p.selected.filter((x) => x !== id))}
           >
             <span className="truncate">{text}</span>
@@ -78,7 +81,7 @@ function InlineMultiPicker(p: {
           items={remaining}
           change={(id) => p.onChange([...p.selected, id])}
         >
-          <span className="truncate">{p.selected.length ? '+' : t('Select…')}</span>
+          <span className="truncate">{p.selected.length ? '+ ' + p.addLabel : t('Select…')}</span>
           <ChevronDown />
         </Picker>
       )}
@@ -104,7 +107,9 @@ function BuiltInSentenceRow(p: {
   const selected = source === 'github' ? row.repositories : source === 'linear' ? row.teams : row.channels
   const targetLabel =
     source === 'github' ? t('Repositories') : source === 'linear' ? t('Teams') : t('Channels')
-  const eventItems = events.map((id) => ({ id, label: humanizeSlug(id) }))
+  const addLabel =
+    source === 'github' ? t('Add repo') : source === 'linear' ? t('Add team') : t('Add channel')
+  const eventItems = events.map((id) => ({ id, label: localizeBuiltInEvent(id) }))
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
       <AgentBrandMark brand={source} />
@@ -115,7 +120,7 @@ function BuiltInSentenceRow(p: {
         items={eventItems}
         change={(event) => patch({ event })}
       >
-        <span className="truncate">{humanizeSlug(row.event)}</span>
+        <span className="truncate">{localizeBuiltInEvent(row.event)}</span>
         <ChevronDown />
       </Picker>
       <span className="text-xs text-muted-foreground">{t('in')}</span>
@@ -130,6 +135,7 @@ function BuiltInSentenceRow(p: {
       ) : (
         <InlineMultiPicker
           label={targetLabel}
+          addLabel={addLabel}
           options={meta.options}
           selected={selected}
           disabled={p.disabled}
@@ -149,6 +155,21 @@ function BuiltInSentenceRow(p: {
   )
 }
 
+function ComposioStatus(p: { text: string; live?: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      <Blocks aria-hidden="true" />
+      {p.live ? (
+        <span role="status" className="text-xs text-muted-foreground">
+          {p.text}
+        </span>
+      ) : (
+        <span className="text-xs text-muted-foreground">{p.text}</span>
+      )}
+    </div>
+  )
+}
+
 function ComposioSentenceRow(p: {
   row: TriggerEventDraft
   meta: TriggerSourceMetadata['composio']
@@ -157,30 +178,11 @@ function ComposioSentenceRow(p: {
 }) {
   const { t } = useTranslation('planning')
   const { row, meta, patch } = p
-  if (meta.loading)
-    return (
-      <div className="flex items-center gap-2">
-        <Blocks aria-hidden="true" />
-        <span role="status" className="text-xs text-muted-foreground">
-          {t('Loading…')}
-        </span>
-      </div>
-    )
+  if (meta.loading) return <ComposioStatus live text={t('Loading…')} />
   if (meta.error) return <Notice error={meta.error} retry={meta.retry} />
   if (!meta.configured || (!meta.accounts.length && !row.toolkit))
-    return (
-      <div className="flex items-center gap-2">
-        <Blocks aria-hidden="true" />
-        <span className="text-xs text-muted-foreground">{t('Connect in Settings')}</span>
-      </div>
-    )
-  if (!meta.webhookConfigured)
-    return (
-      <div className="flex items-center gap-2">
-        <Blocks aria-hidden="true" />
-        <span className="text-xs text-muted-foreground">{t('App triggers unavailable')}</span>
-      </div>
-    )
+    return <ComposioStatus text={t('Connect in Settings')} />
+  if (!meta.webhookConfigured) return <ComposioStatus text={t('App triggers unavailable')} />
   const toolkitNames = new Map(meta.triggers.map((tr) => [tr.toolkit.slug.toLowerCase(), tr.toolkit.name]))
   const slugs = [
     ...new Set([...meta.accounts.map((a) => a.toolkit.toLowerCase()), ...(row.toolkit ? [row.toolkit] : [])]),
@@ -188,6 +190,8 @@ function ComposioSentenceRow(p: {
   const appItems = slugs.map((slug) => ({ id: slug, label: toolkitNames.get(slug) ?? humanizeSlug(slug) }))
   const appTriggers = meta.triggers.filter((tr) => tr.toolkit.slug.toLowerCase() === row.toolkit)
   const matchingAccounts = meta.accounts.filter((a) => a.toolkit.toLowerCase() === row.toolkit)
+  const selectedAccount = matchingAccounts.find((a) => a.id === row.accountId)
+  const showAccountPicker = Boolean(row.toolkit) && (matchingAccounts.length > 1 || Boolean(row.accountId))
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
       <Blocks aria-hidden="true" />
@@ -201,7 +205,7 @@ function ComposioSentenceRow(p: {
         <span className="truncate">{appItems.find((a) => a.id === row.toolkit)?.label ?? t('App')}</span>
         <ChevronDown />
       </Picker>
-      {row.toolkit && matchingAccounts.length > 1 && (
+      {showAccountPicker && (
         <Picker
           label={t('Account')}
           value={row.accountId || '__default__'}
@@ -209,13 +213,14 @@ function ComposioSentenceRow(p: {
           items={[
             { id: '__default__', label: t('Default', { ns: 'personal' }) },
             ...matchingAccounts.map((a) => ({ id: a.id, label: a.alias || a.email || a.id })),
+            ...(row.accountId && !selectedAccount ? [{ id: row.accountId, label: row.accountId }] : []),
           ]}
           change={(id) => patch({ accountId: id === '__default__' ? '' : id })}
         >
           <span className="truncate">
-            {matchingAccounts.find((a) => a.id === row.accountId)?.alias ??
-              matchingAccounts.find((a) => a.id === row.accountId)?.email ??
-              t('Default', { ns: 'personal' })}
+            {selectedAccount
+              ? selectedAccount.alias || selectedAccount.email || selectedAccount.id
+              : row.accountId || t('Default', { ns: 'personal' })}
           </span>
           <ChevronDown />
         </Picker>
@@ -273,17 +278,26 @@ function ComposioConfigFields(p: {
           )
         if (spec.kind === 'enum' && spec.options)
           return (
-            <Picker
+            <PickerField
               key={spec.key}
               label={spec.label}
               value={typeof val === 'string' ? val : ''}
               disabled={p.disabled}
               items={spec.options.map((opt) => ({ id: opt, label: opt }))}
               change={(next) => setVal(next)}
-            >
-              <span className="truncate">{typeof val === 'string' && val ? val : t('Select…')}</span>
-              <ChevronDown />
-            </Picker>
+            />
+          )
+        if (spec.kind === 'array')
+          return (
+            <Field key={spec.key} label={spec.label}>
+              <Input
+                value={Array.isArray(val) ? val.join(', ') : typeof val === 'string' ? val : ''}
+                placeholder={t('Comma-separated')}
+                disabled={p.disabled}
+                required={spec.required}
+                onChange={(e) => setVal(splitCsv(e.currentTarget.value))}
+              />
+            </Field>
           )
         return (
           <Field key={spec.key} label={spec.label}>
@@ -294,12 +308,36 @@ function ComposioConfigFields(p: {
               required={spec.required}
               onChange={(e) => {
                 const raw = e.currentTarget.value
-                setVal(spec.kind === 'number' && raw !== '' && !Number.isNaN(Number(raw)) ? Number(raw) : raw)
+                const num = Number(raw)
+                setVal(spec.kind === 'number' && raw.trim() !== '' && Number.isFinite(num) ? num : raw)
               }}
             />
           </Field>
         )
       })}
+    </div>
+  )
+}
+
+function ActiveFilterPills({ row }: { row: TriggerEventDraft }) {
+  const { t } = useTranslation('planning')
+  const pills: string[] = []
+  if (row.source === 'github' && row.branches.trim()) pills.push(t('Branches') + ': ' + row.branches.trim())
+  if ((row.source === 'github' || row.source === 'linear') && row.labels.trim())
+    pills.push(t('Labels') + ': ' + row.labels.trim())
+  if (row.source === 'github' && supportsPullAuthors(row.event) && row.pullAuthors.trim())
+    pills.push(t('PR authors') + ': ' + row.pullAuthors.trim())
+  if (row.source === 'slack' && row.event === 'reaction_added' && row.reactions.trim())
+    pills.push(t('Reactions') + ': ' + row.reactions.trim())
+  if (row.runWhen.trim()) pills.push(t('Run condition') + ': ' + row.runWhen.trim())
+  if (!pills.length) return null
+  return (
+    <div data-slot="trigger-filter-summary" className="flex flex-wrap items-center gap-1.5">
+      {pills.map((label) => (
+        <StatusPill key={label} tone="neutral">
+          {label}
+        </StatusPill>
+      ))}
     </div>
   )
 }
@@ -313,9 +351,22 @@ export function AutomationEventTriggerRow(p: {
 }) {
   const { t } = useTranslation('planning')
   const { row, meta } = p
-  const hasFilters = Boolean(row.branches || row.labels || row.pullAuthors || row.reactions || row.runWhen)
-  const [showFilters, setShowFilters] = useState(hasFilters)
+  const [showFilters, setShowFilters] = useState(false)
   const patch: PatchEvent = (diff) => p.onUpdate({ ...row, ...diff })
+  const scopedFields: { key: 'branches' | 'labels' | 'pullAuthors' | 'reactions'; label: string }[] =
+    row.source === 'github'
+      ? [
+          { key: 'branches', label: t('Branches') },
+          { key: 'labels', label: t('Labels') },
+          ...(supportsPullAuthors(row.event)
+            ? [{ key: 'pullAuthors' as const, label: t('PR authors') }]
+            : []),
+        ]
+      : row.source === 'linear'
+        ? [{ key: 'labels', label: t('Labels') }]
+        : row.source === 'slack' && row.event === 'reaction_added'
+          ? [{ key: 'reactions', label: t('Reactions') }]
+          : []
   return (
     <div
       data-slot="automation-event-row"
@@ -349,6 +400,8 @@ export function AutomationEventTriggerRow(p: {
         </div>
       </div>
 
+      {!showFilters && <ActiveFilterPills row={row} />}
+
       {row.source === 'composio' && (
         <ComposioConfigFields
           row={row}
@@ -359,51 +412,20 @@ export function AutomationEventTriggerRow(p: {
       )}
 
       {showFilters && (
-        <div className="grid grid-cols-1 gap-2 border-t pt-2 md:grid-cols-2">
-          {row.source === 'github' && (
-            <>
-              <Field label={t('Branches')}>
-                <Input
-                  value={row.branches}
-                  disabled={p.disabled}
-                  onChange={(e) => patch({ branches: e.currentTarget.value })}
-                />
-              </Field>
-              <Field label={t('Labels')}>
-                <Input
-                  value={row.labels}
-                  disabled={p.disabled}
-                  onChange={(e) => patch({ labels: e.currentTarget.value })}
-                />
-              </Field>
-              {supportsPullAuthors(row.event) && (
-                <Field label={t('PR authors')}>
+        <div className="flex flex-col gap-2 border-t pt-2">
+          {scopedFields.length > 0 && (
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              {scopedFields.map((field) => (
+                <Field key={field.key} label={field.label}>
                   <Input
-                    value={row.pullAuthors}
+                    value={row[field.key]}
+                    placeholder={t('Comma-separated')}
                     disabled={p.disabled}
-                    onChange={(e) => patch({ pullAuthors: e.currentTarget.value })}
+                    onChange={(e) => patch({ [field.key]: e.currentTarget.value })}
                   />
                 </Field>
-              )}
-            </>
-          )}
-          {row.source === 'linear' && (
-            <Field label={t('Labels')}>
-              <Input
-                value={row.labels}
-                disabled={p.disabled}
-                onChange={(e) => patch({ labels: e.currentTarget.value })}
-              />
-            </Field>
-          )}
-          {row.source === 'slack' && row.event === 'reaction_added' && (
-            <Field label={t('Reactions')}>
-              <Input
-                value={row.reactions}
-                disabled={p.disabled}
-                onChange={(e) => patch({ reactions: e.currentTarget.value })}
-              />
-            </Field>
+              ))}
+            </div>
           )}
           <Field label={t('Run condition')}>
             <Input

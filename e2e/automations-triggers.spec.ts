@@ -169,8 +169,8 @@ async function setupAutomationsMock(page: Page, opts?: { initialKeySet?: boolean
       automationId: AUTO_WEBHOOK_ID,
       status: 'collecting',
       runStatus: 'pending',
-      runId: null,
-      failure: null,
+      runId: null as string | null,
+      failure: null as string | null,
       created_at: ISO,
       due_at: '2026-12-31T09:05:00.000Z',
       requestCount: 3,
@@ -183,16 +183,16 @@ async function setupAutomationsMock(page: Page, opts?: { initialKeySet?: boolean
       maxEvents: 50,
       maxWaitSeconds: 300,
       dispatchAfter: '2026-12-31T09:05:00.000Z',
-      closedAt: null,
-      reason: null,
+      closedAt: null as string | null,
+      reason: null as string | null,
     },
     {
       id: BATCH_2_ID,
       automationId: AUTO_WEBHOOK_ID,
       status: 'collecting',
       runStatus: 'pending',
-      runId: null,
-      failure: null,
+      runId: null as string | null,
+      failure: null as string | null,
       created_at: ISO,
       due_at: '2026-12-31T09:10:00.000Z',
       requestCount: 1,
@@ -205,8 +205,8 @@ async function setupAutomationsMock(page: Page, opts?: { initialKeySet?: boolean
       maxEvents: 50,
       maxWaitSeconds: 300,
       dispatchAfter: '2026-12-31T09:10:00.000Z',
-      closedAt: null,
-      reason: null,
+      closedAt: null as string | null,
+      reason: null as string | null,
     },
   ]
 
@@ -219,7 +219,7 @@ async function setupAutomationsMock(page: Page, opts?: { initialKeySet?: boolean
       status: 'succeeded',
       attempts: 1,
       error: null,
-      trigger: { webhook: { batchId: BATCH_1_ID } },
+      trigger: { webhook: { requests: [{ at: '2026-12-31T08:29:50.000Z' }] } },
       result: { threadId: THREAD_ID, requestedBy: USER_ID, title: 'Alertmanager latency spike triage' },
     },
     {
@@ -230,7 +230,16 @@ async function setupAutomationsMock(page: Page, opts?: { initialKeySet?: boolean
       status: 'failed',
       attempts: 2,
       error: 'Sandbox timeout while fetching metrics',
-      trigger: { event: { source: 'github', event: 'checks_failed' } },
+      trigger: {
+        event: {
+          source: 'github',
+          event: 'checks_failed',
+          repository: 'aspectly-labs/mikka-frontend',
+          number: null,
+          title: null,
+          url: null,
+        },
+      },
       result: null,
     },
   ]
@@ -404,19 +413,20 @@ async function setupAutomationsMock(page: Page, opts?: { initialKeySet?: boolean
         record()
         const input = args[0] as { batchId: string }
         const target = batches.find((b) => b.id === input.batchId)
-        if (!target) return route.fulfill({ status: 404, json: { error: 'scheduleNotFound' } })
-        target.status = action === 'automations.flushAutomationBatch' ? 'queued' : 'cancelled'
+        if (!target) return route.fulfill({ status: 404, json: { error: 'scheduleBatchNotFound' } })
+        const isFlush = action === 'automations.flushAutomationBatch'
+        target.status = isFlush ? 'queued' : 'cancelled'
+        target.runId = isFlush ? '00000000-0000-4000-8000-000000000999' : null
+        target.reason = isFlush ? 'manual' : 'cancelled'
+        target.closedAt = '2026-12-31T09:02:00.000Z'
         return route.fulfill({
           json: {
             version: 1,
             ok: true,
             result: {
-              batch: target,
-              closed: true,
-              run:
-                action === 'automations.flushAutomationBatch'
-                  ? { id: '00000000-0000-4000-8000-000000000999' }
-                  : null,
+              ...target,
+              batchId: target.id,
+              replayed: false,
             },
           },
         })
@@ -516,8 +526,9 @@ test('full-canvas Create supports Schedule, GitHub, Linear, Slack, Connected app
   await whCard.getByLabel('Wait time').fill('10')
   await whCard.getByLabel('Run condition').fill('Status is firing')
 
-  // External triggers lock Run mode to New thread per run
-  await expect(create.getByRole('combobox', { name: 'Run mode', exact: true })).toBeDisabled()
+  // External triggers lock Run mode to a static New thread per run pill
+  await expect(create.getByRole('combobox', { name: 'Run mode', exact: true })).toHaveCount(0)
+  await expect(create.locator('[data-slot="automation-run-mode"]')).toContainText('New thread per run')
 
   await expectNoHan(page, '[data-slot="automation-create"]')
   await assertCleanA11y(page)
@@ -558,7 +569,7 @@ test('full-canvas Create supports Schedule, GitHub, Linear, Slack, Connected app
   })
 })
 
-test('Webhook URL generate, one-time reveal, 2-step rotate, and Runs tab pending batch flush/cancel work end-to-end', async ({
+test('Webhook URL generate, one-time reveal, 2-step rotate, and History tab pending batch flush/cancel work end-to-end', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -570,12 +581,14 @@ test('Webhook URL generate, one-time reveal, 2-step rotate, and Runs tab pending
   await expect(whCard).toBeVisible()
   await expect(whCard).toContainText('No URL yet')
 
-  // Generate URL -> one-time reveal stays visible after schedule version bumps!
+  // Generate URL -> one-time reveal stays visible and preserves hydrated Owner/Pinned metadata!
   await whCard.getByRole('button', { name: 'Generate URL', exact: true }).click()
   const reveal = whCard.locator('[data-slot="webhook-url-reveal"]')
   await expect(reveal).toBeVisible()
   await expect(reveal).toContainText('/mikka/api/webhooks/automations/whk_secret_1')
   await expect(reveal.getByRole('button', { name: 'Copy URL', exact: true })).toBeVisible()
+  await expect(detail).toContainText('Owner · Alex')
+  await expect(detail).toContainText('Pinned')
 
   // Reload -> URL is masked and Rotate URL uses 2-step confirmation
   await page.reload()
@@ -590,10 +603,11 @@ test('Webhook URL generate, one-time reveal, 2-step rotate, and Runs tab pending
     '/mikka/api/webhooks/automations/whk_secret_2',
   )
 
-  // Switch to Runs tab -> KPI summary + Pending batches + Flush now & Cancel batch
-  await detail.getByText('Runs', { exact: true }).click()
+  // Switch to History tab -> KPI summary + Pending batches + Flush now & Cancel batch
+  await detail.getByText('History', { exact: true }).click()
   const summary = detail.locator('[data-slot="automation-runs-summary"]')
   await expect(summary).toBeVisible()
+  await expect(summary).toContainText('Total')
   await expect(summary).toContainText('Succeeded')
   const batchesSection = detail.locator('[data-slot="automation-webhook-batches"]')
   const batchItems = batchesSection.locator('[data-slot="webhook-batch-item"]')
@@ -604,11 +618,13 @@ test('Webhook URL generate, one-time reveal, 2-step rotate, and Runs tab pending
   await expectNoHan(page, '[data-slot="automation-detail"]')
   await assertCleanA11y(page)
 
-  // Flush first batch & cancel second batch
+  // Flush first batch & cancel second batch -> zero parse/runtime error alerts!
   await batchItems.first().getByRole('button', { name: 'Run now', exact: true }).click()
   await expect(batchItems.first()).toContainText('Queued')
+  await expect(detail.getByRole('alert')).toHaveCount(0)
   await batchItems.nth(1).getByRole('button', { name: 'Cancel batch', exact: true }).click()
   await expect(batchItems.nth(1)).toContainText('Cancelled')
+  await expect(detail.getByRole('alert')).toHaveCount(0)
 
   for (const action of [
     'automations.automationWebhookKey',
@@ -644,6 +660,8 @@ test('captures 1440x900 Light/Dark verification screenshots when CAPTURE_AUTOMAT
     if (locale === 'zh-CN') {
       const txt = await page.locator('[data-slot="automations-page"]').innerText()
       expect(txt).not.toContain('会话')
+      expect(txt).not.toContain('Checks failed')
+      expect(txt).not.toContain('Pull request opened')
     } else {
       await expectNoHan(page, '[data-slot="automations-page"]')
     }
@@ -686,13 +704,13 @@ test('captures 1440x900 Light/Dark verification screenshots when CAPTURE_AUTOMAT
     await page.waitForTimeout(200)
     await page.screenshot({ path: join(outDir!, `${tag}-light-create.png`) })
 
-    // Detail Configuration & Runs (Light)
+    // Detail Configuration & History (Light)
     await page.goto('/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_WEBHOOK_ID)
     const detail = page.locator('[data-slot="automation-detail"]')
     await expect(detail.locator('[data-slot="automation-webhook"]')).toBeVisible()
     await page.screenshot({ path: join(outDir!, `${tag}-light-detail-config.png`) })
 
-    await detail.getByText(locale === 'zh-CN' ? '运行记录' : 'Runs', { exact: true }).click()
+    await detail.getByText(locale === 'zh-CN' ? '运行历史' : 'History', { exact: true }).click()
     await expect(detail.locator('[data-slot="webhook-batch-item"]')).toHaveCount(2)
     await page.screenshot({ path: join(outDir!, `${tag}-light-detail-runs.png`) })
 
@@ -709,7 +727,7 @@ test('captures 1440x900 Light/Dark verification screenshots when CAPTURE_AUTOMAT
     await expect(detail.locator('[data-slot="automation-webhook"]')).toBeVisible()
     await page.screenshot({ path: join(outDir!, `${tag}-dark-detail-config.png`) })
 
-    await detail.getByText(locale === 'zh-CN' ? '运行记录' : 'Runs', { exact: true }).click()
+    await detail.getByText(locale === 'zh-CN' ? '运行历史' : 'History', { exact: true }).click()
     await expect(detail.locator('[data-slot="webhook-batch-item"]')).toHaveCount(2)
     await page.screenshot({ path: join(outDir!, `${tag}-dark-detail-runs.png`) })
 

@@ -1,6 +1,13 @@
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, loadAutomationsApi, type Account, type Schedule, type WebhookBatch } from '@mikka/client'
+import {
+  api,
+  loadAutomationsApi,
+  type Account,
+  type AutomationOccurrenceTrigger,
+  type Schedule,
+  type WebhookBatch,
+} from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ArrowUpRight, Globe, RefreshCw } from 'lucide-react'
 import { Notice, useIntentKey, type OpenView } from './controls'
@@ -16,17 +23,13 @@ const BATCH_TONE: Record<WebhookBatch['status'], Tone> = {
   cancelled: 'neutral',
 }
 
-function triggerLabel(trigger: Record<string, unknown> | null | undefined): string | null {
-  if (!trigger || typeof trigger !== 'object') return null
+function triggerLabel(trigger: AutomationOccurrenceTrigger | null | undefined): string | null {
+  if (!trigger) return null
   if ('webhook' in trigger) return 'Webhook'
-  const ev =
-    'event' in trigger && trigger.event && typeof trigger.event === 'object'
-      ? (trigger.event as Record<string, unknown>)
-      : null
-  if (!ev) return null
+  const ev = trigger.event
   if (ev.source === 'linear') return 'Linear'
   if (ev.source === 'slack') return 'Slack'
-  if (ev.source === 'composio') return typeof ev.toolkit === 'string' ? ev.toolkit : 'App'
+  if (ev.source === 'composio') return ev.toolkit || 'App'
   return 'GitHub'
 }
 
@@ -47,15 +50,23 @@ function PendingBatchesSection(p: { scope: string; workspace: string; item: Sche
       ),
   })
   const op = useMutation({
-    mutationFn: async ({ kind, batchId }: { kind: 'flush' | 'cancel'; batchId: string }) => {
+    mutationFn: async ({
+      kind,
+      batchId,
+      version,
+    }: {
+      kind: 'flush' | 'cancel'
+      batchId: string
+      version: number
+    }) => {
       const { automationsApi } = await loadAutomationsApi()
-      const key = intents.keyFor(kind + ':' + batchId + ':' + item.version)
-      const input = { scheduleId: item.id, batchId, version: item.version }
+      const key = intents.keyFor(kind + ':' + batchId + ':' + version)
+      const input = { scheduleId: item.id, batchId, version }
       return kind === 'flush'
         ? automationsApi.flushBatch(workspace, input, key)
         : automationsApi.cancelBatch(workspace, input, key)
     },
-    onSuccess: (_, vars) => intents.clear(vars.kind + ':' + vars.batchId + ':' + item.version),
+    onSuccess: (_, vars) => intents.clear(vars.kind + ':' + vars.batchId + ':' + vars.version),
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: [scope, 'automationBatches', item.id] }),
@@ -106,21 +117,25 @@ function PendingBatchesSection(p: { scope: string; workspace: string; item: Sche
               <span className="font-medium tabular-nums text-foreground">
                 {t('{{count, number}} requests', { count: batch.requestCount })}
               </span>
-              {when && <span className="tabular-nums text-muted-foreground">{when}</span>}
+              {when && (
+                <span className="tabular-nums text-muted-foreground">
+                  {t('Scheduled {{time}}', { time: when })}
+                </span>
+              )}
             </div>
             {batch.status === 'collecting' && canManage && (
               <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  variant="outline"
+                  variant="destructive"
                   disabled={op.isPending}
-                  onClick={() => op.mutate({ kind: 'cancel', batchId: batch.id })}
+                  onClick={() => op.mutate({ kind: 'cancel', batchId: batch.id, version: item.version })}
                 >
                   {t('Cancel batch')}
                 </Button>
                 <Button
-                  variant="primary"
+                  variant="outline"
                   disabled={op.isPending}
-                  onClick={() => op.mutate({ kind: 'flush', batchId: batch.id })}
+                  onClick={() => op.mutate({ kind: 'flush', batchId: batch.id, version: item.version })}
                 >
                   {t('Run now')}
                 </Button>
@@ -175,11 +190,12 @@ export function AutomationRunsTab(p: {
   scope: string
   account: Account
   item: Schedule
+  canViewBatches: boolean
   canManage: boolean
   open: OpenView
 }) {
   const { t } = useTranslation('planning')
-  const { scope, account, item, canManage, open } = p
+  const { scope, account, item, canViewBatches, canManage, open } = p
   const workspace = account.workspace.id
   const history = useQuery({
     queryKey: [scope, 'automationHistory', item.id],
@@ -192,7 +208,7 @@ export function AutomationRunsTab(p: {
   const running = occurrences.filter((o) => o.status === 'running' || o.status === 'pending').length
   const failed = occurrences.filter((o) => o.status === 'failed').length
   const metrics = [
-    [t('Runs'), occurrences.length],
+    [t('Total'), occurrences.length],
     [t('Succeeded'), succeeded],
     [t('Running'), running],
     [t('Failed', { ns: 'shell' }), failed],
@@ -205,7 +221,7 @@ export function AutomationRunsTab(p: {
         {metrics.map(([label, value]) => (
           <div
             key={label}
-            className="flex min-w-28 flex-1 flex-col gap-1 rounded-xl border bg-card px-4 py-3"
+            className="flex min-w-28 flex-1 flex-col gap-1 rounded-xl border bg-card px-4 py-2"
           >
             <span className="text-xs text-muted-foreground">{label}</span>
             <span className="text-2xl font-semibold tabular-nums text-foreground">{value}</span>
@@ -213,14 +229,14 @@ export function AutomationRunsTab(p: {
         ))}
       </div>
 
-      {item.definition.webhook && (
+      {item.definition.webhook && canViewBatches && (
         <PendingBatchesSection scope={scope} workspace={workspace} item={item} canManage={canManage} />
       )}
 
       <section data-slot="automation-history" className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-foreground">{t('Execution history')}</h2>
+            <h2 className="text-sm font-semibold text-foreground">{t('Recent executions')}</h2>
             {history.isSuccess && (
               <span className="text-xs text-muted-foreground">
                 {t('{{count, number}} items', { count: occurrences.length })}

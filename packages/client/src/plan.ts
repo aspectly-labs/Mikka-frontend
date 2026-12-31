@@ -260,6 +260,7 @@ const scheduleDefinition = z.looseObject({
         pullAuthors: z.optional(z.array(z.string())),
         teams: z.optional(z.array(z.string())),
         channels: z.optional(z.array(z.string())),
+        authors: z.optional(z.array(z.string())),
         reactions: z.optional(z.array(z.string())),
         runWhen: z.optional(z.string()),
       }),
@@ -307,15 +308,6 @@ export const schedule = z.object({
 export const schedules = z.object({ schedules: z.array(schedule), nextCursor: z.nullable(z.string()) })
 export type Schedule = z.infer<typeof schedule>
 
-export type NewSchedule = {
-  title: string
-  prompt: string
-  botId: string
-  environmentId?: string
-  time: string
-  timezone: string
-}
-
 export const automationDetail = z.object({
   automation: z.nullable(schedule),
 })
@@ -349,6 +341,44 @@ const automationResult = z.union([
 ])
 export type AutomationResult = z.infer<typeof automationResult>
 
+const automationOccurrenceTrigger = z.union([
+  z.object({
+    event: z.union([
+      z.object({
+        source: z.literal('linear'),
+        event: z.string(),
+        identifier: z.nullish(z.string()),
+        title: z.nullish(z.string()),
+        url: z.nullish(z.string()),
+      }),
+      z.object({
+        source: z.literal('slack'),
+        event: z.string(),
+        channel: z.string(),
+        reaction: z.nullish(z.string()),
+      }),
+      z.object({
+        source: z.literal('composio'),
+        toolkit: z.string(),
+        trigger: z.string(),
+        accountId: z.nullish(z.string()),
+      }),
+      z.object({
+        source: z.optional(z.literal('github')),
+        event: z.string(),
+        repository: z.string(),
+        number: z.nullish(z.number()),
+        title: z.nullish(z.string()),
+        url: z.nullish(z.string()),
+      }),
+    ]),
+  }),
+  z.object({
+    webhook: z.looseObject({}),
+  }),
+])
+export type AutomationOccurrenceTrigger = z.infer<typeof automationOccurrenceTrigger>
+
 const automationOccurrence = z.object({
   id: z.uuid(),
   due_at: wireTimestamp,
@@ -359,7 +389,7 @@ const automationOccurrence = z.object({
   attempts: z.int().check(z.nonnegative()),
   error: z.nullable(z.string()),
   result: z.nullish(automationResult),
-  trigger: z.nullish(z.looseObject({})),
+  trigger: z.nullish(automationOccurrenceTrigger),
 })
 
 export const automationHistory = z.object({

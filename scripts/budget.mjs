@@ -29,9 +29,9 @@ const LAZY_COMPOSER_POWER_CHUNK = /(?:^|\/)composer-power-[^/]+\.js$/
 const LAZY_COMPOSER_POWER_LIMIT_JS = 16000
 
 // Lazy Automations Editor (full-canvas Create/Detail editor, sentence-style trigger builder,
-// webhook URL/batch manager, and runs tab): React.lazy-loaded (0 B startup JS, 0 B CSS).
+// webhook URL/batch manager, and history tab): React.lazy-loaded (0 B startup JS, 0 B CSS).
 const LAZY_AUTOMATIONS_CHUNK = /(?:^|\/)automations-editor-[^/]+\.js$/
-const LAZY_AUTOMATIONS_LIMIT_JS = 24000
+const LAZY_AUTOMATIONS_LIMIT_JS = 20000
 
 for (const [app, limits] of Object.entries({
   catalog: { js: 155000, css: 6500 },
