@@ -383,7 +383,7 @@ export const inspector = {
   Models: '模型',
   Harness: '执行引擎',
   Duration: '耗时',
-  Conversation: '线程内容',
+  Messages: '消息',
   Rules: '规则',
   MCP: 'MCP',
   '{{count, number}} calls': '{{count, number}} 次调用',

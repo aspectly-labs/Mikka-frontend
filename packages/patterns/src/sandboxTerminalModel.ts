@@ -98,12 +98,8 @@ function extractOutputAndExit(
       const parts = [rec.stdout, rec.stderr].filter((v): v is string => typeof v === 'string' && v.length > 0)
       text = stripAnsi(parts.join('\n'))
     } else {
-      try {
-        text = stripAnsi(JSON.stringify(output, null, 2) ?? '')
-      } catch {
-        // boundary-fallback: arbitrary tool output objects may contain circular references or BigInt
-        text = stripAnsi(String(output))
-      }
+      const extraKeys = Object.keys(rec).filter((key) => key !== 'exitCode')
+      text = extraKeys.length > 0 ? stripAnsi(JSON.stringify(output, null, 2) ?? '') : ''
     }
   }
   if (errorText) {

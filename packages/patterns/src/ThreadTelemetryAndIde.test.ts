@@ -400,6 +400,70 @@ describe('Per-thread telemetry model, formatting, and live invalidation', () => 
     expect(model!.costLanes).toEqual([{ id: 'pending', microUsd: 0, unpricedReceipts: 2, zeroCharge: false }])
   })
 
+  it('never attributes unattributed stream costUsd to Mikka credits and suppresses $0 when fundingUnknown is non-zero', () => {
+    const streamOnly = buildThreadTelemetry({
+      detail: makeDetail([
+        {
+          at: '2026-12-30T10:00:01.000Z',
+          chunk: {
+            type: 'data-usage',
+            data: {
+              inputTokens: 4_000,
+              outputTokens: 800,
+              costUsd: 0.42,
+              model: 'claude-sonnet-4-6',
+              source: 'claude agent sdk result',
+            },
+          },
+        },
+      ]),
+      summary: null,
+      modelCost: null,
+    })
+    expect(streamOnly).not.toBeNull()
+    expect(streamOnly!.tokens).toMatchObject({ input: 4_000, output: 800, total: 4_800 })
+    expect(streamOnly!.costLanes).toEqual([])
+    expect(streamOnly!.pillCostText).toBeNull()
+
+    const unknownTotals = {
+      credits: { microUsd: 0, unpricedReceipts: 0 },
+      included: {
+        microUsd: 100_000,
+        unpricedReceipts: 0,
+        bySource: {
+          subscription: { microUsd: 100_000, unpricedReceipts: 0 },
+          api_key: { microUsd: 0, unpricedReceipts: 0 },
+        },
+      },
+      covered: { microUsd: 0, receipts: 0 },
+      fundingUnknown: { microUsd: 50_000, receipts: 1 },
+    }
+    const modelCost: ThreadCostByModel = {
+      threadId,
+      groupBy: 'model',
+      totals: unknownTotals,
+      models: [
+        {
+          model: 'claude-sonnet-4-6',
+          calls: 2,
+          inputTokens: 5_000,
+          outputTokens: 1_000,
+          bySource: {
+            credits: { microUsd: 0, unpricedReceipts: 0 },
+            subscription: { microUsd: 100_000, unpricedReceipts: 0 },
+            api_key: { microUsd: 0, unpricedReceipts: 0 },
+          },
+          covered: { microUsd: 0, receipts: 0 },
+          fundingUnknown: { microUsd: 50_000, receipts: 1 },
+        },
+      ],
+    }
+    const withUnknown = buildThreadTelemetry({ detail: makeDetail(), summary: null, modelCost })
+    expect(withUnknown!.pillCostText).toBeNull()
+    expect(withUnknown!.costLanes.map((l) => l.id)).toEqual(['subscription', 'pending'])
+    expect(withUnknown!.models[0].includedZeroCharge).toBe(false)
+  })
+
   it('invalidates threadSummary and threadCost on live thread and run push events', async () => {
     const client = new QueryClient()
     const invalidate = vi.spyOn(client, 'invalidateQueries')
@@ -497,10 +561,27 @@ describe('Live streaming sandbox terminal output model and viewer', () => {
           output: 'Checking 300 files...',
         },
       },
+      {
+        at: '2026-12-30T10:00:08.000Z',
+        chunk: {
+          type: 'tool-input-available',
+          toolCallId: runId + ':sh3',
+          toolName: 'bash',
+          input: { command: 'true' },
+        },
+      },
+      {
+        at: '2026-12-30T10:00:09.000Z',
+        chunk: {
+          type: 'tool-output-available',
+          toolCallId: runId + ':sh3',
+          output: { exitCode: 0 },
+        },
+      },
     ]
 
     const commands = extractShellCommands(chunks, runId)
-    expect(commands).toHaveLength(2)
+    expect(commands).toHaveLength(3)
     expect(commands[0]).toMatchObject({
       id: runId + ':sh1',
       command: 'pnpm test',
@@ -517,6 +598,14 @@ describe('Live streaming sandbox terminal output model and viewer', () => {
       preliminary: true,
       output: 'Checking 300 files...',
       exitCode: null,
+    })
+    // exitCode-only object output keeps output empty rather than stringifying {"exitCode": 0}
+    expect(commands[2]).toMatchObject({
+      id: runId + ':sh3',
+      command: 'true',
+      status: 'completed',
+      output: '',
+      exitCode: 0,
     })
 
     expect(filterShellCommands(commands, { selectedId: runId + ':sh1', query: '' })).toHaveLength(1)
@@ -546,7 +635,7 @@ describe('Live streaming sandbox terminal output model and viewer', () => {
     expect(buttons.some((b) => b.props?.['aria-pressed'] === true && textOf(b).includes('Follow'))).toBe(true)
     expect(buttons.some((b) => b.props?.['aria-label'] === 'Copy output')).toBe(true)
     expect(pickers).toHaveLength(1)
-    expect(Array.isArray(pickers[0].props?.items) && pickers[0].props.items).toHaveLength(3)
+    expect(Array.isArray(pickers[0].props?.items) && pickers[0].props.items).toHaveLength(4)
     // Only the search input exists — zero fake interactive shell stdin prompt
     expect(inputs).toHaveLength(1)
     expect(inputs[0].props?.type).toBe('search')
@@ -563,9 +652,11 @@ describe('Live streaming sandbox terminal output model and viewer', () => {
 })
 
 describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus', () => {
+  const localDeviceId = '55555555-5555-4555-8555-555555555555'
+  const remoteDeviceId = '66666666-6666-4666-8666-666666666666'
   const enrolledRepo: DeviceRepository = {
     id: '44444444-4444-4444-8444-444444444444',
-    deviceId: '55555555-5555-4555-8555-555555555555',
+    deviceId: localDeviceId,
     repoKey: 'v2/github.com/aspectly-labs/Mikka',
     repoPath: 'v2/github.com/aspectly-labs/Mikka',
     remoteUrl: 'https://github.com/aspectly-labs/Mikka.git',
@@ -594,12 +685,13 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
     expect(normalizeRepoSlug('v2/github.com/aspectly-labs/Mikka')).toBe('aspectly-labs/mikka')
   })
 
-  it('offers native Desktop IDE actions only on Electron with a validated local path, and Copy actions on Web', () => {
+  it('offers native Desktop IDE actions only on positive localDeviceId match or local enrolled repo, and Copy actions on Web', () => {
     const desktopLocal = resolveWorkspaceOpenTarget({
       desktopShellAvailable: true,
       platform: 'darwin',
+      localDeviceId,
       machineDetail: {
-        spec: { sandboxId: null, deviceId: enrolledRepo.deviceId, repoId: enrolledRepo.id },
+        spec: { sandboxId: null, deviceId: localDeviceId, repoId: enrolledRepo.id },
         repo: { name: 'aspectly-labs/Mikka', baseBranch: 'main', remoteUrl: enrolledRepo.remoteUrl },
         worktreePath: '/Users/dev/.mikka/worktrees/wt-1',
       },
@@ -655,10 +747,74 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
     if (!cursorItem.kind || cursorItem.kind === 'item') cursorItem.action()
     expect(onOpenEditor).toHaveBeenCalledWith('cursor')
 
+    // Remote laptop WITHOUT locally enrolled repo never promotes remote worktreePath as local
+    const remoteLaptopUnenrolled = resolveWorkspaceOpenTarget({
+      desktopShellAvailable: true,
+      platform: 'darwin',
+      localDeviceId,
+      machineDetail: {
+        spec: { sandboxId: null, deviceId: remoteDeviceId, repoId: null },
+        repo: { name: 'other/repo', baseBranch: 'main', remoteUrl: 'https://github.com/other/repo.git' },
+        worktreePath: '/Users/other-laptop/.mikka/worktrees/wt-remote',
+      },
+      deviceRepos: [enrolledRepo],
+    })
+    expect(remoteLaptopUnenrolled.canOpenLocally).toBe(false)
+    expect(remoteLaptopUnenrolled.localPath).toBeNull()
+    expect(remoteLaptopUnenrolled.copyPath).toBe('/Users/other-laptop/.mikka/worktrees/wt-remote')
+
+    // Remote laptop WITH matching locally enrolled repo falls back strictly to local enrolled path
+    const remoteLaptopEnrolled = resolveWorkspaceOpenTarget({
+      desktopShellAvailable: true,
+      platform: 'darwin',
+      localDeviceId,
+      machineDetail: {
+        spec: { sandboxId: null, deviceId: remoteDeviceId, repoId: null },
+        repo: { name: 'aspectly-labs/Mikka', baseBranch: 'main', remoteUrl: enrolledRepo.remoteUrl },
+        worktreePath: '/Users/other-laptop/.mikka/worktrees/wt-remote',
+      },
+      deviceRepos: [enrolledRepo],
+    })
+    expect(remoteLaptopEnrolled.canOpenLocally).toBe(true)
+    expect(remoteLaptopEnrolled.localPath).toBe('/Users/dev/src/Mikka')
+
+    // SSH server thread never promotes remote server worktreePath as directWorktree even if deviceId matches
+    const sshServerTarget = resolveWorkspaceOpenTarget({
+      desktopShellAvailable: true,
+      platform: 'linux',
+      localDeviceId,
+      machineDetail: {
+        spec: { sandboxId: null, deviceId: localDeviceId, repoId: null },
+        repo: { name: 'other/repo', baseBranch: 'main', remoteUrl: 'https://github.com/other/repo.git' },
+        worktreePath: '/srv/remote/worktrees/wt-srv',
+      },
+      threadSummary: {
+        cost: null,
+        machine: { kind: 'server', size: null, state: 'online' },
+        repository: 'https://github.com/other/repo.git',
+        branch: 'main',
+        context: {
+          estimated: true,
+          used: 0,
+          segments: [],
+          unmeasured: [],
+          promptUsed: 0,
+          promptBudget: 25_000,
+          model: null,
+          compactAtTokens: null,
+          windowTokens: null,
+        },
+      },
+      deviceRepos: [enrolledRepo],
+    })
+    expect(sshServerTarget.canOpenLocally).toBe(false)
+    expect(sshServerTarget.localPath).toBeNull()
+
     // Cloud sandbox WITHOUT locally enrolled repo never exposes local Electron launch items
     const desktopCloudNoLocal = resolveWorkspaceOpenTarget({
       desktopShellAvailable: true,
       platform: 'linux',
+      localDeviceId,
       machineDetail: {
         spec: { sandboxId: 'sbx-123', deviceId: null, repoId: null },
         repo: { name: 'other/repo', baseBranch: 'main', remoteUrl: 'https://github.com/other/repo.git' },
@@ -674,6 +830,7 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
     const desktopMatchedEnrolled = resolveWorkspaceOpenTarget({
       desktopShellAvailable: true,
       platform: 'linux',
+      localDeviceId,
       machineDetail: {
         spec: { sandboxId: 'sbx-123', deviceId: null, repoId: null },
         repo: { name: 'aspectly-labs/Mikka', baseBranch: 'main', remoteUrl: enrolledRepo.remoteUrl },
@@ -701,8 +858,9 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
     const webTarget = resolveWorkspaceOpenTarget({
       desktopShellAvailable: false,
       platform: null,
+      localDeviceId: null,
       machineDetail: {
-        spec: { sandboxId: null, deviceId: null, repoId: null },
+        spec: { sandboxId: null, deviceId: localDeviceId, repoId: null },
         repo: { name: 'aspectly-labs/Mikka', baseBranch: 'main', remoteUrl: enrolledRepo.remoteUrl },
         worktreePath: '/Users/dev/.mikka/worktrees/wt-1',
       },
@@ -736,14 +894,15 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       'Reveal in Finder',
       'Copy path',
       'Copy git checkout',
-      'Conversation',
+      'Messages',
     ] as const
     for (const key of keys) {
       const value = i18n.t(key, { ns: 'inspector' })
       expect(value).not.toBe('')
-      expect(value).not.toMatch(/会话|对话|\bRuns?\b|Work item/i)
+      expect(value).not.toMatch(/会话|对话|\bRuns?\b|Work item|Conversation/i)
     }
     expect(i18n.t('Connected subscription', { ns: 'settings' })).toBe('已连接订阅')
+    expect(i18n.t('Copy', { ns: 'settings' })).toBe('复制')
     expect(i18n.t('{{count, number}} calls', { ns: 'inspector', count: 1, lng: 'en' })).toBe('1 call')
     expect(i18n.t('{{count, number}} commands', { ns: 'inspector', count: 1, lng: 'en' })).toBe('1 command')
   })

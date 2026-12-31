@@ -155,7 +155,7 @@ export function OpenInIdeMenu({ target, label }: { target: WorkspaceOpenTarget; 
       >
         <span className="inline-flex items-center gap-1.5 text-xs">
           {target.canOpenLocally ? <ExternalLink aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          <span>{t('Open in')}</span>
+          <span>{target.canOpenLocally ? t('Open in') : t('Copy', { ns: 'settings' })}</span>
           <ChevronDown aria-hidden="true" />
         </span>
       </DropdownMenu>

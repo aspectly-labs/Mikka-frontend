@@ -232,23 +232,35 @@ describe('Stream data-usage extraction and thread chunk envelope preservation', 
 })
 
 describe('Desktop Electron shell IPC contract (window.mikka.shell)', () => {
-  it('fails closed on ordinary web origins even if window.mikka.shell is spoofed without electron runtime', async () => {
-    vi.stubGlobal('location', { protocol: 'https:', host: 'app.mikka.dev' })
-    vi.stubGlobal('window', {
+  it('fails closed on ordinary web origins (even with spoofed electron runtime) and non-app mikka hosts', async () => {
+    const spoofedWindow = {
       mikka: {
-        app: { runtime: 'browser' },
+        app: { runtime: 'electron' },
         shell: {
           openInEditor: vi.fn(),
           openInTerminal: vi.fn(),
           revealPath: vi.fn(),
         },
+        device: { status: vi.fn() },
       },
-    })
-    expect(hasDesktopShell()).toBe(false)
-    await expect(openInDesktopEditor({ path: '/Users/dev/repo', editor: 'cursor' })).rejects.toBeInstanceOf(
-      ApiError,
-    )
-    expect(await localDeviceStatus()).toBeNull()
+    }
+    for (const loc of [
+      { protocol: 'https:', host: 'app.mikka.dev' },
+      { protocol: 'mikka:', host: 'evil' },
+    ]) {
+      vi.stubGlobal('location', loc)
+      vi.stubGlobal('window', spoofedWindow)
+      expect(hasDesktopShell(), `${loc.protocol}//${loc.host}`).toBe(false)
+      await expect(openInDesktopEditor({ path: '/Users/dev/repo', editor: 'cursor' })).rejects.toMatchObject({
+        status: 503,
+      })
+      await expect(openInDesktopEditor({ path: '/Users/dev/repo', editor: 'cursor' })).rejects.toBeInstanceOf(
+        ApiError,
+      )
+      expect(await localDeviceStatus()).toBeNull()
+    }
+    expect(spoofedWindow.mikka.shell.openInEditor).not.toHaveBeenCalled()
+    expect(spoofedWindow.mikka.device.status).not.toHaveBeenCalled()
   })
 
   it('invokes openInEditor, openInTerminal, revealPath, and localDeviceStatus with Zod validation on Electron', async () => {

@@ -69,19 +69,21 @@ export function buildGitCheckoutCommand(branch: string | null | undefined): stri
 
 function matchEnrolledLocalPath(
   repositories: readonly DeviceRepository[] | undefined,
+  localDeviceId: string | null | undefined,
   repoId: string | null | undefined,
   candidates: readonly (string | null | undefined)[],
 ): string | null {
-  if (!repositories?.length) return null
+  if (!repositories?.length || !localDeviceId) return null
+  const localRepos = repositories.filter((repo) => repo.deviceId === localDeviceId && repo.localPath?.trim())
+  if (!localRepos.length) return null
   if (repoId) {
-    const byId = repositories.find((repo) => repo.id === repoId && repo.localPath?.trim())
+    const byId = localRepos.find((repo) => repo.id === repoId)
     if (byId?.localPath?.trim()) return byId.localPath.trim()
   }
   const exact = new Set(candidates.map((c) => c?.trim()).filter((c): c is string => Boolean(c)))
   const slugs = new Set(candidates.map((c) => normalizeRepoSlug(c)).filter((c): c is string => Boolean(c)))
-  for (const repo of repositories) {
-    const local = repo.localPath?.trim()
-    if (!local) continue
+  for (const repo of localRepos) {
+    const local = repo.localPath!.trim()
     if (
       exact.has(repo.repoKey) ||
       exact.has(repo.repoPath) ||
@@ -114,6 +116,7 @@ function resolveBranch(
 export function resolveWorkspaceOpenTarget({
   desktopShellAvailable,
   platform,
+  localDeviceId,
   machineDetail,
   threadSummary,
   gitStatus,
@@ -122,6 +125,7 @@ export function resolveWorkspaceOpenTarget({
 }: {
   desktopShellAvailable: boolean
   platform: string | null
+  localDeviceId?: string | null
   machineDetail?: OpenInIdeMachineDetail
   threadSummary?: ThreadSummary | null
   gitStatus?: ThreadGitStatus | null
@@ -130,8 +134,14 @@ export function resolveWorkspaceOpenTarget({
 }): WorkspaceOpenTarget {
   const isCloud = Boolean(machineDetail?.spec.sandboxId) || threadSummary?.machine?.kind === 'cloud'
   const directWorktree =
-    !isCloud && machineDetail?.worktreePath?.trim() ? machineDetail.worktreePath.trim() : null
-  const enrolledPath = matchEnrolledLocalPath(deviceRepos, machineDetail?.spec.repoId, [
+    !isCloud &&
+    threadSummary?.machine?.kind !== 'server' &&
+    Boolean(
+      localDeviceId && machineDetail?.spec.deviceId === localDeviceId && machineDetail.worktreePath?.trim(),
+    )
+      ? machineDetail!.worktreePath!.trim()
+      : null
+  const enrolledPath = matchEnrolledLocalPath(deviceRepos, localDeviceId, machineDetail?.spec.repoId, [
     threadSummary?.repository,
     machineDetail?.repo?.remoteUrl,
     machineDetail?.repo?.name,

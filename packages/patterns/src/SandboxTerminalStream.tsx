@@ -267,6 +267,12 @@ export function SandboxTerminalStream({
   const { t } = useTranslation('inspector')
   const [selectedId, setSelectedId] = useState('all')
   const [query, setQuery] = useState('')
+  const [prevRunId, setPrevRunId] = useState(latestRunId)
+  if (latestRunId !== prevRunId) {
+    setPrevRunId(latestRunId)
+    setSelectedId('all')
+    setQuery('')
+  }
   const [followTail, setFollowTail] = useState(true)
   const viewportRef = useRef<HTMLDivElement>(null)
   const copyFeedback = useCopyFeedback()

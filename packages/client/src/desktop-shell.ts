@@ -1,5 +1,5 @@
 import * as z from 'zod/mini'
-import { isElectron } from './desktop'
+import { isDesktop } from './desktop'
 import { ApiError } from './error'
 
 const DESKTOP_EDITORS = ['cursor', 'vscode', 'zed', 'windsurf'] as const
@@ -55,7 +55,7 @@ type ShellPreload = {
 }
 
 function shellBridge() {
-  if (!isElectron()) return undefined
+  if (!isDesktop() || globalThis.location?.host !== 'app') return undefined
   return (globalThis.window as (Window & { mikka?: ShellPreload }) | undefined)?.mikka
 }
 

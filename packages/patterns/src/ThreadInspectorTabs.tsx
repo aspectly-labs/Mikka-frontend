@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import {
   api,
-  isElectron,
+  isDesktop,
   loadDesktopShell,
   loadThreadTelemetry,
   type Detail,
@@ -45,7 +45,7 @@ function useThreadWorkspaceOpenTarget(
   owned: boolean,
   summaryQueryData: ThreadSummary | null | undefined,
 ) {
-  const electron = isElectron()
+  const desktopApp = isDesktop() && globalThis.location?.host === 'app'
   const machineDetailQuery = useQuery({
     queryKey: [scope, 'threadMachineDetail', latestRunId],
     queryFn: ({ signal }) => api.threadMachineDetail(latestRunId!, signal),
@@ -66,7 +66,7 @@ function useThreadWorkspaceOpenTarget(
       const device = available ? await shell.localDeviceStatus() : null
       return { available, platform: shell.desktopPlatform(), device }
     },
-    enabled: electron && owned && Boolean(latestRunId),
+    enabled: desktopApp && owned && Boolean(latestRunId),
     staleTime: 30_000,
     retry: false,
   })
@@ -85,6 +85,7 @@ function useThreadWorkspaceOpenTarget(
       resolveWorkspaceOpenTarget({
         desktopShellAvailable,
         platform: !desktopQuery.error ? (desktopQuery.data?.platform ?? null) : null,
+        localDeviceId,
         machineDetail: !machineDetailQuery.error ? machineDetailQuery.data : null,
         threadSummary: summaryQueryData ?? null,
         gitStatus: !gitStatusQuery.error ? gitStatusQuery.data : null,
@@ -94,6 +95,7 @@ function useThreadWorkspaceOpenTarget(
       desktopShellAvailable,
       desktopQuery.error,
       desktopQuery.data,
+      localDeviceId,
       machineDetailQuery.error,
       machineDetailQuery.data,
       summaryQueryData,

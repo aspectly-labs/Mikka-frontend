@@ -95,7 +95,7 @@ function segmentLabel(key: ContextSegmentKey, t: InspectorTranslate): string {
   if (key === 'environment') return t('Environment', { ns: 'shell' })
   if (key === 'tools') return t('Tools', { ns: 'settings' })
   if (key === 'skills') return t('Skills', { ns: 'settings' })
-  const labels = { rules: 'Rules', mcp: 'MCP', conversation: 'Conversation' } as const
+  const labels = { rules: 'Rules', mcp: 'MCP', conversation: 'Messages' } as const
   return t(labels[key])
 }
 
@@ -189,27 +189,30 @@ function ContextSection({ context }: { context: NonNullable<ThreadTelemetryModel
 }
 
 function TokensSection({ tokens }: { tokens: NonNullable<ThreadTelemetryModel['tokens']> }) {
-  const { t } = useTranslation('inspector')
+  const { t, i18n } = useTranslation('inspector')
   return (
     <section data-slot="telemetry-tokens" className="flex flex-col gap-1.5 border-t pt-2.5">
       <h4 className="font-medium text-foreground">{t('Tokens')}</h4>
       <dl className="grid grid-cols-2 gap-2">
         <div className="flex flex-col gap-0.5">
           <dt className="text-muted-foreground">{t('Input')}</dt>
-          <dd className="tabular-nums text-foreground" title={tokens.input.toLocaleString()}>
+          <dd className="tabular-nums text-foreground" title={tokens.input.toLocaleString(i18n.language)}>
             {formatCompactTokens(tokens.input)}
           </dd>
         </div>
         <div className="flex flex-col gap-0.5">
           <dt className="text-muted-foreground">{t('Output', { ns: 'threads' })}</dt>
-          <dd className="tabular-nums text-foreground" title={tokens.output.toLocaleString()}>
+          <dd className="tabular-nums text-foreground" title={tokens.output.toLocaleString(i18n.language)}>
             {formatCompactTokens(tokens.output)}
           </dd>
         </div>
         {tokens.cacheRead > 0 && (
           <div className="flex flex-col gap-0.5">
             <dt className="text-muted-foreground">{t('Cache read')}</dt>
-            <dd className="tabular-nums text-foreground" title={tokens.cacheRead.toLocaleString()}>
+            <dd
+              className="tabular-nums text-foreground"
+              title={tokens.cacheRead.toLocaleString(i18n.language)}
+            >
               {formatCompactTokens(tokens.cacheRead)}
             </dd>
           </div>
@@ -217,7 +220,10 @@ function TokensSection({ tokens }: { tokens: NonNullable<ThreadTelemetryModel['t
         {tokens.cacheWrite > 0 && (
           <div className="flex flex-col gap-0.5">
             <dt className="text-muted-foreground">{t('Cache write')}</dt>
-            <dd className="tabular-nums text-foreground" title={tokens.cacheWrite.toLocaleString()}>
+            <dd
+              className="tabular-nums text-foreground"
+              title={tokens.cacheWrite.toLocaleString(i18n.language)}
+            >
               {formatCompactTokens(tokens.cacheWrite)}
             </dd>
           </div>

@@ -155,20 +155,11 @@ function resolveContextTone(percent: number | null): ContextMeterTone {
   return 'default'
 }
 
-function buildCostLanes(
-  totals: ThreadCostTotals | null,
-  streamCostUsd: number | null,
-): { lanes: TelemetryCostLane[]; pillCostText: string | null } {
-  if (!totals) {
-    if (streamCostUsd !== null && streamCostUsd > 0) {
-      const microUsd = Math.round(streamCostUsd * 1_000_000)
-      return {
-        lanes: [{ id: 'credits', microUsd, unpricedReceipts: 0, zeroCharge: false }],
-        pillCostText: formatMicroUsd(microUsd),
-      }
-    }
-    return { lanes: [], pillCostText: null }
-  }
+function buildCostLanes(totals: ThreadCostTotals | null): {
+  lanes: TelemetryCostLane[]
+  pillCostText: string | null
+} {
+  if (!totals) return { lanes: [], pillCostText: null }
   const lanes: TelemetryCostLane[] = []
   if (totals.credits.microUsd > 0) {
     lanes.push({
@@ -204,18 +195,23 @@ function buildCostLanes(
       zeroCharge: true,
     })
   }
-  if (totals.credits.microUsd === 0 && totals.credits.unpricedReceipts > 0) {
+  const hasFundingUnknown = totals.fundingUnknown.receipts > 0 || totals.fundingUnknown.microUsd > 0
+  if ((totals.credits.microUsd === 0 && totals.credits.unpricedReceipts > 0) || hasFundingUnknown) {
     lanes.push({
       id: 'pending',
-      microUsd: 0,
-      unpricedReceipts: totals.credits.unpricedReceipts,
+      microUsd: totals.fundingUnknown.microUsd,
+      unpricedReceipts: totals.credits.unpricedReceipts + totals.fundingUnknown.receipts,
       zeroCharge: false,
     })
   }
   let pillCostText: string | null = null
   if (totals.credits.microUsd > 0) {
     pillCostText = formatMicroUsd(totals.credits.microUsd)
-  } else if (totals.credits.unpricedReceipts === 0 && lanes.some((lane) => lane.zeroCharge)) {
+  } else if (
+    totals.credits.unpricedReceipts === 0 &&
+    !hasFundingUnknown &&
+    lanes.some((lane) => lane.zeroCharge)
+  ) {
     pillCostText = '$0'
   }
   return { lanes, pillCostText }
@@ -254,6 +250,8 @@ function resolveModelRows(modelCost: ThreadCostByModel | null | undefined): Tele
     includedZeroCharge:
       row.bySource.credits.microUsd === 0 &&
       row.bySource.credits.unpricedReceipts === 0 &&
+      row.fundingUnknown.receipts === 0 &&
+      row.fundingUnknown.microUsd === 0 &&
       (row.bySource.subscription.microUsd > 0 ||
         row.bySource.subscription.unpricedReceipts > 0 ||
         row.bySource.api_key.microUsd > 0 ||
@@ -305,7 +303,7 @@ export function buildThreadTelemetry({
       : null
 
   const totals = modelCost?.totals ?? summary?.cost ?? null
-  const { lanes: costLanes, pillCostText } = buildCostLanes(totals, streamUsage?.costUsd ?? null)
+  const { lanes: costLanes, pillCostText } = buildCostLanes(totals)
   const models = resolveModelRows(modelCost)
   const latestAttemptModel = detail.thread.attempts?.at(-1)?.modelLabel?.trim() || null
   const modelLabel =
