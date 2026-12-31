@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -20,6 +20,10 @@ import {
   type SubPollMutation,
 } from './ModelSubscriptionSections'
 import { Block, renderConfirmModal, SettingsSkeleton, StatusPill, useAction } from './shared'
+
+const ModelApiKeysSection = lazy(() =>
+  import('./ModelApiKeysSection').then((m) => ({ default: m.ModelApiKeysSection })),
+)
 
 type ActiveAttempt = {
   provider: SubscriptionProvider
@@ -108,6 +112,31 @@ function resolveActiveAttempt(
     : null
 }
 
+function renderModelsPanelConfirm(
+  t: ReturnType<typeof useTranslation<'settings'>>['t'],
+  confirmRemove: DisconnectTarget,
+  act: {
+    error: unknown
+    isPending: boolean
+    mutate: (arg: { input: SubscriptionActionInput; intent: string }) => void
+  },
+  onClose: () => void,
+) {
+  return renderConfirmModal(
+    t('Disconnect {{server}}', { ns: 'auth', server: confirmRemove.label }),
+    t('Disconnecting stops active tasks on this subscription.'),
+    t('Confirm disconnect', { ns: 'auth' }),
+    act.error,
+    act.isPending,
+    onClose,
+    () =>
+      act.mutate({
+        input: { action: 'remove', connectionId: confirmRemove.id, revision: confirmRemove.revision },
+        intent: 'sub:remove:' + confirmRemove.id + ':' + String(confirmRemove.revision),
+      }),
+  )
+}
+
 export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
   const { t } = useTranslation('settings')
   const client = useQueryClient()
@@ -161,7 +190,6 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
 
   const activeAttempt = resolveActiveAttempt(attempt, subs.data?.connections)
   useDeviceAttemptPolling(activeAttempt, pollStopped, setAttempt, poll)
-
   const connections = subs.data?.connections ?? []
 
   return (
@@ -206,22 +234,10 @@ export function ModelsPanel({ scope, workspaceId }: { scope: string; workspaceId
           </>
         )}
       </Block>
-
-      {confirmRemove &&
-        renderConfirmModal(
-          t('Disconnect {{server}}', { ns: 'auth', server: confirmRemove.label }),
-          t('Disconnecting stops active tasks on this subscription.'),
-          t('Confirm disconnect', { ns: 'auth' }),
-          act.error,
-          act.isPending,
-          () => setConfirmRemove(null),
-          () =>
-            act.mutate({
-              input: { action: 'remove', connectionId: confirmRemove.id, revision: confirmRemove.revision },
-              intent: 'sub:remove:' + confirmRemove.id + ':' + String(confirmRemove.revision),
-            }),
-        )}
-
+      {confirmRemove && renderModelsPanelConfirm(t, confirmRemove, act, () => setConfirmRemove(null))}
+      <Suspense fallback={null}>
+        <ModelApiKeysSection scope={scope} workspaceId={workspaceId} />
+      </Suspense>
       {renderCredentialBoundaries(t)}
       {renderModelRouting(t, order, connections)}
     </section>

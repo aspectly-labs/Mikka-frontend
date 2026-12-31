@@ -58,10 +58,12 @@ it('opens only the selected server’s integration settings or pending GitHub co
   await openDesktopIntegration('github', workspace.id, null)
   await openDesktopIntegration('slack', workspace.id, intent)
   await openDesktopIntegration('github', workspace.id, intent)
+  await openDesktopIntegration('notion')
   expect(openExternal.mock.calls).toEqual([
     [origin + '/mikka/settings?section=integrations&app=github&workspace=' + workspace.id],
     [origin + '/mikka/settings?section=integrations&app=slack&workspace=' + workspace.id],
     [origin + '/mikka/?section=plugins&app=github&intent=' + intent],
+    [origin + '/mikka/settings?section=integrations&app=notion'],
   ])
   openExternal.mockRejectedValueOnce(new Error('refused'))
   await expect(openDesktopIntegration('github', workspace.id, null)).rejects.toThrow('refused')
@@ -69,7 +71,7 @@ it('opens only the selected server’s integration settings or pending GitHub co
   vi.stubGlobal('location', { protocol: 'https:', host: 'app', origin: 'https://app' })
   expect(serverLink('/mikka/a/ID')).toBe('https://app/mikka/a/ID')
   expect(() => openDesktopIntegration('github', workspace.id, null)).toThrow(ApiError)
-  expect(openExternal).toHaveBeenCalledTimes(4)
+  expect(openExternal).toHaveBeenCalledTimes(5)
 })
 
 it('binds both daemon commands to the active server and rejects executable package settings', async () => {

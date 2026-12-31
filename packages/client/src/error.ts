@@ -41,6 +41,7 @@ export class ApiError extends Error {
     public readonly serverMessage = '',
     public readonly sessionActive = false,
     public readonly sourceCode = '',
+    public readonly detail = '',
   ) {
     super(code || 'requestFailed')
   }

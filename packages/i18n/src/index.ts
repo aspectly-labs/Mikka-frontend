@@ -49,6 +49,10 @@ void i18n.init({
         '{{count, number}} executions_one': '{{count, number}} execution',
         '{{count, number}} installs_one': '{{count, number}} install',
         '{{count, number}} tools_one': '{{count, number}} tool',
+        '{{count, number}} models_one': '{{count, number}} model',
+        'Connection valid · {{count, number}} models_one': 'Connection valid · {{count, number}} model',
+        'Detected {{protocol}} · {{count, number}} models_one':
+          'Detected {{protocol}} · {{count, number}} model',
       },
       inspector: {
         '{{count, number}} unchanged lines_one': '{{count, number}} unchanged line',

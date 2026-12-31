@@ -155,6 +155,68 @@ export { describeError, isContractMismatch, workerSetupMessage } from './errors'
 export { watchWorkspace, type Connection } from './live'
 export { isValidHeadSha } from './core-api'
 
+export { apiKeyPresets, apiKeyProtocols, isSafeHttpsUrl } from './plugins-shared'
+export const loadPluginsApi = () => import('./plugins-api')
+export const loadDeveloperApi = () => import('./developer-api')
+export const loadModelKeysApi = () => import('./model-keys-api')
+export type {
+  ComposioAccount,
+  ComposioAccountPatch,
+  ComposioAccounts,
+  ComposioAppDetail,
+  ComposioAppTool,
+  ComposioCatalog,
+  ComposioCategory,
+  ComposioConnectKind,
+  ComposioCredentialField,
+  ComposioCredentialForm,
+  ComposioCredentialScheme,
+  ComposioStoreApp,
+  CreatePersonalMcpInput,
+  CreateWorkspaceMcpInput,
+  McpAuthHeader,
+  McpCatalogEntry,
+  McpCatalogRemote,
+  McpCatalogResponse,
+  McpConnectionDetails,
+  McpConnectionStatus,
+  McpDeviceCheck,
+  McpOAuthStartResult,
+  McpToolView,
+  ParseMcpServersResult,
+  TelegramConnectLink,
+  TelegramStatus,
+  UpdatePersonalMcpInput,
+  UpdateWorkspaceMcpInput,
+  WorkspaceMcpListFull,
+  WorkspaceMcpServerDetail,
+  WorkspaceMcpServerFull,
+} from './plugins'
+export type {
+  DeveloperEndpointDoc,
+  McpClientKind,
+  OpenApiSpec,
+  ServiceCredentialRotated,
+  ServiceCredentialState,
+  ServiceIdentitiesPage,
+  ServiceIdentity,
+} from './developer-api'
+export type {
+  ApiKeyPreset,
+  ApiKeyProtocol,
+  ApiKeyProvider,
+  ApiKeyView,
+  ApiKeysPage,
+  CreateApiKeyInput,
+  DetectProtocolResult,
+  GatewayFeatures,
+  ManagedApiKey,
+  SharedApiKey,
+  TestApiKeyInput,
+  TestApiKeyResult,
+  UpdateApiKeyInput,
+} from './model-keys-api'
+
 export const api = {
   ...coreApi,
   ...inboxApi,

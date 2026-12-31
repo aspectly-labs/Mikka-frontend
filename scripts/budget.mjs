@@ -8,6 +8,11 @@ import { strict as assert } from 'node:assert'
 const LAZY_BLUEPRINT_CHUNK = /(?:^|\/)FactoryBlueprintView-[^/]+\.(?:js|css)$/
 const LAZY_BLUEPRINT_LIMITS = { js: 98000, css: 3700 }
 
+// ADR 0007: Plugins / App Store, MCP management, Developer API, and BYOK Model Keys
+// are React.lazy-loaded in their own SettingsPlugins chunk (0 B new CSS, 0 B startup JS).
+const LAZY_PLUGINS_CHUNK = /(?:^|\/)SettingsPlugins-[^/]+\.js$/
+const LAZY_PLUGINS_LIMIT_JS = 36000
+
 for (const [app, limits] of Object.entries({
   catalog: { js: 155000, css: 6500 },
   // ADR 0004 includes the lazy line review, Streamdown and CJK support in the web total.
@@ -16,7 +21,12 @@ for (const [app, limits] of Object.entries({
   for (const [ext, limit] of Object.entries(limits)) {
     const allFiles = globSync('apps/' + app + '/dist/**/*.' + ext)
     const blueprintFiles = app === 'web' ? allFiles.filter((file) => LAZY_BLUEPRINT_CHUNK.test(file)) : []
-    const files = app === 'web' ? allFiles.filter((file) => !LAZY_BLUEPRINT_CHUNK.test(file)) : allFiles
+    const pluginsFiles =
+      app === 'web' && ext === 'js' ? allFiles.filter((file) => LAZY_PLUGINS_CHUNK.test(file)) : []
+    const files =
+      app === 'web'
+        ? allFiles.filter((file) => !LAZY_BLUEPRINT_CHUNK.test(file) && !LAZY_PLUGINS_CHUNK.test(file))
+        : allFiles
     assert(files.length, 'Missing built ' + ext)
     const sizes = new Map(allFiles.map((file) => [file, gzipSync(readFileSync(file)).length]))
     const total = (paths) => paths.reduce((sum, file) => sum + sizes.get(file), 0)
@@ -37,6 +47,11 @@ for (const [app, limits] of Object.entries({
       const bpSize = total(blueprintFiles)
       console.log(app, 'blueprint-' + ext, bpSize, 'gzip bytes, limit', bpLimit)
       assert(bpSize <= bpLimit, 'blueprint ' + ext + ' budget exceeded')
+    }
+    if (pluginsFiles.length) {
+      const plSize = total(pluginsFiles)
+      console.log(app, 'settings-plugins-js', plSize, 'gzip bytes, limit', LAZY_PLUGINS_LIMIT_JS)
+      assert(plSize <= LAZY_PLUGINS_LIMIT_JS, 'settings-plugins js budget exceeded')
     }
   }
 }

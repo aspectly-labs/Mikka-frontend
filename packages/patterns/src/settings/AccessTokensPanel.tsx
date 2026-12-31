@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, apiScopes } from '@mikka/client'
 import { Button, Input, Modal } from '@mikka/ui'
 import { Notice, useIntentKey } from '../controls'
-import { Block, CardList, Field, PickerField, Row, type SettingsT } from './shared'
+import { Block, CardList, CopyButton, Field, PickerField, Row, type SettingsT } from './shared'
 
 type Selection = 'create' | { id: string; name: string; hint: string }
 
@@ -57,7 +57,23 @@ function renderCreateTokenFields(
           ? t('Expires {{date}}', { date: new Date(expiresAt).toLocaleString(language) })
           : t('Leaked non-expiring tokens stay active until revoked.')}
       </p>
-      <Block title={t('Select needed scopes only')}>
+      <Block
+        title={t('Select needed scopes only')}
+        action={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="outline"
+              disabled={disabled}
+              onClick={() => setScopes(apiScopes.filter((scope) => scope.endsWith(':read')))}
+            >
+              {t('Read-only')}
+            </Button>
+            <Button variant="outline" disabled={disabled} onClick={() => setScopes([...apiScopes])}>
+              {t('Full access')}
+            </Button>
+          </div>
+        }
+      >
         <div className="grid grid-cols-2 gap-2">
           {apiScopes.map((scope) => (
             <label key={scope} className="flex items-center gap-2 text-sm">
@@ -120,9 +136,12 @@ function TokenDialog({ selection, workspaceId, close, refresh }: TokenDialogProp
         <Field label={t('Token')}>
           <Input readOnly autoComplete="off" value={token} onFocus={(e) => e.currentTarget.select()} />
         </Field>
-        <Button variant="primary" onClick={close}>
-          {t('Done')}
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <CopyButton text={token} label={t('Copy')} />
+          <Button variant="primary" onClick={close}>
+            {t('Done')}
+          </Button>
+        </div>
       </Modal>
     )
   const create = selection === 'create'

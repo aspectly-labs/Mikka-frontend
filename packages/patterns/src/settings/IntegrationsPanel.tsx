@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearch } from '@tanstack/react-router'
 import { skipToken, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
@@ -15,6 +15,10 @@ import {
   renderSlackCard,
 } from './IntegrationCards'
 import { EmptyStateCard, renderConfirmModal, useAction } from './shared'
+
+const ComposioStoreSection = lazy(() =>
+  import('./ComposioStoreSection').then((m) => ({ default: m.ComposioStoreSection })),
+)
 
 export type IntegrationId = 'github' | 'slack' | 'linear'
 export type IntegrationCategory = 'all' | 'code_issues' | 'messaging' | 'connected'
@@ -419,6 +423,11 @@ export function IntegrationsPanel({
         />
       )}
       {renderIntegrationLinks(t, slackIntent, linearUrl)}
+      {!hasIntent && (
+        <Suspense fallback={null}>
+          <ComposioStoreSection scope={scope} parentCategory={category} parentQuery={query} />
+        </Suspense>
+      )}
       {confirmSlackUninstall &&
         renderConfirmModal(
           t('Uninstall workspace Slack'),

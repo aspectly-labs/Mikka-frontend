@@ -4591,15 +4591,6 @@ test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env bind
   const groups = page.getByRole('complementary', { name: '设置分组' })
 
   await groups.getByRole('button', { name: '技能与 MCP', exact: true }).click()
-  await expect(page.getByText('Security Audit', { exact: true }).first()).toBeVisible()
-
-  // Toggle skill & install from catalog
-  await page.getByRole('button', { name: '已启用' }).first().click()
-  await expect(page.getByRole('button', { name: '已停用' }).first()).toBeVisible()
-  await page.getByLabel('搜索技能目录').fill('React')
-  await expect(page.getByText('React Perf Review')).toBeVisible()
-  await button(page, '安装').click()
-  await expect(page.getByText('已安装技能 · 2')).toBeVisible()
 
   // Flat workspace MCP toggle succeeds cleanly without ZodError
   await expect(page.getByText('Sentry Issues · 工作区')).toBeVisible()
@@ -4621,7 +4612,18 @@ test('Wave 2: Skills & MCP supports flat workspace MCP toggle, hydrated env bind
   await button(page, '确认删除').click()
   await expect(page.getByText('Linear MCP', { exact: true })).toHaveCount(0)
 
+  // Toggle skill & install from catalog on Skills tab
+  await page.getByRole('tab', { name: /技能/ }).click()
+  await expect(page.getByText('Security Audit', { exact: true }).first()).toBeVisible()
+  await page.getByRole('button', { name: '已启用' }).first().click()
+  await expect(page.getByRole('button', { name: '已停用' }).first()).toBeVisible()
+  await page.getByLabel('搜索技能目录').fill('React')
+  await expect(page.getByText('React Perf Review')).toBeVisible()
+  await button(page, '安装').click()
+  await expect(page.getByText('已安装技能 · 2')).toBeVisible()
+
   // Hydrated per-Bot MCP binding sends ONLY current-workspace env IDs (never foreignWsEnvId) and preserves both otherEnvId and foreignWsEnvId
+  await page.getByRole('tab', { name: 'Bot 绑定' }).click()
   await page.getByRole('button', { name: /Context7 Docs · 未分配/ }).click()
   await expect(page.getByRole('button', { name: /Context7 Docs · 已分配/ })).toBeVisible()
   expect(wave2.getLastMcpPatchEnvIds()).toEqual(

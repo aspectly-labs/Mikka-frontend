@@ -79,6 +79,21 @@ const ERROR_MESSAGES = {
   githubMergeHeadMoved: 'PR has new commits. Refresh before confirming.',
   githubMergeClosed: 'PR is closed and cannot be merged.',
   githubUnavailable: 'GitHub service unavailable. Try again later.',
+  composioNotConfigured: 'App store is not configured.',
+  aliasTaken: 'Alias is already in use.',
+  invalidCredentials: 'Credentials rejected. Check your input.',
+  mcpConnectionChanged: 'MCP server changed. Refresh and try again.',
+  mcpServerKeyTaken: 'Server key is already taken.',
+  mcpLimitReached: 'MCP server limit reached.',
+  mcpToolNotFound: 'MCP tool not found.',
+  mcpOAuthNotSupported: 'OAuth is not supported for this server.',
+  mcpConnectionModeUnavailable: 'Member mode requires OAuth.',
+  service_identity_changed: 'Service identity changed. Refresh and try again.',
+  service_identity_disabled: 'Service identity is disabled.',
+  personal_workspace: 'Service keys require a team workspace.',
+  apiKeyInvalid: 'API key rejected by provider.',
+  apiKeyUnverifiable: 'Could not verify API key with provider.',
+  apiKeyBaseUrlInvalid: 'Invalid provider base URL.',
   ...WORKSPACE_ERROR_MESSAGES,
 } as const
 
@@ -102,6 +117,8 @@ export function describeError(error: unknown) {
     if (error.code === 'inviteExpired') return i18n.t('This invitation has expired.', { ns: 'auth' })
     if (error.code === 'billingOverageCapRequired')
       return i18n.t('Enter a monthly overage cap above $0.', { ns: 'settings' })
+    if (error.code === 'governance_denied' && error.detail && Object.hasOwn(ERROR_MESSAGES, error.detail))
+      return i18n.t(ERROR_MESSAGES[error.detail as keyof typeof ERROR_MESSAGES])
     if (error.code && Object.hasOwn(ERROR_MESSAGES, error.code))
       return i18n.t(ERROR_MESSAGES[error.code as keyof typeof ERROR_MESSAGES])
     if (error.code === 'workspaceOperationFailed' && error.serverMessage) return error.serverMessage

@@ -1,9 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
-import { useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { type Account, type Bot, type Environment } from '@mikka/client'
 import { Button, Input, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
+import { LOADING_FALLBACK } from './AuthControls'
 import { EnvironmentList } from './EnvironmentList'
 import { useMedia, type PersonalPreferencesController } from './controls'
 import { AccountPanel, AppearancePanel, PreferencesPanel, ShortcutsPanel } from './settings/PersonalPanels'
@@ -13,9 +14,15 @@ import {
   IntegrationsPanel,
   ModelsPanel,
 } from './settings/ConnectionsPanels'
-import { BotsPanel, SkillsMcpPanel, WorkersPanel } from './settings/AgentPanels'
-import { AccessTokensPanel } from './settings/AccessTokensPanel'
+import { BotsPanel, WorkersPanel } from './settings/AgentPanels'
 import { MembersPanel, WorkspaceGeneralPanel } from './settings/WorkspacePanels'
+
+const SkillsMcpPanel = lazy(() =>
+  import('./settings/SkillsMcpPanel').then((m) => ({ default: m.SkillsMcpPanel })),
+)
+const DeveloperApiPanel = lazy(() =>
+  import('./settings/DeveloperApiPanel').then((m) => ({ default: m.DeveloperApiPanel })),
+)
 
 type GroupId = 'personal' | 'compute' | 'agent' | 'workspace'
 type SectionId =
@@ -241,7 +248,11 @@ function renderSettingsSection(
     case 'integrations':
       return <IntegrationsPanel scope={scope} workspaceId={workspaceId} email={account.accounts[0].email} />
     case 'developer':
-      return <AccessTokensPanel scope={scope} workspaceId={workspaceId} />
+      return (
+        <Suspense fallback={LOADING_FALLBACK}>
+          <DeveloperApiPanel scope={scope} workspaceId={workspaceId} workspaceKind={account.workspace.kind} />
+        </Suspense>
+      )
     case 'billing':
       return <BillingUsagePanel scope={scope} workspaceId={workspaceId} />
     case 'environments':
@@ -279,7 +290,9 @@ function renderSettingsSection(
       )
     case 'skills-mcp':
       return (
-        <SkillsMcpPanel scope={scope} workspaceId={workspaceId} bots={bots} environments={environments} />
+        <Suspense fallback={LOADING_FALLBACK}>
+          <SkillsMcpPanel scope={scope} workspaceId={workspaceId} bots={bots} environments={environments} />
+        </Suspense>
       )
     case 'general':
       return <WorkspaceGeneralPanel account={account} switchTo={switchTo} createWorkspace={createWorkspace} />

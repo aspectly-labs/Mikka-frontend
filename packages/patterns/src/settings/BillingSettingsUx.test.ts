@@ -8,7 +8,7 @@ import type {
   McpServer,
   SkillSearchResult,
   SubscriptionConnection,
-  WorkspaceMcpServer,
+  WorkspaceMcpServerFull,
   WorkspaceUsage,
 } from '@mikka/client'
 
@@ -985,7 +985,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       authKind: 'none',
       createdAt: '2026-12-01T00:00:00Z',
     }
-    const wsMcp: WorkspaceMcpServer = {
+    const wsMcp: WorkspaceMcpServerFull = {
       id: '00000000-0000-4000-8000-000000000012',
       workspaceId: '00000000-0000-4000-8000-000000000001',
       serverKey: 'sentry',
@@ -997,8 +997,10 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       authKind: 'oauth',
       enabled: true,
       revision: 1,
+      group: 'organization',
       connected: true,
       toolCount: 8,
+      shadowedByPersonal: false,
     }
     const noopMut = { isPending: false, error: null, mutate: vi.fn() }
     const curveModel = buildSpendCurveModel({
@@ -1026,7 +1028,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       BotUsageList({ rows: buildBotUsageRows(SAMPLE_USAGE.bots), t }),
       CreditLedgerTable({ t, transactions }),
       SettingsSkeleton({ label: t('Loading billing overview'), variant: 'hero' }),
-      renderInstalledSkills(t, [skill], false, false, vi.fn(), noopMut, noopMut),
+      renderInstalledSkills(t, [skill], false, false, vi.fn(), vi.fn(), noopMut, noopMut),
       renderSkillsCatalog(
         t,
         '',
@@ -1035,7 +1037,19 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
         new Set(),
         noopMut,
       ),
-      renderMcpServers(t, false, [personalMcp], [wsMcp], noopMut, noopMut, false, vi.fn(), vi.fn()),
+      renderMcpServers(
+        t,
+        false,
+        [personalMcp],
+        [wsMcp],
+        noopMut,
+        noopMut,
+        false,
+        vi.fn(),
+        vi.fn(),
+        vi.fn(),
+        vi.fn(),
+      ),
       renderCredentialBoundaries(t),
       renderProviderCards(
         t,

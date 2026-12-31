@@ -290,8 +290,10 @@ export function createWave2FixtureState(opts: {
       authKind: 'oauth' as const,
       enabled: true,
       revision: 1,
+      group: 'organization' as const,
       connected: true,
       toolCount: 8,
+      shadowedByPersonal: false,
     },
   ]
 
@@ -855,9 +857,20 @@ export function createWave2FixtureState(opts: {
         s.id === wsMcpDetail[1] ? { ...s, enabled: body.enabled, revision: s.revision + 1 } : s,
       )
       // Real Mikka backend returns WorkspaceMcpServerDetail flat at top level (not wrapped in { server }).
+      const updated = wsMcp.find((s) => s.id === wsMcpDetail[1])
       await fulfill(
         route,
-        wsMcp.find((s) => s.id === wsMcpDetail[1]),
+        updated
+          ? {
+              ...updated,
+              status: updated.enabled ? 'connected' : 'disabled',
+              lastCheckedAt: null,
+              failureReason: null,
+              authorizationUrl: null,
+              tools: [],
+              connections: [],
+            }
+          : updated,
       )
       return true
     }
@@ -870,6 +883,36 @@ export function createWave2FixtureState(opts: {
         servers: ws.kind === 'team' ? wsMcp : [],
         count: ws.kind === 'team' ? wsMcp.length : 0,
       })
+      return true
+    }
+
+    if (path.endsWith('/integrations/composio/catalog') && method === 'GET') {
+      await fulfill(route, { configured: true, apps: [], popular: [], latest: [], categories: [] })
+      return true
+    }
+
+    if (path.endsWith('/integrations/composio') && method === 'GET') {
+      await fulfill(route, {
+        configured: true,
+        callbackVerifierConfigured: true,
+        webhookConfigured: true,
+        accounts: [],
+      })
+      return true
+    }
+
+    if (path.endsWith('/integrations/mcp/catalog') && method === 'GET') {
+      await fulfill(route, { entries: [], nextCursor: null })
+      return true
+    }
+
+    if (/\/workspaces\/[^/]+\/service-identities$/.exec(path) && method === 'GET') {
+      await fulfill(route, { identities: [], nextCursor: null })
+      return true
+    }
+
+    if (path.endsWith('/v1/openapi.json') && method === 'GET') {
+      await fulfill(route, { error: 'not_found' }, 404)
       return true
     }
 
@@ -1052,6 +1095,30 @@ export function createWave2FixtureState(opts: {
       const [, invitationId] = args as [string, string]
       teamInvitations = teamInvitations.filter((i) => i.id !== invitationId)
       return { handled: true, result: { ok: true } }
+    }
+    if (action === 'telegram.getTelegramIntegrationStatus') {
+      return {
+        handled: true,
+        result: {
+          configured: true,
+          botUsername: 'mikka_bot',
+          connected: false,
+          telegramUserName: null,
+          linkedAt: null,
+        },
+      }
+    }
+    if (action === 'model-api-keys.getApiKeys') {
+      return {
+        handled: true,
+        result: {
+          quotaRecovery: 'owner_choice',
+          keys: [],
+          sharedKeys: [],
+          canShare: opts.getCurrentWorkspace().kind === 'team' && teamMembers[0].role === 'admin',
+          apiKeyWebSearch: false,
+        },
+      }
     }
     return null
   }
