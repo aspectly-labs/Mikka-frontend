@@ -140,6 +140,29 @@ async function mockPluginsWorkspace(page: Page) {
       tools: [{ name: 'read_doc', enabled: true, description: 'Read internal doc', available: true }],
       connections: [],
     },
+    {
+      id: '00000000-0000-4000-8000-00000000009a',
+      workspaceId: team.id,
+      serverKey: 'pending-oauth',
+      name: 'Pending OAuth MCP',
+      url: 'https://oauth.pending.example/mcp',
+      transport: 'http' as const,
+      environmentId: null as string | null,
+      connectionMode: 'shared' as const,
+      authKind: 'none' as const,
+      enabled: true,
+      revision: 1,
+      group: 'organization' as const,
+      connected: false,
+      toolCount: 0,
+      shadowedByPersonal: false,
+      status: 'needs_connect' as const,
+      lastCheckedAt: '2026-12-30T10:00:00.000Z',
+      failureReason: null as string | null,
+      authorizationUrl: null as string | null,
+      tools: [],
+      connections: [],
+    },
   ]
   const createdPersonalBodies: Record<string, unknown>[] = []
 
@@ -712,6 +735,21 @@ test('MCP 3 ownership groups, STDIO/Remote auth merge + Detail Drawer + Device c
   await expect(wsDrawer.getByRole('button', { name: 'Connect OAuth' })).toHaveCount(0)
   await expect(wsDrawer.getByRole('button', { name: 'Disconnect OAuth' })).toHaveCount(0)
   await wsDrawer.getByRole('button', { name: 'Close' }).click()
+
+  // Fresh workspace server (authKind: none + needs_connect) shows Connect OAuth without Disconnect OAuth
+  const pendingCard = page.locator('[data-slot="mcp-card"]', { hasText: 'Pending OAuth MCP' })
+  await pendingCard.getByRole('button', { name: 'Details' }).click()
+  const pendingDrawer = page.getByRole('dialog')
+  await expect(pendingDrawer.getByRole('button', { name: 'Connect OAuth' })).toBeVisible()
+  await expect(pendingDrawer.getByRole('button', { name: 'Disconnect OAuth' })).toHaveCount(0)
+  await pendingDrawer.getByRole('button', { name: 'Close' }).click()
+
+  // Connected OAuth workspace server shows Disconnect OAuth
+  const sentryCard = page.locator('[data-slot="mcp-card"]', { hasText: 'Sentry Issues' })
+  await sentryCard.getByRole('button', { name: 'Details' }).click()
+  const sentryDrawer = page.getByRole('dialog')
+  await expect(sentryDrawer.getByRole('button', { name: 'Disconnect OAuth' })).toBeVisible()
+  await sentryDrawer.getByRole('button', { name: 'Close' }).click()
 
   // Remote MCP: duplicate auth header blocked, distinct custom header + auth merged without drop
   await page.getByRole('button', { name: 'Add MCP' }).click()

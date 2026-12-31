@@ -101,17 +101,15 @@ function WorkspaceConnectionBlock({
             <RefreshCw />
             {t('Check now')}
           </Button>
-          {data.authKind === 'oauth' && (
-            <>
-              <Button variant="outline" disabled={connectPending} onClick={onConnect}>
-                {t('Connect OAuth')}
-              </Button>
-              {data.connected && (
-                <Button variant="outline" disabled={disconnectPending} onClick={onDisconnect}>
-                  {t('Disconnect OAuth')}
-                </Button>
-              )}
-            </>
+          {(data.authKind === 'oauth' || (data.authKind === 'none' && data.status !== 'connected')) && (
+            <Button variant="outline" disabled={connectPending} onClick={onConnect}>
+              {t('Connect OAuth')}
+            </Button>
+          )}
+          {data.authKind === 'oauth' && data.connected && (
+            <Button variant="outline" disabled={disconnectPending} onClick={onDisconnect}>
+              {t('Disconnect OAuth')}
+            </Button>
           )}
           {data.status !== 'connected' && isSafeHttpsUrl(data.authorizationUrl) && (
             <a
