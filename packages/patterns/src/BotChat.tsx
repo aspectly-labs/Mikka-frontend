@@ -193,7 +193,7 @@ function renderBotChatNotices(
       <Notice error={retry.error} />
       {!chat.enabled && <p role="alert">{t('This bot cannot send messages right now.')}</p>}
       <Notice error={history.error} retry={history.refetch} />
-      {(!chat.error || failed) && !retryInput && <Notice error={turn.error} />}
+      {(!chat.error || failed) && !retryInput && <Notice sendFailure error={turn.error} />}
       <Notice error={stop.error} />
     </div>
   )

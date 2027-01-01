@@ -14,7 +14,7 @@ import {
   type ThreadRow,
 } from '@mikka/client'
 import { Button, Input, Modal, Picker } from '@mikka/ui'
-import { ChevronDown, Laptop, Moon, Sun, RefreshCw, Check, Copy } from 'lucide-react'
+import { ChevronDown, Laptop, Moon, Sun, RefreshCw, Check, Copy, CircleAlert } from 'lucide-react'
 import type { ThemeMode } from './usePersonalPreferences'
 
 export {
@@ -134,7 +134,15 @@ export function reloadOrUpdate() {
   )
 }
 
-export function Notice({ error, retry }: { error: unknown; retry?: () => void }) {
+export function Notice({
+  error,
+  retry,
+  sendFailure,
+}: {
+  error: unknown
+  retry?: () => void
+  sendFailure?: boolean
+}) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
@@ -143,6 +151,7 @@ export function Notice({ error, retry }: { error: unknown; retry?: () => void })
   const requestId = error instanceof ApiError ? error.requestId : ''
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
+      {sendFailure && <CircleAlert aria-hidden="true" />}
       <span>{describeError(error)}</span>
       {upgrade ? (
         <Button variant="primary" onClick={reloadOrUpdate}>

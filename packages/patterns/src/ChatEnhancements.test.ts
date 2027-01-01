@@ -941,7 +941,9 @@ describe('DecisionCard', () => {
 })
 
 describe('AgentSteeringBar', () => {
-  it('reserves immediate steering for eligible queued messages and leaves delivery receipts read-only', () => {
+  it('allows copying an unconfirmed message without changing its delivery', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    mockClipboard(writeText)
     const items = [
       { id: 'a', text: 'Queued', status: 'queued' },
       { id: 'b', text: 'Compact', status: 'queued', canSendNow: false },
@@ -951,7 +953,14 @@ describe('AgentSteeringBar', () => {
     const props = { items, onCancel: vi.fn(), onSteerNow: vi.fn(), onClearAll: vi.fn() }
     const tree = renderRoot(() => AgentSteeringBar(props))
     expect(collectText(tree)).toContain('Sending…')
-    expect(collectText(tree)).toContain('Delivery failed')
+    const warning = findAll(tree, (el) => el.props?.['aria-label'] === 'Delivery not confirmed')
+    expect(warning).toHaveLength(1)
+    expect(warning[0].props?.title).toBe('Delivery not confirmed')
+    expect(writeText).not.toHaveBeenCalled()
+    callHandler(findAll(tree, (el) => el.props?.['aria-label'] === 'Copy message')[0], 'onClick')
+    expect(writeText).toHaveBeenCalledWith('Stopped')
+    expect(props.onSteerNow).not.toHaveBeenCalled()
+    expect(props.onCancel).not.toHaveBeenCalled()
     expect(collectText(tree)).not.toContain('Steer now')
     expect(collectText(tree)).not.toContain('Clear all')
     const cancel = findAll(tree, (el) => el.props?.['aria-label'] === 'Cancel queued message')

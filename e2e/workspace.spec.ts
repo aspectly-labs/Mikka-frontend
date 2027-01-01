@@ -1301,7 +1301,8 @@ test('a new thread can be rate limited without losing the request', async ({ pag
   const input = page.getByLabel('消息', { exact: true })
   await input.fill('校对文档')
   await button(page, '发送').click()
-  await expect(page.getByText('请求过于频繁，请稍后重试')).toBeVisible()
+  const failure = page.getByRole('alert').filter({ hasText: '请求过于频繁，请稍后重试' })
+  await expect(failure.locator('svg.lucide-circle-alert')).toBeVisible()
   await expect(input).not.toBeEditable()
   await expect(input).toHaveValue('校对文档')
   await page.context().setOffline(true)
@@ -10014,6 +10015,68 @@ test.describe('Paired device Eve', () => {
         },
       ],
     ])
+  })
+
+  test('an unconfirmed message after Stop is copy-only until the user sends a new draft', async ({
+    page,
+    context,
+  }) => {
+    const ui = await pairedComposer(page)
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const turn = eveTurn('Review the release notes', 'cancelled')
+    const runId = crypto.randomUUID()
+    const message = {
+      id: crypto.randomUUID(),
+      text: 'Keep the examples',
+      status: 'failed',
+      failureCode: 'threadDeliveryUnavailable',
+      requestId: crypto.randomUUID(),
+      canSendNow: false,
+    }
+    const view = dispatchHistory(runId, [turn])
+    const writes: Request[] = []
+    await page.route('**/mikka/api/rpc', (route) => {
+      const request = route.request()
+      const { action } = request.postDataJSON()
+      if (action === 'agents.getIssueThread')
+        return route.fulfill(ok({ ...view, delivery: { modes: [], queued: [message] } }))
+      if (action !== 'agents.replyToThread' && action !== 'agents.changeQueuedThreadReply')
+        return route.fallback()
+      writes.push(request)
+      return route.fulfill(ok({ sent: true, threadId: id, duplicate: false }))
+    })
+    await page.goto('/?view=thread%3A' + id)
+    const queue = page.getByRole('region', { name: 'Queued steering messages' })
+    const warning = queue.getByRole('img', { name: 'Delivery not confirmed' })
+    await expect(warning).toHaveAttribute('title', 'Delivery not confirmed')
+    await page.reload()
+    await warning.click()
+    await expect(ui.input).toHaveValue('')
+    await ui.input.fill('Unrelated draft')
+    await queue.getByRole('button', { name: 'Copy message' }).click()
+    await expect(queue.getByRole('status')).toHaveText('Copied')
+    await expect(ui.input).toHaveValue('Unrelated draft')
+    await ui.input.fill('')
+    await ui.input.press('ControlOrMeta+v')
+    await expect(ui.input).toHaveValue(message.text)
+    const nav = page.getByRole('navigation', { name: 'Workspace', exact: true })
+    await nav.getByRole('button', { name: 'Threads', exact: true }).click()
+    await expect(ui.input).toHaveCount(0)
+    await page.goBack()
+    await expect(ui.input).toHaveValue(message.text)
+    const send = button(page, 'Send')
+    await context.setOffline(true)
+    await expect(send).toBeDisabled()
+    await context.setOffline(false)
+    await expect(send).toBeEnabled()
+    await ui.input.focus()
+    expect(writes).toHaveLength(0)
+    await send.click()
+    await expect(ui.input).toHaveValue('')
+    expect(writes).toHaveLength(1)
+    expect(writes[0].postDataJSON().action).toBe('agents.replyToThread')
+    expect(writes[0].postDataJSON().args[0].text).toBe(message.text)
+    expect(writes[0].headers()['idempotency-key']).not.toBe(message.requestId)
   })
 
   test('Work draft keeps the Foreman question across a refused send and reviews the changed turn', async ({

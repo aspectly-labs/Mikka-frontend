@@ -159,12 +159,14 @@ function renderThreadMessageList(
               <QuotaRecovery key={state.quota.paused.runId} recovery={state.quota} />
             </Suspense>
           ) : (
-            <ThreadStreamStatus
-              thread={thread}
-              isEmpty={isEmpty}
-              working={working && !showComposer}
-              error={lostConnection(reply.error) ? stop.error : (reply.error ?? stop.error)}
-            />
+            <>
+              <ThreadStreamStatus thread={thread} isEmpty={isEmpty} working={working && !showComposer} />
+              {reply.error && !lostConnection(reply.error) ? (
+                <Notice sendFailure error={reply.error} />
+              ) : (
+                <Notice error={stop.error} />
+              )}
+            </>
           )}
         </div>
       </ConversationItem>
