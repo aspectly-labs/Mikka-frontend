@@ -438,7 +438,13 @@ async function setupAutomationsMock(page: Page, opts?: { initialKeySet?: boolean
     return route.fulfill({ status: 404, json: { error: 'unhandled' } })
   })
 
-  return { mutations, schedules, batches, getSlackChannelFetchCount: () => slackChannelFetchCount }
+  return {
+    mutations,
+    schedules,
+    batches,
+    occurrences,
+    getSlackChannelFetchCount: () => slackChannelFetchCount,
+  }
 }
 
 test('full-canvas Create supports Schedule, GitHub, Linear, Slack, Connected apps (Composio), and Webhook triggers with strict backend payload', async ({
@@ -533,6 +539,10 @@ test('full-canvas Create supports Schedule, GitHub, Linear, Slack, Connected app
   await whCard.getByLabel('Wait time').fill('10')
   await whCard.getByLabel('Run condition').fill('Status is firing')
 
+  const target = create.locator('[data-slot="automation-target"]')
+  await expect(target).toContainText('GitHub')
+  await expect(target).toContainText('Webhook')
+  await expect(target).toContainText('Slack')
   // External triggers lock Run mode to a static New thread per run pill
   await expect(create.getByRole('combobox', { name: 'Run mode', exact: true })).toHaveCount(0)
   await expect(create.locator('[data-slot="automation-run-mode"]')).toContainText('New thread per run')
@@ -587,6 +597,12 @@ test('Webhook URL generate, one-time reveal, 2-step rotate, and History tab pend
   const whCard = detail.locator('[data-slot="automation-webhook"]')
   await expect(whCard).toBeVisible()
   await expect(whCard).toContainText('No URL yet')
+
+  const title = detail.getByLabel('Automation title', { exact: true })
+  await title.fill('Changed incident triage')
+  await expect(detail.getByRole('button', { name: 'Run now', exact: true })).toHaveCount(0)
+  await expect(whCard.getByRole('button', { name: 'Generate URL' })).toHaveCount(0)
+  await title.fill('Production incident triage')
 
   // Generate URL -> one-time reveal stays visible and preserves hydrated Owner/Pinned metadata!
   await whCard.getByRole('button', { name: 'Generate URL', exact: true }).click()
@@ -740,4 +756,70 @@ test('captures 1440x900 Light/Dark verification screenshots when CAPTURE_AUTOMAT
 
     await context.close()
   }
+})
+
+test('narrow history shows webhook failures and opens the recipient thread', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const state = await setupAutomationsMock(page)
+  Object.assign(state.occurrences[1], {
+    result: { text: 'Plain text result' },
+    status: 'succeeded',
+    error: null,
+  })
+  Object.assign(state.batches[0], {
+    status: 'queued',
+    runStatus: 'failed',
+    failure: 'scheduleRepositoryUnavailable',
+  })
+  await page.goto('/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_WEBHOOK_ID)
+  const detail = page.locator('[data-slot="automation-detail"]')
+  await expect(detail.locator('[data-slot="automation-target"]')).toContainText(
+    'aspectly-labs/mikka-frontend',
+  )
+  await detail.getByText('History', { exact: true }).click()
+  const failed = detail.locator('[data-slot="webhook-batch-item"]').first()
+  await expect(detail).toContainText('Plain text result')
+  await expect(failed).toContainText('Failed')
+  await expect(failed).toContainText('Connect GitHub and select an accessible repository.')
+  await expect(failed).not.toContainText('Queued')
+  await expect(detail.locator('[data-slot="automation-history"]')).toContainText(
+    'Checks failed · aspectly-labs/mikka-frontend',
+  )
+  await assertCleanA11y(page)
+  await detail.getByRole('button', { name: 'Alertmanager latency spike triage' }).click()
+  await expect(page).toHaveURL(new RegExp(THREAD_ID))
+})
+
+test.describe('Chinese automation targets', () => {
+  test.use({ locale: 'zh-CN' })
+  test('managed reviews stay distinct from ordinary PR filters', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const state = await setupAutomationsMock(page)
+    await page.goto('/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_GITHUB_ID)
+    const detail = page.locator('[data-slot="automation-detail"]')
+    await expect(detail.getByRole('button', { name: '立即运行' })).toBeVisible()
+    const row = detail.locator('[data-slot="automation-event-row"]')
+    const repo = await row.getByRole('button', { name: /aspectly-labs/ }).boundingBox()
+    const filter = await row.getByRole('button', { name: '筛选' }).boundingBox()
+    expect(
+      repo && filter && (repo.x + repo.width <= filter.x || repo.y + repo.height <= filter.y),
+    ).toBeTruthy()
+    state.schedules[1].code_review = { repository: ENV.repositoryKeys[0], enabled: true }
+    await page.reload()
+    await expect(detail.locator('[data-slot="automation-target"]')).toContainText('工作区代码审查')
+    await expect(detail.getByRole('button', { name: '立即运行' })).toHaveCount(0)
+    await expect(detail.getByRole('button', { name: '保存' })).toHaveCount(0)
+    await assertCleanA11y(page)
+  })
+})
+
+test('history links visible task results without treating them as threads', async ({ page }) => {
+  const state = await setupAutomationsMock(page)
+  const id = '00000000-0000-4000-8000-000000000802'
+  Object.assign(state.occurrences[0], { result: { id, title: 'Incident ticket', status: 'todo' } })
+  await page.goto('/?view=automations&factory=' + BOT.id + '&automation=' + AUTO_WEBHOOK_ID)
+  const detail = page.locator('[data-slot="automation-detail"]')
+  await detail.getByText('History', { exact: true }).click()
+  await detail.getByRole('button', { name: 'Incident ticket' }).click()
+  await expect(page).toHaveURL(new RegExp('issue=' + id))
 })

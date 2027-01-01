@@ -195,7 +195,7 @@ export { projectRunParts, threadMessages, type MessagePart } from './thread-mess
 export type * from './contracts'
 export { EMPTY_STREAM, send, follow, pendingTurn, type StreamSnapshot, type Submission } from './stream'
 export { ApiError, billingRefusalKey, isUpgradeRequired } from './error'
-export { describeError, isContractMismatch, workerSetupMessage } from './errors'
+export { describeError, errorCodeMessage, isContractMismatch, workerSetupMessage } from './errors'
 export { watchWorkspace, type Connection } from './live'
 export { isValidHeadSha } from './core-api'
 
