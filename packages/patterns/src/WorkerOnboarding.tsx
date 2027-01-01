@@ -8,7 +8,7 @@ import { Logo, Notice } from './controls'
 import { workspaceChoices } from './FactoryIconRail'
 import { useWorkspaceLiveSync } from './liveInvalidation'
 import { useWorkspaceSession } from './useWorkspaceController'
-import { LogoutForm } from './WorkspaceHeader'
+import { LiveUpdateNotice, LogoutForm } from './WorkspaceHeader'
 import { roles, workerSetupFailure, type workerSetupStatus } from './WorkerSetup'
 import { WorkerMark } from './WorkerMark'
 import { workerRoleLabel } from './workerMeta'
@@ -229,11 +229,7 @@ export default function WorkerOnboarding(props: Props) {
                 )}
               </div>
             )}
-            {connection === 'offline' && (
-              <p role="status" className="text-sm text-muted-foreground">
-                {t('Connection lost. Reconnecting…', { ns: 'shell' })}
-              </p>
-            )}
+            <LiveUpdateNotice scope={scope} connection={connection} />
           </>
         )}
       </main>

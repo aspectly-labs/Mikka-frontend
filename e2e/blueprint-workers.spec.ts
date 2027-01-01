@@ -216,6 +216,7 @@ async function setupWorkspace(
   opts?: {
     failBlueprints?: boolean
     onboarding?: boolean
+    noLive?: boolean
     noDevices?: boolean
     localOnly?: boolean
     localLogin?: boolean
@@ -297,6 +298,7 @@ async function setupWorkspace(
       })
     }
     if (path.endsWith('/live/ticket')) {
+      if (opts?.noLive) return route.fulfill({ json: { url: null, protocol: null, expiresAt: null } })
       return route.fulfill({
         json: {
           url: 'ws://' + new URL(req.url()).host + '/live/test',
@@ -1226,6 +1228,26 @@ test('a local reviewer must use the selected implementer machine and can return 
   await page.keyboard.press('Escape')
   await expectOnlySetup(page)
   expect(workerRequests).toHaveLength(1)
+})
+
+test('Worker setup can refresh a new device when live updates are unavailable', async ({ page }) => {
+  const { devices, workerRequests } = await setupWorkspace(page, {
+    onboarding: true,
+    noLive: true,
+    localOnly: true,
+  })
+  for (const device of devices) device.online = false
+  await page.goto('/?view=inbox')
+  const setup = page.locator('[data-slot="worker-setup"]')
+  await expect(setup.getByRole('button', { name: 'Connect device', exact: true })).toBeVisible()
+  const status = page.getByRole('status').filter({ hasText: 'Live updates are unavailable' })
+  await expect(status).toBeVisible()
+  devices[0].online = true
+  await status.getByRole('button', { name: 'Refresh' }).click()
+  await expect(setup.getByRole('combobox', { name: 'Machine' })).toBeVisible()
+  await expect(setup).toContainText('0/3')
+  await expectOnlySetup(page)
+  expect(workerRequests).toEqual([])
 })
 
 test('an offline machine retains its saved assignments without repeating onboarding', async ({ page }) => {
