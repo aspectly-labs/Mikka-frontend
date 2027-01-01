@@ -14,11 +14,11 @@
     "@mikka/ui": "workspace:*",
     "@shadcn/react": "0.3.1",
     "@streamdown/cjk": "1.0.8",
-    "@tanstack/react-query": "5.90.21",
-    "@tanstack/react-router": "1.159.5",
+    "@tanstack/react-query": "5.109.0",
+    "@tanstack/react-router": "1.172.1",
     "@xyflow/react": "13.1.0",
     "i18next": "27.2.17",
-    "lucide-react": "1.60.0",
+    "lucide-react": "1.96.0",
     "react-i18next": "18.0.5",
     "streamdown": "2.8.4"
   },
@@ -27,9 +27,9 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
-    "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3",
-    "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }
