@@ -13,12 +13,12 @@ export function RecoveryAction({ action }: { action: Recovery }) {
   const { t } = useTranslation('threads')
   if (action === 'access_denied') return <span>{t('Check model access with the account owner.')}</span>
   return (
-    <Link
-      to="/"
-      search={{ view: 'settings', section: action }}
-      className="inline-flex items-center font-medium underline underline-offset-4 pointer-coarse:min-h-11"
-    >
-      {t(recoveryLabel[action])}
-    </Link>
+    <span className="inline-flex">
+      <Link to="/" search={{ view: 'settings', section: action }}>
+        <span className="flex items-center font-medium underline underline-offset-4 pointer-coarse:min-h-11">
+          {t(recoveryLabel[action])}
+        </span>
+      </Link>
+    </span>
   )
 }
