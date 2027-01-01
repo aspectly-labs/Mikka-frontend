@@ -58,6 +58,7 @@ function renderBotMessageLog(
   open?: OpenView,
 ) {
   const [[scope], , , before, older] = queries
+  const cursor = older.data ? older.data.pages.at(-1)?.historyBefore : before
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
   const showStream = Boolean(visible && !visible.echoed && (visible.reply || stream.parts.length > 0))
   return (
@@ -65,19 +66,13 @@ function renderBotMessageLog(
       positionKey={scope + ':bot:' + chat.botId}
       label={t('Chat messages')}
       streaming={showStream}
+      earlier={{
+        cursor: cursor ? String(cursor) : undefined,
+        loading: older.isFetching,
+        error: older.error,
+        load: () => void older.fetchNextPage(),
+      }}
     >
-      {!!before && (!older.data || older.hasNextPage) && (
-        <ConversationItem messageId="older">
-          <Button disabled={older.isFetching} onClick={() => void older.fetchNextPage()}>
-            {t('Load earlier messages')}
-          </Button>
-        </ConversationItem>
-      )}
-      {!!older.error && (
-        <ConversationItem messageId="error">
-          <Notice error={older.error} />
-        </ConversationItem>
-      )}
       {[...previous, ...(visible?.items ?? chat.items)].map((item) => {
         const id = String(item.id ?? item.submissionId ?? item.position)
         return (

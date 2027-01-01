@@ -6521,6 +6521,19 @@ test('stopping a Bot shows the saved reply and also marks empty stopped replies 
   await expect(button(page, '复制回复')).toHaveCount(1)
 })
 
+async function reloadEarlierPage(page: Page, log: Locator, earlier: Locator) {
+  await log.press('Home')
+  await expect(earlier).toBeInViewport()
+  const top = () => log.evaluate((node) => node.scrollTop)
+  await expect.poll(top).toBe(0)
+  await log.evaluate((node) => node.scrollTo({ top: 320, behavior: 'instant' }))
+  await expect.poll(top).toBe(320)
+  await expect(earlier).toBeInViewport()
+  await page.reload()
+  await expect(earlier).toBeInViewport()
+  await expect.poll(async () => Math.abs((await top()) - 320)).toBeLessThanOrEqual(2)
+}
+
 test('Bot citations use current task access without rewriting links or code', async ({ page }) => {
   const { sockets } = await mockWorkspace(page)
   const task = crypto.randomUUID()
@@ -6555,7 +6568,10 @@ test('Bot citations use current task access without rewriting links or code', as
     if (action === 'coordinator.coordinatorHistory') {
       const result = {
         sources: history,
-        items: [{ ...reply, from: 'event', position: 1, text: '', line: { ...line, issueId: archived } }],
+        items: [
+          { ...reply, from: 'coordinator', position: 0, text: '历史记录。'.repeat(700) },
+          { ...reply, from: 'event', position: 1, text: '', line: { ...line, issueId: archived } },
+        ],
       }
       return route.fulfill({ json: { version: 1, ok: true, result } })
     }
@@ -6610,6 +6626,7 @@ test('Bot citations use current task access without rewriting links or code', as
   await expect(older).toBeVisible()
   await expect(link).toBeVisible()
   await expect(log).toContainText('检查 发布清单 和 **生产检查**，线程不可用')
+  await reloadEarlierPage(page, log, log.getByText(/^历史记录。/).first())
 })
 
 test('failed thread retry clears 执行失败 on the same thread without duplicating work items and resets stale reply/stop errors on edit', async ({
@@ -11118,9 +11135,9 @@ test.describe('Paired device Eve', () => {
       const turns = Array.from({ length: 102 }, (_, index) =>
         eveTurn('Question ' + index, 'answer', 'Answer ' + index),
       )
-      Object.assign(turns[0], { modelLabel: 'early-model' })
+      Object.assign(turns[0], { modelLabel: 'early-model', response: 'Early reply. '.repeat(700).trim() })
       Object.assign(turns[101], { modelLabel: 'current-model' })
-      const initial = turns[2]
+      const readReceipts: { id: string; through: string; revision: number; unread: boolean }[] = []
       const pending = deferred()
       const refreshing = deferred()
       const release = deferred()
@@ -11137,15 +11154,16 @@ test.describe('Paired device Eve', () => {
           return route.fulfill(
             ok({
               ...view,
+              readReceipts,
               foreman: { ...view.foreman, before: view.foreman.turns[0].id },
             }),
           )
         }
         if (action === 'agents.getOlderIssueThread') {
-          expect(args).toEqual([null, id, { turnId: initial.id }])
+          expect(args).toEqual([null, id, { turnId: turns.at(-100)!.id }])
           pending.resolve()
           await release.promise
-          return route.fulfill(ok({ threadId: id, turns: turns.slice(0, 2), before: null }))
+          return route.fulfill(ok({ threadId: id, turns: turns.slice(0, -100), before: null }))
         }
         if (action !== 'agents.replyToThread') return route.fallback()
         expect(args[0].expectedTurnId).toBe(turns.at(-1)!.id)
@@ -11177,12 +11195,24 @@ test.describe('Paired device Eve', () => {
       await expect(first).toBeVisible()
       await expect(older).toHaveCount(0)
       await expect(messages.getByText(/^Question \d+$/)).toHaveText(turns.map((turn) => turn.message))
-      await expect(messages.getByText(/^Answer \d+$/)).toHaveText(turns.map((turn) => turn.response!))
+      await expect(messages.getByText(/^(Answer \d+$|Early reply)/)).toHaveText(
+        turns.map((turn) => turn.response!),
+      )
       await expect(messages.locator('[data-slot="message-footer"]').getByText(/-model$/)).toHaveText([
         'early-model',
         'current-model',
       ])
       ui.assertDeviceOnly()
+      if (pageFirst) {
+        const reads: Request[] = []
+        page.on('request', (request) => {
+          if (request.url().endsWith('/api/conversations/read-state')) reads.push(request)
+        })
+        readReceipts.push({ id: directoryId, through: new Date().toISOString(), revision: 1, unread: true })
+        await reloadEarlierPage(page, messages, messages.getByText(/^Early reply/).first())
+        await expect(button(page, 'Scroll to bottom')).toBeVisible()
+        expect(reads).toHaveLength(0)
+      }
     })
   }
 

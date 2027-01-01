@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { threadQuery } from './conversationQueries'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -21,11 +21,7 @@ import { alternateReplyAction, formatReplyPayload, replyAction, replyChoices } f
 
 export { alternateReplyAction, replyAction } from './threadDelivery'
 
-function useThreadRead(
-  scope: string,
-  receipts: Detail['readReceipts'],
-  log: React.RefObject<HTMLDivElement | null>,
-) {
+function useThreadRead(scope: string, receipts: Detail['readReceipts'], log: HTMLDivElement | null) {
   const { end } = useMessageScrollerScrollable()
   const client = useQueryClient()
   const unread = useMemo(() => receipts?.filter((r) => r.unread) ?? [], [receipts])
@@ -45,7 +41,7 @@ function useThreadRead(
     const controller = new AbortController()
     const { signal } = controller
     const acknowledge = () => {
-      if (document.hidden || !document.hasFocus() || !log.current?.clientHeight) return
+      if (document.hidden || !document.hasFocus() || !log?.clientHeight) return
       window.removeEventListener('focus', acknowledge)
       document.removeEventListener('visibilitychange', acknowledge)
       mutate(signal)
@@ -219,7 +215,7 @@ export function useWorkThread(
     await Promise.all(tasks)
   }
 
-  const log = useRef<HTMLDivElement>(null)
+  const [log, setLog] = useState<HTMLDivElement | null>(null)
   const { scrollToEnd } = useMessageScroller()
   useThreadRead(scope, history.isFetchedAfterMount && history.isSuccess ? view?.readReceipts : undefined, log)
 
@@ -269,7 +265,7 @@ export function useWorkThread(
     activityError: activity.error,
     refetchActivity: () => void activity.refetch(),
     invalidateFactory,
-    log,
+    setLog,
     mutations: [older, sending, reply, stop, submitReply] as const,
   }
 }

@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { readPosition, savePosition } from '@mikka/client'
 import { useTranslation } from 'react-i18next'
 import { ArrowDown } from 'lucide-react'
@@ -8,6 +8,7 @@ import {
   useMessageScrollerScrollable,
 } from '@shadcn/react/message-scroller'
 import { Button } from '@mikka/ui'
+import { Notice } from '../controls'
 import { MessageGroup } from './message'
 
 // AI Elements Chat, using the official unstyled scroller with Mikka's UI SDK
@@ -43,7 +44,7 @@ export function ScrollToLatest() {
 function readingAnchor(viewport: HTMLDivElement): [string, number] | undefined {
   const top = viewport.getBoundingClientRect().top
   for (const message of viewport.querySelectorAll<HTMLElement>(
-    '[data-slot="message-list"] > [data-message-id]',
+    '[data-slot="message-list"] > [data-message-id]:not([data-message-id="older"], [data-message-id="error"])',
   )) {
     const rect = message.getBoundingClientRect()
     if (rect.bottom > top && message.dataset.messageId) return [message.dataset.messageId, rect.top - top]
@@ -54,43 +55,96 @@ export function Conversation({
   positionKey,
   label,
   children,
-  viewport,
+  onReady,
+  earlier,
   streaming,
 }: {
   positionKey: string
   label: string
   children: ReactNode
-  viewport?: RefObject<HTMLDivElement | null>
+  onReady?: (node: HTMLDivElement | null) => void
+  earlier: { cursor?: string; loading: boolean; error: Error | null; load: () => void }
   streaming?: boolean
 }) {
-  const local = useRef<HTMLDivElement>(null)
-  const log = viewport ?? local
+  const { t } = useTranslation('threads')
+  const log = useRef<HTMLDivElement>(null)
+  const [saved, setSaved] = useState(() => readPosition(positionKey))
+  const requested = useRef(new Set<string>())
+  const restoring = useRef(Boolean(saved))
   const { scrollToMessage } = useMessageScroller()
   const { end } = useMessageScrollerScrollable()
+  const cancel = () => setSaved(undefined)
+  const restore = useEffectEvent(() => {
+    if (!saved || earlier.loading) return
+    if (scrollToMessage(saved[0], { scrollMargin: saved[1], behavior: 'instant' })) return cancel()
+    const { cursor, error, load } = earlier
+    // Bound automatic history reads even if the message was deleted or a cursor repeats.
+    if (!cursor || error || requested.current.has(cursor) || requested.current.size >= 10) return cancel()
+    requested.current.add(cursor)
+    load()
+  })
+  useLayoutEffect(() => {
+    // Let the scroller finish its prepend adjustment before jumping to the saved message.
+    if (!saved || earlier.loading) return
+    const node = log.current!
+    let frame: number
+    const schedule = () => {
+      if (node.querySelector('[data-slot="markdown-placeholder"]')) return
+      observer.disconnect()
+      frame = requestAnimationFrame(restore)
+    }
+    // A lazy Markdown placeholder is shorter than the recorded offset inside a long reply.
+    const observer = new MutationObserver(schedule)
+    observer.observe(node, { childList: true, subtree: true })
+    schedule()
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [saved, earlier.cursor, earlier.loading, earlier.error])
   const remember = useEffectEvent((node: HTMLDivElement) => {
     if (node.clientHeight) savePosition(positionKey, end ? readingAnchor(node) : undefined)
   })
   useLayoutEffect(() => {
     const node = log.current!
-    const saved = readPosition(positionKey)
-    if (saved) scrollToMessage(saved[0], { scrollMargin: saved[1], behavior: 'instant' })
+    if (saved) return
+    // The scroller publishes its edge on the frame after scrollToMessage.
+    const frame = restoring.current ? requestAnimationFrame(() => onReady?.(node)) : undefined
+    if (!restoring.current) onReady?.(node)
     const save = () => remember(node)
     window.addEventListener('pagehide', save)
     return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      onReady?.(null)
       window.removeEventListener('pagehide', save)
       save()
     }
-  }, [log, positionKey, scrollToMessage])
+  }, [saved, onReady, positionKey])
   return (
     <MessageScroller.Root data-slot="message-scroller">
       <MessageScroller.Viewport
         data-slot="message-viewport"
         ref={log}
         aria-label={label}
+        onWheel={saved && cancel}
+        onTouchMove={saved && cancel}
+        onKeyDown={saved && cancel}
         preserveScrollOnPrepend
       >
         <MessageGroup>
           <MessageScroller.Content data-slot="message-list" aria-busy={streaming}>
+            {earlier.cursor && (
+              <ConversationItem messageId="older">
+                <Button disabled={earlier.loading} onClick={earlier.load}>
+                  {t('Load earlier messages')}
+                </Button>
+              </ConversationItem>
+            )}
+            {earlier.error && (
+              <ConversationItem messageId="error">
+                <Notice error={earlier.error} />
+              </ConversationItem>
+            )}
             {children}
           </MessageScroller.Content>
         </MessageGroup>

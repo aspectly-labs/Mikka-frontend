@@ -28,7 +28,7 @@ const loadingResponse = (
 
 export function SafeMarkdown({ children, sources, streaming, allowInteractive }: ResponseProps) {
   return (
-    <Suspense fallback={loadingResponse}>
+    <Suspense fallback={<span data-slot="markdown-placeholder">{loadingResponse}</span>}>
       <MessageResponse sources={sources} streaming={streaming} allowInteractive={allowInteractive}>
         {children}
       </MessageResponse>
