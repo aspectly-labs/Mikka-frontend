@@ -144,11 +144,12 @@ export function useForemanMenu(
   const issue = changed
     ? 'The chat account changed. Choose an account to send this draft.'
     : selection.problem
-  const prompt = hasChoice
-    ? 'Choose a model to send your message.'
-    : selection.local
-      ? 'Device unavailable'
-      : 'No models available.'
+  const prompt =
+    selection.local && (selection.device || !hasChoice)
+      ? 'Device unavailable. Check the connection.'
+      : hasChoice
+        ? 'Choose a model to send your message.'
+        : 'No models available.'
   const notice = loaded && !selection.available && (
     <p role="status" className="text-sm text-muted-foreground">
       {t(issue ?? prompt)} {!selection.local && !hasChoice && <ModelSettingsLink />}
@@ -215,9 +216,7 @@ export function ForemanModelPicker({
       <ModelPicker
         label={
           selected
-            ? device && blocked(selected)
-              ? t('Device unavailable')
-              : label(selected)
+            ? label(selected)
             : menu.deviceChanged
               ? t('Choose model')
               : menu.problem

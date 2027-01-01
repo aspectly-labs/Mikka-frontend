@@ -45,7 +45,7 @@ export function ComposerToolbar({
   props: ComposerProps
   ctrl: ComposerController
   open: (trigger: string) => void
-  sendShortcut: string
+  sendShortcut?: string
   alternateLabels: readonly string[]
 }) {
   const { t, readOnly, reading, ready } = ctrl

@@ -55,12 +55,20 @@ function ComposerSlashMount({
   )
 }
 
+function useComposerShortcuts({ online, disabled, sendDisabled }: ComposerProps) {
+  const sendKey = useContext(SendKeyContext)
+  const hints =
+    online && !disabled && !sendDisabled
+      ? messageKeys[sendKey].map((binding) => shortcutHint(binding))
+      : undefined
+  const alternateHint = shortcutHint(sendKey === 'enter' ? 'Mod+Enter' : 'Mod+Shift+Enter')
+  return { sendKey, hints, alternateHint }
+}
+
 export function Composer(props: ComposerProps) {
   const { online, draft, update, welcome, disabled, working, activeReply, alternateReply } = props
   const { examples, placeholder, context, dock, review, attachmentScope } = props
-  const sendKey = useContext(SendKeyContext)
-  const hints = messageKeys[sendKey].map((binding) => shortcutHint(binding))
-  const alternateHint = shortcutHint(sendKey === 'enter' ? 'Mod+Enter' : 'Mod+Shift+Enter')
+  const { sendKey, hints, alternateHint } = useComposerShortcuts(props)
   const { image, attachments = [], text } = draft
   const ctrl = useComposerController(props)
   const canDropFiles = Boolean(!ctrl.readOnly && (attachmentScope || props.allowImages))
@@ -129,7 +137,7 @@ export function Composer(props: ComposerProps) {
                 props={props}
                 ctrl={ctrl}
                 open={open}
-                sendShortcut={hints[0].aria}
+                sendShortcut={hints?.[0].aria}
                 alternateLabels={alternateHint.labels}
               />
             )}

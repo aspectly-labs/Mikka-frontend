@@ -9245,7 +9245,7 @@ test.describe('Paired device Eve', () => {
       }
       expect(actions).not.toContain('issues.createTaskOnly')
     }
-    return { input, model, visible, send, preferences, assertDeviceOnly, sockets }
+    return { input, model, visible, send, preferences, assertDeviceOnly, sockets, actions }
   }
 
   function expectTurn(request: Request, fields: object) {
@@ -11232,10 +11232,28 @@ test.describe('Paired device Eve', () => {
     ui.assertDeviceOnly(runId)
   })
 
+  test('an offline Bot keeps the selected device visible without offering a send shortcut', async ({
+    page,
+  }) => {
+    const ui = await pairedComposer(page, true)
+    await page.goto('/?view=home')
+    await ui.input.fill('Keep this draft.')
+    await ui.visible('Qwen-8B · Studio')
+    await expect(page.getByText(/Device unavailable/)).toHaveCount(1)
+    await expect(button(page, 'Send')).toBeDisabled()
+    await expect(button(page, 'Send')).not.toHaveAttribute('aria-keyshortcuts')
+    await expect(page.locator('[data-slot="composer-shortcut-hint"]')).toHaveCount(0)
+    await ui.input.press('Enter')
+    await expect(ui.input).toHaveValue('Keep this draft.')
+    expect(ui.actions).not.toContain('agents.startThread')
+    ui.assertDeviceOnly()
+  })
+
   test('an offline selection blocks sending until the user chooses an available device', async ({ page }) => {
     const ui = await pairedComposer(page, true)
     await page.goto('/?view=new')
-    await ui.visible('Device unavailable')
+    await ui.visible('Qwen-8B · Studio')
+    await expect(page.getByText(/Device unavailable/)).toBeVisible()
     await ui.input.fill('Keep this draft.')
     await expect(button(page, 'Send')).toBeDisabled()
     await ui.model.click()
