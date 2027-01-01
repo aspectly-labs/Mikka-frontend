@@ -11239,3 +11239,33 @@ test.describe('Paired device Eve', () => {
     ui.assertDeviceOnly()
   })
 })
+
+test('switching back restores unsent text only to its original workspace without sending', async ({
+  page,
+}) => {
+  const { actions } = await mockWorkspace(page)
+  await page.goto('/?view=home')
+  const input = page.getByLabel('消息', { exact: true })
+  const switcher = button(page, '切换工作区')
+  await input.fill('Private bot note')
+  await page.locator('.workspace-nav').getByRole('button', { name: '新对话', exact: true }).click()
+  await input.fill('Private task note')
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', teamWorkspace.name)
+  await expect(page.getByText('Private task note')).toHaveCount(0)
+  await expect(input).toHaveValue('')
+  expect(
+    await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))),
+  ).toBe(true)
+  await switcher.click()
+  await page.getByRole('menuitem', { name: /测试工作区/ }).click()
+  await expect(switcher).toHaveAttribute('title', workspace.name)
+  await expect(input).toHaveValue('Private bot note')
+  await button(page, 'Private task note').click()
+  await expect(input).toHaveValue('Private task note')
+  expect(
+    await page.evaluate(() => JSON.stringify([sessionStorage, localStorage, history.state])),
+  ).not.toContain('Private')
+  expect(actions.filter((action) => /startThread|replyToThread/.test(action))).toEqual([])
+})

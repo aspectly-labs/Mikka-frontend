@@ -1,8 +1,9 @@
+import { draftTabs, needsCurrentWorkspace, WorkspaceSwitch } from './workspaceDrafts'
 import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
 import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import {
@@ -53,7 +54,7 @@ export const SEED_DRAFT: Draft = { text: '' }
 export function useWorkspaceTabs(scope: string, workspace: string, drafts: Drafts) {
   const { t } = useTranslation('shell')
   const [storedFactory] = useState(() => readStorage(scope + ':factory'))
-  const [groups, setGroups] = useState<Record<string, { order: string[]; closed: string[] }>>({})
+  const [groups, setGroups] = useState(() => draftTabs(drafts))
   const pathname = useLocation({ select: (l) => l.pathname })
   const search = useSearch({ strict: false }) as Record<string, unknown> & { section?: string }
   const bots = useQuery<Bot[]>({
@@ -175,6 +176,7 @@ export function useWorkspaceSession(
 ) {
   const navigate = useNavigate()
   const router = useRouter()
+  const switchWorkspace = useContext(WorkspaceSwitch)
   const intents = useIntentKey()
   const refresh = async () => {
     close?.()
@@ -198,6 +200,10 @@ export function useWorkspaceSession(
       // A sign-out can finish after the transport already switched profiles.
       const currentAccount = client.getQueryData<Account>(['account'])
       if (!currentAccount) return
+      switchWorkspace?.(
+        !!target &&
+          ('name' in target || !target.accountId || target.accountId === currentAccount.currentAccountId),
+      )
       if (target && 'id' in target) intents.clear('switch:' + target.accountId + ':' + target.id)
       else if (!target) {
         intents.clear('signOut')
@@ -279,7 +285,7 @@ function useWorkspaceActions(
         isDraft(tab) &&
         (drafts[tab]?.factoryId ?? null) === (factory?.id ?? null) &&
         !drafts[tab]?.text &&
-        !drafts[tab]?.pendingStart,
+        !needsCurrentWorkspace(drafts[tab] ?? SEED_DRAFT),
     )
     if (draft) return void selectTab(draft)
     const view = 'new:' + crypto.randomUUID()

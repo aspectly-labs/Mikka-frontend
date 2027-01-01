@@ -20,10 +20,13 @@ it('only opens links in the signed-in account, never another saved account', () 
   expect(workspaceLinkTarget(account, undefined, {})).toBe('missing')
 })
 
-it('does not discard a draft or pending send when following a workspace link', () => {
+it('allows unsent text but protects attachments and pending sends when following a workspace link', () => {
   const drafts = { home: { text: 'Unsent' } }
   expect(workspaceLinkTarget(account, current.id, drafts)).toBe('current')
-  expect(workspaceLinkTarget(account, team.id, drafts)).toBe('draft')
+  expect(workspaceLinkTarget(account, team.id, drafts)).toBe('switch')
+  expect(workspaceLinkTarget(account, team.id, { home: { text: 'Sent?', submissionId: 'attempt' } })).toBe(
+    'draft',
+  )
   const pendingStart = {
     requestId: 'request',
     botId: 'bot',
