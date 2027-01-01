@@ -45,11 +45,11 @@ import {
 import { SandboxTerminalStream } from './SandboxTerminalStream'
 import {
   buildGitCheckoutCommand,
+  fileOpenTarget,
   isSafeGitBranchRef,
-  normalizeRepoSlug,
   resolveWorkspaceOpenTarget,
 } from './openInIdeModel'
-import { buildOpenInIdeMenuItems } from './OpenInIdeMenu'
+import { buildOpenInIdeMenuItems, OpenInIdeMenu } from './OpenInIdeMenu'
 
 type ElementNode = {
   type: unknown
@@ -664,6 +664,79 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
     baseBranch: 'main',
   }
 
+  const serverSummary: ThreadSummary = {
+    cost: null,
+    machine: { kind: 'server', size: null, state: 'online' },
+    repository: 'https://github.com/other/repo.git',
+    branch: 'main',
+    context: {
+      estimated: true,
+      used: 0,
+      segments: [],
+      unmeasured: [],
+      promptUsed: 0,
+      promptBudget: 25_000,
+      model: null,
+      compactAtTokens: null,
+      windowTokens: null,
+    },
+  }
+
+  it('requires a complete local repository identity and prefers the exact enrollment', () => {
+    const other = {
+      ...enrolledRepo,
+      id: '77777777-7777-4777-8777-777777777777',
+      repoKey: 'v2/https/git.example.org/443/group/aspectly-labs/Mikka.git',
+      repoPath: 'v2/https/git.example.org/443/group/aspectly-labs/Mikka.git',
+      remoteUrl: 'https://git.example.org/group/aspectly-labs/Mikka.git',
+      localPath: '/Users/dev/src/other',
+    }
+    const input = {
+      desktopShellAvailable: true,
+      platform: 'linux',
+      localDeviceId,
+      deviceRepos: [other, enrolledRepo],
+    }
+    for (const repository of [
+      'https://another.example.org/group/aspectly-labs/Mikka.git',
+      'https://git.example.org/different/aspectly-labs/Mikka.git',
+      'v2/https/git.example.org/443/different/aspectly-labs/Mikka.git',
+    ]) {
+      expect(
+        resolveWorkspaceOpenTarget({ ...input, threadSummary: { ...serverSummary, repository } }).localPath,
+      ).toBeNull()
+    }
+    for (const repository of [enrolledRepo.repoKey, enrolledRepo.remoteUrl]) {
+      expect(
+        resolveWorkspaceOpenTarget({ ...input, threadSummary: { ...serverSummary, repository } }).localPath,
+      ).toBe(enrolledRepo.localPath)
+    }
+    expect(
+      resolveWorkspaceOpenTarget({
+        ...input,
+        deviceRepos: [{ ...enrolledRepo, deviceId: remoteDeviceId }],
+        threadSummary: { ...serverSummary, repository: enrolledRepo.repoKey },
+      }).localPath,
+    ).toBeNull()
+    const machineDetail = {
+      spec: { sandboxId: null, deviceId: remoteDeviceId, repoId: null },
+      repo: { name: 'aspectly-labs/Mikka', baseBranch: 'main', remoteUrl: null },
+      worktreePath: null,
+    }
+    expect(resolveWorkspaceOpenTarget({ ...input, machineDetail }).localPath).toBeNull()
+    expect(
+      resolveWorkspaceOpenTarget({
+        ...input,
+        deviceRepos: [{ ...enrolledRepo, id: other.id, localPath: other.localPath }, enrolledRepo],
+        machineDetail: {
+          ...machineDetail,
+          spec: { ...machineDetail.spec, deviceId: localDeviceId, repoId: enrolledRepo.id },
+          repo: { ...machineDetail.repo, remoteUrl: enrolledRepo.remoteUrl },
+        },
+      }).localPath,
+    ).toBe(enrolledRepo.localPath)
+  })
+
   it('validates git branch names safely against option and shell injection', () => {
     expect(isSafeGitBranchRef('feat/fe-telemetry-sandbox-ide')).toBe(true)
     expect(buildGitCheckoutCommand('feat/fe-telemetry-sandbox-ide')).toBe(
@@ -681,8 +754,6 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
     ]) {
       expect(buildGitCheckoutCommand(bad), bad).toBeNull()
     }
-    expect(normalizeRepoSlug('https://github.com/aspectly-labs/Mikka.git')).toBe('aspectly-labs/mikka')
-    expect(normalizeRepoSlug('v2/github.com/aspectly-labs/Mikka')).toBe('aspectly-labs/mikka')
   })
 
   it('offers native Desktop IDE actions only on positive localDeviceId match or local enrolled repo, and Copy actions on Web', () => {
@@ -713,11 +784,16 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
         truncated: false,
       },
       deviceRepos: [enrolledRepo],
-      filePath: 'packages/patterns/src/SandboxInspector.tsx',
     })
-    expect(desktopLocal.canOpenLocally).toBe(true)
+    expect(desktopLocal.kind).toBe('worktree')
     expect(desktopLocal.localPath).toBe('/Users/dev/.mikka/worktrees/wt-1')
-    expect(desktopLocal.copyPath).toBe('packages/patterns/src/SandboxInspector.tsx')
+    expect(desktopLocal.copyPath).toBe(desktopLocal.localPath)
+    expect(fileOpenTarget(desktopLocal, 'src/index.ts')).toMatchObject({
+      kind: 'worktree',
+      localPath: desktopLocal.localPath,
+      copyPath: 'src/index.ts',
+      filePath: 'src/index.ts',
+    })
     expect(desktopLocal.gitCheckoutCommand).toBe('git checkout feat/telemetry')
 
     const onOpenEditor = vi.fn()
@@ -743,6 +819,11 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       'copy-path',
       'copy-checkout',
     ])
+    expect(textOf(OpenInIdeMenu({ target: desktopLocal }))).toBe('Open current worktree')
+    const checkout = desktopItems.find((item) => item.id === 'copy-checkout')
+    expect(checkout && 'label' in checkout && textOf(checkout.label)).toContain(
+      'Thread branch: feat/telemetry',
+    )
     const cursorItem = desktopItems[0]
     if (!cursorItem.kind || cursorItem.kind === 'item') cursorItem.action()
     expect(onOpenEditor).toHaveBeenCalledWith('cursor')
@@ -759,9 +840,11 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       },
       deviceRepos: [enrolledRepo],
     })
-    expect(remoteLaptopUnenrolled.canOpenLocally).toBe(false)
+    expect(remoteLaptopUnenrolled.kind).toBe('copy-only')
     expect(remoteLaptopUnenrolled.localPath).toBeNull()
-    expect(remoteLaptopUnenrolled.copyPath).toBe('/Users/other-laptop/.mikka/worktrees/wt-remote')
+    expect(remoteLaptopUnenrolled.copyPath).toBeNull()
+    expect(remoteLaptopUnenrolled.gitCheckoutCommand).toBeNull()
+    expect(OpenInIdeMenu({ target: remoteLaptopUnenrolled })).toBeNull()
 
     // Remote laptop WITH matching locally enrolled repo falls back strictly to local enrolled path
     const remoteLaptopEnrolled = resolveWorkspaceOpenTarget({
@@ -775,7 +858,7 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       },
       deviceRepos: [enrolledRepo],
     })
-    expect(remoteLaptopEnrolled.canOpenLocally).toBe(true)
+    expect(remoteLaptopEnrolled.kind).toBe('local-copy')
     expect(remoteLaptopEnrolled.localPath).toBe('/Users/dev/src/Mikka')
 
     // SSH server thread never promotes remote server worktreePath as directWorktree even if deviceId matches
@@ -788,27 +871,14 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
         repo: { name: 'other/repo', baseBranch: 'main', remoteUrl: 'https://github.com/other/repo.git' },
         worktreePath: '/srv/remote/worktrees/wt-srv',
       },
-      threadSummary: {
-        cost: null,
-        machine: { kind: 'server', size: null, state: 'online' },
-        repository: 'https://github.com/other/repo.git',
-        branch: 'main',
-        context: {
-          estimated: true,
-          used: 0,
-          segments: [],
-          unmeasured: [],
-          promptUsed: 0,
-          promptBudget: 25_000,
-          model: null,
-          compactAtTokens: null,
-          windowTokens: null,
-        },
-      },
+      threadSummary: serverSummary,
       deviceRepos: [enrolledRepo],
     })
-    expect(sshServerTarget.canOpenLocally).toBe(false)
+    expect(sshServerTarget.kind).toBe('copy-only')
     expect(sshServerTarget.localPath).toBeNull()
+    expect(sshServerTarget.copyPath).toBeNull()
+    expect(sshServerTarget.gitCheckoutCommand).toBeNull()
+    expect(OpenInIdeMenu({ target: sshServerTarget })).toBeNull()
 
     // Cloud sandbox WITHOUT locally enrolled repo never exposes local Electron launch items
     const desktopCloudNoLocal = resolveWorkspaceOpenTarget({
@@ -822,7 +892,7 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       },
       deviceRepos: [enrolledRepo],
     })
-    expect(desktopCloudNoLocal.canOpenLocally).toBe(false)
+    expect(desktopCloudNoLocal.kind).toBe('copy-only')
     expect(desktopCloudNoLocal.localPath).toBeNull()
     expect(desktopCloudNoLocal.copyPath).toBe('/workspace/repo')
 
@@ -838,8 +908,10 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       },
       deviceRepos: [enrolledRepo],
     })
-    expect(desktopMatchedEnrolled.canOpenLocally).toBe(true)
+    expect(desktopMatchedEnrolled.kind).toBe('local-copy')
     expect(desktopMatchedEnrolled.localPath).toBe('/Users/dev/src/Mikka')
+    expect(textOf(OpenInIdeMenu({ target: desktopMatchedEnrolled }))).toBe('Open local copy')
+    expect(desktopMatchedEnrolled.copyPath).toBe(enrolledRepo.localPath)
     const linuxItems = buildOpenInIdeMenuItems({
       target: desktopMatchedEnrolled,
       onOpenEditor,
@@ -849,16 +921,18 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       onCopyCheckout,
       t: i18n.getFixedT('en', 'inspector'),
     })
+    const pathItem = linuxItems.find((item) => item.id === 'copy-path')
+    expect(pathItem && 'label' in pathItem && textOf(pathItem.label)).toContain('/Users/dev/src/Mikka')
     const revealItem = linuxItems.find((item) => item.id === 'reveal')
     expect(revealItem && (!revealItem.kind || revealItem.kind === 'item') && revealItem.label).toBe(
       'Reveal in folder',
     )
 
-    // Web browser gracefully offers only Copy path + Copy git checkout
-    const webTarget = resolveWorkspaceOpenTarget({
+    // Web can copy a relative file path, even when local device metadata is cached
+    const webWorkspace = resolveWorkspaceOpenTarget({
       desktopShellAvailable: false,
       platform: null,
-      localDeviceId: null,
+      localDeviceId,
       machineDetail: {
         spec: { sandboxId: null, deviceId: localDeviceId, repoId: null },
         repo: { name: 'aspectly-labs/Mikka', baseBranch: 'main', remoteUrl: enrolledRepo.remoteUrl },
@@ -866,7 +940,13 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       },
       deviceRepos: [enrolledRepo],
     })
-    expect(webTarget.canOpenLocally).toBe(false)
+    expect(webWorkspace.copyPath).toBeNull()
+    expect(OpenInIdeMenu({ target: webWorkspace })).toBeNull()
+    for (const path of ['/Users/other/file', ' /Users/other/file', 'C:\\Users\\other\\file', '../file']) {
+      expect(fileOpenTarget(webWorkspace, path)).toBeNull()
+    }
+    const webTarget = fileOpenTarget(webWorkspace, 'src/index.ts')!
+    expect(webTarget.kind).toBe('copy-only')
     const webItems = buildOpenInIdeMenuItems({
       target: webTarget,
       onOpenEditor,
@@ -876,7 +956,55 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       onCopyCheckout,
       t: i18n.getFixedT('en', 'inspector'),
     })
-    expect(webItems.map((item) => item.id)).toEqual(['copy-path', 'copy-checkout'])
+    expect(webTarget.copyPath).toBe('src/index.ts')
+    expect(webTarget.localPath).toBeNull()
+    expect(webItems.map((item) => item.id)).toEqual(['copy-path'])
+  })
+
+  it('uses an explicit offline Git branch for checkout', () => {
+    const target = resolveWorkspaceOpenTarget({
+      desktopShellAvailable: false,
+      platform: null,
+      gitStatus: {
+        ok: true,
+        kind: 'git_status',
+        availability: 'offline',
+        observedAt: '2026-12-30T10:00:00Z',
+        frozen: true,
+        reason: 'machine_unavailable',
+        source: 'checkpoint',
+        branch: 'feat/offline',
+        commitSha: 'a'.repeat(40),
+        baseSha: null,
+        pullRequest: null,
+      },
+    })
+    expect(target.gitCheckoutCommand).toBe('git checkout feat/offline')
+  })
+
+  it('does not offer a checkout from a detached HEAD or the repository default', () => {
+    const target = resolveWorkspaceOpenTarget({
+      desktopShellAvailable: false,
+      platform: null,
+      machineDetail: {
+        spec: { sandboxId: 'sandbox', deviceId: null, repoId: null },
+        repo: { name: 'example/repo', baseBranch: 'main', remoteUrl: null },
+        worktreePath: '/workspace/repo',
+      },
+      gitStatus: {
+        ok: true,
+        kind: 'git_status',
+        availability: 'online',
+        observedAt: '2026-12-30T10:00:00Z',
+        commitSha: 'a'.repeat(40),
+        entries: [],
+        truncated: false,
+        branch: { headSha: 'a'.repeat(40), baseSha: null, branch: 'HEAD', detached: true, upstream: null },
+      },
+    })
+    expect(target.gitCheckoutCommand).toBeNull()
+    expect(target.copyPath).toBe('/workspace/repo')
+    expect(textOf(OpenInIdeMenu({ target }))).toBe('Copy')
   })
 
   it('aligns zh-CN telemetry, terminal, and Open-in-IDE translations without forbidden terminology', async () => {
@@ -887,12 +1015,15 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
       'Mikka credits',
       'Terminal output',
       'No shell commands yet',
-      'Open in',
+      'Open current worktree',
+      'Open local copy',
       'Open in Cursor',
       'Open in VS Code',
       'Open in Terminal',
       'Reveal in Finder',
-      'Copy path',
+      'Copy relative path',
+      'Copy local path',
+      'Copy sandbox path',
       'Copy git checkout',
       'Messages',
     ] as const
