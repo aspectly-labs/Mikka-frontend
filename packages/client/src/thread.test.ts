@@ -70,6 +70,7 @@ it('only exposes a quote source for stored owner messages, even when row IDs coi
       { ...message, id: crypto.randomUUID(), mine: false },
       { ...message, id: crypto.randomUUID(), systemEvent: {} },
       { ...message, id: crypto.randomUUID(), sourceRunId: null },
+      { ...message, id: crypto.randomUUID(), sourceRunId: undefined },
     ],
   })
   expect(threadMessages(parsed).map((row) => row.quoteSourceRunId)).toEqual([
@@ -77,7 +78,8 @@ it('only exposes a quote source for stored owner messages, even when row IDs coi
     sourceRunId,
     undefined,
     undefined,
-    view.thread.latestRunId,
+    undefined,
+    undefined,
   ])
 })
 

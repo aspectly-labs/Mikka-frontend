@@ -377,10 +377,7 @@ export function threadMessages(view: Detail) {
     if ('mine' in event) {
       rows.push({
         id: event.id,
-        quoteSourceRunId:
-          event.mine && !event.systemEvent
-            ? (event.sourceRunId ?? view.thread.latestRunId ?? undefined)
-            : undefined,
+        quoteSourceRunId: event.mine && !event.systemEvent ? (event.sourceRunId ?? undefined) : undefined,
         from: event.mine ? 'person' : 'event',
         text: event.mine ? event.text : event.author + ' · ' + event.text,
         tools: [],
