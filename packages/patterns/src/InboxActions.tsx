@@ -3,11 +3,12 @@ import type { Account, InboxItem } from '@mikka/client'
 import { Button, DropdownMenu, Input } from '@mikka/ui'
 import { Ellipsis } from 'lucide-react'
 import { Notice } from './controls'
+import { RecoveryAction } from './RecoveryAction'
 import { preventRepeatedEnter } from './decisionHelpers'
 import { FactoryReviewControl } from './FactoryReviewControl'
 import { type DecisionScope, type OnReviewed, type ReviewHandoff } from './factoryDecision'
 import { useInboxThreadReply } from './useInboxThreadReply'
-import { resolveInboxPrimaryAction } from './inboxProjection'
+import { inboxRecovery, resolveInboxPrimaryAction } from './inboxProjection'
 
 type InboxAction = InboxItem['actions'][number]
 type OverflowAction = Exclude<InboxAction, 'snooze' | 'reply'>
@@ -103,6 +104,7 @@ export function InboxActionBar(p: {
   )
   const { draft: note, disabled } = reply
   const primary = p.handoff ? undefined : (resolveInboxPrimaryAction(p.item, 'open') ?? undefined)
+  const recovery = !p.handoff && inboxRecovery(p.item)
   const hasNote = Boolean(p.expectedLatestRunId && note.length)
   return (
     <div data-slot="inbox-actions" className="flex flex-col gap-2">
@@ -128,6 +130,7 @@ export function InboxActionBar(p: {
           </div>
         )}
         <div className="inbox-foot-actions">
+          {recovery && <RecoveryAction action={recovery} />}
           <InboxSecondaryControls
             item={p.item}
             tab="open"

@@ -1082,6 +1082,8 @@ test('Thread approval and a Factory-only event batch refresh Running Now and the
     .getByRole('navigation', { name: '工作区', exact: true })
     .getByRole('button', { name: title, exact: true })
   const working = row.locator('[data-slot="sidebar-row-working"]')
+  const attention = row.locator('[data-slot="sidebar-row-attention"]')
+  await expect(attention).toBeVisible()
   await expect(row).toBeVisible()
   await expect(pill).toHaveAttribute('data-state', 'needs_you')
   await expect.poll(getThreadReads).toBe(2)
@@ -1093,6 +1095,7 @@ test('Thread approval and a Factory-only event batch refresh Running Now and the
     .click()
   await expect(pill).toHaveAttribute('data-state', 'working')
   await expect(working).toBeVisible()
+  await expect(attention).toHaveCount(0)
   expect(reads).toBe(before + 1)
   completed = true
   getLive().send(JSON.stringify({ kind: 'factory_task', id: FACTORY_TASK_ID }))

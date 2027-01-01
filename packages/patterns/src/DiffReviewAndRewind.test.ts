@@ -1,6 +1,6 @@
 import { i18n } from '@mikka/i18n'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Detail } from '@mikka/client'
+import { ApiError, type Detail } from '@mikka/client'
 
 type StateEntry = { value: unknown }
 const hookState = { cursor: 0, states: [] as StateEntry[], refs: [] as { current: unknown }[] }
@@ -53,6 +53,7 @@ import {
   type DiffReviewDraftComment,
 } from './diffReviewHelpers'
 import { DiffReviewBatchBar, InlineDiffCommentEditor } from './DiffReviewBatch'
+import { DiffFileRevertModal } from './DiffFileRevertModal'
 import { DiffFileContent, DiffViewPresentation } from './DiffViewer'
 import { MessageActions } from './MessageActions'
 import { MessageRenderer } from './MessageRenderer'
@@ -134,6 +135,67 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await i18n.changeLanguage('en')
+})
+
+const revert = vi.hoisted(() => ({ patch: null as string | null, error: null as ApiError | null }))
+vi.mock('@tanstack/react-query', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-query')>()),
+  useQuery: () => ({
+    data: {
+      file: { path: 'src/app.ts', status: 'modified' },
+      before: { mode: '100644' },
+      after: { exists: true, mode: '100644' },
+      patch: revert.patch,
+      additions: 1,
+      deletions: 1,
+      undoAvailable: true,
+    },
+  }),
+  useMutation: () => ({ isPending: false, error: revert.error }),
+}))
+
+describe('working file revert', () => {
+  function renderPreview(patch: string | null, error: ApiError | null = null) {
+    revert.error = error
+    revert.patch = patch
+    const modal = DiffFileRevertModal({
+      target: {
+        runId: RUN_ID,
+        repoId: REPO_ID,
+        workspaceId: WORKSPACE_ID,
+        snapshotId: MSG_ID,
+        path: 'src/app.ts',
+      },
+      onClose: vi.fn(),
+      onApplied: vi.fn(),
+      onRefresh: vi.fn(),
+    })
+    let disabled: unknown
+    walkTree(modal.props.children, (el) => {
+      if (el.type === Button && el.props?.variant === 'destructive') disabled = el.props.disabled
+    })
+    return { text: collectText(modal.props.children), disabled }
+  }
+
+  it('shows the actual edit that will be removed even when the checkpoint has identical counts', () => {
+    const patch =
+      'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,1 +1,1 @@\n-manual edit\n+original\n'
+    const preview = renderPreview(patch)
+    expect(preview.text).toContain('-manual edit')
+    expect(preview.text).toContain('+original')
+    expect(preview.disabled).toBe(false)
+  })
+
+  it.each(['workspace_version_conflict', 'workspace_git_operation_expired'])(
+    'blocks an old preview after %s',
+    (code) => {
+      expect(renderPreview(SAMPLE_DIFF, new ApiError(409, code, '')).disabled).toBe(true)
+    },
+  )
+
+  it('blocks a metadata-only preview', () => {
+    expect(renderPreview(null).disabled).toBe(true)
+  })
 })
 
 describe('diffParsing review formatting, file filtering, and unchanged context expansion', () => {
@@ -469,59 +531,25 @@ describe('DiffViewer interactive line context, expand divider, and review batch 
   })
 })
 
-describe('Thread turn fork & checkpoint restore targets and message action controls', () => {
+describe('Thread turn quote & checkpoint restore targets and message action controls', () => {
   const ownedThread: Pick<Detail['thread'], 'ownedByCurrentUser' | 'latestRunId'> = {
     ownedByCurrentUser: true,
     latestRunId: RUN_ID,
   }
   const repo = { repoId: REPO_ID, workspaceId: WORKSPACE_ID }
 
-  it('resolves fork targets for owner user and assistant turns while preserving exact runMessageId only', () => {
-    const runMessageIds = new Set([MSG_ID])
-    expect(
-      resolveTurnForkTarget(
-        { id: MSG_ID, from: 'person', text: 'Use a simpler retry loop' },
-        ownedThread,
-        runMessageIds,
-      ),
-    ).toEqual({
-      runId: RUN_ID,
-      messageId: MSG_ID,
-      excerpt: 'Use a simpler retry loop',
-    })
-
-    expect(
-      resolveTurnForkTarget(
-        { id: TURN_RUN_ID + ':0', from: 'coordinator', text: 'Done updating timeout.' },
-        ownedThread,
-        runMessageIds,
-      ),
-    ).toEqual({
+  it('quotes only a persisted owner message, using its original source', () => {
+    const item = { id: MSG_ID, quoteSourceRunId: TURN_RUN_ID, text: 'Use a simpler retry loop' }
+    expect(resolveTurnForkTarget(item, ownedThread)).toEqual({
       runId: TURN_RUN_ID,
-      messageId: null,
-      excerpt: 'Done updating timeout.',
+      messageId: MSG_ID,
+      excerpt: item.text,
     })
-
-    expect(
-      resolveTurnForkTarget(
-        { id: RUN_ID, from: 'person', text: 'Initial prompt' },
-        ownedThread,
-        runMessageIds,
-      ),
-    ).toEqual({
-      runId: RUN_ID,
-      messageId: null,
-      excerpt: 'Initial prompt',
-    })
-
-    expect(resolveTurnForkTarget({ from: 'person', text: 'Pending', pending: true }, ownedThread)).toBeNull()
-    expect(resolveTurnForkTarget({ from: 'event', text: 'System notice' }, ownedThread)).toBeNull()
-    expect(
-      resolveTurnForkTarget(
-        { from: 'person', text: 'Not mine' },
-        { ownedByCurrentUser: false, latestRunId: RUN_ID },
-      ),
-    ).toBeNull()
+    expect(resolveTurnForkTarget(item, { ownedByCurrentUser: false })).toBeNull()
+    expect(resolveTurnForkTarget({ ...item, id: '' }, ownedThread)).toBeNull()
+    expect(resolveTurnForkTarget({ ...item, text: '  ' }, ownedThread)).toBeNull()
+    expect(resolveTurnForkTarget({ id: RUN_ID, text: 'Initial prompt' }, ownedThread)).toBeNull()
+    expect(resolveTurnForkTarget({ id: TURN_RUN_ID + ':0', text: 'Reply' }, ownedThread)).toBeNull()
   })
 
   it('exposes checkpoint restore only when owned, live repo is online, and turn/run has checkpoint evidence', () => {
@@ -559,7 +587,7 @@ describe('Thread turn fork & checkpoint restore targets and message action contr
     expect(resolveTurnCheckpointTarget({ from: 'person' }, ownedThread, repo, true)).toBeNull()
   })
 
-  it('renders Fork thread and Restore checkpoint buttons in MessageActions and hover/focus fork bar on user turns', () => {
+  it('renders Quote in new thread and Restore checkpoint buttons in MessageActions and hover/focus quote bar on user turns', () => {
     const onFork = vi.fn()
     const onRestore = vi.fn()
     const actionsTree = MessageActions({
@@ -569,7 +597,9 @@ describe('Thread turn fork & checkpoint restore targets and message action contr
     })
     const actionEls: ElementNode[] = []
     walkTree(actionsTree, (el) => actionEls.push(el))
-    const forkBtn = actionEls.find((el) => el.type === Button && el.props?.['aria-label'] === 'Fork thread')
+    const forkBtn = actionEls.find(
+      (el) => el.type === Button && el.props?.['aria-label'] === 'Quote in new thread',
+    )
     const restoreBtn = actionEls.find(
       (el) => el.type === Button && el.props?.['aria-label'] === 'Restore checkpoint',
     )
@@ -602,7 +632,7 @@ describe('Diff review and rewind i18n contract (en + zh-CN)', () => {
     )
     expect(i18n.t('{{count, number}} conflicts', { ns: 'threads', count: 1 })).toBe('1 conflict')
     expect(i18n.t('{{count, number}} conflicts', { ns: 'threads', count: 2 })).toBe('2 conflicts')
-    expect(i18n.t('Fork thread', { ns: 'threads' })).toBe('Fork thread')
+    expect(i18n.t('Quote in new thread', { ns: 'threads' })).toBe('Quote in new thread')
     expect(i18n.t('Restore checkpoint', { ns: 'threads' })).toBe('Restore checkpoint')
     expect(i18n.t('Delete/modify conflict', { ns: 'threads' })).toBe('Delete/modify conflict')
 
@@ -610,9 +640,9 @@ describe('Diff review and rewind i18n contract (en + zh-CN)', () => {
     expect(i18n.t('{{count, number}} comments', { ns: 'inspector', count: 3 })).toBe('3 条批注')
     expect(i18n.t('Send review to Agent', { ns: 'inspector' })).toBe('发送评审给 Agent')
     expect(i18n.t('Revert file', { ns: 'inspector' })).toBe('还原文件')
-    expect(i18n.t('Fork thread', { ns: 'threads' })).toBe('分支线程')
+    expect(i18n.t('Quote in new thread', { ns: 'threads' })).toBe('在新线程中引用')
     expect(i18n.t('Restore checkpoint', { ns: 'threads' })).toBe('恢复检查点')
     expect(i18n.t('Delete/modify conflict', { ns: 'threads' })).toBe('删除与修改冲突')
-    expect(i18n.t('Fork thread', { ns: 'threads' })).not.toContain('会话')
+    expect(i18n.t('Quote in new thread', { ns: 'threads' })).not.toContain('会话')
   })
 })

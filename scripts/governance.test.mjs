@@ -82,6 +82,14 @@ test('R03 rejects oversized production assets even when split across chunks', ()
 
     const web = join(cwd, 'apps/web/dist')
     const entry = '<script type="module" src="/index.js"></script>'
+    writeFileSync(join(web, 'composer-power-test.js'), 'export const limit = 10000')
+    writeFileSync(
+      join(web, 'index.html'),
+      entry + '<link rel="modulepreload" href="/composer-power-test.js">',
+    )
+    expect(check).toThrow(/composer-power must load on demand/)
+    writeFileSync(join(web, 'index.html'), entry)
+    expect(check).not.toThrow()
     const parts = Array.from({ length: 5 }, (_, i) => 'part-' + i + '.js')
     for (const file of parts) writeFileSync(join(web, file), data)
     expect(check).not.toThrow()

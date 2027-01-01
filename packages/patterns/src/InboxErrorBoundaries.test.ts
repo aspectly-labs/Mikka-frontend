@@ -51,7 +51,12 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 
 import { Notice } from './controls'
 import { ArtifactHtmlPreview } from './ArtifactHtmlPreview'
-import { formatShortInboxDate, inboxCompletionLabel, resolveInboxAttentionKind } from './inboxProjection'
+import {
+  formatShortInboxDate,
+  inboxCompletionLabel,
+  inboxRecovery,
+  resolveInboxAttentionKind,
+} from './inboxProjection'
 import { InlineArtifactViewer, type InboxArtifact } from './InboxArtifactViewer'
 import { InboxDetailPane } from './InboxDetailPane'
 import { inboxReviewArtifacts } from './InboxThreadPanel'
@@ -550,6 +555,33 @@ describe('Inbox error and loading boundaries (B1 / B2)', () => {
     )
     expect(errors).toEqual([threadErr])
   })
+})
+
+it('offers setup only for current actionable blockers and keeps quota decisions in the thread', () => {
+  const item: InboxItem = {
+    id: 'blocked',
+    type: 'conversation',
+    title: 'Review',
+    source: 'agent',
+    runId: null,
+    snoozedUntil: null,
+    actions: ['open'],
+    attentionKind: 'blocked',
+    reason: 'subscription',
+  }
+  expect(inboxRecovery(item)).toBe('models')
+  expect(inboxRecovery({ ...item, reason: 'api_key', attentionKind: 'failed' })).toBe('models')
+  expect(inboxRecovery({ ...item, reason: 'access_denied' })).toBe('access_denied')
+  expect(inboxRecovery({ ...item, reason: 'quota' })).toBeUndefined()
+  expect(inboxRecovery({ ...item, reason: 'failed' })).toBeUndefined()
+  expect(inboxRecovery({ ...item, attentionKind: 'question' })).toBeUndefined()
+  expect(inboxRecovery({ ...item, actions: ['dismiss'] })).toBeUndefined()
+  expect(
+    inboxRecovery({
+      ...item,
+      completion: { id: 'receipt', action: 'dismissed', at: '2026-12-28T09:00:00Z', runId: null },
+    }),
+  ).toBeUndefined()
 })
 
 describe('Done receipts', () => {
