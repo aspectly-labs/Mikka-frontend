@@ -1,4 +1,5 @@
 import { createContext, useEffect, useState } from 'react'
+import { ApiError } from '@mikka/client'
 import type { Draft } from './Composer'
 import { isDraft } from './workspaceRoutes'
 
@@ -11,6 +12,10 @@ function hasQuote(draft: Draft) {
 
 function hasUploadOrSend(draft: Draft) {
   return !!(draft.image || draft.attachments?.length || draft.pendingStart || draft.submissionId)
+}
+
+export function assertWorkspaceSwitch(drafts: Drafts) {
+  if (Object.values(drafts).some(hasUploadOrSend)) throw new ApiError(409, 'workspaceDraftPending')
 }
 
 export function needsCurrentWorkspace(draft: Draft) {

@@ -1227,7 +1227,7 @@ test('a draft entered offline needs an explicit send after reconnect', async ({ 
 
 for (const entry of ['new', 'thread', 'bot'] as const) {
   test(entry + ' keeps the failed message and retries only when clicked', async ({ page, context }) => {
-    await mockWorkspace(page)
+    const { actions } = await mockWorkspace(page)
     const sent: Request[] = []
     const isBot = entry === 'bot'
     await page.route(isBot ? '**/mikka/api/agents**' : '**/mikka/api/rpc', async (route) => {
@@ -1264,6 +1264,23 @@ for (const entry of ['new', 'thread', 'bot'] as const) {
     await expect(failure).toContainText('网络连接已断开')
     await expect(failure.locator('svg')).toBeVisible()
     await expect(input).toHaveValue('继续')
+    if (entry === 'thread') {
+      const switcher = button(page, '切换工作区')
+      const warning = page.getByText('请先处理当前工作区的草稿。')
+      await switcher.click()
+      await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+      await expect(warning).toBeVisible()
+      await switcher.click()
+      await page.getByRole('menuitem', { name: '创建工作区' }).click()
+      await page.getByLabel('工作区名称').fill('新工作区')
+      await expect(warning).toHaveCount(0)
+      await button(page, '创建').click()
+      await expect(warning).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(input).toHaveValue('继续')
+      expect(actions).not.toContain('workspace.switchWorkspace')
+      expect(actions).not.toContain('workspace.createWorkspace')
+    }
     const retry = failure.getByRole('button', { name: '重试', exact: true })
     await context.setOffline(true)
     await expect(retry).toBeDisabled()
@@ -11326,8 +11343,17 @@ test('switching back restores unsent text only to its original workspace without
   await page.keyboard.press('c')
   await expect(input).toHaveValue('')
   await input.fill('Private task note')
+  const release = deferred()
+  await page.route('**/mikka/api/rpc', async (route) => {
+    if (route.request().postDataJSON().action === 'workspace.switchWorkspace') await release.promise
+    return route.fallback()
+  })
   await switcher.click()
   await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(switcher).toBeDisabled()
+  await input.focus()
+  await expect(input).not.toBeFocused()
+  release.resolve()
   await expect(switcher).toHaveAttribute('title', teamWorkspace.name)
   await expect(page.getByText('Private task note')).toHaveCount(0)
   await expect(input).toHaveValue('')
@@ -11344,6 +11370,11 @@ test('switching back restores unsent text only to its original workspace without
     await page.evaluate(() => JSON.stringify([sessionStorage, localStorage, history.state])),
   ).not.toContain('Private')
   expect(actions.filter((action) => /startThread|replyToThread/.test(action))).toEqual([])
+  await switcher.click()
+  await page.getByRole('menuitem', { name: '创建工作区' }).click()
+  await page.getByLabel('工作区名称').fill('新工作区')
+  await button(page, '创建').click()
+  await expect.poll(() => actions).toContain('workspace.createWorkspace')
 })
 
 test('reading a long thread resumes after Back and reload until returning to the live edge', async ({

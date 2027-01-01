@@ -35,7 +35,7 @@ export function WorkspaceLink({
     queryFn: slug ? ({ signal }) => api.workspaceLink(slug, signal) : skipToken,
     gcTime: 0,
   })
-  const { mutate, isIdle, error } = useWorkspaceSession(useQueryClient(), { stayOnPage: !slug })
+  const { mutate, isIdle, error } = useWorkspaceSession(useQueryClient(), drafts, { stayOnPage: !slug })
   const { t } = useTranslation('shell')
   const navigate = useNavigate()
   const resolved = link.isSuccess && !link.isFetching ? link.data?.workspaceId : undefined

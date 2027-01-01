@@ -1,4 +1,4 @@
-import { draftTabs, needsCurrentWorkspace, WorkspaceSwitch } from './workspaceDrafts'
+import { assertWorkspaceSwitch, draftTabs, needsCurrentWorkspace, WorkspaceSwitch } from './workspaceDrafts'
 import type { Drafts, SetDrafts } from './workspaceDrafts'
 import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
 import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
@@ -167,6 +167,7 @@ export type TabState = ReturnType<typeof useWorkspaceTabs>
 
 export function useWorkspaceSession(
   client: QueryClient,
+  drafts: Drafts,
   {
     close,
     stayOnPage,
@@ -186,6 +187,7 @@ export function useWorkspaceSession(
   }
   return useMutation({
     mutationFn: async (target?: { id: string; accountId?: string } | { name: string; key: string }) => {
+      if (target) assertWorkspaceSwitch(drafts)
       if (target && 'name' in target) await api.createWorkspace(target.name, target.key)
       else if (target)
         await api.switchWorkspace(
@@ -355,7 +357,7 @@ export function useWorkspaceController(args: WorkspaceControllerArgs) {
 
   const logoutForm = useRef<HTMLFormElement>(null)
   const paneCommands = useRef<PaneCommandHandlers>({})
-  const session = useWorkspaceSession(client, { close, logoutForm })
+  const session = useWorkspaceSession(client, drafts, { close, logoutForm })
   const { menuContext, ...actionHandlers } = useWorkspaceActions(
     tabState,
     drafts,

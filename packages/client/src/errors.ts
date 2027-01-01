@@ -116,6 +116,8 @@ export function describeError(error: unknown) {
     if (key) return i18n.t(key, { ns: 'threads' })
     if (error.code === 'workspace_snapshot_outdated' || error.code === 'reviewNotSent')
       return i18n.t('Review not sent. Check the current changes before retrying.', { ns: 'inspector' })
+    if (error.code === 'workspaceDraftPending')
+      return i18n.t('Resolve your drafts in the current workspace first.', { ns: 'shell' })
     if (error.code === 'keyboardShortcutConflict')
       return i18n.t('This shortcut is already in use. Choose another key combination.', { ns: 'personal' })
     if (error.code === 'invitationNotFound')

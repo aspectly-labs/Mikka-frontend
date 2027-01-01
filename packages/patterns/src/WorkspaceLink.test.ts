@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Account } from '@mikka/client'
 import { workspaceLinkTarget } from './WorkspaceLink'
-import { canRestoreDraft } from './workspaceDrafts'
+import { assertWorkspaceSwitch, canRestoreDraft } from './workspaceDrafts'
 
 const current = { id: crypto.randomUUID(), name: 'Current', kind: 'personal' as const }
 const team = { ...current, id: crypto.randomUUID(), kind: 'team' as const }
@@ -29,6 +29,7 @@ it('allows unsent text but protects attachments and pending sends when following
   const quoted = { home: { text: '', quote } }
   expect(workspaceLinkTarget(account, team.id, quoted)).toBe('draft')
   expect(canRestoreDraft(quoted.home)).toBe(true)
+  expect(() => assertWorkspaceSwitch(quoted)).not.toThrow()
   expect(canRestoreDraft({ ...quoted.home, submissionId: 'attempt' })).toBe(false)
   const cleared = { home: { text: 'Recheck', quote: undefined } }
   expect(workspaceLinkTarget(account, team.id, cleared)).toBe('switch')
@@ -44,6 +45,7 @@ it('allows unsent text but protects attachments and pending sends when following
     expectedOwnerId: 'owner',
   }
   expect(workspaceLinkTarget(account, team.id, { new: { text: '', pendingStart } })).toBe('draft')
+  expect(() => assertWorkspaceSwitch({ new: { text: '', pendingStart } })).toThrow('workspaceDraftPending')
   expect(
     workspaceLinkTarget(account, team.id, {
       home: {
@@ -55,4 +57,16 @@ it('allows unsent text but protects attachments and pending sends when following
     }),
   ).toBe('draft')
   expect(workspaceLinkTarget(account, team.id, { home: { text: '' } })).toBe('switch')
+})
+
+it('protects images and uploads in inactive drafts during an intentional switch', () => {
+  const home = { text: 'Still editing' }
+  const image = { data: 'data:image/png;base64,AA==', mediaType: 'image/png' }
+  const file = { localId: '1', name: 'spec.pdf', mediaType: 'application/pdf', size: 12 }
+  expect(() => assertWorkspaceSwitch({ home, new: { text: '', image } })).toThrow('workspaceDraftPending')
+  for (const status of ['uploading', 'ready', 'error'] as const) {
+    const draft = { text: 'See file', attachments: [{ ...file, status }] }
+    expect(() => assertWorkspaceSwitch({ home, new: draft })).toThrow('workspaceDraftPending')
+  }
+  expect(() => assertWorkspaceSwitch({ home, new: { text: 'See file', attachments: [] } })).not.toThrow()
 })

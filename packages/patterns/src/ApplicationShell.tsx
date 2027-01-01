@@ -330,7 +330,10 @@ function Workspace({
                 open={(id) => ctrl.openSettingsSection('workers', id)}
               />
             )}
-            <div className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background">
+            <div
+              inert={ctrl.session.isPending && !ctrl.session.isPaused}
+              className="workspace-canvas flex-1 min-h-0 overflow-hidden bg-background"
+            >
               <SendKeyContext value={preferences.sendKey}>
                 <WorkspaceScreen
                   scope={scope}
