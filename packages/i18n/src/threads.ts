@@ -74,7 +74,7 @@ export const threads = {
   'Open new task': '查看新任务',
   'Choose a repository for this task.': '请选择这项任务使用的仓库。',
   'Choose a repository for the pull request.': '请选择要提交 PR 的仓库。',
-  'New chat': '新对话',
+  'New chat': '新建线程',
   'Thread creation is unconfirmed.': '线程创建结果待确认',
   'Retry creation': '重试创建',
   'View threads': '查看线程',

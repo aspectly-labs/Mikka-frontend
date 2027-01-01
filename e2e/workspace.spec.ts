@@ -877,7 +877,7 @@ test('retrying a background account check restores drafts only for the same work
   await expect(button(page, '切换工作区')).toHaveAttribute('title', '研发工作区')
   await page
     .getByRole('navigation', { name: '工作区', exact: true })
-    .getByRole('button', { name: '新对话', exact: true })
+    .getByRole('button', { name: '新建线程', exact: true })
     .click()
   await expect(input).toHaveValue('')
 })
@@ -1173,7 +1173,7 @@ test.describe('English composer', () => {
       Object.defineProperty(navigator, 'language', { value: 'zh-CN' })
       window.dispatchEvent(new Event('languagechange'))
     })
-    await expect(page.getByRole('heading', { level: 1, name: '新对话' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: '新建线程' })).toBeVisible()
     await expect(input).toHaveAccessibleName('消息')
     await expect(input).toHaveValue('Check this change & 保留草稿')
     await expect(composer.getByLabel('执行机器')).toHaveCount(0)
@@ -1420,9 +1420,9 @@ test('a new thread binds its only matching factory and sends once without asking
     page
       .locator('[data-slot="environment-card"]')
       .filter({ hasText: '生产构建环境' })
-      .getByRole('button', { name: '新对话' }),
+      .getByRole('button', { name: '新建线程' }),
   ).toHaveCount(0)
-  await page.locator('.workspace-nav').getByRole('button', { name: '新对话', exact: true }).click()
+  await page.locator('.workspace-nav').getByRole('button', { name: '新建线程', exact: true }).click()
   const composer = page.locator('[data-slot="composer"]')
   const input = composer.getByLabel('消息', { exact: true })
   await expect(input).toBeEditable()
@@ -1446,7 +1446,7 @@ test('a new thread binds its only matching factory and sends once without asking
   complete()
   await expect(page.getByText('检查文档内容')).toBeVisible()
   await expect(tabs).toHaveCount(draftCount)
-  await expect(tabs.filter({ hasText: '新对话' })).toHaveCount(0)
+  await expect(tabs.filter({ hasText: '新建线程' })).toHaveCount(0)
   expect(starts).toHaveLength(1)
   const requestId = starts[0].headers()['idempotency-key']
   expect(requestId).toBeTruthy()
@@ -1483,7 +1483,7 @@ test('the task directory has no secondary launch UI and cannot dispatch as the d
   await expect(tasks.locator('[data-slot="composer"]')).toHaveCount(0)
   await expect(page.locator('.workspace-nav').getByRole('button', { name: 'Bot', exact: true })).toBeVisible()
   await expect(
-    page.locator('.workspace-nav').getByRole('button', { name: '新对话', exact: true }),
+    page.locator('.workspace-nav').getByRole('button', { name: '新建线程', exact: true }),
   ).toHaveCount(1)
   await expect(page.getByRole('button', { name: /开始新线程|新建标签页/ })).toHaveCount(0)
   expect(submissions).toHaveLength(0)
@@ -1534,7 +1534,7 @@ for (const [label, delivery, needsSpec] of [
       })
       await page.goto('/?view=bot%3A' + additional)
       const nav = page.locator('.workspace-nav')
-      await nav.getByRole('button', { name: '新对话', exact: true }).click()
+      await nav.getByRole('button', { name: '新建线程', exact: true }).click()
       const composer = page.locator('[data-slot="composer"]')
       await expect(composer.getByLabel('选择工厂')).toHaveText('公共网站')
       await expect(page.getByText(/去工厂对话|在工厂对话中发起|回答和文件会/)).toHaveCount(0)
@@ -2230,7 +2230,7 @@ test('compact tabs keep prompt drafts accessible under their full names', async 
   const add = {
     click: async () => {
       await button(page, '工作区导航').click()
-      await page.locator('.workspace-nav').getByRole('button', { name: '新对话', exact: true }).click()
+      await page.locator('.workspace-nav').getByRole('button', { name: '新建线程', exact: true }).click()
     },
   }
   await add.click()
@@ -2253,7 +2253,7 @@ test.describe('touch tab strip', () => {
     const input = page.getByLabel('消息', { exact: true })
     for (const name of ['检查接口', '修复构建', '审阅变更', '更新文档']) {
       await button(page, '工作区导航').tap()
-      await page.locator('.workspace-nav').getByRole('button', { name: '新对话', exact: true }).tap()
+      await page.locator('.workspace-nav').getByRole('button', { name: '新建线程', exact: true }).tap()
       await input.fill(name)
     }
     const title = strip.getByText('检查接口', { exact: true })
@@ -2296,9 +2296,9 @@ test('workspace tabs preserve drafts, order and focus only within the current wi
   await tab('测试工作区').hover()
   await expect(tab('测试工作区')).not.toHaveAttribute('title')
   await expect(tab('关闭 测试工作区')).toBeVisible()
-  await page.locator('.workspace-nav').getByRole('button', { name: '新对话', exact: true }).click()
+  await page.locator('.workspace-nav').getByRole('button', { name: '新建线程', exact: true }).click()
   await editor.fill('第一份草稿')
-  await page.locator('.workspace-nav').getByRole('button', { name: '新对话', exact: true }).click()
+  await page.locator('.workspace-nav').getByRole('button', { name: '新建线程', exact: true }).click()
   await expect(editor).toHaveValue('')
   await editor.fill('第二份草稿')
   await tab('第一份草稿').click()
@@ -2333,7 +2333,7 @@ test('workspace tabs preserve drafts, order and focus only within the current wi
   await expect(editor).toHaveValue('第二份草稿')
   await page.reload()
   await expect(strip.locator('[data-slot="workspace-tab"]')).toHaveCount(1)
-  await expect(tab('新对话')).toHaveAttribute('aria-current', 'page')
+  await expect(tab('新建线程')).toHaveAttribute('aria-current', 'page')
   await expect(editor).toHaveValue('')
   await expect(tab('测试工作区')).toHaveCount(0)
   await accessible(page)
@@ -2346,7 +2346,7 @@ test('overflow holds only hidden tabs and keeps the selected tab visible after r
   await page.setViewportSize({ width: 800, height: 820 })
   await page.goto('/?view=home')
   const strip = page.getByRole('navigation', { name: '工作区标签' })
-  const add = page.locator('.workspace-nav').getByRole('button', { name: '新对话', exact: true })
+  const add = page.locator('.workspace-nav').getByRole('button', { name: '新建线程', exact: true })
   const overflow = strip.getByRole('button', { name: '更多标签页' })
   await expect(overflow).toHaveCount(0)
   for (let i = 0; i < 12; i++) {
@@ -3516,16 +3516,16 @@ test('shared workspace opens a thread, reads pulls and changes settings', async 
   const current = factories.getByRole('button', { name: workspace.name, exact: true })
   await expect(current).toHaveAttribute('aria-pressed', 'true')
   await expect(home).toHaveAttribute('aria-pressed', 'false')
-  await expect(drawer.getByRole('button', { name: '新对话', exact: true })).toBeVisible()
+  await expect(drawer.getByRole('button', { name: '新建线程', exact: true })).toBeVisible()
   await home.click()
   await expect(page).toHaveURL('/?view=inbox&factory=home')
   await button(page, '工作区导航').click()
   await expect(home).toHaveAttribute('aria-pressed', 'true')
-  await expect(drawer.getByRole('button', { name: '新对话', exact: true })).toHaveCount(0)
+  await expect(drawer.getByRole('button', { name: '新建线程', exact: true })).toHaveCount(0)
   await current.click()
   await expect(page.locator('[data-slot="bot-header"]')).toBeVisible()
   await button(page, '工作区导航').click()
-  await drawer.getByRole('button', { name: '新对话', exact: true }).click()
+  await drawer.getByRole('button', { name: '新建线程', exact: true }).click()
   await expect(button(page, '分析代码')).toHaveCount(0)
   const input = page.getByLabel('消息', { exact: true })
   await input.fill('分析仓库结构')
@@ -6889,9 +6889,9 @@ test.describe('Workspace shell', () => {
     await expect(directory.getByRole('searchbox', { name: '搜索线程' })).toBeFocused()
     await expect(directory.locator('time')).toHaveAttribute('datetime', at)
     await expect(directory.locator('time')).toHaveText('3分钟')
-    await cn.getByRole('button', { name: '新对话', exact: true }).click()
+    await cn.getByRole('button', { name: '新建线程', exact: true }).click()
     await page.getByLabel('消息', { exact: true }).fill('草稿一')
-    await cn.getByRole('button', { name: '新对话', exact: true }).click()
+    await cn.getByRole('button', { name: '新建线程', exact: true }).click()
     await expect(page.getByRole('navigation', { name: '工作区标签' })).toBeVisible()
   })
 

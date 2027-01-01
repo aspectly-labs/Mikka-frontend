@@ -255,7 +255,7 @@ describe('commandRegistry', () => {
     expect(HOME_NAV_IDS).toEqual(['threads', 'automations'])
 
     const zh = createFixture().items
-    expect(zh.find((i) => i.id === 'action:create-thread')?.label).toBe('新对话')
+    expect(zh.find((i) => i.id === 'action:create-thread')?.label).toBe('新建线程')
     expect(zh.find((i) => i.id === 'nav:threads')?.label).toBe('线程')
     expect(zh.find((i) => i.id === 'nav:threads')?.subtitle).toBeUndefined()
 
