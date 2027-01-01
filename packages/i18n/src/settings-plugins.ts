@@ -67,7 +67,7 @@ export const settingsPlugins = {
   'Could not read the file': '无法读取文件',
   'STDIO requires personal scope': 'STDIO 只能导入个人账号',
   'Imported · {{count, number}}': '已导入 · {{count, number}}',
-  'Already added': '已添加',
+  'Skipped existing servers': '已存在，已跳过',
   'Check server configuration': '请检查服务器配置',
   'MCP server limit reached': 'MCP 服务器数量已达上限',
   'Import failed': '导入失败',

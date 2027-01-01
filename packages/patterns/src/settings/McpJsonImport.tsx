@@ -107,7 +107,7 @@ export function ImportSummary({
       <p role="status">{t('Imported · {{count, number}}', { count: result.imported.length })}</p>
       {result.skipped.length > 0 && (
         <p>
-          {t('Already added')} · {result.skipped.map((s) => s.name).join(' · ')}
+          {t('Skipped existing servers')} · {result.skipped.map((s) => s.name).join(' · ')}
         </p>
       )}
       {result.rejected.map(({ name, reason }) => (
