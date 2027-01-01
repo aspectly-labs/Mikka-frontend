@@ -304,6 +304,28 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     ).toBe(`[mikka-file:${FILE_ID}:log.txt]\n\nCheck [[issue:${TASK_ID}]]`)
   })
 
+  it('offers only server-authorized directions and keeps the queue in server order', () => {
+    const onMove = vi.fn()
+    const items: QueuedSteeringItem[] = [
+      { id: 'a', text: 'First', status: 'queued', moveDownToken: 'b' },
+      { id: 'b', text: 'Second', status: 'queued', moveUpToken: 'a' },
+      { id: 'c', text: 'Behind an event', status: 'queued' },
+      { id: 'd', text: 'Sending', status: 'delivering' },
+    ]
+    const tree = renderRoot(() => AgentSteeringBar({ items, onMove, onCancel: vi.fn() }))
+    const menus = findAll(tree, (el) => el.type === 'mock-dropdown')
+    expect(menus).toHaveLength(2)
+    const options = menus.map((menu) => menu.props?.items as { label: string; action: () => void }[])
+    expect(options.map((menu) => menu.map((option) => option.label))).toEqual([['Move down'], ['Move up']])
+    options[0][0].action()
+    options[1][0].action()
+    expect(onMove.mock.calls).toEqual([
+      ['a', 'moveDown'],
+      ['b', 'moveUp'],
+    ])
+    expect(items.map((item) => item.id)).toEqual(['a', 'b', 'c', 'd'])
+  })
+
   it('edits queued steering pills inline with Save, Escape cancel, and auto-exit on delivery', () => {
     const onEdit = vi.fn()
     const onCancel = vi.fn()
