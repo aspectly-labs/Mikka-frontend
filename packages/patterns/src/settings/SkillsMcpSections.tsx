@@ -32,8 +32,7 @@ type MutationLike<T> = { isPending: boolean; mutate: (arg: T) => void }
 type QueryLike<T> = {
   data: T | undefined
   error: unknown
-  isPending: boolean
-  isError: boolean
+  isLoading: boolean
   refetch: () => unknown
 }
 
@@ -143,7 +142,7 @@ export function renderSkillsCatalog(
       }
     >
       <Notice error={catalog.error} retry={catalog.refetch} />
-      {catalog.isPending && (
+      {catalog.isLoading && (
         <SettingsSkeleton label={t('Loading skills catalog')} variant="cards" count={2} />
       )}
       {items &&

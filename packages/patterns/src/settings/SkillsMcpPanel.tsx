@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { api } from '@mikka/client'
 import { Button, Input, SectionTabs } from '@mikka/ui'
 import { Plus } from 'lucide-react'
@@ -23,16 +23,15 @@ import {
 } from './SkillsMcpSections'
 import { renderConfirmModal, useAction } from './shared'
 
-function useSkillsMcpQueries(scope: string, workspaceId: string, trimmedCatalog: string) {
+function useSkillsMcpQueries(scope: string, workspaceId: string, catalogQuery: string | null) {
   const skillsKey = [scope, 'skills'] as const
   const mcpKey = [scope, 'mcp', 'personal'] as const
   const wsMcpKey = [scope, 'workspaceMcp', workspaceId] as const
 
   const skills = useQuery({ queryKey: skillsKey, queryFn: ({ signal }) => api.skills(signal) })
   const catalog = useQuery({
-    queryKey: [scope, 'skills', 'search', trimmedCatalog],
-    queryFn: ({ signal }) => api.searchSkills(trimmedCatalog, 0, signal),
-    enabled: trimmedCatalog.length === 0 || trimmedCatalog.length >= 2,
+    queryKey: [scope, 'skills', 'search', catalogQuery],
+    queryFn: catalogQuery === null ? skipToken : ({ signal }) => api.searchSkills(catalogQuery, 0, signal),
   })
   const personalMcp = useQuery({ queryKey: mcpKey, queryFn: ({ signal }) => api.mcpServers(signal) })
   const wsMcp = useQuery({
@@ -234,7 +233,12 @@ export function SkillsMcpPanel({ scope, workspaceId }: { scope: string; workspac
   const [showCreateSkill, setShowCreateSkill] = useState(false)
   const [drawerSelection, setDrawerSelection] = useState<McpDrawerSelection | null>(null)
   const [confirmRemoveMcp, setConfirmRemoveMcp] = useState<{ id: string; name: string } | null>(null)
-  const queries = useSkillsMcpQueries(scope, workspaceId, catalogSearch.trim())
+  const trimmed = catalogSearch.trim()
+  const queries = useSkillsMcpQueries(
+    scope,
+    workspaceId,
+    activeTab === 'skills' && trimmed.length !== 1 ? trimmed : null,
+  )
   const [keys, skills, , personalMcp, wsMcp] = queries
   const mutations = useSkillsMcpMutations(workspaceId, keys, () => setConfirmRemoveMcp(null))
   const mcpInvalidate = [keys[1], keys[2]] as const

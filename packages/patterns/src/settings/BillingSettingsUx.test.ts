@@ -1032,7 +1032,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
         t,
         '',
         vi.fn(),
-        { data: { data: [catalogItem] }, error: null, isPending: false, isError: false, refetch: vi.fn() },
+        { data: { data: [catalogItem] }, error: null, isLoading: false, refetch: vi.fn() },
         new Set(),
         noopMut,
       ),

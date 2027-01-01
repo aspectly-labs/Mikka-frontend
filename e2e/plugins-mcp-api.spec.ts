@@ -701,6 +701,32 @@ test('Composio App Store, Telegram card, and credential connection modal work en
   await expect(dialog.getByText('Prod Stripe')).toBeVisible()
 })
 
+test('Skills catalog only searches on the Skills tab with an empty or complete query', async ({ page }) => {
+  await mockPluginsWorkspace(page)
+  const searches: (string | null)[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/skills/search')) searches.push(url.searchParams.get('q'))
+  })
+  await page.goto('/settings?section=skills-mcp')
+  const skills = page.getByRole('tab', { name: 'Skills 1' })
+  await expect(skills).toBeVisible()
+  await page.getByRole('tab', { name: 'MCP Registry' }).click()
+  await expect(page.getByText('modelcontextprotocol/github')).toBeVisible()
+  expect(searches).toEqual([])
+
+  await skills.click()
+  await expect(page.getByText('React Perf Review')).toBeVisible()
+  expect(searches).toEqual([''])
+  const search = page.getByLabel('Search skills catalog')
+  await search.fill(' R ')
+  await expect(page.getByText('React Perf Review')).toHaveCount(0)
+  await expect(page.getByText('Loading skills catalog')).toHaveCount(0)
+  await search.fill(' Re ')
+  await expect(page.getByText('React Perf Review')).toBeVisible()
+  expect(searches).toEqual(['', 'Re'])
+})
+
 test('MCP 3 ownership groups, STDIO/Remote auth merge + Detail Drawer + Device check + MCP Registry install work', async ({
   page,
 }) => {
