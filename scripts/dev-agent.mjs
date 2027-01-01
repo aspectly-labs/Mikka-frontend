@@ -79,6 +79,8 @@ async function openWorkspace(browser, accounts, base) {
   const context = await browser.newContext({ storageState: accounts.owner.storageStatePath })
   const page = await context.newPage()
   page.setDefaultTimeout(30000)
+  const setup = page.locator('[data-slot="worker-setup"]')
+  const workspaceNav = page.getByRole('navigation', { name: '工作区', exact: true })
   async function verify(navigate) {
     const [response] = await Promise.all([
       page.waitForResponse(origin + '/mikka/api/workspace/switcher'),
@@ -87,38 +89,52 @@ async function openWorkspace(browser, accounts, base) {
     const account = await response.json()
     if (!response.ok() || account.currentAccountId !== accounts.owner.userId || !account.workspace?.id)
       throw new Error('Unexpected workspace identity')
-    await page.getByRole('navigation', { name: '工作区', exact: true }).waitFor({ timeout: 30000 })
+    await workspaceNav.or(setup).waitFor({ timeout: 30000 })
     await accounts.assertActive()
-    return account.workspace.id
+    return { workspace: account.workspace.id, onboarding: await setup.isVisible() }
   }
-  const [zone, workspace] = await Promise.all([
+  const [zone, entry] = await Promise.all([
     check &&
-      page.waitForResponse(
-        (r) =>
-          r.url() === origin + '/mikka/api/rpc' &&
-          r.request().postDataJSON().action === 'preferences.reportTimeZone',
-      ),
+      Promise.race([
+        page.waitForResponse(
+          (r) =>
+            r.url() === origin + '/mikka/api/rpc' &&
+            r.request().postDataJSON().action === 'preferences.reportTimeZone',
+        ),
+        setup.waitFor().then(() => null),
+      ]),
     verify(() => page.goto(new URL(base, origin).href)),
   ])
   if (check) {
-    stage = 'verify time zone RPC'
-    assert.equal(zone.status(), 200)
-    assert.ok(zone.request().headers()['idempotency-key'])
-    assert.equal((await zone.json()).result.detected, zone.request().postDataJSON().args[0])
+    if (!entry.onboarding) {
+      stage = 'verify time zone RPC'
+      assert.equal(zone.status(), 200)
+      assert.ok(zone.request().headers()['idempotency-key'])
+      assert.equal((await zone.json()).result.detected, zone.request().postDataJSON().args[0])
+    }
     stage = 'verify workspace identity after refresh'
-    assert.equal(await verify(() => page.reload()), workspace)
-    stage = 'write personal appearance and verify the persisted value on reload'
-    await verifyAppearance(page, base, workspace)
+    assert.deepEqual(await verify(() => page.reload()), entry)
+    if (entry.onboarding) {
+      stage = 'verify required worker setup'
+      assert.equal(zone, null)
+      assert.equal(await workspaceNav.count(), 0)
+      assert.equal(await setup.getByRole('listitem').count(), 3)
+      console.log('Worker onboarding protected the workspace across reload.')
+    } else {
+      stage = 'write personal appearance and verify the persisted value on reload'
+      await verifyAppearance(page, base, entry.workspace)
+      console.log('Workspace time zone and persisted appearance passed.')
+    }
     await accounts.assertActive()
     stage = 'verify sign-out'
-    await page.getByRole('button', { name: '账号菜单' }).click()
+    await page.getByRole('button', { name: entry.onboarding ? '切换工作区' : '账号菜单' }).click()
     await page.getByRole('menuitem', { name: '退出登录' }).click()
     await page.getByRole('heading', { name: '登录 Mikka' }).waitFor({ timeout: 15000 })
     await page.reload()
     await page.getByRole('heading', { name: '登录 Mikka' }).waitFor({ timeout: 15000 })
     return
   }
-  console.log('Mikka workspace ready. Close the window or press Ctrl+C to release the test accounts.')
+  console.log('Mikka is signed in. Close the window or press Ctrl+C to release the test accounts.')
   await new Promise((done) => {
     page.once('close', done)
     stop.signal.addEventListener('abort', done, { once: true })
@@ -205,7 +221,7 @@ async function run() {
     if (server.connected) server.disconnect()
     await stopped
   }
-  if (check) console.log('Workspace, persisted appearance, sign-out and lease release passed.')
+  if (check) console.log('Account identity, sign-out and lease release passed.')
 }
 
 run().catch((error) => {

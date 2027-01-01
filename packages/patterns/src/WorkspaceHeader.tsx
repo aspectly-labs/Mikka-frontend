@@ -88,6 +88,15 @@ export function WorkspaceConversation({
   )
 }
 
+export function LogoutForm({ form }: { form: WorkspaceController['logoutForm'] }) {
+  const signInBase = useRouter().basepath.replace(/\/$/, '')
+  return (
+    <form ref={form} method="post" hidden>
+      <Input type="hidden" name="callbackURL" value={serverLink(signInBase + '/sign-in?login=1')} />
+    </form>
+  )
+}
+
 export function WorkspaceHeader({
   scope,
   ctrl,
@@ -98,7 +107,6 @@ export function WorkspaceHeader({
   trailing?: ReactNode
 }) {
   const { t } = useTranslation('shell')
-  const signInBase = useRouter().basepath.replace(/\/$/, '')
   const { tabs, active, recent, replace } = ctrl
   return (
     <>
@@ -126,9 +134,7 @@ export function WorkspaceHeader({
           </Button>
         </div>
       )}
-      <form ref={ctrl.logoutForm} method="post" hidden>
-        <Input type="hidden" name="callbackURL" value={serverLink(signInBase + '/sign-in?login=1')} />
-      </form>
+      <LogoutForm form={ctrl.logoutForm} />
       {ctrl.modal !== 'workspace' && <Notice error={ctrl.session.error} />}
       <Notice error={ctrl.bots.error} retry={ctrl.bots.refetch} />
       <Notice error={ctrl.environments.error} retry={ctrl.environments.refetch} />

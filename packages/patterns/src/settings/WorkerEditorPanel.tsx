@@ -14,15 +14,10 @@ import { ConfirmActionModal, Notice } from '../controls'
 import { WorkerMark } from '../WorkerMark'
 import { workerRoleLabel } from '../workerMeta'
 import { dispatchRoles } from '../WorkerSetup'
+import { StageWorkerSettings } from './StageWorkerSettings'
 import { WorkerSkills } from './WorkerSkills'
 import { WorkerMarkFields } from './WorkerMarkFields'
-import {
-  editableRoute,
-  StageWorkerSettings,
-  useWorkerRouting,
-  type OpenSettings,
-  type RoutingDraft,
-} from './WorkerRoutingFields'
+import { editableRoute, useWorkerRouting, type OpenSettings, type RoutingDraft } from './WorkerRoutingFields'
 import { Field, PickerField, useAction } from './shared'
 
 export type WorkerDraft = {

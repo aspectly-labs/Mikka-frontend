@@ -37,7 +37,7 @@ export function canDispatch(worker: FactoryWorker, role: FactoryWorker['capabili
   )
 }
 
-const roles = [...dispatchRoles, { id: 'reviewer', key: undefined, role: 'reviewer' }] as const
+export const roles = [...dispatchRoles, { id: 'reviewer', key: undefined, role: 'reviewer' }] as const
 type Pending = { id?: string; name: string }
 
 export function workerSetupStatus(
@@ -119,102 +119,49 @@ export function useWorkerSetup(scope: string, workspaceId: string, factoryId?: s
   return { query, workers, bot, defaults, ...setup }
 }
 
-// No redirect or sticky dismissal. Opening a deep link or switching accounts
-// must never land on another page when the server finishes loading this list.
-export function WorkerSetup({
+export function FactoryAssignmentNotice({
   scope,
   workspaceId,
   factoryId,
   open,
-  framed,
 }: {
   scope: string
   workspaceId: string
-  factoryId?: string
-  open: (worker?: string) => void
-  framed?: boolean
+  factoryId: string
+  open: (id?: string) => void
 }) {
-  const { query, bot, pending, reviewConflict } = useWorkerSetup(scope, workspaceId, factoryId)
-  if (query.isError) return <Notice error={query.error} retry={query.refetch} />
+  const { bot, pending, reviewConflict } = useWorkerSetup(scope, workspaceId, factoryId)
   if (bot.isError) return <Notice error={bot.error} retry={bot.refetch} />
-  return <WorkerSetupBanner pending={pending} reviewConflict={reviewConflict} open={open} framed={framed} />
+  return <WorkerSetupBanner pending={pending} reviewConflict={reviewConflict} open={open} />
 }
 
 export function WorkerSetupBanner({
   pending,
   reviewConflict,
   open,
-  framed,
 }: {
   pending: Pending[]
   reviewConflict?: FactoryWorker
   open?: (worker?: string) => void
-  framed?: boolean
 }) {
   const { t } = useTranslation('factory')
-  const next = pending[0]
-  if (!next && reviewConflict) {
-    const body = (
-      <>
-        <p role="status" className="min-w-0 flex-1 basis-52 text-sm text-status-attention">
-          {workerSetupFailure('executionReviewDeviceMismatch')}
-        </p>
-        {open && (
-          <Button variant="outline" onClick={() => open(reviewConflict.id)}>
-            {t('Set up {{name}}', { name: reviewConflict.name })}
-          </Button>
-        )}
-      </>
-    )
-    return framed ? (
-      <section
-        data-slot="review-device-warning"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3"
-      >
-        {body}
-      </section>
-    ) : (
-      <section
-        data-slot="review-device-warning"
-        className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-3"
-      >
-        {body}
-      </section>
-    )
-  }
-  if (!next) return null
-  const content = (
-    <>
-      <div className="min-w-0 flex-1 basis-52" role="status">
-        <h2 className="text-sm font-semibold">
-          {t('Set up workers')} · {roles.length - pending.length}/{roles.length}
-        </h2>
-        <p className="text-xs leading-5 text-muted-foreground">
-          {next.id
-            ? t('Choose a machine, agent, model and account for each role.')
-            : t('The default {{name}} is unavailable. Choose another worker.', { name: next.name })}
-        </p>
-      </div>
-      {open && (
-        <Button variant="primary" onClick={() => open(next.id)}>
-          {next.id ? t('Set up {{name}}', { name: next.name }) : t('Configure workers')}
-        </Button>
-      )}
-    </>
-  )
-  return framed ? (
+  const missing = pending.find((w) => !w.id)
+  if (!missing && !reviewConflict) return null
+  return (
     <section
-      data-slot="worker-setup"
+      data-slot={missing ? 'assignment-warning' : 'review-device-warning'}
       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3"
     >
-      {content}
-    </section>
-  ) : (
-    <section
-      data-slot="worker-setup"
-      className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-3"
-    >
-      {content}
+      <p role="status" className="min-w-0 flex-1 basis-52 text-sm text-status-attention">
+        {missing
+          ? t('The default {{name}} is unavailable. Choose another worker.', { name: missing.name })
+          : workerSetupFailure('executionReviewDeviceMismatch')}
+      </p>
+      {open && (
+        <Button variant="outline" onClick={() => open(missing ? undefined : reviewConflict?.id)}>
+          {missing ? t('Configure workers') : t('Set up {{name}}', { name: reviewConflict!.name })}
+        </Button>
+      )}
     </section>
   )
 }
