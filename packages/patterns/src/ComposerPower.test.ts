@@ -400,6 +400,26 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     expect(stop).toHaveBeenCalledOnce()
   })
 
+  it('keeps a draft intact if the connection drops while the stop menu is open', () => {
+    const stop = vi.fn()
+    const update = vi.fn()
+    const tree = renderRoot(() =>
+      Composer({
+        online: false,
+        draft: { text: '/stop' },
+        update,
+        welcome: false,
+        working: true,
+        stop,
+        submit: vi.fn(),
+      }),
+    )
+    const input = findAll(tree, (el) => el.type === 'mock-textarea')[0]
+    callHandler(input, 'onSelectCommand', { value: 'stop', label: 'stop', kind: 'quick-immediate' })
+    expect(stop).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('renders split Delivery options menu and wires alternate delivery on Mod+Enter in Composer', () => {
     const submit = vi.fn()
     const splitTree = renderRoot(() =>

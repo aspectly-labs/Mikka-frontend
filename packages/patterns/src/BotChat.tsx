@@ -324,7 +324,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
   const name = factoryName(bot, account.workspace.name)
   const changingModel = useIsMutating({ mutationKey: [scope, 'modelPreference', bot.id] }) > 0
   const working = turn.isPending || Boolean(chat?.working) || retry.isPending
-  const controlsDisabled = admitting || stop.isPending || retry.isPending
+  const controlsDisabled = !online || admitting || stop.isPending || retry.isPending
   useEffect(() => {
     if (!registerStop) return
     registerStop(working && !controlsDisabled ? () => stop.mutate() : undefined)

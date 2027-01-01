@@ -149,10 +149,12 @@ function useComposerTriggerLists(
     () => ({
       ...props.slashCapabilities,
       canStop:
-        !props.controlsDisabled && Boolean(props.slashCapabilities?.canStop ?? (working && props.stop)),
+        props.online &&
+        !props.controlsDisabled &&
+        Boolean(props.slashCapabilities?.canStop ?? (working && props.stop)),
       canClear: !readOnly,
     }),
-    [props.slashCapabilities, working, props.stop, props.controlsDisabled, readOnly],
+    [props.slashCapabilities, working, props.stop, props.online, props.controlsDisabled, readOnly],
   )
   const actions = useMemo<ComposerTriggerChoice[]>(
     () =>
@@ -191,8 +193,8 @@ function runComposerSlashAction(
     return
   }
   if (action.kind === 'stop') {
-    if (props.controlsDisabled) return
-    props.stop?.()
+    if (!props.online || props.controlsDisabled || !props.stop) return
+    props.stop()
     props.update({ text: '' })
     return
   }
