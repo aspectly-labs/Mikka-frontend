@@ -264,7 +264,7 @@ export default function ThreadTurnOverlays({
       )}
       {actions.forkTarget && (
         <ForkThreadModal
-          key={actions.forkTarget.runId + ':' + (actions.forkTarget.messageId ?? '')}
+          key={actions.forkTarget.runId + ':' + actions.forkTarget.messageId}
           scope={scope}
           target={actions.forkTarget}
           onClose={() => actions.setForkTarget(null)}

@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { loadWorkspaceGit } from '@mikka/client'
 import { Button, Modal, Textarea } from '@mikka/ui'
-import { GitBranch } from 'lucide-react'
 import { Notice } from './controls'
 import { isImeConfirming } from './shortcutGuards'
 import type { ForkTurnTarget } from './threadTurnTargets'
@@ -49,7 +48,7 @@ export function ForkThreadModal({
 
   return (
     <Modal
-      title={t('Fork thread')}
+      title={t('Quote in new thread')}
       closeLabel={t('Close', { ns: 'shell' })}
       dismissible={!fork.isPending}
       close={() => {
@@ -57,18 +56,16 @@ export function ForkThreadModal({
       }}
     >
       <div data-slot="fork-thread-modal" className="flex flex-col gap-3 text-xs">
-        {target.excerpt && (
-          <p
-            data-slot="fork-thread-excerpt"
-            className="truncate rounded-md border bg-sidebar px-2.5 py-1.5 text-muted-foreground"
-            title={target.excerpt}
-          >
-            {target.excerpt}
-          </p>
-        )}
+        <blockquote
+          data-slot="fork-thread-excerpt"
+          className="truncate rounded-md border bg-sidebar px-2.5 py-1.5 text-muted-foreground"
+          title={target.excerpt}
+        >
+          {target.excerpt}
+        </blockquote>
         <Textarea
-          aria-label={t('Fork prompt')}
-          placeholder={t('Continue from here…')}
+          aria-label={t('Question')}
+          placeholder={t('Ask about this message…')}
           rows={3}
           maxLength={4000}
           autoFocus
@@ -93,8 +90,7 @@ export function ForkThreadModal({
             {t('Cancel', { ns: 'common' })}
           </Button>
           <Button variant="primary" disabled={fork.isPending || !trimmed} onClick={submit}>
-            <GitBranch aria-hidden="true" />
-            <span>{fork.isPending ? t('Forking…') : t('Fork thread')}</span>
+            {fork.isPending ? t('Sending…') : t('Send')}
           </Button>
         </div>
       </div>

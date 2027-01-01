@@ -81,7 +81,6 @@ function renderThreadMessageList(
   const hasActivity = workerRuns.length || activityError || projection.flowError || handoff || state.native
   const isEmpty = !rows.length && !hasActivity && projection.flow.outcome !== 'delivery'
   const latestAssistantIdx = findLatestAssistantIndex(rows)
-  const runMessageIds = new Set(view.messages.map((message) => message.id))
   return (
     <Conversation label={t('Thread messages')} viewport={state.log} streaming={working}>
       {before && (
@@ -106,7 +105,7 @@ function renderThreadMessageList(
               </Link>
             </ConversationItem>
           )
-        const forkTarget = resolveTurnForkTarget(item, thread, runMessageIds)
+        const forkTarget = resolveTurnForkTarget(item, thread)
         const checkpointTarget = resolveTurnCheckpointTarget(
           item,
           thread,
