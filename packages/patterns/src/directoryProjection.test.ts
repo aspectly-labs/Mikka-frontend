@@ -59,6 +59,21 @@ describe('threadContexts', () => {
     ])
   })
 
+  it.each([
+    ['基础设施', '甲', '乙'],
+    ['Infrastructure-', 'frontend', '后端'],
+    ['开发组', '前端基础设施', '后端基础设施'],
+  ])('keeps the difference after %s visible on compact tabs', (prefix, a, b) => {
+    const contexts = threadContexts([
+      { ...first, identifier: prefix + a },
+      { ...second, identifier: prefix + b },
+    ])
+    expect([...contexts.values()]).toEqual([
+      { label: prefix + a, short: a },
+      { label: prefix + b, short: b },
+    ])
+  })
+
   it('keeps a shared prefix compact when another Factory also has this title', () => {
     const names = ['Infrastructure-frontend', 'Infrastructure-backend', 'Mobile']
     const rows = [first, second, { ...first, botId: 'c', threadId: 'other' }]

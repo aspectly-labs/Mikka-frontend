@@ -30,12 +30,18 @@ function visibleText(value: string) {
   return value.trim().replace(/\s+/g, ' ')
 }
 
+// Compact touch tabs can show only three full-width characters before the ellipsis.
+function visiblePrefix(label: string) {
+  if (/^\p{ASCII}{1,6}$/u.test(label)) return label
+  const count = /^\p{ASCII}{3}/u.test(label) ? 4 : 3
+  return Array.from(label).slice(0, count).join('')
+}
+
 // Keep the distinguishing part at the start, where narrow tabs can show it.
 function compactLabels(labels: string[]) {
   const prefixes = new Map<string, string[]>()
   for (const label of labels) {
-    if (label.length <= 6) continue
-    const key = label.slice(0, 4)
+    const key = visiblePrefix(label)
     const prefix = prefixes.get(key)
     const chars = Array.from(label)
     if (!prefix) prefixes.set(key, chars)
@@ -45,7 +51,7 @@ function compactLabels(labels: string[]) {
     }
   }
   return labels.map((label) => {
-    const prefix = prefixes.get(label.slice(0, 4))?.join('')
+    const prefix = prefixes.get(visiblePrefix(label))?.join('')
     return prefix && label.length > prefix.length ? label.slice(prefix.length).trimStart() : label
   })
 }
@@ -78,7 +84,7 @@ export function threadContexts(
       const normalized = values.map((value) => visibleText(value ?? ''))
       if (!normalized.every(Boolean) || new Set(normalized).size !== group.length) continue
       const compact = compactLabels(normalized)
-      const visible = compact.map((text) => (text.length <= 6 ? text : text.slice(0, 4)))
+      const visible = compact.map(visiblePrefix)
       if (new Set(visible).size !== group.length) continue
       labels = normalized
       short = compact
