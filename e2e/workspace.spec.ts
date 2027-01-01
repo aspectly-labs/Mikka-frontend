@@ -2587,6 +2587,9 @@ test('Bot model menu accepts an unselected model and saves the chosen route', as
   await page.goto('/?view=home')
   const picker = page.getByRole('combobox', { name: '选择模型' })
   await expect(picker).toHaveText('未选择模型')
+  await expect(page.getByText('请选择模型后再发送。')).toBeVisible()
+  await expect(page.getByText('此 Bot 暂时无法发送消息')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '打开模型设置' })).toHaveCount(0)
   const draft = page.getByRole('textbox', { name: '消息', exact: true })
   await draft.fill('未发送的草稿')
   await expect(button(page, '发送')).toBeDisabled()
@@ -2594,7 +2597,13 @@ test('Bot model menu accepts an unselected model and saves the chosen route', as
   connect()
   await expect.poll(() => reads.length).toBe(2)
   await picker.click()
+  const recheck = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/mikka/api/rpc') &&
+      request.postDataJSON().action === 'coordinator.syncCoordinatorChat',
+  )
   await page.getByRole('option', { name: 'Test model · Test account' }).click()
+  await recheck
   await expect(picker).toHaveText('Test model · Test account')
   release()
   await reads[1]!.response()

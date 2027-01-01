@@ -136,6 +136,8 @@ export const threads = {
   'Default repository': '默认仓库',
   'Reload models': '重新加载模型',
   'Loading models…': '正在加载模型',
+  'Choose a model to send your message.': '请选择模型后再发送。',
+  'No models available.': '暂无可用模型。',
   'No model selected': '未选择模型',
   Send: '发送',
   Stop: '停止',

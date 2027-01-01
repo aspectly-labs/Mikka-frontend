@@ -140,12 +140,18 @@ export function useForemanMenu(
   const selection = foremanSelection(models.data, changed ? null : choice, expectedUnavailableDeviceId)
   const loaded = models.isSuccess && models.fetchStatus === 'idle'
   const ready = loaded && selection.available
-  const notice = loaded && !selection.available && (!selection.local || selection.problem) && (
+  const canPick = selection.options.some((option) => !blocked(option))
+  const issue = changed
+    ? 'The chat account changed. Choose an account to send this draft.'
+    : selection.problem
+  const prompt = canPick
+    ? 'Choose a model to send your message.'
+    : selection.local
+      ? 'Device unavailable'
+      : 'No models available.'
+  const notice = loaded && !selection.available && (
     <p role="status" className="text-sm text-muted-foreground">
-      {changed
-        ? t('The chat account changed. Choose an account to send this draft.')
-        : selection.problem && t(selection.problem)}{' '}
-      {!selection.local && <ModelSettingsLink />}
+      {t(issue ?? prompt)} {!selection.local && !canPick && <ModelSettingsLink />}
     </p>
   )
   return {
