@@ -273,6 +273,7 @@ export const threads = {
   'Side question sent.': '已发送旁路提问',
   'Automation started.': '已启动自动化',
   Dictate: '语音输入',
+  'Cancel dictation': '取消语音输入',
   'Stop dictation': '停止录音',
   'Transcribing…': '正在转写…',
   'Microphone access denied.': '麦克风权限被拒绝',
