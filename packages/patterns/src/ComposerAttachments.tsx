@@ -143,20 +143,27 @@ export function useComposerAttachments({
 }
 
 export function ComposerAttachmentChips({
+  fileStatus,
   image,
   attachments,
   onRemoveImage,
   onRemoveAttachment,
 }: {
+  fileStatus?: string
   image?: { data: string; mediaType: string }
   attachments: readonly ComposerAttachment[]
   onRemoveImage?: () => void
   onRemoveAttachment: (localId: string) => void
 }) {
   const { t } = useTranslation('threads')
-  if (!image && !attachments.length) return null
+  if (!fileStatus && !image && !attachments.length) return null
   return (
     <div data-slot="composer-attachments" className="flex flex-wrap items-center gap-2 px-1.5 pb-2 pt-0.5">
+      {fileStatus && (
+        <span role="status" className="break-all text-xs text-muted-foreground">
+          {fileStatus}
+        </span>
+      )}
       {image && onRemoveImage && (
         <div
           data-slot="composer-attachment"

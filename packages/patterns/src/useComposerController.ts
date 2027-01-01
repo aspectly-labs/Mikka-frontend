@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { LucideIcon } from 'lucide-react'
 import type {
@@ -229,6 +229,7 @@ function useMentionSelection(
     draft: { text, mentions = [] },
     update,
   } = props
+  const { t } = useTranslation('threads')
   const [selecting, setSelecting] = useState(false)
   const fileRefs = mentions.filter((item) => item.kind === 'file')
   const broken = fileRefs.some(
@@ -262,7 +263,12 @@ function useMentionSelection(
       setSelecting(false)
     }
   }
-  return { selecting, fileRefs, broken, handleSelectMention, moveMentions }
+  const fileStatus = selecting
+    ? t('Referencing file…')
+    : fileRefs.length && !broken
+      ? [t('Referenced files'), ...fileRefs.map((item) => item.label)].join(' · ')
+      : undefined
+  return { selecting, fileRefs, broken, handleSelectMention, moveMentions, fileStatus }
 }
 
 export function useComposerController(props: ComposerProps) {
@@ -276,11 +282,8 @@ export function useComposerController(props: ComposerProps) {
     automations?: readonly Schedule[]
   } | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
-  const { selecting, fileRefs, broken, handleSelectMention, moveMentions } = useMentionSelection(
-    props,
-    input,
-    setToolError,
-  )
+  const selection = useMentionSelection(props, input, setToolError)
+  const { selecting, broken, handleSelectMention, moveMentions } = selection
   const readOnly = Boolean(selecting || disabled || (working && !activeReply))
   const attachmentState = useComposerAttachments({
     scope: attachmentScope,
@@ -288,11 +291,8 @@ export function useComposerController(props: ComposerProps) {
     onChange: (next) => update({ attachments: next.length ? next : undefined }),
     onError: setToolError,
   })
-  const { t, slashCapabilities, actions, staticMentions, mentionLoader } = useComposerTriggerLists(
-    props,
-    readOnly,
-    lazySlash,
-  )
+  const triggers = useComposerTriggerLists(props, readOnly, lazySlash)
+  const { t, slashCapabilities } = triggers
   const attachSingleImage = (blob: File) => {
     setToolError(undefined)
     update({ image: undefined })
@@ -325,7 +325,7 @@ export function useComposerController(props: ComposerProps) {
   const dispatchSubmit = (delivery?: 'queue' | 'steer') => {
     if (!ready) return
     const quick = parseQuickSlashSubmit(text, slashCapabilities)
-    if (quick && fileRefs.length) return setToolError(t('Steer only'))
+    if (quick && selection.fileRefs.length) return setToolError(t('Steer only'))
     if (quick) return executeSlashAction(quick)
     props.submit(
       {
@@ -343,31 +343,19 @@ export function useComposerController(props: ComposerProps) {
       (schedule) => props.onSlashAction?.({ kind: 'automation', schedule }),
       executeSlashAction,
     )
-  const onSlashReady = useCallback(
-    (data: { choices: ComposerTriggerChoice[]; automations?: readonly Schedule[] }) => setLazySlash(data),
-    [],
-  )
   return {
-    t,
+    ...triggers,
     input,
     readOnly,
     reading,
     ready,
-    fileStatus: selecting
-      ? t('Referencing file…')
-      : fileRefs.length && !broken
-        ? [t('Referenced files'), ...fileRefs.map((item) => item.label)].join(' · ')
-        : undefined,
+    fileStatus: selection.fileStatus,
     toolError: broken && !selecting ? t('Remove the file mention and select it again.') : toolError,
     setToolError,
     slashOpened,
     setSlashOpened,
-    slashCapabilities,
-    onSlashReady,
+    onSlashReady: setLazySlash,
     attachmentState,
-    actions,
-    staticMentions,
-    mentionLoader,
     moveMentions,
     attachSingleImage,
     handleIncomingFiles,
