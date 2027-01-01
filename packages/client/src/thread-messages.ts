@@ -27,6 +27,7 @@ type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
   parts?: MessagePart[]
+  quoteSourceRunId?: string
   foreman?: boolean
   childThreadId?: string
 }
@@ -355,10 +356,9 @@ export function threadMessages(view: Detail) {
   const calls = new Map<string, ToolCall>()
   const copies = new Map<string, ToolCall>()
   let copied: boolean | undefined
+  const activeId = view.foreman?.target === 'foreman' ? view.foreman.turnId : view.thread.latestRunId
   const liveRun =
-    !view.thread.stopping && view.thread.status === 'running'
-      ? (view.thread.latestRunId ?? undefined)
-      : undefined
+    !view.thread.stopping && view.thread.status === 'running' ? (activeId ?? undefined) : undefined
   const rows: Item[] = []
   const state = createFoldState()
   if (view.thread.prompt)
@@ -376,6 +376,7 @@ export function threadMessages(view: Detail) {
     if ('mine' in event) {
       rows.push({
         id: event.id,
+        quoteSourceRunId: event.mine && !event.systemEvent ? (event.sourceRunId ?? undefined) : undefined,
         from: event.mine ? 'person' : 'event',
         text: event.mine ? event.text : event.author + ' · ' + event.text,
         tools: [],

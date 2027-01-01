@@ -307,6 +307,9 @@ describe('BlueprintLayout 1-spine Warp topology, scope hierarchy, & arbitrary OF
     expect(scopeNode.type === 'scopeGroup' ? scopeNode.data.usedHandles : []).toEqual(['top', 'entry-out'])
     const nested = graph.nodes.filter((n) => n.parentId === 'scope:work')
     expect(nested.map((n) => n.id)).toEqual(['triage', 'spec', 'implement', 'review'])
+    // Stage content sets its height from first paint. Releasing a fixed height after measurement loops on resize.
+    expect(nested.every((node) => node.initialHeight == null && node.height == null)).toBe(true)
+    expect(scopeNode.height).toBeGreaterThan(0)
     expect(nested[0].type === 'stage' ? nested[0].data.usedHandles : []).toContain('top')
     for (let i = 1; i < nested.length; i++) {
       expect(nested[i].position.y).toBeGreaterThan(nested[i - 1].position.y)

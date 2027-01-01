@@ -468,6 +468,7 @@ describe('Automations L2/L3 filtering, lossless definition updates & history hel
     expect(formatOccurrenceDuration('2026-12-25T10:05:00Z', '2026-12-25T10:00:00Z')).toBeNull()
     expect(formatOccurrenceDuration(null, '2026-12-25T10:00:00Z')).toBeNull()
 
+    expect(occurrenceStatusMeta('pending')).toEqual({ label: '排队中', tone: 'neutral' })
     expect(occurrenceStatusMeta('running')).toEqual({ label: '运行中', tone: 'working' })
     expect(occurrenceStatusMeta('succeeded')).toEqual({ label: '调度完成', tone: 'neutral' })
     expect(occurrenceStatusMeta('failed')).toEqual({ label: '失败', tone: 'destructive' })

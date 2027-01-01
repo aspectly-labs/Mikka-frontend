@@ -14,20 +14,20 @@ import { ArrowUpRight, Globe, RefreshCw } from 'lucide-react'
 import { formatGithubRepository } from './AutomationTriggerModel'
 import { localizeBuiltInEvent } from './AutomationsTable'
 import { Notice, useIntentKey, type OpenView } from './controls'
-import { OccurrenceStatusBadge } from './PlanningBadges'
-import { StatusPill, type Tone } from './settings/shared'
+import { OccurrenceStatusBadge, SemanticPill } from './PlanningBadges'
 import {
   formatOccurrenceDuration,
   formatShortTimestamp,
   occurrenceReceipt,
+  type SemanticTone,
   usePlanningSelection,
 } from './schedule'
 
 type Occurrence = Awaited<ReturnType<typeof api.automationHistory>>['occurrences'][number]
 
-const BATCH_TONE: Record<WebhookBatch['status'], Tone> = {
+const BATCH_TONE: Record<WebhookBatch['status'], SemanticTone> = {
   collecting: 'working',
-  queued: 'success',
+  queued: 'neutral',
   cancelled: 'neutral',
 }
 
@@ -53,7 +53,7 @@ function BatchStatus({ batch }: { batch: WebhookBatch }) {
       : batch.status === 'queued'
         ? t('Queued')
         : t('Cancelled', { ns: 'factory' })
-  return <StatusPill tone={BATCH_TONE[batch.status]}>{label}</StatusPill>
+  return <SemanticPill tone={BATCH_TONE[batch.status]} label={label} />
 }
 
 function PendingBatchesSection(p: { scope: string; workspace: string; item: Schedule; canManage: boolean }) {

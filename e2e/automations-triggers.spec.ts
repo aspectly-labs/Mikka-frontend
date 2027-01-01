@@ -643,7 +643,7 @@ test('Webhook URL generate, one-time reveal, 2-step rotate, and History tab pend
 
   // Flush first batch & cancel second batch -> zero parse/runtime error alerts!
   await batchItems.first().getByRole('button', { name: 'Run now', exact: true }).click()
-  await expect(batchItems.first()).toContainText('Queued')
+  await expect(batchItems.first().getByText('Queued', { exact: true })).toHaveClass(/\bbg-muted\b/)
   await expect(detail.getByRole('alert')).toHaveCount(0)
   await batchItems.nth(1).getByRole('button', { name: 'Cancel batch', exact: true }).click()
   await expect(batchItems.nth(1)).toContainText('Cancelled')

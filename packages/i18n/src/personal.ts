@@ -5,7 +5,7 @@ export const personal = {
   'Search threads and workspaces': '搜索线程与工作区',
   'Open settings': '打开设置',
   'Toggle sidebar': '切换左侧导航栏',
-  'New chat': '新对话',
+  'New chat': '新建线程',
   'Switch between light and dark mode': '切换浅色与深色模式',
   'Toggle inspector': '切换右侧检查器',
   'Stop active thread': '停止当前线程',

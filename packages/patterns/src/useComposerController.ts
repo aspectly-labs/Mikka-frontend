@@ -64,6 +64,7 @@ export type ComposerProps = {
   update: (patch: Partial<Draft>) => void
   welcome: boolean
   submit: (extras: ComposerExtras, delivery?: 'queue' | 'steer') => void
+  retryError?: unknown
   retrySend?: () => void
   scope?: string
   workspaceId?: string
@@ -81,6 +82,7 @@ export type ComposerProps = {
   stop?: () => void
   disabled?: boolean
   sendDisabled?: boolean
+  controlsDisabled?: boolean
   review?: { error: unknown; confirm: () => void }
   working?: boolean
   activeReply?: 'send' | 'steer' | 'queue'
@@ -147,10 +149,13 @@ function useComposerTriggerLists(
   const slashCapabilities = useMemo<ComposerSlashCapabilities>(
     () => ({
       ...props.slashCapabilities,
-      canStop: Boolean(props.slashCapabilities?.canStop ?? (working && props.stop)),
+      canStop:
+        props.online &&
+        !props.controlsDisabled &&
+        Boolean(props.slashCapabilities?.canStop ?? (working && props.stop)),
       canClear: !readOnly,
     }),
-    [props.slashCapabilities, working, props.stop, readOnly],
+    [props.slashCapabilities, working, props.stop, props.online, props.controlsDisabled, readOnly],
   )
   const actions = useMemo<ComposerTriggerChoice[]>(
     () =>
@@ -189,7 +194,8 @@ function runComposerSlashAction(
     return
   }
   if (action.kind === 'stop') {
-    props.stop?.()
+    if (!props.online || props.controlsDisabled || !props.stop) return
+    props.stop()
     props.update({ text: '' })
     return
   }
@@ -220,6 +226,7 @@ export function useComposerController(props: ComposerProps) {
   const { draft, update, working, activeReply, disabled, attachmentScope } = props
   const { image, attachments = [], text, mentions = [] } = draft
   const [toolError, setToolError] = useState<string>()
+  const [dictating, setDictating] = useState(false)
   const [reading, setReading] = useState(false)
   const [slashOpened, setSlashOpened] = useState(false)
   const [lazySlash, setLazySlash] = useState<{
@@ -227,7 +234,7 @@ export function useComposerController(props: ComposerProps) {
     automations?: readonly Schedule[]
   } | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
-  const readOnly = Boolean(disabled || (working && !activeReply))
+  const readOnly = Boolean(disabled)
   const attachmentState = useComposerAttachments({
     scope: attachmentScope,
     attachments,
@@ -260,8 +267,11 @@ export function useComposerController(props: ComposerProps) {
   const ready =
     props.online &&
     !readOnly &&
+    (!working || !!activeReply) &&
     !props.review &&
+    !props.controlsDisabled &&
     !props.sendDisabled &&
+    !dictating &&
     !reading &&
     !attachmentState.uploading &&
     !attachmentState.hasErrors &&
@@ -308,6 +318,8 @@ export function useComposerController(props: ComposerProps) {
     input,
     readOnly,
     reading,
+    dictating,
+    setDictating,
     ready,
     toolError,
     setToolError,
