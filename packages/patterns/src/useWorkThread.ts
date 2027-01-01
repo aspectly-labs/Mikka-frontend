@@ -16,7 +16,7 @@ import { clearedReply } from './replyDraft'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
 import { useIntentKey } from './controls'
-import { useMessageScroller, useMessageScrollerScrollable } from './ai-elements/chat'
+import { useMessageScrollerScrollable, useScrollToLatest } from './ai-elements/chat'
 import { alternateReplyAction, formatReplyPayload, replyAction, replyChoices } from './threadDelivery'
 
 export { alternateReplyAction, replyAction } from './threadDelivery'
@@ -137,12 +137,13 @@ function useThreadReplyMutation(
   account: Account,
   mutationKey: string[],
   update: (patch: Partial<Draft>, completedId?: string) => void,
-  scrollToEnd: () => void,
   invalidateFactory: () => Promise<void>,
 ) {
+  const scrollToLatest = useScrollToLatest()
   return useMutation({
     networkMode: 'always',
     mutationKey,
+    onMutate: scrollToLatest,
     mutationFn: async ({
       requestId,
       draft,
@@ -171,7 +172,6 @@ function useThreadReplyMutation(
     },
     onSuccess: async (_, { requestId }) => {
       update(clearedReply, requestId)
-      scrollToEnd()
       await invalidateFactory()
     },
   })
@@ -216,7 +216,6 @@ export function useWorkThread(
   }
 
   const [log, setLog] = useState<HTMLDivElement | null>(null)
-  const { scrollToEnd } = useMessageScroller()
   useThreadRead(scope, history.isFetchedAfterMount && history.isSuccess ? view?.readReceipts : undefined, log)
 
   const older = useMutation({
@@ -233,7 +232,7 @@ export function useWorkThread(
   const sending = useIsMutating({ mutationKey }) > 0
   const action = view && replyAction(view)
   const alternateAction = alternateReplyAction(view, action)
-  const reply = useThreadReplyMutation(threadId, account, mutationKey, update, scrollToEnd, invalidateFactory)
+  const reply = useThreadReplyMutation(threadId, account, mutationKey, update, invalidateFactory)
   const stop = useStopThread(threadId, () => reply.reset(), invalidateFactory)
   const submitReply = (draft: Draft, delivery?: 'queue' | 'steer') => {
     if (!view || !action || client.isMutating({ mutationKey })) return

@@ -11139,6 +11139,7 @@ test.describe('Paired device Eve', () => {
       Object.assign(turns[101], { modelLabel: 'current-model' })
       let unavailable = false
       const readReceipts: { id: string; through: string; revision: number; unread: boolean }[] = []
+      let restoring = false
       const pending = deferred()
       const refreshing = deferred()
       const release = deferred()
@@ -11163,8 +11164,10 @@ test.describe('Paired device Eve', () => {
         if (action === 'agents.getOlderIssueThread') {
           expect(args).toEqual([null, id, { turnId: turns.at(-100)!.id }])
           if (unavailable) return route.fulfill({ status: 503 })
-          pending.resolve()
-          await release.promise
+          if (pageFirst || restoring) {
+            pending.resolve()
+            await release.promise
+          }
           return route.fulfill(ok({ threadId: id, turns: turns.slice(0, -100), before: null }))
         }
         if (action !== 'agents.replyToThread') return route.fallback()
@@ -11180,6 +11183,16 @@ test.describe('Paired device Eve', () => {
       await expect(messages.getByText('Question 2', { exact: true })).toBeVisible()
       await expect(first).toHaveCount(0)
       await older.press('Enter')
+      if (!pageFirst) {
+        await expect(messages.getByText(/^Early reply/).first()).toBeVisible()
+        await messages.hover()
+        await page.mouse.wheel(0, -100_000)
+        await expect.poll(() => messages.evaluate((node) => node.scrollTop)).toBe(0)
+        await expect(button(page, 'Scroll to bottom')).toBeVisible()
+        await expect(first).toBeInViewport()
+        restoring = true
+        await page.reload()
+      }
       await pending.promise
       await expect(older).toBeDisabled()
       await ui.send('Question 102')
@@ -11204,6 +11217,7 @@ test.describe('Paired device Eve', () => {
         'early-model',
         'current-model',
       ])
+      await expect(newest).toBeInViewport()
       ui.assertDeviceOnly()
       if (pageFirst) {
         const reads: Request[] = []

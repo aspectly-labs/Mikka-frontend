@@ -1,4 +1,15 @@
-import { useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { readPosition, savePosition } from '@mikka/client'
 import { useTranslation } from 'react-i18next'
 import { ArrowDown } from 'lucide-react'
@@ -13,28 +24,40 @@ import { MessageGroup } from './message'
 
 // AI Elements Chat, using the official unstyled scroller with Mikka's UI SDK
 // button. Both conversation surfaces use the same viewport and live edge.
-export { useMessageScroller, useMessageScrollerScrollable }
+export { useMessageScrollerScrollable }
 export const ConversationItem = MessageScroller.Item
 
+const CancelRestore = createContext<RefObject<(() => void) | null> | null>(null)
+
 export function ConversationProvider({ children }: { children: ReactNode }) {
+  const cancel = useRef<(() => void) | null>(null)
   return (
     <MessageScroller.Provider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={24}>
-      {children}
+      <CancelRestore value={cancel}>{children}</CancelRestore>
     </MessageScroller.Provider>
   )
+}
+
+export function useScrollToLatest() {
+  const cancel = useContext(CancelRestore)!
+  const { scrollToEnd } = useMessageScroller()
+  return () => {
+    cancel.current?.()
+    scrollToEnd({ behavior: 'instant' })
+  }
 }
 
 export function ScrollToLatest() {
   const { t } = useTranslation('threads')
   const { end } = useMessageScrollerScrollable()
-  const { scrollToEnd } = useMessageScroller()
+  const scrollToLatest = useScrollToLatest()
   if (!end) return null
   return (
     <Button
       variant="icon"
       aria-label={t('Scroll to bottom')}
       title={t('Scroll to bottom')}
-      onClick={() => scrollToEnd({ behavior: 'instant' })}
+      onClick={scrollToLatest}
     >
       <ArrowDown aria-hidden="true" />
     </Button>
@@ -82,6 +105,7 @@ export function Conversation({
   const { scrollToMessage, scrollToStart } = useMessageScroller()
   const { end } = useMessageScrollerScrollable()
   const cancel = () => setSaved(undefined)
+  useImperativeHandle(useContext(CancelRestore), () => cancel)
   const restore = useEffectEvent(() => {
     if (!saved || earlier.loading) return
     if (scrollToMessage(saved[0], { scrollMargin: saved[1], behavior: 'instant' })) return cancel()
