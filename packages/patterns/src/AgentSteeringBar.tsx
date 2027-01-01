@@ -5,7 +5,7 @@ import { Button, Textarea } from '@mikka/ui'
 import { personMessageFiles, type Detail } from '@mikka/client'
 import { isImeConfirming } from './shortcutGuards'
 import { shortcutHint } from './usePersonalPreferences'
-import { COMPOSER_MAX_LENGTH } from './Composer'
+import { COMPOSER_MAX_LENGTH } from './composerShared'
 
 type PendingMessage = NonNullable<Detail['delivery']>['queued'][number]
 export type QueuedSteeringItem = Pick<PendingMessage, 'id' | 'text' | 'status' | 'canSendNow'> & {

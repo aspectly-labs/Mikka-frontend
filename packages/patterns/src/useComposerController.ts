@@ -12,7 +12,7 @@ import type {
   Submission,
   ThreadStart,
 } from '@mikka/client'
-import { formatReplyPayload } from './composerShared'
+import { COMPOSER_MAX_LENGTH, formatReplyPayload } from './composerShared'
 import { useComposerAttachments, type ComposerAttachment, type AttachmentTarget } from './ComposerAttachments'
 import {
   buildSlashCommandChoices,
@@ -24,7 +24,7 @@ import {
 } from './composerTriggers'
 
 export const COMPOSER_WARN_LENGTH = 8000
-export const COMPOSER_MAX_LENGTH = 10000
+export { COMPOSER_MAX_LENGTH }
 export const IMAGE_ERROR = 'Choose a PNG, JPEG or WebP image up to 1 MB.'
 
 export function getComposerCharCount(length: number) {

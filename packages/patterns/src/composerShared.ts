@@ -3,6 +3,8 @@ import { onlineManager } from '@tanstack/react-query'
 import { ApiError, formatTextWithMentions, withChatFiles, type StructuredMention } from '@mikka/client'
 import type { ComposerAttachment } from './ComposerAttachments'
 
+export const COMPOSER_MAX_LENGTH = 10000
+
 // Gate user actions here. Their mutations use 'always' to prevent queued sends on reconnect.
 export function useComposerOnline() {
   return useSyncExternalStore(onlineManager.subscribe, () => onlineManager.isOnline())
