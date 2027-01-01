@@ -86,6 +86,7 @@ export const threads = {
   'Environment unavailable': '环境不可用',
   'Open device settings': '打开设备设置',
   'Check model access with the account owner.': '请联系账号所有者核对模型权限。',
+  'View usage': '查看用量',
   'Open model settings': '打开模型设置',
   'The model gateway is not configured. Choose a subscription or contact your administrator.':
     '模型网关未配置。请选择已连接的订阅，或联系管理员。',

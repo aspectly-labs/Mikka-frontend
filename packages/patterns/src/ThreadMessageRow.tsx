@@ -51,6 +51,7 @@ function threadFailure(t: (key: string, opts?: { ns?: string }) => string, threa
   const message = thread.failureDetails?.providerMessage?.trim()
   switch (category) {
     case 'quota':
+      return explain(message || inboxBlockReasonLabel(category), 'billing')
     case 'api_key':
     case 'subscription':
     case 'access_denied':

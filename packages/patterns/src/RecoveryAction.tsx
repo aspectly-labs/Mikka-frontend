@@ -1,7 +1,13 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
-export type Recovery = 'models' | 'computers' | 'access_denied'
+const recoveryLabel = {
+  models: 'Open model settings',
+  computers: 'Open device settings',
+  billing: 'View usage',
+} as const
+
+export type Recovery = keyof typeof recoveryLabel | 'access_denied'
 
 export function RecoveryAction({ action }: { action: Recovery }) {
   const { t } = useTranslation('threads')
@@ -10,9 +16,9 @@ export function RecoveryAction({ action }: { action: Recovery }) {
     <Link
       to="/"
       search={{ view: 'settings', section: action }}
-      className="font-medium underline underline-offset-4"
+      className="inline-flex items-center font-medium underline underline-offset-4 pointer-coarse:min-h-11"
     >
-      {t(action === 'models' ? 'Open model settings' : 'Open device settings')}
+      {t(recoveryLabel[action])}
     </Link>
   )
 }
