@@ -5,22 +5,6 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import privateCatalogFs from '../../scripts/shadcnio/vite-fs.json' with { type: 'json' }
 
-function sharedModule(id: string) {
-  return (
-    /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
-    /packages\/ui\/src\//.test(id) ||
-    /packages\/client\/src\/(?!(?:settings|task-review|thread-telemetry|desktop-shell|workspace-git|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|composer-api|automations-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
-      id,
-    ) ||
-    /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
-      id,
-    ) ||
-    /packages\/patterns\/src\/(?:inboxProjection|workerStepProjection|FactoryProjection|schedule|workspaceRoutes|workerMeta|useCopyFeedback|lazyGenUi)\.ts$/.test(
-      id,
-    )
-  )
-}
-
 // The isolated account runner opens the public mount without a slash and
 // deliberately refuses redirects when presenting a session.
 function serveMount({ config, middlewares }: ViteDevServer | PreviewServer) {
@@ -38,7 +22,7 @@ const CODE_SPLITTING_GROUPS = [
   // Keep the UI bindings with React and allow the sheet implementation to load on demand.
   {
     name: 'ui-runtime',
-    test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\//,
+    test: /node_modules\/(react\/|react-dom\/|scheduler\/|@ui-sdk\/react\/dist\/(?!(?:file-input|trigger-menu)\.js$))/,
     priority: 20,
   },
   // On-demand Composer & power features (composer, mentions search, slash merger, attachments upload, dictation, thread composer).
@@ -55,8 +39,13 @@ const CODE_SPLITTING_GROUPS = [
     includeDependenciesRecursively: false,
     priority: 15,
   },
-  // Share projections and controls. Let Eve's classic Zod schemas load with its client.
-  { name: 'app-shared', test: sharedModule, priority: 10 },
+  // Follow the static application graph instead of maintaining a list of lazy client features.
+  // Group the small controls shared by multiple lazy views to avoid one request per control.
+  {
+    name: 'app-shared',
+    test: /packages\/patterns\/src\/(?:index\.ts|TableViewport\.tsx|settings\/shared\.tsx|workerMeta\.ts)$|packages\/ui\/src\/(?:tabs|switch)\.tsx$|node_modules\/(?:@tanstack|lucide-react)\//,
+    priority: 10,
+  },
   // ADR 0007: Plugins, App Store, MCP management, Developer API, and BYOK Model Keys load lazily.
   {
     name: 'SettingsPlugins',
@@ -138,9 +127,12 @@ export default defineConfig(({ mode }) => {
         },
       },
       {
-        name: 'eve-shared-zod',
+        name: 'eve-client-imports',
         enforce: 'pre',
         resolveId(id, importer) {
+          // Session requests only use serializeOutputSchema, re-exported by the server tool validator.
+          if (id === '#tools/schema.js' && importer?.startsWith(eveRoot + 'dist/src/client/'))
+            return this.resolve('#tools/schema-emission.js', importer)
           // Eve ships its own compiled Zod. Share the client's full ESM entry only at the same version.
           if (id !== '#compiled/zod/index.js' || !importer?.startsWith(eveRoot)) return
           if (client('eve/package.json').devDependencies?.zod === client('zod/package.json').version)
