@@ -195,6 +195,7 @@ async function mockWave3Workspace(
       createdAt: string
     }[]
     duplicateTitle?: string
+    duplicateIdentifiers?: [string, string]
     threadStatus?: string
     attemptStatus?: 'running' | 'passed'
     activityAgents?: unknown[]
@@ -915,6 +916,7 @@ async function mockWave3Workspace(
             issueId: ISSUE_ID,
             threadId: THREAD_ID,
             id: RUN_ID,
+            identifier: options?.duplicateIdentifiers?.[0],
             botId: null,
             state: options?.duplicateTitle ? 'working' : 'idle',
             unread: false,
@@ -924,6 +926,7 @@ async function mockWave3Workspace(
             title: options?.duplicateTitle ?? '快速解释 Diff 视图',
             threadId: QA_THREAD_ID,
             id: QA_RUN_ID,
+            identifier: options?.duplicateIdentifiers?.[1],
             botId: null,
             state: options?.duplicateTitle ? 'working' : 'idle',
             unread: false,
@@ -1149,6 +1152,34 @@ test('same-name threads stay distinct across the sidebar, directory, command pal
   await current.press('Delete')
   await expect(tabs.getByRole('button', { name: title, exact: true })).toBeVisible()
   errors.assertClean()
+})
+
+test.describe('long thread identifiers', () => {
+  test.use({ hasTouch: true })
+  test('same-name tabs expose the difference without hover', async ({ page }) => {
+    const title = 'Release checklist'
+    const identifiers: [string, string] = ['Infrastructure-frontend', 'Infrastructure-backend']
+    await mockWave3Workspace(page, { duplicateTitle: title, duplicateIdentifiers: identifiers })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/?view=threads')
+    const sidebar = page.getByRole('navigation', { name: '工作区', exact: true })
+    const tabs = page.locator('[data-slot="workspace-tab-bar"]')
+    for (const identifier of identifiers) {
+      await sidebar.getByRole('button', { name: title + ' · ' + identifier, exact: true }).click()
+    }
+    for (const [index, identifier] of identifiers.entries()) {
+      const tab = tabs.getByRole('button', { name: title + ' · ' + identifier, exact: true })
+      await tab.click()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(tab).toHaveAttribute('aria-current', 'page')
+      const context = tab.locator('span').last()
+      await expect(context).toHaveText(index ? 'backend' : 'frontend')
+      await expect
+        .poll(() => context.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth))
+        .toBe(true)
+      await page.setViewportSize({ width: 1440, height: 900 })
+    }
+  })
 })
 
 test('revoking task access clears the directory entry and tab title until access returns', async ({

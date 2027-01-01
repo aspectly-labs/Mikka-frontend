@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '@mikka/client'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { usePlanningSelection } from './schedule'
-import { factoryDirectoryFilters, threadContexts } from './directoryProjection'
+import { factoryDirectoryFilters, threadContexts, type ThreadContext } from './directoryProjection'
 import { taskCommand, threadCommand } from './commandRegistryBuilders'
 import { shortcutHint } from './usePersonalPreferences'
 import { Button, CommandMenu, Kbd, KbdGroup, Modal } from '@mikka/ui'
@@ -81,7 +81,7 @@ function CommandIcon({ id }: { id: CommandIconId }) {
 }
 
 function toMenuSections(
-  contexts: Map<string, string>,
+  contexts: Map<string, ThreadContext>,
   sections: { id: string; label: string; items: CommandItem[] }[],
 ) {
   return sections.map((section) => ({
@@ -93,13 +93,13 @@ function toMenuSections(
       return {
         shortcut: shortcut?.aria,
         id: item.id,
-        label: context ? item.label + ' · ' + context : item.label,
+        label: context ? item.label + ' · ' + context.label : item.label,
         content: (
           <>
             <CommandIcon id={item.icon} />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
             {context ? (
-              <span className="max-w-1/2 truncate text-xs text-secondary-foreground">{context}</span>
+              <span className="max-w-1/2 truncate text-xs text-secondary-foreground">{context.short}</span>
             ) : (
               item.subtitle && (
                 <span className="shrink-0 text-xs text-secondary-foreground">{item.subtitle}</span>

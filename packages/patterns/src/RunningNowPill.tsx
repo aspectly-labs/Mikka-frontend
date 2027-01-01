@@ -111,7 +111,7 @@ export function projectRunningThreads(
       threadId: row.threadId,
       title: row.title,
       status: row.workStatus,
-      context: contexts.get(row.threadId),
+      context: contexts.get(row.threadId)?.short,
       stage: row.factoryStage,
       needsYouLabel: row.workStatus === 'needs_you' ? directoryAttentionLabel(row) : undefined,
       updatedAt: row.at ?? null,

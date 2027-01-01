@@ -24,6 +24,32 @@ export function directoryAttentionLabel(row: ThreadRow, language = i18n.language
 
 export type ThreadIdentity = Pick<ThreadRow, 'threadId' | 'title' | 'botId' | 'identifier' | 'pulls'>
 
+export type ThreadContext = { label: string; short: string }
+
+function visibleText(value: string) {
+  return value.trim().replace(/\s+/g, ' ')
+}
+
+// Keep the distinguishing part at the start, where narrow tabs can show it.
+function compactLabels(labels: string[]) {
+  const prefixes = new Map<string, string[]>()
+  for (const label of labels) {
+    if (label.length <= 6) continue
+    const key = label.slice(0, 4)
+    const prefix = prefixes.get(key)
+    const chars = Array.from(label)
+    if (!prefix) prefixes.set(key, chars)
+    else {
+      const difference = prefix.findIndex((char, i) => chars[i] !== char)
+      if (difference >= 0) prefix.length = difference
+    }
+  }
+  return labels.map((label) => {
+    const prefix = prefixes.get(label.slice(0, 4))?.join('')
+    return prefix && label.length > prefix.length ? label.slice(prefix.length).trimStart() : label
+  })
+}
+
 export function threadContexts(
   rows: readonly ThreadIdentity[],
   factories: readonly { id: string; name: string }[] = [],
@@ -31,12 +57,12 @@ export function threadContexts(
   const names = new Map(factories.map(({ id, name }) => [id, name]))
   const groups = new Map<string, ThreadIdentity[]>()
   for (const row of rows) {
-    const title = (row.title || i18n.t('Work thread', { ns: 'shell' })).trim().replace(/\s+/g, ' ')
+    const title = visibleText(row.title || i18n.t('Work thread', { ns: 'shell' }))
     const group = groups.get(title)
     if (group) group.push(row)
     else groups.set(title, [row])
   }
-  const contexts = new Map<string, string>()
+  const contexts = new Map<string, ThreadContext>()
   for (const group of groups.values()) {
     if (group.length < 2) continue
     const candidates = [
@@ -46,8 +72,21 @@ export function threadContexts(
       group.map(({ threadId }) => threadId.slice(-6)),
       group.map(({ threadId }) => threadId.slice(0, 6)),
     ]
-    const labels = candidates.find((values) => values.every(Boolean) && new Set(values).size === group.length)
-    group.forEach(({ threadId }, index) => contexts.set(threadId, labels?.[index] || threadId))
+    let labels = group.map(({ threadId }) => threadId)
+    let short = labels
+    for (const values of candidates) {
+      const normalized = values.map((value) => visibleText(value ?? ''))
+      if (!normalized.every(Boolean) || new Set(normalized).size !== group.length) continue
+      const compact = compactLabels(normalized)
+      const visible = compact.map((text) => (text.length <= 6 ? text : text.slice(0, 4)))
+      if (new Set(visible).size !== group.length) continue
+      labels = normalized
+      short = compact
+      break
+    }
+    group.forEach(({ threadId }, index) =>
+      contexts.set(threadId, { label: labels[index], short: short[index] }),
+    )
   }
   return contexts
 }

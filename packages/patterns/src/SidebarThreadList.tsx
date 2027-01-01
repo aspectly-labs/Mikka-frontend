@@ -1,4 +1,4 @@
-import { threadContexts } from './directoryProjection'
+import { threadContexts, type ThreadContext } from './directoryProjection'
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
@@ -147,7 +147,7 @@ function SidebarThreadRow({
   copyLink,
 }: {
   item: ThreadRow
-  context?: string
+  context?: ThreadContext
   active: string
   statuses: ReturnType<typeof workStatusLabels>
   organize: OrganizeState
@@ -157,7 +157,7 @@ function SidebarThreadRow({
   const { t } = useTranslation('shell')
   const { title, workStatus, unread, pinned } = item
   const name = title || t('Work thread')
-  const label = context ? name + ' · ' + context : name
+  const label = context ? name + ' · ' + context.label : name
   const status = statuses[workStatus]
   return (
     <SidebarRow label={t('More thread actions')} items={buildThreadMenuItems(item, organize, copyLink, true)}>
@@ -169,7 +169,7 @@ function SidebarThreadRow({
         title={[label, status, pinned && t('Pinned'), unread && t('Unread')].filter(Boolean).join(' · ')}
       >
         <span className="min-w-0 flex-1 truncate">{name}</span>
-        {context && <span className="max-w-1/2 truncate text-xs text-muted-foreground">{context}</span>}
+        {context && <span className="max-w-1/2 truncate text-xs text-muted-foreground">{context.short}</span>}
         {workStatus === 'working' ? (
           <span
             role="img"

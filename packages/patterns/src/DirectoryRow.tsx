@@ -1,3 +1,4 @@
+import type { ThreadContext } from './directoryProjection'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadRow, UserWorkStatus } from '@mikka/client'
@@ -152,7 +153,7 @@ export function DirectoryRow({
   onCopyLink,
 }: {
   item: ThreadRow
-  context?: string
+  context?: ThreadContext
   pulls: boolean
   pullFilter: PullFilter
   botName?: string
@@ -163,7 +164,7 @@ export function DirectoryRow({
 }) {
   const { t } = useTranslation('shell')
   const name = item.title || t('Work thread')
-  const title = context ? name + ' · ' + context : name
+  const title = context ? name + ' · ' + context.label : name
   const visiblePulls =
     item.pulls?.filter((p) => !pulls || pullFilter === 'linked' || p.state === pullFilter) ?? []
 
@@ -177,10 +178,12 @@ export function DirectoryRow({
         <ThreadLink item={item} open={open} title={title}>
           <WorkStatusBadge state={item.workStatus} />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground">{name}</span>
-          {context && <span className="max-w-1/2 truncate text-xs text-muted-foreground">{context}</span>}
+          {context && (
+            <span className="max-w-1/2 truncate text-xs text-muted-foreground">{context.short}</span>
+          )}
         </ThreadLink>
       </div>
-      <DirectoryBadges pulls={visiblePulls} botName={context === botName ? undefined : botName} />
+      <DirectoryBadges pulls={visiblePulls} botName={context?.label === botName ? undefined : botName} />
       <DirectoryIndicators pinned={item.pinned} unread={item.unread} />
       {item.at && time(item.at)}
       <div className="directory-row-more shrink-0">

@@ -1,4 +1,4 @@
-import { threadContexts, type ThreadIdentity } from './directoryProjection'
+import { threadContexts, type ThreadContext, type ThreadIdentity } from './directoryProjection'
 import { i18n } from '@mikka/i18n'
 import { useTranslation } from 'react-i18next'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
@@ -68,7 +68,7 @@ function renderTabItem(
   index: number,
   tabs: string[],
   label: string,
-  context: string | undefined,
+  context: ThreadContext | undefined,
   current: boolean,
   size: number,
   showIcons: boolean,
@@ -85,7 +85,7 @@ function renderTabItem(
   onReopen: (id: string) => void,
   onKeyDown: (event: KeyboardEvent, index: number) => void,
 ) {
-  const name = context ? label + ' · ' + context : label
+  const name = context ? label + ' · ' + context.label : label
   const Symbol = symbol(id)
   const actions = buildTabActions(tabs, id, index, closable, recent, onClose, onKeep, onReopen)
   return (
@@ -142,7 +142,9 @@ function renderTabItem(
         >
           {showIcons && !context && <Symbol aria-hidden="true" />}
           <span className="truncate">{label}</span>
-          {context && <span className="max-w-1/2 shrink-0 truncate text-muted-foreground">{context}</span>}
+          {context && (
+            <span className="max-w-2/3 shrink-0 truncate text-muted-foreground">{context.short}</span>
+          )}
         </Button>
         {closable && size >= 96 && (
           <Icon label={i18n.t('Close {{name}}', { ns: 'shell', name })} action={() => onClose(index)}>
@@ -287,7 +289,7 @@ export function WorkspaceTabBar({
           label={t('More tabs')}
           items={hidden.map((id) => {
             const { label: name, context } = names.get(id)!
-            return { id, label: context ? context + ' · ' + name : name, action: () => reopen(id) }
+            return { id, label: context ? context.short + ' · ' + name : name, action: () => reopen(id) }
           })}
         >
           <ChevronDown aria-hidden="true" />
