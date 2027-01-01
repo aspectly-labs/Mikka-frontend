@@ -57,13 +57,11 @@ function ConnectorRows({
 export function ComposerConnectorsPill({
   scope,
   workspaceId,
-  environmentId,
   disabled,
   openSettings,
 }: {
   scope: string
   workspaceId: string
-  environmentId?: string
   disabled?: boolean
   openSettings?: (section: string) => void
 }) {
@@ -71,8 +69,8 @@ export function ComposerConnectorsPill({
   const [open, setOpen] = useState(false)
 
   const personalMcp = useQuery({
-    queryKey: [scope, 'mcp', 'connections', workspaceId],
-    queryFn: ({ signal }) => api.mcpConnections(signal),
+    queryKey: [scope, 'mcp', 'personal'],
+    queryFn: ({ signal }) => api.mcpServers(signal),
     enabled: open,
   })
   const wsMcp = useQuery({
@@ -86,17 +84,9 @@ export function ComposerConnectorsPill({
     enabled: open,
   })
 
-  const activePersonal = (personalMcp.data?.servers ?? []).filter(
-    (s) =>
-      s.enabled &&
-      (!s.environmentIds.length || (environmentId ? s.environmentIds.includes(environmentId) : false)),
-  )
+  const activePersonal = (personalMcp.data?.servers ?? []).filter((s) => s.enabled)
   const activeWorkspace = (wsMcp.data?.servers ?? []).filter(
-    (s) =>
-      s.enabled &&
-      s.connected &&
-      !s.shadowedByPersonal &&
-      (!s.environmentId || s.environmentId === environmentId),
+    (s) => s.enabled && s.connected && !s.shadowedByPersonal,
   )
   const activeApps = (composio.data?.accounts ?? []).filter((a) => a.enabled && a.status === 'ACTIVE')
   const total = activePersonal.length + activeWorkspace.length + activeApps.length

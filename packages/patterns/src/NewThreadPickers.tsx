@@ -109,7 +109,6 @@ export function useThreadPickers(
           <ComposerConnectorsPill
             scope={props.scope}
             workspaceId={props.account.workspace.id}
-            environmentId={draft.environmentId ?? activeFactory?.environmentId ?? undefined}
             disabled={locked}
             openSettings={props.openSettings}
           />

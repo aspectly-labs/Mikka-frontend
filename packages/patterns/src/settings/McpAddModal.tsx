@@ -1,16 +1,10 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  ApiError,
-  loadPluginsApi,
-  type CreatePersonalMcpInput,
-  type Environment,
-  type McpAuthHeader,
-  type ParseMcpServersResult,
-} from '@mikka/client'
+import { ApiError, loadPluginsApi, type CreatePersonalMcpInput, type McpAuthHeader } from '@mikka/client'
 import { Button, Input, Modal, SegmentedControl, Textarea } from '@mikka/ui'
-import { Notice, useIntentKey } from '../controls'
+import { Notice } from '../controls'
+import { JsonImportFields, ImportSummary } from './McpJsonImport'
 import { pluginsApi } from './pluginsClient'
 import { Field, PickerField } from './shared'
 
@@ -41,7 +35,6 @@ type FormState = {
   url: string
   transport: 'http' | 'sse'
   serverKey: string
-  environmentId: string
   authName: string
   authValue: string
   headersRaw: string
@@ -69,12 +62,11 @@ function resolveRemoteCredentials(form: FormState): {
 
 function RemoteMcpFields(p: {
   scope: AddScope
-  environments: Environment[]
   form: FormState
   authConflict: boolean
   patch: (next: Partial<FormState>) => void
 }) {
-  const { scope, environments, form, authConflict, patch } = p
+  const { scope, form, authConflict, patch } = p
   const { t } = useTranslation('settings')
   return (
     <>
@@ -105,26 +97,15 @@ function RemoteMcpFields(p: {
         change={(v) => patch({ transport: v as 'http' | 'sse' })}
       />
       {scope === 'workspace' && (
-        <>
-          <Field label={t('Server key')}>
-            <Input
-              name="serverKey"
-              maxLength={40}
-              placeholder="sentry"
-              value={form.serverKey}
-              onChange={(e) => patch({ serverKey: e.currentTarget.value })}
-            />
-          </Field>
-          <PickerField
-            label={t('Environment')}
-            value={form.environmentId}
-            items={[
-              { id: 'all', label: t('All environments') },
-              ...environments.map((env) => ({ id: env.id, label: env.name })),
-            ]}
-            change={(v) => patch({ environmentId: v })}
+        <Field label={t('Server key')}>
+          <Input
+            name="serverKey"
+            maxLength={40}
+            placeholder="sentry"
+            value={form.serverKey}
+            onChange={(e) => patch({ serverKey: e.currentTarget.value })}
           />
-        </>
+        </Field>
       )}
       <PickerField
         label={t('Auth header')}
@@ -206,66 +187,13 @@ function StdioMcpFields({ form, patch }: { form: FormState; patch: (next: Partia
   )
 }
 
-function JsonImportFields({
-  jsonRaw,
-  parsed,
-  onChange,
-}: {
-  jsonRaw: string
-  parsed: ParseMcpServersResult | null
-  onChange: (value: string) => void
-}) {
-  const { t } = useTranslation('settings')
-  const errorText =
-    parsed && !parsed.ok
-      ? parsed.reason === 'empty'
-        ? t('No servers found in JSON')
-        : parsed.reason === 'too_many'
-          ? t('Too many servers (max 20)')
-          : parsed.reason === 'invalid_entry'
-            ? t('Invalid server entry: {{name}}', { name: parsed.entry ?? '' })
-            : t('Invalid JSON format')
-      : ''
-  return (
-    <div className="flex flex-col gap-2">
-      <Field label={t('Paste mcpServers JSON')}>
-        <Textarea
-          rows={6}
-          placeholder={'{\n  "mcpServers": {\n    "docs": { "url": "https://mcp.example.com/mcp" }\n  }\n}'}
-          value={jsonRaw}
-          onChange={(e) => onChange(e.currentTarget.value)}
-        />
-      </Field>
-      {errorText && (
-        <p role="alert" className="text-xs text-destructive">
-          {errorText}
-        </p>
-      )}
-      {parsed?.ok && (
-        <p role="status" className="text-xs text-status-success">
-          {t('MCP servers · {{count, number}}', { count: parsed.servers.length })}
-        </p>
-      )}
-    </div>
-  )
-}
-
 async function submitAddMcp(
   scope: AddScope,
-  mode: AddMode,
+  mode: 'stdio' | 'remote',
   workspaceId: string,
   form: FormState,
   key: string,
 ) {
-  if (mode === 'json') {
-    const { parseMcpServersJson } = await loadPluginsApi()
-    const res = parseMcpServersJson(form.jsonRaw)
-    if (!res.ok) throw new ApiError(400, res.reason)
-    for (let idx = 0; idx < res.servers.length; idx++) {
-      await pluginsApi.createPersonalMcp(res.servers[idx], key + ':' + String(idx))
-    }
-    return
-  }
   if (mode === 'stdio') {
     const env = parseLinesMap(form.envRaw, '=')
     const input: CreatePersonalMcpInput = {
@@ -299,7 +227,6 @@ async function submitAddMcp(
       {
         ...remoteBase,
         ...(form.serverKey.trim() ? { serverKey: form.serverKey.trim() } : {}),
-        environmentId: form.environmentId === 'all' ? null : form.environmentId,
       },
       key,
     )
@@ -313,7 +240,6 @@ const EMPTY_MCP_FORM: FormState = {
   url: '',
   transport: 'http',
   serverKey: '',
-  environmentId: 'all',
   authName: 'none',
   authValue: '',
   headersRaw: '',
@@ -324,118 +250,163 @@ const EMPTY_MCP_FORM: FormState = {
   jsonRaw: '',
 }
 
-export function McpAddModal(p: {
+function McpSourceChoice({
+  scope,
+  mode,
+  canAddWorkspace,
+  change,
+}: {
+  scope: AddScope
+  mode: AddMode
+  canAddWorkspace: boolean
+  change: (scope: AddScope, mode: AddMode) => void
+}) {
+  const { t } = useTranslation('settings')
+  return (
+    <>
+      {(canAddWorkspace || scope === 'workspace') && (
+        <PickerField
+          label={t('Scope')}
+          value={scope}
+          items={[
+            { id: 'personal', label: t('Personal') },
+            { id: 'workspace', label: t('Workspace', { ns: 'personal' }), disabled: !canAddWorkspace },
+          ]}
+          change={(next) => {
+            if (scope === next) return
+            change(next as AddScope, mode === 'stdio' ? 'remote' : mode)
+          }}
+        />
+      )}
+      <SegmentedControl
+        label={t('Mode')}
+        value={mode}
+        onValueChange={(next) => {
+          if (mode === next) return
+          change(scope, next as AddMode)
+        }}
+        options={[
+          { value: 'remote', label: t('Remote') },
+          ...(scope === 'personal' ? [{ value: 'stdio', label: t('STDIO') }] : []),
+          { value: 'json', label: t('Import JSON') },
+        ]}
+      />
+    </>
+  )
+}
+
+export function McpAddModal({
+  workspaceId,
+  canAddWorkspace,
+  invalidateKeys,
+  close,
+}: {
   workspaceId: string
   canAddWorkspace: boolean
-  environments: Environment[]
   invalidateKeys: readonly (readonly unknown[])[]
   close: () => void
 }) {
-  const { workspaceId, canAddWorkspace, environments, invalidateKeys, close } = p
   const { t } = useTranslation('settings')
   const client = useQueryClient()
-  const intents = useIntentKey()
   const [scope, setScope] = useState<AddScope>('personal')
   const [mode, setMode] = useState<AddMode>('remote')
   const [form, setForm] = useState<FormState>(EMPTY_MCP_FORM)
-
-  const patch = (next: Partial<FormState>) => setForm((prev) => ({ ...prev, ...next }))
-  const effectiveMode: AddMode = scope === 'workspace' ? 'remote' : mode
+  const [intent, setIntent] = useState(() => crypto.randomUUID())
   const parser = useQuery({
     queryKey: ['pluginsApiMod'],
     queryFn: loadPluginsApi,
-    enabled: effectiveMode === 'json',
+    enabled: mode === 'json',
     staleTime: Infinity,
   })
-  const parsedJson =
-    effectiveMode === 'json' && form.jsonRaw.trim() && parser.data
-      ? parser.data.parseMcpServersJson(form.jsonRaw)
+  const parsed =
+    mode === 'json' && form.jsonRaw.trim() && parser.data
+      ? parser.data.parseMcpServersJson(form.jsonRaw, scope)
       : null
-  const authConflict = effectiveMode === 'remote' && resolveRemoteCredentials(form).conflict
-  const intent = () => JSON.stringify(['mcp:add', scope, effectiveMode, form])
-
+  const authConflict = mode === 'remote' && resolveRemoteCredentials(form).conflict
   const save = useMutation({
-    mutationFn: () => submitAddMcp(scope, effectiveMode, workspaceId, form, intents.keyFor(intent())),
-    onSuccess: () => {
-      intents.clear(intent())
-      close()
+    gcTime: 0,
+    mutationFn: async () => {
+      if (mode !== 'json') return submitAddMcp(scope, mode, workspaceId, form, intent)
+      if (!parsed?.ok || !parser.data) throw new ApiError(400, 'invalid_json')
+      return parser.data.pluginsApi.importMcpServers(
+        scope === 'workspace' ? workspaceId : null,
+        parsed.servers,
+        intent,
+      )
+    },
+    onSuccess: (summary) => {
+      setForm(EMPTY_MCP_FORM)
+      if (!summary) close()
     },
     onSettled: () => {
       for (const queryKey of invalidateKeys) void client.invalidateQueries({ queryKey })
     },
   })
-
+  const patch = (next: Partial<FormState>) => {
+    save.reset()
+    setIntent(crypto.randomUUID())
+    setForm((prev) => ({ ...prev, ...next }))
+  }
   const canSubmit =
-    effectiveMode === 'json'
-      ? Boolean(parsedJson?.ok)
-      : effectiveMode === 'stdio'
-        ? Boolean(form.name.trim() && form.command.trim())
-        : Boolean(
-            form.name.trim() &&
-            form.url.trim() &&
-            (form.authName === 'none' || form.authValue.trim()) &&
-            !authConflict,
-          )
+    (scope === 'personal' || canAddWorkspace) &&
+    (mode === 'json'
+      ? parsed?.ok
+      : mode === 'stdio'
+        ? form.name.trim() && form.command.trim()
+        : form.name.trim() &&
+          form.url.trim() &&
+          (form.authName === 'none' || form.authValue.trim()) &&
+          !authConflict)
 
   return (
     <Modal title={t('Add MCP server')} closeLabel={t('Close', { ns: 'shell' })} close={close}>
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (canSubmit && !save.isPending) save.mutate()
-        }}
-      >
-        {canAddWorkspace && (
-          <PickerField
-            label={t('Scope')}
-            value={scope}
-            items={[
-              { id: 'personal', label: t('Personal') },
-              { id: 'workspace', label: t('Workspace', { ns: 'personal' }) },
-            ]}
-            change={(v) => setScope(v as AddScope)}
-          />
-        )}
-        {scope === 'personal' && (
-          <SegmentedControl
-            label={t('Mode')}
-            value={mode}
-            onValueChange={(next) => setMode(next as AddMode)}
-            options={[
-              { value: 'remote', label: t('Remote') },
-              { value: 'stdio', label: t('STDIO') },
-              { value: 'json', label: t('Import JSON') },
-            ]}
-          />
-        )}
-        {effectiveMode === 'remote' && (
-          <RemoteMcpFields
+      {save.data ? (
+        <ImportSummary result={save.data} close={close} />
+      ) : (
+        <form
+          className="flex flex-col gap-3"
+          inert={save.isPending}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (canSubmit && !save.isPending) save.mutate()
+          }}
+        >
+          <McpSourceChoice
             scope={scope}
-            environments={environments}
-            form={form}
-            authConflict={authConflict}
-            patch={patch}
+            mode={mode}
+            canAddWorkspace={canAddWorkspace}
+            change={(nextScope, nextMode) => {
+              setScope(nextScope)
+              setMode(nextMode)
+              patch(EMPTY_MCP_FORM)
+            }}
           />
-        )}
-        {effectiveMode === 'stdio' && <StdioMcpFields form={form} patch={patch} />}
-        {effectiveMode === 'json' && (
-          <JsonImportFields
-            jsonRaw={form.jsonRaw}
-            parsed={parsedJson}
-            onChange={(v) => patch({ jsonRaw: v })}
-          />
-        )}
-        <Notice error={save.error} />
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={close}>
-            {t('Cancel', { ns: 'common' })}
-          </Button>
-          <Button type="submit" variant="primary" disabled={!canSubmit || save.isPending}>
-            {effectiveMode === 'json' ? t('Import') : t('Add')}
-          </Button>
-        </div>
-      </form>
+          {mode === 'remote' && (
+            <RemoteMcpFields scope={scope} form={form} authConflict={authConflict} patch={patch} />
+          )}
+          {mode === 'stdio' && <StdioMcpFields form={form} patch={patch} />}
+          {mode === 'json' && (
+            <>
+              <JsonImportFields
+                key={scope}
+                raw={form.jsonRaw}
+                parsed={parsed}
+                change={(jsonRaw) => patch({ jsonRaw })}
+              />
+              <Notice error={parser.error} retry={parser.refetch} />
+            </>
+          )}
+          <Notice error={save.error} />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={close}>
+              {t('Cancel', { ns: 'common' })}
+            </Button>
+            <Button type="submit" variant="primary" disabled={!canSubmit || save.isPending}>
+              {mode === 'json' ? t('Import') : t('Add')}
+            </Button>
+          </div>
+        </form>
+      )}
     </Modal>
   )
 }

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type ArchivedBot, type Bot, type Environment } from '@mikka/client'
-import { Button } from '@mikka/ui'
+import { Button, Textarea } from '@mikka/ui'
 import { Bot as BotIcon, Plus } from 'lucide-react'
 import { Notice } from '../controls'
 import { useBotDetail, useWorkspaceWorkers } from '../WorkerSetup'
 import { BotEditor } from './BotEditorPanel'
-import { Block, CardList, Row, useAction } from './shared'
+import { Block, CardList, Field, Row, useAction } from './shared'
 
 export function renderArchivedBots(
   bots: ArchivedBot[],
@@ -29,6 +29,62 @@ export function renderArchivedBots(
         ))}
       </CardList>
     </Block>
+  )
+}
+
+function BotInstructions({
+  scope,
+  workspaceId,
+  botId,
+}: {
+  scope: string
+  workspaceId: string
+  botId: string
+}) {
+  const { t } = useTranslation('settings')
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<string | null>(null)
+  const queryKey = [scope, 'botInstructions', botId]
+  const instructions = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => api.botInstructions(botId, workspaceId, signal),
+  })
+  const save = useAction(
+    (text: string) => 'bot:inst:' + botId + ':' + text,
+    (text, key) => api.updateBotInstructions(botId, workspaceId, text, key),
+    undefined,
+    (data) => {
+      client.setQueryData(queryKey, data)
+      setDraft(null)
+    },
+  )
+  return (
+    <div className="flex flex-col gap-2">
+      <Notice error={instructions.error} retry={instructions.refetch} />
+      {instructions.data && (
+        <>
+          <Field label={t('Bot instructions')}>
+            <Textarea
+              name="botInstructions"
+              maxLength={2000}
+              disabled={save.isPending}
+              value={draft ?? instructions.data.instructions}
+              onChange={(e) => setDraft(e.currentTarget.value)}
+            />
+          </Field>
+          <Notice error={save.error} />
+          <div className="flex justify-end">
+            <Button
+              variant="outline"
+              disabled={save.isPending || draft === null || draft === instructions.data.instructions}
+              onClick={() => draft !== null && save.mutate(draft)}
+            >
+              {t('Save instructions')}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -118,17 +174,19 @@ export function BotsPanel({
       {selectedBot && <Notice error={detail.error} retry={detail.refetch} />}
       {selectedBot && <Notice error={workers.error} retry={workers.refetch} />}
       {selectedBot && detail.data && (
-        <BotEditor
-          key={detail.data.id}
-          scope={scope}
-          workspaceId={workspaceId}
-          workspaceKind={workspaceKind}
-          bot={selectedBot}
-          detail={detail.data}
-          environments={environments}
-          workers={workers.isSuccess ? workers.data.workers : undefined}
-          onSaved={() => setSelectedId(null)}
-        />
+        <div key={detail.data.id} className="flex flex-col gap-4">
+          <BotEditor
+            scope={scope}
+            workspaceId={workspaceId}
+            workspaceKind={workspaceKind}
+            bot={selectedBot}
+            detail={detail.data}
+            environments={environments}
+            workers={workers.isSuccess ? workers.data.workers : undefined}
+            onSaved={() => setSelectedId(null)}
+          />
+          <BotInstructions scope={scope} workspaceId={workspaceId} botId={detail.data.id} />
+        </div>
       )}
 
       <Notice error={archived.error ?? restore.error} retry={archived.refetch} />

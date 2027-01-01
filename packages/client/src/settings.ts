@@ -2,7 +2,6 @@ import {
   array as a,
   boolean,
   enum as en,
-  extend,
   literal as lit,
   nullable as nul,
   nullish as nsh,
@@ -406,39 +405,7 @@ export const mcpServer = o({
 export type McpServer = Infer<typeof mcpServer>
 export const mcpList = o({ servers: a(mcpServer), count: num })
 
-export const mcpConnectionSearch = o({
-  servers: a(extend(mcpServer, { environmentIds: a(uuid) })),
-  count: num,
-})
-export type McpConnectionSearchItem = Infer<typeof mcpConnectionSearch>['servers'][number]
-
-export const workspaceMcpServer = o({
-  id: uuid,
-  workspaceId: uuid,
-  serverKey: str,
-  name: str,
-  url: str,
-  transport: en(['http', 'sse']),
-  environmentId: nul(uuid),
-  connectionMode: en(['shared', 'member']),
-  authKind: en(['none', 'header', 'oauth']),
-  enabled: bool,
-  revision: num,
-  connected: bool,
-  toolCount: num,
-})
-export type WorkspaceMcpServer = Infer<typeof workspaceMcpServer>
-export const workspaceMcpList = o({
-  workspaceId: uuid,
-  workspaceKind: en(['personal', 'team']),
-  canAdd: bool,
-  servers: a(workspaceMcpServer),
-  count: num,
-})
-export type WorkspaceMcpList = Infer<typeof workspaceMcpList>
-export const mcpEnvironments = o({ id: uuid, environmentIds: a(uuid) })
 export const okTrue = o({ ok: lit(true) })
 export const deletedTrue = o({ deleted: lit(true) })
 export const urlResult = o({ url: str })
 export const skillWrap = o({ skill: skillItem })
-export const mcpWrap = o({ server: mcpServer })

@@ -992,7 +992,6 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       name: 'Sentry',
       url: 'https://mcp.sentry.io/sse',
       transport: 'sse',
-      environmentId: null,
       connectionMode: 'shared',
       authKind: 'oauth',
       enabled: true,
