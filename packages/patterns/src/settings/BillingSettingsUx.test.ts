@@ -41,7 +41,7 @@ import { BotUsageList, UsageBreakdownBar } from './BillingBreakdownCards'
 import { BillingDailyBars, BillingDayControls, BillingSpendCurve, spendTipBounds } from './BillingUsageChart'
 import { formatAttributionTitle, formatSpendStatusText } from './BillingUsagePanel'
 import { IntegrationCard, renderGitHubCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
-import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
+import { filterIntegrations, linearHandoffEnded, type IntegrationDirectoryItem } from './IntegrationsPanel'
 import {
   filterModels,
   groupModelsByProvider,
@@ -826,6 +826,32 @@ describe('Stacked usage breakdown math', () => {
     expect(formatAttributionTitle({ lane: 'model', kind: 'subscription' }, tZh)).toBe('已连接订阅')
     expect(formatAttributionTitle({ lane: 'model', kind: 'api_key' }, tEn)).toBe('Model · API key')
     expect(formatAttributionTitle({ lane: 'runtime', kind: 'e2b' }, tEn)).toBe('Runtime · E2B cloud sandbox')
+  })
+})
+
+describe('Linear authorization', () => {
+  const before = {
+    enabled: true,
+    state: 'connected',
+    authAttemptId: 'earlier_attempt_01',
+    pendingReauth: false,
+  }
+  const attempt = { url: 'https://linear.app/oauth/authorize', authAttemptId: 'current_attempt_02', before }
+
+  it('keeps the link during exchange until the receipt changes', () => {
+    expect(linearHandoffEnded(attempt, before)).toBe(false)
+    expect(
+      linearHandoffEnded(attempt, { ...before, authAttemptId: 'other_attempt_03', pendingReauth: true }),
+    ).toBe(false)
+    expect(
+      linearHandoffEnded(attempt, { ...before, authAttemptId: attempt.authAttemptId, pendingReauth: true }),
+    ).toBe(true)
+  })
+
+  it('retires links superseded by another tab or revoked by Linear', () => {
+    expect(linearHandoffEnded(attempt, { ...before, authAttemptId: 'other_attempt_03' })).toBe(true)
+    expect(linearHandoffEnded(attempt, { ...before, state: 'revoked', authAttemptId: null })).toBe(true)
+    expect(linearHandoffEnded(attempt, { enabled: false, state: 'disabled' })).toBe(true)
   })
 })
 
