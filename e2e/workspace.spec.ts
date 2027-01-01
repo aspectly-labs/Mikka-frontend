@@ -7382,7 +7382,8 @@ test.describe('Workspace shell', () => {
       await expect(nav.getByRole('button', { name: absent, exact: true })).toHaveCount(0)
     }
     await expect(nav.getByRole('heading', { name: 'Pinned' })).toBeVisible()
-    await expect(nav.getByRole('button', { name: 'Blocked deploy', exact: true })).toBeVisible()
+    const blockedRow = nav.getByRole('button', { name: 'Blocked deploy', exact: true })
+    await expect(blockedRow.locator('[data-slot="sidebar-row-attention"]')).toBeVisible()
 
     // 4. Clicking Factory square avatar selects Factory, lands on Bot Chat (`bot:<id>`), scopes threads, persists across reload (B5)
     const releaseBtn = rail.getByRole('button', { name: '发布检查 Bot · 生产构建环境', exact: true })
@@ -7415,7 +7416,8 @@ test.describe('Workspace shell', () => {
     const quietRow = nav.getByRole('button', { name: 'Queued CI job', exact: true })
     const unreadRow = nav.getByRole('button', { name: 'Needs spec approval', exact: true })
     await expect(pinnedRow.locator('[data-slot="sidebar-row-working"]')).toBeVisible()
-    await expect(unreadRow.locator('[data-slot="sidebar-row-unread"]')).toBeVisible()
+    await expect(unreadRow.locator('[data-slot="sidebar-row-attention"]')).toBeVisible()
+    await expect(unreadRow).toHaveAttribute('title', /Unread/)
     await expect(quietRow).toHaveText('Queued CI job')
     await expect(quietRow.locator('svg')).toHaveCount(0)
     await expect(nav.locator('time')).toHaveCount(0)

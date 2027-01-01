@@ -173,6 +173,15 @@ function SidebarThreadRow({
           >
             <LoaderCircle aria-hidden="true" />
           </span>
+        ) : workStatus === 'needs_you' || workStatus === 'blocked' ? (
+          <span
+            role="img"
+            aria-label={status}
+            data-slot="sidebar-row-attention"
+            className="inline-flex shrink-0 items-center text-status-attention"
+          >
+            <Phase state={workStatus} />
+          </span>
         ) : (
           unread && (
             <span
