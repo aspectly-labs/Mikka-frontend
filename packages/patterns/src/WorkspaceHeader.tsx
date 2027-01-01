@@ -272,7 +272,7 @@ export function WorkspaceModals({ account, scope, preferences, tabState, ctrl, n
           key={scope + ':' + ctrl.modal}
           kind={ctrl.modal}
           workspace={ctrl.workspace}
-          environments={ctrl.envs}
+          environments={ctrl.environments}
           close={ctrl.close}
           created={(created) => {
             if (created) {
