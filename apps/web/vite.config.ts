@@ -61,6 +61,12 @@ const CODE_SPLITTING_GROUPS = [
     includeDependenciesRecursively: false,
     priority: 15,
   },
+  // First use and Settings share one routing form with its machine and model pickers.
+  {
+    name: 'worker-setup',
+    test: /packages\/patterns\/src\/(?:WorkerOnboarding|settings\/(?:StageWorkerSettings|WorkerRoutingFields|ComputersPanel|ModelsPanel|ModelRoutingSection|ModelSubscriptionSections))\.tsx$/,
+    includeDependenciesRecursively: false,
+  },
   // Group small lazy entries by feature without pulling their shared imports into the feature.
   {
     name: 'thread-inspector',
@@ -69,7 +75,7 @@ const CODE_SPLITTING_GROUPS = [
   },
   {
     name: 'thread-actions',
-    test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|NativeQuestions|QuotaRecovery|TurnChanges|ThreadForkModal|ThreadTurnModals|Inbox\w*|useInbox\w+)\.tsx?$/,
+    test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|factoryDecision|factoryReviewRequest|NativeQuestions|QuotaRecovery|TurnChanges|ThreadForkModal|ThreadTurnModals|Inbox\w*|useInbox\w+)\.tsx?$/,
     includeDependenciesRecursively: false,
   },
   {
@@ -84,7 +90,7 @@ const CODE_SPLITTING_GROUPS = [
   },
   {
     name: 'files',
-    test: /packages\/patterns\/src\/(?:WorkArea(?:ArtifactPane|FilePreview|ViewerHeader|CsvViewer|Viewers)|workAreaTabular|ArtifactDetail\w+|ArtifactHtmlPreview|useArtifactEditor)\.tsx?$/,
+    test: /packages\/patterns\/src\/(?:WorkArea(?:ArtifactPane|FilePreview|ViewerHeader|CsvViewer|Viewers)|workAreaTabular|ArtifactDetail\w+|ArtifactQuoteAction|ArtifactHtmlPreview|useArtifactEditor)\.tsx?$/,
     includeDependenciesRecursively: false,
   },
   // Keep Streamdown and its parser dependencies together in the lazy renderer.
@@ -146,7 +152,7 @@ export default defineConfig(({ mode }) => {
     publicDir: '../../packages/ui/notices',
     build: {
       minify: 'terser',
-      terserOptions: { maxWorkers: 2, ecma: 2022, compress: { passes: 2 } },
+      terserOptions: { maxWorkers: 2, ecma: 2022, compress: { passes: 3, inline: 1 } },
       license: { fileName: 'licenses.md' },
       rolldownOptions: {
         output: {
