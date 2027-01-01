@@ -1,24 +1,15 @@
 import { useEffect } from 'react'
-import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, LoaderCircle } from 'lucide-react'
 import { Button, Picker, Popover } from '@mikka/ui'
 import { api, ApiError, type ThreadStart, type ModelChoice, type Detail } from '@mikka/client'
+import { RecoveryAction } from './RecoveryAction'
 import { Notice, useIntentKey } from './controls'
 import { pickerLabels, workerAccount } from './accountLabels'
 import { blocked, foremanLabels, foremanSelection, modelRejected } from './foremanSelection'
 import { AgentBrandMark, modelBrand, providerBrand, type ProviderBrand } from './ProviderMark'
 import type { Draft } from './Composer'
-
-export function ModelSettingsLink() {
-  const { t } = useTranslation('threads')
-  return (
-    <Link to="/" search={{ view: 'settings', section: 'models' }}>
-      <span className="font-medium underline underline-offset-4">{t('Open model settings')}</span>
-    </Link>
-  )
-}
 
 export function ModelPicker({
   value,
@@ -152,7 +143,7 @@ export function useForemanMenu(
         : 'No models available.'
   const notice = loaded && !selection.available && (
     <p role="status" className="text-sm text-muted-foreground">
-      {t(issue ?? prompt)} {!selection.local && !hasChoice && <ModelSettingsLink />}
+      {t(issue ?? prompt)} {!selection.local && !hasChoice && <RecoveryAction action="models" />}
     </p>
   )
   return {
@@ -399,7 +390,7 @@ export function useWorkerPicker(
       <span role="alert" className="text-destructive">
         {t(problem)}
       </span>
-      {!available.options.length && <ModelSettingsLink />}
+      {!available.options.length && <RecoveryAction action="models" />}
     </div>
   )
   const fields = (

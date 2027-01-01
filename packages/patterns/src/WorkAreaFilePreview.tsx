@@ -6,7 +6,7 @@ import { Notice } from './controls'
 import { FileStatusBadge, type ParsedDiffFile } from './DiffViewer'
 import { DiffViewSection } from './InspectorDiffTab'
 import { OpenInIdeMenu } from './OpenInIdeMenu'
-import type { WorkspaceOpenTarget } from './openInIdeModel'
+import { fileOpenTarget, type WorkspaceOpenTarget } from './openInIdeModel'
 import { CodeViewer, ImageViewer } from './WorkAreaViewers'
 import { extractCodeExcerpts, type WorkAreaTab } from './workAreaModel'
 
@@ -27,7 +27,7 @@ export default function WorkAreaFilePreview({
   changesLoading: boolean
   changesError: unknown
   tooLarge: boolean
-  workspaceTarget?: WorkspaceOpenTarget
+  workspaceTarget: WorkspaceOpenTarget
   refetchChanges: () => void
   onOpenDiffTab: () => void
 }) {
@@ -35,17 +35,7 @@ export default function WorkAreaFilePreview({
   const [mode, setMode] = useState<'diff' | 'code'>('diff')
   if (tab.kind === 'image') return <ImageViewer scope={scope} tab={tab} />
   const excerpts = diffFile ? extractCodeExcerpts(diffFile) : []
-  const fileTarget: WorkspaceOpenTarget = workspaceTarget
-    ? { ...workspaceTarget, filePath: tab.path, copyPath: tab.path }
-    : {
-        localPath: null,
-        filePath: tab.path,
-        copyPath: tab.path,
-        branch: null,
-        gitCheckoutCommand: null,
-        canOpenLocally: false,
-        isMacPlatform: true,
-      }
+  const fileTarget = fileOpenTarget(workspaceTarget, tab.path)
 
   return (
     <div data-slot="work-area-file-preview" className="flex flex-col gap-3">
@@ -69,7 +59,7 @@ export default function WorkAreaFilePreview({
               ]}
             />
           )}
-          <OpenInIdeMenu target={fileTarget} label={t('Open file actions')} />
+          {fileTarget && <OpenInIdeMenu target={fileTarget} />}
         </div>
       </div>
       {changesError ? <Notice error={changesError} retry={refetchChanges} /> : null}
