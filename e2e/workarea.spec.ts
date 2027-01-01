@@ -21,7 +21,7 @@ const ENV_ID = '00000000-0000-4000-8000-000000000090'
 const ISO = '2026-12-28T16:30:00.000Z'
 const ZONE = { timeZone: 'UTC', detected: 'UTC', source: 'auto' }
 
-const DOC_ID = 'art-workarea-ingest-design'
+const DOC_ID = '00000000-0000-4000-8000-000000000091'
 const CSV_ID = 'art-workarea-load-test'
 
 function attachErrorTracking(page: Page) {
@@ -1580,6 +1580,37 @@ for (const state of ['none', 'tooLarge'] as const) {
     }
   })
 }
+
+test('Bot quotes the selected text from the visible revision without replacing the draft', async ({
+  page,
+}) => {
+  const { artifacts } = await mockWorkAreaWorkspace(page)
+  Object.assign(artifacts.get(DOC_ID)!.detail, { live: { ownerId: USER_ID, workspaceId: WORKSPACE.id } })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=home')
+  const draft = page.getByRole('textbox', { name: '消息', exact: true })
+  await draft.fill('再检查一次')
+  const panel = page.locator('[data-slot="context-panel"]')
+  await panel.getByRole('button', { name: /ingest-design/ }).click()
+  await panel.getByRole('combobox', { name: '切换产物版本' }).click()
+  await page.getByRole('option', { name: /v1/ }).click()
+  await expect(panel.locator('[data-slot="artifact-markdown-preview"]')).toContainText('Original design')
+  await panel.getByRole('button', { name: '引用到聊天' }).click()
+  const text = page.getByRole('textbox', { name: '所选文本' })
+  await expect(text).toHaveValue('# Original design')
+  await text.press('Home')
+  await text.press('ArrowRight')
+  await text.press('ArrowRight')
+  await text.press('Shift+End')
+  await page.getByRole('button', { name: '添加引用' }).click()
+  const preview = page.locator('[data-slot="composer"] blockquote')
+  await expect(preview).toContainText('引用 v1')
+  await expect(preview.getByText('Original design', { exact: true })).toBeVisible()
+  await expect(draft).toHaveValue('再检查一次')
+  await page.getByRole('button', { name: '移除引用' }).click()
+  await expect(preview).toHaveCount(0)
+  await expect(draft).toHaveValue('再检查一次')
+})
 
 test('Bot home retains a Markdown draft through a failed Bot refresh and drops it on denial', async ({
   page,
