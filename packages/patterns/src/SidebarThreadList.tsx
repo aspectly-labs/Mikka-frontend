@@ -163,8 +163,8 @@ function SidebarThreadRow({
         label={label}
         title={[label, status, pinned && t('Pinned'), unread && t('Unread')].filter(Boolean).join(' · ')}
       >
-        <span className="min-w-0 flex-1 truncate data-[unread]:font-medium" data-unread={unread || undefined}>
-          {label}
+        <span className="min-w-0 flex-1 truncate">
+          {unread ? <strong className="font-medium">{label}</strong> : label}
         </span>
         {workStatus === 'working' ? (
           <span
