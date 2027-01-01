@@ -18,7 +18,7 @@ export type WorkspaceOpenTarget = {
   copyPath: string | null
   branch: string | null
   gitCheckoutCommand: string | null
-  canOpenLocally: boolean
+  kind: 'worktree' | 'local-copy' | 'copy-only'
   isMacPlatform: boolean
 }
 
@@ -100,16 +100,14 @@ function matchEnrolledLocalPath(
 function resolveBranch(
   gitStatus: ThreadGitStatus | null | undefined,
   threadSummary: ThreadSummary | null | undefined,
-  machineDetail: OpenInIdeMachineDetail | undefined,
 ): string | null {
-  if (gitStatus?.availability === 'online' && gitStatus.branch.branch?.trim()) {
-    return gitStatus.branch.branch.trim()
+  if (gitStatus?.availability === 'online') {
+    return gitStatus.branch.detached ? null : gitStatus.branch.branch?.trim() || null
   }
   if (gitStatus?.availability === 'offline' && gitStatus.branch?.trim()) {
     return gitStatus.branch.trim()
   }
   if (threadSummary?.branch?.trim()) return threadSummary.branch.trim()
-  if (machineDetail?.repo?.baseBranch?.trim()) return machineDetail.repo.baseBranch.trim()
   return null
 }
 
@@ -121,7 +119,6 @@ export function resolveWorkspaceOpenTarget({
   threadSummary,
   gitStatus,
   deviceRepos,
-  filePath,
 }: {
   desktopShellAvailable: boolean
   platform: string | null
@@ -130,40 +127,44 @@ export function resolveWorkspaceOpenTarget({
   threadSummary?: ThreadSummary | null
   gitStatus?: ThreadGitStatus | null
   deviceRepos?: readonly DeviceRepository[]
-  filePath?: string | null
 }): WorkspaceOpenTarget {
+  const deviceId = desktopShellAvailable ? localDeviceId : null
   const isCloud = Boolean(machineDetail?.spec.sandboxId) || threadSummary?.machine?.kind === 'cloud'
   const directWorktree =
     !isCloud &&
     threadSummary?.machine?.kind !== 'server' &&
-    Boolean(
-      localDeviceId && machineDetail?.spec.deviceId === localDeviceId && machineDetail.worktreePath?.trim(),
-    )
-      ? machineDetail!.worktreePath!.trim()
+    deviceId &&
+    machineDetail?.spec.deviceId === deviceId
+      ? machineDetail.worktreePath?.trim() || null
       : null
-  const enrolledPath = matchEnrolledLocalPath(deviceRepos, localDeviceId, machineDetail?.spec.repoId, [
-    threadSummary?.repository,
-    machineDetail?.repo?.remoteUrl,
-    machineDetail?.repo?.name,
-  ])
-  const localPath = directWorktree ?? enrolledPath
-  const cleanFile = filePath?.trim() || null
-  const copyPath =
-    cleanFile ??
-    localPath ??
-    machineDetail?.worktreePath?.trim() ??
-    threadSummary?.repository?.trim() ??
-    machineDetail?.repo?.name?.trim() ??
-    null
-  const branch = resolveBranch(gitStatus, threadSummary, machineDetail)
+  const localPath =
+    directWorktree ??
+    matchEnrolledLocalPath(deviceRepos, deviceId, machineDetail?.spec.repoId, [
+      threadSummary?.repository,
+      machineDetail?.repo?.remoteUrl,
+      machineDetail?.repo?.name,
+    ])
+  const sandboxPath = machineDetail?.spec.sandboxId ? machineDetail.worktreePath?.trim() || null : null
+  const branch = resolveBranch(gitStatus, threadSummary)
   const gitCheckoutCommand = buildGitCheckoutCommand(branch)
   return {
     localPath,
-    filePath: cleanFile,
-    copyPath,
+    filePath: null,
+    copyPath: localPath ?? sandboxPath,
     branch,
     gitCheckoutCommand,
-    canOpenLocally: desktopShellAvailable && Boolean(localPath),
-    isMacPlatform: !platform || platform === 'darwin',
+    kind: directWorktree ? 'worktree' : localPath ? 'local-copy' : 'copy-only',
+    isMacPlatform: platform === 'darwin',
   }
+}
+
+export function fileOpenTarget(workspace: WorkspaceOpenTarget, filePath: string): WorkspaceOpenTarget | null {
+  if (
+    !filePath ||
+    filePath !== filePath.trim() ||
+    /^[a-z]:|^[/\\]/i.test(filePath) ||
+    filePath.split(/[/\\]/).includes('..')
+  )
+    return null
+  return { ...workspace, filePath, copyPath: filePath }
 }

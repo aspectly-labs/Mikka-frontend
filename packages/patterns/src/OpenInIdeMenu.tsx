@@ -27,7 +27,7 @@ export function buildOpenInIdeMenuItems({
   t: InspectorTranslate
 }): MenuItems {
   const items: MenuItems = []
-  if (target.canOpenLocally && target.localPath) {
+  if (target.localPath) {
     for (const choice of DESKTOP_EDITOR_CHOICES) {
       items.push({
         id: choice.id,
@@ -55,7 +55,18 @@ export function buildOpenInIdeMenuItems({
   if (target.copyPath) {
     items.push({
       id: 'copy-path',
-      label: t('Copy path'),
+      label: (
+        <span className="flex min-w-0 flex-col">
+          {t(
+            target.filePath
+              ? 'Copy relative path'
+              : target.localPath
+                ? 'Copy local path'
+                : 'Copy sandbox path',
+          )}
+          <span className="text-xs text-muted-foreground wrap-anywhere">{target.copyPath}</span>
+        </span>
+      ),
       icon: <Copy aria-hidden="true" />,
       action: onCopyPath,
     })
@@ -63,7 +74,14 @@ export function buildOpenInIdeMenuItems({
   if (target.gitCheckoutCommand) {
     items.push({
       id: 'copy-checkout',
-      label: t('Copy git checkout'),
+      label: (
+        <span className="flex min-w-0 flex-col">
+          {t('Copy git checkout')}
+          <span className="text-xs text-muted-foreground wrap-anywhere">
+            {t('Thread branch: {{branch}}', { branch: target.branch })}
+          </span>
+        </span>
+      ),
       icon: <GitBranch aria-hidden="true" />,
       action: onCopyCheckout,
     })
@@ -71,7 +89,7 @@ export function buildOpenInIdeMenuItems({
   return items
 }
 
-export function OpenInIdeMenu({ target, label }: { target: WorkspaceOpenTarget; label?: string }) {
+export function OpenInIdeMenu({ target }: { target: WorkspaceOpenTarget }) {
   const { t } = useTranslation('inspector')
   const copyFeedback = useCopyFeedback()
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -144,18 +162,23 @@ export function OpenInIdeMenu({ target, label }: { target: WorkspaceOpenTarget; 
   })
 
   if (!items.length) return null
+  const label =
+    target.kind === 'copy-only'
+      ? t('Copy', { ns: 'settings' })
+      : t(target.kind === 'worktree' ? 'Open current worktree' : 'Open local copy')
 
   return (
     <div data-slot="open-in-ide" className="inline-flex shrink-0 items-center gap-1.5">
       <DropdownMenu
-        label={label ?? t(target.filePath ? 'Open file actions' : 'Open workspace actions')}
+        label={label}
+        title={target.localPath ?? undefined}
         variant="outline"
         align="end"
         items={items}
       >
         <span className="inline-flex items-center gap-1.5 text-xs">
-          {target.canOpenLocally ? <ExternalLink aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          <span>{target.canOpenLocally ? t('Open in') : t('Copy', { ns: 'settings' })}</span>
+          {target.localPath ? <ExternalLink aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          <span>{label}</span>
           <ChevronDown aria-hidden="true" />
         </span>
       </DropdownMenu>
