@@ -28,13 +28,17 @@ import { useScheduleActions } from './schedule'
 import {
   useWorkspaceController,
   useWorkspaceTabs,
-  type Drafts,
   type ScheduleActions,
-  type SetDrafts,
   type TabState,
 } from './useWorkspaceController'
 import { DesktopOffline } from './DesktopOffline'
-import { needsCurrentWorkspace, useWorkspaceDrafts, WorkspaceSwitch } from './workspaceDrafts'
+import {
+  needsCurrentWorkspace,
+  useWorkspaceDrafts,
+  WorkspaceSwitch,
+  type Drafts,
+  type SetDrafts,
+} from './workspaceDrafts'
 import { WorkspaceLink } from './WorkspaceLink'
 import { WorkspaceRunningNowPill } from './RunningNowPill'
 import { WorkspaceHeader, WorkspaceModals } from './WorkspaceHeader'

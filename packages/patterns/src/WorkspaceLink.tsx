@@ -4,9 +4,9 @@ import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { api, type Account } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { needsCurrentWorkspace } from './workspaceDrafts'
+import { needsCurrentWorkspace, type Drafts } from './workspaceDrafts'
 import { Notice } from './controls'
-import { useWorkspaceSession, type Drafts, type TabState } from './useWorkspaceController'
+import { useWorkspaceSession, type TabState } from './useWorkspaceController'
 
 export const ArtifactDetailDrawer = lazy(() => import('./ArtifactDetailDrawer'))
 

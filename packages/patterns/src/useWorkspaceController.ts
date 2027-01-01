@@ -1,4 +1,5 @@
 import { draftTabs, needsCurrentWorkspace, WorkspaceSwitch } from './workspaceDrafts'
+import type { Drafts, SetDrafts } from './workspaceDrafts'
 import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
 import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
 import { factoryDirectoryFilters } from './directoryProjection'
@@ -44,8 +45,6 @@ import { useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
 import type { PaneCommandHandlers } from './workAreaModel'
 import type { useScheduleActions } from './schedule'
 
-export type Drafts = Record<string, Draft>
-export type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 export type ScheduleActions = ReturnType<typeof useScheduleActions>
 type WorkspaceModal = 'account' | 'workspace' | 'bot' | 'factoryName' | 'environment' | 'nav' | 'palette'
 

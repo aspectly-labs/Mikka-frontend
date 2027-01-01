@@ -1,7 +1,9 @@
 import { createContext, useEffect, useState } from 'react'
 import type { Draft } from './Composer'
-import type { Drafts } from './useWorkspaceController'
 import { isDraft } from './workspaceRoutes'
+
+export type Drafts = Record<string, Draft>
+export type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 
 export function needsCurrentWorkspace(draft: Draft) {
   return !!(draft.image || draft.attachments?.length || draft.pendingStart || draft.submissionId)
