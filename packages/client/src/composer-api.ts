@@ -282,7 +282,7 @@ export const composerApi = {
       }),
       'runs/' + encodeURIComponent(runId) + '/workspace/mentions',
       {
-        body: { action: 'submit', workspaceId, repoId, ids, text, requestId },
+        body: { action: 'submit', delivery: 'steer', workspaceId, repoId, ids, text, requestId },
         idempotencyKey: requestId,
       },
     )
