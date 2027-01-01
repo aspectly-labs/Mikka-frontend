@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { readPosition, savePosition } from '@mikka/client'
 import { useTranslation } from 'react-i18next'
 import { ArrowDown } from 'lucide-react'
@@ -49,6 +49,13 @@ function readingAnchor(viewport: HTMLDivElement): [string, number] | undefined {
     const rect = message.getBoundingClientRect()
     if (rect.bottom > top && message.dataset.messageId) return [message.dataset.messageId, rect.top - top]
   }
+}
+
+function navigatesHistory(event: KeyboardEvent<HTMLDivElement>) {
+  return (
+    ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key) ||
+    (event.key === ' ' && event.target === event.currentTarget)
+  )
 }
 
 export function Conversation({
@@ -143,11 +150,7 @@ export function Conversation({
         onKeyDown={
           saved &&
           ((event) => {
-            if (
-              ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key) ||
-              (event.key === ' ' && event.target === event.currentTarget)
-            )
-              cancel()
+            if (navigatesHistory(event)) cancel()
           })
         }
         preserveScrollOnPrepend
