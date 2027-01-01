@@ -278,6 +278,8 @@ export const factory = {
   'Connect device': '连接设备',
   'Save and continue': '保存并继续',
   'Save and enter workspace': '保存并进入工作区',
+  'Change planner': '修改规划员设置',
+  'Back to implementer': '返回实现员设置',
   'Change implementer': '修改实现员设置',
   'Back to reviewer': '返回审阅员设置',
   'Back to worker setup': '返回 Worker 设置',

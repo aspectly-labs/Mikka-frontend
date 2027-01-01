@@ -333,7 +333,7 @@ export function useWorkerRouting(
     <div data-slot="worker-routing" className="grid min-w-0 grid-cols-1 gap-3 border-t pt-3">
       <PickerField
         label={t('Machine', { ns: 'threads' })}
-        value={machine?.id ?? ''}
+        value={machineId ?? ''}
         placeholder={
           machineId ? t('Device unavailable', { ns: 'threads' }) : t('Choose machine', { ns: 'threads' })
         }
@@ -387,7 +387,7 @@ export function useWorkerRouting(
   )
   return {
     fields,
-    empty: ready && !selectableMachines.length,
+    empty: ready && !machineId && !selectableMachines.length,
     assignment: ready ? assignmentFor(value, selected, model.offered) : undefined,
   }
 }

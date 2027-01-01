@@ -89,14 +89,13 @@ function RoleSetup({
   openSettings,
 }: Pick<Props, 'scope' | 'account' | 'workers' | 'status'> & { openSettings: OpenSettings }) {
   const { t } = useTranslation('factory')
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState<string>()
   const { pending, reviewConflict } = status
   const next = pending[0] ?? reviewConflict
   const implementer = workers.find((w) => w.kind === 'builtin' && w.id === 'implementer')
-  const worker =
-    editing && next?.id === 'reviewer'
-      ? implementer
-      : workers.find((w) => w.kind === 'builtin' && w.id === next?.id)
+  const current = editing ?? next?.id
+  const previous = roles[roles.findIndex(({ id }) => id === current) - 1]?.id
+  const worker = workers.find((w) => w.kind === 'builtin' && w.id === current)
   const workspaceId = account.workspace.id
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -151,16 +150,25 @@ function RoleSetup({
             scope={scope}
             workspaceId={workspaceId}
             worker={worker}
-            onSaved={() => setEditing(false)}
+            onSaved={() => setEditing(undefined)}
             openSettings={openSettings}
             setup={{
               saveLabel: left === 1 && !editing ? t('Save and enter workspace') : t('Save and continue'),
               noMachine: <ConnectMachine openSettings={openSettings} />,
-              previous: next?.id === 'reviewer' && (
-                <Button variant="ghost" onClick={() => setEditing(!editing)}>
-                  <ArrowLeft />
-                  {t(editing ? 'Back to reviewer' : 'Change implementer')}
-                </Button>
+              previous: (
+                <>
+                  {previous && (
+                    <Button onClick={() => setEditing(previous)}>
+                      <ArrowLeft />
+                      {t(previous === 'planner' ? 'Change planner' : 'Change implementer')}
+                    </Button>
+                  )}
+                  {editing && (
+                    <Button onClick={() => setEditing(undefined)}>
+                      {t(next?.id === 'implementer' ? 'Back to implementer' : 'Back to reviewer')}
+                    </Button>
+                  )}
+                </>
               ),
               reviewAfter: worker.id === 'reviewer' ? implementer?.routing : undefined,
             }}

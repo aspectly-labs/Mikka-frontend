@@ -511,7 +511,16 @@ async function setupWorkspace(
     await expect.poll(() => sockets.size).toBeGreaterThan(0)
     for (const socket of sockets) socket.send(JSON.stringify({ kind: 'device_list', id: USER_ID, rev: 1 }))
   }
-  return { workerRequests, consoleErrors, pageErrors, pausePlan, replaceAgent, personalWorkers, sockets }
+  return {
+    workerRequests,
+    consoleErrors,
+    pageErrors,
+    pausePlan,
+    replaceAgent,
+    personalWorkers,
+    sockets,
+    devices,
+  }
 }
 
 async function assertCleanA11y(page: Page) {
@@ -1062,6 +1071,15 @@ test('First sign-in requires each worker before opening the requested page and l
   await expectOnlySetup(page)
   await expect(page).toHaveURL('/?view=inbox&factory=home')
   await page.setViewportSize({ width: 390, height: 844 })
+  await setup.getByRole('button', { name: 'Change planner' }).click()
+  await expect(detail.getByRole('heading', { name: 'Planner' })).toBeAttached()
+  await expect(detail.getByRole('combobox', { name: 'Machine' })).toHaveText('Build Mac')
+  await expect(save).toBeDisabled()
+  await expectOnlySetup(page)
+  await setup.getByRole('button', { name: 'Back to implementer' }).click()
+  await expect(detail.getByRole('heading', { name: 'Implementer' })).toBeAttached()
+  await expect(setup).toContainText('1/3')
+  expect(workerRequests).toHaveLength(1)
   await chooseRoute(page, 'Linux box', 'Claude Code', CLAUDE_A)
   await expect(detail.getByRole('combobox', { name: 'Reasoning effort' })).toHaveCount(0)
   await expect.poll(() => detail.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
@@ -1070,6 +1088,13 @@ test('First sign-in requires each worker before opening the requested page and l
   await expect(setup).toContainText('2/3')
   await expectOnlySetup(page)
   await expect(save).toHaveText('Save and enter workspace')
+  await setup.getByRole('button', { name: 'Change implementer' }).click()
+  await setup.getByRole('button', { name: 'Change planner' }).click()
+  await expect(detail.getByRole('heading', { name: 'Planner' })).toBeAttached()
+  await expectOnlySetup(page)
+  await setup.getByRole('button', { name: 'Back to reviewer' }).click()
+  await expect(setup).toContainText('2/3')
+  expect(workerRequests).toHaveLength(2)
   await chooseRoute(page, 'Mikka Cloud', 'Codex', GPT_PLAN, 'Low')
   await detail.getByRole('combobox', { name: 'Worker model' }).click()
   await expect(page.getByRole('option')).toHaveText([GPT_PLAN])
@@ -1208,6 +1233,21 @@ test('an offline machine retains its saved assignments without repeating onboard
   await page.goto('/?view=inbox')
   await expect(page.locator('[data-slot="inbox-layout"]')).toBeVisible()
   await expect(page.locator('[data-slot="worker-setup"]')).toHaveCount(0)
+  expect(workerRequests).toEqual([])
+})
+
+test('a saved offline machine remains named when revisiting an earlier step', async ({ page }) => {
+  const { personalWorkers, devices, workerRequests } = await setupWorkspace(page, { localOnly: true })
+  personalWorkers.find((w) => w.id === 'reviewer')!.routing = UNSET
+  for (const device of devices) device.online = false
+  await page.goto('/?view=inbox')
+  const setup = page.locator('[data-slot="worker-setup"]')
+  await setup.getByRole('button', { name: 'Change implementer' }).click()
+  await expect(setup.getByRole('combobox', { name: 'Machine' })).toHaveText('Build Mac · Offline')
+  await expect(setup.getByRole('combobox', { name: 'Worker model' })).toHaveText('gpt-5')
+  await expect(setup.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
+  await setup.getByRole('button', { name: 'Back to reviewer' }).click()
+  await expectOnlySetup(page)
   expect(workerRequests).toEqual([])
 })
 
