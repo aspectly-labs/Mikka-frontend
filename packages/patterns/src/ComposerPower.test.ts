@@ -96,7 +96,7 @@ vi.mock('@mikka/ui', () => ({
   Button: (props: Record<string, unknown>) => ({ type: 'mock-button', props }),
   DropdownMenu: (props: Record<string, unknown>) => ({ type: 'mock-dropdown', props }),
   ImagePicker: (props: Record<string, unknown>) => ({ type: 'mock-file-picker', props }),
-  Input: (props: Record<string, unknown>) => ({ type: 'mock-input', props }),
+  Textarea: (props: Record<string, unknown>) => ({ type: 'mock-edit-textarea', props }),
   Kbd: (props: Record<string, unknown>) => ({ type: 'mock-kbd', props }),
   KbdGroup: (props: Record<string, unknown>) => ({ type: 'mock-kbd-group', props }),
   PromptInputTextarea: (props: Record<string, unknown>) => ({
@@ -305,6 +305,51 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     ).toBe(`[mikka-file:${FILE_ID}:log.txt]\n\nCheck [[issue:${TASK_ID}]]`)
   })
 
+  it('edits only the multiline body and keeps each queued file exactly once', () => {
+    const refs = `[mikka-file:${FILE_ID}:log.txt]\n[mikka-file:${TASK_ID}:my%20notes.md]`
+    const items: QueuedSteeringItem[] = [{ id: 'q1', text: refs + '\n\nFirst\nSecond', status: 'queued' }]
+    const onEdit = vi.fn()
+    const render = () => renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel: vi.fn() }))
+    const preview = findAll(render(), (el) => el.props?.['data-slot'] === 'steering-chip-text')[0]
+    expect(collectText(render())).not.toContain('mikka-file:')
+    expect(preview.props?.title).not.toContain('mikka-file:')
+    expect(collectText(render())).toContain('First\nSecond')
+    callHandler(findAll(render(), (el) => el.props?.['aria-label'] === 'Edit queued message')[0], 'onClick')
+    const editor = () => findAll(render(), (el) => el.type === 'mock-edit-textarea')[0]
+    expect(collectText(render())).toContain('my notes.md')
+    expect(editor().props?.value).toBe('First\nSecond')
+    expect(editor().props?.maxLength).toBe(10000 - refs.length - 2)
+    callHandler(editor(), 'onChange', { currentTarget: { value: 'First\n\n  New line' } })
+    const key = { key: 'Enter', preventDefault: vi.fn() }
+    callHandler(editor(), 'onKeyDown', key)
+    callHandler(editor(), 'onKeyDown', { ...key, ctrlKey: true, nativeEvent: { isComposing: true } })
+    expect(key.preventDefault).not.toHaveBeenCalled()
+    expect(onEdit).not.toHaveBeenCalled()
+    callHandler(editor(), 'onKeyDown', { ...key, metaKey: true })
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith('q1', refs + '\n\nFirst\n\n  New line')
+  })
+
+  it.each([
+    ['Original', '  \n ', false, undefined],
+    ['Original', ' Original ', true, undefined],
+    [`[mikka-file:${FILE_ID}:a.txt]\n\n    code`, '    code', true, undefined],
+    [`[mikka-file:${FILE_ID}:a.txt]`, 'New body', true, `[mikka-file:${FILE_ID}:a.txt]\n\nNew body`],
+    [`[mikka-file:${FILE_ID}:a.txt]\n\nBody`, '  \n ', true, `[mikka-file:${FILE_ID}:a.txt]`],
+  ] as const)('saves only meaningful queue changes from %s to %s', (text, value, enabled, expected) => {
+    const items: QueuedSteeringItem[] = [{ id: 'q1', text, status: 'queued' }]
+    const onEdit = vi.fn()
+    const render = () => renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel: vi.fn() }))
+    callHandler(findAll(render(), (el) => el.props?.['aria-label'] === 'Edit queued message')[0], 'onClick')
+    const editor = () => findAll(render(), (el) => el.type === 'mock-edit-textarea')[0]
+    callHandler(editor(), 'onChange', { currentTarget: { value } })
+    expect(
+      findAll(render(), (el) => el.props?.['aria-label'] === 'Save queued message')[0].props?.disabled,
+    ).toBe(!enabled)
+    callHandler(editor(), 'onKeyDown', { key: 'Enter', ctrlKey: true, preventDefault: vi.fn() })
+    if (expected) expect(onEdit).toHaveBeenCalledExactlyOnceWith('q1', expected)
+    else expect(onEdit).not.toHaveBeenCalled()
+  })
+
   it('edits queued steering pills inline with Save, Escape cancel, and auto-exit on delivery', () => {
     const onEdit = vi.fn()
     const onCancel = vi.fn()
@@ -318,7 +363,7 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     callHandler(editBtn, 'onClick')
 
     const editingTree = renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel }))
-    const input = findAll(editingTree, (el) => el.type === 'mock-input')[0]
+    const input = findAll(editingTree, (el) => el.type === 'mock-edit-textarea')[0]
     expect(input.props?.value).toBe('Check edge cases')
     callHandler(input, 'onChange', { currentTarget: { value: '  Check edge cases and docs  ' } })
 
@@ -337,12 +382,12 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
       'onClick',
     )
     const editAgain = renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel }))
-    callHandler(findAll(editAgain, (el) => el.type === 'mock-input')[0], 'onKeyDown', {
+    callHandler(findAll(editAgain, (el) => el.type === 'mock-edit-textarea')[0], 'onKeyDown', {
       key: 'Escape',
       preventDefault: () => {},
     })
     const afterEsc = renderRoot(() => AgentSteeringBar({ items, onEdit, onCancel }))
-    expect(findAll(afterEsc, (el) => el.type === 'mock-input')).toHaveLength(0)
+    expect(findAll(afterEsc, (el) => el.type === 'mock-edit-textarea')).toHaveLength(0)
 
     // Transitioning to delivering automatically exits edit mode
     callHandler(
@@ -360,7 +405,7 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
         onCancel,
       }),
     )
-    expect(findAll(deliveringTree, (el) => el.type === 'mock-input')).toHaveLength(0)
+    expect(findAll(deliveringTree, (el) => el.type === 'mock-edit-textarea')).toHaveLength(0)
   })
 
   it('renders split Delivery options menu and wires alternate delivery on Mod+Enter in Composer', () => {
@@ -1001,14 +1046,14 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
       'onClick',
     )
     const editForm = findAll(renderBar(), (el) => el.type === 'form')[0]
-    const editInput = findAll(editForm, (el) => el.type === 'mock-input')[0]
+    const editInput = findAll(editForm, (el) => el.type === 'mock-edit-textarea')[0]
     expect(editInput.props?.maxLength).toBe(10000)
     callHandler(editInput, 'onChange', { currentTarget: { value: 'Updated draft' } })
     callHandler(findAll(renderBar(), (el) => el.type === 'form')[0], 'onSubmit', {
       preventDefault: () => {},
     })
     await vi.waitFor(() => expect(failingEdit).toHaveBeenCalledWith('q1', 'Updated draft'))
-    const stillEditing = findAll(renderBar(), (el) => el.type === 'mock-input')
+    const stillEditing = findAll(renderBar(), (el) => el.type === 'mock-edit-textarea')
     expect(stillEditing).toHaveLength(1)
     expect(stillEditing[0].props?.value).toBe('Updated draft')
   })

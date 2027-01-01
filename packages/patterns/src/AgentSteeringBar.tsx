@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, CornerDownRight, LoaderCircle, Pencil, SendHorizontal, X } from 'lucide-react'
-import { Button, Input } from '@mikka/ui'
-import type { Detail } from '@mikka/client'
+import { Button, Textarea } from '@mikka/ui'
+import { personMessageFiles, type Detail } from '@mikka/client'
+import { isImeConfirming } from './shortcutGuards'
+import { shortcutHint } from './usePersonalPreferences'
+import { COMPOSER_MAX_LENGTH } from './Composer'
 
 type PendingMessage = NonNullable<Detail['delivery']>['queued'][number]
 export type QueuedSteeringItem = Pick<PendingMessage, 'id' | 'text' | 'status' | 'canSendNow'> & {
@@ -21,35 +24,52 @@ export type AgentSteeringBarProps = {
 
 function SteeringEditRow({
   value,
+  refs,
+  names,
   disabled,
   onChange,
   onSave,
   onAbort,
 }: {
   value: string
+  refs: string
+  names: string
   disabled: boolean
   onChange: (next: string) => void
-  onSave: () => void
+  onSave: (next: string) => void
   onAbort: () => void
 }) {
   const { t } = useTranslation('threads')
-  const trimmed = value.trim()
+  const shortcut = shortcutHint('Mod+Enter')
+  const prefix = refs ? refs + '\n\n' : ''
+  const next = (prefix + value).trim()
+  const canSave = !disabled && next.length > 0 && next.length <= COMPOSER_MAX_LENGTH
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!disabled && trimmed) onSave()
+    if (canSave) onSave(next)
   }
   return (
     <form onSubmit={handleSubmit} className="steering-edit-form flex min-w-0 flex-1 items-center gap-1">
       <div className="min-w-0 flex-1">
-        <Input
+        {names && (
+          <div className="truncate text-muted-foreground" title={names}>
+            {names}
+          </div>
+        )}
+        <Textarea
+          rows={2}
           aria-label={t('Edit queued message')}
           value={value}
-          maxLength={10000}
+          maxLength={Math.max(0, COMPOSER_MAX_LENGTH - prefix.length)}
           disabled={disabled}
           autoFocus
           onChange={(event) => onChange(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') {
+            if (isImeConfirming(event) || event.repeat) return
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault()
+              if (canSave) onSave(next)
+            } else if (event.key === 'Escape') {
               event.preventDefault()
               onAbort()
             }
@@ -60,15 +80,17 @@ function SteeringEditRow({
         type="submit"
         variant="icon"
         aria-label={t('Save queued message')}
-        title={t('Save queued message')}
-        disabled={disabled || !trimmed}
+        aria-keyshortcuts={shortcut.aria}
+        title={`${t('Save queued message')} ${shortcut.labels.join('+')}`}
+        disabled={!canSave}
       >
         <Check aria-hidden="true" />
       </Button>
       <Button
         variant="icon"
         aria-label={t('Cancel edit')}
-        title={t('Cancel edit')}
+        aria-keyshortcuts="Escape"
+        title={`${t('Cancel edit')} Esc`}
         disabled={disabled}
         onClick={onAbort}
       >
@@ -96,14 +118,17 @@ function SteeringChip({
   isEditing: boolean
   editDraft: string
   onEditDraftChange: (value: string) => void
-  onStartEdit: () => void
-  onSaveEdit: () => void
+  onStartEdit: (text: string) => void
+  onSaveEdit: (next: string) => void
   onAbortEdit: () => void
   onSteerNow?: (id: string) => void
   onEdit?: (id: string, text: string) => boolean | void | Promise<boolean | void>
   onCancel: (id: string) => void
 }) {
   const { t } = useTranslation('threads')
+  const { files, text } = personMessageFiles(item.text)
+  const names = files.map((file) => file.name).join(', ')
+  const preview = [names, text].filter(Boolean).join('\n')
   return (
     <div
       data-slot="steering-chip"
@@ -116,6 +141,8 @@ function SteeringChip({
       {isEditing ? (
         <SteeringEditRow
           value={editDraft}
+          names={names}
+          refs={item.text.slice(0, item.text.length - text.length).trimEnd()}
           disabled={busy}
           onChange={onEditDraftChange}
           onSave={onSaveEdit}
@@ -123,8 +150,12 @@ function SteeringChip({
         />
       ) : (
         <>
-          <span data-slot="steering-chip-text" title={item.text} className="min-w-0 flex-1 truncate">
-            {item.text}
+          <span
+            data-slot="steering-chip-text"
+            title={preview}
+            className="min-w-0 flex-1 line-clamp-2 whitespace-pre-wrap wrap-anywhere"
+          >
+            {preview}
           </span>
           {item.status === 'queued' ? (
             <div className="flex shrink-0 items-center gap-1">
@@ -146,7 +177,7 @@ function SteeringChip({
                   aria-label={t('Edit queued message')}
                   title={t('Edit queued message')}
                   disabled={busy}
-                  onClick={onStartEdit}
+                  onClick={() => onStartEdit(text)}
                 >
                   <Pencil aria-hidden="true" />
                 </Button>
@@ -194,9 +225,8 @@ export function AgentSteeringBar({
   if (items.length === 0) return null
   const queued = items.every((item) => item.status === 'queued')
 
-  const saveEdit = (item: QueuedSteeringItem) => {
-    const next = editDraft.trim()
-    if (!next || next === item.text.trim() || !onEdit) {
+  const saveEdit = (item: QueuedSteeringItem, next: string) => {
+    if (next === item.text.trim() || !onEdit) {
       setEditingId(null)
       return
     }
@@ -254,11 +284,11 @@ export function AgentSteeringBar({
               isEditing={editingId === item.id && item.status === 'queued' && Boolean(onEdit)}
               editDraft={editDraft}
               onEditDraftChange={setEditDraft}
-              onStartEdit={() => {
+              onStartEdit={(text) => {
                 setEditingId(item.id)
-                setEditDraft(item.text)
+                setEditDraft(text)
               }}
-              onSaveEdit={() => saveEdit(item)}
+              onSaveEdit={(next) => saveEdit(item, next)}
               onAbortEdit={() => setEditingId(null)}
               onSteerNow={onSteerNow}
               onEdit={onEdit}
