@@ -57,7 +57,7 @@ function SteeringEditRow({
           </div>
         )}
         <Textarea
-          rows={2}
+          rows={3}
           aria-label={t('Edit queued message')}
           value={value}
           maxLength={Math.max(0, COMPOSER_MAX_LENGTH - prefix.length)}
@@ -275,7 +275,7 @@ export function AgentSteeringBar({
             </div>
           )}
         </div>
-        <div data-slot="steering-chips" className="flex max-h-32 flex-col gap-1 overflow-y-auto">
+        <div data-slot="steering-chips" className="flex max-h-40 flex-col gap-1 overflow-y-auto">
           {items.map((item) => (
             <SteeringChip
               key={item.id}
