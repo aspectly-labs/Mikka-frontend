@@ -2,7 +2,7 @@ import { lazy, Suspense, useContext } from 'react'
 import { Button, PromptInputTextarea } from '@mikka/ui'
 import { PromptInput, PromptInputBody } from './ai-elements/prompt-input'
 import { messageKeys, SendKeyContext, shortcutHint } from './usePersonalPreferences'
-import { Logo } from './controls'
+import { Logo, Notice } from './controls'
 import { ComposerAttachmentChips } from './ComposerAttachments'
 import { ComposerExamples, ComposerMeta, ComposerToolbar, messagePlaceholder } from './ComposerToolbar'
 import {
@@ -63,6 +63,7 @@ export function Composer(props: ComposerProps) {
   const alternateHint = shortcutHint(sendKey === 'enter' ? 'Mod+Enter' : 'Mod+Shift+Enter')
   const { image, attachments = [], text } = draft
   const ctrl = useComposerController(props)
+  const retrySend = ctrl.dictating ? undefined : props.retrySend
   const canDropFiles = Boolean(!ctrl.readOnly && (attachmentScope || props.allowImages))
 
   return (
@@ -80,6 +81,7 @@ export function Composer(props: ComposerProps) {
           </h1>
         </div>
       )}
+      {!!props.retryError && <Notice error={props.retryError} retry={online ? retrySend : undefined} />}
       {dock}
       {!ctrl.readOnly && review && (
         <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -99,7 +101,7 @@ export function Composer(props: ComposerProps) {
         <PromptInputBody>
           <ComposerAttachmentChips
             fileStatus={ctrl.fileStatus}
-            image={working ? undefined : image}
+            image={image}
             attachments={attachments}
             onRemoveImage={() => update({ image: undefined })}
             onRemoveAttachment={ctrl.attachmentState.removeAttachment}
@@ -150,7 +152,7 @@ export function Composer(props: ComposerProps) {
         online={online}
         working={working}
         activeReply={activeReply}
-        retrySend={props.retrySend}
+        retrySend={props.retryError ? undefined : retrySend}
         charCount={getComposerCharCount(text.length)}
         hints={context ? undefined : hints}
       />

@@ -1270,6 +1270,37 @@ test('Workspace tabs wait for fresh thread access and forget a revoked draft', a
   await expect(content).toHaveValue(artifacts.get(DOC_ID)!.texts.get(2)!)
 })
 
+test('Workspace retains the main pane and keyboard sizing across responsive navigation', async ({ page }) => {
+  const errors = attachErrorTracking(page)
+  const warnings: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'warning') warnings.push(message.text())
+  })
+  await mockWorkAreaWorkspace(page)
+  await openThreadFiles(page)
+  const composer = page.getByRole('textbox', { name: '消息' })
+  await composer.fill('Unsent draft')
+  const main = await page.getByRole('main').elementHandle()
+  if (!main) throw new Error('Missing workspace main pane')
+  const divider = page.getByRole('separator', { name: '调整导航宽度' })
+  const position = () => divider.evaluate((node) => Math.round(node.getBoundingClientRect().x))
+  const start = await position()
+  await divider.press('ArrowRight')
+  await expect.poll(position).toBe(start + 8)
+  const details = page.getByRole('separator', { name: '调整详情宽度' })
+  await details.press('ArrowLeft')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(divider).toHaveCount(0)
+  await expect(composer).toHaveValue('Unsent draft')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect.poll(position).toBe(start + 8)
+  await expect(composer).toHaveValue('Unsent draft')
+  await expect(details).toHaveAttribute('aria-valuenow', '60')
+  errors.assertClean()
+  expect(await main.evaluate((node) => node.isConnected)).toBe(true)
+  expect(warnings.filter((warning) => /controlling.*layout/i.test(warning))).toEqual([])
+})
+
 test('Work Area rechecks access and keeps the same draft across collapse and responsive layouts', async ({
   page,
 }) => {

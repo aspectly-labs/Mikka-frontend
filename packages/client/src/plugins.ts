@@ -9,6 +9,10 @@ import {
   object as o,
   optional as opt,
   string,
+  strictObject,
+  record,
+  maxLength,
+  regex,
   union,
   uuid as zuuid,
   type infer as Infer,
@@ -162,7 +166,6 @@ export const mcpConnectionDetails = o({
   failureReason: nul(str),
   authorizationUrl: nul(str),
   tools: a(mcpToolView),
-  environmentIds: a(uuid),
   deviceCheck: nul(mcpDeviceCheck),
 })
 export type McpConnectionDetails = Infer<typeof mcpConnectionDetails>
@@ -191,7 +194,6 @@ const workspaceMcpServerFields = {
   name: str,
   url: str,
   transport: en(['http', 'sse']),
-  environmentId: nul(uuid),
   connectionMode: en(['shared', 'member']),
   authKind: en(['none', 'header', 'oauth']),
   enabled: bool,
@@ -270,7 +272,6 @@ export type CreateWorkspaceMcpInput = {
   url: string
   transport: 'http' | 'sse'
   serverKey?: string
-  environmentId?: string | null
   enabled?: boolean
   auth?: McpAuthHeader
   headers?: Record<string, string>
@@ -281,7 +282,6 @@ export type UpdateWorkspaceMcpInput = {
   url?: string
   transport?: 'http' | 'sse'
   serverKey?: string
-  environmentId?: string | null
   enabled?: boolean
   auth?: McpAuthHeader | null
   headers?: Record<string, string> | null
@@ -294,102 +294,97 @@ export type ComposioAccountPatch =
   | { accountId: string; alias: string }
   | { accountId: string; default: true }
 
+export const mcpImportSummary = o({
+  dryRun: lit(false),
+  imported: a(o({ name: str })),
+  skipped: a(o({ name: str, reason: lit('alreadyExists') })),
+  rejected: a(o({ name: str, reason: str })),
+})
+export type McpImportSummary = Infer<typeof mcpImportSummary>
+
 export type ParseMcpServersResult =
   | { ok: true; servers: CreatePersonalMcpInput[] }
-  | { ok: false; reason: 'invalid_json' | 'empty' | 'too_many' | 'invalid_entry'; entry?: string }
+  | {
+      ok: false
+      reason: 'invalid_json' | 'empty' | 'too_many' | 'too_large' | 'invalid_entry' | 'local_only'
+      entry?: string
+    }
 
-const HEADER_NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
-const BLOCKED_HEADER_RE =
-  /^(?:host|cookie|set-cookie|connection|content-length|transfer-encoding|proxy-.*|x-forwarded-.*)$/i
-const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
-const CONTROL_RE = /[\r\n\0]/
+const transport = en(['http', 'sse', 'streamable-http'])
+const enabledFields = { enabled: opt(bool), disabled: opt(bool) }
+const remoteEntry = strictObject({
+  ...enabledFields,
+  url: opt(string().check(maxLength(2048))),
+  serverUrl: opt(string().check(maxLength(2048))),
+  type: opt(transport),
+  transport: opt(transport),
+  headers: opt(
+    record(
+      string().check(
+        maxLength(128),
+        regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/),
+        regex(
+          /^(?!(?:host|cookie|set-cookie|connection|content-length|transfer-encoding|proxy-.*|x-forwarded-.*)$)/i,
+        ),
+      ),
+      string().check(maxLength(4096), regex(/^[^\r\n\0]+$/)),
+    ),
+  ),
+})
+const localEntry = strictObject({
+  ...enabledFields,
+  type: opt(lit('stdio')),
+  transport: opt(lit('stdio')),
+  command: string().check(maxLength(512), regex(/^[^\r\n\0]+$/)),
+  args: opt(a(string().check(maxLength(1024), regex(/^[^\0]*$/))).check(maxLength(64))),
+  cwd: opt(string().check(maxLength(1024), regex(/^[^\r\n\0]+$/))),
+  env: opt(
+    record(
+      string().check(regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)),
+      string().check(maxLength(4096), regex(/^[^\0]*$/)),
+    ),
+  ),
+})
+const importedEntry = union([remoteEntry, localEntry])
 
-const isPlainRecord = (v: unknown): v is Record<string, unknown> =>
-  Boolean(v) && typeof v === 'object' && !Array.isArray(v)
-
-function readStringMap(
-  raw: unknown,
-  keyCheck: (k: string) => boolean,
-  valCheck: (v: string) => boolean,
-): Record<string, string> | null {
-  if (raw === undefined) return {}
-  if (!isPlainRecord(raw)) return null
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(raw)) {
-    if (typeof v !== 'string' || !keyCheck(k) || !valCheck(v)) return null
-    out[k] = v
+function parseImportedEntry(name: string, raw: unknown): CreatePersonalMcpInput | null {
+  const result = importedEntry.safeParse(raw)
+  if (!result.success) return null
+  const entry = result.data
+  const enabled = entry.enabled ?? !entry.disabled
+  if ('command' in entry) {
+    const command = entry.command.trim()
+    if (!command || entry.cwd?.trim() === '') return null
+    return { name, transport: 'stdio', command, args: entry.args, cwd: entry.cwd, env: entry.env, enabled }
   }
-  return out
+  const url = (entry.url ?? entry.serverUrl)?.trim()
+  if (!url || (entry.url && entry.serverUrl)) return null
+  const parsed = URL.parse(url)
+  if (
+    !parsed ||
+    parsed.protocol !== 'https:' ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash
+  )
+    return null
+  const kind = entry.transport ?? entry.type
+  const transport =
+    kind === 'sse' || (kind === undefined && parsed.pathname.toLowerCase().endsWith('/sse')) ? 'sse' : 'http'
+  return { name, url, transport, headers: entry.headers, enabled }
 }
 
-function parseImportedEntry(rawName: string, raw: unknown): CreatePersonalMcpInput | null {
-  const name = rawName.trim().slice(0, 80)
-  if (!name || !isPlainRecord(raw)) return null
-  const urlVal =
-    typeof raw.url === 'string'
-      ? raw.url.trim()
-      : typeof raw.serverUrl === 'string'
-        ? raw.serverUrl.trim()
-        : ''
-  if (urlVal) {
-    const parsed = URL.parse(urlVal)
-    if (
-      !parsed ||
-      parsed.protocol !== 'https:' ||
-      parsed.username ||
-      parsed.password ||
-      parsed.search ||
-      parsed.hash
-    )
-      return null
-    const headers = readStringMap(
-      raw.headers,
-      (k) => HEADER_NAME_RE.test(k) && !BLOCKED_HEADER_RE.test(k),
-      (v) => v.length >= 1 && v.length <= 4096 && !CONTROL_RE.test(v),
-    )
-    if (!headers) return null
-    const kind = raw.transport ?? raw.type
-    const transport: 'http' | 'sse' =
-      kind === 'sse' || (kind === undefined && parsed.pathname.toLowerCase().endsWith('/sse'))
-        ? 'sse'
-        : 'http'
-    return {
-      name,
-      url: urlVal,
-      transport,
-      enabled: raw.disabled === true ? false : true,
-      ...(Object.keys(headers).length ? { headers } : {}),
-    }
-  }
-  if (typeof raw.command === 'string') {
-    const command = raw.command.trim()
-    if (!command || command.length > 4096 || CONTROL_RE.test(command)) return null
-    if (raw.args !== undefined && (!Array.isArray(raw.args) || raw.args.length > 128)) return null
-    const args = (raw.args ?? []).map((item) => (typeof item === 'string' ? item : null))
-    if (args.some((item) => item === null || item.length > 4096 || item.includes('\0'))) return null
-    const cwd = typeof raw.cwd === 'string' ? raw.cwd.trim() : undefined
-    if (cwd !== undefined && (!cwd || cwd.length > 4096 || CONTROL_RE.test(cwd))) return null
-    const env = readStringMap(
-      raw.env,
-      (k) => ENV_NAME_RE.test(k),
-      (v) => v.length <= 16384 && !v.includes('\0'),
-    )
-    if (!env) return null
-    return {
-      name,
-      transport: 'stdio',
-      command,
-      args: args as string[],
-      ...(cwd ? { cwd } : {}),
-      ...(Object.keys(env).length ? { env } : {}),
-      enabled: raw.disabled === true ? false : true,
-    }
-  }
-  return null
+export function mcpImportBody(servers: CreatePersonalMcpInput[]) {
+  return { mcpServers: Object.fromEntries(servers.map(({ name, ...entry }) => [name, entry])) }
 }
 
-/** Parses Claude Desktop / Cursor style `mcpServers` JSON into validated Mikka MCP inputs. */
-export function parseMcpServersJson(rawText: string): ParseMcpServersResult {
+export function parseMcpServersJson(
+  rawText: string,
+  scope: 'personal' | 'workspace' = 'personal',
+): ParseMcpServersResult {
+  const bytes = new TextEncoder()
+  if (bytes.encode(rawText).length > 64_000) return { ok: false, reason: 'too_large' }
   let parsed: unknown
   try {
     parsed = JSON.parse(rawText)
@@ -397,16 +392,26 @@ export function parseMcpServersJson(rawText: string): ParseMcpServersResult {
     // boundary-fallback: untrusted user JSON text in Import MCP form
     return { ok: false, reason: 'invalid_json' }
   }
-  if (!isPlainRecord(parsed)) return { ok: false, reason: 'invalid_json' }
-  const map = isPlainRecord(parsed.mcpServers) ? parsed.mcpServers : parsed
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    return { ok: false, reason: 'invalid_json' }
+  const map = 'mcpServers' in parsed ? parsed.mcpServers : parsed
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return { ok: false, reason: 'invalid_json' }
   const entries = Object.entries(map)
   if (entries.length === 0) return { ok: false, reason: 'empty' }
-  if (entries.length > 20) return { ok: false, reason: 'too_many' }
+  if (entries.length > 50) return { ok: false, reason: 'too_many' }
   const servers: CreatePersonalMcpInput[] = []
-  for (const [name, entry] of entries) {
+  const names = new Set(['__proto__', 'constructor', 'prototype'])
+  for (const [key, entry] of entries) {
+    const name = key.trim()
+    if (!name || name.length > 80 || names.has(name)) return { ok: false, reason: 'invalid_json' }
+    names.add(name)
     const server = parseImportedEntry(name, entry)
     if (!server) return { ok: false, reason: 'invalid_entry', entry: name }
+    if (scope === 'workspace' && server.transport === 'stdio')
+      return { ok: false, reason: 'local_only', entry: name }
     servers.push(server)
   }
+  if (bytes.encode(JSON.stringify(mcpImportBody(servers))).length > 64_000)
+    return { ok: false, reason: 'too_large' }
   return { ok: true, servers }
 }

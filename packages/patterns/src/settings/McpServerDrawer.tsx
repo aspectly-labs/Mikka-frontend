@@ -1,13 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  api,
-  type Environment,
-  type McpConnectionDetails,
-  type McpServer,
-  type WorkspaceMcpServerFull,
-} from '@mikka/client'
+import { api, type McpConnectionDetails, type McpServer, type WorkspaceMcpServerFull } from '@mikka/client'
 import { Button, Modal } from '@mikka/ui'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import { Notice } from '../controls'
@@ -115,44 +109,7 @@ function PersonalConnectionBlock({
   )
 }
 
-function PersonalEnvBindingsBlock({
-  environments,
-  boundIds,
-  disabled,
-  onSave,
-}: {
-  environments: Environment[]
-  boundIds: string[]
-  disabled: boolean
-  onSave: (next: string[]) => void
-}) {
-  const { t } = useTranslation('settings')
-  if (!environments.length) return null
-  return (
-    <Block title={t('Environment bindings')}>
-      <div className="flex flex-wrap gap-2">
-        {environments.map((env) => {
-          const bound = boundIds.includes(env.id)
-          const next = bound ? boundIds.filter((id) => id !== env.id) : [...boundIds, env.id]
-          return (
-            <Button
-              key={env.id}
-              variant="outline"
-              aria-pressed={bound}
-              disabled={disabled}
-              onClick={() => onSave(next)}
-            >
-              {env.name + ' · ' + (bound ? t('Assigned') : t('Unassigned'))}
-            </Button>
-          )
-        })}
-      </div>
-    </Block>
-  )
-}
-
 function usePersonalMcpActions(
-  workspaceId: string,
   server: McpServer,
   detailKey: readonly unknown[],
   activeDeviceId: string,
@@ -196,11 +153,6 @@ function usePersonalMcpActions(
     [detailKey],
     (data) => client.setQueryData(detailKey, data),
   )
-  const setEnvs = useAction(
-    (envIds: string[]) => 'mcp:env:' + server.id + ':' + [...envIds].sort().join(','),
-    (envIds, key) => api.setMcpEnvironments(server.id, workspaceId, envIds, key),
-    [detailKey, ...invalidateKeys],
-  )
   const rename = useAction(
     (next: string) => 'mcp:ren:' + server.id + ':' + next,
     (next, key) => pluginsApi.updatePersonalMcp({ id: server.id, name: next }, key),
@@ -212,21 +164,19 @@ function usePersonalMcpActions(
     invalidateKeys,
     onDeleted,
   )
-  return { check, startOAuth, setTool, setEnvs, rename, remove }
+  return { check, startOAuth, setTool, rename, remove }
 }
 
 function PersonalMcpDrawerBody({
   scope,
   workspaceId,
   server,
-  environments,
   invalidateKeys,
   onDeleted,
 }: {
   scope: string
   workspaceId: string
   server: McpServer
-  environments: Environment[]
   invalidateKeys: readonly (readonly unknown[])[]
   onDeleted: () => void
 }) {
@@ -245,8 +195,7 @@ function PersonalMcpDrawerBody({
     enabled: server.transport === 'stdio',
   })
   const activeDeviceId = deviceId || devices.data?.[0]?.id || ''
-  const { check, startOAuth, setTool, setEnvs, rename, remove } = usePersonalMcpActions(
-    workspaceId,
+  const { check, startOAuth, setTool, rename, remove } = usePersonalMcpActions(
     server,
     detailKey,
     activeDeviceId,
@@ -260,16 +209,7 @@ function PersonalMcpDrawerBody({
     if (data?.status === 'connected') setOauthUrl('')
   }, [data?.status])
 
-  const wsEnvIds = new Set(environments.map((e) => e.id))
-  const boundIds = (data?.environmentIds ?? []).filter((id) => wsEnvIds.has(id))
-  const err =
-    detail.error ??
-    check.error ??
-    startOAuth.error ??
-    setTool.error ??
-    setEnvs.error ??
-    rename.error ??
-    remove.error
+  const err = detail.error ?? check.error ?? startOAuth.error ?? setTool.error ?? rename.error ?? remove.error
 
   return (
     <div data-slot="mcp-detail-drawer" className="flex flex-col gap-4">
@@ -279,7 +219,6 @@ function PersonalMcpDrawerBody({
           check.reset()
           startOAuth.reset()
           setTool.reset()
-          setEnvs.reset()
           rename.reset()
           remove.reset()
           void detail.refetch()
@@ -307,12 +246,6 @@ function PersonalMcpDrawerBody({
               onToggle={(name, enabled, prev) => setTool.mutate({ name, enabled, prev })}
             />
           </Block>
-          <PersonalEnvBindingsBlock
-            environments={environments}
-            boundIds={boundIds}
-            disabled={setEnvs.isPending}
-            onSave={(next) => setEnvs.mutate(next)}
-          />
           <McpDrawerNameDeleteFooter
             slot="confirm-delete-personal-mcp"
             currentName={server.name}
@@ -333,14 +266,12 @@ export function McpServerDrawer({
   scope,
   workspaceId,
   target,
-  environments,
   invalidateKeys,
   close,
 }: {
   scope: string
   workspaceId: string
   target: McpDrawerTarget
-  environments: Environment[]
   invalidateKeys: readonly (readonly unknown[])[]
   close: () => void
 }) {
@@ -353,7 +284,6 @@ export function McpServerDrawer({
           scope={scope}
           workspaceId={workspaceId}
           server={target.server}
-          environments={environments}
           invalidateKeys={invalidateKeys}
           onDeleted={close}
         />
@@ -363,7 +293,6 @@ export function McpServerDrawer({
           scope={scope}
           workspaceId={workspaceId}
           server={target.server}
-          environments={environments}
           invalidateKeys={invalidateKeys}
           onDeleted={close}
         />

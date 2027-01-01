@@ -84,35 +84,6 @@ function quotaForAccount(view: Detail | undefined, account: Account) {
     return paused
 }
 
-export function threadFailure(t: (key: string, opts?: { ns?: string }) => string, thread: Detail['thread']) {
-  switch (thread.error) {
-    case 'executionAccountUnavailable':
-      return t('Execution account unavailable. Reconnect or select an account.')
-    case 'threadModelUnavailable':
-      return t('Model unavailable')
-    case 'agentHarnessMissing':
-      return t('The selected agent is not installed on this device.', { ns: 'common' })
-    case 'agentNoDevice':
-    case 'executionPlaceInvalid':
-      return t('Device unavailable')
-    case 'coordinatorUnavailable':
-      return t('This bot cannot send messages right now.')
-    case 'modelRouteDenied':
-      return t(
-        'This workspace cannot use the selected model. Check your model settings or choose another model in a new thread.',
-      )
-    case 'modelPolicyRevoked':
-    case 'modelPrincipalUnavailable':
-      return t('Model access was withdrawn. Ask a workspace admin to restore access before retrying.')
-    case 'modelRegionUnverified':
-      return t('The model’s data region could not be verified. Choose a model approved for this workspace.')
-    case 'modelPolicyInvalid':
-      return t('A workspace admin needs to check the model policy before this thread can run.')
-    default:
-      return thread.failureDetails?.providerMessage?.trim() || thread.error?.trim()
-  }
-}
-
 type StopTarget = Parameters<typeof api.stopThread>[1]
 function stopTarget(view?: Detail): StopTarget | undefined {
   if (!view?.thread.ownedByCurrentUser) return

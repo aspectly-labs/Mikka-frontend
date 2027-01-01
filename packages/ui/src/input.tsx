@@ -11,6 +11,7 @@ export function Input({
   ComponentProps<typeof Field>,
   | 'id'
   | 'type'
+  | 'accept'
   | 'name'
   | 'pattern'
   | 'autoComplete'

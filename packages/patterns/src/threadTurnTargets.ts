@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Detail, type GitCheckpointRestored } from '@mikka/client'
+import { api, type Detail, type GitCheckpointRestored, type threadMessages } from '@mikka/client'
 import type { MessageItem } from './MessageRenderer'
 
 export type ForkTurnTarget = {
   runId: string
-  messageId?: string | null
+  messageId: string
   excerpt: string
 }
 
@@ -23,20 +23,16 @@ export type RestoredCheckpointReceipt = {
   receipt: GitCheckpointRestored
 }
 
-const CHUNK_RUN_PREFIX = /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):/i
-
 export function resolveTurnForkTarget(
-  item: Pick<MessageItem, 'id' | 'from' | 'text' | 'pending' | 'delivery'>,
-  thread: Pick<Detail['thread'], 'ownedByCurrentUser' | 'latestRunId'>,
-  runMessageIds?: ReadonlySet<string>,
+  item: Pick<ReturnType<typeof threadMessages>[number], 'id' | 'text' | 'quoteSourceRunId'>,
+  thread: Pick<Detail['thread'], 'ownedByCurrentUser'>,
 ): ForkTurnTarget | null {
-  if (!thread.ownedByCurrentUser || !thread.latestRunId || item.from === 'event' || item.pending) return null
-  const runId =
-    item.delivery?.turnRunId ?? (item.id && CHUNK_RUN_PREFIX.exec(item.id)?.[1]) ?? thread.latestRunId
+  if (!thread.ownedByCurrentUser || !item.id || !item.quoteSourceRunId) return null
   const clean = item.text.replace(/\s+/g, ' ').trim()
+  if (!clean) return null
   return {
-    runId,
-    messageId: item.id && runMessageIds?.has(item.id) ? item.id : null,
+    runId: item.quoteSourceRunId,
+    messageId: item.id,
     excerpt: clean.length > 140 ? clean.slice(0, 139) + '…' : clean,
   }
 }

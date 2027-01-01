@@ -51,7 +51,7 @@ export function ComposerToolbar({
   const { t, readOnly, reading, ready } = ctrl
   const { online, disabled, working, activeReply, alternateReply, stop, model, context, draft } = props
   const { allowImages, attachmentScope, workspaceId, bots } = props
-  const stopDisabled = disabled || (working && !online)
+  const controlsDisabled = disabled || props.controlsDisabled || !online
   const hasMentions = Boolean(workspaceId || bots?.length)
   return (
     <PromptInputFooter>
@@ -103,6 +103,8 @@ export function ComposerToolbar({
           </Icon>
         )}
         <ComposerDictationButton
+          active={ctrl.dictating}
+          setActive={ctrl.setDictating}
           disabled={readOnly || !online}
           onTranscript={(spoken) => {
             props.update({ text: appendTranscript(draft.text, spoken) })
@@ -119,7 +121,7 @@ export function ComposerToolbar({
           {model}
         </div>
         {working && stop && (
-          <PromptInputSubmit status="streaming" label={t('Stop')} disabled={stopDisabled} onStop={stop}>
+          <PromptInputSubmit status="streaming" label={t('Stop')} disabled={controlsDisabled} onStop={stop}>
             {activeReply && t('Stop')}
           </PromptInputSubmit>
         )}

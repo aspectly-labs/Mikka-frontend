@@ -11,15 +11,19 @@ import {
 import { Button } from '@mikka/ui'
 import { ArrowUpRight, Globe, RefreshCw } from 'lucide-react'
 import { Notice, useIntentKey, type OpenView } from './controls'
-import { OccurrenceStatusBadge } from './PlanningBadges'
-import { StatusPill, type Tone } from './settings/shared'
-import { formatOccurrenceDuration, formatShortTimestamp, occurrenceReceipt } from './schedule'
+import { OccurrenceStatusBadge, SemanticPill } from './PlanningBadges'
+import {
+  formatOccurrenceDuration,
+  formatShortTimestamp,
+  occurrenceReceipt,
+  type SemanticTone,
+} from './schedule'
 
 type Occurrence = Awaited<ReturnType<typeof api.automationHistory>>['occurrences'][number]
 
-const BATCH_TONE: Record<WebhookBatch['status'], Tone> = {
+const BATCH_TONE: Record<WebhookBatch['status'], SemanticTone> = {
   collecting: 'working',
-  queued: 'success',
+  queued: 'neutral',
   cancelled: 'neutral',
 }
 
@@ -113,7 +117,7 @@ function PendingBatchesSection(p: { scope: string; workspace: string; item: Sche
           >
             <div className="flex flex-wrap items-center gap-2">
               <Globe aria-hidden="true" />
-              <StatusPill tone={BATCH_TONE[batch.status]}>{label}</StatusPill>
+              <SemanticPill tone={BATCH_TONE[batch.status]} label={label} />
               <span className="font-medium tabular-nums text-foreground">
                 {t('{{count, number}} requests', { count: batch.requestCount })}
               </span>
