@@ -35,7 +35,7 @@ export async function sendFileMentions(
       error instanceof ApiError &&
       ['workspace_request_expired', 'workspace_version_conflict'].includes(error.code)
     )
-      throw new ApiError(error.status, 'referenceBroken', error.requestId)
+      throw Object.assign(new ApiError(error.status, 'referenceBroken', error.requestId), { cause: error })
     throw error
   }
 }

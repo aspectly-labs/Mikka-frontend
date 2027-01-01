@@ -463,9 +463,8 @@ describe('@ Mentions and / Slash Command Popovers', () => {
     const { composerApi } = await loadComposerApi()
     const target = { workspaceId: WS_ID, runId: RUN_ID, repoId: TASK_ID }
     const file = { kind: 'file' as const, label: 'a.ts', start: 0, end: 5, id: FILE_ID, fileTarget: target }
-    const send = vi
-      .spyOn(composerApi, 'submitFileMentions')
-      .mockRejectedValue(new ApiError(409, 'workspace_request_expired'))
+    const expired = new ApiError(409, 'workspace_request_expired', 'expired-request')
+    const send = vi.spyOn(composerApi, 'submitFileMentions').mockRejectedValue(expired)
     try {
       for (const [ws, run, steer] of [
         [BOT_ID, RUN_ID, true],
@@ -478,7 +477,7 @@ describe('@ Mentions and / Slash Command Popovers', () => {
       expect(send).not.toHaveBeenCalled()
       await expect(
         sendFileMentions([file, file], WS_ID, RUN_ID, true, '@a.ts @a.ts', BOT_ID),
-      ).rejects.toMatchObject({ code: 'referenceBroken' })
+      ).rejects.toMatchObject({ code: 'referenceBroken', requestId: expired.requestId, cause: expired })
       expect(send).toHaveBeenCalledExactlyOnceWith(target, [FILE_ID], '@a.ts @a.ts', BOT_ID)
     } finally {
       send.mockRestore()
