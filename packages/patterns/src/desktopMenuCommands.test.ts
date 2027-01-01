@@ -374,7 +374,7 @@ describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory ->
     expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('Pull requests')
 
     await i18n.changeLanguage('zh-CN')
-    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('新对话')
+    expect(resolveViewTitle('new', {}, undefined, [], 's', client)).toBe('新建线程')
     expect(resolveViewTitle('threads', {}, undefined, [], 's', client)).toBe('线程')
     expect(resolveViewTitle('pulls', {}, undefined, [], 's', client)).toBe('PR')
   })
