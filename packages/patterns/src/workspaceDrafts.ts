@@ -5,8 +5,21 @@ import { isDraft } from './workspaceRoutes'
 export type Drafts = Record<string, Draft>
 export type SetDrafts = React.Dispatch<React.SetStateAction<Drafts>>
 
-export function needsCurrentWorkspace(draft: Draft) {
+function hasQuote(draft: Draft) {
+  return 'quote' in draft && !!draft.quote
+}
+
+function hasUploadOrSend(draft: Draft) {
   return !!(draft.image || draft.attachments?.length || draft.pendingStart || draft.submissionId)
+}
+
+export function needsCurrentWorkspace(draft: Draft) {
+  return hasQuote(draft) || hasUploadOrSend(draft)
+}
+
+// An intentional switch can keep a selection in the source workspace's in-memory draft.
+export function canRestoreDraft(draft: Draft) {
+  return (!!draft.text || hasQuote(draft)) && !hasUploadOrSend(draft)
 }
 
 export function draftTabs(drafts: Drafts) {

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Account } from '@mikka/client'
 import { workspaceLinkTarget } from './WorkspaceLink'
+import { canRestoreDraft } from './workspaceDrafts'
 
 const current = { id: crypto.randomUUID(), name: 'Current', kind: 'personal' as const }
 const team = { ...current, id: crypto.randomUUID(), kind: 'team' as const }
@@ -24,6 +25,14 @@ it('allows unsent text but protects attachments and pending sends when following
   const drafts = { home: { text: 'Unsent' } }
   expect(workspaceLinkTarget(account, current.id, drafts)).toBe('current')
   expect(workspaceLinkTarget(account, team.id, drafts)).toBe('switch')
+  const quote = { artifactId: crypto.randomUUID(), version: 1, kind: 'text' as const, text: 'Selection' }
+  const quoted = { home: { text: '', quote } }
+  expect(workspaceLinkTarget(account, team.id, quoted)).toBe('draft')
+  expect(canRestoreDraft(quoted.home)).toBe(true)
+  expect(canRestoreDraft({ ...quoted.home, submissionId: 'attempt' })).toBe(false)
+  const cleared = { home: { text: 'Recheck', quote: undefined } }
+  expect(workspaceLinkTarget(account, team.id, cleared)).toBe('switch')
+  expect(canRestoreDraft(cleared.home)).toBe(true)
   expect(workspaceLinkTarget(account, team.id, { home: { text: 'Sent?', submissionId: 'attempt' } })).toBe(
     'draft',
   )
