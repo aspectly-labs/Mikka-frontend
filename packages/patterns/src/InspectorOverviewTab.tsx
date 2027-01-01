@@ -3,7 +3,8 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, threadMessages, type Detail, type FactoryActivityData } from '@mikka/client'
 import { AgentLanesTrail, projectFactoryAgentsToLanes } from './AgentLanesTrail'
-import { History } from 'lucide-react'
+import { Button } from '@mikka/ui'
+import { ChevronRight, History } from 'lucide-react'
 import { StagePill, useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { Notice } from './controls'
 import {
@@ -91,24 +92,51 @@ function OverviewArtifactsSection({
   )
 }
 
-function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }) {
+export function FactoryActivityTimeline({
+  activity,
+  onSelectWorker,
+  onOpenWorkAreaTab,
+}: {
+  activity: FactoryActivityData
+  onSelectWorker?: (id: string) => void
+  onOpenWorkAreaTab?: (tab: WorkAreaTab) => void
+}) {
   const { t, i18n } = useTranslation('factory')
   const language = i18n.language
   const entries = useMemo(() => {
     void language
+    const steps = new Map(activity.timeline.attempts.map((step) => [step.id, step]))
+    const artifacts = new Map(activity.artifacts.map((art) => [art.id, art]))
     const records = activity.events.length ? activity.events : activity.timeline.attempts
     return records.map((entry) => {
       if ('evidenceKind' in entry) {
         const kind = artifactKindLabel(entry.evidenceKind)
+        const art = artifacts.get(entry.sourceId)
+        const tab =
+          entry.factoryTaskId === activity.task.id &&
+          art &&
+          art.kind === entry.evidenceKind &&
+          art.attemptId === entry.attemptId &&
+          art.runId === entry.runId &&
+          (!('artifactId' in art) || (art.artifactId === entry.artifactId && art.version === entry.version))
+            ? toOverviewWorkAreaTab(activity.task.id, art, kind)
+            : null
         return {
           id: entry.id,
-          title: entry.title ? kind + ' · ' + entry.title : kind,
+          title: tab?.title ?? (entry.title ? kind + ' · ' + entry.title : kind),
+          open: tab && onOpenWorkAreaTab ? () => onOpenWorkAreaTab(tab) : undefined,
           at: entry.at,
           tone: 'success' as const,
         }
       }
+      const step =
+        'attemptId' in entry
+          ? entry.factoryTaskId === activity.task.id && entry.attemptId && steps.get(entry.attemptId)
+          : entry
       return {
         id: entry.id,
+        open:
+          step && step.runId === entry.runId && onSelectWorker ? () => onSelectWorker(step.id) : undefined,
         title:
           activityStageLabel(entry.stage) +
           ' · ' +
@@ -117,24 +145,36 @@ function FactoryActivityTimeline({ activity }: { activity: FactoryActivityData }
         tone: entry.status === 'cancelled' ? ('destructive' as const) : workerRunTone(entry.status),
       }
     })
-  }, [activity, language])
+  }, [activity, language, onSelectWorker, onOpenWorkAreaTab])
 
   if (!entries.length) return <p className="text-xs text-muted-foreground">{t('No stage history yet')}</p>
   return (
     <ol data-slot="factory-activity-timeline" className="flex flex-col gap-2 border-l pl-3">
-      {entries.map((entry) => (
-        <li key={entry.id} className="flex items-start justify-between gap-2 text-xs">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      {entries.map((entry) => {
+        const content = (
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
             <EventToneDot tone={entry.tone} />
             <span className="min-w-0 flex-1 truncate text-foreground">{entry.title}</span>
-          </div>
-          {entry.at && (
-            <time dateTime={entry.at} className="shrink-0 tabular-nums text-muted-foreground">
-              {formatInboxTime(entry.at, language)}
-            </time>
-          )}
-        </li>
-      ))}
+            {entry.at && (
+              <time dateTime={entry.at} className="shrink-0 tabular-nums text-muted-foreground">
+                {formatInboxTime(entry.at, language)}
+              </time>
+            )}
+            {entry.open && <ChevronRight aria-hidden="true" />}
+          </span>
+        )
+        return (
+          <li key={entry.id} className="min-w-0">
+            {entry.open ? (
+              <Button variant="row" title={entry.title} onClick={entry.open}>
+                {content}
+              </Button>
+            ) : (
+              <div className="px-2.5 py-1.5">{content}</div>
+            )}
+          </li>
+        )
+      })}
     </ol>
   )
 }
@@ -207,7 +247,11 @@ export function InspectorOverviewTab({
                 workers={projectFactoryAgentsToLanes(activityQuery.data.agents)}
                 onSelectWorker={onSelectWorker}
               />
-              <FactoryActivityTimeline activity={activityQuery.data} />
+              <FactoryActivityTimeline
+                activity={activityQuery.data}
+                onSelectWorker={onSelectWorker}
+                onOpenWorkAreaTab={onOpenWorkAreaTab}
+              />
             </>
           )}
           {!activityQuery.error && activityQuery.data === null && (
