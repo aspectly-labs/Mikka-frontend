@@ -57,10 +57,11 @@ function ComposerSlashMount({
 
 function useComposerShortcuts({ online, disabled, sendDisabled }: ComposerProps) {
   const sendKey = useContext(SendKeyContext)
-  const hints =
-    online && !disabled && !sendDisabled
-      ? messageKeys[sendKey].map((binding) => shortcutHint(binding))
-      : undefined
+  const [send, newline] = messageKeys[sendKey]
+  const hints = {
+    send: online && !disabled && !sendDisabled ? shortcutHint(send) : undefined,
+    newline: shortcutHint(newline),
+  }
   const alternateHint = shortcutHint(sendKey === 'enter' ? 'Mod+Enter' : 'Mod+Shift+Enter')
   return { sendKey, hints, alternateHint }
 }
@@ -137,7 +138,7 @@ export function Composer(props: ComposerProps) {
                 props={props}
                 ctrl={ctrl}
                 open={open}
-                sendShortcut={hints?.[0].aria}
+                sendShortcut={hints.send?.aria}
                 alternateLabels={alternateHint.labels}
               />
             )}
@@ -159,7 +160,7 @@ export function Composer(props: ComposerProps) {
         activeReply={activeReply}
         retrySend={props.retrySend}
         charCount={getComposerCharCount(text.length)}
-        hints={context ? undefined : hints}
+        hints={context || disabled ? undefined : hints}
       />
       {examples && !working && (
         <ComposerExamples
