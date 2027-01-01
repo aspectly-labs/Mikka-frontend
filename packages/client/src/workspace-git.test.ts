@@ -55,17 +55,35 @@ describe('workspace-git and thread fork client boundary', () => {
     })
 
     expect(
-      await workspaceGitApi.forkThread(RUN_ID, { question: 'Origin main shape' }, 'idem-fork-2'),
+      await workspaceGitApi.forkThread(
+        RUN_ID,
+        { question: 'Origin main shape', messageId: MSG_ID },
+        'idem-fork-2',
+      ),
     ).toEqual({
       threadId: CHILD_THREAD_ID,
       duplicate: false,
     })
     expect(
-      await workspaceGitApi.forkThread(RUN_ID, { question: 'Legacy run-only shape' }, 'idem-fork-3'),
+      await workspaceGitApi.forkThread(
+        RUN_ID,
+        { question: 'Legacy run-only shape', messageId: MSG_ID },
+        'idem-fork-3',
+      ),
     ).toEqual({
       runId: RUN_ID,
       duplicate: false,
     })
+  })
+
+  it('never submits a quote without a valid message ID', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { workspaceGitApi } = await loadWorkspaceGit()
+    await expect(
+      workspaceGitApi.forkThread(RUN_ID, { question: 'Why?', messageId: '' }, 'idem-empty'),
+    ).rejects.toThrow()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('propagates X-Request-Id and fails closed on HTTP 426 for fork and git mutations', async () => {
@@ -76,7 +94,7 @@ describe('workspace-git and thread fork client boundary', () => {
     const { workspaceGitApi } = await loadWorkspaceGit()
     let caught: unknown
     try {
-      await workspaceGitApi.forkThread(RUN_ID, { question: 'Test' }, 'idem-426')
+      await workspaceGitApi.forkThread(RUN_ID, { question: 'Test', messageId: MSG_ID }, 'idem-426')
     } catch (error) {
       caught = error
     }

@@ -48,8 +48,37 @@ it('keeps one link after a follow-up starts a new task, separate from later outp
     chunks: [{ ...chunk, at: { $mikka: 'date', value: '2026-12-01T08:01:00Z' } }],
   })
   const rows = threadMessages(parsed)
+  expect(rows.every((row) => !row.quoteSourceRunId)).toBe(true)
   expect(rows.map((row) => row.text)).toEqual(['question', turn.message, '', 'ok'])
   expect(rows.filter((row) => row.childThreadId).map((row) => row.childThreadId)).toEqual([childThreadId])
+})
+
+it('only exposes a quote source for stored owner messages, even when row IDs coincide', () => {
+  const sourceRunId = crypto.randomUUID()
+  const message = {
+    id,
+    sourceRunId,
+    mine: true,
+    text: 'Follow-up',
+    author: 'Alex',
+    at: { $mikka: 'date', value: position.at },
+  }
+  const parsed = detail.parse({
+    ...view,
+    messages: [
+      message,
+      { ...message, id: crypto.randomUUID(), mine: false },
+      { ...message, id: crypto.randomUUID(), systemEvent: {} },
+      { ...message, id: crypto.randomUUID(), sourceRunId: null },
+    ],
+  })
+  expect(threadMessages(parsed).map((row) => row.quoteSourceRunId)).toEqual([
+    undefined,
+    sourceRunId,
+    undefined,
+    undefined,
+    view.thread.latestRunId,
+  ])
 })
 
 it('takes the latest quota and live owner from each history response without retaining revoked keys', () => {

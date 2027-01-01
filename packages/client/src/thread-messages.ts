@@ -27,6 +27,7 @@ type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
   parts?: MessagePart[]
+  quoteSourceRunId?: string
   foreman?: boolean
   childThreadId?: string
 }
@@ -376,6 +377,10 @@ export function threadMessages(view: Detail) {
     if ('mine' in event) {
       rows.push({
         id: event.id,
+        quoteSourceRunId:
+          event.mine && !event.systemEvent
+            ? (event.sourceRunId ?? view.thread.latestRunId ?? undefined)
+            : undefined,
         from: event.mine ? 'person' : 'event',
         text: event.mine ? event.text : event.author + ' · ' + event.text,
         tools: [],

@@ -211,7 +211,7 @@ export const workspaceGitApi = {
   async forkThread(runId: string, input: ForkThreadInput, idempotencyKey: string): Promise<ForkThreadResult> {
     const body = {
       question: input.question,
-      ...(input.messageId ? { messageId: input.messageId } : {}),
+      messageId: uuid.parse(input.messageId),
       idempotencyKey,
     }
     const data = await rest(forkThreadResult, 'threads/' + encodeURIComponent(runId) + '/side-threads', {
