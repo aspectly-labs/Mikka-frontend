@@ -287,7 +287,7 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     expect(alternateReplyAction(idle, 'send')).toBeUndefined()
 
     expect(
-      await formatReplyPayload(
+      formatReplyPayload(
         'Check @ENG-1',
         [{ kind: 'task', id: TASK_ID, label: 'ENG-1', start: 6, end: 12 }],
         [
@@ -710,10 +710,21 @@ describe('Drag-Drop and Clipboard Paste Attachments', () => {
     })
     expect(sendDisabled(render())).toBe(false)
     expect(sendDisabled(render(TASK_ID))).toBe(true)
+    file.name = '设计 #1.csv'
+    const prefix = `[mikka-file:${FILE_ID}:${encodeURIComponent(file.name)}]\n\n`
+    draft.text = 'x'.repeat(10000 - prefix.length)
+    expect(sendDisabled(render())).toBe(false)
+    draft.text += 'x'
+    const over = render()
+    expect(sendDisabled(over)).toBe(true)
+    expect(findAll(over, (el) => el.props?.['data-slot'] === 'composer-char-count')[0].props?.children).toBe(
+      '10001 / 10000',
+    )
+    file.name = 'report.csv'
     expect(button(render(BOT_ID, true), 'Remove attachment').props?.disabled).toBe(true)
     const current = makeDetail({ foreman: { target: 'foreman', turnId: null, model: null, turns: [] } })
     expect(replyChoices(current, draft)).toMatchObject({ attachmentDraftId: file.target?.draftId })
-    expect(await formatReplyPayload('', [], draft.attachments)).toBe(`[mikka-file:${FILE_ID}:report.csv]`)
+    expect(formatReplyPayload('', [], draft.attachments)).toBe(`[mikka-file:${FILE_ID}:report.csv]`)
   })
 
   it('uploads dropped/pasted files via uploadChatAttachment, previews images, blocks send while uploading, and deletes on remove', async () => {

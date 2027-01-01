@@ -1,13 +1,8 @@
 import { i18n } from '@mikka/i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, describeError, loadComposerApi, personMessageFiles } from './index'
-import {
-  chatFileReference,
-  composerApi,
-  formatTextWithMentions,
-  supportedChatFile,
-  withChatFiles,
-} from './composer-api'
+import { composerApi, supportedChatFile } from './composer-api'
+import { chatFileReference, formatTextWithMentions, withChatFiles } from './composer-shared'
 import { queueChangeResult } from './thread'
 
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111'
@@ -198,6 +193,11 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
       status: 502,
       code: 'invalid_upload_url',
     })
+
+    expect(fetch).toHaveBeenLastCalledWith(
+      `/mikka/api/chat/attachments/${FILE_ID}`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
 
     vi.stubGlobal('window', { location: { protocol: 'https:', hostname: 'app.mikka.dev' } })
     vi.stubGlobal(

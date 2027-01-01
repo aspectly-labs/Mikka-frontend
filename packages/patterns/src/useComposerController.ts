@@ -12,6 +12,7 @@ import type {
   Submission,
   ThreadStart,
 } from '@mikka/client'
+import { formatReplyPayload } from './threadDelivery'
 import { useComposerAttachments, type ComposerAttachment, type AttachmentTarget } from './ComposerAttachments'
 import {
   buildSlashCommandChoices,
@@ -256,6 +257,9 @@ export function useComposerController(props: ComposerProps) {
     else if (props.allowImages) attachSingleImage(files[0])
   }
   const readyAttachments = attachments.filter((item) => item.status === 'ready' && item.fileId)
+  const submitMentions = trimMentionsForSubmit(text, mentions)
+  const inlineMentions = attachmentScope?.kind === 'bot' ? undefined : submitMentions
+  const payloadLength = formatReplyPayload(text.trim(), inlineMentions, readyAttachments).length
   const ready =
     props.online &&
     !readOnly &&
@@ -265,8 +269,8 @@ export function useComposerController(props: ComposerProps) {
     !attachmentState.changedTarget &&
     !attachmentState.uploading &&
     !attachmentState.hasErrors &&
-    Boolean(text.trim() || readyAttachments.length) &&
-    text.length <= COMPOSER_MAX_LENGTH
+    payloadLength > 0 &&
+    payloadLength <= COMPOSER_MAX_LENGTH
   const executeSlashAction = (action: ComposerSlashAction) =>
     runComposerSlashAction(action, attachmentState.clearAll, setToolError, props)
   const dispatchSubmit = (delivery?: 'queue' | 'steer') => {
@@ -277,7 +281,7 @@ export function useComposerController(props: ComposerProps) {
       {
         image,
         attachments: readyAttachments.length ? readyAttachments : undefined,
-        mentions: trimMentionsForSubmit(text, mentions),
+        mentions: submitMentions,
       },
       delivery,
     )
@@ -309,6 +313,7 @@ export function useComposerController(props: ComposerProps) {
     readOnly,
     reading,
     ready,
+    payloadLength,
     toolError:
       attachmentState.changedTarget && !readOnly
         ? t('Remove attachments to change the destination.')

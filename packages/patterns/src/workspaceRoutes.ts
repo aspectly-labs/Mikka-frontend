@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigate, useRouter } from '@tanstack/react-router'
+import type { Draft } from './Composer'
 import { linkId } from './viewNavigation'
 
 type Search = Record<string, unknown>
@@ -23,6 +24,16 @@ declare module '@tanstack/react-router' {
 
 export function isDraft(view: string) {
   return view === 'new' || view.startsWith('new:')
+}
+
+export function isBlankDraft(view: string, draft: Draft | undefined, factoryId?: string) {
+  return (
+    isDraft(view) &&
+    (draft?.factoryId ?? null) === (factoryId ?? null) &&
+    !draft?.text &&
+    !draft?.attachments?.length &&
+    !draft?.pendingStart
+  )
 }
 
 // Bot and work thread links identify their scope on the server. Directory,

@@ -160,7 +160,7 @@ function useThreadReplyMutation(
     }) => {
       const target = replyChoices(current, draft, delivery)
       const isDirectSteer = target && 'delivery' in target && target.delivery === 'steer'
-      const text = await formatReplyPayload(draft.text.trim(), draft.mentions, draft.attachments)
+      const text = formatReplyPayload(draft.text.trim(), draft.mentions, draft.attachments)
       return api.replyToThread(
         threadId,
         account,

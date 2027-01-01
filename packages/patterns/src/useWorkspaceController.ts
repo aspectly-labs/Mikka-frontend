@@ -1,4 +1,4 @@
-import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
+import { isBlankDraft, isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
 import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
@@ -274,13 +274,7 @@ function useWorkspaceActions(
     await tabState.visit(view)
   }
   const createThread = () => {
-    const draft = tabState.tabs.find(
-      (tab) =>
-        isDraft(tab) &&
-        (drafts[tab]?.factoryId ?? null) === (factory?.id ?? null) &&
-        !drafts[tab]?.text &&
-        !drafts[tab]?.pendingStart,
-    )
+    const draft = tabState.tabs.find((tab) => isBlankDraft(tab, drafts[tab], factory?.id))
     if (draft) return void selectTab(draft)
     const view = 'new:' + crypto.randomUUID()
     edit(view)({ environmentId: factory?.environmentId ?? undefined, factoryId: factory?.id ?? null })

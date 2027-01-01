@@ -20,6 +20,7 @@ import {
 import { Button } from '@mikka/ui'
 import { ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
 import type { ComposerAttachment, Draft } from './Composer'
+import { formatReplyPayload } from './threadDelivery'
 import { useComposerOnline } from './composerShared'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { ForemanModelPicker, useForemanMenu } from './ModelPicker'
@@ -126,17 +127,6 @@ function renderBotMessageLog(
   )
 }
 
-function formatBotDraftText(text: string, attachments?: readonly ComposerAttachment[]) {
-  const refs = (attachments ?? [])
-    .filter(
-      (item): item is ComposerAttachment & { fileId: string } => item.status === 'ready' && !!item.fileId,
-    )
-    .map((item) => `[mikka-file:${item.fileId}:${encodeURIComponent(item.name)}]`)
-    .join('\n')
-  const clean = text.trim()
-  return refs ? (clean ? `${refs}\n\n${clean}` : refs) : clean
-}
-
 function botDraft(
   draft: Draft,
   update: BotChatProps['update'],
@@ -149,7 +139,7 @@ function botDraft(
     failed &&
     failed.expectedQuestionId === current &&
     failed.expectedModelId === menu.selected?.id &&
-    failed.text === formatBotDraftText(draft.text, draft.attachments)
+    failed.text === formatReplyPayload(draft.text.trim(), undefined, draft.attachments)
       ? failed
       : undefined
   const editor = replyDraft(draft, current, turn.error, (patch) => {
@@ -261,7 +251,7 @@ function botSubmission(
     expectedModelId,
     expectedQuestionId,
     workspace: account.workspace.id,
-    text: formatBotDraftText(draft.text, attachments),
+    text: formatReplyPayload(draft.text.trim(), undefined, attachments),
     ...rest,
   }
 }

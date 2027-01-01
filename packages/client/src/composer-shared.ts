@@ -33,6 +33,34 @@ export type MentionSearchItem = {
   offset?: number
 }
 
+export function chatFileReference(file: Pick<ChatFile, 'id' | 'name'>): string {
+  return `[mikka-file:${file.id}:${encodeURIComponent(file.name)}]`
+}
+
+export function withChatFiles(text: string, files: readonly Pick<ChatFile, 'id' | 'name'>[]): string {
+  if (!files.length) return text
+  const refs = files.map(chatFileReference).join('\n')
+  return text ? `${refs}\n\n${text}` : refs
+}
+
+export function formatTextWithMentions(text: string, mentions: readonly StructuredMention[]): string {
+  if (!mentions.length) return text
+  const valid = [...mentions]
+    .filter((item) => text.slice(item.start, item.end) === '@' + item.label)
+    .sort((a, b) => b.start - a.start)
+  let output = text
+  for (const item of valid) {
+    if (item.kind === 'task') {
+      output = output.slice(0, item.start) + `[[issue:${item.id}]]` + output.slice(item.end)
+    } else if (item.kind === 'thread') {
+      output = output.slice(0, item.start) + `[[run:${item.id}]]` + output.slice(item.end)
+    } else if (item.kind === 'pr') {
+      output = output.slice(0, item.start) + item.id + output.slice(item.end)
+    }
+  }
+  return output
+}
+
 // Only a reference emitted by the composer may turn into a download link.
 export function personMessageFiles(message: string) {
   const files: { name: string; href: string }[] = []

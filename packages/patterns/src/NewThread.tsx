@@ -144,7 +144,7 @@ function FactoryTargetPicker({
   )
 }
 
-async function buildThreadStartPayload({
+function buildThreadStartPayload({
   account,
   draft,
   botId,
@@ -158,9 +158,9 @@ async function buildThreadStartPayload({
   effectiveEnvId?: string
   choices: ReturnType<typeof useThreadPickers>
   mentions?: Draft['mentions']
-}): Promise<ThreadStart> {
+}): ThreadStart {
   const raw = draft.text.trim()
-  const message = await formatReplyPayload(raw, mentions, draft.attachments)
+  const message = formatReplyPayload(raw, mentions, draft.attachments)
   return {
     requestId: draft.submissionId ?? crypto.randomUUID(),
     expectedOwnerId: account.currentAccountId,
@@ -197,7 +197,7 @@ export function NewThread(props: NewThreadProps) {
     busy,
     locked,
   } = state
-  async function start(extras?: { mentions?: Draft['mentions'] }) {
+  function start(extras?: { mentions?: Draft['mentions'] }) {
     if (
       startingRef.current ||
       client.isMutating({ mutationKey }) ||
@@ -209,14 +209,14 @@ export function NewThread(props: NewThreadProps) {
     try {
       const input =
         draft.pendingStart ??
-        (await buildThreadStartPayload({
+        buildThreadStartPayload({
           account,
           draft,
           botId: botId!,
           effectiveEnvId,
           choices,
           mentions: extras?.mentions ?? draft.mentions,
-        }))
+        })
       update({ submissionId: input.requestId, pendingStart: input })
       state.launch.mutate({ input, replay: !!draft.pendingStart })
     } finally {

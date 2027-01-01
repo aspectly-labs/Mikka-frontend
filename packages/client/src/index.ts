@@ -277,6 +277,8 @@ export type {
 export const loadComposerApi = () => import('./composer-api')
 export {
   personMessageFiles,
+  formatTextWithMentions,
+  withChatFiles,
   CHAT_FILE_BUFFERED_MAX_BYTES,
   CHAT_FILE_MAX_COUNT,
   CHAT_IMAGE_MAX_BYTES,

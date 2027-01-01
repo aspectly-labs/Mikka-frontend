@@ -3,13 +3,7 @@ import { commandItem } from './contracts'
 import { isDesktop } from './desktop'
 import { ApiError } from './error'
 import { mutateRpc, postBinary, rest, rpc } from './transport'
-import type {
-  ChatFile,
-  ChatFileScope,
-  MentionSearchItem,
-  MentionSearchType,
-  StructuredMention,
-} from './composer-shared'
+import type { ChatFile, ChatFileScope, MentionSearchItem, MentionSearchType } from './composer-shared'
 
 const CHAT_RASTER_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
@@ -25,34 +19,6 @@ export function supportedChatFile(name: string): boolean {
     if (code < 32 || code === 127 || code === 47 || code === 92) return false
   }
   return true
-}
-
-export function chatFileReference(file: Pick<ChatFile, 'id' | 'name'>): string {
-  return `[mikka-file:${file.id}:${encodeURIComponent(file.name)}]`
-}
-
-export function withChatFiles(text: string, files: readonly Pick<ChatFile, 'id' | 'name'>[]): string {
-  if (!files.length) return text
-  const refs = files.map(chatFileReference).join('\n')
-  return text ? `${refs}\n\n${text}` : refs
-}
-
-export function formatTextWithMentions(text: string, mentions: readonly StructuredMention[]): string {
-  if (!mentions.length) return text
-  const valid = [...mentions]
-    .filter((item) => text.slice(item.start, item.end) === '@' + item.label)
-    .sort((a, b) => b.start - a.start)
-  let output = text
-  for (const item of valid) {
-    if (item.kind === 'task') {
-      output = output.slice(0, item.start) + `[[issue:${item.id}]]` + output.slice(item.end)
-    } else if (item.kind === 'thread') {
-      output = output.slice(0, item.start) + `[[run:${item.id}]]` + output.slice(item.end)
-    } else if (item.kind === 'pr') {
-      output = output.slice(0, item.start) + item.id + output.slice(item.end)
-    }
-  }
-  return output
 }
 
 const chatFileSchema = z.object({
@@ -250,10 +216,16 @@ export const composerApi = {
       idempotencyKey,
       signal,
     })
-    if ('uploadUrl' in init) {
-      return uploadDirectGrant(init.id, init.uploadUrl, init.headers, file, idempotencyKey, signal)
+    try {
+      return 'uploadUrl' in init
+        ? await uploadDirectGrant(init.id, init.uploadUrl, init.headers, file, idempotencyKey, signal)
+        : await uploadChunked(init.id, init.chunkSize, file, idempotencyKey, signal)
+    } catch (error) {
+      await composerApi.deleteChatAttachment(init.id).catch(() => {
+        // boundary-fallback: offline cleanup falls back to draft expiry. Preserve the upload failure.
+      })
+      throw error
     }
-    return uploadChunked(init.id, init.chunkSize, file, idempotencyKey, signal)
   },
 
   deleteChatAttachment: (id: string, idempotencyKey?: string, signal?: AbortSignal) =>

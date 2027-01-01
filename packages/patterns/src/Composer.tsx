@@ -154,7 +154,7 @@ export function Composer(props: ComposerProps) {
         working={working}
         activeReply={activeReply}
         retrySend={props.retrySend}
-        charCount={getComposerCharCount(text.length)}
+        charCount={getComposerCharCount(ctrl.payloadLength)}
         hints={context ? undefined : hints}
       />
       {examples && !working && (

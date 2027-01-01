@@ -1,4 +1,10 @@
-import { loadComposerApi, type api, type Detail, type StructuredMention } from '@mikka/client'
+import {
+  formatTextWithMentions,
+  withChatFiles,
+  type api,
+  type Detail,
+  type StructuredMention,
+} from '@mikka/client'
 import type { ComposerAttachment, Draft } from './Composer'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 
@@ -54,16 +60,13 @@ export function replyChoices(
       : undefined
 }
 
-export async function formatReplyPayload(
+export function formatReplyPayload(
   text: string,
   mentions?: readonly StructuredMention[],
   attachments?: readonly ComposerAttachment[],
-): Promise<string> {
+): string {
   const readyFiles = (attachments ?? []).flatMap((item) =>
     item.status === 'ready' && item.fileId ? [{ id: item.fileId, name: item.name }] : [],
   )
-  if (!mentions?.length && !readyFiles.length) return text
-  const { formatTextWithMentions, withChatFiles } = await loadComposerApi()
-  const withMentions = mentions?.length ? formatTextWithMentions(text, mentions) : text
-  return withChatFiles(withMentions, readyFiles)
+  return withChatFiles(formatTextWithMentions(text, mentions ?? []), readyFiles)
 }

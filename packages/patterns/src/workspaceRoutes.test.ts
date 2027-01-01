@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { selectedScope, workspaceRoute } from './workspaceRoutes'
+import { isBlankDraft, selectedScope, workspaceRoute } from './workspaceRoutes'
 
 describe('workspace navigation', () => {
   const factory = '00000000-0000-4000-8000-000000000003'
   const issue = '00000000-0000-4000-8000-000000000004'
+
+  it('opens a fresh New chat when the only draft already has a file', () => {
+    const draft = { text: '', factoryId: factory }
+    const file = {
+      localId: issue,
+      name: 'notes.txt',
+      mediaType: 'text/plain',
+      size: 3,
+      status: 'uploading',
+    } as const
+    expect(isBlankDraft('new', draft, factory)).toBe(true)
+    expect(isBlankDraft('new', { ...draft, attachments: [file] }, factory)).toBe(false)
+  })
 
   it('keeps the current Factory and only the target view’s navigable details', () => {
     const detail = {
