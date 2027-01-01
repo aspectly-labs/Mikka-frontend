@@ -1,26 +1,18 @@
-import { assertWorkspaceSwitch, draftTabs, needsCurrentWorkspace, WorkspaceSwitch } from './workspaceDrafts'
+import { draftTabs, needsCurrentWorkspace } from './workspaceDrafts'
 import type { Drafts, SetDrafts } from './workspaceDrafts'
 import { isDraft, workspaceRoute, useTabLocations } from './workspaceRoutes'
 import { useWorkspaceData, useWorkspaceTarget } from './useWorkspaceData'
 import { factoryDirectoryFilters } from './directoryProjection'
 import { useTranslation } from 'react-i18next'
-import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import {
-  api,
-  markSamlLogoutPending,
-  serverLink,
-  type Account,
-  type Bot,
-  type Connection,
-} from '@mikka/client'
+import { api, serverLink, type Account, type Bot, type Connection } from '@mikka/client'
 import type { Draft } from './Composer'
 import {
   linkedResource,
   openView,
   useDirectory,
-  useIntentKey,
   useMedia,
   useReportZone,
   type PersonalPreferencesController,
@@ -40,7 +32,7 @@ import {
   writeStorage,
 } from './desktopMenuCommands'
 import { useWorkspaceLiveSync } from './liveInvalidation'
-import { clearLocalShortcuts } from './usePersonalPreferences'
+import { useWorkspaceSession } from './useWorkspaceSession'
 import { useWorkspaceWorkAreas } from './WorkspaceWorkAreas'
 import type { PaneCommandHandlers } from './workAreaModel'
 import type { useScheduleActions } from './schedule'
@@ -164,73 +156,6 @@ export function useWorkspaceTabs(scope: string, workspace: string, drafts: Draft
 }
 
 export type TabState = ReturnType<typeof useWorkspaceTabs>
-
-export function useWorkspaceSession(
-  client: QueryClient,
-  drafts: Drafts,
-  {
-    close,
-    stayOnPage,
-    logoutForm,
-  }: { close?: () => void; stayOnPage?: boolean; logoutForm?: RefObject<HTMLFormElement | null> } = {},
-) {
-  const navigate = useNavigate()
-  const router = useRouter()
-  const switchWorkspace = useContext(WorkspaceSwitch)
-  const intents = useIntentKey()
-  const refresh = async (sameAccount: boolean) => {
-    close?.()
-    await client.cancelQueries()
-    client.setQueryData(['account'], null)
-    // Clearing the old workspace retires its cache. A workspace move is still pending, not a sign-out.
-    if (sameAccount)
-      client
-        .getQueryCache()
-        .find({ queryKey: ['account'] })
-        ?.reset()
-    if (!stayOnPage) await navigate({ to: '/', search: { view: undefined }, replace: true })
-    await client.resetQueries({ queryKey: ['account'] })
-  }
-  return useMutation({
-    mutationFn: async (target?: { id: string; accountId?: string } | { name: string; key: string }) => {
-      if (target) assertWorkspaceSwitch(drafts)
-      if (target && 'name' in target) await api.createWorkspace(target.name, target.key)
-      else if (target)
-        await api.switchWorkspace(
-          target.id,
-          target.accountId,
-          intents.keyFor('switch:' + target.accountId + ':' + target.id),
-        )
-      else return api.signOut(intents.keyFor('signOut'), router.basepath)
-    },
-    onSuccess: (step, target) => {
-      // A sign-out can finish after the transport already switched profiles.
-      const currentAccount = client.getQueryData<Account>(['account'])
-      if (!currentAccount) return
-      switchWorkspace?.(
-        !!target &&
-          ('name' in target || !target.accountId || target.accountId === currentAccount.currentAccountId),
-      )
-      if (target && 'id' in target) intents.clear('switch:' + target.accountId + ':' + target.id)
-      else if (!target) {
-        intents.clear('signOut')
-        clearLocalShortcuts(currentAccount.currentAccountId)
-      }
-      if (step?.url) return location.replace(step.url)
-      if (step?.action) {
-        const form = logoutForm?.current
-        if (form) {
-          markSamlLogoutPending()
-          form.action = step.action
-          form.submit()
-        }
-        return
-      }
-      const owner = target && 'id' in target ? target.accountId : undefined
-      return refresh(!!target && (!owner || owner === currentAccount.currentAccountId))
-    },
-  })
-}
 
 type WorkspaceControllerArgs = {
   scope: string

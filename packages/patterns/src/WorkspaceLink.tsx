@@ -6,7 +6,8 @@ import { api, type Account } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { needsCurrentWorkspace, type Drafts } from './workspaceDrafts'
 import { Notice } from './controls'
-import { useWorkspaceSession, type TabState } from './useWorkspaceController'
+import { useWorkspaceSession } from './useWorkspaceSession'
+import type { TabState } from './useWorkspaceController'
 
 export const ArtifactDetailDrawer = lazy(() => import('./ArtifactDetailDrawer'))
 
