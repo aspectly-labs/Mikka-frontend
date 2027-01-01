@@ -22,8 +22,8 @@ function BlueprintDefinition({ blueprint }: { blueprint: FactoryBlueprint }) {
   const copied = state === 'copied'
   return (
     <div data-slot="blueprint-definition" className="mx-auto w-full max-w-4xl pb-4">
-      <div className="code-block">
-        <div className="code-block-header">
+      <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-mono">{blueprint.id + '.yaml · ' + blueprint.digest.slice(0, 12)}</span>
           <div className="flex items-center gap-2">
             {statusText && (
@@ -37,7 +37,12 @@ function BlueprintDefinition({ blueprint }: { blueprint: FactoryBlueprint }) {
             </Button>
           </div>
         </div>
-        <pre className="overflow-x-auto font-mono text-xs">
+        <pre
+          role="region"
+          aria-label={t('Definition')}
+          tabIndex={0}
+          className="overflow-x-auto font-mono text-xs"
+        >
           <code>{blueprint.yaml}</code>
         </pre>
       </div>
