@@ -187,7 +187,11 @@ function ReviewActions(p: ReviewActionProps) {
             onKeyDown={preventRepeatedEnter}
             onClick={() => submit({ operation: 'approve_spec', specificationDigest: digest })}
           >
-            {review.pending ? t('Submitting…') : t('Approve plan')}
+            {review.pending
+              ? t('Submitting…')
+              : plan?.previousRevision
+                ? t('Approve revised plan')
+                : t('Approve plan')}
           </Button>
         )}
         {choice && (

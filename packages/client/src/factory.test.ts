@@ -360,10 +360,20 @@ describe('Warp Factory flow & spec approval', () => {
       }),
     )
     expect((await api.factoryFlow(IDS.task))?.specification).toEqual(PLAN)
+    specification = { ...PLAN, previousRevision: { feedback: 'Add monitoring', plan: PLAN } }
+    const revised = (await api.factoryFlow(IDS.task))?.specification
+    expect(revised?.previousRevision).toMatchObject({
+      feedback: 'Add monitoring',
+      plan: { summary: PLAN.summary },
+    })
+    expect(revised?.previousRevision?.plan).not.toHaveProperty('runId')
+    expect(revised?.previousRevision?.plan).not.toHaveProperty('digest')
     specification = { ...PLAN, digest: null, title: null, summary: null, criteria: [] }
     expect((await api.factoryFlow(IDS.task))?.specification).toEqual(specification)
     for (const malformed of [
       { runId: 'old' },
+      { previousRevision: { feedback: 'Update', plan: { ...PLAN, sections: null } } },
+      { previousRevision: { feedback: 42, plan: PLAN } },
       { digest: undefined },
       { digest: DIGEST.slice(1) },
       { digest: DIGEST + '0' },
