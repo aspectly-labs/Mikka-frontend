@@ -40,18 +40,6 @@ export const SHELL_ERROR_LABEL_KEYS = {
   launch_failed: 'Unable to open path',
 } as const satisfies Record<DesktopShellErrorCode, string>
 
-export function normalizeRepoSlug(raw: string | null | undefined): string | null {
-  if (!raw) return null
-  const cleaned = raw
-    .trim()
-    .replace(/\.git$/i, '')
-    .replace(/^v2\/[^/]+\//i, '')
-  if (!cleaned) return null
-  const parts = cleaned.split(/[/:]/).filter(Boolean)
-  if (parts.length < 2) return null
-  return parts.slice(-2).join('/').toLowerCase()
-}
-
 export function isSafeGitBranchRef(branch: string | null | undefined): branch is string {
   if (!branch) return false
   const trimmed = branch.trim()
@@ -71,44 +59,22 @@ function matchEnrolledLocalPath(
   repositories: readonly DeviceRepository[] | undefined,
   localDeviceId: string | null | undefined,
   repoId: string | null | undefined,
-  candidates: readonly (string | null | undefined)[],
+  repository: string | null | undefined,
 ): string | null {
-  if (!repositories?.length || !localDeviceId) return null
+  if (!localDeviceId || !repositories) return null
   const localRepos = repositories.filter((repo) => repo.deviceId === localDeviceId && repo.localPath?.trim())
-  if (!localRepos.length) return null
-  if (repoId) {
-    const byId = localRepos.find((repo) => repo.id === repoId)
-    if (byId?.localPath?.trim()) return byId.localPath.trim()
-  }
-  const exact = new Set(candidates.map((c) => c?.trim()).filter((c): c is string => Boolean(c)))
-  const slugs = new Set(candidates.map((c) => normalizeRepoSlug(c)).filter((c): c is string => Boolean(c)))
-  for (const repo of localRepos) {
-    const local = repo.localPath!.trim()
-    if (
-      exact.has(repo.repoKey) ||
-      exact.has(repo.repoPath) ||
-      (repo.remoteUrl && exact.has(repo.remoteUrl))
-    ) {
-      return local
-    }
-    const repoSlug = normalizeRepoSlug(repo.remoteUrl) ?? normalizeRepoSlug(repo.repoKey)
-    if (repoSlug && slugs.has(repoSlug)) return local
-  }
-  return null
+  const byId = localRepos.find((repo) => repo.id === repoId)
+  if (byId?.localPath) return byId.localPath.trim()
+  if (!repository) return null
+  const match = localRepos.find((repo) => repo.repoKey === repository || repo.remoteUrl === repository)
+  return match?.localPath?.trim() ?? null
 }
 
-function resolveBranch(
-  gitStatus: ThreadGitStatus | null | undefined,
-  threadSummary: ThreadSummary | null | undefined,
-): string | null {
+function resolveBranch(gitStatus: ThreadGitStatus | null | undefined): string | null {
   if (gitStatus?.availability === 'online') {
     return gitStatus.branch.detached ? null : gitStatus.branch.branch?.trim() || null
   }
-  if (gitStatus?.availability === 'offline' && gitStatus.branch?.trim()) {
-    return gitStatus.branch.trim()
-  }
-  if (threadSummary?.branch?.trim()) return threadSummary.branch.trim()
-  return null
+  return gitStatus?.branch?.trim() || null
 }
 
 export function resolveWorkspaceOpenTarget({
@@ -139,13 +105,14 @@ export function resolveWorkspaceOpenTarget({
       : null
   const localPath =
     directWorktree ??
-    matchEnrolledLocalPath(deviceRepos, deviceId, machineDetail?.spec.repoId, [
-      threadSummary?.repository,
-      machineDetail?.repo?.remoteUrl,
-      machineDetail?.repo?.name,
-    ])
+    matchEnrolledLocalPath(
+      deviceRepos,
+      deviceId,
+      machineDetail?.spec.repoId,
+      machineDetail?.repo?.remoteUrl ?? threadSummary?.repository,
+    )
   const sandboxPath = machineDetail?.spec.sandboxId ? machineDetail.worktreePath?.trim() || null : null
-  const branch = resolveBranch(gitStatus, threadSummary)
+  const branch = resolveBranch(gitStatus)
   const gitCheckoutCommand = buildGitCheckoutCommand(branch)
   return {
     localPath,

@@ -47,7 +47,6 @@ import {
   buildGitCheckoutCommand,
   fileOpenTarget,
   isSafeGitBranchRef,
-  normalizeRepoSlug,
   resolveWorkspaceOpenTarget,
 } from './openInIdeModel'
 import { buildOpenInIdeMenuItems, OpenInIdeMenu } from './OpenInIdeMenu'
@@ -665,6 +664,79 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
     baseBranch: 'main',
   }
 
+  const serverSummary: ThreadSummary = {
+    cost: null,
+    machine: { kind: 'server', size: null, state: 'online' },
+    repository: 'https://github.com/other/repo.git',
+    branch: 'main',
+    context: {
+      estimated: true,
+      used: 0,
+      segments: [],
+      unmeasured: [],
+      promptUsed: 0,
+      promptBudget: 25_000,
+      model: null,
+      compactAtTokens: null,
+      windowTokens: null,
+    },
+  }
+
+  it('requires a complete local repository identity and prefers the exact enrollment', () => {
+    const other = {
+      ...enrolledRepo,
+      id: '77777777-7777-4777-8777-777777777777',
+      repoKey: 'v2/https/git.example.org/443/group/aspectly-labs/Mikka.git',
+      repoPath: 'v2/https/git.example.org/443/group/aspectly-labs/Mikka.git',
+      remoteUrl: 'https://git.example.org/group/aspectly-labs/Mikka.git',
+      localPath: '/Users/dev/src/other',
+    }
+    const input = {
+      desktopShellAvailable: true,
+      platform: 'linux',
+      localDeviceId,
+      deviceRepos: [other, enrolledRepo],
+    }
+    for (const repository of [
+      'https://another.example.org/group/aspectly-labs/Mikka.git',
+      'https://git.example.org/different/aspectly-labs/Mikka.git',
+      'v2/https/git.example.org/443/different/aspectly-labs/Mikka.git',
+    ]) {
+      expect(
+        resolveWorkspaceOpenTarget({ ...input, threadSummary: { ...serverSummary, repository } }).localPath,
+      ).toBeNull()
+    }
+    for (const repository of [enrolledRepo.repoKey, enrolledRepo.remoteUrl]) {
+      expect(
+        resolveWorkspaceOpenTarget({ ...input, threadSummary: { ...serverSummary, repository } }).localPath,
+      ).toBe(enrolledRepo.localPath)
+    }
+    expect(
+      resolveWorkspaceOpenTarget({
+        ...input,
+        deviceRepos: [{ ...enrolledRepo, deviceId: remoteDeviceId }],
+        threadSummary: { ...serverSummary, repository: enrolledRepo.repoKey },
+      }).localPath,
+    ).toBeNull()
+    const machineDetail = {
+      spec: { sandboxId: null, deviceId: remoteDeviceId, repoId: null },
+      repo: { name: 'aspectly-labs/Mikka', baseBranch: 'main', remoteUrl: null },
+      worktreePath: null,
+    }
+    expect(resolveWorkspaceOpenTarget({ ...input, machineDetail }).localPath).toBeNull()
+    expect(
+      resolveWorkspaceOpenTarget({
+        ...input,
+        deviceRepos: [{ ...enrolledRepo, id: other.id, localPath: other.localPath }, enrolledRepo],
+        machineDetail: {
+          ...machineDetail,
+          spec: { ...machineDetail.spec, deviceId: localDeviceId, repoId: enrolledRepo.id },
+          repo: { ...machineDetail.repo, remoteUrl: enrolledRepo.remoteUrl },
+        },
+      }).localPath,
+    ).toBe(enrolledRepo.localPath)
+  })
+
   it('validates git branch names safely against option and shell injection', () => {
     expect(isSafeGitBranchRef('feat/fe-telemetry-sandbox-ide')).toBe(true)
     expect(buildGitCheckoutCommand('feat/fe-telemetry-sandbox-ide')).toBe(
@@ -682,8 +754,6 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
     ]) {
       expect(buildGitCheckoutCommand(bad), bad).toBeNull()
     }
-    expect(normalizeRepoSlug('https://github.com/aspectly-labs/Mikka.git')).toBe('aspectly-labs/mikka')
-    expect(normalizeRepoSlug('v2/github.com/aspectly-labs/Mikka')).toBe('aspectly-labs/mikka')
   })
 
   it('offers native Desktop IDE actions only on positive localDeviceId match or local enrolled repo, and Copy actions on Web', () => {
@@ -801,29 +871,14 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
         repo: { name: 'other/repo', baseBranch: 'main', remoteUrl: 'https://github.com/other/repo.git' },
         worktreePath: '/srv/remote/worktrees/wt-srv',
       },
-      threadSummary: {
-        cost: null,
-        machine: { kind: 'server', size: null, state: 'online' },
-        repository: 'https://github.com/other/repo.git',
-        branch: 'main',
-        context: {
-          estimated: true,
-          used: 0,
-          segments: [],
-          unmeasured: [],
-          promptUsed: 0,
-          promptBudget: 25_000,
-          model: null,
-          compactAtTokens: null,
-          windowTokens: null,
-        },
-      },
+      threadSummary: serverSummary,
       deviceRepos: [enrolledRepo],
     })
     expect(sshServerTarget.kind).toBe('copy-only')
     expect(sshServerTarget.localPath).toBeNull()
     expect(sshServerTarget.copyPath).toBeNull()
-    expect(sshServerTarget.gitCheckoutCommand).toBe('git checkout main')
+    expect(sshServerTarget.gitCheckoutCommand).toBeNull()
+    expect(OpenInIdeMenu({ target: sshServerTarget })).toBeNull()
 
     // Cloud sandbox WITHOUT locally enrolled repo never exposes local Electron launch items
     const desktopCloudNoLocal = resolveWorkspaceOpenTarget({
@@ -904,6 +959,27 @@ describe('Open in Editor / Terminal / Finder resolution and Desktop vs Web menus
     expect(webTarget.copyPath).toBe('src/index.ts')
     expect(webTarget.localPath).toBeNull()
     expect(webItems.map((item) => item.id)).toEqual(['copy-path'])
+  })
+
+  it('uses an explicit offline Git branch for checkout', () => {
+    const target = resolveWorkspaceOpenTarget({
+      desktopShellAvailable: false,
+      platform: null,
+      gitStatus: {
+        ok: true,
+        kind: 'git_status',
+        availability: 'offline',
+        observedAt: '2026-12-30T10:00:00Z',
+        frozen: true,
+        reason: 'machine_unavailable',
+        source: 'checkpoint',
+        branch: 'feat/offline',
+        commitSha: 'a'.repeat(40),
+        baseSha: null,
+        pullRequest: null,
+      },
+    })
+    expect(target.gitCheckoutCommand).toBe('git checkout feat/offline')
   })
 
   it('does not offer a checkout from a detached HEAD or the repository default', () => {
