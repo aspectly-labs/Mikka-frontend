@@ -99,6 +99,7 @@ export function useThreadPickers(
   const repositoryKey = draft.repositoryKey
   const requiresRepository = !!(draft.delivery || draft.needsSpec)
   const needsRepo = requiresRepository && !repositoryKey
+  const noRepositories = requiresRepository && repositories.length === 0
   return {
     foremanModel: menu.picked,
     repositoryKey,
@@ -136,7 +137,7 @@ export function useThreadPickers(
               <Picker
                 label={t('Repository')}
                 value={repositoryKey ?? 'default'}
-                disabled={locked}
+                disabled={locked || noRepositories}
                 items={[
                   ...(!requiresRepository ? [{ id: 'default', label: t('Default repository') }] : []),
                   ...repositories.map((id) => ({ id, label: formatRepositoryLabel(id) })),
@@ -177,9 +178,15 @@ export function useThreadPickers(
     notices: (
       <>
         {menu.notice}
-        {needsRepo && <p role="status">{t('Choose a repository for this task.')}</p>}
-        {draft.environmentId && !env && <p role="status">{t('Environment unavailable')}</p>}
-        {repoMissing && env && <p role="status">{t('Choose another repository before sending.')}</p>}
+        {draft.environmentId && !env ? (
+          <p role="status">{t('Environment unavailable')}</p>
+        ) : noRepositories ? (
+          <p role="status">{t('Choose a factory with a repository.')}</p>
+        ) : needsRepo ? (
+          <p role="status">{t('Choose a repository for this task.')}</p>
+        ) : (
+          repoMissing && <p role="status">{t('Choose another repository before sending.')}</p>
+        )}
       </>
     ),
   }

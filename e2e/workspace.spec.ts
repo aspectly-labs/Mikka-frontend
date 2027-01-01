@@ -1515,7 +1515,7 @@ for (const [label, delivery, needsSpec] of [
               version: 1,
               ok: true,
               result: [
-                { ...bot, environmentId },
+                bot,
                 {
                   ...bot,
                   id: additional,
@@ -1544,6 +1544,24 @@ for (const [label, delivery, needsSpec] of [
       if (delivery === 'report')
         await expect(composer.getByRole('button', { name: '先确认计划' })).toHaveCount(0)
       await composer.getByLabel('消息', { exact: true }).fill('生成文档页面')
+      const factory = composer.getByLabel('选择工厂')
+      await factory.click()
+      await page.getByRole('option', { name: workspace.name, exact: true }).click()
+      await expect(composer.getByLabel('交付方式')).toHaveText(label)
+      if (needsSpec)
+        await expect(composer.getByRole('button', { name: '先确认计划' })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        )
+      await expect(button(page, '发送')).toBeDisabled()
+      await expect(page.getByText('请选择已连接仓库的工厂。')).toBeVisible()
+      await expect(composer.getByLabel('仓库')).toBeDisabled()
+      await factory.click()
+      await page.getByRole('option', { name: '公共网站', exact: true }).click()
+      await expect(page.getByText('请选择这项任务使用的仓库。')).toBeVisible()
+      await expect(button(page, '发送')).toBeDisabled()
+      await composer.getByLabel('仓库').click()
+      await page.getByRole('option', { name: 'aspectly-labs/Mikka-frontend' }).click()
       const draft = page.url()
       await button(page, '发送').click()
       const failure = composer.locator('[data-slot="send-failure"]')

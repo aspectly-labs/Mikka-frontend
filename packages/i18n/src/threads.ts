@@ -72,6 +72,7 @@ export const threads = {
   'Approve plan first': '先确认计划',
   'Report only': '只给方案或报告',
   'Open new task': '查看新任务',
+  'Choose a factory with a repository.': '请选择已连接仓库的工厂。',
   'Choose a repository for this task.': '请选择这项任务使用的仓库。',
   'Choose a repository for the pull request.': '请选择要提交 PR 的仓库。',
   'New chat': '新对话',
