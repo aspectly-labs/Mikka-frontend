@@ -292,6 +292,8 @@ async function mockWorkspace(
     withExtraBot?: boolean
     linearEnabled?: boolean
     threadStatus?: string
+    failureCategory?: string
+    ownedByCurrentUser?: boolean
     threadIdentity?: { harness: string; agentName: string }
     factoryFlow?: object
     workerTask?: { id: string; factoryTaskId: string }
@@ -524,8 +526,9 @@ async function mockWorkspace(
           factoryFlow: options?.factoryFlow,
           latestRunId: continuation?.id ?? directoryId,
           detail: { name: '校对文档', botId: bot.id, ...options?.threadIdentity },
-          ownedByCurrentUser: true,
+          ownedByCurrentUser: options?.ownedByCurrentUser ?? true,
           status: continuation?.status ?? options?.threadStatus ?? 'succeeded',
+          failureDetails: options?.failureCategory && { category: options.failureCategory },
           stopping: continuation?.stopping ?? false,
           stopRequestedAt:
             continuation?.status === 'cancelled' ? { $mikka: 'date', value: new Date().toISOString() } : null,
@@ -5748,7 +5751,11 @@ test('inbox reuses the reminder deadline after a lost response and clears rows a
   expect(posts[1]).toEqual(posts[0])
 })
 
-async function mockMasterDetailInbox(page: Page, initial: 'flow-error' | 'pending' | 'resolved') {
+async function mockMasterDetailInbox(
+  page: Page,
+  initial: 'flow-error' | 'pending' | 'resolved',
+  reason = 'quota',
+) {
   const { actions } = await mockWorkspace(page, true, undefined, {
     prompt: 'Verify deployment checklist and select rollout branch.',
   })
@@ -6047,12 +6054,12 @@ async function mockMasterDetailInbox(page: Page, initial: 'flow-error' | 'pendin
       {
         id: blockedId,
         type: 'conversation',
-        title: 'Quota paused worker',
+        title: reason === 'quota' ? 'Quota paused worker' : 'Blocked worker',
         source: 'agent',
         runId: directoryId,
         threadId: id,
         needsYouKind: 'blocked',
-        reason: 'quota',
+        reason,
         snoozedUntil: null,
         actions: ['open'],
       },
@@ -6109,6 +6116,72 @@ async function mockMasterDetailInbox(page: Page, initial: 'flow-error' | 'pendin
     },
   }
 }
+
+test.describe('touch recovery', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('failed quota opens read-only usage without resuming the thread', async ({ page }) => {
+    const { actions, wave2 } = await mockWorkspace(page, true, undefined, {
+      threadStatus: 'failed',
+      failureCategory: 'quota',
+    })
+    wave2.billing.canManagePayments = false
+    await page.goto('/?view=thread%3A' + id)
+    const failure = page.locator('[data-slot="thread-failed"]')
+    await expect(failure).toContainText('额度不足')
+    const usage = failure.getByRole('link', { name: '查看用量' })
+    await expect(usage).toBeVisible()
+    expect(await usage.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    await usage.tap()
+    await expect(page.getByText('当前账单为只读。')).toBeVisible()
+    await expect(button(page, '管理账单与发票')).toHaveCount(0)
+    expect(actions.filter((a) => /replyToThread|retryQuota|resumeQuota|setModelOrder/.test(a))).toEqual([])
+  })
+
+  test('offline inbox opens devices and returns to the selected item on a narrow screen', async ({
+    page,
+  }) => {
+    const { listPane, detailPane, actions } = await mockMasterDetailInbox(page, 'pending', 'offline')
+    await page.goto('/?view=inbox&factory=home')
+    await listPane.getByText('Blocked worker').tap()
+    await detailPane.getByRole('link', { name: '打开设备设置' }).tap()
+    await expect(page.getByRole('heading', { name: '设备', exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(detailPane.getByRole('heading', { name: 'Blocked worker' })).toBeVisible()
+    await expect(detailPane.getByRole('button', { name: '打开线程' })).toBeVisible()
+    expect(actions).not.toContain('agents.replyToThread')
+  })
+})
+
+test('another member’s quota failure does not link to the viewer’s billing', async ({ page }) => {
+  await mockWorkspace(page, true, undefined, {
+    startInTeam: true,
+    threadStatus: 'failed',
+    failureCategory: 'quota',
+    ownedByCurrentUser: false,
+  })
+  await page.goto('/?view=thread%3A' + id)
+  const failure = page.locator('[data-slot="thread-failed"]')
+  await expect(failure).toContainText('额度不足')
+  await expect(failure.getByRole('link')).toHaveCount(0)
+})
+
+test('failed thread opens model settings without retrying or losing its draft', async ({ page }) => {
+  const { actions } = await mockWorkspace(page, true, undefined, {
+    threadStatus: 'failed',
+    failureCategory: 'api_key',
+  })
+  await page.goto('/?view=thread%3A' + id)
+  const failure = page.locator('[data-slot="thread-failed"]')
+  const draft = page.locator('[data-slot="composer"]').getByRole('textbox')
+  await draft.fill('先检查账号')
+  await failure.getByRole('link', { name: '打开模型设置' }).press('Enter')
+  await expect(page.getByRole('heading', { name: '模型与订阅' })).toBeVisible()
+  await page.goBack()
+  await expect(failure).toContainText('需要 API 密钥')
+  await expect(draft).toHaveValue('先检查账号')
+  expect(actions.filter((a) => /replyToThread|retryQuota|resumeQuota|setModelOrder/.test(a))).toEqual([])
+})
 
 test('master-detail inbox recovers the plan and opens CSV and Markdown in the thread pane', async ({
   page,

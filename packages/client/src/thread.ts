@@ -311,6 +311,7 @@ export const detail = z
         z.object({
           code: z.optional(z.string()),
           detail: z.optional(z.string()),
+          category: z.optional(z.string()),
           providerMessage: z.optional(z.string()),
         }),
       ),
