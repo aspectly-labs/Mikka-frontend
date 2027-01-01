@@ -81,7 +81,7 @@ function SteeringEditRow({
         variant="icon"
         aria-label={t('Save queued message')}
         aria-keyshortcuts={shortcut.aria}
-        title={`${t('Save queued message')} ${shortcut.labels.join('+')}`}
+        title={t('Save queued message')}
         disabled={!canSave}
       >
         <Check aria-hidden="true" />
@@ -90,7 +90,7 @@ function SteeringEditRow({
         variant="icon"
         aria-label={t('Cancel edit')}
         aria-keyshortcuts="Escape"
-        title={`${t('Cancel edit')} Esc`}
+        title={t('Cancel edit')}
         disabled={disabled}
         onClick={onAbort}
       >
