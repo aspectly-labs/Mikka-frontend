@@ -104,7 +104,14 @@ export function ImportSummary({
   const { t } = useTranslation('settings')
   return (
     <div className="flex flex-col gap-3 text-sm wrap-anywhere">
-      <p role="status">{t('Imported · {{count, number}}', { count: result.imported.length })}</p>
+      <p role="status">
+        {t('Imported · {{count, number}}', { count: result.imported.length })}
+        {result.imported.length > 0 && (
+          <span className="block text-muted-foreground">
+            {result.imported.map((s) => s.name).join(' · ')}
+          </span>
+        )}
+      </p>
       {result.skipped.length > 0 && (
         <p>
           {t('Skipped existing servers')} · {result.skipped.map((s) => s.name).join(' · ')}
