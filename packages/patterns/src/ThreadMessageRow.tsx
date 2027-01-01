@@ -4,14 +4,66 @@ import { Clock } from 'lucide-react'
 import { billingRefusalKey, type Detail } from '@mikka/client'
 import { Notice, type DiffView } from './controls'
 import { MessageRenderer } from './MessageRenderer'
-import { ModelSettingsLink } from './ModelPicker'
+import { RecoveryAction, type Recovery } from './RecoveryAction'
+import { inboxBlockReasonLabel } from './inboxProjection'
 import { agentLabel, harnessBrand } from './ProviderMark'
-import { threadFailure, type WorkThreadState } from './useWorkThread'
+import type { WorkThreadState } from './useWorkThread'
 import { WorkerArtifactChips } from './WorkerArtifactChips'
 import { WorkerMark } from './WorkerMark'
 import { workerSetupFailure } from './WorkerSetup'
 
 const TurnChanges = lazy(() => import('./TurnChanges').then((m) => ({ default: m.TurnChanges })))
+
+function threadFailure(t: (key: string, opts?: { ns?: string }) => string, thread: Detail['thread']) {
+  const explain = (message: string | null, action: Recovery) => (
+    <>
+      {message} {thread.ownedByCurrentUser && <RecoveryAction action={action} />}
+    </>
+  )
+  switch (thread.error) {
+    case 'executionAccountUnavailable':
+      return explain(t('Execution account unavailable. Reconnect or select an account.'), 'models')
+    case 'threadModelUnavailable':
+      return explain(t('Model unavailable'), 'models')
+    case 'agentHarnessMissing':
+      return explain(t('The selected agent is not installed on this device.', { ns: 'common' }), 'computers')
+    case 'agentNoDevice':
+    case 'executionPlaceInvalid':
+      return explain(t('Device unavailable'), 'computers')
+    case 'coordinatorUnavailable':
+      return t('This bot cannot send messages right now.')
+    case 'modelRouteDenied':
+      return explain(
+        t(
+          'This workspace cannot use the selected model. Check your model settings or choose another model in a new thread.',
+        ),
+        'models',
+      )
+    case 'modelPolicyRevoked':
+    case 'modelPrincipalUnavailable':
+      return t('Model access was withdrawn. Ask a workspace admin to restore access before retrying.')
+    case 'modelRegionUnverified':
+      return t('The model’s data region could not be verified. Choose a model approved for this workspace.')
+    case 'modelPolicyInvalid':
+      return t('A workspace admin needs to check the model policy before this thread can run.')
+  }
+  const category = thread.failureDetails?.category
+  const message = thread.failureDetails?.providerMessage?.trim()
+  switch (category) {
+    case 'quota':
+    case 'api_key':
+    case 'subscription':
+    case 'access_denied':
+      return explain(
+        message || inboxBlockReasonLabel(category),
+        category === 'access_denied' ? category : 'models',
+      )
+    case 'model_unavailable':
+      return explain(message || t('Model unavailable'), 'models')
+    default:
+      return message || thread.error?.trim()
+  }
+}
 
 export function ThreadStreamStatus({
   thread,
@@ -66,7 +118,6 @@ export function ThreadStreamStatus({
         <div role="alert" data-slot="thread-failed" className="flex flex-col gap-1 text-xs">
           <p className="text-destructive">{t('Execution failed', { ns: 'factory' })}</p>
           {failureSummary && <p className="text-muted-foreground wrap-anywhere">{failureSummary}</p>}
-          {thread.ownedByCurrentUser && thread.error === 'modelRouteDenied' && <ModelSettingsLink />}
         </div>
       )}
       <Notice error={error} />

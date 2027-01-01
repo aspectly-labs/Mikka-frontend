@@ -746,6 +746,7 @@ it('parses optional error, retryAvailable, and canonical runFailureSchema failur
     failureDetails: {
       code: 'provider_timeout',
       detail: 'headers_timeout',
+      category: 'timeout',
       providerMessage: 'Upstream gateway timed out',
     },
   })
