@@ -1281,6 +1281,7 @@ test('Workspace retains the main pane and keyboard sizing across responsive navi
   const composer = page.getByRole('textbox', { name: '消息' })
   await composer.fill('Unsent draft')
   const main = await page.getByRole('main').elementHandle()
+  if (!main) throw new Error('Missing workspace main pane')
   const divider = page.getByRole('separator', { name: '调整导航宽度' })
   const position = () => divider.evaluate((node) => Math.round(node.getBoundingClientRect().x))
   const start = await position()
