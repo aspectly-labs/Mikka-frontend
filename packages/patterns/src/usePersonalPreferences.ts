@@ -1,6 +1,7 @@
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError, serverLink, type Account, type PersonalSettingsPatch } from '@mikka/client'
+import { useDocumentTheme } from './useDocumentTheme'
 
 export function useIntentKey() {
   const keys = useRef<Map<string, string>>(new Map())
@@ -275,17 +276,16 @@ function resolvePreferences(
 }
 
 function useSyncPreferenceDom(dark: boolean, theme: ThemeMode, chatFont: ChatFont, diffView: DiffView) {
+  useDocumentTheme(dark, theme === 'dark' || (theme === 'system' && dark))
   useLayoutEffect(() => {
     const root = document.documentElement
-    root.classList.toggle('dark', theme === 'dark' || (theme === 'system' && dark))
     root.dataset.chatFont = chatFont
     root.dataset.diffView = diffView
     return () => {
-      root.classList.toggle('dark', dark)
       delete root.dataset.chatFont
       delete root.dataset.diffView
     }
-  }, [dark, theme, chatFont, diffView])
+  }, [chatFont, diffView])
 }
 
 export function preferenceOwner(ownerId?: string) {

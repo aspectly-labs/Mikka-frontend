@@ -75,7 +75,6 @@ export const settingsBilling = {
   'Member connection': '成员独立连接',
   'Loading skills and MCP': '正在加载技能与 MCP',
   'Loading skills catalog': '正在加载技能目录',
-  'Loading environment bindings': '正在加载环境绑定',
 
   // Models & subscriptions polish
   Personal: '个人',

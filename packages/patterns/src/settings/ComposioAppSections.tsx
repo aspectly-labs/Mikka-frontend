@@ -82,7 +82,10 @@ export function CredentialFormSection({
             autoComplete="off"
             placeholder={field.description || field.defaultValue || ''}
             value={values[field.name] ?? field.defaultValue ?? ''}
-            onChange={(e) => setValues((prev) => ({ ...prev, [field.name]: e.currentTarget.value }))}
+            onChange={(e) => {
+              const value = e.currentTarget.value
+              setValues((prev) => ({ ...prev, [field.name]: value }))
+            }}
           />
         </Field>
       ))}

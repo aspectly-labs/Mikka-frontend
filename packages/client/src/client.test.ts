@@ -2,6 +2,7 @@ import { i18n } from '@mikka/i18n'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { api, ApiError, describeError, isUpgradeRequired, watchWorkspace, type Chat } from './index'
 import { reconcile } from './core-api'
+import { pluginsApi } from './plugins-api'
 import {
   applyStreamEvent,
   createStreamState,
@@ -622,13 +623,20 @@ describe('Stripe client contract', () => {
             name: 'Sentry',
             url: 'https://mcp.sentry.io/sse',
             transport: 'sse',
-            environmentId: null,
             connectionMode: 'shared',
             authKind: 'oauth',
             enabled: false,
             revision: 2,
             connected: true,
             toolCount: 4,
+            group: 'organization',
+            shadowedByPersonal: false,
+            status: 'disabled',
+            lastCheckedAt: null,
+            failureReason: null,
+            authorizationUrl: null,
+            tools: [],
+            connections: [],
           })
         }
         if (url.includes('/bots/')) {
@@ -642,7 +650,12 @@ describe('Stripe client contract', () => {
       }),
     )
 
-    const updatedMcp = await api.toggleWorkspaceMcpServer(ws, srvId, false, 1, 'idem-mcp-1')
+    const updatedMcp = await pluginsApi.updateWorkspaceMcp(
+      ws,
+      srvId,
+      { enabled: false, expectedRevision: 1 },
+      'idem-mcp-1',
+    )
     expect(updatedMcp).toMatchObject({ id: srvId, enabled: false, revision: 2 })
     const detail = await api.botDetail(botId, ws)
     expect(detail.effort).toBe('max')

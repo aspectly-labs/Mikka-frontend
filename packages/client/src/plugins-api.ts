@@ -72,6 +72,20 @@ export const pluginsApi = {
     mutateRpc(p.telegramDisconnected, 'telegram.disconnectTelegram', [], idempotencyKey),
 
   // Personal MCP CRUD, detail, check, STDIO device check, OAuth, per-tool toggles, MCP Registry
+  importMcpServers: (
+    workspaceId: string | null,
+    servers: p.CreatePersonalMcpInput[],
+    idempotencyKey: string,
+  ) =>
+    rest(
+      p.mcpImportSummary,
+      (workspaceId === null ? 'integrations/mcp' : wsMcpBase(workspaceId)) + '/import',
+      {
+        body: p.mcpImportBody(servers),
+        idempotencyKey,
+        redirect: 'error',
+      },
+    ),
   createPersonalMcp: (input: p.CreatePersonalMcpInput, idempotencyKey?: string) =>
     rest(p.personalMcpWrap, 'integrations/mcp', { body: input, idempotencyKey }),
   updatePersonalMcp: (input: p.UpdatePersonalMcpInput, idempotencyKey?: string) =>

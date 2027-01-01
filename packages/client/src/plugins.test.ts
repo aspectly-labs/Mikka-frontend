@@ -6,6 +6,8 @@ import {
   isTrustedComposioRedirectUrl,
   isTrustedTelegramLink,
   mcpConnectionDetails,
+  mcpImportBody,
+  mcpImportSummary,
   mcpOAuthStartResult,
   parseMcpServersJson,
   workspaceMcpServerDetail,
@@ -92,7 +94,6 @@ describe('plugins schemas & URL guards', () => {
       failureReason: null,
       authorizationUrl: null,
       tools: [{ name: 'search_docs', enabled: true, description: 'Search docs', available: true }],
-      environmentIds: [wsId],
       deviceCheck: { id: 'chk_1', deviceId: devId, expiresAt: '2026-12-30T10:05:00.000Z', status: 'pending' },
     })
     expect(personal.deviceCheck?.status).toBe('pending')
@@ -114,7 +115,6 @@ describe('plugins schemas & URL guards', () => {
       name: 'Sentry',
       url: 'https://mcp.sentry.io/sse',
       transport: 'sse',
-      environmentId: null,
       connectionMode: 'member',
       authKind: 'oauth',
       enabled: true,
@@ -140,7 +140,6 @@ describe('plugins schemas & URL guards', () => {
         name: 'Sentry',
         url: 'https://mcp.sentry.io/sse',
         transport: 'sse',
-        environmentId: null,
         connectionMode: 'shared',
         authKind: 'oauth',
         enabled: true,
@@ -216,5 +215,63 @@ describe('parseMcpServersJson', () => {
       reason: 'invalid_entry',
       entry: 'bad',
     })
+  })
+})
+
+describe('MCP batch import', () => {
+  it('keeps local commands and their environment out of workspace imports', () => {
+    const input = JSON.stringify({
+      mcpServers: {
+        docs: { url: 'https://example.com/mcp', type: 'streamable-http', disabled: true },
+        local: { command: 'node', env: { CONFIG: 'local-only' } },
+      },
+    })
+    expect(parseMcpServersJson(input, 'workspace')).toEqual({
+      ok: false,
+      reason: 'local_only',
+      entry: 'local',
+    })
+    const personal = parseMcpServersJson(input)
+    expect(personal.ok && mcpImportBody(personal.servers)).toEqual({
+      mcpServers: {
+        docs: { url: 'https://example.com/mcp', transport: 'http', enabled: false },
+        local: { command: 'node', transport: 'stdio', enabled: true, env: { CONFIG: 'local-only' } },
+      },
+    })
+  })
+  it('keeps partial results distinct and strips credential fields from import summaries', () => {
+    const summary = {
+      dryRun: false,
+      imported: [{ name: 'docs' }],
+      skipped: [{ name: 'old', reason: 'alreadyExists' }],
+      rejected: [{ name: 'bad', reason: 'invalidServerConfig' }],
+    }
+    expect(
+      mcpImportSummary.parse({ ...summary, imported: [{ name: 'docs', headers: { Extra: 'untrusted' } }] }),
+    ).toEqual(summary)
+    expect(mcpImportSummary.safeParse({ ...summary, dryRun: true }).success).toBe(false)
+  })
+  it('preserves disabled entries and rejects obsolete scoping instead of widening access', () => {
+    const result = parseMcpServersJson(
+      JSON.stringify({ mcpServers: { docs: { url: 'https://example.com/mcp', enabled: false } } }),
+    )
+    expect(result).toMatchObject({ ok: true, servers: [{ name: 'docs', enabled: false }] })
+    expect(
+      parseMcpServersJson(
+        JSON.stringify({ mcpServers: { docs: { url: 'https://example.com/mcp', environmentId: 'old' } } }),
+      ),
+    ).toMatchObject({ ok: false, reason: 'invalid_entry' })
+  })
+  it('enforces the batch and byte limits without losing servers or exposing malformed input', () => {
+    const entries = Array.from({ length: 50 }, (_, i) => ['s' + i, { command: 'mcp' }])
+    expect(parseMcpServersJson(JSON.stringify({ mcpServers: Object.fromEntries(entries) })).ok).toBe(true)
+    expect(
+      parseMcpServersJson(
+        JSON.stringify({ mcpServers: { ...Object.fromEntries(entries), more: { command: 'mcp' } } }),
+      ),
+    ).toEqual({ ok: false, reason: 'too_many' })
+    expect(parseMcpServersJson('你'.repeat(22000))).toEqual({ ok: false, reason: 'too_large' })
+    expect(parseMcpServersJson('{"mcpServers":{"__proto__":{"command":"node"}}}').ok).toBe(false)
+    expect(parseMcpServersJson('{"mcpServers":{"a":{"command":"a"}," a ":{"command":"b"}}}').ok).toBe(false)
   })
 })

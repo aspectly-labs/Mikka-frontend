@@ -302,7 +302,7 @@ function renderSettingsSection(
     case 'skills-mcp':
       return (
         <Suspense fallback={LOADING_FALLBACK}>
-          <SkillsMcpPanel scope={scope} workspaceId={workspaceId} bots={bots} environments={environments} />
+          <SkillsMcpPanel key={scope} scope={scope} workspaceId={workspaceId} />
         </Suspense>
       )
     case 'general':
