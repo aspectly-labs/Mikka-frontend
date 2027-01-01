@@ -82,7 +82,12 @@ function renderThreadMessageList(
   const latestAssistantIdx = findLatestAssistantIndex(rows)
   const runMessageIds = new Set(view.messages.map((message) => message.id))
   return (
-    <Conversation label={t('Thread messages')} viewport={state.log} streaming={working}>
+    <Conversation
+      positionKey={scope + ':thread:' + thread.threadId}
+      label={t('Thread messages')}
+      viewport={state.log}
+      streaming={working}
+    >
       {before && (
         <ConversationItem messageId="older">
           <Button disabled={older.isPending} onClick={() => older.mutate(before)}>

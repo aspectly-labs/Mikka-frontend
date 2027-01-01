@@ -1,4 +1,5 @@
-import type { ReactNode, Ref } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { readPosition, savePosition } from '@mikka/client'
 import { useTranslation } from 'react-i18next'
 import { ArrowDown } from 'lucide-react'
 import {
@@ -39,22 +40,52 @@ export function ScrollToLatest() {
   )
 }
 
+function readingAnchor(viewport: HTMLDivElement): [string, number] | undefined {
+  const top = viewport.getBoundingClientRect().top
+  for (const message of viewport.querySelectorAll<HTMLElement>(
+    '[data-slot="message-list"] > [data-message-id]',
+  )) {
+    const rect = message.getBoundingClientRect()
+    if (rect.bottom > top && message.dataset.messageId) return [message.dataset.messageId, rect.top - top]
+  }
+}
+
 export function Conversation({
+  positionKey,
   label,
   children,
   viewport,
   streaming,
 }: {
+  positionKey: string
   label: string
   children: ReactNode
-  viewport?: Ref<HTMLDivElement>
+  viewport?: RefObject<HTMLDivElement | null>
   streaming?: boolean
 }) {
+  const local = useRef<HTMLDivElement>(null)
+  const log = viewport ?? local
+  const { scrollToMessage } = useMessageScroller()
+  const { end } = useMessageScrollerScrollable()
+  const remember = useEffectEvent((node: HTMLDivElement) => {
+    if (node.clientHeight) savePosition(positionKey, end ? readingAnchor(node) : undefined)
+  })
+  useLayoutEffect(() => {
+    const node = log.current!
+    const saved = readPosition(positionKey)
+    if (saved) scrollToMessage(saved[0], { scrollMargin: saved[1], behavior: 'instant' })
+    const save = () => remember(node)
+    window.addEventListener('pagehide', save)
+    return () => {
+      window.removeEventListener('pagehide', save)
+      save()
+    }
+  }, [log, positionKey, scrollToMessage])
   return (
     <MessageScroller.Root data-slot="message-scroller">
       <MessageScroller.Viewport
         data-slot="message-viewport"
-        ref={viewport}
+        ref={log}
         aria-label={label}
         preserveScrollOnPrepend
       >

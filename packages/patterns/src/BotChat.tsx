@@ -61,7 +61,11 @@ function renderBotMessageLog(
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
   const showStream = Boolean(visible && !visible.echoed && (visible.reply || stream.parts.length > 0))
   return (
-    <Conversation label={t('Chat messages')} streaming={showStream}>
+    <Conversation
+      positionKey={scope + ':bot:' + chat.botId}
+      label={t('Chat messages')}
+      streaming={showStream}
+    >
       {!!before && (!older.data || older.hasNextPage) && (
         <ConversationItem messageId="older">
           <Button disabled={older.isFetching} onClick={() => void older.fetchNextPage()}>

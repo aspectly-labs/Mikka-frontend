@@ -635,6 +635,8 @@ test('only a focused thread at the bottom acknowledges the observed run, preserv
   await log.hover()
   await page.mouse.wheel(0, -10_000)
   await expect(button(page, '回到底部')).toBeVisible()
+  await page.reload()
+  await expect(button(page, '回到底部')).toBeVisible()
   const focus = () =>
     page.evaluate(() => {
       Reflect.deleteProperty(document, 'hasFocus')
@@ -11268,4 +11270,37 @@ test('switching back restores unsent text only to its original workspace without
     await page.evaluate(() => JSON.stringify([sessionStorage, localStorage, history.state])),
   ).not.toContain('Private')
   expect(actions.filter((action) => /startThread|replyToThread/.test(action))).toEqual([])
+})
+
+test('reading a long thread resumes after Back and reload until returning to the live edge', async ({
+  page,
+}) => {
+  const errors: Error[] = []
+  page.on('pageerror', (error) => errors.push(error))
+  await mockWorkspace(page, true, undefined, { prompt: 'A long passage to read. '.repeat(450) })
+  await page.goto('/?view=thread%3A' + id)
+  await expect(page).toHaveTitle('Mikka')
+  const log = page.getByRole('region', { name: '线程消息' })
+  const top = () => log.evaluate((el) => el.scrollTop)
+  await expect.poll(top).toBeGreaterThan(500)
+  await log.hover()
+  await page.mouse.wheel(0, -10_000)
+  await expect.poll(top).toBe(0)
+  await page.mouse.wheel(0, 350)
+  await expect.poll(async () => Math.abs((await top()) - 350)).toBeLessThanOrEqual(2)
+  await page.locator('[data-slot="factory-rail"]').getByRole('button', { name: '设置' }).click()
+  await expect(log).toHaveCount(0)
+  await page.goBack()
+  await expect.poll(async () => Math.abs((await top()) - 350)).toBeLessThanOrEqual(2)
+  await page.reload()
+  await expect.poll(async () => Math.abs((await top()) - 350)).toBeLessThanOrEqual(2)
+  await log.focus()
+  await log.press('End')
+  await expect.poll(top).toBeGreaterThan(500)
+  await expect
+    .poll(() => log.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThan(2)
+  await page.reload()
+  await expect.poll(top).toBeGreaterThan(500)
+  expect(errors).toEqual([])
 })
