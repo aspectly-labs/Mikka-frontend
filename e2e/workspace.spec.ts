@@ -7417,7 +7417,7 @@ test.describe('Workspace shell', () => {
     const unreadRow = nav.getByRole('button', { name: 'Needs spec approval', exact: true })
     await expect(pinnedRow.locator('[data-slot="sidebar-row-working"]')).toBeVisible()
     await expect(unreadRow.locator('[data-slot="sidebar-row-attention"]')).toBeVisible()
-    await expect(unreadRow).toHaveAttribute('title', /Unread/)
+    await expect(unreadRow.getByRole('img', { name: 'Needs you · Unread' })).toBeVisible()
     await expect(quietRow).toHaveText('Queued CI job')
     await expect(quietRow.locator('svg')).toHaveCount(0)
     await expect(nav.locator('time')).toHaveCount(0)

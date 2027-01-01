@@ -163,7 +163,9 @@ function SidebarThreadRow({
         label={label}
         title={[label, status, pinned && t('Pinned'), unread && t('Unread')].filter(Boolean).join(' · ')}
       >
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="min-w-0 flex-1 truncate data-[unread]:font-medium" data-unread={unread || undefined}>
+          {label}
+        </span>
         {workStatus === 'working' ? (
           <span
             role="img"
@@ -176,7 +178,7 @@ function SidebarThreadRow({
         ) : workStatus === 'needs_you' || workStatus === 'blocked' ? (
           <span
             role="img"
-            aria-label={status}
+            aria-label={unread ? status + ' · ' + t('Unread') : status}
             data-slot="sidebar-row-attention"
             className="inline-flex shrink-0 items-center text-status-attention"
           >
