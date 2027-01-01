@@ -11235,7 +11235,7 @@ test.describe('Paired device Eve', () => {
         unavailable = true
         await page.reload()
         await expect(error).toBeInViewport()
-        await button(page, 'Scroll to bottom').click()
+        await button(page, 'Scroll to bottom').click({ delay: 350 })
         await expect.poll(() => reads.length).toBe(1)
         await page.reload()
         await expect(messages.getByText('Answer 102', { exact: true })).toBeInViewport()

@@ -71,6 +71,7 @@ export function Conversation({
   const [saved, setSaved] = useState(() => readPosition(positionKey))
   const requested = useRef(new Set<string>())
   const restoring = useRef(Boolean(saved))
+  const retryAtStart = useRef(false)
   const { scrollToMessage, scrollToStart } = useMessageScroller()
   const { end } = useMessageScrollerScrollable()
   const cancel = () => setSaved(undefined)
@@ -81,8 +82,10 @@ export function Conversation({
     if (error) {
       // Keep the saved position and expose the manual retry without acknowledging newer messages.
       scrollToStart({ behavior: 'instant' })
+      retryAtStart.current = true
       return
     }
+    retryAtStart.current = false
     // Bound automatic history reads even if the message was deleted or a cursor repeats.
     if (!cursor || requested.current.has(cursor) || requested.current.size >= 10) return cancel()
     requested.current.add(cursor)
@@ -132,8 +135,8 @@ export function Conversation({
         ref={log}
         aria-label={label}
         onScroll={(event) => {
-          // Leaving the retry at the top via the scrollbar or Scroll to bottom also abandons restoration.
-          if (saved && earlier.error && end && event.currentTarget.scrollTop > 0) cancel()
+          // The library can publish the bottom edge before the corresponding DOM scroll.
+          if (saved && earlier.error && retryAtStart.current && event.currentTarget.scrollTop > 0) cancel()
         }}
         onWheel={saved && cancel}
         onTouchMove={saved && cancel}
