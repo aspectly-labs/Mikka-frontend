@@ -81,6 +81,7 @@ export type ComposerProps = {
   stop?: () => void
   disabled?: boolean
   sendDisabled?: boolean
+  controlsDisabled?: boolean
   review?: { error: unknown; confirm: () => void }
   working?: boolean
   activeReply?: 'send' | 'steer' | 'queue'
@@ -147,10 +148,11 @@ function useComposerTriggerLists(
   const slashCapabilities = useMemo<ComposerSlashCapabilities>(
     () => ({
       ...props.slashCapabilities,
-      canStop: Boolean(props.slashCapabilities?.canStop ?? (working && props.stop)),
+      canStop:
+        !props.controlsDisabled && Boolean(props.slashCapabilities?.canStop ?? (working && props.stop)),
       canClear: !readOnly,
     }),
-    [props.slashCapabilities, working, props.stop, readOnly],
+    [props.slashCapabilities, working, props.stop, props.controlsDisabled, readOnly],
   )
   const actions = useMemo<ComposerTriggerChoice[]>(
     () =>
@@ -189,6 +191,7 @@ function runComposerSlashAction(
     return
   }
   if (action.kind === 'stop') {
+    if (props.controlsDisabled) return
     props.stop?.()
     props.update({ text: '' })
     return
@@ -227,7 +230,7 @@ export function useComposerController(props: ComposerProps) {
     automations?: readonly Schedule[]
   } | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
-  const readOnly = Boolean(disabled || (working && !activeReply))
+  const readOnly = Boolean(disabled)
   const attachmentState = useComposerAttachments({
     scope: attachmentScope,
     attachments,
@@ -260,7 +263,9 @@ export function useComposerController(props: ComposerProps) {
   const ready =
     props.online &&
     !readOnly &&
+    (!working || !!activeReply) &&
     !props.review &&
+    !props.controlsDisabled &&
     !props.sendDisabled &&
     !reading &&
     !attachmentState.uploading &&

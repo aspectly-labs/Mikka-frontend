@@ -9873,7 +9873,7 @@ test.describe('Paired device Eve', () => {
     await expect(button(page, 'Queue')).toHaveCount(0)
     await expect(button(page, 'Stop')).toBeEnabled()
     await expect(page.getByText(message.text)).toHaveCount(0)
-    await expect(ui.input).not.toBeEditable()
+    await expect(ui.input).toBeEditable()
     expect(changes.map((r) => r.postDataJSON().args)).toEqual([
       [
         {
@@ -9992,7 +9992,8 @@ test.describe('Paired device Eve', () => {
     await button(page, 'Use draft here').click()
     expect(replies).toHaveLength(0)
     await button(page, 'Send').click()
-    await expect(ui.input).not.toBeEditable()
+    await expect(button(page, 'Send')).toHaveCount(0)
+    await expect(ui.input).toBeEditable()
     expect(replies).toHaveLength(1)
     expectTurn(replies[0], { threadId: id, expectedLatestRunId: run, text: 'Use stable for Linux too.' })
     ui.assertDeviceOnly()
@@ -10058,7 +10059,7 @@ test.describe('Paired device Eve', () => {
     await expect(button(page, 'Steer')).toHaveCount(0)
     await ui.send(text)
     await expect(button(page, 'Send')).toHaveCount(0)
-    await expect(ui.input).not.toBeEditable()
+    await expect(ui.input).toBeEditable()
     expectTurn(replies[0], { threadId: id, expectedLatestRunId: runId, text })
     ui.assertDeviceOnly()
   })
@@ -10084,12 +10085,14 @@ test.describe('Paired device Eve', () => {
       return route.fulfill(ok({ stoppedRunIds: [runId] }))
     })
     await page.goto('/?view=thread%3A' + id)
-    await expect(ui.input).not.toBeEditable()
+    await ui.input.fill('Check Linux too.')
+    await ui.input.press('Enter')
     await expect(button(page, 'Queue')).toHaveCount(0)
     await expect(button(page, 'Steer')).toHaveCount(0)
     await expect(button(page, 'Send')).toHaveCount(0)
     await button(page, 'Stop').click()
     await expect(page.getByText('Stopping…')).toBeVisible()
+    await expect(ui.input).toHaveValue('Check Linux too.')
     await expect(button(page, 'Queue')).toHaveCount(0)
     expect(stops.map((r) => r.postDataJSON().args)).toEqual([[{ threadId: id, expectedLatestRunId: runId }]])
     ui.assertDeviceOnly()
@@ -10964,6 +10967,8 @@ test.describe('Paired device Eve', () => {
     try {
       await expect(page.getByText('Working…', { exact: true })).toBeVisible()
       await expect(ui.model).toBeDisabled()
+      await ui.input.fill('Publish the release notes.')
+      await ui.input.press('Enter')
       await expect(button(page, 'Stop')).toBeDisabled()
     } finally {
       release.resolve()
@@ -10972,7 +10977,9 @@ test.describe('Paired device Eve', () => {
     await button(page, 'Stop').click()
     await expect(page.getByText('Stopped', { exact: true })).toBeVisible()
     expect(stops.map((r) => r.postDataJSON().args)).toEqual([[{ threadId: home, expectedTurnId: attemptId }]])
-    await ui.send('Publish the release notes.')
+    await expect(ui.input).toHaveValue('Publish the release notes.')
+    expect(starts).toHaveLength(2)
+    await button(page, 'Send').click()
     await expect(card).toContainText('Publish the release notes')
     ui.assertDeviceOnly()
     await card.getByRole('button', { name: 'Open thread' }).click()
@@ -11079,7 +11086,9 @@ test.describe('Paired device Eve', () => {
     await page.getByRole('option', { name: 'Qwen-8B · Studio', exact: true }).click()
     await ui.send('December.')
     await expect(button(page, 'Stop')).toBeVisible()
-    await expect(ui.input).not.toBeEditable()
+    await ui.input.fill('What changed?')
+    await ui.input.press('Enter')
+    await expect(button(page, 'Send')).toHaveCount(0)
     const answer = turns.at(-1)!
     expectTurn(replies[0], {
       threadId: id,
@@ -11095,7 +11104,12 @@ test.describe('Paired device Eve', () => {
     await expect(messages.getByText(answer.response, { exact: true })).toBeVisible()
     await expect(messages.getByText('December.', { exact: true })).toHaveCount(1)
     await ui.visible('Qwen-8B · Studio')
-    await ui.send('What changed?')
+    await expect(ui.input).toHaveValue('What changed?')
+    await expect(button(page, 'Send')).toBeEnabled()
+    await ui.input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await expect(ui.input).toHaveValue('What changed?')
+    expect(replies).toHaveLength(1)
+    await button(page, 'Send').click()
     await expect(button(page, 'Stop')).toBeVisible()
     const active = turns.at(-1)!
     await button(page, 'Stop').click()

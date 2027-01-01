@@ -362,6 +362,44 @@ describe('Queue-vs-Steer delivery controls and inline queue editing', () => {
     expect(findAll(deliveringTree, (el) => el.type === 'mock-input')).toHaveLength(0)
   })
 
+  it('keeps a busy draft editable without allowing an unsupported send', () => {
+    const submit = vi.fn()
+    const update = vi.fn()
+    const stop = vi.fn()
+    const tree = renderRoot(() =>
+      Composer({
+        online: true,
+        draft: { text: 'Next' },
+        update,
+        welcome: false,
+        working: true,
+        stop,
+        submit,
+      }),
+    )
+    const input = findAll(tree, (el) => el.type === 'mock-textarea')[0]
+    expect(input.props?.readOnly).toBe(false)
+    callHandler(input, 'change', 'Next step')
+    expect(update).toHaveBeenCalledWith({ text: 'Next step', mentions: [] })
+    vi.stubGlobal(
+      'FormData',
+      class {
+        get() {
+          return 'Next'
+        }
+      },
+    )
+    callHandler(findAll(tree, (el) => el.type === 'form')[0], 'onSubmit', {
+      preventDefault: () => {},
+      currentTarget: {},
+    })
+    expect(submit).not.toHaveBeenCalled()
+    const button = findAll(tree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Stop')[0]
+    expect(button.props?.disabled).toBeFalsy()
+    callHandler(button, 'onClick', { preventDefault: () => {} })
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
   it('renders split Delivery options menu and wires alternate delivery on Mod+Enter in Composer', () => {
     const submit = vi.fn()
     const splitTree = renderRoot(() =>
