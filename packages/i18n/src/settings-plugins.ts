@@ -45,6 +45,7 @@ export const settingsPlugins = {
   Remote: '远程',
   STDIO: 'STDIO',
   'Import JSON': '导入 JSON',
+  'Edit JSON': '编辑 JSON',
   Command: '启动命令',
   Arguments: '启动参数',
   'Working directory': '工作目录',

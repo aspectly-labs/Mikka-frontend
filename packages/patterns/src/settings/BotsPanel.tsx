@@ -36,14 +36,17 @@ function BotInstructions({
   scope,
   workspaceId,
   botId,
+  draft,
+  setDraft,
 }: {
   scope: string
   workspaceId: string
   botId: string
+  draft: string | null
+  setDraft: (text: string | null) => void
 }) {
   const { t } = useTranslation('settings')
   const client = useQueryClient()
-  const [draft, setDraft] = useState<string | null>(null)
   const queryKey = [scope, 'botInstructions', botId]
   const instructions = useQuery({
     queryKey,
@@ -53,10 +56,7 @@ function BotInstructions({
     (text: string) => 'bot:inst:' + botId + ':' + text,
     (text, key) => api.updateBotInstructions(botId, workspaceId, text, key),
     undefined,
-    (data) => {
-      client.setQueryData(queryKey, data)
-      setDraft(null)
-    },
+    (data) => client.setQueryData(queryKey, data),
   )
   return (
     <div className="flex flex-col gap-2">
@@ -69,7 +69,11 @@ function BotInstructions({
               maxLength={2000}
               disabled={save.isPending}
               value={draft ?? instructions.data.instructions}
-              onChange={(e) => setDraft(e.currentTarget.value)}
+              onChange={(e) =>
+                setDraft(
+                  e.currentTarget.value === instructions.data.instructions ? null : e.currentTarget.value,
+                )
+              }
             />
           </Field>
           <Notice error={save.error} />
@@ -77,7 +81,7 @@ function BotInstructions({
             <Button
               variant="outline"
               disabled={save.isPending || draft === null || draft === instructions.data.instructions}
-              onClick={() => draft !== null && save.mutate(draft)}
+              onClick={() => draft !== null && save.mutate(draft, { onSuccess: () => setDraft(null) })}
             >
               {t('Save instructions')}
             </Button>
@@ -88,23 +92,20 @@ function BotInstructions({
   )
 }
 
-export function BotsPanel({
-  scope,
-  workspaceId,
-  workspaceKind,
-  bots,
-  environments,
-  createBot,
-}: {
+type BotsPanelProps = {
   scope: string
   workspaceId: string
   workspaceKind: 'personal' | 'team'
   bots: Bot[]
   environments: Environment[]
   createBot: () => void
-}) {
+}
+
+export function BotsPanel(props: BotsPanelProps) {
+  const { scope, workspaceId, workspaceKind, bots, environments, createBot } = props
   const { t } = useTranslation('settings')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selection, setSelection] = useState<{ id: string; draft: string | null } | null>(null)
+  const selectedId = selection?.id
   const selectedBot = bots.find((b) => b.id === selectedId) ?? null
   const detail = useBotDetail(scope, workspaceId, selectedBot?.id)
   const workers = useWorkspaceWorkers(scope, workspaceId, !!selectedBot)
@@ -161,7 +162,7 @@ export function BotsPanel({
                 aria-label={t(selectedId === b.id ? 'Collapse {{name}}' : 'Configure {{name}}', {
                   name: b.name,
                 })}
-                onClick={() => setSelectedId(selectedId === b.id ? null : b.id)}
+                onClick={() => setSelection(selectedId === b.id ? null : { id: b.id, draft: null })}
               >
                 {selectedId === b.id ? t('Collapse') : t('Configure')}
               </Button>
@@ -183,9 +184,22 @@ export function BotsPanel({
             detail={detail.data}
             environments={environments}
             workers={workers.isSuccess ? workers.data.workers : undefined}
-            onSaved={() => setSelectedId(null)}
+            onClose={() => setSelection(null)}
+            onSaved={() =>
+              setSelection((current) =>
+                current?.id === selectedBot.id && current.draft === null ? null : current,
+              )
+            }
           />
-          <BotInstructions scope={scope} workspaceId={workspaceId} botId={detail.data.id} />
+          <BotInstructions
+            scope={scope}
+            workspaceId={workspaceId}
+            botId={detail.data.id}
+            draft={selection?.draft ?? null}
+            setDraft={(draft) =>
+              setSelection((current) => (current?.id === selectedBot.id ? { ...current, draft } : current))
+            }
+          />
         </div>
       )}
 

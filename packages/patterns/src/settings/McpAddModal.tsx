@@ -335,7 +335,7 @@ export function McpAddModal({
       )
     },
     onSuccess: (summary) => {
-      setForm(EMPTY_MCP_FORM)
+      if (!summary?.rejected.length) setForm(EMPTY_MCP_FORM)
       if (!summary) close()
     },
     onSettled: () => {
@@ -361,7 +361,7 @@ export function McpAddModal({
   return (
     <Modal title={t('Add MCP server')} closeLabel={t('Close', { ns: 'shell' })} close={close}>
       {save.data ? (
-        <ImportSummary result={save.data} close={close} />
+        <ImportSummary result={save.data} close={close} edit={() => patch({})} />
       ) : (
         <form
           className="flex flex-col gap-3"

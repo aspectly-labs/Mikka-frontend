@@ -92,7 +92,15 @@ export function JsonImportFields({
   )
 }
 
-export function ImportSummary({ result, close }: { result: McpImportSummary; close: () => void }) {
+export function ImportSummary({
+  result,
+  close,
+  edit,
+}: {
+  result: McpImportSummary
+  close: () => void
+  edit: () => void
+}) {
   const { t } = useTranslation('settings')
   return (
     <div className="flex flex-col gap-3 text-sm wrap-anywhere">
@@ -112,8 +120,8 @@ export function ImportSummary({ result, close }: { result: McpImportSummary; clo
               : t('Import failed')}
         </p>
       ))}
-      <Button variant="primary" onClick={close}>
-        {t('Close', { ns: 'shell' })}
+      <Button variant="primary" onClick={result.rejected.length ? edit : close}>
+        {result.rejected.length ? t('Edit JSON') : t('Close', { ns: 'shell' })}
       </Button>
     </div>
   )
