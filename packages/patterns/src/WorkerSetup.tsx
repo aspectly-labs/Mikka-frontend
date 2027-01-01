@@ -130,7 +130,8 @@ export function FactoryAssignmentNotice({
   factoryId: string
   open: (id?: string) => void
 }) {
-  const { bot, pending, reviewConflict } = useWorkerSetup(scope, workspaceId, factoryId)
+  const { query, bot, pending, reviewConflict } = useWorkerSetup(scope, workspaceId, factoryId)
+  if (query.isError) return <Notice error={query.error} retry={query.refetch} />
   if (bot.isError) return <Notice error={bot.error} retry={bot.refetch} />
   return <WorkerSetupBanner pending={pending} reviewConflict={reviewConflict} open={open} />
 }
