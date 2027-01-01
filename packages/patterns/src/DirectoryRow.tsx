@@ -142,6 +142,7 @@ function DirectoryIndicators({ pinned, unread }: { pinned?: boolean; unread: boo
 
 export function DirectoryRow({
   item,
+  context,
   pulls,
   pullFilter,
   botName,
@@ -151,6 +152,7 @@ export function DirectoryRow({
   onCopyLink,
 }: {
   item: ThreadRow
+  context?: string
   pulls: boolean
   pullFilter: PullFilter
   botName?: string
@@ -160,7 +162,8 @@ export function DirectoryRow({
   onCopyLink: (view: string) => void
 }) {
   const { t } = useTranslation('shell')
-  const title = item.title || t('Work thread')
+  const name = item.title || t('Work thread')
+  const title = context ? name + ' · ' + context : name
   const visiblePulls =
     item.pulls?.filter((p) => !pulls || pullFilter === 'linked' || p.state === pullFilter) ?? []
 
@@ -173,10 +176,11 @@ export function DirectoryRow({
       <div className="min-w-0 flex-1">
         <ThreadLink item={item} open={open} title={title}>
           <WorkStatusBadge state={item.workStatus} />
-          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{title}</span>
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{name}</span>
+          {context && <span className="max-w-1/2 truncate text-xs text-muted-foreground">{context}</span>}
         </ThreadLink>
       </div>
-      <DirectoryBadges pulls={visiblePulls} botName={botName} />
+      <DirectoryBadges pulls={visiblePulls} botName={context === botName ? undefined : botName} />
       <DirectoryIndicators pinned={item.pinned} unread={item.unread} />
       {item.at && time(item.at)}
       <div className="directory-row-more shrink-0">

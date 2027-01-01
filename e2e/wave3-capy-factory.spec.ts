@@ -194,6 +194,7 @@ async function mockWave3Workspace(
       artifacts?: string[]
       createdAt: string
     }[]
+    duplicateTitle?: string
     threadStatus?: string
     attemptStatus?: 'running' | 'passed'
     activityAgents?: unknown[]
@@ -742,7 +743,7 @@ async function mockWave3Workspace(
                 factoryTaskId: QA_TASK_ID,
                 factoryFlow: replied,
                 continuation: null,
-                detail: { name: '快速解释 Diff 视图', agentName: 'Coordinator' },
+                detail: { name: options?.duplicateTitle ?? '快速解释 Diff 视图', agentName: 'Coordinator' },
                 ownedByCurrentUser: true,
                 status: 'succeeded',
                 stopping: false,
@@ -776,7 +777,11 @@ async function mockWave3Workspace(
               threadId: THREAD_ID,
               latestRunId: RUN_ID,
               continuation: null,
-              detail: { name: '实现 Capy 检查器与 Warp Factory', agentName: 'Codex', harness: 'codex' },
+              detail: {
+                name: options?.duplicateTitle ?? '实现 Capy 检查器与 Warp Factory',
+                agentName: 'Codex',
+                harness: 'codex',
+              },
               ...threadAccess,
               status: threadStatus,
               stopping: false,
@@ -906,21 +911,21 @@ async function mockWave3Workspace(
         items: [
           {
             kind: 'run',
-            title: '实现 Capy 检查器与 Warp Factory',
+            title: options?.duplicateTitle ?? '实现 Capy 检查器与 Warp Factory',
             issueId: ISSUE_ID,
             threadId: THREAD_ID,
             id: RUN_ID,
             botId: null,
-            state: 'idle',
+            state: options?.duplicateTitle ? 'working' : 'idle',
             unread: false,
           },
           {
             kind: 'run',
-            title: '快速解释 Diff 视图',
+            title: options?.duplicateTitle ?? '快速解释 Diff 视图',
             threadId: QA_THREAD_ID,
             id: QA_RUN_ID,
             botId: null,
-            state: 'idle',
+            state: options?.duplicateTitle ? 'working' : 'idle',
             unread: false,
           },
         ],
@@ -1101,6 +1106,49 @@ test('Thread approval and a Factory-only event batch refresh Running Now and the
   await expect(working).toHaveCount(0)
   await expect(row).toBeVisible()
   expect(reads).toBe(before + 2)
+})
+
+test('same-name threads stay distinct across the sidebar, directory, command palette and open tabs', async ({
+  page,
+}) => {
+  const title = 'Release checklist'
+  const errors = attachErrorTracking(page)
+  await mockWave3Workspace(page, { duplicateTitle: title })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/?view=threads')
+  const sidebar = page.getByRole('navigation', { name: '工作区', exact: true })
+  const directory = page.locator('[data-slot="directory"]')
+  const tabs = page.locator('[data-slot="workspace-tab-bar"]')
+  for (const id of [THREAD_ID, QA_THREAD_ID]) {
+    await expect(
+      sidebar.getByRole('button', { name: title + ' · ' + id.slice(-6), exact: true }),
+    ).toBeVisible()
+    await expect(directory.getByText(id.slice(-6), { exact: true })).toBeVisible()
+  }
+  await page.locator('[data-slot="running-now-pill"]').getByRole('button').click()
+  await expect(page.locator('[data-slot="running-now-meta"]')).toHaveText(['000004', '000014'])
+  await page.keyboard.press('Escape')
+  await sidebar.getByRole('button', { name: /Release checklist · 000004/ }).click()
+  await expect(tabs.getByRole('button', { name: title, exact: true })).toBeVisible()
+  await page.keyboard.press('Control+KeyK')
+  const palette = page.locator('[data-slot="command-palette"]')
+  await palette.getByRole('combobox').fill(title)
+  await expect(palette.getByRole('option').filter({ hasText: '000004' })).toBeVisible()
+  const second = palette.getByRole('option').filter({ hasText: '000014' })
+  await expect(second).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await expect(second).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(QA_THREAD_ID))
+  await expect(tabs.getByRole('button', { name: title + ' · 000004', exact: true })).toBeVisible()
+  const current = tabs.getByRole('button', { name: title + ' · 000014', exact: true })
+  await expect(current).toHaveAttribute('aria-current', 'page')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(current).toBeVisible()
+  await expect(tabs).toContainText('000014')
+  await current.press('Delete')
+  await expect(tabs.getByRole('button', { name: title, exact: true })).toBeVisible()
+  errors.assertClean()
 })
 
 test('revoking task access clears the directory entry and tab title until access returns', async ({

@@ -9,7 +9,8 @@ import {
   Workflow,
 } from 'lucide-react'
 import { i18n } from '@mikka/i18n'
-import type { Bot, ThreadRow } from '@mikka/client'
+import type { Bot } from '@mikka/client'
+import type { ThreadIdentity } from './directoryProjection'
 import type { DiffView, ShortcutAction } from './usePersonalPreferences'
 import type { InspectorTabId } from './workAreaModel'
 
@@ -58,6 +59,7 @@ export type CommandIconId =
 export type CommandItem = {
   id: string
   group: CommandGroupId
+  thread?: ThreadIdentity
   groupLabel: string
   label: string
   subtitle?: string
@@ -72,8 +74,6 @@ export type CommandGroup = {
   label: string
   items: CommandItem[]
 }
-
-type CommandThreadRef = Pick<ThreadRow, 'threadId' | 'title'>
 
 export type ActiveThreadCommandState = {
   canStop: boolean
@@ -105,8 +105,8 @@ export type CommandRegistryContext = {
   activeThread?: ActiveThreadCommandState
   botId?: string
   bots: Pick<Bot, 'id' | 'name' | 'coordinator'>[]
-  tabs: { id: string; label: string }[]
-  threads?: CommandThreadRef[]
+  tabs: { id: string; label: string; thread?: ThreadIdentity }[]
+  threads?: ThreadIdentity[]
 }
 
 export const COMMAND_GROUPS = [
@@ -334,8 +334,9 @@ export function buildRecentCommands({
   for (const tab of tabs) {
     if (seenViews.has(tab.id)) continue
     seenViews.add(tab.id)
-    items.push(
-      makeCommand(
+    items.push({
+      thread: tab.thread,
+      ...makeCommand(
         'tab:' + tab.id,
         'recent',
         tab.label,
@@ -344,7 +345,7 @@ export function buildRecentCommands({
         () => actions.selectTab(tab.id),
         t('Open tab'),
       ),
-    )
+    })
   }
   for (const thread of threads) {
     const item = threadCommand(thread, actions.openView)
@@ -355,18 +356,21 @@ export function buildRecentCommands({
   return items
 }
 
-export function threadCommand(thread: CommandThreadRef, open: (view: string) => void) {
+export function threadCommand(thread: ThreadIdentity, open: (view: string) => void) {
   const view = 'thread:' + thread.threadId
   const label = thread.title || t('Work thread')
-  return makeCommand(
-    view,
-    'recent',
-    label,
-    'thread',
-    ['thread', '工作线程', label],
-    () => open(view),
-    t('Work thread'),
-  )
+  return {
+    thread,
+    ...makeCommand(
+      view,
+      'recent',
+      label,
+      'thread',
+      ['thread', '工作线程', label],
+      () => open(view),
+      t('Work thread'),
+    ),
+  }
 }
 
 export function taskCommand(

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '@mikka/client'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { usePlanningSelection } from './schedule'
-import { factoryDirectoryFilters } from './directoryProjection'
+import { factoryDirectoryFilters, threadContexts } from './directoryProjection'
 import { taskCommand, threadCommand } from './commandRegistryBuilders'
 import { shortcutHint } from './usePersonalPreferences'
 import { Button, CommandMenu, Kbd, KbdGroup, Modal } from '@mikka/ui'
@@ -80,22 +80,30 @@ function CommandIcon({ id }: { id: CommandIconId }) {
   return <Symbol aria-hidden="true" />
 }
 
-function toMenuSections(sections: { id: string; label: string; items: CommandItem[] }[]) {
+function toMenuSections(
+  contexts: Map<string, string>,
+  sections: { id: string; label: string; items: CommandItem[] }[],
+) {
   return sections.map((section) => ({
     id: section.id,
     label: section.label,
     items: section.items.map((item) => {
+      const context = item.thread && contexts.get(item.thread.threadId)
       const shortcut = item.shortcut ? shortcutHint(item.shortcut) : undefined
       return {
         shortcut: shortcut?.aria,
         id: item.id,
-        label: item.label,
+        label: context ? item.label + ' · ' + context : item.label,
         content: (
           <>
             <CommandIcon id={item.icon} />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.subtitle && (
-              <span className="shrink-0 text-xs text-secondary-foreground">{item.subtitle}</span>
+            {context ? (
+              <span className="max-w-1/2 truncate text-xs text-secondary-foreground">{context}</span>
+            ) : (
+              item.subtitle && (
+                <span className="shrink-0 text-xs text-secondary-foreground">{item.subtitle}</span>
+              )
             )}
             {shortcut && (
               <span className="hidden shrink-0 pointer-coarse:hidden sm:flex">
@@ -200,7 +208,13 @@ export function CommandPalette({
     : filtered.length
       ? [{ id: 'search', label: t('Search results'), items: filtered }]
       : []
-  const menuSections = toMenuSections(sections)
+  const menuSections = toMenuSections(
+    threadContexts(
+      filtered.flatMap((item) => item.thread ?? []),
+      bots,
+    ),
+    sections,
+  )
 
   return (
     <Modal title={t('Command palette')} closeLabel={t('Close')} close={close}>

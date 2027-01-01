@@ -82,6 +82,7 @@ export function NavigationSidebar({
       <SidebarHeader ctrl={ctrl} pending={!ctrl.factoryResolving && count.isSuccess ? waiting : 0} />
       <SidebarThreadList
         threads={visibleThreads}
+        factories={ctrl.factories}
         active={active}
         stateFilter={stateFilter}
         hasFilters={hasFilters}

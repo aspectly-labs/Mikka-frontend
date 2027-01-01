@@ -1,3 +1,4 @@
+import { threadContexts, type ThreadIdentity } from './directoryProjection'
 import { i18n } from '@mikka/i18n'
 import { useTranslation } from 'react-i18next'
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
@@ -66,7 +67,8 @@ function renderTabItem(
   id: string,
   index: number,
   tabs: string[],
-  name: string,
+  label: string,
+  context: string | undefined,
   current: boolean,
   size: number,
   showIcons: boolean,
@@ -83,6 +85,7 @@ function renderTabItem(
   onReopen: (id: string) => void,
   onKeyDown: (event: KeyboardEvent, index: number) => void,
 ) {
+  const name = context ? label + ' · ' + context : label
   const Symbol = symbol(id)
   const actions = buildTabActions(tabs, id, index, closable, recent, onClose, onKeep, onReopen)
   return (
@@ -134,11 +137,12 @@ function renderTabItem(
           onKeyDown={(event) => onKeyDown(event, index)}
           aria-label={name}
           aria-current={current ? 'page' : undefined}
-          title={size < 130 ? name : undefined}
+          title={context || size < 130 ? name : undefined}
           onClick={() => onSelect(id)}
         >
-          {showIcons && <Symbol aria-hidden="true" />}
-          <span className="truncate">{name}</span>
+          {showIcons && !context && <Symbol aria-hidden="true" />}
+          <span className="truncate">{label}</span>
+          {context && <span className="max-w-1/2 shrink-0 truncate text-muted-foreground">{context}</span>}
         </Button>
         {closable && size >= 96 && (
           <Icon label={i18n.t('Close {{name}}', { ns: 'shell', name })} action={() => onClose(index)}>
@@ -190,28 +194,36 @@ function handleTabKeyDown(
 }
 
 export function WorkspaceTabBar({
-  tabs,
   active,
   select,
   replace,
   recent,
-  title,
+  labels,
+  factories,
 }: {
-  tabs: string[]
   active: string
   select: (id: string) => void
   replace: (tabs: string[], active: string) => void
   recent?: string
-  title: (id: string) => string
+  labels: { id: string; label: string; thread?: ThreadIdentity }[]
+  factories: { id: string; name: string }[]
 }) {
   const { t } = useTranslation('shell')
+  const tabs = labels.map((item) => item.id)
+  const contexts = threadContexts(
+    labels.flatMap((item) => item.thread ?? []),
+    factories,
+  )
+  const names = new Map(
+    labels.map(({ id, label, thread }) => [id, { label, context: thread && contexts.get(thread.threadId) }]),
+  )
   const strip = useRef<HTMLElement>(null)
   const refs = useRef(new Map<string, HTMLButtonElement>())
   const dragging = useRef<string | null>(null)
   const [dragOver, setDragOver] = useState<string | null>(null)
   const width = useElementWidth(strip)
   const touch = useMedia('(pointer: coarse)')
-  const { visible, hidden, selected, other } = layout(tabs, active, width, touch)
+  const { visible, hidden, selected, other } = layout(tabs, active, width, touch || contexts.size > 0)
   const showIcons = (visible.length === 1 ? selected : other) >= (touch ? 180 : 130)
   const focus = (id: string) => requestAnimationFrame(() => refs.current.get(id)?.focus())
   function keep(remaining: string[], fallback: string) {
@@ -246,11 +258,13 @@ export function WorkspaceTabBar({
         visible.map((id) => {
           const index = tabs.indexOf(id)
           const current = active === id
+          const { label, context } = names.get(id)!
           return renderTabItem(
             id,
             index,
             tabs,
-            title(id),
+            label,
+            context,
             current,
             current ? selected : other,
             showIcons,
@@ -271,7 +285,10 @@ export function WorkspaceTabBar({
       {hidden.length > 0 && (
         <DropdownMenu
           label={t('More tabs')}
-          items={hidden.map((id) => ({ id, label: title(id), action: () => reopen(id) }))}
+          items={hidden.map((id) => {
+            const { label: name, context } = names.get(id)!
+            return { id, label: context ? context + ' · ' + name : name, action: () => reopen(id) }
+          })}
         >
           <ChevronDown aria-hidden="true" />
           {hidden.length}

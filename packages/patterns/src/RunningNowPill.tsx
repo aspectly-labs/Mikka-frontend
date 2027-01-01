@@ -1,4 +1,4 @@
-import { factoryDirectoryFilters, directoryAttentionLabel } from './directoryProjection'
+import { factoryDirectoryFilters, directoryAttentionLabel, threadContexts } from './directoryProjection'
 import { useEffect, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@mikka/i18n'
@@ -17,6 +17,7 @@ export type RunningThreadStatus = 'working' | 'needs_you'
 export type RunningThreadItem = {
   threadId: string
   title: string
+  context?: string
   status: RunningThreadStatus
   stage?: FactoryPublicStage | null
   workerName?: string | null
@@ -39,6 +40,7 @@ export type RunningNowPillProps = {
 }
 
 export type WorkspaceRunningNowPillProps = {
+  factories?: { id: string; name: string }[]
   botId?: string
   ready: boolean
   scope: string
@@ -94,14 +96,22 @@ function timestampValue(value: string | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-export function projectRunningThreads(threads: readonly ThreadRow[]): RunningThreadItem[] {
+export function projectRunningThreads(
+  threads: readonly ThreadRow[],
+  factories?: WorkspaceRunningNowPillProps['factories'],
+): RunningThreadItem[] {
   const projected: RunningThreadItem[] = []
-  for (const row of threads) {
-    if (row.workStatus !== 'working' && row.workStatus !== 'needs_you') continue
+  const active = threads.filter(
+    (row): row is ThreadRow & { workStatus: RunningThreadStatus } =>
+      row.workStatus === 'working' || row.workStatus === 'needs_you',
+  )
+  const contexts = threadContexts(active, factories)
+  for (const row of active) {
     projected.push({
       threadId: row.threadId,
       title: row.title,
       status: row.workStatus,
+      context: contexts.get(row.threadId),
       stage: row.factoryStage,
       needsYouLabel: row.workStatus === 'needs_you' ? directoryAttentionLabel(row) : undefined,
       updatedAt: row.at ?? null,
@@ -117,6 +127,7 @@ export function projectRunningThreads(threads: readonly ThreadRow[]): RunningThr
 
 function buildItemMetaParts(item: RunningThreadItem, now: number, language: string): string[] {
   const parts: string[] = []
+  if (item.context) parts.push(item.context)
   if (item.stage) parts.push(factoryStageLabel(item.stage))
   if (item.workerName) parts.push(item.workerName)
   if (item.needsYouLabel) parts.push(item.needsYouLabel)
@@ -356,6 +367,7 @@ export function RunningNowPill({
 }
 
 export function WorkspaceRunningNowPill({
+  factories,
   botId,
   ready,
   scope,
@@ -372,7 +384,7 @@ export function WorkspaceRunningNowPill({
   const overflow = ready && recent.query.hasNextPage
   const active = useDirectory(scope, { ...filters, activity: true }, overflow)
   const { query, rows } = overflow && active.query.isSuccess ? active : recent
-  const items = projectRunningThreads(ready ? rows : [])
+  const items = projectRunningThreads(ready ? rows : [], factories)
   const { hasNextPage, fetchNextPage, isFetching, isSuccess, isFetchNextPageError } = active.query
   useEffect(() => {
     if (overflow && isSuccess && !items.length && hasNextPage && !isFetching && !isFetchNextPageError)
