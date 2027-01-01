@@ -191,7 +191,7 @@ export {
 } from './thread'
 export type { ThreadPlanItem } from './thread-plan'
 export { nativeAnswer, type NativeQuestion, type NativeAnswer } from './native-question'
-export { projectRunParts, threadMessages, type MessagePart } from './thread-messages'
+export { projectRunParts, threadMessages } from './thread-messages'
 export type * from './contracts'
 export { EMPTY_STREAM, send, follow, pendingTurn, type StreamSnapshot, type Submission } from './stream'
 export { ApiError, billingRefusalKey, isUpgradeRequired } from './error'

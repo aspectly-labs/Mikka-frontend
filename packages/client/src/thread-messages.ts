@@ -1,28 +1,10 @@
-import type { DataUIPart, ReasoningUIPart, TextUIPart } from 'ai'
-import type { Message } from './contracts'
+import type { TextUIPart } from 'ai'
+import type { Message, MessagePart, ToolCall, ReasoningPart } from './contracts'
 import type { Detail, ReportedDelivery } from './thread'
 import { extractCardEnvelope, type CardEnvelope } from './thread-card-envelope'
 
 export type { CardEnvelope }
 
-export type ToolCall = {
-  id: string
-  name: string
-  summary?: string
-  status: 'recorded' | 'running' | 'completed' | 'error'
-  startedAt: string
-  completedAt?: string
-  durationMs?: number
-  args?: unknown
-  output?: unknown
-  error?: string
-}
-export type ReasoningPart = ReasoningUIPart & { id?: string }
-export type MessagePart =
-  | TextUIPart
-  | ReasoningPart
-  | DataUIPart<{ tools: ToolCall[] }>
-  | DataUIPart<{ card: CardEnvelope }>
 type Item = Pick<Message, 'from' | 'text' | 'tools' | 'id' | 'modelLabel'> & {
   delivery?: ReportedDelivery
   documents?: Detail['chunks'][number]['documents']
