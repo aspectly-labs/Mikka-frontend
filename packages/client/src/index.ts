@@ -175,7 +175,6 @@ export type {
   SubscriptionProvider,
   SubscriptionsView,
   WorkspaceDetail,
-  WorkspaceMcpServer,
   WorkspaceUsage,
 } from './settings'
 export {
@@ -226,6 +225,7 @@ export type {
   McpConnectionDetails,
   McpConnectionStatus,
   McpDeviceCheck,
+  McpImportSummary,
   McpOAuthStartResult,
   McpToolView,
   ParseMcpServersResult,

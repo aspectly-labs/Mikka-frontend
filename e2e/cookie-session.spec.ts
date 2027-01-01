@@ -109,6 +109,36 @@ async function openWindows(page: Page) {
   return other
 }
 
+test('switching workspaces keeps the account language without opening sign-in', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (message) => {
+    if (message.text().includes('Cannot update a component')) errors.push(message.text())
+  })
+  page.on('request', (request) => {
+    if (request.url().endsWith('/desktop/config')) errors.push(request.url())
+  })
+  await installSession(page)
+  await page.goto('/?view=settings')
+  await page.getByLabel('语言', { exact: true }).click()
+  await page.getByRole('option', { name: 'English', exact: true }).click()
+  const button = page.getByRole('button', { name: 'Switch workspace' })
+  await expect(button).toBeVisible()
+  const changes = await page.evaluateHandle(() => {
+    const root = document.documentElement
+    const languages: string[] = []
+    new MutationObserver(() => languages.push(root.lang)).observe(root, {
+      attributes: true,
+      attributeFilter: ['lang'],
+    })
+    return languages
+  })
+  await button.click()
+  await page.getByRole('menuitem', { name: /研发工作区/ }).click()
+  await expect(button).toHaveAttribute('title', team.name)
+  expect.soft(errors).toEqual([])
+  expect(await changes.jsonValue()).not.toContain('zh-CN')
+})
+
 test('switching a workspace retires a second window before its new account reply', async ({ page }) => {
   const other = await openWindows(page)
   await other.goto('/?view=new')

@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router'
 import type { Account, Bot, Detail } from '@mikka/client'
 import { lostConnection } from './SendFailure'
 import type { Draft } from './Composer'
+import { useComposerOnline } from './composerShared'
 import { Conversation, ConversationItem, ConversationProvider, ScrollToLatest } from './ai-elements/chat'
 import { harnessBrand } from './ProviderMark'
 import { BotChat } from './BotChat'
@@ -79,7 +80,6 @@ function renderThreadMessageList(
   const hasActivity = workerRuns.length || activityError || projection.flowError || handoff || state.native
   const isEmpty = !rows.length && !hasActivity && projection.flow.outcome !== 'delivery'
   const latestAssistantIdx = findLatestAssistantIndex(rows)
-  const runMessageIds = new Set(view.messages.map((message) => message.id))
   return (
     <Conversation
       positionKey={scope + ':thread:' + thread.threadId}
@@ -103,7 +103,7 @@ function renderThreadMessageList(
               </Link>
             </ConversationItem>
           )
-        const forkTarget = resolveTurnForkTarget(item, thread, runMessageIds)
+        const forkTarget = resolveTurnForkTarget(item, thread)
         const checkpointTarget = resolveTurnCheckpointTarget(
           item,
           thread,
@@ -178,13 +178,15 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
   const state = useWorkThread(threadId, scope, account, update)
   const { history, view, projection, stopTarget: activeStopTarget } = state
   const turnActions = useThreadTurnActions(scope, account.workspace.id, view)
-  const [, , , stop] = state.mutations
+  const [, sending, , stop] = state.mutations
+  const online = useComposerOnline()
+  const canStop = online && !sending && !stop.isPending && !view?.thread.stopping
   const registerStop = pane.registerStop
   useEffect(() => {
     if (!registerStop) return
-    registerStop(activeStopTarget && !stop.isPending ? () => stop.mutate(activeStopTarget) : undefined)
+    registerStop(activeStopTarget && canStop ? () => stop.mutate(activeStopTarget) : undefined)
     return () => registerStop(undefined)
-  }, [registerStop, activeStopTarget, stop])
+  }, [registerStop, activeStopTarget, canStop, stop])
   if (history.error || !view)
     return (
       <div className="flex flex-1 flex-col min-h-0">

@@ -55,17 +55,35 @@ describe('workspace-git and thread fork client boundary', () => {
     })
 
     expect(
-      await workspaceGitApi.forkThread(RUN_ID, { question: 'Origin main shape' }, 'idem-fork-2'),
+      await workspaceGitApi.forkThread(
+        RUN_ID,
+        { question: 'Origin main shape', messageId: MSG_ID },
+        'idem-fork-2',
+      ),
     ).toEqual({
       threadId: CHILD_THREAD_ID,
       duplicate: false,
     })
     expect(
-      await workspaceGitApi.forkThread(RUN_ID, { question: 'Legacy run-only shape' }, 'idem-fork-3'),
+      await workspaceGitApi.forkThread(
+        RUN_ID,
+        { question: 'Legacy run-only shape', messageId: MSG_ID },
+        'idem-fork-3',
+      ),
     ).toEqual({
       runId: RUN_ID,
       duplicate: false,
     })
+  })
+
+  it('never submits a quote without a valid message ID', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const { workspaceGitApi } = await loadWorkspaceGit()
+    await expect(
+      workspaceGitApi.forkThread(RUN_ID, { question: 'Why?', messageId: '' }, 'idem-empty'),
+    ).rejects.toThrow()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('propagates X-Request-Id and fails closed on HTTP 426 for fork and git mutations', async () => {
@@ -76,7 +94,7 @@ describe('workspace-git and thread fork client boundary', () => {
     const { workspaceGitApi } = await loadWorkspaceGit()
     let caught: unknown
     try {
-      await workspaceGitApi.forkThread(RUN_ID, { question: 'Test' }, 'idem-426')
+      await workspaceGitApi.forkThread(RUN_ID, { question: 'Test', messageId: MSG_ID }, 'idem-426')
     } catch (error) {
       caught = error
     }
@@ -169,7 +187,10 @@ describe('workspace-git and thread fork client boundary', () => {
           expiresAt: ISO,
           observedAt: ISO,
           file: { path: 'src/app.ts', status: 'modified' },
-          after: { exists: true },
+          before: { mode: '100755' },
+          after: { exists: true, mode: '100644' },
+          target: { kind: 'file' },
+          revision: { source: 'working' },
           patch: '@@ -1 +1 @@\n-new\n+old',
           additions: 1,
           deletions: 1,
@@ -219,6 +240,18 @@ describe('workspace-git and thread fork client boundary', () => {
       undoOf: OP_ID,
     })
     expect(undone.undoOf).toBe(OP_ID)
+
+    for (const mismatch of [{ operationId: UNDO_ID }, { path: 'other.ts' }]) {
+      fetchMock.mockResolvedValueOnce(jsonResponse(preview))
+      await expect(
+        workspaceGitApi.previewFileRevert(RUN_ID, REPO_ID, WORKSPACE_ID, {
+          operationId: OP_ID,
+          snapshotId: SNAPSHOT_ID,
+          path: 'src/app.ts',
+          ...mismatch,
+        }),
+      ).rejects.toThrow()
+    }
 
     expect(describeError(new ApiError(409, 'workspace_git_revert_conflict', 'req-1'))).toContain(
       'File changed since preview',

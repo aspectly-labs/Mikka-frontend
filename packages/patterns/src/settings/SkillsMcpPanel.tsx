@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Bot, type Environment } from '@mikka/client'
+import { skipToken, useQuery } from '@tanstack/react-query'
+import { api } from '@mikka/client'
 import { Button, Input, SectionTabs } from '@mikka/ui'
 import { Plus } from 'lucide-react'
 import { Notice } from '../controls'
@@ -17,69 +17,36 @@ import { pluginsApi } from './pluginsClient'
 import { SkillsManualModal } from './SkillsManualModal'
 import {
   filterSkillsAndMcp,
-  renderBotMcpInstructions,
   renderInstalledSkills,
   renderMcpServers,
   renderSkillsCatalog,
 } from './SkillsMcpSections'
 import { renderConfirmModal, useAction } from './shared'
 
-function useSkillsMcpQueries(
-  scope: string,
-  workspaceId: string,
-  trimmedCatalog: string,
-  activeBotId: string | undefined,
-) {
+function useSkillsMcpQueries(scope: string, workspaceId: string, catalogQuery: string | null) {
   const skillsKey = [scope, 'skills'] as const
   const mcpKey = [scope, 'mcp', 'personal'] as const
-  const mcpConnKey = [scope, 'mcp', 'connections', workspaceId] as const
   const wsMcpKey = [scope, 'workspaceMcp', workspaceId] as const
-  const botInstKey = [scope, 'botInstructions', activeBotId] as const
 
   const skills = useQuery({ queryKey: skillsKey, queryFn: ({ signal }) => api.skills(signal) })
   const catalog = useQuery({
-    queryKey: [scope, 'skills', 'search', trimmedCatalog],
-    queryFn: ({ signal }) => api.searchSkills(trimmedCatalog, 0, signal),
-    enabled: trimmedCatalog.length === 0 || trimmedCatalog.length >= 2,
+    queryKey: [scope, 'skills', 'search', catalogQuery],
+    queryFn: catalogQuery === null ? skipToken : ({ signal }) => api.searchSkills(catalogQuery, 0, signal),
   })
   const personalMcp = useQuery({ queryKey: mcpKey, queryFn: ({ signal }) => api.mcpServers(signal) })
-  const mcpConns = useQuery({ queryKey: mcpConnKey, queryFn: ({ signal }) => api.mcpConnections(signal) })
   const wsMcp = useQuery({
     queryKey: wsMcpKey,
     queryFn: ({ signal }) => pluginsApi.workspaceMcpServersFull(workspaceId, signal),
   })
-  const botInst = useQuery({
-    queryKey: botInstKey,
-    queryFn: ({ signal }) => api.botInstructions(activeBotId!, workspaceId, signal),
-    enabled: Boolean(activeBotId),
-  })
-
-  return [
-    [skillsKey, mcpKey, mcpConnKey, wsMcpKey, botInstKey] as const,
-    skills,
-    catalog,
-    personalMcp,
-    mcpConns,
-    wsMcp,
-    botInst,
-  ] as const
+  return [[skillsKey, mcpKey, wsMcpKey] as const, skills, catalog, personalMcp, wsMcp] as const
 }
 
 function useSkillsMcpMutations(
   workspaceId: string,
-  activeBotId: string | undefined,
-  keys: readonly [
-    readonly unknown[],
-    readonly unknown[],
-    readonly unknown[],
-    readonly unknown[],
-    readonly unknown[],
-  ],
+  keys: ReturnType<typeof useSkillsMcpQueries>[0],
   onMcpRemoved: () => void,
-  onInstructionsSaved: () => void,
 ) {
-  const [skillsKey, mcpKey, mcpConnKey, wsMcpKey, botInstKey] = keys
-  const client = useQueryClient()
+  const [skillsKey, mcpKey, wsMcpKey] = keys
   const toggleSkill = useAction(
     ({ id, enabled }: { id: string; enabled: boolean }) => 'sk:t:' + id + ':' + String(enabled),
     ({ id, enabled }, key) => api.toggleSkill(id, enabled, key),
@@ -98,54 +65,29 @@ function useSkillsMcpMutations(
   const toggleMcp = useAction(
     ({ id, enabled, revision }: { id: string; enabled: boolean; revision: number }) =>
       'mcp:t:' + id + ':' + String(enabled) + ':' + String(revision),
-    ({ id, enabled }, key) => api.toggleMcpServer(id, enabled, key),
-    [mcpKey, mcpConnKey],
+    ({ id, enabled }, key) => pluginsApi.updatePersonalMcp({ id, enabled }, key),
+    [mcpKey, wsMcpKey],
   )
   const toggleWsMcp = useAction(
     ({ id, enabled, revision }: { id: string; enabled: boolean; revision: number }) =>
       'wsmcp:t:' + id + ':' + String(enabled) + ':' + String(revision),
-    ({ id, enabled, revision }, key) => api.toggleWorkspaceMcpServer(workspaceId, id, enabled, revision, key),
+    ({ id, enabled, revision }, key) =>
+      pluginsApi.updateWorkspaceMcp(workspaceId, id, { enabled, expectedRevision: revision }, key),
     [wsMcpKey],
   )
   const removeMcp = useAction(
     (id: string) => 'mcp:d:' + id,
     (id, key) => api.deleteMcpServer(id, key),
-    [mcpKey, mcpConnKey],
+    [mcpKey, wsMcpKey],
     onMcpRemoved,
   )
-  const bindEnvMcp = useAction(
-    ({ serverId, environmentIds }: { serverId: string; environmentIds: string[] }) =>
-      'mcp:e:' + serverId + ':' + [...environmentIds].sort().join(','),
-    ({ serverId, environmentIds }, key) => api.setMcpEnvironments(serverId, workspaceId, environmentIds, key),
-    [mcpConnKey],
-  )
-  const saveInst = useAction(
-    (text: string) => 'bot:inst:' + activeBotId! + ':' + text,
-    (text: string, key) => api.updateBotInstructions(activeBotId!, workspaceId, text, key),
-    undefined,
-    (data) => {
-      client.setQueryData(botInstKey, data)
-      onInstructionsSaved()
-    },
-  )
-
-  return [
-    toggleSkill,
-    installSkill,
-    removeSkill,
-    toggleMcp,
-    toggleWsMcp,
-    removeMcp,
-    bindEnvMcp,
-    saveInst,
-  ] as const
+  return [toggleSkill, installSkill, removeSkill, toggleMcp, toggleWsMcp, removeMcp] as const
 }
 
 function SkillsMcpOverlays(p: {
   scope: string
   workspaceId: string
   canAddWorkspace: boolean
-  environments: Environment[]
   skillsKey: readonly unknown[]
   mcpInvalidate: readonly (readonly unknown[])[]
   showAddMcp: boolean
@@ -165,7 +107,6 @@ function SkillsMcpOverlays(p: {
         <McpAddModal
           workspaceId={p.workspaceId}
           canAddWorkspace={p.canAddWorkspace}
-          environments={p.environments}
           invalidateKeys={p.mcpInvalidate}
           close={p.closeAddMcp}
         />
@@ -176,7 +117,6 @@ function SkillsMcpOverlays(p: {
           scope={p.scope}
           workspaceId={p.workspaceId}
           target={p.drawerTarget}
-          environments={p.environments}
           invalidateKeys={p.mcpInvalidate}
           close={p.closeDrawer}
         />
@@ -184,7 +124,7 @@ function SkillsMcpOverlays(p: {
       {p.confirmRemoveMcp &&
         renderConfirmModal(
           t('Delete {{name}}', { name: p.confirmRemoveMcp.name }),
-          t('Deleting unbinds this MCP from all environments.'),
+          t('This removes the server and its saved credentials.'),
           t('Confirm delete'),
           p.removeMcp.error,
           p.removeMcp.isPending,
@@ -198,10 +138,6 @@ function SkillsMcpOverlays(p: {
 type SkillsMcpTabsOpts = {
   t: ReturnType<typeof useTranslation<'settings'>>['t']
   scope: string
-  bots: Bot[]
-  activeBot: Bot | undefined
-  activeBotEnv: Environment | undefined
-  environments: Environment[]
   query: string
   catalogSearch: string
   setQuery: (q: string) => void
@@ -210,9 +146,6 @@ type SkillsMcpTabsOpts = {
   setShowCreateSkill: (open: boolean) => void
   setDrawerSelection: (selection: McpDrawerSelection) => void
   setConfirmRemoveMcp: (target: { id: string; name: string }) => void
-  setSelectedBotId: (id: string) => void
-  setInstructionsDraft: (text: string | null) => void
-  instructionsDraft: string | null
   queries: ReturnType<typeof useSkillsMcpQueries>
   mutations: ReturnType<typeof useSkillsMcpMutations>
   mcpInvalidate: readonly (readonly unknown[])[]
@@ -220,9 +153,8 @@ type SkillsMcpTabsOpts = {
 
 function buildSkillsMcpTabs(opts: SkillsMcpTabsOpts) {
   const { t, queries, mutations } = opts
-  const [, skills, catalog, personalMcp, mcpConns, wsMcp, botInst] = queries
-  const [toggleSkill, installSkill, removeSkill, toggleMcp, toggleWsMcp, removeMcp, bindEnvMcp, saveInst] =
-    mutations
+  const [, skills, catalog, personalMcp, wsMcp] = queries
+  const [toggleSkill, installSkill, removeSkill, toggleMcp, toggleWsMcp, removeMcp] = mutations
   const personalServers = personalMcp.data?.servers ?? []
   const workspaceServers = wsMcp.data?.servers ?? []
   const filtered = filterSkillsAndMcp(
@@ -231,7 +163,6 @@ function buildSkillsMcpTabs(opts: SkillsMcpTabsOpts) {
     personalServers,
     workspaceServers,
   )
-  const hydratedEnvByServer = new Map((mcpConns.data?.servers ?? []).map((s) => [s.id, s.environmentIds]))
 
   return [
     {
@@ -290,47 +221,10 @@ function buildSkillsMcpTabs(opts: SkillsMcpTabsOpts) {
         </div>
       ),
     },
-    {
-      value: 'bindings',
-      label: t('Bot bindings'),
-      content: opts.activeBot ? (
-        renderBotMcpInstructions(
-          t,
-          opts.bots,
-          opts.activeBot,
-          opts.activeBotEnv,
-          opts.environments,
-          personalServers,
-          hydratedEnvByServer,
-          mcpConns.isPending,
-          mcpConns.isError,
-          bindEnvMcp,
-          opts.instructionsDraft ?? botInst.data?.instructions ?? '',
-          saveInst,
-          (id) => {
-            opts.setSelectedBotId(id)
-            opts.setInstructionsDraft(null)
-          },
-          opts.setInstructionsDraft,
-        )
-      ) : (
-        <p className="text-xs text-muted-foreground">{t('No Bots yet', { ns: 'personal' })}</p>
-      ),
-    },
   ]
 }
 
-export function SkillsMcpPanel({
-  scope,
-  workspaceId,
-  bots,
-  environments,
-}: {
-  scope: string
-  workspaceId: string
-  bots: Bot[]
-  environments: Environment[]
-}) {
+export function SkillsMcpPanel({ scope, workspaceId }: { scope: string; workspaceId: string }) {
   const { t } = useTranslation('settings')
   const [activeTab, setActiveTab] = useState('mcp')
   const [query, setQuery] = useState('')
@@ -339,33 +233,24 @@ export function SkillsMcpPanel({
   const [showCreateSkill, setShowCreateSkill] = useState(false)
   const [drawerSelection, setDrawerSelection] = useState<McpDrawerSelection | null>(null)
   const [confirmRemoveMcp, setConfirmRemoveMcp] = useState<{ id: string; name: string } | null>(null)
-  const [selectedBotId, setSelectedBotId] = useState(bots[0]?.id ?? '')
-  const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null)
-
-  const activeBot = bots.find((b) => b.id === selectedBotId) ?? bots[0]
-  const queries = useSkillsMcpQueries(scope, workspaceId, catalogSearch.trim(), activeBot?.id)
-  const [keys, skills, , personalMcp, mcpConns, wsMcp] = queries
-  const mutations = useSkillsMcpMutations(
+  const trimmed = catalogSearch.trim()
+  const queries = useSkillsMcpQueries(
+    scope,
     workspaceId,
-    activeBot?.id,
-    keys,
-    () => setConfirmRemoveMcp(null),
-    () => setInstructionsDraft(null),
+    activeTab === 'skills' && trimmed.length !== 1 ? trimmed : null,
   )
-  const mcpInvalidate = [keys[1], keys[2], keys[3]] as const
+  const [keys, skills, , personalMcp, wsMcp] = queries
+  const mutations = useSkillsMcpMutations(workspaceId, keys, () => setConfirmRemoveMcp(null))
+  const mcpInvalidate = [keys[1], keys[2]] as const
   const drawerTarget = resolveMcpDrawerTarget(
     drawerSelection,
     personalMcp.data?.servers ?? [],
     wsMcp.data?.servers ?? [],
   )
-  const panelError = [skills, personalMcp, mcpConns, wsMcp, ...mutations].find((item) => item.error)?.error
+  const panelError = [skills, personalMcp, wsMcp, ...mutations].find((item) => item.error)?.error
   const tabs = buildSkillsMcpTabs({
     t,
     scope,
-    bots,
-    activeBot,
-    activeBotEnv: environments.find((e) => e.id === activeBot?.environmentId),
-    environments,
     query,
     catalogSearch,
     setQuery,
@@ -374,9 +259,6 @@ export function SkillsMcpPanel({
     setShowCreateSkill,
     setDrawerSelection,
     setConfirmRemoveMcp,
-    setSelectedBotId,
-    setInstructionsDraft,
-    instructionsDraft,
     queries,
     mutations,
     mcpInvalidate,
@@ -406,7 +288,6 @@ export function SkillsMcpPanel({
           for (const m of mutations) m.reset()
           void skills.refetch()
           void personalMcp.refetch()
-          void mcpConns.refetch()
           void wsMcp.refetch()
         }}
       />
@@ -419,8 +300,7 @@ export function SkillsMcpPanel({
       <SkillsMcpOverlays
         scope={scope}
         workspaceId={workspaceId}
-        canAddWorkspace={Boolean(wsMcp.data?.canAdd)}
-        environments={environments}
+        canAddWorkspace={wsMcp.data?.workspaceKind === 'team' && wsMcp.data.canAdd}
         skillsKey={keys[0]}
         mcpInvalidate={mcpInvalidate}
         showAddMcp={showAddMcp}

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { Environment, WorkspaceMcpServerDetail, WorkspaceMcpServerFull } from '@mikka/client'
+import type { WorkspaceMcpServerDetail, WorkspaceMcpServerFull } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import { Notice } from '../controls'
 import { McpDrawerNameDeleteFooter, mcpStatusText, mcpStatusTone, ToolsSwitchList } from './McpServersSection'
 import { isSafeHttpsUrl, pluginsApi } from './pluginsClient'
-import { Block, PickerField, SettingsSkeleton, StatusPill, useAction } from './shared'
+import { Block, SettingsSkeleton, StatusPill, useAction } from './shared'
 
 function WorkspaceModeBlock({
   data,
@@ -156,12 +156,8 @@ function useWorkspaceMcpActions(
     (data) => client.setQueryData(detailKey, data),
   )
   const update = useAction(
-    (patch: {
-      name?: string
-      environmentId?: string | null
-      connectionMode?: 'shared' | 'member'
-      expectedRevision: number
-    }) => 'wsmcp:upd:' + serverId + ':' + JSON.stringify(patch),
+    (patch: { name?: string; connectionMode?: 'shared' | 'member'; expectedRevision: number }) =>
+      'wsmcp:upd:' + serverId + ':' + JSON.stringify(patch),
     (patch, key) => pluginsApi.updateWorkspaceMcp(workspaceId, serverId, patch, key),
     [detailKey, ...invalidateKeys],
     (data) => {
@@ -190,14 +186,12 @@ export function WorkspaceMcpDrawerBody({
   scope,
   workspaceId,
   server,
-  environments,
   invalidateKeys,
   onDeleted,
 }: {
   scope: string
   workspaceId: string
   server: WorkspaceMcpServerFull
-  environments: Environment[]
   invalidateKeys: readonly (readonly unknown[])[]
   onDeleted: () => void
 }) {
@@ -269,18 +263,6 @@ export function WorkspaceMcpDrawerBody({
               onToggle={(name, enabled, prev) => setTool.mutate({ name, enabled, prev })}
             />
           </Block>
-          <PickerField
-            label={t('Environment')}
-            value={data.environmentId ?? 'all'}
-            disabled={update.isPending}
-            items={[
-              { id: 'all', label: t('All environments') },
-              ...environments.map((env) => ({ id: env.id, label: env.name })),
-            ]}
-            change={(id) =>
-              update.mutate({ environmentId: id === 'all' ? null : id, expectedRevision: data.revision })
-            }
-          />
           <McpDrawerNameDeleteFooter
             slot="confirm-delete-workspace-mcp"
             currentName={data.name}
