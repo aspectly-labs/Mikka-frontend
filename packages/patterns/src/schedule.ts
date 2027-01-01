@@ -266,7 +266,7 @@ export function occurrenceStatusMeta(
   tone: SemanticTone
 } {
   if (status === 'running') return { label: pt('Running'), tone: 'working' }
-  if (status === 'pending') return { label: pt('Queued'), tone: 'attention' }
+  if (status === 'pending') return { label: pt('Queued'), tone: 'neutral' }
   if (status === 'succeeded') {
     if (!result) return { label: pt('Schedule complete'), tone: 'neutral' }
     if ('threadId' in result) return { label: pt('Sent to Factory'), tone: 'neutral' }

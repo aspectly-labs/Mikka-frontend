@@ -45,6 +45,7 @@ export function SplitView({
     return () => observer.disconnect()
   }, [showNav])
   const percent = showNav && width > 0 ? 100 / width : 0
+  const workspaceLayout = showNav ? [pixels * percent, 100 - pixels * percent] : [100]
   const handle = (
     <ResizableHandle
       data-navigation={navigation ? true : undefined}
@@ -61,7 +62,7 @@ export function SplitView({
       step={percent ? 8 * percent : 2}
       largeStep={percent ? 32 * percent : 10}
       autoSaveId={detail ? storageKey : undefined}
-      layout={percent ? [pixels * percent, 100 - pixels * percent] : undefined}
+      layout={primary === 'workspace' ? workspaceLayout : undefined}
       onLayoutChange={([size], event) => {
         if (percent && event.reason !== 'resize') setPixels(size / percent)
       }}

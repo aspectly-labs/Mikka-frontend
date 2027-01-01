@@ -810,15 +810,19 @@ test('Factory Blueprint Visualizer renders @xyflow/react DAG, live tiles, Naviga
   expect(await view.innerText()).not.toMatch(/\bruns?\b/i)
 
   // Dark mode WCAG 2.2 AA check on Diagram
-  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/)
   await assertCleanA11y(page)
-  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
 
   // Switch to Definition YAML mode via floating top-right switcher
   await view.getByRole('radio', { name: 'Definition' }).click()
   const def = view.locator('[data-slot="blueprint-definition"]')
   await expect(def).toContainText('core.yaml')
   await expect(def).toContainText('specVersion: 0.2.0')
+  await def.getByRole('button', { name: 'Copy YAML' }).press('Tab')
+  await expect(def.getByRole('region', { name: 'Definition' })).toBeFocused()
   await assertCleanA11y(page)
 
   // Narrow mobile viewport (390x844): inspector collapses so canvas stays full-width, and opens as overlay
@@ -1849,9 +1853,11 @@ test('Unified Workers Settings renders 3-column Worker cards grid with search, c
   expect(delReq?.headers['idempotency-key']).toBeTruthy()
 
   await assertCleanA11y(page)
-  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/)
   await assertCleanA11y(page)
-  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
   expect(consoleErrors).toEqual([])
   expect(pageErrors).toEqual([])
 })

@@ -38,7 +38,7 @@ export const shell = {
   'Rename factory': '重命名工厂',
   'Factory name': '工厂名称',
   'Use workspace name': '沿用工作区名称',
-  'New chat': '新对话',
+  'New chat': '新建线程',
   Inbox: '收件箱',
   'Inbox · {{count, number}} pending': '收件箱 · {{count, number}} 项待处理',
   'Today’s suggestions': '今日建议',
