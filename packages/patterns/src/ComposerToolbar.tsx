@@ -103,6 +103,8 @@ export function ComposerToolbar({
           </Icon>
         )}
         <ComposerDictationButton
+          active={ctrl.dictating}
+          setActive={ctrl.setDictating}
           disabled={readOnly || !online}
           onTranscript={(spoken) => {
             props.update({ text: appendTranscript(draft.text, spoken) })

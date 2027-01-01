@@ -64,6 +64,7 @@ export type ComposerProps = {
   update: (patch: Partial<Draft>) => void
   welcome: boolean
   submit: (extras: ComposerExtras, delivery?: 'queue' | 'steer') => void
+  retryError?: unknown
   retrySend?: () => void
   scope?: string
   workspaceId?: string
@@ -225,6 +226,7 @@ export function useComposerController(props: ComposerProps) {
   const { draft, update, working, activeReply, disabled, attachmentScope } = props
   const { image, attachments = [], text, mentions = [] } = draft
   const [toolError, setToolError] = useState<string>()
+  const [dictating, setDictating] = useState(false)
   const [reading, setReading] = useState(false)
   const [slashOpened, setSlashOpened] = useState(false)
   const [lazySlash, setLazySlash] = useState<{
@@ -269,6 +271,7 @@ export function useComposerController(props: ComposerProps) {
     !props.review &&
     !props.controlsDisabled &&
     !props.sendDisabled &&
+    !dictating &&
     !reading &&
     !attachmentState.uploading &&
     !attachmentState.hasErrors &&
@@ -315,6 +318,8 @@ export function useComposerController(props: ComposerProps) {
     input,
     readOnly,
     reading,
+    dictating,
+    setDictating,
     ready,
     toolError,
     setToolError,

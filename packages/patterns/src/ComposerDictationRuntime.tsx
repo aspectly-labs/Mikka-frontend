@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { describeError, loadComposerApi, MAX_DICTATION_AUDIO_BYTES } from '@mikka/client'
 import { Button } from '@mikka/ui'
-import { LoaderCircle, Mic, Square } from 'lucide-react'
+import { LoaderCircle, Square } from 'lucide-react'
 
 type Translate = UseTranslationResponse<'threads', undefined>['t']
-type DictationPhase = 'idle' | 'requesting' | 'recording' | 'transcribing'
+type DictationPhase = 'requesting' | 'recording' | 'transcribing'
 
 const PREFERRED_AUDIO_TYPES = [
   'audio/webm;codecs=opus',
@@ -65,6 +65,7 @@ async function runTranscription({
   requestRef.current = ctrl
   try {
     const { composerApi } = await loadComposerApi()
+    if (ctrl.signal.aborted) return
     const { text } = await composerApi.transcribeDictation(blob, crypto.randomUUID(), ctrl.signal)
     if (!mountedRef.current || ctrl.signal.aborted) return
     if (text.trim()) onTranscript(text)
@@ -109,6 +110,7 @@ function attachRecorderHandlers({
   requestRef,
   callbacksRef,
   setPhase,
+  onIdle,
 }: {
   recorder: MediaRecorder
   mimeType: string | undefined
@@ -122,14 +124,16 @@ function attachRecorderHandlers({
     onError: (message: string | undefined) => void
   }>
   setPhase: (phase: DictationPhase) => void
+  onIdle: () => void
 }) {
   recorder.ondataavailable = (event: BlobEvent) => {
     if (event.data && event.data.size > 0) chunksRef.current.push(event.data)
   }
   recorder.onerror = () => {
+    detachAndStopRecorder(recorder)
     cleanupRecording()
     if (!mountedRef.current) return
-    setPhase('idle')
+    onIdle()
     callbacksRef.current.onError(t('Connection failed. Try again.', { ns: 'common' }))
   }
   recorder.onstop = () => {
@@ -145,31 +149,27 @@ function attachRecorderHandlers({
       mountedRef,
       onTranscript: (text) => callbacksRef.current.onTranscript(text),
       onError: (msg) => callbacksRef.current.onError(msg),
-      onIdle: () => setPhase('idle'),
+      onIdle,
     })
   }
 }
 
-function useDictationRuntime({
-  disabled,
-  autoStart,
-  onTranscript,
-  onError,
-}: {
+type SessionProps = {
   disabled?: boolean
-  autoStart?: boolean
+  onIdle: () => void
   onTranscript: (text: string) => void
   onError: (message: string | undefined) => void
-}) {
+}
+
+function useDictationRuntime({ disabled, onIdle, onTranscript, onError }: SessionProps) {
   const { t } = useTranslation('threads')
-  const [phase, setPhase] = useState<DictationPhase>('idle')
+  const [phase, setPhase] = useState<DictationPhase>('requesting')
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const requestRef = useRef<AbortController | null>(null)
-  const startingRef = useRef(false)
   const mountedRef = useRef(true)
   const startedOnce = useRef(false)
   const callbacksRef = useRef({ onTranscript, onError })
@@ -186,55 +186,48 @@ function useDictationRuntime({
   }
 
   async function start() {
-    if (disabled || startingRef.current || phase !== 'idle') return
-    startingRef.current = true
-    setPhase('requesting')
+    if (disabled) return onIdle()
     callbacksRef.current.onError(undefined)
+    const mic = await openMicrophone(t)
+    if ('error' in mic) {
+      if (!mountedRef.current) return
+      onIdle()
+      return callbacksRef.current.onError(mic.error)
+    }
+    const { stream } = mic
+    if (!mountedRef.current) return stopMediaStream(stream)
+    const mimeType = pickDictationMimeType()
     try {
-      const mic = await openMicrophone(t)
-      if ('error' in mic) {
-        if (mountedRef.current) setPhase('idle')
-        return callbacksRef.current.onError(mic.error)
-      }
-      const { stream } = mic
-      if (!mountedRef.current) return stopMediaStream(stream)
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+      streamRef.current = stream
+      recorderRef.current = recorder
+      attachRecorderHandlers({
+        recorder,
+        mimeType,
+        chunksRef,
+        cleanupRecording,
+        mountedRef,
+        t,
+        requestRef,
+        callbacksRef,
+        setPhase,
+        onIdle,
+      })
+      recorder.start()
+      setPhase('recording')
+      timerRef.current = setInterval(() => setElapsedSeconds((prev) => prev + 1), 1000)
+    } catch {
+      // boundary-fallback: browser MediaRecorder constructor/start may throw even after isTypeSupported
+      stopMediaStream(stream)
       cleanupRecording()
-      const mimeType = pickDictationMimeType()
-      try {
-        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
-        streamRef.current = stream
-        recorderRef.current = recorder
-        chunksRef.current = []
-        attachRecorderHandlers({
-          recorder,
-          mimeType,
-          chunksRef,
-          cleanupRecording,
-          mountedRef,
-          t,
-          requestRef,
-          callbacksRef,
-          setPhase,
-        })
-        recorder.start()
-        setElapsedSeconds(0)
-        setPhase('recording')
-        timerRef.current = setInterval(() => setElapsedSeconds((prev) => prev + 1), 1000)
-      } catch {
-        // boundary-fallback: browser MediaRecorder constructor/start may throw even after isTypeSupported
-        stopMediaStream(stream)
-        cleanupRecording()
-        setPhase('idle')
-        callbacksRef.current.onError(t('Connection failed. Try again.', { ns: 'common' }))
-      }
-    } finally {
-      startingRef.current = false
+      onIdle()
+      callbacksRef.current.onError(t('Connection failed. Try again.', { ns: 'common' }))
     }
   }
 
   useEffect(() => {
     mountedRef.current = true
-    if (autoStart && !startedOnce.current) {
+    if (!startedOnce.current) {
       startedOnce.current = true
       void start()
     }
@@ -248,36 +241,15 @@ function useDictationRuntime({
 
   function stop() {
     const recorder = recorderRef.current
-    if (recorder && recorder.state !== 'inactive') return recorder.stop()
-    cleanupRecording()
-    setPhase('idle')
+    if (recorder && recorder.state !== 'inactive') recorder.stop()
   }
 
-  return {
-    phase,
-    elapsedSeconds,
-    toggle: () => (phase === 'recording' ? stop() : phase === 'idle' && void start()),
-  }
+  return { phase, elapsedSeconds, stop }
 }
 
-export function ComposerDictationSession({
-  disabled,
-  autoStart,
-  onTranscript,
-  onError,
-}: {
-  disabled?: boolean
-  autoStart?: boolean
-  onTranscript: (text: string) => void
-  onError: (message: string | undefined) => void
-}) {
+export function ComposerDictationSession(props: SessionProps) {
   const { t } = useTranslation('threads')
-  const { phase, elapsedSeconds, toggle } = useDictationRuntime({
-    disabled,
-    autoStart,
-    onTranscript,
-    onError,
-  })
+  const { phase, elapsedSeconds, stop } = useDictationRuntime(props)
   return (
     <span data-slot="composer-dictation" data-phase={phase} className="inline-flex items-center">
       {phase === 'recording' ? (
@@ -286,7 +258,7 @@ export function ComposerDictationSession({
           aria-label={t('Stop dictation')}
           aria-pressed={true}
           title={t('Stop dictation')}
-          onClick={toggle}
+          onClick={stop}
         >
           <span
             data-slot="dictation-dot"
@@ -303,20 +275,9 @@ export function ComposerDictationSession({
           </span>
           <span>{t('Transcribing…')}</span>
         </Button>
-      ) : phase === 'requesting' ? (
+      ) : (
         <Button variant="icon" aria-label={t('Dictate')} disabled>
           <LoaderCircle aria-hidden="true" />
-        </Button>
-      ) : (
-        <Button
-          variant="icon"
-          aria-label={t('Dictate')}
-          aria-pressed={false}
-          title={t('Dictate')}
-          disabled={disabled}
-          onClick={toggle}
-        >
-          <Mic aria-hidden="true" />
         </Button>
       )}
     </span>

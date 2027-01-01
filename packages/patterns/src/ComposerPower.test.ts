@@ -147,6 +147,9 @@ function renderNode(node: unknown): unknown {
   if (node == null || typeof node !== 'object') return node
   if (Array.isArray(node)) return node.map(renderNode)
   const el = node as El
+  if (el.props?.onTranscript && typeof el.type === 'object') {
+    return renderNode(ComposerDictationSession(el.props as Parameters<typeof ComposerDictationSession>[0]))
+  }
   if (typeof el.type === 'function') {
     const name = (el.type as { name?: string }).name
     if (name === 'Logo') return { type: 'span', props: { 'data-slot': 'logo' } }
@@ -828,10 +831,19 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
     vi.stubGlobal('MediaRecorder', undefined)
     expect(isDictationSupported()).toBe(false)
     expect(pickDictationMimeType()).toBeUndefined()
-    expect(renderRoot(() => ComposerDictationButton({ onTranscript: vi.fn(), onError: vi.fn() }))).toBeNull()
+    expect(
+      renderRoot(() =>
+        ComposerDictationButton({
+          active: false,
+          setActive: vi.fn(),
+          onTranscript: vi.fn(),
+          onError: vi.fn(),
+        }),
+      ),
+    ).toBeNull()
   })
 
-  it('records audio with timer, stops stream tracks, transcribes via transcribeDictation, and handles errors', async () => {
+  it('keeps the draft editable but blocks delivery until dictation finishes or fails', async () => {
     const { composerApi } = await loadComposerApi()
     vi.useFakeTimers()
     const trackStop = vi.fn()
@@ -872,39 +884,104 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
       .spyOn(composerApi, 'transcribeDictation')
       .mockResolvedValue({ text: 'Run all verification checks' })
 
-    const onTranscript = vi.fn()
-    const onError = vi.fn()
-    const render = () => renderRoot(() => ComposerDictationSession({ onTranscript, onError }))
+    const update = vi.fn()
+    const submit = vi.fn()
+    const stop = vi.fn()
+    const draft: Draft = {
+      text: '@Eve',
+      mentions: [{ kind: 'bot', id: BOT_ID, label: 'Eve', start: 0, end: 4 }],
+      attachments: [
+        {
+          localId: '1',
+          name: 'log.txt',
+          mediaType: 'text/plain',
+          size: 12,
+          status: 'ready',
+          fileId: FILE_ID,
+        },
+      ],
+    }
+    const render = () =>
+      renderRoot(() =>
+        Composer({
+          online: true,
+          draft,
+          update,
+          welcome: false,
+          working: true,
+          activeReply: 'queue',
+          alternateReply: 'steer',
+          submit,
+          stop,
+        }),
+      )
+    const button = (tree: unknown, label: string) =>
+      findAll(tree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === label)[0]
 
-    const idleTree = render()
-    const startBtn = findAll(
-      idleTree,
-      (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Dictate',
-    )[0]
-    expect(startBtn).toBeDefined()
-    callHandler(startBtn, 'onClick')
+    callHandler(button(render(), 'Dictate'), 'onClick')
+    render()
     await Promise.resolve()
     await Promise.resolve()
 
     vi.advanceTimersByTime(2000)
     const recordingTree = render()
     expect(collectText(recordingTree)).toContain('0:02')
-    const stopBtn = findAll(
-      recordingTree,
-      (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Stop dictation',
-    )[0]
-    expect(stopBtn).toBeDefined()
-    callHandler(stopBtn, 'onClick')
+    callHandler(button(recordingTree, 'Stop dictation'), 'onClick')
 
     expect(trackStop).toHaveBeenCalledTimes(1)
     expect(recorderState).toBe('inactive')
     const transcribingTree = render()
     expect(collectText(transcribingTree)).toContain('Transcribing…')
+    expect(findAll(transcribingTree, (el) => el.type === 'mock-textarea')[0].props?.readOnly).toBe(false)
+    vi.stubGlobal(
+      'FormData',
+      class {
+        get() {
+          return draft.text
+        }
+      },
+    )
+    callHandler(findAll(transcribingTree, (el) => el.type === 'form')[0], 'onSubmit', {
+      preventDefault: vi.fn(),
+      currentTarget: {},
+    })
+    callHandler(findAll(transcribingTree, (el) => el.type === 'mock-textarea')[0], 'onAlternateSend')
+    expect(submit).not.toHaveBeenCalled()
+    expect(button(recordingTree, 'Queue').props?.disabled).toBe(true)
+    expect(button(transcribingTree, 'Queue').props?.disabled).toBe(true)
+    callHandler(button(transcribingTree, 'Stop'), 'onClick', { preventDefault: vi.fn() })
+    expect(stop).toHaveBeenCalledOnce()
 
     vi.useRealTimers()
     await vi.waitFor(() => expect(transcribeSpy).toHaveBeenCalledTimes(1))
-    expect(onTranscript).toHaveBeenCalledWith('Run all verification checks')
-    expect(render()).toBeTruthy()
+    expect(update).toHaveBeenCalledWith({ text: '@Eve Run all verification checks' })
+    const ready = render()
+    expect(button(ready, 'Queue').props?.disabled).toBe(false)
+    callHandler(findAll(ready, (el) => el.type === 'mock-textarea')[0], 'onAlternateSend')
+    expect(submit).toHaveBeenCalledExactlyOnceWith(
+      { image: undefined, attachments: draft.attachments, mentions: draft.mentions },
+      'steer',
+    )
+
+    // Switching threads unmounts the old composer while its transcription is pending.
+    let finish!: (result: { text: string }) => void
+    transcribeSpy.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    resetHooks()
+    callHandler(button(render(), 'Dictate'), 'onClick')
+    render()
+    await Promise.resolve()
+    await Promise.resolve()
+    callHandler(button(render(), 'Stop dictation'), 'onClick')
+    await vi.waitFor(() => expect(transcribeSpy).toHaveBeenCalledTimes(2))
+    resetHooks()
+    expect(transcribeSpy.mock.calls[1][2]?.aborted).toBe(true)
+    finish({ text: 'Old thread' })
+    await Promise.resolve()
+    expect(update).toHaveBeenCalledOnce()
 
     // Permission denied surfaces a clear error
     vi.stubGlobal('navigator', {
@@ -917,14 +994,12 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
       },
     })
     resetHooks()
-    const deniedTree = render()
-    callHandler(
-      findAll(deniedTree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Dictate')[0],
-      'onClick',
-    )
+    callHandler(button(render(), 'Dictate'), 'onClick')
+    render()
     await Promise.resolve()
     await Promise.resolve()
-    expect(onError).toHaveBeenLastCalledWith('Microphone access denied.')
+    expect(collectText(render())).toContain('Microphone access denied.')
+    expect(button(render(), 'Queue').props?.disabled).toBe(false)
 
     // Oversized recording rejected client-side without calling server
     expect(MAX_DICTATION_AUDIO_BYTES).toBe(10 * 1024 * 1024)
@@ -952,14 +1027,32 @@ describe('Voice Dictation via MediaRecorder and transcribeDictation', () => {
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
 
     const render = () =>
-      renderRoot(() => ComposerDictationSession({ onTranscript: vi.fn(), onError: vi.fn() }))
+      renderRoot(() =>
+        Composer({
+          online: true,
+          draft: { text: 'hello' },
+          retryError: new Error('Failed'),
+          retrySend: vi.fn(),
+          update: vi.fn(),
+          welcome: false,
+          submit: vi.fn(),
+        }),
+      )
     const tree = render()
+    expect(collectText(tree)).toContain('Retry')
     const btn = findAll(tree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Dictate')[0]
     callHandler(btn, 'onClick')
     callHandler(btn, 'onClick')
+    const requesting = render()
+    expect(collectText(requesting)).not.toContain('Retry')
+    expect(findAll(requesting, (el) => el.props?.type === 'submit')[0].props?.disabled).toBe(true)
     expect(getUserMedia).toHaveBeenCalledTimes(1)
-    resolveMic({ getTracks: () => [{ stop: vi.fn() }] })
+    resetHooks()
+    const stop = vi.fn()
+    resolveMic({ getTracks: () => [{ stop }] })
     await Promise.resolve()
+    await Promise.resolve()
+    expect(stop).toHaveBeenCalledOnce()
   })
 
   it('resolves concurrent multi-file uploads without clobbering latestRef and keeps inline queue edit open on failure', async () => {

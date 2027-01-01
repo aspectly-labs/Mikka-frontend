@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@mikka/ui'
 import { LoaderCircle, Mic } from 'lucide-react'
@@ -21,18 +21,21 @@ export function appendTranscript(current: string, transcript: string): string {
 }
 
 export function ComposerDictationButton({
+  active,
+  setActive,
   disabled,
   onTranscript,
   onError,
 }: {
+  active: boolean
+  setActive: (active: boolean) => void
   disabled?: boolean
   onTranscript: (text: string) => void
   onError: (message: string | undefined) => void
 }) {
   const { t } = useTranslation('threads')
-  const [engaged, setEngaged] = useState(false)
   if (!isDictationSupported()) return null
-  if (!engaged) {
+  if (!active) {
     return (
       <span data-slot="composer-dictation" data-phase="idle" className="inline-flex items-center">
         <Button
@@ -41,7 +44,7 @@ export function ComposerDictationButton({
           aria-pressed={false}
           title={t('Dictate')}
           disabled={disabled}
-          onClick={() => setEngaged(true)}
+          onClick={() => setActive(true)}
         >
           <Mic aria-hidden="true" />
         </Button>
@@ -58,7 +61,12 @@ export function ComposerDictationButton({
         </span>
       }
     >
-      <LazyDictationSession disabled={disabled} autoStart onTranscript={onTranscript} onError={onError} />
+      <LazyDictationSession
+        disabled={disabled}
+        onIdle={() => setActive(false)}
+        onTranscript={onTranscript}
+        onError={onError}
+      />
     </Suspense>
   )
 }

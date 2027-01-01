@@ -175,7 +175,7 @@ function renderBotChatNotices(
   retryInput?: ChatTurn,
 ) {
   const [, history] = queries
-  const [, , failed, , , turn, submit, stop, retry] = turnState
+  const [, , failed, , , turn, , stop, retry] = turnState
   return (
     <div className="mx-auto w-full max-w-3xl px-5">
       {chat.error && !working && (
@@ -193,9 +193,7 @@ function renderBotChatNotices(
       <Notice error={retry.error} />
       {!chat.enabled && <p role="alert">{t('This bot cannot send messages right now.')}</p>}
       <Notice error={history.error} retry={history.refetch} />
-      {(!chat.error || failed) && !(retryInput && lostConnection(turn.error)) && (
-        <Notice error={turn.error} retry={online && retryInput ? () => submit(retryInput) : undefined} />
-      )}
+      {(!chat.error || failed) && !retryInput && <Notice error={turn.error} />}
       <Notice error={stop.error} />
     </div>
   )
@@ -393,11 +391,8 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
               !canSend || (local && !!(draft.image || draft.mentions?.length || draft.attachments?.length))
             }
             draft={awaitingAcceptance ? { text: '' } : draft}
-            retrySend={
-              retryInput && canSend && !working && lostConnection(turn.error)
-                ? () => submit(retryInput)
-                : undefined
-            }
+            retryError={retryInput && !lostConnection(turn.error) ? turn.error : undefined}
+            retrySend={retryInput && canSend && !working ? () => submit(retryInput) : undefined}
             update={edit}
             review={review}
             model={
