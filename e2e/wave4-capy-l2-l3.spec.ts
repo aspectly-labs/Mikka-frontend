@@ -1812,7 +1812,7 @@ test('Wave 4 Test 3: Automations grouped table + switch toggle + full-canvas det
   await expect(historySection).not.toContainText(/\b(?:AM|PM)\b/)
 
   await taskLink.click()
-  await expect(page).toHaveURL('/?view=tasks&factory=home&issue=' + TASK_4_ID)
+  await expect(page).toHaveURL('/?view=tasks&factory=' + BOT.id + '&issue=' + TASK_4_ID)
   const task = page.getByRole('dialog').locator('[data-slot="task-detail"]')
   await expect(task.getByText('DEV-44', { exact: true })).toBeVisible()
   await expect(task.getByText('每日回归巡检报告', { exact: true })).toBeVisible()
