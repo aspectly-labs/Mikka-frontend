@@ -139,7 +139,8 @@ import {
   decodeMentionChoice,
   parseQuickSlashSubmit,
 } from './composerTriggers'
-import { alternateReplyAction, formatReplyPayload, replyAction, replyChoices } from './useThreadQueue'
+import { formatReplyPayload } from './composerShared'
+import { alternateReplyAction, replyAction, replyChoices } from './threadDelivery'
 
 type El = { type: unknown; props?: Record<string, unknown> }
 

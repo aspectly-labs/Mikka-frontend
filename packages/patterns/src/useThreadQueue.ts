@@ -5,8 +5,6 @@ import type { ComposerSlashAction } from './Composer'
 import { useIntentKey } from './controls'
 import { useScheduleActions } from './schedule'
 
-export { alternateReplyAction, formatReplyPayload, replyAction, replyChoices } from './threadDelivery'
-
 export function useThreadQueue(
   account: Account,
   current: Detail | undefined,

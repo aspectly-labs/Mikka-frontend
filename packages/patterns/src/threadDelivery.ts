@@ -1,11 +1,5 @@
-import {
-  formatTextWithMentions,
-  withChatFiles,
-  type api,
-  type Detail,
-  type StructuredMention,
-} from '@mikka/client'
-import type { ComposerAttachment, Draft } from './Composer'
+import type { api, Detail } from '@mikka/client'
+import type { Draft } from './Composer'
 import { ACTIVE_THREAD_STATUSES } from './FactoryProjection'
 
 export function replyAction({ thread, foreman, delivery }: Detail): 'send' | 'steer' | 'queue' | undefined {
@@ -58,15 +52,4 @@ export function replyChoices(
     : draft.modelChoice
       ? { modelChoice: draft.modelChoice }
       : undefined
-}
-
-export function formatReplyPayload(
-  text: string,
-  mentions?: readonly StructuredMention[],
-  attachments?: readonly ComposerAttachment[],
-): string {
-  const readyFiles = (attachments ?? []).flatMap((item) =>
-    item.status === 'ready' && item.fileId ? [{ id: item.fileId, name: item.name }] : [],
-  )
-  return withChatFiles(formatTextWithMentions(text, mentions ?? []), readyFiles)
 }

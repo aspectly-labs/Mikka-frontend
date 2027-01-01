@@ -8,7 +8,7 @@ import { Composer, submissionRejected, useComposerOnline, type Draft } from './C
 import { useThreadPickers, type StartProps } from './NewThreadPickers'
 import { useScheduleActions } from './schedule'
 import { Notice } from './controls'
-import { formatReplyPayload } from './threadDelivery'
+import { formatReplyPayload } from './composerShared'
 import { lostConnection } from './SendFailure'
 
 // A pinned draft never switches to another Bot that happens to share an environment.

@@ -12,7 +12,7 @@ import type {
   Submission,
   ThreadStart,
 } from '@mikka/client'
-import { formatReplyPayload } from './threadDelivery'
+import { formatReplyPayload } from './composerShared'
 import { useComposerAttachments, type ComposerAttachment, type AttachmentTarget } from './ComposerAttachments'
 import {
   buildSlashCommandChoices,

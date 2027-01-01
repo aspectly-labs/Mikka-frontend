@@ -20,8 +20,7 @@ import {
 import { Button } from '@mikka/ui'
 import { ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
 import type { ComposerAttachment, Draft } from './Composer'
-import { formatReplyPayload } from './threadDelivery'
-import { useComposerOnline } from './composerShared'
+import { formatReplyPayload, useComposerOnline } from './composerShared'
 import { InspectorToggleButton, useConversationPane } from './ConversationPanes'
 import { ForemanModelPicker, useForemanMenu } from './ModelPicker'
 

@@ -17,7 +17,8 @@ import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
 import { useIntentKey } from './controls'
 import { useMessageScroller, useMessageScrollerScrollable } from './ai-elements/chat'
-import { alternateReplyAction, formatReplyPayload, replyAction, replyChoices } from './threadDelivery'
+import { formatReplyPayload } from './composerShared'
+import { alternateReplyAction, replyAction, replyChoices } from './threadDelivery'
 
 export { alternateReplyAction, replyAction } from './threadDelivery'
 
