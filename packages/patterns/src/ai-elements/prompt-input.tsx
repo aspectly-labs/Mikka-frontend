@@ -85,7 +85,7 @@ export function PromptInput({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className="relative rounded-2xl border border-input bg-card p-2 shadow-sm transition-colors focus-within:border-ring focus-within:ring-1 focus-within:ring-ring"
+        className="relative rounded-2xl border border-input bg-card p-2 shadow-sm transition-[border-color] focus-within:border-ring focus-within:ring-1 focus-within:ring-ring"
       >
         {children}
         {dragging && dropLabel && (
