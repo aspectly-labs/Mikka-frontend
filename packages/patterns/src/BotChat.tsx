@@ -8,15 +8,7 @@ import { useTranslation, type UseTranslationResponse } from 'react-i18next'
 import { useIsMutating } from '@tanstack/react-query'
 import { WorkspaceAwaySummaryCard } from './AwaySummaryCard'
 import { useScheduleActions } from './schedule'
-import {
-  billingRefusalKey,
-  pendingTurn,
-  type Account,
-  type Bot,
-  type Chat,
-  type StreamSnapshot,
-  type Submission,
-} from '@mikka/client'
+import { billingRefusalKey, pendingTurn, type Account, type Bot, type Chat } from '@mikka/client'
 import { Button } from '@mikka/ui'
 import { ListTodo, MessagesSquare, GitPullRequest } from 'lucide-react'
 import type { ComposerAttachment, Draft } from './Composer'
@@ -52,14 +44,12 @@ function renderBotMessageLog(
   botName: string,
   chat: Chat,
   visible: ReturnType<typeof pendingTurn> | undefined,
-  stream: StreamSnapshot,
-  pending: Submission | undefined,
   working: boolean,
   open?: OpenView,
 ) {
   const [[scope], , , before, older] = queries
   const previous = older.data?.pages.toReversed().flatMap((page) => page.items) ?? []
-  const showStream = Boolean(visible && !visible.echoed && (visible.reply || stream.parts.length > 0))
+  const showStream = visible?.streaming ?? false
   return (
     <Conversation label={t('Chat messages')} streaming={showStream}>
       {!!before && (!older.data || older.hasNextPage) && (
@@ -75,7 +65,7 @@ function renderBotMessageLog(
         </ConversationItem>
       )}
       {[...previous, ...(visible?.items ?? chat.items)].map((item) => {
-        const id = String(item.id ?? item.submissionId ?? item.position)
+        const id = String(item.submissionId ?? item.streamId ?? item.id ?? item.position)
         return (
           <ConversationItem key={id} messageId={id} scrollAnchor={item.from === 'person'}>
             <MessageRenderer
@@ -85,42 +75,20 @@ function renderBotMessageLog(
               factory={chat.botId}
               item={item}
               attachment={
-                item.from === 'coordinator' && <BotReplyAttachments item={item} chat={chat} open={open} />
+                item.from === 'coordinator' &&
+                item.position !== undefined && <BotReplyAttachments item={item} chat={chat} open={open} />
               }
             />
           </ConversationItem>
         )
       })}
-      {pending && visible?.showPerson && (
-        <ConversationItem messageId={pending.id} scrollAnchor>
-          <MessageRenderer
-            name={botName}
-            item={{ from: 'person', text: pending.text, tools: [], images: pending.image ? 1 : 0 }}
-          />
+      {!showStream && working && (
+        <ConversationItem messageId="working">
+          <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <WorkerMark working />
+            {t('Working…')}
+          </div>
         </ConversationItem>
-      )}
-      {showStream && visible ? (
-        <ConversationItem messageId="stream">
-          <MessageRenderer
-            name={botName}
-            sources={chat.sources}
-            item={{
-              from: 'coordinator',
-              text: visible.reply,
-              tools: [],
-              parts: stream.parts,
-            }}
-          />
-        </ConversationItem>
-      ) : (
-        working && (
-          <ConversationItem messageId="working">
-            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              <WorkerMark working />
-              {t('Working…')}
-            </div>
-          </ConversationItem>
-        )
       )}
     </Conversation>
   )
@@ -338,7 +306,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
       />
     )
   }
-  const visible = pending && pendingTurn(chat.items, pending.id, stream.text)
+  const visible = pending && pendingTurn(chat.items, pending, stream)
   const empty = !chat.items.length && !working && !chat.error
   const editor = botDraft(draft, update, menu, turnState, chat.expectedQuestionId)
   const canSend = ready && !changingModel && chat.enabled
@@ -355,7 +323,7 @@ export function BotChat({ account, scope, bot, bots, draft, update, open: openPr
             onOpenInbox={() => void open('inbox')}
           />
         )}
-        {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, stream, pending, working, open)}
+        {!empty && renderBotMessageLog(t, queries, bot.name, chat, visible, working, open)}
         {renderBotChatNotices(t, chat, working, queries, turnState, online && canSend, local, retryInput)}
         <Suspense fallback={null}>
           <LazyComposer
