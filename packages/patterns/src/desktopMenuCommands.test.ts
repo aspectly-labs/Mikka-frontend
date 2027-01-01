@@ -373,6 +373,6 @@ describe('resolveActiveFactory and resolveDefaultView (Home -> inbox, Factory ->
     await i18n.changeLanguage('en')
     expect(labels()).toEqual(['New chat', 'New chat', 'Threads', 'Pull requests'])
     await i18n.changeLanguage('zh-CN')
-    expect(labels()).toEqual(['新对话', '新对话', '线程', 'PR'])
+    expect(labels()).toEqual(['新建线程', '新建线程', '线程', 'PR'])
   })
 })

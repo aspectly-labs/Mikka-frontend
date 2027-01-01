@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Copy, GitBranch, History, Link2, RotateCcw } from 'lucide-react'
+import { Check, Copy, History, Link2, Quote, RotateCcw } from 'lucide-react'
 import { Button } from '@mikka/ui'
 import { useCopyFeedback } from './useCopyFeedback'
 
@@ -41,7 +41,7 @@ export function MessageActions({
   const copyLabel = t('Copy reply')
   const retryLabel = t('Retry', { ns: 'common' })
   const copyLinkLabel = t('Copy link', { ns: 'shell' })
-  const forkLabel = t('Fork thread')
+  const forkLabel = t('Quote in new thread')
   const restoreLabel = t('Restore checkpoint')
 
   return (
@@ -89,7 +89,7 @@ export function MessageActions({
           disabled={forkDisabled}
           onClick={onFork}
         >
-          <GitBranch aria-hidden="true" />
+          <Quote aria-hidden="true" />
         </Button>
       )}
       {onRestoreCheckpoint && (

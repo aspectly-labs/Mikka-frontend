@@ -176,10 +176,16 @@ export function useWorkspaceSession(
   const navigate = useNavigate()
   const router = useRouter()
   const intents = useIntentKey()
-  const refresh = async () => {
+  const refresh = async (sameAccount: boolean) => {
     close?.()
     await client.cancelQueries()
     client.setQueryData(['account'], null)
+    // Clearing the old workspace retires its cache. A workspace move is still pending, not a sign-out.
+    if (sameAccount)
+      client
+        .getQueryCache()
+        .find({ queryKey: ['account'] })
+        ?.reset()
     if (!stayOnPage) await navigate({ to: '/', search: { view: undefined }, replace: true })
     await client.resetQueries({ queryKey: ['account'] })
   }
@@ -213,7 +219,8 @@ export function useWorkspaceSession(
         }
         return
       }
-      return refresh()
+      const owner = target && 'id' in target ? target.accountId : undefined
+      return refresh(!!target && (!owner || owner === currentAccount.currentAccountId))
     },
   })
 }
