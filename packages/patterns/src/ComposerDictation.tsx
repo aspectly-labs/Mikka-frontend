@@ -1,7 +1,7 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@mikka/ui'
-import { LoaderCircle, Mic } from 'lucide-react'
+import { Mic, X } from 'lucide-react'
 
 const LazyDictationSession = lazy(() => import('./ComposerDictationRuntime'))
 
@@ -21,18 +21,21 @@ export function appendTranscript(current: string, transcript: string): string {
 }
 
 export function ComposerDictationButton({
+  active,
+  setActive,
   disabled,
   onTranscript,
   onError,
 }: {
+  active: boolean
+  setActive: (active: boolean) => void
   disabled?: boolean
   onTranscript: (text: string) => void
   onError: (message: string | undefined) => void
 }) {
   const { t } = useTranslation('threads')
-  const [engaged, setEngaged] = useState(false)
   if (!isDictationSupported()) return null
-  if (!engaged) {
+  if (!active) {
     return (
       <span data-slot="composer-dictation" data-phase="idle" className="inline-flex items-center">
         <Button
@@ -41,24 +44,34 @@ export function ComposerDictationButton({
           aria-pressed={false}
           title={t('Dictate')}
           disabled={disabled}
-          onClick={() => setEngaged(true)}
+          onClick={() => setActive(true)}
         >
           <Mic aria-hidden="true" />
         </Button>
       </span>
     )
   }
+  const onIdle = () => setActive(false)
+  const cancel = (
+    <Button variant="icon" aria-label={t('Cancel dictation')} title={t('Cancel dictation')} onClick={onIdle}>
+      <X aria-hidden="true" />
+    </Button>
+  )
   return (
     <Suspense
       fallback={
-        <span data-slot="composer-dictation" data-phase="idle" className="inline-flex items-center">
-          <Button variant="icon" aria-label={t('Dictate')} disabled>
-            <LoaderCircle aria-hidden="true" />
-          </Button>
+        <span data-slot="composer-dictation" data-phase="loading" className="inline-flex items-center">
+          {cancel}
         </span>
       }
     >
-      <LazyDictationSession disabled={disabled} autoStart onTranscript={onTranscript} onError={onError} />
+      <LazyDictationSession
+        disabled={disabled}
+        cancel={cancel}
+        onIdle={onIdle}
+        onTranscript={onTranscript}
+        onError={onError}
+      />
     </Suspense>
   )
 }

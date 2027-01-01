@@ -73,6 +73,10 @@ for (const [app, limits] of Object.entries({
       const html = readFileSync('apps/web/dist/index.html', 'utf8')
       const startup = allFiles.filter((file) => html.includes('/' + file.slice('apps/web/dist/'.length)))
       assert(startup.length, 'Missing web entry')
+      assert(
+        !startup.some((file) => LAZY_COMPOSER_POWER_CHUNK.test(file)),
+        'composer-power must load on demand',
+      )
       const bytes = total(startup)
       console.log('web entry and preloads', bytes, 'gzip bytes, limit', 430000)
       assert(bytes <= 430000, 'startup js budget exceeded')

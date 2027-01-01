@@ -41,7 +41,7 @@ import { BotUsageList, UsageBreakdownBar } from './BillingBreakdownCards'
 import { BillingDailyBars, BillingDayControls, BillingSpendCurve, spendTipBounds } from './BillingUsageChart'
 import { formatAttributionTitle, formatSpendStatusText } from './BillingUsagePanel'
 import { IntegrationCard, renderGitHubCard, renderLinearCard, renderSlackCard } from './IntegrationCards'
-import { filterIntegrations, type IntegrationDirectoryItem } from './IntegrationsPanel'
+import { filterIntegrations, linearHandoffEnded, type IntegrationDirectoryItem } from './IntegrationsPanel'
 import {
   filterModels,
   groupModelsByProvider,
@@ -829,6 +829,32 @@ describe('Stacked usage breakdown math', () => {
   })
 })
 
+describe('Linear authorization', () => {
+  const before = {
+    enabled: true,
+    state: 'connected',
+    authAttemptId: 'earlier_attempt_01',
+    pendingReauth: false,
+  }
+  const attempt = { url: 'https://linear.app/oauth/authorize', authAttemptId: 'current_attempt_02', before }
+
+  it('keeps the link during exchange until the receipt changes', () => {
+    expect(linearHandoffEnded(attempt, before)).toBe(false)
+    expect(
+      linearHandoffEnded(attempt, { ...before, authAttemptId: 'other_attempt_03', pendingReauth: true }),
+    ).toBe(false)
+    expect(
+      linearHandoffEnded(attempt, { ...before, authAttemptId: attempt.authAttemptId, pendingReauth: true }),
+    ).toBe(true)
+  })
+
+  it('retires links superseded by another tab or revoked by Linear', () => {
+    expect(linearHandoffEnded(attempt, { ...before, authAttemptId: 'other_attempt_03' })).toBe(true)
+    expect(linearHandoffEnded(attempt, { ...before, state: 'revoked', authAttemptId: null })).toBe(true)
+    expect(linearHandoffEnded(attempt, { enabled: false, state: 'disabled' })).toBe(true)
+  })
+})
+
 describe('Integrations directory filtering & provider model grouping', () => {
   const items: IntegrationDirectoryItem[] = [
     {
@@ -992,7 +1018,6 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
       name: 'Sentry',
       url: 'https://mcp.sentry.io/sse',
       transport: 'sse',
-      environmentId: null,
       connectionMode: 'shared',
       authKind: 'oauth',
       enabled: true,
@@ -1033,7 +1058,7 @@ describe('EN/ZH i18n zero-CJK leak & zero inline style checks', () => {
         t,
         '',
         vi.fn(),
-        { data: { data: [catalogItem] }, error: null, isPending: false, isError: false, refetch: vi.fn() },
+        { data: { data: [catalogItem] }, error: null, isLoading: false, refetch: vi.fn() },
         new Set(),
         noopMut,
       ),

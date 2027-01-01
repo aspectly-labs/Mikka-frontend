@@ -5,22 +5,6 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import privateCatalogFs from '../../scripts/shadcnio/vite-fs.json' with { type: 'json' }
 
-function sharedModule(id: string) {
-  return (
-    /node_modules\/(?:@tanstack|lucide-react)\//.test(id) ||
-    /packages\/ui\/src\//.test(id) ||
-    /packages\/client\/src\/(?!(?:settings|task-review|thread-telemetry|desktop-shell|workspace-git|plugins|plugins-shared|plugins-api|developer-api|model-keys-api|composer-api|automations-api|genui(?:-svg)?|mcp-app-protocol)\.ts$)/.test(
-      id,
-    ) ||
-    /packages\/patterns\/src\/(?:controls|ProviderMark|TableViewport|settings\/shared|ai-elements\/links)\.tsx$/.test(
-      id,
-    ) ||
-    /packages\/patterns\/src\/(?:inboxProjection|workerStepProjection|FactoryProjection|schedule|workspaceRoutes|workerMeta|useCopyFeedback|lazyGenUi)\.ts$/.test(
-      id,
-    )
-  )
-}
-
 // The isolated account runner opens the public mount without a slash and
 // deliberately refuses redirects when presenting a session.
 function serveMount({ config, middlewares }: ViteDevServer | PreviewServer) {
@@ -38,7 +22,7 @@ const CODE_SPLITTING_GROUPS = [
   // Keep the UI bindings with React and allow the sheet implementation to load on demand.
   {
     name: 'ui-runtime',
-    test: /node_modules\/(react|react-dom|scheduler|@ui-sdk\/react)\//,
+    test: /node_modules\/(react\/|react-dom\/|scheduler\/|@ui-sdk\/react\/dist\/(?!(?:file-input|trigger-menu)\.js$))/,
     priority: 20,
   },
   // On-demand Composer & power features (composer, mentions search, slash merger, attachments upload, dictation, thread composer).
@@ -55,12 +39,17 @@ const CODE_SPLITTING_GROUPS = [
     includeDependenciesRecursively: false,
     priority: 15,
   },
-  // Share projections and controls. Let Eve's classic Zod schemas load with its client.
-  { name: 'app-shared', test: sharedModule, priority: 10 },
+  // Follow the static application graph instead of maintaining a list of lazy client features.
+  // Group the small controls shared by multiple lazy views to avoid one request per control.
+  {
+    name: 'app-shared',
+    test: /packages\/patterns\/src\/(?:index\.ts|TableViewport\.tsx|settings\/shared\.tsx|workerMeta\.ts)$|packages\/ui\/src\/(?:tabs|switch)\.tsx$|node_modules\/(?:@tanstack|lucide-react)\//,
+    priority: 10,
+  },
   // ADR 0007: Plugins, App Store, MCP management, Developer API, and BYOK Model Keys load lazily.
   {
     name: 'SettingsPlugins',
-    test: /packages\/(?:client\/src\/(?:plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
+    test: /packages\/(?:client\/src\/(?:plugins|plugins-shared|plugins-api|developer-api|model-keys-api)\.ts|patterns\/src\/(?:ComposerConnectorsPill\.tsx|settings\/(?:pluginsClient\.ts|(?:ComposioStoreSection|ComposioAppModal|ComposioAppSections|TelegramCard|McpAddModal|McpJsonImport|McpServerDrawer|McpWorkspaceDrawer|McpServersSection|McpRegistrySection|SkillsManualModal|SkillsMcpPanel|SkillsMcpSections|DeveloperApiPanel|AccessTokensPanel|ServiceIdentitiesTab|ApiReferenceTab|ModelApiKeysSection|ModelApiKeyModal)\.tsx)))$/,
     includeDependenciesRecursively: false,
     priority: 15,
   },
@@ -72,6 +61,12 @@ const CODE_SPLITTING_GROUPS = [
     includeDependenciesRecursively: false,
     priority: 15,
   },
+  // First use and Settings share one routing form with its machine and model pickers.
+  {
+    name: 'worker-setup',
+    test: /packages\/patterns\/src\/(?:WorkerOnboarding|settings\/(?:StageWorkerSettings|WorkerRoutingFields|ComputersPanel|ModelsPanel|ModelRoutingSection|ModelSubscriptionSections))\.tsx$/,
+    includeDependenciesRecursively: false,
+  },
   // Group small lazy entries by feature without pulling their shared imports into the feature.
   {
     name: 'thread-inspector',
@@ -80,7 +75,7 @@ const CODE_SPLITTING_GROUPS = [
   },
   {
     name: 'thread-actions',
-    test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|NativeQuestions|QuotaRecovery|TurnChanges|ThreadForkModal|ThreadTurnModals|Inbox\w*|useInbox\w+)\.tsx?$/,
+    test: /packages\/patterns\/src\/(?:FactoryHandoffCards|FactoryReviewControl|factoryDecision|factoryReviewRequest|NativeQuestions|QuotaRecovery|TurnChanges|ThreadForkModal|ThreadTurnModals|Inbox\w*|useInbox\w+)\.tsx?$/,
     includeDependenciesRecursively: false,
   },
   {
@@ -95,7 +90,7 @@ const CODE_SPLITTING_GROUPS = [
   },
   {
     name: 'files',
-    test: /packages\/patterns\/src\/(?:WorkArea(?:ArtifactPane|FilePreview|ViewerHeader|CsvViewer|Viewers)|workAreaTabular|ArtifactDetail\w+|ArtifactHtmlPreview|useArtifactEditor)\.tsx?$/,
+    test: /packages\/patterns\/src\/(?:WorkArea(?:ArtifactPane|FilePreview|ViewerHeader|CsvViewer|Viewers)|workAreaTabular|ArtifactDetail\w+|ArtifactQuoteAction|ArtifactHtmlPreview|useArtifactEditor)\.tsx?$/,
     includeDependenciesRecursively: false,
   },
   // Keep Streamdown and its parser dependencies together in the lazy renderer.
@@ -138,9 +133,12 @@ export default defineConfig(({ mode }) => {
         },
       },
       {
-        name: 'eve-shared-zod',
+        name: 'eve-client-imports',
         enforce: 'pre',
         resolveId(id, importer) {
+          // Session requests only use serializeOutputSchema, re-exported by the server tool validator.
+          if (id === '#tools/schema.js' && importer?.startsWith(eveRoot + 'dist/src/client/'))
+            return this.resolve('#tools/schema-emission.js', importer)
           // Eve ships its own compiled Zod. Share the client's full ESM entry only at the same version.
           if (id !== '#compiled/zod/index.js' || !importer?.startsWith(eveRoot)) return
           if (client('eve/package.json').devDependencies?.zod === client('zod/package.json').version)
@@ -154,7 +152,7 @@ export default defineConfig(({ mode }) => {
     publicDir: '../../packages/ui/notices',
     build: {
       minify: 'terser',
-      terserOptions: { maxWorkers: 2, ecma: 2022, compress: { passes: 2 } },
+      terserOptions: { maxWorkers: 2, ecma: 2022, compress: { passes: 3, inline: 1 } },
       license: { fileName: 'licenses.md' },
       rolldownOptions: {
         output: {

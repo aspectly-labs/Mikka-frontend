@@ -300,7 +300,7 @@ test('active workspace tab preserves background on hover and close icon button s
   await page.goto('/')
 
   // Open a second tab so tabs become closable and render `.workspace-tab .btn[data-variant="icon"]`.
-  await page.getByRole('button', { name: '新对话', exact: true }).click()
+  await page.getByRole('button', { name: '新建线程', exact: true }).click()
   const activeTab = page.locator('.workspace-tab[aria-current="page"]')
   await expect(activeTab).toBeVisible()
 

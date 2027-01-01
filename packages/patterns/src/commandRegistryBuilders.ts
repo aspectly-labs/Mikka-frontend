@@ -193,7 +193,7 @@ const SETTINGS_COMMANDS = [
 ] as const
 
 export const pages = [
-  ['new', 'New chat', SquarePen, 'new thread chat create 新建 线程 新对话 开始'],
+  ['new', 'New chat', SquarePen, 'new thread chat create 新建 线程 新建线程 开始'],
   ['inbox', 'Inbox', Inbox, 'inbox 收件箱 待处理 稍后处理 已完成'],
   ['threads', 'Threads', MessagesSquare, 'threads directory history 线程 列表 目录'],
   [
