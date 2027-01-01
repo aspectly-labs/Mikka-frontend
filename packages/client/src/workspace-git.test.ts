@@ -169,7 +169,10 @@ describe('workspace-git and thread fork client boundary', () => {
           expiresAt: ISO,
           observedAt: ISO,
           file: { path: 'src/app.ts', status: 'modified' },
-          after: { exists: true },
+          before: { mode: '100755' },
+          after: { exists: true, mode: '100644' },
+          target: { kind: 'file' },
+          revision: { source: 'working' },
           patch: '@@ -1 +1 @@\n-new\n+old',
           additions: 1,
           deletions: 1,
@@ -219,6 +222,18 @@ describe('workspace-git and thread fork client boundary', () => {
       undoOf: OP_ID,
     })
     expect(undone.undoOf).toBe(OP_ID)
+
+    for (const mismatch of [{ operationId: UNDO_ID }, { path: 'other.ts' }]) {
+      fetchMock.mockResolvedValueOnce(jsonResponse(preview))
+      await expect(
+        workspaceGitApi.previewFileRevert(RUN_ID, REPO_ID, WORKSPACE_ID, {
+          operationId: OP_ID,
+          snapshotId: SNAPSHOT_ID,
+          path: 'src/app.ts',
+          ...mismatch,
+        }),
+      ).rejects.toThrow()
+    }
 
     expect(describeError(new ApiError(409, 'workspace_git_revert_conflict', 'req-1'))).toContain(
       'File changed since preview',
