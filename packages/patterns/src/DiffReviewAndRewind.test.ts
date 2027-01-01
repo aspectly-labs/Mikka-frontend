@@ -1,6 +1,6 @@
 import { i18n } from '@mikka/i18n'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Detail } from '@mikka/client'
+import { ApiError, type Detail } from '@mikka/client'
 
 type StateEntry = { value: unknown }
 const hookState = { cursor: 0, states: [] as StateEntry[], refs: [] as { current: unknown }[] }
@@ -53,6 +53,7 @@ import {
   type DiffReviewDraftComment,
 } from './diffReviewHelpers'
 import { DiffReviewBatchBar, InlineDiffCommentEditor } from './DiffReviewBatch'
+import { DiffFileRevertModal } from './DiffFileRevertModal'
 import { DiffFileContent, DiffViewPresentation } from './DiffViewer'
 import { MessageActions } from './MessageActions'
 import { MessageRenderer } from './MessageRenderer'
@@ -134,6 +135,67 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await i18n.changeLanguage('en')
+})
+
+const revert = vi.hoisted(() => ({ patch: null as string | null, error: null as ApiError | null }))
+vi.mock('@tanstack/react-query', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-query')>()),
+  useQuery: () => ({
+    data: {
+      file: { path: 'src/app.ts', status: 'modified' },
+      before: { mode: '100644' },
+      after: { exists: true, mode: '100644' },
+      patch: revert.patch,
+      additions: 1,
+      deletions: 1,
+      undoAvailable: true,
+    },
+  }),
+  useMutation: () => ({ isPending: false, error: revert.error }),
+}))
+
+describe('working file revert', () => {
+  function renderPreview(patch: string | null, error: ApiError | null = null) {
+    revert.error = error
+    revert.patch = patch
+    const modal = DiffFileRevertModal({
+      target: {
+        runId: RUN_ID,
+        repoId: REPO_ID,
+        workspaceId: WORKSPACE_ID,
+        snapshotId: MSG_ID,
+        path: 'src/app.ts',
+      },
+      onClose: vi.fn(),
+      onApplied: vi.fn(),
+      onRefresh: vi.fn(),
+    })
+    let disabled: unknown
+    walkTree(modal.props.children, (el) => {
+      if (el.type === Button && el.props?.variant === 'destructive') disabled = el.props.disabled
+    })
+    return { text: collectText(modal.props.children), disabled }
+  }
+
+  it('shows the actual edit that will be removed even when the checkpoint has identical counts', () => {
+    const patch =
+      'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,1 +1,1 @@\n-manual edit\n+original\n'
+    const preview = renderPreview(patch)
+    expect(preview.text).toContain('-manual edit')
+    expect(preview.text).toContain('+original')
+    expect(preview.disabled).toBe(false)
+  })
+
+  it.each(['workspace_version_conflict', 'workspace_git_operation_expired'])(
+    'blocks an old preview after %s',
+    (code) => {
+      expect(renderPreview(SAMPLE_DIFF, new ApiError(409, code, '')).disabled).toBe(true)
+    },
+  )
+
+  it('blocks a metadata-only preview', () => {
+    expect(renderPreview(null).disabled).toBe(true)
+  })
 })
 
 describe('diffParsing review formatting, file filtering, and unchanged context expansion', () => {

@@ -79,6 +79,7 @@ export const workspaceFileLinesResult = z.discriminatedUnion('format', [
 export type WorkspaceFileLinesResult = z.infer<typeof workspaceFileLinesResult>
 
 // 3. Per-file revert preview, apply, and undo (`POST /api/runs/:runId/workspace/git/revert*`)
+const revertMode = z.nullable(z.enum(['100644', '100755']))
 export const gitRevertPreview = z.object({
   ok: z.literal(true),
   kind: z.literal('git_revert_preview'),
@@ -90,8 +91,11 @@ export const gitRevertPreview = z.object({
     path: nonEmpty,
     status: z.enum(['added', 'deleted', 'modified', 'renamed', 'unavailable']),
   }),
-  after: z.object({ exists: z.boolean() }),
-  patch: z.nullable(str),
+  before: z.object({ mode: revertMode }),
+  after: z.object({ exists: z.boolean(), mode: revertMode }),
+  target: z.object({ kind: z.literal('file') }),
+  revision: z.object({ source: z.literal('working') }),
+  patch: z.nullable(nonEmpty),
   additions: nonNegInt,
   deletions: nonNegInt,
   undoAvailable: z.boolean(),
@@ -253,7 +257,10 @@ export const workspaceGitApi = {
     input: { operationId: string; snapshotId: string; path: string },
     idempotencyKey?: string,
   ) {
-    return rest(gitRevertPreview, runWorkspaceBase(runId) + '/git/revert/preview', {
+    const preview = gitRevertPreview.check(
+      z.refine((value) => value.operationId === input.operationId && value.file.path === input.path),
+    )
+    return rest(preview, runWorkspaceBase(runId) + '/git/revert/preview', {
       body: {
         workspaceId,
         repoId,
