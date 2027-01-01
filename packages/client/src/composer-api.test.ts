@@ -294,6 +294,9 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
     expect(queueChangeResult.parse({ status: 'edited' })).toEqual({ status: 'edited' })
     expect(queueChangeResult.parse({ status: 'invalid' })).toEqual({ status: 'invalid' })
 
+    expect(
+      formatTextWithMentions('@Eve', [{ kind: 'bot', id: BOT_ID, label: 'Eve', start: 0, end: 4 }]),
+    ).toBe(`[[bot:${BOT_ID}]]`)
     const text = 'Check @ENG-42 and @Fix auth with @src/App.tsx and @PR #9'
     const formatted = formatTextWithMentions(text, [
       { kind: 'task', id: TASK_ID, label: 'ENG-42', start: 6, end: 13 },

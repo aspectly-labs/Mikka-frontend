@@ -282,6 +282,7 @@ export {
   MAX_DICTATION_AUDIO_BYTES,
   type ChatFile,
   type ChatFileScope,
+  type FileMentionTarget,
   type MentionSearchItem,
   type MentionSearchType,
   type StructuredMention,

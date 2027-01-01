@@ -244,6 +244,7 @@ function WorkThread({ threadId, screen }: { threadId: string; screen: Props }) {
       {showComposer ? (
         <Suspense fallback={null}>
           <WorkComposer
+            liveRepo={turnActions.liveRepo}
             scope={scope}
             account={account}
             bots={bots}

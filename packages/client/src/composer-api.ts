@@ -6,6 +6,7 @@ import { mutateRpc, postBinary, rest, rpc } from './transport'
 import type {
   ChatFile,
   ChatFileScope,
+  FileMentionTarget,
   MentionSearchItem,
   MentionSearchType,
   StructuredMention,
@@ -48,6 +49,8 @@ export function formatTextWithMentions(text: string, mentions: readonly Structur
       output = output.slice(0, item.start) + `[[issue:${item.id}]]` + output.slice(item.end)
     } else if (item.kind === 'thread') {
       output = output.slice(0, item.start) + `[[run:${item.id}]]` + output.slice(item.end)
+    } else if (item.kind === 'bot') {
+      output = output.slice(0, item.start) + `[[bot:${item.id}]]` + output.slice(item.end)
     } else if (item.kind === 'pr') {
       output = output.slice(0, item.start) + item.id + output.slice(item.end)
     }
@@ -219,6 +222,72 @@ async function uploadChunked(
 }
 
 export const composerApi = {
+  async workspaceFiles(
+    { runId, workspaceId, repoId }: FileMentionTarget,
+    query: string,
+    signal: AbortSignal,
+  ) {
+    const params = new URLSearchParams({ workspaceId, repoId, kind: query ? 'search' : 'tree', limit: '30' })
+    if (query) params.set('query', query)
+    const result = await rest(
+      z.object({
+        ok: z.literal(true),
+        identity: z.object({
+          runId: z.literal(runId),
+          repoId: z.literal(repoId),
+          workspaceId: z.literal(workspaceId),
+        }),
+        entries: z.array(
+          z.object({ kind: z.enum(['file', 'directory']), path: z.string().check(z.minLength(1)) }),
+        ),
+      }),
+      'runs/' + encodeURIComponent(runId) + '/workspace/files?' + params,
+      { signal },
+    )
+    return result.entries.filter((entry) => entry.kind === 'file').map((entry) => entry.path)
+  },
+
+  async createFileMention({ runId, workspaceId, repoId }: FileMentionTarget, path: string) {
+    const { mention } = await rest(
+      z.object({
+        ok: z.literal(true),
+        mention: z.object({
+          id: z.uuid(),
+          runId: z.literal(runId),
+          repoId: z.literal(repoId),
+          files: z.tuple([z.object({ path: z.literal(path) })]),
+          omitted: z.literal(0),
+        }),
+      }),
+      'runs/' + encodeURIComponent(runId) + '/workspace/mentions',
+      {
+        body: { action: 'create', workspaceId, repoId, selection: { kind: 'file', path } },
+      },
+    )
+    return mention.id
+  },
+
+  submitFileMentions(
+    { runId, workspaceId, repoId }: FileMentionTarget,
+    ids: string[],
+    text: string,
+    requestId: string,
+  ) {
+    return rest(
+      z.object({
+        ok: z.literal(true),
+        runId: z.literal(runId),
+        continued: z.literal(false),
+        messageId: z.uuid(),
+      }),
+      'runs/' + encodeURIComponent(runId) + '/workspace/mentions',
+      {
+        body: { action: 'submit', workspaceId, repoId, ids, text, requestId },
+        idempotencyKey: requestId,
+      },
+    )
+  },
+
   searchMentions: (
     workspaceId: string,
     type: MentionSearchType,

@@ -1,7 +1,9 @@
 import type { UseTranslationResponse } from 'react-i18next'
 import {
+  ApiError,
   loadComposerApi,
   type Bot,
+  type FileMentionTarget,
   type Command,
   type InstalledSkill,
   type MentionSearchItem,
@@ -48,7 +50,7 @@ export function isSupportedSlashCommand(command: Command): boolean {
   return true
 }
 
-const REMOTE_MENTION_TYPES: readonly MentionSearchType[] = ['file', 'thread', 'task', 'pr']
+const REMOTE_MENTION_TYPES: readonly MentionSearchType[] = ['thread', 'task', 'pr']
 
 function encodeMentionValue(kind: StructuredMentionKind, id: string): string {
   return `${kind}:${id}`
@@ -125,13 +127,14 @@ export function buildMentionChoices(
       value: encodeMentionValue('file', filePath),
       label: filePath,
       group: groupLabel(t, 'file'),
+      description: t('Steer only'),
       kind: 'file',
       keywords: [filePath],
     })
   }
 
   for (const item of remote) {
-    if (item.type === 'file' && item.title && seen.has(encodeMentionValue('file', item.title))) continue
+    if (item.type === 'file') continue
     pushUnique(mentionItemToChoice(t, item))
   }
   return out
@@ -141,25 +144,43 @@ export function createMentionLoader({
   t,
   workspaceId,
   bots,
-  threadFiles,
+  fileTarget,
 }: {
   t: Translate
   workspaceId: string
   bots?: readonly Bot[]
-  threadFiles?: readonly string[]
+  fileTarget?: FileMentionTarget
 }): (query: string, signal: AbortSignal) => Promise<ComposerTriggerChoice[]> {
   return async (query: string, signal: AbortSignal) => {
     const { composerApi } = await loadComposerApi()
     if (signal.aborted) return []
-    const settled = await Promise.allSettled(
-      REMOTE_MENTION_TYPES.map((type) => composerApi.searchMentions(workspaceId, type, query, signal)),
-    )
+    const [files, settled] = await Promise.all([
+      fileTarget
+        ? composerApi.workspaceFiles(fileTarget, query, signal).catch((error) => {
+            // boundary-fallback: a worktree can stop while other mention sources remain available
+            if (
+              error instanceof ApiError &&
+              [
+                'workspace_not_found',
+                'workspace_checkout_unavailable',
+                'workspace_machine_unavailable',
+                'workspace_unsupported',
+              ].includes(error.code)
+            )
+              return []
+            throw error
+          })
+        : undefined,
+      Promise.allSettled(
+        REMOTE_MENTION_TYPES.map((type) => composerApi.searchMentions(workspaceId, type, query, signal)),
+      ),
+    ])
     if (signal.aborted) return []
     const remote: MentionSearchItem[] = []
     for (const result of settled) {
       if (result.status === 'fulfilled') remote.push(...result.value.items)
     }
-    return buildMentionChoices(t, bots, threadFiles, remote, query)
+    return buildMentionChoices(t, bots, files, remote, query)
   }
 }
 

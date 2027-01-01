@@ -70,7 +70,11 @@ export function useThreadTurnActions(scope: string, workspaceId: string, view: D
     retry: false,
   }).data
   const liveRepo =
-    owned && latestRunId && gitStatus?.availability === 'online' && gitStatus.identity?.repoId
+    owned &&
+    latestRunId &&
+    gitStatus?.availability === 'online' &&
+    gitStatus.identity?.runId === latestRunId &&
+    gitStatus.identity.workspaceId === workspaceId
       ? { repoId: gitStatus.identity.repoId, workspaceId }
       : null
   return {

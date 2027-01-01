@@ -9,14 +9,17 @@ import type {
   ModelChoice,
   Schedule,
   StructuredMention,
-  StructuredMentionKind,
+  FileMentionTarget,
   Submission,
   ThreadStart,
 } from '@mikka/client'
+import { loadComposerApi, describeError } from '@mikka/client'
+import { sameFileTarget } from './fileMentions'
 import { useComposerAttachments, type ComposerAttachment } from './ComposerAttachments'
 import {
   buildSlashCommandChoices,
   createMentionLoader,
+  decodeMentionChoice,
   parseQuickSlashSubmit,
   type ComposerSlashAction,
   type ComposerSlashCapabilities,
@@ -69,7 +72,7 @@ export type ComposerProps = {
   workspaceId?: string
   botId?: string
   attachmentScope?: ChatFileScope
-  threadFiles?: readonly string[]
+  fileTarget?: FileMentionTarget
   threadCommandTarget?: { issueId: string | null; runId: string }
   commands?: Command[]
   skills?: readonly InstalledSkill[]
@@ -168,10 +171,11 @@ function useComposerTriggerLists(
     () => (workspaceId ? undefined : (bots ?? []).map((b) => ({ value: b.id, label: b.name, kind: 'bot' }))),
     [workspaceId, bots],
   )
+  const fileTarget =
+    props.draft.mentions?.filter((item) => item.kind === 'file').length === 5 ? undefined : props.fileTarget
   const mentionLoader = useMemo(
-    () =>
-      workspaceId ? createMentionLoader({ t, workspaceId, bots, threadFiles: props.threadFiles }) : undefined,
-    [t, workspaceId, bots, props.threadFiles],
+    () => (workspaceId ? createMentionLoader({ t, workspaceId, bots, fileTarget }) : undefined),
+    [t, workspaceId, bots, fileTarget?.repoId, fileTarget?.runId, fileTarget?.workspaceId],
   )
   return { t, slashCapabilities, actions, staticMentions, mentionLoader }
 }
@@ -216,6 +220,51 @@ function selectComposerCommand(
   }
 }
 
+function useMentionSelection(
+  props: ComposerProps,
+  input: React.RefObject<HTMLTextAreaElement | null>,
+  setToolError: (message?: string) => void,
+) {
+  const {
+    draft: { text, mentions = [] },
+    update,
+  } = props
+  const [selecting, setSelecting] = useState(false)
+  const fileRefs = mentions.filter((item) => item.kind === 'file')
+  const broken = fileRefs.some(
+    (item) =>
+      !item.id ||
+      !sameFileTarget(item.fileTarget, props.fileTarget) ||
+      text.slice(item.start, item.end) !== '@' + item.label,
+  )
+  const moveMentions = (next: string) =>
+    shiftMentions(text, next, input.current?.selectionStart ?? next.length, mentions)
+  const handleSelectMention = async (start: number, choice: ComposerTriggerChoice) => {
+    const selected = decodeMentionChoice(choice)
+    const area = input.current
+    const others = moveMentions(area?.value ?? text).filter((m) => m.start !== start)
+    const item = { ...selected, start, end: start + choice.label.length + 1 }
+    if (selected.kind !== 'file') return update({ mentions: [...others, item] })
+    const fileTarget = props.fileTarget
+    const pending = { ...item, id: '', fileTarget }
+    update({ mentions: [...others, pending] })
+    if (!fileTarget || !area) return
+    setToolError(undefined)
+    setSelecting(true)
+    try {
+      const { composerApi } = await loadComposerApi()
+      const id = await composerApi.createFileMention(fileTarget, selected.id)
+      if (input.current === area && area.value.slice(start, item.end) === '@' + selected.label)
+        update({ mentions: [...others, { ...pending, id }] })
+    } catch (error) {
+      setToolError(describeError(error))
+    } finally {
+      setSelecting(false)
+    }
+  }
+  return { selecting, fileRefs, broken, handleSelectMention, moveMentions }
+}
+
 export function useComposerController(props: ComposerProps) {
   const { draft, update, working, activeReply, disabled, attachmentScope } = props
   const { image, attachments = [], text, mentions = [] } = draft
@@ -227,7 +276,12 @@ export function useComposerController(props: ComposerProps) {
     automations?: readonly Schedule[]
   } | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
-  const readOnly = Boolean(disabled || (working && !activeReply))
+  const { selecting, fileRefs, broken, handleSelectMention, moveMentions } = useMentionSelection(
+    props,
+    input,
+    setToolError,
+  )
+  const readOnly = Boolean(selecting || disabled || (working && !activeReply))
   const attachmentState = useComposerAttachments({
     scope: attachmentScope,
     attachments,
@@ -239,8 +293,6 @@ export function useComposerController(props: ComposerProps) {
     readOnly,
     lazySlash,
   )
-  const moveMentions = (next: string) =>
-    shiftMentions(text, next, input.current?.selectionStart ?? next.length, mentions)
   const attachSingleImage = (blob: File) => {
     setToolError(undefined)
     update({ image: undefined })
@@ -261,6 +313,7 @@ export function useComposerController(props: ComposerProps) {
     props.online &&
     !readOnly &&
     !props.review &&
+    !broken &&
     !props.sendDisabled &&
     !reading &&
     !attachmentState.uploading &&
@@ -272,6 +325,7 @@ export function useComposerController(props: ComposerProps) {
   const dispatchSubmit = (delivery?: 'queue' | 'steer') => {
     if (!ready) return
     const quick = parseQuickSlashSubmit(text, slashCapabilities)
+    if (quick && fileRefs.length) return setToolError(t('Steer only'))
     if (quick) return executeSlashAction(quick)
     props.submit(
       {
@@ -289,16 +343,6 @@ export function useComposerController(props: ComposerProps) {
       (schedule) => props.onSlashAction?.({ kind: 'automation', schedule }),
       executeSlashAction,
     )
-  const handleSelectMention = (start: number, choice: ComposerTriggerChoice) => {
-    const kind = (choice.kind as StructuredMentionKind | undefined) ?? 'bot'
-    const id = choice.value.startsWith(`${kind}:`) ? choice.value.slice(kind.length + 1) : choice.value
-    update({
-      mentions: [
-        ...moveMentions(input.current?.value ?? text).filter((m) => m.start !== start),
-        { kind, id, label: choice.label, start, end: start + choice.label.length + 1 },
-      ],
-    })
-  }
   const onSlashReady = useCallback(
     (data: { choices: ComposerTriggerChoice[]; automations?: readonly Schedule[] }) => setLazySlash(data),
     [],
@@ -309,7 +353,12 @@ export function useComposerController(props: ComposerProps) {
     readOnly,
     reading,
     ready,
-    toolError,
+    fileStatus: selecting
+      ? t('Referencing file…')
+      : fileRefs.length && !broken
+        ? [t('Referenced files'), ...fileRefs.map((item) => item.label)].join(' · ')
+        : undefined,
+    toolError: broken && !selecting ? t('Remove the file mention and select it again.') : toolError,
     setToolError,
     slashOpened,
     setSlashOpened,

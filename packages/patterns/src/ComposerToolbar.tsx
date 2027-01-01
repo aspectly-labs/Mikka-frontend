@@ -50,9 +50,9 @@ export function ComposerToolbar({
 }) {
   const { t, readOnly, reading, ready } = ctrl
   const { online, disabled, working, activeReply, alternateReply, stop, model, context, draft } = props
-  const { allowImages, attachmentScope, workspaceId, bots, threadFiles } = props
+  const { allowImages, attachmentScope, workspaceId, bots } = props
   const stopDisabled = disabled || (working && !online)
-  const hasMentions = Boolean(workspaceId || bots?.length || threadFiles?.length)
+  const hasMentions = Boolean(workspaceId || bots?.length)
   return (
     <PromptInputFooter>
       <PromptInputTools>

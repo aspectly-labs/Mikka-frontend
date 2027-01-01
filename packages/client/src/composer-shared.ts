@@ -15,7 +15,10 @@ export type ChatFile = {
 export type MentionSearchType = 'file' | 'thread' | 'task' | 'pr' | 'bot'
 export type StructuredMentionKind = MentionSearchType
 
+export type FileMentionTarget = { runId: string; repoId: string; workspaceId: string }
+
 export type StructuredMention = {
+  fileTarget?: FileMentionTarget
   kind: StructuredMentionKind
   id: string
   label: string

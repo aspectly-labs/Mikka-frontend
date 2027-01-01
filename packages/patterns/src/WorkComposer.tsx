@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Account, Bot, Detail } from '@mikka/client'
+import { isDesktop, type Account, type Bot, type Detail } from '@mikka/client'
 import { Composer, useComposerOnline, type Draft } from './Composer'
 import { AgentSteeringBar } from './AgentSteeringBar'
 import { useConversationPane } from './ConversationPanes'
@@ -15,6 +15,7 @@ import { useThreadQueue, useThreadSlashActions } from './useThreadQueue'
 import type { WorkThreadState } from './useWorkThread'
 
 type WorkComposerProps = {
+  liveRepo: { repoId: string; workspaceId: string } | null
   scope: string
   account: Account
   bots: Bot[]
@@ -125,20 +126,15 @@ function WorkComposerModels({
   )
 }
 
-export function WorkComposer({
-  scope,
-  account,
-  bots,
-  draft,
-  update,
-  state,
-  view,
-  working,
-}: WorkComposerProps) {
+export function WorkComposer(props: WorkComposerProps) {
+  const { liveRepo, scope, account, bots, draft, update, state, view, working } = props
   const online = useComposerOnline()
   const pane = useConversationPane()
   const { thread } = view
+  const { latestRunId } = thread
   const { action, alternateAction, stopTarget } = state
+  const files = draft.mentions?.some((item) => item.kind === 'file')
+  const steer = action === 'steer' || alternateAction === 'steer'
   const [, sending, reply, stop, submitReply] = state.mutations
   const queue = useThreadQueue(
     account,
@@ -173,23 +169,25 @@ export function WorkComposer({
       botId={thread.detail.botId ?? undefined}
       bots={bots}
       attachmentScope={
-        !isForemanTarget && thread.latestRunId ? { kind: 'thread', id: thread.latestRunId } : undefined
+        !files && !isForemanTarget && latestRunId ? { kind: 'thread', id: latestRunId } : undefined
       }
-      threadFiles={state.threadFiles}
-      threadCommandTarget={
-        thread.latestRunId ? { issueId: thread.issueId, runId: thread.latestRunId } : undefined
+      fileTarget={
+        !isDesktop() && steer && liveRepo && latestRunId && !draft.attachments?.length
+          ? { ...liveRepo, runId: latestRunId }
+          : undefined
       }
+      threadCommandTarget={latestRunId ? { issueId: thread.issueId, runId: latestRunId } : undefined}
       draft={draft}
       update={change}
       review={review}
       welcome={false}
       working={working}
-      activeReply={working ? action : undefined}
-      alternateReply={working ? alternateAction : undefined}
+      activeReply={working ? (files && steer ? 'steer' : action) : undefined}
+      alternateReply={working && !files ? alternateAction : undefined}
       commands={view.runtimeCommands?.commands}
       slashCapabilities={{
-        canCompact: Boolean(thread.latestRunId),
-        canSideQuestion: Boolean(thread.latestRunId),
+        canCompact: Boolean(latestRunId),
+        canSideQuestion: Boolean(latestRunId),
         canNewThread: Boolean(pane.open),
       }}
       onSlashAction={(slashAction) =>
@@ -239,7 +237,7 @@ export function WorkComposer({
             foremanModel: worker.choice ? menu.picked : (draft.foremanModel ?? firstChoice),
             modelChoice: worker.choice,
           },
-          delivery,
+          files && steer ? 'steer' : delivery,
         )
       }}
     />

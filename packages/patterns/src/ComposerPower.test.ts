@@ -1,3 +1,4 @@
+import { sendFileMentions } from './fileMentions'
 import { i18n } from '@mikka/i18n'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bot, Command, Detail, InstalledSkill, Schedule } from '@mikka/client'
@@ -416,12 +417,6 @@ describe('@ Mentions and / Slash Command Popovers', () => {
   it('merges bots, thread files, and remote mention categories cleanly and survives partial backend errors', async () => {
     const { composerApi } = await loadComposerApi()
     const spy = vi.spyOn(composerApi, 'searchMentions').mockImplementation(async (_ws, type) => {
-      if (type === 'file') {
-        return {
-          type: 'file',
-          items: [{ type: 'file', id: FILE_ID, title: 'src/Composer.tsx', detail: '1 file' }],
-        }
-      }
       if (type === 'thread') {
         return {
           type: 'thread',
@@ -437,25 +432,57 @@ describe('@ Mentions and / Slash Command Popovers', () => {
       throw new ApiError(503, 'searchFailed')
     })
 
+    const files = vi
+      .spyOn(composerApi, 'workspaceFiles')
+      .mockResolvedValue(['packages/patterns/src/Composer.tsx'])
     const loader = createMentionLoader({
       t,
       workspaceId: WS_ID,
       bots,
-      threadFiles: ['packages/patterns/src/Composer.tsx'],
+      fileTarget: { workspaceId: WS_ID, runId: RUN_ID, repoId: FILE_ID },
     })
     const results = await loader('', new AbortController().signal)
-    expect(spy).toHaveBeenCalledTimes(4)
+    expect(spy).toHaveBeenCalledTimes(3)
     expect(results.map((r) => [r.kind, r.label, r.group])).toEqual([
       ['bot', 'Eve', 'Bots'],
       ['file', 'packages/patterns/src/Composer.tsx', 'Files'],
-      ['file', 'src/Composer.tsx', 'Files'],
       ['thread', 'Refactor auth', 'Threads'],
       ['task', 'Add dictation', 'Tasks'],
     ])
-    expect(decodeMentionChoice(results[4])).toEqual({ kind: 'task', id: TASK_ID, label: 'Add dictation' })
+    expect(decodeMentionChoice(results[3])).toEqual({ kind: 'task', id: TASK_ID, label: 'Add dictation' })
 
+    const noTarget = await createMentionLoader({ t, workspaceId: WS_ID })('', new AbortController().signal)
+    expect(noTarget.some((item) => item.kind === 'file')).toBe(false)
+    expect(files).toHaveBeenCalledTimes(1)
+    files.mockRestore()
     const filtered = buildMentionChoices(t, bots, ['src/a.ts', 'src/b.ts'], [], 'a.ts')
     expect(filtered.map((item) => item.label)).toEqual(['src/a.ts'])
+  })
+
+  it('binds selected file IDs to the original workspace and worker and never downgrades to text', async () => {
+    const { composerApi } = await loadComposerApi()
+    const target = { workspaceId: WS_ID, runId: RUN_ID, repoId: TASK_ID }
+    const file = { kind: 'file' as const, label: 'a.ts', start: 0, end: 5, id: FILE_ID, fileTarget: target }
+    const send = vi
+      .spyOn(composerApi, 'submitFileMentions')
+      .mockRejectedValue(new ApiError(409, 'workspace_request_expired'))
+    try {
+      for (const [ws, run, steer] of [
+        [BOT_ID, RUN_ID, true],
+        [WS_ID, BOT_ID, true],
+        [WS_ID, RUN_ID, false],
+      ] as const)
+        await expect(sendFileMentions([file], ws, run, steer, '@a.ts', BOT_ID)).rejects.toMatchObject({
+          code: 'referenceBroken',
+        })
+      expect(send).not.toHaveBeenCalled()
+      await expect(
+        sendFileMentions([file, file], WS_ID, RUN_ID, true, '@a.ts @a.ts', BOT_ID),
+      ).rejects.toMatchObject({ code: 'referenceBroken' })
+      expect(send).toHaveBeenCalledExactlyOnceWith(target, [FILE_ID], '@a.ts @a.ts', BOT_ID)
+    } finally {
+      send.mockRestore()
+    }
   })
 
   it('builds slash commands prioritizing frontend quick actions, filtering unsupported host commands, deduplicating skills, and adding automations without fake /fork', () => {

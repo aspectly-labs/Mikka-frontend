@@ -103,6 +103,11 @@ export function Composer(props: ComposerProps) {
             onRemoveImage={() => update({ image: undefined })}
             onRemoveAttachment={ctrl.attachmentState.removeAttachment}
           />
+          {ctrl.fileStatus && (
+            <p role="status" className="break-all px-2.5 text-xs text-muted-foreground">
+              {ctrl.fileStatus}
+            </p>
+          )}
           <PromptInputTextarea
             label={ctrl.t('Message')}
             inputRef={ctrl.input}

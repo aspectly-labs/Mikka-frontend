@@ -9,9 +9,9 @@ import {
   type Account,
   type Detail,
   type Position,
-  type ThreadFilesData,
 } from '@mikka/client'
 import type { Draft } from './Composer'
+import { sendFileMentions } from './fileMentions'
 import { clearedReply } from './replyDraft'
 import { useFactoryActivity, useThreadFactory } from './FactoryFlow'
 import { ACTIVE_THREAD_STATUSES, projectWorkerRuns, resolveFactoryHandoff } from './FactoryProjection'
@@ -161,6 +161,17 @@ function useThreadReplyMutation(
       const target = replyChoices(current, draft, delivery)
       const isDirectSteer = target && 'delivery' in target && target.delivery === 'steer'
       const text = await formatReplyPayload(draft.text.trim(), draft.mentions, draft.attachments)
+      const files = draft.mentions?.filter((item) => item.kind === 'file')
+      if (files?.length) {
+        return sendFileMentions(
+          files,
+          account.workspace.id,
+          current.thread.latestRunId,
+          !!isDirectSteer && !draft.attachments?.length,
+          text,
+          requestId,
+        )
+      }
       return api.replyToThread(
         threadId,
         account,
@@ -246,11 +257,6 @@ export function useWorkThread(
     update({ submissionId: requestId })
     reply.mutate({ requestId, draft, current: view, delivery })
   }
-  const latestRunId = view?.thread.latestRunId
-  const cachedFiles = latestRunId
-    ? client.getQueryData<ThreadFilesData | null>([scope, 'threadFiles', latestRunId])
-    : undefined
-  const threadFiles = useMemo(() => cachedFiles?.files.map((file) => file.path) ?? undefined, [cachedFiles])
   const paused = quotaForAccount(view, account)
   return {
     history,
@@ -260,7 +266,6 @@ export function useWorkThread(
     stopTarget: stopTarget(view),
     native: nativeInputs(view?.thread, scope, account),
     mutationKey,
-    threadFiles,
     view,
     rows,
     projection,
