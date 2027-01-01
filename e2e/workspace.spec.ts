@@ -5088,11 +5088,18 @@ test('GitHub and Slack handoffs use the selected installation and its mount', as
   await expect.poll(() => starts).toEqual([server + '/api/integrations/github/connect?intent=' + githubToken])
 })
 
+const linearAttempts = ['first_attempt_01', 'reconnect_attempt_02', 'reconnect_attempt_03']
+
 async function mockLinearAuthorization(page: Page) {
+  let next = 0
   await page.route('**/mikka/api/rpc', (route) => {
     if (route.request().postDataJSON().action !== 'linear-sync.startLinearOAuth') return route.fallback()
     return route.fulfill({
-      json: { version: 1, ok: true, result: { url: 'https://linear.app/oauth/authorize' } },
+      json: {
+        version: 1,
+        ok: true,
+        result: { url: 'https://linear.app/oauth/authorize', authAttemptId: linearAttempts[next++] },
+      },
     })
   })
 }
@@ -5100,6 +5107,8 @@ async function mockLinearAuthorization(page: Page) {
 test('external OAuth updates the open integration cards and retires completed handoffs', async ({ page }) => {
   const { sockets } = await mockWorkspace(page, true, undefined, { linearEnabled: true })
   let connected = false
+  let authAttemptId = linearAttempts[0]
+  let pendingReauth = false
   await page.route('**/mikka/api/integrations/**', (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
     const path = new URL(route.request().url()).pathname
@@ -5117,8 +5126,15 @@ test('external OAuth updates the open integration cards and retires completed ha
           channels: [],
         },
       })
-    if (connected && path.endsWith('/linear/status'))
-      return route.fulfill({ json: { enabled: true, state: 'connected' } })
+    if (path.endsWith('/linear/status'))
+      return route.fulfill({
+        json: {
+          enabled: true,
+          state: connected ? 'connected' : 'disconnected',
+          authAttemptId: connected ? authAttemptId : null,
+          pendingReauth,
+        },
+      })
     return route.fallback()
   })
   await mockLinearAuthorization(page)
@@ -5143,7 +5159,27 @@ test('external OAuth updates the open integration cards and retires completed ha
   await expect(page.getByRole('link', { name: '打开 Linear 授权页' })).toBeVisible()
   await sendLive(sockets, 'workspace_settings', workspace.id, 2)
   await expect(page.getByRole('link', { name: '打开 Linear 授权页' })).toBeVisible()
+  // Reading the old connected account cannot complete this reconnect.
+  pendingReauth = true
+  const stale = page.waitForResponse('**/integrations/linear/status')
   await sendLive(sockets, 'integration_settings', workspace.id, 2)
+  await (await stale).finished()
+  connected = false
+  await sendLive(sockets, 'integration_settings', workspace.id, 3)
+  await expect(button(page, '连接 Linear')).toBeVisible()
+  await expect(links).toHaveCount(1)
+  connected = true
+  authAttemptId = linearAttempts[1]
+  pendingReauth = false
+  await sendLive(sockets, 'integration_settings', workspace.id, 4)
+  await expect(links).toHaveCount(0)
+  // Disconnecting in another tab also revokes pending links.
+  await button(page, 'Linear 操作').click()
+  await page.getByRole('menuitem', { name: '重新连接', exact: true }).click()
+  await expect(links).toHaveCount(1)
+  connected = false
+  await sendLive(sockets, 'integration_settings', workspace.id, 5)
+  await expect(button(page, '连接 Linear')).toBeVisible()
   await expect(links).toHaveCount(0)
   expect(sockets.has(socket)).toBe(true)
   await expect(page).toHaveURL('/settings?section=integrations')

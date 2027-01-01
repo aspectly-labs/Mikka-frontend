@@ -9,6 +9,7 @@ import {
   object as o,
   optional as opt,
   record,
+  regex,
   string,
   union,
   uuid as zuuid,
@@ -200,13 +201,19 @@ export const slackConnection = o({
   channels: a(o({ id: str, name: str })),
 })
 export type SlackConnection = Infer<typeof slackConnection>
-
 export type SlackActionInput =
   | { operation: 'connect' | 'unlink' | 'uninstall'; workspaceId: string; viewerId: string }
   | { operation: 'configure'; workspaceId: string; viewerId: string; enabled: boolean; watched: string[] }
-
 export const slackActionResult = o({ ok: opt(lit(true)), intent: opt(str) })
-export const linearStatus = o({ enabled: bool, state: str })
+
+const authAttemptId = string().check(regex(/^[A-Za-z0-9_-]{16,64}$/))
+export const linearAuthorization = o({ url: str, authAttemptId })
+export const linearStatus = o({
+  enabled: bool,
+  state: str,
+  authAttemptId: nsh(authAttemptId),
+  pendingReauth: opt(bool),
+})
 export type LinearStatus = Infer<typeof linearStatus>
 
 export const overagePolicy = o({
@@ -407,5 +414,4 @@ export const mcpList = o({ servers: a(mcpServer), count: num })
 
 export const okTrue = o({ ok: lit(true) })
 export const deletedTrue = o({ deleted: lit(true) })
-export const urlResult = o({ url: str })
 export const skillWrap = o({ skill: skillItem })

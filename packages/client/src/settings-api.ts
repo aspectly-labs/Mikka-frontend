@@ -228,7 +228,7 @@ export const settingsApi = {
   },
   linearStatus: (signal?: AbortSignal) => rest(cfg.linearStatus, 'integrations/linear/status', { signal }),
   connectLinear: (idempotencyKey?: string) =>
-    mutateRpc(cfg.urlResult, 'linear-sync.startLinearOAuth', [], idempotencyKey),
+    mutateRpc(cfg.linearAuthorization, 'linear-sync.startLinearOAuth', [], idempotencyKey),
   disconnectLinear: (idempotencyKey?: string) =>
     mutateRpc(
       z.object({ success: z.literal(true) }),
