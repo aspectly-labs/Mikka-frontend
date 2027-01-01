@@ -1,13 +1,14 @@
 import { useTranslation } from 'react-i18next'
 import { useRef } from 'react'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, loadComposerApi, type Bot, type ThreadStart } from '@mikka/client'
+import { api, type Bot, type ThreadStart } from '@mikka/client'
 import { Button, Picker } from '@mikka/ui'
 import { ChevronDown } from 'lucide-react'
 import { Composer, submissionRejected, useComposerOnline, type Draft } from './Composer'
 import { useThreadPickers, type StartProps } from './NewThreadPickers'
 import { useScheduleActions } from './schedule'
 import { Notice } from './controls'
+import { formatReplyPayload } from './threadDelivery'
 import { lostConnection } from './SendFailure'
 
 // A pinned draft never switches to another Bot that happens to share an environment.
@@ -48,6 +49,7 @@ function useNewThreadDraft(props: NewThreadProps) {
       update(
         {
           text: '',
+          attachments: undefined,
           mentions: undefined,
           submissionId: undefined,
           pendingStart: undefined,
@@ -158,12 +160,13 @@ async function buildThreadStartPayload({
   mentions?: Draft['mentions']
 }): Promise<ThreadStart> {
   const raw = draft.text.trim()
-  const message = mentions?.length ? (await loadComposerApi()).formatTextWithMentions(raw, mentions) : raw
+  const message = await formatReplyPayload(raw, mentions, draft.attachments)
   return {
     requestId: draft.submissionId ?? crypto.randomUUID(),
     expectedOwnerId: account.currentAccountId,
     expectedWorkspaceId: account.workspace.id,
     message,
+    attachmentDraftId: draft.attachments?.[0]?.target?.draftId,
     botId,
     environmentId: effectiveEnvId,
     repositoryKey: choices.repositoryKey,
@@ -231,6 +234,7 @@ export function NewThread(props: NewThreadProps) {
           workspaceId={account.workspace.id}
           botId={botId}
           bots={props.factories}
+          attachmentScope={botId && !stale ? { kind: 'foreman', id: botId } : undefined}
           draft={draft}
           update={(patch) => change({ ...patch, foremanModel: draft.foremanModel ?? choices.foremanModel })}
           welcome={false}
@@ -260,7 +264,7 @@ export function NewThread(props: NewThreadProps) {
                 factory={factory}
                 botId={botId}
                 stale={stale}
-                locked={locked}
+                locked={locked || !!draft.attachments?.length}
                 createFactory={props.createFactory}
                 onSelect={(factoryId) =>
                   change({ factoryId, repositoryKey: undefined, delivery: undefined, needsSpec: undefined })
@@ -271,6 +275,11 @@ export function NewThread(props: NewThreadProps) {
           }
           model={choices.model}
         />
+        {draft.attachments?.length && props.factories.length > 1 ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            {t('Remove attachments to change factories.')}
+          </p>
+        ) : null}
         {stale && <p role="status">{t('This draft’s factory changed. Choose a factory to continue.')}</p>}
         {choices.notices}
         {!disconnected && <Notice error={state.launch.error} />}

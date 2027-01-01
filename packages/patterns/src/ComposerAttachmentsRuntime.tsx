@@ -8,7 +8,7 @@ import {
   type ChatFile,
   type ChatFileScope,
 } from '@mikka/client'
-import { FileText, LoaderCircle, X } from 'lucide-react'
+import { FileText, LoaderCircle, RotateCw, X } from 'lucide-react'
 import { Icon } from './controls'
 
 const RASTER_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
@@ -29,6 +29,8 @@ function isValidFileName(name: string): boolean {
 
 export type ComposerAttachment = {
   localId: string
+  target?: Extract<ChatFileScope, { kind: 'foreman' }>
+  source?: File
   name: string
   mediaType: string
   size: number
@@ -65,6 +67,7 @@ function createPreviewUrl(file: File): string | undefined {
 export function stageAttachmentBatch(
   files: readonly File[],
   existing: readonly ComposerAttachment[],
+  scope: ChatFileScope,
   previewUrls: Map<string, string>,
   problemMessage: (problem: 'tooMany' | 'unsupported' | 'imageTooLarge' | 'tooLarge') => string,
   onError: (message: string | undefined) => void,
@@ -84,6 +87,8 @@ export function stageAttachmentBatch(
       ...nextList,
       {
         localId,
+        target: scope.kind === 'foreman' ? scope : undefined,
+        source: file,
         name: file.name,
         mediaType: file.type || 'application/octet-stream',
         size: file.size,
@@ -109,6 +114,7 @@ export async function uploadComposerFile(
 export function runAttachmentUploadBatch({
   scope,
   files,
+  retry,
   latestRef,
   controllers,
   previewUrls,
@@ -118,6 +124,7 @@ export function runAttachmentUploadBatch({
 }: {
   scope: ChatFileScope
   files: readonly File[]
+  retry?: { localId: string; file: File }
   latestRef: React.RefObject<readonly ComposerAttachment[]>
   controllers: React.RefObject<Map<string, AbortController>>
   previewUrls: React.RefObject<Map<string, string>>
@@ -128,10 +135,17 @@ export function runAttachmentUploadBatch({
   const { nextList, queued } = stageAttachmentBatch(
     files,
     latestRef.current,
+    scope,
     previewUrls.current,
     problemMessage,
     onError,
   )
+  if (retry) {
+    const item = nextList.findIndex((item) => item.localId === retry.localId && item.status === 'error')
+    if (item < 0) return
+    nextList[item] = { ...nextList[item], status: 'uploading', error: undefined }
+    queued.push(retry)
+  }
   if (!queued.length) return
   latestRef.current = nextList
   onChangeRef.current(nextList)
@@ -150,6 +164,7 @@ export function runAttachmentUploadBatch({
         updateItem(localId, (item) => ({
           ...item,
           status: 'ready',
+          source: undefined,
           fileId: uploaded.id,
           name: uploaded.name,
           mediaType: uploaded.mediaType,
@@ -178,7 +193,11 @@ export function deleteComposerFileQuietly(fileId: string) {
 export function ComposerFileChipsList({
   attachments,
   onRemoveAttachment,
+  onRetryAttachment,
+  disabled,
 }: {
+  disabled?: boolean
+  onRetryAttachment?: (item: ComposerAttachment) => void
   attachments: readonly ComposerAttachment[]
   onRemoveAttachment: (localId: string) => void
 }) {
@@ -220,7 +239,20 @@ export function ComposerFileChipsList({
               </span>
             )}
           </div>
-          <Icon label={t('Remove attachment')} action={() => onRemoveAttachment(item.localId)}>
+          {item.status === 'error' && item.source && onRetryAttachment && (
+            <Icon
+              disabled={disabled}
+              label={t('Retry', { ns: 'common' })}
+              action={() => onRetryAttachment(item)}
+            >
+              <RotateCw aria-hidden="true" />
+            </Icon>
+          )}
+          <Icon
+            disabled={disabled}
+            label={t('Remove attachment')}
+            action={() => onRemoveAttachment(item.localId)}
+          >
             <X aria-hidden="true" />
           </Icon>
         </div>

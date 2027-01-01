@@ -8,6 +8,7 @@ import { Bubble, BubbleContent } from './ai-elements/bubble'
 import { Link } from '@tanstack/react-router'
 import {
   api,
+  personMessageFiles,
   type Chat,
   type Detail,
   type Message,
@@ -193,6 +194,20 @@ type MessageProps = {
   linkUrl?: string
 }
 
+function PersonText({ message }: { message: string }) {
+  const { files, text } = personMessageFiles(message)
+  return (
+    <>
+      {files.map(({ name, href }, index) => (
+        <a key={index} href={href} download className="block underline wrap-anywhere">
+          {name}
+        </a>
+      ))}
+      {text}
+    </>
+  )
+}
+
 export function MessageRenderer({
   item,
   imageScope,
@@ -230,7 +245,7 @@ export function MessageRenderer({
                       />
                     ))
                   : t('Images × {{count, number}}', { count: item.images }) + '\n')}
-              {item.text}
+              <PersonText message={item.text} />
               {item.pending && <small> · {t('Queued')}</small>}
             </BubbleContent>
           </Bubble>

@@ -1,6 +1,6 @@
 import { i18n } from '@mikka/i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, describeError, loadComposerApi } from './index'
+import { ApiError, describeError, loadComposerApi, personMessageFiles } from './index'
 import {
   chatFileReference,
   composerApi,
@@ -63,6 +63,21 @@ describe('composerApi mentions, dictation, attachments, and thread commands', ()
       vi.fn(async () => jsonResponse({ type: 'file', items: [{ type: 'unknown', id: 'x' }] })),
     )
     await expect(composerApi.searchMentions(WORKSPACE_ID, 'file', 'x')).rejects.toThrow()
+  })
+
+  it('shows encoded filenames on sent messages without turning ordinary text into downloads', () => {
+    const file = { id: FILE_ID, name: '测试 #1.csv' }
+    expect(personMessageFiles(withChatFiles('Review', [file]))).toEqual({
+      files: [{ name: file.name, href: `/mikka/api/chat/attachments/${FILE_ID}?download` }],
+      text: 'Review',
+    })
+    for (const text of [
+      'Example: ' + chatFileReference(file),
+      `[mikka-file:${FILE_ID}:%ZZ]`,
+      '[mikka-file:../bad:bad]',
+    ]) {
+      expect(personMessageFiles(text)).toEqual({ files: [], text })
+    }
   })
 
   it('uploads buffered and multi-part chunked chat attachments and deletes drafts', async () => {

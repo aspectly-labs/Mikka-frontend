@@ -666,6 +666,56 @@ describe('Drag-Drop and Clipboard Paste Attachments', () => {
     )
   })
 
+  it('keeps a failed Foreman upload bound to its draft across retry and prevents sending to a different Factory', async () => {
+    const { composerApi } = await loadComposerApi()
+    const upload = vi
+      .spyOn(composerApi, 'uploadChatAttachment')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ id: FILE_ID, name: 'report.csv', size: 3, mediaType: 'text/csv' })
+    let draft: Draft = { text: '' }
+    const render = (id = BOT_ID, disabled = false) =>
+      renderRoot(() =>
+        Composer({
+          online: true,
+          draft,
+          disabled,
+          welcome: false,
+          update: (patch) => {
+            draft = { ...draft, ...patch }
+          },
+          attachmentScope: { kind: 'foreman', id, threadId: RUN_ID },
+          submit: vi.fn(),
+        }),
+      )
+    const button = (tree: unknown, name: string) =>
+      findAll(tree, (el) => el.type === 'mock-button' && el.props?.['aria-label'] === name)[0]
+    const sendDisabled = (tree: unknown) =>
+      findAll(tree, (el) => el.type === 'mock-button' && el.props?.type === 'submit')[0].props?.disabled
+    callHandler(findAll(render(), (el) => el.type === 'mock-textarea')[0], 'onPasteFiles', [
+      new File(['abc'], 'report.csv'),
+    ])
+    await vi.waitFor(() => expect(draft.attachments?.[0]?.status).toBe('error'))
+    const failed = render()
+    expect(sendDisabled(failed)).toBe(true)
+    callHandler(button(failed, 'Retry'), 'onClick')
+    await vi.waitFor(() => expect(draft.attachments?.[0]?.status).toBe('ready'))
+    expect(upload.mock.calls[0]?.slice(0, 3)).toEqual(upload.mock.calls[1]?.slice(0, 3))
+    const file = draft.attachments![0]
+    expect(file.source).toBeUndefined()
+    expect(file.target).toMatchObject({
+      kind: 'foreman',
+      id: BOT_ID,
+      threadId: RUN_ID,
+      draftId: expect.any(String),
+    })
+    expect(sendDisabled(render())).toBe(false)
+    expect(sendDisabled(render(TASK_ID))).toBe(true)
+    expect(button(render(BOT_ID, true), 'Remove attachment').props?.disabled).toBe(true)
+    const current = makeDetail({ foreman: { target: 'foreman', turnId: null, model: null, turns: [] } })
+    expect(replyChoices(current, draft)).toMatchObject({ attachmentDraftId: file.target?.draftId })
+    expect(await formatReplyPayload('', [], draft.attachments)).toBe(`[mikka-file:${FILE_ID}:report.csv]`)
+  })
+
   it('uploads dropped/pasted files via uploadChatAttachment, previews images, blocks send while uploading, and deletes on remove', async () => {
     const { composerApi } = await loadComposerApi()
     let resolveUpload!: (file: { id: string; name: string; mediaType: string; size: number }) => void
@@ -737,19 +787,8 @@ describe('Drag-Drop and Clipboard Paste Attachments', () => {
     )[0]
     expect(submitBtnReady.props?.disabled).toBe(false)
 
-    // Removing attachment via ComposerAttachmentChips handler revokes preview URL and calls deleteChatAttachment
-    const removeFn = vi.fn((localId: string) => {
-      const chipEl = findAll(readyTree, (el) => el.props?.onRemoveAttachment !== undefined)[0]
-      callHandler(chipEl, 'onRemoveAttachment', localId)
-    })
-    const readyChips = renderNode(
-      ComposerFileChipsList({
-        attachments: draft.attachments ?? [],
-        onRemoveAttachment: removeFn,
-      }),
-    )
     const removeBtn = findAll(
-      readyChips,
+      readyTree,
       (el) => el.type === 'mock-button' && el.props?.['aria-label'] === 'Remove attachment',
     )[0]
     callHandler(removeBtn, 'onClick')

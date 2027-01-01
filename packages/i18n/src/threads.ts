@@ -245,6 +245,8 @@ export const threads = {
   'File mode conflict': '文件权限冲突',
   'Submodule conflict': '子模块冲突',
   Unavailable: '暂不可用',
+  'Remove attachments to change factories.': '移除附件后即可切换工厂。',
+  'Remove attachments to change the destination.': '移除附件后即可更改发送目标。',
   'Attach files': '添加附件',
   'Remove attachment': '移除附件',
   'Drop files to attach': '松开以上传附件',

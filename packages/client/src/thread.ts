@@ -191,6 +191,7 @@ export function replyScope(account: Account) {
 export type ReplyTarget =
   | {
       expectedTurnId: string | null
+      attachmentDraftId?: string
       foremanModel?: ThreadStart['foremanModel'] | null
       workerModel?: ModelChoice
     }

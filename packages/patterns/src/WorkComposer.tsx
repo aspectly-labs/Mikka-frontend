@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Account, Bot, Detail } from '@mikka/client'
 import { Composer, useComposerOnline, type Draft } from './Composer'
+import type { AttachmentTarget } from './ComposerAttachments'
 import { AgentSteeringBar } from './AgentSteeringBar'
 import { useConversationPane } from './ConversationPanes'
 import { ForemanModelPicker, useForemanMenu, useWorkerPicker } from './ModelPicker'
@@ -125,6 +126,14 @@ function WorkComposerModels({
   )
 }
 
+function threadUploadScope({ thread, foreman }: Detail): AttachmentTarget | undefined {
+  if (foreman?.target === 'foreman') {
+    if (thread.detail.botId) return { kind: 'foreman', id: thread.detail.botId, threadId: thread.threadId }
+    return
+  }
+  if (thread.latestRunId) return { kind: 'thread', id: thread.latestRunId }
+}
+
 export function WorkComposer({
   scope,
   account,
@@ -148,7 +157,6 @@ export function WorkComposer({
   )
   const slash = useThreadSlashActions(scope, account, view, state.invalidateFactory)
   const target = view.foreman?.target === 'foreman' ? (view.thread.detail.botId ?? undefined) : undefined
-  const isForemanTarget = view.foreman?.target === 'foreman'
   const choice = draft.foremanModel ?? (view.foreman?.turnId ? (view.foreman.choice ?? null) : undefined)
   const menu = useForemanMenu(scope, account.workspace.id, target, {
     choice,
@@ -172,9 +180,7 @@ export function WorkComposer({
       workspaceId={account.workspace.id}
       botId={thread.detail.botId ?? undefined}
       bots={bots}
-      attachmentScope={
-        !isForemanTarget && thread.latestRunId ? { kind: 'thread', id: thread.latestRunId } : undefined
-      }
+      attachmentScope={action ? threadUploadScope(view) : undefined}
       threadFiles={state.threadFiles}
       threadCommandTarget={
         thread.latestRunId ? { issueId: thread.issueId, runId: thread.latestRunId } : undefined
@@ -195,9 +201,7 @@ export function WorkComposer({
       onSlashAction={(slashAction) =>
         slashAction.kind === 'new' ? void pane.open?.('new') : slash.run(slashAction)
       }
-      sendDisabled={
-        !worker.ready || (!!target && !menu.ready) || (isForemanTarget && !!draft.attachments?.length)
-      }
+      sendDisabled={!worker.ready || (!!target && !menu.ready)}
       dock={
         <WorkComposerDock
           menuNotice={menu.notice}

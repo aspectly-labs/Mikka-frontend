@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import type { LucideIcon } from 'lucide-react'
 import type {
   Bot,
-  ChatFileScope,
   Command,
   InstalledSkill,
   ModelChoice,
@@ -13,7 +12,7 @@ import type {
   Submission,
   ThreadStart,
 } from '@mikka/client'
-import { useComposerAttachments, type ComposerAttachment } from './ComposerAttachments'
+import { useComposerAttachments, type ComposerAttachment, type AttachmentTarget } from './ComposerAttachments'
 import {
   buildSlashCommandChoices,
   createMentionLoader,
@@ -68,7 +67,7 @@ export type ComposerProps = {
   scope?: string
   workspaceId?: string
   botId?: string
-  attachmentScope?: ChatFileScope
+  attachmentScope?: AttachmentTarget
   threadFiles?: readonly string[]
   threadCommandTarget?: { issueId: string | null; runId: string }
   commands?: Command[]
@@ -263,6 +262,7 @@ export function useComposerController(props: ComposerProps) {
     !props.review &&
     !props.sendDisabled &&
     !reading &&
+    !attachmentState.changedTarget &&
     !attachmentState.uploading &&
     !attachmentState.hasErrors &&
     Boolean(text.trim() || readyAttachments.length) &&
@@ -309,7 +309,10 @@ export function useComposerController(props: ComposerProps) {
     readOnly,
     reading,
     ready,
-    toolError,
+    toolError:
+      attachmentState.changedTarget && !readOnly
+        ? t('Remove attachments to change the destination.')
+        : toolError,
     setToolError,
     slashOpened,
     setSlashOpened,

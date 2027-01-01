@@ -237,7 +237,12 @@ export const composerApi = {
     const init = await rest(initAttachmentResult, initPath, {
       body: {
         operation: 'init',
-        scope,
+        ...(scope.kind === 'foreman'
+          ? {
+              scope: { kind: 'bot', id: scope.id },
+              foremanDraft: { id: scope.draftId, threadId: scope.threadId },
+            }
+          : { scope }),
         name: file.name,
         size: file.size,
         mediaType: file.type || 'application/octet-stream',

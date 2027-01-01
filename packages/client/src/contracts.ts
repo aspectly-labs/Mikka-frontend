@@ -58,7 +58,7 @@ export type ThreadStart = {
   foremanModel?: { id: string; effort?: string }
   repositoryKey?: string
 } & (
-  | { surface?: undefined; expectedUnavailableDeviceId?: string }
+  | { surface?: undefined; expectedUnavailableDeviceId?: string; attachmentDraftId?: string }
   | { surface: 'bot'; expectedUnavailableDeviceId?: never }
 )
 

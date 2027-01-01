@@ -101,6 +101,10 @@ export function Composer(props: ComposerProps) {
             image={working ? undefined : image}
             attachments={attachments}
             onRemoveImage={() => update({ image: undefined })}
+            disabled={ctrl.readOnly}
+            onRetryAttachment={
+              !ctrl.attachmentState.changedTarget ? ctrl.attachmentState.retryAttachment : undefined
+            }
             onRemoveAttachment={ctrl.attachmentState.removeAttachment}
           />
           <PromptInputTextarea

@@ -45,6 +45,7 @@ export function replyChoices(
   return current.foreman?.target === 'foreman'
     ? {
         expectedTurnId: current.foreman.turnId,
+        attachmentDraftId: draft.attachments?.[0]?.target?.draftId,
         foremanModel: draft.foremanModel,
         workerModel: draft.modelChoice,
       }
