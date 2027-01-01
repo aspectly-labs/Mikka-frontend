@@ -144,6 +144,7 @@ const date = z.pipe(
   z.transform((d) => d.value),
 )
 const entry = z.object({
+  sourceRunId: z.nullish(z.uuid()),
   id: z.string(),
   at: date,
   mine: z.boolean(),
@@ -261,7 +262,7 @@ export const threadReplyResult = z.union([
   }),
 ])
 export type ForkThreadResult = { threadId: string; duplicate: boolean } | { runId: string; duplicate: false }
-export type ForkThreadInput = { question: string; messageId?: string | null }
+export type ForkThreadInput = { question: string; messageId: string }
 
 export const older = z.object({ ...cursor, ...rows }).check(z.refine(withinPage))
 const receipt = z.object({
@@ -312,6 +313,7 @@ export const detail = z
         z.object({
           code: z.optional(z.string()),
           detail: z.optional(z.string()),
+          category: z.optional(z.string()),
           providerMessage: z.optional(z.string()),
         }),
       ),

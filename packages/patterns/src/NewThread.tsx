@@ -72,7 +72,8 @@ function useNewThreadDraft(props: NewThreadProps) {
     update({
       ...patch,
       ...(selected &&
-        selected.id !== botId && {
+        (selected.id !== botId || stale) && {
+          repositoryKey: undefined,
           foremanModel: undefined,
           expectedUnavailableDeviceId: undefined,
         }),
@@ -266,9 +267,7 @@ export function NewThread(props: NewThreadProps) {
                 stale={stale}
                 locked={locked || !!draft.attachments?.length}
                 createFactory={props.createFactory}
-                onSelect={(factoryId) =>
-                  change({ factoryId, repositoryKey: undefined, delivery: undefined, needsSpec: undefined })
-                }
+                onSelect={(factoryId) => change({ factoryId })}
               />
               {choices.context}
             </>

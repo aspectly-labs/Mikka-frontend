@@ -228,7 +228,7 @@ export const settingsApi = {
   },
   linearStatus: (signal?: AbortSignal) => rest(cfg.linearStatus, 'integrations/linear/status', { signal }),
   connectLinear: (idempotencyKey?: string) =>
-    mutateRpc(cfg.urlResult, 'linear-sync.startLinearOAuth', [], idempotencyKey),
+    mutateRpc(cfg.linearAuthorization, 'linear-sync.startLinearOAuth', [], idempotencyKey),
   disconnectLinear: (idempotencyKey?: string) =>
     mutateRpc(
       z.object({ success: z.literal(true) }),
@@ -308,39 +308,6 @@ export const settingsApi = {
   deleteSkill: (id: string, idempotencyKey?: string) =>
     rest(cfg.deletedTrue, 'skills', { method: 'DELETE', body: { id }, idempotencyKey }),
   mcpServers: (signal?: AbortSignal) => rest(cfg.mcpList, 'integrations/mcp', { signal }),
-  mcpConnections: (signal?: AbortSignal) =>
-    rest(cfg.mcpConnectionSearch, 'integrations/mcp/search', { signal }),
-  createMcpServer: (
-    input: { name: string; url: string; transport: 'http' | 'sse'; enabled: boolean },
-    idempotencyKey?: string,
-  ) => rest(cfg.mcpWrap, 'integrations/mcp', { body: input, idempotencyKey }),
-  toggleMcpServer: (id: string, enabled: boolean, idempotencyKey?: string) =>
-    rest(cfg.mcpWrap, 'integrations/mcp', { method: 'PATCH', body: { id, enabled }, idempotencyKey }),
   deleteMcpServer: (id: string, idempotencyKey?: string) =>
     rest(cfg.deletedTrue, 'integrations/mcp', { method: 'DELETE', body: { id }, idempotencyKey }),
-  workspaceMcpServers: (workspaceId: string, signal?: AbortSignal) =>
-    rest(cfg.workspaceMcpList, 'workspaces/' + encodeURIComponent(workspaceId) + '/mcp-servers', { signal }),
-  toggleWorkspaceMcpServer: (
-    workspaceId: string,
-    serverId: string,
-    enabled: boolean,
-    expectedRevision?: number,
-    idempotencyKey?: string,
-  ) =>
-    rest(
-      cfg.workspaceMcpServer,
-      'workspaces/' + encodeURIComponent(workspaceId) + '/mcp-servers/' + encodeURIComponent(serverId),
-      { method: 'PATCH', body: { enabled, expectedRevision }, idempotencyKey },
-    ),
-  setMcpEnvironments: (
-    serverId: string,
-    workspaceId: string,
-    environmentIds: string[],
-    idempotencyKey?: string,
-  ) =>
-    rest(cfg.mcpEnvironments, 'integrations/mcp/' + encodeURIComponent(serverId) + '/environments', {
-      method: 'PATCH',
-      body: { workspaceId, environmentIds },
-      idempotencyKey,
-    }),
 }

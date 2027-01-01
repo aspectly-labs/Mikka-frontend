@@ -18,7 +18,7 @@ export type WorkspaceOpenTarget = {
   copyPath: string | null
   branch: string | null
   gitCheckoutCommand: string | null
-  canOpenLocally: boolean
+  kind: 'worktree' | 'local-copy' | 'copy-only'
   isMacPlatform: boolean
 }
 
@@ -40,18 +40,6 @@ export const SHELL_ERROR_LABEL_KEYS = {
   launch_failed: 'Unable to open path',
 } as const satisfies Record<DesktopShellErrorCode, string>
 
-export function normalizeRepoSlug(raw: string | null | undefined): string | null {
-  if (!raw) return null
-  const cleaned = raw
-    .trim()
-    .replace(/\.git$/i, '')
-    .replace(/^v2\/[^/]+\//i, '')
-  if (!cleaned) return null
-  const parts = cleaned.split(/[/:]/).filter(Boolean)
-  if (parts.length < 2) return null
-  return parts.slice(-2).join('/').toLowerCase()
-}
-
 export function isSafeGitBranchRef(branch: string | null | undefined): branch is string {
   if (!branch) return false
   const trimmed = branch.trim()
@@ -71,46 +59,22 @@ function matchEnrolledLocalPath(
   repositories: readonly DeviceRepository[] | undefined,
   localDeviceId: string | null | undefined,
   repoId: string | null | undefined,
-  candidates: readonly (string | null | undefined)[],
+  repository: string | null | undefined,
 ): string | null {
-  if (!repositories?.length || !localDeviceId) return null
+  if (!localDeviceId || !repositories) return null
   const localRepos = repositories.filter((repo) => repo.deviceId === localDeviceId && repo.localPath?.trim())
-  if (!localRepos.length) return null
-  if (repoId) {
-    const byId = localRepos.find((repo) => repo.id === repoId)
-    if (byId?.localPath?.trim()) return byId.localPath.trim()
-  }
-  const exact = new Set(candidates.map((c) => c?.trim()).filter((c): c is string => Boolean(c)))
-  const slugs = new Set(candidates.map((c) => normalizeRepoSlug(c)).filter((c): c is string => Boolean(c)))
-  for (const repo of localRepos) {
-    const local = repo.localPath!.trim()
-    if (
-      exact.has(repo.repoKey) ||
-      exact.has(repo.repoPath) ||
-      (repo.remoteUrl && exact.has(repo.remoteUrl))
-    ) {
-      return local
-    }
-    const repoSlug = normalizeRepoSlug(repo.remoteUrl) ?? normalizeRepoSlug(repo.repoKey)
-    if (repoSlug && slugs.has(repoSlug)) return local
-  }
-  return null
+  const byId = localRepos.find((repo) => repo.id === repoId)
+  if (byId?.localPath) return byId.localPath.trim()
+  if (!repository) return null
+  const match = localRepos.find((repo) => repo.repoKey === repository || repo.remoteUrl === repository)
+  return match?.localPath?.trim() ?? null
 }
 
-function resolveBranch(
-  gitStatus: ThreadGitStatus | null | undefined,
-  threadSummary: ThreadSummary | null | undefined,
-  machineDetail: OpenInIdeMachineDetail | undefined,
-): string | null {
-  if (gitStatus?.availability === 'online' && gitStatus.branch.branch?.trim()) {
-    return gitStatus.branch.branch.trim()
+function resolveBranch(gitStatus: ThreadGitStatus | null | undefined): string | null {
+  if (gitStatus?.availability === 'online') {
+    return gitStatus.branch.detached ? null : gitStatus.branch.branch?.trim() || null
   }
-  if (gitStatus?.availability === 'offline' && gitStatus.branch?.trim()) {
-    return gitStatus.branch.trim()
-  }
-  if (threadSummary?.branch?.trim()) return threadSummary.branch.trim()
-  if (machineDetail?.repo?.baseBranch?.trim()) return machineDetail.repo.baseBranch.trim()
-  return null
+  return gitStatus?.branch?.trim() || null
 }
 
 export function resolveWorkspaceOpenTarget({
@@ -121,7 +85,6 @@ export function resolveWorkspaceOpenTarget({
   threadSummary,
   gitStatus,
   deviceRepos,
-  filePath,
 }: {
   desktopShellAvailable: boolean
   platform: string | null
@@ -130,40 +93,45 @@ export function resolveWorkspaceOpenTarget({
   threadSummary?: ThreadSummary | null
   gitStatus?: ThreadGitStatus | null
   deviceRepos?: readonly DeviceRepository[]
-  filePath?: string | null
 }): WorkspaceOpenTarget {
+  const deviceId = desktopShellAvailable ? localDeviceId : null
   const isCloud = Boolean(machineDetail?.spec.sandboxId) || threadSummary?.machine?.kind === 'cloud'
   const directWorktree =
     !isCloud &&
     threadSummary?.machine?.kind !== 'server' &&
-    Boolean(
-      localDeviceId && machineDetail?.spec.deviceId === localDeviceId && machineDetail.worktreePath?.trim(),
-    )
-      ? machineDetail!.worktreePath!.trim()
+    deviceId &&
+    machineDetail?.spec.deviceId === deviceId
+      ? machineDetail.worktreePath?.trim() || null
       : null
-  const enrolledPath = matchEnrolledLocalPath(deviceRepos, localDeviceId, machineDetail?.spec.repoId, [
-    threadSummary?.repository,
-    machineDetail?.repo?.remoteUrl,
-    machineDetail?.repo?.name,
-  ])
-  const localPath = directWorktree ?? enrolledPath
-  const cleanFile = filePath?.trim() || null
-  const copyPath =
-    cleanFile ??
-    localPath ??
-    machineDetail?.worktreePath?.trim() ??
-    threadSummary?.repository?.trim() ??
-    machineDetail?.repo?.name?.trim() ??
-    null
-  const branch = resolveBranch(gitStatus, threadSummary, machineDetail)
+  const localPath =
+    directWorktree ??
+    matchEnrolledLocalPath(
+      deviceRepos,
+      deviceId,
+      machineDetail?.spec.repoId,
+      machineDetail?.repo?.remoteUrl ?? threadSummary?.repository,
+    )
+  const sandboxPath = machineDetail?.spec.sandboxId ? machineDetail.worktreePath?.trim() || null : null
+  const branch = resolveBranch(gitStatus)
   const gitCheckoutCommand = buildGitCheckoutCommand(branch)
   return {
     localPath,
-    filePath: cleanFile,
-    copyPath,
+    filePath: null,
+    copyPath: localPath ?? sandboxPath,
     branch,
     gitCheckoutCommand,
-    canOpenLocally: desktopShellAvailable && Boolean(localPath),
-    isMacPlatform: !platform || platform === 'darwin',
+    kind: directWorktree ? 'worktree' : localPath ? 'local-copy' : 'copy-only',
+    isMacPlatform: platform === 'darwin',
   }
+}
+
+export function fileOpenTarget(workspace: WorkspaceOpenTarget, filePath: string): WorkspaceOpenTarget | null {
+  if (
+    !filePath ||
+    filePath !== filePath.trim() ||
+    /^[a-z]:|^[/\\]/i.test(filePath) ||
+    filePath.split(/[/\\]/).includes('..')
+  )
+    return null
+  return { ...workspace, filePath, copyPath: filePath }
 }

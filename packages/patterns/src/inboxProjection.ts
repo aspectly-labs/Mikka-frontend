@@ -195,6 +195,21 @@ export function inboxBlockReasonLabel(reason: InboxItem['reason']): string | nul
   })
 }
 
+export function inboxRecovery(item: InboxItem) {
+  if (item.completion || !item.actions.includes('open')) return
+  const kind = resolveInboxAttentionKind(item)
+  if (kind !== 'blocked' && kind !== 'failed') return
+  switch (item.reason) {
+    case 'offline':
+      return 'computers'
+    case 'api_key':
+    case 'subscription':
+      return 'models'
+    case 'access_denied':
+      return 'access_denied'
+  }
+}
+
 export function resolveInboxPrimaryAction(item: InboxItem, tab: 'open' | 'done'): InboxPrimaryAction | null {
   if (tab === 'done') {
     if (item.actions.includes('reopen')) return 'reopen'

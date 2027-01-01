@@ -99,9 +99,8 @@ const sized = (width: number, height: number, zIndex: number, interactive = fals
   draggable: false,
   selectable: false,
   width,
-  ...(interactive ? {} : { height }),
+  ...(interactive ? {} : { height, initialHeight: height }),
   initialWidth: width,
-  initialHeight: height,
   style: interactive ? { width, pointerEvents: 'all' as const } : { width, height },
   zIndex,
 })

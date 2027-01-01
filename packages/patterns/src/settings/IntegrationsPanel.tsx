@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearch } from '@tanstack/react-router'
 import { skipToken, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
-import { api, isDesktop, openDesktopIntegration } from '@mikka/client'
+import { api, isDesktop, openDesktopIntegration, type LinearStatus } from '@mikka/client'
 import { Button, Input, SegmentedControl } from '@mikka/ui'
 import { Search } from 'lucide-react'
 import { Notice } from '../controls'
@@ -54,7 +54,6 @@ function useIntegrationStatus<T>(options: UseQueryOptions<T>) {
     data: query.isEnabled && query.isSuccess ? query.data : undefined,
     isPending: query.isEnabled && query.isPending,
     error: query.isEnabled ? query.error : null,
-    dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
   }
 }
@@ -68,13 +67,24 @@ function renderReadError(name: string, read: { error: unknown; refetch: () => un
   ) : null
 }
 
+type LinearHandoff = Awaited<ReturnType<typeof api.connectLinear>> & { before: LinearStatus | undefined }
+
+export function linearHandoffEnded({ before, authAttemptId }: LinearHandoff, status?: LinearStatus) {
+  if (!status?.enabled || (status.state === 'connected' && status.authAttemptId === authAttemptId))
+    return true
+  // Exchange removes pending grants before saving the new connection. An unchanged receipt is not completion.
+  return (
+    status.pendingReauth === false &&
+    (status.state !== before?.state || status.authAttemptId !== before?.authAttemptId)
+  )
+}
+
 function useIntegrationsController(
   scope: string,
   workspaceId: string,
   token: string | null,
   hasIntent: boolean,
   onSlackDone: (intent: string, uninstalled: boolean) => void,
-  onLinearUrl: (url: string) => void,
 ) {
   const client = useQueryClient()
   const browser = useMutation({
@@ -122,19 +132,22 @@ function useIntegrationsController(
     [slackKey],
     (data, operation) => onSlackDone(data.intent ?? '', operation === 'uninstall'),
   )
+  const [linearHandoff, setLinearHandoff] = useState<LinearHandoff>()
   const linearConnect = useAction(
     () => 'linear:connect',
-    (_, key) => api.connectLinear(key),
+    async (_, key) => ({ before: linear.data, ...(await api.connectLinear(key)) }),
     undefined,
-    (data) => onLinearUrl(data.url),
+    (data) => setLinearHandoff(data),
   )
   const linearDisconnect = useAction(
     () => 'linear:disconnect',
     (_, key) => api.disconnectLinear(key),
     [linearKey],
-    () => onLinearUrl(''),
+    () => setLinearHandoff(undefined),
   )
+  if (linearHandoff && linearHandoffEnded(linearHandoff, linear.data)) setLinearHandoff(undefined)
   return {
+    linearUrl: linearHandoff?.url ?? '',
     browser,
     handoff: isDesktop() ? browser : undefined,
     github,
@@ -338,27 +351,16 @@ export function IntegrationsPanel({
   const [category, setCategory] = useState<IntegrationCategory>('all')
   const [slackIntent, setSlackIntent] = useState('')
   const [confirmSlackUninstall, setConfirmSlackUninstall] = useState(false)
-  const [linearUrl, setLinearUrl] = useState('')
 
-  const ctrl = useIntegrationsController(
-    scope,
-    workspaceId,
-    token,
-    hasIntent,
-    (intent, uninstalled) => {
-      setSlackIntent(intent)
-      if (uninstalled) setConfirmSlackUninstall(false)
-    },
-    setLinearUrl,
-  )
+  const ctrl = useIntegrationsController(scope, workspaceId, token, hasIntent, (intent, uninstalled) => {
+    setSlackIntent(intent)
+    if (uninstalled) setConfirmSlackUninstall(false)
+  })
   const installation = ctrl.slack.data?.installation
   if (confirmSlackUninstall && (!installation?.connected || !installation.canUninstall))
     setConfirmSlackUninstall(false)
   if (slackIntent && (!ctrl.slack.data?.configured || installation?.connected)) setSlackIntent('')
-  // Reconnect starts from a connected account. Only a later status read can confirm the new handoff.
-  const linearConnected =
-    ctrl.linear.data?.state === 'connected' && ctrl.linear.dataUpdatedAt > ctrl.linearConnect.submittedAt
-  if (linearUrl && (!ctrl.linear.data?.enabled || linearConnected)) setLinearUrl('')
+
   const visible = filterIntegrations(buildDirectoryItems(t, ctrl), category, query)
 
   return (
@@ -422,7 +424,7 @@ export function IntegrationsPanel({
           onConfirmSlackUninstall={setConfirmSlackUninstall}
         />
       )}
-      {renderIntegrationLinks(t, slackIntent, linearUrl)}
+      {renderIntegrationLinks(t, slackIntent, ctrl.linearUrl)}
       {!hasIntent && (
         <Suspense fallback={null}>
           <ComposioStoreSection scope={scope} parentCategory={category} parentQuery={query} />

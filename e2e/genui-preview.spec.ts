@@ -567,11 +567,13 @@ test('streaming freeze upgrades settled HTML & SVG previews, isolates SVG as img
   // Dark / Light switch updates iframe color-scheme and semantic token bridge
   const lightSrcDoc = await htmlFrame.getAttribute('srcdoc')
   expect(lightSrcDoc).toContain('<meta name="color-scheme" content="light">')
-  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/)
   await expect
     .poll(async () => await htmlFrame.getAttribute('srcdoc'))
     .toContain('<meta name="color-scheme" content="dark">')
-  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
 
   errors.assertClean()
 })
@@ -780,13 +782,15 @@ test('structured cards preserve interactive state across live stream updates, co
     await page.screenshot({ path: '/tmp/genui-screenshots/desktop-light.png', fullPage: true })
   }
 
-  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/)
   await expect(mcpFrame.locator('#mcp-state')).toHaveText('theme:dark')
   await assertAccessibleAndNoOverflow(page)
   if (process.env.GENUI_SCREENSHOTS) {
     await page.screenshot({ path: '/tmp/genui-screenshots/desktop-dark.png', fullPage: true })
   }
-  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
 
   // Mobile 375x812 accessibility & zero horizontal overflow check
   await page.setViewportSize({ width: 375, height: 812 })
